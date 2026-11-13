@@ -1021,9 +1021,12 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               </div>
               <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
+              <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
                 <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
+                <button type="button" id="chat-correct-now" hidden data-i18n-zh="停止并更正" data-i18n-en="Stop and correct">停止并更正</button>
+                <button type="button" id="chat-primary-inbox-recover" hidden></button>
               </div>
             </div>
           </div>
@@ -5054,7 +5057,12 @@ function renderChat(){
   box.innerHTML = b.messages.map(function(m,index){
     var messageActions = window.OpenBotChatMessageActions
       ? window.OpenBotChatMessageActions.markup(m,index,b.id) : '';
-    if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.text)+'</div>'+messageActions+'</div>';
+    if (m.role === 'user') {
+      var inboxEntry = m.kind === 'primary-inbox-user' && b.primaryInbox && b.primaryInbox[m.id];
+      var review = inboxEntry && inboxEntry.status === 'review' ? '<span class="meta" role="status">'+
+        esc(tr('已收到 · 执行待核查','Received · execution needs review'))+'</span>' : '';
+      return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.text)+'</div>'+review+messageActions+'</div>';
+    }
     if (m.role === 'error' || m.error === true) return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+messageActions+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
@@ -5065,6 +5073,8 @@ function renderChat(){
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
     var index = Number(node.dataset.chatIndex);
     var message = b.messages[index];
+    if (message?.kind==='primary-inbox-user' && (b.primaryInbox?.[message.id] || message.inboxTaskId))
+      node.querySelector('[data-chat-action="retry"]')?.remove();
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
     fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant');
   });
@@ -5561,6 +5571,135 @@ function setPendingStatus(text, target){
 }
 
 var correctionDrafts = Object.create(null);
+var followupsByBot = Object.create(null), followupFetch = Object.create(null);
+var followupEdits = Object.create(null);
+
+function primaryInboxSupported(bot){
+  return !!(bot && bot.id===state.primaryBotId && bridge && bridge.primaryInbox &&
+    state.view==='chat' && state.botMode!=='space' && !['node','remote'].includes(bot.executionLocation));
+}
+function followupSupported(bot){
+  return !!(bot && bot.id!==state.primaryBotId && bridge && bridge.chatFollowup && !['node','remote'].includes(bot.executionLocation) && !isAguiBot(bot));
+}
+function applyPrimaryInboxMessage(result){
+  var bot=result && botById(result.botId),message=result && result.message;
+  if(!bot || !message || message.kind!=='primary-inbox-user' || !message.id)return;
+  var existed=bot.messages.some(function(row){return row.id===message.id;});
+  if(!existed)bot.messages.push(message);
+  bot.primaryInbox=bot.primaryInbox||{};
+  var old=bot.primaryInbox[message.id];
+  if(result.status==='done')delete bot.primaryInbox[message.id];
+  else if(result.status==='review')bot.primaryInbox[message.id]={status:'review'};
+  else if(!existed || old?.status==='waiting')bot.primaryInbox[message.id]={status:'waiting'};
+  if(state.activeId===bot.id && (!existed || result.status==='review' || old?.status==='review')){
+    renderChat();
+  }
+  refreshBoard();
+}
+var primaryInboxRetry=Object.create(null);
+function sendPrimaryInbox(bot,lease,forcedRoute){
+  var route=forcedRoute||composerTaskRoute(bot.id);
+  if(route===null){personalComposer.restore(lease);return;}
+  if(!botLive(bot) && !route.selectedTaskId){personalComposer.restore(lease);showNoEngineNotice(bot);return;}
+  var text=lease.snapshot.value;
+  var previous=primaryInboxRetry[bot.id];
+  var id=previous && previous.text===text && previous.selectedTaskId===route.selectedTaskId ? previous.id :
+    Array.from(crypto.getRandomValues(new Uint8Array(16)),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+  var req={botId:bot.id,id:id,text:text};
+  if(route.selectedTaskId){
+    req.selectedTaskId=route.selectedTaskId;
+    composerTaskTargets[bot.id]='conversation';
+  }
+  window.OpenBotChatLayout.followLatest(true);
+  Promise.resolve().then(function(){return bridge.primaryInbox(req);}).then(function(result){
+    if(!result?.ok)throw Object.assign(new Error(result?.message || tr('未收到确认','No receipt was returned')), { definitive:!result?.unconfirmed });
+    if(primaryInboxRetry[bot.id]?.id===id)delete primaryInboxRetry[bot.id];
+    applyPrimaryInboxMessage({botId:bot.id,message:result.message,status:result.status});
+  }).catch(function(error){
+    if(!error.definitive)primaryInboxRetry[bot.id]=req;
+    var restored=personalComposer.restore(lease);
+    if(restored && req.selectedTaskId) {
+      composerTaskTargets[bot.id]=req.selectedTaskId;
+      syncComposerTaskTargets();
+    }
+    if(!restored && botById(bot.id)) {
+      // Keep a failed burst item separate from whatever the user is typing.
+      failedPrimaryInboxMessages[bot.id] = (failedPrimaryInboxMessages[bot.id] || []).concat([{req:req,unconfirmed:!error.definitive}]);
+      syncPrimaryInboxFailure();
+    }
+    toast(error.message || tr('未收到确认','No receipt was returned'));
+  });
+  updateActiveBusy();
+}
+var failedPrimaryInboxMessages=Object.create(null);
+function syncPrimaryInboxFailure(){
+  var button=$('#chat-primary-inbox-recover'),bot=activeBot();
+  if(!button)return;
+  var failures=primaryInboxSupported(bot)?failedPrimaryInboxMessages[bot.id]||[]:[];
+  button.hidden=!failures.length;
+  button.textContent=tr('找回未确认的消息','Recover unconfirmed message')+(failures.length>1?' ('+failures.length+')':'');
+}
+function syncFollowups(){
+  var root=$('#chat-followups'), bot=activeBot();
+  if(!root)return;
+  var allowed=followupSupported(bot)&&state.view==='chat'&&state.botMode!=='space';
+  var id=allowed?bot.id:'';
+  var changedOwner=root.dataset.botId!==id;
+  if(changedOwner){root.open=false; root.dataset.botId=id; root.dataset.items='';}
+  if(allowed && (changedOwner || !followupsByBot[id]) && !followupFetch[id]){
+    followupFetch[id]=true;
+    Promise.resolve(bridge.chatFollowup({action:'list',botId:id})).then(applyFollowups).catch(function(){}).finally(function(){delete followupFetch[id];});
+  }
+  var items=allowed?followupsByBot[id]||[]:[];
+  root.hidden=!items.length;
+  var edit=followupEdits[id];
+  var key=JSON.stringify([items,edit||'']);
+  if(root.dataset.items===key)return;
+  root.dataset.items=key;
+  $('#chat-followups-summary').textContent=tr('待发送 · ','Up next · ')+items.length;
+  var list=$('#chat-followups-items');
+  list.replaceChildren();
+  items.forEach(function(item,index){
+    var line=document.createElement('div'),label=document.createElement('span');
+    label.textContent=(index+1)+'. '+(item.paused?tr('待核查：','Needs review: '):item.status==='starting'?tr('正在发送：','Sending: '):'');
+    line.append(label);
+    function button(text,action){
+      var el=document.createElement('button');
+      el.type='button';el.textContent=text;el.addEventListener('click',action);
+      line.append(el);return el;
+    }
+    if(edit===item.id){
+      var editor=document.createElement('textarea');
+      editor.rows=2;editor.value=item.text;
+      editor.setAttribute('aria-label',tr('编辑待发送消息','Edit queued message'));
+      line.append(editor);
+      button(tr('保存','Save'),function(){
+        followupAction({action:'edit',botId:id,id:item.id,text:editor.value}).then(function(ok){if(ok){delete followupEdits[id];syncFollowups();}});
+      });
+      button(tr('返回','Back'),function(){delete followupEdits[id];syncFollowups();});
+    }else{
+      var preview=document.createElement('span');
+      preview.textContent=item.text;
+      line.append(preview);
+      if(item.status!=='starting'){
+        button(tr('编辑','Edit'),function(){followupEdits[id]=item.id;syncFollowups();list.querySelector('textarea')?.focus();});
+        button(tr('移除','Remove'),function(){followupAction({action:'remove',botId:id,id:item.id});});
+      }
+    }
+    list.append(line);
+  });
+}
+function applyFollowups(result){
+  if(!result || result.ok===false || !result.botId || !Array.isArray(result.items))return;
+  followupsByBot[result.botId]=result.items;
+  syncFollowups();
+}
+function followupAction(input){
+  return Promise.resolve().then(function(){return bridge.chatFollowup(input);}).then(function(result){
+    if(!result?.ok)throw new Error(result?.message || tr('排队操作未完成','Queue action did not complete'));
+    applyFollowups(result);return true;
+  }).catch(function(error){toast(error.message || tr('排队操作未完成','Queue action did not complete'));return false;});
+}
 
 function activateCorrectionDraft(botId, streamId){
   var draft = correctionDrafts[botId];
@@ -5668,11 +5807,17 @@ function setBusy(pending){
   var stopping = !!(pending && (pending.stopping || pending.stopUnconfirmed));
   var input = $('#chat-input');
   var hasDraft = !!(input && String(input.value || '').trim());
-  var showStop = busy && (stopping || !hasDraft);
+  var canQueue = typeof followupSupported==='function' && followupSupported(activeBot());
+  var inbox = typeof primaryInboxSupported==='function' && primaryInboxSupported(activeBot());
+  var correct = $('#chat-correct-now');
+  if(correct)correct.hidden=!(canQueue && busy && hasDraft && !stopping);
+  if(typeof syncFollowups==='function')syncFollowups();
+  if(typeof syncPrimaryInboxFailure==='function')syncPrimaryInboxFailure();
+  var showStop = busy && (!hasDraft || stopping && !inbox);
   btn.classList.toggle('stop', showStop);
   // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示。
   // 停止请求尚未确认时仍保持 stop affordance，避免把未确认误报成空闲。
-  if (!busy){
+  if (!busy || inbox && hasDraft){
     btn.setAttribute('aria-label', tr("发送", "Send"));
     btn.setAttribute('title', tr("发送（Enter）", "Send (Enter)"));
   } else if (stopping){
@@ -5680,17 +5825,19 @@ function setBusy(pending){
     btn.setAttribute('aria-label', stopLabel);
     btn.setAttribute('title', pending.stopUnconfirmed ? stopLabel+tr("（Esc 可重试）", " (Esc to retry)") : stopLabel+tr("；请稍候", "; please wait"));
   } else if (hasDraft){
-    btn.setAttribute('aria-label', tr("发送更正", "Send correction"));
-    btn.setAttribute('title', tr("发送更正（Enter）；按 Esc 停止当前轮", "Send correction (Enter); press Esc to stop current turn"));
+    btn.setAttribute('aria-label', canQueue ? tr('排到下一条','Queue next message') : tr("发送更正", "Send correction"));
+    btn.setAttribute('title', canQueue ? tr('Enter 排队；Esc 停止当前轮','Enter to queue; Esc to stop this turn') : tr("发送更正（Enter）；按 Esc 停止当前轮", "Send correction (Enter); press Esc to stop current turn"));
   } else {
     btn.setAttribute('aria-label', tr("停止生成", "Stop generating"));
-    btn.setAttribute('title', tr("停止生成（Esc）", "Stop generating (Esc)")+(feedback.text ? tr("；", "; ")+feedback.text : tr("；输入更正后按 Enter 发送", "; enter a correction and press Enter to send")));
+    btn.setAttribute('title', tr("停止生成（Esc）", "Stop generating (Esc)")+(feedback.text ? tr("；", "; ")+feedback.text : canQueue ? tr('；输入后按 Enter 排到下一条','; type and press Enter to queue') : tr("；输入更正后按 Enter 发送", "; enter a correction and press Enter to send")));
   }
   if (input){
     input.disabled = false;
     if (busy){
       if (!input.hasAttribute('data-idle-placeholder')) input.setAttribute('data-idle-placeholder',input.placeholder);
-      if (stopping){
+      if (inbox){
+        input.placeholder = input.getAttribute('data-idle-placeholder');
+      } else if (stopping){
         input.placeholder = pending.stopUnconfirmed
           ? tr("停止未确认，等待执行器退出；Esc 重试停止", "Stop unconfirmed; waiting for the executor. Esc to retry stopping.")
           : tr("正在停止，等待执行器退出；请稍候", "Stopping; waiting for the executor to exit. Please wait.");
@@ -5699,7 +5846,7 @@ function setBusy(pending){
       } else if (feedback.kind === 'correction-queued') {
         input.placeholder = tr("更正已保存，等待上一轮退出；Esc 停止", "Correction saved; waiting for the previous run. Esc to stop.");
       } else {
-        input.placeholder = tr("输入更正，Enter 发送；Esc 停止", "Enter a correction, Enter to send; Esc to stop");
+        input.placeholder = canQueue ? tr('Enter 排到下一条；Esc 停止当前轮','Enter queues the next message; Esc stops this turn') : tr("输入更正，Enter 发送；Esc 停止", "Enter a correction, Enter to send; Esc to stop");
       }
     } else if (input.hasAttribute('data-idle-placeholder')){
       input.placeholder = input.getAttribute('data-idle-placeholder'); input.removeAttribute('data-idle-placeholder');
@@ -5752,6 +5899,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute){
   var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
+  var sourceMessageId = bot.messages.slice().reverse().find(function(m){ return m.role==='user' && m.kind!=='primary-inbox-user'; })?.id;
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
@@ -5778,7 +5926,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute){
       streamId: streamId,
       ...(taskRoute || {}),
       ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
-      sourceMessageId: (bot.messages.slice().reverse().find(function(m){ return m.role === 'user'; }) || {}).id,
+      sourceMessageId: sourceMessageId,
       messages: ctx.messages,
       model: providerModelForBot(bot),
       temperature: bot.temperature,
@@ -5837,12 +5985,42 @@ function failPending(message, botId, expectedStreamId){
   toast(message);
 }
 
-function sendMessage(){
+function sendMessage(correctNow){
   var input = $('#chat-input');
   var bot = activeBot();
   if (!bot || state.botMode==='space' || !personalComposer || !personalComposer.ready(personalComposerKey(bot.id)) || !input.value.trim()) return;
   var lease=personalComposer.take(personalComposerKey(bot.id));
   if (!lease) return;
+  var pending=pendingFor(bot.id);
+  if(primaryInboxSupported(bot) && correctNow!==true){
+    // An explicit native computer choice belongs to this turn only. Keep it
+    // and its draft if the exact native capability cannot be admitted now.
+    if (nativeBrowserBotId===bot.id && nativeComputerReady(bot)){
+      if(pending){
+        personalComposer.restore(lease);
+        toast(tr('电脑操作需要等当前轮退出。普通消息仍可发送。','Computer use needs the current turn to finish. You can still send ordinary messages.'));
+      }else if(!sendBotMessage(bot.id,lease.snapshot.value,lease))personalComposer.restore(lease);
+      return;
+    }
+    sendPrimaryInbox(bot,lease);
+    if(personalComposer.ready(personalComposerKey(bot.id)))input.focus();
+    return;
+  }
+  if (pending && followupSupported(bot) && correctNow!==true){
+    var recipient=composerTaskTargets[bot.id];
+    if(recipient && recipient!=='conversation'){
+      personalComposer.restore(lease);
+      toast(tr('这条消息的目标是其他任务。请等当前轮结束，再核对接收目标。','This message targets another task. Check the recipient when the current turn ends.'));
+      return;
+    }
+    var id=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
+    followupAction({action:'enqueue',botId:bot.id,id:id,afterStreamId:pending.id,text:lease.snapshot.value}).then(function(ok){
+      if(!ok)personalComposer.restore(lease);
+      updateActiveBusy();
+    });
+    updateActiveBusy();
+    return;
+  }
   if (!sendBotMessage(bot.id,lease.snapshot.value,lease)) personalComposer.restore(lease);
   if (personalComposer.ready(personalComposerKey(bot.id))) input.focus();
 }
@@ -8109,7 +8287,7 @@ function conversationTasks(botId){
 }
 function composerTaskRoute(botId){
   var rows=conversationTasks(botId),selected=composerTaskTargets[botId];
-  if(!rows.length&&!selected)return {taskRoute:'conversation'};
+  if(!selected && (!rows.length || primaryInboxSupported(botById(botId))))return {taskRoute:'conversation'};
   if(selected==='conversation')return {taskRoute:'conversation'};
   var task=rows.find(function(row){return row.id===selected;});
   if(!task||!taskActive(task)||task.cancelPending||task.completionStatus==='unknown'){
@@ -8124,13 +8302,14 @@ function syncComposerTaskTargets(){
   var key=JSON.stringify([bot.id,selected||'',rows.map(function(t){return[t.id,t.title,t.status,t.completionStatus,t.cancelPending];}),!!pendingFor(bot.id)]);
   if(root.dataset.snapshot===key)return;root.dataset.snapshot=key;
   var focused=root.contains(document.activeElement),select=document.createElement('select');
-  select.setAttribute('aria-label',tr('这条消息发送给','Send this message to'));select.disabled=!!pendingFor(bot.id);
+  var inbox=primaryInboxSupported(bot);
+  select.setAttribute('aria-label',tr('这条消息发送给','Send this message to'));select.disabled=!!pendingFor(bot.id)&&!inbox;
   function option(value,label,disabled){var row=document.createElement('option');row.value=value;row.textContent=label;row.disabled=!!disabled;select.append(row);}
-  option('',tr('选择消息接收目标','Choose message recipient'));
+  if(!inbox)option('',tr('选择消息接收目标','Choose message recipient'));
   option('conversation',tr('当前 Bot · 新消息','Current Bot · new message'));
   rows.forEach(function(task){option(task.id,tr('补充下一轮：','Follow up next turn: ')+(task.title||task.id),!taskActive(task)||task.cancelPending||task.completionStatus==='unknown');});
   if(selected&&selected!=='conversation'&&!rows.some(function(t){return t.id===selected;}))option(selected,tr('原目标已结束，请重新选择','Previous target ended; choose again'),true);
-  select.value=selected||'';select.addEventListener('change',function(){composerTaskTargets[bot.id]=select.value;syncComposerTaskTargets();});
+  select.value=selected||(inbox?'conversation':'');select.addEventListener('change',function(){composerTaskTargets[bot.id]=select.value;syncComposerTaskTargets();});
   root.replaceChildren(select);
   if(selected&&selected!=='conversation'){
     var task=rows.find(function(t){return t.id===selected;});
@@ -11723,6 +11902,14 @@ function wireBridge(){
       proof:{pendingCleared:pendingCleared,ticketsRevoked:hardwareTicketFenceClosed || Array.from(tickets).every(function(id){return revokedHardwareTickets.has(id);})}}).catch(function(){});
   });
   if (bridge.onDesktopSteering) bridge.onDesktopSteering(handleDesktopSteeringReceipt);
+  if (bridge.onChatFollowups) bridge.onChatFollowups(applyFollowups);
+  if (bridge.onPrimaryInboxMessage) bridge.onPrimaryInboxMessage(applyPrimaryInboxMessage);
+  if (bridge.onChatFollowupStarted) bridge.onChatFollowupStarted(function(p){
+    if(!p?.streamId||!botById(p.botId)||pendingFor(p.botId))return;
+    setPendingFor(p.botId,{id:p.streamId,botId:p.botId,text:'',node:null,typing:null,startedAt:now(),phase:'thinking'});
+    if(state.activeId===p.botId)renderChat();
+    updateActiveBusy();
+  });
   bridge.onDelta(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
@@ -12145,8 +12332,27 @@ function init(){
   $('#btn-send').addEventListener('click', function(){
     var p = activePending();
     var hasDraft = !!($('#chat-input') && String($('#chat-input').value || '').trim());
-    if (p && (p.stopping || p.stopUnconfirmed || !hasDraft)) stopStreaming();
+    if (p && (!hasDraft || !primaryInboxSupported(activeBot()) && (p.stopping || p.stopUnconfirmed))) stopStreaming();
     else sendMessage();
+  });
+  $('#chat-primary-inbox-recover').addEventListener('click',function(){
+    var bot=activeBot(),input=$('#chat-input');
+    if(!bot || input.value || !personalComposer.ready(personalComposerKey(bot.id))) {
+      toast(tr('请先处理当前草稿','Finish editing the current draft first'));return;
+    }
+    var failures=failedPrimaryInboxMessages[bot.id]||[],row=failures.shift();
+    if(!row)return;
+    if(row.unconfirmed)primaryInboxRetry[bot.id]=row.req;
+    composerTaskTargets[bot.id]=row.req.selectedTaskId||'conversation';
+    input.value=row.req.text;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.focus();
+    syncComposerTaskTargets();
+    updateActiveBusy();
+  });
+  $('#chat-correct-now').addEventListener('click', function(){
+    sendMessage(true);
+    if ($('#chat-input') && activeBot()) $('#chat-input').focus();
   });
   $('#chat-input').addEventListener('input', function(){
     if (activePending()) updateActiveBusy();
@@ -12184,6 +12390,13 @@ function init(){
         }
       }
       if(!retryText)return false;
+      if(primaryInboxSupported(bot)){
+        if(message?.kind==='primary-inbox-user' && (bot.primaryInbox?.[message.id] || message.inboxTaskId)){
+          toast(tr('请先核查原消息的执行状态','Review the original message before retrying'));return false;
+        }
+        sendPrimaryInbox(bot,{snapshot:{value:retryText}},{taskRoute:'conversation'});
+        return true;
+      }
       return sendBotMessage(bot.id,retryText,null);
     },
     onCopy:function(text,kind){
@@ -12260,6 +12473,21 @@ function init(){
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'ArrowUp' && !e.defaultPrevented && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && this.value === ''){
+      var bot = activeBot();
+      if (!bot || state.configOpen || !personalComposer.ready(personalComposerKey(bot.id))) return;
+      var messages = bot.messages || [];
+      for (var i = messages.length - 1; i >= 0; i--){
+        var message = messages[i];
+        if (!message || message.role !== 'user' || typeof message.text !== 'string' || !message.text.trim()) continue;
+        e.preventDefault();
+        this.value = message.text;
+        this.setSelectionRange(this.value.length, this.value.length);
+        this.dispatchEvent(new Event('input', {bubbles:true}));
+        break;
+      }
+      return;
+    }
     if (e.key === 'Escape' && activePending()){ e.preventDefault(); stopStreaming(); return; }
     if (e.key === 'Escape' && replySpeechController && replySpeechController.isActive()){e.preventDefault();replySpeechController.stop();return;}
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
@@ -13009,6 +13237,7 @@ function init(){
     }
   }).then(function(){
     renderAll();
+    if (bridge && bridge.openPrimaryInbox) bridge.openPrimaryInbox().catch(function(){});
     initUnifiedWorkspace();
     if (window.OpenBotMemoryMigration) {
       window.OpenBotMemoryMigration.create({

@@ -1,8 +1,8 @@
 'use strict';
 // Complete real renderer with deterministic in-memory bridge; no production state.
 const path=require('node:path');
-async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[],executorFixture=false}={}){
-  await page.addInitScript(({language,agentBranch,executorFixture})=>{
+async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[],executorFixture=false,composerHistory=false}={}){
+  await page.addInitScript(({language,agentBranch,executorFixture,composerHistory})=>{
     const noop=()=>{};
     const state={version:4,activeId:'ui_bot',primaryBotId:'ui_bot',view:'chat',showProgress:true,showToolDetails:false,
       bots:[{id:'ui_bot',name:'门门',avatar:'peek',color:'#2878f2',model:'grok-4',persona:'帮我把事情安排好。',temperature:.7,
@@ -89,7 +89,18 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
         }
       });
     }
-  },{language,agentBranch,executorFixture});
+    if(composerHistory){
+      config.hasKey=true;
+      state.bots[0].messages=[
+        {id:'user-old',role:'user',text:'第一条旧输入'},
+        {id:'user-latest',role:'user',text:'上一条输入\n带有第二行'},
+        {id:'bot-reply',role:'bot',text:'这是回复，不能带回输入框'}
+      ];
+      state.bots[1].messages=[{id:'user-other',role:'user',text:'另一个 Bot 的输入'}];
+      window.__fixture.chats=[];
+      window.grokbot.chat=async args=>{window.__fixture.chats.push(args);return {ok:true};};
+    }
+  },{language,agentBranch,executorFixture,composerHistory});
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('file://'+path.join(root,'renderer/index.html'));
   await page.waitForSelector('#chat-input');

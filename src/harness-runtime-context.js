@@ -6,7 +6,7 @@ function apiRuntimeContext(bot, driver, codingAvailable) {
   return '当前回合的宿主执行信息：模型调用方式为 API；工具调度内核为 ' + driver.name + '（' + driver.id + '）。' +
     'API 表示模型连接方式，不表示没有工具。内核选择以本条当前信息为准，不能从模型名称或旧回复推断 harness 为空。' +
     (codingAvailable
-      ? '本机个人工作目录的基础文件和命令工具由 harness_read、harness_write、harness_bash 提供，复用官方 Harness 实现；它们不依赖可选 SuperTerminal 插件。文件仅限宿主绑定目录，写入和命令须按实际授权执行；命令的工作目录不是文件系统沙箱。'
+      ? '本机个人工作目录的基础文件和命令工具由 harness_read、harness_write、harness_bash 提供，复用官方 Harness 实现；它们不依赖可选 SuperTerminal 插件。文件仅限宿主绑定目录，写入和命令须按实际授权执行；命令的工作目录不是文件系统沙箱。需要回答「当前工作区/项目在哪」时，先调用无参数的 harness_workspace_info，不要为查目录运行 shell；它只返回当前 BOT 的实际 cwd，不判断仓库或分支。若该 cwd 不是用户请求的仓库，明确说明差异并先请求用户绑定目标工作区。'
       : '本轮未绑定本机个人工作目录的基础文件和命令工具；不能借其他 Bot 或工作空间取得权限。') +
     '最终可用能力以本轮工具参数定义及实际调用回执为准。插件未安装、被禁用、无授权、当前协议不支持是不同原因；先核对状态，准确说明原因，不概括成所有工具不可用。';
 }

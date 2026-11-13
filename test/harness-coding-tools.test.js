@@ -22,7 +22,8 @@ const upstreamFs = async () => (await import(resolveDshRuntimeModule(require.res
 test('definitions expose strict host-owned safe/confirm/danger tools and no delegated approval', async () => {
   const definitions = createHarnessCodingTools({ RISK: { safe: 'safe', confirm: 'confirm', danger: 'danger' }, failure: (message, code) => Object.assign(new Error(message), { code }) });
   assert.deepEqual(definitions.map(item => item.name), HARNESS_CODING_TOOL_NAMES);
-  assert.deepEqual(definitions.map(item => item.risk), ['safe', 'confirm', 'danger']);
+  assert.deepEqual(definitions.map(item => item.risk), ['safe', 'confirm', 'danger', 'safe']);
+  assert.deepEqual(definitions[3].params, { type: 'object', additionalProperties: false, required: [], properties: {} });
   for (const item of definitions) {
     assert.equal(item.delegatedSettings, undefined);
     assert.equal(item.params.additionalProperties, false);
@@ -30,6 +31,27 @@ test('definitions expose strict host-owned safe/confirm/danger tools and no dele
   }
   assert.throws(() => definitions[0].run({ file_path: 'file', botId: 'other' }, {}), { code: 'HARNESS_INVALID_ARGS' });
   assert.throws(() => definitions[0].run({ file_path: 'file' }, {}), { code: 'HARNESS_UNAVAILABLE' });
+});
+
+test('workspace metadata returns only the trusted scoped cwd and rejects model-supplied paths or revoked authority', async t => {
+  const cwd = workspace(t);
+  const outside = workspace(t);
+  let guardCalls = 0;
+  const invoke = createHarnessCodingDependency({ scope: () => ({ botId: 'local-personal', cwd }), guard: () => { guardCalls++; return true; } });
+  const info = await invoke('harness_workspace_info', {});
+  assert.deepEqual(info, { value: { cwd } });
+  assert.ok(guardCalls >= 2);
+  await assert.rejects(invoke('harness_workspace_info', { cwd: outside }), { code: 'HARNESS_INVALID_ARGS' });
+  const revoked = createHarnessCodingDependency({ scope: () => ({ botId: 'local-personal', cwd }), guard: () => false });
+  await assert.rejects(revoked('harness_workspace_info', {}), { code: 'HARNESS_AUTHORITY_REVOKED' });
+  const changedState = { botId: 'local-personal', cwd };
+  let changedCalls = 0;
+  const changedScope = createHarnessCodingDependency({ scope: () => changedState,
+    guard: () => { if (++changedCalls === 2) changedState.botId = 'replacement'; return true; } });
+  await assert.rejects(changedScope('harness_workspace_info', {}), { code: 'HARNESS_SCOPE_CHANGED' });
+  assert.equal(fs.existsSync(path.join(cwd, 'file.txt')), false);
+  assert.equal(fs.readdirSync(cwd).length, 0);
+  assert.equal(fs.readdirSync(outside).length, 0);
 });
 
 test('real upstream read → atomic write → read → bash works without SuperTerminal or a model', async t => {

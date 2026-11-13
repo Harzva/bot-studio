@@ -90,6 +90,43 @@ async function check(name,fn){try{await fn();checks.push({name,ok:true});}catch(
       await page.setViewportSize({width,height:940});await settle();
       await page.screenshot({path:path.join(out,`after-long-focus-expanded-dark-${width}.png`)});
     }
+    await check('Up recalls only the current Bot’s latest user input; Enter sends it once',async()=>{
+      const historyPage=await browser.newPage({viewport:{width:980,height:940}});
+      await historyPage.route(/^https?:/,route=>{requests.push(route.request().url());return route.abort();});
+      try{
+        await seed(historyPage,{root,errors,composerHistory:true});
+        const editor=historyPage.locator('#chat-input');
+        await editor.press('ArrowUp');
+        const previous='上一条输入\n带有第二行';
+        assert.equal(await editor.inputValue(),previous);
+        assert.equal(await editor.evaluate(el=>el.selectionStart),previous.length);
+        assert.equal(await historyPage.evaluate(()=>window.__fixture.chats.length),0);
+        await editor.fill('未完成的草稿');
+        await editor.press('ArrowUp');
+        assert.equal(await editor.inputValue(),'未完成的草稿');
+        await editor.fill('');
+        await editor.press('Shift+ArrowUp');
+        assert.equal(await editor.inputValue(),'');
+        await editor.dispatchEvent('compositionstart');
+        await editor.press('ArrowUp');
+        assert.equal(await editor.inputValue(),'');
+        await editor.dispatchEvent('compositionend');
+        await historyPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await historyPage.getByRole('button',{name:/切换到 未修改伙伴/}).click();
+        await editor.press('ArrowUp');
+        assert.equal(await editor.inputValue(),'另一个 Bot 的输入');
+        await historyPage.getByRole('button',{name:/切换到 门门/}).click();
+        await editor.press('ArrowUp');
+        assert.equal(await editor.inputValue(),previous);
+        await editor.press('Enter');
+        await historyPage.waitForFunction(()=>window.__fixture.chats.length===1);
+        const calls=await historyPage.evaluate(()=>window.__fixture.chats);
+        assert.equal(calls[0].botId,'ui_bot');
+        assert.deepEqual(calls[0].messages.at(-1),{role:'user',content:previous});
+        assert.equal(await editor.inputValue(),'');
+        await historyPage.screenshot({path:path.join(out,'composer-history-send.png')});
+      }finally{await historyPage.close();}
+    });
   }
   const result={scope:'Headless Chromium, complete renderer with in-memory bridge; no native App, real model, profile, stop or recording session. Pending/recording priority is verified via defaultPrevented and pending stop presentation, not a live run.',sourceSHA,before,checks,editingEvidence,errors,blockedRequests:requests};
   fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(result,null,2)+'\n');process.exitCode=checks.some(c=>!c.ok)||errors.length||requests.length?1:0;

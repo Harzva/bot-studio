@@ -223,6 +223,12 @@ contextBridge.exposeInMainWorld('grokbot', {
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
   computerCapabilities: (botId) => ipcRenderer.invoke('computer:capabilities', botId),
   steerChat: (req) => ipcRenderer.invoke('llm:steer', req),
+  chatFollowup: (input) => ipcRenderer.invoke('llm:followup', input),
+  primaryInbox: (input) => ipcRenderer.invoke('llm:primary-inbox', input),
+  openPrimaryInbox: () => ipcRenderer.invoke('llm:primary-inbox-open'),
+  onPrimaryInboxMessage: (cb) => subscribe('llm:primary-inbox-message', cb),
+  onChatFollowups: (cb) => subscribe('llm:followups', cb),
+  onChatFollowupStarted: (cb) => subscribe('llm:followup-started', cb),
   onDesktopSteering: (cb) => subscribe('desktop:steering', cb),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
   importAgentAdapter: () => ipcRenderer.invoke('agents:adapter-import'),

@@ -895,6 +895,7 @@ function summarizeCall(name, args) {
   const a = args || {};
   switch (tool ? tool.name : normalizeName(name)) {
     case 'harness_read': return '读取工作文件：\n' + (typeof a.file_path === 'string' ? a.file_path : '');
+    case 'harness_workspace_info': return '查看当前 Bot 的已绑定工作目录';
     case 'harness_write': return '写入工作文件：\n' + (typeof a.file_path === 'string' ? a.file_path : '') +
       '\n内容：' + (typeof a.content === 'string' ? Buffer.byteLength(a.content, 'utf8') : 0) + ' 字节';
     case 'harness_bash': return '将在本机以当前用户执行以下命令。工作目录不是沙箱；命令可访问当前用户有权访问的其他路径和网络：\n' +

@@ -27,7 +27,12 @@ function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
-    if (!old) return { ...bot, ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot), ...(bot.memory ? {memory: preparePersonalMemoryForSave(bot.memory, null, bot.id)} : {}) };
+    if (!old) {
+      const { primaryInbox, ...initial } = bot;
+      return { ...initial, ...(Array.isArray(bot.messages) ? { messages: bot.messages.filter(m => m?.kind !== 'primary-inbox-user') } : {}),
+        ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot),
+        ...(bot.memory ? {memory: preparePersonalMemoryForSave(bot.memory, null, bot.id)} : {}) };
+    }
     // Only main-process tools edit these fields. Presence matters: an explicit
     // empty value must survive a stale snapshot just like a nonempty value.
     const identity = {};
@@ -35,11 +40,12 @@ function mergeTaskResults(incoming, current) {
       if (Object.hasOwn(old, key)) identity[key] = old[key];
     }
     const oldMessages = new Map((old.messages || []).filter((m) => m && m.id).map((m) => [m.id, m]));
-    let messages = (Array.isArray(bot.messages) ? bot.messages : []).map((m) => {
+    let messages = (Array.isArray(bot.messages) ? bot.messages : []).filter(m => m?.kind !== 'primary-inbox-user' ||
+      oldMessages.get(m.id)?.kind === 'primary-inbox-user').map((m) => {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
-      if (prior && (['steering-user', 'mobile-user', 'executor-result', 'tool-run'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
+      if (prior && (['steering-user', 'mobile-user', 'queued-chat-user', 'primary-inbox-user', 'executor-result', 'tool-run'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });
@@ -47,12 +53,12 @@ function mergeTaskResults(incoming, current) {
     const taskMessages = (old.messages || []).filter((m) => (['task', 'tool-run', 'steering-user', 'executor-result'].includes(m.kind) ||
       (m.kind === 'file-card' && m.browserDeliveryId)) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
-    // Mobile users were committed before a stale renderer composed its next
+    // Host-authored users were committed before a stale renderer composed its next
     // user. Restore their canonical order between surviving desktop anchors,
     // always before that newly composed user. Appending them would make the
     // desktop source gate and context assembler see the wrong latest user.
     const canonical = (old.messages || []).filter(m => m && m.id);
-    const mobileIds = new Set(canonical.filter(m => m.kind === 'mobile-user').map(m => m.id));
+    const mobileIds = new Set(canonical.filter(m => m.kind === 'mobile-user' || m.kind === 'queued-chat-user' || m.kind === 'primary-inbox-user').map(m => m.id));
     if (mobileIds.size) {
       const newDesktopUsers = new Set(messages.filter(m => m && m.id && m.role === 'user' && !oldMessages.has(m.id)).map(m => m.id));
       messages = messages.filter(m => !mobileIds.has(m.id));
@@ -81,7 +87,8 @@ function mergeTaskResults(incoming, current) {
     (old.files || []).filter((f) => typeof f.id === 'string' && (f.id.startsWith('f_task_') || f.browserDeliveryId))
       .forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
     const memory = mergePersonalMemory(bot.memory, old.memory, bot.id);
-    return { ...bot, ...identity,
+    const { primaryInbox, ...editable } = bot;
+    return { ...editable, ...identity, ...(old.primaryInbox !== undefined ? { primaryInbox: old.primaryInbox } : {}),
       ...(Object.hasOwn(bot, 'tags') || Object.hasOwn(old, 'tags') ? { tags: normalizeTags(Object.hasOwn(bot, 'tags') ? bot.tags : old.tags) } : {}),
       ...mergePermissions(bot, old), messages, files, ...(memory !== undefined ? { memory } : {}) };
   }) };

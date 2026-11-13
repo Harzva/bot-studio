@@ -9,7 +9,7 @@ const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { resolveDshRuntimeModule } = require('./dsh-module');
 const { openScopedFile, writeScopedText } = require('./scoped-file-io');
-const HARNESS_CODING_TOOL_NAMES = Object.freeze(['harness_read', 'harness_write', 'harness_bash']);
+const HARNESS_CODING_TOOL_NAMES = Object.freeze(['harness_read', 'harness_write', 'harness_bash', 'harness_workspace_info']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const SCHEMAS = {
   harness_read: { type: 'object', additionalProperties: false, required: ['file_path'], properties: {
@@ -23,7 +23,8 @@ const SCHEMAS = {
     command: { type: 'string', minLength: 1, maxLength: 32768 },
     description: { type: 'string', minLength: 1, maxLength: 500 },
     timeoutMs: { type: 'integer', minimum: 1, maximum: 120000 }
-  } }
+  } },
+  harness_workspace_info: { type: 'object', additionalProperties: false, required: [], properties: {} }
 };
 function validate(name, args) {
   const schema = SCHEMAS[name];
@@ -44,11 +45,12 @@ function createHarnessCodingTools({ RISK, failure }) {
   const descriptions = [
     '读取当前 BOT 工作目录内的 UTF-8 文件，返回有行号的有界内容。路径不能越过工作目录。',
     '在当前 BOT 工作目录内原子写入 UTF-8 文件。需要确认完整路径与内容。',
-    '执行经用户批准的本机 Bash 命令。工作目录只是起始目录，不是沙箱；命令可访问此用户权限内的其他路径和网络。超时会终止并等待进程树退出。'
+    '执行经用户批准的本机 Bash 命令。工作目录只是起始目录，不是沙箱；命令可访问此用户权限内的其他路径和网络。超时会终止并等待进程树退出。',
+    '无参数返回当前 BOT 宿主绑定的实际工作目录（cwd）。仅返回 cwd，不列目录、不探测分支、不读取配置或凭据；模型不能指定其他路径。'
   ];
   return HARNESS_CODING_TOOL_NAMES.map((name, index) => ({ name,
-    title: ['读取工作文件', '写入工作文件', '执行本机命令'][index],
-    desc: descriptions[index], risk: [RISK.safe, RISK.confirm, RISK.danger][index],
+    title: ['读取工作文件', '写入工作文件', '执行本机命令', '查看当前工作目录'][index],
+    desc: descriptions[index], risk: [RISK.safe, RISK.confirm, RISK.danger, RISK.safe][index],
     params: structuredClone(SCHEMAS[name]),
     run(args, deps, context) {
       const input = validate(name, args);
@@ -120,7 +122,11 @@ function createHarnessCodingDependency({ scope, guard = () => {}, signal } = {})
       const current = fs.statSync(cwd);
       if (current.dev !== identity.dev || current.ino !== identity.ino) throw fail('HARNESS_SCOPE_CHANGED', 'Coding workspace directory changed');
     };
-    if (name !== 'harness_bash') fileBoundary(cwd, args.file_path);
+    if (name === 'harness_read' || name === 'harness_write') fileBoundary(cwd, args.file_path);
+    if (name === 'harness_workspace_info') {
+      live();
+      return { value: { cwd } };
+    }
     const [{ Context }, { default: SystemPrompt }, { ToolRuntime }, { default: LocalFileSystem },
       { default: LocalSubprocessRuntime }, { default: LocalBashExecutor }, fileTools, bashTools, shellEnv] = await loadRuntime();
     live();
