@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.33-executor-model-source-candidate",
-  "uiSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
-  "kernelSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
-  "installedSourceSha256": "025ea2582adc1976b1da4b58c5c6f64b79dbc6708e84d89a0ba8cfd22e18ab63",
+  "id": "openbot-1.0.33-harvis-workbench-candidate",
+  "uiSourceCommit": "7ba763fbd2075c0588ee8c87498947646bad49c3",
+  "kernelSourceCommit": "7ba763fbd2075c0588ee8c87498947646bad49c3",
+  "installedSourceSha256": "5dc3318dbb6efb1336b8b5f5fc8a1be48339b61a8c1794e07a188e4ab801d0ef",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
-    "renderer/openbot-shortcuts.js": "a1d3cb4b7c6d162cc5401e703ce17c0249be46c0111329e9fa0d8151904979f4",
+    "renderer/openbot-shortcuts.js": "4edf89b0643a13f74c19f817323f868d16a1d9757d3aed26e9180a2c605eb166",
     "renderer/openbot-shortcuts.css": "e11ea8eeb2c593bc46e9924f09ec2124cae531fd6f8d3dbed674093cd1c25c8c",
     "renderer/openbot-office-runtime.js": "dd46c42dd943ff2b4163d191b00c257999311f9cbd9fb449f1a73f44cf2c319b",
     "renderer/openbot-account-sidebar.js": "be81d510b1ba43ad4328c51fb933cea8d953009b35f5595e9b4ae17225ab6f52",
@@ -531,7 +531,9 @@
     "vendor/dsh-fish-hub/PROVENANCE.json": "ca47e0c06a263c3c2e0737915ac8117a54af94dcf37de5bff678e895d3607977",
     "vendor/dsh-fish-hub/lib/install.js": "9a718a42122cdc016a069ddf1829efdd2401cad87adfc91118dfbd505d324bc2",
     "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js": "2d741aa3e7945bfe890c0e49e9b034045687a4f79af448ec20e3fea698a48d99",
-    "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514"
+    "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514",
+    "renderer/openbot-bot-workbench-pane.css": "23d4fc52f9d369272e543db60b8dc1d6ae00b8c985b6726e64f30b42c38806ec",
+    "renderer/openbot-bot-workbench-pane.js": "ec90caf59e97ceede0964bcc5644a15847a58797b7be51b061f13052830e9f52"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -540,7 +542,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 192,
-    "sha256": "ad9993b72e27b347167275b52c501eab867387f4f563b932b8d9228f90c274e6"
+    "tags": 194,
+    "sha256": "cd336a90db0a54163ae014a491b1ce59e12d54ab70f50a9f5fcc5c2f7d79b9eb"
   }
 }

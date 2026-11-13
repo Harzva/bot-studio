@@ -53,11 +53,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Fast executor picker: full renderer light/dark, owner and cache checks, and
 // isolated Electron picker checks. Full product Electron/package still separate.
 // Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
+// Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-executor-model-source-candidate",
-  "uiSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
-  "kernelSourceCommit": "2cf8d337a30bab875217bc0d75e58dc2db04d7b8",
-  "installedSourceSha256": "025ea2582adc1976b1da4b58c5c6f64b79dbc6708e84d89a0ba8cfd22e18ab63"
+  "id": "openbot-1.0.33-harvis-workbench-candidate",
+  "uiSourceCommit": "7ba763fbd2075c0588ee8c87498947646bad49c3",
+  "kernelSourceCommit": "7ba763fbd2075c0588ee8c87498947646bad49c3",
+  "installedSourceSha256": "5dc3318dbb6efb1336b8b5f5fc8a1be48339b61a8c1794e07a188e4ab801d0ef"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -67,6 +68,8 @@ const FILES = Object.freeze([
   "renderer/openbot-executor-assets.js",
   "renderer/openbot-shortcuts.js",
   "renderer/openbot-shortcuts.css",
+  "renderer/openbot-bot-workbench-pane.css",
+  "renderer/openbot-bot-workbench-pane.js",
   "renderer/openbot-office-runtime.js",
   "renderer/openbot-account-sidebar.js",
   "renderer/openbot-account-sidebar.css",
