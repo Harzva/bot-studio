@@ -55,10 +55,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
 // Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-project-session-authorship-candidate",
-  "uiSourceCommit": "01988354ec12a739eae2a6a9668913f841b7fc54",
-  "kernelSourceCommit": "01988354ec12a739eae2a6a9668913f841b7fc54",
-  "installedSourceSha256": "fb7599ee82bb514873e10469ae789d8a0afabf935f39d7b2b94f5ad4613126c7"
+  "id": "openbot-1.0.33-knowledge-feishu-pilot-preview",
+  "uiSourceCommit": "8c670330c4e122111ae67d292327a008ad40051d",
+  "kernelSourceCommit": "8c670330c4e122111ae67d292327a008ad40051d",
+  "installedSourceSha256": "fbaa9d56dd88eac6ee3fc8e6b8a3bc553854fe9d98b8e7e88e12fa051675d16a"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -67,6 +67,8 @@ const APPROVED = Object.freeze({
 const FILES = Object.freeze([
   "renderer/openbot-executor-assets.js",
   "renderer/openbot-shortcuts.js",
+  "renderer/openbot-knowledge.js",
+  "renderer/openbot-knowledge.css",
   "renderer/openbot-shortcuts.css",
   "renderer/openbot-bot-workbench-pane.css",
   "renderer/openbot-bot-workbench-pane.js",
