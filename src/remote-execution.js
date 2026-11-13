@@ -271,6 +271,7 @@ class RemoteExecution {
     return { ...raw, remote: true, nodeExternalApproval: true, remoteTaskId: raw.taskId, remoteRunId: raw.runId };
   }
   _mapApproval(raw, c) {
+    if (c.closedApprovalIds?.has(raw?.id)) return null;
     const remoteId = raw && (raw.sourceTaskId || raw.taskId || raw.runId);
     if (this.proxies.has(remoteId)) {
       const proxy = this.proxies.get(remoteId), descriptor = proxy.remoteExecution;
@@ -428,9 +429,14 @@ class RemoteExecution {
       this.approvals.delete(id);
       return { ok: false, code: 'REMOTE_APPROVAL_SCOPE_CHANGED', message: '工作站 CUA 授权已失效' };
     }
-    const result = await c.client.executionApprove(c.sessionId, id, allow);
-    // An uncertain approval is never sent again automatically.
-    this.approvals.delete(id); return result;
+    // Consume the local authorization before crossing the network. The node
+    // has its own session-bound decision receipt; an uncertain transport
+    // outcome never makes the same request actionable again on this desktop.
+    if (!c.closedApprovalIds) c.closedApprovalIds = new Set();
+    if (c.closedApprovalIds.size >= 4096) fail('当前连接的审批记录已达上限，请重新连接', 'REMOTE_APPROVAL_LIMIT');
+    c.closedApprovalIds.add(id);
+    this.approvals.delete(id);
+    return await c.client.executionApprove(c.sessionId, id, allow);
   }
   async groupChatTurn({ bot, scope, roomKind, runId, messages, signal, beforeModel }) {
     const c = this._live();

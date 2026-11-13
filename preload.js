@@ -287,6 +287,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   auditList: (opts) => ipcRenderer.invoke('tool:audit', opts || {}),
   toolPermissions: () => ipcRenderer.invoke('tool:permissions'),
   toolApprove: (req) => ipcRenderer.invoke('tool:approve', req),
+  reviewToolWithHarvis: (id) => ipcRenderer.invoke('tool:review-with-harvis', { id }),
   respondToolApproval: (id, allow) => ipcRenderer.invoke('tool:approve', typeof id === 'object' && id ? id : { id, allow: Boolean(allow) }),
   revealScreens: (botId) => ipcRenderer.invoke('screen:reveal', botId),
   describeScreen: (req) => ipcRenderer.invoke('screen:describe', req),

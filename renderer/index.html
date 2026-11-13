@@ -5182,6 +5182,23 @@ function appendToolUi(b, target){
       + (approvalRisk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(approvalRisk)+'</div>' : '')
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
       + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary tool-approval-approve" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn tool-approval-reject\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger tool-approval-stop\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
+    if (!stateText && req.harvisReviewAvailable === true && bridge && typeof bridge.reviewToolWithHarvis === 'function'){
+      var reviewButton=document.createElement('button');
+      reviewButton.type='button';
+      reviewButton.className='btn';
+      reviewButton.dataset.approvalHarvis=req.id;
+      reviewButton.dataset.approvalBot=owner.id;
+      reviewButton.textContent=req.harvisReviewing===true?tr('HarvisBrain 审核中','HarvisBrain is reviewing'):tr('请 HarvisBrain 审核','Ask HarvisBrain to review');
+      reviewButton.setAttribute('aria-disabled',String(req.harvisReviewing===true));
+      card.querySelector('.tool-approval-actions')?.appendChild(reviewButton);
+    }
+    if (req.harvisStatus){
+      var reviewStatus=document.createElement('div');
+      reviewStatus.className='tool-approval-result';
+      reviewStatus.setAttribute('role','status');
+      reviewStatus.textContent=req.harvisStatus;
+      card.appendChild(reviewStatus);
+    }
     box.appendChild(card);
   });
   var eventOwners = [b];
@@ -5374,6 +5391,33 @@ function renderAppDemoApprovalReview(contract){
 }
 
 function bindToolUi(box, b){
+  Array.prototype.forEach.call(box.querySelectorAll('[data-approval-harvis]'), function(btn){
+    btn.addEventListener('click', function(){
+      var botId=btn.dataset.approvalBot, id=btn.dataset.approvalHarvis;
+      var req=(toolApprovalsByBot[botId]||[]).find(function(row){return row.id===id;});
+      if(!req||req.state!=='pending'||req.harvisReviewing===true)return;
+      req.harvisReviewing=true;
+      btn.setAttribute('aria-disabled','true');
+      btn.textContent=tr('HarvisBrain 审核中','HarvisBrain is reviewing');
+      function showReview(r){
+        req.harvisReviewing=false;
+        if(r?.ok===true){
+          req.state=r.decision==='approved'?'allowed':'denied';
+          req.harvisStatus=r.decision==='approved'?tr('HarvisBrain 已同意，工作站已接收决定。','HarvisBrain allowed it. The workstation received the decision.'):tr('HarvisBrain 已拒绝。','HarvisBrain denied it.');
+        }else if(r?.code==='HARVIS_REMOTE_NOT_CONFIRMED'||r?.code==='HARVIS_REVIEW_NOT_CONFIRMED'){
+          req.state='cancelled';
+          req.harvisStatus=r.message;
+        }else if(r?.code==='APPROVAL_NOT_PENDING'){
+          if(req.state==='pending')req.state='cancelled';
+          req.harvisStatus=r.message;
+        }else{
+          req.harvisStatus=r?.message||tr('审核未完成，请本人处理。','Review did not finish. Please review it yourself.');
+        }
+        renderChat();refreshPresence();
+      }
+      Promise.resolve().then(function(){return bridge.reviewToolWithHarvis(id);}).then(showReview,function(){showReview(null);});
+    });
+  });
   Array.prototype.forEach.call(box.querySelectorAll('[data-approval-allow],[data-approval-deny]'), function(btn){
     btn.addEventListener('click', function(){
       var id = btn.dataset.approvalAllow || btn.dataset.approvalDeny;
@@ -10923,7 +10967,7 @@ function showToolApproval(req){
   else {
     list.push(Object.assign(link, { name:req.name || '', appDemoContract:demoContract,
       title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '',
-      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
+      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', harvisReviewAvailable:req.harvisReviewAvailable===true, state:'pending' }));
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();

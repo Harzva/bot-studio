@@ -1105,6 +1105,107 @@ function closeBrowserFileRun(runId) {
   browserFileFactories.delete(runId);
 }
 const approvals = new Map();
+let harvisApprovalPolicy = null;
+const pendingHarvisReviews = new Set();
+const remoteApprovalSettlements = new Set();
+const harvisApprovalGrants = new Map();
+const { createBotApprovalPolicy, modes: approvalModes } = require('./src/bot-approval-policy');
+const { observationReviewScope, reviewPrompt, reviewVerdict } = require('./src/harvis-approval-review');
+
+function currentRemoteObservation(approvalId) {
+  const approval = remoteExecution?.approvals.get(approvalId);
+  if (!approval) return null;
+  return observationReviewScope(approval, botById(approval.botId), remoteExecution.statusForHost(approval.hostId));
+}
+
+function currentHarvisReviewer() {
+  const { primaryStatus, primaryBotId } = primaryIdentity(currentState);
+  if (primaryStatus !== 'ready' || currentState.botMode === 'space') return null;
+  const bot = botById(primaryBotId);
+  if (!bot || isNodeBot(bot.id) || bot.agent?.id || hasWorkspaceBinding(bot)) return null;
+  const binding = executorService?.binding(bot.id);
+  if (!binding || !['dsh', 'pi', 'legacy'].includes(binding.executorId) || binding.transport !== null) return null;
+  const { api } = currentApiDispatch(bot);
+  if (binding.model && binding.model !== api.model) return null;
+  // No chat history, tool loop or executor lease; this explicitly named,
+  // bounded review capability uses the saved primary Bot API identity.
+  return { id: bot.id, revision: binding.revision, providerId: api.providerId, api };
+}
+
+function reviewStillUses(reviewer) {
+  const current = currentHarvisReviewer();
+  return current && current.id === reviewer.id && current.revision === reviewer.revision &&
+    current.providerId === reviewer.providerId && current.api.baseUrl === reviewer.api.baseUrl &&
+    current.api.model === reviewer.api.model && current.api.apiKey === reviewer.api.apiKey;
+}
+
+async function settleRemoteApproval(id, allow) {
+  if (remoteApprovalSettlements.has(id)) return { ok: false, code: 'APPROVAL_IN_PROGRESS', message: '此授权正在提交' };
+  if (!remoteExecution?.approvals.has(id)) return { ok: false, code: 'APPROVAL_NOT_PENDING', message: '这次节点授权已经结束' };
+  remoteApprovalSettlements.add(id);
+  try { return await remoteExecution.approve(id, allow); }
+  finally { remoteApprovalSettlements.delete(id); }
+}
+
+function workstationReviewAvailable(approvalId) {
+  if (!ownsInstanceLock || !toolHistory || !currentRemoteObservation(approvalId)) return false;
+  try {
+    const reviewer = currentHarvisReviewer();
+    return !!reviewer && reviewer.id !== remoteExecution.approvals.get(approvalId)?.botId;
+  } catch (_) { return false; }
+}
+
+async function requestHarvisObservationReview(approvalId) {
+  if (typeof approvalId !== 'string' || !/^node_approval_[a-f0-9]{64}$/.test(approvalId) || !workstationReviewAvailable(approvalId)) {
+    return { ok: false, code: 'HARVIS_REVIEW_NOT_AVAILABLE', message: '此申请需要你本人审核。' };
+  }
+  if (pendingHarvisReviews.size || remoteApprovalSettlements.has(approvalId)) {
+    return { ok: false, code: 'HARVIS_REVIEW_BUSY', message: 'HarvisBrain 正在审核另一项申请。' };
+  }
+  const initial = currentRemoteObservation(approvalId);
+  const reviewer = currentHarvisReviewer();
+  pendingHarvisReviews.add(approvalId);
+  let entry;
+  try {
+    if (!harvisApprovalPolicy) harvisApprovalPolicy = createBotApprovalPolicy({
+      ttlMs: 35_000,
+      readCurrentScope: scope => currentRemoteObservation(scope.callId)?.scope,
+      getAuthority: ({ entry, actor }) => {
+        const grant = harvisApprovalGrants.get(entry.id);
+        if (!grant || actor.type !== 'harvis' || actor.id !== grant.reviewer.id || !reviewStillUses(grant.reviewer)) return null;
+        return { allowed: true, oneTime: true, expiresAt: entry.expiresAt,
+          grantId: grant.id, revision: entry.scope.authorityRevision };
+      },
+      writeReceipt: receipt => toolHistory.recordApprovalDecision(receipt),
+    });
+    entry = harvisApprovalPolicy.issue(initial.scope, approvalModes.ASK);
+    harvisApprovalGrants.set(entry.id, { id: crypto.randomUUID(), reviewer });
+    let decision;
+    try {
+      const result = await llm.chatOnce({ ...reviewer.api, temperature: 0, maxTokens: 150,
+        timeoutMs: 25_000, messages: reviewPrompt(initial.description) });
+      decision = reviewVerdict(result);
+    } catch (_) { decision = 'escalate'; }
+    assertExecutionOpen();
+    if (!remoteExecution?.approvals.has(approvalId) || remoteApprovalSettlements.has(approvalId)) {
+      return { ok: false, code: 'APPROVAL_NOT_PENDING', message: '此申请已处理或已失效。' };
+    }
+    const outcome = harvisApprovalPolicy.decide({ id: entry.id, digest: entry.digest, outcome: decision,
+      actor: { type: 'harvis', id: reviewer.id } });
+    if (outcome.status !== 'approved' && outcome.status !== 'denied')
+      return { ok: false, code: outcome.reason || 'HARVIS_NEEDS_OWNER', message: 'HarvisBrain 未批准，请本人审核。' };
+    const settled = await settleRemoteApproval(approvalId, outcome.status === 'approved');
+    if (settled?.ok !== true || settled.decision?.ok !== (outcome.status === 'approved'))
+      return { ok: false, code: 'HARVIS_REMOTE_NOT_CONFIRMED', message: '审核已记录，工作站未确认相同决定。请核查，系统不会自动重发。' };
+    return { ok: true, decision: outcome.status, reviewer: reviewer.id };
+  } catch (_) {
+    return { ok: false, code: 'HARVIS_REVIEW_NOT_CONFIRMED', message: '审核未确认。请核查，系统不会自动重发。' };
+  } finally {
+    if (entry) { harvisApprovalPolicy.cancel(entry.id); harvisApprovalGrants.delete(entry.id); }
+    pendingHarvisReviews.delete(approvalId);
+  }
+}
+
 
 function finishCompanionRun(streamId, controller) {
   if (streams.get(streamId) !== controller) return;
@@ -8049,8 +8150,9 @@ function registerIpc() {
     };
   });
   handle('tool:audit', (_e, req) => isNodeBot(req?.botId) ? remoteExecution.audit(req.botId) : ({ ...toolHistory.list(req || {}), actionTasks: actionLedger.list(req || {}) }));
+  handle('tool:review-with-harvis', (_e, request) => requestHarvisObservationReview(request?.id));
   handle('tool:approve', (_e, req) => {
-    if (remoteExecution?.approvals.has(String(req && req.id || ''))) return remoteExecution.approve(req.id, req.allow === true);
+    if (remoteExecution?.approvals.has(String(req && req.id || ''))) return settleRemoteApproval(req.id, req.allow === true);
     const approval = approvals.get(String(req && req.id || ''));
     if (!approval) return { ok: false, message: '这次授权已经结束' };
     approval.finish(req.allow === true, req.allow === true ? '' : '用户拒绝');
@@ -9404,7 +9506,10 @@ app.whenReady().then(async () => {
       } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
         sendWorkbench(channel, { screens: workbenchBrowserScreens(items) });
-      } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
+      } else if (isNodeBot(payload.botId)) {
+        sendWorkbench(channel, channel === 'tool:approval' && workstationReviewAvailable(payload.id)
+          ? { ...payload, harvisReviewAvailable: true } : payload);
+      }
     },
     onStatus: status => { if (status.changedHostId) remoteTaskProjection.clear(status.changedHostId); sendWorkbench('task:snapshot', { epoch: status.epoch });
       sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
