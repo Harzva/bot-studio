@@ -421,6 +421,25 @@ async function activeAcceptanceJourney() {
   assert.equal(report.modelRequests.length,before+1);
   assert.equal(tested.deliveryEvidence.conversationId,artifact.deliveryEvidence.conversationId);
   pass('Workflow trial invokes the original Bot once and creates a new real file, duplicate request deduped');
+  const checked=await dispatch('Reuse with an exact check','ACCEPTANCE_FIXTURE_CHECKED_WORKFLOW',{mode:'feedback',contains:'FROZEN_WORKFLOW_CHECK'});
+  assert.equal(checked.ok,true,JSON.stringify(checked));
+  const checkedSource=await result(checked.task.id);
+  assert.equal(checkedSource.activeAcceptanceResult.status,'passed');
+  const savedChecked=await page.evaluate(ref=>window.grokbot.chatTaskDelivery({...ref,action:'save-workflow'}),
+    {botId:id,taskId:checkedSource.id,messageId:checkedSource.deliveryEvidence.messageId});
+  assert.equal(savedChecked.ok,true,JSON.stringify(savedChecked));
+  const checkedTrial=await page.evaluate(input=>window.grokbot.botWorkbenchDeliveryDrafts(input),{botId:id,
+    workflowId:savedChecked.workflow.workflowId,expectedRevision:savedChecked.workflow.revision,requestId:crypto.randomUUID(),action:'trial'});
+  assert.equal(checkedTrial.ok,true,JSON.stringify(checkedTrial));
+  const checkedResult=await result(checkedTrial.trial.taskId);
+  assert.equal(checkedResult.activeAcceptance.mode,'feedback');
+  assert.equal(checkedResult.activeAcceptanceResult.status,'unmet');
+  assert.deepEqual(checkedResult.activeAcceptance.requirement,checkedSource.activeAcceptance.requirement);
+  const checkedStatus=await page.evaluate(input=>window.grokbot.botWorkbenchDeliveryDrafts(input),{botId:id,
+    workflowId:savedChecked.workflow.workflowId,action:'status'});
+  assert.equal(checkedStatus.trial.status,'failed');
+  assert(!taskDisk().some(t=>t.activeAcceptance?.sourceId===checkedResult.id));
+  pass('A trial that misses the source check is reported as failed and never auto-repaired');
   const onDiskBefore=report.modelRequests.length;
   await shot('active-acceptance-chat');
   await close();await launch();await sleep(800);
@@ -590,6 +609,8 @@ async function unknownRecoveryJourney() {
           const body = String(user?.content || '').split('# 任务').at(-1).split('# 背景')[0];
           const isRepair = body.includes('只返工上一轮');
           const text = body.includes('ACCEPTANCE_FIXTURE_REPAIR') && isRepair ? 'REPAIRED ACCEPTANCE_REQUIRED'
+            : body.includes('ACCEPTANCE_FIXTURE_CHECKED_WORKFLOW') ?
+              (body.includes('试跑：') ? 'TRIAL_WITHOUT_FROZEN_CHECK' : 'SOURCE FROZEN_WORKFLOW_CHECK')
             : body.includes('ACCEPTANCE_FIXTURE_WORKFLOW') ? 'REAL_WORKFLOW_OUTPUT_' + index
             : body.includes('ACCEPTANCE_FIXTURE_LIMIT') ? 'CHANGED_BUT_WRONG_' + index : 'DELIVERY_WITHOUT_REQUIRED_TEXT';
           if ((body.includes('ACCEPTANCE_FIXTURE_REVOKED')||body.includes('ACCEPTANCE_FIXTURE_CANCELED')) && !isRepair) {
