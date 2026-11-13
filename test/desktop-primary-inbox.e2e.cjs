@@ -150,6 +150,13 @@ function workerFixture(res, input, row) {
     assert.notEqual(input.stream, true, 'Worker scenario uses JSON tool chat');
     if (/^owned-worker-[ab]$/.test(input.model)) {
       const role = input.model.endsWith('a') ? 'A' : 'B';
+      // Trusted loopback fixture, standing in for the executor's workspace side
+      // effect; production text API workers do not have file-writing tools.
+      if (role==='A' && !JSON.stringify(input.messages).includes('FOLLOWUP_A_EXACT')) {
+        const active = taskDisk().find(t=>t.botId==='inbox_worker_a'&&t.status==='running'&&t.cwd.includes('/task-instances/'));
+        assert(active?.cwd.startsWith(profile+path.sep),'test writes only to this run’s owned workspace');
+        fs.writeFileSync(path.join(active.cwd,'same-run.txt'),'verified worker A fixture bytes',{flag:'wx'});
+      }
       row.worker = role; row.workerOrdinal = ++workerCounts[role]; save();
       assert(JSON.stringify(input.messages).includes(workerInstruction(role)), 'Worker receives its own instruction');
       assert(!JSON.stringify(input.messages).includes(workerInstruction(role === 'A' ? 'B' : 'A')), 'Worker does not receive sibling input');
@@ -263,6 +270,9 @@ async function workersJourney() {
   const reference = { botId:'inbox_primary', taskId:a.id, messageId:firstResult.id };
   const receipt = await page.evaluate(ref => window.grokbot.chatTaskDelivery({ ...ref, action:'inspect' }), reference);
   assert.equal(receipt.ok, true); assert.equal(receipt.runId, a.id); assert(receipt.file?.endsWith('.md'));
+  assert.equal(receipt.workspaceChanges.status,'changed');
+  assert.deepEqual(receipt.workspaceChanges.changes,[{kind:'added',name:'same-run.txt',
+    hashes:[crypto.createHash('sha256').update('verified worker A fixture bytes').digest('hex')]}]);
   const mismatched = await page.evaluate(ref => window.grokbot.chatTaskDelivery({ ...ref, messageId:'unrelated', action:'inspect' }), reference);
   assert.equal(mismatched.ok, false);
   const card = page.locator('.msg.bot').filter({ hasText:'WORKER_A_OWNED_RESULT' }).locator('[data-task-delivery]');

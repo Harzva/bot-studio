@@ -5543,7 +5543,7 @@ function captureTaskChanges(task, { botWorkDir=false }={}) {
   const capture = () => {
     const expected = botWorkDir ? store.workDir(task.botId) : taskInstanceDirectory({ rootDir:store.dir, task });
     if (task.cwd !== expected) throw new Error('not a task workspace');
-    store._assertInside(task.cwd);
+    if (botWorkDir) store._assertInside(task.cwd);
     return module.captureTaskWorkspace({ cwd:task.cwd, identity,
       budgets:{ maxFiles:100, maxTotalBytes:8*1024*1024, maxDepth:8, maxNodes:400, maxRecordBytes:65536 } });
   };
