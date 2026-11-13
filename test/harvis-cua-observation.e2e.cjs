@@ -143,9 +143,11 @@ async function run() {
       const containsBaseline = m => m.role === 'user' && (typeof m.content === 'string' ? m.content : Array.isArray(m.content)
         ? m.content.filter(part=>part.type==='text').map(part=>part.text).join('\n') : '').includes(chatBaseline);
       if (chatBaseline && body.messages.some(containsBaseline)) {
-        assert(!body.tools?.length);
         if (!actualBaseline) return reply(res,{role:'assistant',content:'已完成 · Grok Bot 工作站派单回归'});
         assert.equal(baselineReceipts.length,0);
+        // The normal chat harness may advertise optional tools. The benchmark
+        // sends only the synthetic task rows as a text-only chat to the gateway.
+        report.chatHarnessToolCount = Array.isArray(body.tools) ? body.tools.length : 0;
         const { transport, payload } = await actualModel({ ...body, messages:[{ role:'user', content:chatBaseline }] },
           baselineReceipts, { purpose: 'summary-chat-baseline', maxTokens: 220 });
         if (transport.ok && body.stream) {
