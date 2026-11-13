@@ -152,8 +152,10 @@ test('host never sends a node approval after a standing grant changes or is revo
   assert(grant?.id);
   assert.equal(grant.reviewerIdentity, undefined);
   assert.equal(grant.needsReauthorization, false);
+  bindings.revision++; // Completing ordinary chat advances receipt, not identity.
+  assert.equal((await handlers.get('tool:observation-mode')(null, { botId: worker.id })).grant.needsReauthorization, false);
 
-  api.providerId = 'two'; api.model = bindings.model = 'configured-b'; bindings.revision++;
+  api.providerId = 'two'; api.model = bindings.model = 'configured-b'; bindings.revision++; reviewer.settingsRevision = 1;
   assert.equal((await handlers.get('tool:observation-mode')(null, { botId: worker.id })).grant.needsReauthorization, true);
   assert.equal((await context.reviewStanding(id)).code, 'HARVIS_REVIEW_NOT_AVAILABLE');
   assert.equal(requests.length, 0);

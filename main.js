@@ -1168,8 +1168,10 @@ function currentHarvisReviewer() {
   if (binding.model && binding.model !== api.model) return null;
   // No chat history, tool loop or executor lease; this explicitly named,
   // bounded review capability uses the saved primary Bot API identity.
+  // binding.revision also advances when an ordinary chat succeeds. Pin the
+  // configuration generation and settings, rather than the chat receipt.
   const identity = crypto.createHash('sha256').update(JSON.stringify([bot.id, bot.createdAt ?? null,
-    binding.executorId, binding.revision, binding.generation, api.providerId, api.baseUrl, api.model, api.apiKey])).digest('hex');
+    bot.settingsRevision ?? 0, binding.executorId, binding.generation, api.providerId, api.baseUrl, api.model, api.apiKey])).digest('hex');
   return { id: bot.id, identity, api };
 }
 
