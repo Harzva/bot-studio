@@ -294,6 +294,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   // 派单：把重活交给执行层（本机智能体），只带摘要 + 记忆 + 指令
   dispatchTask: (req) => ipcRenderer.invoke('task:dispatch', req),
   listTasks: (botId) => ipcRenderer.invoke('task:list', botId),
+  botWorkbenchSummary: (botId) => ipcRenderer.invoke('bot-workbench:summary', { botId }),
   botExchange: (request) => ipcRenderer.invoke('bot:exchange', request),
   listBotShortcuts: input => ipcRenderer.invoke('bot-shortcuts:list', input),
   addBotShortcutFiles: input => ipcRenderer.invoke('bot-shortcuts:add-files', input),

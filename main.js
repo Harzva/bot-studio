@@ -7031,6 +7031,16 @@ function registerIpc() {
     catch (error) { return { ok: false, code: error.code || 'SUMMARY_FAILED', message: error.message, ...(error.acceptance ? { acceptance: error.acceptance } : {}) }; }
   });
 
+  handle('bot-workbench:summary', (_e, request) => {
+    try {
+      const id = request?.botId;
+      const matches = validBotId(id) ? currentState.bots.filter(row => row?.id === id) : [];
+      if (matches.length !== 1 || currentState.botMode === 'space') return { ok: false, code: 'WORKBENCH_BOT_UNAVAILABLE' };
+      const result = require('./src/bot-workbench-workflow').summarizeBotTaskBoard(matches[0], board);
+      return { ok: true, result, usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0 } };
+    } catch (error) { return { ok: false, code: error.code || 'WORKBENCH_SUMMARY_FAILED' }; }
+  });
+
   handle('task:list', (_e, botId) => ({
     ok: true,
     tasks: workbenchTasks(botId ? String(botId) : ''),
