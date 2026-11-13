@@ -55,10 +55,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
 // Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-cordis-active-acceptance-candidate",
-  "uiSourceCommit": "97f6ba85d2415e6d509152c3147f3c020694d8e1",
-  "kernelSourceCommit": "97f6ba85d2415e6d509152c3147f3c020694d8e1",
-  "installedSourceSha256": "f81ee5f8fbc889e8ff1eb30b02c3a55637017ca40fe08ee5a0c20140f6838c97"
+  "id": "openbot-1.0.33-project-session-authorship-candidate",
+  "uiSourceCommit": "01988354ec12a739eae2a6a9668913f841b7fc54",
+  "kernelSourceCommit": "01988354ec12a739eae2a6a9668913f841b7fc54",
+  "installedSourceSha256": "fb7599ee82bb514873e10469ae789d8a0afabf935f39d7b2b94f5ad4613126c7"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
