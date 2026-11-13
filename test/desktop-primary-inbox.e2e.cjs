@@ -427,6 +427,30 @@ async function activeAcceptanceJourney() {
   assert.equal(report.modelRequests.length,onDiskBefore);
   assert.equal((await settings()).mode,'repair');
   pass('Graceful reopening persists the Bot mode and does not replay attempts');
+
+  // Reconstruct the exact durable cut after TaskBoard saves terminal state
+  // but before the final acceptance/delivery callback. This is an isolated
+  // recovery fixture, not a claim of a physical crash or a replayed task.
+  await close();
+  const taskOwner=require('../src/profile-owner-integrity').createProfileOwnerStore({home:profile,owner:'taskboard'});
+  const snapshot=taskOwner.read();
+  const profileStore=new (require('../src/store').Store)(profile);
+  const bots=profileStore.load();
+  const target=snapshot.tasks.find(row=>row.id===first.id);
+  assert.equal(target.status,'done');
+  const oldMessage=target.deliveryEvidence.messageId;
+  delete target.deliveryEvidence;delete target.activeAcceptanceResult;
+  delete target.activeAcceptanceFollowup;delete target.completionStatus;delete target.terminalEvidence;
+  target.activeAcceptance.authority='unverified-restart-fixture';
+  for(const bot of bots.bots)bot.messages=(bot.messages||[]).filter(row=>row.id!==oldMessage);
+  assert.equal(profileStore.save(bots).ok,true);
+  taskOwner.write(snapshot);
+  await launch();
+  const recovered=await result(target.id);
+  assert.equal(recovered.activeAcceptanceResult.status,'unverifiable');
+  assert(diskBot().messages.find(row=>row.id===oldMessage).text.includes('无法验收'));
+  assert.equal(report.modelRequests.length,onDiskBefore);
+  pass('Terminal-before-verdict restart with missing proof records unverified and never dispatches');
 }
 
 async function stopRecoveryJourney() {
