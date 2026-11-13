@@ -9,6 +9,15 @@
 !src/**
 !node/
 !node/**
+!desktop-runtime/
+!desktop-runtime/**
+!renderer/
+!renderer/openbot-personality.js
+!renderer/openbot-agent-avatars.js
+!renderer/openbot-characters.js
+!renderer/openbot-produce-characters.js
+!renderer/openbot-cat-characters.js
+!renderer/openbot-ai-characters.js
 !deploy/
 !deploy/node/
 !deploy/node/Dockerfile

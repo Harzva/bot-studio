@@ -17,6 +17,7 @@ RUN npm ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund \
 COPY src ./src
 COPY node ./node
 COPY desktop-runtime ./desktop-runtime
+COPY renderer/openbot-personality.js renderer/openbot-agent-avatars.js renderer/openbot-characters.js renderer/openbot-produce-characters.js renderer/openbot-cat-characters.js renderer/openbot-ai-characters.js ./renderer/
 COPY LICENSE THIRD_PARTY_LICENSES.txt ./
 COPY deploy/node/entrypoint.sh /usr/local/bin/openbot-node
 RUN groupadd --gid 10001 openbot \
