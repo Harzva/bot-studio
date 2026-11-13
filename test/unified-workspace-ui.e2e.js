@@ -841,7 +841,7 @@ async function closeAndWaitForArchive() {
     await selectedProjectCard.waitFor({ state: 'visible' });
     assert.equal(await selectedProjectCard.getByRole('button', { name: 'New task', exact: true }).count(), 0,
       'the open project detail should keep the contextual Create task action without a duplicate sidebar action');
-    const projectTaskSection = page.locator('.ouw-page:not([hidden]) .ouw-detail-section').filter({ hasText: 'Tasks and threads' });
+    const projectTaskSection = page.locator('.ouw-page:not([hidden]) [data-ouw-project-section="tasks"]');
     assert.equal(await projectTaskSection.getByRole('button', { name: 'Create task', exact: true }).count(), 1,
       'the open project detail should retain one contextual Create task action');
     await shot('project-detail');

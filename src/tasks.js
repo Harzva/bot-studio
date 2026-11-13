@@ -249,6 +249,16 @@ function newTask(input) {
     }
     task.personalMemoryRevision = i.personalMemoryRevision;
   }
+  if (i.activeAcceptance !== undefined) {
+    if (!i.activeAcceptance || Object.getPrototypeOf(i.activeAcceptance) !== Object.prototype)
+      throw Object.assign(new Error('任务验收标准无效'), { code:'ACCEPTANCE_CONTRACT_INVALID' });
+    task.activeAcceptance = structuredClone(i.activeAcceptance);
+  }
+  if (i.workflowTrialOf !== undefined) {
+    if (!validId(i.workflowTrialOf) || i.workflowTrialOf === task.id || task.executorKind !== 'api' || task.apiExecution.version !== 1)
+      throw Object.assign(new Error('流程试跑来源无效'), { code: 'WORKFLOW_TRIAL_INVALID_SOURCE' });
+    task.workflowTrialOf = i.workflowTrialOf;
+  }
   if (i.conversationId !== undefined) {
     if (typeof i.conversationId !== 'string' || !i.conversationId.trim() || i.conversationId.length > 300) {
       throw Object.assign(new Error('任务会话归属无效'), { code: 'INVALID_TASK_CONVERSATION' });
@@ -315,6 +325,13 @@ function publicTask(t) {
       try { task.cuaEvidence = require('./node-cua-task').normalizeCuaEvidence(t.cuaEvidence, t.cuaAction); } catch (_) {}
     }
     if (t.cuaOrigin) { task.conversationId = t.conversationId; task.summaryEligible = false; }
+  }
+  if (['passed','unmet','unverifiable'].includes(t.activeAcceptanceResult?.status)) {
+    const followup = t.activeAcceptanceFollowup;
+    task.activeAcceptance = { status:t.activeAcceptanceResult.status,
+      ...(followup?.status === 'accepted' && validId(followup.runId) ? { repair:{ status:'accepted', runId:followup.runId } } :
+        followup && ['unknown','stopped'].includes(followup.status) ? { repair:{ status:followup.status,
+          code:/^[A-Z_]+$/.test(followup.code) ? followup.code : 'ACCEPTANCE_REPAIR_FAILED' } } : {}) };
   }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
   if (Object.hasOwn(t, 'executionBudget')) {

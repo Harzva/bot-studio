@@ -12,8 +12,8 @@ const http = require('node:http');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
-const { waitForProfileArchive } = require('../src/unified-workspace-profile');
-const { gracefulClose, sleep } = require('./org-chart-fixtures');
+const { prepareUnifiedProfile, waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { gracefulClose, sleep, until } = require('./org-chart-fixtures');
 const { more } = require('./ui-helpers');
 
 const root = path.resolve(__dirname, '..');
@@ -35,6 +35,7 @@ if (selectedApp) {
 
 const nonce = crypto.randomBytes(8).toString('hex');
 const focusedGroups = process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1';
+const associationsCloseout = process.env.OPENBOT_BOT_ASSOCIATIONS_ONLY === '1';
 let groupProvider, groupProviderUrl;
 const groupRequests = [];
 async function startGroupProvider() {
@@ -138,6 +139,9 @@ for (const key of Object.keys(env)) {
 }
 Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
   TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]' });
+if (associationsCloseout) Object.assign(env, {
+  HOME: xdgData, USERPROFILE: xdgData, OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]'
+});
 
 let app = null;
 let page = null;
@@ -194,6 +198,14 @@ async function seedCreatorRepositoryFixture() {
     threadIds[botIds[0]] = alphaThread.id;
     service.relate({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-project-owner-alpha'),
       subjectRef: alphaRef, predicate: 'bot_owns_project', objectRef: { type: 'Project', id: humanProject.id } });
+    let bravoProject, bravoRelation, projectSessions, projectRootLink;
+    if (associationsCloseout) {
+      bravoProject = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-project-bravo'),
+        action: 'createProject', name: '验收工程乙' }).entity;
+      const bravoRef = service.botReference('personal', botIds[1]);
+      bravoRelation = service.relate({ spaceId: 'personal', scopeRevision: 1, operationId: operationId('fixture-project-participant-bravo'),
+        subjectRef: bravoRef, predicate: 'bot_participates_project', objectRef: { type: 'Project', id: bravoProject.id } });
+    }
     for (const botId of botIds) {
       const botRef = service.botReference('personal', botId);
       const rootDir = path.join(rootsHome, botId);
@@ -207,7 +219,20 @@ async function seedCreatorRepositoryFixture() {
       service.ensure('personal', { type: 'FileRef', id: fileId, rootId: root.id, relativePath: '同名资料.txt', fileRevision: 'fixture-unverified' });
       fileIds[botId] = fileId;
     }
+    if (associationsCloseout) {
+      const scope = { spaceId: 'personal', scopeRevision: 1 };
+      projectRootLink = service.relate({ ...scope, operationId: operationId('fixture-project-root-alpha'),
+        subjectRef: { type: 'Project', id: humanProject.id }, predicate: 'project_binds_root',
+        objectRef: { type: 'RootBinding', id: rootIds[botIds[0]] } });
+      const task = { type: 'WorkTask', id: 'sidebar-ui-recorded-human-a' };
+      projectSessions = [alphaThread];
+      projectSessions.push(service.command({ ...scope, action: 'createThread', operationId: operationId('fixture-project-session-two'),
+        botRef: alphaRef, taskId: task.id, title: '同名验收会话' }).entity);
+      service.relate({ ...scope, operationId: operationId('fixture-task-thread-one'),
+        subjectRef: task, predicate: 'task_uses_thread', objectRef: { type: 'Thread', id: alphaThread.id } });
+    }
     botPaneFixture = { threadIds, fileIds, rootIds, sameTitle: '同名验收会话', samePath: '同名资料.txt' };
+    if (associationsCloseout) Object.assign(botPaneFixture, { alphaRef, bravoRelation, bravoProject, projectSessions, projectRootLink });
     report.botPaneFixture = { kind: 'production-unified-workspace-service-repository-fixture', ...botPaneFixture,
       rootsAreSeparate: rootIds[botIds[0]] !== rootIds[botIds[1]], fileIdsAreSeparate: fileIds[botIds[0]] !== fileIds[botIds[1]],
       notes: 'Two private fixture directories contain same-name files. Alpha has one extra same-title thread; Bravo keeps its own app-generated daily thread. No model, provider, or external service is used.' };
@@ -229,9 +254,11 @@ async function seedCreatorRepositoryFixture() {
 }
 
 async function launchApp() {
-  app = await _electron.launch({ executablePath: selectedExecutable || require('electron'), args: selectedExecutable ? [] : [root], cwd: root, env, timeout: 45000 });
+  const args = selectedExecutable ? [] : [root];
+  if (associationsCloseout) args.push('--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver');
+  app = await _electron.launch({ executablePath: selectedExecutable || require('electron'), args, cwd: root, env, timeout: 45000 });
   exitPromise = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
-  page = await app.firstWindow();
+  page = associationsCloseout ? await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'isolated chat renderer', 30000) : await app.firstWindow();
   page.setDefaultTimeout(12000);
   // Let Electron's nativeTheme/themeSource drive matchMedia. A Playwright
   // default light override masks native dark-mode changes on this surface.
@@ -660,11 +687,187 @@ async function closeApp() {
   writeReport();
 }
 
+async function verifyBotAssociationsCloseout() {
+  const panel = page.locator('#bot-associations-panel');
+  const [alpha, bravo] = botIds;
+  const { alphaRef, bravoRelation, bravoProject, fileIds } = botPaneFixture;
+  const bot = id => page.locator('#bot-list .bot-item[data-id="' + id + '"] .bot-select');
+  const project = id => panel.locator('[data-bot-related-project="' + id + '"]');
+  const file = id => panel.locator('[data-bot-related-file="' + fileIds[id] + '"]');
+  const tab = mode => page.locator('#bot-pane-tab-' + mode);
+  const editor = page.locator('#chat-input');
+  const focusedShell = async () => {
+    await waitView('bots');
+    assert(await page.locator('#bot-list').isVisible());
+    assert.equal(await page.locator('#btn-workspace-perspective').isVisible(), false);
+  };
+
+  await focusedShell();
+  await editor.fill('只属于甲 Bot 的验收草稿');
+  await tab('files').click();
+  await waitBotPane('files', alpha);
+  await tab('files').press('ArrowRight');
+  await waitBotPane('projects', alpha);
+  assert(await tab('projects').evaluate(el => el === document.activeElement && el.getAttribute('aria-selected') === 'true'));
+  assert.equal(await panel.getAttribute('aria-labelledby'), 'bot-pane-tab-projects');
+  assert.equal(await editor.inputValue(), '只属于甲 Bot 的验收草稿');
+  assert.equal(await project(humanProject.id).count(), 1);
+  assert.equal(await project(bravoProject.id).count(), 0);
+  assert.equal(await panel.locator('[data-bot-related-thread]').count(), 0);
+  assert.equal(await panel.locator('[data-bot-related-file]').count(), 0);
+  await page.screenshot({path: path.join(evidence, 'alpha-projects.png')});
+  await project(humanProject.id).click();
+  const projectPage = page.locator('[data-ouw-page-ref="Project:' + humanProject.id + '"]');
+  await projectPage.waitFor({state:'visible'});
+  const projectFiles = projectPage.locator('[data-ouw-project-section="files"]');
+  const projectSessions = projectPage.locator('[data-ouw-project-section="sessions"]');
+  const projectRoot = id => projectFiles.locator('[data-ouw-project-root="' + id + '"]');
+  const [threadA, threadB] = botPaneFixture.projectSessions;
+  await projectRoot(botPaneFixture.rootIds[alpha]).waitFor();
+  assert.equal(await projectRoot(botPaneFixture.rootIds[bravo]).count(), 0);
+  assert.equal(await projectSessions.locator('[data-ouw-project-thread]').count(), 2);
+  assert.equal(await projectPage.locator('[data-ouw-relation-predicate="project_binds_root"]').count(), 0);
+  await page.screenshot({path: path.join(evidence, 'project-sessions-and-files.png')});
+  for (const thread of [threadA, threadB, threadA]) {
+    await projectSessions.locator('[data-ouw-project-thread="' + thread.id + '"]').click();
+    await page.locator('[data-ouw-page-ref="Thread:' + thread.id + '"]').waitFor({state:'visible'});
+    await project(humanProject.id).click();
+    await projectPage.waitFor({state:'visible'});
+  }
+  await projectRoot(botPaneFixture.rootIds[alpha]).click();
+  await page.locator('[data-ouw-page-ref="RootBinding:' + botPaneFixture.rootIds[alpha] + '"]').waitFor({state:'visible'});
+  await project(humanProject.id).click();
+  await projectPage.waitFor({state:'visible'});
+  await projectFiles.getByRole('button', { name: /^解除目录关联：/ }).click();
+  await projectFiles.getByText('此工程尚未绑定文件夹。', { exact: true }).waitFor();
+  assert.equal(await projectRoot(botPaneFixture.rootIds[alpha]).count(), 0);
+  assert.equal(await projectSessions.locator('[data-ouw-project-thread]').count(), 2);
+  record('Project sessions open A → B → A by exact thread IDs and the single scoped folder link disappears on unlink');
+  await focusedShell();
+  await bot(bravo).click();
+  await waitBotPane('projects', bravo);
+  assert.equal(await project(humanProject.id).count(), 0);
+  assert.equal(await project(bravoProject.id).count(), 1);
+  assert.equal(await editor.inputValue(), '');
+  assert.equal(await projectPage.isVisible(), false);
+  record('Current Bot project tab opens its exact project, returns to the new Bot, and preserves the left Bot view and private drafts');
+
+  await page.locator('#bot-pane-close').click();
+  await page.locator('#btn-more').click();
+  await page.locator('#menu-bot-projects').click();
+  await waitBotPane('projects', bravo);
+  assert.equal(await project(bravoProject.id).count(), 1);
+  await page.locator('#project-collaboration-entry').click();
+  await page.waitForFunction(() => document.body.classList.contains('opc-native-engineering-open'));
+  await bot(alpha).click();
+  await waitBotPane('projects', alpha);
+  assert.equal(await page.locator('#project-collaboration-engineering').isVisible(), false);
+  assert.equal(await editor.inputValue(), '只属于甲 Bot 的验收草稿');
+  await bot(bravo).click();
+  await waitBotPane('projects', bravo);
+  record('Projects stays reachable after closing the rail; a Bot switch also closes the standalone Engineering screen');
+
+  // Hold one authentic Alpha detail reply while Bravo's newer read completes.
+  // The response payload and scope validation are unchanged.
+  await app.evaluate(({ipcMain}, expectedId) => {
+    const channel = 'unified-workspace:detail';
+    const original = ipcMain._invokeHandlers.get(channel);
+    if (typeof original !== 'function') throw Error('Missing production detail handler');
+    globalThis.__associationDelay = { original, channel, expectedId, held: false, release: null, returned: false };
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (...args) => {
+      const fixture = globalThis.__associationDelay;
+      const response = await original(...args);
+      const ref = args[1]?.ref;
+      if (!fixture.held && ref?.type === 'BotInstanceRef' && ref.id === expectedId) {
+        if (!response?.ok || response.entity?.id !== expectedId) throw Error('Expected authentic Alpha detail');
+        fixture.held = true;
+        await new Promise(resolve => { fixture.release = resolve; });
+        fixture.returned = true;
+      }
+      return response;
+    });
+  }, alphaRef.id);
+  try {
+    await bot(alpha).click();
+    for (let index = 0; index < 100 && !await app.evaluate(() => !!globalThis.__associationDelay.release); index++) await sleep(25);
+    assert.equal(await app.evaluate(() => !!globalThis.__associationDelay.release), true);
+    assert.equal(await panel.getAttribute('data-state'), 'loading');
+    assert.equal(await project(bravoProject.id).count(), 0, 'Previous Bot is cleared while loading');
+    await bot(bravo).click();
+    await waitBotPane('projects', bravo);
+    assert.equal(await project(bravoProject.id).count(), 1);
+    await tab('files').click();
+    await waitBotPane('files', bravo);
+    await app.evaluate(() => globalThis.__associationDelay.release());
+    await sleep(100);
+    assert.equal(await app.evaluate(() => globalThis.__associationDelay.returned), true);
+    assert.equal(await panel.getAttribute('data-bot-id'), bravo);
+    assert.equal(await file(alpha).count(), 0);
+    assert.equal(await file(bravo).textContent(), botPaneFixture.samePath);
+    await tab('projects').click();
+    await waitBotPane('projects', bravo);
+    assert.equal(await project(bravoProject.id).count(), 1);
+    assert.equal(await project(humanProject.id).count(), 0);
+    await focusedShell();
+    record('Delayed genuine Alpha reply cannot overwrite Bravo projects or its distinct same-name FileRef');
+  } finally {
+    await app.evaluate(({ipcMain}) => {
+      const fixture = globalThis.__associationDelay;
+      fixture.release?.();
+      ipcMain.removeHandler(fixture.channel);
+      ipcMain.handle(fixture.channel, fixture.original);
+      delete globalThis.__associationDelay;
+    });
+  }
+  await bot(alpha).click();
+  await tab('files').click();
+  await waitBotPane('files', alpha);
+  assert.equal(await file(alpha).textContent(), botPaneFixture.samePath);
+  assert.equal(await file(bravo).count(), 0);
+  assert.equal(await editor.inputValue(), '只属于甲 Bot 的验收草稿');
+  await bot(bravo).click();
+  await tab('projects').click();
+  await waitBotPane('projects', bravo);
+  const scope = await scopedState();
+  const ended = await invoke('unifiedWorkspaceCommand', { spaceId:'personal', scopeRevision:scope.scopeRevision,
+    operationId:operationId('closeout-unlink-bravo'), action:'endRelation', relationId:bravoRelation.id });
+  assert.equal(ended?.ok, true, JSON.stringify(ended));
+  await page.waitForFunction(() => document.querySelector('#bot-associations-panel')?.textContent.includes('此 Bot 暂无关联工程。'));
+  assert.equal(await panel.locator('[data-bot-related-project]').count(), 0);
+  assert.equal(await panel.getAttribute('tabindex'), '0', 'Keyboard users can enter a panel with no actionable rows');
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 880));
+  await setTheme('dark');
+  await waitBotPane('projects', bravo);
+  await page.screenshot({path:path.join(evidence, 'bravo-empty-projects-dark-980.png')});
+  await tab('files').click();
+  await waitBotPane('files', bravo);
+  assert.equal(await file(bravo).count(), 1);
+  assert.equal(await file(alpha).count(), 0);
+  await focusedShell();
+  await page.screenshot({path:path.join(evidence, 'bravo-files-dark-980.png')});
+  record('Ending the only project link shows a focusable empty state; files stay independently bound in the narrow dark window');
+}
+
 (async () => {
   try {
     if (focusedGroups) await startGroupProvider();
     await seedCreatorRepositoryFixture();
+    if (associationsCloseout) {
+      report.profilePreparation = await prepareUnifiedProfile({ home:profile, archiveRoot:recovery, upgradeOwnerStores:true, isBoundaryHeld:() => !app });
+      writeReport();
+    }
     await launchApp();
+    if (associationsCloseout) {
+      await verifyBotAssociationsCloseout();
+      assert.deepEqual(report.pageErrors, []);
+      await closeApp();
+      assert.equal(fingerprint(root).sourceSha256, report.sourceFingerprint.start);
+      report.focusedRunOnly = 'fixed Bot view, related projects and files, stale replies and no-project state';
+      report.ok = true;
+      report.status = 'passed';
+      return;
+    }
     const initial = await currentPrefs();
     assert.deepEqual(initial.sidebarViews, VIEW_ORDER);
     assert.equal(initial.sidebarSwitchStyle, 'tabs');
@@ -731,8 +934,8 @@ async function closeApp() {
     await sessionRow.waitFor({ state:'visible' });
     assert.equal((await sessionRow.textContent()).trim(), botPaneFixture.sameTitle);
     assert.equal(await page.locator('#bot-associations-panel [data-bot-related-file]').count(), 0, 'Sessions mode should not include file rows');
-    assert((await page.locator('#bot-associations-panel [data-bot-related-section="projects"]').textContent()).includes(humanProject.name),
-      'Sessions mode may retain the current Bot project context');
+    assert.equal(await page.locator('#bot-associations-panel [data-bot-related-section="projects"]').count(), 0,
+      'Sessions mode is separate from the Projects tab');
     assert.equal(await page.locator('#btn-bot-sessions').isVisible(), false, 'the header shortcuts yield while the pane tabs are visible');
     const sessionPaneShot = await captureBotPane('bot-pane-sessions-alpha-zh-light-1280', 1280);
     assert.equal(sessionPaneShot.panelMode, 'sessions');

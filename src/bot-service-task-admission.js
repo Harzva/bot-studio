@@ -59,7 +59,9 @@ async function admitWithinDomain({ host, board, ownerStore, caller, requestId, i
       taskDigest: contract.digest({ id: task.id, prompt: task.prompt, cwd: task.cwd,
         attach: task.attach, hostId: task.hostId, transport: task.transport, model: task.model,
         apiExecution: task.apiExecution || null, aguiExecution: task.aguiExecution || null,
-        personalMemoryRevision: task.personalMemoryRevision ?? null }), intent };
+        personalMemoryRevision: task.personalMemoryRevision ?? null,
+        ...(task.workflowTrialOf ? { workflowTrialOf:task.workflowTrialOf } : {}),
+        ...(task.activeAcceptance ? { activeAcceptance:task.activeAcceptance } : {}) }), intent };
   };
   // A trusted host may select another atomic transaction on the same original
   // board (continuation/cohort). It receives only the facade-validated admission

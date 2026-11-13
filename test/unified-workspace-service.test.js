@@ -460,6 +460,7 @@ test('service fixture: moving a task updates its project relation while its prio
   assert.deepEqual(f.service.read('personal', 'Run', run.id).taskRef, ref(task));
   assert.deepEqual(f.service.read('personal', 'Run', run.id).projectRef, ref(a));
   assert.deepEqual((await f.detail(a)).runs.map(item => item.id), [run.id]);
+  assert(!(await f.detail(a)).threads.some(item => item.id === thread.id), 'past Run provenance does not expose a moved task as an active session');
   assert.equal((await f.detail(b)).runs.length, 0, 'moving the task does not fabricate execution in the destination project');
   assert((await f.detail(b)).threads.some(item => item.id === thread.id), 'current task conversations remain reachable');
   const next = await f.execute(thread, 'run-after-project-move'); completed(next);

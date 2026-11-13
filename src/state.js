@@ -81,11 +81,12 @@ function mergeTaskResults(incoming, current) {
       });
     }
 
-    const oldBrowserFiles = new Map((old.files || []).filter(f => f.browserDeliveryId).map(f => [f.id, f]));
-    const files = (Array.isArray(bot.files) ? bot.files : []).map(f => oldBrowserFiles.get(f.id) || f);
+    const hostFile = f => f && typeof f.id === 'string' && (f.browserDeliveryId ||
+      f.id.startsWith('f_task_') || typeof f.taskId === 'string' && f.id === 'f_' + f.taskId);
+    const savedFiles = new Map((old.files || []).filter(hostFile).map(f => [f.id, f]));
+    const files = (Array.isArray(bot.files) ? bot.files : []).map(f => savedFiles.get(f.id) || f);
     const fileIds = new Set(files.map((f) => f.id));
-    (old.files || []).filter((f) => typeof f.id === 'string' && (f.id.startsWith('f_task_') || f.browserDeliveryId))
-      .forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
+    for (const f of savedFiles.values()) if (!fileIds.has(f.id)) files.push(f);
     const memory = mergePersonalMemory(bot.memory, old.memory, bot.id);
     const { primaryInbox, ...editable } = bot;
     return { ...editable, ...identity, ...(old.primaryInbox !== undefined ? { primaryInbox: old.primaryInbox } : {}),

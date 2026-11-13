@@ -1037,6 +1037,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
+            <button type="button" role="tab" id="bot-pane-tab-projects" data-bot-pane-tab="projects" aria-selected="false" tabindex="-1" data-i18n-zh="工程" data-i18n-en="Projects">工程</button>
             <button type="button" role="tab" id="bot-pane-tab-dsh" data-bot-pane-tab="dsh" aria-controls="bot-dsh-capabilities-panel" aria-selected="false" tabindex="-1" data-i18n-zh="DSH 插件" data-i18n-en="DSH plugins">DSH 插件</button>
             <button type="button" role="tab" id="bot-pane-tab-workbench" data-bot-pane-tab="workbench" aria-controls="bot-workbench-panel" aria-selected="false" tabindex="-1" data-i18n-zh="工作台" data-i18n-en="Workbench">工作台</button>
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
@@ -1654,6 +1655,16 @@ node integrations/channels/weixin.mjs login</code></pre>
     <details class="dialog-disclosure" id="task-options"><summary><span data-i18n-zh="任务名称与附件" data-i18n-en="Task name and attachments">任务名称与附件</span> <span class="disclosure-meta" id="task-options-summary" data-i18n-zh="可选" data-i18n-en="Optional">可选</span></summary><div class="disclosure-body">
       <div class="cfg-row"><label class="f" for="task-title" data-i18n-zh="任务名称" data-i18n-en="Task name">任务名称</label><input class="t" id="task-title" placeholder="留空时从任务描述生成" maxlength="60" data-i18n-placeholder-zh="留空时从任务描述生成" data-i18n-placeholder-en="Leave blank to generate from the description"></div>
       <div class="cfg-row"><label class="f" data-i18n-zh="附带文件" data-i18n-en="Attached files">附带文件</label><div class="task-files" id="task-files"></div></div>
+    </div></details>
+    <details class="dialog-disclosure" id="task-acceptance"><summary data-i18n-zh="主动验收" data-i18n-en="Active acceptance">主动验收</summary><div class="disclosure-body">
+      <div class="cfg-row"><label class="f" for="task-acceptance-mode" data-i18n-zh="验收模式" data-i18n-en="Review mode">验收模式</label><select class="t" id="task-acceptance-mode">
+        <option value="" data-i18n-zh="沿用此 Bot 设置" data-i18n-en="Use Bot setting">沿用此 Bot 设置</option>
+        <option value="off" data-i18n-zh="关闭" data-i18n-en="Off">关闭</option>
+        <option value="feedback" data-i18n-zh="验收并给意见" data-i18n-en="Review and give feedback">验收并给意见</option>
+        <option value="repair" data-i18n-zh="验收并自动返工" data-i18n-en="Review and repair">验收并自动返工</option>
+      </select></div>
+      <div class="cfg-row"><label class="f" for="task-acceptance-contains" data-i18n-zh="交付结果必须包含的文字" data-i18n-en="Text required in the result">交付结果必须包含的文字</label><input class="t" id="task-acceptance-contains" maxlength="200" aria-describedby="task-acceptance-help"></div>
+      <p class="cfg-note" id="task-acceptance-help" data-i18n-zh="用于本机文字任务。没有标准时会显示无法验证。" data-i18n-en="For local text tasks. Without a check, acceptance is unverified.">用于本机文字任务。没有标准时会显示无法验证。</p>
     </div></details>
     <div class="cfg-note" id="task-note" role="status" aria-live="polite" data-i18n-zh="跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。" data-i18n-en="Runs in this Bot&#x27;s own working directory. Results return to chat and conclusions go into memory.">跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。</div>
     <div class="modal-actions">
@@ -4165,7 +4176,7 @@ function renderSidebar(){
       + '<div class="meta" data-drag-handle="sort"><div class="bname">'+botNameMarkup(b)+(!pinned && b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(!pinned && tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
-      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
+      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files','projects'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='projects'?tr('工程','Projects'):mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
       + '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="companion-pin">'+(isBotPinnedToCompanion(b.id)?tr('收起桌面宠物','Unpin desktop pet'):tr('Pin 宠物到桌面','Pin pet to desktop'))+'</button>'
       + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):pinned===true?tr('移到组内置顶','Move to group pins'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
@@ -4366,6 +4377,7 @@ function selectVisibleBot(id){
   var chatInput = $('#chat-input');
   if (chatInput && document.activeElement === chatInput) chatInput.blur();
   leaveSidebarChat();
+  if (projectCollaborationOpen) setProjectCollaborationOpen(false);
   // Selecting a Bot is navigation. A perspective-only switch keeps the detail
   // open; an explicit native Bot selection returns to its original workspace.
   // Internal legacy hops already hide the page and retain their return link.
@@ -4612,7 +4624,7 @@ function renderHeader(){
     + '<div class="header-more" id="header-more">'
     + ("<button class=\"btn\" id=\"btn-more\" aria-label=\"" + tr("更多操作", "More actions") + "\" title=\"" + tr("更多操作", "More actions") + "\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"more-menu\">" + tr("更多", "More") + "</button>")
     + ("<div class=\"more-menu hidden\" id=\"more-menu\" role=\"menu\" aria-label=\"" + tr("更多操作", "More actions") + "\">")
-    + (!perspectiveExperiment&&state.view==='chat'?['sessions','files'].map(function(mode){return '<button type="button" class="more-item" id="menu-bot-'+mode+'" role="menuitem">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join(''):'')
+    + (!perspectiveExperiment&&state.view==='chat'?['sessions','files','projects'].map(function(mode){return '<button type="button" class="more-item" id="menu-bot-'+mode+'" role="menuitem">'+(mode==='projects'?tr('工程','Projects'):mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join(''):'')
     + (state.botMode === 'space' ? ("<div class=\"more-note\" role=\"note\">" + tr("空间模式只显示当前空间的会话与状态", "Space mode only shows this Space's conversations and status") + "</div>") : ("<button class=\"more-item\" id=\"btn-task\" role=\"menuitem\" title=\"" + tr("把重活交给本机执行层", "Delegate work to a local executor") + "\">" + tr("派单", "Delegate task") + "</button>"))
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemradio" aria-checked="'+(state.botMode==='jarvis')+'" title="'+(state.botMode==='jarvis'?tr("退出贾维斯模式，恢复上一次 Bot", "Leave Brain mode and return to the previous Bot"):tr("只展示主 bot；执行 Bot 在后台运行", "Show only the Main Bot; worker Bots continue in the background"))+'">'+(state.botMode==='jarvis'?tr("退出贾维斯模式", "Leave Brain mode"):tr("贾维斯模式", "Brain mode"))+'</button>'
     + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+("\" title=\"" + tr("只展示所选空间的实际成员", "Show only actual members of the selected Space") + "\">" + tr("空间模式", "Space mode") + "</button>")
@@ -4630,7 +4642,7 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
-  ['sessions','files'].forEach(function(mode){
+  ['sessions','files','projects'].forEach(function(mode){
     var opener=$('#btn-bot-'+mode),overflow=$('#menu-bot-'+mode);
     if(opener)opener.addEventListener('click',function(){openBotRightPane(mode,this.id);});
     if(overflow)overflow.addEventListener('click',function(){setMoreMenu(false,false);openBotRightPane(mode,'btn-more');});
@@ -4974,7 +4986,23 @@ function bindChatTaskDelivery(card, botId, message){
     var result=await bridge.chatTaskDelivery({...ref,action:'inspect'}).catch(function(){return null;});
     if(!current()||!card.open)return;
     body.replaceChildren();
-    if(!result?.ok){text(tr('没有可核对的交付记录','No verified delivery record'));return;}
+    if(!result?.ok){
+      var review=await bridge.taskAcceptanceStatus?.(ref).catch(function(){return null;});
+      if(!current()||!card.open)return;
+      var repair=review?.acceptance?.repair;
+      if(repair?.status==='accepted')text(tr('已发起返工 · ','Repair started · ')+repair.runId);
+      else if(repair?.status==='unknown')text(tr('返工受理待核对，请查看任务记录。','Check the task record to verify repair admission.'));
+      else if(repair?.status==='stopped'){
+        var notes={
+          REPAIR_LIMIT_REACHED:tr('已达到返工次数上限。','The repair limit was reached.'),
+          REPAIR_STATE_BLOCKED:tr('未观察到进展，已停止返工。','Repair stopped because the result did not change.'),
+          REPAIR_AUTHORITY_CHANGED:tr('设置或权限已变化，未继续返工。','Repair stopped after settings or permissions changed.'),
+          REPAIR_BUDGET_UNCONFIRMED:tr('原任务执行期限已到或无法核对。','The original deadline has passed or could not be verified.')
+        };
+        text(notes[repair.code]||tr('未继续返工，请核对任务记录。','Repair did not continue. Check the task record.'));
+      }else text(tr('没有可核对的交付记录','No verified delivery record'));
+      return;
+    }
     text(tr('运行 ','Run ')+result.runId);
     if(result.evidence.length){
       var evidence=document.createElement('ul');
@@ -4983,8 +5011,26 @@ function bindChatTaskDelivery(card, botId, message){
       });
       body.append(evidence);
     }
+    var workspace=result.workspaceChanges;
+    if(workspace?.status==='changed'){
+      var detail=document.createElement('details'), summary=document.createElement('summary'), files=document.createElement('ul');
+      summary.textContent=workspace.scope==='bot-workspace'?tr('运行前后的 Bot 工作区','Bot workspace before and after the run'):tr('本轮工作区变更','Workspace changes for this run');detail.append(summary,files);
+      var names={added:tr('新增','Added'),modified:tr('修改','Modified'),deleted:tr('删除','Deleted')};
+      workspace.changes.forEach(function(row){
+        var item=document.createElement('li'), hash=document.createElement('code');
+        item.append(row.name+' · '+names[row.kind]+' ');
+        hash.textContent=row.hashes.join(' → ');hash.style.overflowWrap='anywhere';item.append(hash);files.append(item);
+      });
+      if(workspace.truncated){var more=document.createElement('p');more.textContent=tr('还有未显示的变更。','Some changes are not shown.');detail.append(more);}
+      body.append(detail);
+    }else if(workspace?.status==='unchanged'){
+      text(tr('本轮受核工作区没有文件变更','No changes in the checked workspace'));
+    }else{
+      text(tr('没有可核对的工作区变更记录','No verified workspace change record'));
+    }
     if(!result.file){text(tr('没有可打开的交付文件','No verified delivery file to open'));return;}
-    text(result.file);
+    var artifact=text(result.file);
+    if(result.fileSha256)artifact.title='SHA-256: '+result.fileSha256;
     var checked=async function(action,extra){
       var response=await bridge.chatTaskDelivery({...ref,action:action,...extra});
       if(!response?.ok)throw new Error(response?.message||tr('交付操作未完成','The delivery action did not complete'));
@@ -5000,7 +5046,7 @@ function bindChatTaskDelivery(card, botId, message){
     if(result.canSaveWorkflow)button(tr('保存为交付草稿','Save as delivery draft'),async function(){
       await checked('save-workflow');
       if(current()){
-        toast(tr('已保存到工作台，可本机试跑预览','Saved to Workbench for a local trial preview'));
+        toast(tr('已保存到工作台','Saved to Workbench'));
         openBotRightPane('workbench');
       }
     });
@@ -8593,7 +8639,9 @@ function saveCurrentTaskModalDraft(){
     title: titleEl.value || '',
     instruction: instEl.value || '',
     attach: checked,
-    agentId: sel ? (sel.value || '') : ''
+    agentId: sel ? (sel.value || '') : '',
+    acceptanceMode:$('#task-acceptance-mode').value,
+    acceptanceContains:$('#task-acceptance-contains').value
   };
 }
 
@@ -8623,6 +8671,10 @@ function openTaskModal(){
   $('#task-mask').classList.remove('hidden');
   $('#task-title').value = savedDraft.title || '';
   $('#task-instruction').value = savedDraft.instruction || '';
+  $('#task-acceptance').hidden=!bridge.botActiveAcceptance||b.executionLocation==='node';
+  $('#task-acceptance').open=Boolean(savedDraft.acceptanceMode||savedDraft.acceptanceContains);
+  $('#task-acceptance-mode').value=savedDraft.acceptanceMode||'';
+  $('#task-acceptance-contains').value=savedDraft.acceptanceContains||'';
   $('#task-start').disabled = true;
   $('#task-options').open = false;
   $('#task-note').textContent = tr("跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。", "Runs in this Bot's own working directory. Results return to chat and conclusions go into memory.");
@@ -8759,7 +8811,10 @@ function submitTask(){
     agentId: remoteLocation ? '' : agentId,
     title: title || truncate(instruction, 20),
     instruction: instruction,
-    attach: attach
+    attach: attach,
+    ...(!$('#task-acceptance').hidden && ($('#task-acceptance-mode').value || $('#task-acceptance-contains').value.trim()) ? {
+      acceptance:{mode:$('#task-acceptance-mode').value||undefined,contains:$('#task-acceptance-contains').value.trim()||undefined}
+    }:{})
   }).then(function(r){
     submitTaskBusy = false;
     btn.disabled = false;
@@ -10515,7 +10570,7 @@ async function prepareBotDshAction(botId,context){
   if(!saved||saved.ok===false)throw Object.assign(new Error('当前 Bot 选择未保存，请重试。'),{code:'DSH_HUB_SCOPE'});
   if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
 }
-function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'||tab==='dsh'||tab==='workbench'?tab:'sessions';}
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='projects'||tab==='profile'||tab==='dsh'||tab==='workbench'?tab:'sessions';}
 function botSupportsDshPane(bot){
   if(!bot||state.botMode==='space'||botHasAgent(bot)||bot.workspaceBinding||bot.executionLocation==='node')return false;
   var executor=executorIdForBot(bot);
@@ -10659,7 +10714,7 @@ function syncBotRightPane(){
     });
   }
   if(botWorkbenchController)botWorkbenchController.render(b,showWorkbench);
-  related.dataset.mode=experiment?'experiment':(botPaneTab==='files'?'files':'sessions');
+  related.dataset.mode=experiment?'experiment':(['files','projects'].includes(botPaneTab)?botPaneTab:'sessions');
   if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});

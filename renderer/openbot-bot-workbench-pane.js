@@ -82,11 +82,39 @@
     var unsubscribeConfig=bridge?.onConfigChanged?.(()=>refreshObservationPermission());
     var unsubscribeState=bridge?.onStateChanged?.(()=>refreshObservationPermission());
     permission.append(element('h3',tr('工作站观察权限','Workstation observation')),modeText,revoke);
+    var acceptance=element('section'), select=element('select'), acceptanceStatus=element('p'), acceptanceHelp=element('p');
+    var acceptanceRevision=null, acceptanceMode='off';
+    var acceptanceLabel=element('label',tr('主动验收','Active acceptance'));
+    select.id='workbench-active-acceptance';select.className='t';acceptanceLabel.htmlFor=select.id;
+    acceptanceHelp.id='workbench-active-acceptance-help';acceptanceHelp.className='cfg-note';
+    acceptanceHelp.textContent=tr('派单时可写验收标准。自动返工只用于本机文字任务，最多两次。','Add a check when delegating a task. Automatic repair is limited to two attempts on local text tasks.');
+    select.setAttribute('aria-describedby',acceptanceHelp.id);
+    acceptanceStatus.className='cfg-note';acceptanceStatus.setAttribute('role','status');
+    [['off',tr('关闭','Off')],['feedback',tr('验收并给意见','Review and give feedback')],['repair',tr('验收并自动返工','Review and repair')]].forEach(function(pair){
+      var option=element('option',pair[1]);option.value=pair[0];select.append(option);
+    });
+    acceptance.append(acceptanceLabel,select,acceptanceHelp,acceptanceStatus);
+    async function acceptanceSetting(mode){
+      if(!visible||!current||acceptance.hidden)return;
+      var id=current.id,epoch=generation;
+      select.disabled=true;
+      if(mode!==undefined)acceptanceStatus.textContent='';
+      try{
+        var result=await bridge.botActiveAcceptance({botId:id,...(mode===undefined?{}:{mode:mode,expectedRevision:acceptanceRevision})});
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        if(!result?.ok)throw new Error();
+        acceptanceMode=result.mode;acceptanceRevision=result.revision;select.value=result.mode;
+        if(mode!==undefined)acceptanceStatus.textContent=tr('已保存。','Saved.');
+      }catch(_){
+        if(visible&&epoch===generation){select.value=acceptanceMode;acceptanceStatus.textContent=tr('无法保存或读取设置，请重新打开工作台。','Could not load or save this setting. Reopen Workbench.');}
+      }finally{if(visible&&epoch===generation)select.disabled=acceptanceRevision===null;}
+    }
+    select.addEventListener('change',function(){acceptanceSetting(select.value);});
     var saved=element('details'), savedList=element('ul'), savedPreview=element('pre'), savedStatus=element('p');
     savedPreview.className='bot-workbench-output';savedPreview.hidden=true;
     savedStatus.className='cfg-note';savedStatus.setAttribute('role','status');
     saved.append(element('summary',tr('已保存的交付草稿','Saved delivery drafts')),
-      element('p',tr('试跑只生成本机预览。定时交付需要另行设置。','A trial only previews locally. Scheduled delivery must be set separately.')),
+      element('p',tr('试跑会重新执行一次并把结果留在本机。定时交付需要另行设置。','A trial runs the task again and saves the result locally. Scheduling is separate.')),
       savedList,savedStatus,savedPreview);
     var draftRead=0;
     saved.addEventListener('toggle',async function(){
@@ -101,19 +129,52 @@
         if(!result.items.length)savedStatus.textContent=tr('还没有保存的交付草稿。','No saved delivery drafts yet.');
         result.items.forEach(function(row){
           var item=element('li',row.title+' ');
-          var trial=element('button',tr('试跑预览','Trial preview'));
+          var trial=element('button',row.canTrial?tr('试跑','Run trial'):tr('查看草稿','View draft'));
+          var taskId=null, running=false, status=element('span');var requestId=null;
+          var update=function(info){
+            taskId=info?.taskId||null;running=info?.status==='running';
+            trial.disabled=running||info?.status==='unknown';
+            status.textContent=info?.status==='running'?tr('正在试跑','Trial running')
+              :info?.status==='completed'?tr('试跑完成 · ','Trial complete · ')+info.file
+              :info?.status==='failed'?tr('试跑未完成','Trial did not complete')
+              :info?.status==='unknown'?tr('试跑结果待核对','Trial result needs verification'):'';
+          };
+          update(row.trial);
+          var refresh=async function(){
+            if(!isCurrent()||!taskId)return;
+            var result=await bridge.botWorkbenchDeliveryDrafts({botId:id,workflowId:row.workflowId,action:'status'}).catch(function(){return null;});
+            if(isCurrent()&&result?.ok){update(result.trial);if(!running&&result.trial?.status!=='unknown')requestId=null;}
+          };
+          item.refreshTrial=function(update){if(update?.task?.id===taskId)refresh();};
           trial.type='button';trial.className='mini';trial.addEventListener('click',async function(){
-            if(!isCurrent())return;
-            var preview=await bridge.botWorkbenchDeliveryDrafts({botId:id,workflowId:row.workflowId}).catch(function(){return null;});
-            if(!isCurrent())return;
-            savedPreview.hidden=!preview?.ok;savedPreview.textContent=preview?.ok?preview.preview:'';
-            savedStatus.textContent=preview?.ok?tr('本机预览已生成。','Local preview ready.'):tr('无法生成本机预览。','Could not generate the local preview.');
+            if(!isCurrent()||trial.disabled)return;
+            trial.disabled=true;
+            try{
+              if(!row.canTrial){
+                var preview=await bridge.botWorkbenchDeliveryDrafts({botId:id,workflowId:row.workflowId});
+                if(!isCurrent())return;
+                if(!preview?.ok)throw new Error();
+                savedPreview.hidden=false;savedPreview.textContent=preview.preview;return;
+              }
+              requestId=requestId||crypto.randomUUID();
+              var result=await bridge.botWorkbenchDeliveryDrafts({botId:id,workflowId:row.workflowId,action:'trial',
+                expectedRevision:row.revision,requestId:requestId});
+              if(!isCurrent())return;
+              if(!result?.ok){
+                if(result?.acceptance?.status==='acceptance-unknown'){update({status:'unknown'});return;}
+                throw new Error(result?.message);
+              }
+              update(result.trial);await refresh();
+            }catch(error){if(isCurrent())savedStatus.textContent=error.message||tr('操作未确认，请核对任务。','Check the task to confirm the result.');}
+            finally{if(isCurrent()&&!running&&status.textContent!==tr('试跑结果待核对','Trial result needs verification'))trial.disabled=false;}
           });
-          item.append(trial);savedList.append(item);
+          item.append(trial,' ',status);savedList.append(item);
         });
       }catch(_){if(isCurrent())savedStatus.textContent=tr('无法读取交付草稿。','Could not load delivery drafts.');}
     });
+    var unsubscribeTask=bridge?.onTaskUpdate?.(event=>{for(var item of savedList.children)item.refreshTrial?.(event);});
     workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output,saved);
+    workflows.append(acceptance);
     skills.append(element('h3',tr('技能卡','Skill cards')),skillList,button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills));
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
     var toolView=null,toolSeq=0,toolBusy=false,toolNote=element('p',''); toolNote.className='cfg-note';
@@ -174,6 +235,8 @@
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
       }
       if(!visible||!bot)return;
+      acceptance.hidden=typeof bridge?.botActiveAcceptance!=='function';
+      if(changed&&!acceptance.hidden){acceptanceRevision=null;acceptanceMode='off';select.value='off';acceptanceStatus.textContent='';acceptanceSetting();}
       summarize.disabled=typeof bridge?.botWorkbenchSummary!=='function';
       saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
       skillList.replaceChildren();
@@ -189,7 +252,7 @@
       if(changed&&!permission.hidden){showMode(null);refreshObservationPermission();}
     }
     return {render:refresh,destroy:function(){
-      generation++;visible=false;clearTimeout(permissionTimer);unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();root.replaceChildren();
+      generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();root.replaceChildren();
     }};
   }
   global.OpenBotBotWorkbenchPane=Object.freeze({mount:mount});

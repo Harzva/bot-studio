@@ -928,17 +928,15 @@ class UnifiedWorkspaceService {
     const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
     if (entity.botRef) this.botId(spaceId, entity.botRef);
     if (ref.type === 'BotInstanceRef') this.botId(spaceId, ref);
-    const relations = this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
+    const readRelations = () => this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
       subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
+    let relations = readRelations();
     const allRuns = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
-    const projectTaskIds = ref.type === 'Project' ? relations.filter(r => !r.endedAt && r.predicate === 'task_in_project').map(r => r.subjectRef.id) : [];
     const threadIds = ref.type === 'BotInstanceRef' ? this.repository.listEntities({ spaceId, type: 'Thread' })
       .filter(thread => thread.botRef?.id === ref.id || thread.participatingBotRef?.id === ref.id)
       .filter(thread => { try { this.thread(spaceId, thread.id); return true; } catch (_) { return false; } }).map(thread => thread.id)
       : ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
-      : ref.type === 'Project' ? [...new Set([...this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id),
-        ...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
-        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId)])] : [];
+      : [];
     // Project provenance is captured at dispatch. Moving a task later must not
     // relabel its past executions as work performed for the destination project.
     const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : ref.type === 'WorkTask' ? run.taskRef?.type === 'WorkTask' && run.taskRef.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
@@ -1041,6 +1039,30 @@ class UnifiedWorkspaceService {
     }
     snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
     const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
+    let projectThreads = null;
+    if (ref.type === 'Project') {
+      // Re-read after the file evidence awaits. Historical runs remain on the
+      // project, but only current membership makes a session a navigation link.
+      relations = readRelations();
+      const available = work => {
+        try { return work(); }
+        catch (error) {
+          if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_FORBIDDEN', 'UW_BOT_REVOKED', 'UW_THREAD_DELETED',
+            'UW_ROOT_PROJECT_MISMATCH', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'UW_PROJECT_REVOKED',
+            'ROOT_OFFLINE', 'ROOT_ACCESS_DENIED'].includes(error.code)) return null;
+          throw error;
+        }
+      };
+      const taskThreads = new Set(relations.filter(relation => !relation.endedAt && relation.predicate === 'task_in_project')
+        .flatMap(relation => this.repository.queryRelations({ spaceId, ref: relation.subjectRef, predicate: 'task_uses_thread' }))
+        .filter(relation => !relation.endedAt).map(relation => relation.objectRef.id));
+      projectThreads = this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread =>
+        thread.primaryProjectId ? thread.primaryProjectId === ref.id : taskThreads.has(thread.id))
+        .map(thread => available(() => this.withCreator(spaceId, this.thread(spaceId, thread.id)))).filter(Boolean);
+      extra.roots = [...new Set(relations.filter(relation => !relation.endedAt && relation.predicate === 'project_binds_root')
+        .map(relation => relation.objectRef.id))].map(id => available(() => this.root(spaceId, id)))
+        .filter(folder => folder?.status === 'online');
+    }
     if (ref.type === 'BotInstanceRef') {
       // Only explicit, live ownership grants this navigation association. Project
       // membership and matching display names do not grant access to files.
@@ -1063,7 +1085,7 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
+    const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: projectThreads || threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
     if (ref.type === 'Thread') detail.execution = this.sessionExecutionDetail(spaceId, detail);
     return detail;

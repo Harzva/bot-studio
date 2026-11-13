@@ -19,7 +19,8 @@ const workerMode = process.argv[4] === '--workers';
 const stopMode = process.argv[4] === '--stop-recovery';
 const unknownMode = process.argv[4] === '--unknown-recovery';
 const queueMode = process.argv[4] === '--followup-queue';
-if (process.argv.length === 5) assert(workerMode || stopMode || unknownMode || queueMode, 'Unsupported scenario mode');
+const acceptanceMode = process.argv[4] === '--active-acceptance';
+if (process.argv.length === 5) assert(workerMode || stopMode || unknownMode || queueMode || acceptanceMode, 'Unsupported scenario mode');
 const out = process.argv[3];
 assert(path.isAbsolute(out) && out === path.resolve(out));
 assert(out.startsWith('/Volumes/T7/Builds/openbot-primary-inbox-e2e/'));
@@ -283,8 +284,8 @@ async function workersJourney() {
   await card.getByRole('button', {name:'保存为交付草稿',exact:true}).click();
   const pane = page.locator('#bot-workbench-panel');
   await pane.getByText('已保存的交付草稿',{exact:true}).click();
-  await pane.getByRole('button',{name:'试跑预览',exact:true}).click();
-  await pane.getByText('本机预览已生成。',{exact:true}).waitFor();
+  await pane.getByRole('button',{name:'查看草稿',exact:true}).click();
+  await pane.locator('pre').filter({hasText:'WORKER_A_OWNED_RESULT'}).waitFor();
   await shot('saved-delivery-trial');
   const saved = await page.evaluate(async () => ({
     origin:await window.grokbot.botWorkbenchDeliveryDrafts({botId:'inbox_primary'}),
@@ -300,6 +301,122 @@ async function workersJourney() {
   for (const task of [...tasks, continuation]) assert.equal(diskBot().messages.filter(row => row.taskId === task.id && row.taskResultSaved).length, 1);
   pass('Worker result identities survive normal quit/reopen with no extra model requests');
 }
+async function activeAcceptanceJourney() {
+  const id='inbox_primary';
+  const settings=()=>page.evaluate(id=>window.grokbot.botActiveAcceptance({botId:id}),id);
+  assert.deepEqual(await settings(),{ok:true,mode:'off',revision:0});
+  const dispatch=async (title,instruction,acceptance)=>page.evaluate(input=>window.grokbot.dispatchTask(input),{
+    botId:id, title, instruction, acceptance, agentId:'bound:api', requestId:crypto.randomUUID()
+  });
+  const set=async mode=>page.evaluate(async ({id,mode})=>{
+    const prior=await window.grokbot.botActiveAcceptance({botId:id});
+    return window.grokbot.botActiveAcceptance({botId:id,mode,expectedRevision:prior.revision});
+  },{id,mode});
+  const result=async taskId=>until(()=>taskDisk().find(task=>task.id===taskId&&task.deliveryEvidence?.state==='committed'),'durable acceptance');
+  assert.equal((await set('feedback')).ok,true);
+  const fail=await dispatch('Acceptance feedback','ACCEPTANCE_FIXTURE_FEEDBACK',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(fail.ok,true,JSON.stringify(fail));
+  assert.equal((await result(fail.task.id)).activeAcceptanceResult.status,'unmet');
+  assert(diskBot().messages.find(m=>m.taskId===fail.task.id).text.includes('主动验收：未达标'));
+  assert.equal(taskDisk().filter(row=>row.activeAcceptance?.sourceId===fail.task.id).length,0);
+  const missing=await dispatch('No criteria','ACCEPTANCE_FIXTURE_NOCHECK');
+  assert.equal(missing.ok,true,JSON.stringify(missing));
+  const unverified=await result(missing.task.id);
+  assert.equal(unverified.activeAcceptanceResult.status,'unverifiable');
+  const refused=await page.evaluate(ref=>window.grokbot.chatTaskDelivery({...ref,action:'save-workflow'}),
+    {botId:id,taskId:unverified.id,messageId:unverified.deliveryEvidence.messageId});
+  assert.equal(refused.code,'WORKFLOW_SOURCE_UNVERIFIED');
+  pass('Feedback-only reports unmet without dispatch; no check reports unverified');
+  if (!await page.locator('#bot-pane-tab-workbench').isVisible()) {
+    await page.locator('#btn-more').click();await page.locator('#menu-bot-files').click();
+  }
+  await page.locator('#bot-pane-tab-workbench').click();
+  const selector=page.getByLabel('主动验收',{exact:true});
+  await selector.waitFor();
+  await selector.selectOption('repair');
+  await until(async ()=>(await settings()).mode==='repair','workbench persists active acceptance selection');
+  await shot('active-acceptance-setting');
+  const source=await dispatch('Acceptance repair','ACCEPTANCE_FIXTURE_REPAIR',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(source.ok,true,JSON.stringify(source));
+  const first=await result(source.task.id);
+  assert.equal(first.activeAcceptanceResult.status,'unmet');
+  const child=await until(()=>taskDisk().find(task=>task.activeAcceptance?.sourceId===first.id&&task.deliveryEvidence?.state==='committed'),'new verified repair result',22000);
+  assert.equal(child.activeAcceptanceResult.status,'passed');
+  assert.equal(child.botId,first.botId);
+  assert.equal(child.parentRunId,first.id);
+  assert.deepEqual(child.executionBudget.policy,first.executionBudget.policy);
+  assert.notEqual(child.cwd,first.cwd);
+  pass('Successful automatic repair uses one new run, same owner, condition and cumulative deadline');
+  const stalled=await dispatch('Acceptance stalled','ACCEPTANCE_FIXTURE_STALLED',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(stalled.ok,true,JSON.stringify(stalled));
+  const stall=await result(stalled.task.id);
+  const stallChild=await until(()=>taskDisk().find(task=>task.activeAcceptance?.sourceId===stall.id&&task.deliveryEvidence?.state==='committed'),'stalled repair settled',22000);
+  assert.equal(stallChild.activeAcceptanceResult.status,'unmet');
+  assert.equal(stallChild.executorDelivery.sha256,stall.executorDelivery.sha256);
+  await sleep(300);
+  assert.equal(taskDisk().filter(row=>row.activeAcceptance?.sourceId===stallChild.id).length,0);
+  pass('An unchanged failed result stops automatic repair');
+  const revoked=await dispatch('Revoke while running','ACCEPTANCE_FIXTURE_REVOKED',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(revoked.ok,true,JSON.stringify(revoked));
+  await until(()=>held,'active acceptance original admitted before revocation');
+  assert.equal((await set('off')).ok,true);
+  held();held=null;
+  const revokedDone=await result(revoked.task.id);
+  const stopped=await until(()=>taskDisk().find(t=>t.id===revokedDone.id)?.activeAcceptanceFollowup,'revocation stops repair');
+  assert.equal(stopped.code,'REPAIR_AUTHORITY_CHANGED');
+  assert.equal(taskDisk().filter(row=>row.activeAcceptance?.sourceId===revoked.task.id).length,0);
+  assert.equal((await set('repair')).ok,true);
+  pass('Revocation during the original run prevents automatic repair after it settles');
+  const limited=await dispatch('Acceptance limit','ACCEPTANCE_FIXTURE_LIMIT',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(limited.ok,true,JSON.stringify(limited));
+  await result(limited.task.id);
+  const limitedRows=await until(()=>{
+    const rows=taskDisk().filter(row=>row.activeAcceptance?.rootId===limited.task.id);
+    return rows.length===3&&rows.some(row=>row.activeAcceptanceFollowup?.code==='REPAIR_LIMIT_REACHED')&&rows;
+  },'two repairs completed with changed but still unmet output');
+  assert.deepEqual(limitedRows.map(row=>row.activeAcceptance.attempt).sort(),[0,1,2]);
+  assert.equal(new Set(limitedRows.map(row=>row.executorDelivery.sha256)).size,3);
+  const canceled=await dispatch('Acceptance cancel','ACCEPTANCE_FIXTURE_CANCELED',{contains:'ACCEPTANCE_REQUIRED'});
+  assert.equal(canceled.ok,true,JSON.stringify(canceled));
+  await until(()=>held,'acceptance run cancellable while model response is held');
+  const canceledReply=await page.evaluate(taskId=>window.grokbot.cancelTask(taskId),canceled.task.id);
+  assert.equal(canceledReply.ok,true,JSON.stringify(canceledReply));
+  held=null;
+  const canceledDone=await until(()=>taskDisk().find(t=>t.id===canceled.task.id&&t.status==='canceled'&&!t.cancelPending),'cancellation settles');
+  assert.equal(taskDisk().filter(row=>row.activeAcceptance?.sourceId===canceledDone.id).length,0);
+  pass('Changed but still failing output stops after two repairs; cancellation never queues one');
+  const original=await dispatch('Reusable shipment outline','ACCEPTANCE_FIXTURE_WORKFLOW',{mode:'off'});
+  assert.equal(original.ok,true,JSON.stringify(original));
+  const artifact=await result(original.task.id);
+  const saved=await page.evaluate(ref=>window.grokbot.chatTaskDelivery({...ref,action:'save-workflow'}),
+    {botId:id,taskId:artifact.id,messageId:artifact.deliveryEvidence.messageId});
+  assert.equal(saved.ok,true,JSON.stringify(saved));
+  const entries=await page.evaluate(id=>window.grokbot.botWorkbenchDeliveryDrafts({botId:id}),id);
+  assert.equal(entries.items[0].canTrial,true);
+  const before=report.modelRequests.length;
+  const pane=page.locator('#bot-workbench-panel');
+  const list=pane.getByText('已保存的交付草稿',{exact:true});
+  if (!await list.evaluate(summary=>summary.parentElement.open)) await list.click();
+  await pane.getByRole('button',{name:'试跑',exact:true}).click();
+  const tested=await until(()=>taskDisk().find(t=>t.workflowTrialOf===artifact.id&&t.deliveryEvidence?.state==='committed'),'trial clicked in the workbench');
+  const duplicate=await page.evaluate(input=>window.grokbot.botWorkbenchDeliveryDrafts(input),{botId:id,action:'trial',
+    workflowId:saved.workflow.workflowId,expectedRevision:saved.workflow.revision,requestId:tested.requestId});
+  assert.equal(duplicate.trial.taskId,tested.id);
+  await pane.getByText('试跑完成 · '+(JSON.parse(fs.readFileSync(path.join(profile,'bots.json'),'utf8')).bots[0].files.find(row=>row.taskId===tested.id)?.name),{exact:true}).waitFor();
+  await shot('active-workflow-trial');
+  assert.equal(tested.workflowTrialOf,artifact.id);
+  assert.notEqual(tested.output,artifact.output);
+  assert.equal(report.modelRequests.length,before+1);
+  assert.equal(tested.deliveryEvidence.conversationId,artifact.deliveryEvidence.conversationId);
+  pass('Workflow trial invokes the original Bot once and creates a new real file, duplicate request deduped');
+  const onDiskBefore=report.modelRequests.length;
+  await shot('active-acceptance-chat');
+  await close();await launch();await sleep(800);
+  assert.equal(report.modelRequests.length,onDiskBefore);
+  assert.equal((await settings()).mode,'repair');
+  pass('Graceful reopening persists the Bot mode and does not replay attempts');
+}
+
 async function stopRecoveryJourney() {
   const text = 'INBOX_STOP_REVIEW_UNIQUE: keep this request held until stopped';
   await page.locator('#chat-input').fill(text); await page.locator('#chat-input').press('Enter');
@@ -432,6 +549,18 @@ async function unknownRecoveryJourney() {
         report.modelRequests.push(row); save();
         res.on('close', () => { if (!res.writableEnded) row.aborted = true; save(); });
         if (workerMode) return workerFixture(res, input, row);
+        if (acceptanceMode) {
+          const user = input.messages.filter(item=>item.role==='user').at(-1);
+          const body = String(user?.content || '').split('# 任务').at(-1).split('# 背景')[0];
+          const isRepair = body.includes('只返工上一轮');
+          const text = body.includes('ACCEPTANCE_FIXTURE_REPAIR') && isRepair ? 'REPAIRED ACCEPTANCE_REQUIRED'
+            : body.includes('ACCEPTANCE_FIXTURE_WORKFLOW') ? 'REAL_WORKFLOW_OUTPUT_' + index
+            : body.includes('ACCEPTANCE_FIXTURE_LIMIT') ? 'CHANGED_BUT_WRONG_' + index : 'DELIVERY_WITHOUT_REQUIRED_TEXT';
+          if ((body.includes('ACCEPTANCE_FIXTURE_REVOKED')||body.includes('ACCEPTANCE_FIXTURE_CANCELED')) && !isRepair) {
+            held=()=>jsonReply(res,{role:'assistant',content:text});return;
+          }
+          return jsonReply(res,{role:'assistant',content:text});
+        }
         if (queueMode) {
           const latest = input.messages.filter(message => message.role === 'user').at(-1)?.content;
           if (latest === queueText.workspace) {
@@ -492,7 +621,10 @@ async function unknownRecoveryJourney() {
     if (unknownMode) {
       await unknownRecoveryJourney(); assert.deepEqual(report.rendererErrors, []); report.ok = true; return;
     }
-    if (workerMode) {
+    if (acceptanceMode) {
+      await activeAcceptanceJourney(); assert.deepEqual(report.rendererErrors, []); report.ok = true; return;
+    }
+    else if (workerMode) {
       await workersJourney(); assert.deepEqual(report.rendererErrors, []); report.ok = true; return;
     }
     if (stopMode) {

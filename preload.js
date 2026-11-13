@@ -268,6 +268,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   viewTaskFile: (botId, taskId) => ipcRenderer.invoke('viewer:open-task', { botId, taskId }),
   chatTaskDelivery: request => ipcRenderer.invoke('task:chat-delivery', request),
   botWorkbenchDeliveryDrafts: request => ipcRenderer.invoke('bot-workbench:delivery-drafts', request),
+  botActiveAcceptance: request => ipcRenderer.invoke('bot-workbench:active-acceptance', request),
+  taskAcceptanceStatus: request => ipcRenderer.invoke('task:acceptance-status', request),
   onFileCard: (cb) => subscribe('file:card', cb),
 
   // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态

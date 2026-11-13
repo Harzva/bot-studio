@@ -1463,11 +1463,16 @@
     function associationMessage(message,state){
       if(!associationsMount)return;
       associationsMount.replaceChildren();associationsMount.dataset.state=state;
+      associationsMount.tabIndex=0;
       var note=el('p','bot-associations-empty',message);note.setAttribute('role',state==='error'?'alert':'status');associationsMount.appendChild(note);
+    }
+    function botAssociationMode(){
+      var mode=associationsMount.dataset.mode;
+      return mode==='projects'||mode==='files'?mode:'sessions';
     }
     function renderBotAssociations(detail,key){
       if(!associationsMount||key!==currentAssociationKey())return;
-      var mode=associationsMount.dataset.mode==='files'?'files':'sessions';
+      var mode=botAssociationMode();
       var sameProjection=associationsMount.dataset.renderedMode===mode&&associationsMount.dataset.renderedKey===key;
       var focus=sameProjection&&document.activeElement&&associationsMount.contains(document.activeElement)?document.activeElement.dataset.botRelatedRef:'';
       var scroll=sameProjection?associationsMount.scrollTop:0;
@@ -1475,7 +1480,7 @@
       associationsMount.replaceChildren();associationsMount.dataset.state='ready';
       var heading=el('h2','bot-associations-title',safeName(detail.entity));heading.title=safeName(detail.entity);associationsMount.appendChild(heading);
       function openRelated(ref,control){
-        if(key!==currentAssociationKey()||associationDetail!==detail||(associationsMount.dataset.mode==='files'?'files':'sessions')!==mode||(control&&!associationsMount.contains(control)))return;
+        if(key!==currentAssociationKey()||associationDetail!==detail||botAssociationMode()!==mode||(control&&!associationsMount.contains(control)))return;
         openEntity(ref);
       }
       function group(name,label,items,emptyLabel){
@@ -1498,7 +1503,7 @@
         fill(expanded?items.length:12);section.appendChild(list);
         if(items.length>12){
           var more=button(tr('查看全部 '+items.length+' 项','View all '+items.length),'bot-associations-more',function(){
-            if(key!==currentAssociationKey()||associationDetail!==detail||(associationsMount.dataset.mode==='files'?'files':'sessions')!==mode||!associationsMount.contains(more))return;
+            if(key!==currentAssociationKey()||associationDetail!==detail||botAssociationMode()!==mode||!associationsMount.contains(more))return;
             expanded=!expanded;associationExpanded[name]=expanded;fill(expanded?items.length:12);
             more.textContent=expanded?tr('收起','Show fewer'):tr('查看全部 '+items.length+' 项','View all '+items.length);
             more.setAttribute('aria-expanded',String(expanded));
@@ -1519,10 +1524,13 @@
       if(mode==='files'){
         var filesSection=group('files',tr('文件','Files'),files.concat(roots),tr('暂无文件','No files'));
         if(detail.filesTruncated)filesSection.appendChild(el('p','bot-associations-empty',tr('已登记 '+detail.filesTotal+' 个文件，更多文件可在关联目录中查看。',detail.filesTotal+' registered files. Open a linked folder to browse more.')));
+      }else if(mode==='projects'){
+        group('projects',tr('关联工程','Linked projects'),projects,tr('此 Bot 暂无关联工程。','This Bot has no linked projects.'));
       }else{
         group('sessions',tr('会话','Sessions'),sessions,tr('暂无会话','No sessions'));
-        if(projects.length)group('projects',tr('相关项目','Related projects'),projects,'');
       }
+      if(associationsMount.querySelector('button'))associationsMount.removeAttribute('tabindex');
+      else associationsMount.tabIndex=0;
       if(focus){var replacement=Array.from(associationsMount.querySelectorAll('[data-bot-related-ref]')).find(function(item){return item.dataset.botRelatedRef===focus;});if(replacement)replacement.focus({preventScroll:true});}
       associationsMount.scrollTop=scroll;
     }
@@ -5291,7 +5299,11 @@
         renderContextSnapshots(page, detail);
         return;
       }
-      if (entity.type !== 'BotInstanceRef' && page.ref.type !== 'BotInstanceRef') renderRelations(page, detail);
+      if (entity.type !== 'BotInstanceRef' && page.ref.type !== 'BotInstanceRef') {
+        renderRelations(page, detail, entity.type === 'Project' || page.ref.type === 'Project' ? {
+          skipEmpty: true, filter: function (relation) { return relation.predicate !== 'project_binds_root'; }
+        } : undefined);
+      }
       renderActivity(page, detail);
       renderRuns(page, detail);
       renderContextSnapshots(page, detail);
@@ -5300,11 +5312,7 @@
     function renderProjectBody(page, detail) {
       var project = detail.entity;
       var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-      var allTasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
-      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) {
-        return String(projectIdForThread(thread, allTasks)) === String(project.id);
-      }));
-      linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
+      var linkedThreads = detail.threads || [];
       var chatState = page.projectChat || (page.projectChat = { operationId: '', busy: false, error: '' });
       var chatActions = el('div', 'ouw-project-chat-actions');
       var newChat = button(chatState.busy ? tr('正在创建…', 'Creating…') : chatState.error ? tr('重试新对话', 'Retry new conversation') : tr('新对话', 'New conversation'), 'ouw-primary-action', function () { createProjectChat(page, project); });
@@ -5317,17 +5325,34 @@
         chatActions.appendChild(chatError);
       }
       page.body.appendChild(chatActions);
-      var section = sectionBlock(tr('任务与会话', 'Tasks and threads'));
-      if (!tasks.length && !linkedThreads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('此项目还没有任务或会话。', 'This project has no tasks or threads yet.')));
-      tasks.forEach(function (task) { section.appendChild(entityCreatorRow(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), { type: 'WorkTask', id: task.id }, task.creator)); });
-      linkedThreads.forEach(function (thread) { section.appendChild(entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator, 'ouw-related-thread')); });
-      section.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
+      var sessionsSection = sectionBlock(tr('会话', 'Sessions'));
+      sessionsSection.dataset.ouwProjectSection = 'sessions';
+      if (!linkedThreads.length) sessionsSection.appendChild(el('div', 'ouw-subtle-empty', tr('此工程还没有会话。', 'This project has no sessions yet.')));
+      else {
+        var sessionList = el('ul', 'ouw-project-detail-list');
+        sessionList.setAttribute('role', 'list');
+        linkedThreads.forEach(function (thread) {
+          var item = el('li');
+          var link = entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator, 'ouw-related-thread');
+          link.dataset.ouwProjectThread = String(thread.id);
+          item.appendChild(link);
+          sessionList.appendChild(item);
+        });
+        sessionsSection.appendChild(sessionList);
+      }
       var createProjectThread = button(tr('新建任务会话', 'New task session'), 'ouw-inline-action', function () { openCreateThreadForm(String(project.id)); });
       createProjectThread.dataset.ouwNewTaskThread = String(project.id);
-      section.appendChild(createProjectThread);
-      section.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
-      section.appendChild(button(tr('编辑项目', 'Edit project'), 'ouw-inline-action', function () { openEditProjectForm(project); }));
-      page.body.appendChild(section);
+      sessionsSection.appendChild(createProjectThread);
+      page.body.appendChild(sessionsSection);
+      renderProjectFolders(page, detail);
+
+      var tasksSection = sectionBlock(tr('任务', 'Tasks'));
+      tasksSection.dataset.ouwProjectSection = 'tasks';
+      if (!tasks.length) tasksSection.appendChild(el('div', 'ouw-subtle-empty', tr('此工程还没有任务。', 'This project has no tasks yet.')));
+      tasks.forEach(function (task) { tasksSection.appendChild(entityCreatorRow(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), { type: 'WorkTask', id: task.id }, task.creator)); });
+      tasksSection.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
+      tasksSection.appendChild(button(tr('编辑项目', 'Edit project'), 'ouw-inline-action', function () { openEditProjectForm(project); }));
+      page.body.appendChild(tasksSection);
       var evidenceSection = sectionBlock(tr('工程参与与执行留痕', 'Project members and execution evidence'));
       renderProjectEvidenceStrip(evidenceSection, detail, false);
       page.body.appendChild(evidenceSection);
@@ -5382,11 +5407,43 @@
         optionLabel: safeName, excludePredicates: ['bot_participates_project']
       });
       page.body.appendChild(botsSection);
+    }
 
-      var rootsSection = sectionBlock(tr('项目目录', 'Project folders'));
+    function renderProjectFolders(page, detail) {
+      var project = detail.entity;
+      var rootsSection = sectionBlock(tr('文件', 'Files'));
+      rootsSection.dataset.ouwProjectSection = 'files';
+      var roots = new Map((detail.roots || []).map(function (folder) { return [String(folder.id), folder]; }));
+      var links = (detail.relations || []).filter(function (relation) {
+        return !relation.endedAt && relation.predicate === 'project_binds_root' &&
+          refKey(relation.subjectRef) === refKey(page.ref) && relation.objectRef && relation.objectRef.type === 'RootBinding';
+      });
+      if (!links.length) rootsSection.appendChild(el('div', 'ouw-subtle-empty', tr('此工程尚未绑定文件夹。', 'This project has no linked folders yet.')));
+      else {
+        var list = el('ul', 'ouw-project-detail-list');
+        list.setAttribute('role', 'list');
+        links.forEach(function (relation) {
+          var folder = roots.get(String(relation.objectRef.id));
+          var row = el('li', 'ouw-relation-row');
+          if (folder) {
+            var label = safeName(folder);
+            var open = button(label, 'ouw-relation-link', function () { openEntity({ type: 'RootBinding', id: folder.id }); }, folder.path || label);
+            open.dataset.ouwProjectRoot = String(folder.id);
+            row.appendChild(open);
+          } else {
+            row.appendChild(el('span', 'ouw-subtle-empty', tr('已绑定的文件夹不可访问', 'Linked folder is unavailable')));
+          }
+          var unlink = button(tr('解除', 'Unlink'), 'ouw-inline-action ouw-unlink-action', function (event) { endRelation(page, relation, event.currentTarget); });
+          if (folder) unlink.setAttribute('aria-label', tr('解除目录关联：', 'Unlink folder: ') + safeName(folder));
+          row.appendChild(unlink);
+          list.appendChild(row);
+        });
+        rootsSection.appendChild(list);
+      }
       renderRelationPicker(rootsSection, page, {
         label: tr('关联已授权目录', 'Add bound folder'), predicate: 'project_binds_root',
-        options: snapshot.roots || [], subject: function () { return { type: 'Project', id: String(project.id) }; },
+        options: (snapshot.roots || []).filter(function (folder) { return folder.status === 'online'; }),
+        subject: function () { return { type: 'Project', id: String(project.id) }; },
         object: function (item) { return { type: 'RootBinding', id: String(item.id) }; },
         optionLabel: function (item) { return safeName(item) + (item.canonicalPath || item.path ? ' · ' + (item.canonicalPath || item.path) : ''); },
         excludePredicates: ['project_binds_root']

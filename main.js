@@ -2694,6 +2694,9 @@ function assertTaskBot(task) {
     throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
   }
   const bot = currentState.bots.find(value => value.id === task.botId);
+  if (task.activeAcceptance?.sourceId && (currentState.botMode === 'space' ||
+      activeAcceptanceAuthority(bot,task) !== task.activeAcceptance.authority))
+    throw Object.assign(new Error('原任务权限已变化，未继续返工。'), { code:'ACCEPTANCE_REPAIR_STALE' });
   if (task.ownerNative || task.id?.startsWith('ownernative_')) guardOwnerNativeTask(task, bot);
   if ((task.executorKind === 'remote') !== (bot.executionLocation === 'node')) throw Object.assign(new Error('Bot 执行位置已变化，原任务已停止'), { code: 'EXECUTION_TARGET_CHANGED' });
 }
@@ -2752,6 +2755,13 @@ function saveRendererState(incoming) {
     state = require('./src/bot-shortcuts').protectPinnedShortcuts(incoming, currentState);
     state = require('./src/bot-workbench-local-tool').protectWorkbenchLocalTool(state, currentState);
     state = protectExecutorState(mergeTaskResults(state, currentState), currentState);
+    state.bots = state.bots.map(bot => {
+      const old = currentState.bots.find(row => row.id === bot.id);
+      const next = { ...bot };
+      delete next.activeAcceptance;
+      if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
+      return next;
+    });
     state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
     state = protectRendererPreferences(state, currentState).state;
@@ -5479,6 +5489,9 @@ function runLocalQueuedTask(task, ctx) {
     parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
     engine: task.agentId + ':' + task.transport };
   toolHistory.begin({ ...run, model: task.model });
+  const finishChanges = task.acceptedCommand && task.cwd === store.workDir(task.botId) && !task.supervisionMissionId &&
+      !botById(task.botId)?.workspaceBinding && !task.ownerNative
+    ? captureTaskChanges(task, { botWorkDir:true }) : () => {};
   let beforeFiles = null;
   try {
     if (typeof fs !== 'undefined' && fs && task.cwd && fs.existsSync(task.cwd)) beforeFiles = new Set(fs.readdirSync(task.cwd));
@@ -5504,6 +5517,7 @@ function runLocalQueuedTask(task, ctx) {
     if (missingRequiredFile || /QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
       result = { ...result, completion: { status: 'unmet' } };
     }
+    finishChanges();
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return typeof guardBotGeneratedResult === 'function' ? guardBotGeneratedResult(task.botId, result) : result;
   }).catch(error => {
     try {
@@ -5515,6 +5529,50 @@ function runLocalQueuedTask(task, ctx) {
     try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
     throw error;
   }));
+}
+
+function taskChangeIdentity(task) {
+  return { taskId:task.id, runId:task.runId, botId:task.botId,
+    conversationId:task.conversationId || 'chat:' + task.botId };
+}
+
+function captureTaskChanges(task, { botWorkDir=false }={}) {
+  const module = require('./src/task-workspace-change-evidence');
+  const identity = taskChangeIdentity(task);
+  const unavailable = () => { task.workspaceChanges = { identity, status:'unverifiable' }; };
+  const capture = () => {
+    const expected = botWorkDir ? store.workDir(task.botId) : taskInstanceDirectory({ rootDir:store.dir, task });
+    if (task.cwd !== expected) throw new Error('not a task workspace');
+    store._assertInside(task.cwd);
+    return module.captureTaskWorkspace({ cwd:task.cwd, identity,
+      budgets:{ maxFiles:100, maxTotalBytes:8*1024*1024, maxDepth:8, maxNodes:400, maxRecordBytes:65536 } });
+  };
+  let before;
+  try { before = capture(); } catch (_) { unavailable(); return () => {}; }
+  return () => {
+    try {
+      task.workspaceChanges = module.compareTaskWorkspaces(before, capture());
+      task.workspaceChangesScope = botWorkDir ? 'bot-workspace' : 'run-workspace';
+    }
+    catch (_) { unavailable(); }
+  };
+}
+
+function taskChangeView(task) {
+  const record = task.workspaceChanges, identity = taskChangeIdentity(task);
+  if (!record || Object.keys(identity).some(key => record.identity?.[key] !== identity[key]) ||
+      !['changed','unchanged'].includes(record.status)) return { status:'unverifiable' };
+  const changes = [];
+  for (const kind of ['added','modified','deleted']) {
+    for (const row of record.changed?.[kind] || []) {
+      const hashes = kind === 'modified' ? [row.beforeSha256, row.afterSha256] : [row.sha256];
+      if (typeof row.path !== 'string' || hashes.some(value => !/^[a-f0-9]{64}$/.test(value))) continue;
+      const name = guardBotGeneratedOutput(task.botId, row.path);
+      if (!name.blocked) changes.push({ kind, name:name.text, hashes });
+    }
+  }
+  return { status:record.status, scope:task.workspaceChangesScope, changes:changes.slice(0, 20),
+    truncated:changes.length > 20 || changes.length !== ['added','modified','deleted'].reduce((n,key) => n + (record.changed?.[key]?.length || 0), 0) };
 }
 
 function runApiQueuedTask(task, ctx) {
@@ -5550,6 +5608,7 @@ function runApiQueuedTask(task, ctx) {
   // The DSH host still points at its canonical configuration root; its adapter
   // creates the separate execution profile after validating that configuration.
   task.cwd = taskInstanceDirectory({ rootDir: store.dir, task, create: true });
+  const finishChanges = captureTaskChanges(task);
   board.save();
   toolHistory.begin({ ...run, model: api.model });
   return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm: contextualLlm, modelContext,
@@ -5560,6 +5619,7 @@ function runApiQueuedTask(task, ctx) {
     if (missingRequiredFile || /QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
       result = { ...result, completion: { status: 'unmet' } };
     }
+    finishChanges();
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done', usage: result.usage });
     return result;
   }, error => {
@@ -5747,8 +5807,10 @@ function ingestTaskResult(task) {
   const st = { ...source, bots: source.bots.map((b) => b === original ? bot : b) };
 
   const ok = task.status === 'done';
+  const review = activeAcceptanceSummary(task);
   const head = ok
-    ? (task.completionStatus === 'unmet' ? '派单待核查（未满足交付条件） · ' + task.title : '派单完成 · ' + task.title)
+    ? (task.completionStatus === 'unmet' ? '派单待核查（未满足交付条件） · ' + task.title :
+      review?.status === 'unverifiable' ? '派单待核查（无法验收） · ' + task.title : '派单完成 · ' + task.title)
     : (task.status === 'canceled' ? '派单已取消 · ' + task.title : (task.status === 'interrupted' ? '派单已中断 · ' + task.title : '派单失败 · ' + task.title));
   const body = ok
     ? (supervisor?.reviewSummary(task) || clipText(task.output, 6000))
@@ -5756,7 +5818,7 @@ function ingestTaskResult(task) {
   const foot = ok
     ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
     : '';
-  const text = guardBotGeneratedOutput(task.botId, head + '\n\n' + body + foot).text;
+  const text = guardBotGeneratedOutput(task.botId, head + '\n\n' + body + foot + (review ? '\n\n' + review.text : '')).text;
 
   const msg = {
     ...previous,
@@ -5818,6 +5880,7 @@ function ingestTaskResult(task) {
 
 /** Delivery failure is separate from the executor's terminal status. */
 function deliverTaskResult(task) {
+  evaluateTaskAcceptance(task);
   let result = null;
   try {
     result = ingestTaskResult(task);
@@ -6399,34 +6462,59 @@ function dispatchOwnerTask(req, trustedTaskId, trustedNative, preparation) {
   return { ok: true, task: tasksLib.publicTask(task) };
 }
 
-async function submitOwnerTask(request, trustedTaskId, trustedNative) {
+async function submitOwnerTask(request, trustedTaskId, trustedNative, workflowTrial, repair) {
   assertExecutionOpen();
   const r = request || {}, bot = botById(String(r.botId || ''));
   // Remote dispatch and the authenticated owner-native workspace contract keep
   // their existing owners; this admission covers local personal TaskBoard work.
-  if (!bot || bot.executionLocation === 'node' || trustedNative) return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  if (!bot || bot.executionLocation === 'node' || trustedNative) {
+    if (workflowTrial || repair) return { ok:false, code:'TASK_SCOPE_CHANGED' };
+    return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  }
   const existing = trustedTaskId ? board.get(trustedTaskId) : board.tasks.find(task => task.botId === bot.id && task.requestId === r.requestId && r.requestId);
-  if (existing && !existing.acceptedCommand) return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  if (existing && !existing.acceptedCommand) {
+    if (workflowTrial || repair) return { ok:false, code:'TASK_REQUEST_CONFLICT' };
+    return dispatchOwnerTask(r, trustedTaskId, trustedNative);
+  }
   const requestId = typeof r.requestId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(r.requestId)
     ? r.requestId : trustedTaskId || crypto.randomUUID();
   const scopeRef = 'personal:' + crypto.createHash('sha256').update(app.getPath('userData')).digest('hex');
   const taskId = trustedTaskId || 'bsvc_' + crypto.createHash('sha256').update(JSON.stringify([scopeRef, 'bot:' + bot.id, 'taskboard', 'submit', requestId])).digest('hex');
   const clean = Object.fromEntries(['botId','instruction','title','attach','mode','timeoutMs','agentId','executorId','transport','model',
-    'codexHomeId','codexHomeIdentity','connectionId','connectionRevision','computerUse','hostId','screenDriverId','screenId','desktopArtifact']
+    'codexHomeId','codexHomeIdentity','connectionId','connectionRevision','computerUse','hostId','screenDriverId','screenId','desktopArtifact','acceptance']
     .filter(key => Object.hasOwn(r, key)).map(key => [key, r[key]]));
   clean.requestId = requestId;
-  const conversationId = existing?.conversationId || 'chat:' + bot.id;
-  const intent = { task: JSON.parse(JSON.stringify(clean)), conversationId };
+  const conversationId = existing?.conversationId || workflowTrial?.conversationId || 'chat:' + bot.id;
+  const intent = { task: JSON.parse(JSON.stringify(clean)), conversationId,
+    ...(workflowTrial ? { workflowTrialOf: workflowTrial.sourceId } : {}),
+    ...(repair ? { repairOf: repair.source.id } : {}) };
   let admitted;
   try {
     admitted = await require('./src/bot-service-task-admission').admitOwnerTask({
       host: localBotServiceHost, board, ownerStore: taskOwnerStore, scopeRef,
       caller: { actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef },
       requestId, intent, timeoutMs: Number.isSafeInteger(clean.timeoutMs) && clean.timeoutMs > 0 ? clean.timeoutMs : tasksLib.LIMITS.timeoutMs,
-      authorize: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); },
+      inheritedBudget:repair?.source.executionBudget,
+      authorize: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); workflowTrial?.guard(requestId); repair?.guard(); },
       prepare: ({ preview }) => {
         const prepared = dispatchOwnerTask(clean, taskId, null, { preview });
-        if (prepared?.task) prepared.task.conversationId = conversationId;
+        if (prepared?.task) {
+          prepared.task.conversationId = conversationId;
+          if (workflowTrial) prepared.task.workflowTrialOf = workflowTrial.sourceId;
+          if (repair) {
+            prepared.task.parentRunId = repair.source.activeAcceptance.rootId;
+            prepared.task.parentTaskId = repair.source.activeAcceptance.rootId;
+            prepared.task.supersedesRunId = repair.source.id;
+          }
+          if (!workflowTrial || clean.acceptance) {
+            const snapshot = captureAcceptanceSettings(prepared.task, botById(bot.id), clean.acceptance, repair);
+            if (snapshot) {
+              prepared.task.activeAcceptance = snapshot;
+              if (!repair && snapshot.requirement)
+                prepared.task.prompt += '\n\n宿主会核对交付文本是否包含：' + JSON.stringify(snapshot.requirement.check.contains);
+            }
+          }
+        }
         return prepared;
       },
       getSnapshot: () => {
@@ -6620,6 +6708,199 @@ function chatTaskDelivery(request) {
     } finally { fs.closeSync(opened.fd); }
   } catch (_) { /* Deleted or changed files are not valid delivery artifacts. */ }
   return { ...result, resolved };
+}
+
+function acceptanceSettings(bot) {
+  const value = bot?.activeAcceptance;
+  return { mode:require('./src/bot-active-acceptance').normalizeBotAcceptanceMode(value?.mode),
+    revision:Number.isSafeInteger(value?.revision) && value.revision >= 0 ? value.revision : 0 };
+}
+
+function activeAcceptanceAuthority(bot, task) {
+  if (!bot) return null;
+  const { revision:runReceiptRevision, ...binding } = executorService.binding(bot.id);
+  return require('./src/bot-service-contract').digest([
+    bot.id, bot.createdAt, bot.settingsRevision || 0, bot.permissionRevision || 0,
+    acceptanceSettings(bot), currentState.ownerSettingsRevision || 0,
+    binding, task.apiExecution?.fingerprint || null
+  ]);
+}
+
+function captureAcceptanceSettings(task, bot, request, repair) {
+  const setting = acceptanceSettings(bot);
+  if (request !== undefined && (!request || Object.getPrototypeOf(request) !== Object.prototype ||
+      Object.keys(request).some(key => !['mode','contains'].includes(key)) ||
+      (request.mode !== undefined && !['off','feedback','repair'].includes(request.mode)) ||
+      (request.contains !== undefined && (typeof request.contains !== 'string' || !request.contains.trim() || request.contains.length > 200 ||
+        /[\u0000-\u001f\u007f]/.test(request.contains))))) {
+    throw Object.assign(new Error('请检查验收模式和必含文字。'), { code:'ACCEPTANCE_INVALID_INPUT' });
+  }
+  const mode = repair ? 'repair' : request?.mode || setting.mode;
+  if (mode === 'off') return null;
+  const supported = task.executorKind === 'api' && task.apiExecution?.version === 1 && !task.attach?.length &&
+    !bot?.workspaceBinding && !task.summary && !task.supervisionMissionId;
+  const requirement = repair?.requirement || (request?.contains ? {
+    id:'output-contains', label:'交付结果必须包含指定文字',
+    check:{ type:'output-contains', target:'delivery-output', contains:request.contains }
+  } : null);
+  return { schema:1, mode, settingRevision:setting.revision, authority:activeAcceptanceAuthority(bot,task),
+    rootId:repair?.source.activeAcceptance.rootId || task.id, attempt:repair?.attempt || 0,
+    ...(repair ? { sourceId:repair.source.id, previousOutputHash:repair.source.executorDelivery?.sha256 || null } : {}),
+    requirement:supported ? requirement : null, supported };
+}
+
+function taskAcceptanceContract(task) {
+  const value = task.activeAcceptance, command = task.acceptedCommand;
+  if (!value?.supported || !value.requirement || !command || command.acceptedRunRef?.runId !== task.id ||
+      command.ownerNamespace !== 'taskboard' || command.logicalTarget !== 'bot:' + task.botId ||
+      task.conversationId !== 'chat:' + task.botId || (task.parentRunId || task.id) !== value.rootId ||
+      !command.scopeRef.startsWith('personal:') || !task.executionBudget) return null;
+  const policy = require('./src/bot-active-acceptance');
+  return policy.freezeAcceptanceContract({ mode:value.mode, identity:{
+    ownerBotId:task.botId, workerBotId:task.botId, originConversationId:task.conversationId,
+    parentRunId:value.rootId, runId:task.id, attempt:value.attempt,
+    ownerKind:'taskboard', ownerRef:command.acceptedRunRef.ownerRef, scopeRef:command.scopeRef,
+    logicalTarget:command.logicalTarget, ownerNamespace:command.ownerNamespace,
+    authorityRevision:value.settingRevision, budgetPolicyDigest:require('./src/bot-service-contract').digest(task.executionBudget.policy)
+  }, requirements:[value.requirement] });
+}
+
+function evaluateTaskAcceptance(task) {
+  if (!task.activeAcceptance || task.activeAcceptanceResult) return;
+  const unavailable = code => { task.activeAcceptanceResult = { status:'unverifiable', code }; };
+  try {
+    const contract = taskAcceptanceContract(task);
+    if (!contract) return unavailable(task.activeAcceptance.supported ? 'ACCEPTANCE_REQUIREMENTS_REQUIRED' : 'ACCEPTANCE_ENTRY_UNSUPPORTED');
+    const identity = contract.identity, state = executorService.inspect(task.botId);
+    const settled = tasksLib.isSettledTerminal(task) && state.busy === false && !state.fault &&
+      state.state?.status === 'idle' && state.state?.runId === task.runId && task.status === 'done' && !task.resultPending;
+    if (task.activeAcceptanceOutputUnavailable || ['unknown','unmet'].includes(task.completionStatus))
+      return unavailable('ACCEPTANCE_DELIVERY_NOT_PROVEN');
+    const matched = typeof task.output === 'string' && task.output.includes(task.activeAcceptance.requirement.check.contains);
+    const timedOut = /TIMEOUT|BUDGET/.test(task.errorCode || '');
+    const verdict = require('./src/bot-active-acceptance').evaluateAcceptance({ contract,
+      settlement:{ binding:identity, settled, terminal:settled ? 'completed' : 'unknown',
+        approvalPending:false, timedOut, expired:Date.now() >= task.executionBudget.deadlineAtWallMs },
+      evidence:{ provenance:'trusted-host', binding:identity, contractVersion:contract.contractVersion,
+        contractDigest:contract.contractDigest, results: !settled || !task.executorDelivery ? [] : [{
+          criterionId:'output-contains', checkType:'output-contains', status:matched ? 'passed' : 'unmet',
+          observed:{ matched }, ...(matched ? {} : { reasonCode:'OUTPUT_TEXT_MISSING', reason:'交付结果缺少指定文字。请修改交付内容后重新验收。' })
+        }] }
+    });
+    task.activeAcceptanceResult = verdict;
+    if (verdict.status === 'unmet') task.completionStatus = 'unmet';
+  } catch (_) { unavailable('ACCEPTANCE_EVIDENCE_UNAVAILABLE'); }
+}
+
+function activeAcceptanceSummary(task) {
+  const review = task.activeAcceptanceResult;
+  if (!review) return null;
+  const state = review.status === 'passed' ? '主动验收：通过。' : review.status === 'unmet'
+    ? '主动验收：未达标。' + (review.feedback?.[0]?.reason || '')
+    : '主动验收：无法验证。' + (review.code === 'ACCEPTANCE_REQUIREMENTS_REQUIRED' ? '下次派单时请填写可核对的标准。' :
+      review.code === 'ACCEPTANCE_ENTRY_UNSUPPORTED' ? '此任务类型还没有可用的宿主检查。' : '运行或交付证据不足，请检查任务记录。');
+  return { status:review.status, text:state };
+}
+
+async function repairAcceptedTask(source) {
+  if (source.activeAcceptance?.mode !== 'repair' || !source.activeAcceptanceResult ||
+      source.resultPending || !tasksLib.isSettledTerminal(source) || !source.deliveryEvidence ||
+      source.cancelPending || source.followups?.length || source.continuationConsumed) return;
+  const contract = taskAcceptanceContract(source);
+  if (!contract) return;
+  const value = source.activeAcceptance;
+  const policy = require('./src/bot-active-acceptance');
+  const { budgetSnapshot, runtimeBudgetSample } = require('./src/execution-budget');
+  const original = board.get(value.rootId);
+  const changed = value.attempt > 0 && value.previousOutputHash === source.executorDelivery?.sha256;
+  const bot = botById(source.botId);
+  const authorityAllowed = Boolean(bot && activeAcceptanceAuthority(bot,source) === value.authority);
+  const verdict = source.activeAcceptanceResult, identity = contract.identity;
+  const flags = { canceled:false, approvalPending:false, expired:false, timedOut:false, unknown:false, progressed:changed };
+  const planned = policy.planAcceptanceRepair({ contract, verdict, current:{ ...flags, identity, settled:true,
+    terminal:'completed', workerBotId:source.botId, authorityAllowed,
+    authorityRevision:acceptanceSettings(bot).revision, budgetPolicyDigest:identity.budgetPolicyDigest,
+    budgetAllowed:budgetSnapshot(source.executionBudget, runtimeBudgetSample())?.decision.promptAllowed === true },
+    previous:{ ...flags, identity, attempt:value.attempt, repairsUsed:value.attempt, result:'unmet',
+      workerBotId:source.botId, authorityRevision:value.settingRevision, budgetPolicyDigest:identity.budgetPolicyDigest } });
+  if (!planned.allowed || !original || original.botId !== source.botId || original.activeAcceptance?.rootId !== value.rootId) {
+    source.activeAcceptanceFollowup = { status:'stopped', code:planned.code || 'ACCEPTANCE_ROOT_UNAVAILABLE' };
+    board.save();
+    sendWorkbench('task:update', { task:tasksLib.publicTask(source) });
+    return;
+  }
+  const attempt = planned.repair.attempt, requirement = planned.repair.requirements[0];
+  const requestId = 'acceptance_repair_' + require('./src/bot-service-contract').digest([source.id, contract.contractDigest, attempt]);
+  const guard = () => {
+    const current = botById(source.botId);
+    const error = () => Object.assign(new Error('原任务验收权限、绑定或状态已变化，未自动返工。'), { code:'ACCEPTANCE_REPAIR_STALE' });
+    if (!current || currentState.botMode === 'space' || board.get(source.id) !== source ||
+        source.cancelPending || source.resultPending || source.followups?.length || source.continuationConsumed ||
+        activeAcceptanceAuthority(current,source) !== value.authority ||
+        board.tasks.some(row => row.activeAcceptance?.sourceId === source.id && row.requestId !== requestId)) throw error();
+    const api = currentApiDispatch(current);
+    delegation.resolveApiDispatch(source, current, api.api, api.driver);
+  };
+  const instruction = ['只返工上一轮经宿主确认未通过的交付条件。不要重复其他操作，不要请求工具。',
+    '原任务（仅供上下文）：', String(original.instruction).slice(0, 8500),
+    '上一轮交付（保留已做好的内容）：', String(source.output).slice(0, 8500),
+    '唯一未通过项：交付文字缺少 ' + JSON.stringify(requirement.check.contains),
+    '修正并返回完整交付文本，宿主将用同一规则复验。'].join('\n');
+  const result = await submitOwnerTask({ botId:source.botId, requestId, mode:'text', title:'返工：' + original.title,
+    instruction, timeoutMs:source.timeoutMs }, undefined, undefined, undefined, { source, attempt, requirement, guard });
+  source.activeAcceptanceFollowup = result.ok ? { status:'accepted', runId:result.task.id } : {
+    status:result.acceptance ? 'unknown' : 'stopped', code:result.code || 'ACCEPTANCE_REPAIR_FAILED'
+  };
+  board.save();
+  sendWorkbench('task:update', { task:tasksLib.publicTask(source) });
+}
+
+function savedDeliveryWorkflowId(botId, runId) {
+  return 'from_task_' + require('./src/bot-service-contract').digest([botId, runId]).slice(0, 40);
+}
+
+function canTrialDelivery(task) {
+  return Boolean(task?.acceptedCommand?.acceptedRunRef?.runId === task?.id &&
+    task?.executorKind === 'api' && task.apiExecution?.version === 1 &&
+    !task.summary && !task.supervisionMissionId && !task.desktopArtifact && !task.attach?.length &&
+    !task.workflowTrialOf && (!task.activeAcceptance || task.activeAcceptanceResult?.status === 'passed') && tasksLib.isSettledTerminal(task) && task.status === 'done' &&
+    !task.resultPending && !['unknown', 'unmet'].includes(task.completionStatus) &&
+    eligibleLocalDeliveryBot(task.botId));
+}
+
+function workflowTrialSource(botId, workflowId) {
+  const conversationId = 'chat:' + botId;
+  const task = board.tasks.find(row => row.conversationId === conversationId && row.deliveryEvidence?.state === 'committed' &&
+    savedDeliveryWorkflowId(botId, row.runId) === workflowId);
+  if (!canTrialDelivery(task)) return null;
+  try {
+    const delivered = chatTaskDelivery({ botId, taskId: task.id, messageId: task.deliveryEvidence.messageId });
+    if (!delivered.resolved?.name.endsWith('.md')) return null;
+    const live = currentApiDispatch(delivered.owner);
+    delegation.resolveApiDispatch(task, delivered.owner, live.api, live.driver);
+    return delivered;
+  } catch (_) { return null; }
+}
+
+function latestWorkflowTrial(source) {
+  return board.tasks.filter(row => row.workflowTrialOf === source.id && row.botId === source.botId &&
+    row.conversationId === source.conversationId).sort((a,b) => b.createdAt - a.createdAt)[0];
+}
+
+function workflowTrialStatus(source, row) {
+  if (!row || row.workflowTrialOf !== source.id || row.botId !== source.botId || row.conversationId !== source.conversationId ||
+      row.acceptedCommand?.acceptedRunRef?.runId !== row.id) return null;
+  const pending = ['queued','running'].includes(row.status) || row.cancelPending === true;
+  if (pending) return { taskId:row.id, status:'running' };
+  if (row.resultPending || row.completionStatus === 'unknown' || row.status === 'interrupted') return { taskId:row.id, status:'unknown' };
+  if (row.status !== 'done' || row.completionStatus === 'unmet' || row.activeAcceptanceResult?.status === 'unmet')
+    return { taskId:row.id, status:'failed' };
+  if (row.activeAcceptance && row.activeAcceptanceResult?.status !== 'passed') return { taskId:row.id, status:'unknown' };
+  try {
+    const delivered = chatTaskDelivery({ botId:source.conversationId.slice(5), taskId:row.id, messageId:row.deliveryEvidence?.messageId });
+    if (delivered.resolved) return { taskId:row.id, status:'completed', file:delivered.resolved.name };
+  } catch (_) {}
+  return { taskId:row.id, status:'unknown' };
 }
 
 function registerIpc() {
@@ -7677,6 +7958,34 @@ function registerIpc() {
     catch (error) { return { ok: false, code: error.code || 'BOT_SHORTCUTS_FAILED', message: error.message }; }
   });
 
+  handle('bot-workbench:active-acceptance', (_e, request) => {
+    try {
+      const { botId, mode, expectedRevision } = request || {};
+      if (currentState.botMode === 'space' || !validBotId(botId) || currentState.activeId !== botId)
+        return { ok:false, code:'ACCEPTANCE_SCOPE_DENIED' };
+      const bot = botById(botId);
+      if (!bot) return { ok:false, code:'BOT_REMOVED' };
+      const current = acceptanceSettings(bot);
+      if (mode === undefined) return { ok:true, ...current };
+      if (!['off','feedback','repair'].includes(mode) || expectedRevision !== current.revision || current.revision >= Number.MAX_SAFE_INTEGER)
+        return { ok:false, code:'ACCEPTANCE_STALE_SETTING' };
+      settingsCommitContext.assertCurrent();
+      const next = mode === current.mode ? current : { mode, revision:current.revision + 1 };
+      if (next !== current) {
+        const saved = commitAgentSettingsState({ ...currentState,
+          bots:currentState.bots.map(row => row === bot ? { ...row, activeAcceptance:next } : row) });
+        if (!saved.ok) return saved;
+      }
+      return { ok:true, ...next };
+    } catch (error) { return { ok:false, code:error.code || 'ACCEPTANCE_SETTING_FAILED' }; }
+  });
+  handle('task:acceptance-status', (_e, request) => {
+    if (currentState.botMode === 'space' || request?.botId !== currentState.activeId) return { ok:false };
+    const task = board.get(request?.taskId);
+    if (!task?.activeAcceptance || task.conversationId !== 'chat:' + request.botId ||
+        task.deliveryEvidence?.messageId !== request.messageId) return { ok:false };
+    return { ok:true, acceptance:tasksLib.publicTask(task).activeAcceptance || null };
+  });
   handle('task:dispatch', (_e, req) => submitOwnerTask(req));
   handle('task:chat-delivery', async (_event, request) => {
     try {
@@ -7703,9 +8012,11 @@ function registerIpc() {
         const service = await getLocalDeliveryService();
         assertExecutionOpen();
         const live = chatTaskDelivery(ref);
+        if (live.task.activeAcceptance && live.task.activeAcceptanceResult?.status !== 'passed')
+          return { ok:false, code:'WORKFLOW_SOURCE_UNVERIFIED' };
         if (!eligibleLocalDeliveryBot(botId) || live.origin.createdAt !== delivered.origin.createdAt || !live.resolved ||
             !live.resolved.name.endsWith('.md')) return { ok:false, code:'CHAT_DELIVERY_FILE_UNAVAILABLE' };
-        const workflowId = 'from_task_' + require('./src/bot-service-contract').digest([botId,live.task.runId]).slice(0, 40);
+        const workflowId = savedDeliveryWorkflowId(botId, live.task.runId);
         const title = [...String(live.task.title || '本机 Markdown 交付')].slice(0, 48).join('');
         try {
           const workflow = await service.invoke(botId, { action:'create', workflowId, title, publicDraft:live.file.content });
@@ -7722,7 +8033,10 @@ function registerIpc() {
         .slice(0, 12).map(row => ({ name:row.name, ok:row.ok === true }));
       return { ok:true, runId:delivered.task.runId, status:run?.status || delivered.task.status,
         file:delivered.resolved?.name || null, evidence,
-        canSaveWorkflow:Boolean(delivered.resolved?.name.endsWith('.md') && eligibleLocalDeliveryBot(botId)) };
+        fileSha256:delivered.resolved ? crypto.createHash('sha256').update(delivered.file.content).digest('hex') : null,
+        workspaceChanges:taskChangeView(delivered.task),
+        canSaveWorkflow:Boolean(delivered.resolved?.name.endsWith('.md') && eligibleLocalDeliveryBot(botId) &&
+          (!delivered.task.activeAcceptance || delivered.task.activeAcceptanceResult?.status === 'passed')) };
     } catch (error) { return { ok:false, code:error.code || 'CHAT_DELIVERY_FAILED', message:error.message }; }
   });
   handle('task:summarize', async (_e, req) => {
@@ -7750,9 +8064,39 @@ function registerIpc() {
       assertExecutionOpen();
       if (eligibleLocalDeliveryBot(id)?.createdAt !== initial.createdAt || currentState.botMode === 'space')
         return { ok:false, code:'LOCAL_DELIVERY_IDENTITY_CHANGED' };
-      if (request.workflowId === undefined) return { ok:true, items:service.draftsFor(id) };
+      if (request.workflowId === undefined) return { ok:true, items:service.draftsFor(id).map(row => {
+        const source = workflowTrialSource(id, row.workflowId)?.task;
+        return { ...row, canTrial:Boolean(source), trial:source ? workflowTrialStatus(source, latestWorkflowTrial(source)) : null };
+      }) };
       const row = service.draftsFor(id).find(item => item.workflowId === request.workflowId);
       if (!row) return { ok:false, code:'LOCAL_DELIVERY_NOT_FOUND' };
+      if (request.action === 'trial' || request.action === 'status') {
+        const delivered = workflowTrialSource(id, row.workflowId);
+        if (!delivered) return { ok:false, code:'WORKFLOW_TRIAL_SOURCE_UNVERIFIED' };
+        const source = delivered.task;
+        const read = () => workflowTrialStatus(source, latestWorkflowTrial(source));
+        if (request.action === 'status') return { ok:true, trial:read() };
+        if (request.expectedRevision !== row.revision) return { ok:false, code:'LOCAL_DELIVERY_STALE_REVISION' };
+        const guard = requestId => {
+          const live = workflowTrialSource(id, row.workflowId);
+          const current = service.draftsFor(id).find(item => item.workflowId === row.workflowId);
+          if (!live || live.task.id !== source.id || live.origin.createdAt !== delivered.origin.createdAt ||
+              live.owner.createdAt !== delivered.owner.createdAt || current?.revision !== row.revision)
+            throw Object.assign(new Error('原任务或 Bot 绑定已变化，未试跑。'), { code:'WORKFLOW_TRIAL_SOURCE_CHANGED' });
+          const prior = latestWorkflowTrial(source);
+          if (prior && prior.requestId !== requestId && ['running','unknown'].includes(workflowTrialStatus(source, prior).status))
+            throw Object.assign(new Error('上次试跑仍在运行或待核对，未重复派发。'), { code:'WORKFLOW_TRIAL_PENDING' });
+        };
+        const requestId = request.requestId;
+        if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) return { ok:false, code:'WORKFLOW_TRIAL_INVALID_REQUEST' };
+        const check = source.activeAcceptance?.requirement?.check;
+        const result = await submitOwnerTask({ botId:source.botId, instruction:source.instruction, mode:'text',
+          title:'试跑：' + source.title, timeoutMs:source.timeoutMs, requestId,
+          ...(check?.type === 'output-contains' ? { acceptance:{ mode:'feedback', contains:check.contains } } : {}) }, undefined, undefined,
+          { conversationId:source.conversationId, sourceId:source.id, guard });
+        return result.ok ? { ok:true, trial:workflowTrialStatus(source, board.get(result.task.id)) } : result;
+      }
+      if (request.action !== undefined) return { ok:false, code:'WORKFLOW_TRIAL_INVALID_REQUEST' };
       const preview = await service.invoke(id, { action:'preview', workflowId:row.workflowId });
       return { ok:true, ...row, preview:preview.publicDraft };
     } catch (error) { return { ok:false, code:error.code || 'LOCAL_DELIVERY_FAILED' }; }
@@ -10085,11 +10429,18 @@ app.whenReady().then(async () => {
       let payload = { task };
       if (extra && extra.final) {
         const full = board.get(task.id);
-        if (full) payload = deliverTaskResult(full);
+        if (full) {
+          payload = deliverTaskResult(full);
+          if (!payload.task?.resultPending && full.activeAcceptanceResult?.status === 'unmet') {
+            setImmediate(() => repairAcceptedTask(full).catch(error => {
+              console.warn('[acceptance] 自动续作未确认：' + (error.code || 'ACCEPTANCE_REPAIR_FAILED'));
+            }));
+          }
+        }
         const latest = payload.task || full || task;
         settleTaskActivity(latest);
         const kind = latest.status === 'canceled' ? null : latest.resultPending || latest.status === 'interrupted' ||
-          latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' ? 'blocked' :
+          latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' || full?.activeAcceptanceResult?.status === 'unverifiable' ? 'blocked' :
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
         if (kind) notifyAttention(kind, latest.botId, latest.id);
       }
@@ -10158,6 +10509,8 @@ app.whenReady().then(async () => {
           board.notify(tasksLib.publicTask(task));
           const result = await runLocalQueuedTask(task, { ...ctx, signal: lease.signal, trackDependency: lease.trackDependency });
           lease.guard();
+          if (task.activeAcceptance && (result.outputGuard?.unavailable || result.outputGuard?.modelReplyBlocked))
+            task.activeAcceptanceOutputUnavailable = true;
           return stageExecutorTaskResult(task, result, { save: () => board.save(), maxOutput: board.limits.maxOutput });
         })));
         attachTaskNativeTerminal(task, executorService.inspect(task.botId), settled, { save: () => board.save() });
