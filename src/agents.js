@@ -335,7 +335,8 @@ async function detectAgents(opts) {
     const launch = isCodex(spec) ? agentLaunch(spec, { ...o, pathEnv, allowMissingLaunch: true })
       : isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: o.env || process.env, pathEnv }) : null;
     const found = isBuddy(spec) || isCodex(spec) ? launch?.path || '' : findBin(spec.bin, pathEnv);
-    const version = launch && !isCodex(spec) ? launch.version || '' : found ? await probeVersion(found, o.versionTimeout || 2500, launch?.env || o.env) : '';
+    const version = launch && !isCodex(spec) ? launch.version || '' :
+      found && o.probeVersion !== false ? await probeVersion(found, o.versionTimeout || 2500, launch?.env || o.env) : '';
     if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
     return {
       id: spec.id,

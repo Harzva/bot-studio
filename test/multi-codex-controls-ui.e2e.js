@@ -28,7 +28,7 @@ function fixtureHtml() {
     '<style>' + read('renderer/openbot-macos.css') + read('renderer/openbot-executor-switch.css') +
     'body{display:block;min-width:0;margin:0;padding:48px 28px;height:auto;overflow:auto;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif}' +
     '#bot-header{display:flex;justify-content:center;min-height:48px}.header-identity{display:flex;align-items:center;gap:12px}' +
-    '</style></head><body><header id="bot-header"><div class="header-identity"><span>Codex fixture Bot</span></div></header></body></html>';
+    '</style></head><body><header id="bot-header"><div class="header-identity"><span>Codex fixture Bot</span></div></header><span id="composer-executor-mount"></span></body></html>';
 }
 
 async function screenshot(page, name) {

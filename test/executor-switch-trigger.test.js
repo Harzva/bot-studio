@@ -1,7 +1,7 @@
 'use strict';
 
 // The executor switch trigger is a local-machine control. A node Bot runs the
-// executor configured on its node, so the header must not offer the local
+// executor configured on its node, so the composer must not offer the local
 // switch for it; this fixture pins that behavior without launching an App.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -90,21 +90,21 @@ function fixture() {
 const localBot = { id: 'local-1', name: '本机 Bot', harness: 'dsh' };
 const nodeBot = { id: 'nas-1', name: 'NAS Bot', executionLocation: 'node', nodeHostId: 'nas_host' };
 
-test('the local executor trigger mounts for a local Bot in the chat view', () => {
+test('the local executor trigger mounts only below the composer', () => {
   const f = fixture();
   f.setBot(localBot);
-  assert.equal(f.triggerConnected(), true);
-  assert.equal(f.composerTriggerConnected(), true, 'the same switch is available beside the composer');
+  assert.equal(f.triggerConnected(), false);
+  assert.equal(f.composerTriggerConnected(), true);
 });
 
 test('a node Bot never offers the local executor switch, and it returns when the Bot is back on this machine', () => {
   const f = fixture();
   f.setBot(localBot);
-  assert.equal(f.triggerConnected(), true);
+  assert.equal(f.composerTriggerConnected(), true);
   f.setBot(nodeBot);
-  assert.equal(f.triggerConnected(), false, 'node Bot must not show the local executor trigger');
+  assert.equal(f.composerTriggerConnected(), false, 'node Bot must not show the local executor trigger');
   f.setBot(localBot);
-  assert.equal(f.triggerConnected(), true, 'trigger returns after the Bot moves back to local');
+  assert.equal(f.composerTriggerConnected(), true, 'trigger returns after the Bot moves back to local');
 });
 
 test('leaving the chat view still removes the trigger for either Bot kind', () => {
@@ -112,7 +112,7 @@ test('leaving the chat view still removes the trigger for either Bot kind', () =
   f.setBot(nodeBot);
   assert.equal(f.triggerConnected(), false);
   f.setBot(localBot);
-  assert.equal(f.triggerConnected(), true);
+  assert.equal(f.composerTriggerConnected(), true);
   f.setChat(false);
   assert.equal(f.triggerConnected(), false);
   assert.equal(f.composerTriggerConnected(), false);

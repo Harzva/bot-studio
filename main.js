@@ -6723,11 +6723,22 @@ function registerIpc() {
     return result;
   }));
   handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
-  handle('executors:inspect', (_event, botId) => workspaceRequest(() => {
+  const inspectExecutorWithTasks = botId => {
     const info = executorService.inspect(botId);
-    const hasBoardTask = !!board?.list().some(task => task.botId === botId &&
+    const hasBoardTask = !!board?.list(botId).some(task => task.botId === botId &&
       (['queued', 'running'].includes(task.status) || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)));
     return { ok: true, ...info, busy: info.busy || hasBoardTask };
+  };
+  handle('executors:inspect', (_event, botId) => workspaceRequest(() => inspectExecutorWithTasks(botId)));
+  handle('executors:inspect-settings', (_event, botId) => workspaceRequest(async () => {
+    const before = executorService.inspect(botId);
+    const row = await executorCatalog.describeBound(before.binding);
+    assertExecutionOpen();
+    const latest = inspectExecutorWithTasks(botId);
+    if (JSON.stringify(latest.binding) !== JSON.stringify(before.binding)) {
+      throw Object.assign(new Error('执行器绑定已变化，请重新读取。'), { code: 'EXECUTOR_CATALOG_CHANGED' });
+    }
+    return { ...latest, row };
   }));
   handle('executors:assets', (event, botId) => workspaceRequest(() => {
     const assertCurrent = () => {

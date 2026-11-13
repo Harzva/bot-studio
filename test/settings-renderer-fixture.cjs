@@ -1,8 +1,8 @@
 'use strict';
 // Complete real renderer with deterministic in-memory bridge; no production state.
 const path=require('node:path');
-async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[]}={}){
-  await page.addInitScript(({language,agentBranch})=>{
+async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[],executorFixture=false}={}){
+  await page.addInitScript(({language,agentBranch,executorFixture})=>{
     const noop=()=>{};
     const state={version:4,activeId:'ui_bot',primaryBotId:'ui_bot',view:'chat',showProgress:true,showToolDetails:false,
       bots:[{id:'ui_bot',name:'门门',avatar:'peek',color:'#2878f2',model:'grok-4',persona:'帮我把事情安排好。',temperature:.7,
@@ -38,7 +38,49 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
       onStateChanged:fn=>{window.__fixture.stateChanged=fn;},
       onDelta:noop,onDone:noop,onError:noop,onStatus:noop,onChannelStatus:noop,onChannelMessage:noop,onTaskUpdate:noop
     };
-  },{language,agentBranch});
+    if(executorFixture) {
+      const fx=window.__fixture;
+      const binding={schema:1,executorId:'dsh',transport:null,model:'fixture-current',revision:2,generation:1};
+      for (const b of state.bots) Object.assign(b,{harness:'dsh',model:binding.model,executorBinding:{...binding},
+        messages:[{id:'fixture-user',role:'user',text:'汇总一下今天的工作进展。',ts:Date.now()-10000},
+          {id:'fixture-reply',role:'bot',text:'已整理项目进展和下一步，等你确认。',ts:Date.now()-9000}]});
+      const row={id:'dsh',name:'DeepSeek Harness',kind:'api',available:true,capabilities:{modelSelectionSupported:true}};
+      const callbacks=[], configCallbacks=[], calls=[], waits=[];
+      const lookup=id=>state.bots.find(bot=>bot.id===id);
+      const inspect=id=>({ok:true,botId:id,binding:{...lookup(id).executorBinding},state:lookup(id).executorState||{status:'idle'},busy:false});
+      const responses=(req,models)=>({ok:true,botId:req.botId,executorId:req.executorId,bindingRevision:req.expectedRevision,
+        bindingGeneration:lookup(req.botId).executorBinding.generation,models,preferredModel:lookup(req.botId).model});
+      fx.executor={calls,waits,holdInspect:false,holdModels:false,notifyConfig:()=>configCallbacks.forEach(fn=>fn(config)),
+        notifyState:()=>callbacks.forEach(fn=>fn(structuredClone(state)))};
+      Object.assign(window.grokbot,{
+        onStateChanged:fn=>callbacks.push(fn),onConfigChanged:fn=>configCallbacks.push(fn),
+        listExecutors:()=>{calls.push(['global']);return new Promise(()=>{});},
+        officeAvailability:async()=>{calls.push(['office']);return {};},
+        magpieStatus:async()=>{calls.push(['magpie']);return {};},
+        listBotShortcuts:async ({botId})=>({ok:true,botId,revision:0,items:[]}),
+        inspectExecutor:async id=>inspect(id),
+        inspectExecutorSettings:id=>{
+          calls.push(['inspect',id]);const result={...inspect(id),row};
+          if(!fx.executor.holdInspect)return Promise.resolve(result);
+          return new Promise(resolve=>waits.push({kind:'inspect',id,resolve:()=>resolve(result)}));
+        },
+        listExecutorModels:req=>{
+          calls.push(['models',req.botId]);
+          if(!fx.executor.holdModels)return Promise.resolve(responses(req,[{id:'fixture-current'},{id:'fixture-other'}]));
+          return new Promise(resolve=>waits.push({kind:'models',id:req.botId,resolve:models=>resolve(responses(req,models))}));
+        },
+        switchExecutor:async req=>{
+          calls.push(['save',req.botId,req.expectedRevision,req.model]);
+          const bot=lookup(req.botId);
+          if(bot.executorBinding.revision!==req.expectedRevision || bot.executorState?.status==='unknown') return {ok:false,code:'STALE',message:'Fixture rejected'};
+          bot.executorBinding={...bot.executorBinding,revision:bot.executorBinding.revision+1,model:req.model};
+          bot.model=req.model;
+          fx.executor.notifyState();
+          return inspect(req.botId);
+        }
+      });
+    }
+  },{language,agentBranch,executorFixture});
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('file://'+path.join(root,'renderer/index.html'));
   await page.waitForSelector('#chat-input');

@@ -45,7 +45,7 @@ function fixtureHtml() {
     '.chat-input-bar{width:min(820px,100%);margin:18px auto 0;padding:12px;border:1px solid var(--border-soft,var(--border));border-radius:10px;background:var(--bg-card,var(--bg))}' +
     '.composer{min-height:32px}.composer textarea{width:100%;min-height:48px;background:var(--bg);color:var(--text)}' +
     '</style></head><body>' +
-    '<header id="bot-header"><div class="header-identity"><span>Plan fixture Bot</span></div></header>' +
+    '<header id="bot-header"><div class="header-identity"><span>Plan fixture Bot</span></div></header><span id="composer-executor-mount"></span>' +
     '<main id="set-panel-apps"><article id="multi-codex-home-section" class="apps-card"><div id="multi-codex-home-root"></div></article></main>' +
     '<div class="chat-input-bar"><div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>' +
     '<span id="chat-plan-usage-label"></span><div class="chat-plan-usage-actions">' +

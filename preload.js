@@ -233,6 +233,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   aguiConnectionsAction: request => ipcRenderer.invoke('agui-connections:action', request),
   listExecutors: () => ipcRenderer.invoke('executors:list'),
   inspectExecutor: (botId) => ipcRenderer.invoke('executors:inspect', botId),
+  inspectExecutorSettings: (botId) => ipcRenderer.invoke('executors:inspect-settings', botId),
   getExecutorAssets: (botId) => ipcRenderer.invoke('executors:assets', botId),
   listExecutorModels: (request) => ipcRenderer.invoke('executors:models', request),
   getExecutorConfiguration: (botId) => ipcRenderer.invoke('executors:configuration', botId),

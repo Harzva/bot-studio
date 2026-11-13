@@ -179,7 +179,7 @@ const html = `<!doctype html>
     <div class="nav-label">WORKSPACE</div><div class="nav-item active">Bots</div><div class="nav-item">Team</div><div class="nav-item">Files</div>
   </aside>
   <div id="main"><header id="bot-header"><div class="header-identity"><div><div class="hd-name">接力 Bot</div><div class="hd-sub">OpenBot workspace</div></div></div><div class="header-spacer"></div></header>
-    <main id="messages">这个 Bot 的对话和工作文件仍保留在此处。</main><div id="composer"><div class="composer-field"></div></div>
+    <main id="messages">这个 Bot 的对话和工作文件仍保留在此处。</main><div id="composer"><div class="composer-field"></div><span id="composer-executor-mount"></span></div>
   </div>
 </div>
 <script src="${switchJs}"></script>

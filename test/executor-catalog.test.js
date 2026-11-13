@@ -42,6 +42,22 @@ test('the unified directory preserves every admitted ID and separate Pi identiti
   assert.notEqual(x.catalog.describe('agent:workbuddy').name, x.catalog.describe('agent:codebuddy').name);
 });
 
+test('the fixed dialog resolves only its own executable and skips version subprocesses', async t => {
+  const x = fixture(t), seen = [];
+  x.scan(options => {
+    seen.push({ ids: options.catalog.map(row => row.id), probeVersion: options.probeVersion });
+    return options.catalog.map(row => ({ id: row.id, installed: true, path: x.binary }));
+  });
+  assert.equal((await x.catalog.describeBound({ executorId: 'dsh' })).available, true);
+  assert.deepEqual(seen, []);
+  assert.equal((await x.catalog.describeBound({ executorId: 'agent:kimi', transport: 'cli' })).available, true);
+  assert.deepEqual(seen.shift(), { ids: ['kimi'], probeVersion: false });
+  await x.catalog.preflight({ executorId: 'agent:kimi', transport: 'cli' }, { purpose: 'switch' });
+  assert.deepEqual(seen.shift(), { ids: ['kimi'], probeVersion: false });
+  await x.catalog.preflight({ executorId: 'agent:kimi', transport: 'cli' }, { purpose: 'run' });
+  assert.deepEqual(seen.shift(), { ids: ['kimi'], probeVersion: undefined });
+});
+
 test('new bindings prefer each declared ACP entry point; existing runtime defaults are untouched', async t => {
   const x = fixture(t);
   for (const id of ['kimi', 'qwen', 'copilot', 'opencode', 'codebuddy', 'cline']) {

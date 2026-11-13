@@ -1,0 +1,101 @@
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium } = require('playwright-core');
+const { seed } = require('./settings-renderer-fixture.cjs');
+const root = path.resolve(__dirname, '..');
+const out = process.env.OPENBOT_UI_EVIDENCE;
+assert(out && path.isAbsolute(out));
+fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+const checks = [], errors = [];
+const pass = name => { checks.push(name); console.log('PASS ' + name); };
+const opener = '[data-executor-switch-trigger]';
+const overlay = '[data-executor-switch-overlay]';
+const picker = '[data-executor-switch-api-model]';
+const save = '[data-executor-switch-submit]';
+const clicks = '[data-executor-switch-close]';
+const browserExecutable = process.env.OPENBOT_TEST_CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+(async () => {
+  const browser = await chromium.launch({ executablePath: browserExecutable, headless: true, args: ['--disable-background-networking'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(5000);
+    await page.route(/^https?:/, route => route.abort());
+    await seed(page, { root, errors, executorFixture: true });
+    await page.locator(opener).waitFor();
+    const shot = name => page.screenshot({ path: path.join(out, name + '.png'), animations: 'disabled' });
+    assert.equal(await page.locator(opener).count(), 1);
+    assert.equal(await page.locator('#bot-header ' + opener).count(), 0);
+    await page.locator('#composer-executor-mount ' + opener).waitFor();
+    await shot('01-chat-light-1440');
+    pass('one visible composer entry; no duplicate in the chat header');
+
+    await page.evaluate(() => { window.__fixture.executor.holdInspect = true; });
+    await page.locator(opener).focus();
+    await page.keyboard.press('Enter');
+    await page.locator(overlay).waitFor();
+    await page.waitForFunction(() => window.__fixture.executor.waits.some(w => w.kind === 'inspect'));
+    const title = await page.locator('.ob-executor-switch-status').innerText();
+    assert.match(title, /DeepSeek/);
+    assert.equal(await page.locator(save).isDisabled(), true);
+    assert.equal(await page.locator(picker).isVisible(), false);
+    assert.equal(await page.locator(clicks).isEnabled(), true);
+    await shot('02-visible-before-host-reply-light-1440');
+    pass('keyboard opens the dialog and shows the bound name before delayed IPC completes');
+
+    await page.evaluate(() => { const f = window.__fixture.executor; f.holdInspect = false; f.waits[0].resolve(); });
+    await page.waitForFunction(() => document.querySelector('#ob-executor-switch-api-model option[value="fixture-other"]'));
+    assert.equal(await page.locator('[data-executor-id]').count(), 1);
+    assert.deepEqual(await page.evaluate(() => window.__fixture.executor.calls), [['inspect','ui_bot'],['models','ui_bot']]);
+    await page.keyboard.press('Escape');
+    await page.locator(overlay).waitFor({ state:'hidden' });
+    await page.waitForFunction(sel => document.activeElement === document.querySelector(sel), opener);
+    await page.locator(opener).click();
+    await page.waitForFunction(() => !document.querySelector('#ob-executor-switch-api-model').disabled);
+    assert.deepEqual(await page.evaluate(() => window.__fixture.executor.calls), [['inspect','ui_bot'],['models','ui_bot'],['inspect','ui_bot']]);
+    pass('reopen reads fresh status, reuses model rows and restores focus on Escape');
+
+    await page.setViewportSize({ width: 980, height: 720 });
+    await page.emulateMedia({ colorScheme:'dark' });
+    await page.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches);
+    await page.locator(picker).selectOption('fixture-other');
+    await shot('03-choose-model-dark-980');
+    await page.locator(save).click();
+    await page.waitForFunction(() => window.__fixture.executor.calls.some(c => c[0] === 'save'));
+    assert.deepEqual(await page.evaluate(() => window.__fixture.executor.calls.find(c => c[0] === 'save')), ['save','ui_bot',2,'fixture-other']);
+    await page.waitForFunction(() => document.querySelector('.ob-executor-switch-status').textContent.includes('已保存'));
+    await page.keyboard.press('Escape');
+    pass('model save sends exact Bot and original revision and reports completion');
+
+    await page.evaluate(() => { const f = window.__fixture.executor; f.holdModels = true; f.notifyConfig(); });
+    await page.locator(opener).click();
+    await page.waitForFunction(() => window.__fixture.executor.waits.some(w => w.kind === 'models' && w.id === 'ui_bot'));
+    await page.keyboard.press('Escape');
+    await page.locator('.bot-item[data-id="ui_other"] .bot-select').click();
+    await page.locator(opener).click();
+    await page.waitForFunction(() => window.__fixture.executor.waits.some(w => w.kind === 'models' && w.id === 'ui_other'));
+    await page.evaluate(() => {
+      const w=window.__fixture.executor.waits;
+      w.filter(x=>x.kind==='models'&&x.id==='ui_bot').forEach(x=>x.resolve([{id:'stale-bot-model'}]));
+      w.find(x=>x.kind==='models'&&x.id==='ui_other').resolve([{id:'fixture-current'},{id:'other-bot-model'}]);
+    });
+    await page.waitForFunction(() => document.querySelector('#ob-executor-switch-api-model option[value="other-bot-model"]'));
+    assert.equal(await page.locator(picker + ' option[value="stale-bot-model"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.__fixture.executor.calls.filter(c => ['global','office','magpie'].includes(c[0])).length), 0);
+    pass('connection invalidation and late response cannot put another Bot’s models in this dialog');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const f=window.__fixture;
+      f.state.bots.find(b=>b.id==='ui_other').executorState={status:'unknown',runId:'unconfirmed-fixture'};
+      f.executor.notifyState();
+    });
+    await page.locator(opener).click();
+    await page.locator('[data-executor-switch-resolve]').waitFor();
+    assert.equal(await page.locator('[data-executor-switch-resolve]').isDisabled(), true);
+    assert.equal(await page.locator(save).isDisabled(), true);
+    pass('cached model rows do not bypass fresh unknown-result or review controls');
+    assert.deepEqual(errors, []);
+    fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ ok:true, checks, errors }, null, 2));
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

@@ -304,17 +304,17 @@ async function run({ page, app, capture, pass, inspect }) {
       await moreMenu.waitFor({ state: 'visible' });
       const headerLayout = await page.evaluate(() => {
         const header = document.querySelector('#bot-header');
-        const identity = header && header.querySelector('.header-identity');
         const trigger = header && header.querySelector('[data-executor-switch-trigger]');
         return {
           childCount: header ? header.children.length : 0,
-          triggerInsideIdentity: Boolean(identity && trigger && trigger.parentElement === identity)
+          headerTrigger: Boolean(trigger),
+          composerTriggerCount: document.querySelectorAll('#composer-executor-mount [data-executor-switch-trigger]').length
         };
       });
       assert.equal(headerLayout.childCount, 3,
         'the executor control must stay within the identity column at ' + width + 'px');
-      assert.equal(headerLayout.triggerInsideIdentity, true,
-        'the executor control remains grouped with Bot identity at ' + width + 'px');
+      assert.equal(headerLayout.headerTrigger, false, 'no duplicate executor control in the header');
+      assert.equal(headerLayout.composerTriggerCount, 1, 'one executor control below the composer');
       await capture('00-more-menu-' + width);
       await page.keyboard.press('Escape');
       await moreMenu.waitFor({ state: 'hidden' });

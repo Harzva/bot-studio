@@ -201,6 +201,21 @@ class ExecutorCatalog {
     ]);
   }
 
+  // The fixed Bot settings dialog needs one row, not creation-time inventory.
+  // This is only display metadata. Saving/running still goes through preflight.
+  async describeBound(binding) {
+    const row = this.describe(binding?.executorId);
+    if (row.kind !== 'native') return freeze({ ...row, available: row.kind === 'api' || row.configured === true });
+    const spec = structuredClone(this.runtime.getSpec(row.id.slice(6)));
+    const appServer = binding.transport === 'appserver';
+    const bin = appServer ? codexAppServerBinary(this.env) : null;
+    if (appServer && !bin) return freeze({ ...row, available: false });
+    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
+      catalog: [bin ? { ...spec, bin } : spec], probeVersion: false });
+    if (JSON.stringify(this.runtime.getSpec(spec.id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
+    return freeze({ ...row, available: found?.id === spec.id && found.installed === true });
+  }
+
   async list() {
     // Derive rows from the admitted catalog, never from arbitrary discovery IDs.
     const specs = structuredClone(this.runtime.CATALOG);
@@ -280,7 +295,10 @@ class ExecutorCatalog {
     const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : null;
     if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
     const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
-      catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec] });
+      catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec],
+      // A same-executor model save does not use version provenance. Adapters
+      // still get their compatibility probe and actual runs keep provenance.
+      ...(purpose === 'switch' && !spec.adapter?.compatibility?.agent ? { probeVersion: false } : {}) });
     if (JSON.stringify(this.runtime.getSpec(id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
     if (found?.id !== id || found.installed !== true || typeof found.path !== 'string' || !path.isAbsolute(found.path)) {
       throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到这个执行器，请先安装后刷新');

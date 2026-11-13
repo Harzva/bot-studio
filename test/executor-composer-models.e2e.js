@@ -2,8 +2,8 @@
 'use strict';
 
 // Disposable renderer fixture for the composer executor entry. It proves the
-// switch is reachable beside the input, keeps shared focus behavior, and shows
-// per-harness model inventory without launching Codex or any provider.
+// single switch is reachable beside the input, keeps focus behavior, and
+// reads only the fixed Bot without launching Codex or any provider.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -61,29 +61,15 @@ window.__executorComposerFixture = (() => {
       transportCapabilities:{acp:{modelSelectionSupported:false},cli:{modelSelectionSupported:false}},
       description:'ACP harness' }
   ];
-  const magpieModels = [
-    { id:'deepseek-flash', name:'DeepSeek Flash' },
-    { id:'deepseek-pro', name:'DeepSeek Pro' }
-  ];
   const bridge = {
-    listExecutors:async () => ({ ok:true, defaultExecutorId:'agent:codex', executors }),
-    inspectExecutor:async id => {
-      calls.push({ method:'inspectExecutor', id });
-      return { ok:true, botId:id, binding:{...binding}, state:{status:'idle',busy:false,runId:null,reason:''}, busy:false };
+    listExecutors:async () => { calls.push({ method:'unexpectedGlobalCatalog' }); return { ok:true, executors }; },
+    inspectExecutor:async id => ({ ok:true, botId:id, binding:{...binding}, state:{status:'idle'}, busy:false }),
+    inspectExecutorSettings:async id => {
+      calls.push({ method:'inspectExecutorSettings', id });
+      return { ...await bridge.inspectExecutor(id), row:executors.find(row=>row.id===binding.executorId) };
     },
-    officeAvailability:async () => ({
-      observedAt:new Date().toISOString(), bots:[],
-      harnesses:[
-        { id:'agent:codex', name:'Codex', kind:'native', installed:'yes', configured:'yes', readiness:'unknown',
-          modelStatus:'live', models:[{id:'gpt-6-sol',name:'GPT-6 Sol'},{id:'gpt-6-astra',name:'GPT-6 Astra'}] },
-        { id:'dsh', name:'DeepSeek Harness', kind:'api', installed:'yes', configured:'unknown', readiness:'unknown',
-          modelStatus:'unknown', models:[] },
-        { id:'agent:kimi', name:'Kimi Code Harness', kind:'native', installed:'yes', configured:'unknown', readiness:'unknown',
-          modelStatus:'unknown', models:[] }
-      ],
-      magpie:{ installed:true, enabled:true, state:'active', modelCount:2, models:[] }
-    }),
-    magpieStatus:async () => ({ ok:true, status:{ installed:true, enabled:true, state:'active', models:magpieModels } }),
+    officeAvailability:async () => { calls.push({ method:'unexpectedOfficeAvailability' }); return {}; },
+    magpieStatus:async () => { calls.push({ method:'unexpectedMagpieStatus' }); return {}; },
     listExecutorModels:async request => {
       calls.push({ method:'listExecutorModels', request:{...request} });
       return { ok:true, botId:request.botId, executorId:request.executorId,
@@ -161,55 +147,20 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
 
     const triggers = page.locator('[data-executor-switch-trigger]');
     const triggerCount = await triggers.count();
-    if (triggerCount !== 2) {
-      console.error(JSON.stringify(await page.evaluate(() => ({
-        body: document.body.innerHTML.slice(0, 700),
-        header: !!document.querySelector('#bot-header'),
-        mount: !!document.querySelector('#composer-executor-mount'),
-        bot: window.__executorComposerFixture?.bot,
-        hasSwitch: !!window.OpenBotExecutorSwitch,
-        sync: (() => { try { window.OpenBotExecutorSwitch.sync(); return 'ok'; } catch (error) { return String(error.stack || error); } })(),
-        afterSync: document.querySelectorAll('[data-executor-switch-trigger]').length
-      })), null, 2));
-    }
-    assert.equal(triggerCount, 2, 'header and composer entries both exist');
+    assert.equal(triggerCount, 1, 'only the composer entry exists');
+    assert.equal(await page.locator('#bot-header [data-executor-switch-trigger]').count(), 0);
     assert.equal(await page.locator('#composer-executor-mount [data-executor-switch-trigger]').isVisible(), true);
-    pass('executor switch is visible in the composer toolbar');
+    pass('one executor switch is visible in the composer toolbar');
 
     await page.locator('#composer-executor-mount [data-executor-switch-trigger]').click();
     await page.locator('[data-executor-switch-overlay]').waitFor({ state:'visible' });
-    await page.waitForFunction(() => {
-      const sources = document.querySelector('.ob-executor-switch-sources');
-      return sources && /Magpie：已启用 · 2 个模型/.test(sources.textContent) &&
-        /执行器目录：3 个 harness/.test(sources.textContent);
-    });
-    pass('dialog reports Magpie and harness catalog status');
-
-    await page.locator('[data-executor-switch-search]').fill('Codex');
     const codex = page.locator('[data-executor-id="agent:codex"]');
-    await page.waitForFunction(() => {
-      const models = document.querySelector('[data-executor-id="agent:codex"] .ob-executor-switch-option-models');
-      return models && /GPT-6 Sol/.test(models.textContent) && /GPT-6 Astra/.test(models.textContent);
-    });
+    await codex.waitFor();
     assert.match(await codex.locator('.ob-executor-switch-option-badges').innerText(), /App Server[\s\S]*CLI/);
-    assert.match(await codex.locator('.ob-executor-switch-option-models').getAttribute('title'), /GPT-6 Sol/);
-    await page.screenshot({ path:path.join(output, 'composer-codex-models-1.0.33.png'), animations:'disabled' });
-    pass('Codex shows App Server/CLI harnesses and the available model list');
-
-    await page.locator('[data-executor-switch-search]').fill('DeepSeek Harness');
-    const api = page.locator('[data-executor-id="dsh"]');
-    await page.waitForFunction(() => {
-      const models = document.querySelector('[data-executor-id="dsh"] .ob-executor-switch-option-models');
-      return models && /DeepSeek Flash/.test(models.textContent) && /DeepSeek Pro/.test(models.textContent);
-    });
-    assert.match(await api.locator('.ob-executor-switch-option-source').innerText(), /Magpie 网关/);
-    await page.screenshot({ path:path.join(output, 'composer-magpie-models-1.0.33.png'), animations:'disabled' });
-    pass('API harness shows the Magpie model list without opening a second panel');
-
-    await page.locator('[data-executor-switch-search]').fill('Kimi');
-    assert.match(await page.locator('[data-executor-id="agent:kimi"] .ob-executor-switch-option-models').innerText(),
-      /ACP 协商/);
-    pass('unread ACP model inventory is labeled unknown instead of fabricated');
+    assert.equal(await page.locator('[data-executor-id]').count(), 1);
+    assert.deepEqual(await page.evaluate(() => window.__executorComposerFixture.calls),
+      [{ method:'inspectExecutorSettings', id:'fixture' }]);
+    pass('only the fixed Codex binding is queried and displayed');
 
     await page.screenshot({ path:path.join(output, 'composer-executor-models-1.0.33.png'), animations:'disabled' });
     await page.locator('[data-executor-switch-close]').click();

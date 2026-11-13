@@ -4,15 +4,10 @@
 
   var callbacks = {};
   var bridge = null;
-  var initialized = false;
   var observer = null;
-  var header = null;
-  var trigger = null;
+  var initialized = false;
   var composerTrigger = null;
   var openerTrigger = null;
-  var availability = null;
-  var availabilityRequestAt = 0;
-  var availabilityRequest = null;
   var overlay = null;
   var dialog = null;
   var els = {};
@@ -29,11 +24,13 @@
   var apiModelCache = Object.create(null);
   var apiModelSequence = 0;
   var apiModelIdentityKey = '';
+  var apiModelsMaxAge = 45000;
   var planModelDrafts = Object.create(null);
   var planModelCache = Object.create(null);
   var planHomeInfo = null;
   var activeOptionId = '';
   var loading = false;
+  var reloadPending = false;
   var actionBusy = false;
   var actionError = '';
   var actionNotice = '';
@@ -51,7 +48,6 @@
   var acpStopRequested = false;
   var acpStopError = '';
   var acpNotice = '';
-  var latestTriggerKey = '';
   var reviewRunId = null;
   var subscribed = false;
   var apiModelsConfigSubscribed = false;
@@ -61,6 +57,7 @@
   var planCancelButton = null;
   var planIndicatorKey = '';
   var planIndicatorRequest = 0;
+  var planIndicatorPending = '';
   var planIndicatorBusy = false;
   var planIndicatorSubscribed = false;
 
@@ -289,34 +286,17 @@
       : t('模型来源：未知', 'Models: unknown');
   }
 
-  function availabilityHarness(row) {
-    var rows = availability && Array.isArray(availability.harnesses) ? availability.harnesses : [];
-    return rows.find(function (item) { return item && item.id === row.id; }) || null;
-  }
-
   function apiInventory(row) {
     var context = apiModelContextFor(row);
     var record = context && apiModelCache[context.key];
     if (record && Array.isArray(record.models) && record.models.length) {
       return { models: record.models, status: record.status || 'cached' };
     }
-    var magpie = availability && availability.magpie;
-    if (magpie && Array.isArray(magpie.models) && magpie.models.length) {
-      return { models: magpie.models, status: 'magpie' };
-    }
     return null;
   }
 
   function modelInventory(row) {
-    var known = null;
-    if (row.kind === 'api') {
-      known = apiInventory(row);
-    } else {
-      var harness = availabilityHarness(row);
-      if (harness && Array.isArray(harness.models) && harness.models.length) {
-        known = { models: harness.models, status: harness.modelStatus || 'cached' };
-      }
-    }
+    var known = row.kind === 'api' ? apiInventory(row) : null;
     if (known && known.models.length) {
       var names = known.models.map(function (item) {
         return item && (item.name || item.id) || '';
@@ -326,13 +306,11 @@
       var count = names.length;
       var prefix = known.status === 'live' || known.status === 'ready'
         ? t('可获取模型：{models}', 'Models available: {models}', { models: shown })
-        : known.status === 'magpie'
-          ? t('Magpie 模型：{models}', 'Magpie models: {models}', { models: shown })
-          : t('已缓存模型：{models}', 'Cached models: {models}', { models: shown });
+        : t('已缓存模型：{models}', 'Cached models: {models}', { models: shown });
       return {
         text: prefix + (count > 3 ? t(' 等 {count} 个', ' + {count} total', { count: count }) : ''),
         title: t('可获取模型（{count}）：{models}', 'Available models ({count}): {models}', { count: count, models: title }),
-        state: known.status === 'live' || known.status === 'ready' || known.status === 'magpie' ? 'available' : 'cached'
+        state: known.status === 'live' || known.status === 'ready' ? 'available' : 'cached'
       };
     }
     if (row.kind === 'api') {
@@ -355,74 +333,11 @@
       title: t('此执行器由 CLI 自身选择默认模型', 'This executor uses the model selected by its CLI'), state: 'unknown' };
   }
 
-  function magpieSummary() {
-    var magpie = availability && availability.magpie || null;
-    if (!magpie) return t('Magpie：状态未知', 'Magpie: status unknown');
-    if (magpie.installed === false) return t('Magpie：未安装', 'Magpie: not installed');
-    if (magpie.installed === null) return t('Magpie：状态未知', 'Magpie: status unknown');
-    if (magpie.enabled === false) return t('Magpie：未启用', 'Magpie: disabled');
-    var count = Number.isSafeInteger(magpie.modelCount) ? magpie.modelCount : 0;
-    return t('Magpie：已启用 · {count} 个模型', 'Magpie: enabled · {count} models', { count: count });
-  }
-
-  function renderAvailability() {
-    if (!els.sources) return;
-    var chips = [];
-    chips.push(make('span', 'ob-executor-switch-source-chip', magpieSummary()));
-    var harnessCount = availability && Array.isArray(availability.harnesses) ? availability.harnesses.length : null;
-    chips.push(make('span', 'ob-executor-switch-source-chip',
-      harnessCount === null
-        ? t('执行器目录：读取中', 'Executor catalog: loading')
-        : t('执行器目录：{count} 个 harness', 'Executor catalog: {count} harnesses', { count: harnessCount })));
-    els.sources.replaceChildren.apply(els.sources, chips);
-  }
-
-  function refreshAvailability(force) {
-    if (!opened || !bridge || typeof bridge.officeAvailability !== 'function') return;
-    if (!force && (availabilityRequest || Date.now() - availabilityRequestAt < 10000)) return;
-    availabilityRequest = true;
-    Promise.resolve(bridge.officeAvailability()).then(function (next) {
-      availabilityRequest = false;
-      availabilityRequestAt = Date.now();
-      availability = next && (next.magpie || Array.isArray(next.harnesses)) ? next : null;
-      if (opened) render();
-      else renderAvailability();
-      // The cached office view is intentionally observation-only and may be
-      // empty before the Magpie panel is opened. A status read fills in the
-      // installed/enabled/model count without installing or syncing anything.
-      if (bridge && typeof bridge.magpieStatus === 'function') {
-        Promise.resolve(bridge.magpieStatus()).then(function (result) {
-          var status = result && result.ok === true && result.status || null;
-          if (!status) return;
-          availability = Object.assign({}, availability || {}, {
-            magpie: {
-              installed: status.installed === true,
-              enabled: status.enabled === true,
-              state: ['active', 'pending', 'failed', 'stopped'].includes(status.state) ? status.state : 'unknown',
-              modelCount: Array.isArray(status.models) ? status.models.length : 0,
-              models: Array.isArray(status.models) ? status.models.slice(0, 100).map(function (item) {
-                return { id: String(item && (item.id || item.model) || ''), name: String(item && (item.name || item.displayName) || item && (item.id || item.model) || '') };
-              }).filter(function (item) { return item.id; }) : []
-            }
-          });
-          if (opened) render();
-          else renderAvailability();
-        }).catch(function () {});
-      }
-    }).catch(function () {
-      availabilityRequest = false;
-      availabilityRequestAt = Date.now();
-      availability = null;
-      if (opened) render();
-      else renderAvailability();
-    });
-  }
-
-  function makeTrigger(scope) {
-    var button = make('button', 'ob-executor-switch-trigger' + (scope === 'composer' ? ' ob-executor-switch-trigger-composer' : ''));
+  function makeTrigger() {
+    var button = make('button', 'ob-executor-switch-trigger ob-executor-switch-trigger-composer');
     button.type = 'button';
     button.dataset.executorSwitchTrigger = 'true';
-    button.dataset.executorSwitchScope = scope || 'header';
+    button.dataset.executorSwitchScope = 'composer';
     button.setAttribute('aria-haspopup', 'dialog');
     button.setAttribute('aria-controls', 'ob-executor-switch-overlay');
     button.setAttribute('aria-expanded', 'false');
@@ -457,35 +372,23 @@
 
   function updateTrigger(bot) {
     if (!bot) return;
-    if (trigger) latestTriggerKey = applyTrigger(trigger, bot);
     if (composerTrigger) applyTrigger(composerTrigger, bot);
   }
 
   function mountTrigger(bot) {
-    if (!header || !bot || !bridge || typeof bridge.listExecutors !== 'function' ||
-        typeof bridge.inspectExecutor !== 'function' || typeof bridge.switchExecutor !== 'function') return;
+    if (!bot || typeof bridge.inspectExecutor !== 'function' || typeof bridge.switchExecutor !== 'function') return;
     if (bot.executionLocation === 'node') {
       // A node Bot uses the executor configured on its node. The local switch
       // only changes this machine's binding; change the execution location
       // through Settings before offering local executor choices.
-      if (trigger && trigger.isConnected) trigger.remove();
-      trigger = null;
-      latestTriggerKey = '';
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
       return;
     }
-    if (!trigger || !trigger.isConnected) {
-      trigger = makeTrigger('header');
-      latestTriggerKey = '';
-    }
-    var identity = header.querySelector('.header-identity');
-    if (identity && trigger.parentElement !== identity) identity.appendChild(trigger);
-    else if (!identity && trigger.parentElement !== header) header.appendChild(trigger);
     var composerMount = root.document.getElementById('composer-executor-mount');
     if (composerMount) {
       if (!composerTrigger || !composerTrigger.isConnected) {
-        composerTrigger = makeTrigger('composer');
+        composerTrigger = makeTrigger();
       }
       if (composerTrigger.parentElement !== composerMount) composerMount.appendChild(composerTrigger);
     } else if (composerTrigger && composerTrigger.isConnected) {
@@ -629,25 +532,31 @@
     planCancelButton = root.document.getElementById('chat-plan-usage-cancel');
     if (!planIndicator || !planIndicatorLabel) return;
     if (!callbacks.isChatView || callbacks.isChatView() !== true) {
+      var hadPlan = !!planHomeInfo;
       planIndicatorRequest += 1;
       planIndicatorKey = '';
+      planIndicatorPending = '';
       planHomeInfo = null;
       planIndicator.hidden = true;
-      if (opened) render();
+      if (opened && hadPlan) render();
       return;
     }
     var homeId = planHomeIdForBot(bot);
     if (!homeId || !bridge || typeof bridge.multiCodexHomeAction !== 'function') {
+      var clearedPlan = !!planHomeInfo;
       planIndicatorRequest += 1;
       planIndicatorKey = '';
+      planIndicatorPending = '';
       planHomeInfo = null;
       planIndicator.hidden = true;
-      if (opened) render();
+      if (opened && clearedPlan) render();
       return;
     }
     var key = String(bot.id) + '|' + homeId;
-    if (!force && key === planIndicatorKey && planHomeInfo && planHomeInfo.homeId === homeId) return;
+    if (!force && key === planIndicatorKey && (planIndicatorPending === key ||
+        (planHomeInfo && planHomeInfo.homeId === homeId))) return;
     planIndicatorKey = key;
+    planIndicatorPending = key;
     var request = ++planIndicatorRequest;
     setPlanIndicator(t('正在读取 ChatGPT 订阅状态…', 'Checking ChatGPT subscription status…'), 'idle', false, false);
     Promise.resolve().then(function () {
@@ -739,6 +648,8 @@
       planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
       setPlanIndicator(t('无法读取此 Home 的认证状态。', 'Could not read this Home’s authentication status.'), 'error', false, false);
       if (opened) render();
+    }).finally(function () {
+      if (request === planIndicatorRequest) planIndicatorPending = '';
     });
   }
 
@@ -777,13 +688,14 @@
   }
 
   function activeSession(token, requestedBotId) {
+    if (!opened || token !== epoch || botId !== requestedBotId) return false;
     var current = activeBot();
     if (expectedOwner && (!current || String(current.id) !== expectedOwner.botId ||
         String(current.executorBinding && current.executorBinding.revision) !== expectedOwner.bindingRevision)) {
       closeDialog(true);
       return false;
     }
-    return opened && token === epoch && botId === requestedBotId && current && current.id === requestedBotId;
+    return current && current.id === requestedBotId;
   }
 
   function makeDialog() {
@@ -820,13 +732,6 @@
     status.setAttribute('aria-live', 'polite');
     els.status = status;
     dialog.appendChild(status);
-
-    var sources = make('div', 'ob-executor-switch-sources');
-    sources.id = 'ob-executor-switch-sources';
-    sources.setAttribute('role', 'group');
-    sources.setAttribute('aria-label', t('模型来源与执行器目录', 'Model sources and executor catalog'));
-    els.sources = sources;
-    dialog.appendChild(sources);
 
     var searchGroup = make('div', 'ob-executor-switch-search-group');
     var searchLabel = make('label', '', t('查找执行器', 'Find an executor'));
@@ -1238,9 +1143,11 @@
     if (!bot || typeof bot.id !== 'string' || !bot.id) return '';
     var settingsRevision = Number.isSafeInteger(bot.settingsRevision) && bot.settingsRevision >= 0
       ? bot.settingsRevision : 0;
+    var binding = bot.executorBinding;
     return JSON.stringify([bot.id, String(bot.providerId || ''), settingsRevision, String(bot.model || ''),
       String(bot.harness || ''), bot.agent && bot.agent.id || '', bot.agent && bot.agent.model || '',
-      bot.agent && bot.agent.transport || '']);
+      bot.agent && bot.agent.transport || '', binding && binding.executorId, binding && binding.transport,
+      binding && binding.revision, binding && binding.generation]);
   }
 
   function apiBindingCacheKey(binding, botIdentity) {
@@ -1286,6 +1193,13 @@
     }
     Object.keys(apiModelCache).forEach(function (key) {
       if (apiModelCache[key] && apiModelCache[key].status === 'loading') delete apiModelCache[key];
+    });
+  }
+
+  function expireApiModels() {
+    Object.keys(apiModelCache).forEach(function (key) {
+      var record = apiModelCache[key];
+      if (record.status !== 'ready' || record.fallback || Date.now() - record.readAt >= apiModelsMaxAge) delete apiModelCache[key];
     });
   }
 
@@ -1370,6 +1284,7 @@
         }
       }
       record.status = record.models.length ? 'ready' : 'empty';
+      record.readAt = Date.now();
       var draftKey = modelKey(context.executorId, '');
       var draft = String(modelDrafts[draftKey] || '');
       if (draft && !record.models.some(function (item) { return item.id === draft; })) delete modelDrafts[draftKey];
@@ -2157,7 +2072,7 @@
       currentName += ' · ' + transportLabel(binding.transport);
     }
     var summary = '';
-    if (loading && !snapshot) summary = t('正在读取执行器和本轮状态…', 'Loading executors and turn status…');
+    if (loading && !snapshot) summary = t('{name} · 正在核对状态…', '{name} · Checking status…', { name: executorName(selectedId, activeBot()) });
     else if (!snapshot) summary = t('当前执行器状态无法读取。重试后再继续。', 'The current executor state could not be read. Retry before continuing.');
     else if (status === 'running') summary = t('{name} 正在执行。', '{name} is running.', { name: currentName });
     else if (status === 'unknown') summary = t('{name} 上一轮的结果待核对。', 'The last turn on {name} needs review.', { name: currentName });
@@ -2199,7 +2114,6 @@
 
   function render() {
     if (!opened || !dialog) return;
-    renderAvailability();
     renderOptions();
     renderSettings();
     renderAcpConfiguration();
@@ -2257,7 +2171,10 @@
   }
 
   function loadData(token, requestedBotId, preserveDraft) {
-    invalidateAcpConfiguration();
+    if (preserveDraft && (loading || actionBusy)) {
+      reloadPending = true;
+      return;
+    }
     var previousSnapshot = preserveDraft ? snapshot : null;
     var previousIdentity = apiModelIdentityKey;
     var previousBindingKey = previousSnapshot && apiBindingCacheKey(previousSnapshot.binding, previousIdentity);
@@ -2268,11 +2185,16 @@
       defaultExecutorId = '';
       snapshot = null;
     }
-    render();
-    return Promise.all([
-      callResult(bridge.listExecutors()),
-      callResult(bridge.inspectExecutor(requestedBotId))
-    ]).then(function (results) {
+    if (preserveDraft) render();
+    var data = typeof bridge.inspectExecutorSettings === 'function'
+      ? callResult(bridge.inspectExecutorSettings(requestedBotId)).then(function (inspection) {
+        if (inspection.botId !== requestedBotId || !inspection.row ||
+            inspection.row.id !== (inspection.binding && inspection.binding.executorId))
+          throw new Error(t('无法读取当前执行器。', 'Could not read the current executor.'));
+        return [{ executors: [inspection.row], defaultExecutorId: 'dsh' }, inspection];
+      })
+      : Promise.all([callResult(bridge.listExecutors()), callResult(bridge.inspectExecutor(requestedBotId))]);
+    return data.then(function (results) {
       if (!activeSession(token, requestedBotId)) return;
       var inventory = results[0];
       var inspection = results[1];
@@ -2288,6 +2210,7 @@
       if (previousIdentity !== nextIdentity || (previousSnapshot && previousBindingKey !== nextBindingKey)) {
         invalidateApiModelRequests(true);
         clearApiModelDrafts();
+        invalidateAcpConfiguration();
       }
       apiModelIdentityKey = nextIdentity;
       if (!inspection || !inspection.binding || typeof inspection.binding.executorId !== 'string' || !inspection.binding.executorId) throw new Error(t('此 Bot 的执行器绑定需要核查。', 'This Bot’s executor binding needs review.'));
@@ -2299,7 +2222,7 @@
       if (current && executorIdForBot(current) === inspection.binding.executorId && !selectedId) selectedId = inspection.binding.executorId;
       loading = false;
       render();
-      if (trigger) updateTrigger(current);
+      updateTrigger(current);
       syncAcpConfiguration(false);
     }).catch(function (error) {
       if (!activeSession(token, requestedBotId)) return;
@@ -2309,6 +2232,11 @@
       snapshot = null;
       actionError = String(error && error.message || error || t('读取失败，请重试。', 'Could not load the executor state. Retry.'));
       render();
+    }).finally(function () {
+      if (activeSession(token, requestedBotId) && reloadPending && !loading && !actionBusy) {
+        reloadPending = false;
+        loadData(token, requestedBotId, true);
+      }
     });
   }
 
@@ -2335,8 +2263,10 @@
     selectedId = executorIdForBot(bot);
     selectedTransport = bot.executorBinding && bot.executorBinding.transport || (bot.agent && bot.agent.transport) || '';
     modelDrafts = Object.create(null);
-    apiModelIdentityKey = apiBotSettingsIdentity(bot);
-    invalidateApiModelRequests(true);
+    var nextApiIdentity = apiBotSettingsIdentity(bot);
+    invalidateApiModelRequests(apiModelIdentityKey !== nextApiIdentity || !!expectedOwner);
+    apiModelIdentityKey = nextApiIdentity;
+    expireApiModels();
     invalidateAcpConfiguration();
     acpInitializationBusy = false;
     acpOperationKind = '';
@@ -2344,6 +2274,7 @@
     acpNotice = '';
     activeOptionId = '';
     loading = true;
+    reloadPending = false;
     actionBusy = false;
     actionError = '';
     actionNotice = '';
@@ -2352,13 +2283,17 @@
     els.note.value = '';
     els.confirm.checked = false;
     overlay.hidden = false;
-    if (trigger) trigger.setAttribute('aria-expanded', 'true');
     if (composerTrigger) composerTrigger.setAttribute('aria-expanded', 'true');
-    renderAvailability();
-    refreshAvailability(false);
     render();
-    root.requestAnimationFrame(function () { if (opened && els.search) els.search.focus({ preventScroll: true }); });
-    loadData(token, botId, false);
+    var requestedBotId = botId;
+    // Let the dialog paint and accept keyboard input before requesting host data.
+    root.requestAnimationFrame(function () {
+      if (!activeSession(token, requestedBotId)) return;
+      els.search.focus({ preventScroll: true });
+      root.setTimeout(function () {
+        if (activeSession(token, requestedBotId)) loadData(token, requestedBotId, false);
+      }, 0);
+    });
     return true;
   }
 
@@ -2369,6 +2304,7 @@
     epoch += 1;
     invalidateApiModelRequests(false);
     loading = false;
+    reloadPending = false;
     actionBusy = false;
     acpInitializationBusy = false;
     acpOperationKind = '';
@@ -2376,13 +2312,12 @@
     acpNotice = '';
     invalidateAcpConfiguration();
     overlay.hidden = true;
-    if (trigger) trigger.setAttribute('aria-expanded', 'false');
     if (composerTrigger) composerTrigger.setAttribute('aria-expanded', 'false');
     if (restoreFocus) {
       root.requestAnimationFrame(function () {
         var currentTrigger = openerTrigger && openerTrigger.isConnected
           ? openerTrigger
-          : header && header.querySelector('[data-executor-switch-trigger]');
+          : composerTrigger;
         openerTrigger = null;
         if (currentTrigger && currentTrigger.isConnected) currentTrigger.focus({ preventScroll: true });
       });
@@ -2419,7 +2354,7 @@
       }
       if (after) after(result);
       var current = activeBot();
-      if (trigger && current) updateTrigger(current);
+      updateTrigger(current);
       render();
       if (bindingChanged) syncAcpConfiguration(false);
     }).catch(function (error) {
@@ -2431,6 +2366,11 @@
       actionError = apiFailureMessage(error);
       actionNotice = '';
       render();
+    }).finally(function () {
+      if (activeSession(token, requestedBotId) && reloadPending && !loading && !actionBusy) {
+        reloadPending = false;
+        loadData(token, requestedBotId, true);
+      }
     });
   }
 
@@ -2823,12 +2763,12 @@
       clearApiModelDrafts();
       apiModelIdentityKey = nextApiIdentity;
     }
-    if (opened && !loading && !actionBusy) {
+    if (opened) {
       var token = epoch;
       var requestedBotId = botId;
       loadData(token, requestedBotId, true);
     }
-    updatePlanIndicator(bot, true);
+    updatePlanIndicator(bot, false);
   }
 
   function onExecutorConfigChanged() {
@@ -2842,7 +2782,6 @@
 
   function sync() {
     if (!initialized) return;
-    header = root.document.getElementById('bot-header');
     var bot = activeBot();
     var nextId = bot ? String(bot.id) : '';
     var nextApiIdentity = apiBotSettingsIdentity(bot);
@@ -2861,11 +2800,8 @@
       selectedTransport = '';
       modelDrafts = Object.create(null);
     }
-    if (!bot || !header || !bridge || !callbacks.isChatView || callbacks.isChatView() !== true) {
+    if (!bot || !bridge || !callbacks.isChatView || callbacks.isChatView() !== true) {
       updatePlanIndicator(bot, false);
-      if (trigger && trigger.isConnected) trigger.remove();
-      trigger = null;
-      latestTriggerKey = '';
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
       return;
@@ -2873,7 +2809,7 @@
     botId = nextId;
     apiModelIdentityKey = nextApiIdentity;
     mountTrigger(bot);
-    if (apiIdentityChanged && opened && !loading && !actionBusy) {
+    if (apiIdentityChanged && opened) {
       loadData(epoch, botId, true);
     }
     updatePlanIndicator(bot, false);
@@ -2889,7 +2825,7 @@
     makeDialog();
     root.document.addEventListener('keydown', onDialogKeydown, true);
     root.document.addEventListener('focusin', onDocumentFocus, true);
-    header = root.document.getElementById('bot-header');
+    var header = root.document.getElementById('bot-header');
     sync();
     if (header && root.MutationObserver) {
       observer = new root.MutationObserver(function () { sync(); });

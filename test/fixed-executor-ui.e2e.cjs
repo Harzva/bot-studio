@@ -362,7 +362,10 @@ async function journey() {
   await setAssetsOpen(false); await switchBot(BOT_C); await openConfig();
   const bindingC = (await hostBot(BOT_C.id)).executorBinding;
   check('DSH Bot retains its capability tab',await page.locator('#bot-pane-tab-dsh').isVisible());
-  await page.locator('[data-executor-switch-trigger]').filter({visible:true}).first().click();
+  check('chat has one executor settings trigger, under the composer',
+    await page.locator('[data-executor-switch-trigger]').count() === 1 &&
+    await page.locator('#composer-executor-mount [data-executor-switch-trigger]').isVisible());
+  await page.locator('#composer-executor-mount [data-executor-switch-trigger]').click();
   const dialog = page.locator('.ob-executor-switch-dialog').first();
   await dialog.waitFor({ state: 'visible', timeout: WAIT });
   const select = page.locator('.ob-executor-switch-api-model').first();
