@@ -58,6 +58,7 @@ const humanText = '请继续核查工程 A，只验收刚才改过的内容。';
 const replyText = '已完成本轮核查。建议复核会话归属和消息发送者。';
 const delegateGoal = '请独立复核选中的一条原消息';
 const delegateReply = '验收 Bot 已复核收到的单条消息。';
+const handoffInput = '只选取这条独立工程会话的消息。';
 const threadAOperation = 'project-session-e2e:thread-a';
 const threadAId = stableId('thread', threadAOperation);
 const seeded = openUnifiedThreadStore({ dir: path.join(profile, 'unified-workspace', 'transcripts'), authorize: () => true });
@@ -198,6 +199,22 @@ async function capture(name) {
   await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
   report.screenshots.push(name + '.png'); save();
 }
+function visibleWithinScrollHost(locator, label) {
+  return until(async () => locator.evaluate(node => {
+    const host = node.closest('.ouw-page-host');
+    const box = node.getBoundingClientRect();
+    const clip = host.getBoundingClientRect();
+    const topElement = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const inside = box.width > 0 && box.height > 0 && box.top >= Math.max(0, clip.top) &&
+      box.bottom <= Math.min(innerHeight, clip.bottom) && box.left >= Math.max(0, clip.left) &&
+      box.right <= Math.min(innerWidth, clip.right);
+    return inside && node.contains(topElement) && {
+      rect: { top: box.top, bottom: box.bottom, left: box.left, right: box.right },
+      scrollViewport: { top: clip.top, bottom: clip.bottom, left: clip.left, right: clip.right },
+      scrollTop: host.scrollTop, hit: topElement.tagName,
+    };
+  }), label, 5000);
+}
 async function counts(thread) {
   const [state, threadData] = await Promise.all([workspace(), detail(thread)]);
   return { messages: threadData.messages.length, runs: threadData.runs.length, threads: state.threads.length,
@@ -320,6 +337,11 @@ function assertPortrait(node, src) {
       nativeTheme.themeSource = 'dark';
     });
     await capture('project-session-zh-dark-980');
+    const outputDelegate = message(threadA, response.id).locator('[data-ouw-project-delegate-message]');
+    await outputDelegate.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    const outputDelegateInViewport = await visibleWithinScrollHost(outputDelegate, 'Bot output delegation is reachable');
+    await outputDelegate.click({ trial: true });
+    await capture('project-session-bot-output-action');
     const msgAction = message(threadA, sent.id).locator('[data-ouw-project-delegate-message]');
     await msgAction.press('Enter');
     const delegation = current.locator('[data-ouw-delegate-form]');
@@ -357,11 +379,16 @@ function assertPortrait(node, src) {
       ['sentSelected', 'sentOld', 'sentAutomated', 'sentOriginalReply'].map(key => report.requests[1][key]),
       [true, false, false, false], 'only the selected source message reaches the delegated Bot');
     await openThread(project, threadA);
-    assert.equal(await message(threadA, returnedMessage.id).getAttribute('data-ouw-message-author'), 'bot');
-    assert.match(await message(threadA, returnedMessage.id).locator('.ouw-message-role').innerText(), /验收 Bot/);
+    const returnedRow = message(threadA, returnedMessage.id);
+    const returnedAuthor = returnedRow.locator('.ouw-message-role');
+    assert.equal(await returnedRow.getAttribute('data-ouw-message-author'), 'bot');
+    assert.equal(await returnedAuthor.innerText(), '验收 Bot');
+    await returnedRow.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    const resultInViewport = await visibleWithinScrollHost(returnedRow, 'complete worker result fits scroll viewport');
+    const authorInViewport = await visibleWithinScrollHost(returnedAuthor, 'exact worker name fits scroll viewport');
     pass('Explicit delegation gives the selected Bot one source message and returns its result to the original thread', {
       delegatedTaskId: child.id, workerThreadId: returnedMessage.resultRef.threadId, originalThreadId: threadA.id,
-      selectedMessageId: sent.id, resultMessageId: returnedMessage.id,
+      selectedMessageId: sent.id, resultMessageId: returnedMessage.id, resultInViewport, authorInViewport, outputDelegateInViewport,
     });
     await capture('project-session-bot-return');
     await close();
@@ -377,6 +404,40 @@ function assertPortrait(node, src) {
     await assertPortrait(portraitIn(threadA, sent.id), portrait);
     assert.equal(report.requests.length, 2, 'normal reopen must not replay work');
     pass('Normal restart preserves original session, executor binding, work folder, transcript and draft without replay');
+
+    await openThread(project, threadB);
+    await composer().fill(handoffInput);
+    await page.locator('.ouw-composer-actions').getByRole('button', { name: '发送', exact: true }).click();
+    const handoffSource = await until(async () => {
+      const checked = await detail(threadB);
+      return checked.runs.some(run => run.status === 'done') && checked.messages.length === 2 && checked;
+    }, 'no-task source session has two persisted messages', 35000);
+    const handoffSourceMessage = handoffSource.messages.find(entry => entry.text === handoffInput);
+    assert.equal(report.requests.length, 3);
+    await pageFor(threadB).locator('[data-ouw-project-handoff]').click();
+    const handoffForm = pageFor(threadB).locator('.ouw-inline-form').filter({ hasText: '继续会话并传递上下文' });
+    await handoffForm.waitFor();
+    assert.equal(await handoffForm.locator('select').inputValue(), '');
+    assert.equal(await handoffForm.locator('input[type="checkbox"]:checked').count(), 0);
+    assert.equal(await handoffForm.locator('[data-ouw-context-kind="message"]').count(), 2);
+    await handoffForm.locator('select').selectOption(worker.id);
+    await handoffForm.locator('[data-ouw-context-message-id="' + handoffSourceMessage.id + '"]').check();
+    assert.equal(await handoffForm.locator('input[type="checkbox"]:checked').count(), 1);
+    await handoffForm.getByRole('button', { name: '创建继续会话', exact: true }).click();
+    const handoffThread = await until(async () => (await workspace()).threads.find(entry => entry.continuedFromThreadId === threadB.id),
+      'one continued thread created from no-task session');
+    await pageFor(handoffThread).waitFor({ state: 'visible' });
+    const handoffDetail = await detail(handoffThread);
+    assert.equal(handoffThread.primaryProjectId, project.id);
+    assert.equal(handoffThread.botRef.id, worker.id);
+    assert.equal(handoffThread.primaryTaskId, null);
+    assert.deepEqual(handoffThread.handoffContextRefs, [{ type: 'Thread', id: threadB.id, messageIds: [handoffSourceMessage.id] }]);
+    assert.equal(handoffDetail.runs.length, 0);
+    assert.deepEqual((await detail(threadB)).messages, handoffSource.messages);
+    assert.equal(report.requests.length, 3, 'creating a handoff must not auto-run the new session');
+    pass('Standalone session handoff starts with no recipient or checked refs; it preserves source and only selected message', {
+      fromThreadId: threadB.id, toThreadId: handoffThread.id, selectedMessageId: handoffSourceMessage.id,
+    });
     await close();
     assert.deepEqual(report.pageErrors, []);
     assert.deepEqual(report.rendererRequests, []);
