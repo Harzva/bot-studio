@@ -35,10 +35,21 @@ assert.equal(fs.realpathSync(out), out);
 assert.equal(fs.readdirSync(out).length, 0, 'New empty evidence directory required');
 const profile = path.join(out, 'data'), home = path.join(out, 'home'), scratch = path.join(out, 'tmp');
 for (const dir of [profile, home, scratch]) fs.mkdirSync(dir, { mode: 0o700 });
+const packagedApp = process.env.OPENBOT_INBOX_CANDIDATE;
+const packagedHash = process.env.OPENBOT_INBOX_CANDIDATE_ASAR;
+const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+if (packagedApp) {
+  assert.match(packagedApp, /^\/Volumes\/SanDisk\/OpenBot\/build-runs\/build\.[a-z0-9_]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/);
+  assert.equal(fs.realpathSync(packagedApp), packagedApp);
+  assert.match(packagedHash, /^[a-f0-9]{64}$/);
+  assert.equal(sha256(path.join(packagedApp, 'Contents/Resources/app.asar')), packagedHash);
+  execFileSync('/usr/bin/codesign', ['--verify','--deep','--strict',packagedApp]);
+}
 const report = { schema: 'openbot.primary-inbox-e2e/1', ok: false, mode: workerMode ? 'workers' : stopMode ? 'stop-recovery' : unknownMode ? 'unknown-recovery' : 'burst', root, out, profile, home,
   startedAt: new Date().toISOString(), checks: [], launches: [], exits: [], archives: [], modelRequests: [],
   rendererErrors: [], blockedExternal: [], ipc: [], screenshots: [],
-  limitations: ['Source Electron with mock keychain and synthetic loopback model, not formal App/provider acceptance.',
+  candidate: packagedApp ? { app:packagedApp, asarSha256:packagedHash } : null,
+  limitations: ['Isolated Electron with mock keychain and synthetic loopback model, not formal App/provider acceptance.',
     workerMode ? 'Two synthetic API workers only; no native CLI or real-provider concurrency claim.' : 'This scenario verifies per-message coordinator turns; it does not prove delegated worker concurrency.'] };
 const tracked = ['main.js', 'preload.js', 'renderer/index.html', 'src/desktop-primary-inbox.js', 'src/state.js', 'src/organization.js'];
 const hashes = () => Object.fromEntries(tracked.map(file => [file, crypto.createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
@@ -76,14 +87,15 @@ async function launch() {
     PATH: [path.dirname(fs.realpathSync(process.execPath)), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     LANG: 'zh_CN.UTF-8', TZ: 'Asia/Shanghai', OPENBOT_ACCOUNT_URL: '',
     OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_CODEX_HISTORY_SOURCES: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]' };
-  const executable = process.env.OPENBOT_INBOX_ELECTRON || require('electron');
-  assert(executable === require('electron') || executable === '/Volumes/SanDisk/OpenBot/core-dsh-workloop-20261112/source/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
-  app = await _electron.launch({ executablePath: executable, args: [root, '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'], cwd: root, env, timeout: 60000 });
+  const executable = packagedApp ? path.join(packagedApp, 'Contents/MacOS/OpenBot') : process.env.OPENBOT_INBOX_ELECTRON || require('electron');
+  assert(packagedApp || executable === require('electron') || executable === '/Volumes/SanDisk/OpenBot/core-dsh-workloop-20261112/source/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
+  const appPath = packagedApp ? path.join(packagedApp, 'Contents/Resources/app.asar') : root;
+  app = await _electron.launch({ executablePath: executable, args: [...(packagedApp ? [] : [root]), '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'], cwd: root, env, timeout: 60000 });
   const log = path.join(out, 'electron-' + app.process().pid + '.log');
   app.process().stdout?.on('data', data => fs.appendFileSync(log, data));
   app.process().stderr?.on('data', data => fs.appendFileSync(log, data));
   page = await until(() => app.windows().find(candidate => {
-    try { return decodeURIComponent(new URL(candidate.url()).pathname) === path.join(root, 'renderer/index.html'); }
+    try { return decodeURIComponent(new URL(candidate.url()).pathname) === path.join(appPath, 'renderer/index.html'); }
     catch (_) { return false; }
   }), 'main renderer instead of startup splash', 45000);
   page.setDefaultTimeout(10000);
@@ -96,7 +108,7 @@ async function launch() {
   await page.locator('#chat-input').waitFor();
   await (await app.browserWindow(page)).evaluate(win => { win.setSize(1280, 900); win.setFocusable(false); win.showInactive(); });
   const identity = await app.evaluate(({ app }) => ({ pid: process.pid, source: app.getAppPath(), profile: app.getPath('userData'), home: process.env.HOME, packaged: app.isPackaged }));
-  assert.equal(identity.source, root); assert.equal(identity.profile, profile); assert.equal(identity.home, home); assert.equal(identity.packaged, false);
+  assert.equal(identity.source, appPath); assert.equal(identity.profile, profile); assert.equal(identity.home, home); assert.equal(identity.packaged, !!packagedApp);
   report.launches.push(identity);
   // Observational wrapper only: delegate every request unchanged to its production IPC handler.
   await app.evaluate(({ ipcMain }) => {
@@ -552,6 +564,9 @@ async function unknownRecoveryJourney() {
     try { await close(); } catch (error) { report.closeError = error.message; report.ok = false; process.exitCode = 1; }
     if (server) { server.closeIdleConnections(); await new Promise(resolve => server.close(resolve)); }
     report.sourceEnd = hashes(); report.sourceChangedDuringRun = Object.keys(report.sourceStart).filter(file => report.sourceStart[file] !== report.sourceEnd[file]);
+    if (packagedApp && sha256(path.join(packagedApp, 'Contents/Resources/app.asar')) !== packagedHash) {
+      report.ok = false; report.closeError = 'Candidate ASAR changed during acceptance'; process.exitCode = 1;
+    }
     report.finishedAt = new Date().toISOString(); save(); console.log('EVIDENCE ' + out);
   }
 })();
