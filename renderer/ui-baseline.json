@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "id": "openbot-1.0.33-knowledge-feishu-pilot-preview",
-  "uiSourceCommit": "8c670330c4e122111ae67d292327a008ad40051d",
-  "kernelSourceCommit": "8c670330c4e122111ae67d292327a008ad40051d",
-  "installedSourceSha256": "fbaa9d56dd88eac6ee3fc8e6b8a3bc553854fe9d98b8e7e88e12fa051675d16a",
+  "id": "openbot-1.0.33-feishu-manual-closeout",
+  "uiSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
+  "kernelSourceCommit": "459e61f28511485ab03026b9784a10eef92b460c",
+  "installedSourceSha256": "ae080c18c3f94a7cb86ce302b6dee34c729af8e26fb5508f68011e17faee669d",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
-    "renderer/openbot-shortcuts.js": "087f67c4e9ac8818c4f881ec9d332ceb41c48697f5001690c9d0821e5f99fdc7",
+    "renderer/openbot-shortcuts.js": "4ffbee8810a27a5784fbdafe5261a280f680a8494ca8320c86a138890a6075d3",
     "renderer/openbot-shortcuts.css": "e11ea8eeb2c593bc46e9924f09ec2124cae531fd6f8d3dbed674093cd1c25c8c",
     "renderer/openbot-office-runtime.js": "dd46c42dd943ff2b4163d191b00c257999311f9cbd9fb449f1a73f44cf2c319b",
     "renderer/openbot-account-sidebar.js": "fab1ef83a11160ee81879c41f0e3ee442cef3214f327103652eaf224658c3826",
@@ -534,8 +534,8 @@
     "vendor/dsh-fish-hub/package.json": "84cd39c212ae91ba08ad58eae8c43ced5ac3d43de23e16740a994d5739346514",
     "renderer/openbot-bot-workbench-pane.css": "23d4fc52f9d369272e543db60b8dc1d6ae00b8c985b6726e64f30b42c38806ec",
     "renderer/openbot-bot-workbench-pane.js": "8b145f65a45f5d5486e415b7041e1eba3e8f7675bcf16882297deb50f2932b20",
-    "renderer/openbot-knowledge.js": "fc6aa9b8bce92f7a6f7b425c74869f3fa0e2b41c02b9b0ae93d8287a393e105a",
-    "renderer/openbot-knowledge.css": "ae7bbcb1300b1e85d06bcfd8574e827d4d5a341bd8427aeaa15a018f82da45ff"
+    "renderer/openbot-knowledge.js": "b79ea7e4e5b8794b77762875209cc19cd7ecb0c9766a628716e6da3381882b6d",
+    "renderer/openbot-knowledge.css": "13e8759979e2498a781b1f4698837bdc0e6e5409cf2ce6aabf69f4490bd08696"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
