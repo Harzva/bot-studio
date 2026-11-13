@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const fs = require('node:fs');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { modes: approvalModes } = require('./bot-approval-policy');
@@ -58,6 +59,15 @@ class ToolHistory {
     if (recovered) this.persist();
   }
   persist() {
+    if (!this.warning) {
+      let disk;
+      try { disk = JSON.parse(fs.readFileSync(this.file, 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; disk = {}; }
+      const version = this.data.approvalHighWater ?? null;
+      if ((disk.approvalHighWater ?? null) !== version ||
+          JSON.stringify(disk.approvalConsumptions ?? []) !== JSON.stringify(this.data.approvalConsumptions ?? []))
+        throw new Error('Approval history changed outside this owner');
+    }
     this.data.runs = this.data.runs.slice(-300);
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);

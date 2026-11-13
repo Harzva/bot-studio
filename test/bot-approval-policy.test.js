@@ -234,6 +234,8 @@ test('a stale history instance or clock rollback cannot reopen a consumed grant'
   };
   assert.equal(attempt(history, 100, 'call-1', 'old-grant').status, 'approved');
   assert.equal(attempt(stale, 101, 'call-1', 'old-grant').status, 'rejected');
+  assert.throws(() => stale.record({ type: 'result', name: 'stale-writer' }), /changed outside this owner/);
+  assert.equal(attempt(new ToolHistory(root), 101, 'call-1', 'old-grant').status, 'rejected');
   assert.equal(attempt(history, 120101, 'call-2', 'fresh-grant').status, 'approved');
   assert.equal(attempt(history, 101, 'call-1', 'old-grant').status, 'rejected');
   assert.equal(new ToolHistory(root).list().events.length, 2);
