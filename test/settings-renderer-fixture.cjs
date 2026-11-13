@@ -30,6 +30,7 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
       setConfig:async(next)=>{Object.assign(config,next);return config;},
       testConnection:()=>new Promise((resolve,reject)=>{window.__fixture.finishConnection=()=>window.__fixture.connectionMode==='failure'?reject(new Error('连接未成功。请检查网关地址与密钥后重试。'+('详细原因 '.repeat(36)))):resolve({ok:true,message:'连接成功'});}),
       channelStatus:async()=>({}),listTasks:async(botId)=>({ok:true,tasks:window.__fixture.tasks.filter(t=>t.botId===botId)}),
+      listBotShortcuts:async({botId})=>({ok:true,botId,revision:0,items:[]}),
       listAgents:()=>window.__fixture.agentMode==='loading'?new Promise(resolve=>{window.__fixture.finishAgents=()=>resolve({ok:true,agents});}):window.__fixture.agentMode==='failure'?Promise.reject(new Error('无法读取本机智能体，请关闭后重试')):Promise.resolve({ok:true,agents}),
       dispatchTask:async(args)=>{window.__fixture.dispatches.push(args);const task={...args,id:'fixture_task',status:'queued',createdAt:Date.now()};window.__fixture.tasks.push(task);return {ok:true,task};},
       nodeGet:async()=>({}),vaultInfo:async()=>({ok:true,dir:'/fixture/shared',files:[]}),

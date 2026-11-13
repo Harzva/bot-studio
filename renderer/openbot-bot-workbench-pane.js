@@ -82,7 +82,38 @@
     var unsubscribeConfig=bridge?.onConfigChanged?.(()=>refreshObservationPermission());
     var unsubscribeState=bridge?.onStateChanged?.(()=>refreshObservationPermission());
     permission.append(element('h3',tr('工作站观察权限','Workstation observation')),modeText,revoke);
-    workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output);
+    var saved=element('details'), savedList=element('ul'), savedPreview=element('pre'), savedStatus=element('p');
+    savedPreview.className='bot-workbench-output';savedPreview.hidden=true;
+    savedStatus.className='cfg-note';savedStatus.setAttribute('role','status');
+    saved.append(element('summary',tr('已保存的交付草稿','Saved delivery drafts')),
+      element('p',tr('试跑只生成本机预览。定时交付需要另行设置。','A trial only previews locally. Scheduled delivery must be set separately.')),
+      savedList,savedStatus,savedPreview);
+    var draftRead=0;
+    saved.addEventListener('toggle',async function(){
+      if(!saved.open||!visible||!current)return;
+      var id=current.id,epoch=generation,read=++draftRead;
+      var isCurrent=function(){return visible&&saved.open&&generation===epoch&&current?.id===id&&read===draftRead;};
+      savedList.replaceChildren();savedPreview.hidden=true;savedPreview.textContent='';savedStatus.textContent='';
+      try{
+        var result=await bridge.botWorkbenchDeliveryDrafts({botId:id});
+        if(!isCurrent())return;
+        if(!result?.ok)throw new Error();
+        if(!result.items.length)savedStatus.textContent=tr('还没有保存的交付草稿。','No saved delivery drafts yet.');
+        result.items.forEach(function(row){
+          var item=element('li',row.title+' ');
+          var trial=element('button',tr('试跑预览','Trial preview'));
+          trial.type='button';trial.className='mini';trial.addEventListener('click',async function(){
+            if(!isCurrent())return;
+            var preview=await bridge.botWorkbenchDeliveryDrafts({botId:id,workflowId:row.workflowId}).catch(function(){return null;});
+            if(!isCurrent())return;
+            savedPreview.hidden=!preview?.ok;savedPreview.textContent=preview?.ok?preview.preview:'';
+            savedStatus.textContent=preview?.ok?tr('本机预览已生成。','Local preview ready.'):tr('无法生成本机预览。','Could not generate the local preview.');
+          });
+          item.append(trial);savedList.append(item);
+        });
+      }catch(_){if(isCurrent())savedStatus.textContent=tr('无法读取交付草稿。','Could not load delivery drafts.');}
+    });
+    workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output,saved);
     skills.append(element('h3',tr('技能卡','Skill cards')),skillList,button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills));
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
     var toolView=null,toolSeq=0,toolBusy=false,toolNote=element('p',''); toolNote.className='cfg-note';
@@ -140,9 +171,11 @@
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
+        draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
       }
       if(!visible||!bot)return;
       summarize.disabled=typeof bridge?.botWorkbenchSummary!=='function';
+      saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
       skillList.replaceChildren();
       var list=Array.isArray(bot.skills)?bot.skills.filter(x=>typeof x?.name==='string'):[];
       if(!list.length)skillList.append(element('li',tr('尚无技能卡','No skill cards yet')));

@@ -4,7 +4,7 @@
 // is the state owner: pinnedShortcuts + pinnedShortcutsRevision. This module
 // never reads file contents and never executes a pinned reference inside the
 // renderer; opening is delegated to the main-process adapters injected by the
-// host. Files can only enter through the injected native picker.
+// host. Files enter through the native picker or a host-verified delivery.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -203,6 +203,20 @@ function createBotShortcuts(options = {}) {
           if (current.some((item) => item.kind === 'url' && item.target === url)) throw fail('BOT_SHORTCUTS_DUPLICATE', '该网址已在快捷方式中');
           if (current.length >= MAX_ITEMS) throw fail('BOT_SHORTCUTS_LIMIT', '每个 Bot 最多 40 个快捷方式');
           return [...current, { id: newId(), kind: 'url', label, target: url, createdAt: Date.now() }];
+        });
+      });
+    },
+    async pinDelivery(input, resolve) {
+      const { botId, expectedRevision } = mutationTarget(input);
+      const fingerprint = await prepare(botId, expectedRevision);
+      return mutate(botId, async () => {
+        await allowed(botId);
+        // Resolve against current host state in the commit lane. A renderer
+        // cannot submit a path and the caller revalidates the saved receipt.
+        const file = normalizePath(resolve());
+        return commit(botId, expectedRevision, fingerprint, current => {
+          if (current.some(item => item.kind === 'file' && item.target === file)) return current;
+          return [...current, { id:newId(), kind:'file', label:fitLabel(path.basename(file)) || '文件', target:file, createdAt:Date.now() }];
         });
       });
     },

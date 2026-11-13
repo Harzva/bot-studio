@@ -510,6 +510,14 @@ async function openLocalDeliveryWorkflows({ home, now = Date.now, acquireLock = 
       .sort((a, b) => a.runAt - b.runAt || a.workflowId.localeCompare(b.workflowId));
   };
 
+  const draftsFor = botId => {
+    check();
+    if (!validBotId(botId)) throw fail('LOCAL_DELIVERY_OWNER_DENIED');
+    return Object.values(state.workflows).filter(row => row.ownerBotId === botId && row.workflowId.startsWith('from_task_'))
+      .sort((a,b) => b.updatedAt - a.updatedAt || a.workflowId.localeCompare(b.workflowId))
+      .slice(0, 30).map(row => ({ workflowId:row.workflowId, title:row.title, revision:row.revision, status:row.status }));
+  };
+
   let closePromise;
   const close = () => {
     if (!closePromise) closePromise = (async () => {
@@ -520,7 +528,7 @@ async function openLocalDeliveryWorkflows({ home, now = Date.now, acquireLock = 
     return closePromise;
   };
 
-  return Object.freeze({ invoke, tick, pending, close });
+  return Object.freeze({ invoke, tick, pending, draftsFor, close });
 }
 
 module.exports = { openLocalDeliveryWorkflows, LIMITS };

@@ -6597,6 +6597,31 @@ function botShortcuts() {
   return botShortcutService;
 }
 
+function chatTaskDelivery(request) {
+  if (currentState.botMode === 'space') throw Object.assign(new Error('请在原个人会话核对交付'), { code:'CHAT_DELIVERY_WRONG_SCOPE' });
+  const saved = store.load();
+  const result = require('./src/chat-task-delivery-card').resolveChatTaskDelivery({
+    state: saved && {...saved, botMode:currentState.botMode},
+    task: typeof request?.taskId === 'string' ? board.get(request.taskId) : null, request
+  });
+  if (!result || botById(result.origin.id)?.createdAt !== result.origin.createdAt ||
+      botById(result.owner.id)?.createdAt !== result.owner.createdAt)
+    throw Object.assign(new Error('找不到原会话已确认的交付'), { code: 'CHAT_DELIVERY_NOT_CONFIRMED' });
+  let resolved = null;
+  if (result.file) try {
+    const opened = fileViewerLib.openSpaceFile(store, result.owner.id, result.file.name);
+    try {
+      // Task delivery files are bounded Markdown created by the host. Verify
+      // the existing file rather than inferring that the model produced it.
+      if (opened.size <= 2 * 1024 * 1024 && typeof result.file.content === 'string' &&
+          fs.readFileSync(opened.fd).equals(Buffer.from(result.file.content))) {
+        resolved = fileViewerLib.resolveSpaceFile(store, result.owner.id, result.file.name);
+      }
+    } finally { fs.closeSync(opened.fd); }
+  } catch (_) { /* Deleted or changed files are not valid delivery artifacts. */ }
+  return { ...result, resolved };
+}
+
 function registerIpc() {
   const handle = (channel, handler) => {
     if (OWNER_SETTING_CHANNELS.has(channel)) ownerSettingHandlers.set(channel, handler);
@@ -7653,6 +7678,53 @@ function registerIpc() {
   });
 
   handle('task:dispatch', (_e, req) => submitOwnerTask(req));
+  handle('task:chat-delivery', async (_event, request) => {
+    try {
+      const { action, botId, taskId, messageId } = request || {};
+      if (!['inspect', 'open', 'pin', 'save-workflow'].includes(action) || Object.keys(request).some(key => !['action','botId','taskId','messageId','expectedRevision'].includes(key))) {
+        return { ok:false, code:'CHAT_DELIVERY_INVALID' };
+      }
+      const ref = { botId, taskId, messageId };
+      const delivered = chatTaskDelivery(ref);
+      if (action === 'open') {
+        if (!delivered.resolved) return { ok:false, code:'CHAT_DELIVERY_FILE_UNAVAILABLE', message:'交付文件已移除或内容已变化' };
+        presentFileToViewer(delivered.resolved, { botName: delivered.owner.name });
+        return { ok:true };
+      }
+      if (action === 'pin') {
+        return await botShortcuts().pinDelivery({ botId, expectedRevision:request.expectedRevision }, () => {
+          const verified = chatTaskDelivery(ref).resolved;
+          if (!verified) throw Object.assign(new Error('交付文件已移除或内容已变化'), { code:'CHAT_DELIVERY_FILE_UNAVAILABLE' });
+          return verified.filePath;
+        });
+      }
+      if (action === 'save-workflow') {
+        if (!eligibleLocalDeliveryBot(botId)) return { ok:false, code:'LOCAL_DELIVERY_BOT_UNAVAILABLE' };
+        const service = await getLocalDeliveryService();
+        assertExecutionOpen();
+        const live = chatTaskDelivery(ref);
+        if (!eligibleLocalDeliveryBot(botId) || live.origin.createdAt !== delivered.origin.createdAt || !live.resolved ||
+            !live.resolved.name.endsWith('.md')) return { ok:false, code:'CHAT_DELIVERY_FILE_UNAVAILABLE' };
+        const workflowId = 'from_task_' + require('./src/bot-service-contract').digest([botId,live.task.runId]).slice(0, 40);
+        const title = [...String(live.task.title || '本机 Markdown 交付')].slice(0, 48).join('');
+        try {
+          const workflow = await service.invoke(botId, { action:'create', workflowId, title, publicDraft:live.file.content });
+          return { ok:true, workflow };
+        } catch (error) {
+          if (error.code !== 'LOCAL_DELIVERY_ALREADY_EXISTS') throw error;
+          const existing = await service.invoke(botId, { action:'inspect', workflowId });
+          return { ok:true, workflow:{ workflowId, revision:existing.revision, status:existing.status } };
+        }
+      }
+      const history = toolHistory.list({ botId:delivered.owner.id, limit:200 });
+      const run = history.runs.find(row => row.id === delivered.task.runId);
+      const evidence = history.events.filter(row => row.runId === delivered.task.runId && row.type === 'result')
+        .slice(0, 12).map(row => ({ name:row.name, ok:row.ok === true }));
+      return { ok:true, runId:delivered.task.runId, status:run?.status || delivered.task.status,
+        file:delivered.resolved?.name || null, evidence,
+        canSaveWorkflow:Boolean(delivered.resolved?.name.endsWith('.md') && eligibleLocalDeliveryBot(botId)) };
+    } catch (error) { return { ok:false, code:error.code || 'CHAT_DELIVERY_FAILED', message:error.message }; }
+  });
   handle('task:summarize', async (_e, req) => {
     try { return await submitTaskSummary(req); }
     catch (error) { return { ok: false, code: error.code || 'SUMMARY_FAILED', message: error.message, ...(error.acceptance ? { acceptance: error.acceptance } : {}) }; }
@@ -7666,6 +7738,24 @@ function registerIpc() {
       const result = require('./src/bot-workbench-workflow').summarizeBotTaskBoard(matches[0], board);
       return { ok: true, result, usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0 } };
     } catch (error) { return { ok: false, code: error.code || 'WORKBENCH_SUMMARY_FAILED' }; }
+  });
+
+  handle('bot-workbench:delivery-drafts', async (_e, request) => {
+    const id = request?.botId;
+    if (!eligibleLocalDeliveryBot(id) || currentState.botMode === 'space') return { ok:false, code:'LOCAL_DELIVERY_BOT_UNAVAILABLE' };
+    if (!fs.existsSync(localDeliveryHome())) return { ok:true, items:[] };
+    try {
+      const initial = eligibleLocalDeliveryBot(id);
+      const service = await getLocalDeliveryService();
+      assertExecutionOpen();
+      if (eligibleLocalDeliveryBot(id)?.createdAt !== initial.createdAt || currentState.botMode === 'space')
+        return { ok:false, code:'LOCAL_DELIVERY_IDENTITY_CHANGED' };
+      if (request.workflowId === undefined) return { ok:true, items:service.draftsFor(id) };
+      const row = service.draftsFor(id).find(item => item.workflowId === request.workflowId);
+      if (!row) return { ok:false, code:'LOCAL_DELIVERY_NOT_FOUND' };
+      const preview = await service.invoke(id, { action:'preview', workflowId:row.workflowId });
+      return { ok:true, ...row, preview:preview.publicDraft };
+    } catch (error) { return { ok:false, code:error.code || 'LOCAL_DELIVERY_FAILED' }; }
   });
 
   handle('bot-workbench:local-tool', async (_e, request) => {

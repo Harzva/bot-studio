@@ -4939,6 +4939,9 @@ function refreshAppearance(){
 // files_present 推来的 fileView。名字以 bot.files 落盘的为准，文件没了就不渲染。
 function messageFileCard(b, m){
   if (!bridge) return '';
+  if (bridge.chatTaskDelivery && state.botMode !== 'space' && m.kind === 'task' && m.taskId && m.taskResultSaved === true) {
+    return '<details class="msg-file" data-task-delivery><summary>'+esc(tr('交付记录','Delivery record'))+'</summary><div data-task-delivery-body></div></details>';
+  }
   var name = '';
   if (m.fileView && m.fileView.name) name = m.fileView.name;
   else if (m.kind === 'task' && m.taskId){
@@ -4948,6 +4951,60 @@ function messageFileCard(b, m){
   if (!name) return '';
   return '<div class="msg-file"><span class="msg-file-name">📄 '+esc(name)+'</span>'
     + '<button class="mini" data-view-msg-file="'+esc(name)+("\">" + tr("查看", "View") + "</button></div>");
+}
+
+function bindChatTaskDelivery(card, botId, message){
+  var body=card.querySelector('[data-task-delivery-body]');
+  var ref={botId:botId,taskId:message.taskId,messageId:message.id};
+  var current=function(){return card.isConnected&&activeBot()?.id===botId&&state.botMode!=='space';};
+  var text=function(value){var line=document.createElement('div');line.textContent=value;body.append(line);return line;};
+  var button=function(label,action){
+    var control=document.createElement('button');control.type='button';control.className='mini';control.textContent=label;
+    control.addEventListener('click',async function(){
+      if(!current()||control.disabled)return;
+      control.disabled=true;
+      try{await action();}catch(error){if(current())toast(error.message);}
+      finally{control.disabled=false;}
+    });
+    body.append(control);
+  };
+  card.addEventListener('toggle',async function(){
+    if(!card.open||!current())return;
+    body.textContent=tr('正在读取已保存的记录…','Loading the saved record…');
+    var result=await bridge.chatTaskDelivery({...ref,action:'inspect'}).catch(function(){return null;});
+    if(!current()||!card.open)return;
+    body.replaceChildren();
+    if(!result?.ok){text(tr('没有可核对的交付记录','No verified delivery record'));return;}
+    text(tr('运行 ','Run ')+result.runId);
+    if(result.evidence.length){
+      var evidence=document.createElement('ul');
+      result.evidence.forEach(function(row){
+        var item=document.createElement('li');item.textContent=row.name+' · '+(row.ok?tr('完成','Completed'):tr('未完成','Did not complete'));evidence.append(item);
+      });
+      body.append(evidence);
+    }
+    if(!result.file){text(tr('没有可打开的交付文件','No verified delivery file to open'));return;}
+    text(result.file);
+    var checked=async function(action,extra){
+      var response=await bridge.chatTaskDelivery({...ref,action:action,...extra});
+      if(!response?.ok)throw new Error(response?.message||tr('交付操作未完成','The delivery action did not complete'));
+    };
+    button(tr('打开文件','Open file'),function(){return checked('open');});
+    if(bridge.listBotShortcuts)button(tr('固定到右栏','Pin to sidebar'),async function(){
+      var shortcuts=await bridge.listBotShortcuts({botId:botId});
+      if(!current())return;
+      if(!shortcuts?.ok)throw new Error(shortcuts?.message||tr('无法读取快捷方式','Could not load shortcuts'));
+      await checked('pin',{expectedRevision:shortcuts.revision});
+      if(current())toast(tr('已固定到此 Bot 的右栏','Pinned to this Bot’s sidebar'));
+    });
+    if(result.canSaveWorkflow)button(tr('保存为交付草稿','Save as delivery draft'),async function(){
+      await checked('save-workflow');
+      if(current()){
+        toast(tr('已保存到工作台，可本机试跑预览','Saved to Workbench for a local trial preview'));
+        openBotRightPane('workbench');
+      }
+    });
+  });
 }
 
 // Read-only cues are projected from the actual task cache, never message text.
@@ -5077,6 +5134,8 @@ function renderChat(){
       node.querySelector('[data-chat-action="retry"]')?.remove();
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
     fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant');
+    var deliveryCard=node.querySelector('[data-task-delivery]');
+    if(deliveryCard)bindChatTaskDelivery(deliveryCard,b.id,message);
   });
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
     x.addEventListener('click', function(){

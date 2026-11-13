@@ -266,6 +266,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   // 文件查看器：渲染层只递「哪个 bot 的哪个文件」，路径与令牌都在主进程
   viewSpaceFile: (botId, name) => ipcRenderer.invoke('viewer:open-space', { botId, name }),
   viewTaskFile: (botId, taskId) => ipcRenderer.invoke('viewer:open-task', { botId, taskId }),
+  chatTaskDelivery: request => ipcRenderer.invoke('task:chat-delivery', request),
+  botWorkbenchDeliveryDrafts: request => ipcRenderer.invoke('bot-workbench:delivery-drafts', request),
   onFileCard: (cb) => subscribe('file:card', cb),
 
   // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态

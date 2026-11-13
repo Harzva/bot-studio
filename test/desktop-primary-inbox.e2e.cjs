@@ -52,7 +52,7 @@ const workerText = role => 'PRIMARY_DISPATCH_' + role + '_UNIQUE: delegate one i
 const workerInstruction = role => 'WORKER_' + role + '_INPUT_ONLY: return exact owned result for ' + role;
 const followupText = 'FOLLOWUP_A_EXACT: append the isolated follow-up result for A';
 const queueBot = 'queue_fixture_bot';
-const queueText = { initial: 'QUEUE_INITIAL', stale: 'QUEUE_EDIT_BEFORE', edited: 'QUEUE_EDIT_AFTER', removed: 'QUEUE_REMOVED', second: 'QUEUE_SECOND', cancel: 'QUEUE_CANCEL_PARENT', paused: 'QUEUE_PAUSED', workspace: 'QUEUE_WORKSPACE' };
+const queueText = { initial: 'QUEUE_INITIAL', stale: 'QUEUE_EDIT_BEFORE', edited: 'QUEUE_EDIT_AFTER', removed: 'QUEUE_REMOVED', second: 'QUEUE_SECOND', cancel: 'QUEUE_CANCEL_PARENT', paused: 'QUEUE_PAUSED', workspace: 'QUEUE_WORKSPACE', correction: 'QUEUE_EXPLICIT_CORRECTION' };
 const texts = Array.from({ length: 10 }, (_, i) => 'INBOX_CASE_' + String(i + 1).padStart(2, '0') + '_UNIQUE: return only ACK_' + (i + 1));
 const diskBot = () => JSON.parse(fs.readFileSync(path.join(profile, 'bots.json'), 'utf8')).bots.find(bot => bot.id === 'inbox_primary');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -246,6 +246,42 @@ async function workersJourney() {
   assert.deepEqual(report.fixtureErrors || [], []);
   pass('Both workers and the separate A continuation finish once; exact durable results return to their original primary conversation');
   await shot('workers-returned');
+  const firstResult = diskBot().messages.find(row => row.taskId === a.id && row.taskResultSaved);
+  const reference = { botId:'inbox_primary', taskId:a.id, messageId:firstResult.id };
+  const receipt = await page.evaluate(ref => window.grokbot.chatTaskDelivery({ ...ref, action:'inspect' }), reference);
+  assert.equal(receipt.ok, true); assert.equal(receipt.runId, a.id); assert(receipt.file?.endsWith('.md'));
+  const mismatched = await page.evaluate(ref => window.grokbot.chatTaskDelivery({ ...ref, messageId:'unrelated', action:'inspect' }), reference);
+  assert.equal(mismatched.ok, false);
+  const card = page.locator('.msg.bot').filter({ hasText:'WORKER_A_OWNED_RESULT' }).locator('[data-task-delivery]');
+  const openCard = async () => {
+    if (!await card.evaluate(element => element.open)) await card.locator('summary').click();
+    await card.getByText(receipt.file, {exact:true}).waitFor();
+  };
+  await openCard();
+  await shot('verified-delivery-card');
+  await card.getByRole('button', {name:'打开文件',exact:true}).click();
+  const viewer = await until(() => app.windows().find(candidate => candidate.url().includes('/renderer/file-viewer.html')),
+    'existing file viewer opens the verified artifact');
+  await viewer.getByText('WORKER_A_OWNED_RESULT', {exact:true}).waitFor();
+  await (await app.browserWindow(viewer)).evaluate(window => window.close());
+  await card.getByRole('button', {name:'固定到右栏',exact:true}).click();
+  await until(async () => (await page.evaluate(() => window.grokbot.listBotShortcuts({botId:'inbox_primary'}))).items?.length === 1,
+    'same-run file pinned in original Bot sidebar');
+  await openCard();
+  await card.getByRole('button', {name:'保存为交付草稿',exact:true}).click();
+  const pane = page.locator('#bot-workbench-panel');
+  await pane.getByText('已保存的交付草稿',{exact:true}).click();
+  await pane.getByRole('button',{name:'试跑预览',exact:true}).click();
+  await pane.getByText('本机预览已生成。',{exact:true}).waitFor();
+  await shot('saved-delivery-trial');
+  const saved = await page.evaluate(async () => ({
+    origin:await window.grokbot.botWorkbenchDeliveryDrafts({botId:'inbox_primary'}),
+    peer:await window.grokbot.botWorkbenchDeliveryDrafts({botId:'inbox_worker_b'})
+  }));
+  assert.equal(saved.origin.items.length,1);
+  assert.equal(saved.origin.items[0].status,'draft');
+  assert.deepEqual(saved.peer.items,[]);
+  pass('Original conversation verifies the exact delivered run; sidebar pin and saved local trial are scoped to its Bot');
   const requestsBeforeRestart = report.modelRequests.length;
   await close(); await launch(); await sleep(1500);
   assert.equal(report.modelRequests.length, requestsBeforeRestart);
@@ -336,9 +372,13 @@ async function followupQueueJourney() {
   await until(() => held, 'cancel parent model request held');
   await send(queueText.paused);
   await until(async () => (await rows()).some(row => row.text === queueText.paused), 'pause fixture saved');
-  await page.locator('#btn-send').click();
+  await composer().fill(queueText.correction);
+  await page.locator('#chat-correct-now').click();
   await until(() => report.modelRequests.at(-1)?.aborted, 'parent cancellation observed');
   held = null;
+  await until(async () => await composer().inputValue() === queueText.correction ||
+    report.modelRequests.some(row => latest(row) === queueText.correction), 'explicit correction accepted or draft held for review');
+  assert(!report.modelRequests.some(row => latest(row) === queueText.paused));
   await close(); await launch();
   const count = report.modelRequests.length;
   await until(async () => (await rows()).some(row => row.text === queueText.paused && row.paused), 'queued follow-up survives as paused');
