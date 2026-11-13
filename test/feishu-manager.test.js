@@ -127,6 +127,10 @@ test('manual pilot reads only one configured Feishu conversation and fences auto
   };
   assert.deepEqual((await transport.list({configuration})).map(r=>[r.id,r.actor]),[['om_c','customer'],['om_h','human']]);
   assert.deepEqual(pages.map(p=>p.page_token),[undefined,'next_1']);
+  const customerOnly = manager.manualPilotBinding({...selection,operatorIds:[]});
+  const customerOnlyTransport = manager.pilotTransport({getBinding:()=>customerOnly});
+  assert.deepEqual((await customerOnlyTransport.list({configuration})).map(r=>[r.id,r.actor]),[['om_c','customer']]);
+  assert.throws(()=>manager.manualPilotBinding({...selection,operatorIds:[],customerIds:[]}), {code:'FEISHU_ALLOWLIST_REQUIRED'});
   repeatToken = true;
   await assert.rejects(transport.list({configuration}),{code:'FEISHU_PILOT_HISTORY_CURSOR'});
   hitLimit = true;

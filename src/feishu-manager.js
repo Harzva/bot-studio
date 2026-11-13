@@ -182,7 +182,8 @@ class FeishuManager {
   manualPilotBinding({ connectionId, botId, chatId, operatorIds, customerIds }) {
     this.ready();
     const c = this.connection(connectionId);
-    const operators = list(operatorIds, true), customers = list(customerIds, true);
+    // Imported Feishu operators are optional; send approval is local and mandatory.
+    const operators = list(operatorIds), customers = list(customerIds, true);
     if (c.id !== this.manualPilotConnectionId || c.botId !== botId || !c.allowedGroups.includes(chatId) ||
         this.entry(c.id).run || [...operators, ...customers].some(id => !c.allowedUsers.includes(id)) ||
         operators.some(id => customers.includes(id))) fail('FEISHU_PILOT_SCOPE', '需要独立的测试飞书连接、群和已区分的测试成员。');
