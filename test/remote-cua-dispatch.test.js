@@ -71,9 +71,11 @@ test('removing explicit binding invalidates a pending approval even when the def
   const options={},x=create(options), task=make(x.remote), c=x.remote.connection;
   x.remote.proxies.set(task.id,task);
   const raw={id:'approval_remote',sourceTaskId:task.id,taskId:task.id,runId:task.id,kind:'cua',name:'cua_computer',
-    sessionId:c.sessionId,hostId,botId,screenDriverId:'official-cua',args:{operation:'click'}};
+    sessionId:c.sessionId,hostId,botId,screenDriverId:'official-cua',args:{operation:'click',hostVerification:{application:action.application,window:action.window}}};
   assert.equal(x.remote._mapApproval({...raw,taskId:'different_cua_task'},c),null);
   assert.equal(x.remote._mapApproval({...raw,sessionId:'rotated_session'},c),null);
+  assert.equal(x.remote._mapApproval({...raw,args:{...raw.args,hostVerification:{application:action.application,window:'wrong'}}},c),null);
+  assert.match(x.remote._mapApproval(raw,c).summary,/点击「Apply」/);
   x.remote.approvals.set(raw.id,x.remote._mapApproval(raw,c));
   x.client.executionApprove=async()=>{throw new Error('unexpected old approval');};
   options.unbound=true;

@@ -64,7 +64,13 @@ async function approval(name, op) {
       throw error;
     });
   const locator=page.locator('[data-approval-allow="'+req.id+'"]');
-  await locator.waitFor({timeout:12000}); await locator.click();
+  await locator.waitFor({timeout:12000});
+  if (op) {
+    const visible = await page.locator('[data-approval-id="'+req.id+'"]').innerText();
+    assert(visible.includes(action.application)&&visible.includes(action.window)&&visible.includes(hostId));
+    assert(visible.includes(op==='click'?action.button:action.expectedText));
+  }
+  await locator.click();
   await page.evaluate(id=>{window.__cuaApprovals.find(e=>e.id===id).used=true;},req.id);
   report.approvals.push({name,op,id:req.id,hostId:req.hostId,botId:req.botId,runId:req.runId,parentRunId:req.parentRunId});save();
   return req;

@@ -280,7 +280,16 @@ class RemoteExecution {
           raw.taskId !== remoteId || raw.sourceTaskId !== remoteId ||
           !['observe', 'click'].includes(raw.args?.operation))) return null;
       const mapped = this._map(raw);
-      if (descriptor.version === 2) { mapped.conversationId = proxy.conversationId; mapped.originBotId = proxy.delegatorBotId; }
+      if (descriptor.version === 2) {
+        const action = require('./node-cua-task').normalizeCuaAction(proxy.cuaAction);
+        const op = raw.args.operation;
+        if (raw.args.hostVerification?.application !== action.application || raw.args.hostVerification?.window !== action.window) return null;
+        mapped.conversationId = proxy.conversationId;
+        mapped.originBotId = proxy.delegatorBotId;
+        mapped.summary = op === 'click'
+          ? action.application + ' — ' + action.window + '\n点击「' + action.button + '」'
+          : action.application + ' — ' + action.window + '\n核对文字「' + action.expectedText + '」';
+      }
       delete mapped.nodeExternalApproval;
       return mapped;
     }
