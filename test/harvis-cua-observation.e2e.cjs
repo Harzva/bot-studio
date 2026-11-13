@@ -148,7 +148,7 @@ async function run() {
         // The normal chat harness may advertise optional tools. The benchmark
         // sends only the synthetic task rows as a text-only chat to the gateway.
         report.chatHarnessToolCount = Array.isArray(body.tools) ? body.tools.length : 0;
-        const { transport, payload } = await actualModel({ ...body, messages:[{ role:'user', content:chatBaseline }] },
+        const { transport, payload } = await actualModel({ model:body.model, messages:[{ role:'user', content:chatBaseline }] },
           baselineReceipts, { purpose: 'summary-chat-baseline', maxTokens: 220 });
         if (transport.ok && body.stream) {
           const first = payload.choices?.[0];
