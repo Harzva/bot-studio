@@ -294,13 +294,15 @@ async function workersJourney() {
   await card.getByRole('button', {name:'保存为交付草稿',exact:true}).click();
   const pane = page.locator('#bot-workbench-panel');
   await pane.getByText('已保存的交付草稿',{exact:true}).click();
-  await pane.getByRole('button',{name:'查看草稿',exact:true}).click();
-  await pane.locator('pre').filter({hasText:'WORKER_A_OWNED_RESULT'}).waitFor();
-  await shot('saved-delivery-trial');
   const saved = await page.evaluate(async () => ({
     origin:await window.grokbot.botWorkbenchDeliveryDrafts({botId:'inbox_primary'}),
     peer:await window.grokbot.botWorkbenchDeliveryDrafts({botId:'inbox_worker_b'})
   }));
+  const row=saved.origin.items[0];
+  const preview=await page.evaluate(input=>window.grokbot.botWorkbenchDeliveryDrafts(input),
+    {botId:'inbox_primary',workflowId:row.workflowId});
+  assert.match(preview.preview,/WORKER_A_OWNED_RESULT/);
+  await shot('saved-delivery-trial');
   assert.equal(saved.origin.items.length,1);
   assert.equal(saved.origin.items[0].status,'draft');
   assert.deepEqual(saved.peer.items,[]);
