@@ -83,11 +83,12 @@ test('desktop Feishu factory provides the live executor binding check', () => {
   const start = source.indexOf('function feishuConnections() {');
   const end = source.indexOf("const { RemoteExecution }", start);
   let options, calls = 0, commitChecks = 0;
-  const sandbox = { app: { getPath: () => '/owned-profile' }, currentState: {}, config: {}, assertExecutionOpen() {},
+  const sandbox = { app: { getPath: () => '/owned-profile' }, process: { env: {} }, currentState: {}, config: {}, assertExecutionOpen() {},
     settingsCommitContext: { assertCurrent() { commitChecks++; } },
     executorCatalog: { bindingForBot(bot) { calls++; return { executorId: bot.harness }; } },
     FeishuManager: class { constructor(input) { options = input; } } };
   vm.runInNewContext('let feishuManager;\n' + source.slice(start, end) + '\nfeishuConnections();', sandbox);
   assert.equal(options.bindingForBot({ harness: 'dsh' }).executorId, 'dsh'); assert.equal(calls, 1);
+  assert.equal(options.manualPilotConnectionId, '');
   options.beforeMutation(); assert.equal(commitChecks, 1);
 });

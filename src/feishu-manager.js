@@ -51,10 +51,10 @@ function validate(data) {
 }
 
 class FeishuManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk'), manualPilotConnectionId = '' }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST');
     this.home = path.join(home, 'feishu'); this.file = path.join(this.home, 'settings.json');
-    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk });
+    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk, manualPilotConnectionId });
     this.data = { version: 1, connections: [] }; this.entries = new Map(); this.epochs = new Map(); this.pending = 0; this.closed = false;
     this.queue = Promise.resolve(); this.storageError = false;
     try {
@@ -176,6 +176,87 @@ class FeishuManager {
     return { appId: c.appId, appSecret: c.appSecret, domain: sdk.Domain.Feishu,
       httpInstance: this.http(sdk.defaultHttpInstance, signal), logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} } };
   }
+  manualPilotBinding({ connectionId, botId, chatId, operatorIds, customerIds }) {
+    this.ready();
+    const c = this.connection(connectionId);
+    const operators = list(operatorIds, true), customers = list(customerIds, true);
+    if (c.id !== this.manualPilotConnectionId || c.botId !== botId || !c.allowedGroups.includes(chatId) ||
+        this.entry(c.id).run || [...operators, ...customers].some(id => !c.allowedUsers.includes(id)) ||
+        operators.some(id => customers.includes(id))) fail('FEISHU_PILOT_SCOPE', '需要独立的测试飞书连接、群和已区分的测试成员。');
+    return { id:c.id, botId:c.botId, chatId, operators, customers, version:this.phoneRevision(c) };
+  }
+  async manualPilotClient(binding, work) {
+    const guard = () => {
+      this.beforeMutation();
+      const now = this.manualPilotBinding({ connectionId:binding.id, botId:binding.botId, chatId:binding.chatId,
+        operatorIds:binding.operators, customerIds:binding.customers });
+      if (now.version !== binding.version) fail('FEISHU_PILOT_STALE', '飞书测试连接配置已变化。');
+    };
+    guard();
+    const { sdk } = await this.modules(); guard();
+    const c = this.connection(binding.id);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const client = new sdk.Client(this.sdkOptions(sdk,c,controller.signal));
+      const result = await work(client, guard); guard();
+      return result;
+    } finally { clearTimeout(timer); controller.abort(); }
+  }
+  pilotTransport({ getBinding }) {
+    const bound = configuration => {
+      const binding = getBinding();
+      if (!binding || configuration.mode !== 'live' || configuration.botId !== binding.botId ||
+          configuration.chatId !== binding.chatId || configuration.connectionId !== binding.id + ':' + binding.version) fail('FEISHU_PILOT_SCOPE');
+      return binding;
+    };
+    const validId = value => typeof value === 'string' && /^om_[\w-]{1,120}$/.test(value);
+    const parse = (message, binding) => {
+      if (message?.chat_id !== binding.chatId || message.deleted || message.msg_type !== 'text' ||
+          !validId(message.message_id) || message.thread_id) return null;
+      const sender = message.sender;
+      const human = sender?.sender_type === 'user' && sender.id_type === 'open_id';
+      const actor = human && binding.customers.includes(sender.id) ? 'customer' :
+        human && binding.operators.includes(sender.id) ? 'human' : null;
+      // Ignore other applications and unlisted group members. This app's Bot
+      // messages are read back from the pilot's own durable outbox.
+      if (!actor) return null;
+      let body; try { body = JSON.parse(message.body?.content); } catch (_) { return null; }
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      const at = Number(message.create_time);
+      if (!text || !Number.isSafeInteger(at) || at <= 0) return null;
+      return { id:message.message_id,chatId:binding.chatId,actor,text:text.slice(0,1800),at };
+    };
+    return {
+      list: ({configuration}) => {
+        const binding = bound(configuration);
+        return this.manualPilotClient(binding, async (client, guard) => {
+          const result = await client.im.message.list({ params:{container_id_type:'chat',container_id:binding.chatId,
+            sort_type:'ByCreateTimeDesc',page_size:50} });
+          guard();
+          if (result?.code !== 0 || !Array.isArray(result.data?.items)) fail('FEISHU_PILOT_READ', '飞书测试会话不可读，请核对机器人和权限。');
+          return result.data.items.flatMap(message => parse(message,binding) || []);
+        });
+      },
+      send: ({configuration,anchorId,text,operationId,beforeSend}) => {
+        const binding = bound(configuration);
+        if (!validId(anchorId) || typeof text !== 'string' || !text || text.length > 1800 ||
+            typeof operationId !== 'string' || !/^[\w-]{1,50}$/.test(operationId)) fail('FEISHU_PILOT_SCOPE');
+        return this.manualPilotClient(binding, async (client,guard) => {
+          const original = await client.im.message.get({path:{message_id:anchorId}});
+          guard();
+          if (original?.code !== 0 || !Array.isArray(original.data?.items) ||
+              !original.data.items.some(message => message.message_id === anchorId && parse(message,binding)?.actor === 'customer')) fail('FEISHU_PILOT_SCOPE');
+          beforeSend?.();
+          const result = await client.im.message.reply({path:{message_id:anchorId},
+            data:{msg_type:'text',content:JSON.stringify({text}),uuid:operationId}});
+          guard();
+          if (result?.code !== 0 || result.data?.chat_id !== binding.chatId || !validId(result.data?.message_id)) fail('FEISHU_PILOT_REPLY', '飞书发送未确认。');
+          return { id:result.data.message_id };
+        });
+      }
+    };
+  }
   phoneTargets(botId) {
     this.ready(); this.host.requireBot(botId);
     return { ok: true, connections: this.data.connections.filter(c => c.botId === botId).map(c => ({
@@ -228,6 +309,7 @@ class FeishuManager {
     exact(input, ['id']);
     if ((this.epochs.get(input.id) || 0) !== requestedEpoch) throw stopped();
     const c = this.connection(input.id), e = this.entry(c.id);
+    if (c.id === this.manualPilotConnectionId) fail('FEISHU_PILOT_MANUAL_ONLY', '测试客服连接仅允许人工审核回复。');
     if (e.run?.active) return this.result();
     await this.stopConnection(c.id);
     // A stop/configuration request can invalidate this attempt while the old

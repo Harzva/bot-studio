@@ -1,6 +1,6 @@
 'use strict';
 
-// Per-Bot pinned shortcuts (local files, HTML and web links). The Bot object
+// Per-Bot pinned shortcuts (files, links and registered features). The Bot object
 // is the state owner: pinnedShortcuts + pinnedShortcutsRevision. This module
 // never reads file contents and never executes a pinned reference inside the
 // renderer; opening is delegated to the main-process adapters injected by the
@@ -16,6 +16,7 @@ const MAX_LABEL = 80;
 const MAX_TARGET = 4096;
 const MAX_ID = 100;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+const FEATURE_ID = /^[a-z][a-z0-9-]{0,79}$/;
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const newId = () => 'sc_' + crypto.randomUUID();
 const revisionOf = (bot) => (bot && Number.isInteger(bot.pinnedShortcutsRevision) && bot.pinnedShortcutsRevision >= 0 ? bot.pinnedShortcutsRevision : 0);
@@ -54,14 +55,20 @@ function normalizeRecord(record) {
   if (!record || typeof record !== 'object') return null;
   const { id, kind, label, target, createdAt } = record;
   if (typeof id !== 'string' || !id || id.length > MAX_ID || CONTROL.test(id)) return null;
-  if (kind !== 'file' && kind !== 'url') return null;
+  if (kind !== 'file' && kind !== 'url' && kind !== 'feature') return null;
   if (typeof label !== 'string' || !label || label.length > MAX_LABEL || CONTROL.test(label)) return null;
   if (typeof target !== 'string' || !target || target.length > MAX_TARGET || CONTROL.test(target)) return null;
-  return Number.isFinite(createdAt) ? { id, kind, label, target, createdAt } : null;
+  if (!Number.isFinite(createdAt)) return null;
+  if (kind === 'feature') {
+    const { featureScope } = record;
+    if (!FEATURE_ID.test(target) || typeof featureScope !== 'string' || !featureScope || featureScope.length > MAX_ID || CONTROL.test(featureScope)) return null;
+    return { id, kind, label, target, featureScope, createdAt };
+  }
+  return { id, kind, label, target, createdAt };
 }
 
 const readItems = (bot) => (bot && Array.isArray(bot.pinnedShortcuts) ? bot.pinnedShortcuts : []).map(normalizeRecord).filter(Boolean);
-const keyOf = (kind, target) => kind + '\u0000' + (kind === 'url' ? target : path.resolve(target));
+const keyOf = (kind, target) => kind + '\u0000' + (kind === 'file' ? path.resolve(target) : target);
 
 function createBotShortcuts(options = {}) {
   const { getState, commitState, pickFiles, openFile, openUrl, assertAllowed } = options || {};
@@ -69,6 +76,8 @@ function createBotShortcuts(options = {}) {
     throw fail('HOST_REQUIRED', '快捷方式需要宿主状态、原生文件选择与打开适配器');
   }
   const statFile = typeof options.statFile === 'function' ? options.statFile : (target) => fs.promises.stat(target);
+  const listFeatures = typeof options.listFeatures === 'function' ? options.listFeatures : () => [];
+  const getFeatureScope = typeof options.getFeatureScope === 'function' ? options.getFeatureScope : () => 'personal';
   const queues = new Map();
   const stateOf = () => {
     const state = getState();
@@ -84,6 +93,29 @@ function createBotShortcuts(options = {}) {
     const result = assertAllowed(botId);
     const value = result && typeof result.then === 'function' ? await result : result;
     if (value === false) throw fail('BOT_SHORTCUTS_FORBIDDEN', '没有权限访问这个 Bot 的快捷方式');
+  };
+  const scopeOf = (botId) => {
+    const scope = getFeatureScope(botId);
+    return typeof scope === 'string' && scope.length > 0 && scope.length <= MAX_ID && !CONTROL.test(scope) ? scope : null;
+  };
+  const visibleInScope = (item, scope) => item.kind !== 'feature' || item.featureScope === scope;
+  const publicItems = (items, botId) => items.filter(item => visibleInScope(item, scopeOf(botId))).map(item => ({ ...item }));
+  const featureCatalog = async (botId, scope) => {
+    if (!scope) return [];
+    const result = await listFeatures(botId);
+    await allowed(botId);
+    if (scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+    const features = new Map();
+    if (Array.isArray(result)) for (const item of result.slice(0, MAX_ITEMS)) {
+      if (!item || typeof item.id !== 'string' || !FEATURE_ID.test(item.id) || features.has(item.id)) continue;
+      try { features.set(item.id, { id: item.id, label: normalizeLabel(item.label) }); } catch (_) {}
+    }
+    return [...features.values()];
+  };
+  const requireFeature = async (botId, scope, featureId) => {
+    const feature = (await featureCatalog(botId, scope)).find(item => item.id === featureId);
+    if (!feature) throw fail('BOT_SHORTCUTS_FEATURE_UNAVAILABLE', '此 Bot 当前无法使用这个功能');
+    return feature;
   };
   const mutationTarget = (input) => {
     if (!input || typeof input !== 'object') throw fail('BOT_SHORTCUTS_INVALID', '快捷方式参数不完整');
@@ -125,7 +157,7 @@ function createBotShortcuts(options = {}) {
       const message = result && typeof result.message === 'string' && result.message ? result.message : '快捷方式未保存，请重试';
       throw fail(code, message);
     }
-    return { ok: true, botId, revision: expectedRevision + 1, items: nextItems.map((item) => ({ ...item })) };
+    return { ok: true, botId, revision: expectedRevision + 1, items: publicItems(nextItems, botId) };
   };
   const prepare = async (botId, expectedRevision) => {
     await allowed(botId);
@@ -146,9 +178,15 @@ function createBotShortcuts(options = {}) {
   return {
     async list(input = {}) {
       if (!input || typeof input !== 'object' || !validBotId(input.botId)) throw fail('BOT_SHORTCUTS_INVALID', 'Bot 标识无效');
-      await allowed(input.botId);
-      const bot = botOf(stateOf(), input.botId);
-      return { ok: true, botId: input.botId, revision: revisionOf(bot), items: readItems(bot).map((item) => ({ ...item })) };
+      const botId = input.botId;
+      const scope = scopeOf(botId);
+      await allowed(botId);
+      const fingerprint = fingerprintOf(botOf(stateOf(), botId));
+      const features = await featureCatalog(botId, scope);
+      const bot = botOf(stateOf(), botId);
+      if (fingerprintOf(bot) !== fingerprint) throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标 Bot 已被重建');
+      if (scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+      return { ok: true, botId, revision: revisionOf(bot), items: publicItems(readItems(bot), botId), features };
     },
     async addFiles(input = {}) {
       const { botId, expectedRevision } = mutationTarget(input);
@@ -163,7 +201,7 @@ function createBotShortcuts(options = {}) {
       try { bot = botOf(stateOf(), botId); } catch (_) { throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标 Bot 已不存在或已被重建，未添加文件'); }
       if (fingerprintOf(bot) !== fingerprint) throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标 Bot 已不存在或已被重建，未添加文件');
       if (picked === null || picked === undefined || (Array.isArray(picked) && picked.length === 0)) {
-        return { ok: true, botId, revision: revisionOf(bot), items: readItems(bot).map((item) => ({ ...item })), canceled: true };
+        return { ok: true, botId, revision: revisionOf(bot), items: publicItems(readItems(bot), botId), canceled: true };
       }
       if (revisionOf(bot) !== expectedRevision) throw fail('STALE_REVISION', '快捷方式版本已变化，请重新读取后再试');
       if (!Array.isArray(picked)) throw fail('BOT_SHORTCUTS_FILE_INVALID', '文件选择结果无效');
@@ -206,6 +244,31 @@ function createBotShortcuts(options = {}) {
         });
       });
     },
+    async addFeature(input = {}) {
+      const { botId, expectedRevision } = mutationTarget(input);
+      const { featureId, featureScope } = input;
+      if (typeof featureId !== 'string' || !FEATURE_ID.test(featureId) ||
+          Object.keys(input).some(key => !['botId', 'expectedRevision', 'featureId', 'featureScope', 'label'].includes(key))) {
+        throw fail('BOT_SHORTCUTS_INVALID', '只能固定宿主注册的功能');
+      }
+      const scope = scopeOf(botId);
+      if (featureScope !== undefined && featureScope !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+      const label = input.label == null ? null : normalizeLabel(input.label);
+      const fingerprint = await prepare(botId, expectedRevision);
+      return mutate(botId, async () => {
+        await allowed(botId);
+        if (scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+        const feature = await requireFeature(botId, scope, featureId);
+        return commit(botId, expectedRevision, fingerprint, (current) => {
+          if (scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+          if (current.some(item => item.kind === 'feature' && item.target === featureId && item.featureScope === scope)) {
+            throw fail('BOT_SHORTCUTS_DUPLICATE', '这个功能已固定');
+          }
+          return [...current, { id: newId(), kind: 'feature', label: label || feature.label,
+            target: featureId, featureScope: scope, createdAt: Date.now() }];
+        });
+      });
+    },
     async pinDelivery(input, resolve) {
       const { botId, expectedRevision } = mutationTarget(input);
       const fingerprint = await prepare(botId, expectedRevision);
@@ -224,12 +287,14 @@ function createBotShortcuts(options = {}) {
       const { botId, expectedRevision } = mutationTarget(input);
       const id = normalizeId(input.id);
       const label = normalizeLabel(input.label);
+      const scope = scopeOf(botId);
       const fingerprint = await prepare(botId, expectedRevision);
       return mutate(botId, async () => {
         await allowed(botId);
         return commit(botId, expectedRevision, fingerprint, (current) => {
-          const index = current.findIndex((item) => item.id === id);
+          const index = current.findIndex(item => item.id === id && visibleInScope(item, scope));
           if (index < 0) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
+          if (current[index].kind === 'feature' && scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
           const next = current.slice();
           next[index] = { ...next[index], label };
           return next;
@@ -241,14 +306,17 @@ function createBotShortcuts(options = {}) {
       const id = normalizeId(input.id);
       const direction = input.direction;
       if (direction !== -1 && direction !== 1) throw fail('BOT_SHORTCUTS_INVALID', '移动方向无效');
+      const scope = scopeOf(botId);
       const fingerprint = await prepare(botId, expectedRevision);
       return mutate(botId, async () => {
         await allowed(botId);
         return commit(botId, expectedRevision, fingerprint, current => {
-          const from = current.findIndex(item => item.id === id);
-          const to = from + direction;
-          if (from < 0) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
-          if (to < 0 || to >= current.length) throw fail('BOT_SHORTCUTS_INVALID', '快捷方式已在列表边缘');
+          if (scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
+          const visible = current.flatMap((item, index) => visibleInScope(item, scope) ? [index] : []);
+          const index = visible.findIndex(position => current[position].id === id);
+          if (index < 0) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
+          const from = visible[index], to = visible[index + direction];
+          if (to === undefined) throw fail('BOT_SHORTCUTS_INVALID', '快捷方式已在列表边缘');
           const next = current.slice();
           [next[from], next[to]] = [next[to], next[from]];
           return next;
@@ -258,11 +326,14 @@ function createBotShortcuts(options = {}) {
     async remove(input = {}) {
       const { botId, expectedRevision } = mutationTarget(input);
       const id = normalizeId(input.id);
+      const scope = scopeOf(botId);
       const fingerprint = await prepare(botId, expectedRevision);
       return mutate(botId, async () => {
         await allowed(botId);
         return commit(botId, expectedRevision, fingerprint, (current) => {
-          if (!current.some((item) => item.id === id)) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
+          const item = current.find(row => row.id === id && visibleInScope(row, scope));
+          if (!item) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
+          if (item.kind === 'feature' && scopeOf(botId) !== scope) throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间已切换');
           return current.filter((item) => item.id !== id);
         });
       });
@@ -271,18 +342,31 @@ function createBotShortcuts(options = {}) {
       if (!input || typeof input !== 'object' || !validBotId(input.botId)) throw fail('BOT_SHORTCUTS_INVALID', 'Bot 标识无效');
       const botId = input.botId;
       const id = normalizeId(input.id);
+      const scope = scopeOf(botId);
       await allowed(botId);
       const bot = botOf(stateOf(), botId);
       const fingerprint = fingerprintOf(bot);
-      const record = readItems(bot).find((item) => item.id === id);
+      const record = readItems(bot).find(item => item.id === id && visibleInScope(item, scope));
       if (!record) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
       const revalidate = async () => {
         await allowed(botId);
         const current = botOf(stateOf(), botId);
         const latest = readItems(current).find(item => item.id === id);
-        if (fingerprintOf(current) !== fingerprint || !latest || latest.kind !== record.kind || latest.target !== record.target)
+        if (fingerprintOf(current) !== fingerprint || !latest || latest.kind !== record.kind || latest.target !== record.target ||
+            (latest.kind === 'feature' && (scopeOf(botId) !== scope || latest.featureScope !== scope)))
           throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标或快捷方式已变化，未打开');
       };
+      if (record.kind === 'feature') {
+        await requireFeature(botId, scope, record.target);
+        await revalidate();
+        const current = botOf(stateOf(), botId);
+        if (scopeOf(botId) !== scope || fingerprintOf(current) !== fingerprint ||
+            !readItems(current).some(item => item.id === id && item.kind === 'feature' && item.target === record.target && item.featureScope === scope)) {
+          throw fail('BOT_SHORTCUTS_SCOPE_CHANGED', '工作空间或快捷方式已变化，未打开');
+        }
+        return { ok: true, botId, id, kind: 'feature', featureId: record.target,
+          revision: revisionOf(current), items: publicItems(readItems(current), botId) };
+      }
       if (record.kind === 'url') {
         await revalidate();
         await runAdapter(openUrl, normalizeUrl(record.target), '无法打开这个网址');
@@ -303,7 +387,7 @@ function createBotShortcuts(options = {}) {
       let after;
       try { after = botOf(stateOf(), botId); } catch (_) { throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标 Bot 已不存在，无法确认打开结果'); }
       if (fingerprintOf(after) !== fingerprint) throw fail('BOT_SHORTCUTS_BOT_CHANGED', '目标 Bot 已被重建，无法确认打开结果');
-      return { ok: true, botId, id, kind: record.kind, target: record.target, opened: true, revision: revisionOf(after), items: readItems(after).map((item) => ({ ...item })) };
+      return { ok: true, botId, id, kind: record.kind, target: record.target, opened: true, revision: revisionOf(after), items: publicItems(readItems(after), botId) };
     },
   };
 }

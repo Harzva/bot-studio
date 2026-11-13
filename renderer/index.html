@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="openbot-github-accounts.css">
 <link rel="stylesheet" href="openbot-platform-account.css">
 <link rel="stylesheet" href="openbot-account-sidebar.css">
+<link rel="stylesheet" href="openbot-knowledge.css">
 <link rel="stylesheet" href="openbot-owner-services.css">
 <link rel="stylesheet" href="openbot-hardware-catalog.css">
 <style>
@@ -1037,6 +1038,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
+            <button type="button" role="tab" id="bot-pane-tab-knowledge" data-bot-pane-tab="knowledge" aria-controls="bot-knowledge-panel" aria-selected="false" tabindex="-1" data-i18n-zh="知识库" data-i18n-en="Knowledge">知识库</button>
             <button type="button" role="tab" id="bot-pane-tab-projects" data-bot-pane-tab="projects" aria-selected="false" tabindex="-1" data-i18n-zh="工程" data-i18n-en="Projects">工程</button>
             <button type="button" role="tab" id="bot-pane-tab-dsh" data-bot-pane-tab="dsh" aria-controls="bot-dsh-capabilities-panel" aria-selected="false" tabindex="-1" data-i18n-zh="DSH 插件" data-i18n-en="DSH plugins">DSH 插件</button>
             <button type="button" role="tab" id="bot-pane-tab-workbench" data-bot-pane-tab="workbench" aria-controls="bot-workbench-panel" aria-selected="false" tabindex="-1" data-i18n-zh="工作台" data-i18n-en="Workbench">工作台</button>
@@ -1045,6 +1047,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div id="bot-pane-linked-content">
             <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
             <section id="bot-workbench-panel" role="tabpanel" aria-labelledby="bot-pane-tab-workbench" hidden></section>
+            <section id="bot-knowledge-panel" role="tabpanel" aria-labelledby="bot-pane-tab-knowledge" hidden></section>
             <section id="bot-dsh-capabilities-panel" role="tabpanel" aria-labelledby="bot-pane-tab-dsh" hidden></section>
           </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
@@ -1928,6 +1931,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-health-center.js"></script>
 <script src="openbot-shortcuts.js"></script>
 <script src="openbot-bot-workbench-pane.js"></script>
+<script src="openbot-knowledge.js"></script>
 <script src="openbot-rail-shortcuts.js"></script>
 <script src="openbot-bot-drag.js"></script>
 <script src="openbot-temporary-bots.js"></script>
@@ -6096,6 +6100,7 @@ function sendMessage(correctNow){
   if (!bot || state.botMode==='space' || !personalComposer || !personalComposer.ready(personalComposerKey(bot.id)) || !input.value.trim()) return;
   var lease=personalComposer.take(personalComposerKey(bot.id));
   if (!lease) return;
+  if (handleTypedFeaturePin(bot, lease)) { if(personalComposer.ready(personalComposerKey(bot.id)))input.focus(); return; }
   var pending=pendingFor(bot.id);
   if(primaryInboxSupported(bot) && correctNow!==true){
     // An explicit native computer choice belongs to this turn only. Keep it
@@ -7345,6 +7350,7 @@ function renderConfig(){
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\" id=\"cfg-persona-label\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
     + ("<textarea class=\"t\" id=\"cfg-persona\" aria-labelledby=\"cfg-persona-label\" placeholder=\"" + tr("用一段话描述这个机器人是谁、怎么说话、边界是什么", "Describe who this Bot is, how it communicates, and its boundaries") + "\">")+esc(b.persona)+'</textarea></div>'
     + personalitySectionHtml(b)
+    + (bridge?.botKnowledge ? '<div class="cfg-section"><button type="button" class="btn" data-bot-reply-style>'+esc(tr('回复风格','Reply style'))+'</button></div>' : '')
     + ("<div class=\"cfg-section\""+(aguiBot?' hidden':'')+"><div class=\"cfg-title\">" + tr("生成参数", "Generation parameters") + "</div>")
     + ("<label class=\"f\" for=\"cfg-temp\">" + tr("随机度 temperature：", "Temperature: ") + "<b id=\"temp-val\" aria-hidden=\"true\">")+esc(b.temperature)+'</b></label>'
     + '<input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="'+esc(b.temperature)+'"></div>'
@@ -7366,6 +7372,7 @@ function renderConfig(){
     if (aguiLocationState) aguiLocationState.hidden=true;
   }
   window.OpenBotAvatars.revealSelection(p);
+  p.querySelector('[data-bot-reply-style]')?.addEventListener('click',function(event){botKnowledgeController?.openStyle(event.currentTarget);});
 
   Array.prototype.forEach.call(p.querySelectorAll('[data-tag-remove]'),function(button){
     button.addEventListener('click',function(){
@@ -10570,7 +10577,7 @@ async function prepareBotDshAction(botId,context){
   if(!saved||saved.ok===false)throw Object.assign(new Error('当前 Bot 选择未保存，请重试。'),{code:'DSH_HUB_SCOPE'});
   if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
 }
-function normalizeBotPaneTab(tab){return tab==='files'||tab==='projects'||tab==='profile'||tab==='dsh'||tab==='workbench'?tab:'sessions';}
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='projects'||tab==='profile'||tab==='dsh'||tab==='workbench'||tab==='knowledge'?tab:'sessions';}
 function botSupportsDshPane(bot){
   if(!bot||state.botMode==='space'||botHasAgent(bot)||bot.workspaceBinding||bot.executionLocation==='node')return false;
   var executor=executorIdForBot(bot);
@@ -10682,12 +10689,42 @@ function syncExecutorReview(){
     executorReviewRunId=String(result.state.runId);node.dataset.botId=id;node.dataset.runId=executorReviewRunId;node.hidden=false;
   }).catch(retryUnverifiedReview);
 }
-var botShortcutsController = null, botWorkbenchController = null;
+var botShortcutsController = null, botWorkbenchController = null, botKnowledgeController = null;
+function knowledgeBotScope(){
+  var bot=activeBot();
+  return bot ? {spaceId:unifiedWorkspaceScope().spaceId,botId:String(bot.id)} : null;
+}
+function handleTypedFeaturePin(bot,lease){
+  var text=String(lease.snapshot.value||'').trim().replace(/[。.!！?？]+$/u,'');
+  if(!/^(?:(?:请)?帮我|请)?(?:给(?:这个|当前)\s*(?:bot|机器人)\s*)?(?:添加|增加|固定|加(?:一个)?)\s*(?:一个\s*)?飞书客服(?:的)?(?:快捷(?:方式|按钮)|按钮)$/iu.test(text)
+      && !/^(?:please\s+)?(?:add|pin)\s+(?:a\s+)?feishu customer service shortcut$/iu.test(text))return false;
+  var scope=knowledgeBotScope();
+  if(!bridge?.listBotShortcuts || !bridge?.addBotShortcutFeature || !scope)return false;
+  var same=function(){var now=knowledgeBotScope();return now?.botId===scope.botId&&now?.spaceId===scope.spaceId;};
+  Promise.resolve(bridge.listBotShortcuts({botId:bot.id})).then(function(current){
+    if(!same())return;
+    if(current?.items?.some(item=>item.kind==='feature'&&item.target==='feishu-customer-service')){
+      toast(tr('飞书客服已在此 Bot 的快捷方式中。','Feishu customer service is already pinned.'));return;
+    }
+    if(!current?.features?.some(feature=>feature.id==='feishu-customer-service')){
+      personalComposer.restore(lease);
+      toast(tr('此 Bot 没有可添加的飞书客服入口。','Feishu customer service is not available for this Bot.'));return;
+    }
+    return bridge.addBotShortcutFeature({botId:bot.id,featureScope:scope.spaceId,expectedRevision:current.revision,featureId:'feishu-customer-service'}).then(function(result){
+      if(!same())return;
+      if(!result?.ok)throw new Error(result?.message||tr('添加未完成。','Could not pin the shortcut.'));
+      if(botShortcutsController)botShortcutsController.refresh();
+      toast(tr('已给此 Bot 添加飞书客服快捷按钮。','Feishu customer service was pinned for this Bot.'));
+    });
+  }).catch(function(error){if(same()){personalComposer.restore(lease);toast(error.message);}});
+  return true;
+}
 function syncBotRightPane(){
   var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
   var b=activeBot();
-  if(!botShortcutsController&&window.OpenBotShortcuts&&$('#bot-shortcuts'))botShortcutsController=window.OpenBotShortcuts.mount({root:$('#bot-shortcuts'),bridge:bridge,tr:tr,toast:toast});
-  if(botShortcutsController)botShortcutsController.render(b);
+  if(!botShortcutsController&&window.OpenBotShortcuts&&$('#bot-shortcuts'))botShortcutsController=window.OpenBotShortcuts.mount({root:$('#bot-shortcuts'),bridge:bridge,tr:tr,toast:toast,
+    openFeature:function(featureId,botId){if(featureId==='feishu-customer-service'&&knowledgeBotScope()?.botId===botId)botKnowledgeController?.openCustomer();}});
+  if(botShortcutsController)botShortcutsController.render(b,unifiedWorkspaceScope().spaceId);
   var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var visible=experiment
@@ -10704,6 +10741,11 @@ function syncBotRightPane(){
     botPaneTab='sessions';pane.dataset.activeTab=experiment?'experiment':(state.configOpen?'profile':botPaneTab);
   }
   var showWorkbench=visible&&!experiment&&!state.configOpen&&botPaneTab==='workbench'&&state.botMode!=='space';
+  var knowledge=$('#bot-knowledge-panel');
+  var showKnowledge=visible&&!experiment&&!state.configOpen&&botPaneTab==='knowledge';
+  if(!botKnowledgeController&&knowledge&&window.OpenBotKnowledge&&bridge?.botKnowledge)
+    botKnowledgeController=window.OpenBotKnowledge.mount({root:knowledge,bridge:bridge,tr:tr,getScope:knowledgeBotScope,commitNavigation:flush});
+  if(botKnowledgeController)botKnowledgeController.render(showKnowledge);
   if(!botWorkbenchController&&workbench&&window.OpenBotBotWorkbenchPane){
     botWorkbenchController=window.OpenBotBotWorkbenchPane.mount({root:workbench,bridge:bridge,tr:tr,
       openFiles:function(){openBotRightPane('files');$('#bot-pane-tab-files')?.focus();},
@@ -10718,7 +10760,7 @@ function syncBotRightPane(){
   if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
-  related.hidden=!visible||state.configOpen||(!experiment&&(showDsh||showWorkbench));config.classList.toggle('collapsed',!visible||!state.configOpen);
+  related.hidden=!visible||state.configOpen||(!experiment&&(showDsh||showWorkbench||showKnowledge));config.classList.toggle('collapsed',!visible||!state.configOpen);
   if(dshPanel)syncBotDshPane(dshPanel,b,context,showDsh,experiment);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
   var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));

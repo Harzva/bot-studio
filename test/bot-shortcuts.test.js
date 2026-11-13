@@ -37,6 +37,8 @@ function makeService(store, overrides = {}) {
     openUrl: overrides.openUrl || (async (url) => { calls.urls.push(url); return { ok: true }; }),
     assertAllowed: overrides.assertAllowed || ((botId) => { calls.allowed.push(botId); }),
     ...(overrides.statFile ? { statFile: overrides.statFile } : {}),
+    listFeatures: overrides.listFeatures,
+    getFeatureScope: overrides.getFeatureScope,
   });
   return { service, calls };
 }
@@ -95,6 +97,96 @@ test('strict expectedRevision rejects stale mutations', async () => {
   const list = await service.list({ botId: 'bot-a' });
   assert.equal(list.revision, 1);
   assert.equal(list.items.length, 1);
+});
+
+test('only the registered feature can be pinned, with no automatic pins or external effects', async () => {
+  const store = makeStore([bot('bot-a', 1), bot('bot-b', 2)]);
+  const feature = { id: 'feishu-customer-service', label: '飞书客服' };
+  let available = true;
+  const catalog = async botId => botId === 'bot-a' && available ? [{ ...feature, hostPrivate: 'not exposed' }] : [];
+  const { service, calls } = makeService(store, { listFeatures: catalog });
+  assert.deepEqual((await service.list({ botId: 'bot-a' })).features, [feature]);
+  assert.deepEqual((await service.list({ botId: 'bot-a' })).items, []);
+  assert.deepEqual((await service.list({ botId: 'bot-b' })).features, []);
+  assert.equal(store.commits.length, 0);
+  const request = { botId: 'bot-a', expectedRevision: 0, featureId: feature.id };
+  await assert.rejects(service.addFeature({ ...request, botId: 'bot-b' }), { code: 'BOT_SHORTCUTS_FEATURE_UNAVAILABLE' });
+  await assert.rejects(service.addFeature({ ...request, featureId: 'javascript:alert(1)' }), { code: 'BOT_SHORTCUTS_INVALID' });
+  await assert.rejects(service.addFeature({ ...request, featureId: 'other-feature' }), { code: 'BOT_SHORTCUTS_FEATURE_UNAVAILABLE' });
+  await assert.rejects(service.addFeature({ ...request, target: 'https://example.com/' }), { code: 'BOT_SHORTCUTS_INVALID' });
+  const result = await service.addFeature(request);
+  const pin = result.items[0];
+  assert.equal(result.revision, 1);
+  assert.deepEqual({ kind: pin.kind, label: pin.label, target: pin.target, scope: pin.featureScope }, {
+    kind: 'feature', label: feature.label, target: feature.id, scope: 'personal',
+  });
+  assert.equal(store.commits.length, 1);
+  assert.deepEqual(calls.files, []);
+  assert.deepEqual(calls.urls, []);
+  assert.equal(calls.picked, 0);
+  await assert.rejects(service.addFeature(request), { code: 'STALE_REVISION' });
+  await assert.rejects(service.addFeature({ ...request, expectedRevision: 1 }), { code: 'BOT_SHORTCUTS_DUPLICATE' });
+  const restart = makeService(store, { listFeatures: catalog });
+  assert.equal((await restart.service.open({ botId: 'bot-a', id: pin.id })).featureId, feature.id);
+  await assert.rejects(restart.service.open({ botId: 'bot-b', id: pin.id }), { code: 'BOT_SHORTCUTS_NOT_FOUND' });
+  available = false;
+  await assert.rejects(restart.service.open({ botId: 'bot-a', id: pin.id }), { code: 'BOT_SHORTCUTS_FEATURE_UNAVAILABLE' });
+  assert.deepEqual(restart.calls.urls, []);
+  assert.deepEqual(restart.calls.files, []);
+});
+
+test('feature pins stay in their original space while other shortcuts keep the existing order', async () => {
+  const store = makeStore([bot('bot-a', 1)]);
+  const id = 'feishu-customer-service';
+  let space = 'space-a';
+  const { service } = makeService(store, { listFeatures: () => [{ id, label: '飞书客服' }], getFeatureScope: () => space });
+  const target = { botId: 'bot-a' };
+  const first = (await service.addUrl({ ...target, expectedRevision: 0, url: 'https://example.com/one' })).items[0];
+  const feature = (await service.addFeature({ ...target, expectedRevision: 1, featureId: id })).items[1];
+  const second = (await service.addUrl({ ...target, expectedRevision: 2, url: 'https://example.com/two' })).items[2];
+  space = 'space-b';
+  assert.deepEqual((await service.list(target)).items.map(item => item.id), [first.id, second.id]);
+  await assert.rejects(service.addFeature({ ...target, expectedRevision: 3, featureId: id, featureScope: 'space-a' }),
+    { code: 'BOT_SHORTCUTS_SCOPE_CHANGED' });
+  for (const method of ['open', 'rename', 'remove', 'move']) {
+    await assert.rejects(service[method]({ ...target, expectedRevision: 3, id: feature.id, label: 'forged', direction: 1 }),
+      { code: 'BOT_SHORTCUTS_NOT_FOUND' });
+  }
+  const moved = await service.move({ ...target, expectedRevision: 3, id: first.id, direction: 1 });
+  assert.deepEqual(moved.items.map(item => item.id), [second.id, first.id]);
+  const distinct = (await service.addFeature({ ...target, expectedRevision: 4, featureId: id })).items.find(item => item.kind === 'feature');
+  assert.notEqual(distinct.id, feature.id);
+  space = 'space-a';
+  assert.deepEqual((await service.list(target)).items.map(item => item.id), [second.id, feature.id, first.id]);
+  const renamed = await service.rename({ ...target, expectedRevision: 5, id: feature.id, label: '客服试点' });
+  assert.equal(renamed.items[1].label, '客服试点');
+  const removed = await service.remove({ ...target, expectedRevision: 6, id: feature.id });
+  assert.deepEqual(removed.items.map(item => item.id), [second.id, first.id]);
+  space = 'space-b';
+  assert.equal((await service.open({ ...target, id: distinct.id })).featureId, id);
+});
+
+test('an asynchronous feature catalog cannot pin or open after the same Bot switches spaces', async () => {
+  const store = makeStore([bot('bot-a', 1)]);
+  const entry = { id: 'feishu-customer-service', label: '飞书客服' };
+  let space = 'space-a', switchWhenResolving = false;
+  const { service } = makeService(store, {
+    getFeatureScope: () => space,
+    listFeatures: async () => {
+      await Promise.resolve();
+      if (switchWhenResolving) space = 'space-b';
+      return [entry];
+    },
+  });
+  const request = { botId: 'bot-a', expectedRevision: 0, featureId: entry.id };
+  switchWhenResolving = true;
+  await assert.rejects(service.addFeature(request), { code: 'BOT_SHORTCUTS_SCOPE_CHANGED' });
+  assert.equal(store.commits.length, 0);
+  space = 'space-a'; switchWhenResolving = false;
+  const saved = await service.addFeature(request);
+  switchWhenResolving = true;
+  await assert.rejects(service.open({ botId: 'bot-a', id: saved.items[0].id }), { code: 'BOT_SHORTCUTS_SCOPE_CHANGED' });
+  assert.equal(store.commits.length, 1);
 });
 
 test('a picker that changes the selected Bot still adds to the original Bot', async () => {

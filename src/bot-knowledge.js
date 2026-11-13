@@ -1,0 +1,460 @@
+'use strict';
+
+// Bot knowledge: local plaintext Markdown bodies stored next to a SQLite
+// index. FTS5 trigram covers candidate lookup for terms of three or more
+// characters; shorter Chinese tokens fall back to a bounded literal scan.
+// Scope (spaceId, botId) is resolved by the host and never widened here.
+// Every mutation is revision-checked (CAS) and every projection is scoped,
+// so rows owned by another space or Bot are neither listed nor addressable.
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const LIBRARIES = new Set(['shared', 'bot']);
+const KINDS = new Set(['knowledge', 'script']);
+const STATUSES = new Set(['draft', 'published']);
+
+const MAX_ID = 128;
+const MAX_TITLE = 200;
+const MAX_BODY = 100_000;
+const MAX_SOURCE = 2_000;
+const MAX_STYLE = 4_000;
+const MAX_QUERY = 200;
+const MAX_TERM = 40;
+const MAX_TERMS = 8;
+const LIST_LIMIT = 200;
+const CANDIDATE_LIMIT = 400;
+const CONTEXT_LIMIT = 12;
+const CONTEXT_BODY_LIMIT = 8_000;
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS knowledge_entries (
+    space_id TEXT NOT NULL,
+    owner_bot_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    library TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    source TEXT NOT NULL,
+    external INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    withdrawn INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (space_id, owner_bot_id, id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS knowledge_entries_space_id ON knowledge_entries(space_id, id);
+  CREATE INDEX IF NOT EXISTS knowledge_entries_scope ON knowledge_entries(space_id, owner_bot_id, library, withdrawn, status);
+  CREATE TABLE IF NOT EXISTS knowledge_styles (
+    space_id TEXT NOT NULL,
+    bot_id TEXT NOT NULL,
+    value TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (space_id, bot_id)
+  );
+  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(entry_rowid UNINDEXED, title, body, tokenize = 'trigram');
+`;
+
+const TERM_SPLIT = /[\s,，。、;；:：!！?？"'“”‘’()（）[\]{}<>《》~@#$%^&*+=|\\/]+/;
+const SECRET_PATTERNS = [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/];
+
+function fail(code, message, details) {
+  const error = new Error(message);
+  error.code = code;
+  if (details) Object.assign(error, details);
+  throw error;
+}
+
+function object(value, name) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+
+function text(value, name, max, allowEmpty = false) {
+  if (typeof value !== 'string' || value.length > max || value.includes('\0')) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  if (!allowEmpty && !value.trim()) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+
+function oneOf(value, allowed, name) {
+  if (typeof value !== 'string' || !allowed.has(value)) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+
+function boolean(value, name) {
+  if (typeof value !== 'boolean') fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+
+function revision(value) {
+  if (!Number.isSafeInteger(value) || value < 0) fail('INVALID_ARGUMENT', 'Invalid expectedRevision.');
+  return value;
+}
+
+function conflict(currentRevision) {
+  fail('REVISION_CONFLICT', 'Revision conflict.', { currentRevision });
+}
+
+function guardSecrets(...values) {
+  for (const value of values) {
+    for (const pattern of SECRET_PATTERNS) {
+      if (pattern.test(value)) fail('INVALID_ARGUMENT', 'Secret material is not accepted.');
+    }
+  }
+}
+
+function splitTerms(query) {
+  const terms = [];
+  for (const raw of query.split(TERM_SPLIT)) {
+    if (!raw) continue;
+    const points = Array.from(raw);
+    terms.push(points.length > MAX_TERM ? points.slice(0, MAX_TERM).join('') : raw);
+    if (terms.length >= MAX_TERMS) break;
+  }
+  return terms;
+}
+
+function escapeLike(value) {
+  return value.replace(/[\\%_]/g, match => '\\' + match);
+}
+
+function entryView(row) {
+  return {
+    id: row.id,
+    library: row.library,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    source: row.source,
+    external: row.external === 1,
+    status: row.status,
+    revision: row.revision,
+  };
+}
+
+function contextView(row) {
+  let body = row.body;
+  let truncated = false;
+  if (body.length > CONTEXT_BODY_LIMIT) {
+    body = body.slice(0, CONTEXT_BODY_LIMIT);
+    truncated = true;
+  }
+  const view = {
+    id: row.id,
+    documentId: row.id,
+    library: row.library,
+    kind: row.kind,
+    title: row.title,
+    body,
+    source: row.source,
+    external: row.external === 1,
+    revision: row.revision,
+  };
+  if (truncated) view.truncated = true;
+  return view;
+}
+
+function createBotKnowledge({ file, now = Date.now } = {}) {
+  if (typeof file !== 'string' || !file.trim() || file.includes('\0')) fail('INVALID_ARGUMENT', 'Invalid file.');
+  if (typeof now !== 'function') fail('INVALID_ARGUMENT', 'Invalid now.');
+
+  const location = file === ':memory:' ? file : path.resolve(file);
+  if (location !== ':memory:') fs.mkdirSync(path.dirname(location), { recursive: true });
+  const db = new DatabaseSync(location);
+  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec(SCHEMA);
+
+  let closed = false;
+
+  function assertOpen() {
+    if (closed) fail('CLOSED', 'Knowledge service is closed.');
+  }
+
+  function timestamp() {
+    const value = now();
+    if (typeof value !== 'number' || !Number.isFinite(value)) fail('INVALID_ARGUMENT', 'Invalid now().');
+    return Math.trunc(value);
+  }
+
+  function scopeOf(scope) {
+    object(scope, 'scope');
+    return {
+      spaceId: text(scope.spaceId, 'scope.spaceId', MAX_ID),
+      botId: text(scope.botId, 'scope.botId', MAX_ID),
+    };
+  }
+
+  function tx(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch { /* transaction already settled */ }
+      throw error;
+    }
+  }
+
+  function syncFts(rowid, title, body) {
+    db.prepare('DELETE FROM knowledge_fts WHERE entry_rowid = ?').run(rowid);
+    db.prepare('INSERT INTO knowledge_fts(entry_rowid, title, body) VALUES(?, ?, ?)').run(rowid, title, body);
+  }
+
+  function scopeClause(scope, { library = null, kind = null, publishedOnly = false, externalOnly = false } = {}) {
+    const where = ['e.space_id = ?'];
+    const params = [scope.spaceId];
+    if (library === 'shared') {
+      where.push("e.library = 'shared'");
+    } else if (library === 'bot') {
+      where.push("e.library = 'bot'");
+      where.push('e.owner_bot_id = ?');
+      params.push(scope.botId);
+    } else {
+      where.push("(e.library = 'shared' OR (e.library = 'bot' AND e.owner_bot_id = ?))");
+      params.push(scope.botId);
+    }
+    where.push('e.withdrawn = 0');
+    if (publishedOnly) where.push("e.status = 'published'");
+    if (externalOnly) where.push('e.external = 1');
+    if (kind) {
+      where.push('e.kind = ?');
+      params.push(kind);
+    }
+    return { sql: where.join(' AND '), params };
+  }
+
+  function scoreRow(row, terms) {
+    const title = row.title.toLowerCase();
+    const body = row.body.toLowerCase();
+    let score = row.kind === 'script' ? 1.5 : 0;
+    for (const term of terms) {
+      const needle = term.toLowerCase();
+      if (title.includes(needle)) score += 3;
+      if (body.includes(needle)) score += 1;
+    }
+    return score;
+  }
+
+  function searchRows(scope, options) {
+    const terms = splitTerms(options.query || '');
+    const base = scopeClause(scope, options);
+    const limit = options.limit;
+    if (!terms.length) {
+      const order = options.preferScripts
+        ? "CASE WHEN e.kind = 'script' THEN 0 ELSE 1 END, e.updated_at DESC, e.id ASC"
+        : 'e.updated_at DESC, e.id ASC';
+      return db.prepare(`SELECT e.* FROM knowledge_entries e WHERE ${base.sql} ORDER BY ${order} LIMIT ?`)
+        .all(...base.params, limit);
+    }
+
+    const longTerms = terms.filter(term => Array.from(term).length >= 3);
+    const shortTerms = terms.filter(term => Array.from(term).length < 3);
+    let rows;
+    if (longTerms.length) {
+      const match = longTerms.map(term => '"' + term.replace(/"/g, '""') + '"').join(' AND ');
+      rows = db.prepare(`SELECT e.* FROM knowledge_fts f JOIN knowledge_entries e ON e.rowid = f.entry_rowid
+        WHERE knowledge_fts MATCH ? AND ${base.sql} ORDER BY e.updated_at DESC, e.id ASC LIMIT ?`)
+        .all(match, ...base.params, CANDIDATE_LIMIT);
+    } else {
+      const likes = shortTerms.map(() => "(e.title LIKE ? ESCAPE '\\' OR e.body LIKE ? ESCAPE '\\')");
+      const likeParams = shortTerms.flatMap(term => {
+        const pattern = '%' + escapeLike(term) + '%';
+        return [pattern, pattern];
+      });
+      rows = db.prepare(`SELECT e.* FROM knowledge_entries e WHERE ${base.sql} AND ${likes.join(' AND ')}
+        ORDER BY e.updated_at DESC, e.id ASC LIMIT ?`)
+        .all(...base.params, ...likeParams, CANDIDATE_LIMIT);
+    }
+
+    if (shortTerms.length) {
+      rows = rows.filter(row => {
+        const haystack = (row.title + '\n' + row.body).toLowerCase();
+        return shortTerms.every(term => haystack.includes(term.toLowerCase()));
+      });
+    }
+
+    return rows
+      .map(row => ({ row, score: scoreRow(row, terms) }))
+      .sort((a, b) => b.score - a.score
+        || b.row.updated_at - a.row.updated_at
+        || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0))
+      .slice(0, limit)
+      .map(item => item.row);
+  }
+
+  function readStyle(scope) {
+    const row = db.prepare('SELECT value, revision FROM knowledge_styles WHERE space_id = ? AND bot_id = ?')
+      .get(scope.spaceId, scope.botId);
+    return row ? { value: row.value, revision: row.revision } : { value: '', revision: 0 };
+  }
+
+  function list(scope, input) {
+    const query = input.query === undefined ? '' : text(input.query, 'query', MAX_QUERY, true);
+    const library = input.library === undefined ? null : oneOf(input.library, LIBRARIES, 'library');
+    const kind = input.kind === undefined ? null : oneOf(input.kind, KINDS, 'kind');
+    const rows = searchRows(scope, { query, library, kind, limit: LIST_LIMIT });
+    return { entries: rows.map(entryView), style: readStyle(scope) };
+  }
+
+  function findOwned(scope, library, id) {
+    if (library === 'shared') {
+      return db.prepare(`SELECT rowid, * FROM knowledge_entries
+        WHERE space_id = ? AND library = 'shared' AND id = ? AND withdrawn = 0`).get(scope.spaceId, id);
+    }
+    return db.prepare(`SELECT rowid, * FROM knowledge_entries
+      WHERE space_id = ? AND library = 'bot' AND owner_bot_id = ? AND id = ? AND withdrawn = 0`)
+      .get(scope.spaceId, scope.botId, id);
+  }
+
+  function save(scope, input) {
+    const library = oneOf(input.library, LIBRARIES, 'library');
+    const kind = oneOf(input.kind, KINDS, 'kind');
+    const title = text(input.title, 'title', MAX_TITLE);
+    const body = text(input.body, 'body', MAX_BODY);
+    const source = input.source === undefined ? '' : text(input.source, 'source', MAX_SOURCE, true);
+    const external = input.external === undefined ? false : boolean(input.external, 'external');
+    const status = oneOf(input.status, STATUSES, 'status');
+    const expectedRevision = revision(input.expectedRevision === undefined ? 0 : input.expectedRevision);
+    const id = input.id === undefined || input.id === null ? null : text(input.id, 'id', MAX_ID);
+    guardSecrets(title, body, source);
+    const ts = timestamp();
+
+    if (id) {
+      const existing = findOwned(scope, library, id);
+      if (!existing) fail('NOT_FOUND', 'Entry not found.');
+      if (existing.revision !== expectedRevision) conflict(existing.revision);
+      const next = existing.revision + 1;
+      tx(() => {
+        db.prepare(`UPDATE knowledge_entries
+          SET kind = ?, title = ?, body = ?, source = ?, external = ?, status = ?, revision = ?, updated_at = ?
+          WHERE rowid = ?`)
+          .run(kind, title, body, source, external ? 1 : 0, status, next, ts, existing.rowid);
+        syncFts(existing.rowid, title, body);
+      });
+      return {
+        entry: entryView({
+          id, library, kind, title, body, source, external: external ? 1 : 0, status, revision: next,
+        }),
+      };
+    }
+
+    if (expectedRevision !== 0) conflict(0);
+    const newId = randomUUID();
+    const ownerBotId = library === 'shared' ? '' : scope.botId;
+    const taken = db.prepare('SELECT 1 AS present FROM knowledge_entries WHERE space_id = ? AND id = ?')
+      .get(scope.spaceId, newId);
+    if (taken) fail('NOT_FOUND', 'Entry not found.');
+    tx(() => {
+      const info = db.prepare(`INSERT INTO knowledge_entries
+        (space_id, owner_bot_id, id, library, kind, title, body, source, external, status, withdrawn, revision, created_at, updated_at)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`)
+        .run(scope.spaceId, ownerBotId, newId, library, kind, title, body, source, external ? 1 : 0, status, ts, ts);
+      syncFts(Number(info.lastInsertRowid), title, body);
+    });
+    return {
+      entry: entryView({
+        id: newId, library, kind, title, body, source, external: external ? 1 : 0, status, revision: 1,
+      }),
+    };
+  }
+
+  function withdraw(scope, input) {
+    const id = text(input.id, 'id', MAX_ID);
+    const expectedRevision = revision(input.expectedRevision === undefined ? 0 : input.expectedRevision);
+    const row = db.prepare(`SELECT rowid, * FROM knowledge_entries
+      WHERE space_id = ? AND id = ? AND withdrawn = 0
+        AND (library = 'shared' OR (library = 'bot' AND owner_bot_id = ?))`)
+      .get(scope.spaceId, id, scope.botId);
+    if (!row) fail('NOT_FOUND', 'Entry not found.');
+    if (row.revision !== expectedRevision) conflict(row.revision);
+    const next = row.revision + 1;
+    const ts = timestamp();
+    tx(() => {
+      db.prepare(`UPDATE knowledge_entries SET withdrawn = 1, status = 'draft', revision = ?, updated_at = ?
+        WHERE rowid = ?`).run(next, ts, row.rowid);
+    });
+    return {
+      entry: entryView({
+        id: row.id,
+        library: row.library,
+        kind: row.kind,
+        title: row.title,
+        body: row.body,
+        source: row.source,
+        external: row.external,
+        status: 'draft',
+        revision: next,
+      }),
+    };
+  }
+
+  function styleSave(scope, input) {
+    const value = text(input.value, 'value', MAX_STYLE, true);
+    const expectedRevision = revision(input.expectedRevision === undefined ? 0 : input.expectedRevision);
+    guardSecrets(value);
+    const current = readStyle(scope);
+    if (current.revision !== expectedRevision) conflict(current.revision);
+    const next = current.revision + 1;
+    const ts = timestamp();
+    tx(() => {
+      db.prepare(`INSERT INTO knowledge_styles(space_id, bot_id, value, revision, updated_at)
+        VALUES(?, ?, ?, ?, ?)
+        ON CONFLICT(space_id, bot_id) DO UPDATE SET value = excluded.value, revision = excluded.revision,
+          updated_at = excluded.updated_at`).run(scope.spaceId, scope.botId, value, next, ts);
+    });
+    return { style: { value, revision: next } };
+  }
+
+  function command(scope, input) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    const payload = object(input, 'input');
+    switch (payload.action) {
+      case 'list': return list(resolved, payload);
+      case 'save': return save(resolved, payload);
+      case 'withdraw': return withdraw(resolved, payload);
+      case 'style-save': return styleSave(resolved, payload);
+      default: fail('INVALID_ARGUMENT', 'Unknown action.');
+    }
+  }
+
+  function context(scope, options) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    const input = options === undefined ? {} : object(options, 'options');
+    const query = input.query === undefined ? '' : text(input.query, 'query', MAX_QUERY, true);
+    const external = input.external === undefined ? false : boolean(input.external, 'external');
+    const rows = searchRows(resolved, {
+      query,
+      publishedOnly: true,
+      externalOnly: external,
+      limit: CONTEXT_LIMIT,
+      preferScripts: true,
+    });
+    return rows.map(contextView);
+  }
+  function isCurrentContext(scope, references, { external = false, styleRevision } = {}) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    if (styleRevision !== undefined && readStyle(resolved).revision !== styleRevision) return false;
+    if (!Array.isArray(references) || references.length > CONTEXT_LIMIT) return false;
+    const base = scopeClause(resolved, { publishedOnly: true, externalOnly: external });
+    const current = db.prepare(`SELECT e.revision FROM knowledge_entries e WHERE ${base.sql} AND e.id=?`);
+    return references.every(ref => typeof ref?.id === 'string' && current.get(...base.params, ref.id)?.revision === ref.revision);
+  }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    db.close();
+  }
+
+  return { command, context, isCurrentContext, close };
+}
+
+module.exports = { createBotKnowledge };
