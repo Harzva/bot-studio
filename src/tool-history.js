@@ -3,6 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { modes: approvalModes } = require('./bot-approval-policy');
 const { emptyAccounting, normalizeUsage, readAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
 
 function externalFields(value) {
@@ -107,6 +108,56 @@ class ToolHistory {
     if (event.ok != null) e.ok = !!event.ok;
     if (event.args) e.args = event.name === 'terminal_manage' ? cleanArgs({ operation: event.args.operation }) : cleanArgs(event.args);
     this.data.events.push(e); this.persist(); return e;
+  }
+  recordApprovalDecision(receipt) {
+    const token = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+    const digest = /^[0-9a-f]{64}$/;
+    const r = receipt || {}, scope = r.scope || {}, actor = r.actor || {};
+    if (![r.id, r.grantId, scope.hostId, scope.runId, scope.callId, scope.operation, actor.id]
+      .every(v => typeof v === 'string' && token.test(v)) || !validBotId(scope.botId) ||
+      ![r.digest, scope.operationDigest].every(v => typeof v === 'string' && digest.test(v)) ||
+      ![r.decidedAt, scope.authorityRevision, scope.targetRevision].every(v => Number.isSafeInteger(v) && v >= 0) ||
+      r.decidedAt > Number.MAX_SAFE_INTEGER - 120_000 ||
+      !Object.values(approvalModes).includes(r.mode) || !['owner', 'harvis', 'bot'].includes(actor.type) ||
+      !['allow', 'deny', 'escalate'].includes(r.outcome)) throw new TypeError('Invalid approval decision receipt');
+    if (r.grantExpiresAt !== undefined && (!Number.isSafeInteger(r.grantExpiresAt) ||
+        r.grantExpiresAt <= r.decidedAt || r.grantExpiresAt - r.decidedAt > 120_000)) throw new TypeError('Invalid approval grant expiry');
+    const published = this.data.approvalConsumptions ?? [];
+    const highWater = this.data.approvalHighWater ?? 0;
+    if (!Array.isArray(published) || published.some(x => !x || typeof x.key !== 'string' || !digest.test(x.key) ||
+        !Number.isSafeInteger(x.expiresAt)) || !Number.isSafeInteger(highWater) || highWater < 0)
+      throw new Error('Approval consumption history is not readable');
+    if (this.warning || r.decidedAt < highWater) throw new Error('Approval history needs verification');
+    // The Electron profile lock supplies a single writer. Also reject a
+    // stale history object before it can overwrite consumption by that owner.
+    const disk = readJson(this.file, { version: 1, runs: [], events: [] },
+      value => value?.version === 1 && Array.isArray(value.runs) && Array.isArray(value.events));
+    if (disk.warning || JSON.stringify(disk.value) !== JSON.stringify(this.data))
+      throw new Error('Approval history changed outside this owner');
+    const consumptions = published.filter(x => x.expiresAt > r.decidedAt);
+    const digestKey = parts => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+    const callKey = digestKey(['call', scope.botId, scope.hostId, scope.runId, scope.callId]);
+    const grantKey = r.grantExpiresAt === undefined ? null : digestKey(['grant', r.grantId]);
+    if (consumptions.some(x => x.key === callKey || (grantKey && x.key === grantKey))) return false;
+    if (consumptions.length + Number(r.outcome !== 'escalate') + Number(Boolean(grantKey)) > 4096)
+      throw new Error('Approval consumption limit reached');
+    if (r.outcome !== 'escalate') consumptions.push({ key: callKey, expiresAt: r.decidedAt + 120_000 });
+    if (grantKey) consumptions.push({ key: grantKey, expiresAt: r.grantExpiresAt });
+    const event = {
+      id: crypto.randomUUID(), at: r.decidedAt, type: 'approval-decision', approvalId: r.id,
+      runId: scope.runId, botId: scope.botId, callId: scope.callId, hostId: scope.hostId, name: scope.operation,
+      mode: r.mode, actorType: actor.type, actorId: actor.id, grantId: r.grantId, decision: r.outcome,
+      approvalDigest: r.digest, operationDigest: scope.operationDigest,
+      authorityRevision: scope.authorityRevision, targetRevision: scope.targetRevision,
+    };
+    const events = [...this.data.events, event].slice(-3000);
+    // Publish to the in-memory audit only after atomic persistence; a failed
+    // write cannot become a visible or usable approval on a later flush.
+    writeJson(this.file, { ...this.data, events, approvalConsumptions: consumptions, approvalHighWater: r.decidedAt });
+    this.data.events = events;
+    this.data.approvalConsumptions = consumptions;
+    this.data.approvalHighWater = r.decidedAt;
+    return true;
   }
   status(id, status) {
     const run = this.data.runs.find(r => r.id === id);

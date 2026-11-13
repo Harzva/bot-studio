@@ -29,6 +29,8 @@ function writeJson(file, value) {
   try {
     fd = fs.openSync(tmp, 'wx', 0o600);
     fs.writeFileSync(fd, JSON.stringify(value, null, 2) + '\n');
+    // Set the final mode before publication; no fallible chmod after rename.
+    fs.fchmodSync(fd, 0o600);
     fs.fsyncSync(fd);
     fs.closeSync(fd);
     fd = undefined;
@@ -41,7 +43,6 @@ function writeJson(file, value) {
       fs.chmodSync(backup, 0o600);
     }
     fs.renameSync(tmp, file);
-    fs.chmodSync(file, 0o600);
   } catch (e) {
     if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
     try { fs.unlinkSync(tmp); } catch (_) {}
