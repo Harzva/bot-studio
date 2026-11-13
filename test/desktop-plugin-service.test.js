@@ -33,6 +33,9 @@ test('a live resource blocks update until explicit disable closes it',async t=>{
   const f=await setup(t,{broker:{'example.read':{capability:'example.read',input:emptyInput,output:{type:'null'},invoke:async(input,ctx)=>{ctx.own(()=>{stopped++;});return null;}}}});
   const a=await f.add('1.0.0','exports.createPlugin=async()=>({invoke:async(m,i,c)=>c.call("example.read",{})});');await f.activate(a.target);
   await f.service.invoke('example','example.read',{},context);const b=await f.add('1.1.0');await assert.rejects(f.activate(b.target),{code:'DESKTOP_PLUGIN_BUSY'});assert.equal(stopped,0);
+  const epoch=f.service.binding('example').epoch;
+  await assert.rejects(f.service.uninstall('example',{approval:'explicit-user-approval'}),{code:'DESKTOP_PLUGIN_BUSY'});
+  assert.equal(stopped,0);assert.equal(f.service.binding('example').epoch,epoch);
   await f.service.setEnabled('example',false,{approval:'explicit-user-approval'});assert.equal(stopped,1);await f.activate(b.target);assert.equal(await f.service.invoke('example','example.read',{},context),'1.1.0');
 });
 test('three explicit failed starts enter safe mode and boot does not repeat the invocation',async t=>{

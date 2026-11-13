@@ -20,7 +20,7 @@ async function drainDesktopPluginHost(resources){
 }
 
 async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTerminalScope,resolveBot,nativeCaptureOptions,nativeBotBarOptions,nasEntry,
-  execPath=process.execPath,fetch,assertOpen=()=>{},approve,onChanged=()=>{},openScreenHost,algorithmLab}){
+  execPath=process.execPath,fetch,assertOpen=()=>{},assertUnreferenced=()=>{},approve,onChanged=()=>{},openScreenHost,algorithmLab}){
   if(typeof approve!=='function')throw failure('Desktop plugin approval surface is required');
   let manager;const pendingApprovals=new Set();
   // The app ships its existing Node runtime. Do not assume Electron's own Node
@@ -34,7 +34,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
     ...(nasEntry?require('./desktop-plugin-nas-broker').createDesktopNasBroker(nasEntry):{})};
   const host={osVersion:os.release(),node,capabilities:nasEntry?['nas.entry.v1']:[]};
   try{
-    manager=await createDesktopPluginManager({home:path.join(home,'desktop-plugins-v1'),trust,broker,fetch,assertOpen,onChanged:()=>{botbar.sync();algorithm.sync();onChanged();},legacy:require('./desktop-plugin-legacy').legacyDesktopPlugins(home),host,processOptions:{execPath,shutdownMs:10000}});
+    manager=await createDesktopPluginManager({home:path.join(home,'desktop-plugins-v1'),trust,broker,fetch,assertOpen,assertUnreferenced,onChanged:()=>{botbar.sync();algorithm.sync();onChanged();},legacy:require('./desktop-plugin-legacy').legacyDesktopPlugins(home),host,processOptions:{execPath,shutdownMs:10000}});
   }catch(error){await drainDesktopPluginHost([()=>algorithm.close(),()=>computer.close(),()=>botbar.close(),()=>capture.close()]);throw error;}
   async function perform(id,action,options={}){
     const controller=new AbortController();pendingApprovals.add(controller);

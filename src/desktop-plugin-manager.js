@@ -15,7 +15,7 @@ const ACTIONS=['install','update','rollback','enable','disable','uninstall'];
 /** One lifecycle API for native UI and already-authorized host tool adapters.
  * prepare() stages bytes only. commit() consumes an exact short-lived proposal;
  * callers expose commit only to their trusted explicit approval surface. */
-async function createDesktopPluginManager({home,trust,broker,fetch,host={osVersion:os.release()},legacy={},assertOpen=()=>{},onChanged=()=>{},processOptions={}}={}){
+async function createDesktopPluginManager({home,trust,broker,fetch,host={osVersion:os.release()},legacy={},assertOpen=()=>{},assertUnreferenced=()=>{},onChanged=()=>{},processOptions={}}={}){
   if(!path.isAbsolute(home||'')||!trust||!Array.isArray(trust.keys)||!Array.isArray(trust.catalogs))throw failure('Invalid plugin manager configuration');
   trust=copy(trust);
   const approvals=new Map(),downloads=new Map(),network=new Set();let queue=Promise.resolve(),closed=false,closing=false,closePromise,refreshError=null,service,manager;
@@ -28,7 +28,7 @@ async function createDesktopPluginManager({home,trust,broker,fetch,host={osVersi
     return [c.publisher+':'+c.channel,createDesktopPluginDownloads({fetch,origins})];
   }));
   const store=await openDesktopPluginStore({home,keys:trust.keys,host});
-  service=createDesktopPluginService({store,broker,host,onChanged:emit,processOptions,authorize:async(request,token)=>{
+  service=createDesktopPluginService({store,broker,host,onChanged:emit,processOptions,assertUnreferenced,authorize:async(request,token)=>{
     const approval=approvals.get(token);
     if(!approval||!approval.committing||approval.expiresAt<Date.now()||approval.requestDigest!==digest(request))return false;
     // One operation only, even if another caller knows the UI nonce.

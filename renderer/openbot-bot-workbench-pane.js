@@ -9,7 +9,7 @@
     function button(text,id,action){
       var b=element('button',text); b.type='button'; b.className='btn'; b.id=id; b.addEventListener('click',action); return b;
     }
-    var workflows=element('section'), skills=element('section'), files=element('section');
+    var workflows=element('section'), skills=element('section'), files=element('section'), localTool=element('section');
     var status=element('p',''), output=element('pre',''), skillList=element('ul');
     status.setAttribute('role','status');
     status.className='cfg-note'; output.className='bot-workbench-output'; output.hidden=true;
@@ -52,24 +52,93 @@
         if(epoch===generation){status.textContent=tr('授权未更新，请重新打开工作台核对。','Authorization was not changed. Reopen the workbench to check.');revoke.disabled=false;}
       }
     });
-    var permission=element('section'), grant=null;
+    var permission=element('section'), grant=null, permissionRead=0, permissionTimer;
     modeText.className='cfg-note';
     function showMode(next){
+      clearTimeout(permissionTimer);
       grant=next||null; revoke.hidden=!grant; revoke.disabled=false;
       modeText.textContent=grant
-        ? (grant.mode==='autonomous'?tr('范围内自主','Autonomous within scope'):tr('Auto · HarvisBrain','Auto · HarvisBrain'))+' · '+grant.window+' · '+new Date(grant.expiresAt).toLocaleTimeString()
+        ? (grant.needsReauthorization
+          ? tr('范围或审核设置已变更，需要重新授权。','Scope or reviewer settings changed. Authorize again.')
+          : (grant.mode==='autonomous'?tr('范围内自主','Autonomous within scope'):tr('Auto · HarvisBrain','Auto · HarvisBrain'))+' · '+grant.window+' · '+new Date(grant.expiresAt).toLocaleTimeString())
         : tr('问我。可从只读观察审批卡授予指定窗口 30 分钟。','Ask me. Grant 30 minutes for a specific window from its observation request.');
+      if(grant)permissionTimer=setTimeout(refreshObservationPermission,Math.max(25,grant.expiresAt-Date.now()+25));
     }
+    function refreshObservationPermission(botId){
+      if(!visible||permission.hidden||!current||(botId&&botId!==current.id))return;
+      var id=current.id, epoch=generation, read=++permissionRead;
+      function isCurrent(){return visible&&epoch===generation&&read===permissionRead&&current?.id===id;}
+      function unavailable(){
+        if(!isCurrent())return;
+        showMode(null);modeText.textContent=tr('无法核对授权状态。','Could not verify authorization.');
+      }
+      bridge.workstationObservationMode({botId:id}).then(function(r){
+        if(!isCurrent())return;
+        if(r?.ok===true&&r.botId===id)showMode(r.grant);
+        else unavailable();
+      }).catch(unavailable);
+    }
+    var unsubscribePermission=bridge?.onWorkstationObservationModeChanged?.(event=>refreshObservationPermission(event?.botId));
+    var unsubscribeConfig=bridge?.onConfigChanged?.(()=>refreshObservationPermission());
+    var unsubscribeState=bridge?.onStateChanged?.(()=>refreshObservationPermission());
     permission.append(element('h3',tr('工作站观察权限','Workstation observation')),modeText,revoke);
     workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output);
     skills.append(element('h3',tr('技能卡','Skill cards')),skillList,button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills));
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
-    root.append(workflows,skills,files,permission,status);
+    var toolView=null,toolSeq=0,toolBusy=false,toolNote=element('p',''); toolNote.className='cfg-note';
+    var toolBind=button(tr('固定入口','Pin entry'),'workbench-local-tool-pin',function(){updateTool(toolView?.bound?'pin':'bind');});
+    var toolRead=button(tr('读取状态','Read status'),'workbench-local-tool-read',function(){updateTool('read');});
+    var toolUnpin=button(tr('移除按钮','Remove button'),'workbench-local-tool-unpin',function(){updateTool('unpin');});
+    var toolUnbind=button(tr('解除绑定','Unbind'),'workbench-local-tool-unbind',function(){updateTool('unbind');});
+    function renderTool(){
+      toolBind.hidden=!toolView||!!toolView.pinned; toolBind.disabled=toolBusy||!toolView?.ready;
+      toolRead.hidden=!toolView?.pinned; toolRead.disabled=toolBusy||!toolView?.ready;
+      toolUnpin.hidden=!toolView?.pinned; toolUnpin.disabled=toolBusy;
+      toolUnbind.hidden=!toolView?.bound; toolUnbind.disabled=toolBusy;
+      toolNote.textContent=!toolView?tr('正在检查插件状态。','Checking plugin status.'):
+        !toolView.ready?tr('请在设置中安装并启用 Algorithm Lab。','Install and enable Algorithm Lab in Settings.'):
+        toolView.bound&&!toolView.pinned?tr('仍绑定。解除绑定后，此工作台将无法读取插件状态。','Still bound. Unbind to remove access from this workbench.'):
+        tr('Algorithm Lab · 只读状态','Algorithm Lab · Read-only status');
+    }
+    async function updateTool(action){
+      if(!current||!visible||localTool.hidden||(action!=='list'&&(!toolView||toolBusy)))return;
+      if(action==='list'&&toolBusy)return;
+      var id=current.id,epoch=generation,seq=++toolSeq;
+      if(action!=='list'){toolBusy=true;renderTool();}
+      try{
+        var reply=await bridge.botWorkbenchLocalTool({botId:id,action,...(action==='list'?{}:{expectedRevision:toolView.revision})});
+        if(!visible||epoch!==generation||seq!==toolSeq||current?.id!==id)return;
+        if(reply?.ok!==true||reply.botId!==id){
+          if(action==='list')localTool.hidden=true;
+          else status.textContent=reply?.message||tr('工作台工具未完成操作。','The workbench tool action did not complete.');
+          return;
+        }
+        toolView=reply;
+        if(action==='read'){
+          var modules=Array.isArray(reply.result?.modules)?reply.result.modules.length:null;
+          status.textContent=tr('Algorithm Lab ','Algorithm Lab ')+reply.version+
+            (modules===null?'':tr(' · 模块数：',' · Modules: ')+modules)+
+            (reply.result?.hasBenchmark?(reply.result.allParityPassed?tr(' · 上次验证通过',' · Last validation passed'):tr(' · 上次验证未通过',' · Last validation failed')):'');
+        }
+        if(action==='unpin')status.textContent=tr('已移除按钮，插件仍绑定。','Button removed. The plugin is still bound.');
+        if(action==='unbind')status.textContent=tr('此 Bot 的工作台已解除绑定。','Unbound from this Bot’s workbench.');
+      }catch(_){
+        if(visible&&epoch===generation&&seq===toolSeq)status.textContent=tr('无法核对工作台工具状态。','Could not verify the workbench tool.');
+      }finally{
+        if(epoch===generation&&seq===toolSeq){toolBusy=false;renderTool();}
+      }
+    }
+    localTool.append(element('h3',tr('本地工具','Local tool')),toolNote,toolBind,toolRead,toolUnpin,toolUnbind);
+    localTool.hidden=true;renderTool();
+    var stopToolUpdates=bridge?.onDesktopPluginChanged?.(function(){if(visible&&current&&!localTool.hidden)updateTool('list');});
+    root.append(workflows,skills,files,permission,localTool,status);
     function refresh(bot,isVisible){
       var changed=current?.id!==bot?.id||visible!==!!isVisible;
       current=bot;visible=!!isVisible;root.hidden=!visible;
       if(changed){
+        clearTimeout(permissionTimer);permissionRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
+        toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
       }
       if(!visible||!bot)return;
@@ -79,17 +148,16 @@
       if(!list.length)skillList.append(element('li',tr('尚无技能卡','No skill cards yet')));
       list.slice(0,8).forEach(function(skill){skillList.append(element('li',skill.name));});
       if(list.length>8)skillList.append(element('li',tr('在技能管理中查看其余项目','See the rest in Manage skills')));
-      permission.hidden=bot.executionLocation!=='node'||typeof bridge?.workstationObservationMode!=='function';
-      if(changed&&!permission.hidden){
-        showMode(null);var epoch=generation;
-        bridge.workstationObservationMode({botId:bot.id}).then(function(r){
-          if(epoch!==generation||!visible)return;
-          if(r?.ok===true&&r.botId===bot.id)showMode(r.grant);
-          else modeText.textContent=tr('无法核对授权状态。','Could not verify authorization.');
-        }).catch(function(){if(epoch===generation)modeText.textContent=tr('无法核对授权状态。','Could not verify authorization.');});
+      if(changed){
+        localTool.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.botWorkbenchLocalTool!=='function';
+        if(!localTool.hidden)updateTool('list');
       }
+      permission.hidden=bot.executionLocation!=='node'||typeof bridge?.workstationObservationMode!=='function';
+      if(changed&&!permission.hidden){showMode(null);refreshObservationPermission();}
     }
-    return {render:refresh,destroy:function(){generation++;visible=false;root.replaceChildren();}};
+    return {render:refresh,destroy:function(){
+      generation++;visible=false;clearTimeout(permissionTimer);unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();root.replaceChildren();
+    }};
   }
   global.OpenBotBotWorkbenchPane=Object.freeze({mount:mount});
 })(window);

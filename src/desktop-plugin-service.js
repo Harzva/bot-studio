@@ -9,7 +9,7 @@ const fail=(message,code='DESKTOP_PLUGIN_STATE')=>Object.assign(new Error(messag
 /** Single host-owned lifecycle coordinator. Public callers use a scoped adapter;
  * store, approval proofs, broker registry and instance handles stay in the host. */
 function createDesktopPluginService({store,broker={},host={},launch=launchDesktopPlugin,authorize,
-  processOptions={},onChanged=()=>{}}={}){
+  processOptions={},onChanged=()=>{},assertUnreferenced=()=>{}}={}){
   if(!store||typeof authorize!=='function')throw fail('Store and host authorization are required');
   const instances=new Map(),blocked=new Map();let queue=Promise.resolve(),closed=false,closing=false,closePromise,service;
   const emit=()=>{try{onChanged();}catch{}};
@@ -131,6 +131,10 @@ function createDesktopPluginService({store,broker={},host={},launch=launchDeskto
       if(!await authorize({kind:'uninstall',pluginId:id,revision:state.revision,target:p.active},approval))throw fail('Plugin removal was not approved','DESKTOP_PLUGIN_APPROVAL');
       check();
       if(store.view().revision!==state.revision)throw fail('Plugin removal approval became stale','DESKTOP_PLUGIN_APPROVAL');
+      // Do not yield between the live reference/busy check and the epoch fence.
+      assertUnreferenced(id);
+      const runtime=instances.get(id)?.worker.status();
+      if(runtime?.pending||runtime?.activeResources)throw fail('请先结束此插件的运行任务，再卸载。','DESKTOP_PLUGIN_BUSY');
       store.setEnabled(id,false);
       try{await stop(id);store.uninstall(id,store.view().revision);}finally{emit();}return service.list();
     });},

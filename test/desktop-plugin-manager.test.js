@@ -4,7 +4,7 @@ const {fixture}=require('./desktop-plugin-fixture');
 const {createDesktopPluginManager}=require('../src/desktop-plugin-manager');
 const {desktopPluginAction}=require('../src/desktop-plugin-ui');
 const {unavailableDesktopPluginHost}=require('../src/desktop-plugin-host');
-async function setup(t,{fetchOverride}={}){
+async function setup(t,{fetchOverride,assertUnreferenced}={}){
   const f=await fixture(t),a=f.archive('1.0.0'),b=f.archive('1.1.0');let catalog=f.sign([a.release,b.release]),corrupt=false;
   const trust={keys:f.keys,catalogs:[{publisher:'test-publisher',channel:'stable',url:'https://example.org/catalog.json'}]};
   const fetch=fetchOverride|| (async url=>{
@@ -12,7 +12,7 @@ async function setup(t,{fetchOverride}={}){
     const found=[a,b].find(x=>x.release.artifact.url===url);if(!found)return new Response('missing',{status:404});
     return new Response(corrupt?Buffer.from('bad'):fs.readFileSync(found.file));
   });
-  const manager=await createDesktopPluginManager({home:f.home,trust,fetch});f.cleanup.push(()=>manager.close());
+  const manager=await createDesktopPluginManager({home:f.home,trust,fetch,assertUnreferenced});f.cleanup.push(()=>manager.close());
   return {f,a,b,manager,trust,setCatalog:value=>{catalog=value;},corrupt:()=>{corrupt=true;},ui:request=>desktopPluginAction(manager,request,()=>{})};
 }
 test('UI stages signed bytes, then consumes one exact approval to install/enable/update/rollback',async t=>{
@@ -42,6 +42,18 @@ test('changed lifecycle state invalidates a previously prepared approval',async 
   const s=await setup(t),m=s.manager;await m.commit((await m.prepare('example','install',{version:'1.0.0'})).token);
   const old=await m.prepare('example','enable');await m.commit((await m.prepare('example','disable')).token);
   await assert.rejects(m.commit(old.token),/approved/);assert.equal(m.status('example').enabled,false);
+});
+test('uninstall checks for references acquired after its manager proposal',async t=>{
+  let referenced=false;
+  const s=await setup(t,{assertUnreferenced:()=>{if(referenced)throw Object.assign(new Error('still referenced'),{code:'DESKTOP_PLUGIN_REFERENCED'});}}),m=s.manager;
+  await m.commit((await m.prepare('example','install',{enabled:true})).token);
+  const prior=m.service.binding('example').epoch, remove=await m.prepare('example','uninstall');
+  referenced=true;
+  await assert.rejects(m.commit(remove.token),{code:'DESKTOP_PLUGIN_REFERENCED'});
+  assert.equal(m.service.binding('example').epoch,prior);
+  referenced=false;
+  await m.commit((await m.prepare('example','uninstall')).token);
+  assert.equal(m.status('example').installed,false);
 });
 test('renderer request cannot import a chosen path or supply private activation fields',async t=>{
   const s=await setup(t);

@@ -137,6 +137,7 @@ async function post(opts, scope, stream) {
   const url = endpoint(opts.baseUrl, '/chat/completions');
   const request = {
     method: 'POST',
+    ...(opts.rejectRedirect === true ? { redirect: 'error' } : {}),
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + opts.apiKey, Accept: stream ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({
       model: opts.model || DEFAULT_MODEL, messages: opts.messages, stream,

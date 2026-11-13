@@ -12,6 +12,8 @@ const { createDesktopAlgorithmHost } = require('../src/desktop-plugin-algorithm-
 const { openDesktopPluginStore, identity } = require('../src/desktop-plugin-store');
 const { createDesktopPluginService } = require('../src/desktop-plugin-service');
 const { createDesktopPluginContributions } = require('../src/desktop-plugin-contributions');
+const { createWorkbenchLocalTool, protectWorkbenchLocalTool, PLUGIN_ID, CONTRIBUTION_ID } = require('../src/bot-workbench-local-tool');
+const { Store } = require('../src/store');
 const { validateManifest, assertCompatible } = require('../src/desktop-plugin-contract');
 const trust = require('../src/desktop-plugin-trust.json');
 
@@ -30,13 +32,13 @@ test('Algorithm Lab manifest matches its host contract, rejects Host API 1.0, an
   assert.deepEqual(key.pluginIds, ['algorithm-lab']);
 });
 
-async function hostFixture(t, customManifest) {
+async function hostFixture(t, customManifest, assertUnreferenced) {
   const f = await fixture(t);
   f.keys[0].pluginIds = ['algorithm-lab'];
   const store = await openDesktopPluginStore({ home: f.home, keys: f.keys });
   f.cleanup.push(() => store.close());
 
-  const state = { bots: [{ id: 'bot-main', name: 'Main Bot' }] };
+  const state = { bots: [{ id: 'bot-main', name: 'Main Bot' }, { id: 'bot-other', name: 'Other Bot' }] };
   let service;
   const host = createDesktopAlgorithmHost({
     getService: () => service,
@@ -49,6 +51,7 @@ async function hostFixture(t, customManifest) {
     store,
     broker: host.broker,
     authorize: async () => true,
+    assertUnreferenced,
     onChanged: () => host.sync(),
     processOptions: { deadlineMs: 5000 }
   });
@@ -88,6 +91,58 @@ async function hostFixture(t, customManifest) {
 
   return { ...f, store, host, service, contributions, context, invoke, invokeContribution };
 }
+
+test('per-Bot Workbench bindings block uninstall of the real signed Algorithm Lab worker', async t => {
+  let workbench;
+  const f = await hostFixture(t, undefined, id => workbench.assertUnreferenced(id));
+  const profile = new Store(path.join(f.root, 'workbench-profile'));
+  let state = { activeId: 'bot-main', bots: [{ id: 'bot-main', name: 'Main Bot' }, { id: 'bot-other', name: 'Other Bot' }] };
+  let approvals = 0, hold = null;
+  const scopeFor = botId => ({ botId, cwd: path.join(f.root, botId) });
+  const manager = { service: f.service, status: id => {
+    const row = f.service.list().plugins.find(plugin => plugin.id === id);
+    return { installed: !!row?.installed, enabled: row?.runtime?.phase === 'ready', version: row?.installed };
+  } };
+  workbench = createWorkbenchLocalTool({
+    getState: () => state, getManager: () => manager, assertAllowed: () => {},
+    commitState: next => { const saved = profile.save(next); if (saved.ok) state = next; return saved; },
+    readStatus: ({ botId, guard }) => f.contributions.invoke({ pluginId: PLUGIN_ID, contributionId: CONTRIBUTION_ID, input: {} }, {
+      scope: scopeFor(botId), guard, approve: async () => { approvals++; return hold ? hold.promise : true; },
+    }),
+  });
+  const A = 'bot-main', B = 'bot-other';
+  const request = (botId, action, expectedRevision) => workbench.request({ botId, action, expectedRevision });
+  await request(A, 'bind', 0); await request(B, 'bind', 0);
+  const firstEpoch = f.service.binding(PLUGIN_ID).epoch;
+  assert.equal((await request(A, 'read', 1)).result.modules.length, 12);
+  assert.equal((await request(A, 'unpin', 1)).bound, true);
+  assert.equal((await request(B, 'list')).pinned, true);
+  await assert.rejects(f.service.uninstall(PLUGIN_ID), { code: 'DESKTOP_PLUGIN_REFERENCED' });
+  assert.equal(f.service.binding(PLUGIN_ID).epoch, firstEpoch);
+  await request(A, 'pin', 2);
+  hold = Promise.withResolvers();
+  const pending = request(A, 'read', 3);
+  assert.equal(approvals, 2);
+  await request(A, 'unbind', 3);
+  hold.resolve(true);
+  await assert.rejects(pending, { code: 'WORKBENCH_TOOL_UNBOUND' });
+  hold = null;
+  state = protectWorkbenchLocalTool({ ...state, bots: state.bots.map(bot => ({ ...bot, workbenchLocalTool: { revision: 1, bindingId: 'renderer', pinned: false } })) }, state);
+  assert.equal(profile.save(state).ok, true);
+  state = profile.load();
+  assert.equal((await request(A, 'list')).bound, false);
+  assert.equal((await request(B, 'list')).bound, true);
+  await assert.rejects(f.service.uninstall(PLUGIN_ID), { code: 'DESKTOP_PLUGIN_REFERENCED' });
+  assert.equal((await request(B, 'read', 1)).result.version, 1);
+  await request(B, 'unbind', 1);
+  const existingDocument = path.join(f.root, 'summary.md');
+  fs.writeFileSync(existingDocument, 'keep this artifact');
+  await f.service.uninstall(PLUGIN_ID);
+  assert.equal((await request(B, 'list')).installed, false);
+  assert.equal(f.service.contributions().length, 0);
+  assert.throws(() => f.service.binding(PLUGIN_ID), { code: 'DESKTOP_PLUGIN_DISABLED' });
+  assert.equal(fs.readFileSync(existingDocument, 'utf8'), 'keep this artifact');
+});
 
 test('Admitted Algorithm Lab worker runs in child process, executes tools/actions/settings/panels, and respects lifecycle fences', async t => {
   const f = await hostFixture(t);

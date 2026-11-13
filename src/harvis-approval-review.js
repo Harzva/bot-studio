@@ -33,7 +33,8 @@ function observationReviewScope(approval, worker, host) {
       operation: 'cua_observe', operationDigest: digest(binding),
       targetRevision: host.epoch, authorityRevision: worker.permissionRevision ?? 0,
     }),
-    description: Object.freeze({ botId: worker.id, hostId: approval.hostId, application: proof.application, window: proof.window, cuaPolicyDigest }),
+    description: Object.freeze({ botId: worker.id, hostId: approval.hostId, application: proof.application,
+      window: proof.window, cuaPolicyDigest, authorityRevision: worker.permissionRevision ?? 0 }),
   });
 }
 

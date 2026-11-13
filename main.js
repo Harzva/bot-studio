@@ -618,6 +618,38 @@ let gameRoomRecordingHost;
 let gameRoomRecordingHostPromise;
 
 let capturePluginManager;
+let workbenchLocalToolService;
+function workbenchLocalTool() {
+  if (workbenchLocalToolService) return workbenchLocalToolService;
+  const { createWorkbenchLocalTool, PLUGIN_ID, CONTRIBUTION_ID } = require('./src/bot-workbench-local-tool');
+  const assertAllowed = id => {
+    assertExecutionOpen(); settingsCommitContext.assertCurrent();
+    const bot = validBotId(id) && botById(id);
+    if (!bot || currentState.botMode === 'space' || isNodeBot(id) ||
+        ['node', 'remote'].includes(bot.executionLocation) || /^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
+      throw Object.assign(new Error('工作台本地工具仅支持本机个人 Bot。'), { code: 'WORKBENCH_TOOL_BOT' });
+    }
+  };
+  workbenchLocalToolService = createWorkbenchLocalTool({
+    getState: () => currentState, assertAllowed, getManager: () => desktopPluginHost?.manager,
+    commitState: next => {
+      const saved = store.save(next);
+      if (saved?.ok) { currentState = next; try { sendWorkbench('state:changed', next); } catch (_) {} }
+      return saved;
+    },
+    readStatus: ({ botId, guard }) => desktopPluginHost.contributions.invoke({ pluginId: PLUGIN_ID, contributionId: CONTRIBUTION_ID, input: {} }, {
+      scope: superterminalScope(botId), guard,
+      approve: async ({ version, signal }) => {
+        if (!win || win.isDestroyed()) return false;
+        const reply = await dialog.showMessageBox(win, { type: 'question', title: '工作台本地工具',
+          message: '读取 Algorithm Lab '+version+' 的状态？', buttons: ['取消', '读取状态'], defaultId: 0, cancelId: 0, signal });
+        return reply.response === 1;
+      },
+    }),
+  });
+  return workbenchLocalToolService;
+}
+
 function capturePlugins() {
   if (!desktopPluginHost) throw Object.assign(new Error('桌面插件正在初始化。'), {code:'DESKTOP_PLUGIN_UNAVAILABLE'});
   return desktopPluginHost.capturePlugin;
@@ -641,6 +673,7 @@ async function initializeDesktopPlugins() {
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
       // Electron net.fetch rejects these redirects before they can be admitted.
       assertOpen:assertExecutionOpen,
+      assertUnreferenced:id=>workbenchLocalTool().assertUnreferenced(id),
       onChanged:()=>{sendWorkbench('desktop-plugin:changed',{});superterminalChanged();}, openScreenHost:()=>openScreenService(),
       approve:async (proposal,context)=>{
         const verbs={install:'安装',update:'更新',rollback:'回退',enable:'启用',disable:'停用',uninstall:'卸载'};
@@ -1106,11 +1139,12 @@ function closeBrowserFileRun(runId) {
 }
 const approvals = new Map();
 let harvisApprovalPolicy = null;
-const pendingHarvisReviews = new Set();
+const pendingHarvisReviews = new Map();
 const remoteApprovalSettlements = new Set();
 const harvisApprovalGrants = new Map();
 const automatedObservationAttempts = new Set();
-const { createObservationSettings, matchesTarget: observationGrantMatches } = require('./src/harvis-observation-settings');
+const { createObservationSettings, matchesTarget: observationGrantMatches,
+  matchesReviewer: observationReviewerMatches } = require('./src/harvis-observation-settings');
 let observationSettings;
 const observationStore = () => observationSettings ||= createObservationSettings(app.getPath('userData'));
 
@@ -1134,14 +1168,39 @@ function currentHarvisReviewer() {
   if (binding.model && binding.model !== api.model) return null;
   // No chat history, tool loop or executor lease; this explicitly named,
   // bounded review capability uses the saved primary Bot API identity.
-  return { id: bot.id, revision: binding.revision, providerId: api.providerId, api };
+  const identity = crypto.createHash('sha256').update(JSON.stringify([bot.id, bot.createdAt ?? null,
+    binding.executorId, binding.revision, binding.generation, api.providerId, api.baseUrl, api.model, api.apiKey])).digest('hex');
+  return { id: bot.id, identity, api };
 }
 
 function reviewStillUses(reviewer) {
   const current = currentHarvisReviewer();
-  return current && current.id === reviewer.id && current.revision === reviewer.revision &&
-    current.providerId === reviewer.providerId && current.api.baseUrl === reviewer.api.baseUrl &&
-    current.api.model === reviewer.api.model && current.api.apiKey === reviewer.api.apiKey;
+  return !!current && current.identity === reviewer.identity;
+}
+
+function observationGrantView(owner, grant) {
+  if (!grant) return null;
+  let needsReauthorization = grant.authorityRevision !== (owner.permissionRevision ?? 0) ||
+    owner.executionLocation !== 'node' || owner.nodeHostId !== grant.hostId;
+  if (grant.mode === approvalModes.HARVIS) {
+    try { needsReauthorization ||= !observationReviewerMatches(grant, currentHarvisReviewer()); }
+    catch (_) { needsReauthorization = true; }
+  }
+  return { id: grant.id, mode: grant.mode, hostId: grant.hostId, application: grant.application, window: grant.window,
+    expiresAt: grant.expiresAt, needsReauthorization };
+}
+
+function publishObservationGrant(owner, grant) {
+  // Persistence has already succeeded. Do not turn a renderer notification
+  // failure during shutdown into a contradictory "not saved" result.
+  try { sendWorkbench('tool:observation-mode-changed', { botId: owner.id }); } catch (_) {}
+  return observationGrantView(owner, grant);
+}
+
+function cancelStandingHarvisReview(botId, grantId) {
+  for (const pending of pendingHarvisReviews.values()) {
+    if (pending.botId === botId && pending.standingGrantId === grantId) pending.controller.abort();
+  }
 }
 
 async function settleRemoteApproval(id, allow) {
@@ -1175,18 +1234,20 @@ async function requestHarvisObservationReview(approvalId, standingGrant = null) 
   catch (_) { reviewer = null; }
   if (!initial || !reviewer?.id || (mode !== approvalModes.AUTONOMOUS && reviewer.id === initial.description.botId) ||
       (standingGrant && (!observationGrantMatches(standingGrant, initial.description) ||
-        (mode === approvalModes.HARVIS && standingGrant.reviewerId !== reviewer.id))))
+        (mode === approvalModes.HARVIS && !observationReviewerMatches(standingGrant, reviewer)))))
     return { ok: false, code: 'HARVIS_REVIEW_NOT_AVAILABLE', message: '此申请需要你本人审核。' };
   const actorType = mode === approvalModes.AUTONOMOUS ? 'bot' : 'harvis';
-  pendingHarvisReviews.add(approvalId);
+  const controller = new AbortController();
+  pendingHarvisReviews.set(approvalId, { botId: initial.description.botId, standingGrantId: standingGrant?.id, controller });
   let entry;
   try {
+    assertExecutionOpen();
     if (!harvisApprovalPolicy) harvisApprovalPolicy = createBotApprovalPolicy({
       ttlMs: 35_000,
       readCurrentScope: scope => currentRemoteObservation(scope.callId)?.scope,
       getAuthority: ({ entry, actor }) => {
         const grant = harvisApprovalGrants.get(entry.id);
-        if (!grant || actor.type !== grant.actorType || actor.id !== grant.reviewer.id ||
+        if (!grant || grant.signal.aborted || actor.type !== grant.actorType || actor.id !== grant.reviewer.id ||
             (actor.type === 'harvis' && !reviewStillUses(grant.reviewer))) return null;
         if (grant.standing) {
           const current = observationStore().current(entry.scope.botId);
@@ -1200,16 +1261,18 @@ async function requestHarvisObservationReview(approvalId, standingGrant = null) 
       writeReceipt: receipt => toolHistory.recordApprovalDecision(receipt),
     });
     entry = harvisApprovalPolicy.issue(initial.scope, mode);
-    harvisApprovalGrants.set(entry.id, { id: crypto.randomUUID(), reviewer, actorType, standing: standingGrant });
+    harvisApprovalGrants.set(entry.id, { id: crypto.randomUUID(), reviewer, actorType, standing: standingGrant, signal: controller.signal });
     let decision = 'allow';
     if (actorType === 'harvis') {
       try {
         const result = await llm.chatOnce({ ...reviewer.api, temperature: 0, maxTokens: 150,
-          timeoutMs: 25_000, messages: reviewPrompt(initial.description) });
+          timeoutMs: 25_000, signal: controller.signal, rejectRedirect: true, messages: reviewPrompt(initial.description) });
         decision = reviewVerdict(result);
       } catch (_) { decision = 'escalate'; }
     }
     assertExecutionOpen();
+    if (controller.signal.aborted)
+      return { ok: false, code: 'HARVIS_REVIEW_REVOKED', message: '代审授权已撤销，请本人审核。' };
     if (!remoteExecution?.approvals.has(approvalId) || remoteApprovalSettlements.has(approvalId)) {
       return { ok: false, code: 'APPROVAL_NOT_PENDING', message: '此申请已处理或已失效。' };
     }
@@ -2597,6 +2660,7 @@ function saveRendererState(incoming) {
   let state, summaryAdmission;
   try {
     state = require('./src/bot-shortcuts').protectPinnedShortcuts(incoming, currentState);
+    state = require('./src/bot-workbench-local-tool').protectWorkbenchLocalTool(state, currentState);
     state = protectExecutorState(mergeTaskResults(state, currentState), currentState);
     state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
@@ -7165,6 +7229,11 @@ function registerIpc() {
     } catch (error) { return { ok: false, code: error.code || 'WORKBENCH_SUMMARY_FAILED' }; }
   });
 
+  handle('bot-workbench:local-tool', async (_e, request) => {
+    try { return { ok: true, ...await workbenchLocalTool().request(request) }; }
+    catch (error) { return { ok: false, code: error.code || 'WORKBENCH_TOOL_FAILED', message: error.message }; }
+  });
+
   handle('task:list', (_e, botId) => ({
     ok: true,
     tasks: workbenchTasks(botId ? String(botId) : ''),
@@ -8181,14 +8250,17 @@ function registerIpc() {
         return { ok: false, code: 'WORKSTATION_MODE_UNAVAILABLE' };
       const owner = botById(request.botId);
       const previous = observationStore().current(request.botId);
-      if (!request.mode) return { ok: true, botId: owner.id, grant: previous };
+      if (!request.mode) return { ok: true, botId: owner.id, grant: observationGrantView(owner, previous) };
       if (request.mode === approvalModes.ASK) {
-        return { ok: true, botId: owner.id, grant: observationStore().set(approvalModes.ASK, { botId: owner.id }, '', request.expectedGrantId) };
+        const grant = observationStore().set(approvalModes.ASK, { botId: owner.id }, null, request.expectedGrantId);
+        if (previous) cancelStandingHarvisReview(owner.id, previous.id);
+        return { ok: true, botId: owner.id, grant: publishObservationGrant(owner, grant) };
       }
       if (![approvalModes.HARVIS, approvalModes.AUTONOMOUS].includes(request.mode) || !win || win.isDestroyed())
         return { ok: false, code: 'WORKSTATION_MODE_UNAVAILABLE' };
       const start = currentRemoteObservation(request.approvalId);
-      const reviewer = currentHarvisReviewer();
+      const delegated = request.mode === approvalModes.HARVIS;
+      const reviewer = delegated ? currentHarvisReviewer() : primaryIdentity(currentState).primaryBot;
       if (!start || start.description.botId !== owner.id || !reviewer || reviewer.id === owner.id)
         return { ok: false, code: 'WORKSTATION_MODE_UNAVAILABLE' };
       const { application, window, hostId } = start.description;
@@ -8198,16 +8270,20 @@ function registerIpc() {
           ? uiText('未来 30 分钟由 HarvisBrain 审核这个窗口的只读观察？', 'Let HarvisBrain review read-only observations of this window for 30 minutes?')
           : uiText('未来 30 分钟允许此 Bot 自主观察这个窗口？', 'Let this Bot observe this window without asking for 30 minutes?'),
         detail: owner.name + '\n' + application + ' — ' + window + '\n' + hostId + '\n' +
+          (delegated ? uiText('审核模型：', 'Reviewer model: ') + reviewer.api.model + '\n' : '') +
           uiText('只适用于同一个 Bot、工作站和窗口；点击和输入仍需要原审批。你可在工作台撤销。', 'Only this Bot, workstation, and window. Clicks and typing still need approval. Revoke in the workbench.'),
         buttons: [uiText('取消','Cancel'), uiText('授权','Authorize')], defaultId: 0, cancelId: 0, noLink: true,
       });
-      if (confirm.response !== 1) return { ok: true, canceled: true, botId: owner.id, grant: previous };
+      if (confirm.response !== 1) return { ok: true, canceled: true, botId: owner.id, grant: observationGrantView(owner, previous) };
       assertExecutionOpen(); settingsCommitContext.assertCurrent();
       const latest = currentRemoteObservation(request.approvalId);
       if (botById(owner.id)?.createdAt !== owner.createdAt || !latest ||
-          JSON.stringify(latest.scope) !== JSON.stringify(start.scope) || !reviewStillUses(reviewer))
+          JSON.stringify(latest.scope) !== JSON.stringify(start.scope) || currentState.botMode === 'space' ||
+          (delegated ? !reviewStillUses(reviewer) : primaryIdentity(currentState).primaryBotId !== reviewer.id))
         return { ok: false, code: 'WORKSTATION_MODE_TARGET_CHANGED' };
-      return { ok: true, botId: owner.id, grant: observationStore().set(request.mode, start.description, reviewer.id, request.expectedGrantId) };
+      const grant = observationStore().set(request.mode, start.description, reviewer, request.expectedGrantId);
+      if (previous) cancelStandingHarvisReview(owner.id, previous.id);
+      return { ok: true, botId: owner.id, grant: publishObservationGrant(owner, grant) };
     } catch (_) {
       return { ok: false, code: 'WORKSTATION_MODE_NOT_SAVED', message: '权限未更改，请核对当前目标和授权。' };
     }
@@ -9578,12 +9654,15 @@ app.whenReady().then(async () => {
         if (grant && observationGrantMatches(grant, review.description) && !automatedObservationAttempts.has(payload.id) &&
             automatedObservationAttempts.size < 512) {
           automatedObservationAttempts.add(payload.id);
-          requestHarvisObservationReview(payload.id, grant).then(result => {
-            if (!result.ok && remoteExecution?.approvals.has(payload.id))
-              sendWorkbench(channel, { ...payload, harvisReviewAvailable: false });
-          }).catch(() => {});
+          const fallback = result => {
+            if (remoteExecution?.approvals.has(payload.id))
+              sendWorkbench(channel, { ...payload, harvisReviewAvailable: false, observationModeAvailable: !!currentRemoteObservation(payload.id),
+                harvisStatus: result?.message ||
+                '自动审核未完成，请本人审核。' });
+          };
+          requestHarvisObservationReview(payload.id, grant).then(result => { if (!result.ok) fallback(result); }, () => fallback());
         } else if (!automatedObservationAttempts.has(payload.id)) {
-          sendWorkbench(channel, canReview ? { ...payload, harvisReviewAvailable: true } : payload);
+          sendWorkbench(channel, review ? { ...payload, harvisReviewAvailable: canReview, observationModeAvailable: true } : payload);
         }
       }
     },

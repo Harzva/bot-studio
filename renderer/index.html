@@ -5196,12 +5196,13 @@ function appendToolUi(b, target){
       reviewButton.setAttribute('aria-disabled',String(req.harvisReviewing===true));
       card.querySelector('.tool-approval-actions')?.appendChild(reviewButton);
     }
-    if (!stateText && req.harvisReviewAvailable===true && bridge && typeof bridge.workstationObservationMode==='function'){
+    if (!stateText && req.observationModeAvailable===true && bridge && typeof bridge.workstationObservationMode==='function'){
       var access=document.createElement('details'), choices=document.createElement('summary');
       choices.textContent=tr('此窗口后续观察权限','Future observations of this window');
       access.appendChild(choices);
       [['harvis',tr('Auto · 由 HarvisBrain 审核','Auto · HarvisBrain reviews')],
        ['autonomous',tr('范围内自主','Autonomous within scope')]].forEach(function(choice){
+        if(choice[0]==='harvis'&&req.harvisReviewAvailable!==true)return;
         var permission=document.createElement('button');
         permission.type='button';permission.className='btn';permission.textContent=choice[1];
         permission.addEventListener('click',async function(){
@@ -11011,7 +11012,8 @@ function showToolApproval(req){
   else {
     list.push(Object.assign(link, { name:req.name || '', appDemoContract:demoContract,
       title:req.title || tr("工具执行需要授权", "Tool execution needs approval"), summary:req.summary || '',
-      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', harvisReviewAvailable:req.harvisReviewAvailable===true, state:'pending' }));
+      args:sanitizeApprovalArgs(req.args), risk:req.risk || '', harvisReviewAvailable:req.harvisReviewAvailable===true,
+      observationModeAvailable:req.observationModeAvailable===true, harvisStatus:req.harvisStatus||'', state:'pending' }));
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();

@@ -8,10 +8,19 @@ const { modes } = require('./bot-approval-policy');
 const MAX_AGE = 30 * 60_000;
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 const label = value => typeof value === 'string' && value.length > 0 && value.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(value);
+const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const revision = value => Number.isSafeInteger(value) && value >= 0;
 
 function matchesTarget(grant, description) {
-  return grant.botId === description?.botId && grant.hostId === description.hostId &&
-    grant.application === description.application && grant.window === description.window && grant.cuaPolicyDigest === description.cuaPolicyDigest;
+  return !!grant && !!description && grant.botId === description.botId && grant.hostId === description.hostId &&
+    grant.application === description.application && grant.window === description.window &&
+    grant.cuaPolicyDigest === description.cuaPolicyDigest &&
+    revision(grant.authorityRevision) && grant.authorityRevision === description.authorityRevision;
+}
+
+function matchesReviewer(grant, reviewer) {
+  return grant?.mode === modes.HARVIS && !!reviewer && grant.reviewerId === reviewer.id &&
+    digest(grant.reviewerIdentity) && grant.reviewerIdentity === reviewer.identity;
 }
 
 function createObservationSettings(directory, clock = Date.now) {
@@ -19,8 +28,10 @@ function createObservationSettings(directory, clock = Date.now) {
   const validate = value => value?.version === 1 && Array.isArray(value.grants) && value.grants.length <= 100 &&
     new Set(value.grants.map(g => g?.botId)).size === value.grants.length &&
     value.grants.every(g => g && validBotId(g.botId) && identity(g.hostId) && identity(g.id) &&
-      label(g.application) && label(g.window) && /^[a-f0-9]{64}$/.test(g.cuaPolicyDigest || '') && [modes.HARVIS, modes.AUTONOMOUS].includes(g.mode) &&
-      identity(g.reviewerId) && Number.isSafeInteger(g.createdAt) && g.createdAt >= 0 &&
+      label(g.application) && label(g.window) && digest(g.cuaPolicyDigest) && [modes.HARVIS, modes.AUTONOMOUS].includes(g.mode) &&
+      identity(g.reviewerId) && (g.authorityRevision === undefined || revision(g.authorityRevision)) &&
+      (g.reviewerIdentity === undefined || (g.mode === modes.HARVIS && digest(g.reviewerIdentity))) &&
+      Number.isSafeInteger(g.createdAt) && g.createdAt >= 0 &&
       Number.isSafeInteger(g.expiresAt) && g.expiresAt === g.createdAt + MAX_AGE);
   function read() {
     const result = readJson(file, { version: 1, grants: [] }, validate);
@@ -33,10 +44,12 @@ function createObservationSettings(directory, clock = Date.now) {
     const grant = read().grants.find(g => g.botId === botId);
     return grant && grant.createdAt <= at && at < grant.expiresAt ? Object.freeze(grant) : null;
   }
-  function set(mode, description, reviewerId, expectedGrantId) {
+  function set(mode, description, reviewer, expectedGrantId) {
     if (!validBotId(description?.botId) || !Object.values(modes).includes(mode) ||
         (mode !== modes.ASK && (!identity(description.hostId) || !label(description.application) ||
-          !label(description.window) || !/^[a-f0-9]{64}$/.test(description.cuaPolicyDigest || '') || !validBotId(reviewerId) || reviewerId === description.botId)))
+          !label(description.window) || !digest(description.cuaPolicyDigest) || !revision(description.authorityRevision) ||
+          !validBotId(reviewer?.id) || reviewer.id === description.botId ||
+          (mode === modes.HARVIS && !digest(reviewer.identity)))))
       throw new TypeError('Invalid workstation observation authorization');
     const at = clock();
     if (!Number.isSafeInteger(at) || at < 0 || at > Number.MAX_SAFE_INTEGER - MAX_AGE) throw new TypeError('Invalid clock');
@@ -48,7 +61,8 @@ function createObservationSettings(directory, clock = Date.now) {
     if (mode !== modes.ASK) grants.push({
       id: randomUUID(), botId: description.botId, hostId: description.hostId,
       application: description.application, window: description.window, cuaPolicyDigest: description.cuaPolicyDigest,
-      mode, reviewerId, createdAt: at, expiresAt: at + MAX_AGE,
+      mode, reviewerId: reviewer.id, authorityRevision: description.authorityRevision,
+      ...(mode === modes.HARVIS ? { reviewerIdentity: reviewer.identity } : {}), createdAt: at, expiresAt: at + MAX_AGE,
     });
     const next = { version: 1, grants };
     if (!validate(next)) throw new Error('Observation authorization could not be saved');
@@ -58,4 +72,4 @@ function createObservationSettings(directory, clock = Date.now) {
   return Object.freeze({ current, set });
 }
 
-module.exports = { createObservationSettings, matchesTarget, MAX_AGE };
+module.exports = { createObservationSettings, matchesTarget, matchesReviewer, MAX_AGE };
