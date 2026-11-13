@@ -1,0 +1,101 @@
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium } = require('playwright-core');
+const { seed } = require('./settings-renderer-fixture.cjs');
+const root = path.resolve(__dirname, '..');
+const out = process.env.OPENBOT_UI_EVIDENCE;
+assert(out && path.isAbsolute(out));
+fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+const magpie = 'magpie_a1b2c3d4e5f67890';
+const checks = [], errors = [];
+const pass = name => { checks.push(name); console.log('PASS ' + name); };
+const modelSelector = '[data-executor-switch-api-model]';
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.OPENBOT_TEST_CHROMIUM ||
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--disable-background-networking'] });
+  try {
+    const page = await browser.newPage({ viewport:{width:1440,height:900}, colorScheme:'light', reducedMotion:'reduce' });
+    page.setDefaultTimeout(6000);
+    await page.route(/^https?:/, route=>route.abort());
+    await seed(page,{root,errors,executorFixture:'sources'});
+    const trigger = page.locator('#composer-executor-mount [data-executor-switch-trigger]');
+    const source = page.locator('[data-executor-switch-api-source]');
+    const model = page.locator(modelSelector);
+    const save = page.locator('[data-executor-switch-submit]');
+    const waitModel = id => page.waitForFunction(id => !!document.getElementById('ob-executor-switch-api-model').querySelector('option[value="'+id+'"]'),id);
+    const shot = name => page.screenshot({path:path.join(out,name+'.png'),animations:'disabled'});
+    const calls = kind => page.evaluate(kind => window.__fixture.executor.calls.filter(call=>call[0]===kind),kind);
+    const state = () => page.evaluate(() => window.__fixture.state.bots.map(({id,providerId,model,executorBinding})=>({id,providerId,model,executorBinding})));
+    const initial = await state();
+    await trigger.click();
+    await waitModel('fixture-other');
+    assert.equal(await source.inputValue(),'deepseek');
+    assert.deepEqual(await source.locator('option').allTextContents(),['DeepSeek（当前）','Magpie']);
+    assert.deepEqual(await model.locator('option:not([value=""])').allTextContents().then(x=>x.length),2);
+    assert.equal(await page.locator('#bot-header [data-executor-switch-trigger]').count(),0);
+    await shot('01-deepseek-current');
+    pass('initial menu uses the Bot’s saved DeepSeek connection and only its two models');
+
+    await page.evaluate(() => { window.__fixture.executor.holdModels=true; });
+    await source.selectOption(magpie);
+    await page.waitForFunction(id => window.__fixture.executor.waits.some(w=>w.source===id),magpie);
+    assert.equal(await save.isDisabled(),true);
+    assert.equal(await model.isDisabled(),true);
+    await source.selectOption('deepseek');
+    await waitModel('fixture-other');
+    await page.evaluate(id=>window.__fixture.executor.waits.find(w=>w.source===id).resolve(),magpie);
+    assert.equal(await model.locator('option[value="magpie/model-73"]').count(),0);
+    assert.deepEqual(await state(),initial);
+    pass('a delayed Magpie preview cannot replace DeepSeek’s list after switching back');
+
+    await page.evaluate(() => { window.__fixture.executor.holdModels=false; });
+    await source.selectOption(magpie);
+    await waitModel('magpie/model-73');
+    assert.equal(await model.locator('option:not([value=""]):not(:disabled)').count(),74);
+    assert.equal(await model.inputValue(),'');
+    assert.equal(await save.isDisabled(),true);
+    await model.selectOption('magpie/model-73');
+    assert.equal(await save.isEnabled(),true);
+    assert.deepEqual(await calls('save'),[]);
+    assert.deepEqual(await state(),initial);
+    await page.setViewportSize({width:980,height:720});
+    await page.emulateMedia({colorScheme:'dark'});
+    await shot('02-magpie-74-preview');
+    await page.keyboard.press('Escape');
+    await trigger.click();
+    await waitModel('fixture-other');
+    assert.equal(await source.inputValue(),'deepseek');
+    assert.deepEqual(await state(),initial);
+    pass('all 74 Magpie models are selectable; dismissing a preview leaves the Bot unchanged');
+
+    await page.evaluate(() => {
+      const f=window.__fixture;
+      f.state.bots[0].executorState={status:'running',runId:'test-busy'};
+      f.executor.notifyState();
+    });
+    await page.locator('[data-executor-switch-stop]').waitFor({state:'visible'});
+    await source.selectOption(magpie);
+    await waitModel('magpie/model-73');
+    await model.selectOption('magpie/model-73');
+    assert.equal(await save.isDisabled(),true);
+    await page.evaluate(() => {
+      const f=window.__fixture;
+      f.state.bots[0].executorState={status:'idle'};
+      f.executor.notifyState();
+    });
+    await page.waitForFunction(()=>!document.querySelector('[data-executor-switch-submit]').disabled);
+    await save.click();
+    await page.waitForFunction(()=>document.querySelector('.ob-executor-switch-status').textContent.includes('已保存'));
+    assert.deepEqual(await calls('save'),[['save','ui_bot',2,'magpie/model-73',magpie]]);
+    const saved=await state();
+    assert.equal(saved[0].providerId,magpie);
+    assert.equal(saved[0].model,'magpie/model-73');
+    assert.equal(saved[0].executorBinding.executorId,initial[0].executorBinding.executorId);
+    assert.deepEqual(saved[1],initial[1]);
+    assert.deepEqual(errors,[]);
+    pass('busy Bot can browse, and only explicit save changes this Bot’s source and model');
+    fs.writeFileSync(path.join(out,'result.json'),JSON.stringify({ok:true,checks,errors},null,2));
+  } finally { await browser.close(); }
+})().catch(error=>{console.error(error.stack||error);process.exitCode=1;});

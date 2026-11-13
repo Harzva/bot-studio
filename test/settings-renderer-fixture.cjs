@@ -40,6 +40,9 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
     };
     if(executorFixture) {
       const fx=window.__fixture;
+      const apiSourcesEnabled=executorFixture==='sources';
+      const magpie='magpie_a1b2c3d4e5f67890';
+      const magpieModels=Array.from({length:74},(_,i)=>({id:'magpie/model-'+i}));
       const binding={schema:1,executorId:'dsh',transport:null,model:'fixture-current',revision:2,generation:1};
       for (const b of state.bots) Object.assign(b,{harness:'dsh',model:binding.model,executorBinding:{...binding},
         messages:[{id:'fixture-user',role:'user',text:'汇总一下今天的工作进展。',ts:Date.now()-10000},
@@ -48,7 +51,11 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
       const callbacks=[], configCallbacks=[], calls=[], waits=[];
       const lookup=id=>state.bots.find(bot=>bot.id===id);
       const inspect=id=>({ok:true,botId:id,binding:{...lookup(id).executorBinding},state:lookup(id).executorState||{status:'idle'},busy:false});
-      const responses=(req,models)=>({ok:true,botId:req.botId,executorId:req.executorId,bindingRevision:req.expectedRevision,
+      const inspectSettings=id=>({...inspect(id),row,...(apiSourcesEnabled?{apiSources:{
+        currentId:lookup(id).providerId || 'deepseek',current:{kind:lookup(id).providerId===magpie?'magpie':'deepseek'},
+        options:[{id:'deepseek',kind:'deepseek',label:'DeepSeek'},{id:magpie,kind:'magpie',label:'Magpie'}]
+      }}:{})});
+      const responses=(req,models)=>({ok:true,botId:req.botId,executorId:req.executorId,providerId:req.providerId || lookup(req.botId).providerId || 'deepseek',bindingRevision:req.expectedRevision,
         bindingGeneration:lookup(req.botId).executorBinding.generation,models,preferredModel:lookup(req.botId).model});
       fx.executor={calls,waits,holdInspect:false,holdModels:false,notifyConfig:()=>configCallbacks.forEach(fn=>fn(config)),
         notifyState:()=>callbacks.forEach(fn=>fn(structuredClone(state)))};
@@ -60,23 +67,25 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
         listBotShortcuts:async ({botId})=>({ok:true,botId,revision:0,items:[]}),
         inspectExecutor:async id=>inspect(id),
         inspectExecutorSettings:id=>{
-          calls.push(['inspect',id]);const result={...inspect(id),row};
+          calls.push(['inspect',id]);const result=inspectSettings(id);
           if(!fx.executor.holdInspect)return Promise.resolve(result);
           return new Promise(resolve=>waits.push({kind:'inspect',id,resolve:()=>resolve(result)}));
         },
         listExecutorModels:req=>{
-          calls.push(['models',req.botId]);
-          if(!fx.executor.holdModels)return Promise.resolve(responses(req,[{id:'fixture-current'},{id:'fixture-other'}]));
-          return new Promise(resolve=>waits.push({kind:'models',id:req.botId,resolve:models=>resolve(responses(req,models))}));
+          calls.push(['models',req.botId,...(apiSourcesEnabled?[req.providerId || 'current']:[])]);
+          const models=(req.providerId || lookup(req.botId).providerId)===magpie?magpieModels:[{id:'fixture-current'},{id:'fixture-other'}];
+          if(!fx.executor.holdModels)return Promise.resolve(responses(req,models));
+          return new Promise(resolve=>waits.push({kind:'models',id:req.botId,source:req.providerId,resolve:value=>resolve(responses(req,value||models))}));
         },
         switchExecutor:async req=>{
-          calls.push(['save',req.botId,req.expectedRevision,req.model]);
+          calls.push(['save',req.botId,req.expectedRevision,req.model,...(apiSourcesEnabled?[req.providerId || 'current']:[])]);
           const bot=lookup(req.botId);
-          if(bot.executorBinding.revision!==req.expectedRevision || bot.executorState?.status==='unknown') return {ok:false,code:'STALE',message:'Fixture rejected'};
+          if(bot.executorBinding.revision!==req.expectedRevision || (bot.executorState && bot.executorState.status!=='idle')) return {ok:false,code:'STALE',message:'Fixture rejected'};
           bot.executorBinding={...bot.executorBinding,revision:bot.executorBinding.revision+1,model:req.model};
           bot.model=req.model;
+          if(req.providerId)bot.providerId=req.providerId;
           fx.executor.notifyState();
-          return inspect(req.botId);
+          return inspectSettings(req.botId);
         }
       });
     }

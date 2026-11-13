@@ -59,6 +59,39 @@ test('same-executor model update commits checkpoint while preserving Bot identit
   await assert.rejects(x.service.switch(request({ expectedRevision: 0, requestId: 'new' })), { code: 'EXECUTOR_STALE_REVISION' });
 });
 
+test('explicit API source plus model commits together, while a changing source or busy Bot never commits', async () => {
+  let stale = false, validated = 0;
+  const x = fixture({ prepareApiSource: async ({ bot, providerId, model }) => {
+    assert.equal(bot.providerId, 'deepseek');
+    assert.equal(providerId, 'magpie_a1b2c3d4e5f67890');
+    assert.equal(model, 'new-model');
+    validated++;
+    return () => { if (stale) throw Object.assign(new Error('credentials changed'), { code: 'EXECUTOR_MODELS_CHANGED' }); };
+  } });
+  x.mutate(state => { state.bots[0].providerId = 'deepseek'; });
+  const before = structuredClone(x.state());
+  const selection = request({ providerId: 'magpie_a1b2c3d4e5f67890' });
+  x.busy(true);
+  await assert.rejects(x.service.switch(selection), { code: 'EXECUTOR_BUSY' });
+  assert.equal(validated, 0);
+  x.busy(false);
+  x.snapshot(async () => { stale = true; return { sha256: 'test' }; });
+  await assert.rejects(x.service.switch(selection), { code: 'EXECUTOR_MODELS_CHANGED' });
+  assert.equal(x.commits(), 0);
+  assert.deepEqual(x.state(), before);
+  assert.equal(x.service.faults.size, 0);
+  x.snapshot(async () => ({ sha256: 'test' }));
+  stale = false;
+  const result = await x.service.switch(selection);
+  assert.equal(x.commits(), 1);
+  assert.equal(x.bot('a').providerId, selection.providerId);
+  assert.equal(x.bot('a').model, selection.model);
+  assert.equal(result.binding.executorId, 'dsh');
+  assert.equal(result.binding.generation, 0);
+  assert.deepEqual(x.bot('a').messages, before.bots[0].messages);
+  assert.deepEqual(x.bot('b'), before.bots[1]);
+});
+
 test('per-Bot lock covers asynchronous preflight; other Bots remain independent and latest owner data is preserved', async () => {
   const pending = deferred(), x = fixture(); x.config.catalog.preflight = async req => { if (req.model === 'new-model') await pending.promise; return x.prepared(req); };
   const a = x.service.switch(request());

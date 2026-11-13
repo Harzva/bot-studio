@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { listModels } = require('../src/llm');
-const { listExecutorModels } = require('../src/executor-model-discovery');
+const { listExecutorModels, executorApiSources, resolveExecutorApiSource, prepareExecutorApiSource } = require('../src/executor-model-discovery');
 const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorService } = require('../src/executor-service');
 
@@ -162,6 +162,43 @@ test('trusted host returns bounded public inventory and chooses only a listed pr
   assert.equal((await fixture.run()).preferredModel, 'deepseek-flash');
   fixture.load(async () => ({ models: [{ id: 'unlisted-other', name: 'Other' }] }));
   assert.equal((await fixture.run()).preferredModel, '', 'neither saved model nor Flash is invented as an option');
+});
+
+test('Magpie preview reads all 74 models without mutating the Bot or accepting unlisted sources', async t => {
+  const magpieId = 'magpie_a1b2c3d4e5f67890';
+  const deep = 'owned';
+  const models = Array.from({ length: 74 }, (_, i) => ({ id: 'route/model-' + i }));
+  const gateway = await server(t, (_req, res) => json(res, { data: models }));
+  const fixture = hostFixture();
+  const byId = {
+    [deep]: { baseUrl: 'https://api.deepseek.com/v1', apiKey: 'owned-deepseek-key', model: 'bot-choice' },
+    [magpieId]: { baseUrl: gateway.baseUrl, apiKey: 'owned-magpie-key', model: 'retired-model' },
+    magpie_deadbeef00000000: { baseUrl: 'https://foreign.invalid/v1', apiKey: 'owned-foreign-key' }
+  };
+  const config = { view: () => ({ profiles: Object.entries(byId).map(([id, row]) =>
+    ({ id, name: id, baseUrl: row.baseUrl, hasKey: true })) }),
+  effective: id => ({ ...byId[id], profileId: id }) };
+  fixture.options.resolveSource = (bot, binding, id) => resolveExecutorApiSource(bot, binding, config, id);
+  fixture.options.listModels = listModels;
+  const original = structuredClone(fixture.bot);
+  const sources = executorApiSources(fixture.bot, fixture.bot.executorBinding, config);
+  assert.deepEqual(sources.options.map(row => row.kind), ['deepseek', 'magpie']);
+  assert.equal(sources.currentId, deep);
+  assert(!JSON.stringify(sources).includes(gateway.baseUrl));
+  const result = await fixture.run({ ...fixture.request, providerId: magpieId });
+  assert.deepEqual(result.models.map(row => row.id), models.map(row => row.id));
+  assert.equal(result.preferredModel, '');
+  assert.equal(result.providerId, magpieId);
+  assert.deepEqual(fixture.bot, original);
+  await assert.rejects(fixture.run({ ...fixture.request, providerId: 'magpie_deadbeef00000000' }), { code: 'EXECUTOR_SOURCE_UNAVAILABLE' });
+  const args = { bot: fixture.bot, binding: fixture.bot.executorBinding, providerId: magpieId, model: 'route/model-73' };
+  const assertCurrent = await prepareExecutorApiSource(args, { config, listModels });
+  assert.equal(gateway.calls.length, 2);
+  assert(gateway.calls.every(call => call.method === 'GET' && call.authorization === 'Bearer owned-magpie-key'));
+  assertCurrent();
+  byId[magpieId].apiKey = 'rotated-fixture-key';
+  assert.throws(assertCurrent, { code: 'EXECUTOR_MODELS_CHANGED' });
+  await assert.rejects(prepareExecutorApiSource({ ...args, model: 'retired-model' }, { config, listModels }), { code: 'EXECUTOR_MODEL_UNAVAILABLE' });
 });
 
 test('unavailable keys and malformed or provider-override requests never fetch', async () => {

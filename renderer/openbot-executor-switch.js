@@ -25,6 +25,7 @@
   var apiModelSequence = 0;
   var apiModelIdentityKey = '';
   var apiModelsMaxAge = 45000;
+  var apiSourceDraft = '';
   var planModelDrafts = Object.create(null);
   var planModelCache = Object.create(null);
   var planHomeInfo = null;
@@ -275,7 +276,7 @@
 
   function modelSourceText(row) {
     if (!row) return '';
-    if (row.kind === 'api') return t('模型来源：OpenBot 模型连接 / Magpie 网关', 'Models: OpenBot model connections / Magpie gateway');
+    if (row.kind === 'api') return t('模型来自下方所选连接', 'Models come from the connection selected below');
     if (row.kind === 'agui') return t('模型来源：远端 AG-UI 配置', 'Models: remote AG-UI configuration');
     var sources = [];
     if (row.transports && row.transports.appserver) sources.push(t('Codex 目录', 'Codex catalog'));
@@ -793,6 +794,20 @@
     els.transport = transport;
     settings.appendChild(transportGroup);
 
+    var apiSourceGroup = make('div', 'ob-executor-switch-field ob-executor-switch-api-source');
+    apiSourceGroup.hidden = true;
+    var apiSourceLabel = make('label', '', t('模型来源', 'Model source'));
+    apiSourceLabel.htmlFor = 'ob-executor-switch-api-source';
+    var apiSource = make('select', 'ob-executor-switch-select');
+    apiSource.id = apiSourceLabel.htmlFor;
+    apiSource.dataset.executorSwitchApiSource = 'true';
+    apiSource.addEventListener('change', onApiSourceChange);
+    apiSourceGroup.appendChild(apiSourceLabel);
+    apiSourceGroup.appendChild(apiSource);
+    settings.appendChild(apiSourceGroup);
+    els.apiSourceGroup = apiSourceGroup;
+    els.apiSource = apiSource;
+
     var modelGroup = make('div', 'ob-executor-switch-field');
     var modelLabelRow = make('div', 'ob-executor-switch-model-label-row');
     var modelLabel = make('label', '', t('模型 ID', 'Model ID'));
@@ -1168,10 +1183,57 @@
       executorId: row.id,
       revision: binding.revision,
       generation: binding.generation,
-      botIdentity: botIdentity
+      botIdentity: botIdentity,
+      providerId: alternateApiSource()
     };
-    context.key = JSON.stringify([context.botId, context.executorId, context.revision, context.generation, context.botIdentity]);
+    context.key = JSON.stringify([context.botId, context.executorId, context.revision, context.generation, context.botIdentity, context.providerId]);
     return context;
+  }
+
+  function alternateApiSource() {
+    var sources = snapshot && snapshot.apiSources;
+    return sources && apiSourceDraft !== sources.currentId &&
+      sources.options.some(function (option) { return option.id === apiSourceDraft; }) ? apiSourceDraft : '';
+  }
+
+  function apiModelDraftKey(executorId, providerId) {
+    return modelKey(executorId, providerId ? 'api-source:' + providerId : '');
+  }
+
+  function renderApiSource(show) {
+    var sources = show && snapshot && snapshot.apiSources;
+    els.apiSourceGroup.hidden = !sources || !sources.options.length;
+    if (els.apiSourceGroup.hidden) return;
+    var options = sources.options.slice();
+    if (!options.some(function (row) { return row.id === sources.currentId; })) {
+      options.unshift({ id: sources.currentId, kind: sources.current.kind, label: sources.current.label });
+    }
+    var key = JSON.stringify([options, sources.currentId]);
+    if (els.apiSource.dataset.renderKey !== key) {
+      var optionsFragment = root.document.createDocumentFragment();
+      options.forEach(function (row) {
+        var option = make('option');
+        option.value = row.id;
+        var label = row.kind === 'magpie' ? 'Magpie' : row.kind === 'deepseek' ? 'DeepSeek' : row.label || t('当前连接', 'Current connection');
+        if (row.kind && options.filter(function (item) { return item.kind === row.kind; }).length > 1 && row.label !== label) label += ' · ' + row.label;
+        option.textContent = label + (row.id === sources.currentId ? t('（当前）', ' (current)') : '');
+        optionsFragment.appendChild(option);
+      });
+      els.apiSource.replaceChildren(optionsFragment);
+      els.apiSource.dataset.renderKey = key;
+    }
+    els.apiSource.value = alternateApiSource() || sources.currentId;
+    els.apiSource.disabled = loading || actionBusy;
+  }
+
+  function onApiSourceChange() {
+    if (loading || actionBusy || !selectedRow() || selectedRow().kind !== 'api') return;
+    apiSourceDraft = els.apiSource.value;
+    invalidateApiModelRequests(false);
+    expireApiModels();
+    actionError = '';
+    actionNotice = '';
+    render();
   }
 
   function apiModelRecordFor(row) {
@@ -1181,7 +1243,9 @@
 
   function clearApiModelDrafts() {
     catalog.forEach(function (row) {
-      if (row && row.kind === 'api') delete modelDrafts[modelKey(row.id, '')];
+      if (row && row.kind === 'api') Object.keys(modelDrafts).forEach(function (key) {
+        if (key.startsWith(row.id + '|')) delete modelDrafts[key];
+      });
     });
   }
 
@@ -1208,6 +1272,7 @@
     return activeSession(context.epoch, context.botId) && selectedId === context.executorId &&
       binding && binding.revision === context.revision && binding.generation === context.generation &&
       apiBotSettingsIdentity(activeBot()) === context.botIdentity &&
+      alternateApiSource() === context.providerId &&
       apiModelSequence === context.sequence && apiModelCache[context.key] === record &&
       record.sequence === context.sequence;
   }
@@ -1238,14 +1303,16 @@
       request = bridge.listExecutorModels({
         botId: context.botId,
         executorId: context.executorId,
-        expectedRevision: context.revision
+        expectedRevision: context.revision,
+        ...(context.providerId ? { providerId: context.providerId } : {})
       });
     } catch (error) {
       request = Promise.reject(error);
     }
     callResult(request).then(function (result) {
       if (!apiModelRequestIsCurrent(context, record)) return;
-      if (result.botId !== context.botId || result.executorId !== context.executorId) {
+      if (result.botId !== context.botId || result.executorId !== context.executorId ||
+          (context.providerId && result.providerId !== context.providerId)) {
         record.status = 'error';
         record.error = 'MODEL_LIST_CONTEXT_MISMATCH';
         render();
@@ -1274,7 +1341,7 @@
       record.preferredModel = typeof result.preferredModel === 'string' ? result.preferredModel : '';
       record.providerId = typeof result.providerId === 'string' ? result.providerId : '';
       record.providerName = typeof result.providerName === 'string' ? result.providerName : '';
-      if (!record.models.length) {
+      if (!record.models.length && !context.providerId) {
         var emptyBot = activeBot();
         var emptyFallback = String((emptyBot && emptyBot.model) || result.preferredModel || 'deepseek-flash').trim();
         if (emptyFallback) {
@@ -1285,14 +1352,15 @@
       }
       record.status = record.models.length ? 'ready' : 'empty';
       record.readAt = Date.now();
-      var draftKey = modelKey(context.executorId, '');
+      var draftKey = apiModelDraftKey(context.executorId, context.providerId);
       var draft = String(modelDrafts[draftKey] || '');
       if (draft && !record.models.some(function (item) { return item.id === draft; })) delete modelDrafts[draftKey];
       render();
     }).catch(function (error) {
       if (!apiModelRequestIsCurrent(context, record)) return;
       record.error = String(error && error.code || 'MODEL_LIST_FAILED');
-      if (record.error !== 'NO_KEY' && record.error !== 'EXECUTOR_STALE_REVISION') {
+      var changed = ['EXECUTOR_STALE_REVISION', 'EXECUTOR_MODELS_CHANGED', 'EXECUTOR_SOURCE_UNAVAILABLE'].includes(record.error);
+      if (!context.providerId && record.error !== 'NO_KEY' && !changed) {
         var curBot = activeBot();
         var fallbackModel = String((curBot && curBot.model) || 'deepseek-flash').trim();
         if (fallbackModel) {
@@ -1304,7 +1372,7 @@
           return;
         }
       }
-      record.status = record.error === 'EXECUTOR_STALE_REVISION' ? 'stale' : 'error';
+      record.status = changed ? 'stale' : 'error';
       render();
     });
     return true;
@@ -1347,7 +1415,7 @@
       var oldRecord = apiModelRecordFor(oldRow);
       var oldValue = String(els.apiModelSelect.value || '');
       if (oldRecord && oldRecord.status === 'ready' && oldRecord.models.some(function (item) { return item.id === oldValue; })) {
-        modelDrafts[modelKey(oldRow.id, '')] = oldValue;
+        modelDrafts[apiModelDraftKey(oldRow.id, alternateApiSource())] = oldValue;
       }
     } else if (oldRow && els.model && modelSupports(oldRow, oldTransport)) {
       modelDrafts[modelKey(oldRow.id, oldTransport)] = els.model.value;
@@ -1603,7 +1671,7 @@
     var record = context && apiModelCache[context.key];
     var models = record && Array.isArray(record.models) ? record.models : [];
     var binding = snapshot && snapshot.binding;
-    var savedModel = binding && binding.executorId === row.id && binding.model != null
+    var savedModel = !context?.providerId && binding && binding.executorId === row.id && binding.model != null
       ? String(binding.model) : '';
     var hasModel = function (value) {
       return !!value && models.some(function (item) { return item.id === value; });
@@ -1624,6 +1692,7 @@
       var options = root.document.createDocumentFragment();
       var placeholder = root.document.createElement('option');
       placeholder.value = '';
+      placeholder.disabled = !!context?.providerId;
       placeholder.textContent = record && record.status === 'loading'
         ? t('正在读取模型…', 'Loading models…')
         : !context || (record && record.status === 'stale')
@@ -1651,9 +1720,9 @@
         });
       }
       els.apiModelSelect.replaceChildren(options);
-      var draft = String(modelDrafts[modelKey(row.id, '')] || '');
+      var draft = String(modelDrafts[apiModelDraftKey(row.id, context?.providerId)] || '');
       var selectedValue = hasModel(draft) ? draft : (hasModel(savedModel) ? savedModel :
-        (savedUnavailable ? savedModel : (hasModel(record && record.preferredModel) ? record.preferredModel : '')));
+        (savedUnavailable ? savedModel : (!context?.providerId && hasModel(record && record.preferredModel) ? record.preferredModel : '')));
       els.apiModelSelect.value = selectedValue;
       els.apiModelSelect.dataset.renderKey = signature;
     }
@@ -1678,10 +1747,13 @@
       stateText = t('当前 API 配置没有提供可用模型。', 'The current API configuration returned no models.');
     } else if (record && record.status === 'ready') {
       state = 'ready';
-      stateText = record.providerName
-        ? t('{provider} · {count} 个模型', '{provider} · {count} models', { provider: record.providerName, count: models.length })
+      var source = (snapshot.apiSources?.options || []).find(function (item) { return item.id === record.providerId; });
+      var sourceName = source?.kind === 'magpie' ? 'Magpie' : source?.kind === 'deepseek' ? 'DeepSeek' : record.providerName;
+      stateText = sourceName
+        ? t('{provider} · {count} 个模型', '{provider} · {count} models', { provider: sourceName, count: models.length })
         : t('{count} 个可用模型', '{count} models available', { count: models.length });
       if (!els.apiModelSelect.value) stateText += ' · ' + t('请选择模型', 'Choose a model');
+      if (context.providerId) stateText += ' · ' + t('保存后切换来源', 'Source changes on save');
       var selectedModel = models.find(function (item) { return item.id === els.apiModelSelect.value; });
       if (selectedModel) stateText += ' · ' + modelCapabilitySummary(selectedModel);
     }
@@ -1731,6 +1803,7 @@
     els.transport.disabled = true;
 
     var apiPicker = !!row && row.kind === 'api';
+    renderApiSource(apiPicker);
     var showModel = apiPicker || (hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport));
     var planContext = showModel && !apiPicker ? planContextForSelection(row, selectedTransport) : null;
     var planPicker = !!planContext;
@@ -2208,6 +2281,7 @@
       var nextIdentity = apiBotSettingsIdentity(activeBot());
       var nextBindingKey = apiBindingCacheKey(inspection && inspection.binding, nextIdentity);
       if (previousIdentity !== nextIdentity || (previousSnapshot && previousBindingKey !== nextBindingKey)) {
+        apiSourceDraft = '';
         invalidateApiModelRequests(true);
         clearApiModelDrafts();
         invalidateAcpConfiguration();
@@ -2263,6 +2337,7 @@
     selectedId = executorIdForBot(bot);
     selectedTransport = bot.executorBinding && bot.executorBinding.transport || (bot.agent && bot.agent.transport) || '';
     modelDrafts = Object.create(null);
+    apiSourceDraft = '';
     var nextApiIdentity = apiBotSettingsIdentity(bot);
     invalidateApiModelRequests(apiModelIdentityKey !== nextApiIdentity || !!expectedOwner);
     apiModelIdentityKey = nextApiIdentity;
@@ -2341,7 +2416,7 @@
     callResult(bridge[method](request)).then(function (result) {
       if (!activeSession(token, requestedBotId)) return;
       var priorBinding = snapshot && snapshot.binding;
-      snapshot = result;
+      snapshot = { ...result, apiSources: result.apiSources || snapshot?.apiSources };
       actionBusy = false;
       actionNotice = successMessage;
       var bindingChanged = method === 'switchExecutor' && priorBinding && result.binding &&
@@ -2362,7 +2437,7 @@
       actionBusy = false;
       invalidateApiModelRequests(true);
       clearApiModelDrafts();
-      snapshot = null;
+      if (!request.providerId) snapshot = null;
       actionError = apiFailureMessage(error);
       actionNotice = '';
       render();
@@ -2644,8 +2719,10 @@
     if (transport) request.transport = transport;
     if (row.id === 'agent:codex' && transport === 'appserver' && binding.executorId === 'agent:codex' && binding.codexHomeId) request.codexHomeId = binding.codexHomeId;
     if (model) request.model = model;
+    if (row.kind === 'api' && apiContext?.providerId) request.providerId = apiContext.providerId;
     perform('switchExecutor', request, t('模型设置已保存。', 'Model settings saved.'), function (result) {
       if (result.binding) {
+        apiSourceDraft = '';
         selectedId = result.binding.executorId;
         selectedTransport = result.binding.transport || '';
         modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
@@ -2674,7 +2751,7 @@
     var value = String(els.apiModelSelect && els.apiModelSelect.value || '');
     if (!row || !record || record.status !== 'ready' || !Array.isArray(record.models) ||
         (value && !record.models.some(function (item) { return item.id === value; }))) return;
-    var key = modelKey(row.id, '');
+    var key = apiModelDraftKey(row.id, context?.providerId);
     if (value) modelDrafts[key] = value;
     else delete modelDrafts[key];
     actionError = '';
@@ -2711,7 +2788,7 @@
       var apiModel = String(els.apiModelSelect && els.apiModelSelect.value || '');
       if (!apiRecord || apiRecord.status !== 'ready' || !Array.isArray(apiRecord.models) ||
           !apiRecord.models.some(function (item) { return item.id === apiModel; })) return false;
-      return !(sameBinding && String(binding.model || '') === apiModel);
+      return !!apiContext.providerId || !(sameBinding && String(binding.model || '') === apiModel);
     }
     var supports = row && modelSupports(row, selectedTransport);
     var model = supports ? String(els.model.value || '').trim() : '';
@@ -2759,6 +2836,7 @@
     var bot = activeBot();
     var nextApiIdentity = apiBotSettingsIdentity(bot);
     if (apiModelIdentityKey !== nextApiIdentity) {
+      apiSourceDraft = '';
       invalidateApiModelRequests(true);
       clearApiModelDrafts();
       apiModelIdentityKey = nextApiIdentity;
@@ -2775,9 +2853,10 @@
     invalidateApiModelRequests(true);
     clearApiModelDrafts();
     apiModelIdentityKey = apiBotSettingsIdentity(activeBot());
-    if (!opened || loading) return;
-    if (selectedRow() && selectedRow().kind === 'api') ensureApiModels(false);
-    render();
+    if (!opened) return;
+    if (loading) { reloadPending = true; return; }
+    if (selectedRow() && selectedRow().kind === 'api') loadData(epoch, botId, true);
+    else render();
   }
 
   function sync() {

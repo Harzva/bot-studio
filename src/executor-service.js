@@ -62,12 +62,14 @@ function isKnownNativeTerminal(error, binding) {
  */
 class ExecutorService {
   constructor({ catalog, getState, commitState, isBusy = () => false, authorize = () => false,
-    checkpoint, execute, closeSessions = async () => {}, reviewOutcome = async () => {}, describeReadOnlyRun = () => null, projectBinding, projectCompletion, now = Date.now, dependencyDrainTimeoutMs = 5000 } = {}) {
+    checkpoint, execute, closeSessions = async () => {}, reviewOutcome = async () => {}, describeReadOnlyRun = () => null, projectBinding, projectCompletion,
+    prepareApiSource, now = Date.now, dependencyDrainTimeoutMs = 5000 } = {}) {
     if (!catalog || typeof catalog.preflight !== 'function' ||
         [getState, commitState, isBusy, authorize, checkpoint, closeSessions, reviewOutcome, describeReadOnlyRun, now].some(fn => typeof fn !== 'function') ||
         execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function' || projectCompletion !== undefined && typeof projectCompletion !== 'function' ||
+        prepareApiSource !== undefined && typeof prepareApiSource !== 'function' ||
         !Number.isSafeInteger(dependencyDrainTimeoutMs) || dependencyDrainTimeoutMs < 1 || dependencyDrainTimeoutMs > 60000) throw fail('EXECUTOR_HOST_REQUIRED');
-    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, reviewOutcome, describeReadOnlyRun, projectBinding, projectCompletion, now, dependencyDrainTimeoutMs });
+    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, reviewOutcome, describeReadOnlyRun, projectBinding, projectCompletion, prepareApiSource, now, dependencyDrainTimeoutMs });
     this.active = new Map(); this.faults = new Map(); this.dependencies = new Map();
   }
 
@@ -259,6 +261,12 @@ class ExecutorService {
     const { botId } = request;
     const bot = this._bot(botId), inputHash = digest(request), prior = bot.executorState?.switchReceipt;
     const currentBinding = this._assertReady(bot);
+    const changeSource = Object.hasOwn(request, 'providerId');
+    if (changeSource && (!this.prepareApiSource || !['dsh', 'pi', 'legacy'].includes(currentBinding.executorId) ||
+        bot.agent?.id || typeof request.providerId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(request.providerId) ||
+        typeof request.model !== 'string' || !request.model.trim() || request.model !== request.model.trim())) {
+      throw fail('EXECUTOR_INVALID_INPUT');
+    }
     const assertSelection = require('./executor-catalog').assertFixedExecutorSelection;
     assertSelection(currentBinding, request);
     if (prior?.requestId === request.requestId) {
@@ -269,19 +277,31 @@ class ExecutorService {
     }
     const binding = this._assertReady(bot, request.expectedRevision);
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    let assertSourceCurrent;
     const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'switch', request);
     guard();
+    if (changeSource) {
+      assertSourceCurrent = await this.prepareApiSource({ bot: clone(bot), binding, providerId: request.providerId,
+        model: request.model, signal: op.controller.signal });
+      if (typeof assertSourceCurrent !== 'function') throw fail('EXECUTOR_HOST_REQUIRED');
+      guard();
+      assertSourceCurrent();
+    }
     const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: request.model !== undefined ? request.model : binding.model,
       ...(binding.transport ? { transport: binding.transport } : {}),
-      ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'switch', bot: clone(bot) });
+      ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'switch',
+      bot: { ...clone(bot), ...(changeSource ? { providerId: request.providerId } : {}) } });
     guard();
+    assertSourceCurrent?.();
     if (!prepared || prepared.id !== binding.executorId) throw fail('EXECUTOR_FIXED_BINDING');
+    if (changeSource && prepared.kind !== 'api') throw fail('EXECUTOR_FIXED_BINDING');
     assertSelection(binding, { executorId: prepared.id, transport: prepared.transport || null,
       codexHomeId: prepared.codexHome?.id || null, codexHomeIdentity: prepared.codexHome?.identity || null,
       connectionId: prepared.connection?.id || null, connectionRevision: prepared.connection?.revision ?? null });
     const files = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
     await this._drain(botId, op); guard();
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    assertSourceCurrent?.();
     const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
       model: prepared.agent ? prepared.agent.model || '' : prepared.model || '',
       ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
@@ -295,6 +315,7 @@ class ExecutorService {
       const projected = { ...current,
         ...(prepared.agent ? { agent: { ...current.agent, model: prepared.agent.model || '' } } : {}),
         ...(prepared.kind === 'api' ? { model: prepared.model } : {}),
+        ...(changeSource ? { providerId: request.providerId } : {}),
         settingsRevision: (current.settingsRevision || 0) + 1 };
       if (!projected || projected.id !== botId) throw fail('EXECUTOR_BINDING_INVALID');
       return { ...projected, executorBinding: nextBinding, executorState: { ...current.executorState, status: 'idle',

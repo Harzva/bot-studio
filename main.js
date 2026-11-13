@@ -6738,7 +6738,9 @@ function registerIpc() {
     if (JSON.stringify(latest.binding) !== JSON.stringify(before.binding)) {
       throw Object.assign(new Error('执行器绑定已变化，请重新读取。'), { code: 'EXECUTOR_CATALOG_CHANGED' });
     }
-    return { ...latest, row };
+    const apiSources = row.kind === 'api'
+      ? require('./src/executor-model-discovery').executorApiSources(botById(botId), latest.binding, config) : undefined;
+    return { ...latest, row, ...(apiSources ? { apiSources } : {}) };
   }));
   handle('executors:assets', (event, botId) => workspaceRequest(() => {
     const assertCurrent = () => {
@@ -6756,7 +6758,9 @@ function registerIpc() {
   handle('executors:models', (_event, request) => workspaceRequest(() =>
     require('./src/executor-model-discovery').listExecutorModels(request, {
       getBot: botById, inspect: id => executorService.inspect(id),
-      getProvider: bot => config.effective(bot.providerId), listModels: llm.listModels, assertOpen: assertExecutionOpen
+      getProvider: bot => config.effective(bot.providerId),
+      resolveSource: (bot, binding, providerId) => require('./src/executor-model-discovery').resolveExecutorApiSource(bot, binding, config, providerId),
+      listModels: llm.listModels, assertOpen: assertExecutionOpen
     })));
   handle('executors:configuration', (_event, botId) => workspaceRequest(() => executorConfiguration.snapshot(botId)));
   handle('executors:initialize', (_event, request) => workspaceRequest(async () => {
@@ -6770,12 +6774,13 @@ function registerIpc() {
     return result;
   }));
   handle('executors:switch', (_event, request) => workspaceRequest(async () => {
-    if (request?.botId && board?.list().some(task => task.botId === request.botId && ['queued', 'running'].includes(task.status))) {
+    if (request?.botId && board?.list(request.botId).some(task => task.botId === request.botId && ['queued', 'running'].includes(task.status))) {
       throw Object.assign(new Error('该 Bot 当前仍有运行中或排队中的任务，请等待完成或取消后再切换执行器。'), { code: 'EXECUTOR_BUSY' });
     }
     const result = await executorService.switch(request);
     sendWorkbench('state:changed', currentState);
-    return result;
+    const apiSources = require('./src/executor-model-discovery').executorApiSources(botById(request.botId), result.binding, config);
+    return { ...result, ...(apiSources ? { apiSources } : {}) };
   }));
   handle('executors:resolve', (_event, request) => workspaceRequest(async () => {
     const result = await executorService.resolveUnknown(request);
@@ -8999,6 +9004,15 @@ app.whenReady().then(async () => {
   const taskOrigin = createTaskOrigin({ getTask: id => board?.get(id),
     readProof: task => supervisor?.readOnlyReviewProof(task) || null });
   executorService = new ExecutorService({ catalog: executorCatalog, projectCompletion: projectAguiCompletion, getState: () => currentState,
+    prepareApiSource: async request => {
+      const assertConnection = await require('./src/executor-model-discovery').prepareExecutorApiSource(request, { config, listModels: llm.listModels });
+      return () => {
+        assertConnection();
+        if (board?.list(request.bot.id).some(task => ['queued', 'running'].includes(task.status))) {
+          throw Object.assign(new Error('该 Bot 当前仍有运行中或排队中的任务，请等任务结束后再切换模型来源。'), { code: 'EXECUTOR_BUSY' });
+        }
+      };
+    },
     describeReadOnlyRun: options => taskOrigin.describe(options),
     commitState: next => {
       assertExecutionOpen();
