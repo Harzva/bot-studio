@@ -209,11 +209,19 @@
       const info = el('p','','ob-feishu-mode');
       words.append(head.querySelector('h2'),info); identity.append(mark,words); head.prepend(identity);
       const body = el('div',undefined,'ob-feishu-body'); modal.append(body);
-      const toolbar = el('div', undefined, 'ob-feishu-toolbar'); body.append(toolbar);
       const threads = el('div',undefined,'ob-customer-threads'); body.append(threads);
       const conversation = el('section',undefined,'ob-customer-conversation'); body.append(conversation);
       const msg = status(body);
       let threadId = '', sequence = 0, busy = false, mode = '';
+      const refresh = button(tr('刷新会话','Refresh conversation'),()=>action(async()=>{
+        await call(scope,'customerPilot','sync'); await listing();
+      }),'customerAction','sync');
+      refresh.classList.add('ob-feishu-refresh');
+      const timeline = el('div',undefined,'ob-feishu-timeline'); body.prepend(timeline);
+      const conversationHead = el('div',undefined,'ob-feishu-conversation-head');
+      const heading = el('h3',tr('飞书会话','Feishu conversation'));
+      conversationHead.append(heading, refresh);
+      timeline.append(conversationHead,threads,conversation);
       function still() { return modal.open && current(scope); }
       async function action(fn) {
         if (busy || !still()) return;
@@ -238,6 +246,7 @@
         info.textContent = mode === 'live' ? tr('已绑定飞书测试会话 · 人工审核发送','Feishu test conversation · Human approval required') :
           tr('隔离预览 · 不向飞书发送','Isolated preview · No messages sent to Feishu');
         modal.dataset.customerMode = mode;
+        heading.textContent = mode === 'live' ? tr('飞书会话','Feishu conversation') : tr('客服会话','Customer conversation');
         threads.replaceChildren();
         for (const entry of data.threads) {
           const tab = button(entry.label, () => action(() => detail(entry.id)),'customerThread',entry.id);
@@ -251,18 +260,13 @@
       function renderDetail(data) {
         conversation.replaceChildren();
         conversation.dataset.customerConversation = data.thread.id;
-        const heading = el('h3', mode === 'live' ? tr('飞书会话','Feishu conversation') : tr('客服会话','Customer conversation'));
-        const conversationHead = el('div',undefined,'ob-feishu-conversation-head');
-        conversationHead.append(heading);
-        if (data.thread.status === 'taken_over') conversationHead.append(el('span',tr('人工已接管','Human takeover'),'ob-feishu-state'));
-        conversation.append(conversationHead);
         const log = el('ol',undefined,'ob-customer-log');
         if (!data.messages.length) {
           const empty = el('li',tr('还没有消息。刷新会话以读取已授权的消息。','No messages yet. Refresh to read authorized messages.'),'ob-feishu-empty');
           log.append(empty);
         }
         for (const entry of data.messages) {
-          const row = el('li'); row.dataset.customerActor = entry.actor;
+          const row = el('li'); row.dataset.customerActor = entry.actor; row.dataset.customerState = entry.state;
           const actor = {customer:tr('客户','Customer'),human:tr('人工客服','Human agent'),bot:'Bot',system:tr('系统','System')}[entry.actor] || '';
           const accepted = mode === 'live' ? tr('飞书已受理','Accepted by Feishu') : tr('模拟发送已受理 · 未发到飞书','Preview send accepted · Not sent to Feishu');
           const states = {accepted,sent:accepted,
@@ -273,7 +277,8 @@
             entry.author === 'Human (edited)' ? tr('人工编辑','Edited by human') :
             entry.author === 'Human (template)' ? tr('人工确认模板','Template approved by human') : entry.author;
           const meta = el('div',undefined,'ob-feishu-message-meta');
-          meta.append(el('strong',actor + (author ? ' · ' + author : '')));
+          meta.append(el('strong',actor,'ob-feishu-role'));
+          if (author) meta.append(el('span',author,'ob-feishu-byline'));
           if (Number.isFinite(entry.at)) {
             const time = el('time',new Intl.DateTimeFormat(document.documentElement.lang || undefined,{dateStyle:'short',timeStyle:'short'}).format(entry.at));
             time.dateTime = new Date(entry.at).toISOString(); meta.append(time);
@@ -294,7 +299,7 @@
           log.append(row);
         }
         conversation.append(log);
-        const actions = el('div',undefined,'ob-knowledge-actions');
+        const actions = el('div',undefined,'ob-knowledge-actions ob-feishu-actions');
         if (data.thread.sendBlocked) {
           actions.append(el('p',data.thread.sendBlockNeedsOriginalBinding ?
             tr('此会话有未核对的旧回复。请用原来的飞书连接打开并记录结果。','This conversation has an unverified reply. Open it with the original Feishu connection to record the outcome.') :
@@ -303,7 +308,7 @@
         } else if (data.thread.status === 'taken_over') {
           actions.append(el('p',tr('人工已接管，Bot 不再拟稿。','A human has taken over; Bot drafts are paused.')));
         } else {
-          actions.append(button(tr('让 Bot 拟稿','Ask Bot for a draft'),()=>action(async () => {
+          actions.append(button(data.draft ? tr('重新拟稿','Regenerate draft') : tr('让 Bot 拟稿','Ask Bot for a draft'),()=>action(async () => {
             await call(scope,'customerPilot','draft',{threadId:data.thread.id}); await detail(data.thread.id);
             conversation.querySelector('textarea')?.focus();
           }),'customerAction','draft'),button(tr('人工接管','Take over'),()=>action(async () => {
@@ -313,8 +318,10 @@
         conversation.append(actions);
         if (data.draft && data.thread.status !== 'taken_over' && !data.thread.sendBlocked) {
           const form = el('form',undefined,'ob-customer-draft'); form.dataset.customerActor = 'bot';
-          form.append(el('strong',data.draft.origin === 'template' ?
-            tr('人工回复模板 · 未发送','Manual reply template · not sent') : tr('Bot 草稿 · 未发送','Bot draft · not sent')));
+          const draftHead = el('div',undefined,'ob-feishu-draft-head');
+          draftHead.append(el('strong',data.draft.origin === 'template' ? tr('人工回复模板','Manual reply template') : tr('Bot 草稿','Bot draft')),
+            el('span',tr('待审核 · 未发送','Awaiting review · Not sent'),'ob-feishu-draft-state'));
+          form.append(draftHead);
           if (data.draft.origin === 'template') form.append(el('p',tr('没有配置可用于客服拟稿的本地模型。请人工补全回复。','No local model is configured for drafting. Complete the reply manually.'),'ob-knowledge-hint'));
           if (data.draft.sources?.length) {
             const sources = el('details',undefined,'ob-feishu-sources');
@@ -335,9 +342,6 @@
           conversation.append(form);
         }
       }
-      toolbar.append(button(tr('刷新会话','Refresh conversation'),()=>action(async()=>{
-        await call(scope,'customerPilot','sync'); await listing();
-      }),'customerAction','sync'));
       modal.showModal();
       void action(listing);
     }
