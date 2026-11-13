@@ -222,6 +222,25 @@ function createBotShortcuts(options = {}) {
         });
       });
     },
+    async move(input = {}) {
+      const { botId, expectedRevision } = mutationTarget(input);
+      const id = normalizeId(input.id);
+      const direction = input.direction;
+      if (direction !== -1 && direction !== 1) throw fail('BOT_SHORTCUTS_INVALID', '移动方向无效');
+      const fingerprint = await prepare(botId, expectedRevision);
+      return mutate(botId, async () => {
+        await allowed(botId);
+        return commit(botId, expectedRevision, fingerprint, current => {
+          const from = current.findIndex(item => item.id === id);
+          const to = from + direction;
+          if (from < 0) throw fail('BOT_SHORTCUTS_NOT_FOUND', '找不到这个快捷方式');
+          if (to < 0 || to >= current.length) throw fail('BOT_SHORTCUTS_INVALID', '快捷方式已在列表边缘');
+          const next = current.slice();
+          [next[from], next[to]] = [next[to], next[from]];
+          return next;
+        });
+      });
+    },
     async remove(input = {}) {
       const { botId, expectedRevision } = mutationTarget(input);
       const id = normalizeId(input.id);

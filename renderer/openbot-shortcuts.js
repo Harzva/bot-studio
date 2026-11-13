@@ -12,8 +12,13 @@
     var addUrl=button(tr('网页','Web link'),'add-url',function(){showForm('url',null,'add-url');});
     controls.append(addFile,addUrl);heading.append(title,controls);
     var list=node('ul',undefined,'bot-shortcut-list'),formRoot=node('div',undefined,'bot-shortcut-form-root');
+    var expanded=false, more=button(tr('全部快捷方式','All shortcuts'),'all',function(){
+      expanded=!expanded;draw();
+    });
+    more.className='bot-shortcut-action';
+    more.setAttribute('aria-expanded','false');
     var status=node('p','', 'bot-shortcut-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-    root.classList.add('bot-shortcuts');root.append(heading,list,formRoot,status);
+    root.classList.add('bot-shortcuts');root.append(heading,list,more,formRoot,status);
     function isCurrent(id,gen){return !disposed&&bot&&bot.id===id&&generation===gen;}
     function setBusy(value){busy=value;root.setAttribute('aria-busy',String(value));addFile.disabled=value||revision<0;addUrl.disabled=value||revision<0;}
     function begin(){pending++;setBusy(true);}
@@ -24,15 +29,30 @@
     function draw(){
       var focused=root.contains(document.activeElement)?document.activeElement.dataset.shortcutKey:null;
       list.replaceChildren();
+      more.hidden=items.length<=3;
+      more.setAttribute('aria-expanded',String(expanded));
+      more.textContent=expanded?tr('收起快捷方式','Show fewer shortcuts'):tr('全部快捷方式','All shortcuts')+' ('+items.length+')';
       if(!items.length){var empty=node('li',tr('将常用文件、HTML 控制台或网页固定在这里。','Pin frequently used files, HTML consoles or web pages here.'),'bot-shortcut-empty');list.append(empty);}
-      items.forEach(function(item){
+      (expanded?items:items.slice(0,3)).forEach(function(item,index){
         var row=node('li',undefined,'bot-shortcut-row');
         var open=button('', 'open:'+item.id,function(){invoke('openBotShortcut',{id:item.id},'open:'+item.id);});open.className='bot-shortcut-open';open.title=item.target;
         var kind=node('span',item.kind==='url'?tr('网页','WEB'):/\.html?$/i.test(item.target)?'HTML':tr('文件','FILE'),'bot-shortcut-kind');kind.setAttribute('aria-hidden','true');
         var label=node('span',item.label,'bot-shortcut-label');open.append(kind,label);
         var edit=button(tr('改名','Rename'),'rename:'+item.id,function(){showForm('rename',item,'rename:'+item.id);});edit.className='bot-shortcut-action';edit.setAttribute('aria-label',tr('改名：','Rename: ')+item.label);
         var remove=button('×','remove:'+item.id,function(){invoke('removeBotShortcut',{id:item.id},'add-file');});remove.className='bot-shortcut-action';remove.title=tr('移除快捷方式','Remove shortcut');remove.setAttribute('aria-label',tr('移除快捷方式：','Remove shortcut: ')+item.label);
-        row.append(open,edit,remove);list.append(row);
+        row.append(open);
+        if((expanded||items.length<=3)&&items.length>1&&typeof bridge.moveBotShortcut==='function'){
+          var move=function(direction){
+            var key='move:'+direction+':'+item.id;
+            var control=button(direction<0?'↑':'↓',key,function(){invoke('moveBotShortcut',{id:item.id,direction:direction},key);});
+            control.className='bot-shortcut-action';
+            control.disabled=index+direction<0||index+direction>=items.length;
+            control.setAttribute('aria-label',(direction<0?tr('上移：','Move up: '):tr('下移：','Move down: '))+item.label);
+            return control;
+          };
+          row.append(move(-1),move(1));
+        }
+        row.append(edit,remove);list.append(row);
       });
       focusKey(focused);
     }
@@ -69,7 +89,7 @@
       render:function(next){
         if(disposed)return;var nextId=next&&next.id,changed=!bot||bot.id!==nextId;bot=next||null;root.hidden=!bot;
         if(!bot){generation++;revision=-1;items=[];closeForm();list.replaceChildren();return;}
-        if(changed){generation++;pending=0;setBusy(false);revision=-1;requestedRevision=-1;items=[];mode=null;restoreKey=null;formRoot.replaceChildren();draw();}
+        if(changed){generation++;expanded=false;pending=0;setBusy(false);revision=-1;requestedRevision=-1;items=[];mode=null;restoreKey=null;formRoot.replaceChildren();draw();}
         var value=Number.isSafeInteger(bot.pinnedShortcutsRevision)?bot.pinnedShortcutsRevision:0;
         if(changed||value!==requestedRevision){requestedRevision=value;load(bot.id,generation);}
       },

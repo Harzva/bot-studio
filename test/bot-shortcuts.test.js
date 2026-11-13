@@ -266,3 +266,17 @@ test('normal renderer saves cannot erase host pins by omitting or altering Bot c
     assert.equal(saved.bots[0].pinnedShortcutsRevision, 4);
   }
 });
+
+test('reordering is revision checked and does not change another Bot’s shortcuts', async () => {
+  const store = makeStore([bot('bot-a', 1), bot('bot-b', 2)]);
+  const { service } = makeService(store);
+  const a = await service.addUrl({ botId: 'bot-a', expectedRevision: 0, url: 'https://example.com/a' });
+  const b = await service.addUrl({ botId: 'bot-a', expectedRevision: 1, url: 'https://example.com/b' });
+  const foreign = await service.addUrl({ botId: 'bot-b', expectedRevision: 0, url: 'https://example.com/b' });
+  const moved = await service.move({ botId: 'bot-a', expectedRevision: 2, id: b.items[1].id, direction: -1 });
+  assert.deepEqual(moved.items.map(row => row.id), [b.items[1].id, a.items[0].id]);
+  assert.deepEqual((await service.list({ botId: 'bot-b' })).items, foreign.items);
+  await assert.rejects(service.move({ botId: 'bot-a', expectedRevision: 2, id: a.items[0].id, direction: -1 }), { code: 'STALE_REVISION' });
+  await assert.rejects(service.move({ botId: 'bot-a', expectedRevision: 3, id: foreign.items[0].id, direction: -1 }), { code: 'BOT_SHORTCUTS_NOT_FOUND' });
+  assert.deepEqual((await makeService(store).service.list({ botId: 'bot-a' })).items, moved.items);
+});

@@ -189,7 +189,7 @@ function summarizeBotTaskBoard(bot, taskBoard) {
   const workItems = [];
   for (const task of taskBoard.list(bot.id)) {
     if (task?.botId !== bot.id) throw invalid('WORKFLOW_SUMMARY_BOT_MISMATCH');
-    if (!stateMap.has(task.status) || task.resultPending === true) continue;
+    if (!stateMap.has(task.status) || task.resultPending === true || task.completionStatus === 'unknown') continue;
     if (workItems.length === WORKFLOW_SUMMARY_LIMITS.maxWorkItems) break;
     if (typeof task.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(task.id)) {
       throw invalid('WORKFLOW_SUMMARY_INVALID_WORK_ITEM');

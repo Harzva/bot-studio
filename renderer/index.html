@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-health-center.css">
 <link rel="stylesheet" href="openbot-shortcuts.css">
+<link rel="stylesheet" href="openbot-bot-workbench-pane.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-reply-speech-view.css">
@@ -1034,10 +1035,12 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
             <button type="button" role="tab" id="bot-pane-tab-dsh" data-bot-pane-tab="dsh" aria-controls="bot-dsh-capabilities-panel" aria-selected="false" tabindex="-1" data-i18n-zh="DSH 插件" data-i18n-en="DSH plugins">DSH 插件</button>
+            <button type="button" role="tab" id="bot-pane-tab-workbench" data-bot-pane-tab="workbench" aria-controls="bot-workbench-panel" aria-selected="false" tabindex="-1" data-i18n-zh="工作台" data-i18n-en="Workbench">工作台</button>
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
           </div><button type="button" id="bot-pane-close" aria-label="收起右栏" title="收起右栏" data-i18n-aria-label-zh="收起右栏" data-i18n-aria-label-en="Close sidebar" data-i18n-title-zh="收起右栏" data-i18n-title-en="Close sidebar">×</button></div>
           <div id="bot-pane-linked-content">
             <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
+            <section id="bot-workbench-panel" role="tabpanel" aria-labelledby="bot-pane-tab-workbench" hidden></section>
             <section id="bot-dsh-capabilities-panel" role="tabpanel" aria-labelledby="bot-pane-tab-dsh" hidden></section>
           </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
@@ -1910,6 +1913,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-health-center.js"></script>
 <script src="openbot-shortcuts.js"></script>
+<script src="openbot-bot-workbench-pane.js"></script>
 <script src="openbot-rail-shortcuts.js"></script>
 <script src="openbot-bot-drag.js"></script>
 <script src="openbot-temporary-bots.js"></script>
@@ -5191,6 +5195,29 @@ function appendToolUi(b, target){
       reviewButton.textContent=req.harvisReviewing===true?tr('HarvisBrain 审核中','HarvisBrain is reviewing'):tr('请 HarvisBrain 审核','Ask HarvisBrain to review');
       reviewButton.setAttribute('aria-disabled',String(req.harvisReviewing===true));
       card.querySelector('.tool-approval-actions')?.appendChild(reviewButton);
+    }
+    if (!stateText && req.harvisReviewAvailable===true && bridge && typeof bridge.workstationObservationMode==='function'){
+      var access=document.createElement('details'), choices=document.createElement('summary');
+      choices.textContent=tr('此窗口后续观察权限','Future observations of this window');
+      access.appendChild(choices);
+      [['harvis',tr('Auto · 由 HarvisBrain 审核','Auto · HarvisBrain reviews')],
+       ['autonomous',tr('范围内自主','Autonomous within scope')]].forEach(function(choice){
+        var permission=document.createElement('button');
+        permission.type='button';permission.className='btn';permission.textContent=choice[1];
+        permission.addEventListener('click',async function(){
+          permission.disabled=true;
+          try{
+            var before=await bridge.workstationObservationMode({botId:owner.id});
+            if(before?.ok!==true)throw new Error();
+            var result=await bridge.workstationObservationMode({botId:owner.id,approvalId:req.id,mode:choice[0],expectedGrantId:before.grant?.id||null});
+            if(result?.ok!==true)throw new Error(result?.message);
+            if(!result.canceled)toast(tr('未来的同范围只读观察将使用新权限。','Future observations in this scope use the new authorization.'));
+          }catch(error){toast(error?.message||tr('权限未更改。','Authorization was not changed.'));}
+          finally{permission.disabled=false;}
+        });
+        access.appendChild(permission);
+      });
+      card.appendChild(access);
     }
     if (req.harvisStatus){
       var reviewStatus=document.createElement('div');
@@ -10249,7 +10276,7 @@ async function prepareBotDshAction(botId,context){
   if(!saved||saved.ok===false)throw Object.assign(new Error('当前 Bot 选择未保存，请重试。'),{code:'DSH_HUB_SCOPE'});
   if(!current())throw Object.assign(new Error('当前 Bot 已变化。'),{code:'DSH_HUB_SCOPE'});
 }
-function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'||tab==='dsh'?tab:'sessions';}
+function normalizeBotPaneTab(tab){return tab==='files'||tab==='profile'||tab==='dsh'||tab==='workbench'?tab:'sessions';}
 function botSupportsDshPane(bot){
   if(!bot||state.botMode==='space'||botHasAgent(bot)||bot.workspaceBinding||bot.executionLocation==='node')return false;
   var executor=executorIdForBot(bot);
@@ -10361,7 +10388,7 @@ function syncExecutorReview(){
     executorReviewRunId=String(result.state.runId);node.dataset.botId=id;node.dataset.runId=executorReviewRunId;node.hidden=false;
   }).catch(retryUnverifiedReview);
 }
-var botShortcutsController = null;
+var botShortcutsController = null, botWorkbenchController = null;
 function syncBotRightPane(){
   var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
   var b=activeBot();
@@ -10376,11 +10403,28 @@ function syncBotRightPane(){
   if(botPaneTab==='dsh'&&(!dshPanel||!window.OpenBotDshCapabilities||!bridge||typeof bridge.dshHubState!=='function'))botPaneTab='sessions';
   pane.hidden=!visible;pane.dataset.activeTab=experiment?(state.configOpen?'profile':'experiment'):(state.configOpen?'profile':botPaneTab);
   var showDsh=visible&&!state.configOpen&&(experiment||botPaneTab==='dsh');
+  var workbench=$('#bot-workbench-panel');
+  var workbenchTab=$('#bot-pane-tab-workbench');
+  if(workbenchTab)workbenchTab.hidden=state.botMode==='space';
+  if(state.botMode==='space'&&botPaneTab==='workbench'){
+    botPaneTab='sessions';pane.dataset.activeTab=experiment?'experiment':(state.configOpen?'profile':botPaneTab);
+  }
+  var showWorkbench=visible&&!experiment&&!state.configOpen&&botPaneTab==='workbench'&&state.botMode!=='space';
+  if(!botWorkbenchController&&workbench&&window.OpenBotBotWorkbenchPane){
+    botWorkbenchController=window.OpenBotBotWorkbenchPane.mount({root:workbench,bridge:bridge,tr:tr,
+      openFiles:function(){openBotRightPane('files');$('#bot-pane-tab-files')?.focus();},
+      openSkills:function(){
+        state.view='space';state.configOpen=false;renderAll();
+        var control=$('#skill-create');if(control){control.open=true;control.querySelector('summary')?.focus();}
+      }
+    });
+  }
+  if(botWorkbenchController)botWorkbenchController.render(b,showWorkbench);
   related.dataset.mode=experiment?'experiment':(botPaneTab==='files'?'files':'sessions');
   if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
-  related.hidden=!visible||state.configOpen||(!experiment&&showDsh);config.classList.toggle('collapsed',!visible||!state.configOpen);
+  related.hidden=!visible||state.configOpen||(!experiment&&(showDsh||showWorkbench));config.classList.toggle('collapsed',!visible||!state.configOpen);
   if(dshPanel)syncBotDshPane(dshPanel,b,context,showDsh,experiment);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
   var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));

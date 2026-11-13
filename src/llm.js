@@ -379,7 +379,7 @@ async function chatOnce(opts = {}, messages, extra = {}) {
     // Thinking tool protocols require this exact field on later requests. It is
     // protocol state only: callers display/persist text, never the raw message.
     const reasoning = typeof message.reasoning_content === 'string' ? { reasoning_content: message.reasoning_content } : {};
-    return { text: content, message: { role: 'assistant', content, tool_calls, ...reasoning }, tool_calls, usage: json.usage || null, model: json.model || opts.model || DEFAULT_MODEL };
+    return { text: content, message: { role: 'assistant', content, tool_calls, ...reasoning }, tool_calls, usage: json.usage || null, model: json.model || opts.model || DEFAULT_MODEL, finishReason: choice.finish_reason || null };
   } catch (e) { throw scope.error(e); }
   finally { scope.dispose(); }
 }

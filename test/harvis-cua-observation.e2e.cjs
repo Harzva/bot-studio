@@ -29,6 +29,8 @@ const tasksPath = path.join(profile,'tasks.json');
 const getTasks = () => { if (!fs.existsSync(tasksPath)) return []; const v=JSON.parse(fs.readFileSync(tasksPath)); return Array.isArray(v)?v:v.payload?.tasks||v.tasks||[]; };
 const readBot = id => read().bots.find(row => row.id === id);
 let app, page, server, requestCount=0, result, reviewCount=0;
+const actualReviewer = process.env.OPENBOT_HARVIS_E2E_REAL_REVIEW === '1';
+const reviewerReceipts = [];
 let current = { text: sourceText, hostId, callId: 'fixture_cua_approved' };
 const reply = (res, message) => res.end(JSON.stringify({ choices: [{ index: 0, message,
   finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }], usage:{prompt_tokens:8,completion_tokens:4,total_tokens:12} }));
@@ -106,7 +108,20 @@ async function run() {
         const d=JSON.parse(body.messages[1].content);
         assert.deepEqual(d,{operation:'observe_only',botId:workerId,hostId,application:action.application,window:action.window});
         reviewCount++;
-        return reply(res,{role:'assistant',content:'{"decision":"allow"}'});
+        if (!actualReviewer) return reply(res,{role:'assistant',content:'{"decision":"allow"}'});
+        // Only the tested, synthetic window description goes to the authorized
+        // local gateway. No original profile, screenshots or work data.
+        const transport = await fetch('http://127.0.0.1:3425/v1/chat/completions', {
+          method:'POST',headers:{Authorization:'Bearer magpie','Content-Type':'application/json'},
+          signal:AbortSignal.timeout(19000),
+          body:JSON.stringify({model:'mistral/mistral-large-4',messages:body.messages,max_tokens:140,temperature:0}),
+        });
+        const payload=await transport.json();
+        reviewerReceipts.push({status:transport.status,modelRequested:'mistral/mistral-large-4',
+          terminal:payload.choices?.[0]?.finish_reason||null,usage:payload.usage||null,decision:payload.choices?.[0]?.message?.content||null});
+        report.reviewerReceipts=reviewerReceipts;save();
+        res.statusCode=transport.status;
+        return res.end(JSON.stringify(payload));
       }
       assert(body.messages.some(m=>m.role==='user'&&m.content?.includes?.(current.text)));
       assert(body.tools.some(t=>t.function.name==='tasks_dispatch'&&t.function.parameters.properties.mode.enum.includes('cua')));
@@ -136,6 +151,10 @@ async function run() {
   const a=await approval('cua_computer','observe',{harvis:true});const b=await approval('cua_computer','click');const c=await approval('cua_computer','observe');
   for(const e of [a,b,c]) {assert.equal(e.botId,workerId);assert.equal(e.hostId,hostId);assert.equal(e.runId,id);assert.equal(e.parentRunId,dispatch.runId);}
   assert.equal(reviewCount,1);
+  if(actualReviewer){
+    assert.equal(reviewerReceipts.length,1);
+    assert.equal(reviewerReceipts[0].terminal,'stop');
+  }
   check('harvis-one-time-observation-and-human-click',{taskId:id,parentRunId:dispatch.runId,reviewCount});
   const summary=await page.evaluate(id=>window.grokbot.botWorkbenchSummary(id),workerId);
   assert.equal(summary.ok,true);
