@@ -23,7 +23,13 @@ function serviceUrl(value) {
 }
 function account(value) {
   if (!uuid(value?.id) || !['github', 'wechat', 'casdoor'].includes(value.provider) || typeof value.login !== 'string' || value.login.length > 100 || typeof value.displayName !== 'string' || value.displayName.length > 256) fail('PLATFORM_INVALID_RESPONSE');
-  return { id: value.id, provider: value.provider, login: value.login, displayName: value.displayName };
+  // Pass through a portrait only when the account authority supplies inline
+  // raster data. Never fetch or persist an upstream avatar URL.
+  const avatar = value.avatarDataUrl;
+  const avatarDataUrl = typeof avatar === 'string' && avatar.length <= 1500000 &&
+    /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+=*$/i.test(avatar) ? avatar : '';
+  return { id: value.id, provider: value.provider, login: value.login, displayName: value.displayName,
+    ...(avatarDataUrl ? { avatarDataUrl } : {}) };
 }
 function device(value) {
   if (!uuid(value?.id) || typeof value.name !== 'string' || value.name.length > 120 || !Number.isSafeInteger(value.createdAt)) fail('PLATFORM_INVALID_RESPONSE');

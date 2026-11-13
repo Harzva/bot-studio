@@ -45,6 +45,7 @@ const botServiceAdmissions = new WeakMap();
 const BOT_SERVICE_ADMISSION = Symbol('openbot.botServiceAdmission');
 const continuationAdmissions = new WeakSet();
 const BOT_SERVICE_CONTINUATION = Symbol('openbot.workspaceContinuation');
+const THREAD_INPUT_AUTHOR = Symbol('openbot.threadInputAuthor');
 const CANCEL_RECEIPT_SCHEMA = 'openbot.bot-service.cancel-receipt/1';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
@@ -1220,10 +1221,10 @@ class UnifiedWorkspaceService {
         operation.status !== 'confirmed' || !receipt || sha(outputs[0].text) !== receipt.outputDigest) reject();
     // No await or external dispatch between these checks and repository CAS.
   }
-  command(input) {
+  command(input, { desktopSender, senderBotRef } = {}) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
-    if (['creator', 'createdBy', 'actorRef'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '创建者身份只能由宿主记录');
+    if (['creator', 'createdBy', 'actorRef', 'author'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '署名只能由宿主记录');
     if (this.closing && action !== 'cancelRun') fail('UW_CLOSING', '工作空间正在停止，请稍后重试');
     if (typeof operationId !== 'string' || operationId.length > 200 || !operationId) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
     const reply = result => { this.changed(spaceId); return { ok: true, spaceId, scopeRevision, ...result }; };
@@ -1578,8 +1579,22 @@ class UnifiedWorkspaceService {
         invalidate(root.id);
         return reply({ entity });
       }
-      case 'sendThread': case 'startTask':
+      case 'sendThread': case 'startTask': {
+        // The wire request never supplies an author. Only the desktop IPC host
+        // or an active executor tool can attach one.
+        if (action === 'sendThread' && desktopSender) {
+          const account = desktopSender.account;
+          input = { ...input, [THREAD_INPUT_AUTHOR]: {
+            kind: 'human',
+            accountId: typeof account?.id === 'string' ? account.id.slice(0, 200) : null,
+            name: String(account?.displayName || account?.login || '').slice(0, 256)
+          } };
+        } else if (action === 'sendThread' && senderBotRef) {
+          this.botId(spaceId, senderBotRef);
+          input = { ...input, [THREAD_INPUT_AUTHOR]: { kind: 'bot', botRef: clone(senderBotRef) } };
+        }
         return this.botService ? this.admitBotServiceStart(input) : this.start(input);
+      }
       case 'resolveUnknownRun': {
         const invalid = message => fail('UW_INVALID_INPUT', message);
         if (typeof input.runId !== 'string' || !input.runId || input.runId.length > 200 || input.runId.includes('\0')) invalid('缺少要确认的执行标识');
@@ -1659,6 +1674,18 @@ class UnifiedWorkspaceService {
       default: fail('UW_UNKNOWN_ACTION', '不支持的工作空间操作');
     }
   }
+  validDelegationReturnThread(spaceId, thread, parent) {
+    if (!thread || thread.primaryTaskId !== parent.id || thread.messageSourceRef?.sourceType !== 'unified-thread') return false;
+    if (thread.primaryProjectId && thread.primaryProjectId !== parent.primaryProjectId) return false;
+    if (thread.botRef.id === parent.ownerBotRef.id) return true;
+    // Engineering sessions use a fixed synthetic execution identity. An
+    // explicit return may target one only when it is bound to this exact task
+    // in this project. It does not become the task owner or Bot assignee.
+    return Boolean(parent.primaryProjectId && thread.primaryProjectId === parent.primaryProjectId && thread.executionBinding &&
+      /^threadexec_[a-f0-9]{40}$/.test(thread.botRef.id) &&
+      this.repository.queryRelations({ spaceId, ref: reference(parent), predicate: 'task_uses_thread' })
+        .some(link => link.subjectRef.id === parent.id && link.objectRef.id === thread.id));
+  }
   delegate(input) {
     const { spaceId, operationId } = input;
     const parent = this.read(spaceId, 'WorkTask', input.taskId);
@@ -1674,7 +1701,7 @@ class UnifiedWorkspaceService {
     let returnThread;
     if (input.returnThreadId) {
       returnThread = this.thread(spaceId, input.returnThreadId);
-      if (returnThread.primaryTaskId !== parent.id || returnThread.botRef.id !== parent.ownerBotRef.id || returnThread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_INVALID_RETURN_THREAD', '结果必须返回此任务负责人的独立会话');
+      if (!this.validDelegationReturnThread(spaceId, returnThread, parent)) fail('UW_INVALID_RETURN_THREAD', '结果必须返回此任务的有效会话');
     } else {
       returnThread = this.repository.listEntities({ spaceId, type: 'Thread' }).find(thread => thread.primaryTaskId === parent.id && thread.botRef.id === parent.ownerBotRef.id && thread.messageSourceRef.sourceType === 'unified-thread');
     }
@@ -1890,7 +1917,7 @@ class UnifiedWorkspaceService {
     if (!task?.parentWorkTaskId || !task.returnThreadId) return null;
     const owner = this.thread(runtime.spaceId, task.returnThreadId);
     const parent = this.read(runtime.spaceId, 'WorkTask', task.parentWorkTaskId);
-    if (owner.botRef.id !== parent.ownerBotRef.id || owner.primaryTaskId !== parent.id) fail('UW_INVALID_RETURN_THREAD', '委派回传目标已变化');
+    if (!this.validDelegationReturnThread(runtime.spaceId, owner, parent)) fail('UW_INVALID_RETURN_THREAD', '委派回传目标已变化');
     const receipt = { threadId: runtime.threadId, messageId, runId: runtime.runId, taskId: task.id, executorBotRef: runtime.thread.botRef };
     const pointerId = stableId('message', runtime.runId, 'return');
     // Store a source reference, not a second copy of the subordinate's body.
@@ -1999,6 +2026,7 @@ class UnifiedWorkspaceService {
       routerVersion: botServiceContract.ROUTER_VERSION, entrypoint: 'workspace', scopeRef, kind: 'submit' }),
       ownerRef: 'workspace:owner:' + sha(this.dir).slice(0, 32), operationId,
       startInput: { ...clone(input), operationId,
+        ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
         ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}) },
       requestId: input.operationId + ':bot-service' };
   }
@@ -2276,6 +2304,7 @@ class UnifiedWorkspaceService {
     if (!this.botService) return this.start(input);
     const { admitUnifiedWorkspaceThread } = require('./bot-service-workspace-admission');
     return admitUnifiedWorkspaceThread({ service: this, config: this.botService, input: { ...clone(input),
+      ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
       ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}) } });
   }
 
@@ -2348,7 +2377,12 @@ class UnifiedWorkspaceService {
     }
     try {
       if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      this.transcripts.append({ spaceId, threadId, operationId: operationId + ':input', messages: [{ id: stableId('message', runId, 'user'), role: 'user', text: userText, ts: Date.now(), runId }] });
+      const author = input[THREAD_INPUT_AUTHOR];
+      this.transcripts.append({ spaceId, threadId, operationId: operationId + ':input', messages: [{
+        id: stableId('message', runId, 'user'), role: 'user', text: userText, ts: Date.now(), runId,
+        ...(continuation ? { kind: 'continuation' } : author ? { author } :
+          input.action === 'startTask' ? { kind: 'task-brief' } : {})
+      }] });
     } catch (error) {
       try {
         this.put(spaceId, operationId + ':input-failed', { ...fields(run), status: 'failed', outcomeUnknown: false,

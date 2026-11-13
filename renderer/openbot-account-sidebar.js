@@ -2,6 +2,8 @@
   'use strict';
   const doc = root.document;
   let mounted = false;
+  let currentAccount = null;
+  const avatarRevisions = new WeakMap();
   const tr = (zh, en) => /^en\b/i.test(doc.documentElement.lang) ? en : zh;
   // A neutral local contact silhouette, not a claimed signed-in identity.
   const localAvatar = '<svg viewBox="0 0 40 40" width="40" height="40" data-local-account-avatar="true" aria-hidden="true" focusable="false">'
@@ -27,7 +29,7 @@
     if (!value || typeof value.configured !== 'boolean' || typeof value.connected !== 'boolean') return { state: 'unavailable' };
     const account = value.account;
     if (!value.connected) return { state: value.configured ? 'signed-out' : 'unconfigured' };
-    if (!account || !['github', 'wechat'].includes(account.provider) || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
+    if (!account || !['github', 'wechat', 'casdoor'].includes(account.provider) || typeof account.id !== 'string' || !account.id || typeof account.login !== 'string') return { state: 'unavailable' };
     return { state: 'connected', provider: account.provider, id: account.id, login: account.login.trim().slice(0, 100), displayName: typeof account.displayName === 'string' ? account.displayName.trim().slice(0, 256) : '', avatarUrl: safeAvatarURL(account.avatarDataUrl || account.avatarUrl) };
   }
   function initial(value) {
@@ -37,6 +39,29 @@
     const upper=(first||'').toLocaleUpperCase();
     // Keep a short complete grapheme, never half of a surrogate pair.
     return upper.length<=16 && (!upper.isWellFormed || upper.isWellFormed()) ? upper : '';
+  }
+  function renderAvatar(node, account) {
+    const revision = (avatarRevisions.get(node) || 0) + 1;
+    avatarRevisions.set(node, revision);
+    function fallback() {
+      if (avatarRevisions.get(node) !== revision) return;
+      const letter = initial(account?.displayName || account?.login);
+      node.dataset.avatarKind = letter ? 'initial' : 'local';
+      if (letter) node.textContent = letter;
+      else node.innerHTML = localAvatar;
+    }
+    if (!account?.avatarUrl) { fallback(); return; }
+    const image = el('img', 'ob-account-avatar-image');
+    image.alt = ''; image.decoding = 'async'; image.referrerPolicy = 'no-referrer';
+    image.addEventListener('error', fallback, { once: true });
+    node.replaceChildren(image); node.dataset.avatarKind = 'image'; image.src = account.avatarUrl;
+  }
+  function isCurrentAccount(id) {
+    return id ? currentAccount?.id === id : !currentAccount;
+  }
+  function paintMessageAvatar(node, author) {
+    const match = author && author.accountId && isCurrentAccount(author.accountId);
+    renderAvatar(node, match ? currentAccount : author ? { displayName: author.name } : null);
   }
   function mount({ target, bridge, openSettings, onIdentityChange }) {
     if (mounted || !target) return;
@@ -94,7 +119,7 @@
       button.removeAttribute('data-i18n-en');
       actionGroup.append(button);
     });
-    let view = { state: 'loading' }, sequence = 0, pendingRefresh = null, avatarRevision = 0, avatarReady = false;
+    let view = { state: 'loading' }, sequence = 0, pendingRefresh = null, avatarReady = false;
     let menuItems = [];
 
     function hide(restoreFocus) {
@@ -106,21 +131,6 @@
       if (restoreFocus && trigger.isConnected && trigger.getClientRects().length) trigger.focus({ preventScroll: true });
     }
     sidebarActions.forEach(({ button }) => button.addEventListener('click', () => hide(true)));
-    function paintAvatar(next) {
-      const revision=++avatarRevision;
-      function fallback(){
-        if(revision!==avatarRevision)return;
-        avatar.replaceChildren();
-        const letter=next.state==='connected'?initial(next.displayName||next.login):'';
-        avatar.dataset.avatarKind=letter?'initial':'local';
-        if(letter)avatar.textContent=letter;else avatar.innerHTML=localAvatar;
-      }
-      fallback();avatarReady=true;
-      if(next.state!=='connected'||!next.avatarUrl)return;
-      const image=el('img','ob-account-avatar-image');image.alt='';image.decoding='async';image.referrerPolicy='no-referrer';
-      image.addEventListener('error',fallback);
-      avatar.replaceChildren(image);avatar.dataset.avatarKind='image';image.src=next.avatarUrl;
-    }
     function paint(next) {
       const identityChanged = next.state !== view.state || next.id !== view.id;
       const changed = next.state !== view.state || next.id !== view.id || next.provider !== view.provider || next.login !== view.login || next.displayName !== view.displayName || next.avatarUrl !== view.avatarUrl;
@@ -133,7 +143,8 @@
       }
       target.dataset.accountState = view.state;
       const connected = view.state === 'connected';
-      const provider = connected && view.provider === 'wechat' ? tr('微信', 'WeChat') : 'GitHub';
+      const provider = connected && view.provider === 'wechat' ? tr('微信', 'WeChat') :
+        connected && view.provider === 'casdoor' ? tr('OpenBot 账号', 'OpenBot account') : 'GitHub';
       const login = connected && view.provider === 'github' && view.login ? '@' + view.login : '';
       const title = connected ? view.displayName || login || provider : view.state === 'signed-out' ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('OpenBot 账号', 'OpenBot account');
       const subtitle = connected ? [login, provider].filter(Boolean).join(' · ')
@@ -141,7 +152,12 @@
         : view.state === 'loading' ? tr('正在检查登录', 'Checking sign-in')
         : view.state === 'unconfigured' ? tr('账户服务未配置', 'Account service not configured')
         : tr('暂时无法读取账号', 'Account temporarily unavailable');
-      if(changed||!avatarReady)paintAvatar(view);
+      if (changed || !avatarReady) {
+        currentAccount = connected ? view : null;
+        renderAvatar(avatar, currentAccount);
+        avatarReady = true;
+        doc.dispatchEvent(new Event('openbot:account-avatar-changed'));
+      }
       name.textContent = title;
       meta.textContent = subtitle;
       trigger.title = [title, subtitle].filter(Boolean).join(' · ');
@@ -286,5 +302,5 @@
     paint(view);
     void refresh();
   }
-  root.OpenBotAccountSidebar = Object.freeze({ mount });
+  root.OpenBotAccountSidebar = Object.freeze({ mount, isCurrentAccount, paintMessageAvatar });
 })(window);

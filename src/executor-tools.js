@@ -31,8 +31,8 @@ function buildExecutorTools(service, runtime) {
     if (!ref || /^threadexec_[a-f0-9]{40}$/.test(String(ref.id || ''))) fail('UW_TOOL_ACTOR_UNAVAILABLE', '当前会话没有可代表调用的 BOT 实例');
     return ref;
   }
-  function call(action, operationId, input) {
-    return service.command({ spaceId, scopeRevision, action, operationId, ...input });
+  function call(action, operationId, input, attribution) {
+    return service.command({ spaceId, scopeRevision, action, operationId, ...input }, attribution);
   }
 
   function handle(name, args = {}, context = {}) {
@@ -51,7 +51,7 @@ function buildExecutorTools(service, runtime) {
           ...(args.taskId ? { taskId: String(args.taskId) } : {})
         });
         // brief 作为首条消息署名发出并排队执行（对齐上游：brief 由发起 agent 自己发出）。
-        const started = call('sendThread', operationId + ':brief', { threadId: created.entity.id, text: args.brief });
+        const started = call('sendThread', operationId + ':brief', { threadId: created.entity.id, text: args.brief }, { senderBotRef: actorRef() });
         return { tool: name, thread: created.entity, runId: started.runId, duplicate: started.duplicate === true };
       }
       case 'send_message': {

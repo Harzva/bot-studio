@@ -7138,10 +7138,63 @@
       page.body.appendChild(technical);
     }
 
+    var projectMessageAuthors = new WeakMap();
+
+    function paintProjectMessageAuthor(meta) {
+      var author = projectMessageAuthors.get(meta);
+      var account = root.OpenBotAccountSidebar;
+      var label = meta.querySelector('.ouw-message-role');
+      var avatar = meta.querySelector('[data-ouw-account-avatar]');
+      if (avatar && account && account.paintMessageAvatar) account.paintMessageAvatar(avatar, author);
+      if (author && label) label.textContent = account && account.isCurrentAccount(author.accountId)
+        ? tr('你', 'You') : author.name || tr('用户', 'User');
+    }
+
+    function repaintProjectMessageAuthors() {
+      if (contentRoot) contentRoot.querySelectorAll('[data-ouw-message-author="human"] .ouw-message-meta')
+        .forEach(paintProjectMessageAuthor);
+    }
+
+    function renderProjectSessionCollaboration(page, detail, projectId, task, participant) {
+      var thread = detail.entity;
+      var tools = el('div', 'ouw-project-session-actions');
+      var current = button(tr('在此会话继续', 'Continue in this session'), 'ouw-inline-action', function () {
+        focusThreadComposer(page);
+      });
+      current.dataset.ouwProjectContinue = String(thread.id);
+      current.dataset.uwThreadFocus = 'project-continue';
+      tools.appendChild(current);
+      var ref = task ? { type: 'WorkTask', id: String(task.id) } : { type: 'Project', id: projectId };
+      var link = button(task ? tr('打开任务协作', 'Open task collaboration') : tr('打开所属工程', 'Open project'),
+        'ouw-inline-action', function () { openEntity(ref); });
+      link.dataset.uwThreadFocus = 'project-collaboration';
+      if (task) link.dataset.ouwProjectCollaborationTask = ref.id;
+      tools.appendChild(link);
+      if (!task && visibleThreadHasContext(detail)) {
+        var handoff = button(tr('选消息交给其他 Bot…', 'Hand off selected messages…'), 'ouw-inline-action', function () {
+          openContinueThreadForm(thread, detail, page, { explicit: true });
+        });
+        handoff.dataset.ouwProjectHandoff = String(thread.id);
+        handoff.dataset.uwThreadFocus = 'project-handoff';
+        tools.appendChild(handoff);
+      }
+      page.body.appendChild(tools);
+      var note = participant ? tr('参与 Bot：', 'Participating Bot: ') + safeName(participant) + ' · ' : '';
+      page.body.appendChild(el('div', 'ouw-source-note', note + tr('在这里以你的身份发消息，当前执行者会沿用本会话继续。', 'Send here as yourself to continue with this session’s executor.')));
+    }
+
+    function visibleThreadHasContext(detail) {
+      return (detail.messages || []).some(function (message) {
+        return message && message.id && message.text && message.sourceAvailable !== false && message.resultAvailable !== false;
+      });
+    }
+
     function renderThreadBody(page, detail) {
       var thread = detail.entity;
       var messages = Array.isArray(detail.messages) ? detail.messages : [];
       var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
+      var task = taskForThread(thread, snapshot && snapshot.tasks);
+      var projectId = isWritable ? projectIdForThread(thread, snapshot && snapshot.tasks) : '';
       var pageBody = page.body;
       var currentView = threadSubview(page);
       var layered = thread.kind === 'task' || thread.kind === 'legacy-task';
@@ -7198,9 +7251,12 @@
             + ' for the executor; originals stay in the store.');
         page.body.appendChild(el('div', 'ouw-source-note', compactionText));
       }
-      if (thread && thread.participatingBotRef) {
+      var visibleBots = snapshot && snapshot.bots || [];
+      var participant = thread.participatingBotRef && visibleBots.find(function (bot) { return String(bot.id) === String(thread.participatingBotRef.id); });
+      if (projectId) {
+        renderProjectSessionCollaboration(page, detail, projectId, task, participant);
+      } else if (thread.participatingBotRef) {
         // 单行化迁移：BOT 参与关系从行内移入详情。
-        var participant = (snapshot && snapshot.bots || []).find(function (bot) { return bot && String(bot.id) === String(thread.participatingBotRef.id); });
         var participantName = participant ? safeName(participant) : String(thread.participatingBotRef.id);
         page.body.appendChild(el('div', 'ouw-source-note', tr('参与 BOT：' + participantName, 'Participating BOT: ' + participantName)));
         // M10 UI 补全：向参与 BOT 发消息（对方运行结束后自动唤醒回复）。
@@ -7242,22 +7298,48 @@
             messageList.appendChild(compactionNote);
             return;
           }
-          if (message.kind === 'bot-message' || message.kind === 'memory-change') {
+          if (message.kind === 'bot-message' || message.kind === 'memory-change' ||
+              (projectId && (message.kind === 'continuation' || message.kind === 'task-brief'))) {
             // M10/M13：跨 BOT 消息与记忆更新通知渲染为协作提示，不占用对话气泡。
             var relayNote = el('div', 'ouw-source-note');
             relayNote.setAttribute('data-ouw-relay-message', String(message.kind || ''));
             if (message.id) relayNote.dataset.ouwSessionMessageId = String(message.id);
-            relayNote.textContent = String(message.text || '');
+            relayNote.textContent = (message.kind === 'continuation' ? tr('自动续办：', 'Automatic continuation: ') :
+              message.kind === 'task-brief' ? tr('任务目标：', 'Task goal: ') : '') + String(message.text || '');
             messageList.appendChild(relayNote);
             return;
           }
           if (typeof message.text !== 'string') return;
-          var item = el('article', 'ouw-message ' + (message.role === 'user' ? 'is-user' : 'is-agent'));
+          var inputAuthor = projectId && message.role === 'user' ? message.author : null;
+          var human = inputAuthor && inputAuthor.kind === 'human';
+          var botInput = inputAuthor && inputAuthor.kind === 'bot';
+          var result = projectId && message.resultRef && message.resultAvailable === true ? message.resultRef : null;
+          var botMessage = message.role === 'bot' || botInput || result;
+          var item = el('article', 'ouw-message ' + (message.role === 'user' && !botInput ? 'is-user' : 'is-agent'));
           if (message.id) item.dataset.ouwSessionMessageId = String(message.id);
           var head = el('div', 'ouw-message-meta');
-          var executor = (snapshot && snapshot.bots || []).find(function (bot) { return thread.botRef && String(bot.id) === String(thread.botRef.id); });
-          var roleLabel = message.role === 'user' ? tr('你', 'You') : message.role === 'bot' ? (executor && safeName(executor) || 'Bot') : message.role === 'system' ? tr('系统', 'System') : message.role || tr('消息', 'Message');
+          var authorRef = result ? result.executorBotRef : botInput ? inputAuthor.botRef : thread.botRef;
+          var executor = authorRef && visibleBots.find(function (bot) { return String(bot.id) === String(authorRef.id); });
+          var roleLabel = botMessage ? (executor && safeName(executor) || (projectId && !botInput && !result && thread.executionBinding && thread.executionBinding.label) || 'Bot') :
+            message.role === 'user' ? (projectId && !human ? tr('历史输入', 'Historical input') : tr('你', 'You')) :
+              message.role === 'system' ? tr('系统', 'System') : message.role || tr('消息', 'Message');
+          if (projectId) {
+            item.dataset.ouwMessageAuthor = human ? 'human' : botMessage ? 'bot' : message.role === 'user' ? 'unverified' : 'system';
+            if (human) {
+              var avatar = el('span', 'ouw-message-avatar');
+              avatar.dataset.ouwAccountAvatar = '';
+              avatar.setAttribute('aria-hidden', 'true');
+              head.appendChild(avatar);
+              projectMessageAuthors.set(head, inputAuthor);
+            } else if (botMessage && executor && root.OpenBotAvatars) {
+              var botAvatar = el('span', 'ouw-message-avatar');
+              botAvatar.setAttribute('aria-hidden', 'true');
+              botAvatar.innerHTML = root.OpenBotAvatars.markup(executor.avatar, executor.color, { size: 'mini' }) || '';
+              if (botAvatar.firstChild) head.appendChild(botAvatar);
+            }
+          }
           head.appendChild(el('span', 'ouw-message-role', roleLabel));
+          if (human) paintProjectMessageAuthor(head);
           if (message.ts) head.appendChild(el('time', '', new Date(message.ts).toLocaleString()));
           item.appendChild(head);
           var messageBody;
@@ -7267,6 +7349,17 @@
           } else messageBody = el('pre', 'ouw-message-text', message.text);
           item.appendChild(messageBody);
           renderThreadResultActions(page, detail, message, item);
+          if (projectId && task && String(thread.primaryTaskId) === String(task.id) && !task.asyncTeam && !task.asyncParent &&
+              message.id && (human || message.role === 'bot' && message.sourceAvailable !== false)) {
+            var delegateMessage = button(tr('引用此消息委派…', 'Delegate with this message…'), 'ouw-inline-action', function () {
+              openDelegateForm(task, { threadId: String(thread.id), messageId: String(message.id) });
+            });
+            delegateMessage.dataset.ouwProjectDelegateMessage = String(message.id);
+            delegateMessage.dataset.uwThreadFocus = 'delegate:' + String(message.id);
+            var delegationActions = el('div', 'uw-thread-result-actions');
+            delegationActions.appendChild(delegateMessage);
+            item.appendChild(delegationActions);
+          }
           messageList.appendChild(item);
         });
         page.body.appendChild(messageList);
@@ -7366,18 +7459,25 @@
       page.body.appendChild(section);
     }
 
-    function openContinueThreadForm(thread, detail, page) {
+    function openContinueThreadForm(thread, detail, page, options) {
+      var explicit = options && options.explicit;
       var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
       if (!bots.length) { setCommandStatus(tr('当前空间没有可用的 BOT。', 'No BOT is available in this space.')); return; }
       var form = createInlineForm(tr('继续会话并传递上下文', 'Continue thread with context'));
+      if (explicit) form.appendChild(el('p', 'ouw-source-note', tr('这会给所选 Bot 创建一条独立的工程会话。原会话保留。', 'This creates a separate project session for the selected Bot and keeps the original.')));
       var botField = field(tr('接收 BOT', 'Receiving BOT'), 'select', '');
+      if (explicit) {
+        var prompt = el('option', '', tr('请选择 Bot', 'Choose a Bot'));
+        prompt.value = '';
+        botField.input.appendChild(prompt);
+      }
       bots.forEach(function (bot) {
         var option = el('option', '', safeName(bot));
         option.value = String(bot.id);
         botField.input.appendChild(option);
       });
       var sourceBot = normalizeRef(thread.botRef);
-      if (sourceBot) {
+      if (!explicit && sourceBot) {
         var matchingBot = bots.find(function (bot) { return String(bot.id) === sourceBot.id || String(bot.botId) === sourceBot.id; });
         if (matchingBot) botField.input.value = String(matchingBot.id);
       }
@@ -7478,7 +7578,7 @@
           var role = String(message.role || tr('消息', 'Message'));
           var time = message.ts ? new Date(message.ts).toLocaleString() : '';
           var labelText = [role, time, preview].filter(Boolean).join(' · ');
-          appendContextChoice(messageChoices, 'message', String(message.id), labelText, index >= defaultMessageStart);
+          appendContextChoice(messageChoices, 'message', String(message.id), labelText, !explicit && index >= defaultMessageStart);
         });
       } else messageChoices.appendChild(el('div', 'ouw-subtle-empty', tr('此会话没有可选的已载入消息。', 'This conversation has no loaded messages to select.')));
       if (fileCandidates.size) {
@@ -8246,21 +8346,43 @@
       runCommand('stopRun', { runId: String(runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
     }
 
-    function openDelegateForm(task) {
+    function openDelegateForm(task, selectedMessage) {
       var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
       if (!bots.length) { setCommandStatus(tr('当前空间没有可用的执行 BOT。', 'No execution BOT is available in this space.'), 'error'); return; }
+      var origin = currentPage(), originScope = getCurrentScope();
+      if (origin) {
+        var previous = origin.body.querySelector('[data-ouw-delegate-form]');
+        if (previous) closeForm(previous);
+      }
       var form = createInlineForm(tr('委派任务', 'Delegate task'));
+      form.dataset.ouwDelegateForm = '';
       var botField = field(tr('执行 BOT', 'Executor BOT'), 'select', '');
+      if (selectedMessage) botField.input.appendChild(el('option', '', tr('请选择 Bot', 'Choose a Bot')));
+      if (selectedMessage) botField.input.firstChild.value = '';
       bots.forEach(function (bot) { var option = el('option', '', safeName(bot)); option.value = String(bot.id); botField.input.appendChild(option); });
       var goalField = field(tr('委派目标', 'Delegation goal'), 'textarea', safeName(task));
       form.append(botField.wrap, goalField.wrap);
+      if (selectedMessage) form.appendChild(el('p', 'ouw-source-note',
+        tr('只引用这一条消息。子任务由你开始执行，结果会回到当前会话。', 'Only this message is included. You start the delegated task; its result returns to this session.')));
       var submit = button(tr('确认委派', 'Delegate'), 'ouw-primary-action', function (event) {
         var bot = bots.find(function (item) { return String(item.id) === botField.input.value; });
-        if (!bot || !goalField.input.value.trim()) return;
-        runCommand('delegateTask', { taskId: String(task.id), assigneeBotRef: { type: 'BotInstanceRef', id: String(bot.id) }, goal: goalField.input.value.trim(), contextRefs: [] }, function () { closeForm(form); refresh(); }, form, event.currentTarget);
+        if (!bot) { botField.input.focus(); return; }
+        if (!goalField.input.value.trim()) { goalField.input.focus(); return; }
+        var payload = { taskId: String(task.id), assigneeBotRef: { type: 'BotInstanceRef', id: String(bot.id) }, goal: goalField.input.value.trim(), contextRefs: [] };
+        if (selectedMessage) {
+          payload.returnThreadId = selectedMessage.threadId;
+          payload.contextRefs = [{ type: 'Thread', id: selectedMessage.threadId, messageIds: [selectedMessage.messageId] }];
+        }
+        runCommand('delegateTask', payload, function (result) {
+          closeForm(form);
+          refresh().then(function () {
+            if (selectedMessage && result.entity && currentPage() === origin && sameScope(originScope, getCurrentScope())) openEntity({ type: 'WorkTask', id: String(result.entity.id) });
+          });
+        }, form, event.currentTarget);
       });
       form.appendChild(submit);
       var page = currentPage(); if (page) page.body.prepend(form); else listMount.prepend(form);
+      if (selectedMessage) botField.input.focus();
     }
 
     function createComposer() {
@@ -8481,7 +8603,9 @@
       if (threadId) switchComposerThread(threadId);
       else if (page.ref.type === 'WorkTask') switchComposerThread('');
       composerHost.hidden = false;
-      composerLabel.textContent = threadId ? tr('发送到当前会话', 'Send to the current thread') : tr('开始任务时创建会话', 'A thread will be created when the task starts');
+      var project = page.ref.type === 'Thread' && page.detail && projectIdForThread(page.detail.entity, snapshot && snapshot.tasks);
+      composerLabel.textContent = threadId ? (project ? tr('以你的身份发送到当前会话', 'Send to this session as yourself') :
+        tr('发送到当前会话', 'Send to the current thread')) : tr('开始任务时创建会话', 'A thread will be created when the task starts');
       composerRun.hidden = page.ref.type !== 'WorkTask';
       composerSend.hidden = page.ref.type !== 'Thread';
       syncComposerButtons();
@@ -8783,12 +8907,14 @@
         }
       };
       document.addEventListener('visibilitychange', fileParticipationVisibilityHandler);
+      document.addEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       refresh();
       return controller;
     }
 
     function destroy() {
       stopped = true;
+      document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       clearBotAssociations();
       if (historyDisclosure) historyDisclosure.removeEventListener('toggle', renderImportedHistory);
       if (historyMount) historyMount.replaceChildren();

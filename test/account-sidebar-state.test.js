@@ -32,7 +32,7 @@ class Node {
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const account=(name='Alice',login='alice',extra={})=>({configured:true,connected:true,account:{id:'account-'+login,provider:'github',login,displayName:name,...extra}});
 function fixture(initial={configured:false,connected:false}){
-  const events={},doc={documentElement:{lang:'en'},hidden:false,createElement(tag){return new Node(tag,doc);},addEventListener(name,fn){(events[name]||=[]).push(fn);},fire(name,detail){for(const fn of events[name]||[])fn({detail});}};
+  const events={},doc={documentElement:{lang:'en'},hidden:false,createElement(tag){return new Node(tag,doc);},addEventListener(name,fn){(events[name]||=[]).push(fn);},dispatchEvent(event){for(const fn of events[event.type]||[])fn(event);},fire(name,detail){for(const fn of events[name]||[])fn({detail});}};
   doc.body=new Node('body',doc);doc.activeElement=doc.body;
   doc.getElementById=id=>{function find(node){return node.id===id?node:node.children.map(find).find(Boolean);}return find(doc.body)||null;};
   const sidebar=doc.createElement('aside');sidebar.id='sidebar';doc.body.append(sidebar);
@@ -40,7 +40,7 @@ function fixture(initial={configured:false,connected:false}){
   const target=doc.createElement('div');target.id='ob-sidebar-account';footer.append(target);
   for(const id of ['btn-new-bot','btn-human-team']){const node=doc.createElement('button');node.id=id;footer.append(node);}
   const calls=[],opens=[],root={document:doc,innerWidth:1000,innerHeight:800,addEventListener(){},setInterval(){},OpenBotPlatformAccount:{open:options=>opens.push(options)}};
-  vm.runInNewContext(moduleSource,{window:root,Intl});
+  vm.runInNewContext(moduleSource,{window:root,Intl,Event});
   const bridge={platformAccountAction(request){calls.push(request);return typeof initial==='function'?initial():Promise.resolve({ok:true,status:initial});}};
   root.OpenBotAccountSidebar.mount({target,bridge});
   const trigger=doc.getElementById('ob-sidebar-account-trigger'),avatar=trigger.children[0];

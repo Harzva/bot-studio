@@ -599,6 +599,11 @@ body[data-theme="dark"] .ouw-receipt-strip,body.dark .ouw-receipt-strip {
 .ouw-message.is-user { align-self:flex-end; border-color:transparent; color:#fff; background:var(--accent,#0b66d6); }
 .ouw-message-meta { display:flex; gap:8px; margin-bottom:5px; color:var(--text-3,#858991); font-size:10px; }
 .ouw-message.is-user .ouw-message-meta { color:rgba(255,255,255,.8); }
+[data-ouw-message-author] .ouw-message-meta { align-items:center; flex-wrap:wrap; }
+.ouw-message-avatar { display:grid; place-items:center; flex:0 0 20px; width:20px; height:20px; overflow:hidden; border-radius:50%; color:var(--text-2,#51515a); background:var(--bg-hover,#e9e9ed); font-size:11px; font-weight:600; }
+.ouw-message-avatar > :is(img,svg) { display:block; width:100%; height:100%; object-fit:cover; }
+.ouw-project-session-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.ouw-project-session-actions .ouw-inline-action { min-height:24px; }
 .ouw-message-text { margin:0; color:inherit; font:inherit; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ouw-source-note { color:var(--text-2,#6c7078); font-size:12px; }
 .ouw-relation-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; width:100%; padding:7px 8px; border-bottom:1px solid var(--border-soft,var(--border,#ededee)); }

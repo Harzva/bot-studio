@@ -590,6 +590,35 @@ test('service fixture: delegated result resolves original B output in A and B re
   assert.equal(f.calls.length, 3);
 });
 
+test('project delegation returns to the exact linked fixed-executor session', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  f.service.bindThreadExecution = ({ executionChoice }) => ({ label: 'Fixture executor', choice: executionChoice });
+  f.service.resolveThreadExecution = ({ thread }) => ({ id: 'thread_exec_' + thread.id });
+  const project = f.command('createProject', 'exact-project-return-p', { name: 'Project' }).entity;
+  const task = f.command('createTask', 'exact-project-return-t', { ownerBotRef: f.bot(), goal: 'Parent', primaryProjectId: project.id }).entity;
+  const create = (id, taskId) => f.command('createThread', id, { title: 'Same title', primaryProjectId: project.id, taskId }).entity;
+  const source = create('exact-project-return-source', task.id), unrelated = create('exact-project-return-unrelated');
+  const sender = { kind: 'human', accountId: 'current-account', name: 'Owner' };
+  const started = f.service.command({ ...scope, action: 'sendThread', operationId: 'exact-project-return-msg', threadId: source.id,
+    text: 'EXACT_CONTEXT_ONLY' }, { desktopSender: { account: { id: sender.accountId, displayName: sender.name } } });
+  completed(await f.settle(started.runId));
+  const inputMessage = (await f.detail(source)).messages.find(message => message.runId === started.runId && message.role === 'user');
+  assert.deepEqual(inputMessage.author, sender);
+  assert.throws(() => f.command('sendThread', 'exact-project-spoof', { threadId: source.id, text: 'forged', author: sender }), code('UW_INVALID_INPUT'));
+  const request = { taskId: task.id, assigneeBotRef: f.bot('b2'), goal: 'Review selected message',
+    contextRefs: [{ type: 'Thread', id: source.id, messageIds: [inputMessage.id] }] };
+  assert.throws(() => f.command('delegateTask', 'exact-project-return-wrong', { ...request, returnThreadId: unrelated.id }), code('UW_INVALID_RETURN_THREAD'));
+  const delegated = f.command('delegateTask', 'exact-project-return-ok', { ...request, returnThreadId: source.id });
+  assert.equal(delegated.returnThreadId, source.id);
+  const child = await f.execute(delegated.thread, 'exact-project-return-child');
+  completed(child);
+  assert.equal(child.returnThreadId, source.id);
+  assert.equal((await f.detail(source)).messages.find(message => message.id === child.returnMessageId)?.resultAvailable, true);
+  assert.equal((await f.detail(unrelated)).messages.length, 0);
+  assert.match(JSON.stringify(f.calls[1].messages), /EXACT_CONTEXT_ONLY/);
+  assert.doesNotMatch(JSON.stringify(f.calls[1].messages), new RegExp('FIXTURE_RESULT_' + source.id));
+});
+
 test('service fixture: continueThread changes executor identity while retaining task owner and only selected handoff', { timeout: 15000 }, async t => {
   const f = await fixture(t, { transport: 'acp' }), task = f.command('createTask', 'continue-task', { ownerBotRef: f.bot(), goal: 'Stable ownership' }).entity;
   const original = f.thread('original-thread', 'b1', { taskId: task.id });
@@ -1398,7 +1427,8 @@ test('M14 start_task 工具：自建任务会话并署名发出 brief', { timeou
   assert.equal(sub.participatingBotRef.id, f.bot('b1').id, '子任务归属发起 BOT');
   assert.equal(sub.primaryProjectId, project.id, '子任务归属同一工程');
   const subDetail = await f.detail(sub);
-  assert.ok(subDetail.messages.some(message => String(message.text || '').includes('请核对子任务结果')), 'brief 必须署名落转录');
+  const brief = subDetail.messages.find(message => String(message.text || '').includes('请核对子任务结果'));
+  assert.deepEqual(brief?.author, { kind: 'bot', botRef: f.bot('b1') }, 'brief 署名为发起 Bot');
   // 非工程会话不可用 start_task。
   const legacy = f.thread('m14b-legacy');
   const legacyRun = f.command('sendThread', 'm14b-legacy-run', { threadId: legacy.id, text: 'STARTTASK' });

@@ -7345,7 +7345,16 @@ function registerIpc() {
     return (await unifiedWorkspaceServicePromise).command({ ...input, action: 'cancelRun' });
   });
   handle('unified-workspace:warm-thread', (_event, input) => warmUnifiedWorkspaceThread(input));
-  handle('unified-workspace:command', (_event, input) => unifiedReply(input, service => service.command(input)));
+  handle('unified-workspace:command', (_event, input) => unifiedReply(input, async service => {
+    if (input.action !== 'sendThread') return service.command(input);
+    const thread = service.thread(input.spaceId, input.threadId);
+    let status;
+    if (thread.primaryProjectId || thread.primaryTaskId) {
+      try { status = await platformAccount().snapshot(); } catch (_) { /* Local sender can still continue. */ }
+    }
+    assertExecutionOpen();
+    return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
+  }));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {

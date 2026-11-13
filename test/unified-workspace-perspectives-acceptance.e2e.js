@@ -15,8 +15,8 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { UnifiedWorkspaceService, stableId } = require('../src/unified-workspace-service');
 const { openUnifiedThreadStore } = require('../src/unified-thread-store');
-const { waitForProfileArchive } = require('../src/unified-workspace-profile');
-const { gracefulClose } = require('./org-chart-fixtures');
+const { prepareUnifiedProfile, waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const canonicalApp = path.resolve('/Users/mac/Applications/OpenBot.app');
@@ -33,9 +33,12 @@ fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
 fs.chmodSync(evidence, 0o700);
 
 const profile = path.join(evidence, 'owned-profile');
+const recovery = profile + '.unified-recovery';
 const codexHome = path.join(evidence, 'owned-codex-home');
 const fixtureRoot = path.join(evidence, 'owned-project-root');
-for (const dir of [profile, codexHome, fixtureRoot]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+const ownedHome = path.join(evidence, 'owned-home');
+const tempDir = path.join(evidence, 'tmp');
+for (const dir of [profile, codexHome, fixtureRoot, ownedHome, tempDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 fs.chmodSync(codexHome, 0o700);
 fs.chmodSync(fixtureRoot, 0o700);
 const reportPath = path.join(evidence, 'perspectives-acceptance.json');
@@ -236,16 +239,20 @@ for (const key of Object.keys(env)) {
 }
 Object.assign(env, {
   OPENBOT_USERDATA: profile,
+  OPENBOT_ACCOUNT_URL: '',
+  HOME: ownedHome, USERPROFILE: ownedHome, TMPDIR: tempDir, PATH: '/usr/bin:/bin',
+  OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]',
   OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codexHome]),
   OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{ runtime: 'codex', path: codexHome, label: 'Codex · owned' }])
 });
 
 let app, page, processExit;
 async function launchOwnedApp() {
-  app = await _electron.launch({ executablePath: appExecutable || require('electron'), args: appExecutable ? [] : [root],
+  app = await _electron.launch({ executablePath: appExecutable || require('electron'), args: [
+    ...(appExecutable ? [] : [root]), '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'],
     cwd: root, env, timeout: 45000 });
   processExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
-  page = await app.firstWindow();
+  page = await until(() => app.windows().find(candidate => candidate.url().endsWith('/renderer/index.html')), 'isolated main Electron renderer', 30000);
   page.setDefaultTimeout(15000);
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
   page.on('pageerror', error => report.pageErrors.push(error.message));
@@ -273,7 +280,7 @@ async function closeApp() {
   report.exits.push(exit);
   if (!exit || exit.code !== 0 || exit.signal !== null) throw new Error('Electron did not exit normally: ' + JSON.stringify(exit));
   app = null;
-  report.archives.push(await waitForProfileArchive({ home: profile, timeoutMs: 60000 }));
+  report.archives.push(await waitForProfileArchive({ home: profile, archiveRoot: recovery, timeoutMs: 60000 }));
 }
 
 async function currentView() {
@@ -329,6 +336,7 @@ async function taskRows() {
 }
 
 try {
+  await prepareUnifiedProfile({ home: profile, archiveRoot: recovery, upgradeOwnerStores: true, isBoundaryHeld: () => !app });
   await launchOwnedApp();
   assert.equal(await page.evaluate(() => document.body.dataset.workspacePerspectiveExperiment), 'true');
   await goTo('projects');
@@ -414,17 +422,20 @@ try {
   const before = { botMessages: messageStateBefore.botMessages.length,
     threads: messageStateBefore.threads.length, tasks: messageStateBefore.tasks.length,
     deliveries: detailBefore.messages.filter(message => message.kind === 'bot-message').length };
-  const sendButton = page.getByRole('button', { name: /发消息给参与 BOT/ });
-  await sendButton.click();
-  const form = page.locator('[data-ouw-bot-message-form="true"]');
-  await form.waitFor({ state: 'visible' });
-  await form.locator('select').selectOption({ label: bots[0].name });
-  await form.locator('input.ouw-field-input').fill('请核对执行中的结果');
-  await form.getByRole('button', { name: /发送（对方运行结束后自动唤醒回复）/ }).click();
-  for (let index = 0; index < 80; index += 1) {
-    if ((await workspaceState()).botMessages.length === before.botMessages + 1) break;
-    await page.waitForTimeout(100);
-  }
+  const activeThread = page.locator('[data-ouw-page-ref="Thread:' + fixture.firstThreadId + '"]');
+  await activeThread.locator('[data-ouw-project-continue]').press('Enter');
+  assert.equal(await page.locator('.ouw-composer-input').evaluate(node => node === document.activeElement), true);
+  assert.equal(await activeThread.getByRole('button', { name: /发消息给参与 BOT/ }).count(), 0);
+  assert.equal((await workspaceState()).botMessages.length, before.botMessages,
+    'the human project composer must not impersonate a Bot or deliver on focus');
+  // The scoped Bot relay still exists at the host, separate from human UI.
+  const relay = await page.evaluate(input => window.grokbot.unifiedWorkspaceCommand(input), {
+    spaceId: 'personal', scopeRevision: messageStateBefore.scopeRevision, operationId: 'fixture-perspective-relay',
+    action: 'sendBotMessage', threadId: fixture.firstThreadId, text: '请核对执行中的结果', expectsReply: true,
+    fromBotRef: { type: 'BotInstanceRef', id: messageStateBefore.bots.find(bot => bot.botId === bots[0].id).id },
+    toBotRef: detailBefore.entity.participatingBotRef
+  });
+  assert.equal(relay.ok, true, JSON.stringify(relay));
   const afterSend = await workspaceState();
   assert.equal(afterSend.botMessages.length, before.botMessages + 1, 'one explicit send must create exactly one BotMessage');
   const detailAfter = await workspaceDetail({ type: 'Thread', id: fixture.firstThreadId });
@@ -434,7 +445,7 @@ try {
   assert.equal(afterSend.tasks.length, before.tasks, 'sending a message must not create a WorkTask');
   assert.equal(afterSend.botWaits.filter(wait => wait.threadId === fixture.firstThreadId).length, 1,
     'expectsReply must register exactly one continuation wait');
-  pass('EX16 one explicit cross-BOT delivery', { before, after: { botMessages: afterSend.botMessages.length,
+  pass('EX16 human project composer stays separate from one explicit cross-BOT host delivery', { before, after: { botMessages: afterSend.botMessages.length,
     threads: afterSend.threads.length, tasks: afterSend.tasks.length, waits: afterSend.botWaits.length } });
 
   for (let index = 0; index < 6; index += 1) {
