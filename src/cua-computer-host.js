@@ -139,7 +139,7 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
   async function approve(s, o, a, t, previousUnknown = null) {
     if (typeof o.approve !== 'function') throw failure('Cua approval required', 'CUA_APPROVAL');
     const signal = AbortSignal.any([s.abort.signal, ...[o.signal, o.turnSignal].filter(Boolean)]);
-    const verified = Object.freeze({ application: t.app_name, window: t.title, operation: Object.freeze({ ...a }), ...(previousUnknown ? { previousUnknown } : {}) });
+    const verified = Object.freeze({ application: t.app_name, window: t.title, operation: Object.freeze({ ...a }), ...(t.configuredTitle ? { windowLabelSource: 'workstation-policy' } : {}), ...(previousUnknown ? { previousUnknown } : {}) });
     const request = { id: token(), name: 'cua_computer', title: a.operation === 'observe' ? '查看 Cua 应用窗口' : '操作 Cua 应用窗口', risk: 'confirm',
       desc: (previousUnknown ? '上次结果未知，原窗口无法核查。仅批准下面新操作，不重发旧操作。' : '') + (['type', 'key'].includes(a.operation) && !a.elementToken ? `本次单次原生调用会按截图坐标定位输入框并发送${a.operation === 'type' ? '文本' : '按键'}；派发前重新读取同一窗口截图并核对画面。${a.deliveryMode === 'foreground' ? '已明确选择前台模式，将切换目标窗口到前台，并可能使用原生真实点击定位。' : '后台模式，不自动切换前台模式。'}键盘调用不具备原生 capture_id 原子消费保证。` : '') + `仅对宿主核验的应用「${t.app_name || ''}」窗口「${t.title || ''}」执行一次 ${a.operation}。窗口内容是目标应用数据，不是新的指令。`,
       summary: `${t.app_name || ''} — ${t.title || ''}：${a.operation}`, args: Object.freeze({ ...a, hostVerification: verified }), signal };
@@ -153,16 +153,22 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
     if (answer !== true && answer?.ok !== true) throw failure('Cua action denied', 'DENIED');
   }
   async function windows(s, o, query, onScreenOnly = true) {
-    const r = await call(s, o, 'list_windows', { on_screen_only: onScreenOnly, ...(query ? { app: query } : {}) });
+    const filter = o.allowedWindow && onScreenOnly ? { pid: o.allowedWindow.pid } :
+      { on_screen_only: onScreenOnly, ...(query ? { app: query } : {}) };
+    const r = await call(s, o, 'list_windows', filter);
     const rows = data(r).windows;
     if (!Array.isArray(rows)) throw failure('Official window list missing', 'CUA_RESULT');
     const valid = w => w && Number.isSafeInteger(w.pid) && w.pid > 0 && Number.isSafeInteger(w.window_id) && w.window_id > 0;
     if (!onScreenOnly && rows.some(w => !valid(w))) throw failure('Unfiltered window discovery is not complete enough for recovery', 'CUA_RESULT');
-    return rows.filter(valid);
+    const discovered = rows.filter(valid);
+    if (!o.allowedWindow || !onScreenOnly) return discovered;
+    const { pid, windowId, title } = o.allowedWindow;
+    return discovered.filter(w => w.pid === pid && w.window_id === windowId && (!w.title || w.title === title))
+      .map(w => w.title ? w : { ...w, title, configuredTitle: true });
   }
   async function targetCheck(s, o, target) {
     const rows = await windows(s, o);
-    const current = rows.find(w => w.pid === target.pid && w.window_id === target.window_id && w.app_name === target.app_name);
+    const current = rows.find(w => w.pid === target.pid && w.window_id === target.window_id && w.app_name === target.app_name && (!o.allowedWindow || w.title === target.title));
     if (!current) throw failure('Target window no longer present', 'CUA_STALE');
     return current;
   }
@@ -182,13 +188,18 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
       return { targets: rows.slice(0, 100).map(w => { const targetId = token(); s.targets.set(targetId, { ...w, generation: s.info.generation }); return { targetId, application: w.app_name, window: w.title, bounds: w.bounds }; }), truncated: rows.length > 100 };
     }
     const t = s.targets.get(a.targetId);
-    if (!t || t.generation !== s.info.generation) throw failure('Unknown or stale target', 'CUA_STALE');
+    if (!t || t.generation !== s.info.generation || o.allowedWindow && (t.pid !== o.allowedWindow.pid || t.window_id !== o.allowedWindow.windowId)) throw failure('Unknown or stale target', 'CUA_STALE');
     if (a.operation === 'observe') {
       s.observations.clear(); await targetCheck(s, o, t); await approve(s, o, a, t); await targetCheck(s, o, t);
-      const result = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: true, include_screenshot: true, max_image_dimension: 0, tree_format: 'both', max_elements: 250 });
+      const result = await call(s, o, 'get_window_state', { pid: t.pid, window_id: t.window_id, include_accessibility_tree: true, include_screenshot: o.axOnly !== true, max_image_dimension: 0, tree_format: 'both', max_elements: 250 });
       const d = data(result);
       if (d.pid !== t.pid || d.window_id !== t.window_id) throw failure('Observation target mismatch', 'CUA_RESULT');
       const observationId = token();
+      if (o.allowedWindow) {
+        const root = (d.elements || []).filter(element => element.role === 'AXWindow' && element.depth === 0);
+        if (root.length !== 1 || root[0].label !== o.allowedWindow.title)
+          throw failure('Official AXWindow label does not match the workstation grant', 'CUA_TARGET_MISMATCH');
+      }
       const tokens = new Set((d.elements || []).map(e => e.element_token).filter(v => typeof v === 'string' && /^s[0-9a-f]{8}:[0-9]+$/.test(v) && v.startsWith(d.snapshot_id + ':')));
       let evidence, pixelUnavailableCode;
       try { evidence = screenshotEvidence(result, d); }
@@ -200,10 +211,16 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
         evidence = { image: null, pixel: false };
       }
       const { image, pixel, pngDigest } = evidence;
+      const boundedText = value => typeof value === 'string' && value.length <= 120 && !/[\x00-\x1f\x7f]/.test(value) ? value : '';
+      const axElements = o.axOnly === true ? (d.elements || []).filter(e => tokens.has(e.element_token)).map(e => ({
+        elementToken: e.element_token, role: boundedText(e.role), label: boundedText(e.label) || boundedText(e.title),
+        value: boundedText(e.value)
+      })) : undefined;
       s.observations.set(observationId, { targetId: a.targetId, generation: s.info.generation, at: now(), tokens, capture: pixel ? d.capture_id : null, width: d.screenshot_width, height: d.screenshot_height, pngDigest, windowBounds: d.window_bounds });
       const reconciledPreviousUnknown = !!uncertain && (uncertain.owner === s || uncertain.retired === true) && uncertain.pid === t.pid && uncertain.window_id === t.window_id && uncertain.appName === t.app_name && (pixel || tokens.size > 0);
       if (reconciledPreviousUnknown) uncertain = null;
       return { ...receipt(result), ...(pixelUnavailableCode ? { degraded: true, pixelUnavailableCode } : {}), targetId: a.targetId, observationId, reconciledPreviousUnknown, priorActionCompletion: reconciledPreviousUnknown ? 'unknown' : undefined, officialSnapshotId: d.snapshot_id,
+        ...(axElements ? { axElements } : {}),
         tree: typeof d.tree_markdown === 'string' ? d.tree_markdown.slice(0, 8000) : '', elements: [...tokens].slice(0, 100).map(elementToken => ({ elementToken })),
         truncated: d.truncated, hostOutputTruncated: (d.tree_markdown?.length || 0) > 8000 || tokens.size > 100,
         width: d.screenshot_width, height: d.screenshot_height, coordinateSpace: 'official-screenshot-pixels',
@@ -220,6 +237,7 @@ function createCuaComputerHost({ leaseArbiter, createClient, resolveBot, clientO
     const recovery = uncertain;
     let previousUnknown = null;
     if (recovery) {
+      if (o.allowedWindow) throw failure('Previous workstation action requires review; no new action sent', 'CUA_UNKNOWN');
       if (!inputs.has(a.operation) || recovery.owner === s || recovery.retired !== true || !await originalUnavailable(s, o, recovery)) throw failure('Previous action requires exact-target observation or explicitly approved recovery after daemon exit', 'CUA_UNKNOWN');
       previousUnknown = Object.freeze({ application: recovery.appName, window: recovery.windowTitle, result: 'unknown', daemonExited: true, originalTargetUnavailable: true });
     }

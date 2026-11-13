@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { performance } = require('perf_hooks');
 const { validateApiExecution, apiExecutionMode, BROWSER_TOOLS, DESKTOP_TOOLS } = require('./delegation');
+const CUA_DRIVER_ID = 'official-cua';
 const { validBotId } = require('./persistence');
 const { sanitizeRuntimeInfo } = require('./runtime-info');
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
@@ -25,9 +26,16 @@ const relayClient = client => { try { return new URL(client.url).hostname === 'o
 // A proxy pins the node's plan. It never borrows the desktop's API key or
 // descriptor, and a changed connection cannot silently become another host.
 function validateRemoteExecution(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
+  if (!value || typeof value !== 'object' || Array.isArray(value) || ![1, 2].includes(value.version) ||
       !identity(value.hostId) || !validBotId(value.botId) || !identity(value.screenDriverId) ||
       !/^[a-f0-9]{64}$/.test(value.connectionKey || '')) fail('远程任务缺少固定的节点归属', 'INVALID_REMOTE_TASK');
+  if (value.version === 2) {
+    if (value.screenDriverId !== CUA_DRIVER_ID || value.apiExecution !== undefined ||
+        !/^[a-f0-9]{64}$/.test(value.cuaPolicyDigest || '') || Object.keys(value).length !== 6)
+      fail('节点 CUA 授权计划无效', 'INVALID_REMOTE_TASK');
+    return { version: 2, hostId: value.hostId, botId: value.botId, screenDriverId: CUA_DRIVER_ID,
+      connectionKey: value.connectionKey, cuaPolicyDigest: value.cuaPolicyDigest };
+  }
   const plan = validateApiExecution(value.apiExecution);
   if (![2, 3].includes(plan.version) || plan.botId !== value.botId || plan.screenDriverId !== value.screenDriverId) fail('节点的屏幕执行计划无效', 'INVALID_REMOTE_TASK');
   return { version: 1, hostId: value.hostId, botId: value.botId, screenDriverId: value.screenDriverId,
@@ -41,12 +49,12 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 class RemoteExecution {
-  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500,
+  constructor({ getClient, getBotHost = () => '', getExplicitBotHost = getBotHost, getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500,
     prepareAttachments = async () => [], importArtifacts = async () => {}, validateHost = () => {} }) {
     this.prepareAttachments = prepareAttachments;
     this.importArtifacts = importArtifacts;
     this.validateHost = validateHost;
-    this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
+    this.getClient = getClient; this.getBotHost = getBotHost; this.getExplicitBotHost = getExplicitBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
     this.connectionHealth = { state: 'unknown', checkedAt: null };
@@ -113,7 +121,7 @@ class RemoteExecution {
   async _openSession(epoch, client, key) {
     const description = unwrap(await client.executionDescribe());
     if (epoch !== this.epoch || connectionKey(this.getClient()) !== key) fail('连接设置已变化，请重新连接');
-    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用屏幕执行，请用 --with-browser 或 --with-desktop 启动');
+    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用屏幕执行，请核对节点执行模式');
     if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
     // A pool validates the saved identity and claims this host before opening
     // a control session; an unreviewed replacement cannot acquire its lease.
@@ -180,10 +188,23 @@ class RemoteExecution {
     const pinned=this.getBotHost(botId);
     if(pinned && pinned!==c.description.host.id) fail('这个 Bot 属于另一节点，请连接它原来的节点', 'REMOTE_TARGET_MISMATCH');
   }
-  plan(botId, { mode = 'browser' } = {}) {
+  assertCuaHost(botId, descriptor) {
+    if (this.getExplicitBotHost(botId) !== descriptor.hostId)
+      fail('接收 Bot 的原工作站绑定已变化，CUA 任务不会切换目标', 'REMOTE_TARGET_MISMATCH');
+  }
+  plan(botId, { mode = 'browser', hostId } = {}) {
     const c = this._live(); this.assertBotHost(botId,c);
-    if (!['browser', 'desktop'].includes(mode)) fail('远程任务模式无效', 'INVALID_REMOTE_TASK');
     const bot = c.description.bots.find(b => b.id === botId);
+    if (mode === 'cua') {
+      if (!hostId || this.getExplicitBotHost(botId) !== hostId || c.description.host.id !== hostId)
+        fail('CUA 需要明确选择与接收 Bot 绑定的 Mac 工作站', 'REMOTE_TARGET_MISMATCH');
+      if (c.description.cuaDispatchVersion !== 1 || !bot?.cuaPolicyDigest ||
+          !this._driver(c, CUA_DRIVER_ID).capabilities?.includes('cua-ax-observe-after-click'))
+        fail('目标工作站没有开放官方 CUA 派单', 'NODE_CUA_UNAVAILABLE');
+      return validateRemoteExecution({ version: 2, hostId, botId, screenDriverId: CUA_DRIVER_ID,
+        connectionKey: c.key, cuaPolicyDigest: bot.cuaPolicyDigest });
+    }
+    if (!['browser', 'desktop'].includes(mode)) fail('远程任务模式无效', 'INVALID_REMOTE_TASK');
     const plans = Array.isArray(bot?.plans) ? bot.plans : bot?.plan ? [bot.plan] : [];
     const plan = plans.find(value => { try { return apiExecutionMode(value.apiExecution) === mode; } catch (_) { return false; } });
     if (!plan) fail(mode === 'desktop' ? '这个节点或 Bot 的完整桌面尚未就绪、授权或验收，请检查节点配置' : bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', mode === 'desktop' ? 'NODE_DESKTOP_UNAVAILABLE' : 'REMOTE_BOT_UNAVAILABLE');
@@ -254,7 +275,12 @@ class RemoteExecution {
     if (this.proxies.has(remoteId)) {
       const proxy = this.proxies.get(remoteId), descriptor = proxy.remoteExecution;
       if (raw.sessionId !== c.sessionId || raw.hostId !== descriptor?.hostId || raw.screenDriverId !== descriptor.screenDriverId || raw.botId !== proxy.botId) return null;
+      if (descriptor.version === 2 && (this.getExplicitBotHost(proxy.botId) !== descriptor.hostId ||
+          raw.kind !== 'cua' || raw.name !== 'cua_computer' || raw.runId !== remoteId ||
+          raw.taskId !== remoteId || raw.sourceTaskId !== remoteId ||
+          !['observe', 'click'].includes(raw.args?.operation))) return null;
       const mapped = this._map(raw);
+      if (descriptor.version === 2) { mapped.conversationId = proxy.conversationId; mapped.originBotId = proxy.delegatorBotId; }
       delete mapped.nodeExternalApproval;
       return mapped;
     }
@@ -388,6 +414,11 @@ class RemoteExecution {
       return { ok: false, code: 'REMOTE_APPROVAL_SCOPE_CHANGED', message: '外部任务的节点授权归属已变化，请重新核查' };
     }
     this.assertBotHost(approval.botId,c);
+    if (approval.kind === 'cua' && !this._mapApproval({ ...approval, taskId: approval.remoteTaskId,
+        sourceTaskId: approval.remoteTaskId, runId: approval.remoteRunId }, c)) {
+      this.approvals.delete(id);
+      return { ok: false, code: 'REMOTE_APPROVAL_SCOPE_CHANGED', message: '工作站 CUA 授权已失效' };
+    }
     const result = await c.client.executionApprove(c.sessionId, id, allow);
     // An uncertain approval is never sent again automatically.
     this.approvals.delete(id); return result;
@@ -500,15 +531,23 @@ class RemoteExecution {
     const descriptor = validateRemoteExecution(task.remoteExecution);
     if (task.remoteSubmission) fail('这份远程派单已经提交过，未重复执行', 'REMOTE_ALREADY_SUBMITTED');
     const c = this._live(descriptor);
-    const mode = apiExecutionMode(descriptor.apiExecution);
+    const cua = descriptor.version === 2;
+    const mode = cua ? 'cua' : apiExecutionMode(descriptor.apiExecution);
     const driver = this._driver(c, descriptor.screenDriverId);
-    this.assertBotHost(task.botId,c);
+    const assertHost = connection => {
+      this.assertBotHost(task.botId, connection);
+      if (cua) this.assertCuaHost(task.botId, descriptor);
+    };
+    assertHost(c);
     if (task.desktopArtifact !== undefined && (mode !== 'desktop' || task.dispatchSource !== 'user' || !driver.capabilities?.includes('workspace-file-verification'))) {
       fail('当前节点或派单来源不支持文件完成核验', 'NODE_DESKTOP_UPGRADE_REQUIRED');
     }
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
-    const attachments = await this.prepareAttachments(task, { signal });
-    this._current(c); this._live(descriptor); this.assertBotHost(task.botId, c);
+    const action = cua ? require('./node-cua-task').normalizeCuaAction(task.cuaAction) : null;
+    if (cua && (task.attach?.length || task.desktopArtifact || driver.kind !== 'macos-cua'))
+      fail('CUA 不接受附件或其他桌面后端', 'NODE_CUA_UNAVAILABLE');
+    const attachments = cua ? [] : await this.prepareAttachments(task, { signal });
+    this._current(c); this._live(descriptor); assertHost(c);
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
     if (attachments.length && !driver.capabilities?.includes('browser-files')) {
       fail('当前节点版本不支持浏览器任务附件，请升级节点后重新派单', 'NODE_BROWSER_UPGRADE_REQUIRED');
@@ -516,17 +555,32 @@ class RemoteExecution {
     task.remoteSubmission = 'sending'; save();
     // Exactly one POST. Even on a timeout the durable request ID can be checked
     // on the node; the desktop never invents a replacement task automatically.
-    const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
-      title: task.title, instruction: task.instruction, mode, ...(mode === 'desktop' ? { screenDriverId: descriptor.screenDriverId } : {}), apiExecution: descriptor.apiExecution,
+    let submitted;
+    try { submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
+      title: task.title, instruction: task.instruction, mode,
+      ...(cua ? { hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId, cuaPolicyDigest: descriptor.cuaPolicyDigest, cuaAction: action }
+        : { ...(mode === 'desktop' ? { screenDriverId: descriptor.screenDriverId } : {}), apiExecution: descriptor.apiExecution }),
       ...(task.desktopArtifact ? { desktopArtifact: task.desktopArtifact } : {}),
-      ...(attachments.length ? { attachments } : {}) });
+      ...(attachments.length ? { attachments } : {}) }); }
+    catch (error) {
+      if (cua) {
+        task.remoteSubmission = 'unknown'; task.remoteCancelPending = true;
+        error.completionStatus = 'unknown'; save();
+      }
+      throw error;
+    }
     if (!submitted.ok) {
       task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
       if (!submitted.status) this._lost(new Error('节点接单结果不确定，请重新连接核查'), c);
-      save(); fail(submitted.message + '；请核查节点任务，未自动重派', submitted.code || 'REMOTE_SUBMISSION_UNKNOWN');
+      save();
+      const error = Object.assign(new Error(submitted.message + '；请核查节点任务，未自动重派'), { code: submitted.code || 'REMOTE_SUBMISSION_UNKNOWN' });
+      if (cua && (!submitted.status || submitted.status >= 500)) error.completionStatus = 'unknown';
+      throw error;
     }
-    if (!identity(submitted.task?.id) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId || (submitted.task.screenDriverId !== undefined || mode === 'desktop') && submitted.task.screenDriverId !== descriptor.screenDriverId) {
-      this._lost(new Error('节点返回的任务归属不一致'), c); fail('节点返回的任务归属不一致', 'REMOTE_TARGET_MISMATCH');
+    if (!identity(submitted.task?.id) || (cua && (submitted.task.id !== task.id || submitted.task.requestId !== task.id)) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId || (submitted.task.screenDriverId !== undefined || mode !== 'browser') && submitted.task.screenDriverId !== descriptor.screenDriverId) {
+      this._lost(new Error('节点返回的任务归属不一致'), c);
+      throw Object.assign(new Error('节点返回的任务归属不一致'), { code: 'REMOTE_TARGET_MISMATCH',
+        ...(cua ? { completionStatus: 'unknown' } : {}) });
     }
     task.remoteSubmission = 'accepted'; task.remoteTaskId = submitted.task.id;
     try { save(); }
@@ -534,6 +588,7 @@ class RemoteExecution {
       task.remoteCancelPending = true;
       try { const result = await c.client.executionCancel(task.remoteTaskId, c.sessionId); if (!result.ok) this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
       catch (_) { this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
+      if (cua) error.completionStatus = 'unknown';
       throw error;
     }
     this.proxies.set(task.remoteTaskId, task);
@@ -556,29 +611,32 @@ class RemoteExecution {
     try {
       // Submission may have completed after the Bot moved or the session changed.
       // Retain the accepted ID for cancellation/reconciliation, never reroute it.
-      this._current(c); this._live(descriptor); this.assertBotHost(task.botId, c);
+      this._current(c); this._live(descriptor); assertHost(c);
       const deadline = Date.now() + task.timeoutMs;
       for (;;) {
         if (signal?.aborted) { canceled(); fail('任务已停止；节点断线时请核查远端任务', 'ABORTED'); }
-        this.assertBotHost(task.botId, c);
+        assertHost(c);
         if (Date.now() >= deadline) { canceled(); fail('远程任务等待超时，请核查节点记录', 'REMOTE_TASK_TIMEOUT'); }
         if (!this.connection) { await pause(this.pollMs, signal); continue; }
         const live = this._live(descriptor);
-        this.assertBotHost(task.botId, live);
+        assertHost(live);
         const got = await live.client.executionTask(task.remoteTaskId);
         if (signal?.aborted) fail('任务已停止；节点断线时请核查远端任务', 'ABORTED');
-        this.assertBotHost(task.botId, live);
+        assertHost(live);
         if (this.connection !== live) continue;
         this._current(live);
         if (!got.ok) { this._lost(new Error(got.message), live); continue; }
         const remote = got.task;
-        if (!remote || remote.id !== task.remoteTaskId || remote.hostId !== descriptor.hostId || remote.botId !== task.botId || (remote.screenDriverId !== undefined || mode === 'desktop') && remote.screenDriverId !== descriptor.screenDriverId) {
+        if (!remote || remote.id !== task.remoteTaskId || remote.hostId !== descriptor.hostId || remote.botId !== task.botId || (remote.screenDriverId !== undefined || mode !== 'browser') && remote.screenDriverId !== descriptor.screenDriverId) {
           await canceled();
           fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
         }
+        if (cua && (remote.requestId !== task.id || remote.artifacts?.length)) {
+          fail('CUA 回执归属不一致或包含不支持的附件', 'REMOTE_TARGET_MISMATCH');
+        }
         if (Array.isArray(remote.artifacts) && remote.artifacts.length) {
           const guard = () => {
-            this._current(live); this._live(descriptor); this.assertBotHost(task.botId, live);
+            this._current(live); this._live(descriptor); assertHost(live);
             if (signal?.aborted) fail('任务已停止', 'ABORTED');
           };
           guard();
@@ -598,6 +656,15 @@ class RemoteExecution {
           guard(); save();
         }
         if (remote.status === 'done') {
+          if (cua) {
+            try {
+              if (remote.completionStatus !== 'confirmed' || remote.requestId !== task.id) fail('未收到匹配的 CUA 复观察回执', 'CUA_EVIDENCE_INVALID');
+              const evidence = require('./node-cua-task').normalizeCuaEvidence(remote.cuaEvidence, action);
+              task.cuaEvidence = evidence; save();
+              return { text: require('./cua-dispatch-receipt').formatCuaDelivery(descriptor.hostId, remote.id, evidence),
+                completion: { status: 'confirmed' } };
+            } catch (error) { error.completionStatus = 'unknown'; throw error; }
+          }
           if (task.desktopArtifact) {
             const artifact = remote.desktopArtifactResult;
             if (remote.completionStatus !== 'confirmed' || !artifact || artifact.name !== task.desktopArtifact.name ||
@@ -608,11 +675,18 @@ class RemoteExecution {
           }
           return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
         }
-        if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
+        if (['failed', 'canceled', 'interrupted'].includes(remote.status)) {
+          const error = Object.assign(new Error(remote.error || '节点任务已' + remote.status), { code: remote.errorCode || 'REMOTE_TASK_STOPPED' });
+          if (cua && (remote.completionStatus === 'unknown' || remote.status === 'interrupted')) error.completionStatus = 'unknown';
+          throw error;
+        }
         await pause(Math.max(2000, this.pollMs, live.readPollMs || 0), signal);
       }
     } catch (error) {
-      if (['REMOTE_TARGET_MISMATCH', 'ABORTED'].includes(error.code)) await canceled();
+      if (['REMOTE_TARGET_MISMATCH', 'ABORTED', 'REMOTE_TASK_TIMEOUT'].includes(error.code)) {
+        if (cua) error.completionStatus = 'unknown';
+        await canceled();
+      }
       throw error;
     } finally { signal?.removeEventListener('abort', canceled); await cancelAttempt; this.proxies.delete(task.remoteTaskId); }
   }

@@ -94,7 +94,7 @@ async function loadVerifiedSdk() {
  * testHooks is a dependency injection seam for unit tests, never agent arguments.
  */
 function createCuaDriverClient({ runtimeRoot, stateRoot, hostBundleId,
-  startupTimeoutMs = 10000, shutdownTimeoutMs = 5000, testHooks } = {}) {
+  startupTimeoutMs = 10000, shutdownTimeoutMs = 5000, noOverlay = false, testHooks } = {}) {
   if (!path.isAbsolute(runtimeRoot || '') || !path.isAbsolute(stateRoot || '') ||
       !/^[A-Za-z0-9][A-Za-z0-9.-]+$/.test(hostBundleId || '')) throw failure('CUA_CONFIG', 'Absolute runtime/state roots and host bundle ID are required');
   for (const value of [startupTimeoutMs, shutdownTimeoutMs]) {
@@ -134,7 +134,7 @@ function createCuaDriverClient({ runtimeRoot, stateRoot, hostBundleId,
       host = sdk.EmbeddedCuaDriverHost.withOptions({ binaryPath, hostBundleId, socketPath,
         startupTimeoutMs: BigInt(startupTimeoutMs), shutdownTimeoutMs: BigInt(shutdownTimeoutMs),
         permissionMode: sdk.EmbeddedPermissionMode.Standard, approveCapabilityManifest: false,
-        approveSessionPolicy: false, dangerouslyBypassApprovals: false, inheritStderr: false, noOverlay: false,
+        approveSessionPolicy: false, dangerouslyBypassApprovals: false, inheritStderr: false, noOverlay: noOverlay === true,
         environment: [
           ['CUA_DRIVER_RS_TELEMETRY_ENABLED', '0'], ['CUA_DRIVER_RS_UPDATE_CHECK', '0'],
           ['CUA_DRIVER_RS_HOME', instanceDir], ['TMPDIR', instanceDir],

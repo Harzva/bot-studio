@@ -47,6 +47,7 @@ class RemoteExecutionPool {
     const child = new RemoteExecution({ ...this.options,
       getClient: () => { this._node(node.id); return this.getClient(node.id); },
       getBotHost: botId => this.resolvedBotHost(botId) || '__unbound_cloud_host__',
+      getExplicitBotHost: botId => this.getBotHost(botId),
       validateHost: hostId => {
         const saved = this._node(node.id);
         const expectedHostId = saved.hostId || this.lastHosts.get(node.id);

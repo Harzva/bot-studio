@@ -189,8 +189,18 @@ function newTask(input) {
     const descriptor = validateRemoteExecution(i.remoteExecution);
     if (i.executorKind !== 'remote' || i.transport !== 'node' || i.apiExecution !== undefined || task.agentId ||
         descriptor.botId !== task.botId || descriptor.hostId !== i.hostId || descriptor.screenDriverId !== i.screenDriverId ||
-        descriptor.apiExecution.model !== task.model) throw Object.assign(new Error('远程任务执行归属无效'), { code: 'INVALID_REMOTE_TASK' });
+        (descriptor.apiExecution?.model || '') !== task.model) throw Object.assign(new Error('远程任务执行归属无效'), { code: 'INVALID_REMOTE_TASK' });
     task.executorKind = 'remote'; task.remoteExecution = descriptor;
+    if (descriptor.version === 2) {
+      if (task.dispatchSource !== 'bot' || task.attach.length) throw Object.assign(new Error('CUA 派单归属无效'), { code: 'INVALID_REMOTE_TASK' });
+      task.cuaAction = require('./node-cua-task').normalizeCuaAction(i.cuaAction);
+    }
+  }
+  if (i.executorKind === 'cua') {
+    if (i.screenDriverId !== 'official-cua' || task.attach.length || i.dispatchSource !== 'user' || !/^[a-f0-9]{64}$/.test(i.cuaPolicyDigest || ''))
+      throw Object.assign(new Error('节点 CUA 任务无效'), { code: 'INVALID_CUA_TASK' });
+    task.executorKind = 'cua'; task.cuaPolicyDigest = i.cuaPolicyDigest;
+    task.cuaAction = require('./node-cua-task').normalizeCuaAction(i.cuaAction);
   }
   if (i.transport === 'api' || i.executorKind === 'api' || i.apiExecution !== undefined) {
     const descriptor = validateApiExecution(i.apiExecution);
@@ -291,11 +301,20 @@ function publicTask(t) {
     try { const d = validateApiExecution(t.apiExecution); task.executorKind = 'api'; task.harness = d.harness; task.mode = d.version >= 2 ? d.mode : 'text'; } catch (_) {}
   }
   if (t.executorKind === 'remote' && t.transport === 'node') {
-    try { const d = validateRemoteExecution(t.remoteExecution); task.executorKind = 'remote'; task.mode = d.apiExecution.mode; task.harness = d.apiExecution.harness; task.remote = true;
+    try { const d = validateRemoteExecution(t.remoteExecution); task.executorKind = 'remote'; task.mode = d.version === 2 ? 'cua' : d.apiExecution.mode;
+      if (d.version === 1) task.harness = d.apiExecution.harness;
+      task.remote = true;
       if (identityRemoteTask(t.remoteTaskId)) task.remoteTaskId = t.remoteTaskId;
       if (['sending', 'unknown', 'accepted'].includes(t.remoteSubmission)) task.remoteSubmission = t.remoteSubmission;
       if (t.remoteCancelPending === true) task.remoteCancelPending = true;
     } catch (_) {}
+  }
+  if (t.executorKind === 'cua') { task.executorKind = 'cua'; task.mode = 'cua'; }
+  if (task.mode === 'cua') {
+    if (t.status === 'done' && t.completionStatus === 'confirmed') {
+      try { task.cuaEvidence = require('./node-cua-task').normalizeCuaEvidence(t.cuaEvidence, t.cuaAction); } catch (_) {}
+    }
+    if (t.cuaOrigin) { task.conversationId = t.conversationId; task.summaryEligible = false; }
   }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
   if (Object.hasOwn(t, 'executionBudget')) {
@@ -856,12 +875,15 @@ class TaskBoard {
       // A BotService admission can have reached disk even when save reported
       // an error. After restart a queued record is not proof of dispatch or of
       // a clean receipt, so do not automatically execute it.
-      const shouldInterrupt = t.acceptedCommand && t.status === 'queued' ? true : this.preserveUnstartedQueued
+      const cua = t.executorKind === 'cua' || t.remoteExecution?.version === 2;
+      const shouldInterrupt = (t.acceptedCommand || cua) && t.status === 'queued' ? true : this.preserveUnstartedQueued
         ? (t.status === 'running' || (t.status === 'queued' && Boolean(t.startedAt)))
         : (t.status === 'running' || t.status === 'queued');
       if (shouldInterrupt) {
+        const started = t.status === 'running' || !!t.startedAt;
         t.status = 'interrupted';
-        t.error = t.error || '应用退出，任务没跑完（可复制指令重新派）';
+        if (cua && started) t.completionStatus = 'unknown';
+        t.error = t.error || (cua ? 'CUA 派单已中断；请核对工作站，未自动重跑。' : '应用退出，任务没跑完（可复制指令重新派）');
         t.endedAt = t.endedAt || Date.now();
         changed = true;
       }

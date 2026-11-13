@@ -16,6 +16,7 @@ const { primaryIdentity } = require('../src/primary-identity');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { effectiveBotPermissions, revisionOf, nextPermissionRevision } = require('../src/bot-permissions');
 const DESKTOP_DRIVER_ID = 'linux-desktop';
+const CUA_DRIVER_ID = 'official-cua';
 const { ScreenManager } = require('../src/screen');
 const { ScreenRunHolds } = require('../src/screen-run-holds');
 const { screenResourceOptions } = require('../src/screen-resource-config');
@@ -120,10 +121,19 @@ class NodeExecution {
     this.requests = new Map(Object.entries(loaded.value.requests));
     this.ledger = new ActionLedger(this.runtime.home);
     this.history = new ToolHistory(this.runtime.home);
+    this.cua = null;
+    this.cuaUnavailable = '';
+    if (o.cuaConfigPath !== undefined) {
+      try {
+        this.cua = require('../src/node-cua-host').createNodeCuaHost({ configPath: o.cuaConfigPath,
+          resolveBot: id => this.runtime.state.bots.find(bot => bot.id === id),
+          onLifecycle: event => this.history.record(event) });
+      } catch (error) { this.cuaUnavailable = error.code || 'NODE_CUA_CONFIG_INVALID'; }
+    }
     this.browserWindows = o.browserWindows || null;
     this.screens = o.screens || null;
     this.unavailable = '';
-    if (!this.screens) {
+    if (!this.screens && o.browserEnabled !== false) {
       try {
         const { NodeBrowserWindows } = require('../src/node-browser-window');
         this.browserWindows = this.browserWindows || new NodeBrowserWindows({ dir: path.join(this.runtime.home, 'browser-profiles'),
@@ -204,9 +214,12 @@ class NodeExecution {
   ready(target) {
     if (this.closed) fail('节点执行服务已停止', 'EXECUTION_CLOSED', 503);
     if (this.storageWarning) fail('执行记录需要人工恢复：' + this.storageWarning, 'EXECUTION_STORAGE_UNAVAILABLE', 503);
-    if (!this.screenDrivers.size) fail(this.unavailable || this.desktopUnavailable || '节点屏幕不可用', 'EXECUTION_UNAVAILABLE', 503);
+    if (!this.screenDrivers.size && !this.cua) fail(this.unavailable || this.desktopUnavailable || this.cuaUnavailable || '节点屏幕不可用', 'EXECUTION_UNAVAILABLE', 503);
     this.host.requireCapability('agent-tools');
-    if (target) this.host.requireCapability(target.screenDriverId === DESKTOP_DRIVER_ID ? 'desktop-screen' : 'browser-screen', targetOf(target));
+    if (target?.screenDriverId === CUA_DRIVER_ID) {
+      if (!this.cua?.describe().available || target.hostId !== this.host.describe().id)
+        fail('节点 CUA 不可用或目标工作站已变化', 'NODE_CUA_UNAVAILABLE', 409);
+    } else if (target) this.host.requireCapability(target.screenDriverId === DESKTOP_DRIVER_ID ? 'desktop-screen' : 'browser-screen', targetOf(target));
   }
   driverFor(target = {}, { requireAvailable = true } = {}) {
     const id = target.screenDriverId === undefined ? this.screens?.describe().id : target.screenDriverId;
@@ -268,11 +281,16 @@ class NodeExecution {
         try { out.plans.push(this.current(bot, 'desktop').plan); out.available = true; }
         catch (error) { out.desktopCode = error.code || 'DESKTOP_UNAVAILABLE'; }
       }
+      if (available && this.cua) {
+        try { out.cuaPolicyDigest = this.cua.digest(bot.id); out.screenDrivers.push({ ...this.cua.describe(), remote: true }); out.available = true; }
+        catch (error) { out.cuaCode = error.code || 'NODE_CUA_PERMISSION_DENIED'; }
+      }
       return out;
     });
-    return { ok: true, protocol: 1, groupChatVersion: 1, available, warning, ...this.identityDescription(), ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
+    return { ok: true, protocol: 1, groupChatVersion: 1, available, warning,
+      ...(this.cua ? { cuaDispatchVersion: 1 } : {}), ...this.identityDescription(), ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
       screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null,
-      screenDrivers: [...this.screenDrivers.values()].map(driver => ({ ...driver.describe(), remote: true })), desktopWarning: this.desktopUnavailable, leaseMs: this.leaseMs, bots };
+      screenDrivers: [...this.screenDrivers.values()].map(driver => ({ ...driver.describe(), remote: true })).concat(this.cua ? [{ ...this.cua.describe(), remote: true }] : []), desktopWarning: this.desktopUnavailable, leaseMs: this.leaseMs, bots };
   }
   identityDescription() {
     const runtime = this.runtime.runtimeDescriptor();
@@ -357,7 +375,9 @@ class NodeExecution {
     return this.session;
   }
   submit(request) {
-    this.ready(); this.requireSession(request.sessionId);
+    this.ready();
+    if (request?.mode === 'cua') return this.submitCua(request);
+    this.requireSession(request.sessionId);
     if (!plain(request) || Object.keys(request).some(key => !['requestId', 'sessionId', 'botId', 'title', 'instruction', 'mode', 'screenDriverId', 'apiExecution', 'attachments', 'desktopArtifact'].includes(key))) fail('任务包含未开放的字段');
     if (typeof request.requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(request.requestId)) fail('需要有效的 requestId');
     const mode = request.mode || 'browser';
@@ -537,6 +557,46 @@ class NodeExecution {
     control?.signal?.removeEventListener('abort', control.stop);
     this.delegatedControls.delete(id);
   }
+  submitCua(request) {
+    const session = this.requireSession(request.sessionId);
+    const { normalizeCuaAction } = require('../src/node-cua-task');
+    if (!plain(request) || Object.keys(request).sort().join(',') !==
+      'botId,cuaAction,cuaPolicyDigest,hostId,instruction,mode,requestId,screenDriverId,sessionId,title' ||
+      !/^cua_[a-f0-9]{64}$/.test(request.requestId || '') || request.hostId !== this.host.describe().id ||
+      request.screenDriverId !== CUA_DRIVER_ID || !/^[a-f0-9]{64}$/.test(request.cuaPolicyDigest || '') ||
+      typeof request.instruction !== 'string' || !request.instruction.trim() || request.instruction.length > LIMITS.maxInstruction)
+      fail('节点 CUA 派单参数或目标工作站无效', 'INVALID_CUA_TASK', 409);
+    this.ready(request);
+    const action = normalizeCuaAction(request.cuaAction);
+    const digest = crypto.createHash('sha256').update(JSON.stringify([request.botId, request.hostId, request.title,
+      request.instruction, request.cuaPolicyDigest, action])).digest('hex');
+    const prior = this.requests.get(request.requestId);
+    if (prior) {
+      if (prior.digest !== digest) fail('requestId 已用于不同任务', 'REQUEST_ID_CONFLICT', 409);
+      const existing = this.board.get(prior.taskId);
+      if (!existing) fail('该请求已归档，不会重跑', 'TASK_ARCHIVED', 410);
+      return { ok: true, deduplicated: true, task: this.publicTask(existing) };
+    }
+    if (this.requests.size >= 10000) fail('请求记录已满', 'EXECUTION_STORAGE_FULL', 409);
+    const bot = this.bot(request.botId);
+    this.cua.resolve(bot.id, action, request.cuaPolicyDigest);
+    const task = newTask({ ...request, id: request.requestId, runId: request.requestId, cuaAction: action, botName: bot.name,
+      executorKind: 'cua', agentName: '官方 CUA Driver', dispatchSource: 'user', timeoutMs: 180000 });
+    const contract = contractForDispatch(task);
+    if (contract.rules.length || contract.postconditions.length)
+      fail('当前 CUA 模式只支持结构化单次点击与 AX 文本核验', 'CUA_CONTRACT_UNSUPPORTED', 409);
+    // Never transfer the original session to a replacement controller or persist its secret.
+    this.cuaSessions ||= new Map();
+    this.cuaSessions.set(task.id, session);
+    this.requests.set(request.requestId, { taskId: task.id, digest });
+    try { this.board.enqueue(task); }
+    catch (error) {
+      if (this.board.get(task.id)) fail('任务接单结果待核查，未重发', 'TASK_SUBMISSION_UNKNOWN', 503);
+      this.cuaSessions.delete(task.id); this.requests.delete(request.requestId); throw error;
+    }
+    return { ok: true, task: this.publicTask(task) };
+  }
+
   publicTask(task) {
     const request = [...this.requests.entries()].find(([, record]) => record.taskId === task.id);
     const requestId = request && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(request[0]) ? request[0] : undefined;
@@ -574,6 +634,7 @@ class NodeExecution {
     this.requireSession(request.sessionId);
     const task = this.board.get(id); if (!task) fail('没有这个节点任务', 'TASK_NOT_FOUND', 404);
     if (!['queued', 'running'].includes(task.status)) return { ok: true, task: this.publicTask(task) };
+    if (task.executorKind === 'cua' && task.status === 'queued') this.cuaSessions?.delete(id);
     return this.board.cancel(id);
   }
   pendingApprovals() { return [...this.approvals.values()].map(approval => approval.public); }
@@ -888,6 +949,7 @@ class NodeExecution {
   async run(task, context) {
     try {
       this.ready(task); check(context.signal);
+      if (task.executorKind === 'cua') return await this.runCua(task, context);
       const mode = delegation.apiExecutionMode(task.apiExecution);
       const bot = this.bot(task.botId), { api, driver } = this.current(bot, mode);
       delegation.resolveApiDispatch(task, bot, api, driver);
@@ -903,6 +965,80 @@ class NodeExecution {
         runDesktopTask: (_, ctx, gateway) => this.runBrowser(task, ctx, gateway, { api, run }) });
     } finally { this.releaseDelegated(task.id); }
   }
+  async runCua(task, context) {
+    const session = this.cuaSessions?.get(task.id);
+    const controller = new AbortController();
+    if (!session) fail('原 CUA 授权会话已结束', 'EXECUTION_SESSION_REQUIRED', 409);
+    const signal = AbortSignal.any([context.signal, session.controller.signal, controller.signal]);
+    const timer = setTimeout(() => controller.abort(), task.timeoutMs); timer.unref?.();
+    const run = { id: task.id, taskId: task.id, botId: task.botId, ...targetOf(task), engine: CUA_DRIVER_ID };
+    let target;
+    const guard = () => {
+      this.ready(task); check(signal); this.requireSession(session.id);
+      const current = this.cua.resolve(task.botId, task.cuaAction, task.cuaPolicyDigest);
+      if (!target || current.pid !== target.pid || current.windowId !== target.windowId || current.title !== target.title)
+        fail('CUA 授权进程已变化', 'CUA_POLICY_CHANGED', 409);
+    };
+    let evidence, thrown, actionState = { actionApplied: false };
+    try {
+      target = this.cua.resolve(task.botId, task.cuaAction, task.cuaPolicyDigest);
+      guard();
+      this.history.begin(run);
+      evidence = await require('../src/node-cua-task').runCuaAction({ host: this.cua.host, action: task.cuaAction,
+        options: { botId: task.botId, runId: task.id, hostId: task.hostId, guard, signal, turnSignal: signal, axOnly: true,
+          allowedWindow: target, actionState, approve: request => this.approveCua(request, run, session, guard) },
+        assertTarget: guard });
+    } catch (error) { thrown = error; }
+    try {
+      const exit = await this.cua.host.closeTurn({ botId: task.botId, runId: task.id });
+      if (evidence && !(exit?.confirmed === true && exit.exit?.success === true))
+        fail('无法证明本轮官方 Driver 已正常退出', 'CUA_CLEANUP_UNKNOWN', 409);
+      if (evidence) guard();
+    } catch (error) { thrown ||= error; }
+    finally { clearTimeout(timer); this.cuaSessions.delete(task.id); }
+    if (thrown) {
+      if (actionState.actionApplied) thrown.completionStatus = 'unknown';
+      try { this.history.finish(run.id, { status: 'failed', stop: thrown.code || 'CUA_FAILED' }); } catch (_) {}
+      throw thrown;
+    }
+    const text = require('../src/cua-dispatch-receipt').formatCuaDelivery(task.hostId, task.id, evidence);
+    try {
+      this.history.finish(run.id, { status: 'done', stop: 'CUA_AX_VERIFIED', completion: { status: 'confirmed' } });
+      task.cuaEvidence = evidence; this.board.save();
+    } catch (error) { error.completionStatus = 'unknown'; throw error; }
+    return { text, completion: { status: 'confirmed' } };
+  }
+
+  approveCua(request, run, session, guard) {
+    guard();
+    return new Promise(resolve => {
+      const id = crypto.randomUUID(), signal = request.signal;
+      let timer;
+      const finish = (allowed, reason) => {
+        if (!this.approvals.delete(id)) return;
+        clearTimeout(timer); signal?.removeEventListener('abort', stop);
+        if (allowed) try { guard(); check(signal); } catch (_) { allowed = false; reason = '工作站原授权会话已结束'; }
+        try { this.history.record({ ...run, runId: run.id, type: 'approval', kind: 'cua', name: 'cua_computer',
+          title: request.title, approvalId: id, callId: request.id, decision: allowed ? 'allowed' : 'denied' }); }
+        catch (_) { allowed = false; reason = '授权记录保存失败'; }
+        const decision = { ok: allowed, reason: reason || '', approvalId: id };
+        this.decisions.set(id, { kind: 'cua', sessionId: session.id, decision });
+        if (this.decisions.size > 2000) this.decisions.delete(this.decisions.keys().next().value);
+        try { this.emit('tool:event', { type: 'approval-resolved', kind: 'cua', id, ...executionLink(run), ok: allowed, reason }); }
+        finally { resolve(decision); }
+      };
+      const stop = () => finish(false, 'CUA 已停止');
+      const event = { id, kind: 'cua', sessionId: session.id, name: 'cua_computer', title: request.title,
+        risk: request.risk, desc: request.desc, summary: request.summary, args: toolLib.redact(request.args), ...executionLink(run) };
+      this.approvals.set(id, { kind: 'cua', sessionId: session.id, finish, public: event });
+      timer = setTimeout(() => finish(false, '授权等待超时'), 120000); timer.unref?.();
+      signal?.addEventListener('abort', stop, { once: true });
+      try { this.emit('tool:approval', event); }
+      catch (_) { finish(false, '审批记录无法送达'); }
+      if (signal?.aborted) stop();
+    });
+  }
+
   async runBrowser(task, context, { callModel, driver }, { api, run }) {
     const mode = delegation.apiExecutionMode(task.apiExecution), desktop = mode === 'desktop';
     const screens = this.driverFor(task), resourceHolds = this.holdsFor(task.screenDriverId);
@@ -1082,7 +1218,7 @@ class NodeExecution {
       for (const resume of [...this.waiters]) resume();
       const cleanup = await Promise.allSettled([
         ...[...this.screenDrivers.values()].map(driver => typeof driver.shutdown === 'function' ? driver.shutdown() : driver.closeAll()),
-        this.browserWindows?.closeAll()
+        this.browserWindows?.closeAll(), this.cua?.close()
       ]);
       const failure = cleanup.find(result => result.status === 'rejected');
       if (failure) throw failure.reason;

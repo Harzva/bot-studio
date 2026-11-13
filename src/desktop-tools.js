@@ -91,7 +91,10 @@ class DesktopTools {
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
-    if (!['text', 'browser', 'desktop'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    if (!['text', 'browser', 'desktop', 'cua'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    if (req.cuaAction !== undefined && mode !== 'cua') fail('原生应用操作必须使用 CUA 模式', 'BAD_ARGS');
+    if (mode === 'cua' && (this.nodeLocalExecution || bot.executionLocation !== 'node' || !delegator || supervised))
+      fail('CUA 派单须由主 Bot 发往明确绑定的 Mac 节点', 'CUA_TARGET_REQUIRED');
     // A Node-owned runtime executes its own Bots locally; this marker only
     // selects the remote proxy when the caller is the desktop runtime.
     if (!this.nodeLocalExecution && bot.executionLocation === 'node') {

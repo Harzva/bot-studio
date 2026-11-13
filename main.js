@@ -3236,6 +3236,7 @@ function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
   assertExecutionOpen();
   if (/^agui:/.test(bot.executorBinding?.executorId || '') || /^agui:/.test(bot.harness || '')) throw Object.assign(new Error('外部 AG-UI 执行器不能改走节点派单，请先恢复本机位置并核查绑定。'), { code: 'AGUI_LOCAL_REQUIRED' });
   if (!remoteExecution) throw Object.assign(new Error('执行节点尚未连接'), { code: 'REMOTE_DISCONNECTED' });
+  if (request.mode === 'cua') return dispatchRemoteCua(bot, request, ctx, delegator);
   if (request.mode !== undefined && !['browser', 'desktop'].includes(request.mode)) throw Object.assign(new Error('节点 Bot 请使用浏览器或云桌面派单模式'), { code: 'REMOTE_MODE_UNSUPPORTED' });
   if (request.agentId || request.transport) throw Object.assign(new Error('节点任务使用节点自己的模型、内核和浏览器，暂不支持 CLI'), { code: 'REMOTE_MODE_UNSUPPORTED' });
   const attachNames = Array.isArray(request.attach) ? request.attach.slice(0, 8).map(String) : [];
@@ -3260,6 +3261,52 @@ function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
     if (parent.contract.rules.length || parent.contract.postconditions.length) throw Object.assign(new Error('带次数上限或页面完成条件的主任务暂不能跨节点派单，请直接给节点 Bot 下达独立任务'), { code: 'REMOTE_BUDGET_NOT_SUPPORTED' });
   }
   task.runId = task.id; board.enqueue(task); return tasksLib.publicTask(task);
+}
+
+function dispatchRemoteCua(bot, request, ctx, delegator) {
+  const reject = (message, code) => { throw Object.assign(new Error(message), { code }); };
+  const { cuaOrigin, cuaTaskId } = require('./src/cua-dispatch-receipt');
+  if (!delegator || !require('./src/bot-permissions').effectiveBotPermissions(currentState, delegator.id).manageBots ||
+      !ctx.approvalId || !ctx.callId || request.agentId || request.transport || request.executorId ||
+      request.desktopArtifact !== undefined || request.attach?.length) {
+    reject('CUA 派单需要主 Bot 当前会话的授权，不接受切换执行器、附件或其他桌面', 'CUA_ADMISSION_DENIED');
+  }
+  if (!bot.nodeHostId || bot.nodeHostId !== request.hostId || bot.id === delegator.id)
+    reject('请选择绑定指定工作站的独立接收 Bot', 'REMOTE_TARGET_MISMATCH');
+  const descriptor = remoteExecution.plan(bot.id, { mode: 'cua', hostId: request.hostId });
+  const action = require('./src/node-cua-task').normalizeCuaAction(request.cuaAction);
+  const parentTaskId = ctx.actionTaskId || ctx.taskId;
+  const parent = actionLedger.inspect(parentTaskId);
+  if (!parent || parent.botId !== delegator.id || !parent.runIds.includes(ctx.runId) ||
+      parent.contract.rules.length || parent.contract.postconditions.length)
+    reject('原轮次没有可核的独立 CUA 派单授权', 'CUA_PARENT_NOT_SUPPORTED');
+  const origin = resolveOrganizationParent({ delegatorId: delegator.id, context: ctx });
+  if (origin.kind !== 'desktop-chat' || !origin.sourceMessageId || origin.conversationId !== 'chat:' + delegator.id)
+    reject('请在主 Bot 的个人对话发起 CUA 派单', 'CUA_ORIGIN_INVALID');
+  const caller = { delegatorBotId: delegator.id, parentRunId: ctx.runId };
+  const id = cuaTaskId(caller, ctx.callId);
+  const previous = board.get(id);
+  const conversationId = origin.conversationId;
+  const verifiedOrigin = { botId: delegator.id, runId: ctx.runId, sourceMessageId: origin.sourceMessageId,
+    conversationId, callId: ctx.callId };
+  if (previous) {
+    cuaOrigin(previous);
+    if (previous.botId !== bot.id || previous.hostId !== descriptor.hostId ||
+        previous.remoteExecution.cuaPolicyDigest !== descriptor.cuaPolicyDigest ||
+        JSON.stringify(previous.cuaAction) !== JSON.stringify(action) ||
+        previous.instruction !== String(request.instruction || '').trim())
+      reject('原派单号已用于不同的 CUA 动作，未再次派发', 'CUA_REQUEST_CONFLICT');
+    return tasksLib.publicTask(previous);
+  }
+  const task = tasksLib.newTask({ id, runId: id, botId: bot.id, botName: bot.name, title: request.title,
+    instruction: request.instruction, executorKind: 'remote', transport: 'node', agentName: '官方 CUA Driver',
+    remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId,
+    cuaAction: action, dispatchSource: 'bot', ...caller, delegatorBotName: delegator.name || '', parentTaskId,
+    dispatchApprovalId: ctx.approvalId, conversationId, timeoutMs: 240000 });
+  task.cuaOrigin = verifiedOrigin;
+  cuaOrigin(task);
+  board.enqueue(task);
+  return tasksLib.publicTask(task);
 }
 
 function workbenchBrowserScreens(items) {
@@ -9268,6 +9315,7 @@ app.whenReady().then(async () => {
       }
       if (task.executorKind === 'remote') {
         if (!isNodeBot(task.botId)) throw Object.assign(new Error('Bot 执行位置已变化，未将任务移到本机执行'), { code: 'REMOTE_TARGET_MISMATCH' });
+        if (task.remoteExecution?.version === 2) require('./src/cua-dispatch-receipt').cuaOrigin(task);
         return trackExecution(remoteExecution.run(task, { ...ctx, save: () => board.save() }));
       }
       if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));

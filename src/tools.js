@@ -355,14 +355,18 @@ const TOOLS = [
     name: 'tasks_dispatch',
     title: '派单给Bot',
     risk: RISK.confirm,
-    desc: '把明确任务派给接收Bot，默认text按它已保存的模型与Harness做分析或写作。显式mode=browser只可选已开启工具且capabilities含browser的API Bot，在自己的虚拟浏览器操作，不能操作其他Bot、文件或再次派单；不会替Bot开启工具。绑定CLI/ACP时保留本机执行器，仅支持默认text派单。结果回写接收Bot会话与记忆，派出后用tasks_wait读回真实结果；不要重复派单。',
+    desc: '把明确任务派给接收Bot，默认text按它已保存的模型与Harness做分析或写作。显式mode=browser只可选已开启工具且capabilities含browser的API Bot，在自己的虚拟浏览器操作，不能操作其他Bot、文件或再次派单；不会替Bot开启工具。明确请求指定 Mac 的原生按钮操作时，用 mode=cua、目标节点 hostId 和 cuaAction（应用、窗口、按钮、操作后应看到的新文本），不得替换为浏览器或云桌面。绑定CLI/ACP时保留本机执行器，仅支持默认text派单。结果回写接收Bot会话与记忆，派出后用tasks_wait读回真实结果；不要重复派单。',
     params: {
       type: 'object',
       properties: {
         botId: { type: 'string', description: '接收任务的Bot ID，先用bots_list按职责选择' },
         title: { type: 'string', description: '任务名，一句话' },
         instruction: { type: 'string', description: '要它做什么，写清楚产出要求' },
-        mode: { type: 'string', enum: ['text', 'browser', 'desktop'], description: '可选，默认text；browser使用虚拟浏览器；desktop明确请求独立云桌面，需桌面已验收且单独授权' },
+        mode: { type: 'string', enum: ['text', 'browser', 'desktop', 'cua'], description: '可选，默认text；browser使用虚拟浏览器；desktop明确请求独立云桌面，需桌面已验收且单独授权' },
+        hostId: { type: 'string', description: 'CUA 必填：接收 Bot 已明确绑定的节点 ID' },
+        cuaAction: { type: 'object', additionalProperties: false, required: ['application', 'window', 'button', 'expectedText'],
+          properties: { application: { type: 'string', maxLength: 120 }, window: { type: 'string', maxLength: 120 },
+            button: { type: 'string', maxLength: 120 }, expectedText: { type: 'string', maxLength: 120 } } },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' }
       },
       required: ['botId', 'title', 'instruction'],
@@ -372,6 +376,7 @@ const TOOLS = [
       const instruction = String(args.instruction || '').trim();
       if (instruction.length < 4) throw failure('任务指令太短，执行器没法动手', 'BAD_ARGS');
       return call(deps, 'dispatch', [{ botId: args.botId, title: String(args.title || ''), instruction,
+        ...(args.hostId !== undefined ? { hostId: args.hostId } : {}), ...(args.cuaAction !== undefined ? { cuaAction: args.cuaAction } : {}),
         ...(args.mode !== undefined ? { mode: args.mode } : {}), ...(args.agentId ? { agentId: args.agentId } : {}) }], context);
     }
   },

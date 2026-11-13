@@ -5149,6 +5149,13 @@ function appendToolUi(b, target){
       return state.showToolDetails === true || !req.state || req.state === 'pending';
     }).forEach(function(req){ approvalEntries.push({ bot:owner, req:req }); });
   });
+  state.bots.forEach(function(owner){
+    if (approvalOwners.includes(owner)) return;
+    (toolApprovalsByBot[owner.id] || []).forEach(function(req){
+      if (req.originBotId === b.id && req.conversationId === 'chat:' + b.id &&
+          (state.showToolDetails === true || req.state === 'pending')) approvalEntries.push({ bot:owner, req:req });
+    });
+  });
   approvalEntries.forEach(function(entry){
     var owner = entry.bot;
     var req = entry.req;
@@ -5167,6 +5174,7 @@ function appendToolUi(b, target){
     var approvalSummary = isAppDemoApproval
       ? tr("请核对完整分镜和录制设置，再决定是否开始。", "Review every step and recording setting before deciding whether to start.")
       : (req.summary || tr("这一步会调用一个工具。", "This step will call a tool."));
+    if (req.originBotId && req.hostId) approvalSummary += '\n' + tr("工作站：", "Workstation: ") + req.hostId;
     var approvalRisk = isAppDemoApproval && req.risk === 'confirm' ? tr("需你授权后才会开始", "Your approval is required before it starts") : req.risk;
     card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(approvalTitle)+'</div>'
       + '<div class="tool-approval-summary">'+esc(approvalSummary)+'</div>'
@@ -10902,7 +10910,8 @@ function showToolApproval(req){
   var link = {
     id:req.id, botId:botId,
     taskId:req.taskId || '', actionTaskId:req.actionTaskId || '', sourceTaskId:req.sourceTaskId || '', runId:req.runId || '',
-    parentRunId:req.parentRunId || '', parentTaskId:req.parentTaskId || '', dispatchApprovalId:req.dispatchApprovalId || ''
+    parentRunId:req.parentRunId || '', parentTaskId:req.parentTaskId || '', dispatchApprovalId:req.dispatchApprovalId || '',
+    originBotId:req.originBotId || '', conversationId:req.conversationId || '', hostId:req.hostId || ''
   };
   if (hit){
     for (var k in req) hit[k] = req[k];
@@ -10918,7 +10927,9 @@ function showToolApproval(req){
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();
-  if (state.botMode !== 'space' && (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId))){ renderChat(); scrollChat(); }
+  if (state.botMode !== 'space' && (state.activeId === botId ||
+      req.originBotId === state.activeId && req.conversationId === 'chat:' + state.activeId ||
+      (state.orgMinimal === true && state.primaryBotId === state.activeId))){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
   refreshPresence();
   if (appUseUi && typeof appUseUi.onBindingApprovalPending === 'function') appUseUi.onBindingApprovalPending(req);

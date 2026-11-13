@@ -89,7 +89,7 @@ async function cmdServe(args) {
   // 默认只听本机；Tailscale 场景显式传 --host 0.0.0.0
   const host = String(args.host || process.env.OPENBOT_NODE_HOST || DEFAULT_HOST);
   const lock = await acquireNodeInstanceLock(home);
-  const lifecycle = cliLifecycle(lock, args['with-desktop'] === true ? 30000 : 5000);
+  const lifecycle = cliLifecycle(lock, args['with-desktop'] === true || args['with-cua'] === true ? 30000 : 5000);
   try {
     const runtime = lifecycle.runtime = new NodeRuntime({
       home: lock.home,
@@ -98,7 +98,8 @@ async function cmdServe(args) {
       device: args.device || os.hostname(),
       keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || '',
       integrations: args['with-integrations'] === true,
-      execution: args['with-browser'] === true || args['with-desktop'] === true ? {
+      execution: args['with-browser'] === true || args['with-desktop'] === true || args['with-cua'] === true ? {
+        ...(args['with-cua'] === true ? { cuaConfigPath: String(args['cua-config'] || ''), browserEnabled: args['with-browser'] === true } : {}),
         executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true,
         ...(args['with-desktop'] === true ? { desktopConfigPath: String(args['desktop-config'] || process.env.OPENBOT_DESKTOP_CONFIG || '') } : {}) } : false
     });
@@ -284,6 +285,7 @@ async function main() {
       '',
       '  serve   启动节点（默认 127.0.0.1:4718，--host 0.0.0.0 供 Tailscale 访问）',
       '          --with-browser --browser /usr/bin/chromium 启用节点浏览器任务',
+      '          --with-cua --cua-config /path/to/cua.json 启用明确授权的 macOS 原生按钮派单',
       '          --with-desktop --desktop-config /path/to/desktop.json 启用独立容器桌面（逐 Bot 授权）',
       '  team    团队空间 CLI（team --help 查看可选能力）',
       '  token   打印这台节点的访问令牌',

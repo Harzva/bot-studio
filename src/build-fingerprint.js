@@ -5,6 +5,12 @@ const path = require('path');
 const crypto = require('crypto');
 const root = path.resolve(__dirname, '..');
 const DESKTOP_PATHS = Object.freeze(['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'desktop-runtime', 'cloud-resources']);
+// The Node runtime imports these shared presentation-independent modules even
+// though it doesn't ship or run the Electron renderer.
+const NODE_SHARED_RENDERER_PATHS = Object.freeze([
+  'renderer/openbot-personality.js', 'renderer/openbot-agent-avatars.js', 'renderer/openbot-characters.js',
+  'renderer/openbot-produce-characters.js', 'renderer/openbot-cat-characters.js', 'renderer/openbot-ai-characters.js'
+]);
 const NODE_PATHS = Object.freeze(['package.json', 'package-lock.json', 'src', 'node', 'desktop-runtime']);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -33,6 +39,9 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   if (fs.existsSync(path.join(base, 'integrations/teamai/package.json'))) paths = [...paths, ...['package.json','package-lock.json','PROVENANCE.json','TEAMAI-LICENSE.txt'].map(n => 'integrations/teamai/' + n)];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/browser-ocr.swift'))) paths = [...paths, 'native/browser-ocr.swift'];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'src/office-runtime-packaging.js'))) paths = [...paths, 'bin/openbot-office.cjs'];
+  if (kind === 'node' && fs.existsSync(path.join(base, 'src/context.js'))) {
+    paths = [...paths, ...NODE_SHARED_RENDERER_PATHS];
+  }
   const files = {};
   const visit = name => {
     const target = path.join(base, name);
