@@ -50,11 +50,13 @@ const LIMIT = 8 * 1024 * 1024;
 // This registration binds candidate bytes; packaged/formal acceptance remains separate.
 // Recovery-copy candidate: Chromium zh-CN/en owner flow and scoped independent visual delta.
 // This binds source bytes; it does not certify a package or install.
+// Fast executor picker: full renderer light/dark, owner and cache checks, and
+// isolated Electron picker checks. Full product Electron/package still separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-recovery-copy-candidate",
-  "uiSourceCommit": "adf2a6ceb53273c35f4b729376d8277d1d114c13",
-  "kernelSourceCommit": "adf2a6ceb53273c35f4b729376d8277d1d114c13",
-  "installedSourceSha256": "0ce33ab8aa9fb205d109b02d010b003aa6f52ef214086d8823b5db57313a105e"
+  "id": "openbot-1.0.33-fast-executor-picker-candidate",
+  "uiSourceCommit": "43a6f64713d89ce2fd6ad204dbbfaadfa1f89828",
+  "kernelSourceCommit": "43a6f64713d89ce2fd6ad204dbbfaadfa1f89828",
+  "installedSourceSha256": "17981367c659c86bb21254927820d3b4f3c159450266614bd13f46ec81e8873a"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
