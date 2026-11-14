@@ -48,7 +48,7 @@ class ExecutorConfiguration {
         throw fail('ACP_AUTH_METHOD_UNSUPPORTED', '请先检查连接，再选择执行器提供的登录方式');
       }
     }
-    await this.executor.run({ botId, expectedRevision }, lease => this.dispatch.withLease(lease, async () => {
+    await this.executor.run({ botId, expectedRevision, nativeSessionKey: 'desktop:' + botId }, lease => this.dispatch.withLease(lease, async () => {
       const guard = () => { lease.guard(); this.assertAllowed(this.getBot(botId)); };
       guard();
       const options = this.dispatch.native({ botId, sessionKey: 'desktop:' + botId,

@@ -23,6 +23,8 @@
     drafts: Object.create(null),
     focusBefore: null
   };
+  var versions = { panel:null, snapshot:null, action:null, unsubscribe:null,
+    epoch:0, reading:false, refreshPending:false, message:'', tone:'' };
 
   function query(selector, context){
     return (context || document).querySelector(selector);
@@ -134,6 +136,7 @@
 
     queryAll('button:not([data-aw-close]), select, textarea', state.root).forEach(function(control){
       if (control === onboard || control === refresh) return;
+      if (versions.panel && versions.panel.contains(control)) return;
       if (state.busy) {
         // Requests can overlap (for example a refresh followed immediately by
         // closing and reopening the dialog). Preserve the original disabled
@@ -150,6 +153,190 @@
           control.removeAttribute('data-aw-busy-disabled');
         }
       }
+    });
+  }
+
+  function versionSource(source){
+    switch (source) {
+      case 'bundled': return tr('Bot Studio 内置', 'Bundled with Bot Studio');
+      case 'system': return tr('本机安装', 'Local installation');
+      case 'desktop': return tr('桌面应用自带', 'Bundled with another desktop app');
+      case 'explicit': return tr('手动指定', 'Custom executable');
+      case 'managed': return tr('Bot Studio 管理', 'Managed by Bot Studio');
+      case 'remote': return tr('远端管理', 'Managed remotely');
+      default: return tr('来源未知', 'Source unknown');
+    }
+  }
+
+  function versionLabel(row){
+    if (row && row.version) return 'v' + row.version + ' · ' + versionSource(row.source);
+    if (row && row.installed === false) return tr('未安装', 'Not installed');
+    return tr('版本未知', 'Version unknown') + (row ? ' · ' + versionSource(row.source) : '');
+  }
+
+  function ensureVersionsPanel(){
+    if (versions.panel) return versions.panel;
+    var bridge = state.bridge || window.grokbot;
+    var listNode = query('#aw-agent-list', state.root);
+    if (!bridge || typeof bridge.executorVersionStatus !== 'function' || !listNode || !listNode.parentNode) return null;
+    var section = document.createElement('section');
+    section.className = 'aw-versions';
+    section.innerHTML =
+      '<div class="aw-versions-heading"><h4>' + tr('执行器版本与来源', 'Executor versions and sources') + '</h4>' +
+      '<button class="btn" type="button" data-aw-runtime-check>' + tr('检查更新', 'Check for updates') + '</button></div>' +
+      '<div class="aw-version-row" data-aw-runtime-pilot hidden><div><strong>OpenCode</strong><span data-aw-runtime-current></span></div>' +
+      '<div class="aw-version-actions">' +
+      '<button class="btn primary" type="button" data-aw-runtime-update hidden></button>' +
+      '<button class="btn" type="button" data-aw-runtime-rollback hidden>' + tr('回退 OpenCode', 'Roll back OpenCode') + '</button></div></div>' +
+      '<p class="aw-version-note" data-aw-runtime-note hidden>' +
+      tr('已有会话保留原版本；新会话使用当前默认版本，首次使用可能需要重新连接 OpenCode 账号。', 'Existing sessions keep their original version. New sessions use the current default and may need you to reconnect your OpenCode account.') + '</p>' +
+      '<p class="aw-version-status" role="status" data-aw-runtime-status></p>' +
+      '<details class="aw-version-details" hidden><summary>' + tr('其他执行器', 'Other executors') + '</summary>' +
+      '<ul class="aw-version-list" role="list" data-aw-runtime-rows></ul></details>';
+    listNode.parentNode.insertBefore(section, listNode);
+    var emptyText = query('#aw-empty span', state.root);
+    if (emptyText) {
+      // The main localization initializer also uses these attributes on language changes.
+      var zh = '安装支持的智能体后，点击“刷新状态”重新检测。也可以在上方查看执行器版本和更新。';
+      var en = 'Install a supported agent and select Refresh status, or see executor versions and updates above.';
+      emptyText.setAttribute('data-i18n-zh', zh);
+      emptyText.setAttribute('data-i18n-en', en);
+      emptyText.textContent = tr(zh, en);
+    }
+    versions.panel = section;
+    return section;
+  }
+
+  function renderVersions(){
+    var panel = versions.panel;
+    if (!panel || !state.open) return;
+    var snapshot = versions.snapshot;
+    var rows = snapshot && Array.isArray(snapshot.executors) ? snapshot.executors : [];
+    var openCode = snapshot?.openCode || {};
+    var pilot = rows.find(function(row){ return row && (row.id === 'agent:opencode' || row.id === 'opencode'); });
+    var integrityFailed = openCode.error === 'OPENCODE_RUNTIME_INTEGRITY';
+    var current = pilot || (openCode.activeVersion ? { version:null, source:'managed' } : null);
+    var check = query('[data-aw-runtime-check]', panel);
+    var update = query('[data-aw-runtime-update]', panel);
+    var rollback = query('[data-aw-runtime-rollback]', panel);
+    var focused = document.activeElement;
+    var busy = Boolean(versions.action || openCode.checking || openCode.updating);
+    // Keep these nodes mounted so checks and progress events do not steal focus.
+    [check, update, rollback].forEach(function(button){ button.setAttribute('aria-disabled', busy ? 'true' : 'false'); });
+    check.hidden = !(state.bridge || window.grokbot)?.checkExecutorVersions || openCode.supported === false;
+    update.hidden = !openCode.supported || !openCode.availableVersion || integrityFailed;
+    rollback.hidden = !openCode.supported || !openCode.canRollback;
+    if (!update.hidden) update.textContent = (pilot?.installed === false && !openCode.activeVersion
+      ? tr('安装 v', 'Install v') : tr('更新至 v', 'Update to v')) + openCode.availableVersion;
+    if ((focused === update && update.hidden) || (focused === rollback && rollback.hidden)) {
+      var next = !rollback.hidden ? rollback : !update.hidden ? update : check;
+      if (!next.hidden) next.focus();
+    }
+    query('[data-aw-runtime-pilot]', panel).hidden = !pilot && !openCode.supported;
+    query('[data-aw-runtime-current]', panel).textContent = (current?.source === 'managed' && current.version
+      ? tr('新会话默认：', 'New session default: ') : '') + versionLabel(current);
+    query('[data-aw-runtime-note]', panel).hidden = !openCode.supported || !(openCode.availableVersion || openCode.activeVersion);
+    var otherRows = rows.filter(function(row){ return row && row !== pilot; });
+    var listHtml = otherRows.map(function(row){
+      return '<li class="aw-version-row"><strong>' + escapeHtml(row.name || row.id) + '</strong><span>' + escapeHtml(versionLabel(row)) + '</span></li>';
+    }).join('');
+    var listNode = query('[data-aw-runtime-rows]', panel);
+    if (listNode.innerHTML !== listHtml) listNode.innerHTML = listHtml;
+    query('.aw-version-details', panel).hidden = otherRows.length === 0;
+    var message = versions.message;
+    var tone = versions.tone;
+    if (openCode.availableVersion && !tone) message = '';
+    if (!message && (versions.action === 'updateOpenCode' || openCode.updating)) message = tr('正在更新 OpenCode…', 'Updating OpenCode…');
+    if (!message && versions.action === 'rollbackOpenCode') message = tr('正在回退 OpenCode…', 'Rolling back OpenCode…');
+    if (!message && (versions.action === 'checkExecutorVersions' || openCode.checking)) message = tr('正在检查更新…', 'Checking for updates…');
+    if (integrityFailed) {
+      message = tr('无法验证 Bot Studio 管理的 OpenCode。请回退或刷新核对。', 'Could not verify the managed OpenCode. Roll back or refresh to check again.');
+      tone = 'error';
+    } else if (!message && openCode.error) {
+      message = tr('OpenCode 更新或回退未完成；未切换版本。', 'The OpenCode update or rollback did not complete. The version was not switched.');
+      tone = 'error';
+    }
+    if (!message && openCode.checkFailed) {
+      message = tr('暂时无法检查 OpenCode 更新，请稍后重试。', 'Could not check for OpenCode updates. Try again later.');
+      tone = 'error';
+    }
+    if (!message && openCode.availableVersion) message = tr('OpenCode 有新版：v', 'OpenCode update available: v') + openCode.availableVersion;
+    if (!message && !snapshot) message = tr('正在读取执行器版本…', 'Reading executor versions…');
+    var status = query('[data-aw-runtime-status]', panel);
+    if (status.textContent !== message) status.textContent = message;
+    if (tone) status.setAttribute('data-tone', tone); else status.removeAttribute('data-tone');
+  }
+
+  function readVersions(){
+    if (!state.open || !ensureVersionsPanel()) return;
+    if (versions.reading || versions.action) { versions.refreshPending = true; return; }
+    versions.reading = true;
+    var epoch = versions.epoch;
+    callBridge('executorVersionStatus').then(function(result){
+      if (epoch === versions.epoch) {
+        versions.snapshot = result;
+        // Only clear a read error on the next successful read.
+        if (versions.tone === 'read-error') { versions.message = ''; versions.tone = ''; }
+      }
+    }, function(){
+      if (epoch === versions.epoch) {
+        versions.message = tr('暂时无法读取执行器版本。', 'Could not read executor versions.');
+        versions.tone = 'read-error';
+      }
+    }).finally(function(){
+      if (epoch !== versions.epoch) return;
+      versions.reading = false;
+      renderVersions();
+      if (versions.refreshPending) { versions.refreshPending = false; readVersions(); }
+    });
+  }
+
+  function watchVersions(){
+    if (!ensureVersionsPanel()) return;
+    var bridge = state.bridge || window.grokbot;
+    if (!versions.unsubscribe && typeof bridge.onExecutorVersionsChanged === 'function') {
+      var remove = bridge.onExecutorVersionsChanged(readVersions);
+      if (typeof remove === 'function') versions.unsubscribe = remove;
+    }
+    versions.message = ''; versions.tone = '';
+    renderVersions();
+    readVersions();
+  }
+
+  function runVersionAction(method, payload){
+    var current = versions.snapshot?.openCode;
+    if (versions.action || current?.supported === false || current?.checking || current?.updating) return;
+    if (method === 'rollbackOpenCode' && !current?.canRollback) return;
+    if (versions.reading) {
+      versions.epoch += 1;
+      versions.reading = false;
+    }
+    versions.action = method;
+    versions.message = ''; versions.tone = '';
+    var epoch = versions.epoch;
+    renderVersions();
+    callBridge(method, payload).then(function(result){
+      if (epoch !== versions.epoch) return;
+      versions.snapshot = result;
+      if (!result.openCode?.error && !result.openCode?.checkFailed) {
+        if (method === 'updateOpenCode' && result.openCode?.activeVersion === payload?.version) {
+          versions.message = tr('OpenCode 已更新；新会话将使用新版。', 'OpenCode is updated. New sessions will use the new version.');
+        }
+        if (method === 'rollbackOpenCode') versions.message = tr('OpenCode 已回退；新会话将使用此前的版本。', 'OpenCode was rolled back. New sessions will use the previous version.');
+        if (method === 'checkExecutorVersions' && !result.openCode?.availableVersion) versions.message = tr('没有可用的 OpenCode 更新。', 'No OpenCode update is available.');
+      }
+    }, function(){
+      if (epoch !== versions.epoch) return;
+      versions.message = method === 'checkExecutorVersions'
+        ? tr('暂时无法检查 OpenCode 更新，请稍后重试。', 'Could not check for OpenCode updates. Try again later.')
+        : tr('OpenCode 更新或回退未完成，请刷新核对当前版本。', 'Could not finish the OpenCode update or rollback. Refresh to check the current version.');
+      versions.tone = 'error';
+    }).finally(function(){
+      if (epoch !== versions.epoch) return;
+      versions.action = null;
+      renderVersions();
+      versions.refreshPending = false;
+      readVersions();
     });
   }
 
@@ -661,6 +848,7 @@
     state.open = true;
     state.root.classList.remove('hidden');
     state.root.setAttribute('aria-hidden', 'false');
+    watchVersions();
     if (!state.snapshot) {
       setLoading(true);
       setStatus(tr('正在读取本机智能体…',"Loading local agents…"));
@@ -678,6 +866,10 @@
     if (!state.root) return;
     state.requestId += 1;
     state.open = false;
+    versions.epoch += 1;
+    versions.reading = versions.refreshPending = false;
+    versions.action = null;
+    if (versions.unsubscribe) { versions.unsubscribe(); versions.unsubscribe = null; }
     // Restore controls before hiding the dialog. The in-flight promise is
     // invalidated above, so its eventual completion cannot re-disable them.
     setBusy(false);
@@ -816,6 +1008,13 @@
       if (target.closest && target.closest('#aw-refresh')) { event.preventDefault(); refresh().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-onboard')) { event.preventDefault(); onboard().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-error-retry')) { event.preventDefault(); refresh().catch(function(){}); return; }
+      if (target.closest && target.closest('[data-aw-runtime-check]')) { runVersionAction('checkExecutorVersions'); return; }
+      if (target.closest && target.closest('[data-aw-runtime-update]')) {
+        var offered = versions.snapshot?.openCode?.availableVersion;
+        if (offered && versions.snapshot?.openCode?.error !== 'OPENCODE_RUNTIME_INTEGRITY') runVersionAction('updateOpenCode', { version:offered });
+        return;
+      }
+      if (target.closest && target.closest('[data-aw-runtime-rollback]')) { runVersionAction('rollbackOpenCode'); return; }
       if (target.closest && target.closest('[data-aw-adapter-import]')) { event.preventDefault(); request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), tr('已更新适配器目录', 'Adapter catalog updated')).catch(function(){}); return; }
       var item = botFromEvent(target);
       if (!item) return;

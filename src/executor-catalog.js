@@ -122,15 +122,16 @@ function assertFixedExecutorSelection(binding, selection = {}) {
 }
 
 class ExecutorCatalog {
-  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections = () => [], resolveAguiConnection } = {}) {
+  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections = () => [], resolveAguiConnection, resolveOpenCodeRuntime } = {}) {
     if (!runtime || !Array.isArray(runtime.CATALOG) || typeof runtime.getSpec !== 'function' ||
       typeof runtime.detectAgents !== 'function' || (checkApi !== undefined && typeof checkApi !== 'function') ||
       (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function') ||
       (resolveCodexHome !== undefined && typeof resolveCodexHome !== 'function') ||
-      typeof listAguiConnections !== 'function' || (resolveAguiConnection !== undefined && typeof resolveAguiConnection !== 'function')) {
+      typeof listAguiConnections !== 'function' || (resolveAguiConnection !== undefined && typeof resolveAguiConnection !== 'function') ||
+      (resolveOpenCodeRuntime !== undefined && typeof resolveOpenCodeRuntime !== 'function')) {
       throw fail('HOST_REQUIRED', '执行器目录需要可信宿主');
     }
-    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections, resolveAguiConnection });
+    Object.assign(this, { runtime, env, checkApi, resolveApiBinding, resolveCodexHome, listAguiConnections, resolveAguiConnection, resolveOpenCodeRuntime });
   }
 
   bindingForBot(bot) {
@@ -208,7 +209,8 @@ class ExecutorCatalog {
     if (row.kind !== 'native') return freeze({ ...row, available: row.kind === 'api' || row.configured === true });
     const spec = structuredClone(this.runtime.getSpec(row.id.slice(6)));
     const appServer = binding.transport === 'appserver';
-    const bin = appServer ? codexAppServerBinary(this.env) : null;
+    const bin = appServer ? codexAppServerBinary(this.env) : spec.id === 'opencode'
+      ? this.resolveOpenCodeRuntime?.({ transport: binding.transport })?.path : null;
     if (appServer && !bin) return freeze({ ...row, available: false });
     const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
       catalog: [bin ? { ...spec, bin } : spec], probeVersion: false });
@@ -222,7 +224,13 @@ class ExecutorCatalog {
     const descriptions = specs.map(spec => this.describe('agent:' + spec.id));
     // agents.detectAgents treats an empty string as process.env.PATH. A lone
     // delimiter represents an intentionally empty search path without fallback.
-    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env, catalog: specs });
+    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env, catalog: specs.map(spec => {
+      if (spec.id !== 'opencode') return spec;
+      try {
+        const selected = this.resolveOpenCodeRuntime?.({})?.path;
+        return selected ? { ...spec, bin: selected } : spec;
+      } catch (_) { return { ...spec, bin: '' }; }
+    }) });
     const byId = new Map(detected.map(row => [row.id, row]));
     return freeze({ ok: true, defaultExecutorId: 'dsh', executors: [
       ...this.aguiConnections().map(row => ({ ...this.describe('agui:' + row.id), available: row.enabled === true,
@@ -238,7 +246,7 @@ class ExecutorCatalog {
 
   appServerAvailable() { return Boolean(codexAppServerBinary(this.env)); }
 
-  async preflight(request, { purpose = 'create', bot } = {}) {
+  async preflight(request, { purpose = 'create', bot, sessionKey, exactSessionKey, signal } = {}) {
     // Capture caller data before discovery, so a queued mutation cannot change
     // model, identity or transport after validation.
     const input = requestCopy(request);
@@ -292,10 +300,13 @@ class ExecutorCatalog {
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
     if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
-    const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : null;
+    signal?.throwIfAborted();
+    const openCode = id === 'opencode' && !spec.adapter ? this.resolveOpenCodeRuntime?.({ transport, bot, sessionKey, exactSessionKey }) : null;
+    const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : openCode?.path;
     if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
     const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
       catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec],
+      ...(openCode?.managed ? { env: { ...this.env, OPENCODE_DISABLE_AUTOUPDATE: '1' } } : {}),
       // A same-executor model save does not use version provenance. Adapters
       // still get their compatibility probe and actual runs keep provenance.
       ...(purpose === 'switch' && !spec.adapter?.compatibility?.agent ? { probeVersion: false } : {}) });
@@ -324,6 +335,8 @@ class ExecutorCatalog {
       agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
       ...(codexHome ? { codexHome } : {}),
       model: id, capabilities, executableIdentity,
+      ...(id === 'opencode' && !spec.adapter && this.resolveOpenCodeRuntime ? { openCodeRuntimeResolved: true } : {}),
+      ...(openCode?.env ? { openCodeEnvironment: openCode.env } : {}),
       ...(found.launchIdentity ? { launchIdentity: found.launchIdentity } : {}),
       provenance: { adapterVersion: spec.adapter?.packageVersion || require('../package.json').version,
         ...(typeof found.version === 'string' ? { agentVersion: found.version } : {}),

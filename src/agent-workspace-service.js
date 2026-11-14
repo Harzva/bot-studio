@@ -18,6 +18,8 @@ const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
 const clone = value => structuredClone(value);
 const digest = value => crypto.createHash('sha256').update(value).digest('hex').slice(0, 24);
+const workspaceNativeSessionKey = (binding, hostBotId, lane) =>
+  'workspace:' + binding.workspaceId + ':host:' + hostBotId + ':bot:' + binding.botId + ':lane:' + digest(lane || 'oneshot');
 const modelValue = value => typeof value === 'string' && value ? value : null;
 const sameBinding = (binding, workspaceId, bot) => binding?.workspaceId === workspaceId &&
   binding.botId === bot.id && binding.agentInstanceId === bot.binding.agentInstanceId;
@@ -44,7 +46,7 @@ function portableRevision(profile) {
 /** The local host owns Bot identity and policy; the workspace owns native inventory. */
 class AgentWorkspaceService {
   constructor({ dir, runtime = agents, env = process.env, getState, commitState,
-    executeNative, assertAllowed, inspector, isBusy = () => false, executorCatalog } = {}) {
+    executeNative, assertAllowed, inspector, isBusy = () => false, executorCatalog, managedOpenCode } = {}) {
     if (typeof dir !== 'string' || !dir || [getState, commitState, executeNative, assertAllowed, isBusy].some(fn => typeof fn !== 'function')) {
       throw fail('HOST_POLICY_REQUIRED', '智能体工作空间需要独立资料目录和现有宿主执行策略');
     }
@@ -60,8 +62,24 @@ class AgentWorkspaceService {
     this.active = new Set();
     this.mutations = Promise.resolve();
     this.detected = null;
+    this.managedOpenCode = managedOpenCode;
     this.scanning = null;
     this.bridge = createOpenBotBridge({ dir: this.dir, runtime, env, inspector, executorCatalog: this.executorCatalog,
+      ...(managedOpenCode ? {
+        discover: options => {
+          let executable;
+          try { executable = managedOpenCode.activeExecutable(); } catch (_) { executable = ''; }
+          return runtime.detectAgents({ ...options, catalog: (options.catalog || runtime.CATALOG).map(spec =>
+            spec.id === 'opencode' && executable !== null && executable !== undefined ? { ...spec, bin: executable } : spec) });
+        },
+        selectRunExecutable: binding => {
+          const original = this.original.getStore();
+          const bin = original?.bin;
+          if (binding.agentId !== 'opencode' || typeof bin !== 'string') return null;
+          if (bin === binding.executable || original.openCodeRuntimeResolved === true) return bin;
+          return null;
+        }
+      } : {}),
       getHostBot: id => this._state().bots.find(bot => bot.id === id),
       assertAllowed: (hostBotId, workspaceBotId) => {
         this._bound(hostBotId);
@@ -81,9 +99,9 @@ class AgentWorkspaceService {
         assertPinnedExecutable();
         // cwd and approval/output limits came from a trusted host call, never the renderer.
         // Preserve its lane while keeping the workspace/session identity distinct.
-        const lane = digest(original.sessionKey || 'oneshot');
-        return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), cwd: original.cwd,
-          sessionKey: options.sessionKey + ':lane:' + lane,
+        const binding = this._bound(link.hostBotId).host.workspaceBinding;
+        return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), ...(original.openCodeEnvironment ? { env: { ...options.env, ...original.openCodeEnvironment } } : {}), cwd: original.cwd,
+          sessionKey: workspaceNativeSessionKey(binding, link.hostBotId, original.sessionKey),
           onPermission: original.onPermission,
           onSession: original.onSession,
           onProtocolEvidence: original.onProtocolEvidence,
@@ -171,6 +189,11 @@ class AgentWorkspaceService {
     return { host, bot, state };
   }
 
+  boundOpenCodeExecutable(botId) {
+    const { bot } = this._bound(botId);
+    return bot.binding.agentId === 'opencode' ? bot.binding.executable : null;
+  }
+
   validateNative(hostBotOrId, request = {}) {
     const id = typeof hostBotOrId === 'string' ? hostBotOrId : hostBotOrId?.id;
     const { host, bot } = this._bound(id);
@@ -243,7 +266,11 @@ class AgentWorkspaceService {
       const found = this.detected?.find(item => item.id === bot.binding.agentId);
       let installed = !!bot.installed && bot.binding.scopeKey === this.workspace.contextKey(bot.binding.agentId);
       if (found) {
-        try { installed = installed && found.installed && fs.realpathSync(found.path) === bot.binding.executable; }
+        try {
+          installed = installed && (bot.binding.agentId === 'opencode' && this.managedOpenCode
+            ? fs.realpathSync(bot.binding.executable) === bot.binding.executable
+            : found.installed && fs.realpathSync(found.path) === bot.binding.executable);
+        }
         catch (_) { installed = false; }
       }
       bots.push({ id: host.id, workspaceBotId: bot.id, name: host.name, agentId: bot.binding.agentId,
@@ -507,4 +534,4 @@ class AgentWorkspaceService {
   }
 }
 
-module.exports = { AgentWorkspaceService, configRevision };
+module.exports = { AgentWorkspaceService, configRevision, workspaceNativeSessionKey };

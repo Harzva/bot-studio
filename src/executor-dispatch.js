@@ -102,6 +102,9 @@ class ExecutorDispatch {
     };
     guard();
     return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity,
+      ...(prepared.openCodeRuntimeResolved ? { openCodeRuntimeResolved: true } : {}),
+      ...(prepared.openCodeEnvironment ? { openCodeEnvironment: prepared.openCodeEnvironment,
+        env: { ...(options.env || process.env), ...prepared.openCodeEnvironment } } : {}),
       signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
       ...(lease.budget ? { timeoutMs: lease.remainingTimeoutMs(options.timeoutMs || 3600000) } : {}),
       onDispatch: async (...args) => { guard(); lease.dispatch?.markSent({ kind: 'harness-start' }); await options.onDispatch?.(...args); guard(); },

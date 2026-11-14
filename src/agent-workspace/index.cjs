@@ -18,10 +18,10 @@ const notOlder = (value, previous) => !Number.isFinite(Date.parse(previous)) ||
 
 class AgentWorkspace {
   constructor({ dir = path.join(os.homedir(), '.openbot-agent-workspace'), runtime = bundled,
-    inspector = inspectCodex, env = process.env, transportPreference, executorDescription } = {}) {
-    if ([transportPreference, executorDescription].some(value => value !== undefined && typeof value !== 'function')) throw fail('HOST_POLICY_REQUIRED', '执行器目录必须由可信宿主提供');
+    inspector = inspectCodex, env = process.env, transportPreference, executorDescription, selectRunExecutable } = {}) {
+    if ([transportPreference, executorDescription, selectRunExecutable].some(value => value !== undefined && typeof value !== 'function')) throw fail('HOST_POLICY_REQUIRED', '执行器目录必须由可信宿主提供');
     this.store = new Store(dir); this.runtime = runtime; this.inspector = inspector; this.env = { ...env };
-    this.transportPreference = transportPreference; this.executorDescription = executorDescription;
+    this.transportPreference = transportPreference; this.executorDescription = executorDescription; this.selectRunExecutable = selectRunExecutable;
     this.refreshing = new Map(); this.inspectionSequence = 0; this.committedInspections = new Map();
   }
   describe(spec) {
@@ -56,7 +56,13 @@ class AgentWorkspace {
     const detected = await this.scan();
     return this.store.update(old => {
       const state = must(old);
-      state.agents.forEach(agent => { agent.installed = false; });
+      state.agents.forEach(agent => {
+        let retained = false;
+        if (this.selectRunExecutable && agent.agentId === 'opencode') {
+          try { retained = fs.realpathSync(agent.executable) === agent.executable && fs.statSync(agent.executable).isFile(); } catch (_) {}
+        }
+        agent.installed = retained;
+      });
       for (const found of detected.filter(a => a.installed)) {
         const executable = fs.realpathSync(found.path);
         // This is a credential-context key, not a claim of a verified account ID.
@@ -179,7 +185,8 @@ class AgentWorkspace {
       this.validateSettings(fresh, current);
       const agent = fresh.agents.find(a => a.id === current.binding.agentInstanceId);
       if (this.contextKey(current.binding.agentId) !== current.binding.scopeKey) throw fail('CONTEXT_MISMATCH', '本地登录配置目录已变化，未执行');
-      if (!agent?.installed || fs.realpathSync(current.binding.executable) !== current.binding.executable) throw fail('AGENT_UNAVAILABLE', '原本绑定的智能体不可用，未切换到其他执行器');
+      const trusted = this.selectRunExecutable?.(current.binding);
+      if ((!trusted && !agent?.installed) || fs.realpathSync(trusted || current.binding.executable) !== (trusted || current.binding.executable)) throw fail('AGENT_UNAVAILABLE', '原本绑定的智能体不可用，未切换到其他执行器');
       const quota = this.snapshot().bots.find(b => b.id === botId).quotaSummary;
       if (quota.state === 'exhausted') throw fail('QUOTA_EXHAUSTED', '该智能体的共享额度已耗尽，请等待恢复');
       if (quota.state === 'unknown' || quota.state === 'stale') onStatus?.('额度未知或已过期；本地智能体会自行核验账户额度');
@@ -189,7 +196,7 @@ class AgentWorkspace {
       // No arbitrary env, executable, cwd or permission override is accepted from task input.
       let result;
       try {
-        result = await this.runtime.runAgent({ spec, bin: current.binding.executable, model: current.model,
+        result = await this.runtime.runAgent({ spec, bin: trusted || current.binding.executable, model: current.model,
           prompt, cwd: fresh.root, env: this.env, transport: current.binding.transport,
           signal, onDelta, onStatus, beforeExecute, timeoutMs });
       } catch (error) {

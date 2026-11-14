@@ -20,13 +20,13 @@ function createIntegrationPlan(snapshot) {
   };
 }
 
-function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHostBot, env, inspector, executorCatalog }) {
+function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHostBot, env, inspector, executorCatalog, discover, selectRunExecutable }) {
   if (!runtime || typeof executeNative !== 'function' || typeof assertAllowed !== 'function' || typeof getHostBot !== 'function') {
     throw fail('HOST_POLICY_REQUIRED', '接入必须提供现有智能体目录、执行宿主和同步权限检查');
   }
   // All tasks pass back through the host execution boundary. The bundled child runner is unused.
   const context = new AsyncLocalStorage();
-  const hostRuntime = { CATALOG: runtime.CATALOG, detectAgents: runtime.detectAgents,
+  const hostRuntime = { CATALOG: runtime.CATALOG, detectAgents: discover || runtime.detectAgents,
     getSpec: runtime.getSpec, runAgent: options => {
       const link = context.getStore();
       if (!link) throw fail('HOST_POLICY_REQUIRED', '宿主任务必须经过桥接执行入口');
@@ -34,7 +34,7 @@ function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHo
       return executeNative({ ...options, botId: link.hostBotId,
         sessionKey: 'workspace:' + link.workspaceId + ':host:' + link.hostBotId + ':bot:' + link.workspaceBotId }, link);
     } };
-  const workspace = new AgentWorkspace({ dir, runtime: hostRuntime, env, inspector,
+  const workspace = new AgentWorkspace({ dir, runtime: hostRuntime, env, inspector, selectRunExecutable,
     ...(executorCatalog ? {
       transportPreference: spec => executorCatalog.describe('agent:' + spec.id).transport,
       executorDescription: spec => executorCatalog.describe('agent:' + spec.id)

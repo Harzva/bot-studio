@@ -238,6 +238,15 @@ contextBridge.exposeInMainWorld('grokbot', {
   aguiConnectionsStatus: () => ipcRenderer.invoke('agui-connections:status'),
   aguiConnectionsAction: request => ipcRenderer.invoke('agui-connections:action', request),
   listExecutors: () => ipcRenderer.invoke('executors:list'),
+  executorVersionStatus: () => ipcRenderer.invoke('executors:versions'),
+  checkExecutorVersions: () => ipcRenderer.invoke('executors:check-versions'),
+  updateOpenCode: request => ipcRenderer.invoke('executors:update-opencode', { version: request?.version }),
+  rollbackOpenCode: () => ipcRenderer.invoke('executors:rollback-opencode'),
+  onExecutorVersionsChanged: callback => {
+    const listener = () => callback();
+    ipcRenderer.on('executors:versions-changed', listener);
+    return () => ipcRenderer.removeListener('executors:versions-changed', listener);
+  },
   inspectExecutor: (botId) => ipcRenderer.invoke('executors:inspect', botId),
   inspectExecutorSettings: (botId) => ipcRenderer.invoke('executors:inspect-settings', botId),
   getExecutorAssets: (botId) => ipcRenderer.invoke('executors:assets', botId),

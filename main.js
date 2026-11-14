@@ -670,7 +670,74 @@ let marketFleetService = null, marketDesktopHost = null;
 let gameMarket = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
-let agentRuntime = null;
+let agentRuntime = null, managedOpenCodeRuntime = null, executorVersionTimer = null;
+let executorVersionRows = null, executorVersionRead = null, executorVersionReadAt = 0, executorVersionEpoch = 0;
+
+function openCodeRuntimeSelection({ transport, bot, sessionKey, exactSessionKey } = {}) {
+  const binding = bot?.executorBinding;
+  const system = () => {
+    const executable = agents.findBin(agents.getSpec('opencode')?.bin, process.env.PATH || path.delimiter);
+    return executable ? { path: executable } : null;
+  };
+  const managed = executable => {
+    const version = managedOpenCodeRuntime?.versionForExecutable(executable);
+    if (!version) return { path: executable };
+    // A new build may migrate its native database. Keep runtime data per
+    // version so an older native session can still be loaded by its old CLI.
+    const profile = path.join(app.getPath('userData'), 'managed-opencode', 'profiles', version);
+    return { path: executable, managed: true, env: {
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DB: path.join(profile, 'data', 'opencode', 'opencode.db'),
+      XDG_DATA_HOME: path.join(profile, 'data'),
+      XDG_STATE_HOME: path.join(profile, 'state'),
+      XDG_CACHE_HOME: path.join(profile, 'cache')
+    } };
+  };
+  const lane = sessionKey ? sessionKey + ':executor:agent:opencode:' + (binding?.generation || 0) : null;
+  const key = exactSessionKey || (bot?.workspaceBinding
+    ? require('./src/agent-workspace-service').workspaceNativeSessionKey(bot.workspaceBinding, bot.id, lane)
+    : lane);
+  if (key && transport === 'acp') {
+    const pinned = agentRuntime?.openCodeSessionExecutable(key);
+    if (pinned?.executable) {
+      return managed(pinned.executable);
+    }
+    // Older session indices stored only the executable fingerprint. Resolve the
+    // pre-update system route; AgentRuntime will refuse a fingerprint mismatch.
+    if (pinned?.existing) {
+      const old = bot?.workspaceBinding ? agentWorkspace?.boundOpenCodeExecutable(bot.id) : null;
+      return old ? managed(old) : system();
+    }
+  }
+  const executable = managedOpenCodeRuntime?.activeExecutable();
+  return executable ? managed(executable) : system();
+}
+
+async function versionWorkspaceSnapshot({ fresh = false } = {}) {
+  if (!executorVersionRead && (fresh || !executorVersionRows || Date.now() - executorVersionReadAt > 120000)) {
+    const epoch = executorVersionEpoch;
+    const read = require('./src/executor-version-inventory').executorVersionInventory({
+      runtime: agents, catalog: executorCatalog, env: process.env, managed: managedOpenCodeRuntime
+    }).then(rows => { if (epoch === executorVersionEpoch) { executorVersionRows = rows; executorVersionReadAt = Date.now(); } });
+    executorVersionRead = read;
+    read.finally(() => { if (executorVersionRead === read) executorVersionRead = null; }).catch(() => {});
+  }
+  if (executorVersionRead) await executorVersionRead;
+  if (!executorVersionRows) return versionWorkspaceSnapshot();
+  return { ok: true, executors: executorVersionRows, openCode: managedOpenCodeRuntime.status() };
+}
+
+async function checkOpenCodeRelease() {
+  if (!managedOpenCodeRuntime?.status().supported || executionClosing || profileWriteBlocked) return;
+  const row = await require('./src/executor-version-inventory').openCodeVersion({
+    runtime: agents, catalog: executorCatalog, env: process.env, managed: managedOpenCodeRuntime
+  });
+  if (executionClosing) return;
+  const pending = managedOpenCodeRuntime.check({ currentVersion: row.installed === false ? null : row.version || 'unknown' });
+  sendWorkbench('executors:versions-changed', {});
+  try { await pending; } finally { sendWorkbench('executors:versions-changed', {}); }
+}
+
 let agentWorkspace = null;
 let toolHistory = null;
 let botCallStats = null;
@@ -2484,7 +2551,7 @@ async function getUnifiedWorkspaceService() {
           const binding = options.thread.executionBinding;
           const prepared = await executorCatalog.preflight({ executorId: binding.executorId,
             transport: binding.transport, model: binding.model,
-            ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: options.bot });
+            ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: options.bot, exactSessionKey: options.sessionKey });
           const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
           beforeThreadNative();
           if (binding.transport === 'appserver') {
@@ -2500,7 +2567,9 @@ async function getUnifiedWorkspaceService() {
               codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
             return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
           }
-          return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
+          return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+            ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
+            beforeExecute: beforeThreadNative }));
         }
         // Personal bindings retain their existing credential/adapter policy.
         // Scoped instances use the explicitly resolved instance configuration;
@@ -2512,6 +2581,15 @@ async function getUnifiedWorkspaceService() {
           if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
           return nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
             codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
+        }
+        if (nativeOptions.spec?.id === 'opencode') {
+          const selected = openCodeRuntimeSelection({ transport: nativeOptions.transport, exactSessionKey: options.sessionKey });
+          if (selected) {
+            const identity = require('./src/executor-file-identity').executorFileIdentity(selected.path);
+            return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: identity.path,
+              ...(selected.env ? { env: { ...process.env, ...selected.env } } : {}),
+              beforeExecute: () => { nativeOptions.beforeExecute(); assertExecutorExecutable(identity); } }));
+          }
         }
         return nativeDispatch(agentRuntime.run(nativeOptions));
         });
@@ -4807,7 +4885,7 @@ async function runAgentChat(event, streamId, r, turn) {
         ? require('./src/app-observation-tools').createAppObservationAuthority({ bot: botById(botId), mcpServers: observationBridge.mcpServers, signal: observationBridge.authoritySignal, guard }) : undefined;
       guard();
       const out = await executionHost.runNativeTask({
-        sessionKey: 'desktop:' + botId, botId,
+        sessionKey: desktopNativeSessionKey(botId), botId,
         spec,
         transport,
         model: r.agent.model,
@@ -4940,7 +5018,7 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
       guard();
       // The browser bridge has per-turn authority. Keep its native connection
       // fresh; the host transcript below carries conversational context.
-      const out = await executionHost.runNativeTask({ ...(bot.agent.transport === 'appserver' ? {} : { sessionKey: 'browser:' + bot.id }), botId: bot.id, spec,
+      const out = await executionHost.runNativeTask({ ...(bot.agent.transport === 'appserver' ? {} : { sessionKey: desktopNativeSessionKey(bot.id, 'browser') }), botId: bot.id, spec,
         transport: bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp'), model: bot.agent.model,
         mcpServers: bridge.mcpServers, cwd: store.ensureSpace(bot.id), signal: controller.signal, beforeExecute: guard,
         ...(workspaceBrowserAuthority ? { workspaceBrowserAuthority, hostId: host.id, screenDriverId } : {}),
@@ -5091,7 +5169,7 @@ function runNativeMacComputerChat(event, streamId, req, bot, turn) {
         approve: request => requestToolPermission(request, run, request.signal || controller.signal, guard) });
       guard();
       const out = await executionHost.runNativeTask({ ...bridge.executionOptions, botId: bot.id, spec, transport,
-        sessionKey: backend + ':' + bot.id,
+        sessionKey: desktopNativeSessionKey(bot.id, backend),
         model: bot.agent.model, hostId, cwd: store.ensureSpace(bot.id),
         timeoutMs: require('./src/native-computer-timeout').nativeComputerTimeoutMs(backend, req.timeoutMs),
         onPermission: (params, operation) => { guard(); return requestAgentPermission(params, run, operation?.signal || controller.signal); },
@@ -5178,6 +5256,11 @@ function launchAguiDesktopChat(event, r, bot, turn) {
       return result;
   })());
   return { ok: true, streamId };
+}
+
+function desktopNativeSessionKey(botId, mode) {
+  const lane = ['browser', 'mac', 'cua'].includes(mode) ? mode : 'desktop';
+  return lane + ':' + botId;
 }
 
 function launchDesktopChat(event, r, bot, turn) {
@@ -5528,7 +5611,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         // accepted plan before the new lease can capture a newer snapshot.
         assertDesktopTurn(controller);
         if (!steering) assertAcceptedPlan();
-        return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, ...(budget ? { budget } : {}) }, executeWithLease);
+        return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, nativeSessionKey: desktopNativeSessionKey(bot.id, r.computerUse), ...(budget ? { budget } : {}) }, executeWithLease);
       });
       if (controller.aguiManaged) controller.companionResult = 'done';
       return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };
@@ -7841,6 +7924,40 @@ function registerIpc() {
     return result;
   }));
   handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
+  handle('executors:versions', () => workspaceRequest(() => versionWorkspaceSnapshot()));
+  handle('executors:check-versions', () => workspaceRequest(async () => {
+    await checkOpenCodeRelease();
+    return versionWorkspaceSnapshot({ fresh: true });
+  }));
+  const changeOpenCodeVersion = (request, action) => workspaceRequest(async () => {
+    settingsCommitContext.assertCurrent();
+    if (action === 'update' && (!request || Object.keys(request).length !== 1 ||
+        typeof request.version !== 'string' || request.version !== managedOpenCodeRuntime.status().availableVersion)) {
+      return { ok: false, code: 'OPENCODE_OFFER_CHANGED' };
+    }
+    const row = action === 'update' ? await require('./src/executor-version-inventory').openCodeVersion({
+      runtime: agents, catalog: executorCatalog, env: process.env, managed: managedOpenCodeRuntime
+    }) : null;
+    if (row && row.installed !== false && !row.version) return { ok: false, code: 'OPENCODE_VERSION_UNKNOWN' };
+    assertExecutionOpen(); settingsCommitContext.assertCurrent();
+    const pending = action === 'update' ? managedOpenCodeRuntime.update({ version: request.version, currentVersion: row.version })
+      : managedOpenCodeRuntime.rollback({ verifyExternal: async (version, signal) => {
+        const fallback = await require('./src/executor-version-inventory').openCodeVersion({
+          runtime: agents, catalog: executorCatalog, env: process.env, signal
+        });
+        if (fallback.version !== version) throw Object.assign(new Error('找不到原来的本机 OpenCode 版本。'), { code: 'OPENCODE_PREVIOUS_UNAVAILABLE' });
+      } });
+    sendWorkbench('executors:versions-changed', {});
+    try { await pending; }
+    catch (error) { return { ok: false, code: error?.code || 'OPENCODE_UPDATE_FAILED' }; }
+    finally {
+      executorVersionEpoch++; executorVersionRows = null;
+      sendWorkbench('executors:versions-changed', {});
+    }
+    return versionWorkspaceSnapshot({ fresh: true });
+  });
+  handle('executors:update-opencode', (_event, request) => changeOpenCodeVersion(request, 'update'));
+  handle('executors:rollback-opencode', () => changeOpenCodeVersion(null, 'rollback'));
   const inspectExecutorWithTasks = botId => {
     const info = executorService.inspect(botId);
     const hasBoardTask = !!board?.list(botId).some(task => task.botId === botId &&
@@ -10303,7 +10420,10 @@ app.whenReady().then(async () => {
     assertAllowed: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); },
     onChange: connection => { trackExecution(queueAguiConnectionInvalidation(connection)); sendWorkbench('agui-connections:changed', {}); } });
   try { await aguiConnections.open(); } catch (error) { console.warn('外部 Agent 安全存储未就绪：' + error.code); }
-  executorCatalog = new ExecutorCatalog({ listAguiConnections: () => aguiConnections.ready ? aguiConnections.list() : [],
+  managedOpenCodeRuntime = new (require('./src/opencode-managed-runtime').OpenCodeManagedRuntime)({
+    dir: path.join(app.getPath('userData'), 'managed-opencode')
+  });
+  executorCatalog = new ExecutorCatalog({ resolveOpenCodeRuntime: openCodeRuntimeSelection, listAguiConnections: () => aguiConnections.ready ? aguiConnections.list() : [],
     resolveAguiConnection: id => aguiConnections.describe(id), resolveCodexHome: id => multiCodexHomes().resolveHome(id), resolveApiBinding: bot => ({
     executorId: agentDriver.describeAgentDriver(bot.harness || undefined).id,
     model: botApiModel(bot, config.effective(bot.providerId), { required: false })
@@ -10546,7 +10666,7 @@ app.whenReady().then(async () => {
         const binding = executorService.binding(options.botId);
         if (binding.executorId !== 'agent:' + options.spec?.id || binding.transport !== options.transport ||
             binding.model !== (options.model || '')) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
-        return executorService.run({ botId: options.botId, signal: options.signal }, lease =>
+        return executorService.run({ botId: options.botId, signal: options.signal, nativeSessionKey: options.sessionKey }, lease =>
           executorDispatch.withLease(lease, () => executionHost.runNativeTask(options)));
       }
       options = executorDispatch.native(options);
@@ -10574,7 +10694,7 @@ app.whenReady().then(async () => {
     } });
 
   agentWorkspace = new AgentWorkspaceService({
-    dir: path.join(app.getPath('userData'), 'agent-workspace'), runtime: agents, env: process.env, executorCatalog,
+    dir: path.join(app.getPath('userData'), 'agent-workspace'), runtime: agents, env: process.env, executorCatalog, managedOpenCode: managedOpenCodeRuntime,
     getState: () => currentState,
     commitState: next => {
       assertExecutionOpen();
@@ -10972,6 +11092,12 @@ app.whenReady().then(async () => {
   hardwareInputModes.start().catch(error => { hardwareInputModes.notify(error.code || 'HARDWARE_MODE_START_FAILED'); });
   await initializeDesktopPlugins();
   registerIpc();
+  if (managedOpenCodeRuntime.status().supported && !profileWriteBlocked) {
+    const check = () => trackExecution(checkOpenCodeRelease()).catch(() => {});
+    executorVersionTimer = setInterval(check, 60 * 60 * 1000);
+    executorVersionTimer.unref?.();
+    check();
+  }
   const invokeOwnerSetting = (channel, ...args) => {
     assertExecutionOpen();
     const handler = ownerSettingHandlers.get(channel);
@@ -11052,6 +11178,8 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  clearInterval(executorVersionTimer);
+  const openCodeCleanup = Promise.resolve(managedOpenCodeRuntime?.close()).catch(() => {});
   botHealthScheduler?.stopManual();
   botHealthScheduler?.stop();
   dshHubProtocol?.dispose();
@@ -11090,6 +11218,7 @@ app.on('before-quit', (event) => {
       const admissionClose = await botServiceCleanup;
       if (admissionClose && !admissionClose.ok) throw Object.assign(new Error('BotService受理尚未排空'), { code: 'BOT_SERVICE_DRAIN_FAILED' });
       await sidebarSuggestionsClosed;
+      await openCodeCleanup;
       await hardwareCleanup;
       await appDemoHost?.close();
       await openScreenHost?.close();

@@ -460,7 +460,7 @@ class ExecutorService {
         : promise;
       const prepared = await awaitPhase(this.catalog.preflight({ executorId: binding.executorId, model: binding.model,
         ...(binding.transport ? { transport: binding.transport } : {}),
-        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: clone(bot), signal: op.controller.signal })); guard();
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: clone(bot), sessionKey: options.nativeSessionKey, signal: op.controller.signal })); guard();
       const before = snapshot(await awaitPhase(this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard }))); guard();
       op.runId = options.runId || crypto.randomUUID();
       if (!identifier(op.runId)) throw fail('EXECUTOR_INVALID_INPUT');

@@ -319,9 +319,9 @@ function probeVersion(bin, timeoutMs, env) {
     if (child.stdout) child.stdout.on('data', onData);
     if (child.stderr) child.stderr.on('data', onData);
     child.on('error', () => { clearTimeout(timer); finish(''); });
-    child.on('close', () => {
+    child.on('close', (code) => {
       clearTimeout(timer);
-      finish(pickVersion(out));
+      finish(code === 0 ? pickVersion(out) : '');
     });
   });
 }
@@ -644,6 +644,7 @@ class AcpClient {
     this.processOwner = o.processOwner;
     this.bin = o.bin;
     this.args = o.args || [];
+    this.strictLoadSessionIdentity = o.spec?.id === 'opencode';
     this.cwd = path.resolve(o.cwd || process.cwd());
     this.env = o.env || process.env;
     this.mcpServers = normalizeMcpServers(o.mcpServers);
@@ -971,6 +972,11 @@ class AcpClient {
     this.sessionEpoch++;
     try {
       const res = await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
+      // ACP permits an empty load result. If OpenCode supplies an ID, it must
+      // confirm the original one before changing the negotiated session state.
+      if (this.strictLoadSessionIdentity && res?.sessionId !== undefined && res.sessionId !== sessionId) {
+        throw Object.assign(new Error('OpenCode 未确认原会话，未继续发送。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
+      }
       this.acpState.applySession(res, { source: 'load', sessionId });
     }
     catch (e) { this.sessionId = null; throw e; }

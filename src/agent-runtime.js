@@ -3,11 +3,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { executorFileIdentity } = require('./executor-file-identity');
+const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
   createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
+const openCodeSessionUnavailable = () => Object.assign(new Error('无法用原 OpenCode 版本续接此会话。请恢复原执行器，或明确新建会话。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
 const authenticationRequired = error => error?.code === 'ACP_AUTH_REQUIRED' || error?.rpcCode === -32000 && /auth(?:entication|orization)?\s*(?:is\s+)?required|not\s+(?:logged|signed)\s+in|unauthenticated|未登录|需要登录/i.test(error.message || '');
 const stable = (value) => {
   if (Array.isArray(value)) return value.map(stable);
@@ -47,7 +48,8 @@ class AgentRuntime {
         if (!data || data.version !== 1 || !data.sessions || typeof data.sessions !== 'object') throw new Error('会话索引格式无效');
         for (const [key, value] of Object.entries(data.sessions)) {
           if (value && typeof value.sessionId === 'string' && typeof value.provider === 'string' && typeof value.cwd === 'string') {
-            this.saved[key] = { sessionId: value.sessionId, provider: value.provider, cwd: value.cwd };
+            this.saved[key] = { sessionId: value.sessionId, provider: value.provider, cwd: value.cwd,
+              ...(Object.hasOwn(value, 'openCodeExecutable') ? { openCodeExecutable: value.openCodeExecutable } : {}) };
           }
         }
       } catch (e) { if (e.code !== 'ENOENT') this.loadWarning = '会话索引无法读取，使用新会话：' + e.message; }
@@ -91,6 +93,18 @@ class AgentRuntime {
       code: 'CONTEXT_RECOVERY_PERSIST_FAILED', sessionKey, previousSessionId: failure.previousSessionId,
       persistence: 'failed',
     });
+  }
+
+  openCodeSessionExecutable(sessionKey) {
+    const prior = this.saved[sessionKey];
+    if (!prior) return { existing: false, executable: null };
+    const identity = prior.openCodeExecutable;
+    if (!Object.hasOwn(prior, 'openCodeExecutable')) return { existing: true, executable: null };
+    try {
+      if (!identity || typeof identity.path !== 'string' || !path.isAbsolute(identity.path)) throw new Error('Invalid identity');
+      assertExecutorExecutable(identity);
+      return { existing: true, executable: identity.path };
+    } catch (_) { throw openCodeSessionUnavailable(); }
   }
 
   sessionKeys() {
@@ -195,7 +209,9 @@ class AgentRuntime {
       const identity = executorFileIdentity(file);
       return [identity.path, identity.dev, identity.ino, identity.size, identity.mtimeMs];
     });
-    const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR', 'WORKBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
+    const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR', 'WORKBUDDY_CONFIG_DIR'];
+    if (spec.id === 'opencode' && runEnv.OPENCODE_DISABLE_AUTOUPDATE === '1' && runEnv.OPENCODE_DB) keys.push('OPENCODE_DB', 'XDG_DATA_HOME');
+    const credentialContext = Object.fromEntries(keys.filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
     const observationIdentity = opts.appObservationSessionIdentity
       ? require('./app-observation-tools').appObservationSessionIdentity(opts.appObservationSessionIdentity, mcpServers.filter(s => s.name === 'app_observation')) : null;
     const settingsIdentity = opts.nativeSettingsSessionIdentity
@@ -214,7 +230,11 @@ class AgentRuntime {
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
     let state = this.sessions.get(sessionKey);
     const saved = this.saved[sessionKey];
+    const pinOpenCode = spec.id === 'opencode' && transport === 'acp' && !oneShot && spec.adapter?.capabilities.sessions !== 'oneshot';
+    if (pinOpenCode && saved && Object.hasOwn(saved, 'openCodeExecutable') &&
+        this.openCodeSessionExecutable(sessionKey).executable !== fs.realpathSync(bin)) throw openCodeSessionUnavailable();
     if ((state && state.provider !== provider) || (saved && saved.provider !== provider)) {
+      if (pinOpenCode && saved) throw openCodeSessionUnavailable();
       if (state) await state.client.close();
       state = null;
       this.sessions.delete(sessionKey);
@@ -330,25 +350,35 @@ class AgentRuntime {
           beforeExecute(opts);
           try {
             state.sessionId = await client.loadSession(prior.sessionId, cwd, timeoutMs);
+            if (pinOpenCode && state.sessionId !== prior.sessionId) throw openCodeSessionUnavailable();
             resumed = true;
             sessionMode = 'loaded';
             status('ACP 历史会话已恢复');
           } catch (e) {
             if (signal.aborted || client.closed) throw e;
             if (authenticationRequired(e)) throw e;
+            if (pinOpenCode) throw openCodeSessionUnavailable();
             delete this.saved[sessionKey];
             this.persist();
             status('ACP 会话恢复失败，创建新会话：' + e.message);
           }
-        } else if (prior) status('智能体未声明 loadSession 支持，创建新会话');
+        } else if (prior) {
+          if (pinOpenCode) throw openCodeSessionUnavailable();
+          status('智能体未声明 loadSession 支持，创建新会话');
+        }
         if (!state.sessionId) {
           beforeExecute(opts);
           state.sessionId = await client.newSession(cwd, timeoutMs);
           status('ACP 新会话已创建');
         }
         if (signal.aborted) throw stopped();
-        this.saved[sessionKey] = { sessionId: state.sessionId, provider, cwd };
-        this.persist();
+        this.saved[sessionKey] = { sessionId: state.sessionId, provider, cwd,
+          ...(pinOpenCode ? { openCodeExecutable: executorFileIdentity(bin) } : {}) };
+        try { this.persist(); } catch (error) {
+          if (prior) this.saved[sessionKey] = prior;
+          else delete this.saved[sessionKey];
+          throw error;
+        }
       } else status('继续使用 ACP 当前会话');
       if (signal.aborted) throw stopped();
       beforeExecute(opts);
