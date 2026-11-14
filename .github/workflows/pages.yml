@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'renderer/**'
+      - 'src/**'
       - 'site-published/**'
       - 'site-published-manifest.json'
       - 'scripts/verify-published-site.mjs'
@@ -12,6 +14,8 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'renderer/**'
+      - 'src/**'
       - 'site-published/**'
       - 'site-published-manifest.json'
       - 'scripts/verify-published-site.mjs'

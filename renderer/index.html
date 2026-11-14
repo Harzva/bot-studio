@@ -9159,7 +9159,7 @@ function init(){
       restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
       send:sendBotMessage,translate:tr,onChange:function(){syncAppObservationUi();}
     });
-    if(bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
+    if(bridge&&bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
   }
   if (window.OpenBotAppObservation){
     appObservationUi=window.OpenBotAppObservation.create({
