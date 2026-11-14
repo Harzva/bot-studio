@@ -39,7 +39,7 @@
   }
   function advance(turn, event){
     if (!turn || !event || event.botId !== turn.botId || runId(event) !== String(turn.id)) return {};
-    var kind = event.kind || event.type || event.event, patch = {};
+    var kind = event.type || event.kind || event.event, patch = {};
     if (kind === 'call') {
       patch.phase = event.name === 'tasks_dispatch' ? 'dispatching' : event.name === 'tasks_wait' ? 'waiting' : 'executing';
       patch.brainToolName = String(event.name || ''); patch.brainCallId = String(event.id || '');

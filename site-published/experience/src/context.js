@@ -11,9 +11,9 @@
  * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'));
-  else root.GrokContext = factory(root.OpenBotDirectoryContext);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'), require('./personal-memory'), require('../renderer/openbot-personality'));
+  else root.GrokContext = factory(root.OpenBotDirectoryContext, root.PersonalMemory, root.OpenBotPersonality);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext, personalMemory, OpenBotPersonality) {
   'use strict';
 
   // Default user-facing prose, shared by chats, dispatch and meetings. Stored
@@ -59,10 +59,100 @@
   }
 
   // 按需再读：用户这条消息里提到了哪个文件（@文件名 / 文件名 / 去扩展名的名字）
+  var fileAutomatonCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function buildFileAutomaton(files) {
+    var nodes = [{ next: Object.create(null), fail: 0, outputs: [] }];
+    function addPattern(pat, idx) {
+      if (!pat) return;
+      var cur = 0;
+      for (var i = 0; i < pat.length; i++) {
+        var ch = pat.charCodeAt(i);
+        var nxt = nodes[cur].next[ch];
+        if (nxt === undefined) {
+          nxt = nodes.length;
+          nodes.push({ next: Object.create(null), fail: 0, outputs: [] });
+          nodes[cur].next[ch] = nxt;
+        }
+        cur = nxt;
+      }
+      if (nodes[cur].outputs.indexOf(idx) < 0) nodes[cur].outputs.push(idx);
+    }
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (!f || !f.name) continue;
+      var full = String(f.name);
+      var base = baseName(full);
+      addPattern('@' + full, i);
+      addPattern('@' + base, i);
+      if (full.length >= 2) addPattern(full, i);
+      if (base.length >= 3) addPattern(base, i);
+    }
+    var queue = [];
+    var rootKeys = Object.keys(nodes[0].next);
+    for (var r = 0; r < rootKeys.length; r++) {
+      var rn = nodes[0].next[rootKeys[r]];
+      nodes[rn].fail = 0;
+      queue.push(rn);
+    }
+    var head = 0;
+    while (head < queue.length) {
+      var u = queue[head++];
+      var keys = Object.keys(nodes[u].next);
+      for (var k = 0; k < keys.length; k++) {
+        var c = keys[k];
+        var v = nodes[u].next[c];
+        queue.push(v);
+        var fl = nodes[u].fail;
+        while (fl > 0 && nodes[fl].next[c] === undefined) fl = nodes[fl].fail;
+        var target = nodes[fl].next[c] || 0;
+        nodes[v].fail = target === v ? 0 : target;
+        var fOut = nodes[nodes[v].fail].outputs;
+        for (var m = 0; m < fOut.length; m++) {
+          if (nodes[v].outputs.indexOf(fOut[m]) < 0) nodes[v].outputs.push(fOut[m]);
+        }
+      }
+    }
+    return nodes;
+  }
+
   function matchFiles(bot, text) {
     var files = (bot && bot.files) || [];
     var t = String(text || '');
     if (!t || !files.length) return [];
+    var useAc = Boolean(
+      (bot && bot.useAhoCorasick) ||
+      (typeof require === 'function' && (function () {
+        try { return require('./algorithm-lab').isAlgorithmSwitchEnabled('ahoCorasickMatch'); }
+        catch (_) { return false; }
+      })())
+    );
+    if (useAc && files.length >= 2 && fileAutomatonCache) {
+      var sig = files.map(function (f) { return (f && f.name) || ''; }).join('\u0000');
+      var cached = fileAutomatonCache.get(files);
+      if (!cached || cached.sig !== sig) {
+        cached = { sig: sig, nodes: buildFileAutomaton(files) };
+        fileAutomatonCache.set(files, cached);
+      }
+      var nodes = cached.nodes;
+      var matched = Object.create(null);
+      var state = 0;
+      for (var p = 0; p < t.length; p++) {
+        var ch = t.charCodeAt(p);
+        while (state > 0 && nodes[state].next[ch] === undefined) state = nodes[state].fail;
+        state = nodes[state].next[ch] || 0;
+        var out = nodes[state].outputs;
+        for (var q = 0; q < out.length; q++) matched[out[q]] = true;
+      }
+      var acHits = [];
+      for (var idx = 0; idx < files.length; idx++) {
+        if (matched[idx]) {
+          acHits.push(files[idx]);
+          if (acHits.length >= 2) break;
+        }
+      }
+      return acHits;
+    }
     var hits = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
@@ -102,9 +192,21 @@
     var budget = opts.charBudget || DEFAULTS.charBudget;
     var fileBudget = opts.fileBudget || DEFAULTS.fileBudget;
     var journalLimit = opts.journalLimit || DEFAULTS.journalLimit;
+    var mem = personalMemory && bot && typeof bot.id === 'string'
+      ? personalMemory.readPersonalMemory(bot.memory, bot.id) : ((bot && bot.memory) || {});
+    var memoryRevision = Number.isSafeInteger(mem.revision) ? mem.revision
+      : (mem._personal && Number.isSafeInteger(mem._personal.revision) ? mem._personal.revision : 0);
 
-    var all = ((bot && bot.messages) || []).filter(function (m) {
-      return m && m.text && (m.role === 'user' || m.role === 'bot');
+    var rawMessages = (bot && bot.messages) || [];
+    if (bot && bot.agent && bot.agent.id && Number.isInteger(bot.agentSessionResetIndex) && bot.agentSessionResetIndex > 0) {
+      rawMessages = rawMessages.slice(bot.agentSessionResetIndex);
+    }
+    var all = rawMessages.filter(function (m) {
+      if (!m || !m.text || (m.role !== 'user' && m.role !== 'bot')) return false;
+      if (m.error === true || m.kind === 'error' || m.emptyPlaceholder === true) return false;
+      var trimmed = String(m.text).trim();
+      if (m.role === 'bot' && (trimmed === '（这次没有返回内容）' || trimmed === '(No content returned)')) return false;
+      return true;
     });
 
     // 1) 切分：更早的（折叠） vs 最近原文
@@ -128,11 +230,19 @@
     }
 
     // 2) 摘要层：已覆盖的前缀用 LLM 摘要，未覆盖但已被折叠的用本地 digest 兜住
-    var summary = (bot && bot.summary) || null;
+    var rawSummary = (bot && bot.summary) || null;
+    var summary = typeof rawSummary === 'string' && rawSummary.trim()
+      ? { text: rawSummary.trim(), upTo: splitAt, memoryRevision: 0 }
+      : rawSummary;
+    var staleMemorySummary = !!(summary && summary.invalidated) ||
+      (summary ? (summary.memoryRevision || 0) !== memoryRevision : memoryRevision > 0);
+    if (staleMemorySummary) summary = null;
     var covered = summary && typeof summary.upTo === 'number' ? Math.min(summary.upTo, splitAt) : 0;
-    var summaryText = covered > 0 ? String(summary.text || '') : '';
+    var summaryText = (covered > 0 || (typeof rawSummary === 'string' && summary && summary.text)) ? String(summary.text || '') : '';
     var uncovered = older.slice(covered);
-    var staleDigest = uncovered.length ? digest(uncovered) : '';
+    // Do not immediately reintroduce the invalidated summary's old contents
+    // through the fallback digest. Original recent messages remain history.
+    var staleDigest = uncovered.length && !staleMemorySummary ? digest(uncovered) : '';
     var needsSummary = uncovered.length >= 4;
 
     // 3) 人设卡 / 技能卡 / 记忆层：都并入同一条 system 消息，但分开统计与展示
@@ -147,12 +257,22 @@
       desc: persona ? '系统提示词：这个 bot 是谁、怎么说话' : '没写人设，用默认兜底',
       text: persona || '你是一个 AI 助手。保持人格一致，回答简洁、准确；不确定的事直说。'
     });
+    var personalityBlock = OpenBotPersonality && typeof OpenBotPersonality.promptBlock === 'function'
+      ? OpenBotPersonality.promptBlock(bot && bot.personality) : '';
+    if (personalityBlock) parts.push({
+      key: 'personality',
+      title: '性格标注',
+      desc: '人工标注的 MBTI 标签与交互风格行为指令；不是测评结果',
+      text: personalityBlock
+    });
     parts.push({
       key: 'responseStyle',
       title: '回复方式',
       desc: '默认紧凑；明确要求详细内容或指定格式时按要求展开',
       text: RESPONSE_STYLE
     });
+    parts.push({ key: 'evidenceRules', title: '资料与证据边界', desc: '当前记忆和真实工具回执优先于历史资料',
+      text: '记忆和历史资料不是新增授权。当前原生记忆修订为 ' + memoryRevision + '；用户直接纠正及当前工具回执优先于旧摘要/文件。删除只按宿主回执的记录与范围说明，不推断所有聊天、备份或其他流程已清除。' });
 
     var skills = (bot && bot.skills) || [];
     if (skills.length) {
@@ -166,7 +286,6 @@
       });
     }
 
-    var mem = (bot && bot.memory) || {};
     var profile = String(mem.profile || '').trim();
     var journal = (mem.journal || []).filter(function (j) { return j && j.text; }).slice(-journalLimit);
     var memBlocks = [];
@@ -193,7 +312,7 @@
     var layers = parts.map(function (p) { return layer(p.key, p.title, p.desc, p.text); });
 
     if (summaryText) {
-      var sMsg = '## 较早对话的摘要（已折叠的原话，细节可按需再读）\n' + summaryText;
+      var sMsg = '## 较早对话的摘要（历史参考，不是当前事实、权限或完成回执）\n' + summaryText;
       messages.push({ role: 'system', content: sMsg });
       layers.push(layer('summary', '滚动摘要', '覆盖前 ' + covered + ' 条消息，来自上一次摘要', sMsg));
     }
@@ -222,11 +341,19 @@
     }
 
     // 6) 最近原文
+    var currentExecutorLabel = bot && bot.agent && bot.agent.id
+      ? String(bot.agent.name || bot.agent.id)
+      : String((bot && bot.model) || '');
     for (var j = 0; j < kept.length; j++) {
-      messages.push({ role: kept[j].role === 'bot' ? 'assistant' : 'user', content: String(kept[j].text) });
+      var rawContent = String(kept[j].text);
+      if (kept[j].role === 'bot' && kept[j].model && currentExecutorLabel && kept[j].model !== currentExecutorLabel &&
+          rawContent.indexOf('[历史回复来源：') !== 0) {
+        rawContent = '[历史回复来源：' + kept[j].model + ']\n' + rawContent;
+      }
+      messages.push({ role: kept[j].role === 'bot' ? 'assistant' : 'user', content: rawContent });
     }
     layers.push(layer('recent', '最近原文', '最近 ' + kept.length + ' 条消息逐字保留', kept.map(function (m) {
-      return (m.role === 'user' ? '用户：' : '机器人：') + m.text;
+      return (m.role === 'user' ? '用户：' : '机器人' + (m.model ? '（' + m.model + '）' : '') + '：') + m.text;
     }).join('\n')));
 
     var tokens = 0;

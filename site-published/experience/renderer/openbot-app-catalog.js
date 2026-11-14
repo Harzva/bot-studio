@@ -41,15 +41,15 @@
     entry('google-drive', tr('Google Drive', 'Google Drive'), tr('网盘', 'Cloud storage'), tr('搜索云端文件，使用获授权的文档资料。', 'Search cloud files and use authorized documents.'), 'https://developers.google.com/drive/api/guides/about-sdk'),
     entry('aliyundrive', tr('阿里云盘', 'Alibaba Cloud Drive'), tr('网盘', 'Cloud storage'), tr('在网页版管理文件；Bot 文件访问待接入。', 'Manage files on the web; Bot file access is planned.'), 'https://www.alipan.com/developer', 'planned', {
       logoExtension: '.png', webUrl: 'https://www.alipan.com/', keywords: '阿里云盘 阿里云 阿里云盘开放平台 阿里盘 alipan aliyundrive cloud drive storage',
-      connectionNote: tr('打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. OpenBot does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
+      connectionNote: tr('打开网页版后由你登录。Bot Studio 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. Bot Studio does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
     }),
     entry('baidu-netdisk', tr('百度网盘', 'Baidu Netdisk'), tr('网盘', 'Cloud storage'), tr('在网页版管理文件；Bot 文件访问待接入。', 'Manage files on the web; Bot file access is planned.'), 'https://pan.baidu.com/union', 'planned', {
       logoExtension: '.png', webUrl: 'https://pan.baidu.com/', keywords: '百度网盘 百度云 百度云盘 baidu netdisk cloud drive storage',
-      connectionNote: tr('打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. OpenBot does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
+      connectionNote: tr('打开网页版后由你登录。Bot Studio 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. Bot Studio does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
     }),
     entry('quark-drive', tr('夸克网盘', 'Quark Drive'), tr('网盘', 'Cloud storage'), tr('可使用网页版，或了解官方网盘 Skill。', 'Use the web app or read the official cloud-drive Skill.'), 'https://www.quark.cn/documents/help/quark-drive-skill', 'planned', {
       logoExtension: '.png', webUrl: 'https://pan.quark.cn/', keywords: '夸克网盘 夸克云盘 quark skill Codex WorkBuddy cloud drive storage', guideLabel: tr('查看官方 Skill 指南', 'Read official Skill guide'),
-      connectionNote: tr('打开网页版后由你登录。官方另提供网盘 Skill，可按指南为兼容的智能体安装并授权。OpenBot 尚未内置此连接器，暂不能搜索、下载或上传文件；本页不代装 Skill 或读取网站 Cookie。', 'Sign in to the web app yourself. The provider also offers a cloud-drive Skill; follow its guide to install and authorize it for a compatible agent. OpenBot does not include this connector yet, so it cannot search, download or upload files; this page does not install Skills or read site cookies.')
+      connectionNote: tr('打开网页版后由你登录。官方另提供网盘 Skill，可按指南为兼容的智能体安装并授权。Bot Studio 尚未内置此连接器，暂不能搜索、下载或上传文件；本页不代装 Skill 或读取网站 Cookie。', 'Sign in to the web app yourself. The provider also offers a cloud-drive Skill; follow its guide to install and authorize it for a compatible agent. Bot Studio does not include this connector yet, so it cannot search, download or upload files; this page does not install Skills or read site cookies.')
     }),
     entry('gmail', tr('Gmail', 'Gmail'), tr('日程与会议', 'Calendar & meetings'), tr('按授权整理邮件，起草回复和待处理事项。', 'Organize mail, draft replies and track follow-ups with authorization.'), 'https://developers.google.com/gmail/api/guides'),
     entry('google-calendar', tr('Google Calendar', 'Google Calendar'), tr('日程与会议', 'Calendar & meetings'), tr('查看日程和空闲时间，准备会议相关事项。', 'View events and free time, then prepare meeting tasks.'), 'https://developers.google.com/calendar/api/guides/overview'),
@@ -77,6 +77,13 @@
     img.setAttribute('width', '24');
     img.setAttribute('height', '24');
     img.setAttribute('decoding', 'async');
+    img.addEventListener('error', function () {
+      var holder = doc.createElement('span'); holder.innerHTML = '<svg data-visual-fallback="neutral" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="#748094"><circle cx="8" cy="8" r="2.4"/><circle cx="16" cy="8" r="2.4"/><circle cx="8" cy="16" r="2.4"/><circle cx="16" cy="16" r="2.4"/></svg>';
+      var icon = holder.firstElementChild;
+      icon.setAttribute('class', img.className); icon.setAttribute('role', 'img');
+      icon.removeAttribute('aria-hidden'); icon.setAttribute('aria-label', tr(item.name + ' 标志不可用', item.name + ' logo unavailable'));
+      img.replaceWith(icon);
+    }, { once: true });
     return img;
   }
   function applyExistingLogos(grid) {
@@ -124,7 +131,7 @@
     var summary = element(doc, 'summary', '', tr('了解接入', 'Integration guide'));
     summary.setAttribute('id', 'apps-' + item.id + '-open');
     guide.appendChild(summary);
-    guide.appendChild(element(doc, 'p', '', item.connectionNote || tr('OpenBot 尚未提供此应用的连接器。当前不会发起授权或读取数据，后续接入进度将在这里显示。', 'OpenBot does not yet provide a connector for this app. It will not request authorization or read data; integration progress will appear here.')));
+    guide.appendChild(element(doc, 'p', '', item.connectionNote || tr('Bot Studio 尚未提供此应用的连接器。当前不会发起授权或读取数据，后续接入进度将在这里显示。', 'Bot Studio does not yet provide a connector for this app. It will not request authorization or read data; integration progress will appear here.')));
     var link = element(doc, 'a', 'apps-developer-link', item.guideLabel);
     link.setAttribute('href', item.guideUrl);
     link.setAttribute('target', '_blank');

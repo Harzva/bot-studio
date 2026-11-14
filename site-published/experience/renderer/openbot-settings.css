@@ -8,18 +8,32 @@
 #set-mask .settings-modal{position:relative;display:grid;grid-template-columns:var(--ob-sidebar-width) minmax(0,1fr);width:100%;max-width:none;height:100%;max-height:none;padding:0;margin:0;border:0;border-radius:0;background:var(--settings-surface);box-shadow:none;overflow:hidden}
 .settings-sidebar{min-width:0;overflow:auto;padding:28px 14px;background:var(--settings-sidebar);border-right:1px solid var(--settings-line)}
 .desktop .settings-sidebar{padding-top:48px}
-#set-title{font-size:17px;font-weight:600;line-height:24px;margin:0 8px 20px;-webkit-app-region:drag}
-.settings-search{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:36px;border-radius:8px;background:var(--settings-selected);color:var(--settings-muted);margin:0 0 24px}
+.settings-sidebar-heading{display:flex;align-items:center;gap:7px;margin:0 8px 20px}
+#set-title{font-size:17px;font-weight:600;line-height:24px;margin:0;-webkit-app-region:drag}
+.settings-back{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;min-height:30px;padding:6px;border:0;border-radius:7px;background:transparent;color:var(--settings-muted);cursor:pointer;-webkit-app-region:no-drag}
+.settings-back:hover{background:var(--settings-selected);color:var(--text)}
+.settings-back .ob-icon{width:17px;height:17px}
+.settings-back:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.settings-search{display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;min-height:36px;border-radius:8px;background:var(--settings-selected);color:var(--settings-muted);margin:0 0 24px}
 .settings-search .ob-icon{width:15px;height:15px;flex:0 0 15px}
-.settings-search input{min-width:0;width:100%;height:36px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;outline:none;padding:0}
+.settings-search input{flex:1 1 auto;min-width:0;width:100%;height:36px;border:0;background:transparent;color:var(--text);font:inherit;font-size:13px;outline:none;padding:0}
+.settings-search input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 .settings-search input::placeholder{color:var(--settings-muted)}
+.settings-search>button#set-search-clear{display:grid;place-items:center;flex:0 0 26px;width:26px;height:26px;min-height:26px;padding:5px;border:0;border-radius:6px;background:transparent;color:var(--settings-muted);cursor:pointer}
+.settings-search>button#set-search-clear[hidden]{display:none}
+.settings-search>button#set-search-clear:hover{background:var(--bg);color:var(--text)}
+.settings-search>button#set-search-clear:focus-visible{outline:2px solid var(--accent);outline-offset:1px;color:var(--text)}
+.settings-search>button#set-search-clear .ob-icon{width:15px;height:15px}
 .settings-search:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 .settings-search input:focus-visible{outline:none}
+.settings-search-hint{display:block;margin:-16px 8px 18px;color:var(--settings-muted);font-size:11px;line-height:1.4}
+.settings-search-hint[hidden]{display:none}
 .settings-nav-label{color:var(--settings-muted);font-size:12px;padding:0 8px;margin-bottom:8px}
 .settings-tabs{display:flex;flex-direction:column;gap:3px;margin:0}
-.settings-tabs button{display:flex;align-items:center;gap:9px;min-height:34px;width:100%;text-align:left;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:400;padding:7px 9px;cursor:pointer}
-.settings-tabs button:hover{background:var(--settings-selected)}
-.settings-tabs button[aria-selected="true"]{background:var(--settings-selected);color:var(--text);font-weight:500;border:0}
+.settings-tabs button{display:flex;align-items:center;gap:9px;min-height:34px;width:100%;text-align:left;border:0;border-radius:7px;background:transparent;color:var(--text-2);font:inherit;font-size:13px;font-weight:400;padding:7px 9px;cursor:pointer;transition:background-color 120ms ease,color 120ms ease}
+.settings-tabs button:hover:not([aria-selected="true"]){background:color-mix(in srgb,var(--settings-selected) 48%,transparent);color:var(--text)}
+.settings-tabs button[aria-selected="true"]{background:var(--settings-selected);color:var(--text);font-weight:600;border:0}
+#set-mask .settings-tabs button[aria-selected="true"]>span:not([data-settings-icon]){color:var(--text)}
 [data-settings-icon]{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .settings-tabs .ob-icon{width:16px;height:16px;flex-basis:16px;stroke-width:1.5}
 .settings-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
@@ -28,6 +42,7 @@
 .settings-page-head{margin-bottom:32px;-webkit-app-region:drag}
 .settings-page-head h2{margin:0;font-size:24px;font-weight:600;line-height:1.4;letter-spacing:0}
 .settings-panel[hidden],.settings-search-results[hidden],.settings-model-actions[hidden],.settings-auto-note[hidden],#set-footer[hidden],#set-search-list[hidden]{display:none}
+#set-panel-apps>[hidden],#set-panel-apps .apps-grid>[hidden]{display:none!important}
 .settings-section{margin:0 0 28px}
 .settings-section h4{font-size:14px;line-height:1.5;font-weight:500;color:var(--text);margin:0 0 12px}
 .settings-group{border:1px solid var(--settings-line);border-radius:10px;padding:0 16px;background:transparent;overflow:hidden}
@@ -38,6 +53,19 @@
 .setting-copy p,.settings-panel .preference-switch-note{display:block;font-size:12.5px;line-height:1.55;color:var(--settings-muted);margin:3px 0 0;overflow-wrap:anywhere}
 #set-mask .setting-row>.t{flex:0 1 288px;width:288px;min-width:0;max-width:48%;min-height:32px;padding:6px 10px;background-color:var(--settings-control);border:1px solid var(--settings-line);border-radius:8px;box-shadow:none;font-size:12px}
 #set-mask .setting-row>select.t{padding-right:30px}
+#set-mask .chat-typography-controls{display:flex;align-items:center;gap:6px;flex:0 1 288px;width:288px;max-width:48%;min-width:0}
+#set-mask .chat-typography-controls>.t{box-sizing:border-box;flex:1 1 0;width:0;min-width:0;max-width:none;min-height:32px;padding:6px 8px;background-color:var(--settings-control);border:1px solid var(--settings-line);border-radius:8px;box-shadow:none;font-size:12px}
+#set-mask .chat-typography-controls>#set-chat-font{flex-grow:1.35}
+#set-mask .chat-typography-controls>#set-chat-font-size{flex-grow:.85}
+#set-mask .chat-typography-controls>select.t{padding-right:22px}
+#set-mask .chat-typography-controls>.t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
+#set-mask .setting-row>.sidebar-avatar-size-options{display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:0 0 auto;width:auto;max-width:48%}
+#set-mask .sidebar-avatar-size-options>button{display:inline-grid;place-items:center;box-sizing:border-box;min-width:46px;min-height:32px;padding:6px 12px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:400;line-height:1.3;cursor:pointer;box-shadow:none;transition:background-color .12s ease,color .12s ease}
+#set-mask .sidebar-avatar-size-options>button:hover:not(:disabled):not([aria-checked="true"]){background:var(--bg-hover)}
+#set-mask .sidebar-avatar-size-options>button[aria-checked="true"]{background:var(--settings-selected);color:var(--text);font-weight:500}
+#set-mask .sidebar-avatar-size-options>button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#set-mask .sidebar-avatar-size-options>button:disabled{cursor:default;opacity:.62}
+#set-mask .sidebar-avatar-size-status{min-height:1em;color:var(--settings-muted);font-size:11px;line-height:1.35}
 #set-mask .setting-row>.t:focus-visible,#config-panel .t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
 #set-mask .setting-row>#set-companion-mode{flex:0 0 94px;width:94px;max-width:40%}
 #set-mask .setting-row>.btn{flex:0 0 auto;min-height:30px;padding:5px 10px;border:0;border-radius:7px;background:var(--settings-selected);font-size:12px;color:var(--text)}
@@ -55,11 +83,12 @@
 #set-close:hover{color:var(--text);background:var(--settings-selected)}
 #set-close .ob-icon{width:18px;height:18px}
 #set-search-status{font-size:13px;color:var(--settings-muted);line-height:1.7;margin:0 0 16px}
-.settings-search-result{display:flex;align-items:center;gap:16px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--settings-line);background:transparent;color:var(--text);font:inherit;font-size:13px;text-align:left;padding:14px 0;cursor:pointer}
+.settings-search-result{box-sizing:border-box;display:flex;align-items:flex-start;gap:16px;width:100%;min-height:60px;border:0;border-bottom:1px solid var(--settings-line);background:transparent;color:var(--text);font:inherit;font-size:13px;line-height:1.5;text-align:left;padding:14px 4px 14px 0;cursor:pointer}
+.settings-search-result-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .settings-search-result:last-child{border-bottom:0}
 .settings-search-result:hover{background:var(--settings-sidebar)}
-.settings-result-category{margin-left:auto;color:var(--settings-muted);font-size:12px;white-space:nowrap}
-.settings-search-result:focus-visible{outline-offset:-2px}
+.settings-result-category{flex:0 0 auto;margin:2px 0 0 auto;color:var(--settings-muted);font-size:12px;line-height:1.4;white-space:nowrap}
+.settings-search-result:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .settings-tabs button:focus-visible,#set-mask .setting-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* One switch treatment in both application settings and the Bot inspector. */
@@ -74,7 +103,14 @@
 
 /* The compact inspector uses the same rows, type and control alignment. */
 #config-panel{padding:24px 20px;background:var(--bg);border-left-color:var(--border-soft)}
-.inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0 0 24px;color:var(--text)}
+#config-panel .inspector-header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0 0 12px;padding:14px 0 9px;border-bottom:1px solid var(--border-soft);background:inherit}
+#config-panel .inspector-header-copy{flex:1 1 auto;min-width:0}
+#config-panel .inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0;color:var(--text)}
+#config-panel .inspector-target-name{display:block;max-width:100%;margin-top:2px;color:var(--text-2);font-size:12px;font-weight:500;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#config-panel .inspector-close{display:flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:30px;margin:0;padding:4px 8px;border:1px solid var(--border-soft);border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
+#config-panel .inspector-close:hover{background:var(--bg-hover);color:var(--text)}
+#config-panel .inspector-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#config-panel .inspector-scope-note{margin:0 0 16px;color:var(--text-2);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
 #config-panel .cfg-section{margin-bottom:24px}
 #config-panel .cfg-title{font-size:13px;font-weight:500;margin-bottom:10px}
 #config-panel .f{font-size:12px;color:var(--text-2)}
@@ -100,6 +136,12 @@
 #config-panel .cfg-harness-row{display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:8px 0;margin:0 0 12px}
 #config-panel .cfg-harness-row>.f{margin:0}
 #config-panel .cfg-harness-row>.cfg-note{grid-column:1/-1;margin:0}
+@media (max-width: 1100px) {
+  #config-panel .cfg-harness-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px 0;
+  }
+}
 #config-panel input.t,#config-panel select.t,#config-panel textarea.t{border-color:var(--border-soft);border-radius:7px;box-shadow:none}
 #config-panel .runtime-health{margin:4px 0 16px}
 #config-panel .runtime-health-title{font-size:13px}
@@ -121,11 +163,12 @@
 @media(max-width:680px){
   #set-mask .settings-modal{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   .settings-sidebar{padding:18px 16px 12px;border-right:0;border-bottom:1px solid var(--settings-line);overflow:visible}
-  #set-title{margin:0 0 14px}
+  .settings-sidebar-heading{margin-bottom:14px}
   .settings-search{margin-bottom:12px}
+  .settings-search-hint{margin:-8px 8px 12px}
   .settings-nav-label{display:none}
-  .settings-tabs{flex-direction:row;gap:4px}
-  .settings-tabs button{width:auto;flex:1;justify-content:center;padding:7px 5px;gap:5px;font-size:12px;white-space:nowrap}
+  .settings-tabs{flex-direction:row;flex-wrap:wrap;gap:4px}
+  .settings-tabs button{width:auto;flex:1 1 calc(33.333% - 4px);min-width:0;justify-content:center;padding:6px 5px;gap:5px;font-size:12px;white-space:nowrap}
   .settings-tabs .ob-icon{width:14px;height:14px;flex-basis:14px}
   .settings-panels{padding:28px 20px}
   .settings-page-head{margin-bottom:28px}
@@ -149,6 +192,20 @@
   font-size:13px;
   line-height:1.6;
 }
+#set-panel-apps>.apps-section{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 16px;
+  margin:0 0 16px;
+  padding:12px 14px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:10px;
+  background:transparent;
+}
+#set-panel-apps>.apps-section header h3{margin:0;font-size:13.5px;font-weight:600;line-height:1.4;color:var(--text)}
+#set-panel-apps>.apps-section p{flex:1 1 220px;margin:0;color:var(--settings-muted,var(--text-3));font-size:12.5px;line-height:1.5}
 #set-panel-apps .apps-target{
   display:flex;
   align-items:center;
@@ -398,4 +455,38 @@
     width:100%;
     max-width:none;
   }
+  #set-panel-general .setting-row>.sidebar-avatar-size-options{flex:1 1 100%;width:100%;max-width:none;justify-content:flex-start}
 }
+
+/* General settings controls use their surface colour for shape, not a resting
+   stroke. Keep one clear keyboard ring on every interactive control. */
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t){
+  border:0;
+  box-shadow:none;
+  background-color:var(--settings-control,var(--mac-control));
+}
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t):hover:not(:disabled){
+  background-color:var(--bg-hover);
+}
+#set-mask #set-panel-general :is(input.t,select.t,textarea.t):focus-visible,
+#set-mask #set-panel-general :is(.btn,.role-label-reset-menu>summary):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#set-mask #set-panel-general .btn{
+  border:0;
+  box-shadow:none;
+}
+@media(prefers-color-scheme:light){
+  #set-mask #set-panel-general :is(input.t,select.t,textarea.t){
+    background-color:var(--mac-inset,var(--bg-hover));
+  }
+}
+
+/* Personality annotation (manual MBTI tag + interaction style) */
+#config-panel .cfg-personality-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#config-panel .cfg-personality-row .f{flex:0 0 auto;margin:0}
+#config-panel .cfg-personality-row select.t{flex:1 1 150px;min-width:130px}
+#config-panel #cfg-personality-note{margin-bottom:10px}
+#config-panel .cfg-check{display:flex;align-items:center;gap:6px;margin:2px 0 6px;font-size:12px;color:var(--text-2,#51515a)}
+#config-panel .cfg-check input[type="checkbox"]{width:14px;height:14px;margin:0}

@@ -15,7 +15,7 @@
     return node;
   }
 
-  var panel, settingsMask, statusMessage, serviceStateLabel, portInput, botSelect, publishButton;
+  var panel, settingsMask, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, botSelect, publishButton;
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
   var returnFocusPublicationId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
@@ -33,7 +33,7 @@
     PRIVATE_STATE_REQUIRED: ['服务目录权限不安全；服务未开放。请检查私有目录后重试。', 'The service directory permissions are unsafe. No service was opened. Check the private directory and try again.'],
     STATE_UNAVAILABLE: ['服务配置无法安全读取；服务未开放。请恢复私有配置后重试。', 'The service configuration could not be read safely. No service was opened. Restore the private configuration and try again.'],
     STATE_WRITE_FAILED: ['服务配置保存失败，请检查目录后重试。', 'The service configuration could not be saved. Check the directory and try again.'],
-    SERVICE_CLOSED: ['服务管理器已关闭，请重新打开 OpenBot。', 'The service manager has closed. Reopen OpenBot and try again.'],
+    SERVICE_CLOSED: ['服务管理器已关闭，请重新打开 Bot Studio。', 'The service manager has closed. Reopen Bot Studio and try again.'],
     STOP_REQUIRED: ['请先停止服务，再修改监听端口。', 'Stop the service before changing its port.'],
     SERVICE_RELOAD_FAILED: ['服务配置更新失败，入口已停止。请刷新状态后重试。', 'The service configuration update failed and the listener stopped. Refresh the status and try again.'],
     EADDRINUSE: ['监听端口已被占用，请修改端口后重试。', 'The port is already in use. Choose another port and try again.'],
@@ -162,6 +162,11 @@
     portInput.disabled = pending || running;
     var valid = portInput.checkValidity() && Number.isInteger(Number(portInput.value));
     setDisabledState(byId('bot-service-configure'), !loaded || running || !portDirty || !valid);
+  }
+  function renderAgUiSetting() {
+    if (!agUiEnabledInput) return;
+    agUiEnabledInput.checked = !!(loaded && snapshot && snapshot.agUiEnabled === true);
+    setDisabledState(agUiEnabledInput, !loaded || !snapshot || !!snapshot.running);
   }
   function findBot(id) {
     return (snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : []).find(function (bot) { return bot.id === id; });
@@ -392,6 +397,9 @@
     var addresses = element('div', 'bot-service-addresses');
     addresses.appendChild(makeAddress('API', String(publication.apiUrl || ''), 'api', id));
     addresses.appendChild(makeAddress('MCP', String(publication.mcpUrl || ''), 'mcp', id));
+    if (snapshot && snapshot.agUiEnabled === true && snapshot.running && typeof publication.agUiUrl === 'string' && publication.agUiUrl) {
+      addresses.appendChild(makeAddress('AG-UI', publication.agUiUrl, 'ag-ui', id));
+    }
     article.appendChild(addresses);
 
     var grants = Array.isArray(publication.grants) ? publication.grants : [];
@@ -427,6 +435,7 @@
     renderMetrics();
     renderBots();
     renderPublications();
+    renderAgUiSetting();
     syncPort();
     syncActions();
     if (snapshot && snapshot.error) showMessage(formatStatusError(snapshot.error), 'error');
@@ -460,9 +469,12 @@
       var result = await readBridgeMethod(method)(args);
       if (!result || result.ok !== true) failFromResult(result || { code: 'BOT_SERVICE_ACTION_FAILED', message: '服务操作失败。' });
       var next = result.status && statusShape(result.status) ? result.status : result;
+      if (next !== result && typeof result.agUiEnabled === 'boolean' && typeof next.agUiEnabled !== 'boolean') {
+        next = Object.assign({}, next, { agUiEnabled: result.agUiEnabled });
+      }
       if (!statusShape(next)) failFromResult(next || { code: 'BOT_SERVICE_STATUS_INVALID', message: '服务状态格式无效。' });
       if (method === 'botServiceGrant') grantResult = result;
-      if (method === 'botServiceConfigure') portDirty = false;
+      if (method === 'botServiceConfigure' && args && Object.prototype.hasOwnProperty.call(args, 'port')) portDirty = false;
       if (method === 'botServicePublish') botSelect.value = '';
       if (options.clearDraft) resetDraft(options.clearDraft);
       if (options.clearConfirmation) confirmation = null;
@@ -488,7 +500,11 @@
       } else if (method === 'botServiceStop') {
         showMessage(tr('本机服务已停止。', 'The local service stopped.'), 'ok');
       } else if (method === 'botServiceConfigure') {
-        showMessage(tr('服务端口已保存。', 'Service port saved.'), 'ok');
+        if (args && typeof args.agUiEnabled === 'boolean') {
+          showMessage(args.agUiEnabled ? tr('AG-UI 观察接口已启用。', 'AG-UI observation is enabled.') : tr('AG-UI 观察接口已关闭。', 'AG-UI observation is disabled.'), 'ok');
+        } else {
+          showMessage(tr('服务端口已保存。', 'Service port saved.'), 'ok');
+        }
       }
     } catch (error) {
       if (grantResult && grantResult.status && statusShape(grantResult.status)) takeSnapshot(grantResult.status);
@@ -626,6 +642,7 @@
     setDisabledState(byId('bot-service-stop'), !loaded || !snapshot || !snapshot.running);
     setDisabledState(publishButton, true);
     setDisabledState(byId('bot-service-copy-base'), true);
+    renderAgUiSetting();
     syncPort();
     renderMetrics();
     syncActions();
@@ -637,6 +654,7 @@
     statusMessage = byId('bot-service-message');
     serviceStateLabel = byId('bot-service-state');
     portInput = byId('bot-service-port');
+    agUiEnabledInput = byId('bot-service-agui-enabled');
     botSelect = byId('bot-service-bot-select');
     publishButton = byId('bot-service-publish-button');
     publicationsHost = byId('bot-service-publications');
@@ -652,6 +670,13 @@
         portInput.reportValidity(); return;
       }
       runMutation('botServiceConfigure', { port: Number(portInput.value) });
+    });
+    agUiEnabledInput.addEventListener('change', function () {
+      if (pending || !loaded || !snapshot || snapshot.running) {
+        renderAgUiSetting(); syncActions();
+        return;
+      }
+      runMutation('botServiceConfigure', { agUiEnabled: agUiEnabledInput.checked });
     });
     byId('bot-service-start').addEventListener('click', function () { runMutation('botServiceStart'); });
     byId('bot-service-stop').addEventListener('click', function () { runMutation('botServiceStop'); });

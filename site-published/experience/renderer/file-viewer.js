@@ -13,7 +13,7 @@
     toggle: $('#fv-toggle'), reveal: $('#fv-reveal'), system: $('#fv-system'),
     body: $('#fv-body'), foot: $('#fv-foot')
   };
-  const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: '?' };
+  const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: 'FILE' };
   const KIND_LABELS = { markdown: 'Markdown', html: tr("HTML（脚本不执行）", "HTML (scripts disabled)"), image: tr("图片", "Image"), video: tr("视频", "Video"), audio: tr("音频", "Audio"), text: tr("文本", "Text"), pdf: tr("PDF（不预览）", "PDF (no preview)"), unknown: tr("未知类型（不预览）", "Unknown type (no preview)") };
   const BIG_TEXT_BYTES = 1024 * 1024;
 
@@ -111,7 +111,7 @@
     showingSource = false;
     clear(el.body);
     el.foot.hidden = true;
-    el.icon.textContent = KIND_ICONS[item.kind] || '?';
+    el.icon.textContent = KIND_ICONS[item.kind] || 'FILE';
     el.name.textContent = item.name;
     const parts = [KIND_LABELS[item.kind] || tr("文件", "file"), formatSize(item.size)];
     if (item.botName) parts.push(tr("来自 ", "From ") + item.botName);
@@ -122,7 +122,7 @@
     // 大文本提示；PDF/未知类型不预览。
     if (item.kind === 'pdf' || item.kind === 'unknown') {
       clear(el.body);
-      el.body.appendChild(div('fv-note', tr("OpenBot 不预览这类文件，用右上角「用系统应用打开」即可。", "This file type has no preview. Choose Open in App to view it.")));
+      el.body.appendChild(div('fv-note', tr("Bot Studio 不预览这类文件，用右上角「用系统应用打开」即可。", "This file type has no preview. Choose Open in App to view it.")));
       el.toggle.hidden = true;
       el.foot.hidden = true;
       return;

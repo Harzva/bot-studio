@@ -2,6 +2,13 @@
   'use strict';
   function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var sessions=Object.create(null);
+  function captureFocus(panel,control){
+    if(!control||!panel.contains(control)||!control.id||!/^[A-Za-z][A-Za-z0-9_-]*$/.test(control.id)||
+      !/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(control.tagName)||control.type==='password')return null;
+    return {id:control.id,tagName:control.tagName,type:control.type,value:control.value,
+      checked:/^(checkbox|radio)$/.test(control.type)?control.checked:undefined,
+      start:control.selectionStart,end:control.selectionEnd,direction:control.selectionDirection,scrollTop:control.scrollTop};
+  }
   function capture(panel){
     if(!panel||!panel.dataset.inspectorBot)return;
     var state=sessions[panel.dataset.inspectorBot]||(sessions[panel.dataset.inspectorBot]={sections:Object.create(null),scroll:0});
@@ -12,7 +19,7 @@
     var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
     if(label&&type)state.tagDraft={label:label.value,type:type.value,message:feedback?feedback.textContent:''};
     var focused=document.activeElement;
-    return {botId:panel.dataset.inspectorBot,tagFocus:focused===label||focused===type?{
+    return {botId:panel.dataset.inspectorBot,focus:captureFocus(panel,focused),tagFocus:focused===label||focused===type?{
       id:focused.id,start:focused.selectionStart,end:focused.selectionEnd,direction:focused.selectionDirection
     }:null};
   }
@@ -67,7 +74,7 @@
       panel.querySelector('#inspector-channels'),
       panel.querySelector('#inspector-danger')
     ].filter(function(node,index,nodes){return node&&nodes.indexOf(node)===index;});
-    var advancedShell=document.createElement('section');advancedShell.className='inspector-advanced';advancedShell.setAttribute('aria-label',tr('高级设置',"Advanced"));
+    var advancedShell=document.createElement('section');advancedShell.className='inspector-advanced';
     var advancedToggle=document.createElement('button');advancedToggle.type='button';advancedToggle.className='inspector-advanced-toggle';advancedToggle.id='inspector-advanced-toggle';advancedToggle.setAttribute('aria-expanded',state.advanced===true?'true':'false');advancedToggle.setAttribute('aria-controls','inspector-advanced');advancedToggle.textContent=tr('高级设置',"Advanced");
     var advancedBody=document.createElement('div');advancedBody.id='inspector-advanced';advancedBody.className='inspector-advanced-body';advancedBody.setAttribute('role','region');advancedBody.setAttribute('aria-labelledby','inspector-advanced-toggle');advancedBody.hidden=state.advanced!==true;
     advancedNodes.forEach(function(node){advancedBody.appendChild(node);});
@@ -79,7 +86,18 @@
       advancedBody.hidden=!expanded;
       advancedToggle.setAttribute('aria-expanded',expanded?'true':'false');
     });
-    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent=tr('Bot 设置',"Bot settings");panel.prepend(heading);
+    var header=document.createElement('div');header.className='inspector-header';
+    var headerCopy=document.createElement('div');headerCopy.className='inspector-header-copy';
+    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent=tr('Bot 设置',"Bot settings");
+    var targetName=String(bot.name||bot.id||tr('未命名 Bot',"Untitled Bot"));
+    var target=document.createElement('span');target.className='inspector-target-name';target.dataset.inspectorBotName=bot.id;target.textContent=targetName;target.title=targetName;
+    headerCopy.appendChild(heading);headerCopy.appendChild(target);
+    var close=document.createElement('button');close.type='button';close.id='inspector-close';close.className='inspector-close';
+    close.textContent=tr('关闭',"Close");close.setAttribute('aria-label',tr('关闭 Bot 设置',"Close Bot settings"));close.title=tr('关闭 Bot 设置',"Close Bot settings");
+    close.addEventListener('click',function(){var toggle=document.getElementById('toggle-config');if(toggle)toggle.click();});
+    header.appendChild(headerCopy);header.appendChild(close);
+    var scopeNote=document.createElement('p');scopeNote.className='inspector-scope-note';scopeNote.textContent=tr('类修改应用于当前个人 Bot 和以后新建实例；已有空间实例独立保存。',"Class changes apply to the current personal Bot and future instances; existing space instances are stored independently.");
+    panel.prepend(scopeNote);panel.prepend(header);
     panel.scrollTop=state.scroll;
     var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
     if(state.tagDraft&&label&&type){
@@ -88,11 +106,16 @@
       if(feedback){feedback.textContent=state.tagDraft.message||'';feedback.hidden=!feedback.textContent;feedback.classList.toggle('error',Boolean(feedback.textContent));}
       if(state.tagDraft.message)label.setAttribute('aria-invalid','true');
     }
-    var focus=previous&&previous.botId===bot.id&&previous.tagFocus;
+    var focus=previous&&previous.botId===bot.id&&(previous.focus||previous.tagFocus);
     var control=focus&&panel.querySelector('#'+focus.id);
-    if(control&&control.getClientRects().length){
+    var active=document.activeElement;
+    var unchanged=control&&(!focus.tagName||focus.tagName===control.tagName&&focus.type===control.type)&&
+      (focus.value===undefined||focus.value===control.value)&&(focus.checked===undefined||focus.checked===control.checked);
+    if(unchanged&&!control.disabled&&control.getClientRects().length&&(!control.checkVisibility||control.checkVisibility())&&
+      (!active||active===document.body||panel.contains(active))){
       control.focus({preventScroll:true});
       if(typeof focus.start==='number'&&typeof control.setSelectionRange==='function')control.setSelectionRange(focus.start,focus.end,focus.direction);
+      if(typeof focus.scrollTop==='number')control.scrollTop=focus.scrollTop;
     }
   }
   function updateScreen(panel,status){var node=panel&&panel.querySelector('#inspector-screen .inspector-screen-status');if(node)node.textContent=status;}

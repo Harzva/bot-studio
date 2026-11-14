@@ -215,3 +215,60 @@
   #ob-meetings-dialog .ob-meetings-proposal{padding:20px 16px}
   #ob-meetings-dialog .ob-meetings-archive-note{padding-left:16px;padding-right:16px}
 }
+
+/* Personal group chats occupy the ordinary chat pane, leaving the app sidebar available. */
+#chat-panel.ob-group-chat-host{position:relative;overflow:hidden}
+#ob-meetings-dialog.ob-group-chat-dialog{
+  position:absolute;inset:0;z-index:78;display:flex;align-items:stretch;justify-content:stretch;
+  padding:0;background:var(--bg,#fff);backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-window{
+  width:100%;height:100%;min-height:0;border:0;border-radius:0;box-shadow:none;
+}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-layout{grid-template-columns:minmax(0,1fr)}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-index{display:none}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-header{min-height:52px;padding:10px 16px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-subtitle{margin-top:2px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-head{padding:16px 20px 10px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-members{gap:12px;padding:8px 20px;min-height:48px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-member{display:flex;align-items:center;gap:7px;min-width:0;max-width:180px;color:var(--text-2,#51515a);font-size:12px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-member strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-run-banner{margin:10px 20px 0}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-run-error,
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-error{margin:10px 20px 0}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-composer{padding:10px 20px 16px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-new-panel{
+  display:flex;flex:1;flex-direction:column;width:min(620px,100%);height:100%;min-height:0;margin:0 auto;padding:24px 32px;overflow:hidden;
+}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-selected-count{flex:0 0 auto;margin:0 0 3px}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-members-field{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;margin-top:16px;padding:0;border:0;overflow:hidden}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-participant-options{flex:1;min-height:0;align-content:start;overflow:auto;scroll-padding-block:6px;padding:1px 4px 8px 0}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-meetings-form-actions{position:sticky;bottom:0;z-index:1;flex:0 0 auto;margin-top:12px;padding-top:12px;border-top:1px solid var(--border-soft,#e0e0e5);background:var(--bg,#fff)}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-empty{max-width:520px;margin:auto}
+#ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-opening{gap:8px}
+
+#ob-meetings-dialog.ob-group-chat-dialog-fallback{
+  position:fixed;inset:0;z-index:78;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(0,0,0,.58);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+}
+#ob-meetings-dialog.ob-group-chat-dialog-fallback .ob-meetings-layout{grid-template-columns:minmax(0,1fr)}
+#ob-meetings-dialog.ob-group-chat-dialog-fallback .ob-meetings-index{display:none}
+@media(max-width:760px){
+  #ob-meetings-dialog.ob-group-chat-dialog-fallback{padding:10px}
+  #ob-meetings-dialog.ob-group-chat-dialog-fallback .ob-meetings-window{width:100%;height:100%;min-height:0;border-radius:10px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-head{padding:14px 16px 8px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-members{padding:8px 16px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-run-banner{margin-left:16px;margin-right:16px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-run-error,
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-error{margin-left:16px;margin-right:16px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-composer{padding:8px 16px 14px}
+  #ob-meetings-dialog.ob-group-chat-dialog .ob-group-chat-new-panel{padding:18px 16px}
+}
+
+#ob-group-chat-messages .ob-group-chat-reply-note {
+  align-self: flex-start;
+  margin: 2px 0 6px;
+  color: var(--text-2, #60616a);
+  font-size: 12px;
+  line-height: 1.5;
+}
