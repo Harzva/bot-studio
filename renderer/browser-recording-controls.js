@@ -28,15 +28,15 @@
         stopping: ['Finishing recording', 'Verifying and saving the video', 'Finishing…', 'Finishing browser recording'],
         error: ['Recording stop unconfirmed', '', 'Retry stop', 'Retry stopping browser recording']
       },
-      invalidControl: 'Recording controls are unavailable. Return to OpenBot.',
+      invalidControl: 'Recording controls are unavailable. Return to Bot Studio.',
       errors: {
         'missing-media': 'The recording has no valid video or audio.',
         'permission-denied': 'Screen or system audio permission is unavailable.',
         'window-closed': 'The browser window closed. Recording ended.',
-        'stop-failed': 'Could not confirm recording ended. Return to OpenBot.',
-        unavailable: 'Recording is unavailable. Return to OpenBot.'
+        'stop-failed': 'Could not confirm recording ended. Return to Bot Studio.',
+        unavailable: 'Recording is unavailable. Return to Bot Studio.'
       },
-      genericError: 'Recording failed. Return to OpenBot.'
+      genericError: 'Recording failed. Return to Bot Studio.'
     }
   };
 

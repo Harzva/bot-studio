@@ -455,7 +455,7 @@ class HardwareVoice extends EventEmitter {
       if (controller.signal.aborted || !this.isCurrent(identity)) return {ok:false};
       if (this.preparePlayback) await this.preparePlayback(this.session.deviceId, { signal: controller.signal });
       if (controller.signal.aborted || !this.isCurrent(identity)) return { ok: false };
-      const spoken = text.replace(/```[\s\S]*?```/g, '代码已显示在 OpenBot 中。')
+      const spoken = text.replace(/```[\s\S]*?```/g, '代码已显示在 Bot Studio 中。')
         .replace(/\[([^\]]+)\]\(https?:[^)]+\)/g, '$1').replace(/[\x00-\x1f\x7f]/g, ' ')
         .replace(/\[\[/g, '').replace(/[*#`]/g, '').slice(0, 1200);
       for (const chunk of spoken.match(/.{1,100}(?:[。！？；]|$)|.{1,100}/gu) || []) {

@@ -19,7 +19,7 @@ function createElectronBrowserWindow(botId, { dir, viewport = { width: 1280, hei
   const preferences = { partition: 'persist:grokbot-screen-' + botId,
     contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false };
   const host = new BrowserWindow({ show: false, width: viewport.width, height: viewport.height,
-    useContentSize: true, title: 'OpenBot 浏览器',
+    useContentSize: true, title: 'Bot Studio 浏览器',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   const tabs = new Map();
   let current, parent = host, bounds = { x: 0, y: 0, ...viewport }, closing = false, finished = false, backend;

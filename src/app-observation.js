@@ -31,7 +31,7 @@ class AppObservation {
     const live = () => {
       this.assertBot(botId); checkAbort(signal);
       if (source === 'app' && (!win || win !== this.getWindow() || win.isDestroyed() || win.webContents.isDestroyed() || !win.isVisible() || win.isMinimized())) {
-        fail('APP_OBSERVATION_UNAVAILABLE', '请先显示 OpenBot 窗口，再截取当前界面');
+        fail('APP_OBSERVATION_UNAVAILABLE', '请先显示 Bot Studio 窗口，再截取当前界面');
       }
     };
     live(); this.busy = true;

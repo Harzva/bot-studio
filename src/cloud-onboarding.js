@@ -125,7 +125,7 @@ class CloudOnboarding {
           throw new Error('Cloud vendor inventory does not match the bundled files');
         }
       }catch(error){
-        fail('本机云端部署资源不完整或已变更，请重新安装 OpenBot。'+error.message,'CLOUD_VENDOR_RESOURCES');
+        fail('本机云端部署资源不完整或已变更，请重新安装 Bot Studio。'+error.message,'CLOUD_VENDOR_RESOURCES');
       }
       for(const name of ['src','node','desktop-runtime'])copy(path.join(this.root,name),name);
       for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);

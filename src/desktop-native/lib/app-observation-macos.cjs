@@ -43,7 +43,7 @@ class MacAppCapture {
   _permission() { return this.platform === 'darwin' ? this.electron.systemPreferences.getMediaAccessStatus('screen') : 'unsupported'; }
   status() { return { screenPermission: this._permission(), supported: this.platform === 'darwin' && !this.closed }; }
   _requirePermission() {
-    if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+    if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
   }
   _pruneTargets() {
     for (const [id, target] of this.targets) if (target.expiresAt <= this.now()) this.targets.delete(id);
@@ -227,7 +227,7 @@ class MacAppCapture {
     let directory;
     try {
       await this._guard(guard, signal); this._check(signal);
-      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
       let target, windowId, args, metadata;
       if (source === 'application') {
         this._pruneTargets();
@@ -249,7 +249,7 @@ class MacAppCapture {
       await this.fs.chmod(directory, 0o700); this._check(signal);
       const filename = path.join(directory, 'capture.png');
       await this.fs.writeFile(filename, '', { flag: 'wx', mode: 0o600 });
-      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 OpenBot 录制屏幕');
+      if (this._permission() !== 'granted') throw error('APP_OBSERVATION_PERMISSION_REQUIRED', '请在系统设置中允许 Bot Studio 录制屏幕');
       await this._launch('/usr/sbin/screencapture', [...args, filename], { signal, timeout: this.captureTimeout }).done;
       this._check(signal);
       if (target) await this._query(target, windowId, signal);

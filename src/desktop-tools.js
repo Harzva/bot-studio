@@ -151,7 +151,7 @@ class DesktopTools {
     }
     if (this.executionHost) {
       this.executionHost.requireCapability(execution.transport === 'api' ? 'agent-tools' : 'native-agent', executionTarget(req));
-      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定OpenBot浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
+      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定Bot Studio浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
       if (mode !== 'text') this.executionHost.requireCapability(mode === 'desktop' ? 'desktop-screen' : 'browser-screen', executionTarget(execution));
     }
     check(ctx.signal);

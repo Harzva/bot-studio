@@ -50,7 +50,7 @@ function compatibilityFor(metadata, { version = hostVersion, platform = process.
 function assertHostCompatible(metadata, options) {
   const result = compatibilityFor(metadata, options);
   if (result.host === 'incompatible' || result.platform === 'incompatible') {
-    throw Object.assign(new Error('适配包不兼容当前 OpenBot 版本或平台，原配置保持'), { code: 'ADAPTER_INCOMPATIBLE' });
+    throw Object.assign(new Error('适配包不兼容当前 Bot Studio 版本或平台，原配置保持'), { code: 'ADAPTER_INCOMPATIBLE' });
   }
   return result;
 }

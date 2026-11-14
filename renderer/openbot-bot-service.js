@@ -70,7 +70,7 @@
   function formatStatusError(value) {
     var message = String(value || '');
     if (!isEnglish()) return message;
-    if (message.indexOf('配置无法安全读取') >= 0) return 'The service configuration could not be read safely. No listener was opened. Restore the private configuration and restart OpenBot.';
+    if (message.indexOf('配置无法安全读取') >= 0) return 'The service configuration could not be read safely. No listener was opened. Restore the private configuration and restart Bot Studio.';
     if (message.indexOf('配置更新未成功') >= 0) return 'The service configuration update failed and the listener stopped. Try starting it again.';
     if (message.indexOf('回滚未完成') >= 0) return 'Credential rollback did not finish and the service stopped. Restore the private configuration before restarting.';
     return 'The service reported an error. Refresh the status and try again.';

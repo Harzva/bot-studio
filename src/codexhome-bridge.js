@@ -78,7 +78,7 @@ class CodexHomeBridge {
       fs.accessSync(file, fs.constants.X_OK);
       if (!stat.isFile()) throw new Error('No executable');
       return { path: file, identity: [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(':') };
-    } catch (_) { throw fail('CODEXHOME_CLI_MISSING', '未找到 CodexHome Manager，请安装包含此组件的 OpenBot 版本。'); }
+    } catch (_) { throw fail('CODEXHOME_CLI_MISSING', '未找到 CodexHome Manager，请安装包含此组件的 Bot Studio 版本。'); }
   }
   available() { try { this.executable(); return true; } catch (_) { return false; } }
   call(args) {

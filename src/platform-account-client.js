@@ -138,7 +138,7 @@ class PlatformAccountClient {
       fail('PLATFORM_OFFLINE');
     } finally { clearTimeout(timer); this.controllers.delete(controller); }
   }
-  start({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
+  start({ deviceName = 'Bot Studio device' } = {}) { return this._run(async epoch => {
     if (this.flow && this.now() >= this.flow.public.expiresAt) { this.flow = null; delete this.data.wechatFlow; }
     if (this.data.auth || ['pending', 'review'].includes(this.flow?.public.status)) return this._view();
     if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');
@@ -148,7 +148,7 @@ class PlatformAccountClient {
     this.flow = { proof: result.flowProof, public: { id: result.flowId, provider: 'github', userCode: result.userCode, verificationUri: result.verificationUri, expiresAt: result.expiresAt, nextPollAt: this.now() + result.intervalMs, status: 'pending' } };
     return this._view();
   }); }
-  startWechat({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
+  startWechat({ deviceName = 'Bot Studio device' } = {}) { return this._run(async epoch => {
     if (this.flow && this.now() >= this.flow.public.expiresAt) { this.flow = null; delete this.data.wechatFlow; }
     if (this.data.auth || ['pending', 'review'].includes(this.flow?.public.status)) return this._view();
     if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');
@@ -168,7 +168,7 @@ class PlatformAccountClient {
     this.data.wechatFlow = clone(this.flow); this._save();
     return this._view();
   }); }
-  startCasdoor({ deviceName = 'OpenBot device' } = {}) { return this._run(async epoch => {
+  startCasdoor({ deviceName = 'Bot Studio device' } = {}) { return this._run(async epoch => {
     if (this.flow && this.now() >= this.flow.public.expiresAt) { this.flow = null; delete this.data.wechatFlow; delete this.data.casdoorFlow; }
     if (this.data.auth || ['pending', 'review'].includes(this.flow?.public.status)) return this._view();
     if (typeof deviceName !== 'string' || !deviceName.trim() || deviceName.length > 80) fail('PLATFORM_INVALID_INPUT');

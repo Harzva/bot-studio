@@ -96,13 +96,13 @@ class HardwareDisplay extends EventEmitter {
         botId: p.bot?.id || 'bot',
         avatar: p.bot?.avatar || 'orbit',
         color: p.bot?.color || undefined,
-        name: p.bot?.name || 'OpenBot',
+        name: p.bot?.name || 'Bot Studio',
         pose: ['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(p.presence?.status || p.bot?.status) ? (p.presence?.status || p.bot?.status) : 'idle'
       }));
     } else if (bot) {
-      petList.push({ botId: bot.id, avatar: bot.avatar || 'orbit', color: bot.color || undefined, name: bot.name || 'OpenBot', pose });
+      petList.push({ botId: bot.id, avatar: bot.avatar || 'orbit', color: bot.color || undefined, name: bot.name || 'Bot Studio', pose });
       if (second) {
-        petList.push({ botId: second.id, avatar: second.avatar || 'orbit', color: second.color || undefined, name: second.name || 'OpenBot', pose: secondPose });
+        petList.push({ botId: second.id, avatar: second.avatar || 'orbit', color: second.color || undefined, name: second.name || 'Bot Studio', pose: secondPose });
       }
     }
 

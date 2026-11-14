@@ -198,7 +198,7 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
       if (id && enabled) installed.push({ ...projected, ...(record ? { installedAt: record.installedAt } : {}) });
       else if (id && record && !selected.has(entry.id)) admitted.push(projected);
     }
-    return { profile: ctx.botId, baseUrl: HUB, account: { signedIn: false, error: 'OpenBot 当前仅使用匿名插件目录。' },
+    return { profile: ctx.botId, baseUrl: HUB, account: { signedIn: false, error: 'Bot Studio 当前仅使用匿名插件目录。' },
       installed, admitted, boundPlugins: bound, pendingActivation: structuredClone(active.get(ctx.botId)?.pending || null),
       preference: { autoInstall: pref.autoInstall, revision: pref.revision }, profileRevision: profile.revision };
   }
@@ -319,7 +319,7 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
         ...(model ? { installableKind: item.kind === 'bundle' } : { availableLocales: Array.isArray(detail.availableLocales) ?
           detail.availableLocales.slice(0, 20).map(value => text(value, 24)) : [] }) };
     }
-    throw fail('DSH_HUB_UNAVAILABLE', '此插件操作在 OpenBot 不可用。');
+    throw fail('DSH_HUB_UNAVAILABLE', '此插件操作在 Bot Studio 不可用。');
   }
 
   function openRun({ botId, runId, signal, guard: hostGuard, approve: hostApprove } = {}) {
@@ -377,7 +377,7 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
       if (method !== 'install' && method !== 'remove') return read({ ...options, botId }, method, args);
       if (active.has(botId)) throw fail('DSH_HUB_BUSY', '请等当前 Bot 执行结束再修改其插件。');
       const fields = argsFor(args, method === 'install' ? ['artifactId', 'allowBuildScripts'] : ['artifactId']);
-      if (fields.allowBuildScripts !== undefined && fields.allowBuildScripts !== false) throw fail('DSH_HUB_UNSUPPORTED_PLAN', 'OpenBot 不执行插件构建脚本。');
+      if (fields.allowBuildScripts !== undefined && fields.allowBuildScripts !== false) throw fail('DSH_HUB_UNSUPPORTED_PLAN', 'Bot Studio 不执行插件构建脚本。');
       const id = artifactId(fields.artifactId), owner = {};
       const ctx = { ...options, botId, owner };
       active.set(botId, owner);

@@ -244,16 +244,16 @@ class ChatGPTPlanAuth {
     try { url = new URL(request.url, pending.callback); } catch (_) { reply(400, 'Invalid callback'); return; }
     if (request.method !== 'GET' || request.headers.host !== new URL(pending.callback).host || url.pathname !== CALLBACK ||
         url.searchParams.getAll('state').length !== 1 || url.searchParams.get('state') !== pending.state) { reply(400, 'Invalid callback'); return; }
-    if (this.pending !== pending || pending.consuming || pending.controller.signal.aborted) { reply(409, 'Sign-in is no longer pending. Return to OpenBot.'); return; }
+    if (this.pending !== pending || pending.consuming || pending.controller.signal.aborted) { reply(409, 'Sign-in is no longer pending. Return to Bot Studio.'); return; }
     for (const key of ['code', 'error', 'client_id']) if (url.searchParams.getAll(key).length > 1) { reply(400, 'Invalid callback'); return; }
-    if (url.searchParams.has('error')) { reply(200, 'Sign-in was not completed. Return to OpenBot.'); this.finishLogin(pending, 'canceled', 'CHATGPT_CONSENT_DECLINED'); return; }
+    if (url.searchParams.has('error')) { reply(200, 'Sign-in was not completed. Return to Bot Studio.'); this.finishLogin(pending, 'canceled', 'CHATGPT_CONSENT_DECLINED'); return; }
     const code = url.searchParams.get('code'), issued = url.searchParams.get('client_id') || pending.clientId;
     if (!str(code, 4096) || !str(issued, 256) || issued === 'dynamic_agent_client' || pending.clientId && issued !== pending.clientId) {
       reply(400, 'Invalid registration'); this.finishLogin(pending, 'failed', 'CHATGPT_REGISTRATION_INVALID'); return;
     }
     pending.consuming = true;
-    const operation = this.completeLogin(pending, code, issued).then(() => reply(200, 'Signed in. Return to OpenBot to use your ChatGPT plan.'))
-      .catch(error => { reply(400, 'Sign-in could not be completed. Return to OpenBot.'); this.finishLogin(pending, 'failed', error.code || 'CHATGPT_LOGIN_FAILED'); });
+    const operation = this.completeLogin(pending, code, issued).then(() => reply(200, 'Signed in. Return to Bot Studio to use your ChatGPT plan.'))
+      .catch(error => { reply(400, 'Sign-in could not be completed. Return to Bot Studio.'); this.finishLogin(pending, 'failed', error.code || 'CHATGPT_LOGIN_FAILED'); });
     this.operations.add(operation); operation.finally(() => this.operations.delete(operation));
   }
   async completeLogin(pending, code, clientId) {

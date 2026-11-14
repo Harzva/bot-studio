@@ -107,7 +107,7 @@ async function finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld,expe
   if(pending.status==='complete')return confirmedPendingArchive(home,pending);
   if(parentAlive(pending.parent))fail('UW_PROFILE_ARCHIVE_PENDING','原桌面进程尚未退出，持久浏览器资料尚不能归档');
   if(typeof isBoundaryHeld!=='function'||isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','恢复退出归档需要宿主启动栅栏');
-  reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'归档完成后会自动进入 OpenBot，不会修改聊天、Bot 或文件'});
+  reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'归档完成后会自动进入 Bot Studio，不会修改聊天、Bot 或文件'});
   const deadline=Date.now()+15000;let lock;
   while(!lock){
     pending=pendingArchive(home,root);assertPendingNonce(pending,expectedNonce);if(pending.status==='complete')return confirmedPendingArchive(home,pending);
@@ -252,7 +252,7 @@ async function preflightUnifiedProfileWhenReady({home,archiveRoot,isBoundaryHeld
       typeof helper.boot!=='string'||!helper.boot||typeof helper.started!=='string'||!helper.started||
       pending.helperPid!==undefined&&pending.helperPid!==helper.pid||(!parentAlive(helper)&&pending.status!=='complete'))throw error;
     const expectedLease={nonce:pending.nonce,parent:{...pending.parent},helper:{...helper},helperPid:pending.helperPid};
-    reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'等待原归档进程完成并校验后进入 OpenBot'});
+    reportProgress(onProgress,{phase:'waiting',title:'完成上次退出的归档',detail:'等待原归档进程完成并校验后进入 Bot Studio'});
     await waitForProfileArchive({home,archiveRoot:location.root,timeoutMs,expectedLease,isBoundaryHeld});
     if(isBoundaryHeld()!==true)fail('HOST_WRITE_FENCE_REQUIRED','启动预检栅栏已失效');
     return preflightUnifiedProfile({home,archiveRoot:location.root});

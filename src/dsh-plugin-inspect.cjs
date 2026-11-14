@@ -38,7 +38,7 @@ function validateToolSchemas(value) {
     createToolPolicy({ callModel: never, allowedTools: [], extraTools: tools.map(row => ({
       name: row.name, title: row.name, desc: row.description, params: row.parameters, run: never, risk: RISK.confirm,
     })) });
-  } catch (_) { throw output('插件参数声明不符合 OpenBot 工具规则。'); }
+  } catch (_) { throw output('插件参数声明不符合 Bot Studio 工具规则。'); }
   return tools;
 }
 

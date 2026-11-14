@@ -46,7 +46,7 @@ class HardwareAvatarRenderer {
         const pAvatar = ids.has(p.avatar) ? p.avatar : 'orbit';
         const pDefaultColor = legacyColors[pAvatar] || characters.find(item => 'pal-' + item.id === pAvatar)?.color || '#719be9';
         const pColor = p.color && /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : pDefaultColor;
-        const pName = [...(p.name || 'OpenBot')].slice(0, 48).join('');
+        const pName = [...(p.name || 'Bot Studio')].slice(0, 48).join('');
         const pPose = ['idle', 'queued', 'thinking', 'working', 'waiting', 'done', 'error', 'interrupted'].includes(p.pose) ? p.pose : 'idle';
         validatedPets.push({ avatar: pAvatar, color: pColor, name: pName, pose: pPose });
       }
@@ -60,7 +60,7 @@ class HardwareAvatarRenderer {
       ...(input.secondaryAvatar ? {
         secondaryAvatar: input.secondaryAvatar,
         secondaryColor: input.secondaryColor || secondaryDefaultColor,
-        secondaryName: [...(input.secondaryName || 'OpenBot')].slice(0, 48).join(''),
+        secondaryName: [...(input.secondaryName || 'Bot Studio')].slice(0, 48).join(''),
         secondaryPose: input.secondaryPose || 'idle'
       } : {}),
       ...(validatedPets && validatedPets.length > 0 ? { pets: validatedPets } : {}) };

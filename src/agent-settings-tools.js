@@ -62,7 +62,7 @@ function createSettingsTools({ RISK, failure }) {
       '调用settings_describe列出的明确actionId。覆盖连接、执行器、偏好和组织设置等；不是任意IPC。凭据、宿主、授权和删除操作保留宿主批准及既有完整性限制。',
       { actionId: text, args: { type: 'object' } }, ['actionId'], 'settingsAction')
   ];
-  definitions.push({ name: 'settings_manage', title: '统一管理 OpenBot 设置', risk: RISK.confirm, delegatedSettings: true,
+  definitions.push({ name: 'settings_manage', title: '统一管理 Bot Studio 设置', risk: RISK.confirm, delegatedSettings: true,
     desc: '所有设置的统一入口。先 actionId=settings.describe，json 为包含 query 中英文搜索词或 actionId 的 JSON 对象文本；返回能力、参数、权限与限制。按查询到的动作 ID 调用，参数写入 json，不重复传动作固定的 target/action。主 BOT（Primary BOT）按宿主身份管理全局设置；模型参数不能授予权限。修改前读版本、修改后核对实际回读及 requiresRestart；unsupported 不能声称完成。凭据或授权仍走现有用户批准。最大64KiB，较大配置可用已支持的URL导入。',
     params: { type: 'object', properties: { actionId: text, json: { type: 'string', maxLength: MAX_JSON_BYTES,
       description: '动作参数的 JSON 对象文本，省略等同 {}。字段结构通过 settings.describe 精确查询动作 ID。' } },

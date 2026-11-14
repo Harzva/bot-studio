@@ -626,7 +626,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     const entries = [...u.searchParams.keys()];
     const cookie = String(req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('ob_wx_phone='))?.slice(12);
     const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-    const html = (status, body, referrerPolicy = 'no-referrer') => { res.writeHead(status, { ...headers, 'Referrer-Policy':referrerPolicy, 'Content-Type':'text/html; charset=utf-8' }); res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBot 微信登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">'+body+'</main></html>'); };
+    const html = (status, body, referrerPolicy = 'no-referrer') => { res.writeHead(status, { ...headers, 'Referrer-Policy':referrerPolicy, 'Content-Type':'text/html; charset=utf-8' }); res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Studio 微信登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">'+body+'</main></html>'); };
     if (req.method === 'GET' && pathname === '/v1/auth/wechat/scan') {
       if (entries.length !== 1 || entries[0] !== 'state') fail(400, 'invalid_query');
       const result = wechatAuth.scan(u.searchParams.get('state'));
@@ -636,7 +636,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (entries.length !== 2 || !entries.includes('state') || !entries.includes('code')) fail(400, 'invalid_query');
       const state = u.searchParams.get('state'); await wechatAuth.callback({state,code:u.searchParams.get('code'),phoneCookie:cookie});
       const info = wechatAuth.confirmation({state,phoneCookie:cookie});
-      return html(200, `<h1>确认登录 OpenBot</h1><p>请核对电脑上的配对标记：</p><strong>${info.label}</strong><form method="post" action="${publicPrefix}/v1/auth/wechat/confirm"><input type="hidden" name="state" value="${state}"><input type="hidden" name="csrf" value="${info.csrf}"><button type="submit">确认是我，登录这台设备</button></form>`, 'origin');
+      return html(200, `<h1>确认登录 Bot Studio</h1><p>请核对电脑上的配对标记：</p><strong>${info.label}</strong><form method="post" action="${publicPrefix}/v1/auth/wechat/confirm"><input type="hidden" name="state" value="${state}"><input type="hidden" name="csrf" value="${info.csrf}"><button type="submit">确认是我，登录这台设备</button></form>`, 'origin');
     }
     if (req.method === 'POST' && pathname === '/v1/auth/wechat/confirm') {
       if (u.search || req.headers.origin !== publicOrigin || !/^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) fail(403, 'origin_not_allowed');
@@ -644,7 +644,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       const form = new URLSearchParams(raw), keys = [...form.keys()];
       if (keys.length !== 2 || !keys.includes('state') || !keys.includes('csrf')) fail(400, 'invalid_body');
       wechatAuth.confirm({state:form.get('state'),phoneCookie:cookie,csrf:form.get('csrf')});
-      return html(200, '<h1>已确认</h1><p>请返回 OpenBot 继续。</p>');
+      return html(200, '<h1>已确认</h1><p>请返回 Bot Studio 继续。</p>');
     }
     fail(404, 'not_found');
   }
@@ -666,7 +666,7 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     };
     const html = (status, body) => {
       res.writeHead(status, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBot 智拓巨浪登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">' + body + '</main></html>');
+      res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Studio 智拓巨浪登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">' + body + '</main></html>');
     };
     if (req.method !== 'GET' || url.pathname !== '/v1/auth/casdoor/callback') fail(404, 'not_found');
     if (entries.length < 2 || entries.length > 3 || !entries.includes('state') ||
@@ -679,11 +679,11 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
         ...(entries.includes('error') ? { error: url.searchParams.get('error') } : { code: url.searchParams.get('code') }),
       });
       if (result.status === 'denied') {
-        return html(200, '<h1>登录未完成</h1><p>智拓巨浪账号没有授权本次登录。请返回 OpenBot 重试。</p>');
+        return html(200, '<h1>登录未完成</h1><p>智拓巨浪账号没有授权本次登录。请返回 Bot Studio 重试。</p>');
       }
-      return html(200, '<h1>登录已确认</h1><p>请返回 OpenBot 继续。</p><p>配对标记：<strong>' + result.label + '</strong></p>');
+      return html(200, '<h1>登录已确认</h1><p>请返回 Bot Studio 继续。</p><p>配对标记：<strong>' + result.label + '</strong></p>');
     } catch {
-      return html(400, '<h1>无法完成登录</h1><p>授权已过期、已使用或无法验证。请返回 OpenBot 重新发起登录。</p>');
+      return html(400, '<h1>无法完成登录</h1><p>授权已过期、已使用或无法验证。请返回 Bot Studio 重新发起登录。</p>');
     }
   }
 

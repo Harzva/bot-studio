@@ -5234,7 +5234,7 @@
         var copy = mode === 'fork'
           ? tr('创建分支只建立待发送的接续绑定，不会运行 Codex；原始记录保持不变。你发送消息后才会启动 Codex 分支。', 'Creating a fork only prepares a pending continuation binding; it does not run Codex. The original record stays unchanged. The Codex branch starts only after you send a message.')
           : mode === 'resume'
-            ? tr('创建绑定不会运行或声称恢复已完成。你在 Bot Studio 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in OpenBot.')
+            ? tr('创建绑定不会运行或声称恢复已完成。你在 Bot Studio 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in Bot Studio.')
             : tr('为所选 Bot Studio 项目建立带历史节选的新对话。原始智能体记录保持只读，使用 DSH + DeepSeek Flash。', 'Create a new conversation with the selected history excerpt in the chosen Bot Studio project. Original agent records stay read-only. Continue with DSH + DeepSeek Flash.');
         modeNote.textContent = copy;
         if (continueButton) {
@@ -5325,7 +5325,7 @@
         openEntity(threadRef);
       }).catch(function (error) {
         state.busy = false;
-        state.error = messageForError(error, tr('无法在 Bot Studio 建立接续会话。', 'Could not create a continuation thread in OpenBot.'));
+        state.error = messageForError(error, tr('无法在 Bot Studio 建立接续会话。', 'Could not create a continuation thread in Bot Studio.'));
         if (currentPageKey === page.key) renderPage(page);
       });
     }
@@ -7987,7 +7987,7 @@
         disclosure.appendChild(summary);
         if (snapshotItem.executorInternalContext) {
           disclosure.appendChild(el('div', 'ouw-context-item-unavailable', snapshotItem.executorInternalContext === 'unavailable'
-            ? tr('执行器内部上下文不可用；清单只说明本应用提交的内容。', 'Executor-internal context is unavailable; this manifest describes only content submitted by OpenBot.')
+            ? tr('执行器内部上下文不可用；清单只说明本应用提交的内容。', 'Executor-internal context is unavailable; this manifest describes only content submitted by Bot Studio.')
             : tr('执行器内部上下文：', 'Executor-internal context: ') + String(snapshotItem.executorInternalContext)));
         }
         (snapshotItem.items || []).forEach(function (item) {

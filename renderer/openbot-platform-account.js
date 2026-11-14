@@ -371,7 +371,7 @@
     const layout = node('div', 'pa-auth-grid pa-github-auth');
     const steps = node('div', 'pa-auth-instructions');
     steps.append(node('h4', '', tr('复制验证码', 'Copy the code')),
-      note(tr('打开 GitHub 并输入下方验证码。授权完成后返回 Bot Studio。', 'Open GitHub, enter the code below, then return to OpenBot.')));
+      note(tr('打开 GitHub 并输入下方验证码。授权完成后返回 Bot Studio。', 'Open GitHub, enter the code below, then return to Bot Studio.')));
     const codeRow = node('div', 'pa-code-row');
     const code = node('code', 'pa-code', string(flow.userCode, 24));
     code.setAttribute('aria-label', tr('验证码', 'Verification code'));

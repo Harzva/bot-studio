@@ -104,7 +104,7 @@ function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinn
   return {
     bot:{
       id:bot.id,
-      name:String(bot.name||'OpenBot').slice(0,60),
+      name:String(bot.name||'Bot Studio').slice(0,60),
       avatar:effectiveAvatar,
       color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff',
       ...(cleanHint ? { sessionHint: cleanHint } : {})
@@ -151,7 +151,7 @@ function companionView(state, tasks, live, approvals, outcomes, pinned) {
     const slot = i === 0 ? 'primary' : (i === 1 ? 'secondary' : `slot-${i}`);
     let targetBot = bots.find(b => b.id === entry.botId);
     if (!targetBot) {
-      targetBot = { id: entry.botId || `bot-${i}`, name: bot.name || 'OpenBot', avatar: entry.avatar || 'orbit', color: '#5b8cff' };
+      targetBot = { id: entry.botId || `bot-${i}`, name: bot.name || 'Bot Studio', avatar: entry.avatar || 'orbit', color: '#5b8cff' };
     }
     const effAvatar = entry.avatar || (i === 0 ? pinnedAvatar : null);
     const summary = summarizeCompanionBot(targetBot, bots, tasks, live, approvals, outcomes, entry.botId, effAvatar, hints?.[targetBot.id]);
@@ -871,7 +871,7 @@ class DesktopCompanion {
     st.bounds=dockBounds(initial,displays,st.edge,false);
 
     const titleNumber=slot==='primary'?'':(slot==='secondary'?' 2':` ${index+1}`);
-    const title=(this.language==='en'?'OpenBot Companion':'OpenBot 桌面伙伴')+titleNumber;
+    const title=(this.language==='en'?'Bot Studio Companion':'Bot Studio 桌面伙伴')+titleNumber;
 
     const w=new this.BrowserWindow({
       ...st.bounds,

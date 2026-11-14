@@ -351,7 +351,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         rotate = true;
         // Ends only the immutable DSH child. Never add this marker to the
         // provider transcript or count it as a provider reply.
-        return { content: 'OpenBot 插件装配交接。', tool_calls: [] };
+        return { content: 'Bot Studio 插件装配交接。', tool_calls: [] };
       }
       if (rotate) throw failure('DSH 子进程未按装配交接结束', 'DSH_PLUGIN_FLOW_INVALID');
       await policy.beforeModel();

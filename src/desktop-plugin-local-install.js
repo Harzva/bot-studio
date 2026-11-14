@@ -60,7 +60,7 @@ function createLocalPluginPicker({ dialog, getWindow, getHost, assertOpen, text 
     assertOpen();
     if (active) throw fail('A plugin file import is already in progress');
     const window = getWindow();
-    if (!window || window.isDestroyed()) throw fail('Open the OpenBot window to install a plugin');
+    if (!window || window.isDestroyed()) throw fail('Open the Bot Studio window to install a plugin');
     active = true;
     const controller = new AbortController(), contents = window.webContents;
     const abort = () => controller.abort(fail('The plugin installation window changed'));

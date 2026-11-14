@@ -24,11 +24,11 @@ function createOfficeRuntimeHost({ profile, dialog, getWindow, assertOpen = () =
     open();
     if (choosing) throw new Error('An Office component file picker is already open.');
     const window = getWindow();
-    if (!window || window.isDestroyed()) throw new Error('请在 OpenBot 窗口中选择安装包。');
+    if (!window || window.isDestroyed()) throw new Error('请在 Bot Studio 窗口中选择安装包。');
     choosing = true;
     try {
       const result = await dialog.showOpenDialog(window, kind === 'app' ? {
-        title: '从旧版 OpenBot 保留 Office 文档组件', properties: ['openFile'], filters: [{ name: 'OpenBot App', extensions: ['app'] }]
+        title: '从旧版 Bot Studio 保留 Office 文档组件', properties: ['openFile'], filters: [{ name: 'Bot Studio App', extensions: ['app'] }]
       } : {
         title: '导入 Office 文档组件离线包', properties: ['openFile'], filters: [{ name: 'LibreOffice component', extensions: ['tgz'] }]
       });
