@@ -25,18 +25,64 @@ function makeL2Error(code, message, extra = {}) {
   return Object.assign(new Error(redactSecrets(message)), { code, ...extra });
 }
 
+function sanitizeRedactedValue(value, seen = new WeakSet()) {
+  if (value == null) return value;
+  if (typeof value === 'string') return redactSecrets(value);
+  if (typeof value !== 'object') return value;
+  if (value instanceof Error) return redactSecrets(value.message);
+  if (seen.has(value)) return '[Circular]';
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map(item => sanitizeRedactedValue(item, seen));
+  }
+  const out = {};
+  for (const [key, nested] of Object.entries(value)) {
+    out[key] = SECRET_KEY_RE.test(key) ? '[REDACTED]' : sanitizeRedactedValue(nested, seen);
+  }
+  return out;
+}
+
 /**
  * Idempotently mask Bearer tokens, Basic credentials, x-api-key headers, sk- keys,
- * and inline key/secret assignments before logging or surfacing errors.
+ * and inline or JSON-quoted key/secret assignments before logging or surfacing errors.
  *
  * @param {unknown} input
  * @returns {string}
  */
 function redactSecrets(input) {
+  if (input && typeof input === 'object' && !(input instanceof Error)) {
+    try {
+      return redactSecrets(JSON.stringify(sanitizeRedactedValue(input)));
+    } catch (_) {
+      return '[REDACTED_OBJECT]';
+    }
+  }
   let text = input instanceof Error ? input.message : String(input ?? '');
   text = text.replace(/\b(Bearer|Basic)\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{4,}/gi, (_, scheme) => `${scheme} [REDACTED]`);
-  text = text.replace(/\b(x-api-key)\s*[:=]\s*(?!\[REDACTED\])[^\s,;'"&]+/gi, (_, hdr) => `${hdr}: [REDACTED]`);
-  text = text.replace(/\b(api_key|apikey|token|secret|password|credential)\s*([:=])\s*(?!\[REDACTED\])[^\s,;'"&]+/gi, (_, key, sep) => `${key}${sep}[REDACTED]`);
+  const replaceAssigned = (raw, q, key, sep, dq, sq, uq, forceColonSpace = false) => {
+    if (dq !== undefined) {
+      if (dq === '[REDACTED]' || /^(?:Bearer|Basic)\s+\[REDACTED\]/i.test(dq)) return raw;
+      return `${q}${key}${q}${sep}"[REDACTED]"`;
+    }
+    if (sq !== undefined) {
+      if (sq === '[REDACTED]' || /^(?:Bearer|Basic)\s+\[REDACTED\]/i.test(sq)) return raw;
+      return `${q}${key}${q}${sep}'[REDACTED]'`;
+    }
+    if (uq === '[REDACTED]') return raw;
+    return forceColonSpace && !q ? `${key}: [REDACTED]` : `${q}${key}${q}${sep}[REDACTED]`;
+  };
+  text = text.replace(
+    /(["']?)\b(x-api-key)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(?!\[REDACTED(?:_KEY)?\])([^\s,;'"&}\]]+))/gi,
+    (raw, q, key, sep, dq, sq, uq) => replaceAssigned(raw, q, key, sep, dq, sq, uq, true),
+  );
+  text = text.replace(
+    /(["'])\b(authorization)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/gi,
+    (raw, q, key, sep, dq, sq) => replaceAssigned(raw, q, key, sep, dq, sq, undefined, false),
+  );
+  text = text.replace(
+    /(["']?)\b(api_key|apikey|token|secret|password|credential)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(?!\[REDACTED(?:_KEY)?\])([^\s,;'"&}\]]+))/gi,
+    (raw, q, key, sep, dq, sq, uq) => replaceAssigned(raw, q, key, sep, dq, sq, uq, false),
+  );
   text = text.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]');
   return text;
 }
@@ -141,10 +187,23 @@ function isPrivateIpv6(ip) {
     const v4 = `${(hextets[6] >> 8) & 0xff}.${hextets[6] & 0xff}.${(hextets[7] >> 8) & 0xff}.${hextets[7] & 0xff}`;
     return isPrivateIpv4(v4);
   }
+  // NAT64 well-known (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+  if (hextets[0] === 0x0064 && hextets[1] === 0xff9b && ((hextets[2] === 0 && hextets[3] === 0 && hextets[4] === 0 && hextets[5] === 0) || hextets[2] === 0x0001)) {
+    return true;
+  }
+  // 6to4 (2002::/16) carrying embedded IPv4
+  if (hextets[0] === 0x2002) {
+    const v4 = `${(hextets[1] >> 8) & 0xff}.${hextets[1] & 0xff}.${(hextets[2] >> 8) & 0xff}.${hextets[2] & 0xff}`;
+    if (isPrivateIpv4(v4)) return true;
+  }
+  // Teredo (2001:0000::/32) and Documentation (2001:db8::/32)
+  if (hextets[0] === 0x2001 && (hextets[1] === 0x0000 || hextets[1] === 0x0db8)) return true;
   // ULA fc00::/7
   if ((hextets[0] & 0xfe00) === 0xfc00) return true;
-  // Link-local fe80::/10 (covers fe80..febf)
-  if ((hextets[0] & 0xffc0) === 0xfe80) return true;
+  // Link-local fe80::/10 and deprecated site-local fec0::/10
+  if ((hextets[0] & 0xffc0) === 0xfe80 || (hextets[0] & 0xffc0) === 0xfec0) return true;
+  // Multicast ff00::/8
+  if ((hextets[0] & 0xff00) === 0xff00) return true;
   return false;
 }
 
@@ -435,10 +494,19 @@ function normalizeDeepSeekL2BotSettings(raw = {}) {
   }
   const profileId = typeof input.profileId === 'string' && input.profileId.trim() ? input.profileId.trim() : null;
   const revision = Number.isSafeInteger(input.revision) && input.revision >= 0 ? input.revision : 0;
+  const rawRecipients = Array.isArray(input.allowedRecipientBotIds) ? input.allowedRecipientBotIds : [];
+  const allowedRecipientBotIds = Object.freeze(
+    Array.from(new Set(
+      rawRecipients
+        .map(item => (typeof item === 'string' ? item.trim() : ''))
+        .filter(Boolean),
+    )).slice(0, 32),
+  );
   const normalized = {
     profileId,
     enabledTools: Object.freeze(enabledTools),
     revision,
+    allowedRecipientBotIds,
   };
   assertNoSecretLiterals(normalized, 'deepseek-l2-bot-settings');
   return Object.freeze(normalized);

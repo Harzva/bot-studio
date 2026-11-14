@@ -674,7 +674,7 @@ function buildTaskReceiptProjection(input) {
 function createDelegationTaskReceipt(input = {}) {
   const receiptId = typeof input.receiptId === 'string' && input.receiptId.trim()
     ? input.receiptId.trim()
-    : `receipt_${sha256Hex(canonical({ kind: input.kind || 'delegation', idempotencyKey: input.idempotencyKey || '', at: input.acceptedAt || Date.now(), nonce: Math.random() })).slice(0, 32)}`;
+    : `receipt_${sha256Hex(canonical({ kind: input.kind || 'delegation', idempotencyKey: input.idempotencyKey || '', at: input.acceptedAt || Date.now(), nonce: crypto.randomUUID() })).slice(0, 32)}`;
   const correlationId = typeof input.correlationId === 'string' && input.correlationId.trim()
     ? input.correlationId.trim()
     : `corr_${sha256Hex(receiptId).slice(0, 24)}`;
@@ -703,10 +703,14 @@ function createDelegationTaskReceipt(input = {}) {
     acceptedAt,
   };
   const digest = sha256Hex(canonical(payload));
+  const verification = verifyDelegationTaskReceipt(
+    { ...payload, digest },
+    fileSha256 ? { expectedFileSha256: fileSha256 } : {},
+  );
   return Object.freeze({
     ...payload,
     digest,
-    verified: Boolean(fileSha256 ? /^[a-f0-9]{64}$/.test(fileSha256) : true),
+    verified: verification.ok === true && verification.verified === true,
   });
 }
 

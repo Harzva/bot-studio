@@ -520,7 +520,7 @@
     "renderer/openbot-composer-display.js": "49299eb0a993bb641ae662c7d443ba5ea375c6ba699e77757605179bcef60f3a",
     "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783",
     "renderer/openbot-dsh-capabilities.css": "e9aac38f70459a3b3b87f93e0e250de682b02f628da7fca6e05209d8d7144e29",
-    "renderer/openbot-dsh-capabilities.js": "43492480fee3efdd5ad0a0bf5a8adbe5b23e175ee360c7653bb0c138844c0940",
+    "renderer/openbot-dsh-capabilities.js": "e8a8bc13dacc6806027ce4f8f0a986bc0943ec4d93e6270aad6b1a9eb31225e8",
     "renderer/openbot-dsh-hub.css": "f949fbef3953ff0f7daf8b51047c9c9657c564f66a61991eee0e95d077dcf34e",
     "renderer/openbot-dsh-hub.js": "d395efd10d9ad91a2d4a0da204c01283d82d30c0129c6012cfe873a13ebf56f8",
     "renderer/dsh-hub/LICENSE.hub.txt": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",

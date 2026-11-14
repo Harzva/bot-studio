@@ -7,7 +7,7 @@ const { DEEPSEEK_L2_ENDPOINTS, redactSecrets } = require('./deepseek-l2-tools');
 const { inspectDshWorkbench, runDshWorkbenchAction } = require('./dsh-workbench');
 const { inspectDshSpecialization, runDshVerticalTask } = require('./dsh-vertical');
 const { inspectDshCapabilities } = require('./dsh-agent');
-const { createDelegationTaskReceipt } = require('./task-receipt');
+const { canonical, sha256Hex, createDelegationTaskReceipt, verifyDelegationTaskReceipt } = require('./task-receipt');
 
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const L2_BRIDGE_TOOL_MAP = Object.freeze({
@@ -245,6 +245,10 @@ function createCodexDshBridgeTools({
   checkDelegationApproval = null,
   allowedRecipientBotIds = null,
   maxHops = 3,
+  delegationState = null,
+  delegationReceipts = null,
+  onStateChanged = null,
+  ipcUntrusted = false,
 } = {}) {
   const resolveBot = () => (typeof getBot === 'function' ? getBot() : bot);
   const resolveSelection = () => (typeof getSelection === 'function' ? getSelection() : selection);
@@ -270,7 +274,12 @@ function createCodexDshBridgeTools({
   const recipientAllowSet = Array.isArray(allowedRecipientBotIds)
     ? new Set(allowedRecipientBotIds.map(String))
     : null;
-  const delegationReceipts = new Map();
+  const stateStore = delegationState && typeof delegationState === 'object' ? delegationState : {};
+  const receiptCache = stateStore.receipts instanceof Map
+    ? stateStore.receipts
+    : (delegationReceipts instanceof Map ? delegationReceipts : new Map());
+  const lineageByBotId = stateStore.lineageByBotId instanceof Map ? stateStore.lineageByBotId : new Map();
+  const recordsByReceiptId = stateStore.recordsByReceiptId instanceof Map ? stateStore.recordsByReceiptId : new Map();
 
   function isDirectDshPluginAttempt(toolName) {
     return typeof toolName === 'string' && (
@@ -331,21 +340,61 @@ function createCodexDshBridgeTools({
     if (currentBot?.id && targetBotId === currentBot.id) {
       throw makeCodeError('DELEGATION_SELF_LOOP_FORBIDDEN', `Bot "${currentBot.id}" cannot delegate a task to itself`);
     }
-    const visited = Array.isArray(args.visitedBotIds) ? args.visitedBotIds.map(String) : [];
-    if (visited.includes(targetBotId)) {
+
+    const parentReceiptId = typeof args.parentReceiptId === 'string' && args.parentReceiptId.trim()
+      ? args.parentReceiptId.trim()
+      : null;
+    const parentRecord = parentReceiptId ? recordsByReceiptId.get(parentReceiptId) || null : null;
+    if (parentReceiptId && !parentRecord && ipcUntrusted) {
+      throw makeCodeError('DELEGATION_PARENT_UNKNOWN', `Unknown parent delegation receipt: ${parentReceiptId}`);
+    }
+    const inboundLineage = currentBot?.id ? (lineageByBotId.get(String(currentBot.id)) || null) : null;
+    const callerVisited = Array.isArray(args.visitedBotIds) ? args.visitedBotIds.map(String) : [];
+    const effectiveVisited = new Set([
+      ...(Array.isArray(parentRecord?.visitedBotIds) ? parentRecord.visitedBotIds.map(String) : []),
+      ...(Array.isArray(inboundLineage?.visitedBotIds) ? inboundLineage.visitedBotIds.map(String) : []),
+      ...(currentBot?.id ? [String(currentBot.id)] : []),
+      ...callerVisited,
+    ]);
+    if (effectiveVisited.has(targetBotId)) {
       throw makeCodeError('DELEGATION_CYCLE_FORBIDDEN', `Target Bot "${targetBotId}" is already in the delegation chain`);
     }
+
     const effectiveMaxHops = Number.isInteger(maxHops) && maxHops > 0 ? maxHops : 3;
-    const hopCount = Number.isInteger(args.hopCount) && args.hopCount >= 0 ? args.hopCount + 1 : 1;
+    const hostBaseHop = Math.max(
+      Number.isInteger(parentRecord?.hopCount) ? parentRecord.hopCount : 0,
+      Number.isInteger(inboundLineage?.hopCount) ? inboundLineage.hopCount : 0,
+    );
+    const callerBaseHop = Number.isInteger(args.hopCount) && args.hopCount >= 0 ? args.hopCount : 0;
+    const hopCount = Math.max(hostBaseHop, callerBaseHop) + 1;
     if (hopCount > effectiveMaxHops) {
       throw makeCodeError('DELEGATION_HOP_LIMIT_EXCEEDED', `Delegation hop count ${hopCount} exceeds maxHops (${effectiveMaxHops})`);
     }
+
     const idempotencyKey = typeof args.idempotencyKey === 'string' && args.idempotencyKey.trim()
       ? args.idempotencyKey.trim()
       : `${currentBot.id || 'codex'}:${targetBotId}:${randomUUID()}`;
+    const scopedKey = `${currentBot.id || 'codex'}::${idempotencyKey}`;
+    const taskText = typeof args.task === 'string' ? args.task.trim() : '';
+    const requestDigest = sha256Hex(canonical({
+      fromBotId: currentBot.id || null,
+      targetBotId,
+      task: taskText,
+      input: args.input ?? {},
+    }));
 
-    if (delegationReceipts.has(idempotencyKey)) {
-      return delegationReceipts.get(idempotencyKey);
+    const existingEntry = receiptCache.get(scopedKey) || receiptCache.get(idempotencyKey);
+    if (existingEntry) {
+      const existingReceipt = existingEntry.receipt || existingEntry;
+      const storedDigest = existingEntry.requestDigest || null;
+      if (storedDigest && storedDigest !== requestDigest) {
+        throw makeCodeError('BRIDGE_IDEMPOTENCY_CONFLICT', 'Idempotency key already used for a different delegation payload');
+      }
+      const verifiedExisting = verifyDelegationTaskReceipt(existingReceipt);
+      if (!verifiedExisting.ok || !verifiedExisting.verified) {
+        throw makeCodeError(verifiedExisting.code || 'TASK_RECEIPT_INVALID', 'Stored delegation receipt failed verification');
+      }
+      return existingReceipt;
     }
 
     if (typeof checkDelegationApproval === 'function') {
@@ -353,14 +402,24 @@ function createCodexDshBridgeTools({
         fromBotId: currentBot.id || null,
         targetBotId,
         task: args.task,
+        input: args.input ?? {},
         idempotencyKey,
+        approved: args.approved === true,
+        explicitlyRejected: args.approved === false,
+        confirmInHost: args.confirmInHost === true,
+        ipcUntrusted: ipcUntrusted === true,
       });
       if (approval !== true && (!approval || approval.allowed !== true)) {
-        throw makeCodeError('BOT_DELEGATION_APPROVAL_REQUIRED', 'Host approval required for cross-Bot delegation');
+        throw makeCodeError(
+          approval?.code || 'BOT_DELEGATION_APPROVAL_REQUIRED',
+          approval?.reason === 'USER_CANCELED'
+            ? 'Delegation canceled by user'
+            : 'Host approval required for cross-Bot delegation',
+        );
       }
     }
 
-    const nextVisited = Array.from(new Set([...(currentBot?.id ? [String(currentBot.id)] : []), ...visited, targetBotId]));
+    const nextVisited = Array.from(new Set([...effectiveVisited, targetBotId]));
     const delivery = await sendBotTask({
       fromBotId: currentBot.id || null,
       targetBotId,
@@ -385,7 +444,36 @@ function createCodexDshBridgeTools({
       fileSha256: typeof delivery?.fileSha256 === 'string' ? delivery.fileSha256 : null,
       acceptedAt: new Date().toISOString(),
     });
-    delegationReceipts.set(idempotencyKey, receipt);
+    const verification = verifyDelegationTaskReceipt(
+      receipt,
+      typeof delivery?.fileSha256 === 'string' && delivery.fileSha256
+        ? { expectedFileSha256: delivery.fileSha256 }
+        : {},
+    );
+    if (!verification.ok || !verification.verified) {
+      throw makeCodeError(verification.code || 'TASK_RECEIPT_INVALID', 'Delegation receipt failed host verification');
+    }
+
+    receiptCache.set(scopedKey, { requestDigest, receipt });
+    recordsByReceiptId.set(receipt.receiptId, {
+      receiptId: receipt.receiptId,
+      hopCount,
+      visitedBotIds: nextVisited,
+      fromBotId: currentBot.id || null,
+      targetBotId,
+    });
+    lineageByBotId.set(targetBotId, {
+      hopCount,
+      visitedBotIds: nextVisited,
+      receiptId: receipt.receiptId,
+    });
+    if (typeof onStateChanged === 'function') {
+      await onStateChanged({
+        receipts: receiptCache,
+        recordsByReceiptId,
+        lineageByBotId,
+      });
+    }
     return receipt;
   }
 
@@ -393,6 +481,7 @@ function createCodexDshBridgeTools({
     return Object.freeze({
       executorId: initial.binding.executorId,
       activeBridgeTools: Object.freeze(Array.from(initialSet)),
+      allowedRecipientBotIds: Object.freeze(Array.from(recipientAllowSet || [])),
       blockedDshPluginFlows: Object.freeze({
         reasonCode: 'DSH_PLUGIN_FLOW_UNAVAILABLE',
         directDshAgentLoop: false,

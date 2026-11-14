@@ -234,6 +234,42 @@
       view.manifestBox.append(element('p', 'ob-dsh-cap__meta',
         tr('D24 保留已安装能力事实: ', 'D24 preserved installed capabilities: ') + array(states.installed).slice(0, 6).join(', ')));
     }
+    if (view.codexBridge?.ok === true) {
+      const bridgeTools = array(view.codexBridge.activeBridgeTools);
+      const bridgeRow = element('div', 'ob-dsh-cap__badges');
+      bridgeRow.append(element('span', 'ob-dsh-cap__badge', tr('Codex×DSH 桥接', 'Codex×DSH Bridge')));
+      bridgeRow.append(element('span', 'ob-dsh-cap__meta', bridgeTools.join(', ') || 'none'));
+      const recipients = array(view.codexBridge.allowedRecipientBotIds);
+      const invokeBridgeFn = hostBridge(view, 'codexDshBridgeInvoke');
+      if (recipients.length && invokeBridgeFn) {
+        const delegateBtn = button('ob-dsh-cap__action', tr('向 DSH Bot 委派', 'Delegate to DSH Bot'), () => {
+          if (!isCurrent(view)) return;
+          void mutate(
+            view,
+            () => invokeBridgeFn(view.botId, 'delegate_to_dsh_bot', {
+              targetBotId: recipients[0],
+              task: 'DSH capability handoff',
+              confirmInHost: true,
+            }),
+            result => {
+              const receipt = result?.result;
+              if (receipt?.schema !== 'openbot.task-receipt/1' || !receipt?.receiptId) {
+                throw new Error('Unexpected delegation receipt');
+              }
+              view.lastBridgeReceiptId = receipt.receiptId;
+            },
+          );
+        });
+        delegateBtn.dataset.obDshDelegate = recipients[0];
+        delegateBtn.disabled = view.loading || view.mutating;
+        bridgeRow.append(delegateBtn);
+      }
+      view.manifestBox.append(bridgeRow);
+      if (view.lastBridgeReceiptId) {
+        view.manifestBox.append(element('p', 'ob-dsh-cap__meta',
+          tr('最近委派回执: ', 'Latest delegation receipt: ') + String(view.lastBridgeReceiptId)));
+      }
+    }
   }
 
   function renderL2Box(view) {
@@ -354,6 +390,18 @@
             view.l2Status = lRes.credentialStatus || null;
           }
         } catch (_) {}
+      }
+      const bridgeDescribeFn = hostBridge(view, 'codexDshBridgeDescribe');
+      const executorId = view.manifest?.executorIsolation?.executorId || '';
+      if (bridgeDescribeFn && executorId && executorId !== 'dsh') {
+        try {
+          const bRes = await bridgeDescribeFn(view.botId);
+          if (isCurrent(view) && view.epoch === ticket && bRes?.ok === true && (!bRes.botId || String(bRes.botId) === view.botId)) {
+            view.codexBridge = bRes;
+          }
+        } catch (_) {}
+      } else if (isCurrent(view) && view.epoch === ticket) {
+        view.codexBridge = null;
       }
       view.loadFailed = !hubLoaded;
       return true;
@@ -488,7 +536,7 @@
     container.replaceChildren(shell);
     container.scrollTop = 0;
     renderList(view);
-    if (supported || hostBridge(view, 'botCapabilityManifest') || hostBridge(view, 'deepseekL2ConfigGet')) void load(view);
+    if (supported || hostBridge(view, 'botCapabilityManifest') || hostBridge(view, 'deepseekL2ConfigGet') || hostBridge(view, 'codexDshBridgeDescribe')) void load(view);
     return true;
   }
 

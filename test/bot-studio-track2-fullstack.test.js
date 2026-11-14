@@ -76,6 +76,8 @@ test('Track 2 (3.1/3.2): preload and main.js expose narrow data-only IPC channel
   assert.ok(DSH_CONCEPT_LAYERS.workbench.zeroLLMOnAction);
   assert.ok(mainSrc.includes("Object.hasOwn(payload, 'callModel')") && mainSrc.includes('IPC_FUNCTION_FORBIDDEN'));
   assert.ok(mainSrc.includes('verifyDelegationTaskReceipt(rawReceipt'));
+  assert.ok(mainSrc.includes('getCodexDshBridgeState') && mainSrc.includes('checkDelegationApproval') && mainSrc.includes('submitOwnerTask'));
+  assert.ok(mainSrc.includes('verifyDelegationTaskReceipt(result)'));
 });
 
 test('Track 2 (4.1): DeepSeek L2 host key resolver verifies official endpoint without leaking secrets', () => {
@@ -122,6 +124,16 @@ test('Track 2 (4.1): DeepSeek L2 host key resolver verifies official endpoint wi
       { code: 'DSH_PLUGIN_SCHEMA_PRIVATE' },
     );
     assert.equal(redactSecrets('fail Authorization: Bearer abcdef123456 sk-secretkey9999'), 'fail Authorization: Bearer [REDACTED] [REDACTED_KEY]');
+    assert.equal(redactSecrets('{"apiKey":"super-secret-value-123456"}'), '{"apiKey":"[REDACTED]"}');
+    assert.equal(
+      redactSecrets('{"apiKey":"super-secret-value-123456"}'),
+      redactSecrets(redactSecrets('{"apiKey":"super-secret-value-123456"}')),
+    );
+    const objRedacted = redactSecrets({ apiKey: 'sk-obj-secret-9999', detail: { token: 't1', note: 'Bearer abc12345' } });
+    assert.equal(objRedacted.includes('sk-obj-secret-9999'), false);
+    assert.equal(objRedacted.includes('"t1"'), false);
+    assert.equal(objRedacted.includes('abc12345'), false);
+    assert.equal(redactSecrets(objRedacted), objRedacted);
 
     const normalized = normalizeDeepSeekL2BotSettings({
       profileId: 'ds_official',
@@ -284,12 +296,128 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
     'http://[0:0:0:0:0:ffff:7f00:1]/',
     'http://[fea0::1]/',
     'http://[febf::1]/',
+    'http://[64:ff9b::7f00:1]/',
+    'http://[64:ff9b::127.0.0.1]/',
+    'http://[64:ff9b:1::1]/',
+    'http://[fec0::1]/',
+    'http://[2002:7f00:1::]/',
+    'http://[ff02::1]/',
+    'http://[2001:db8::1]/',
   ]) {
     assert.throws(() => validateExternalTargetUrl(blockedUrl), { code: 'DSH_L2_SSRF_BLOCKED' });
   }
   assert.throws(
     () => createDeepSeekL2ToolClient({ getApiKey: async () => 'sk-test', baseUrl: 'https://evil.example.invalid' }),
     { code: 'DSH_L2_UNOFFICIAL_ENDPOINT' },
+  );
+
+  // Shared delegationState deduplicates across bridge instances, enforces host approval & hop/cycle lineage
+  const sharedState = {
+    receipts: new Map(),
+    recordsByReceiptId: new Map(),
+    lineageByBotId: new Map(),
+  };
+  let sharedSendCount = 0;
+  let sharedApproved = false;
+  const makeSharedBridge = (actorBot, maxHopsLimit = 2) => createCodexDshBridgeTools({
+    bot: actorBot,
+    selection: {
+      executorId: 'agent:codex',
+      transport: 'appserver',
+      codexHomeId: 'abcdef012345',
+    },
+    allowedBridgeTools: ['delegate_to_dsh_bot'],
+    allowedRecipientBotIds: ['codex_owner', 'codex_hop_2', 'dsh_worker', 'dsh_second'],
+    maxHops: maxHopsLimit,
+    delegationState: sharedState,
+    ipcUntrusted: true,
+    checkDelegationApproval: async () => ({ allowed: sharedApproved }),
+    sendBotTask: async () => {
+      sharedSendCount++;
+      return { status: 'accepted', correlationId: `bsvc_shared_${sharedSendCount}`, fileSha256: fileSha };
+    },
+  });
+
+  const bridgeInstA = makeSharedBridge(codexBot, 2);
+  const bridgeInstB = makeSharedBridge(codexBot, 2);
+  await assert.rejects(
+    bridgeInstA.invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'dsh_worker',
+      task: 'requires approval',
+      idempotencyKey: 'shared-idem-1',
+    }),
+    { code: 'BOT_DELEGATION_APPROVAL_REQUIRED' },
+  );
+
+  sharedApproved = true;
+  const sharedR1 = await bridgeInstA.invokeTool('delegate_to_dsh_bot', {
+    targetBotId: 'dsh_worker',
+    task: 'shared work',
+    idempotencyKey: 'shared-idem-1',
+  });
+  const sharedR2 = await bridgeInstB.invokeTool('delegate_to_dsh_bot', {
+    targetBotId: 'dsh_worker',
+    task: 'shared work',
+    idempotencyKey: 'shared-idem-1',
+  });
+  assert.strictEqual(sharedR1, sharedR2);
+  assert.equal(sharedSendCount, 1);
+  assert.equal(sharedR1.verified, true);
+  assert.equal(verifyDelegationTaskReceipt(sharedR1, { expectedFileSha256: fileSha }).verified, true);
+
+  await assert.rejects(
+    bridgeInstB.invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'dsh_worker',
+      task: 'conflicting task payload',
+      idempotencyKey: 'shared-idem-1',
+    }),
+    { code: 'BRIDGE_IDEMPOTENCY_CONFLICT' },
+  );
+
+  // Chain codex_owner -> codex_hop_2 -> (attempt back to codex_owner fails even if caller clears visitedBotIds/hopCount;
+  // then codex_hop_2 -> dsh_second succeeds at hop 2, and a 3rd hop fails with DELEGATION_HOP_LIMIT_EXCEEDED)
+  const codexHop2Bot = { ...codexBot, id: 'codex_hop_2' };
+  const hop1Receipt = await makeSharedBridge(codexBot, 2).invokeTool('delegate_to_dsh_bot', {
+    targetBotId: 'codex_hop_2',
+    task: 'step 1',
+    idempotencyKey: 'hop-1-key',
+  });
+  assert.equal(hop1Receipt.hopCount, 1);
+  await assert.rejects(
+    makeSharedBridge(codexHop2Bot, 2).invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'codex_owner',
+      task: 'spoofed back-edge',
+      visitedBotIds: [],
+      hopCount: 0,
+      parentReceiptId: hop1Receipt.receiptId,
+    }),
+    { code: 'DELEGATION_CYCLE_FORBIDDEN' },
+  );
+  const hop2Receipt = await makeSharedBridge(codexHop2Bot, 2).invokeTool('delegate_to_dsh_bot', {
+    targetBotId: 'dsh_second',
+    task: 'step 2',
+    hopCount: 0,
+    parentReceiptId: hop1Receipt.receiptId,
+    idempotencyKey: 'hop-2-key',
+  });
+  assert.equal(hop2Receipt.hopCount, 2);
+  const codexHop3Bot = { ...codexBot, id: 'dsh_second' };
+  await assert.rejects(
+    makeSharedBridge(codexHop3Bot, 2).invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'dsh_worker',
+      task: 'exceeds maxHops despite spoofed hopCount=0',
+      hopCount: 0,
+      parentReceiptId: hop2Receipt.receiptId,
+    }),
+    { code: 'DELEGATION_HOP_LIMIT_EXCEEDED' },
+  );
+  await assert.rejects(
+    makeSharedBridge(codexHop2Bot, 2).invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'dsh_worker',
+      task: 'unknown parent',
+      parentReceiptId: 'receipt_does_not_exist',
+    }),
+    { code: 'DELEGATION_PARENT_UNKNOWN' },
   );
 
   const deliveryReceipt = createDelegationTaskReceipt({

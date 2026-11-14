@@ -261,7 +261,74 @@ function getDshStudioController() {
   return dshStudioController;
 }
 
-function createBotCodexDshBridge(bot) {
+let codexDshBridgeState = null;
+let codexDshBridgeStateFile = null;
+
+function resolveCodexDshBridgeStatePath() {
+  const root = dshHost?.rootDir || path.join(app.getPath('userData'), 'dsh');
+  return path.join(root, 'codex-bridge-state.json');
+}
+
+function getCodexDshBridgeState() {
+  const file = resolveCodexDshBridgeStatePath();
+  if (codexDshBridgeState && codexDshBridgeStateFile === file) {
+    return codexDshBridgeState;
+  }
+  const nextState = {
+    receipts: new Map(),
+    recordsByReceiptId: new Map(),
+    lineageByBotId: new Map(),
+  };
+  try {
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const [scopedKey, entry] of Array.isArray(parsed?.receipts) ? parsed.receipts : []) {
+        if (typeof scopedKey !== 'string' || !entry?.receipt) continue;
+        const verified = verifyDelegationTaskReceipt(entry.receipt);
+        if (verified.ok && verified.verified) {
+          nextState.receipts.set(scopedKey, {
+            requestDigest: typeof entry.requestDigest === 'string' ? entry.requestDigest : null,
+            receipt: Object.freeze({ ...entry.receipt }),
+          });
+        }
+      }
+      for (const [receiptId, record] of Array.isArray(parsed?.recordsByReceiptId) ? parsed.recordsByReceiptId : []) {
+        if (typeof receiptId === 'string' && record && typeof record === 'object'
+          && Array.from(nextState.receipts.values()).some(entry => entry.receipt?.receiptId === receiptId)) {
+          nextState.recordsByReceiptId.set(receiptId, record);
+        }
+      }
+      for (const [botId, lineage] of Array.isArray(parsed?.lineageByBotId) ? parsed.lineageByBotId : []) {
+        if (typeof botId === 'string' && lineage && typeof lineage === 'object') {
+          nextState.lineageByBotId.set(botId, lineage);
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('[codex-dsh-bridge] Failed to hydrate delegation state:', redactSecrets(error?.message || error));
+  }
+  codexDshBridgeState = nextState;
+  codexDshBridgeStateFile = file;
+  return codexDshBridgeState;
+}
+
+function saveCodexDshBridgeState(state = getCodexDshBridgeState()) {
+  const file = resolveCodexDshBridgeStatePath();
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const payload = {
+    version: 1,
+    receipts: Array.from(state.receipts.entries()).slice(-500),
+    recordsByReceiptId: Array.from(state.recordsByReceiptId.entries()).slice(-500),
+    lineageByBotId: Array.from(state.lineageByBotId.entries()).slice(-200),
+  };
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+}
+
+function createBotCodexDshBridge(bot, bridgeOpts = {}) {
   const l2Settings = normalizeDeepSeekL2BotSettings(bot?.deepseekL2);
   const allowedBridgeTools = ['delegate_to_dsh_bot'];
   if (l2Settings.enabledTools.deepseek_web_search) allowedBridgeTools.push('l2_search');
@@ -286,19 +353,69 @@ function createBotCodexDshBridge(bot) {
     allowedRecipientBotIds,
     maxHops: 3,
     l2Client: getDeepSeekL2ToolClient(),
+    delegationState: getCodexDshBridgeState(),
+    onStateChanged: state => saveCodexDshBridgeState(state),
+    ipcUntrusted: bridgeOpts?.ipcUntrusted === true,
+    checkDelegationApproval: async detail => {
+      if (detail?.explicitlyRejected) return { allowed: false, reason: 'USER_CANCELED' };
+      const liveSource = botById(bot.id);
+      if (!liveSource || liveSource.toolsEnabled !== true) {
+        return { allowed: false, reason: 'TOOLS_DISABLED' };
+      }
+      const liveL2 = normalizeDeepSeekL2BotSettings(liveSource.deepseekL2);
+      if (detail?.approved === true && liveL2.allowedRecipientBotIds.includes(detail.targetBotId)) {
+        return { allowed: true, mode: 'host-allowlist' };
+      }
+      if (detail?.confirmInHost === true && win && !win.isDestroyed()) {
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question',
+          title: uiText('确认跨 Bot DSH 委派', 'Confirm Cross-Bot DSH Delegation'),
+          message: uiText(
+            `允许 ${liveSource.name || liveSource.id} 向 DSH Bot「${detail.targetBotId}」委派任务？`,
+            `Allow ${liveSource.name || liveSource.id} to delegate task to DSH Bot "${detail.targetBotId}"?`,
+          ),
+          detail: String(detail.task || '').slice(0, 240),
+          buttons: [uiText('取消', 'Cancel'), uiText('批准委派', 'Approve Delegation')],
+          defaultId: 1,
+          cancelId: 0,
+        });
+        return { allowed: answer.response === 1, mode: 'host-dialog' };
+      }
+      return { allowed: false, reason: 'HOST_APPROVAL_REQUIRED' };
+    },
     sendBotTask: async request => {
       assertExecutionOpen();
       const targetBot = validBotId(request?.targetBotId) ? botById(request.targetBotId) : null;
       if (!targetBot || executorBindingFromBot(targetBot).executorId !== 'dsh') {
         throw Object.assign(new Error('Target DSH Bot is unavailable'), { code: 'BRIDGE_RECIPIENT_FORBIDDEN' });
       }
-      const correlationId = 'dsh_bridge_' + crypto.createHash('sha256')
+      const taskText = typeof request?.task === 'string' ? request.task.trim() : '';
+      if (!taskText) {
+        throw Object.assign(new Error('Delegation task must be a non-empty string'), { code: 'BRIDGE_TASK_INVALID' });
+      }
+      const hasInput = request?.input && typeof request.input === 'object' && Object.keys(request.input).length > 0;
+      const requestId = 'dsh_bridge_' + crypto.createHash('sha256')
         .update(JSON.stringify([request.fromBotId, request.targetBotId, request.idempotencyKey]))
         .digest('hex')
-        .slice(0, 24);
+        .slice(0, 48);
+      const dispatched = await submitOwnerTask({
+        botId: targetBot.id,
+        requestId,
+        mode: 'text',
+        title: taskText.slice(0, 80),
+        instruction: hasInput ? `${taskText}\n\nInput: ${JSON.stringify(request.input)}` : taskText,
+      });
+      if (!dispatched?.ok || !dispatched?.task?.id) {
+        throw Object.assign(
+          new Error(dispatched?.message || 'Target DSH Bot task dispatch failed'),
+          { code: dispatched?.code || 'BOT_DELEGATION_DISPATCH_FAILED' },
+        );
+      }
       return {
         status: 'accepted',
-        correlationId,
+        correlationId: dispatched.task.id,
+        taskId: dispatched.task.id,
+        duplicate: Boolean(dispatched.duplicate),
         fromBotId: request.fromBotId,
         targetBotId: request.targetBotId,
       };
@@ -7488,6 +7605,19 @@ function registerIpc() {
       if (patch.expectedRevision !== undefined && patch.expectedRevision !== currentSettings.revision) {
         return { ok: false, code: 'DEEPSEEK_L2_STALE_REVISION', message: 'DeepSeek L2 设置已被修改，请刷新后重试。' };
       }
+      if (Object.hasOwn(patch, 'allowedRecipientBotIds') && !Array.isArray(patch.allowedRecipientBotIds)) {
+        return { ok: false, code: 'DEEPSEEK_L2_INVALID', message: 'allowedRecipientBotIds 必须是字符串数组。' };
+      }
+      const nextAllowedRecipients = Object.hasOwn(patch, 'allowedRecipientBotIds')
+        ? patch.allowedRecipientBotIds
+          .map(item => (typeof item === 'string' ? item.trim() : ''))
+          .filter(id => {
+            if (!id || id === bot.id || !validBotId(id)) return false;
+            const target = botById(id);
+            if (!target) return false;
+            try { return executorBindingFromBot(target).executorId === 'dsh'; } catch (_) { return false; }
+          })
+        : currentSettings.allowedRecipientBotIds;
       const nextSettings = normalizeDeepSeekL2BotSettings({
         profileId: Object.hasOwn(patch, 'profileId') ? patch.profileId : currentSettings.profileId,
         enabledTools: {
@@ -7498,6 +7628,7 @@ function registerIpc() {
           ...(Object.hasOwn(patch, 'v1_tools_search') ? { v1_tools_search: patch.v1_tools_search } : {}),
           ...(Object.hasOwn(patch, 'v1_tools_fetch') ? { v1_tools_fetch: patch.v1_tools_fetch } : {}),
         },
+        allowedRecipientBotIds: nextAllowedRecipients,
         revision: currentSettings.revision + 1,
       });
       const saved = commitAgentSettingsState({
@@ -7537,8 +7668,15 @@ function registerIpc() {
         return { ok: false, code: 'IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传入函数回调。' };
       }
       assertNoSecretLiterals(args, 'codex-dsh-bridge:invoke');
-      const bridge = createBotCodexDshBridge(bot);
+      const bridge = createBotCodexDshBridge(bot, { ipcUntrusted: true });
       const result = await bridge.invokeTool(toolName, args);
+      if (toolName === 'delegate_to_dsh_bot') {
+        const verification = verifyDelegationTaskReceipt(result);
+        if (!verification.ok || !verification.verified) {
+          return { ok: false, code: verification.code || 'TASK_RECEIPT_INVALID', message: '跨 Bot 委派回执校验失败。' };
+        }
+        return { ok: true, botId, toolName, result, receiptVerified: verification.ok === true && verification.verified === true };
+      }
       return { ok: true, botId, toolName, result };
     } catch (error) {
       return { ok: false, code: error?.code || 'CODEX_DSH_BRIDGE_FAILED', message: redactSecrets(error?.message || '跨 Bot 桥接调用失败。') };
