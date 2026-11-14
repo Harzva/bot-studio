@@ -157,7 +157,7 @@ const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
-const { createDshStudioWorkbenchController } = require('./src/dsh-studio-workbench-controller');
+const { createDshStudioWorkbenchController, createCodexDshBridgeTools } = require('./src/dsh-studio-workbench-controller');
 const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
 const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
 const { inspectDshCapabilities } = require('./src/dsh-agent');
@@ -166,7 +166,18 @@ const { createDelegationTaskReceipt, verifyDelegationTaskReceipt } = require('./
 let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController;
 function getDeepSeekL2KeyResolver() {
   if (!deepseekL2KeyResolver) {
-    deepseekL2KeyResolver = createHostDeepSeekL2KeyResolver({ getConfig: () => config });
+    deepseekL2KeyResolver = createHostDeepSeekL2KeyResolver({
+      getConfig: () => config,
+      getSecret: ({ profileId, bot }) => {
+        const data = secrets?.data;
+        if (!data || typeof data !== 'object') return null;
+        const botSecrets = bot?.id && data[bot.id] && typeof data[bot.id] === 'object' ? data[bot.id] : null;
+        return (botSecrets && typeof botSecrets.deepseekL2 === 'string' && botSecrets.deepseekL2.trim())
+          || (profileId && typeof data['deepseek_l2:' + profileId] === 'string' && data['deepseek_l2:' + profileId].trim())
+          || (typeof data.deepseek_l2_api_key === 'string' && data.deepseek_l2_api_key.trim())
+          || null;
+      },
+    });
   }
   return deepseekL2KeyResolver;
 }
@@ -248,6 +259,51 @@ function getDshStudioController() {
     });
   }
   return dshStudioController;
+}
+
+function createBotCodexDshBridge(bot) {
+  const l2Settings = normalizeDeepSeekL2BotSettings(bot?.deepseekL2);
+  const allowedBridgeTools = ['delegate_to_dsh_bot'];
+  if (l2Settings.enabledTools.deepseek_web_search) allowedBridgeTools.push('l2_search');
+  if (l2Settings.enabledTools.deepseek_read_url) allowedBridgeTools.push('l2_fetch');
+  if (l2Settings.enabledTools.v1_tools_search) allowedBridgeTools.push('l2_v1_search');
+  if (l2Settings.enabledTools.v1_tools_fetch) allowedBridgeTools.push('l2_v1_fetch');
+  const allowedRecipientBotIds = (currentState?.bots || [])
+    .filter(candidate => {
+      if (!candidate || candidate.id === bot.id) return false;
+      try { return executorBindingFromBot(candidate).executorId === 'dsh'; } catch (_) { return false; }
+    })
+    .map(candidate => candidate.id);
+  return createCodexDshBridgeTools({
+    bot,
+    getBot: () => botById(bot.id),
+    selection: executorBindingFromBot(bot),
+    getSelection: () => {
+      const latest = botById(bot.id);
+      return latest ? executorBindingFromBot(latest) : null;
+    },
+    allowedBridgeTools,
+    allowedRecipientBotIds,
+    maxHops: 3,
+    l2Client: getDeepSeekL2ToolClient(),
+    sendBotTask: async request => {
+      assertExecutionOpen();
+      const targetBot = validBotId(request?.targetBotId) ? botById(request.targetBotId) : null;
+      if (!targetBot || executorBindingFromBot(targetBot).executorId !== 'dsh') {
+        throw Object.assign(new Error('Target DSH Bot is unavailable'), { code: 'BRIDGE_RECIPIENT_FORBIDDEN' });
+      }
+      const correlationId = 'dsh_bridge_' + crypto.createHash('sha256')
+        .update(JSON.stringify([request.fromBotId, request.targetBotId, request.idempotencyKey]))
+        .digest('hex')
+        .slice(0, 24);
+      return {
+        status: 'accepted',
+        correlationId,
+        fromBotId: request.fromBotId,
+        targetBotId: request.targetBotId,
+      };
+    },
+  });
 }
 
 let botServiceManager;
@@ -7453,6 +7509,39 @@ function registerIpc() {
       return { ok: true, botId, settings: nextSettings, credentialStatus };
     } catch (error) {
       return { ok: false, code: error?.code || 'DEEPSEEK_L2_SETTINGS_FAILED', message: redactSecrets(error?.message || '保存 DeepSeek L2 设置失败。') };
+    }
+  });
+  handle('codex-dsh-bridge:describe', (_event, botId) => {
+    try {
+      assertExecutionOpen();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const bridge = createBotCodexDshBridge(bot);
+      return { ok: true, botId, ...bridge.describeCapabilities() };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'CODEX_DSH_BRIDGE_FAILED', message: redactSecrets(error?.message || '读取跨 Bot 桥接能力失败。') };
+    }
+  });
+  handle('codex-dsh-bridge:invoke', async (_event, botId, toolName, args = {}) => {
+    try {
+      assertExecutionOpen();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      if (typeof toolName !== 'string' || !toolName.trim()) {
+        return { ok: false, code: 'BRIDGE_TOOL_INVALID', message: '桥接工具名称无效。' };
+      }
+      if (!args || typeof args !== 'object' || Array.isArray(args)) {
+        return { ok: false, code: 'BRIDGE_ARGS_INVALID', message: '桥接参数格式无效。' };
+      }
+      if (Object.values(args).some(v => typeof v === 'function')) {
+        return { ok: false, code: 'IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传入函数回调。' };
+      }
+      assertNoSecretLiterals(args, 'codex-dsh-bridge:invoke');
+      const bridge = createBotCodexDshBridge(bot);
+      const result = await bridge.invokeTool(toolName, args);
+      return { ok: true, botId, toolName, result };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'CODEX_DSH_BRIDGE_FAILED', message: redactSecrets(error?.message || '跨 Bot 桥接调用失败。') };
     }
   });
   for (const [channel, method] of Object.entries({

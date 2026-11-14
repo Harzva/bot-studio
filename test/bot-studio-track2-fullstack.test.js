@@ -51,6 +51,8 @@ test('Track 2 (3.1/3.2): preload and main.js expose narrow data-only IPC channel
     'dshVerticalRun',
     'deepseekL2ConfigGet',
     'deepseekL2ConfigSet',
+    'codexDshBridgeDescribe',
+    'codexDshBridgeInvoke',
   ]) {
     assert.ok(preloadSrc.includes(`${wrapper}:`), `preload.js must expose ${wrapper}`);
   }
@@ -63,6 +65,8 @@ test('Track 2 (3.1/3.2): preload and main.js expose narrow data-only IPC channel
     'dsh-vertical:run',
     'deepseek-l2:settings-get',
     'deepseek-l2:settings-set',
+    'codex-dsh-bridge:describe',
+    'codex-dsh-bridge:invoke',
   ]) {
     assert.ok(preloadSrc.includes(`'${channel}'`), `preload.js must invoke ${channel}`);
     assert.ok(mainSrc.includes(`handle('${channel}'`), `main.js must register handle('${channel}')`);

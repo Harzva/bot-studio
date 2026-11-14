@@ -368,6 +368,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   dshVerticalRun: (botId, payload) => ipcRenderer.invoke('dsh-vertical:run', botId, payload || {}),
   deepseekL2ConfigGet: botId => ipcRenderer.invoke('deepseek-l2:settings-get', botId),
   deepseekL2ConfigSet: (botId, patch) => ipcRenderer.invoke('deepseek-l2:settings-set', botId, patch || {}),
+  codexDshBridgeDescribe: botId => ipcRenderer.invoke('codex-dsh-bridge:describe', botId),
+  codexDshBridgeInvoke: (botId, toolName, args) => ipcRenderer.invoke('codex-dsh-bridge:invoke', botId, toolName, args || {}),
   multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
   onMultiCodexHomeChanged: cb => subscribe('multi-codex-home:changed', cb),
   algorithmLabAction: request => ipcRenderer.invoke('algorithm-lab:action', request || {}),
