@@ -7274,12 +7274,18 @@ function registerIpc() {
       if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
       const binding = executorBindingFromBot(bot);
       const l2Settings = normalizeDeepSeekL2BotSettings(bot.deepseekL2);
-      let inventory = buildCatalogFallbackInventory(bot);
+      const fallbackInventory = buildCatalogFallbackInventory(bot);
+      let inventory = fallbackInventory;
       if (binding.executorId === 'dsh' && !options?.instanceId) {
         try {
-          inventory = await inspectDshCapabilities(dshControllerRuntimeOptions(bot));
+          const dshInventory = await inspectDshCapabilities(dshControllerRuntimeOptions(bot));
+          const mergedCaps = Array.from(new Set([
+            ...(Array.isArray(dshInventory?.capabilities) ? dshInventory.capabilities : []),
+            ...(Array.isArray(fallbackInventory.capabilities) ? fallbackInventory.capabilities : []),
+          ]));
+          inventory = { ...dshInventory, capabilities: mergedCaps };
         } catch (err) {
-          if (err?.code !== 'DSH_PROFILE_REQUIRED' && err?.code !== 'ENOENT') {
+          if (err?.code !== 'DSH_PROFILE_REQUIRED' && err?.code !== 'PROFILE_NOT_FOUND' && err?.code !== 'ENOENT') {
             return { ok: false, code: err?.code || 'CAPABILITY_MANIFEST_FAILED', message: redactSecrets(err?.message || '读取能力清单失败。') };
           }
         }
@@ -7311,9 +7317,14 @@ function registerIpc() {
       return { ok: true, ...view };
     } catch (error) {
       const bot = validBotId(botId) ? botById(botId) : null;
+      const l2Settings = bot ? normalizeDeepSeekL2BotSettings(bot.deepseekL2) : null;
+      const installChannels = {};
+      if (l2Settings?.enabledTools?.deepseek_web_search || l2Settings?.enabledTools?.v1_tools_search) installChannels.l2_search = 'host-injected';
+      if (l2Settings?.enabledTools?.deepseek_read_url || l2Settings?.enabledTools?.v1_tools_fetch) installChannels.l2_fetch = 'host-injected';
       const fallbackManifest = bot ? projectBotCapabilityManifest({
         bot,
         inventory: buildCatalogFallbackInventory(bot),
+        installChannels,
         instanceId: options?.instanceId || null,
       }) : null;
       return {
