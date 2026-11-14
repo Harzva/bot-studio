@@ -157,6 +157,8 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
   const revB = 'b'.repeat(64);
   let currentRev = revA;
   let actionCount = 0;
+  let hostDialogApprove = false;
+  const approvalDetails = [];
 
   const controller = createDshStudioWorkbenchController({
     inspectCapabilities: async () => ({
@@ -187,7 +189,13 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
       const reply = await callModel({ messages: [] });
       return { ok: true, output: JSON.parse(reply.content) };
     },
-    checkApproval: async detail => ({ allowed: detail.approved !== false }),
+    checkApproval: async detail => {
+      approvalDetails.push(detail);
+      if (detail?.approved === false) return { allowed: false, reason: 'USER_CANCELED' };
+      if (detail?.confirmInHost === true) return { allowed: hostDialogApprove };
+      if (detail?.ipcUntrusted === true) return { allowed: detail.approved === true };
+      return { allowed: detail?.approved !== false };
+    },
     resolveCallModel: async () => async () => ({ content: '{"summary":"verified"}' }),
   });
 
@@ -223,6 +231,62 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
     { code: 'DSH_WORKBENCH_STALE' },
   );
   assert.equal(actionCount, 0);
+
+  // M-v4-1 regression: executeWorkbenchAction forwards approved/confirmInHost/ipcUntrusted to checkApproval
+  await assert.rejects(
+    controller.executeWorkbenchAction({
+      bot: { id: 'dsh_1', harness: 'dsh', model: 'deepseek-flash' },
+      botId: 'dsh_1',
+      workbenchRevision: revA,
+      panelId: 'p1',
+      actionId: 'a1',
+      ipcUntrusted: true,
+    }),
+    { code: 'DSH_WORKBENCH_APPROVAL_REQUIRED' },
+  );
+  await assert.rejects(
+    controller.executeWorkbenchAction({
+      bot: { id: 'dsh_1', harness: 'dsh', model: 'deepseek-flash' },
+      botId: 'dsh_1',
+      workbenchRevision: revA,
+      panelId: 'p1',
+      actionId: 'a1',
+      approved: false,
+      ipcUntrusted: true,
+    }),
+    { code: 'DSH_WORKBENCH_APPROVAL_REQUIRED' },
+  );
+  assert.equal(approvalDetails.at(-1)?.approved, false);
+  await assert.rejects(
+    controller.executeWorkbenchAction({
+      bot: { id: 'dsh_1', harness: 'dsh', model: 'deepseek-flash' },
+      botId: 'dsh_1',
+      workbenchRevision: revA,
+      panelId: 'p1',
+      actionId: 'a1',
+      confirmInHost: true,
+      ipcUntrusted: true,
+    }),
+    { code: 'DSH_WORKBENCH_APPROVAL_REQUIRED' },
+  );
+  assert.equal(approvalDetails.at(-1)?.confirmInHost, true);
+  assert.equal(actionCount, 0);
+
+  hostDialogApprove = true;
+  const approvedActionOut = await controller.executeWorkbenchAction({
+    bot: { id: 'dsh_1', harness: 'dsh', model: 'deepseek-flash' },
+    botId: 'dsh_1',
+    workbenchRevision: revA,
+    panelId: 'p1',
+    actionId: 'a1',
+    actionNonce: 'nonce_mv4_1',
+    confirmInHost: true,
+    ipcUntrusted: true,
+  });
+  assert.equal(approvedActionOut.ok, true);
+  assert.equal(actionCount, 1);
+  assert.equal(approvalDetails.at(-1)?.actionNonce, 'nonce_mv4_1');
+  assert.equal(approvalDetails.at(-1)?.ipcUntrusted, true);
 
   // Delivery & Delegation TaskReceipts with SHA-256 verification and hop/loop guards
   const fileSha = sha256Hex('deliverable-markdown-v1');
@@ -425,6 +489,7 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
   // M-v3-1 regression: persisted lineageByBotId must survive serialize -> hydrate across restarts
   const persistedRaw = JSON.stringify(serializeCodexDshBridgeState(sharedState));
   const rehydratedState = hydrateCodexDshBridgeState(JSON.parse(persistedRaw));
+  assert.equal(hydrateCodexDshBridgeState({ ...JSON.parse(persistedRaw), version: 2 }).lineageByBotId.size, 0);
   assert.equal(rehydratedState.lineageByBotId.get('codex_hop_2')?.lastReceiptId, hop1Receipt.receiptId);
   assert.equal(rehydratedState.lineageByBotId.get('codex_hop_2')?.hopCount, 1);
   assert.equal(rehydratedState.lineageByBotId.get('dsh_second')?.lastReceiptId, hop2Receipt.receiptId);

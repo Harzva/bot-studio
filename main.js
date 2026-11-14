@@ -247,7 +247,13 @@ function getDshStudioController() {
           });
           return { allowed: answer.response === 1 };
         }
-        return { allowed: true };
+        if (detail?.ipcUntrusted === true) {
+          return {
+            allowed: detail.approved === true,
+            reason: detail.approved === true ? 'RENDERER_APPROVED' : 'APPROVAL_REQUIRED',
+          };
+        }
+        return { allowed: detail?.approved !== false };
       },
       resolveCallModel: async ({ bot }) => {
         const { api } = currentApiDispatch(bot);
@@ -7522,6 +7528,7 @@ function registerIpc() {
         approved: payload.approved,
         confirmInHost: payload.confirmInHost,
         instanceId: payload.instanceId || null,
+        ipcUntrusted: true,
       });
       return { ok: true, ...result };
     } catch (error) {

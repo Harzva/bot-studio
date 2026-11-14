@@ -158,6 +158,10 @@ function createDshStudioWorkbenchController(deps = {}) {
           panelId: options.panelId,
           actionId: options.actionId,
           arguments: options.arguments ?? {},
+          actionNonce: options.actionNonce ?? null,
+          approved: options.approved,
+          confirmInHost: options.confirmInHost === true,
+          ipcUntrusted: options.ipcUntrusted === true,
         });
         if (decision !== true && (!decision || decision.allowed !== true)) {
           throw makeCodeError('DSH_WORKBENCH_APPROVAL_REQUIRED', 'Host approval required for workbench action');
@@ -513,7 +517,7 @@ function hydrateCodexDshBridgeState(parsed = null) {
     recordsByReceiptId: new Map(),
     lineageByBotId: new Map(),
   };
-  if (!parsed || typeof parsed !== 'object') return nextState;
+  if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return nextState;
   const hydratedReceiptIds = new Set();
   for (const [scopedKey, entry] of Array.isArray(parsed.receipts) ? parsed.receipts : []) {
     if (typeof scopedKey !== 'string' || !scopedKey.trim() || !entry?.receipt) continue;
