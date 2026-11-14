@@ -11151,6 +11151,12 @@ app.whenReady().then(async () => {
   // The owner CLI bridge is a convenience entry: desktop stays fully usable
   // if it cannot start, and the reason is logged for diagnosis.
   cliBridgeHost().start().catch(error => console.warn('CLI 桥启动失败：' + (error.code || error.message)));
+  // Restore an explicitly approved narrow Bot-service listener once. The
+  // preference is validated inside the same serialized service queue; any
+  // malformed/scope-drifted state stays closed without retries or UI help.
+  if (!profileWriteBlocked) {
+    botServices().restoreAutoStart().catch(error => console.warn('BOT 服务自动启动未恢复：' + (error.code || error.message)));
+  }
   await getMobileWebManager().restore();
   getMobileWebManager().restoreNative().catch(() => {});
 

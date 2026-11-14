@@ -290,6 +290,28 @@ test('publication administration is only available to the local owner credential
   assert.deepEqual(calls, [{ action: 'setWebPolicy', args }]);
 });
 
+test('setAutoStart is exposed only to the owner and never starts the service', options, async t => {
+  const f = await fixture(t);
+  const grantToken = 'obsvc_' + 'd'.repeat(40);
+  f.bridge.grantAuthorizations = () => [{ grantId: 'research', botId: 'support',
+    scopes: ['bot:read', 'bot:invoke', 'bot:cancel'], tokenHash: createHash('sha256').update(grantToken).digest('hex') }];
+  const calls = [];
+  f.bridge.publicationAdmin = async (action, args) => { calls.push({ action, args }); return { ok: true, echoed: { action, args } }; };
+  const route = '/v1/publication-admin';
+  const denied = await f.call('POST', route, { action: 'setAutoStart', args: { publicationId: 'pub_x' } }, grantToken);
+  assert.notEqual(denied.status, 200);
+  assert.equal(denied.body.code, 'CLI_SCOPE_DENIED');
+  const invalid = await f.call('POST', route, { action: 'setAutoStart', args: { publicationId: 'pub_x', enabled: true } });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.code, 'INVALID_ARGUMENT');
+  assert.equal(calls.length, 0);
+  const owner = await f.call('POST', route, { action: 'setAutoStart', args: { publicationId: null } });
+  assert.equal(owner.status, 200);
+  assert.deepEqual(calls, [{ action: 'setAutoStart', args: { publicationId: null } }]);
+  assert.equal((await f.call('POST', route, { action: 'start', args: {} })).status, 400);
+  assert.equal(calls.length, 1, 'CLI exposes only setAutoStart, never start');
+});
+
 test('benchmark control refuses every grant before dispatch, scoring or global reads', options, async t => {
   const f = await fixture(t);
   const token = 'obsvc_' + 'c'.repeat(40);

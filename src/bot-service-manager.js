@@ -19,6 +19,14 @@ const plain = value => value && typeof value === 'object' && !Array.isArray(valu
 function exact(value, keys) {
   if (!plain(value) || Object.keys(value).some(key => !keys.includes(key))) fail('INVALID_ARGUMENT', '服务设置含无效字段。');
 }
+function readAutoStartFile(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o777) !== 0o600 || stat.size > 4096) throw Error('auto-start state');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!plain(data) || Object.keys(data).length !== 2 || data.version !== 1 ||
+      !(data.publicationId === null || validBotId(data.publicationId))) throw Error('auto-start state');
+  return data.publicationId;
+}
 function webNames(names) {
   if (!Array.isArray(names) || names.length > WEB_TOOL_NAMES.length || new Set(names).size !== names.length ||
       names.some(name => !WEB_TOOL_NAMES.includes(name))) fail('INVALID_ARGUMENT', '请选择受支持的公开网页工具。');
@@ -78,8 +86,10 @@ class BotServiceManager {
     this.observeExecution = observeExecution;
     this.assertOpen = assertOpen; this.beforeMutation = beforeMutation; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
+    this.autoStartFile = path.join(this.home, 'auto-start.json');
     this.data = { version: 1, port: 4818, publications: [] };
     this.queue = Promise.resolve(); this.pending = 0; this.closed = false; this.error = ''; this.storageError = false;
+    this.autoStartRestoreAttempted = false;
     this.gateway = null; this.server = null; this.service = null; this.lastRecent = []; this.lastMetrics = null;
     try {
       if (fs.existsSync(this.home)) privateDirectory(this.home);
@@ -95,6 +105,25 @@ class BotServiceManager {
     this.pending++;
     const next = this.queue.then(() => { this.ready(); this.beforeMutation(); return fn(); }).finally(() => { this.pending--; });
     this.queue = next.catch(() => {}); return next;
+  }
+  readAutoStart() {
+    try { return { publicationId: readAutoStartFile(this.autoStartFile), error: null }; }
+    catch (error) { return { publicationId: null, error: error.code === 'ENOENT' ? null : 'AUTO_START_UNAVAILABLE' }; }
+  }
+  writeAutoStart(publicationId) {
+    privateDirectory(this.home);
+    const tmp = this.autoStartFile + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+    let fd;
+    try {
+      fd = fs.openSync(tmp, 'wx', 0o600);
+      fs.writeFileSync(fd, JSON.stringify({ version: 1, publicationId }, null, 2) + '\n');
+      fs.fchmodSync(fd, 0o600); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;
+      fs.renameSync(tmp, this.autoStartFile);
+    } catch (error) {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      fail('STATE_WRITE_FAILED', '自动启动偏好保存失败，请检查私有服务目录后重试。');
+    }
   }
   availability(bot) {
     if (bot.agent?.id || hasWorkspaceBinding(bot) || bot.executionLocation === 'agent') return 'CLI_ACP_UNSUPPORTED';
@@ -273,7 +302,9 @@ class BotServiceManager {
   status() {
     const bots = this.bots(), url = this.server?.url || '';
     const jobs = this.gateway?.data.jobs || this.lastRecent;
+    const autoStart = this.readAutoStart();
     return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error, agUiEnabled: this.data.agUiEnabled === true,
+      autoStart: { publicationId: autoStart.publicationId, ...(autoStart.error ? { error: autoStart.error } : {}) },
       bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
       publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
@@ -287,6 +318,11 @@ class BotServiceManager {
     exact(input, ['port', 'agUiEnabled']);
     if (!Object.keys(input).length || Object.hasOwn(input, 'agUiEnabled') && typeof input.agUiEnabled !== 'boolean') fail('INVALID_ARGUMENT', '服务设置无效。');
     if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改服务设置。');
+    const autoStart = this.readAutoStart();
+    if (autoStart.publicationId) {
+      if (Object.hasOwn(input, 'port') && input.port !== this.data.port) fail('AUTO_START_SCOPE_DENIED', '自动启动发布锁定端口 4818；请先清除自动启动偏好。');
+      if (input.agUiEnabled === true) fail('AUTO_START_SCOPE_DENIED', '自动启动发布不启用 AG-UI；请先清除自动启动偏好。');
+    }
     const next = { ...this.data };
     if (Object.hasOwn(input, 'port')) next.port = input.port;
     if (Object.hasOwn(input, 'agUiEnabled')) { if (input.agUiEnabled) next.agUiEnabled = true; else delete next.agUiEnabled; }
@@ -294,6 +330,12 @@ class BotServiceManager {
   }); }
   publish(input) { return this.serialized(async () => {
     exact(input, ['botId']); const bot = this.requireBot(input.botId);
+    const autoStart = this.readAutoStart();
+    if (autoStart.error) fail('AUTO_START_UNAVAILABLE', '自动启动偏好无法安全读取，请先清除或修复后再创建发布。');
+    if (autoStart.publicationId && (this.data.publications.length !== 1 ||
+        this.data.publications[0].id !== autoStart.publicationId || this.data.publications[0].botId !== bot.id)) {
+      fail('AUTO_START_SCOPE_DENIED', '自动启动发布要求唯一发布；请先清除自动启动偏好。');
+    }
     if (!this.data.publications.some(p => p.botId === bot.id)) {
       this.commit({ ...this.data, publications: [...this.data.publications,
         { id: 'pub_' + crypto.randomUUID(), botId: bot.id, name: String(bot.name || bot.id).slice(0, 120), grants: [] }] });
@@ -372,12 +414,33 @@ class BotServiceManager {
   }); }
   remove(input) { return this.serialized(async () => {
     exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway(); this.beforeMutation();
+    const autoStart = this.readAutoStart();
+    if (autoStart.publicationId === p.id) this.writeAutoStart(null);
     for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
     this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
     this.abortWeb(entry => entry.publicationId === p.id);
     await this.refresh(); return this.status();
   }); }
-  start() { return this.serialized(async () => {
+  validateAutoStartPublication(p) {
+    const bot = this.requireBot(p.botId), policy = this.webPolicy(p);
+    if (policy.modelTools.length && !this.modelWebEligible(bot)) fail('PUBLICATION_EXECUTOR_UNSUPPORTED', '当前发布执行器不支持此工具授权。');
+    if (policy.modelTools.length || policy.directTools.length) this.webKey(policy.profileId);
+  }
+  setAutoStart(input) { return this.serialized(async () => {
+    exact(input, ['publicationId']);
+    if (input.publicationId !== null && !validBotId(input.publicationId)) fail('INVALID_ARGUMENT', '自动启动发布 ID 无效。');
+    if (input.publicationId === null) { this.writeAutoStart(null); return this.status(); }
+    if (this.data.port !== 4818 || this.data.agUiEnabled === true) {
+      fail('AUTO_START_SCOPE_DENIED', '自动启动仅支持 4818 端口且不启用 AG-UI。');
+    }
+    if (this.data.publications.length !== 1 || this.data.publications[0].id !== input.publicationId) {
+      fail('AUTO_START_SCOPE_DENIED', '自动启动仅支持唯一且匹配的发布。');
+    }
+    const p = this.data.publications[0]; this.validateAutoStartPublication(p);
+    if (!this.server) fail('STOP_REQUIRED', '请先启动服务，再设置自动启动偏好。');
+    this.writeAutoStart(p.id); return this.status();
+  }); }
+  async startInternal() {
     if (this.server) return this.status();
     if (!this.data.publications.length) fail('PUBLICATION_REQUIRED', '请先选择一个 Bot 创建发布。');
     let service, server;
@@ -431,6 +494,18 @@ class BotServiceManager {
       this.error = error.code === 'EADDRINUSE' ? '监听端口已被占用，请修改端口后重试。' : '服务启动失败，请核对 Bot 配置与私有服务目录后重试。';
       fail(error.code || 'SERVICE_START_FAILED', this.error);
     }
+  }
+  start() { return this.serialized(() => this.startInternal()); }
+  restoreAutoStart() { return this.serialized(async () => {
+    if (this.autoStartRestoreAttempted) return this.status();
+    this.autoStartRestoreAttempted = true;
+    const autoStart = this.readAutoStart();
+    if (!autoStart.publicationId || this.server) return this.status();
+    if (this.data.port !== 4818 || this.data.agUiEnabled === true ||
+        this.data.publications.length !== 1 || this.data.publications[0].id !== autoStart.publicationId) return this.status();
+    const p = this.data.publications[0]; this.validateAutoStartPublication(p);
+    await this.startInternal();
+    return this.status();
   }); }
   async stopInternal() {
     const server = this.server, service = this.service, gateway = this.gateway;
@@ -441,7 +516,14 @@ class BotServiceManager {
     this.lastMetrics = service?.metrics() || this.lastMetrics;
     this.lastRecent = gateway?.data.jobs || this.lastRecent; this.gateway = null;
   }
-  stop() { return this.serialized(async () => { await this.stopInternal(); this.error = ''; return this.status(); }); }
+  stop() { return this.serialized(async () => {
+    const autoStart = this.readAutoStart();
+    if (autoStart.publicationId || autoStart.error) {
+      try { this.writeAutoStart(null); }
+      catch (error) { await this.stopInternal(); throw error; }
+    }
+    await this.stopInternal(); this.error = ''; return this.status();
+  }); }
   isBusy() { return Boolean(this.pending || this.server || this.gateway?.data.jobs.some(j => ACTIVE.has(j.status))); }
   async close() { this.closed = true; await this.queue; await this.stopInternal(); }
 }

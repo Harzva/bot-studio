@@ -11,7 +11,7 @@ const http = require('node:http');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { timingSafeEqual } = require('node:crypto');
-const { writeJson } = require('./persistence');
+const { writeJson, validBotId } = require('./persistence');
 
 const BODY_LIMIT = 64 * 1024;
 const TEXT_LIMIT = 20000;
@@ -339,8 +339,12 @@ class CliBridge {
       }
       const input = await this.readBody(req);
       if (!plain(input) || Object.keys(input).some(key => !['action', 'args'].includes(key)) ||
-          !['status', 'setWebPolicy', 'grant', 'revoke'].includes(input.action)) {
+          !['status', 'setWebPolicy', 'grant', 'revoke', 'setAutoStart'].includes(input.action)) {
         fail('INVALID_ARGUMENT', '无效的发布管理操作。');
+      }
+      if (input.action === 'setAutoStart' && (!plain(input.args) || Object.keys(input.args).length !== 1 ||
+          !(input.args.publicationId === null || validBotId(input.args.publicationId)))) {
+        fail('INVALID_ARGUMENT', '自动启动设置必须是 {publicationId:<发布ID>} 或 {publicationId:null}。');
       }
       return this.respond(res, 200, await this.publicationAdmin(input.action, input.args));
     }

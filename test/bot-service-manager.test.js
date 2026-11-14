@@ -604,3 +604,116 @@ test('AG-UI cancellation comes from original authority; restarting the manager n
   assert.deepEqual((await observeOfficial(f, publication, grant.token, accepted.body.request.id)).at(-1).outcome, { type: 'cancelled' });
   assert.equal(f.calls.length, 1);
 });
+
+// Preserve the real server/config flow; redirect only the fixture port so
+// tests never bind the formal desktop service port.
+async function autoStartFixture(t) {
+  const port = await freePort();
+  const f = await fixture(t, { loadModule: async () => {
+    const mod = await import('@openbot/bot-service');
+    return { ...mod, createBotServer: options => mod.createBotServer({ ...options, port }) };
+  } });
+  await f.manager.configure({ port: 4818 });
+  return f;
+}
+
+test('approved sole publication restores once after close; explicit stop persists off', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  const grant = await f.grant(pub, 'kept'), revoked = await f.grant(pub, 'revoked');
+  await f.manager.revoke({ grantId: revoked.grantId });
+  await f.manager.start();
+  await assert.rejects(f.manager.setAutoStart({ publicationId: 'pub_other' }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await assert.rejects(f.manager.setAutoStart({ publicationId: pub, extra: true }), { code: 'INVALID_ARGUMENT' });
+  const enabled = await f.manager.setAutoStart({ publicationId: pub });
+  assert.equal(enabled.autoStart.publicationId, pub);
+  assert.equal(fs.statSync(f.manager.autoStartFile).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.manager.autoStartFile, 'utf8')), { version: 1, publicationId: pub });
+  await f.manager.close();
+  const cold = f.newManager();
+  f.manager = cold;
+  assert.equal(cold.status().running, false);
+  assert.equal(cold.status().autoStart.publicationId, pub);
+  assert.equal((await cold.restoreAutoStart()).running, true);
+  assert.equal((await cold.restoreAutoStart()).running, true, 'restore is attempted once per process');
+  assert.equal((await f.api(grant.token, 'GET', '/v1/bots/' + pub)).status, 200);
+  assert.equal((await f.api(revoked.token, 'GET', '/v1/bots/' + pub)).status, 401);
+  const stopped = await cold.stop();
+  assert.equal(stopped.running, false);
+  assert.equal(stopped.autoStart.publicationId, null);
+  assert.equal(JSON.parse(fs.readFileSync(cold.autoStartFile, 'utf8')).publicationId, null);
+  await cold.close();
+  const reopened = f.newManager();
+  await reopened.restoreAutoStart();
+  assert.equal(reopened.status().running, false);
+  assert.equal(reopened.status().autoStart.publicationId, null);
+});
+
+test('auto-start defaults off and malformed or missing state fails closed without backups', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  assert.equal(fs.existsSync(f.manager.autoStartFile), false);
+  assert.equal(f.manager.status().autoStart.publicationId, null);
+  await f.manager.restoreAutoStart();
+  assert.equal(f.manager.status().running, false);
+  await f.manager.close();
+  fs.writeFileSync(f.manager.autoStartFile, '{broken auto-start', { mode: 0o600 });
+  fs.writeFileSync(f.manager.autoStartFile + '.bak', JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const corrupt = f.newManager();
+  assert.equal(corrupt.status().autoStart.publicationId, null);
+  assert.equal(corrupt.status().autoStart.error, 'AUTO_START_UNAVAILABLE');
+  await corrupt.restoreAutoStart();
+  assert.equal(corrupt.status().running, false);
+  assert.equal(fs.readFileSync(corrupt.autoStartFile, 'utf8'), '{broken auto-start');
+  const disabled = await corrupt.setAutoStart({ publicationId: null });
+  assert.equal(disabled.autoStart.publicationId, null);
+  assert.equal(JSON.parse(fs.readFileSync(corrupt.autoStartFile, 'utf8')).publicationId, null);
+});
+
+test('auto-start refuses ineligible, missing and scope-drifted publications', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start();
+  await f.manager.setAutoStart({ publicationId: pub });
+  await assert.rejects(f.manager.publish({ botId: 'OTHER_BOT_PRIVATE_ID' }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await assert.rejects(f.manager.configure({ port: await freePort() }), { code: 'STOP_REQUIRED' });
+  await assert.rejects(f.manager.configure({ agUiEnabled: true }), { code: 'STOP_REQUIRED' });
+  await f.manager.stop();
+  await f.manager.configure({ port: await freePort() });
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const drifted = f.newManager();
+  await drifted.restoreAutoStart();
+  assert.equal(drifted.status().running, false);
+  assert.equal(drifted.status().autoStart.publicationId, pub, 'drift does not silently clear the preference');
+  await drifted.close();
+
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: 'pub_missing' }), { mode: 0o600 });
+  const missing = f.newManager();
+  await missing.restoreAutoStart();
+  assert.equal(missing.status().running, false);
+  await missing.close();
+
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  await assert.rejects(f.manager.configure({ port: 4818 }), { code: 'AUTO_START_SCOPE_DENIED' });
+  await f.manager.setAutoStart({ publicationId: null });
+  await f.manager.configure({ port: 4818 });
+  fs.writeFileSync(f.manager.autoStartFile, JSON.stringify({ version: 1, publicationId: pub }), { mode: 0o600 });
+  const ineligible = f.newManager();
+  f.state.bots[0].agent = { id: 'cli' };
+  await assert.rejects(ineligible.restoreAutoStart(), { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(ineligible.status().running, false);
+  await assert.rejects(ineligible.setAutoStart({ publicationId: pub }), { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(JSON.parse(fs.readFileSync(ineligible.autoStartFile, 'utf8')).publicationId, pub);
+});
+
+test('removing the configured publication clears auto-start before removal', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start();
+  await f.manager.setAutoStart({ publicationId: pub });
+  await f.manager.remove({ publicationId: pub });
+  assert.equal(f.manager.status().publications.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(f.manager.autoStartFile, 'utf8')).publicationId, null);
+  const settings = JSON.parse(fs.readFileSync(f.manager.file, 'utf8'));
+  assert.deepEqual(Object.keys(settings).sort(), ['port', 'publications', 'version']);
+  await f.manager.close();
+  const cold = f.newManager();
+  await cold.restoreAutoStart();
+  assert.equal(cold.status().running, false);
+});

@@ -6,7 +6,17 @@ OpenBot 设置 → 应用连接 → BOT API 与 MCP 服务。
 2. 为每个调用方创建独立凭据，选择只读或可调用权限及每分钟配额。令牌只展示一次，关闭后不能找回；丢失时撤销旧凭据并创建新凭据。
 3. 启动本机服务，复制此发布的 API 或 MCP 地址。默认仅监听 `127.0.0.1:4818`，端口可在停服时修改。
 4. 在客户端的 `Authorization: Bearer <token>` 请求头中设置凭据。MCP 使用 Streamable HTTP；客户端须支持自定义 Bearer 请求头。
-5. 页面可查看运行状态、当前进程调用计数、最近任务状态，撤销调用者或停止整个服务。退出 OpenBot 会停止服务及在途任务；重新打开保留配置，需手动启动，不会重放中断任务。
+5. 页面可查看运行状态、当前进程调用计数、最近任务状态，撤销调用者或停止整个服务。退出 OpenBot 会停止服务及在途任务；重新打开保留配置，默认需手动启动，不会重放中断任务。
+
+## 窄域自动启动（可选）
+
+本机 owner CLI 只提供 `setAutoStart` 自动启动偏好开关；CLI 不能直接启动服务。开启前必须满足：当前只有一个发布、该 Bot 仍可发布、服务已在本机监听默认端口 `4818`，且 AG-UI 观察接口保持关闭。满足条件后写入：
+
+```sh
+printf '%s\n' '{"action":"setAutoStart","args":{"publicationId":"<发布ID>"}}' | openbot publication --stdin --json
+```
+
+关闭使用严格负载 `{"publicationId":null}`。偏好保存在 `userData/bot-service/auto-start.json`（0600，版本1，仅 `version`、`publicationId`）。Studio 完成启动后只尝试恢复一次；配置缺失或损坏、发布不唯一/不可用、端口漂移或 AG-UI 开启时一律保持关闭，不读取备份、不重试、不额外授权。显式停止服务会先持久化关闭偏好，下次打开不会自动恢复；正常退出只停止监听，不改变该偏好。开启期间拒绝创建另一个发布、修改端口或启用 AG-UI；移除被配置的发布会先清除偏好。`status.autoStart.publicationId` 只显示目标 ID 或 `null`，不包含令牌。
 
 API 示例中的 `<publication>` 与 `<token>` 分别来自发布列表和一次性令牌窗口：
 
