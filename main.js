@@ -27,7 +27,7 @@ const { projectAguiCompletion, AGUI_DISCLOSURE } = require('./src/agui-conversat
 const { executeAguiTurn } = require('./src/agui-host');
 let aguiConnections;
 const aguiConnectionInvalidations = new Map();
-const { ExecutorCatalog } = require('./src/executor-catalog');
+const { ExecutorCatalog, executorBindingFromBot } = require('./src/executor-catalog');
 const { ExecutorService } = require('./src/executor-service');
 const { createTaskOrigin } = require('./src/executor-task-origin');
 const { ExecutorConfiguration } = require('./src/executor-configuration');
@@ -157,6 +157,99 @@ const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
+const { createDshStudioWorkbenchController } = require('./src/dsh-studio-workbench-controller');
+const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
+const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
+const { inspectDshCapabilities } = require('./src/dsh-agent');
+const { createDelegationTaskReceipt } = require('./src/task-receipt');
+
+let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController;
+function getDeepSeekL2KeyResolver() {
+  if (!deepseekL2KeyResolver) {
+    deepseekL2KeyResolver = createHostDeepSeekL2KeyResolver({ getConfig: () => config });
+  }
+  return deepseekL2KeyResolver;
+}
+function getDeepSeekL2ToolClient() {
+  if (!deepseekL2ToolClient) {
+    deepseekL2ToolClient = createDeepSeekL2ToolClient({
+      getApiKey: ctx => getDeepSeekL2KeyResolver().resolveKey(ctx),
+    });
+  }
+  return deepseekL2ToolClient;
+}
+function dshControllerRuntimeOptions(bot) {
+  const rootDir = dshHost?.rootDir || path.join(app.getPath('userData'), 'dsh');
+  const catalog = agentPluginManager?.getCatalog?.() || [];
+  return {
+    bot,
+    botId: bot.id,
+    dshRuntimeRoot: rootDir,
+    dshRuntimeModule: '@openbot/bot-agent-runtime',
+    dshPluginCatalog: catalog,
+  };
+}
+function buildCatalogFallbackInventory(bot) {
+  const catalog = agentPluginManager?.getCatalog?.() || [];
+  const tools = [];
+  const plugins = [];
+  for (const entry of catalog) {
+    if (entry?.id) plugins.push({ id: entry.id, version: entry.version || '1.0.0' });
+    if (Array.isArray(entry?.tools)) {
+      for (const tool of entry.tools) {
+        if (typeof tool === 'string' && tool) tools.push(tool);
+        else if (tool?.id) tools.push(tool.id);
+      }
+    }
+  }
+  const settings = normalizeDeepSeekL2BotSettings(bot?.deepseekL2);
+  if (settings.enabledTools.deepseek_web_search || settings.enabledTools.v1_tools_search) tools.push('l2_search');
+  if (settings.enabledTools.deepseek_read_url || settings.enabledTools.v1_tools_fetch) tools.push('l2_fetch');
+  return {
+    botId: bot?.id || null,
+    plugins,
+    capabilities: tools,
+    tools: Array.from(new Set(tools)),
+    harnessPlan: null,
+    workbench: null,
+  };
+}
+function getDshStudioController() {
+  if (!dshStudioController) {
+    dshStudioController = createDshStudioWorkbenchController({
+      checkApproval: async detail => {
+        if (detail?.approved === false) return { allowed: false, reason: 'USER_CANCELED' };
+        if (detail?.confirmInHost === true && win && !win.isDestroyed()) {
+          const answer = await dialog.showMessageBox(win, {
+            type: 'question',
+            title: uiText('确认 DSH 工作台操作', 'Confirm DSH Workbench Action'),
+            message: uiText(`确认在版本 ${String(detail.workbenchRevision || '').slice(0, 12)} 上执行操作 ${detail.actionId}？`,
+              `Approve workbench action ${detail.actionId} on revision ${String(detail.workbenchRevision || '').slice(0, 12)}?`),
+            buttons: [uiText('取消', 'Cancel'), uiText('批准执行', 'Approve')],
+            defaultId: 1,
+            cancelId: 0,
+          });
+          return { allowed: answer.response === 1 };
+        }
+        return { allowed: true };
+      },
+      resolveCallModel: async ({ bot }) => {
+        const { api } = currentApiDispatch(bot);
+        return async ({ messages, tools, signal }) => {
+          const reply = await llm.chatOnce({ ...api, messages, tools, signal });
+          return {
+            content: reply.text,
+            tool_calls: reply.tool_calls,
+            usage: reply.usage,
+            ...(reply.message?.reasoning_content ? { reasoning_content: reply.message.reasoning_content } : {}),
+          };
+        };
+      },
+    });
+  }
+  return dshStudioController;
+}
+
 let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
@@ -7173,6 +7266,180 @@ function registerIpc() {
     }
     return { ok: true, closed: dshHubProtocol?.close(event.sender.id, url) === true };
   }));
+  handle('bot-capability:manifest', async (_event, botId, options = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const binding = executorBindingFromBot(bot);
+      const l2Settings = normalizeDeepSeekL2BotSettings(bot.deepseekL2);
+      let inventory = buildCatalogFallbackInventory(bot);
+      if (binding.executorId === 'dsh' && !options?.instanceId) {
+        try {
+          inventory = await inspectDshCapabilities(dshControllerRuntimeOptions(bot));
+        } catch (err) {
+          if (err?.code !== 'DSH_PROFILE_REQUIRED' && err?.code !== 'ENOENT') {
+            return { ok: false, code: err?.code || 'CAPABILITY_MANIFEST_FAILED', message: redactSecrets(err?.message || '读取能力清单失败。') };
+          }
+        }
+      }
+      const installChannels = {};
+      if (l2Settings.enabledTools.deepseek_web_search || l2Settings.enabledTools.v1_tools_search) installChannels.l2_search = 'host-injected';
+      if (l2Settings.enabledTools.deepseek_read_url || l2Settings.enabledTools.v1_tools_fetch) installChannels.l2_fetch = 'host-injected';
+      const manifest = projectBotCapabilityManifest({
+        bot,
+        inventory,
+        installChannels,
+        instanceId: options?.instanceId || null,
+      });
+      const credentialStatus = getDeepSeekL2KeyResolver().inspectStatus({ profileId: l2Settings.profileId, bot });
+      return { ok: true, botId, manifest, deepseekL2: { settings: l2Settings, credentialStatus } };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'CAPABILITY_MANIFEST_FAILED', message: redactSecrets(error?.message || '读取能力清单失败。') };
+    }
+  });
+  handle('dsh-workbench:view', async (_event, botId, options = {}) => {
+    try {
+      assertExecutionOpen();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const view = await getDshStudioController().getStudioWorkbenchView({
+        ...dshControllerRuntimeOptions(bot),
+        instanceId: options?.instanceId || null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      const bot = validBotId(botId) ? botById(botId) : null;
+      const fallbackManifest = bot ? projectBotCapabilityManifest({
+        bot,
+        inventory: buildCatalogFallbackInventory(bot),
+        instanceId: options?.instanceId || null,
+      }) : null;
+      return {
+        ok: false,
+        code: error?.code || 'DSH_WORKBENCH_VIEW_FAILED',
+        message: redactSecrets(error?.message || '读取 DSH 工作台失败。'),
+        ...(fallbackManifest ? { manifest: fallbackManifest } : {}),
+      };
+    }
+  });
+  handle('dsh-workbench:action', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { ok: false, code: 'DSH_REQUEST_INVALID', message: '工作台请求格式无效。' };
+      }
+      if (Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'DSH_IPC_FUNCTION_FORBIDDEN', message: 'Renderer IPC 不允许传入模型回调。' };
+      }
+      if (payload.approved === false) {
+        return { ok: false, code: 'DSH_WORKBENCH_APPROVAL_CANCELED', canceled: true, message: '工作台操作已取消。' };
+      }
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const result = await getDshStudioController().executeStudioWorkbenchAction({
+        ...dshControllerRuntimeOptions(bot),
+        workbenchRevision: payload.workbenchRevision,
+        panelId: payload.panelId,
+        actionId: payload.actionId,
+        arguments: payload.arguments ?? {},
+        actionNonce: payload.actionNonce,
+        approved: payload.approved,
+        confirmInHost: payload.confirmInHost,
+        instanceId: payload.instanceId || null,
+      });
+      return { ok: true, ...result };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'DSH_WORKBENCH_ACTION_FAILED', message: redactSecrets(error?.message || '工作台操作失败。') };
+    }
+  });
+  handle('dsh-vertical:inspect', async (_event, botId, options = {}) => {
+    try {
+      assertExecutionOpen();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const specialization = await getDshStudioController().inspectStudioVertical({
+        ...dshControllerRuntimeOptions(bot),
+        instanceId: options?.instanceId || null,
+        ipcUntrusted: true,
+      });
+      return { ok: true, botId, specialization };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'DSH_VERTICAL_INSPECT_FAILED', message: redactSecrets(error?.message || '读取垂直任务契约失败。') };
+    }
+  });
+  handle('dsh-vertical:run', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return { ok: false, code: 'DSH_REQUEST_INVALID', message: '垂直任务请求格式无效。' };
+      }
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const result = await getDshStudioController().executeStudioVerticalTask({
+        ...dshControllerRuntimeOptions(bot),
+        taskId: payload.taskId,
+        input: payload.input ?? {},
+        allowedTools: payload.allowedTools,
+        instanceId: payload.instanceId || null,
+        ipcUntrusted: true,
+        ...(Object.hasOwn(payload, 'callModel') ? { callModel: payload.callModel } : {}),
+      });
+      return { ok: true, ...result };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'DSH_VERTICAL_RUN_FAILED', message: redactSecrets(error?.message || '垂直任务执行失败。') };
+    }
+  });
+  handle('deepseek-l2:settings-get', (_event, botId) => {
+    try {
+      assertExecutionOpen();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const settings = normalizeDeepSeekL2BotSettings(bot.deepseekL2);
+      const credentialStatus = getDeepSeekL2KeyResolver().inspectStatus({ profileId: settings.profileId, bot });
+      return { ok: true, botId, settings, credentialStatus };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'DEEPSEEK_L2_SETTINGS_FAILED', message: redactSecrets(error?.message || '读取 DeepSeek L2 设置失败。') };
+    }
+  });
+  handle('deepseek-l2:settings-set', (_event, botId, patch = {}) => {
+    try {
+      assertExecutionOpen();
+      settingsCommitContext.assertCurrent();
+      const bot = validBotId(botId) ? botById(botId) : null;
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        return { ok: false, code: 'DEEPSEEK_L2_INVALID', message: 'DeepSeek L2 设置格式无效。' };
+      }
+      assertNoSecretLiterals(patch, 'deepseek-l2:settings-set');
+      const currentSettings = normalizeDeepSeekL2BotSettings(bot.deepseekL2);
+      if (patch.expectedRevision !== undefined && patch.expectedRevision !== currentSettings.revision) {
+        return { ok: false, code: 'DEEPSEEK_L2_STALE_REVISION', message: 'DeepSeek L2 设置已被修改，请刷新后重试。' };
+      }
+      const nextSettings = normalizeDeepSeekL2BotSettings({
+        profileId: Object.hasOwn(patch, 'profileId') ? patch.profileId : currentSettings.profileId,
+        enabledTools: {
+          ...currentSettings.enabledTools,
+          ...(patch.enabledTools && typeof patch.enabledTools === 'object' ? patch.enabledTools : {}),
+          ...(Object.hasOwn(patch, 'deepseek_web_search') ? { deepseek_web_search: patch.deepseek_web_search } : {}),
+          ...(Object.hasOwn(patch, 'deepseek_read_url') ? { deepseek_read_url: patch.deepseek_read_url } : {}),
+          ...(Object.hasOwn(patch, 'v1_tools_search') ? { v1_tools_search: patch.v1_tools_search } : {}),
+          ...(Object.hasOwn(patch, 'v1_tools_fetch') ? { v1_tools_fetch: patch.v1_tools_fetch } : {}),
+        },
+        revision: currentSettings.revision + 1,
+      });
+      const saved = commitAgentSettingsState({
+        ...currentState,
+        bots: currentState.bots.map(row => row === bot ? { ...row, deepseekL2: nextSettings } : row),
+      });
+      if (!saved.ok) return saved;
+      const credentialStatus = getDeepSeekL2KeyResolver().inspectStatus({ profileId: nextSettings.profileId, bot });
+      return { ok: true, botId, settings: nextSettings, credentialStatus };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'DEEPSEEK_L2_SETTINGS_FAILED', message: redactSecrets(error?.message || '保存 DeepSeek L2 设置失败。') };
+    }
+  });
   for (const [channel, method] of Object.entries({
     'temporary-bots:enter': 'enter', 'temporary-bots:leave': 'leave', 'temporary-bots:join': 'join'
   })) handle(channel, async (event, input) => {
@@ -8335,9 +8602,23 @@ function registerIpc() {
       const run = history.runs.find(row => row.id === delivered.task.runId);
       const evidence = history.events.filter(row => row.runId === delivered.task.runId && row.type === 'result')
         .slice(0, 12).map(row => ({ name:row.name, ok:row.ok === true }));
+      const fileSha256 = delivered.resolved ? crypto.createHash('sha256').update(delivered.file.content).digest('hex') : null;
+      const taskReceipt = fileSha256 ? createDelegationTaskReceipt({
+        kind: 'delivery',
+        receiptId: 'delivery_' + delivered.task.runId,
+        correlationId: delivered.task.id,
+        status: run?.status || delivered.task.status || 'done',
+        fromBotId: delivered.owner.id,
+        targetBotId: delivered.owner.id,
+        idempotencyKey: 'delivery:' + delivered.task.runId,
+        hopCount: 0,
+        maxHops: 3,
+        fileSha256,
+      }) : null;
       return { ok:true, runId:delivered.task.runId, status:run?.status || delivered.task.status,
         file:delivered.resolved?.name || null, evidence,
-        fileSha256:delivered.resolved ? crypto.createHash('sha256').update(delivered.file.content).digest('hex') : null,
+        fileSha256,
+        taskReceipt,
         workspaceChanges:taskChangeView(delivered.task),
         canSaveWorkflow:Boolean(delivered.resolved?.name.endsWith('.md') && eligibleLocalDeliveryBot(botId) &&
           (!delivered.task.activeAcceptance || delivered.task.activeAcceptanceResult?.status === 'passed')) };

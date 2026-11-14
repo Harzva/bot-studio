@@ -189,12 +189,104 @@
     return row;
   }
 
+  function hostBridge(view, method) {
+    if (typeof view.bridge?.[method] === 'function') return view.bridge[method].bind(view.bridge);
+    if (typeof root.grokbot?.[method] === 'function') return root.grokbot[method].bind(root.grokbot);
+    return null;
+  }
+
+  function renderManifestBox(view) {
+    if (!view.manifestBox) return;
+    view.manifestBox.replaceChildren();
+    const manifest = view.manifest;
+    if (!manifest) {
+      view.manifestBox.hidden = true;
+      return;
+    }
+    view.manifestBox.hidden = false;
+    const iso = manifest.executorIsolation || {};
+    const execBar = element('div', 'ob-dsh-cap__badges');
+    const execBadge = element('span', 'ob-dsh-cap__badge ' + (iso.dshPluginFlowAllowed ? 'is-ok' : 'is-isolated'),
+      tr('D25 执行器: ', 'D25 Executor: ') + String(iso.executorId || 'unknown')
+      + (iso.dshPluginFlowAllowed ? tr(' · 允许 DSH 插件流', ' · DSH flow allowed') : (' · ' + String(iso.blockCode || 'DSH_PLUGIN_FLOW_UNAVAILABLE'))));
+    execBar.append(execBadge);
+    const layerRow = element('div', 'ob-dsh-cap__badges');
+    ['Bundle', 'Profile', 'Preset', 'Workbench'].forEach(layer => {
+      layerRow.append(element('span', 'ob-dsh-cap__layer-tag', layer));
+    });
+    const states = manifest.states || {};
+    const pills = element('div', 'ob-dsh-cap__states');
+    [
+      ['installed', tr('已安装 installed', 'installed')],
+      ['bound', tr('已绑定 bound', 'bound')],
+      ['activeInPlan', tr('计划激活 activeInPlan', 'activeInPlan')],
+      ['invoked', tr('已调用 invoked', 'invoked')],
+      ['blocked', tr('已阻断 blocked', 'blocked')],
+    ].forEach(([key, label]) => {
+      const count = array(states[key]).length;
+      const pill = element('span', 'ob-dsh-cap__pill' + (key === 'blocked' && count > 0 ? ' is-blocked' : ''),
+        label + ': ' + count);
+      pill.dataset.obDshState = key;
+      pills.append(pill);
+    });
+    view.manifestBox.append(execBar, layerRow, pills);
+    if (!iso.dshPluginFlowAllowed && array(states.installed).length) {
+      view.manifestBox.append(element('p', 'ob-dsh-cap__meta',
+        tr('D24 保留已安装能力事实: ', 'D24 preserved installed capabilities: ') + array(states.installed).slice(0, 6).join(', ')));
+    }
+  }
+
+  function renderL2Box(view) {
+    if (!view.l2Box) return;
+    view.l2Box.replaceChildren();
+    const l2SetFn = hostBridge(view, 'deepseekL2ConfigSet');
+    const settings = view.l2Settings;
+    if (!settings || !l2SetFn) {
+      view.l2Box.hidden = true;
+      return;
+    }
+    view.l2Box.hidden = false;
+    const status = view.l2Status || {};
+    const titleRow = element('div', 'ob-dsh-cap__badges');
+    titleRow.append(
+      element('span', 'ob-dsh-cap__badge', tr('DeepSeek L2 工具开关', 'DeepSeek L2 tools')),
+      element('span', 'ob-dsh-cap__meta', status.configured
+        ? tr('宿主密钥已就绪 (零明文下发)', 'Host credential ready (zero plaintext)')
+        : tr('宿主密钥未配置', 'Host credential not configured')),
+    );
+    view.l2Box.append(titleRow);
+    const toggleSpecs = [
+      ['deepseek_web_search', tr('联网搜索 (deepseek_web_search)', 'Web search (deepseek_web_search)')],
+      ['deepseek_read_url', tr('网页抓取 (deepseek_read_url)', 'Read URL (deepseek_read_url)')],
+    ];
+    toggleSpecs.forEach(([key, label]) => {
+      const row = element('label', 'ob-dsh-cap__switch');
+      const box = element('input', 'ob-dsh-cap__checkbox');
+      box.type = 'checkbox';
+      box.checked = settings.enabledTools?.[key] === true;
+      box.disabled = view.loading || view.mutating;
+      box.dataset.obL2Toggle = key;
+      box.addEventListener('change', () => {
+        if (!isCurrent(view)) return;
+        const checked = box.checked;
+        void mutate(view, () => l2SetFn(view.botId, { [key]: checked, expectedRevision: settings.revision }), result => {
+          if (result?.settings) view.l2Settings = result.settings;
+          if (result?.credentialStatus) view.l2Status = result.credentialStatus;
+        });
+      });
+      row.append(element('span', '', label), box);
+      view.l2Box.append(row);
+    });
+  }
+
   function renderList(view) {
     const list = view.list;
     const expanded = new Set(Array.from(list.querySelectorAll('details[open]')).map(row => row.dataset.obDshPlugin));
     const focused = list.contains(document.activeElement) ? document.activeElement.dataset.obDshFocus : '';
     const scroll = view.container.scrollTop;
     list.replaceChildren();
+    renderManifestBox(view);
+    renderL2Box(view);
     if (!view.supported) {
       list.append(element('p', 'ob-dsh-cap__meta', tr('当前 Bot 不支持 DSH 插件。', 'This Bot does not support DSH plugins.')));
     } else if (view.loadFailed) {
@@ -223,17 +315,43 @@
   }
 
   async function load(view) {
-    if (!isCurrent(view) || !view.supported || view.mutating) return false;
+    if (!isCurrent(view) || view.mutating) return false;
+    const manifestFn = hostBridge(view, 'botCapabilityManifest');
+    const l2GetFn = hostBridge(view, 'deepseekL2ConfigGet');
+    if (!view.supported && !manifestFn && !l2GetFn) return false;
     const ticket = ++view.epoch;
     view.loading = true;
     configureControls(view);
     try {
-      if (typeof view.bridge?.getDshHubState !== 'function') throw new Error('DSH state unavailable');
-      const result = await view.bridge.getDshHubState({ botId: view.botId });
-      if (!isCurrent(view) || view.epoch !== ticket) return false;
-      view.state = stateOf(result, view.botId);
-      view.preference = preferenceOf(view.state.preference);
-      view.loadFailed = false;
+      let hubLoaded = !view.supported;
+      if (view.supported) {
+        if (typeof view.bridge?.getDshHubState !== 'function') throw new Error('DSH state unavailable');
+        const result = await view.bridge.getDshHubState({ botId: view.botId });
+        if (!isCurrent(view) || view.epoch !== ticket) return false;
+        view.state = stateOf(result, view.botId);
+        view.preference = preferenceOf(view.state.preference);
+        hubLoaded = true;
+      }
+      if (manifestFn) {
+        try {
+          const mRes = await manifestFn(view.botId);
+          if (isCurrent(view) && view.epoch === ticket && mRes?.ok === true) {
+            view.manifest = mRes.manifest || null;
+            if (mRes.deepseekL2?.settings) view.l2Settings = mRes.deepseekL2.settings;
+            if (mRes.deepseekL2?.credentialStatus) view.l2Status = mRes.deepseekL2.credentialStatus;
+          }
+        } catch (_) {}
+      }
+      if (l2GetFn && (!view.l2Settings || !manifestFn)) {
+        try {
+          const lRes = await l2GetFn(view.botId);
+          if (isCurrent(view) && view.epoch === ticket && lRes?.ok === true) {
+            view.l2Settings = lRes.settings || null;
+            view.l2Status = lRes.credentialStatus || null;
+          }
+        } catch (_) {}
+      }
+      view.loadFailed = !hubLoaded;
       return true;
     } catch (_) {
       if (!isCurrent(view) || view.epoch !== ticket) return false;
@@ -334,7 +452,11 @@
     const header = element('header', 'ob-dsh-cap__header');
     view.add = button('ob-dsh-cap__action', tr('+ 添加插件', '+ Add plugin'), () => void openMarket(view));
     header.append(element('h2', 'ob-dsh-cap__title', tr('DSH 插件', 'DSH plugins')), view.add);
+    view.manifestBox = element('div', 'ob-dsh-cap__manifest');
+    view.manifestBox.hidden = true;
     view.list = element('div', 'ob-dsh-cap__list');
+    view.l2Box = element('div', 'ob-dsh-cap__l2');
+    view.l2Box.hidden = true;
     view.settings = element('div', 'ob-dsh-cap__settings');
     const switchRow = element('label', 'ob-dsh-cap__switch');
     view.toggle = element('input', 'ob-dsh-cap__checkbox');
@@ -358,11 +480,11 @@
     view.settings.append(switchRow, help);
     view.feedback = element('p', 'ob-dsh-cap__feedback');
     view.feedback.setAttribute('role', 'status');
-    shell.append(header, view.list, view.settings, view.feedback);
+    shell.append(header, view.manifestBox, view.list, view.l2Box, view.settings, view.feedback);
     container.replaceChildren(shell);
     container.scrollTop = 0;
     renderList(view);
-    if (supported) void load(view);
+    if (supported || hostBridge(view, 'botCapabilityManifest') || hostBridge(view, 'deepseekL2ConfigGet')) void load(view);
     return true;
   }
 

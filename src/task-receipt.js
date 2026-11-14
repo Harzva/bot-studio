@@ -665,6 +665,106 @@ function buildTaskReceiptProjection(input) {
   return { state: state.state, stateReason: state.stateReason, sealed, current };
 }
 
+/**
+ * Create a lightweight sealed delegation/delivery receipt conforming to `openbot.task-receipt/1`.
+ *
+ * @param {object} [input]
+ * @returns {Readonly<object>}
+ */
+function createDelegationTaskReceipt(input = {}) {
+  const receiptId = typeof input.receiptId === 'string' && input.receiptId.trim()
+    ? input.receiptId.trim()
+    : `receipt_${sha256Hex(canonical({ kind: input.kind || 'delegation', idempotencyKey: input.idempotencyKey || '', at: input.acceptedAt || Date.now(), nonce: Math.random() })).slice(0, 32)}`;
+  const correlationId = typeof input.correlationId === 'string' && input.correlationId.trim()
+    ? input.correlationId.trim()
+    : `corr_${sha256Hex(receiptId).slice(0, 24)}`;
+  const rawSha = typeof input.fileSha256 === 'string' ? input.fileSha256.trim().toLowerCase() : null;
+  const fileSha256 = rawSha && /^[a-f0-9]{64}$/.test(rawSha) ? rawSha : null;
+  if (rawSha && !fileSha256) {
+    throw new TypeError('INVALID_TASK_RECEIPT_SHA256: fileSha256 must be 64 lowercase hex characters');
+  }
+  const hopCount = Number.isInteger(input.hopCount) && input.hopCount >= 0 ? input.hopCount : 0;
+  const maxHops = Number.isInteger(input.maxHops) && input.maxHops > 0 ? input.maxHops : 3;
+  const acceptedAt = typeof input.acceptedAt === 'string' && input.acceptedAt
+    ? input.acceptedAt
+    : new Date().toISOString();
+  const payload = {
+    schema: RECEIPT_PROTOCOL_VERSION,
+    kind: typeof input.kind === 'string' && input.kind ? input.kind : 'delegation',
+    receiptId,
+    correlationId,
+    status: typeof input.status === 'string' && input.status ? input.status : 'accepted',
+    fromBotId: input.fromBotId || null,
+    targetBotId: input.targetBotId || null,
+    idempotencyKey: typeof input.idempotencyKey === 'string' ? input.idempotencyKey : null,
+    hopCount,
+    maxHops,
+    fileSha256,
+    acceptedAt,
+  };
+  const digest = sha256Hex(canonical(payload));
+  return Object.freeze({
+    ...payload,
+    digest,
+    verified: Boolean(fileSha256 ? /^[a-f0-9]{64}$/.test(fileSha256) : true),
+  });
+}
+
+/**
+ * Verify integrity of an `openbot.task-receipt/1` delegation or delivery receipt.
+ *
+ * @param {object} receipt
+ * @param {object} [options]
+ * @returns {Readonly<{ok: boolean, verified: boolean, code: string|null, schema: string|null, receiptId: string|null, fileSha256: string|null}>}
+ */
+function verifyDelegationTaskReceipt(receipt, options = {}) {
+  if (!receipt || typeof receipt !== 'object') {
+    return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_MISSING', schema: null, receiptId: null, fileSha256: null });
+  }
+  if (receipt.schema !== RECEIPT_PROTOCOL_VERSION) {
+    return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_SCHEMA_INVALID', schema: receipt.schema || null, receiptId: receipt.receiptId || null, fileSha256: null });
+  }
+  if (typeof receipt.receiptId !== 'string' || !receipt.receiptId.trim()) {
+    return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_ID_INVALID', schema: receipt.schema, receiptId: null, fileSha256: null });
+  }
+  const expectedPayload = {
+    schema: receipt.schema,
+    kind: receipt.kind || 'delegation',
+    receiptId: receipt.receiptId,
+    correlationId: receipt.correlationId || null,
+    status: receipt.status || 'accepted',
+    fromBotId: receipt.fromBotId || null,
+    targetBotId: receipt.targetBotId || null,
+    idempotencyKey: receipt.idempotencyKey || null,
+    hopCount: Number.isInteger(receipt.hopCount) ? receipt.hopCount : 0,
+    maxHops: Number.isInteger(receipt.maxHops) ? receipt.maxHops : 3,
+    fileSha256: receipt.fileSha256 || null,
+    acceptedAt: receipt.acceptedAt || null,
+  };
+  if (receipt.digest !== undefined && receipt.digest !== sha256Hex(canonical(expectedPayload))) {
+    return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_DIGEST_MISMATCH', schema: receipt.schema, receiptId: receipt.receiptId, fileSha256: receipt.fileSha256 || null });
+  }
+  const expectedFileSha = typeof options.expectedFileSha256 === 'string' && options.expectedFileSha256
+    ? options.expectedFileSha256.trim().toLowerCase()
+    : null;
+  if (expectedFileSha) {
+    if (typeof receipt.fileSha256 !== 'string' || receipt.fileSha256.toLowerCase() !== expectedFileSha) {
+      return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_FILE_SHA_MISMATCH', schema: receipt.schema, receiptId: receipt.receiptId, fileSha256: receipt.fileSha256 || null });
+    }
+  }
+  if (Number.isInteger(receipt.hopCount) && Number.isInteger(receipt.maxHops) && receipt.hopCount > receipt.maxHops) {
+    return Object.freeze({ ok: false, verified: false, code: 'DELEGATION_HOP_LIMIT_EXCEEDED', schema: receipt.schema, receiptId: receipt.receiptId, fileSha256: receipt.fileSha256 || null });
+  }
+  return Object.freeze({
+    ok: true,
+    verified: true,
+    code: null,
+    schema: receipt.schema,
+    receiptId: receipt.receiptId,
+    fileSha256: receipt.fileSha256 || null,
+  });
+}
+
 module.exports = {
   RECEIPT_PROTOCOL_VERSION,
   RECEIPT_PROJECTION_VERSION,
@@ -693,5 +793,7 @@ module.exports = {
   buildTaskReceiptSnapshot,
   buildTaskReceiptProjection,
   deriveTaskReceiptState,
-  latestEvidenceTimestamp
+  latestEvidenceTimestamp,
+  createDelegationTaskReceipt,
+  verifyDelegationTaskReceipt
 };

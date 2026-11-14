@@ -5,3 +5,7 @@
 #bot-workbench-panel ul { margin:0 0 6px; padding-inline-start:17px; overflow-wrap:anywhere; }
 #bot-workbench-panel .btn { margin:0 6px 4px 0; }
 #bot-workbench-panel .bot-workbench-output { margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:230px; overflow:auto; }
+#bot-workbench-panel .bot-workbench-dsh-header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; }
+#bot-workbench-panel .bot-workbench-dsh-rev { font-size:11px; font-family:monospace; color:var(--text-2,#62666f); }
+#bot-workbench-panel .bot-workbench-dsh-card { display:grid; gap:4px; margin:6px 0; padding:6px 8px; border-radius:6px; background:var(--bg-soft,rgba(127,127,127,0.06)); }
+#bot-workbench-panel .bot-workbench-dsh-approval { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; padding:6px 8px; border-radius:6px; border:1px solid var(--border,#d4d4d8); }

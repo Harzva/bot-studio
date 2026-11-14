@@ -223,13 +223,134 @@
     localTool.append(element('h3',tr('本地工具','Local tool')),toolNote,toolBind,toolRead,toolUnpin,toolUnbind);
     localTool.hidden=true;renderTool();
     var stopToolUpdates=bridge?.onDesktopPluginChanged?.(function(){if(visible&&current&&!localTool.hidden)updateTool('list');});
-    root.append(workflows,skills,files,permission,localTool,status);
+    var dshSection=element('section'), dshHeader=element('div'), dshRev=element('span',''), dshPanels=element('div'), dshApproval=element('div'), dshStatus=element('p','');
+    dshHeader.className='bot-workbench-dsh-header';
+    dshRev.className='bot-workbench-dsh-rev';
+    dshPanels.className='bot-workbench-dsh-panels';
+    dshApproval.className='bot-workbench-dsh-approval';
+    dshApproval.hidden=true;
+    dshStatus.className='cfg-note';
+    dshStatus.setAttribute('role','status');
+    dshHeader.append(element('h3',tr('DSH 0-LLM 工作台面板','DSH 0-LLM workbench')),dshRev);
+    dshSection.append(dshHeader,dshPanels,dshApproval,dshStatus);
+    var dshRead=0, dshView=null, pendingApproval=null;
+    function clearApprovalBar(){
+      pendingApproval=null;
+      dshApproval.hidden=true;
+      dshApproval.replaceChildren();
+    }
+    async function loadDshWorkbench(){
+      if(!visible||!current||typeof bridge?.dshWorkbenchView!=='function'){dshSection.hidden=true;return;}
+      var id=current.id, epoch=generation, seq=++dshRead;
+      dshView=null; clearApprovalBar(); dshPanels.replaceChildren();
+      dshStatus.textContent=tr('正在读取 DSH 工作台…','Loading DSH workbench…');
+      dshRev.textContent='';
+      try{
+        var res=await bridge.dshWorkbenchView(id);
+        if(!visible||epoch!==generation||seq!==dshRead||current?.id!==id)return;
+        if(!res||res.ok!==true){
+          if(res?.code==='DSH_PLUGIN_FLOW_UNAVAILABLE'){
+            dshRev.textContent='DSH_PLUGIN_FLOW_UNAVAILABLE';
+            dshStatus.textContent=res.message||tr('当前执行器为固定非 DSH 执行器，禁止直接运行 DSH 插件流。','Fixed non-DSH executor isolates DSH plugin flows.');
+            var installed=Array.isArray(res.manifest?.states?.installed)?res.manifest.states.installed:[];
+            if(installed.length){
+              var ul=element('ul');
+              installed.slice(0,8).forEach(function(item){ul.append(element('li',String(item)+' ('+tr('已安装事实保留','installed preserved')+')'));});
+              dshPanels.append(ul);
+            }
+            return;
+          }
+          dshStatus.textContent=res?.message||tr('无法读取 DSH 工作台面板。','Could not load DSH workbench panels.');
+          return;
+        }
+        dshView=res;
+        var wb=res.workbench||{};
+        dshRev.textContent=wb.revision?('rev:'+String(wb.revision).slice(0,12)):'';
+        var panels=Array.isArray(wb.panels)?wb.panels:[];
+        if(!panels.length){
+          dshStatus.textContent=tr('当前 Bot 暂无可用的 0-LLM 工具面板。','No 0-LLM workbench panels configured.');
+          return;
+        }
+        dshStatus.textContent='';
+        panels.forEach(function(panel){
+          var card=element('div'); card.className='bot-workbench-dsh-card';
+          card.append(element('strong',String(panel.title||panel.id)));
+          var acts=Array.isArray(panel.actions)?panel.actions:[];
+          var row=element('div');
+          acts.forEach(function(act){
+            var actBtn=button(String(act.title||act.id),'workbench-dsh-'+String(panel.id).replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+String(act.id).replace(/[^a-zA-Z0-9_-]/g,'_'),function(){
+              requestApproval(panel,act,wb.revision);
+            });
+            actBtn.dataset.panelId=String(panel.id);
+            actBtn.dataset.actionId=String(act.id);
+            row.append(actBtn);
+          });
+          card.append(row);
+          dshPanels.append(card);
+        });
+      }catch(_){
+        if(visible&&epoch===generation&&seq===dshRead){
+          dshStatus.textContent=tr('读取 DSH 工作台失败。','Failed to load DSH workbench.');
+        }
+      }
+    }
+    function requestApproval(panel,act,revision){
+      if(!current||!visible||typeof bridge?.dshWorkbenchAction!=='function')return;
+      clearApprovalBar();
+      pendingApproval={panelId:panel.id,actionId:act.id,revision:revision};
+      var promptText=element('span',tr('Harvis 版本绑定审批 · 确认在 rev '+String(revision).slice(0,12)+' 执行「'+String(act.title||act.id)+'」？',
+        'Harvis revision-bound approval · Run "'+String(act.title||act.id)+'" on rev '+String(revision).slice(0,12)+'?'));
+      var approveBtn=button(tr('批准并执行 (0-LLM)','Approve & run (0-LLM)'),'workbench-dsh-approve',async function(){
+        await executeDshAction(panel.id,act.id,revision,true);
+      });
+      var cancelBtn=button(tr('取消','Cancel'),'workbench-dsh-cancel',async function(){
+        await executeDshAction(panel.id,act.id,revision,false);
+      });
+      dshApproval.append(promptText,approveBtn,cancelBtn);
+      dshApproval.hidden=false;
+    }
+    async function executeDshAction(panelId,actionId,workbenchRevision,approved){
+      if(!current||!visible||typeof bridge?.dshWorkbenchAction!=='function')return;
+      var id=current.id, epoch=generation;
+      clearApprovalBar();
+      dshStatus.textContent=approved?tr('正在执行 0-LLM 操作…','Executing 0-LLM action…'):tr('正在取消操作…','Canceling action…');
+      try{
+        var nonce='wb_'+Date.now()+'_'+Math.random().toString(16).slice(2,10);
+        var res=await bridge.dshWorkbenchAction(id,{
+          workbenchRevision:workbenchRevision,
+          panelId:panelId,
+          actionId:actionId,
+          arguments:{},
+          actionNonce:nonce,
+          approved:approved
+        });
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        if(res?.ok===true){
+          dshStatus.textContent=tr('0-LLM 操作已完成：','0-LLM action completed: ')+actionId;
+          return;
+        }
+        if(res?.code==='DSH_WORKBENCH_STALE'){
+          dshStatus.textContent=tr('工作台版本已过期 (DSH_WORKBENCH_STALE)，正在自动刷新…','Workbench revision stale (DSH_WORKBENCH_STALE); refreshing…');
+          await loadDshWorkbench();
+          return;
+        }
+        if(res?.code==='DSH_WORKBENCH_APPROVAL_CANCELED'||res?.canceled===true){
+          dshStatus.textContent=tr('已取消审批，未修改 Bot 状态。','Approval canceled; Bot state unchanged.');
+          return;
+        }
+        dshStatus.textContent=res?.message||tr('0-LLM 操作未成功。','0-LLM action did not succeed.');
+      }catch(_){
+        if(visible&&epoch===generation)dshStatus.textContent=tr('执行工作台操作时出错。','Error executing workbench action.');
+      }
+    }
+    root.append(workflows,dshSection,skills,files,permission,localTool,status);
     function refresh(bot,isVisible){
       var changed=current?.id!==bot?.id||visible!==!!isVisible;
       current=bot;visible=!!isVisible;root.hidden=!visible;
       if(changed){
-        clearTimeout(permissionTimer);permissionRead++;
+        clearTimeout(permissionTimer);permissionRead++;dshRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
+        dshView=null;clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
@@ -239,6 +360,8 @@
       if(changed&&!acceptance.hidden){acceptanceRevision=null;acceptanceMode='off';select.value='off';acceptanceStatus.textContent='';acceptanceSetting();}
       summarize.disabled=typeof bridge?.botWorkbenchSummary!=='function';
       saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
+      dshSection.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.dshWorkbenchView!=='function';
+      if(changed&&!dshSection.hidden)void loadDshWorkbench();
       skillList.replaceChildren();
       var list=Array.isArray(bot.skills)?bot.skills.filter(x=>typeof x?.name==='string'):[];
       if(!list.length)skillList.append(element('li',tr('尚无技能卡','No skill cards yet')));

@@ -9,6 +9,8 @@
  * this trusted host boundary.
  */
 
+const { validateExternalTargetUrl, redactSecrets } = require('./deepseek-l2-tools');
+
 const SEARCH_ENDPOINT = 'https://api.deepseek.com/v1/tools/search';
 const READ_ENDPOINT = 'https://api.deepseek.com/v1/tools/fetch';
 
@@ -78,6 +80,8 @@ function publicHttpsUrl(value) {
   }
   const suffix = labels[labels.length - 1];
   if (!/^[a-z]{2,63}$/.test(suffix) || PRIVATE_SUFFIXES.has(suffix)) throw invalidArgs('URL主机不是公开域名');
+  try { validateExternalTargetUrl(url.href); }
+  catch (_) { throw invalidArgs('URL包含不允许的部分'); }
   return url;
 }
 

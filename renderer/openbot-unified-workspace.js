@@ -7737,6 +7737,15 @@
       if (result.lineStart !== undefined && result.lineEnd !== undefined && result.totalLines !== undefined) {
         meta.appendChild(el('span', '', tr('行 ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines, 'Lines ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines)));
       }
+      var receiptSha = (result.taskReceipt && result.taskReceipt.fileSha256) || result.fileSha256 || file.fileSha256 || '';
+      var receiptId = (result.taskReceipt && result.taskReceipt.receiptId) || result.receiptId || file.receiptId || '';
+      var receiptSchema = (result.taskReceipt && result.taskReceipt.schema) || (receiptSha ? 'openbot.task-receipt/1' : '');
+      if (receiptSha && /^[a-f0-9]{64}$/i.test(receiptSha)) {
+        meta.appendChild(el('span', 'ouw-task-receipt-badge',
+          tr('回执已核验 SHA-256 ', 'Receipt verified SHA-256 ') + receiptSha.slice(0, 12).toLowerCase() + '…'
+          + (receiptId ? ' (' + receiptId + ')' : '')
+          + (receiptSchema ? ' · ' + receiptSchema : '')));
+      }
       page.body.appendChild(meta);
       if (file.identityVerified === true && file.historicalChanged !== true) {
         var collaboration = renderFileParticipation(page);

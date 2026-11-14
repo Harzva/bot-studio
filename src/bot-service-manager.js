@@ -10,6 +10,7 @@ const { ExternalGateway } = require('./external-gateway');
 const { ExternalExecutor } = require('./external-executor');
 const { hasWorkspaceBinding } = require('./agent-workspace-binding');
 const { WEB_TOOL_NAMES, createPublicationWebTools } = require('./publication-web-tools');
+const { attachOpenAIChatCompat } = require('./openai-chat-compat');
 const ORIGIN = 'https://desktop.openbot.invalid';
 const SCOPES = ['bot:read', 'bot:invoke', 'bot:cancel'];
 const DIRECT_SCOPES = WEB_TOOL_NAMES.map(name => 'tool:' + name);
@@ -43,10 +44,11 @@ function privateJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 function validate(data) {
-  exact(data, ['version', 'port', 'publications', 'agUiEnabled']);
+  exact(data, ['version', 'port', 'publications', 'agUiEnabled', 'openAIChatEnabled']);
   if (data.version !== 1 || !Number.isInteger(data.port) || data.port < 1024 || data.port > 65535 ||
       !Array.isArray(data.publications) || data.publications.length > 100 ||
-      data.agUiEnabled !== undefined && typeof data.agUiEnabled !== 'boolean') throw Error('schema');
+      data.agUiEnabled !== undefined && typeof data.agUiEnabled !== 'boolean' ||
+      data.openAIChatEnabled !== undefined && typeof data.openAIChatEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
     exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy']);
@@ -304,6 +306,7 @@ class BotServiceManager {
     const jobs = this.gateway?.data.jobs || this.lastRecent;
     const autoStart = this.readAutoStart();
     return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error, agUiEnabled: this.data.agUiEnabled === true,
+      openAIChatEnabled: this.data.openAIChatEnabled === true,
       autoStart: { publicationId: autoStart.publicationId, ...(autoStart.error ? { error: autoStart.error } : {}) },
       bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
       publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
@@ -315,8 +318,12 @@ class BotServiceManager {
         recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
   }
   configure(input) { return this.serialized(() => {
-    exact(input, ['port', 'agUiEnabled']);
-    if (!Object.keys(input).length || Object.hasOwn(input, 'agUiEnabled') && typeof input.agUiEnabled !== 'boolean') fail('INVALID_ARGUMENT', '服务设置无效。');
+    exact(input, ['port', 'agUiEnabled', 'openAIChatEnabled']);
+    if (!Object.keys(input).length
+      || (Object.hasOwn(input, 'agUiEnabled') && typeof input.agUiEnabled !== 'boolean')
+      || (Object.hasOwn(input, 'openAIChatEnabled') && typeof input.openAIChatEnabled !== 'boolean')) {
+      fail('INVALID_ARGUMENT', '服务设置无效。');
+    }
     if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改服务设置。');
     const autoStart = this.readAutoStart();
     if (autoStart.publicationId) {
@@ -326,6 +333,7 @@ class BotServiceManager {
     const next = { ...this.data };
     if (Object.hasOwn(input, 'port')) next.port = input.port;
     if (Object.hasOwn(input, 'agUiEnabled')) { if (input.agUiEnabled) next.agUiEnabled = true; else delete next.agUiEnabled; }
+    if (Object.hasOwn(input, 'openAIChatEnabled')) { if (input.openAIChatEnabled) next.openAIChatEnabled = true; else delete next.openAIChatEnabled; }
     this.commit(next); return this.status();
   }); }
   publish(input) { return this.serialized(async () => {
@@ -486,6 +494,10 @@ class BotServiceManager {
       } });
       this.ready(); this.beforeMutation(); assertCurrent();
       server = await mod.createBotServer({ service });
+      attachOpenAIChatCompat(server, {
+        service,
+        getOpenAIChatConfig: () => ({ enabled: this.data.openAIChatEnabled === true }),
+      });
       this.ready(); this.beforeMutation(); assertCurrent();
       this.server = server; this.service = service; this.error = '';
       return this.status();

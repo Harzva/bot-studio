@@ -98,4 +98,8 @@
 .ob-dsh-cap__feedback { margin: 8px 0 0; color: var(--text-2, #62666f); font-size: 11px; }
 .ob-dsh-cap__feedback:empty { margin: 0; }
 .ob-dsh-cap__feedback.is-error { color: var(--danger, #a23730); }
+.ob-dsh-cap__manifest, .ob-dsh-cap__l2 { display: grid; gap: 6px; margin-bottom: 9px; padding: 8px; border-radius: 7px; background: var(--bg-soft, rgba(127, 127, 127, 0.06)); }
+.ob-dsh-cap__badges, .ob-dsh-cap__states { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.ob-dsh-cap__badge, .ob-dsh-cap__layer-tag, .ob-dsh-cap__pill { font-size: 11px; padding: 2px 6px; border-radius: 999px; border: 1px solid var(--border-soft, var(--border, #d4d4d8)); }
+.ob-dsh-cap__badge.is-isolated, .ob-dsh-cap__pill.is-blocked { color: var(--danger, #a23730); }
 .ob-dsh-cap [hidden] { display: none; }
