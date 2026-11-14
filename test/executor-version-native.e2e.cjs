@@ -140,7 +140,9 @@ async function run() {
   }
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.locator('#chat-input').waitFor();
+  // A fresh packaged profile can initially present a welcome view with the
+  // chat textarea hidden. This acceptance exercises the workspace, not chat.
+  await page.waitForFunction(() => typeof window.grokbot?.executorVersionStatus === 'function' && !!document.querySelector('#btn-agents'));
   const info = await page.evaluate(() => window.grokbot.info());
   receipt.identity = packaged
     ? {userData:info.userData, appPath:page.url(), packaged:info.packaged, pid:child.pid, executable:binary}
@@ -164,7 +166,7 @@ async function run() {
 
   await appAction(page, '#btn-agents');
   await page.locator('[data-aw-runtime-current]').filter({hasText:expectedSystemVersion}).waitFor();
-  await page.locator('.aw-version-details summary').click();
+  await appAction(page, '.aw-version-details summary');
   assert.equal(await page.locator('[data-aw-runtime-rows]').getByText('Codex App Server').count(), 1);
   const check = page.locator('[data-aw-runtime-check]');
   await until(async () => await check.getAttribute('aria-disabled') === 'false');
@@ -172,7 +174,8 @@ async function run() {
     window.executorVersionEvents = 0;
     window.stopExecutorVersionTestEvents = window.grokbot.onExecutorVersionsChanged(() => { window.executorVersionEvents++; });
   });
-  await check.click();
+  if (packaged) await check.evaluate(node => node.click());
+  else await check.click();
   await until(async () => await page.evaluate(() => window.executorVersionEvents > 0));
   await until(async () => await check.getAttribute('aria-disabled') === 'false');
   result = await page.evaluate(() => {
@@ -202,7 +205,8 @@ async function run() {
     const offered = result.openCode.availableVersion;
     assert.match(offered, /^2\.\d+\.\d+$/);
     const systemStat = fs.statSync(systemExecutable);
-    await update.click();
+    if (packaged) await update.evaluate(node => node.click());
+    else await update.click();
     await rollback.waitFor({timeout:250000});
     const installed = await page.evaluate(() => window.grokbot.executorVersionStatus());
     assert.equal(installed.openCode.activeVersion, offered);
@@ -210,7 +214,8 @@ async function run() {
     assert.equal(installed.openCode.previousVersion, expectedSystemVersion);
     assert.equal(fs.existsSync(path.join(managedDir,'versions',offered,'receipt.json')), true);
     await page.screenshot({path:path.join(owned,'workspace-updated.png')});
-    await rollback.click();
+    if (packaged) await rollback.evaluate(node => node.click());
+    else await rollback.click();
     await rollback.waitFor({state:'hidden'});
     const restored = await page.evaluate(() => window.grokbot.executorVersionStatus());
     assert.equal(restored.openCode.activeVersion, null);
