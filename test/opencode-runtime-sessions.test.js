@@ -22,14 +22,22 @@ function setup(t) {
   };
   const old = create('2.2.5'), newer = create('2.3.0'), log = [], runtimes = [];
   let current = old, refuseLoad = false, nextId = 0;
+  let enter, proceed;
+  const entered = new Promise(resolve => { enter = resolve; });
+  const continuePrompt = new Promise(resolve => { proceed = resolve; });
+  t.after(() => proceed());
   class FixtureClient {
     constructor(opts) { this.options = opts; this.onUpdate = opts.onUpdate; }
     async start() { this.started = true; log.push(['start', this.options.bin, this.options.env?.OPENCODE_DB]); }
     async initialize() { return { agentCapabilities: { loadSession: true } }; }
     async newSession() { const id = 'fixture-' + ++nextId; log.push(['new', this.options.bin, id]); return id; }
     async loadSession(id) { log.push(['load', this.options.bin, id]); if (refuseLoad) throw new Error('fixture incompatible'); return id; }
-    async prompt(id, prompt) { log.push(['prompt', this.options.bin, id, prompt]); this.onUpdate({ text: 'fixture reply' }); return {}; }
-    cancel() {}
+    async prompt(id, prompt) {
+      log.push(['prompt', this.options.bin, id, prompt]);
+      if (prompt === 'hold active old turn') { enter(); await continuePrompt; }
+      this.onUpdate({ text: 'fixture reply' }); return {};
+    }
+    cancel() { log.push(['cancel', this.options.bin]); }
     async close() { this.closed = true; }
   }
   const start = () => {
@@ -56,23 +64,28 @@ function setup(t) {
       return runtime.run({ ...options, ...(exactSessionKey ? { sessionKey: exactSessionKey } : {}) });
     });
   };
-  return { dir, cwd, old, newer, log, env, start, execute, setDefault: bin => { current = bin; }, refuseLoad: () => { refuseLoad = true; } };
+  return { dir, cwd, old, newer, log, env, start, execute, entered, proceed, setDefault: bin => { current = bin; }, refuseLoad: () => { refuseLoad = true; } };
 }
 
 test('running and saved OpenCode sessions retain their executable after activation and rollback', async t => {
   const f = setup(t);
   let runtime = f.start();
-  const oldResult = await f.execute(runtime, 'desktop:a');
+  const inFlight = f.execute(runtime, 'desktop:a', 'hold active old turn');
+  inFlight.catch(() => {});
+  await f.entered;
   f.setDefault(f.newer);
-  assert.equal((await f.execute(runtime, 'desktop:a')).sessionId, oldResult.sessionId);
   const newResult = await f.execute(runtime, 'thread:new', 'new default', 'thread:new:exact');
+  f.proceed();
+  const oldResult = await inFlight;
+  assert.equal((await f.execute(runtime, 'desktop:a')).sessionId, oldResult.sessionId);
   assert.notEqual(newResult.sessionId, oldResult.sessionId);
   await runtime.closeAll(); runtime = f.start();
   assert.equal((await f.execute(runtime, 'desktop:a')).sessionMode, 'loaded');
   f.setDefault(f.old);
   assert.equal((await f.execute(runtime, 'thread:new', 'new stays', 'thread:new:exact')).sessionId, newResult.sessionId);
   await f.execute(runtime, 'after-rollback');
-  assert.deepEqual(f.log.filter(x => x[0] === 'prompt').map(x => x[1]), [f.old, f.old, f.newer, f.old, f.newer, f.old]);
+  assert.deepEqual(f.log.filter(x => x[0] === 'prompt').map(x => x[1]), [f.old, f.newer, f.old, f.old, f.newer, f.old]);
+  assert.equal(f.log.filter(x => x[0] === 'cancel').length, 0);
   assert.ok(f.log.some(x => x[0] === 'start' && x[1] === f.newer && x[2] === f.dir + '/new.db'));
 });
 

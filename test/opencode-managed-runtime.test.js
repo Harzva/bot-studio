@@ -92,7 +92,12 @@ test('check only offers; explicit update validates real fixture ACP and installs
   assert.equal(reopen.activeExecutable(), binary);
   assert.equal(reopen.versionForExecutable(binary), '2.3.0');
   assert.equal(reopen.isManagedExecutable('/usr/local/bin/opencode'), false);
-  assert.equal((await reopen.rollback()).activeVersion, null);
+  await assert.rejects(reopen.rollback({ verifyExternal(version) {
+    assert.equal(version, '2.2.5');
+    throw Object.assign(new Error('original system version disappeared'), { code: 'OPENCODE_PREVIOUS_UNAVAILABLE' });
+  } }), { code: 'OPENCODE_PREVIOUS_UNAVAILABLE' });
+  assert.equal(reopen.activeExecutable(), binary);
+  assert.equal((await reopen.rollback({ verifyExternal: version => assert.equal(version, '2.2.5') })).activeVersion, null);
   assert.equal(reopen.activeExecutable(), null);
   assert.equal(reopen.installedExecutable('2.3.0'), binary);
   assert.equal(fs.statSync(binary).ino, inode);
