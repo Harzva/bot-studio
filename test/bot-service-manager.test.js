@@ -717,3 +717,21 @@ test('removing the configured publication clears auto-start before removal', opt
   await cold.restoreAutoStart();
   assert.equal(cold.status().running, false);
 });
+
+
+test('auto-start does not bind if the Bot changes while the service loads', options, async t => {
+  const f = await autoStartFixture(t), pub = await f.publish(); await f.grant(pub);
+  await f.manager.start(); await f.manager.setAutoStart({ publicationId: pub }); await f.manager.close();
+  let entered, resume, bound = false;
+  const loading = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { resume = resolve; });
+  const cold = f.newManager({ loadModule: async () => {
+    entered(); await gate;
+    const mod = await import('@openbot/bot-service');
+    return { ...mod, createBotServer: () => { bound = true; throw new Error('must not bind'); } };
+  } });
+  const restored = cold.restoreAutoStart(); await loading;
+  f.state.bots[0].agent = { id: 'changed' }; resume();
+  await assert.rejects(restored, { code: 'CLI_ACP_UNSUPPORTED' });
+  assert.equal(bound, false); assert.equal(cold.status().running, false);
+});

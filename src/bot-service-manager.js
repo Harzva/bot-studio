@@ -440,7 +440,7 @@ class BotServiceManager {
     if (!this.server) fail('STOP_REQUIRED', '请先启动服务，再设置自动启动偏好。');
     this.writeAutoStart(p.id); return this.status();
   }); }
-  async startInternal() {
+  async startInternal(assertCurrent = () => {}) {
     if (this.server) return this.status();
     if (!this.data.publications.length) fail('PUBLICATION_REQUIRED', '请先选择一个 Bot 创建发布。');
     let service, server;
@@ -484,7 +484,9 @@ class BotServiceManager {
         if (match && !match[2] && method === 'GET') return gateway.get(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
         fail('INVALID_ROUTE', '无效服务操作。');
       } });
-      this.ready(); this.beforeMutation(); server = await mod.createBotServer({ service }); this.ready(); this.beforeMutation();
+      this.ready(); this.beforeMutation(); assertCurrent();
+      server = await mod.createBotServer({ service });
+      this.ready(); this.beforeMutation(); assertCurrent();
       this.server = server; this.service = service; this.error = '';
       return this.status();
     } catch (error) {
@@ -503,8 +505,9 @@ class BotServiceManager {
     if (!autoStart.publicationId || this.server) return this.status();
     if (this.data.port !== 4818 || this.data.agUiEnabled === true ||
         this.data.publications.length !== 1 || this.data.publications[0].id !== autoStart.publicationId) return this.status();
-    const p = this.data.publications[0]; this.validateAutoStartPublication(p);
-    await this.startInternal();
+    const p = this.data.publications[0], guard = () => this.validateAutoStartPublication(p);
+    guard();
+    await this.startInternal(guard);
     return this.status();
   }); }
   async stopInternal() {
