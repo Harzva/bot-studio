@@ -178,6 +178,14 @@
 .skin-card-stage:active {
   transform: scale(0.92);
 }
+.skin-card-stage-img {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
 .skin-card-info {
   margin-top: 8px;
   width: 100%;

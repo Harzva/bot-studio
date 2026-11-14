@@ -1,0 +1,35 @@
+{
+  "name": "@openbot/dsh-skin-bot-studio",
+  "version": "1.0.0",
+  "description": "Bot Studio Official Open-Source Brand Logos, Role Avatars, B-O-T-S-T-U-D-I-O Letter Family & Material Skin Packs",
+  "keywords": [
+    "bot-studio",
+    "openbot-skin",
+    "dsh-plugin",
+    "brand-assets",
+    "logos",
+    "mascot",
+    "cc-by-4.0"
+  ],
+  "license": "MIT AND CC-BY-4.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Harzva/openbot.git"
+  },
+  "type": "module",
+  "main": "./index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "skin": {
+      "schema": "openbot.skin-pack/1",
+      "manifest": "./skin.manifest.json"
+    }
+  },
+  "openbot": {
+    "kind": "theme-skin",
+    "seriesId": "bot-studio",
+    "apiVersion": "1.1.0"
+  }
+}

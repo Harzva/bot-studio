@@ -159,3 +159,92 @@ test('standalone skin market dialog mounts without duplicating settings DOM IDs'
   assert.equal(overlay.hidden,true);
   assert.equal(opener._focused,true);
 });
+
+test('skin registry includes lightweight @openbot/dsh-skin-bot-studio plugin and sanitizes asset URIs',()=>{
+  const registry=require('../renderer/openbot-skin-registry');
+  const pack=registry.getSkinPack('openbot.skin.bot-studio');
+  assert.ok(pack);
+  assert.equal(pack.seriesId,'bot-studio');
+  assert.equal(pack.characters.length,12);
+  assert.equal(pack.defaultCharacterId,'studio-kb');
+
+  assert.equal(registry.sanitizeAssetUri('assets/bot-studio/role-knowledge.svg'),'assets/bot-studio/role-knowledge.svg');
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal(registry.sanitizeAssetUri(png),png);
+  assert.equal(registry.sanitizeAssetUri('javascript:alert(1)'),null);
+  assert.equal(registry.sanitizeAssetUri('data:text/html;base64,PHNjcmlwdD4='),null);
+  assert.equal(registry.sanitizeAssetUri('../etc/passwd.png'),null);
+  const evilSvg='data:image/svg+xml;base64,'+Buffer.from('<svg><script>alert(1)</script></svg>').toString('base64');
+  assert.equal(registry.sanitizeAssetUri(evilSvg),null);
+
+  assert.throws(()=>registry.registerCustomSkinPack({
+    schemaVersion:'openbot.skin-pack/1',
+    id:'evil.skin.pack',
+    seriesId:'evil',
+    name:'Evil',
+    characters:['x'],
+    characterAssets:{x:'javascript:alert(1)'}
+  }));
+});
+
+test('skin market renders bot-studio SVG cards, supports studio-* pin/avatar, and renders custom data-URI packs',async()=>{
+  const registry=require('../renderer/openbot-skin-registry');
+  const studioAvatars=require('../renderer/openbot-studio-avatars');
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal(registry.registerCustomSkinPack({
+    schemaVersion:'openbot.skin-pack/1',
+    id:'bot-studio.skin.custom-clay-fixture',
+    seriesId:'bot-studio-clay-fixture',
+    name:'Clay Fixture',
+    badge:'🏺',
+    characters:['studio-kb'],
+    characterMeta:{'studio-kb':{id:'studio-kb',name:'知识库蛇（软陶）',color:'#8FBA4B',note:'clay'}},
+    characterAssets:{'studio-kb':png}
+  }),true);
+
+  const pinned=[];
+  const {api,container}=load({
+    OpenBotSkinRegistry:registry,
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars,
+    grokbot:{
+      async desktopCompanionStatus(){return {enabled:true,pinnedBots:pinned};},
+      async setDesktopCompanion(enabled,options){pinned.splice(0,pinned.length,...options.pinnedBots);return {enabled,pinnedBots:[...pinned]};}
+    },
+    applyDesktopCompanionStatus:value=>value
+  });
+
+  registry.setActiveSeries('bot-studio');
+  // Trigger initial render via simulated tab or mount after registry activeSeries; market defaults to 'cats', so mount first then re-mount after switching via custom pack or verify __test.pinCompanionForBot
+  await api.__test.pinCompanionForBot('bot-1','studio-kb','primary');
+  assert.deepEqual(JSON.parse(JSON.stringify(pinned)),[{botId:'bot-1',avatar:'studio-kb'}]);
+
+  const {container:clayContainer,api:clayApi}=load({
+    OpenBotSkinRegistry:{
+      ...registry,
+      listSkinPacks:()=>[registry.getSkinPack('bot-studio-clay-fixture')],
+      getSkinPack:()=>registry.getSkinPack('bot-studio-clay-fixture')
+    },
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars
+  });
+  clayApi.mount(clayContainer);
+  assert.match(clayContainer.innerHTML,/class="skin-card-stage-img"/);
+  assert.match(clayContainer.innerHTML,/data:image\/png;base64,/);
+
+  const builtinStudioPack=registry.getSkinPack('openbot.skin.bot-studio');
+  const {container:builtinContainer,api:builtinApi}=load({
+    OpenBotSkinRegistry:{
+      ...registry,
+      listSkinPacks:()=>[builtinStudioPack],
+      getSkinPack:()=>builtinStudioPack
+    },
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars,
+    activeBot:()=>({id:'b1',name:'KB',avatar:'studio-kb',color:'#8FBA4B'}),
+    OpenBotAvatars:{markup:()=>'<span></span>'}
+  });
+  builtinApi.mount(builtinContainer);
+  assert.match(builtinContainer.innerHTML,/src="assets\/bot-studio\/role-knowledge\.svg"/);
+  assert.match(builtinContainer.innerHTML,/data-current-avatar="true"/);
+});

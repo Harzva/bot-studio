@@ -99,6 +99,23 @@
       characters: ['strawberry', 'peach', 'banana', 'lemon', 'pear', 'watermelon', 'pineapple', 'blueberry', 'eggplant', 'chili', 'carrot', 'mushroom', 'peas', 'broccoli', 'garlic', 'pumpkin', 'cloud', 'bolt', 'jelly', 'ink'],
       defaultCharacterId: 'strawberry',
       tags: ['fruit', 'vegetable', 'nature', 'colorful']
+    },
+    {
+      id: 'openbot.skin.bot-studio',
+      seriesId: 'bot-studio',
+      name: tr('Bot Studio 官方家族 (开源插件)', 'Bot Studio Official Family (Open Plugin)'),
+      version: '1.0.0',
+      badge: '🐍',
+      category: 'brand',
+      official: true,
+      featured: true,
+      license: 'CC-BY-4.0',
+      description: tr('Bot Studio 官方开源品牌与角色资产包：三大职能角色 + B-O-T-S-T-U-D-I-O 九字母；内置 48 KB 极简矢量 SVG，支持按需导入软陶 (Clay) 与羊毛毡 (Felt) 皮肤包。',
+        'Official open-source Bot Studio brand & role pack: 3 functional roles + 9 B-O-T-S-T-U-D-I-O letters; built-in 48 KB vector SVGs with optional Clay & Felt plugin packs.'),
+      author: { name: 'Bot Studio Open Assets', url: 'https://github.com/Harzva/openbot/tree/bot-studio-assets' },
+      characters: ['studio-kb', 'studio-support', 'studio-acceptance', 'studio-b', 'studio-o1', 'studio-t1', 'studio-s', 'studio-t2', 'studio-u', 'studio-d', 'studio-i', 'studio-o2'],
+      defaultCharacterId: 'studio-kb',
+      tags: ['bot-studio', 'snake', 'roles', 'letters', 'clay', 'felt', 'open-source']
     }
   ];
 
@@ -118,6 +135,64 @@
       if (pack.characters.includes(cleanId)) return pack.seriesId;
     }
     return 'shapes';
+  }
+
+  const MAX_ASSET_URI_LEN = 262144;
+
+  function decodeSvgBase64(b64) {
+    try {
+      if (typeof Buffer !== 'undefined') return Buffer.from(b64, 'base64').toString('utf8');
+      if (typeof atob === 'function') return atob(b64);
+    } catch (_) {
+      return null;
+    }
+    return '';
+  }
+
+  function sanitizeAssetUri(uri) {
+    if (typeof uri !== 'string') return null;
+    const trimmed = uri.trim();
+    if (!trimmed || trimmed.length > MAX_ASSET_URI_LEN) return null;
+    if (/[\r\n\0"'<>\\]/.test(trimmed)) return null;
+    if (!trimmed.includes('..') && !trimmed.includes('//') && /^assets\/[a-z0-9/_.-]+\.(?:svg|png|webp|gif)$/i.test(trimmed)) {
+      return trimmed;
+    }
+    const match = trimmed.match(/^data:image\/(png|webp|jpeg|gif|svg\+xml);base64,([a-z0-9+/=]+)$/i);
+    if (!match) return null;
+    if (match[1].toLowerCase() === 'svg+xml') {
+      const decoded = decodeSvgBase64(match[2]);
+      if (decoded === null || /(?:<script|<foreignObject|javascript:|on[a-z]+\s*=)/i.test(decoded)) {
+        return null;
+      }
+    }
+    return trimmed;
+  }
+
+  function normalizeCustomAssets(rawAssets, charIds) {
+    if (!rawAssets || typeof rawAssets !== 'object' || Array.isArray(rawAssets)) return undefined;
+    const allowedIds = new Set(charIds);
+    const out = {};
+    for (const [id, uri] of Object.entries(rawAssets)) {
+      if (!allowedIds.has(id)) continue;
+      const safe = sanitizeAssetUri(uri);
+      if (safe) out[id] = safe;
+    }
+    return out;
+  }
+
+  function normalizeCustomMeta(rawMeta, charIds) {
+    if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) return undefined;
+    const allowedIds = new Set(charIds);
+    const out = {};
+    for (const [id, item] of Object.entries(rawMeta)) {
+      if (!allowedIds.has(id) || !item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const entry = { id };
+      if (typeof item.name === 'string' && item.name.trim()) entry.name = item.name.trim().slice(0, 80);
+      if (typeof item.note === 'string' && item.note.trim()) entry.note = item.note.trim().slice(0, 200);
+      if (typeof item.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(item.color.trim())) entry.color = item.color.trim();
+      out[id] = entry;
+    }
+    return out;
   }
 
   function validateSkinManifest(manifest) {
@@ -145,17 +220,37 @@
     if (!manifest.characters.every(id => typeof id === 'string' && /^[a-z0-9_.-]+$/i.test(id))) {
       return { ok: false, error: tr('角色标识必须为文本标识符', 'Character ids must be text identifiers') };
     }
+    if (manifest.characterAssets !== undefined) {
+      if (!manifest.characterAssets || typeof manifest.characterAssets !== 'object' || Array.isArray(manifest.characterAssets)) {
+        return { ok: false, error: tr('角色资源 (characterAssets) 必须为对象', 'characterAssets must be an object') };
+      }
+      for (const [id, uri] of Object.entries(manifest.characterAssets)) {
+        if (!/^[a-z0-9_.-]+$/i.test(id) || !sanitizeAssetUri(uri)) {
+          return { ok: false, error: tr('角色资源 (characterAssets) 包含不安全或无效的图片地址', 'characterAssets contains unsafe or invalid image URI') };
+        }
+      }
+    }
+    if (manifest.characterMeta !== undefined && (!manifest.characterMeta || typeof manifest.characterMeta !== 'object' || Array.isArray(manifest.characterMeta))) {
+      return { ok: false, error: tr('角色元数据 (characterMeta) 必须为对象', 'characterMeta must be an object') };
+    }
     return { ok: true, manifest };
   }
 
   function registerCustomSkinPack(manifest) {
     const val = validateSkinManifest(manifest);
     if (!val.ok) throw new Error(val.error);
-    const existingIndex = customPacks.findIndex(p => p.id === manifest.id);
+    const normalized = { ...manifest };
+    if (manifest.characterAssets !== undefined) {
+      normalized.characterAssets = normalizeCustomAssets(manifest.characterAssets, manifest.characters);
+    }
+    if (manifest.characterMeta !== undefined) {
+      normalized.characterMeta = normalizeCustomMeta(manifest.characterMeta, manifest.characters);
+    }
+    const existingIndex = customPacks.findIndex(p => p.id === normalized.id);
     if (existingIndex >= 0) {
-      customPacks[existingIndex] = manifest;
+      customPacks[existingIndex] = normalized;
     } else {
-      customPacks.push(manifest);
+      customPacks.push(normalized);
     }
     return true;
   }
@@ -186,6 +281,7 @@
     listSkinPacks,
     getSkinPack,
     getSeriesForCharacter,
+    sanitizeAssetUri,
     validateSkinManifest,
     registerCustomSkinPack,
     getActiveSeries,

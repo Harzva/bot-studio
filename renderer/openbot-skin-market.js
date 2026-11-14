@@ -148,7 +148,7 @@
 
   async function pinCompanionForBot(botId, avatar, placement) {
     const bridge = companionBridge();
-    if (!bridge || typeof botId !== 'string' || !botId || typeof avatar !== 'string' || !/^pal-[a-z0-9_.-]+$/i.test(avatar)) {
+    if (!bridge || typeof botId !== 'string' || !botId || typeof avatar !== 'string' || !/^(?:pal|studio)-[a-z0-9_.-]+$/i.test(avatar)) {
       throw new Error('COMPANION_PIN_CONTEXT_REQUIRED');
     }
     const target = { botId, avatar };
@@ -178,10 +178,54 @@
     return applyCompanionStatus(status);
   }
 
+  function avatarIdForChar(charId) {
+    return /^studio-[a-z0-9_.-]+$/i.test(String(charId || '')) ? String(charId) : ('pal-' + String(charId || ''));
+  }
+
+  function resolveCharacter(id, pack, charsApi, studioApi) {
+    const meta = pack && pack.characterMeta && typeof pack.characterMeta === 'object' ? pack.characterMeta[id] : null;
+    const studioChar = studioApi && Array.isArray(studioApi.characters) ? studioApi.characters.find(c => c.id === id) : null;
+    const palChar = charsApi && Array.isArray(charsApi.characters) ? charsApi.characters.find(c => c.id === id) : null;
+    if (!meta && !studioChar && !palChar) return null;
+    return {
+      id,
+      name: (meta && typeof meta.name === 'string' && meta.name) || (studioChar && studioChar.name) || (palChar && palChar.name) || id,
+      color: (meta && typeof meta.color === 'string' && meta.color) || (studioChar && studioChar.tone) || (palChar && palChar.color) || '#075BFF',
+      note: (meta && typeof meta.note === 'string' && meta.note) || (studioChar && studioChar.desc) || (palChar && palChar.note) || ''
+    };
+  }
+
+  function fallbackSanitizeAssetUri(uri) {
+    if (typeof uri !== 'string') return null;
+    const trimmed = uri.trim();
+    if (!trimmed || trimmed.length > 262144 || /[\r\n\0"'<>\\]/.test(trimmed)) return null;
+    if (!trimmed.includes('..') && !trimmed.includes('//') && /^assets\/[a-z0-9/_.-]+\.(?:svg|png|webp|gif)$/i.test(trimmed)) return trimmed;
+    if (/^data:image\/(?:png|webp|jpeg|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+    return null;
+  }
+
+  function renderCharacterStage(c, pack, registry, charsApi, studioApi) {
+    const rawAsset = pack && pack.characterAssets && typeof pack.characterAssets === 'object' ? pack.characterAssets[c.id] : null;
+    let safeUri = rawAsset
+      ? (registry && typeof registry.sanitizeAssetUri === 'function' ? registry.sanitizeAssetUri(rawAsset) : fallbackSanitizeAssetUri(rawAsset))
+      : null;
+    if (!safeUri && studioApi && typeof studioApi.fileFor === 'function') {
+      const studioFile = studioApi.fileFor(c.id);
+      if (studioFile && !String(studioFile).includes('..') && /^[a-z0-9/_.-]+\.(?:svg|png|webp|gif)$/i.test(studioFile)) {
+        safeUri = 'assets/bot-studio/' + studioFile;
+      }
+    }
+    if (safeUri) {
+      return `<img class="skin-card-stage-img" src="${escapeHtml(safeUri)}" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async" />`;
+    }
+    return charsApi && typeof charsApi.svg === 'function' ? charsApi.svg(c.id, { state: 'idle', size: 84 }) : '';
+  }
+
   function renderMarket(container, opts) {
     if (!container || !doc) return;
     const registry = root.OpenBotSkinRegistry;
     const charsApi = root.OpenBotCharacters;
+    const studioApi = root.OpenBotStudioAvatars || null;
     if (!registry || !charsApi) return;
 
     const inDialog = Boolean(opts && opts.inDialog) || Boolean(container._skinInDialog);
@@ -192,7 +236,7 @@
     const packs = registry.listSkinPacks();
     const currentPack = registry.getSkinPack(activeSeriesId) || packs[0];
     const charIds = currentPack.characters || [];
-    const characters = charIds.map(id => charsApi.characters.find(c => c.id === id)).filter(Boolean);
+    const characters = charIds.map(id => resolveCharacter(id, currentPack, charsApi, studioApi)).filter(Boolean);
     const currentBot = typeof root.activeBot === 'function' ? root.activeBot() : null;
     const currentBotAvatar = currentBot && typeof currentBot.avatar === 'string' ? currentBot.avatar : '';
     const currentBotMiniAvatar = currentBot && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function'
@@ -247,11 +291,12 @@
 
   <div class="skin-market-grid" data-skin-el="grid"${idAttr('skin-market-grid')}>
     ${characters.map(c => {
-      const isCurrentAvatar = Boolean(currentBot && currentBotAvatar === ('pal-' + c.id));
+      const targetAvatar = avatarIdForChar(c.id);
+      const isCurrentAvatar = Boolean(currentBot && currentBotAvatar === targetAvatar);
       return `
       <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}" data-current-avatar="${isCurrentAvatar ? 'true' : 'false'}">
         <div class="skin-card-stage" title="${tr('点击揉捏试听微音效', 'Click to squish & test audio')}">
-          ${charsApi.svg(c.id, { state: 'idle', size: 84 })}
+          ${renderCharacterStage(c, currentPack, registry, charsApi, studioApi)}
         </div>
         <div class="skin-card-info">
           <div class="skin-card-name">
@@ -281,7 +326,7 @@
 
   <div class="skin-market-dev-box">
     <div class="skin-market-dev-info">
-      <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('支持导入符合 cordis 与 openbot.skin-pack/1 规范的自定义皮肤包', 'Supports importing custom skin packs conforming to openbot.skin-pack/1')}
+      <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('支持导入开源资产包 (Vector / 软陶 Clay / 羊毛毡 Felt · MIT / CC-BY-4.0) 与自定义 openbot.skin-pack/1 皮肤包', 'Import open-source Vector / Clay / Felt packs (MIT / CC-BY-4.0) or custom openbot.skin-pack/1 bundles')}
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
       <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json,.tgz" style="display:none;" />
@@ -388,7 +433,7 @@
         btn.addEventListener('click', async e => {
           e.stopPropagation();
           const action = btn.dataset.action;
-          const palAvatar = 'pal-' + charId;
+          const palAvatar = avatarIdForChar(charId);
           const petName = card.querySelector('.skin-card-name span:last-child')?.textContent || charId;
 
           if (action === 'apply-avatar') {
@@ -456,6 +501,10 @@
             const text = ev.target.result;
             const json = JSON.parse(text);
             registry.registerCustomSkinPack(json);
+            if (json && typeof json.seriesId === 'string') {
+              activeSeriesId = json.seriesId;
+              registry.setActiveSeries(activeSeriesId);
+            }
             showToast(tr('🎉 成功载入自定义 DSH 皮肤包：', '🎉 Loaded custom DSH skin pack: ') + (json.name || json.id));
             mountedContainers.forEach(target => {
               if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
