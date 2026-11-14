@@ -157,7 +157,12 @@ const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
-const { createDshStudioWorkbenchController, createCodexDshBridgeTools } = require('./src/dsh-studio-workbench-controller');
+const {
+  createDshStudioWorkbenchController,
+  createCodexDshBridgeTools,
+  serializeCodexDshBridgeState,
+  hydrateCodexDshBridgeState,
+} = require('./src/dsh-studio-workbench-controller');
 const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
 const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
 const { inspectDshCapabilities } = require('./src/dsh-agent');
@@ -274,44 +279,11 @@ function getCodexDshBridgeState() {
   if (codexDshBridgeState && codexDshBridgeStateFile === file) {
     return codexDshBridgeState;
   }
-  const nextState = {
-    receipts: new Map(),
-    recordsByReceiptId: new Map(),
-    lineageByBotId: new Map(),
-  };
+  let nextState = hydrateCodexDshBridgeState(null);
   try {
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      for (const [scopedKey, entry] of Array.isArray(parsed?.receipts) ? parsed.receipts : []) {
-        if (typeof scopedKey !== 'string' || !entry?.receipt) continue;
-        const verified = verifyDelegationTaskReceipt(entry.receipt);
-        if (verified.ok && verified.verified) {
-          nextState.receipts.set(scopedKey, {
-            requestDigest: typeof entry.requestDigest === 'string' ? entry.requestDigest : null,
-            receipt: Object.freeze({ ...entry.receipt }),
-          });
-        }
-      }
-      for (const [receiptId, record] of Array.isArray(parsed?.recordsByReceiptId) ? parsed.recordsByReceiptId : []) {
-        if (typeof receiptId === 'string'
-          && record && typeof record === 'object'
-          && typeof record.fromBotId === 'string' && record.fromBotId.trim()
-          && typeof record.targetBotId === 'string' && record.targetBotId.trim()
-          && Number.isSafeInteger(record.hopCount) && record.hopCount >= 1 && record.hopCount <= 32
-          && Array.isArray(record.visitedBotIds) && record.visitedBotIds.every(id => typeof id === 'string' && id.trim())
-          && Array.from(nextState.receipts.values()).some(entry => entry.receipt?.receiptId === receiptId)) {
-          nextState.recordsByReceiptId.set(receiptId, record);
-        }
-      }
-      for (const [botId, lineage] of Array.isArray(parsed?.lineageByBotId) ? parsed.lineageByBotId : []) {
-        if (typeof botId === 'string'
-          && lineage && typeof lineage === 'object'
-          && typeof lineage.lastReceiptId === 'string' && lineage.lastReceiptId.trim()
-          && Number.isSafeInteger(lineage.hopCount) && lineage.hopCount >= 0 && lineage.hopCount <= 32
-          && Array.isArray(lineage.visitedBotIds) && lineage.visitedBotIds.every(id => typeof id === 'string' && id.trim())) {
-          nextState.lineageByBotId.set(botId, lineage);
-        }
-      }
+      nextState = hydrateCodexDshBridgeState(parsed);
     }
   } catch (error) {
     console.warn('[codex-dsh-bridge] Failed to hydrate delegation state:', redactSecrets(error?.message || error));
@@ -325,12 +297,7 @@ function saveCodexDshBridgeState(state = getCodexDshBridgeState()) {
   const file = resolveCodexDshBridgeStatePath();
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const payload = {
-    version: 1,
-    receipts: Array.from(state.receipts.entries()).slice(-500),
-    recordsByReceiptId: Array.from(state.recordsByReceiptId.entries()).slice(-500),
-    lineageByBotId: Array.from(state.lineageByBotId.entries()).slice(-200),
-  };
+  const payload = serializeCodexDshBridgeState(state);
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   const fd = fs.openSync(tmp, 'w', 0o600);
   try {

@@ -467,6 +467,7 @@ function createCodexDshBridgeTools({
     lineageByBotId.set(targetBotId, {
       hopCount,
       visitedBotIds: nextVisited,
+      lastReceiptId: receipt.receiptId,
       receiptId: receipt.receiptId,
     });
     if (typeof onStateChanged === 'function') {
@@ -497,8 +498,79 @@ function createCodexDshBridgeTools({
   });
 }
 
+function serializeCodexDshBridgeState(state = {}) {
+  return {
+    version: 1,
+    receipts: Array.from(state.receipts instanceof Map ? state.receipts.entries() : []).slice(-500),
+    recordsByReceiptId: Array.from(state.recordsByReceiptId instanceof Map ? state.recordsByReceiptId.entries() : []).slice(-500),
+    lineageByBotId: Array.from(state.lineageByBotId instanceof Map ? state.lineageByBotId.entries() : []).slice(-200),
+  };
+}
+
+function hydrateCodexDshBridgeState(parsed = null) {
+  const nextState = {
+    receipts: new Map(),
+    recordsByReceiptId: new Map(),
+    lineageByBotId: new Map(),
+  };
+  if (!parsed || typeof parsed !== 'object') return nextState;
+  const hydratedReceiptIds = new Set();
+  for (const [scopedKey, entry] of Array.isArray(parsed.receipts) ? parsed.receipts : []) {
+    if (typeof scopedKey !== 'string' || !scopedKey.trim() || !entry?.receipt) continue;
+    const verified = verifyDelegationTaskReceipt(entry.receipt);
+    if (verified.ok && verified.verified) {
+      const frozenReceipt = Object.freeze({ ...entry.receipt });
+      nextState.receipts.set(scopedKey, {
+        requestDigest: typeof entry.requestDigest === 'string' ? entry.requestDigest : null,
+        receipt: frozenReceipt,
+      });
+      if (typeof frozenReceipt.receiptId === 'string' && frozenReceipt.receiptId.trim()) {
+        hydratedReceiptIds.add(frozenReceipt.receiptId.trim());
+      }
+    }
+  }
+  for (const [receiptId, record] of Array.isArray(parsed.recordsByReceiptId) ? parsed.recordsByReceiptId : []) {
+    if (typeof receiptId === 'string' && receiptId.trim()
+      && record && typeof record === 'object'
+      && typeof record.fromBotId === 'string' && record.fromBotId.trim()
+      && typeof record.targetBotId === 'string' && record.targetBotId.trim()
+      && Number.isSafeInteger(record.hopCount) && record.hopCount >= 1 && record.hopCount <= 32
+      && Array.isArray(record.visitedBotIds) && record.visitedBotIds.every(id => typeof id === 'string' && id.trim())
+      && hydratedReceiptIds.has(receiptId.trim())) {
+      nextState.recordsByReceiptId.set(receiptId.trim(), {
+        receiptId: receiptId.trim(),
+        hopCount: record.hopCount,
+        visitedBotIds: record.visitedBotIds.map(id => id.trim()),
+        fromBotId: record.fromBotId.trim(),
+        targetBotId: record.targetBotId.trim(),
+      });
+    }
+  }
+  for (const [botId, lineage] of Array.isArray(parsed.lineageByBotId) ? parsed.lineageByBotId : []) {
+    const lastReceiptId = typeof lineage?.lastReceiptId === 'string' && lineage.lastReceiptId.trim()
+      ? lineage.lastReceiptId.trim()
+      : (typeof lineage?.receiptId === 'string' && lineage.receiptId.trim() ? lineage.receiptId.trim() : '');
+    if (typeof botId === 'string' && botId.trim()
+      && lineage && typeof lineage === 'object'
+      && lastReceiptId
+      && Number.isSafeInteger(lineage.hopCount) && lineage.hopCount >= 0 && lineage.hopCount <= 32
+      && Array.isArray(lineage.visitedBotIds) && lineage.visitedBotIds.every(id => typeof id === 'string' && id.trim())
+      && hydratedReceiptIds.has(lastReceiptId)) {
+      nextState.lineageByBotId.set(botId.trim(), {
+        hopCount: lineage.hopCount,
+        visitedBotIds: lineage.visitedBotIds.map(id => id.trim()),
+        lastReceiptId,
+        receiptId: lastReceiptId,
+      });
+    }
+  }
+  return nextState;
+}
+
 module.exports = {
   ALLOWED_BRIDGE_TOOL_IDS,
   createDshStudioWorkbenchController,
   createCodexDshBridgeTools,
+  serializeCodexDshBridgeState,
+  hydrateCodexDshBridgeState,
 };

@@ -27,6 +27,8 @@ const {
 const {
   createDshStudioWorkbenchController,
   createCodexDshBridgeTools,
+  serializeCodexDshBridgeState,
+  hydrateCodexDshBridgeState,
 } = require('../src/dsh-studio-workbench-controller');
 const {
   RECEIPT_PROTOCOL_VERSION,
@@ -418,6 +420,46 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
       parentReceiptId: 'receipt_does_not_exist',
     }),
     { code: 'DELEGATION_PARENT_UNKNOWN' },
+  );
+
+  // M-v3-1 regression: persisted lineageByBotId must survive serialize -> hydrate across restarts
+  const persistedRaw = JSON.stringify(serializeCodexDshBridgeState(sharedState));
+  const rehydratedState = hydrateCodexDshBridgeState(JSON.parse(persistedRaw));
+  assert.equal(rehydratedState.lineageByBotId.get('codex_hop_2')?.lastReceiptId, hop1Receipt.receiptId);
+  assert.equal(rehydratedState.lineageByBotId.get('codex_hop_2')?.hopCount, 1);
+  assert.equal(rehydratedState.lineageByBotId.get('dsh_second')?.lastReceiptId, hop2Receipt.receiptId);
+  assert.equal(rehydratedState.lineageByBotId.get('dsh_second')?.hopCount, 2);
+  const makeRehydratedBridge = (actorBot, maxHopsLimit = 2) => createCodexDshBridgeTools({
+    bot: actorBot,
+    selection: {
+      executorId: 'agent:codex',
+      transport: 'appserver',
+      codexHomeId: 'abcdef012345',
+    },
+    allowedBridgeTools: ['delegate_to_dsh_bot'],
+    allowedRecipientBotIds: ['codex_owner', 'codex_hop_2', 'dsh_worker', 'dsh_second'],
+    maxHops: maxHopsLimit,
+    delegationState: rehydratedState,
+    ipcUntrusted: true,
+    checkDelegationApproval: async () => ({ allowed: true }),
+    sendBotTask: async () => ({ status: 'accepted', correlationId: 'bsvc_rehydrated_unexpected', fileSha256: fileSha }),
+  });
+  await assert.rejects(
+    makeRehydratedBridge(codexHop2Bot, 2).invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'codex_owner',
+      task: 'cycle after restart without parentReceiptId',
+      hopCount: 0,
+      visitedBotIds: [],
+    }),
+    { code: 'DELEGATION_CYCLE_FORBIDDEN' },
+  );
+  await assert.rejects(
+    makeRehydratedBridge(codexHop3Bot, 2).invokeTool('delegate_to_dsh_bot', {
+      targetBotId: 'dsh_worker',
+      task: 'exceeds maxHops after restart without parentReceiptId',
+      hopCount: 0,
+    }),
+    { code: 'DELEGATION_HOP_LIMIT_EXCEEDED' },
   );
 
   // R1 regression: v1_tools_search / v1_tools_fetch bridge IDs (l2_v1_search, l2_v1_fetch) must construct and route cleanly
