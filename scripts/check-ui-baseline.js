@@ -56,13 +56,13 @@ const LIMIT = 8 * 1024 * 1024;
 // Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
 // UI de-AI closeout: isolated Electron perspectives 8/8, project-session 7/7, customer-pilot 9/9,
 // right-rail keyboard & long-title 4/4, and independent OpenCode VL pixel review passed; packaged acceptance separate.
+// Executor versions: browser workspace flows and targeted dark/light visual review; candidate only.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-rebrand",
-  "uiSourceCommit": "d74ef16ef59af913a99eb90ad3ebd0202c194be7",
-  "kernelSourceCommit": "d74ef16ef59af913a99eb90ad3ebd0202c194be7",
-  "installedSourceSha256": "09fa54b96b0d36a69c10db6d4c0cb3978a2b9dce6e02242d0a6a2472334717bf"
-}
-);
+  "id": "bot-studio-1.0.33-executor-versions",
+  "uiSourceCommit": "304a740b9b1cec1e975bcf525be0b34b3a1928b8",
+  "kernelSourceCommit": "304a740b9b1cec1e975bcf525be0b34b3a1928b8",
+  "installedSourceSha256": "2b21d670ee02608e0e6b54f6c61b967c8c0f938c6a1b52a700950a3882108ad6"
+});
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 // Office card: full-renderer 9/9 and six-image Luna review; native candidate acceptance remains separate.
