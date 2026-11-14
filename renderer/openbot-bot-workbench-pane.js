@@ -252,7 +252,13 @@
           if(res?.code==='DSH_PLUGIN_FLOW_UNAVAILABLE'){
             dshRev.textContent='DSH_PLUGIN_FLOW_UNAVAILABLE';
             dshStatus.textContent=res.message||tr('当前执行器为固定非 DSH 执行器，禁止直接运行 DSH 插件流。','Fixed non-DSH executor isolates DSH plugin flows.');
-            var installed=Array.isArray(res.manifest?.states?.installed)?res.manifest.states.installed:[];
+            var manifestOk=(!res.botId||res.botId===id)
+              &&res.manifest
+              &&res.manifest.schema==='openbot.effective-capability-manifest/1'
+              &&res.manifest.botId===id
+              &&res.manifest.executorIsolation
+              &&res.manifest.executorIsolation.dshPluginFlowAllowed===false;
+            var installed=manifestOk&&Array.isArray(res.manifest?.states?.installed)?res.manifest.states.installed:[];
             if(installed.length){
               var ul=element('ul');
               installed.slice(0,8).forEach(function(item){ul.append(element('li',String(item)+' ('+tr('已安装事实保留','installed preserved')+')'));});

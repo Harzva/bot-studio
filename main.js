@@ -161,7 +161,7 @@ const { createDshStudioWorkbenchController } = require('./src/dsh-studio-workben
 const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
 const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
 const { inspectDshCapabilities } = require('./src/dsh-agent');
-const { createDelegationTaskReceipt } = require('./src/task-receipt');
+const { createDelegationTaskReceipt, verifyDelegationTaskReceipt } = require('./src/task-receipt');
 
 let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController;
 function getDeepSeekL2KeyResolver() {
@@ -7375,16 +7375,20 @@ function registerIpc() {
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         return { ok: false, code: 'DSH_REQUEST_INVALID', message: '垂直任务请求格式无效。' };
       }
+      if (Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许覆写模型调用函数。' };
+      }
       const bot = validBotId(botId) ? botById(botId) : null;
       if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到目标 Bot。' };
+      const safeInput = payload.input && typeof payload.input === 'object' && !Array.isArray(payload.input) ? payload.input : {};
+      const safeAllowedTools = Array.isArray(payload.allowedTools) ? payload.allowedTools : undefined;
       const result = await getDshStudioController().executeStudioVerticalTask({
         ...dshControllerRuntimeOptions(bot),
         taskId: payload.taskId,
-        input: payload.input ?? {},
-        allowedTools: payload.allowedTools,
-        instanceId: payload.instanceId || null,
+        input: safeInput,
+        allowedTools: safeAllowedTools,
+        instanceId: typeof payload.instanceId === 'string' ? payload.instanceId : null,
         ipcUntrusted: true,
-        ...(Object.hasOwn(payload, 'callModel') ? { callModel: payload.callModel } : {}),
       });
       return { ok: true, ...result };
     } catch (error) {
@@ -8603,7 +8607,7 @@ function registerIpc() {
       const evidence = history.events.filter(row => row.runId === delivered.task.runId && row.type === 'result')
         .slice(0, 12).map(row => ({ name:row.name, ok:row.ok === true }));
       const fileSha256 = delivered.resolved ? crypto.createHash('sha256').update(delivered.file.content).digest('hex') : null;
-      const taskReceipt = fileSha256 ? createDelegationTaskReceipt({
+      const rawReceipt = fileSha256 ? createDelegationTaskReceipt({
         kind: 'delivery',
         receiptId: 'delivery_' + delivered.task.runId,
         correlationId: delivered.task.id,
@@ -8615,9 +8619,15 @@ function registerIpc() {
         maxHops: 3,
         fileSha256,
       }) : null;
+      const receiptVerification = rawReceipt
+        ? verifyDelegationTaskReceipt(rawReceipt, { expectedFileSha256: fileSha256 })
+        : null;
+      const receiptVerified = Boolean(receiptVerification && receiptVerification.ok === true && receiptVerification.verified === true);
+      const taskReceipt = rawReceipt ? { ...rawReceipt, verified: receiptVerified } : null;
       return { ok:true, runId:delivered.task.runId, status:run?.status || delivered.task.status,
         file:delivered.resolved?.name || null, evidence,
         fileSha256,
+        receiptVerified,
         taskReceipt,
         workspaceChanges:taskChangeView(delivered.task),
         canSaveWorkflow:Boolean(delivered.resolved?.name.endsWith('.md') && eligibleLocalDeliveryBot(botId) &&

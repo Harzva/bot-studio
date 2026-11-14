@@ -7737,14 +7737,26 @@
       if (result.lineStart !== undefined && result.lineEnd !== undefined && result.totalLines !== undefined) {
         meta.appendChild(el('span', '', tr('行 ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines, 'Lines ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines)));
       }
-      var receiptSha = (result.taskReceipt && result.taskReceipt.fileSha256) || result.fileSha256 || file.fileSha256 || '';
-      var receiptId = (result.taskReceipt && result.taskReceipt.receiptId) || result.receiptId || file.receiptId || '';
-      var receiptSchema = (result.taskReceipt && result.taskReceipt.schema) || (receiptSha ? 'openbot.task-receipt/1' : '');
-      if (receiptSha && /^[a-f0-9]{64}$/i.test(receiptSha)) {
-        meta.appendChild(el('span', 'ouw-task-receipt-badge',
-          tr('回执已核验 SHA-256 ', 'Receipt verified SHA-256 ') + receiptSha.slice(0, 12).toLowerCase() + '…'
-          + (receiptId ? ' (' + receiptId + ')' : '')
-          + (receiptSchema ? ' · ' + receiptSchema : '')));
+      var rawReceipt = result && result.taskReceipt && typeof result.taskReceipt === 'object' ? result.taskReceipt : null;
+      var receiptSha = (rawReceipt && rawReceipt.fileSha256) || result.fileSha256 || file.fileSha256 || '';
+      var receiptId = (rawReceipt && rawReceipt.receiptId) || result.receiptId || file.receiptId || '';
+      var receiptSchema = (rawReceipt && rawReceipt.schema) || (receiptSha ? 'openbot.task-receipt/1' : '');
+      var receiptVerified = rawReceipt
+        ? (rawReceipt.verified === true || result.receiptVerified === true)
+        : (result.receiptVerified === true || file.receiptVerified === true);
+      var receiptFailed = (rawReceipt && rawReceipt.verified === false) || result.receiptVerified === false || file.receiptVerified === false;
+      if (receiptSha && /^[a-f0-9]{64}$/i.test(receiptSha) && receiptSchema === 'openbot.task-receipt/1') {
+        if (receiptVerified) {
+          meta.appendChild(el('span', 'ouw-task-receipt-badge',
+            tr('回执已核验 SHA-256 ', 'Receipt verified SHA-256 ') + receiptSha.slice(0, 12).toLowerCase() + '…'
+            + (receiptId ? ' (' + receiptId + ')' : '')
+            + ' · ' + receiptSchema));
+        } else if (receiptFailed) {
+          meta.appendChild(el('span', 'ouw-task-receipt-badge is-unverified',
+            tr('回执未通过核验', 'Receipt verification failed')
+            + (receiptId ? ' (' + receiptId + ')' : '')
+            + ' · ' + receiptSchema));
+        }
       }
       page.body.appendChild(meta);
       if (file.identityVerified === true && file.historicalChanged !== true) {

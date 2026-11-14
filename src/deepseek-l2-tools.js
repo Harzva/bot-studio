@@ -91,14 +91,60 @@ function isPrivateIpv4(ip) {
   return false;
 }
 
-function isPrivateIpv6(ip) {
-  const lower = ip.toLowerCase();
-  if (lower === '::1' || lower === '::') return true;
-  if (lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80')) return true;
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice(7);
-    if (isIP(mapped) === 4) return isPrivateIpv4(mapped);
+function parseIpv6Hextets(ip) {
+  const zoneIdx = ip.indexOf('%');
+  const clean = (zoneIdx >= 0 ? ip.slice(0, zoneIdx) : ip).toLowerCase();
+  if (!clean) return null;
+  let headStr = clean;
+  let tailStr = '';
+  const dbl = clean.indexOf('::');
+  if (dbl !== -1) {
+    if (clean.indexOf('::', dbl + 2) !== -1) return null;
+    headStr = clean.slice(0, dbl);
+    tailStr = clean.slice(dbl + 2);
   }
+  const expandSide = (part) => {
+    if (!part) return [];
+    const tokens = part.split(':');
+    const out = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1 || isIP(tok) !== 4) return null;
+        const octets = tok.split('.').map(Number);
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(Number.parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+  const head = expandSide(headStr);
+  const tail = expandSide(tailStr);
+  if (!head || !tail) return null;
+  if (dbl === -1) return head.length === 8 ? head : null;
+  const zeros = 8 - head.length - tail.length;
+  if (zeros < 1) return null;
+  return [...head, ...Array(zeros).fill(0), ...tail];
+}
+
+function isPrivateIpv6(ip) {
+  const hextets = parseIpv6Hextets(ip);
+  if (!hextets) return true; // fail closed on ambiguous IPv6 literals
+  const allZeroPrefix = hextets.slice(0, 6).every(h => h === 0);
+  // Unspecified (::) and loopback (::1)
+  if (allZeroPrefix && hextets[6] === 0 && (hextets[7] === 0 || hextets[7] === 1)) return true;
+  // IPv4-mapped IPv6 (::ffff:0:0/96) and IPv4-compatible IPv6 (::/96) — covers hex form ::ffff:7f00:1 & dotted ::ffff:127.0.0.1
+  const isV4Mapped = hextets[0] === 0 && hextets[1] === 0 && hextets[2] === 0 && hextets[3] === 0 && hextets[4] === 0 && (hextets[5] === 0xffff || hextets[5] === 0);
+  if (isV4Mapped) {
+    const v4 = `${(hextets[6] >> 8) & 0xff}.${hextets[6] & 0xff}.${(hextets[7] >> 8) & 0xff}.${hextets[7] & 0xff}`;
+    return isPrivateIpv4(v4);
+  }
+  // ULA fc00::/7
+  if ((hextets[0] & 0xfe00) === 0xfc00) return true;
+  // Link-local fe80::/10 (covers fe80..febf)
+  if ((hextets[0] & 0xffc0) === 0xfe80) return true;
   return false;
 }
 
@@ -244,6 +290,9 @@ function createDeepSeekL2ToolClient({
   }
 
   const normalizedRoot = normalizeL2BaseUrl(baseUrl, { allowInsecureBaseUrl });
+  if (!allowInsecureBaseUrl && !isDeepSeekOfficialBaseUrl(normalizedRoot)) {
+    throw makeL2Error('DSH_L2_UNOFFICIAL_ENDPOINT', 'DeepSeek L2 client refuses non-official base URL unless allowInsecureBaseUrl is set');
+  }
 
   async function invoke(kind, payload = {}, context = {}) {
     if (!Object.hasOwn(DEEPSEEK_L2_ENDPOINTS, kind)) {

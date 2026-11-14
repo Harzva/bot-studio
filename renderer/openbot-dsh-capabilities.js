@@ -335,8 +335,12 @@
       if (manifestFn) {
         try {
           const mRes = await manifestFn(view.botId);
-          if (isCurrent(view) && view.epoch === ticket && mRes?.ok === true) {
-            view.manifest = mRes.manifest || null;
+          const manifestMatchesBot = mRes?.ok === true
+            && (!mRes.botId || mRes.botId === view.botId)
+            && mRes.manifest?.schema === 'openbot.effective-capability-manifest/1'
+            && mRes.manifest?.botId === view.botId;
+          if (isCurrent(view) && view.epoch === ticket && manifestMatchesBot) {
+            view.manifest = mRes.manifest;
             if (mRes.deepseekL2?.settings) view.l2Settings = mRes.deepseekL2.settings;
             if (mRes.deepseekL2?.credentialStatus) view.l2Status = mRes.deepseekL2.credentialStatus;
           }

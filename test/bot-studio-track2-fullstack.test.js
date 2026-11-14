@@ -21,6 +21,8 @@ const {
   assertNoSecretLiterals,
   normalizeDeepSeekL2BotSettings,
   createHostDeepSeekL2KeyResolver,
+  validateExternalTargetUrl,
+  createDeepSeekL2ToolClient,
 } = require('../src/deepseek-l2-tools');
 const {
   createDshStudioWorkbenchController,
@@ -68,6 +70,8 @@ test('Track 2 (3.1/3.2): preload and main.js expose narrow data-only IPC channel
 
   assert.equal(buildEffectiveCapabilityManifest, projectBotCapabilityManifest);
   assert.ok(DSH_CONCEPT_LAYERS.workbench.zeroLLMOnAction);
+  assert.ok(mainSrc.includes("Object.hasOwn(payload, 'callModel')") && mainSrc.includes('IPC_FUNCTION_FORBIDDEN'));
+  assert.ok(mainSrc.includes('verifyDelegationTaskReceipt(rawReceipt'));
 });
 
 test('Track 2 (4.1): DeepSeek L2 host key resolver verifies official endpoint without leaking secrets', () => {
@@ -266,6 +270,23 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
   assert.equal(receipt1.schema, RECEIPT_PROTOCOL_VERSION);
   assert.equal(verifyDelegationTaskReceipt(receipt1, { expectedFileSha256: fileSha }).verified, true);
   assert.equal(verifyDelegationTaskReceipt({ ...receipt1, status: 'tampered' }).verified, false);
+  const { digest: _omitted, ...missingDigestReceipt } = receipt1;
+  assert.equal(verifyDelegationTaskReceipt(missingDigestReceipt).verified, false);
+  assert.equal(verifyDelegationTaskReceipt(missingDigestReceipt).code, 'TASK_RECEIPT_DIGEST_MISMATCH');
+
+  for (const blockedUrl of [
+    'http://[::ffff:127.0.0.1]/',
+    'http://[::ffff:7f00:1]/',
+    'http://[0:0:0:0:0:ffff:7f00:1]/',
+    'http://[fea0::1]/',
+    'http://[febf::1]/',
+  ]) {
+    assert.throws(() => validateExternalTargetUrl(blockedUrl), { code: 'DSH_L2_SSRF_BLOCKED' });
+  }
+  assert.throws(
+    () => createDeepSeekL2ToolClient({ getApiKey: async () => 'sk-test', baseUrl: 'https://evil.example.invalid' }),
+    { code: 'DSH_L2_UNOFFICIAL_ENDPOINT' },
+  );
 
   const deliveryReceipt = createDelegationTaskReceipt({
     kind: 'delivery',
@@ -637,5 +658,40 @@ test('Track 2 (3.3/3.4): Real Chromium Playwright UI integration covers stale au
   await webSearchCheckbox.waitFor();
   await webSearchCheckbox.click();
   await page.waitForFunction(() => window.__track2.l2State.enabledTools.deepseek_web_search === true);
+
+  // Guard: mismatched botId manifest response must be rejected by renderer
+  const mismatchApplied = await page.evaluate(async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    let renderedOther = false;
+    window.OpenBotDshCapabilities.mount(host, {
+      botId: 'expected_bot',
+      scopeKey: 'personal|expected_bot',
+      supported: true,
+      bridge: {
+        dshHubState: async botId => ({ ok: true, botId, state: { profile: botId, boundPlugins: [], admitted: [], preference: { autoInstall: false, revision: 0 } } }),
+        botCapabilityManifest: async () => ({
+          ok: true,
+          botId: 'wrong_bot',
+          manifest: {
+            schema: 'openbot.effective-capability-manifest/1',
+            botId: 'wrong_bot',
+            executorIsolation: { executorId: 'dsh', transport: null, dshPluginFlowAllowed: true, instanceTextOnly: false, profileRevisionValid: true, blockCode: null },
+            states: { installed: ['spoofed_tool'], bound: ['spoofed_tool'], activeInPlan: [], invoked: [], blocked: [] },
+          },
+        }),
+        deepseekL2ConfigGet: async botId => ({ ok: true, botId, settings: { profileId: null, enabledTools: {}, revision: 0 }, credentialStatus: { configured: false } }),
+      },
+    });
+    await new Promise(r => setTimeout(r, 150));
+    renderedOther = host.innerText.includes('spoofed_tool');
+    host.remove();
+    return renderedOther;
+  });
+  assert.equal(mismatchApplied, false, 'Renderer must ignore manifest belonging to another botId');
+
+  // Guard: renderer unified-workspace never displays verified badge without explicit host verified flag
+  const uwSrc = fs.readFileSync(path.join(SOURCE_ROOT, 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+  assert.ok(uwSrc.includes('rawReceipt.verified === true') && uwSrc.includes('is-unverified'));
   assert.equal(errors.length, 0, `Unexpected page errors: ${errors.join('; ')}`);
 });

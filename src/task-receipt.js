@@ -741,7 +741,7 @@ function verifyDelegationTaskReceipt(receipt, options = {}) {
     fileSha256: receipt.fileSha256 || null,
     acceptedAt: receipt.acceptedAt || null,
   };
-  if (receipt.digest !== undefined && receipt.digest !== sha256Hex(canonical(expectedPayload))) {
+  if (typeof receipt.digest !== 'string' || !/^[a-f0-9]{64}$/.test(receipt.digest) || receipt.digest !== sha256Hex(canonical(expectedPayload))) {
     return Object.freeze({ ok: false, verified: false, code: 'TASK_RECEIPT_DIGEST_MISMATCH', schema: receipt.schema, receiptId: receipt.receiptId, fileSha256: receipt.fileSha256 || null });
   }
   const expectedFileSha = typeof options.expectedFileSha256 === 'string' && options.expectedFileSha256
