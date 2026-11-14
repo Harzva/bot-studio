@@ -1,0 +1,143 @@
+diff -ru -U0 -x node_modules service-base/package.json service-src/package.json
+--- service-base/package.json	1985-10-26 16:15:00
++++ service-src/package.json	2026-11-14 14:59:55
+@@ -3 +3 @@
+-  "version": "0.3.0",
++  "version": "0.3.1",
+diff -ru -U0 -x node_modules service-base/src/backends.mjs service-src/src/backends.mjs
+--- service-base/src/backends.mjs	1985-10-26 16:15:00
++++ service-src/src/backends.mjs	2026-11-14 14:59:35
+@@ -8,0 +9,14 @@
++const httpsUrl = value => { if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) return false; try { const u = new URL(value); return u.protocol === 'https:' && !!u.hostname && !u.username && !u.password; } catch { return false; } };
++// Project only the validated, capped upstream source list onto completed
++// OpenBot results. Anything else in the upstream job stays private metadata.
++const MAX_SOURCES = 20;
++const publicSources = value => {
++  if (value === undefined) return undefined;
++  if (!Array.isArray(value) || value.length > MAX_SOURCES) fail(502,'UPSTREAM_INVALID','OpenBot returned invalid sources.');
++  return value.map(entry => {
++    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || Object.keys(entry).some(k => !['url','title'].includes(k))) fail(502,'UPSTREAM_INVALID','OpenBot returned invalid sources.');
++    if (!httpsUrl(entry.url)) fail(502,'UPSTREAM_INVALID','OpenBot returned invalid sources.');
++    if (entry.title !== undefined && (typeof entry.title !== 'string' || entry.title.length > 200 || /[\u0000-\u001f\u007f]/.test(entry.title))) fail(502,'UPSTREAM_INVALID','OpenBot returned invalid sources.');
++    return entry.title === undefined ? { url: entry.url } : { url: entry.url, title: entry.title };
++  });
++};
+@@ -157,0 +172 @@
++    if(j.status==='done') { const sources=publicSources(j.sources); if(sources) safe.sources=sources; }
+diff -ru -U0 -x node_modules service-base/src/config.mjs service-src/src/config.mjs
+--- service-base/src/config.mjs	1985-10-26 16:15:00
++++ service-src/src/config.mjs	2026-11-14 14:57:15
+@@ -18 +18 @@
+-  grants: z.array(z.object({ id, publicationId: id, tokenHash: z.string().regex(/^[a-f0-9]{64}$/), scopes: z.array(z.enum(['bot:read','bot:invoke','bot:cancel'])).min(1).max(3), requestsPerMinute: z.number().int().min(1).max(10000).default(60), upstream: z.object({ tokenFile: z.string().min(1), userId: z.string().min(1).max(160), bindingId: id }).strict().optional() }).strict()).max(1000)
++  grants: z.array(z.object({ id, publicationId: id, tokenHash: z.string().regex(/^[a-f0-9]{64}$/), scopes: z.array(z.enum(['bot:read','bot:invoke','bot:cancel','tool:web_search','tool:web_read'])).min(1).max(5), requestsPerMinute: z.number().int().min(1).max(10000).default(60), upstream: z.object({ tokenFile: z.string().min(1), userId: z.string().min(1).max(160), bindingId: id }).strict().optional() }).strict()).max(1000)
+diff -ru -U0 -x node_modules service-base/src/index.mjs service-src/src/index.mjs
+--- service-base/src/index.mjs	1985-10-26 16:15:00
++++ service-src/src/index.mjs	2026-11-14 14:59:35
+@@ -2 +2 @@
+-export { createService } from './service.mjs';
++export { createService, ServiceError } from './service.mjs';
+diff -ru -U0 -x node_modules service-base/src/mcp.mjs service-src/src/mcp.mjs
+--- service-base/src/mcp.mjs	1985-10-26 16:15:00
++++ service-src/src/mcp.mjs	2026-11-14 15:07:18
+@@ -8,0 +9 @@
++import { webTools } from './service.mjs';
+@@ -18 +19,3 @@
+-  cancel: request
++  cancel: request,
++  web_search: webTools.web_search.schema,
++  web_read: webTools.web_read.schema
+@@ -26,0 +30,5 @@
++// Direct web operations are listed only when the trusted host injected the
++// web tool callback and the current grant holds the matching direct-only scope.
++const webToolEntries = Object.entries(webTools).map(([name, tool]) => ({
++  name, operation: name, description: tool.description, schema: tool.schema, map: args => args
++}));
+@@ -53,0 +62,4 @@
++  if (messages.length > 1 && messages.some(message => message?.method === 'tools/call' &&
++      webToolEntries.some(tool => tool.name === message.params?.name))) {
++    throw new ServiceError(400, 'INVALID_MCP_REQUEST', 'Direct web calls must not be batched.');
++  }
+@@ -79 +91,4 @@
+-        tools: tools.filter(tool => context.grant.scopes?.includes(operationScopes[tool.operation])).map(tool => ({ name: tool.name, description: tool.description, inputSchema: z.toJSONSchema(tool.schema, { target: 'draft-7' }), annotations: { readOnlyHint: ['status', 'result'].includes(tool.operation) } }))
++        tools: [
++          ...tools.filter(tool => context.grant.scopes?.includes(operationScopes[tool.operation])),
++          ...webToolEntries.filter(tool => service.canInvokeWebTool(context, tool.name))
++        ].map(tool => ({ name: tool.name, description: tool.description, inputSchema: z.toJSONSchema(tool.schema, { target: 'draft-7' }), annotations: { readOnlyHint: ['status', 'result', 'web_search', 'web_read'].includes(tool.operation) } }))
+@@ -83 +98 @@
+-          const tool = tools.find(item => item.name === params.name);
++          const tool = [...tools, ...webToolEntries].find(item => item.name === params.name);
+@@ -87 +102,3 @@
+-          return toolResult(await service.invoke(context, tool.operation, tool.map(parsed.data)));
++          const result = await service.invoke(context, tool.operation, tool.map(parsed.data));
++          if (webToolEntries.includes(tool)) service.assertWebDelivery(result);
++          return toolResult(result);
+diff -ru -U0 -x node_modules service-base/src/server.mjs service-src/src/server.mjs
+--- service-base/src/server.mjs	1985-10-26 16:15:00
++++ service-src/src/server.mjs	2026-11-14 15:06:56
+@@ -8,0 +9 @@
++const toolName = 'web_search|web_read';
+@@ -16 +17,2 @@
+-  { pattern: new RegExp(`^/v1/bots/(${publicationId})/requests/(${taskId})/cancel$`), method: 'POST', kind: 'api', operation: 'cancel' }
++  { pattern: new RegExp(`^/v1/bots/(${publicationId})/requests/(${taskId})/cancel$`), method: 'POST', kind: 'api', operation: 'cancel' },
++  { pattern: new RegExp(`^/v1/bots/(${publicationId})/tools/(${toolName})$`), method: 'POST', kind: 'api', operation: 'tool' }
+@@ -119 +121 @@
+-      if (route.operation === 'submit') args = await readJson(req);
++      if (route.operation === 'submit' || route.operation === 'tool') args = await readJson(req);
+@@ -125 +127,2 @@
+-      const result = await service.invoke(context, route.operation, parseApiArguments(route.operation, args));
++      const result = await service.invoke(context, route.operation === 'tool' ? id : route.operation, parseApiArguments(route.operation === 'tool' ? id : route.operation, args));
++      if (route.operation === 'tool') service.assertWebDelivery(result);
+diff -ru -U0 -x node_modules service-base/src/service.mjs service-src/src/service.mjs
+--- service-base/src/service.mjs	1985-10-26 16:15:00
++++ service-src/src/service.mjs	2026-11-14 15:06:56
+@@ -9,3 +9,11 @@
+-const schemas={status:z.object({}).strict(),submit:z.object({requestId:identifier,conversationId:identifier,text:z.string().min(1).max(6000).refine(x=>x.trim().length>0&&!x.includes('\0'))}).strict(),result:z.object({requestId:identifier}).strict(),cancel:z.object({requestId:identifier}).strict()};
+-const scopes={status:'bot:read',submit:'bot:invoke',result:'bot:read',cancel:'bot:cancel'};
+-export async function createService(config, { openbotRequest } = {}) {
++// Direct web operations: strictly scoped, host-implemented, never model-mediated.
++// The host injects the trusted invokeWebTool callback; without it no web tool
++// capability is exposed anywhere.
++const httpsUrl=value=>{if(typeof value!=='string'||/[\u0000-\u001f\u007f]/.test(value))return false;try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!!u.hostname;}catch{return false;}};
++export const webTools={
++  web_search:{scope:'tool:web_search',description:'Direct web search for a short query. Host-implemented tool; no model is involved.',schema:z.object({query:z.string().min(1).max(128).refine(x=>x.trim().length>0&&!/([\u0000-\u001f\u007f])/.test(x))}).strict()},
++  web_read:{scope:'tool:web_read',description:'Direct read of one HTTPS URL. Host-implemented tool; no model is involved.',schema:z.object({url:z.string().min(1).max(2048).refine(httpsUrl)}).strict()}
++};
++const schemas={status:z.object({}).strict(),submit:z.object({requestId:identifier,conversationId:identifier,text:z.string().min(1).max(6000).refine(x=>x.trim().length>0&&!x.includes('\0'))}).strict(),result:z.object({requestId:identifier}).strict(),cancel:z.object({requestId:identifier}).strict(),web_search:webTools.web_search.schema,web_read:webTools.web_read.schema};
++const scopes={status:'bot:read',submit:'bot:invoke',result:'bot:read',cancel:'bot:cancel',web_search:'tool:web_search',web_read:'tool:web_read'};
++export async function createService(config, { openbotRequest, invokeWebTool, isWebToolAllowed } = {}) {
+@@ -13,0 +22,2 @@
++  if(invokeWebTool!==undefined && typeof invokeWebTool!=='function') fail(500,'INVALID_WEB_TOOL_ADAPTER','The trusted web tool adapter must be a function.');
++  if(invokeWebTool && typeof isWebToolAllowed!=='function') fail(500,'INVALID_WEB_TOOL_ADAPTER','The web tool policy must be provided by the host.');
+@@ -16,0 +27 @@
++  const webDelivery=new WeakMap();
+@@ -53,0 +65,22 @@
++      if(Object.hasOwn(webTools,operation)) {
++        if(!service.canInvokeWebTool(active,operation)) fail(403,'FORBIDDEN','This credential does not allow the operation.');
++        active.assertAuthorized();
++        let delivery;
++        try { delivery=await invokeWebTool(active,operation,result.data); }
++        catch(error) {
++          // The callback is trusted code, but arbitrary thrown values must never
++          // leak messages, codes or stack details; only a well-formed trusted
++          // ServiceError may pass through, everything else is wrapped.
++          if(error instanceof ServiceError && Number.isInteger(error.status) && error.status>=400 && error.status<=599 && typeof error.code==='string' && /^[A-Z0-9_]{1,80}$/.test(error.code)) throw error;
++          fail(502,'WEB_TOOL_UNAVAILABLE','The web tool could not complete the request.');
++        }
++        assertAuthorized();
++        if(typeof delivery?.assertCurrent!=='function') fail(502,'WEB_TOOL_INVALID','The web tool did not supply a delivery guard.');
++        const {response}=delivery;
++        if(!response || typeof response!=='object' || Array.isArray(response)) fail(502,'WEB_TOOL_INVALID','The web tool returned an invalid response.');
++        webDelivery.set(response,delivery.assertCurrent);
++        service.assertWebDelivery(response);
++        let size;try{size=Buffer.byteLength(JSON.stringify(response));}catch{fail(502,'WEB_TOOL_INVALID','The web tool returned an invalid response.');}
++        if(size>1024*1024) fail(502,'WEB_TOOL_INVALID','The web tool response is too large.');
++        return response;
++      }
+@@ -70,0 +104,7 @@
++    canInvokeWebTool(ctx,name) {
++      if(closed || !invokeWebTool || !Object.hasOwn(webTools,name)) return false;
++      const grant=current.grants.find(g=>g.id===ctx?.grant?.id && g.publicationId===ctx?.publication?.id && g.tokenHash===ctx?.grant?.tokenHash);
++      if(!grant || !current.publications.some(p=>p.id===ctx?.publication?.id)) return false;
++      return grant.scopes.includes(webTools[name].scope) && isWebToolAllowed(ctx,name)===true;
++    },
++    assertWebDelivery(response) { webDelivery.get(response)?.(); },

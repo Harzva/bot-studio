@@ -33,6 +33,14 @@ async function until(check, label, timeout = 3500) {
 }
 async function canBind(port) { const server = http.createServer(); await listen(server, port); await closeServer(server); }
 const request = (id, text = 'hello') => ({ requestId: id, conversationId: 'same-conversation', text });
+const webProfile = 'fixture-deepseek';
+const publicPage = 'https://www.rfc-editor.org/rfc/rfc9110';
+const webSource = { url: publicPage, title: 'HTTP Semantics' };
+function toolMessage(name, args) {
+  return { role: 'assistant', content: null, tool_calls: [
+    { id: 'call_fixture', type: 'function', function: { name, arguments: JSON.stringify(args) } }
+  ] };
+}
 const stateSeed = () => ({ version: 6, primaryBotId: 'support', activeId: 'OTHER_BOT_PRIVATE_ID', shared: {
   files: [{ name: 'PRIVATE_SHARED_FILE', content: 'PRIVATE_SHARED_CONTENT' }], skills: [{ name: 'PRIVATE_SHARED_SKILL' }] },
   bots: ['support', 'OTHER_BOT_PRIVATE_ID'].map(id => ({ id, name: id === 'support' ? 'Support Bot' : 'OTHER_BOT_PRIVATE_NAME',
@@ -44,6 +52,7 @@ const stateSeed = () => ({ version: 6, primaryBotId: 'support', activeId: 'OTHER
     skills: [{ name: 'PRIVATE_DESKTOP_SKILL', content: 'PRIVATE_DESKTOP_SKILL_CONTENT' }] })) });
 
 async function fixture(t, managerOptions = {}) {
+  const { modelReply, ...managerConfig } = managerOptions;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-manager-'));
   const f = { home, state: stateSeed(), calls: [], slow: [], errors: [], clients: [], managers: [] };
   f.model = http.createServer(async (req, res) => {
@@ -51,9 +60,16 @@ async function fixture(t, managerOptions = {}) {
       assert.equal(req.url, '/v1/chat/completions'); assert.equal(req.headers.authorization, 'Bearer fixture-only-key');
       const chunks = []; for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      assert.equal(body.model, 'fixture-model'); assert.deepEqual(body.tools || [], []);
+      assert.equal(body.model, 'fixture-model');
       const text = body.messages.filter(message => message.role === 'user').at(-1)?.content;
       assert.equal(typeof text, 'string'); f.calls.push(body);
+      if (modelReply) {
+        const message = await modelReply(body, text);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] }));
+        return;
+      }
+      assert.deepEqual(body.tools || [], []);
       const respond = () => {
         if (res.destroyed || res.writableEnded) return;
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -84,7 +100,7 @@ async function fixture(t, managerOptions = {}) {
   f.config = new Config(home);
   assert.equal(f.config.upsertProfile({ id: 'fixture', baseUrl: `http://127.0.0.1:${modelPort}/v1`, model: 'fixture-model', apiKey: 'fixture-only-key' }).ok, true);
   f.newManager = overrides => {
-    const manager = new BotServiceManager({ home, config: f.config, getState: () => f.state, ...managerOptions, ...overrides });
+    const manager = new BotServiceManager({ home, config: f.config, getState: () => f.state, ...managerConfig, ...overrides });
     f.managers.push(manager); return manager;
   };
   f.manager = f.newManager();
@@ -121,6 +137,165 @@ async function fixture(t, managerOptions = {}) {
   }, 'real model response');
   return f;
 }
+
+async function prepareWeb(f, modelTools = ['web_search', 'web_read'], directTools = ['web_search', 'web_read']) {
+  assert.equal(f.config.upsertProfile({ id: webProfile, baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash', apiKey: 'owned-tool-fixture' }).ok, true);
+  const pub = await f.publish();
+  const p = '/v1/bots/' + pub;
+  const policy = (revision, model, direct) => f.manager.setWebPolicy({ publicationId: pub, expectedRevision: revision,
+    modelTools: model, directTools: direct, profileId: webProfile });
+  await policy(0, modelTools, directTools);
+  const model = await f.grant(pub);
+  const direct = directTools.length ? await f.manager.grant({ publicationId: pub, name: 'direct-only', directTools, requestsPerMinute: 600 }) : null;
+  await f.manager.start();
+  return { pub, p, model, direct, policy };
+}
+
+test('published research model chooses search/read; REST and MCP direct calls share the tool but not Bot authority', options, async t => {
+  const events = [];
+  const f = await fixture(t, {
+    modelReply(body, text) {
+      assert.deepEqual(body.tools.map(item => item.function.name), ['web_search', 'web_read']);
+      assert.doesNotMatch(JSON.stringify(body.messages), /PRIVATE_DESKTOP|PRIVATE_SHARED|OTHER_BOT_PRIVATE/);
+      const output = body.messages.at(-1);
+      if (output.role === 'tool') {
+        assert.match(output.content, /rfc9110/);
+        return { role: 'assistant', content: 'Found HTTP Semantics. A fake citation is https://unverified.example.com/.' };
+      }
+      return text.includes('读取') ? toolMessage('web_read', { url: publicPage }) : toolMessage('web_search', { query: 'HTTP Semantics' });
+    },
+    webFetch: async (url, request) => {
+      events.push({ url, args: JSON.parse(request.body) });
+      return Response.json(url.endsWith('/search') ? { results: [{ ...webSource, snippet: 'HTTP semantics' }] }
+        : { title: webSource.title, content: 'Public RFC content' });
+    }
+  });
+  const { pub, p, model, direct } = await prepareWeb(f);
+  for (const [id, text] of [['find', '搜索 HTTP 语义的规范'], ['read', '读取 ' + publicPage]]) {
+    const sent = await f.api(model.token, 'POST', p + '/requests', { requestId: id, conversationId: id, text });
+    assert.equal(sent.status, 200);
+    const done = await f.done(model.token, p, sent.body.request.id);
+    assert.equal(done.request.status, 'done');
+    assert.deepEqual(done.request.sources, [webSource]);
+  }
+  const calls = f.calls.length;
+  const denied = await f.api(model.token, 'POST', p + '/tools/web_search', { query: 'HTTP Semantics' });
+  assert.equal(denied.status, 403);
+  assert.equal((await f.api(model.token, 'POST', p + '/tools/submit', request('not-a-tool'))).status, 404);
+  assert.equal((await f.api(direct.token, 'POST', p + '/requests', request('direct-denied'))).status, 403);
+  const mcp = await f.mcp(pub, direct.token);
+  assert.deepEqual((await mcp.listTools()).tools.map(tool => tool.name), ['web_search', 'web_read']);
+  assert.equal((await mcp.callTool({ name: 'openbot_submit', arguments: {} })).isError, true);
+  const directHttp = await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'HTTP Semantics' });
+  assert.equal(directHttp.status, 200);
+  assert.deepEqual(directHttp.body.sources, [webSource]);
+  const directMcp = await f.call(mcp, 'web_search', { query: 'HTTP Semantics' });
+  assert.deepEqual(directMcp, directHttp.body);
+  assert.equal(f.calls.length, calls);
+  assert.deepEqual(events.map(event => event.url.split('/').at(-1)), ['search', 'fetch', 'search', 'search']);
+});
+
+test('unlisted model tools never reach the provider; publication and credential revocation discard late responses', options, async t => {
+  let active, finish;
+  const seen = [];
+  const f = await fixture(t, {
+    modelReply(body, text) {
+      assert.deepEqual(body.tools?.map(row => row.function.name) || [], text === 'after-revoke' ? [] : ['web_search']);
+      if (body.messages.at(-1).role === 'tool' || text === 'after-revoke') return { role: 'assistant', content: 'No verified sources.' };
+      if (text === 'try-read') return toolMessage('web_read', { url: publicPage });
+      return toolMessage('web_search', { query: text });
+    },
+    webFetch: async (_url, req) => {
+      seen.push(req.signal);
+      active = req.signal;
+      return new Promise(resolve => { finish = () => resolve(Response.json({ results: [webSource] })); });
+    }
+  });
+  const { p, pub, model, direct, policy } = await prepareWeb(f, ['web_search'], ['web_search']);
+  const mcp = await f.mcp(pub, direct.token);
+  assert.deepEqual((await mcp.listTools()).tools.map(tool => tool.name), ['web_search']);
+  const send = async (id, text = id) => {
+    const r = await f.api(model.token, 'POST', p + '/requests', { requestId: id, conversationId: id, text });
+    assert.equal(r.status, 200);
+    return r.body.request.id;
+  };
+  const unlisted = await send('try-read');
+  const unlistedDone = await f.done(model.token, p, unlisted);
+  assert.equal(unlistedDone.request.status, 'done');
+  assert.equal(unlistedDone.request.sources, undefined);
+  assert.equal(seen.length, 0);
+  const id = await send('slow-model');
+  await until(() => active, 'web tool started');
+  const queued = await f.api(model.token, 'POST', p + '/requests', { requestId: 'queued', conversationId: 'slow-model', text: 'queued' });
+  assert.equal(queued.body.request.status, 'queued');
+  await policy(1, [], []);
+  assert.equal(active.aborted, true);
+  finish();
+  assert.equal((await f.done(model.token, p, id)).request.status, 'canceled');
+  assert.equal((await f.done(model.token, p, queued.body.request.id)).request.status, 'canceled');
+  assert.equal((await f.done(model.token, p, id)).request.sources, undefined);
+  assert.equal((await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'denied' })).status, 401);
+  await assert.rejects(mcp.listTools());
+  await f.done(model.token, p, await send('after-revoke'));
+  assert.equal(seen.length, 1);
+  await policy(2, ['web_search'], ['web_search']);
+  assert.equal(await send('slow-model'), id);
+  assert.equal((await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'old grant' })).status, 401);
+  assert.equal(seen.length, 1, 'regrant must not replay original receipt');
+  const newDirect = await f.manager.grant({ publicationId: pub, name: 'new-direct', directTools: ['web_search'], requestsPerMinute: 600 });
+  active = undefined;
+  const pending = f.api(newDirect.token, 'POST', p + '/tools/web_search', { query: 'slow direct' });
+  await until(() => active, 'direct started');
+  await f.manager.revoke({ grantId: newDirect.grantId });
+  assert.equal(active.aborted, true);
+  finish();
+  const canceled = await pending;
+  assert.equal(canceled.body.ok, false);
+  assert.equal(canceled.body.sources, undefined);
+  assert.equal((await f.api(newDirect.token, 'POST', p + '/tools/web_search', { query: 'revoked' })).status, 401);
+});
+
+test('web policy accepts only the official tool credential origin', options, async t => {
+  const f = await fixture(t);
+  const pub = await f.publish();
+  assert.equal(f.config.upsertProfile({ id: webProfile, baseUrl: 'https://api.deepseek.comv1',
+    model: 'fixture-model', apiKey: 'not-a-deepseek-credential' }).ok, true);
+  await assert.rejects(f.manager.setWebPolicy({ publicationId: pub, expectedRevision: 0,
+    modelTools: ['web_search'], directTools: [], profileId: webProfile }), { code: 'PUBLISHED_WEB_NOT_CONFIGURED' });
+  assert.equal(f.manager.status().publications[0].webPolicy.revision, 0);
+});
+
+test('HTTP and MCP reject an old direct response if policy changes after the service call settles', options, async t => {
+  let afterInvoke;
+  const f = await fixture(t, {
+    webFetch: async () => Response.json({ results: [webSource] }),
+    loadModule: async () => {
+      const mod = await import('@openbot/bot-service');
+      return { ...mod, createService: async (...args) => {
+        const service = await mod.createService(...args), invoke = service.invoke.bind(service);
+        service.invoke = async (...input) => {
+          const result = await invoke(...input);
+          if (input[1] === 'web_search') await afterInvoke();
+          return result;
+        };
+        return service;
+      } };
+    }
+  });
+  const { pub, p, direct, policy } = await prepareWeb(f, ['web_search'], ['web_search']);
+  // Change only model permission. The same direct bearer remains valid and
+  // the vendored service does not reload, so its own generation cannot fence this.
+  afterInvoke = () => policy(1, [], ['web_search']);
+  const httpResult = await f.api(direct.token, 'POST', p + '/tools/web_search', { query: 'valid' });
+  assert.equal(httpResult.status, 403);
+  assert.equal(httpResult.body.sources, undefined);
+  const mcp = await f.mcp(pub, direct.token);
+  afterInvoke = () => policy(2, ['web_search'], ['web_search']);
+  const mcpResult = await mcp.callTool({ name: 'web_search', arguments: { query: 'valid' } });
+  assert.equal(mcpResult.isError, true);
+  assert.equal(mcpResult.structuredContent.sources, undefined);
+});
 
 async function allTextFiles(directory) {
   let text = '';
