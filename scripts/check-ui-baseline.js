@@ -57,11 +57,12 @@ const LIMIT = 8 * 1024 * 1024;
 // UI de-AI closeout: isolated Electron perspectives 8/8, project-session 7/7, customer-pilot 9/9,
 // right-rail keyboard & long-title 4/4, and independent OpenCode VL pixel review passed; packaged acceptance separate.
 // Executor versions: browser workspace flows and targeted dark/light visual review; candidate only.
+// Merged DSH Track 2 (2ce6737) + Bot Studio rebrand copy cleanup & @openbot/dsh-skin-bot-studio open-source asset plugin (fd3355f).
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-executor-versions",
-  "uiSourceCommit": "304a740b9b1cec1e975bcf525be0b34b3a1928b8",
-  "kernelSourceCommit": "304a740b9b1cec1e975bcf525be0b34b3a1928b8",
-  "installedSourceSha256": "2b21d670ee02608e0e6b54f6c61b967c8c0f938c6a1b52a700950a3882108ad6"
+  "id": "bot-studio-1.0.33-rebrand-dsh-track2",
+  "uiSourceCommit": "7e0d6650aba3ed95b6115cd3e55eabfbbcc69780",
+  "kernelSourceCommit": "7e0d6650aba3ed95b6115cd3e55eabfbbcc69780",
+  "installedSourceSha256": "ce34b66ab96e3c9b3f7ee7d9577b8b81f74e8498220c4d7a93e3b14f5cc18b33"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
