@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
-<title>OpenBot</title>
+<title>Bot Studio</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
@@ -888,7 +888,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
 <div id="app">
-  <nav id="app-rail" aria-label="OpenBot 工具" data-i18n-aria-label-zh="OpenBot 工具" data-i18n-aria-label-en="OpenBot tools">
+  <nav id="app-rail" aria-label="Bot Studio 工具" data-i18n-aria-label-zh="Bot Studio 工具" data-i18n-aria-label-en="Bot Studio tools">
     <div class="ob-rail-window-space" aria-hidden="true"></div>
     <div id="sidebar-bot-tools">
       <button type="button" id="btn-toggle-sidebar" aria-controls="bot-list" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9 5v14"/></svg></button>
@@ -1250,7 +1250,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </section>
     <section class="settings-section" aria-labelledby="set-appearance-heading"><h4 aria-level="3" id="set-appearance-heading" data-i18n-zh="外观" data-i18n-en="Appearance">外观</h4><div class="settings-group">
       <div class="setting-row" data-setting="主题" data-setting-control="set-theme" data-setting-keywords="外观 黑色 深色 浅色 系统 theme dark light"><div class="setting-copy"><label for="set-theme" data-i18n-zh="主题" data-i18n-en="Theme">主题</label><p id="set-theme-status" role="status" aria-live="polite" data-i18n-zh="立即生效，并记住本机选择。" data-i18n-en="Applies immediately and remembers this device&#x27;s choice.">立即生效，并记住本机选择。</p></div><select class="t" id="set-theme" aria-describedby="set-theme-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="light" data-i18n-zh="浅色" data-i18n-en="Light">浅色</option><option value="dark" data-i18n-zh="深色" data-i18n-en="Dark">深色</option></select></div>
-      <div class="setting-row" data-setting="语言" data-setting-control="set-language" data-setting-keywords="语言 language English 中文 restart 重启"><div class="setting-copy"><label for="set-language" data-i18n-zh="语言" data-i18n-en="Language">语言</label><p id="set-language-status" role="status" aria-live="polite" data-i18n-zh="保存在本机，重启 OpenBot 后生效。" data-i18n-en="Saved on this device. Restart OpenBot to apply.">保存在本机，重启 OpenBot 后生效。</p></div><select class="t" id="set-language" aria-describedby="set-language-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="zh-CN" data-i18n-zh="简体中文" data-i18n-en="Chinese (Simplified)">简体中文</option><option value="en">English</option></select></div>
+      <div class="setting-row" data-setting="语言" data-setting-control="set-language" data-setting-keywords="语言 language English 中文 restart 重启"><div class="setting-copy"><label for="set-language" data-i18n-zh="语言" data-i18n-en="Language">语言</label><p id="set-language-status" role="status" aria-live="polite" data-i18n-zh="保存在本机，重启 Bot Studio OpenBot 后生效。" data-i18n-en="Saved on this device. Restart Bot Studio OpenBot to apply.">保存在本机，重启 Bot Studio OpenBot 后生效。</p></div><select class="t" id="set-language" aria-describedby="set-language-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="zh-CN" data-i18n-zh="简体中文" data-i18n-en="Chinese (Simplified)">简体中文</option><option value="en">English</option></select></div>
       <div class="setting-row" data-setting="侧栏 Bot 头像大小" data-setting-control="set-sidebar-avatar-size" data-setting-keywords="外观 左侧栏 Bot 头像 大小 小 中 大 sidebar Bot avatar size small medium large"><div class="setting-copy"><span class="setting-label" id="set-sidebar-avatar-size-label" data-i18n-zh="侧栏 Bot 头像大小" data-i18n-en="Sidebar Bot avatar size">侧栏 Bot 头像大小</span><p id="set-sidebar-avatar-size-note" data-i18n-zh="调整普通、置顶和紧凑模式下的 Bot 头像。" data-i18n-en="Adjust Bot avatars in regular, pinned, and compact layouts.">调整普通、置顶和紧凑模式下的 Bot 头像。</p><p id="set-sidebar-avatar-size-status" class="sidebar-avatar-size-status" role="status" aria-live="polite" data-i18n-zh="保存在本机。" data-i18n-en="Saved on this device.">保存在本机。</p></div><div class="sidebar-avatar-size-options" id="set-sidebar-avatar-size" role="radiogroup" aria-labelledby="set-sidebar-avatar-size-label" aria-describedby="set-sidebar-avatar-size-note set-sidebar-avatar-size-status" data-ready="false"><button type="button" role="radio" aria-checked="false" tabindex="-1" disabled data-avatar-size-option="small" data-i18n-zh="小" data-i18n-en="Small">小</button><button type="button" role="radio" aria-checked="true" tabindex="0" disabled data-avatar-size-option="medium" data-i18n-zh="中" data-i18n-en="Medium">中</button><button type="button" role="radio" aria-checked="false" tabindex="-1" disabled data-avatar-size-option="large" data-i18n-zh="大" data-i18n-en="Large">大</button></div></div>
       <div class="setting-row chat-typography-setting" data-setting="聊天文字" data-setting-control="set-chat-font" data-setting-keywords="外观 聊天 字体 字号 文字 font family size"><div class="setting-copy"><span class="setting-label" id="set-chat-typography-label" data-i18n-zh="聊天文字" data-i18n-en="Chat text">聊天文字</span><p id="set-chat-typography-status" role="status" aria-live="polite" data-i18n-zh="字体和字号立即应用于对话正文与输入框。" data-i18n-en="Font and size apply immediately to messages and the composer.">字体和字号立即应用于对话正文与输入框。</p></div><div class="chat-typography-controls" role="group" aria-labelledby="set-chat-typography-label"><select class="t" id="set-chat-font" aria-label="字体" aria-describedby="set-chat-typography-status" data-i18n-aria-label-zh="字体" data-i18n-aria-label-en="Font" disabled><option value="system" selected data-i18n-zh="系统默认" data-i18n-en="System default">系统默认</option><option value="pingfang" data-i18n-zh="苹方" data-i18n-en="PingFang SC">苹方</option><option value="serif" data-i18n-zh="宋体" data-i18n-en="Serif">宋体</option><option value="mono" data-i18n-zh="等宽" data-i18n-en="Monospace">等宽</option></select><select class="t" id="set-chat-font-size" aria-label="字号" aria-describedby="set-chat-typography-status" data-i18n-aria-label-zh="字号" data-i18n-aria-label-en="Text size" disabled><option value="13" data-i18n-zh="13 像素" data-i18n-en="13 px">13 像素</option><option value="14" selected data-i18n-zh="14 像素" data-i18n-en="14 px">14 像素</option><option value="15" data-i18n-zh="15 像素" data-i18n-en="15 px">15 像素</option><option value="16" data-i18n-zh="16 像素" data-i18n-en="16 px">16 像素</option><option value="18" data-i18n-zh="18 像素" data-i18n-en="18 px">18 像素</option><option value="20" data-i18n-zh="20 像素" data-i18n-en="20 px">20 像素</option></select></div></div>
     </div></section>
@@ -1287,8 +1287,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </div>
       </div>
     </section>
-    <section class="settings-section" id="app-about" aria-labelledby="app-about-heading" data-setting="关于" data-setting-keywords="关于 OpenBot 版本 About version">
-      <h4 id="app-about-heading" data-i18n-zh="关于 OpenBot" data-i18n-en="About OpenBot">关于 OpenBot</h4>
+    <section class="settings-section" id="app-about" aria-labelledby="app-about-heading" data-setting="关于" data-setting-keywords="关于 Bot Studio OpenBot 版本 About version">
+      <h4 id="app-about-heading" data-i18n-zh="关于 Bot Studio" data-i18n-en="About Bot Studio">关于 Bot Studio</h4>
       <div class="setting-row"><span data-i18n-zh="版本" data-i18n-en="Version">版本</span><output id="app-ver" aria-label="版本" data-i18n-aria-label-zh="版本" data-i18n-aria-label-en="Version">—</output></div>
     </section>
     <p class="settings-auto-note" id="set-auto-note" data-i18n-zh="除语言外，偏好更改即时生效" data-i18n-en="Other preferences apply immediately">除语言外，偏好更改即时生效</p>
@@ -1298,9 +1298,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <p class="apps-intro" data-apps-group="plugins" hidden data-i18n-zh="扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。" data-i18n-en="Extend desktop and agent capabilities: manage desktop plugins, DSH Plugin Market, terminal and Office components, theme &amp; pet workshop, and algorithm &amp; classifier suites.">扩展桌面与智能体能力：管理桌面插件、DSH 插件市场、终端与文档组件、主题皮肤工坊及算法与分类器套件。</p>
       <p class="apps-intro" data-apps-group="channels" hidden data-i18n-zh="连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。" data-i18n-en="Connect phones, physical hardware, NAS hosts, and messaging channels to assign tasks and receive results anywhere.">连接手机、物理硬件外设、NAS 主机与即时通讯渠道，随时随地向 Bot 交办任务并接收结果。</p>
       <section class="apps-section" data-apps-group="apps" aria-labelledby="platform-account-settings-title">
-        <header><h3 id="platform-account-settings-title">OpenBot <span data-i18n-zh="账号" data-i18n-en="account">账号</span></h3></header>
+        <header><h3 id="platform-account-settings-title">Bot Studio <span data-i18n-zh="账号" data-i18n-en="account">账号</span></h3></header>
         <p data-i18n-zh="用 GitHub 登录，同步设置、聊天和任务。" data-i18n-en="Sign in with GitHub to sync settings, chats and tasks.">用 GitHub 登录，同步设置、聊天和任务。</p>
-        <button type="button" class="btn" id="open-platform-account-settings" data-i18n-zh="打开 OpenBot 账号" data-i18n-en="Open OpenBot account">打开 OpenBot 账号</button>
+        <button type="button" class="btn" id="open-platform-account-settings" data-i18n-zh="打开 Bot Studio 账号" data-i18n-en="Open Bot Studio account">打开 Bot Studio 账号</button>
       </section>
       <nav class="apps-pathways" data-apps-group="apps" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 接入外部能力 external capabilities 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
         <a href="#bot-service-settings" id="apps-path-service" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</a>
@@ -1349,7 +1349,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <header class="bot-service-heading">
           <div>
             <h3 id="bot-service-title" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</h3>
-            <p data-i18n-zh="通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 OpenBot 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。" data-i18n-en="Publish an available local API BOT through the local BOT API / MCP service. It runs only while OpenBot is open and started, and listens on 127.0.0.1. For remote clients, forward requests and keep credentials on your own backend.">通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 OpenBot 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。</p>
+            <p data-i18n-zh="通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 Bot Studio 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。" data-i18n-en="Publish an available local API BOT through the local BOT API / MCP service. It runs only while Bot Studio is open and started, and listens on 127.0.0.1. For remote clients, forward requests and keep credentials on your own backend.">通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 Bot Studio 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。</p>
           </div>
           <div class="bot-service-heading-actions">
             <span class="bot-service-state" id="bot-service-state" role="status" data-state="idle" data-i18n-zh="尚未读取" data-i18n-en="Not checked">尚未读取</span>
@@ -1452,7 +1452,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3 data-i18n-zh="微信 ClawBot" data-i18n-en="WeChat ClawBot">微信 ClawBot</h3><span class="apps-status" data-i18n-zh="需自建节点" data-i18n-en="Requires your own node">需自建节点</span></div></header>
           <p class="apps-description" data-i18n-zh="通过微信文字私聊交办任务，主 Bot 汇总后回复。" data-i18n-en="Send tasks in WeChat private text chats and receive the Main Bot&#x27;s reply.">通过微信文字私聊交办任务，主 Bot 汇总后回复。</p>
           <details class="apps-guide" id="apps-weixin-guide"><summary id="apps-weixin-open" data-i18n-zh="查看接入方式" data-i18n-en="Setup guide">查看接入方式</summary>
-            <p data-i18n-zh="在已启用外部接入的自建节点中配置。以下命令在 OpenBot 源码目录运行；扫码需由你在微信确认。" data-i18n-en="Configure this on your own node with external access enabled. Run these commands from the OpenBot source directory; confirm the QR sign-in in WeChat yourself.">在已启用外部接入的自建节点中配置。以下命令在 OpenBot 源码目录运行；扫码需由你在微信确认。</p>
+            <p data-i18n-zh="在已启用外部接入的自建节点中配置。以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。" data-i18n-en="Configure this on your own node with external access enabled. Run these commands from the Bot Studio source directory; confirm the QR sign-in in WeChat yourself.">在已启用外部接入的自建节点中配置。以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。</p>
             <pre><code>npm ci --prefix integrations
 node integrations/channels/weixin.mjs login</code></pre>
             <p data-i18n-zh="使用登录返回的 ownerId 创建 weixin 专用入口。为适配器设置节点地址 OPENBOT_NODE_URL、专用入口凭据 OPENBOT_INTEGRATION_TOKEN，再运行：" data-i18n-en="Use the ownerId returned at sign-in to create a dedicated weixin entry. Set OPENBOT_NODE_URL and its dedicated OPENBOT_INTEGRATION_TOKEN, then run:">使用登录返回的 ownerId 创建 weixin 专用入口。为适配器设置节点地址 OPENBOT_NODE_URL、专用入口凭据 OPENBOT_INTEGRATION_TOKEN，再运行：</p>
@@ -1527,11 +1527,11 @@ node integrations/channels/weixin.mjs login</code></pre>
           </dialog>
         </article>
       </div>
-      <details class="apps-cooperation apps-guide" data-apps-group="apps"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the OpenBot Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
+      <details class="apps-cooperation apps-guide" data-apps-group="apps"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 Bot Studio 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the Bot Studio Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 Bot Studio 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
     </div>
     <div class="settings-panel" id="set-panel-data" role="tabpanel" aria-labelledby="set-tab-data" hidden>
       <section class="settings-section" aria-labelledby="set-sync-heading"><h4 aria-level="3" id="set-sync-heading" data-i18n-zh="同步" data-i18n-en="Sync">同步</h4><div class="settings-group">
-        <div class="setting-row" data-setting="我的设备" data-setting-control="set-my-devices" data-setting-keywords="设备 device 多设备 nas 云主机 执行主机 在线 任务 OpenBot"><div class="setting-copy"><span class="setting-label" data-i18n-zh="我的设备" data-i18n-en="My devices">我的设备</span><p data-i18n-zh="查看已登录设备、执行主机和任务接入状态。" data-i18n-en="View signed-in devices, execution hosts and task availability.">查看已登录设备、执行主机和任务接入状态。</p></div><button class="btn" id="set-my-devices" aria-label="查看我的设备" data-i18n-aria-label-zh="查看我的设备" data-i18n-aria-label-en="View my devices" data-i18n-zh="查看" data-i18n-en="View">查看</button></div>
+        <div class="setting-row" data-setting="我的设备" data-setting-control="set-my-devices" data-setting-keywords="设备 device 多设备 nas 云主机 执行主机 在线 任务 Bot Studio OpenBot"><div class="setting-copy"><span class="setting-label" data-i18n-zh="我的设备" data-i18n-en="My devices">我的设备</span><p data-i18n-zh="查看已登录设备、执行主机和任务接入状态。" data-i18n-en="View signed-in devices, execution hosts and task availability.">查看已登录设备、执行主机和任务接入状态。</p></div><button class="btn" id="set-my-devices" aria-label="查看我的设备" data-i18n-aria-label-zh="查看我的设备" data-i18n-aria-label-en="View my devices" data-i18n-zh="查看" data-i18n-en="View">查看</button></div>
         <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label" data-i18n-zh="云上节点与共享仓库" data-i18n-en="Cloud node and shared vault">云上节点与共享仓库</span><p data-i18n-zh="连接自己的节点，管理共享文件。" data-i18n-en="Connect your own node and manage shared files.">连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库" data-i18n-aria-label-zh="设置云上节点与共享仓库" data-i18n-aria-label-en="Settings for cloud node and shared vault" data-i18n-zh="设置" data-i18n-en="Settings">设置</button></div>
         <div class="setting-row" data-setting="Super 模式（试验）" data-setting-control="set-superbot" data-setting-keywords="super superbot 模式 直通 多bot 派单"><div class="setting-copy"><span class="setting-label" data-i18n-zh="Super 模式（试验）" data-i18n-en="Super mode (experimental)">Super 模式（试验）</span><p data-i18n-zh="主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。" data-i18n-en="After the main bot dispatches, follow-up messages in the same conversation go straight to the receiving bot; unknown outcomes still escalate to you.">主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。</p></div><button class="btn" id="set-superbot" aria-label="Super 模式：关闭" data-i18n-aria-label-zh="Super 模式：关闭" data-i18n-aria-label-en="Super mode: Off" data-i18n-zh="关闭" data-i18n-en="Off">关闭</button></div>
         <div class="setting-row" data-setting="工作空间" data-setting-control="org-workspaces-open" data-setting-keywords="空间 工作空间 组织 群聊 Bot 负责人 成员 记忆"><div class="setting-copy"><span class="setting-label" data-i18n-zh="工作空间" data-i18n-en="Spaces">工作空间</span><p data-i18n-zh="按空间组织负责人、成员 Bot、群聊与分域记忆。" data-i18n-en="Organize leaders, member Bots, group chats and scoped memory by Space.">按空间组织负责人、成员 Bot、群聊与分域记忆。</p></div><button class="btn" id="org-workspaces-open" aria-label="打开工作空间" data-i18n-aria-label-zh="打开工作空间" data-i18n-aria-label-en="Open Spaces" data-i18n-zh="打开" data-i18n-en="Open">打开</button></div>
@@ -1543,7 +1543,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       </div><p class="m-sub" id="meta-profile-status" role="status" aria-live="polite"></p></section>
       <section class="settings-section" aria-labelledby="set-memory-migrate-heading" data-setting="记忆迁移" data-setting-keywords="迁移 记忆 会话 导入 import migrate grok bot claude codex kimi codebuddy dsh zcode magpie">
         <h4 aria-level="3" id="set-memory-migrate-heading" data-i18n-zh="记忆迁移" data-i18n-en="Memory migration">记忆迁移</h4>
-        <p class="mem-migrate-intro" data-i18n-zh="把 Grok Bot 或本机其他智能体的会话导入为 OpenBot BOT。来源只读；预览和导入会自动隐藏常见密钥；重复导入会跳过。" data-i18n-en="Import conversations from Grok Bot or other local agents as OpenBot Bots. Sources stay read-only, common secrets are redacted, and repeated imports are skipped.">把 Grok Bot 或本机其他智能体的会话导入为 OpenBot BOT。来源只读；预览和导入会自动隐藏常见密钥；重复导入会跳过。</p>
+        <p class="mem-migrate-intro" data-i18n-zh="把 Grok Bot 或本机其他智能体的会话导入为 Bot Studio BOT。来源只读；预览和导入会自动隐藏常见密钥；重复导入会跳过。" data-i18n-en="Import conversations from Grok Bot or other local agents as Bot Studio Bots. Sources stay read-only, common secrets are redacted, and repeated imports are skipped.">把 Grok Bot 或本机其他智能体的会话导入为 Bot Studio BOT。来源只读；预览和导入会自动隐藏常见密钥；重复导入会跳过。</p>
         <p class="mem-migrate-magpie" id="mem-migrate-magpie" hidden></p>
         <div class="mem-migrate" id="mem-migrate-root">
           <div class="mem-migrate-toolbar">
@@ -1635,7 +1635,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       </div>
       <div class="aw-state aw-empty" id="aw-empty" hidden>
         <strong data-i18n-zh="暂未检测到可接入的本机智能体" data-i18n-en="No supported local agents detected">暂未检测到可接入的本机智能体</strong>
-        <span data-i18n-zh="安装支持的智能体后，点击“刷新状态”重新检测。OpenBot 不会替你安装程序，也不会修改本机配置。" data-i18n-en="Install a supported agent, then select Refresh status. OpenBot does not install programs or change local configuration for you.">安装支持的智能体后，点击“刷新状态”重新检测。OpenBot 不会替你安装程序，也不会修改本机配置。</span>
+        <span data-i18n-zh="安装支持的智能体后，点击“刷新状态”重新检测。Bot Studio 不会替你安装程序，也不会修改本机配置。" data-i18n-en="Install a supported agent, then select Refresh status. Bot Studio does not install programs or change local configuration for you.">安装支持的智能体后，点击“刷新状态”重新检测。Bot Studio 不会替你安装程序，也不会修改本机配置。</span>
       </div>
       <div id="aw-agent-list" class="aw-agent-list" aria-live="polite"></div>
       <details class="aw-missing" id="aw-missing" hidden>
@@ -1785,7 +1785,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         <h4 data-i18n-zh="确认部署内容" data-i18n-en="Review deployment">确认部署内容</h4><p class="cloud-summary"><span data-i18n-zh="目标：" data-i18n-en="Target:">目标：</span> <strong id="cloud-plan-host"></strong></p>
         <ul class="cloud-list" id="cloud-plan-bots"></ul>
         <details class="dialog-disclosure"><summary data-i18n-zh="安装范围与资源" data-i18n-en="Installation scope and resources">安装范围与资源</summary><ul class="cloud-list" id="cloud-plan-changes"></ul><p class="cloud-note" id="cloud-plan-resources"></p></details>
-        <p class="cloud-note" data-i18n-zh="确认后会上传已校验的源码、安装共享桌面与浏览器组件、创建 OpenBot 专用用户和服务，并写入所选模型凭据。已有 OpenBot 安装会拒绝覆盖。" data-i18n-en="Confirmation uploads verified source, installs shared desktop and browser components, creates the dedicated OpenBot user and services, and writes the selected model credentials. Existing OpenBot installations are never overwritten.">确认后会上传已校验的源码、安装共享桌面与浏览器组件、创建 OpenBot 专用用户和服务，并写入所选模型凭据。已有 OpenBot 安装会拒绝覆盖。</p>
+        <p class="cloud-note" data-i18n-zh="确认后会上传已校验的源码、安装共享桌面与浏览器组件、创建 Bot Studio 专用用户和服务，并写入所选模型凭据。已有 Bot Studio 安装会拒绝覆盖。" data-i18n-en="Confirmation uploads verified source, installs shared desktop and browser components, creates the dedicated Bot Studio user and services, and writes the selected model credentials. Existing Bot Studio installations are never overwritten.">确认后会上传已校验的源码、安装共享桌面与浏览器组件、创建 Bot Studio 专用用户和服务，并写入所选模型凭据。已有 Bot Studio 安装会拒绝覆盖。</p>
         <div class="btn-row"><button class="btn" data-cloud-back="server" data-cloud-action data-i18n-zh="返回修改" data-i18n-en="Back to edit">返回修改</button><button class="btn primary" id="cloud-start-deploy" data-cloud-action data-i18n-zh="确认部署" data-i18n-en="Confirm deployment">确认部署</button></div>
       </div>
       <div data-cloud-step="progress" hidden><h4 data-i18n-zh="正在部署节点" data-i18n-en="Deploying node">正在部署节点</h4><div class="cloud-progress"><progress aria-label="云端部署进度" data-i18n-aria-label-zh="云端部署进度" data-i18n-aria-label-en="Cloud deployment progress"></progress></div><p class="cloud-note" data-i18n-zh="关闭窗口不会停止部署；使用下方“停止”请求取消。已发生的安装会保留，不会自动重试。" data-i18n-en="Closing this window does not stop deployment. Use Stop below to request cancellation. Changes already made on the server are retained; the wizard will not retry automatically.">关闭窗口不会停止部署；使用下方“停止”请求取消。已发生的安装会保留，不会自动重试。</p></div>
@@ -1891,6 +1891,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-skin-registry.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-agent-avatars.js"></script>
+<script src="openbot-studio-avatars.js"></script>
 <script src="openbot-avatars.js"></script>
 <script src="openbot-brain-view.js"></script>
 <script src="openbot-history-media.js"></script>
@@ -2735,7 +2736,7 @@ function fixedExecutorBindingFor(b){
 function executorShortName(id){
   if (!id) return '';
   var key = id.indexOf('agent:') === 0 ? id.slice(6) : id;
-  var names = { dsh:'DeepSeek Harness', pi:'Pi Agent', legacy:'OpenBot', codex:'Codex', claude:'Claude', gemini:'Gemini', kimi:'Kimi', qwen:'Qwen', grok:'Grok', agy:'Antigravity', opencode:'OpenCode', 'cursor-agent':'Cursor', goose:'Goose', copilot:'Copilot', amp:'Amp', aider:'Aider', codebuddy:'CodeBuddy', workbuddy:'WorkBuddy', cline:'Cline' };
+  var names = { dsh:'DeepSeek Harness', pi:'Pi Agent', legacy:'Bot Studio', codex:'Codex', claude:'Claude', gemini:'Gemini', kimi:'Kimi', qwen:'Qwen', grok:'Grok', agy:'Antigravity', opencode:'OpenCode', 'cursor-agent':'Cursor', goose:'Goose', copilot:'Copilot', amp:'Amp', aider:'Aider', codebuddy:'CodeBuddy', workbuddy:'WorkBuddy', cline:'Cline' };
   return names[key] || key.replace(/[-_]/g, ' ');
 }
 function fixedExecutorTransportLabel(transport){
@@ -2926,7 +2927,7 @@ function runtimeHealthHarnessText(b){
   if (botHasAgent(b) && b.toolsEnabled !== true) return (b.agent.name || b.agent.id || tr("本机智能体", "Local agent")) + ' · ' + agentTransportLabel(b);
   if (b.harness === 'dsh') return runtimeDriverLabel('DeepSeek Harness', 'dsh');
   if (b.harness === 'pi') return runtimeDriverLabel('Pi Agent', 'pi');
-  if (b.harness === 'legacy') return tr("OpenBot 工具循环", "OpenBot tool loop");
+  if (b.harness === 'legacy') return tr("Bot Studio 工具循环", "Bot Studio tool loop");
   return runtimeDriverInfo && ['dsh','pi'].indexOf(runtimeDriverInfo.id) >= 0
     ? tr("应用默认执行内核 · ", "App default runtime · ") + runtimeDriverLabel(runtimeDriverInfo.id === 'dsh' ? 'DeepSeek Harness' : 'Pi Agent', runtimeDriverInfo.id)
     : tr("应用默认执行内核", "App default runtime");
@@ -3221,7 +3222,7 @@ function seed(){
   var t = now();
   return {
     bots: [{
-      id: uid(), name:tr("我的 OpenBot", "My OpenBot"), color:'#5b8cff', avatar:'pal-peek', model:'deepseek-flash', harness:'dsh', temperature:0.7,
+      id: uid(), name:tr("我的 Bot Studio", "My Bot Studio"), color:'#5b8cff', avatar:'pal-peek', model:'deepseek-flash', harness:'dsh', temperature:0.7,
       persona:'', toolsEnabled:false, executionLocation:'local',
       channels:{ telegram:{connected:false,token:''} },
       messages:[], files:[], skills:[],
@@ -4637,7 +4638,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("本人 / AI 接班", "Human / AI handoff") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-game-space\" role=\"menuitem\">" + tr("游戏空间", "Game space") + "</button>")
-    + '<button class="more-item" id="btn-platform-account" role="menuitem">'+tr('OpenBot 账号','OpenBot account')+'</button>'
+    + '<button class="more-item" id="btn-platform-account" role="menuitem">'+tr('Bot Studio 账号','Bot Studio account')+'</button>'
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-health\" role=\"menuitem\">" + tr("Bot 健康中心", "Bot health") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
@@ -5151,7 +5152,7 @@ function renderChat(){
       box.innerHTML = botLive(b)
         ? hintHTML(tr("还没有对话", "No conversations yet"), tr("发一句话开始使用这个机器人", "Send a message to start using this Bot"),
           [tr("你是谁？", "Who are you?"), tr("帮我写一段开场白", "Help me write an introduction"), tr("这个 bot 的记忆里有什么", "What's in this Bot's memory?")])
-        : hintHTML(tr("开始使用 OpenBot", "Get started with OpenBot"), tr("先接入模型，或绑定本机智能体，即可开始对话。", "Connect a model or bind a local agent to start chatting."), [], 'setup');
+        : hintHTML(tr("开始使用 Bot Studio", "Get started with Bot Studio"), tr("先接入模型，或绑定本机智能体，即可开始对话。", "Connect a model or bind a local agent to start chatting."), [], 'setup');
       bindHintChips();
     }
     appendToolUi(b);
@@ -5514,7 +5515,7 @@ function appDemoStepHtml(step, index, controlsById){
 function renderAppDemoApprovalReview(contract){
   if (!contract) return '<div class="tool-approval-risk" data-app-demo-review="invalid">'+esc(tr('无法核验完整的应用演示方案；请拒绝或停止本次请求。','The complete app demo plan could not be verified. Decline or stop this request.'))+'</div>';
   var sourceName = typeof contract.targetName === 'string' && contract.targetName.trim() ? contract.targetName.trim() : '';
-  if (!sourceName) sourceName = contract.source === 'app' ? 'OpenBot' : tr('所选应用','Selected application');
+  if (!sourceName) sourceName = contract.source === 'app' ? 'Bot Studio' : tr('所选应用','Selected application');
   var targetName = contract.source === 'app'
     ? sourceName+tr('（当前应用窗口）',' (current app window)')
     : sourceName+tr('（应用窗口）',' (application window)');
@@ -5995,7 +5996,7 @@ function updateActiveBusy(){ setBusy(activePending()); syncComposerTaskTargets()
 
 function showNoEngineNotice(bot){
   var message = bridge
-    ? tr("尚未接入模型：请点「设置」配置 API Key，或接入本机智能体。OpenBot 不会在未接入时生成模拟回复。", "No model connected. Add an API key in Settings or connect a local agent. OpenBot does not generate simulated replies without a connection.")
+    ? tr("尚未接入模型：请点「设置」配置 API Key，或接入本机智能体。Bot Studio 不会在未接入时生成模拟回复。", "No model connected. Add an API key in Settings or connect a local agent. Bot Studio does not generate simulated replies without a connection.")
     : tr("浏览器演示不会调用模型或本机执行器。请使用桌面版后，在「设置」中接入模型，或绑定本机智能体。", "The browser demo does not call models or local executors. Use the desktop app to connect a model in Settings or bind a local agent.");
   boardNotices[bot.id] = message; refreshBoard();
   var d = state.activeId === bot.id ? appendMsg('error', message) : null;
@@ -7295,7 +7296,7 @@ function renderConfig(){
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("基本信息", "Basic information") + "</div>")
     + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-name\">" + tr("名称", "Name") + "</label><input class=\"t\" id=\"cfg-name\" value=\"")+esc(b.name)+'" maxlength="20"></div>'
     + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-color-label\">" + tr("头像颜色", "Avatar color") + "</label><div class=\"swatches\" role=\"group\" aria-labelledby=\"cfg-color-label\">")+swatches+'</div></div>'
-    + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-avatar-label\">" + tr("头像角色", "Avatar character") + "</label><div class=\"avatar-picker\" role=\"group\" aria-labelledby=\"cfg-avatar-label\">")+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : tr("OpenBot 角色", "OpenBot character"))+'</div></div></div>'
+    + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-avatar-label\">" + tr("头像角色", "Avatar character") + "</label><div class=\"avatar-picker\" role=\"group\" aria-labelledby=\"cfg-avatar-label\">")+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : tr("Bot Studio 角色", "Bot Studio character"))+'</div></div></div>'
     + botTagsEditorHtml(b)
     + (aguiBot
         ? ("<div class=\"cfg-section agui-bot-binding\"><div class=\"cfg-title\">" + tr("外部 AG-UI 执行器", "External AG-UI executor") + "</div>")
@@ -10762,7 +10763,8 @@ function syncBotRightPane(){
   ['sessions','files'].forEach(function(mode){var opener=$('#btn-bot-'+mode);if(opener){var selected=visible&&pane.dataset.activeTab===mode;opener.setAttribute('aria-expanded',String(selected));opener.setAttribute('aria-pressed',String(selected));}});
   related.hidden=!visible||state.configOpen||(!experiment&&(showDsh||showWorkbench||showKnowledge));config.classList.toggle('collapsed',!visible||!state.configOpen);
   if(dshPanel)syncBotDshPane(dshPanel,b,context,showDsh,experiment);
-  document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;});
+  document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){var active=tab.dataset.botPaneTab===pane.dataset.activeTab;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;if(active&&visible&&typeof tab.scrollIntoView==='function')tab.scrollIntoView({block:'nearest',inline:'nearest'});});
+  try{window.dispatchEvent(new CustomEvent('openbot:right-pane-visibility',{detail:{visible:visible,experiment:experiment}}));}catch(_){}
   var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
   syncExecutorReview();
@@ -10776,7 +10778,7 @@ function syncBotRightPane(){
       if(index<0||!count)return;
       e.preventDefault();
       var next=order[e.key==='Home'?0:e.key==='End'?count-1:(index+(e.key==='ArrowRight'?1:count-1))%count];
-      openBotRightPane(next.dataset.botPaneTab);next.focus();
+      openBotRightPane(next.dataset.botPaneTab);next.focus();if(typeof next.scrollIntoView==='function')next.scrollIntoView({block:'nearest',inline:'nearest'});
     });
   });
   if(dshPanel&&bridge&&typeof bridge.onDshHubChanged==='function'){
@@ -11256,7 +11258,7 @@ function initAgentWorkspace(){
 }
 function openAgents(){
   rememberFocus(); initAgentWorkspace();
-  if (!window.OpenBotAgentWorkspace){ toast(tr("智能体工作空间未加载，请重启 OpenBot", "Local agents did not load. Restart OpenBot.")); return; }
+  if (!window.OpenBotAgentWorkspace){ toast(tr("智能体工作空间未加载，请重启 Bot Studio", "Local agents did not load. Restart OpenBot.")); return; }
   return flush().then(function(){ return window.OpenBotAgentWorkspace.open(); }).catch(function(error){ toast(error.message || tr("智能体工作空间暂不可用", "Local agents are currently unavailable")); });
 }
 function closeAgents(){
@@ -12031,7 +12033,7 @@ function wireBridge(){
   if (bridge.onHardwareUtterance) bridge.onHardwareUtterance(function(value){
     if (!value || typeof value.ticketId !== 'string' || typeof value.text !== 'string') return;
     if (hardwareTicketFenceClosed || revokedHardwareTickets.has(value.ticketId)) {
-      if (hardwareTicketFenceClosed) toast(tr('硬件语音防重放记录已满，请重新加载 OpenBot 界面后再试。','Hardware voice replay protection is full. Reload the OpenBot interface and try again.'));
+      if (hardwareTicketFenceClosed) toast(tr('硬件语音防重放记录已满，请重新加载 Bot Studio 界面后再试。','Hardware voice replay protection is full. Reload the Bot Studio interface and try again.'));
       if (bridge.hardwareRejectUtterance) bridge.hardwareRejectUtterance(value.ticketId).catch(function(){});
       return;
     }
@@ -12569,7 +12571,9 @@ function init(){
       });
     }
   });
-  personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize,storage:typeof window!=='undefined'&&window.localStorage?window.localStorage:null});
+  var personalComposerStorage=null;
+  try{personalComposerStorage=typeof window!=='undefined'&&window.localStorage?window.localStorage:null;}catch(_){personalComposerStorage=null;}
+  personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize,storage:personalComposerStorage});
   if(window.OpenBotVoiceDisplayControl){
     window.openBotVoiceDisplay=window.OpenBotVoiceDisplayControl.create({
       bridge:bridge,input:$('#chat-input'),
@@ -12659,9 +12663,11 @@ function init(){
       ? tr('Super 模式：已开启（点击关闭）', 'Super mode: On (click to turn off)')
       : tr('Super 模式：已关闭（点击开启）', 'Super mode: Off (click to turn on)'));
   }
-  if (superbtn) bridge.superbotStatus().then(function(st){ refreshSuperbtn(st); }).catch(function(){});
+  if (superbtn && bridge && typeof bridge.superbotStatus === 'function') bridge.superbotStatus().then(function(st){ if (st) refreshSuperbtn(st); }).catch(function(){});
   if (superbtn) superbtn.addEventListener('click', function(){
+    if (!bridge || typeof bridge.superbotStatus !== 'function') return;
     bridge.superbotStatus().then(function(st){
+      if (!bridge || typeof bridge.superbotSetEnabled !== 'function') return null;
       return bridge.superbotSetEnabled(!(st && st.enabled));
     }).then(function(st){
       if (!st || st.ok === false){

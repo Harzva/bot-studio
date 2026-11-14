@@ -20,7 +20,7 @@ const produceAvatars = Object.fromEntries(
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'OpenBot',
+  title: 'Bot Studio',
   description: '把事情交给你的 Bot 团队。一个主脑，和一群各有所长的伙伴；模型与运行设备，由你选择。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
   cleanUrls: false,
@@ -31,10 +31,10 @@ export default defineConfig({
   sitemap: { hostname: 'https://harzva.github.io/openbot/' },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.OPENBOT_DOCS_BASE || '/'}favicon.svg` }]],
   themeConfig: {
-    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'OpenBot' },
-    siteTitle: 'OpenBot',
-    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'OpenBot GitHub 仓库' }],
-    footer: { message: 'MIT 许可 · 源码预览', copyright: 'OpenBot / Harzva' },
+    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'Bot Studio' },
+    siteTitle: 'Bot Studio',
+    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'Bot Studio GitHub 仓库' }],
+    footer: { message: 'MIT 许可 · 源码预览', copyright: 'Bot Studio / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },
       { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
@@ -44,7 +44,7 @@ export default defineConfig({
     ],
     sidebar: [
       { text: '开始使用', items: [
-        { text: 'OpenBot 简介', link: '/guide/overview' },
+        { text: 'Bot Studio 简介', link: '/guide/overview' },
         { text: '平台与下载', link: '/guide/platforms' },
         { text: '支持范围与验证', link: '/guide/status' },
         { text: '运行与数据', link: '/guide/runtime-and-data' },

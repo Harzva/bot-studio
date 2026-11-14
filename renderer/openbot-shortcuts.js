@@ -39,7 +39,7 @@
     function draw(){
       var focused=root.contains(document.activeElement)?document.activeElement.dataset.shortcutKey:null;
       list.replaceChildren();
-      addFeature.hidden=!openFeature||typeof bridge.addBotShortcutFeature!=='function'||!unpinnedFeatures().length;
+      addFeature.hidden=!openFeature||!bridge||typeof bridge.addBotShortcutFeature!=='function'||!unpinnedFeatures().length;
       more.hidden=items.length<=3;
       more.setAttribute('aria-expanded',String(expanded));
       more.textContent=expanded?tr('收起快捷方式','Show fewer shortcuts'):tr('全部快捷方式','All shortcuts')+' ('+items.length+')';
@@ -56,7 +56,7 @@
         var edit=button(tr('改名','Rename'),'rename:'+item.id,function(){showForm('rename',item,'rename:'+item.id);});edit.className='bot-shortcut-action';edit.setAttribute('aria-label',tr('改名：','Rename: ')+item.label);
         var remove=button('×','remove:'+item.id,function(){invoke('removeBotShortcut',{id:item.id},'add-file');});remove.className='bot-shortcut-action';remove.title=tr('移除快捷方式','Remove shortcut');remove.setAttribute('aria-label',tr('移除快捷方式：','Remove shortcut: ')+item.label);
         row.append(open);
-        if((expanded||items.length<=3)&&items.length>1&&typeof bridge.moveBotShortcut==='function'){
+        if((expanded||items.length<=3)&&items.length>1&&bridge&&typeof bridge.moveBotShortcut==='function'){
           var move=function(direction){
             var key='move:'+direction+':'+item.id;
             var control=button(direction<0?'↑':'↓',key,function(){invoke('moveBotShortcut',{id:item.id,direction:direction},key);});
@@ -107,6 +107,7 @@
       formRoot.append(form);(featureInput||url||name).focus();
     }
     async function load(id,gen){
+      if(!bridge){items=[];features=[];revision=-1;setBusy(false);draw();setStatus('');root.hidden=true;return;}
       var sequence=++loadSequence;begin();setStatus(tr('正在读取…','Loading…'));
       try{var result=await bridge.listBotShortcuts({botId:id});if(!isCurrent(id,gen)||sequence!==loadSequence)return;if(!result||!result.ok||result.botId!==id)throw new Error(result&&result.message||tr('快捷方式读取失败','Could not load shortcuts'));if(result.revision>=revision){revision=result.revision;items=result.items||[];features=Array.isArray(result.features)?result.features:[];draw();}setStatus('');}
       catch(error){if(isCurrent(id,gen)&&sequence===loadSequence){revision=-1;fail(error);var retry=button(tr('重试','Retry'),'retry',function(){load(id,gen);});status.append(' ',retry);}}

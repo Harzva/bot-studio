@@ -8,8 +8,9 @@ const DESKTOP_PATHS = Object.freeze(['main.js', 'preload.js', 'package.json', 'p
 // The Node runtime imports these shared presentation-independent modules even
 // though it doesn't ship or run the Electron renderer.
 const NODE_SHARED_RENDERER_PATHS = Object.freeze([
-  'renderer/openbot-personality.js', 'renderer/openbot-agent-avatars.js', 'renderer/openbot-characters.js',
-  'renderer/openbot-produce-characters.js', 'renderer/openbot-cat-characters.js', 'renderer/openbot-ai-characters.js'
+  'renderer/openbot-personality.js', 'renderer/openbot-agent-avatars.js', 'renderer/openbot-studio-avatars.js',
+  'renderer/openbot-characters.js', 'renderer/openbot-produce-characters.js',
+  'renderer/openbot-cat-characters.js', 'renderer/openbot-ai-characters.js'
 ]);
 const NODE_PATHS = Object.freeze(['package.json', 'package-lock.json', 'src', 'node', 'desktop-runtime']);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');

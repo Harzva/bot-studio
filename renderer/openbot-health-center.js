@@ -1785,8 +1785,8 @@
     var s = state.scheduler;
     var head = el('div', 'ob-health-scheduler-head');
     var label = el('label', 'ob-health-scheduler-switch');
-    label.title = tr('默认关闭；开启后由 OpenBot 后台按间隔发起小规模真实模型检测，可能产生费用。',
-      'Off by default; when on, OpenBot makes small real model probes on a schedule and may cost money.');
+    label.title = tr('默认关闭；开启后由 Bot Studio 后台按间隔发起小规模真实模型检测，可能产生费用。',
+      'Off by default; when on, Bot Studio makes small real model probes on a schedule and may cost money.');
     var toggle = document.createElement('input');
     toggle.type = 'checkbox';
     toggle.id = 'ob-health-scheduler-toggle';

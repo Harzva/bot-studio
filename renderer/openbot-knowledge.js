@@ -98,21 +98,32 @@
     function draw(scope) {
       const ticket = ++view;
       root.replaceChildren();
-      const header = el('div', undefined, 'ob-knowledge-actions');
+      const topBar = el('div', undefined, 'ob-knowledge-top');
+      const header = el('div', undefined, 'ob-knowledge-segments');
+      header.setAttribute('role', 'group');
+      header.setAttribute('aria-label', tr('条目类型', 'Entry type'));
       header.append(
         toggle(tr('知识', 'Knowledge'), kind === 'knowledge', () => { kind = 'knowledge'; draw(scope); root.querySelector('[data-knowledge-view="knowledge"]')?.focus(); }, 'knowledgeView', 'knowledge'),
         toggle(tr('话术', 'Scripts'), kind === 'script', () => { kind = 'script'; draw(scope); root.querySelector('[data-knowledge-view="script"]')?.focus(); }, 'knowledgeView', 'script')
       );
-      root.append(header);
-      const libraries = el('div', undefined, 'ob-knowledge-actions');
+      const addButton = button(tr('+ 新增', '+ New'), e => edit(scope, null, e.currentTarget), 'knowledgeAction', 'new');
+      addButton.classList.add('ob-knowledge-new');
+      topBar.append(header, addButton);
+      root.append(topBar);
+      const libraries = el('div', undefined, 'ob-knowledge-actions ob-knowledge-scopes');
+      libraries.setAttribute('role', 'group');
+      libraries.setAttribute('aria-label', tr('可见范围', 'Scope'));
       libraries.append(
         toggle(tr('共享', 'Shared'), library === 'shared', () => { library = 'shared'; draw(scope); root.querySelector('[data-knowledge-library="shared"]')?.focus(); }, 'knowledgeLibrary', 'shared'),
-        toggle(tr('此 Bot 专属', 'This Bot'), library === 'bot', () => { library = 'bot'; draw(scope); root.querySelector('[data-knowledge-library="bot"]')?.focus(); }, 'knowledgeLibrary', 'bot'),
-        button(tr('新增', 'New'), e => edit(scope, null, e.currentTarget), 'knowledgeAction', 'new')
+        toggle(tr('此 Bot 专属', 'This Bot'), library === 'bot', () => { library = 'bot'; draw(scope); root.querySelector('[data-knowledge-library="bot"]')?.focus(); }, 'knowledgeLibrary', 'bot')
       ); root.append(libraries);
       const search = el('search');
-      const form = el('form'); search.append(form); root.append(search);
-      const term = field(form, tr('搜索标题或内容', 'Search titles or content'), 'query', 'search', query, {max: 200});
+      const form = el('form'); form.className = 'ob-knowledge-search-form'; search.append(form); root.append(search);
+      const term = document.createElement('input');
+      term.type = 'search'; term.name = 'query'; term.value = query; term.maxLength = 200;
+      term.placeholder = tr('搜索标题或内容…', 'Search titles or content…');
+      term.setAttribute('aria-label', tr('搜索标题或内容', 'Search titles or content'));
+      form.append(term);
       const messages = status(root);
       submit(form, tr('搜索', 'Search'), async () => {
         query = term.value.trim();
@@ -135,13 +146,26 @@
           result = await call(scope, 'botKnowledge', 'list', selection);
         }
         if (ticket !== view || loadTicket !== searchTicket || !current(scope)) return;
-        messages.textContent = result.entries.length ? '' : tr('暂无匹配条目。', 'No matching entries.');
+        const scopeLabel = library === 'shared' ? tr('共享', 'Shared') : tr('此 Bot 专属', 'This Bot');
+        const kindLabel = kind === 'knowledge' ? tr('知识', 'Knowledge') : tr('话术', 'Scripts');
+        messages.textContent = result.entries.length ? '' : tr('暂无匹配的' + scopeLabel + kindLabel + '条目。', 'No matching ' + scopeLabel.toLowerCase() + ' ' + kindLabel.toLowerCase() + ' entries.');
         items.replaceChildren();
         for (const entry of result.entries) {
           const row = el('li');
-          const open = button(entry.title, event => edit(scope, entry, event.currentTarget), 'knowledgeEntry', entry.id);
-          const caption = entry.status === 'published' ? tr('已发布', 'Published') : tr('草稿', 'Draft');
-          row.append(open, el('small', caption + (entry.external && entry.status === 'published' ? tr(' · 可对外', ' · External') : '')));
+          const open = button('', event => edit(scope, entry, event.currentTarget), 'knowledgeEntry', entry.id);
+          open.className = 'ob-knowledge-entry-row';
+          open.append(el('span', entry.title, 'ob-knowledge-entry-title'));
+          const badges = el('span', undefined, 'ob-knowledge-entry-badges');
+          const statePill = el('span', entry.status === 'published' ? tr('已发布', 'Published') : tr('草稿', 'Draft'), 'ob-knowledge-pill');
+          statePill.dataset.state = entry.status === 'published' ? 'published' : 'draft';
+          badges.append(statePill);
+          if (entry.external && entry.status === 'published') {
+            const extPill = el('span', tr('可对外', 'External'), 'ob-knowledge-pill');
+            extPill.dataset.external = 'true';
+            badges.append(extPill);
+          }
+          open.append(badges);
+          row.append(open);
           items.append(row);
         }
       } catch (error) { if (ticket === view && loadTicket === searchTicket && current(scope)) setError(messages, error); }

@@ -16,7 +16,7 @@
     amp: 'amp.svg', aider: 'aider.png', codebuddy: 'codebuddy.svg', cline: 'cline.svg'
   };
   var executionNames = {
-    dsh: 'DeepSeek Harness', pi: 'Pi Core', legacy: 'OpenBot', codex: 'Codex', claude: 'Claude',
+    dsh: 'DeepSeek Harness', pi: 'Pi Core', legacy: 'Bot Studio', codex: 'Codex', claude: 'Claude',
     gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen', grok: 'Grok', agy: 'Antigravity',
     opencode: 'OpenCode', 'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot',
     amp: 'Amp', aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline'

@@ -144,9 +144,9 @@
       target.dataset.accountState = view.state;
       const connected = view.state === 'connected';
       const provider = connected && view.provider === 'wechat' ? tr('微信', 'WeChat') :
-        connected && view.provider === 'casdoor' ? tr('OpenBot 账号', 'OpenBot account') : 'GitHub';
+        connected && view.provider === 'casdoor' ? tr('Bot Studio 账号', 'Bot Studio account') : 'GitHub';
       const login = connected && view.provider === 'github' && view.login ? '@' + view.login : '';
-      const title = connected ? view.displayName || login || provider : view.state === 'signed-out' ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('OpenBot 账号', 'OpenBot account');
+      const title = connected ? view.displayName || login || provider : view.state === 'signed-out' ? tr('登录 Bot Studio', 'Sign in to Bot Studio') : tr('Bot Studio 账号', 'Bot Studio account');
       const subtitle = connected ? [login, provider].filter(Boolean).join(' · ')
         : view.state === 'signed-out' ? tr('选择登入方式', 'Choose sign-in method')
         : view.state === 'loading' ? tr('正在检查登录', 'Checking sign-in')
@@ -226,9 +226,9 @@
       if (!menu.hidden) return;
       accountGroup.replaceChildren();
       const methods = view.state === 'signed-out';
-      const title = methods ? tr('登入方式', 'Sign-in method') : tr('OpenBot 账号', 'OpenBot account');
+      const title = methods ? tr('登入方式', 'Sign-in method') : tr('Bot Studio 账号', 'Bot Studio account');
       menu.setAttribute('aria-label', title);
-      accountGroup.setAttribute('aria-label', methods ? tr('登入方式', 'Sign-in method') : tr('OpenBot 账号', 'OpenBot account'));
+      accountGroup.setAttribute('aria-label', methods ? tr('登入方式', 'Sign-in method') : tr('Bot Studio 账号', 'Bot Studio account'));
       actionGroup.setAttribute('aria-label', tr('应用操作', 'App actions'));
       const heading = el('div', 'ob-account-menu-heading');
       heading.setAttribute('aria-hidden', 'true');

@@ -72,7 +72,7 @@
 
   function callApi(name, args) {
     var method = apiMethod(name);
-    if (!method) throw new Error(tr('此功能需要更新后的 OpenBot 桌面版。', 'This feature requires an updated OpenBot desktop app.'));
+    if (!method) throw new Error(tr('此功能需要更新后的 Bot Studio 桌面版。', 'This feature requires an updated Bot Studio desktop app.'));
     return method.apply(root.grokbot, args || []);
   }
 
@@ -170,7 +170,7 @@
     installAlternatives.appendChild(alternativeActions);
     installActions.append(els.installBundled, installAlternatives);
     var installNote = node('p', 'magpie-field-note', tr(
-      '安装随 OpenBot 提供的 Magpie 插件。安装后会显示插件名称和依赖服务。',
+      '安装随 Bot Studio 提供的 Magpie 插件。安装后会显示插件名称和依赖服务。',
       'Install the Magpie plugin bundled with OpenBot. The installed plugin and its required services will be shown.'
     ));
     install.append(installTitle, installActions, installNote);
@@ -282,7 +282,7 @@
     renderStatus(null);
     message(apiMethod('magpieStatus')
       ? tr('打开此页时读取本机插件状态；不会自动启用插件。', 'Local plugin status is read when this page opens. The plugin is never enabled automatically.')
-      : tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'), apiMethod('magpieStatus') ? 'idle' : 'error');
+      : tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'), apiMethod('magpieStatus') ? 'idle' : 'error');
     updateControls();
     subscribeStatusChanges();
     watchVisibility();
@@ -376,7 +376,7 @@
     if (!read) {
       state.status = null;
       renderStatus(null);
-      message(tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'), 'error');
+      message(tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'), 'error');
       updateControls();
       return Promise.resolve();
     }
@@ -427,7 +427,7 @@
   function runAction(method, invoke, pendingText, successText) {
     if (state.busy) return Promise.resolve();
     if (!apiMethod(method === 'install' ? 'magpieInstall' : 'magpie' + method.charAt(0).toUpperCase() + method.slice(1))) {
-      message(tr('此功能需要更新后的 OpenBot 桌面版。', 'This feature requires an updated OpenBot desktop app.'), 'error');
+      message(tr('此功能需要更新后的 Bot Studio 桌面版。', 'This feature requires an updated Bot Studio desktop app.'), 'error');
       return Promise.resolve();
     }
     state.busy = true;
@@ -448,7 +448,7 @@
     event.preventDefault();
     if (state.busy) return;
     if (!apiMethod('magpieConfigure')) {
-      message(tr('此功能需要更新后的 OpenBot 桌面版。', 'This feature requires an updated OpenBot desktop app.'), 'error');
+      message(tr('此功能需要更新后的 Bot Studio 桌面版。', 'This feature requires an updated Bot Studio desktop app.'), 'error');
       return;
     }
     var value = els.gateway.value.trim();
@@ -492,7 +492,7 @@
       URL: ['请输入有效的 Magpie 网关地址。', 'Enter a valid Magpie gateway URL.'],
       KEY: ['请检查 Magpie API 密钥。', 'Check the Magpie API key.'],
       CHANGED: ['插件文件已变化。请重新安装受支持的版本。', 'The plugin files changed. Reinstall the supported version.'],
-      STORAGE: ['本机设置无法保存。请检查 OpenBot 私有配置目录。', 'Local settings could not be saved. Check OpenBot’s private configuration storage.'],
+      STORAGE: ['本机设置无法保存。请检查 Bot Studio 私有配置目录。', 'Local settings could not be saved. Check Bot Studio’s private configuration storage.'],
       REQUEST: ['Magpie 网关请求失败。请检查地址和 API 密钥后重试。', 'The Magpie gateway request failed. Check the URL and API key, then retry.'],
       STOPPED: ['模型同步已停止。请先启用同步再刷新模型。', 'Model sync is stopped. Enable sync before refreshing models.'],
       MODEL: ['无法创建模型连接。请刷新模型列表后重试。', 'Could not create the model connection. Refresh the model list and retry.'],

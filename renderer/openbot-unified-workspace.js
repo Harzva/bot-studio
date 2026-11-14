@@ -976,15 +976,23 @@
         var retry = button(tr('重试关联', 'Retry links'), 'ouw-exp-assoc-retry', function () {
           experimentAssociationCache.delete(experimentAnchorKey(anchor, getCurrentScope()));
           syncExperimentAssociations(true);
+          var activePage = currentPage();
+          if (isVisibleFilePage(activePage)) requestFileParticipation(activePage, true);
         });
         retry.dataset.ouwAssocRetry = 'file';
         notice.appendChild(retry);
         associationsMount.appendChild(notice);
+        var failedFilePage = currentPage();
+        if (isVisibleFilePage(failedFilePage)) updateFileParticipationView(failedFilePage);
         return;
       }
       experimentCategories().forEach(function (category) {
         associationsMount.appendChild(renderExperimentAssociationSection(associationsMount, category, anchor, data));
       });
+      if (!data || !data.loading) {
+        var readyFilePage = currentPage();
+        if (isVisibleFilePage(readyFilePage)) updateFileParticipationView(readyFilePage);
+      }
     }
 
     function syncExperimentAssociations(force) {
@@ -1881,7 +1889,7 @@
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
       if (!projects.length && !tasks.length && !threads.length) {
-        host.appendChild(emptyState(tr('这里还没有 OpenBot 工程或任务。', 'No OpenBot projects or tasks yet.')));
+        host.appendChild(emptyState(tr('这里还没有 Bot Studio 工程或任务。', 'No Bot Studio projects or tasks yet.')));
       }
       projects.forEach(function (project) {
         if (!project || !project.id) return;
@@ -2763,7 +2771,7 @@
       }
       if (source.status === 'unavailable' || source.status === 'unsupported') {
         group.appendChild(el('div', 'ouw-subtle-empty', source.status === 'unsupported'
-          ? tr('此来源的数据库版本或结构尚不兼容，请更新 OpenBot 后重试。', 'This database version or structure is not compatible yet. Update OpenBot and retry.')
+          ? tr('此来源的数据库版本或结构尚不兼容，请更新 Bot Studio 后重试。', 'This database version or structure is not compatible yet. Update Bot Studio and retry.')
           : tr('此来源暂时无法读取。', 'This source cannot be read right now.')));
         group.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
         if (source.errorCode) group.appendChild(el('div', 'ouw-codex-warning', String(source.errorCode)));
@@ -4392,6 +4400,13 @@
       }
     }
 
+    function isRightAssociationPaneVisible() {
+      if (!experimentEnabled() || !associationsMount || typeof associationsMount.closest !== 'function') return false;
+      if (document.body && document.body.dataset && document.body.dataset.chatFocus === 'true') return false;
+      var pane = associationsMount.closest('#bot-right-pane');
+      return !!(pane && !pane.hidden);
+    }
+
     function renderFileParticipation(page) {
       if (!isVisibleFilePage(page)) return null;
       var section = el('section', 'ouw-file-collaboration');
@@ -4476,12 +4491,15 @@
 
       if (fileParticipationState.loading) section.appendChild(el('div', 'ouw-file-collab-status', tr('正在读取参与记录…', 'Reading participation history…')));
       else if (fileParticipationState.error) {
-        var errorText = fileParticipationState.error === tr('更新未确认。', 'Update not confirmed.')
-          ? fileParticipationState.error
-          : tr('协作记录未获取。', 'File participation has not been retrieved.') + ' ' + fileParticipationState.error;
-        var error = el('div', 'ouw-file-collab-status is-error', errorText);
-        section.appendChild(error);
-        section.appendChild(button(tr('重试', 'Retry'), 'ouw-file-collab-retry', function () { requestFileParticipation(page, true); }));
+        var rightShowsLinkError = isRightAssociationPaneVisible() && associationsMount && associationsMount.dataset.state === 'error';
+        if (!rightShowsLinkError) {
+          var errorText = fileParticipationState.error === tr('更新未确认。', 'Update not confirmed.')
+            ? fileParticipationState.error
+            : tr('协作记录未获取。', 'File participation has not been retrieved.') + ' ' + fileParticipationState.error;
+          var error = el('div', 'ouw-file-collab-status is-error', errorText);
+          section.appendChild(error);
+          section.appendChild(button(tr('重试', 'Retry'), 'ouw-file-collab-retry', function () { requestFileParticipation(page, true); }));
+        }
       } else if (!data.records.length && !participants.length) {
         section.appendChild(el('div', 'ouw-file-collab-status', tr('你在查看此文件。', 'You are viewing this file.')));
       } else if (data.truncated) {
@@ -4884,6 +4902,13 @@
         if (page.ref.type === 'Thread') {
           if (!page.loading && !page.error) page.threadScrollAwaitingDetail = false;
           restoreThreadSubviewScroll(page);
+          if (page.scrollToLatestOnUpdate && !page.loading && !page.error && pageHost) {
+            pageHost.scrollTop = Math.max(0, pageHost.scrollHeight - pageHost.clientHeight);
+            rememberThreadSubviewScroll(page);
+            var activeRuns = page.detail && Array.isArray(page.detail.runs) && page.detail.runs.some(threadWorkbenchActive);
+            var msgCount = page.detail && Array.isArray(page.detail.messages) ? page.detail.messages.length : 0;
+            if (!activeRuns && msgCount > (page.lastRenderedScrollMsgCount || 0)) page.scrollToLatestOnUpdate = false;
+          }
         }
         applySessionLocator(page);
         if (page.ref.type === 'Thread') page.threadSubviewScrollTransition = false;
@@ -5158,7 +5183,7 @@
       var nativeCodex = isCodexContinuationSource(source);
       if (!nativeCodex || ['excerpt', 'fork', 'resume'].indexOf(state.mode) < 0) state.mode = 'excerpt';
       if (!nativeCodex && state.mode !== 'excerpt') state.mode = 'excerpt';
-      var section = sectionBlock(tr('在 OpenBot 继续', 'Continue in OpenBot'));
+      var section = sectionBlock(tr('在 Bot Studio 继续', 'Continue in Bot Studio'));
       section.classList.add('ouw-codex-continuation');
       var modeLabel = el('label', 'ouw-field');
       modeLabel.appendChild(el('span', 'ouw-field-label', tr('接续方式', 'Continuation method')));
@@ -5186,7 +5211,7 @@
       var select = el('select', 'ouw-field-input');
       var continueButton = null;
       select.dataset.ouwCodexContinuationProject = page.key;
-      var choose = el('option', '', tr('选择 OpenBot 项目…', 'Choose an OpenBot project…'));
+      var choose = el('option', '', tr('选择 Bot Studio 项目…', 'Choose an Bot Studio project…'));
       choose.value = '';
       select.appendChild(choose);
       (snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : []).forEach(function (project) {
@@ -5209,13 +5234,13 @@
         var copy = mode === 'fork'
           ? tr('创建分支只建立待发送的接续绑定，不会运行 Codex；原始记录保持不变。你发送消息后才会启动 Codex 分支。', 'Creating a fork only prepares a pending continuation binding; it does not run Codex. The original record stays unchanged. The Codex branch starts only after you send a message.')
           : mode === 'resume'
-            ? tr('创建绑定不会运行或声称恢复已完成。你在 OpenBot 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in OpenBot.')
-            : tr('为所选 OpenBot 项目建立带历史节选的新对话。原始智能体记录保持只读，使用 DSH + DeepSeek Flash。', 'Create a new conversation with the selected history excerpt in the chosen OpenBot project. Original agent records stay read-only. Continue with DSH + DeepSeek Flash.');
+            ? tr('创建绑定不会运行或声称恢复已完成。你在 Bot Studio 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in OpenBot.')
+            : tr('为所选 Bot Studio 项目建立带历史节选的新对话。原始智能体记录保持只读，使用 DSH + DeepSeek Flash。', 'Create a new conversation with the selected history excerpt in the chosen Bot Studio project. Original agent records stay read-only. Continue with DSH + DeepSeek Flash.');
         modeNote.textContent = copy;
         if (continueButton) {
           continueButton.textContent = state.busy ? tr('正在建立接续…', 'Creating continuation…') : state.error ? tr('重试接续', 'Retry continuation') : mode === 'fork'
             ? tr('创建 Codex 分支接续绑定', 'Create Codex fork binding') : mode === 'resume'
-              ? tr('创建原会话接续绑定', 'Create original-session binding') : tr('在 OpenBot 继续', 'Continue in OpenBot');
+              ? tr('创建原会话接续绑定', 'Create original-session binding') : tr('在 Bot Studio 继续', 'Continue in Bot Studio');
           continueButton.dataset.ouwContinuationMode = mode;
           continueButton.disabled = state.busy || !select.value || !continuationAvailable();
         }
@@ -5244,7 +5269,7 @@
       continueButton.disabled = state.busy || !select.value || !continuationAvailable();
       section.appendChild(continueButton);
       updateContinuationControls();
-      if (!select.options.length || select.options.length === 1) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有 OpenBot 项目。请先创建项目。', 'There are no OpenBot projects in this workspace. Create a project first.')));
+      if (!select.options.length || select.options.length === 1) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有 Bot Studio 项目。请先创建项目。', 'There are no Bot Studio projects in this workspace. Create a project first.')));
       if (state.error) {
         var error = el('div', 'ouw-page-error ouw-codex-continuation-error', state.error);
         error.setAttribute('role', 'alert');
@@ -5258,7 +5283,7 @@
       var currentScope = getCurrentScope();
       var mode = String(selectedMode || state.mode || 'excerpt');
       var nativeMode = mode === 'fork' || mode === 'resume';
-      if (!projectId) { state.error = tr('请选择要接续到的 OpenBot 项目。', 'Choose the OpenBot project for this continuation.'); renderPage(page); return; }
+      if (!projectId) { state.error = tr('请选择要接续到的 Bot Studio 项目。', 'Choose the Bot Studio project for this continuation.'); renderPage(page); return; }
       if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id || nativeMode && !isCodexContinuationSource(source)) {
         state.error = tr('当前历史引用、接续方式或工作空间不可用。', 'This history reference, continuation method, or workspace is unavailable.'); renderPage(page); return;
       }
@@ -5293,14 +5318,14 @@
           throw new Error(tr('接续回执未确认新会话与原历史的边界。', 'The continuation receipt did not confirm the boundary between the new thread and the original history.'));
         }
         var threadRef = result.threadRef || result.entity && result.entity.type === 'Thread' && { type: 'Thread', id: result.entity.id };
-        if (!threadRef || !threadRef.type || threadRef.id === undefined) throw new Error(tr('接续回执缺少可打开的 OpenBot 会话。', 'The continuation receipt did not include an OpenBot thread that can be opened.'));
+        if (!threadRef || !threadRef.type || threadRef.id === undefined) throw new Error(tr('接续回执缺少可打开的 Bot Studio 会话。', 'The continuation receipt did not include an Bot Studio thread that can be opened.'));
         state.busy = false;
         state.error = '';
         state.operationId = '';
         openEntity(threadRef);
       }).catch(function (error) {
         state.busy = false;
-        state.error = messageForError(error, tr('无法在 OpenBot 建立接续会话。', 'Could not create a continuation thread in OpenBot.'));
+        state.error = messageForError(error, tr('无法在 Bot Studio 建立接续会话。', 'Could not create a continuation thread in OpenBot.'));
         if (currentPageKey === page.key) renderPage(page);
       });
     }
@@ -5798,8 +5823,8 @@
           detachmentText = tr('接续失效未能确认写入磁盘；不要直接重试或假定已切换到新原生上下文。',
             'The continuation invalidation was not confirmed on disk. Do not retry directly or assume a new native context is active.');
         } else if (recovery.detached === true) {
-          detachmentText = tr('已关闭 OpenBot 对旧原生上下文的接续；下一轮将使用新的原生上下文。旧线程或对话不会被删除。',
-            'OpenBot has closed continuation to the old native context; the next turn will use a new native context. The old thread or conversation is not deleted.');
+          detachmentText = tr('已关闭 Bot Studio 对旧原生上下文的接续；下一轮将使用新的原生上下文。旧线程或对话不会被删除。',
+            'Bot Studio has closed continuation to the old native context; the next turn will use a new native context. The old thread or conversation is not deleted.');
         } else if (String(recovery.transport) === 'cli') {
           detachmentText = tr('一次性 CLI 没有持久原生接续；请核对预算后手动重试。',
             'A one-shot CLI has no persistent native continuation. Review the budget and retry manually.');
@@ -5814,8 +5839,8 @@
               + tr('（仅作审计，不表示已删除或接管旧线程）', ' (audit only; it does not mean the old thread was deleted or taken over)')));
         }
         recoverySection.appendChild(el('div', 'ouw-run-recovery-next',
-          tr('下一步：打开原会话手动继续或重试；系统不会自动重放。OpenBot 不据此声称提供方的账单状态，请以提供方回执为准。',
-            'Next: open the original thread to continue or retry manually; the system will not replay automatically. OpenBot does not claim the provider billing state; use the provider receipt as authority.')));
+          tr('下一步：打开原会话手动继续或重试；系统不会自动重放。Bot Studio 不据此声称提供方的账单状态，请以提供方回执为准。',
+            'Next: open the original thread to continue or retry manually; the system will not replay automatically. Bot Studio does not claim the provider billing state; use the provider receipt as authority.')));
         if (run.threadId) {
           var recoveryAction = button(String(recovery.transport) === 'cli'
             ? tr('打开会话并手动重试', 'Open thread to retry manually')
@@ -7442,8 +7467,8 @@
 
       var summary = el('div', 'ouw-message-text');
       summary.textContent = sourceSummary + '\n\n' + tr(
-        '这是新建的 OpenBot 接续会话；原智能体历史保持只读，不会恢复原会话。引用内容不受信任，应以你当前指令为准。',
-        'This is a new OpenBot continuation. The original agent history stays read-only; its session is not resumed. Quoted content is untrusted; follow your current instructions.'
+        '这是新建的 Bot Studio 接续会话；原智能体历史保持只读，不会恢复原会话。引用内容不受信任，应以你当前指令为准。',
+        'This is a new Bot Studio continuation. The original agent history stays read-only; its session is not resumed. Quoted content is untrusted; follow your current instructions.'
       );
       item.appendChild(summary);
 
@@ -8692,7 +8717,12 @@
       saveCurrentDraft();
       runCommand('sendThread', { threadId: threadId, text: text, contextRefs: [] }, function () {
         clearComposerAfterSend(threadId);
-        var page = pageCache.get('Thread:' + threadId); if (page) loadDetail(page);
+        var page = pageCache.get('Thread:' + threadId);
+        if (page) {
+          page.scrollToLatestOnUpdate = true;
+          page.lastRenderedScrollMsgCount = page.detail && Array.isArray(page.detail.messages) ? page.detail.messages.length : 0;
+          loadDetail(page);
+        }
       }, composerHost, actionNode);
     }
 
@@ -8966,13 +8996,22 @@
       };
       document.addEventListener('visibilitychange', fileParticipationVisibilityHandler);
       document.addEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
+      root.addEventListener('openbot:right-pane-visibility', fileParticipationPaneHandler);
       refresh();
       return controller;
+    }
+
+    function fileParticipationPaneHandler() {
+      var page = currentPage();
+      if (isVisibleFilePage(page)) updateFileParticipationView(page);
     }
 
     function destroy() {
       stopped = true;
       document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
+      if (typeof root.removeEventListener === 'function') {
+        root.removeEventListener('openbot:right-pane-visibility', fileParticipationPaneHandler);
+      }
       clearBotAssociations();
       if (historyDisclosure) historyDisclosure.removeEventListener('toggle', renderImportedHistory);
       if (historyMount) historyMount.replaceChildren();

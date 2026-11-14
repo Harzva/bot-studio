@@ -82,9 +82,9 @@ function closeNavigation() {
 
     <header class="landing-header">
       <div class="landing-header-inner">
-        <a class="landing-brand" :href="withBase('/')" aria-label="OpenBot 首页" @click="closeNavigation">
+        <a class="landing-brand" :href="withBase('/')" aria-label="Bot Studio 首页" @click="closeNavigation">
           <img :src="withBase('/openbot-mark.svg')" alt="" width="34" height="34">
-          <span>OpenBot</span>
+          <span>Bot Studio</span>
         </a>
 
         <button
@@ -137,11 +137,11 @@ function closeNavigation() {
     <main id="main-content" class="landing-main">
       <section class="landing-hero" aria-labelledby="landing-title">
         <div class="landing-hero-copy">
-          <h1 id="landing-title">把事情，交给你的 Bot 团队。</h1>
-          <p>一个主脑，和一群各有所长的伙伴。分工、执行、汇总，在一个对话里完成。</p>
+          <h1 id="landing-title">交给 Bot 处理，在原会话直接收结果。</h1>
+          <p>在 Mac 本机运行。说清目标后由对应伙伴分头执行，进度与工作屏随时接管，产出直接回到当前会话。</p>
           <div class="landing-actions">
-            <a class="landing-button landing-button-primary" :href="startHref">开始使用</a>
-            <a class="landing-button landing-button-secondary" href="#product-experience">在线体验</a>
+            <a class="landing-button landing-button-primary" :href="startHref">按指南开始使用</a>
+            <a class="landing-button landing-button-secondary" href="#product-experience">在线预览界面</a>
           </div>
         </div>
 
@@ -150,8 +150,8 @@ function closeNavigation() {
 
       <section id="features" class="landing-section landing-delegation landing-delegation--motion" aria-labelledby="delegation-title">
         <div class="landing-section-copy">
-          <h2 id="delegation-title">一句交办，伙伴们分头行动。</h2>
-          <p>主脑守住目标，把清楚的小任务交给伙伴；伙伴各自完成，再把结果交回来。以下角色仅用于说明可配置的分工。</p>
+          <h2 id="delegation-title">拆给伙伴分头做，结果汇总回来。</h2>
+          <p>主脑守住目标并派发小任务，各伙伴独立完成后把结果带回主线；以下角色示意可配置的分工。</p>
         </div>
         <BotMotionShowcase />
       </section>
@@ -159,14 +159,14 @@ function closeNavigation() {
       <section id="screens" class="landing-screen-section" aria-labelledby="screens-title">
         <div class="landing-screen-inner">
           <div class="landing-section-copy">
-            <h2 id="screens-title">打开屏幕，知道工作进行到哪。</h2>
-            <p>处理网页任务时，打开对应工作屏查看当前页面。需要登录或人工判断时，接过这一屏；处理完再交还。</p>
+            <h2 id="screens-title"><span style="white-space:nowrap">交给 Bot</span> → <span style="white-space:nowrap">查看进度</span> → <span style="white-space:nowrap">在原会话收结果</span></h2>
+            <p>发起任务后随时查看实时进度与工作屏幕；需要人工登录或确认时接管处理，交还后继续完成并把结果放回原对话。</p>
           </div>
 
-          <ol class="screen-handoff" aria-label="工作屏幕的使用方式">
-            <li><strong>查看</strong><span>确认当前页面</span></li>
-            <li><strong>接管</strong><span>处理需要你判断的部分</span></li>
-            <li><strong>交还</strong><span>Bot 基于新画面继续</span></li>
+          <ol class="screen-handoff" aria-label="核心使用流程">
+            <li><strong>1. 交给 Bot</strong><span>在对话里说清目标、参考文件或工作目录，分派对应伙伴执行。</span></li>
+            <li><strong>2. 查看进度</strong><span>在执行记录和工作屏看当前步骤；需要登录或人工判断时接管再交还。</span></li>
+            <li><strong>3. 原会话收结果</strong><span>交付文件、草稿与确认记录落回同一条对话，不丢失原有草稿和上下文。</span></li>
           </ol>
         </div>
       </section>
@@ -205,7 +205,7 @@ function closeNavigation() {
           </details>
           <details>
             <summary>模型费用由谁承担？</summary>
-            <p>OpenBot 不包含模型额度。你连接的服务账户决定可用额度与费用。</p>
+            <p>Bot Studio 不包含模型额度。你连接的服务账户决定可用额度与费用。</p>
           </details>
           <details>
             <summary>现在怎样开始？</summary>
@@ -221,13 +221,12 @@ function closeNavigation() {
       <div class="landing-footer-inner">
         <div class="landing-footer-main">
           <div class="landing-footer-intro">
-            <a class="landing-brand footer-brand" :href="withBase('/')" aria-label="OpenBot 首页">
+            <a class="landing-brand footer-brand" :href="withBase('/')" aria-label="Bot Studio 首页">
               <img :src="withBase('/openbot-mark.svg')" alt="" width="34" height="34" loading="lazy">
-              <span>OpenBot</span>
+              <span>Bot Studio</span>
             </a>
-            <p class="landing-footer-tagline">把工作交给伙伴，再回来查看结果。</p>
-            <p class="landing-footer-description">在自己的电脑或服务器上运行，按 Bot 选择模型与执行器。</p>
-            <a class="landing-footer-start" :href="startHref">开始使用</a>
+            <p class="landing-footer-tagline">在自己的设备上运行，让伙伴各司其职。</p>
+            <p class="landing-footer-description">按 Bot 选配模型与执行器，工作记录与资料留在本机。</p>
           </div>
 
           <div class="landing-footer-columns">

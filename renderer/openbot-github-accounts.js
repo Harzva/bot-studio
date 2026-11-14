@@ -455,8 +455,8 @@
     state.auth = { authorizationId: '', userCode: '', expiresAt: 0, pollAfterMs: 5000,
       status: 'starting', message: '', cancelSent: false };
     var dialog = dialogShell('authorization', ['连接 GitHub', 'Connect GitHub'],
-      ['OpenBot 会使用 GitHub 设备授权。授权范围仅包含 read:user；公开仓库列表是只读的公开数据。',
-        'OpenBot uses GitHub device authorization. The requested scope is limited to read:user; public repository listing is read-only public data.']);
+      ['Bot Studio 会使用 GitHub 设备授权。授权范围仅包含 read:user；公开仓库列表是只读的公开数据。',
+        'Bot Studio uses GitHub device authorization. The requested scope is limited to read:user; public repository listing is read-only public data.']);
     renderAuthorization();
     showDialog(dialog, dialog.querySelector('[data-testid="github-auth-cancel"]'));
     invoke('begin', { label: 'GitHub' }).then(function (result) {
@@ -479,7 +479,7 @@
       state.auth.expiresAt = expiry;
       state.auth.pollAfterMs = boundedPoll(result.pollAfterMs);
       state.auth.status = 'pending';
-      state.auth.message = tr('在 GitHub 页面输入此验证码；OpenBot 会在此窗口等待。', 'Enter this code on GitHub. OpenBot will wait in this window.');
+      state.auth.message = tr('在 GitHub 页面输入此验证码；Bot Studio 会在此窗口等待。', 'Enter this code on GitHub. Bot Studio will wait in this window.');
       renderAuthorization();
       state.countdownTimer = setInterval(updateCountdown, 1000);
       schedulePoll(epoch, state.auth.pollAfterMs);

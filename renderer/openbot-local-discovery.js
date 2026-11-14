@@ -111,8 +111,8 @@
     };
     if (options.title) resultInput.title = String(options.title);
     return invoke('continueHistory', resultInput, options.scope).then(function (result) {
-      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('接续没有返回可打开的新 OpenBot 会话。', 'Continuation did not return a new OpenBot thread that can be opened.')));
-      if (result.nativeResume === true) throw new Error(tr('来源请求了原生恢复；此入口仅支持创建新的 OpenBot 接续会话。', 'The source requested native resume; this entry only supports a new OpenBot continuation thread.'));
+      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('接续没有返回可打开的新 Bot Studio 会话。', 'Continuation did not return a new Bot Studio thread that can be opened.')));
+      if (result.nativeResume === true) throw new Error(tr('来源请求了原生恢复；此入口仅支持创建新的 Bot Studio 接续会话。', 'The source requested native resume; this entry only supports a new Bot Studio continuation thread.'));
       return result;
     });
   }
@@ -137,7 +137,7 @@
     };
     if (options.title) resultInput.title = String(options.title);
     return invoke('continueNative', resultInput, options.scope).then(function (result) {
-      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('原生接续没有返回可打开的 OpenBot 会话。', 'Native continuation did not return an OpenBot thread that can be opened.')));
+      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('原生接续没有返回可打开的 Bot Studio 会话。', 'Native continuation did not return an Bot Studio thread that can be opened.')));
       var expectedMode = mode === 'fork' ? 'native-fork-pending' : 'native-resume-pending';
       if (result.nativeResume !== false || result.mode !== expectedMode) {
         throw new Error(tr('接续回执未确认这是待发送的 Codex 绑定；原会话尚未执行。', 'The receipt did not confirm a pending Codex binding; the original session has not been run.'));

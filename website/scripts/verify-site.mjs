@@ -52,7 +52,7 @@ try {
     assert.equal(response.status(), 200, route)
     const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
     await page.locator(contentSelector + ' h1').waitFor()
-    assert((await page.title()).includes('OpenBot'), 'Missing brand title on ' + route)
+    assert((await page.title()).includes('Bot Studio'), 'Missing brand title on ' + route)
     documents.set(route, await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
       links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))

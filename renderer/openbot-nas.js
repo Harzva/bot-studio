@@ -303,7 +303,7 @@
       if (!bridge || typeof bridge.nasPlugin !== 'function') {
         state.loading = false;
         state.error = true;
-        state.message = tr('此 OpenBot 桌面版暂不支持 NAS 插件。', 'This OpenBot desktop version does not support the NAS plugin.');
+        state.message = tr('此 Bot Studio 桌面版暂不支持 NAS 插件。', 'This Bot Studio desktop version does not support the NAS plugin.');
         state.messageState = 'error';
         render();
         return Promise.resolve(false);

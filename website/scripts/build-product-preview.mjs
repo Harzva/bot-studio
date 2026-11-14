@@ -15,7 +15,7 @@ const htmlPath = 'renderer/index.html'
 let html = readFileSync(join(root, htmlPath), 'utf8')
 const seedAnchor = 'var s = seed();'
 const scriptAnchor = '<script src="openbot-i18n.js"></script>'
-for (const anchor of [seedAnchor, scriptAnchor, "connect-src 'none'", '<title>OpenBot</title>']) {
+for (const anchor of [seedAnchor, scriptAnchor, "connect-src 'none'", '<title>Bot Studio</title>']) {
   if (html.split(anchor).length !== 2) throw new Error('Preview export needs review: unique App anchor changed')
 }
 const shared = [...new Set(Array.from(html.matchAll(/(?:src|href)="(\.\.\/src\/[^"?#]+)"/g), match => match[1].slice(3)))]
@@ -44,7 +44,7 @@ const fixture = Buffer.from('window.OpenBotPublicPreviewVersion = ' + JSON.strin
 html = html.replace(scriptAnchor, '<script src="../fixture.js?v=' + hash(fixture).slice(0, 16) + '"></script>\n' + scriptAnchor)
   .replace(seedAnchor, 'var s = window.OpenBotPublicDemoFixture || seed();')
   .replace("connect-src 'none'", "connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'")
-  .replace('<title>OpenBot</title>', '<title>OpenBot · 交互演示</title>')
+  .replace('<title>Bot Studio</title>', '<title>Bot Studio · 交互演示</title>')
 // Keep script attributes/order and inline code unchanged while allowing cold
 // connections to fetch the same owned static scripts before parser execution.
 const scriptUrls = [...new Set(Array.from(html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g), match => match[1]))]

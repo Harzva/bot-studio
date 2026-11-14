@@ -104,7 +104,7 @@
     }
     function syncLanguageStatus(value) {
       if (languageStatus) languageStatus.textContent = value.requiresRestart
-        ? tr('重启 OpenBot 后应用新的界面语言；正在执行的任务不会因选择语言而重启。', 'Restart OpenBot to apply your language choice. Selecting a language does not restart active work.')
+        ? tr('重启 Bot Studio 后应用新的界面语言；正在执行的任务不会因选择语言而重启。', 'Restart Bot Studio to apply your language choice. Selecting a language does not restart active work.')
         : tr('只改变界面语言，保留 Bot 名称、对话、记忆和文件原文。', 'Changes the interface only. Bot names, conversations, memories, and files stay as written.');
     }
     function sync(value) {

@@ -58,7 +58,7 @@
     return el;
   }
   function providerInfo(value) {
-    return Object.hasOwn(providers, value) ? providers[value] : { marker: 'OB', name: ['OpenBot', 'OpenBot'] };
+    return Object.hasOwn(providers, value) ? providers[value] : { marker: 'BS', name: ['Bot Studio', 'Bot Studio'] };
   }
   function providerName(value) {
     return tr(...providerInfo(value).name);
@@ -323,7 +323,7 @@
       const auth = section(container, tr('在浏览器完成智拓巨浪登录', 'Finish signing in through Zhitro Wave'));
       const instructions = node('div', 'pa-auth-instructions');
       instructions.append(node('h4', '', tr('已打开登录页面', 'Sign-in page opened')),
-        note(tr('在浏览器中完成 Wave 账号登录。返回 OpenBot 后会自动检查结果。', 'Complete the Wave account sign-in in your browser. OpenBot will check the result after you return.')));
+        note(tr('在浏览器中完成 Wave 账号登录。返回 Bot Studio 后会自动检查结果。', 'Complete the Wave account sign-in in your browser. Bot Studio will check the result after you return.')));
       const label = node('code', 'pa-code', string(flow.label, 32));
       label.setAttribute('aria-label', tr('配对标记', 'Pairing code'));
       instructions.append(node('span', 'pa-field-label', tr('配对标记', 'Pairing code')), label);
@@ -371,7 +371,7 @@
     const layout = node('div', 'pa-auth-grid pa-github-auth');
     const steps = node('div', 'pa-auth-instructions');
     steps.append(node('h4', '', tr('复制验证码', 'Copy the code')),
-      note(tr('打开 GitHub 并输入下方验证码。授权完成后返回 OpenBot。', 'Open GitHub, enter the code below, then return to OpenBot.')));
+      note(tr('打开 GitHub 并输入下方验证码。授权完成后返回 Bot Studio。', 'Open GitHub, enter the code below, then return to OpenBot.')));
     const codeRow = node('div', 'pa-code-row');
     const code = node('code', 'pa-code', string(flow.userCode, 24));
     code.setAttribute('aria-label', tr('验证码', 'Verification code'));
@@ -501,7 +501,7 @@
   }
   function renderConnections(s, container) {
     const panel = section(container, tr('连接应用', 'Connected apps'));
-    panel.append(node('p', 'pa-lead', tr('第三方应用授权与 OpenBot 登录分开管理。', 'App permissions are separate from your OpenBot sign-in.')),
+    panel.append(node('p', 'pa-lead', tr('第三方应用授权与 Bot Studio 登录分开管理。', 'App permissions are separate from your Bot Studio sign-in.')),
       note(tr('连接凭据不会出现在账号页，也不会因为登录同一账户自动授予应用操作权限。', 'App credentials never appear on this page, and signing in to the same account does not grant app actions.')));
     const list = section(container);
     list.append(
@@ -668,11 +668,11 @@
       description = local ? tr('本机版本将替换该账户中的记录。', 'This device’s version will replace the record in the account.') : tr('账户中的版本将替换此设备的同步记录。', 'The account version will replace this device’s synced record.');
       action = 'resolveConflict'; input = value; affirmative = tr('确认保留', 'Keep version');
     } else if (kind === 'switch') {
-      title = tr('切换 OpenBot 账号？', 'Switch OpenBot account?');
+      title = tr('切换 Bot Studio 账号？', 'Switch Bot Studio account?');
       description = tr('此设备将退出当前账号。然后你可以用另一种已启用的方式登录。本机原有资料仍可使用。', 'This device will sign out of the current account so you can sign in another way. Existing local data stays available.');
       action = 'logout'; input = { accountId: value.accountId }; affirmative = tr('退出并切换', 'Sign out and switch');
     } else {
-      title = tr('退出 OpenBot 账户？', 'Sign out of OpenBot?');
+      title = tr('退出 Bot Studio 账户？', 'Sign out of Bot Studio?');
       description = tr('此设备将停止同步，本机原有资料仍可使用。', 'Sync stops on this device. Your existing local data remains available.');
       action = 'logout'; input = { accountId: value.accountId }; affirmative = tr('退出登录', 'Sign out');
     }
@@ -730,8 +730,8 @@
     const currentFocus = s.dialog.contains(doc.activeElement) && doc.activeElement.dataset.paKey;
     const scroll = s.body.scrollTop;
     const status = s.status;
-    s.title.setAttribute('aria-label', accountId(s) ? tr('OpenBot 账户', 'OpenBot account') : tr('登录 OpenBot', 'Sign in to OpenBot'));
-    s.titleContext.textContent = accountId(s) ? tr('智拓巨浪 · OpenBot 账户', 'OpenBot account') : tr('智拓巨浪 · 登录 OpenBot', 'Sign in to OpenBot');
+    s.title.setAttribute('aria-label', accountId(s) ? tr('Bot Studio 账户', 'Bot Studio account') : tr('登录 Bot Studio', 'Sign in to Bot Studio'));
+    s.titleContext.textContent = accountId(s) ? tr('智拓巨浪 · Bot Studio 账户', 'Bot Studio account') : tr('智拓巨浪 · 登录 Bot Studio', 'Sign in to Bot Studio');
     s.feedback.textContent = s.error || s.notice;
     s.feedback.dataset.state = s.error ? 'error' : 'notice';
     s.body.replaceChildren();
@@ -776,9 +776,9 @@
     const title = node('h2', 'pa-title');
     title.id = 'openbot-platform-account-title';
     title.append(node('span', 'pa-brand-name', 'zhitro wave'));
-    const titleContext = node('span', 'pa-brand-context', tr('智拓巨浪 · 登录 OpenBot', 'Sign in to OpenBot'));
+    const titleContext = node('span', 'pa-brand-context', tr('智拓巨浪 · 登录 Bot Studio', 'Sign in to Bot Studio'));
     title.append(titleContext);
-    title.setAttribute('aria-label', tr('登录 OpenBot', 'Sign in to OpenBot'));
+    title.setAttribute('aria-label', tr('登录 Bot Studio', 'Sign in to Bot Studio'));
     const header = node('header', 'pa-header');
     const body = node('div', 'pa-body');
     const feedback = node('div', 'pa-feedback');

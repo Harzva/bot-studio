@@ -854,7 +854,7 @@
         empty.appendChild(emptyError);
       }
       if (spaceFormOpen) append(empty, renderSpaceForm());
-      if (!state.bots.length) append(empty, node('p', 'obgs-empty-note', tr('当前没有可用 BOT。先在 OpenBot 中创建至少两个 BOT。', 'No BOTs are available. Create at least two BOTs in OpenBot first.')));
+      if (!state.bots.length) append(empty, node('p', 'obgs-empty-note', tr('当前没有可用 BOT。先在 Bot Studio 中创建至少两个 BOT。', 'No BOTs are available. Create at least two BOTs in Bot Studio first.')));
       host.appendChild(empty);
       return;
     }

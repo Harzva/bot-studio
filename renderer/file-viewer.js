@@ -122,7 +122,7 @@
     // 大文本提示；PDF/未知类型不预览。
     if (item.kind === 'pdf' || item.kind === 'unknown') {
       clear(el.body);
-      el.body.appendChild(div('fv-note', tr("OpenBot 不预览这类文件，用右上角「用系统应用打开」即可。", "This file type has no preview. Choose Open in App to view it.")));
+      el.body.appendChild(div('fv-note', tr("Bot Studio 不预览这类文件，用右上角「用系统应用打开」即可。", "This file type has no preview. Choose Open in App to view it.")));
       el.toggle.hidden = true;
       el.foot.hidden = true;
       return;

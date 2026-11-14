@@ -121,7 +121,7 @@
     details.hidden=!expanded;
     $('pet-details-toggle').setAttribute('aria-expanded',expanded?'true':'false');
     $('pet-details-toggle').textContent=expanded?tr('收起详情','Hide details'):tr('详情','Details');
-    $('pet-name').textContent=bot?bot.name:'OpenBot';
+    $('pet-name').textContent=bot?bot.name:'Bot Studio';
     $('pet-name').title=(bot?bot.name+' · ':'')+tr('拖动这里移动伙伴','Drag here to move your companion');
     var effectiveAvatar=bot?bot.avatar:'';
     if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
@@ -184,13 +184,13 @@
     }
     lastAttention=attentionKey;
     if(Date.now()>=reactionUntil){
-      $('pet-speech').textContent=bot&&window.OpenBotCompanion?window.OpenBotCompanion.line(status,view.mode):tr('先到 OpenBot 里认识一个伙伴吧。','Create a Bot in OpenBot to meet your companion.');
+      $('pet-speech').textContent=bot&&window.OpenBotCompanion?window.OpenBotCompanion.line(status,view.mode):tr('先到 Bot Studio 里认识一个伙伴吧。','Create a Bot in Bot Studio to meet your companion.');
       var pose=status==='running'?'working':status;
       $('pet-touch').dataset.pose=pose;
       if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression($('pet-avatar').querySelector('.ob-avatar'),status);
       renderReminders();
     }
-    panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('OpenBot 桌面伙伴','OpenBot Companion'));
+    panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('Bot Studio 桌面伙伴','Bot Studio Companion'));
   }
   function botStatusBubble(botObj,statusStr,actObj,idleText){
     if(!botObj)return null;

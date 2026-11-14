@@ -71,7 +71,7 @@
 
   function call(action, input) {
     var method = apiMethod('desktopPluginAction');
-    if (!method) return Promise.reject(new Error(tr('此功能需要更新后的 OpenBot 桌面版。', 'Update the OpenBot desktop app to manage plugins.')));
+    if (!method) return Promise.reject(new Error(tr('此功能需要更新后的 Bot Studio 桌面版。', 'Update the Bot Studio desktop app to manage plugins.')));
     return Promise.resolve().then(function () {
       return method.call(root.grokbot, { action: action, input: input || {} });
     }).then(function (result) {
@@ -185,7 +185,7 @@
 
   function contributionCall(action, input) {
     var method = apiMethod('desktopPluginContribution');
-    if (!method) return Promise.reject(new Error(tr('请更新 OpenBot 桌面版以使用插件功能。', 'Update the OpenBot desktop app to use plugin features.')));
+    if (!method) return Promise.reject(new Error(tr('请更新 Bot Studio 桌面版以使用插件功能。', 'Update the Bot Studio desktop app to use plugin features.')));
     return Promise.resolve().then(function () {
       return method.call(root.grokbot, { action: action, input: input || {} });
     }).then(function (result) {
@@ -618,14 +618,14 @@
     top.appendChild(node('p', 'desktop-plugin-version', versionParts.join(' · ')));
     row.appendChild(top);
     row.appendChild(node('p', 'desktop-plugin-note', tr(
-      '运行环境与 OpenBot 插件分开管理。',
-      'The runtime is managed separately from the OpenBot plugin.'
+      '运行环境与 Bot Studio 插件分开管理。',
+      'The runtime is managed separately from the Bot Studio plugin.'
     )));
 
     if (engine.supported === false) {
       row.appendChild(node('p', 'desktop-plugin-note', tr(
-        '此 OpenBot 桌面版没有 OpenScreen 运行环境管理接口。',
-        'This OpenBot desktop build does not provide OpenScreen runtime controls.'
+        '此 Bot Studio 桌面版没有 OpenScreen 运行环境管理接口。',
+        'This Bot Studio desktop build does not provide OpenScreen runtime controls.'
       )));
     }
     if (engine.error) {
@@ -758,8 +758,8 @@
     var body = node('div', 'desktop-plugin-contribution-body');
     if (video.supported === false) {
       body.appendChild(node('p', 'desktop-plugin-contribution-status', tr(
-        '此 OpenBot 桌面版没有录屏处理接口；请使用包含 OpenScreen 的桌面版。',
-        'This OpenBot desktop build does not provide recording processing. Update to a build with OpenScreen support.'
+        '此 Bot Studio 桌面版没有录屏处理接口；请使用包含 OpenScreen 的桌面版。',
+        'This Bot Studio desktop build does not provide recording processing. Update to a build with OpenScreen support.'
       )));
     }
     if (video.error) {
@@ -894,7 +894,7 @@
   function callOpenScreenVideo(request) {
     var method = openscreenVideoMethod();
     if (!method) {
-      var error = new Error(tr('此 OpenBot 桌面版没有录屏处理接口。', 'This OpenBot desktop build does not provide recording processing.'));
+      var error = new Error(tr('此 Bot Studio 桌面版没有录屏处理接口。', 'This Bot Studio desktop build does not provide recording processing.'));
       error.code = 'OPENSCREEN_BRIDGE_UNAVAILABLE';
       return Promise.reject(error);
     }

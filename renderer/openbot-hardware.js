@@ -427,7 +427,7 @@
     });
     facts.appendChild(fact(
       tr('重设为其他功能', 'Reassigning to other actions'),
-      tr('需要先更新设备固件接入按键；之后即可在 OpenBot 设置中为每个动作指定按键。', 'A firmware update must wire the button first; afterwards OpenBot settings can assign each action to a button.')
+      tr('需要先更新设备固件接入按键；之后即可在 Bot Studio 设置中为每个动作指定按键。', 'A firmware update must wire the button first; afterwards Bot Studio settings can assign each action to a button.')
     ));
     block.appendChild(facts);
     block.appendChild(node('p', 'hardware-observed', tr(
@@ -607,19 +607,19 @@
 
   function gatewayLinkText(snapshot, deviceId) {
     var gateway = gatewaySnapshot(snapshot);
-    if (!gateway) return tr('OpenBot 状态未读取', 'OpenBot status not read');
-    if (gateway.running === false) return tr('OpenBot 网关未运行', 'OpenBot gateway is not running');
+    if (!gateway) return tr('Bot Studio 状态未读取', 'Bot Studio status not read');
+    if (gateway.running === false) return tr('Bot Studio 网关未运行', 'Bot Studio gateway is not running');
     var gatewayDevice = gatewayDeviceFor(snapshot, deviceId);
     if (!gatewayDevice) return gateway.running === true
-      ? tr('OpenBot 设备状态未读取', 'OpenBot device status not read')
-      : tr('OpenBot 状态未读取', 'OpenBot status not read');
+      ? tr('Bot Studio 设备状态未读取', 'Bot Studio device status not read')
+      : tr('Bot Studio 状态未读取', 'Bot Studio status not read');
     if (gatewayDevice.connected === true) {
       return gatewayDevice.ready === false
-        ? tr('OpenBot 网关已连接 · 控制未就绪', 'OpenBot gateway connected · control not ready')
-        : tr('OpenBot 网关已接通', 'OpenBot gateway connected');
+        ? tr('Bot Studio 网关已连接 · 控制未就绪', 'Bot Studio gateway connected · control not ready')
+        : tr('Bot Studio 网关已接通', 'Bot Studio gateway connected');
     }
-    if (gatewayDevice.connected === false) return tr('OpenBot 网关未接通', 'OpenBot gateway not connected');
-    return tr('OpenBot 网关状态未读取', 'OpenBot gateway status not read');
+    if (gatewayDevice.connected === false) return tr('Bot Studio 网关未接通', 'Bot Studio gateway not connected');
+    return tr('Bot Studio 网关状态未读取', 'Bot Studio gateway status not read');
   }
 
   function mirrorTargetDevice(snapshot) {
@@ -964,8 +964,8 @@
       section.appendChild(diagnostics);
     }
     section.appendChild(node('p', 'hardware-voice-note', tr(
-      '设备通过 Wi-Fi 接入 OpenBot 网关；网关连接状态不会被当作语音会话已就绪。',
-      'Devices connect to the OpenBot gateway over Wi-Fi; gateway connectivity does not imply a ready voice session.'
+      '设备通过 Wi-Fi 接入 Bot Studio 网关；网关连接状态不会被当作语音会话已就绪。',
+      'Devices connect to the Bot Studio gateway over Wi-Fi; gateway connectivity does not imply a ready voice session.'
     )));
     return section;
   }
@@ -1618,7 +1618,7 @@
     root.addEventListener('pagehide', onPttPageHide, { once: true });
     setFeedback(apiMethod('hardwareStatus')
       ? tr('打开此页时读取 USB 硬件状态。', 'USB hardware status is read when this page opens.')
-      : tr('此功能需要更新后的 OpenBot 桌面版。', 'This feature requires an updated OpenBot desktop app.'),
+      : tr('此功能需要更新后的 Bot Studio 桌面版。', 'This feature requires an updated Bot Studio desktop app.'),
     apiMethod('hardwareStatus') ? 'idle' : 'error');
     render();
     watchVisibility();
@@ -1651,8 +1651,8 @@
       'The device read timed out. Check that it is still connected and retry.'
     );
     if (kind === 'unavailable') return tr(
-      '此功能需要更新后的 OpenBot 桌面版。',
-      'This feature requires an updated OpenBot desktop app.'
+      '此功能需要更新后的 Bot Studio 桌面版。',
+      'This feature requires an updated Bot Studio desktop app.'
     );
     if (action === 'import') return tr(
       '无法导入探测信息。请选择有效的设备报告后重试。',

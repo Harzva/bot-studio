@@ -38,9 +38,9 @@
     var avatars = root.OpenBotAvatars;
     if (!avatars || !avatars.ids) throw new Error('OpenBotAvatars is not ready');
     var avatarId = String(config.avatar || 'orbit');
-    if (avatars.ids.indexOf(avatarId) < 0) throw new TypeError('avatar must be an existing OpenBot avatar id');
+    if (avatars.ids.indexOf(avatarId) < 0) throw new TypeError('avatar must be an existing Bot Studio avatar id');
     var pose = String(config.pose || 'idle');
-    if (poses.indexOf(pose) < 0) throw new TypeError('pose must be a supported OpenBot companion pose');
+    if (poses.indexOf(pose) < 0) throw new TypeError('pose must be a supported Bot Studio companion pose');
     var color = config.color === undefined || config.color === null || config.color === ''
       ? avatars.meta[avatars.displayFor(avatarId)].tone
       : String(config.color);
@@ -70,7 +70,7 @@
       ? String(config.secondaryAvatar)
       : null;
     if (secondaryAvatarId !== null && avatars.ids.indexOf(secondaryAvatarId) < 0) {
-      throw new TypeError('secondaryAvatar must be an existing OpenBot avatar id');
+      throw new TypeError('secondaryAvatar must be an existing Bot Studio avatar id');
     }
     var secondaryPose = config.secondaryPose ? String(config.secondaryPose) : 'idle';
     if (poses.indexOf(secondaryPose) < 0) secondaryPose = 'idle';
@@ -441,11 +441,11 @@
         text = '👀 敏锐巡检 · 随时待命';
         badge = '👀';
       } else {
-        text = '⭐ ' + petCount + ' 宠齐聚 · OpenBot';
+        text = '⭐ ' + petCount + ' 宠齐聚 · Bot Studio';
         badge = '⭐';
       }
     } else if (activeRenderState.isDual) {
-      var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
+      var nameA = String(activeRenderState.name || 'Bot Studio').slice(0, 8);
       var nameB = String(activeRenderState.secondaryName || '伙伴').slice(0, 8);
       if (stepIndex < 4) {
         text = '👀 ' + nameA + ' & ' + nameB;
@@ -463,7 +463,7 @@
         text = '🏃 你追我赶 · 活力守护';
         badge = '✨';
       } else if (stepIndex < 24) {
-        text = '🔔 双宠待命 · OpenBot';
+        text = '🔔 双宠待命 · Bot Studio';
         badge = '';
       } else if (stepIndex < 28) {
         text = '⭐ 能量星抛接 · 默契满分';
@@ -479,7 +479,7 @@
         badge = '🤸';
       }
     } else {
-      var nameA = String(activeRenderState.name || 'OpenBot').slice(0, 8);
+      var nameA = String(activeRenderState.name || 'Bot Studio').slice(0, 8);
       if (stepIndex >= 4 && stepIndex < 10) {
         text = '✨ ' + nameA + ' · 元气满满';
       } else if (stepIndex >= 10 && stepIndex < 15) {

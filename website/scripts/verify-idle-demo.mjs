@@ -28,7 +28,7 @@ const report = {
   cases: [], checks: [], errors: [], failedResponses: [], nonAssetRequests: [], sockets: [], screenshots: [],
 }
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--no-proxy-server'] })
-const iframeSelector = 'iframe[title="OpenBot 可交互界面演示"]'
+const iframeSelector = 'iframe[title="Bot Studio 可交互界面演示"]'
 let currentPage
 
 function experience(page) { return page.locator('.product-experience') }

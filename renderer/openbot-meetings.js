@@ -832,7 +832,7 @@
       });
     }
     content.appendChild(occurrences);
-    content.appendChild(el('p', 'ob-meetings-schedule-note', tr('重复规则按预约时区计算；到时需要 OpenBot 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Recurrence uses the scheduled time zone. OpenBot must be running at that time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
+    content.appendChild(el('p', 'ob-meetings-schedule-note', tr('重复规则按预约时区计算；到时需要 Bot Studio 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Recurrence uses the scheduled time zone. Bot Studio must be running at that time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
     if (mainError) content.appendChild(el('p', 'ob-meetings-inline-error', mainError));
     panel.appendChild(content);
     return panel;
@@ -972,7 +972,7 @@
     timezoneInput.readOnly = true;
     timezoneField.append(timezoneLabel, timezoneInput);
     scheduleFields.append(startField, timezoneField);
-    scheduleFields.appendChild(el('p', 'ob-meetings-schedule-note', tr('使用本地时间；到时需要 OpenBot 正在运行。错过的预约不会补开。每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Uses local time. OpenBot must be running at the scheduled time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
+    scheduleFields.appendChild(el('p', 'ob-meetings-schedule-note', tr('使用本地时间；到时需要 Bot Studio 正在运行。错过的预约不会补开。每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Uses local time. Bot Studio must be running at the scheduled time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
     panel.appendChild(scheduleFields);
 
     var participantsField = el('fieldset', 'ob-meetings-field ob-meetings-participants-field');
@@ -1393,8 +1393,8 @@
         name + ' couldn’t connect this time. Send another message once it’s back.');
     }
     if (error.includes('节点版本') || error.includes('REMOTE_GROUP_CHAT_UNAVAILABLE')) {
-      return tr(name + ' 在群里了。更新它所在设备上的 OpenBot 后，它就可以一起聊了。',
-        name + ' is in the chat. Update OpenBot on its device so it can join the conversation.');
+      return tr(name + ' 在群里了。更新它所在设备上的 Bot Studio 后，它就可以一起聊了。',
+        name + ' is in the chat. Update Bot Studio on its device so it can join the conversation.');
     }
     if (error.includes('节点未授权') || error.includes('REMOTE_GROUP_BOT_UNAVAILABLE')) {
       return tr(name + ' 还需要群聊发言权限。可以检查一下它的连接和授权。',

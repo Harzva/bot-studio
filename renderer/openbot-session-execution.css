@@ -54,21 +54,21 @@
 .uw-session-experience {
   display:flex;
   flex-direction:column;
-  gap:11px;
+  gap:8px;
   width:100%;
   min-width:0;
 }
-.uw-session-common { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.uw-session-common { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .uw-session-tabs {
   display:flex;
   align-items:center;
   gap:16px;
-  min-height:36px;
+  min-height:32px;
   border-bottom:1px solid var(--border-soft,var(--border,#262c35));
 }
 .uw-session-tab {
-  min-height:36px;
-  padding:6px 2px 7px;
+  min-height:32px;
+  padding:4px 2px 5px;
   border:0;
   border-bottom:2px solid transparent;
   color:var(--text-3,#6b7482);

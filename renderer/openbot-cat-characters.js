@@ -32,7 +32,7 @@
       color: '#075BFF',
       group: 'cat',
       badge: '🐱',
-      note: tr('OpenBot 官方首席猫咪，科技发光项圈，一爪拍扁所有Bug', 'Official OpenBot companion with cyber glowing collar'),
+      note: tr('Bot Studio 官方首席猫咪，科技发光项圈，一爪拍扁所有Bug', 'Official Bot Studio companion with cyber glowing collar'),
       motion: tr('科技立耳 · 灵动注视 · 揣手手', 'Erect cyber ears · gaze tracking · loaf')
     },
     {
@@ -241,7 +241,7 @@
 ${catEyes(54, 74, 71, '#181924')}
 ${catMouth(64, 79)}
 ${catWhiskers(64, 77, '#FFFFFF')}
-<!-- 科技项圈与发光金环吊坠 (OpenBot 核心符号) -->
+<!-- 科技项圈与发光金环吊坠 (Bot Studio 核心符号) -->
 <path d="M50 96 Q64 104 78 96" fill="none" stroke="#043CB5" stroke-width="5" stroke-linecap="round"/>
 <circle cx="64" cy="103" r="7" fill="#FFCA28"/>
 <circle cx="64" cy="103" r="3.2" fill="#075BFF"/>

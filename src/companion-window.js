@@ -5,8 +5,9 @@ const {summarize} = require('../renderer/openbot-presence');
 const {normalizeMode} = require('../renderer/openbot-companion');
 const {characters} = require('../renderer/openbot-characters');
 const {ids:agentAvatarIds,artworkFor} = require('../renderer/openbot-agent-avatars');
+const {ids:studioAvatarIds} = require('../renderer/openbot-studio-avatars');
 const FAMILY_IDS = characters.map(c=>'pal-'+c.id);
-const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...FAMILY_IDS,...agentAvatarIds]);
+const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...FAMILY_IDS,...agentAvatarIds,...studioAvatarIds]);
 function projectedSidebarAvatar(bots, targetBot) {
   const raw = targetBot && AVATARS.has(targetBot.avatar) ? targetBot.avatar : 'orbit';
   if (!targetBot || !Array.isArray(bots) || bots.length < 2) return raw;

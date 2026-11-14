@@ -3,13 +3,13 @@
 .uw-thread-workbench {
   display:flex;
   flex-direction:column;
-  gap:10px;
+  gap:8px;
   width:100%;
   max-width:900px;
   min-width:0;
   box-sizing:border-box;
   margin:0 auto;
-  padding:10px 0 4px;
+  padding:4px 0;
   color:var(--text,#25272b);
 }
 .uw-thread-workbench > * { min-width:0; }
@@ -18,9 +18,9 @@
   display:flex;
   flex-direction:column;
   align-items:flex-start;
-  gap:5px;
+  gap:4px;
   min-width:0;
-  padding:0 0 10px;
+  padding:0 0 8px;
   border-bottom:1px solid var(--border-soft,var(--border,#e1e2e5));
 }
 .uw-thread-task-goal {

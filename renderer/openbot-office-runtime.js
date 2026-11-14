@@ -24,7 +24,7 @@
     refs.status.dataset.state = invalid ? 'error' : ready ? 'connected' : 'pending';
     refs.size.textContent = ready ? tr('已安装的组件不会随 App 更新删除。', 'App updates keep the installed component.')
       : invalid ? tr('安装目录需要恢复。请保留原文件，核查安装记录后再处理；不会自动覆盖。', 'The installation needs recovery. Preserve its files and inspect the installation record; it will not be overwritten automatically.')
-      : tr('下载约 67.3 MB，安装后约 153.2 MB。离线可导入 .tgz 安装包，或从旧版 OpenBot 提取。', 'Download: about 67.3 MB; installed: about 153.2 MB. Offline, import the .tgz package or retain it from an older OpenBot App.');
+      : tr('下载约 67.3 MB，安装后约 153.2 MB。离线可导入 .tgz 安装包，或从旧版 Bot Studio 提取。', 'Download: about 67.3 MB; installed: about 153.2 MB. Offline, import the .tgz package or retain it from an older Bot Studio App.');
     refs.download.textContent = tr('下载并安装', 'Download and install');
     refs.import.textContent = tr('导入离线包', 'Import offline package');
     refs.migrate.textContent = tr('从旧版保留', 'Retain from older App');

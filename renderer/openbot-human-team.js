@@ -106,7 +106,7 @@
       CLOUD_BOT_BUSY: tr('这个 Bot 还有任务需要完成或核查，暂时不能更换执行连接。', 'This Bot has a pending task. Finish or reconcile it before changing its connection.'),
       CLOUD_BINDING_CHANGED: tr('Bot 的主机绑定已变化，请刷新设备列表后重试。', 'The Bot’s host binding changed. Refresh the devices and try again.'),
       CLOUD_SCREEN_UNVERIFIED: tr('暂时无法确认桌面状态，请恢复原连接后再更换主机。', 'The desktop state could not be verified. Restore its connection before changing hosts.'),
-      REMOTE_DISCONNECTED: tr('设备的 OpenBot 执行连接已断开，请重新连接。', 'The device’s OpenBot execution connection is offline. Reconnect it.'),
+      REMOTE_DISCONNECTED: tr('设备的 Bot Studio 执行连接已断开，请重新连接。', 'The device’s Bot Studio execution connection is offline. Reconnect it.'),
       REMOTE_CONNECTING: tr('正在恢复设备连接，请稍后重试。', 'The device connection is recovering. Try again shortly.'),
       REMOTE_TARGET_MISMATCH: tr('设备与已绑定的执行主机不一致，请刷新后核对目标设备。', 'The device does not match the assigned host. Refresh and verify the target device.'),
       ZW_SOURCE_CHANGED: tr('资料已变化，请重新预览后再确认。', 'The record changed. Preview it again before confirming.'),
@@ -116,14 +116,14 @@
       ZW_CANCELLED: tr('收集已暂停或登录状态已变化。', 'Collection paused or your sign-in changed.'),
       ZW_NO_VISIBLE_MESSAGES: tr('这条会话没有可收集的用户或助手文字。', 'This conversation has no collectable user or assistant text.'),
       ZW_OUTBOX_FULL: tr('本机同步队列已满，请先处理现有记录。', 'The local sync queue is full. Resolve existing records first.'),
-      HT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
-      HT_CLIENT_AUTH_REQUIRED: personalMode ? tr('OpenBot 账号登录状态已失效，请重新登录。', 'Your OpenBot account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_AUTH_REQUIRED: personalMode ? tr('Bot Studio 账号登录状态已失效，请重新登录。', 'Your Bot Studio account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
+      HT_CLIENT_AUTH_REQUIRED: personalMode ? tr('Bot Studio 账号登录状态已失效，请重新登录。', 'Your Bot Studio account sign-in expired. Please sign in again.') : tr('登录状态已失效，请重新登录。', 'Your sign-in expired. Please sign in again.'),
       HT_SECURE_STORAGE_RETRY_REQUIRED: tr('安全存储未能打开，已暂停自动重试。请在需要时重试。', 'Secure storage could not be opened. Automatic retries are paused. Retry when needed.'),
       HT_SIGNOUT_PENDING: personalMode ? tr('本机协作已暂停。请完成退出，或重新登录后继续。', 'Local collaboration is paused. Finish signing out or sign in again to continue.') : tr('当前会话正在退出或暂停，请完成退出或重新登录后继续。', 'This session is signing out or paused. Finish signing out or sign in again to continue.'),
       HT_INVALID_CREDENTIALS: personalMode ? tr('账号或密码错误，请重试。', 'Account or password is incorrect. Try again.') : tr('工号或密码错误，请重试。', 'Employee number or password is incorrect. Try again.'),
       HT_PASSWORD_POLICY: tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'),
-      HT_PASSWORD_CHANGE_REQUIRED: personalMode ? tr('请先修改临时密码，再继续使用 OpenBot 账号。', 'Change your temporary password before continuing with your OpenBot account.') : tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
-      HT_TEMPORARY_PASSWORD_EXPIRED: personalMode ? tr('OpenBot 账号的临时密码已过期，请联系 OpenBot 服务方重置。', 'The temporary password for this OpenBot account expired. Contact your OpenBot service operator to reset it.') : tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
+      HT_PASSWORD_CHANGE_REQUIRED: personalMode ? tr('请先修改临时密码，再继续使用 Bot Studio 账号。', 'Change your temporary password before continuing with your Bot Studio account.') : tr('请先修改临时密码，再继续使用团队。', 'Change your temporary password before continuing.'),
+      HT_TEMPORARY_PASSWORD_EXPIRED: personalMode ? tr('Bot Studio 账号的临时密码已过期，请联系 Bot Studio 服务方重置。', 'The temporary password for this Bot Studio account expired. Contact your Bot Studio service operator to reset it.') : tr('临时密码已过期，请联系团队管理员重置。', 'The temporary password expired. Ask your team admin to reset it.'),
       HT_EMPLOYEE_EXISTS: tr('这个员工号已被使用，请换一个员工号。', 'That employee number is already in use. Choose another.'),
       HT_EMPLOYEE_NOT_FOUND: tr('没有找到该员工，请刷新列表后重试。', 'Employee not found. Refresh the list and try again.'),
       HT_ACCOUNT_ADMIN_REQUIRED: tr('只有账号管理员可以管理员工账号。', 'Only an account admin can manage employee accounts.'),
@@ -137,7 +137,7 @@
       HT_INVITE_INVALID: tr('邀请码已失效，请核对代码或联系管理员重新邀请。', 'This invite code has expired or is invalid. Check it or ask the admin for a new invite.'),
       HT_FORBIDDEN: tr('当前账号没有执行此操作或访问此内容的权限。', 'Your account is not allowed to perform this action or access this content.'),
       HT_STALE_REVISION: tr('团队信息已变化，请刷新后重新检查再试。', 'The team changed. Refresh, review the latest details, then try again.'),
-      HT_CLIENT_NETWORK: personalMode ? tr('无法连接 OpenBot 服务，请检查网络和服务地址后重试。', 'Could not reach the OpenBot service. Check the network and service addresses, then try again.') : tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
+      HT_CLIENT_NETWORK: personalMode ? tr('无法连接 Bot Studio 服务，请检查网络和服务地址后重试。', 'Could not reach the Bot Studio service. Check the network and service addresses, then try again.') : tr('无法连接团队服务，请检查网络和服务地址后重试。', 'Could not reach the team service. Check the network and service addresses, then try again.'),
       HT_MAIL_UNAVAILABLE: tr('邮箱验证暂不可用，请联系管理员检查邮件服务。', 'Email verification is unavailable. Ask the admin to check the mail service.'),
       HT_SSO_UNAVAILABLE: tr('公司单点登录暂时不可用，请重试或使用其他登录方式。', 'Company sign-in is temporarily unavailable. Retry or use another sign-in method.'),
       HT_SSO_EXPIRED: tr('公司登录请求已过期，请重新开始。', 'The company sign-in request expired. Start again.'),
@@ -146,7 +146,7 @@
       HT_SSO_PENDING: tr('请在浏览器中完成公司登录。', 'Complete company sign-in in the browser.'),
       HT_SSO_BROWSER_FAILED: tr('无法打开公司登录浏览器，请重试或使用其他登录方式。', 'The company sign-in browser could not be opened. Retry or use another sign-in method.'),
       HT_IDENTITY_UNAVAILABLE: tr('身份服务暂时无法连接，请检查网络后重试。', 'The identity service is unavailable. Check the network and try again.'),
-      HT_CLIENT_NOT_CONFIGURED: personalMode ? tr('请先配置 OpenBot 账号与设备服务地址。', 'Configure the OpenBot account and device service addresses first.') : tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
+      HT_CLIENT_NOT_CONFIGURED: personalMode ? tr('请先配置 Bot Studio 账号与设备服务地址。', 'Configure the Bot Studio account and device service addresses first.') : tr('请先配置身份服务和团队节点地址。', 'Configure both the identity service and team node addresses first.'),
       HT_EXECUTOR_UNAVAILABLE: tr('所选成员的本机执行器当前不可用，群聊 AI 代班未启动；部门建议会独立使用主脑的私密调用。', 'The selected member’s local executor is unavailable, so group AI did not start. Department suggestions use a separate private call to the main Bot.'),
       HT_PROPOSAL_STALE: tr('这条建议已过期，请重新生成后再创建。', 'This suggestion is stale. Generate it again before creating the workspace.'),
       HT_PROPOSAL_INVALID: tr('未能生成可核对的建议，请调整目标后重试。', 'The suggestion could not be verified. Adjust the goal and try again.'),
@@ -155,8 +155,8 @@
       HT_AI_BUDGET: tr('这条消息已达到可启动的代班数量上限。', 'This message has reached the limit for AI delegates.'),
       HT_AI_DISABLED: tr('目标成员尚未授权 AI 代班，请先取得其授权。', 'The selected member has not authorized an AI delegate.'),
       HT_TAKEBACK_REQUIRED: tr('请先接回真人操作，再发送群消息。', 'Take back control before sending a human group message.'),
-      HT_CLIENT_SIGN_OUT_REQUIRED: personalMode ? tr('请先退出 OpenBot 账号，再修改服务地址。', 'Sign out of your OpenBot account before changing the service addresses.') : tr('请先退出团队账号，再修改服务地址。', 'Sign out before changing the service addresses.'),
-      HT_SIGNOUT_REQUIRED: personalMode ? tr('请先退出 OpenBot 账号，再启动或调整本机节点。', 'Sign out of your OpenBot account before starting or changing the local node.') : tr('请先退出团队账号，再启动或调整本机节点。', 'Sign out before starting or changing the local node.'),
+      HT_CLIENT_SIGN_OUT_REQUIRED: personalMode ? tr('请先退出 Bot Studio 账号，再修改服务地址。', 'Sign out of your Bot Studio account before changing the service addresses.') : tr('请先退出团队账号，再修改服务地址。', 'Sign out before changing the service addresses.'),
+      HT_SIGNOUT_REQUIRED: personalMode ? tr('请先退出 Bot Studio 账号，再启动或调整本机节点。', 'Sign out of your Bot Studio account before starting or changing the local node.') : tr('请先退出团队账号，再启动或调整本机节点。', 'Sign out before starting or changing the local node.'),
       HT_NODE_IN_USE: tr('本机节点正在使用其他身份服务；请重启应用后再更换。', 'The local node is using another identity service. Restart the app before changing it.'),
       HT_CLIENT_HTTPS_REQUIRED: tr('远程服务地址必须使用 HTTPS；本机服务可使用 HTTP。', 'Remote service addresses must use HTTPS. Local services may use HTTP.'),
       HT_CLIENT_INVALID_URL: tr('服务地址无效，请检查 URL 后重试。', 'The service address is invalid. Check the URL and try again.'),
@@ -167,9 +167,9 @@
       HT_CLIENT_SESSION_CHANGED: tr('登录状态已变化，请重新读取团队信息后继续。', 'Your sign-in changed. Reload the team state before continuing.'),
       HT_LIMIT: tr('已达到团队服务的数量上限。', 'The team service has reached an item limit.'),
       HT_NETWORK_DEVICE_OFFLINE: tr('设备离线或未启用接收任务。', 'The device is offline or task execution is disabled.'),
-      HT_NETWORK_UNAVAILABLE: personalMode ? tr('OpenBot 设备服务暂不可用。', 'The OpenBot device service is unavailable.') : tr('设备服务暂不可用。', 'The device service is unavailable.'),
+      HT_NETWORK_UNAVAILABLE: personalMode ? tr('Bot Studio 设备服务暂不可用。', 'The Bot Studio device service is unavailable.') : tr('设备服务暂不可用。', 'The device service is unavailable.'),
       HT_NETWORK_NO_READY_BOTS: personalMode ? tr('设备已连接，但还没有可以执行任务的 BOT；请先在目标设备配置模型。', 'The device is connected, but it has no Bot ready to run tasks. Configure a model on the target device first.') : tr('目标设备没有已配置模型且可执行任务的 BOT。', 'The target device has no configured Bot ready to run tasks.'),
-      HT_NETWORK_ACCOUNT_CHANGED: tr('请登录保存此连接时使用的 OpenBot 账号和服务。', 'Sign in to the OpenBot account and service used to save this connection.'),
+      HT_NETWORK_ACCOUNT_CHANGED: tr('请登录保存此连接时使用的 Bot Studio 账号和服务。', 'Sign in to the Bot Studio account and service used to save this connection.'),
       HT_NETWORK_DEVICE_REVOKED: tr('此设备的连接已撤销。', 'This device connection was revoked.'),
       HT_NETWORK_EXECUTOR_UNAVAILABLE: tr('目标设备的 Node 执行器尚未就绪。', 'The target Node executor is not ready.'),
       HT_INVALID_INPUT: tr('部分信息无效，请检查输入后重试。', 'Some input is invalid. Review it and try again.')
@@ -233,7 +233,7 @@
   function call(action, input) {
     if ((secureStorageBlocked || secureStorageRetrying) && action !== 'retrySecureStorage') return Promise.reject(secureStorageError());
     if (!bridge || typeof bridge.humanTeam !== 'function') {
-      return Promise.reject(new Error(personalMode ? tr('OpenBot 账号与设备服务尚未连接。请关闭后重试。', 'The OpenBot account and device service is not connected. Close this window and try again.') : tr('真人团队服务尚未连接。请关闭后重试。', 'The human team service is not connected. Close this window and try again.')));
+      return Promise.reject(new Error(personalMode ? tr('Bot Studio 账号与设备服务尚未连接。请关闭后重试。', 'The Bot Studio account and device service is not connected. Close this window and try again.') : tr('真人团队服务尚未连接。请关闭后重试。', 'The human team service is not connected. Close this window and try again.')));
     }
     var result;
     var requestSecureStorageEpoch = secureStorageEpoch;
@@ -243,7 +243,7 @@
       if (!response || response.ok === false) {
         if (response && response.code === 'HT_SECURE_STORAGE_RETRY_REQUIRED' && requestSecureStorageEpoch === secureStorageEpoch) blockSecureStorage();
         if (dom.overlay) dom.overlay.dataset.lastErrorCode = response && /^HT_[A-Z0-9_]{1,64}$/.test(response.code || '') ? response.code : 'HT_UNAVAILABLE';
-        var error = new Error(response && (response.message || response.error) || (personalMode ? tr('OpenBot 服务请求失败。', 'The OpenBot service request failed.') : tr('团队服务请求失败。', 'The team service request failed.')));
+        var error = new Error(response && (response.message || response.error) || (personalMode ? tr('Bot Studio 服务请求失败。', 'The Bot Studio service request failed.') : tr('团队服务请求失败。', 'The team service request failed.')));
         if (response && response.code) error.code = response.code;
         throw error;
       }
@@ -302,8 +302,8 @@
       var title = dom.dialog.querySelector('#ht-title');
       var subtitle = dom.dialog.querySelector('#ht-subtitle');
       var closeLabel = personalCollaborationActive() ? tr('关闭小组协作', 'Close group collaboration') : personalMode ? tr('关闭账号与设备', 'Close account and devices') : tr('关闭真人团队', 'Close human team');
-      if (title) title.textContent = personalCollaborationActive() ? tr('OpenBot 小组协作', 'OpenBot group collaboration') : personalMode ? tr('账号与设备', 'Account and devices') : tr('真人团队', 'Human team');
-      if (subtitle) subtitle.textContent = personalCollaborationActive() ? tr('OpenBot 账号下的小组、成员与群聊', 'Groups, members and rooms on your OpenBot account') : personalMode ? tr('OpenBot 个人账号与设备', 'Personal OpenBot account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
+      if (title) title.textContent = personalCollaborationActive() ? tr('Bot Studio 小组协作', 'Bot Studio group collaboration') : personalMode ? tr('账号与设备', 'Account and devices') : tr('真人团队', 'Human team');
+      if (subtitle) subtitle.textContent = personalCollaborationActive() ? tr('Bot Studio 账号下的小组、成员与群聊', 'Groups, members and rooms on your Bot Studio account') : personalMode ? tr('Bot Studio 个人账号与设备', 'Personal Bot Studio account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
       if (dom.close) dom.close.setAttribute('aria-label', closeLabel);
     }
     var user = model.status && model.status.user;
@@ -317,7 +317,7 @@
     var menuHTML = current ? accountMenuMarkup(current) : '';
     if (dom.accountActions && dom.accountActions.innerHTML !== menuHTML) dom.accountActions.innerHTML = menuHTML;
     dom.signOut.hidden = secureStorageBlocked || !(model.status && model.status.signedIn);
-    dom.signOut.textContent = personalMode ? tr('退出 OpenBot 账号', 'Sign out of OpenBot') : tr('退出登录', 'Sign out');
+    dom.signOut.textContent = personalMode ? tr('退出 Bot Studio 账号', 'Sign out of Bot Studio') : tr('退出登录', 'Sign out');
   }
   function currentState() { return model.state || { account: null, teams: [], departments: [], members: [], rooms: [], transfers: [] }; }
   function teams() { return Array.isArray(currentState().teams) ? currentState().teams : []; }
@@ -436,10 +436,10 @@
     var identity = inputValue('identityURL', status.identityURL || '');
     var node = inputValue('nodeURL', status.nodeURL || '');
     var summary = status.configured
-      ? (personalMode ? tr('OpenBot 账号与设备服务地址已配置', 'OpenBot account and device service addresses configured') : tr('服务地址已配置', 'Service addresses configured'))
-      : (personalMode ? tr('尚未配置 OpenBot 账号与设备服务地址', 'OpenBot account and device service addresses are not configured') : tr('尚未配置团队服务地址', 'Team service addresses are not configured'));
-    var identityLabel = personalMode ? tr('OpenBot 账号服务 URL', 'OpenBot account service URL') : tr('身份服务 URL', 'Identity service URL');
-    var nodeLabel = personalMode ? tr('OpenBot 设备服务 URL', 'OpenBot device service URL') : tr('团队节点 URL', 'Team node URL');
+      ? (personalMode ? tr('Bot Studio 账号与设备服务地址已配置', 'Bot Studio account and device service addresses configured') : tr('服务地址已配置', 'Service addresses configured'))
+      : (personalMode ? tr('尚未配置 Bot Studio 账号与设备服务地址', 'Bot Studio account and device service addresses are not configured') : tr('尚未配置团队服务地址', 'Team service addresses are not configured'));
+    var identityLabel = personalMode ? tr('Bot Studio 账号服务 URL', 'Bot Studio account service URL') : tr('身份服务 URL', 'Identity service URL');
+    var nodeLabel = personalMode ? tr('Bot Studio 设备服务 URL', 'Bot Studio device service URL') : tr('团队节点 URL', 'Team node URL');
     var localNodeHelp = personalMode
       ? tr('本机节点只在这台 Mac 保存协同数据。其他设备请填写服务提供方给出的地址。', 'The local node stores collaboration data only on this Mac. On other devices, enter the address provided by your service operator.')
       : tr('本机节点只保存团队数据在这台 Mac 上。其他设备请填写团队管理员提供的服务地址。', 'The local node stores team data on this Mac. On other devices, enter the service address provided by the team admin.');
@@ -450,7 +450,7 @@
         '<form class="ht-connection-form" data-form="configure">' +
           '<label class="ht-field"><span>' + esc(identityLabel) + '</span><input type="url" name="identityURL" autocomplete="url" required maxlength="2048" data-focus-key="identity-url" value="' + esc(identity) + '"></label>' +
           '<label class="ht-field"><span>' + esc(nodeLabel) + '</span><input type="url" name="nodeURL" autocomplete="url" required maxlength="2048" data-focus-key="node-url" value="' + esc(node) + '"></label>' +
-          '<div class="ht-local-node"><p class="ht-help">' + esc(localNodeHelp) + '</p>' + (status.signedIn ? '<p class="ht-help">' + esc(personalMode ? tr('启动本机节点前请先退出 OpenBot 账号。', 'Sign out of OpenBot before starting the local node.') : tr('启动本机节点前请先退出团队账号。', 'Sign out before starting the local node.')) + '</p>' : '') + '<button class="ht-button ht-quiet" type="button" data-action="start-local-node" data-focus-key="start-local-node"' + (status.signedIn ? ' disabled' : '') + '>' + esc(personalMode ? tr('在这台 Mac 保存本机数据', 'Store local data on this Mac') : tr('在这台 Mac 保存团队数据', 'Store team data on this Mac')) + '</button></div>' +
+          '<div class="ht-local-node"><p class="ht-help">' + esc(localNodeHelp) + '</p>' + (status.signedIn ? '<p class="ht-help">' + esc(personalMode ? tr('启动本机节点前请先退出 Bot Studio 账号。', 'Sign out of Bot Studio before starting the local node.') : tr('启动本机节点前请先退出团队账号。', 'Sign out before starting the local node.')) + '</p>' : '') + '<button class="ht-button ht-quiet" type="button" data-action="start-local-node" data-focus-key="start-local-node"' + (status.signedIn ? ' disabled' : '') + '>' + esc(personalMode ? tr('在这台 Mac 保存本机数据', 'Store local data on this Mac') : tr('在这台 Mac 保存团队数据', 'Store team data on this Mac')) + '</button></div>' +
           '<button class="ht-button" type="submit" data-submit>' + esc(tr('保存地址', 'Save addresses')) + '</button>' +
         '</form>' +
       '</details>' +
@@ -756,7 +756,7 @@
   function employeeAuthForm() {
     if (!authCapabilities.passwordLogin) return '<p class="ht-help" role="status">' + esc(authCapabilities.emailLogin ? (personalMode ? tr('当前服务未启用账号密码登录，请使用邮箱验证码。', 'Account-and-password sign-in is unavailable. Use an email code.') : tr('需升级身份服务才能启用工号密码登录。', 'Upgrade the identity service to enable employee-password sign-in.')) : (personalMode ? tr('此身份服务没有可用的登录方式。', 'This identity service has no available sign-in method.') : tr('此身份服务没有可用的登录方式，请联系管理员。', 'This identity service has no available sign-in method. Contact the admin.'))) + '</p>';
     return '<form class="ht-auth-form" data-form="auth-password" data-lock-on-busy>' +
-      '<label class="ht-field"><span>' + esc(personalMode ? tr('OpenBot 账号', 'OpenBot account') : tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
+      '<label class="ht-field"><span>' + esc(personalMode ? tr('Bot Studio 账号', 'Bot Studio account') : tr('员工号', 'Employee number')) + '</span><input name="employeeNumber" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="1" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" data-focus-key="auth-employee-number" value="' + esc(inputValue('authEmployeeNumber')) + '"></label>' +
       '<label class="ht-field"><span>' + esc(tr('密码', 'Password')) + '</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" data-focus-key="auth-password"></label>' +
       '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-focus-key="auth-password-submit" data-submit>' + esc(tr('登录', 'Sign in')) + '</button></div>' +
       (personalMode ? '' : '<p class="ht-help">' + esc(tr('工号密码在团队身份服务内验证，不需要邮箱。', 'Employee credentials are verified by the team identity service and do not require email.')) + '</p>') +
@@ -769,7 +769,7 @@
       '<label class="ht-field"><span>' + esc(tr('邮箱', 'Email')) + '</span><input name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254" data-focus-key="auth-email" value="' + esc(email) + '"></label>' +
       (codeReady ? '<label class="ht-field"><span>' + esc(tr('邮箱验证码', 'Email code')) + '</span><input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" required maxlength="12" data-focus-key="auth-otp" value="' + esc(inputValue('otp')) + '"></label>' +
         '<label class="ht-field"><span>' + esc(tr('显示名称（可选）', 'Display name (optional)')) + '</span><input name="name" type="text" autocomplete="name" maxlength="120" data-focus-key="auth-name" value="' + esc(inputValue('name')) + '"></label>' +
-        '<p class="ht-help">' + esc(personalMode ? tr('验证码已发送到此邮箱。验证后可登录或创建 OpenBot 个人账号。', 'A code was sent to this email. Verify it to sign in or create a personal OpenBot account.') : tr('验证码已发送到此邮箱。验证通过后可创建邮箱账号。', 'A code was sent to this email. Verifying it can create an email account.')) + '</p>' : '') +
+        '<p class="ht-help">' + esc(personalMode ? tr('验证码已发送到此邮箱。验证后可登录或创建 Bot Studio 个人账号。', 'A code was sent to this email. Verify it to sign in or create a personal Bot Studio account.') : tr('验证码已发送到此邮箱。验证通过后可创建邮箱账号。', 'A code was sent to this email. Verifying it can create an email account.')) + '</p>' : '') +
       '<div class="ht-form-actions"><button class="ht-button ht-primary" type="submit" data-auth-submit="' + (codeReady ? 'signIn' : 'sendCode') + '" data-focus-key="auth-submit" data-submit>' + esc(codeReady ? tr('验证并登录', 'Verify and sign in') : tr('发送验证码', 'Send code')) + '</button>' +
         (codeReady ? '<button class="ht-button ht-quiet" type="button" data-action="resend-code" data-focus-key="auth-resend">' + esc(tr('重新发送', 'Send again')) + '</button>' : '') +
       '</div>' +
@@ -781,7 +781,7 @@
     if (personalMode && !authCapabilities.passwordLogin && authCapabilities.emailLogin) authMode = 'email';
     else if (personalMode && authMode === 'email' && !authCapabilities.emailLogin) authMode = 'employee';
     var method = authMode === 'email' && authCapabilities.emailLogin ? emailAuthForm() : employeeAuthForm();
-    var heading = personalMode ? (configured ? tr('登录 OpenBot', 'Sign in to OpenBot') : tr('配置 OpenBot 服务', 'Configure OpenBot services')) : (configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first'));
+    var heading = personalMode ? (configured ? tr('登录 Bot Studio', 'Sign in to Bot Studio') : tr('配置 Bot Studio 服务', 'Configure Bot Studio services')) : (configured ? tr('登录团队账号', 'Sign in to your team') : tr('先配置团队服务', 'Configure the team service first'));
     var description = personalMode
       ? (configured ? tr('登录后管理账号和已连接设备。', 'Sign in to manage your account and connected devices.') : tr('填写服务提供方给出的账号与设备地址。', 'Enter the account and device addresses supplied by your service operator.'))
       : (configured ? tr('工号密码、已验证邮箱和公司单点登录均由团队身份服务验证；团队权限不按邮箱域名推断。', 'Employee credentials, verified email and company sign-in are checked by the team identity service. Team access is never inferred from an email domain.') : tr('服务地址由你或团队部署者提供；首次使用不会填入示例地址。', 'Use addresses supplied by your team or service operator. No example addresses are prefilled.'));
@@ -830,7 +830,7 @@
       ? readyBotCountLabel(device.execution && device.execution.readyBotCount)
       : executionState === 'controller' ? tr('仅控制端', 'Controller only') : executionStateLabel(executionState);
     var executionReady = executionState === 'ready' && Number.isSafeInteger(device.execution && device.execution.readyBotCount) && device.execution.readyBotCount > 0;
-    var openBotLabel = connected ? tr('OpenBot 已连接', 'OpenBot connected') : disconnected ? tr('OpenBot 未连接', 'OpenBot disconnected') : tr('OpenBot 状态未知', 'OpenBot status unknown');
+    var openBotLabel = connected ? tr('Bot Studio 已连接', 'Bot Studio connected') : disconnected ? tr('Bot Studio 未连接', 'Bot Studio disconnected') : tr('Bot Studio 状态未知', 'Bot Studio status unknown');
     var taskLabel = executor ? tr('接收任务已开启', 'Task reception enabled') : device.executor === false ? tr('接收任务已关闭', 'Task reception disabled') : tr('接收任务设置未知', 'Task reception setting unknown');
     var lastSeen = '';
     if (disconnected) {
@@ -871,8 +871,8 @@
   function renderPasswordPanel(forced) {
     var title = forced ? tr('先修改临时密码', 'Change your temporary password') : (personalMode ? tr('修改个人密码', 'Change personal password') : tr('修改密码', 'Change password'));
     var description = forced
-      ? (personalMode ? tr('这是该 OpenBot 账号的临时密码。修改后即可继续使用。', 'This is a temporary password for this OpenBot account. Change it to continue.') : tr('这是管理员发放的临时密码。修改后才能进入团队。', 'An admin issued this temporary password. Change it before entering the team.'))
-      : (personalMode ? tr('修改后仍使用当前 OpenBot 个人账号。', 'You will keep using the same personal OpenBot account.') : tr('修改后将继续使用当前账号和团队成员身份。', 'You will remain signed in with the same account and team membership.'));
+      ? (personalMode ? tr('这是该 Bot Studio 账号的临时密码。修改后即可继续使用。', 'This is a temporary password for this Bot Studio account. Change it to continue.') : tr('这是管理员发放的临时密码。修改后才能进入团队。', 'An admin issued this temporary password. Change it before entering the team.'))
+      : (personalMode ? tr('修改后仍使用当前 Bot Studio 个人账号。', 'You will keep using the same personal Bot Studio account.') : tr('修改后将继续使用当前账号和团队成员身份。', 'You will remain signed in with the same account and team membership.'));
     return '<section class="ht-account-page ht-password-page" data-account-panel="change-password">' +
       (forced ? '<div class="ht-account-page-heading"><div><h2>' + esc(title) + '</h2><p>' + esc(description) + '</p></div></div>' : accountPanelHeading(title, description)) +
       '<form class="ht-account-form" data-form="change-password" data-lock-on-busy>' +
@@ -1101,10 +1101,10 @@
       var teamNetworkError = teamNetwork && typeof teamNetwork.error === 'string' ? safeError({ code: teamNetwork.error }) : '';
       var teamNetworkMessage = teamNetwork && typeof teamNetwork.message === 'string' ? teamNetwork.message : '';
       var teamNetworkFeedback = teamNetworkMessage || teamNetworkError;
-      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), tr('同一 OpenBot 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this OpenBot account. Task execution must be enabled on the target device.'), personalMode) +
-        '<p role="status">' + esc(teamNetwork && teamNetwork.available ? tr('共 ' + teamDevices.length + ' 台，' + teamConnected + ' 台 OpenBot 已连接', teamDevices.length + ' devices, ' + teamConnected + ' connected to OpenBot') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.')) + '</p>' +
+      return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), tr('同一 Bot Studio 账号下的设备。接收任务需在目标设备上启用。', 'Devices on this Bot Studio account. Task execution must be enabled on the target device.'), personalMode) +
+        '<p role="status">' + esc(teamNetwork && teamNetwork.available ? tr('共 ' + teamDevices.length + ' 台，' + teamConnected + ' 台 Bot Studio 已连接', teamDevices.length + ' devices, ' + teamConnected + ' connected to Bot Studio') : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.')) + '</p>' +
         (teamNetworkFeedback ? '<p class="ht-account-note" role="status">' + esc(teamNetworkFeedback) + '</p>' : '') +
-        '<ul>' + teamDevices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(devicePlatformLabel(d.platform)) + ' · ' + esc(d.online ? tr('OpenBot 已连接', 'OpenBot connected') : tr('OpenBot 未连接', 'OpenBot not connected')) + (d.id === teamNetwork.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('接收任务已启用', 'Task reception enabled') : tr('控制端', 'Controller')) + (d.id === teamNetwork.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
+        '<ul>' + teamDevices.map(function (d) { return '<li><strong>' + esc(d.name) + '</strong> · ' + esc(devicePlatformLabel(d.platform)) + ' · ' + esc(d.online ? tr('Bot Studio 已连接', 'Bot Studio connected') : tr('Bot Studio 未连接', 'Bot Studio not connected')) + (d.id === teamNetwork.localDeviceId ? ' · ' + esc(tr('本机', 'This device')) : '') + ' · ' + esc(d.executor ? tr('接收任务已启用', 'Task reception enabled') : tr('控制端', 'Controller')) + (d.id === teamNetwork.localDeviceId ? '' : (d.online && d.executor ? ' <button type="button" class="ht-button ht-quiet" data-action="connect-device" data-device-id="' + esc(d.id) + '">' + esc(tr('连接并导入 BOT', 'Connect and import bots')) + '</button>' : '') + ' <button type="button" class="ht-button ht-quiet" data-action="revoke-device" data-device-id="' + esc(d.id) + '">' + esc(tr('撤销连接', 'Revoke connection')) + '</button>') + '</li>'; }).join('') + '</ul>' +
         '<button type="button" class="ht-button ht-quiet" data-action="refresh-devices">' + esc(tr('刷新设备', 'Refresh devices')) + '</button></section>';
     }
     if (accountPanel === 'devices') {
@@ -1120,21 +1120,21 @@
       var nodeURL = model.status && model.status.nodeURL;
       var coordinatorHost = coordinatorHostLabel(nodeURL);
       var description = personalMode
-        ? tr('管理 OpenBot 设备和执行主机。组网在线状态仍由现有设备网络页面显示。', 'Manage OpenBot devices and execution hosts. Mesh network status remains on the existing network page.')
-        : tr('同一 OpenBot 账号下的设备及执行状态。', 'Devices and execution status for this OpenBot account.');
+        ? tr('管理 Bot Studio 设备和执行主机。组网在线状态仍由现有设备网络页面显示。', 'Manage Bot Studio devices and execution hosts. Mesh network status remains on the existing network page.')
+        : tr('同一 Bot Studio 账号下的设备及执行状态。', 'Devices and execution status for this Bot Studio account.');
       var deviceSummary = network && network.available
-        ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 OpenBot 已连接', devices.length + ' devices, ' + connected + ' connected to OpenBot')
-        : tr('OpenBot 设备服务暂不可用。', 'OpenBot device service is unavailable.');
+        ? tr('共 ' + devices.length + ' 台，' + connected + ' 台 Bot Studio 已连接', devices.length + ' devices, ' + connected + ' connected to Bot Studio')
+        : tr('Bot Studio 设备服务暂不可用。', 'Bot Studio device service is unavailable.');
       var currentSection = currentDevice.length
         ? '<section class="ht-device-section"><h3>' + esc(tr('本机设备', 'This device')) + '</h3><ul class="ht-device-list">' + currentDevice.map(function (d) { return renderDeviceRow(d, network); }).join('') + '</ul></section>'
         : '';
       var otherSection = '<section class="ht-device-section"><h3>' + esc(tr('管理设备', 'Manage devices')) + '</h3>' +
-        (otherDevices.length ? '<ul class="ht-device-list">' + otherDevices.map(function (d) { return renderDeviceRow(d, network); }).join('') + '</ul>' : '<p class="ht-device-empty">' + esc(network && network.available ? tr('还没有其他设备连接到这个 OpenBot 账号。', 'No other devices are connected to this OpenBot account.') : tr('设备列表暂不可用。', 'The device list is unavailable.')) + '</p>') + '</section>';
+        (otherDevices.length ? '<ul class="ht-device-list">' + otherDevices.map(function (d) { return renderDeviceRow(d, network); }).join('') + '</ul>' : '<p class="ht-device-empty">' + esc(network && network.available ? tr('还没有其他设备连接到这个 Bot Studio 账号。', 'No other devices are connected to this Bot Studio account.') : tr('设备列表暂不可用。', 'The device list is unavailable.')) + '</p>') + '</section>';
       var hostsSection = '<section class="ht-device-section"><h3>' + esc(tr('执行主机', 'Execution hosts')) + '</h3>' +
         (hosts.length ? '<ul class="ht-device-list">' + hosts.map(renderExecutionHost).join('') + '</ul>' : '<p class="ht-device-empty">' + esc(tr('暂无已保存的执行主机。', 'No saved execution hosts.')) + '</p>') + '</section>';
       var coordinatorSection = '<section class="ht-device-section"><h3>' + esc(tr('协调服务', 'Coordinator')) + '</h3><ul class="ht-device-list ht-service-list"><li class="ht-device-row">' +
         '<svg class="ht-device-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.2 17.4 6v8L10 17.8 2.6 14V6z"></path><path d="m2.8 6.1 7.2 3.8 7.2-3.8M10 10v7.5"></path></svg>' +
-        '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(tr('OpenBot 协调服务', 'OpenBot coordinator')) + '</strong></div><p class="ht-device-status"><span>' + esc(coordinatorHost ? tr(coordinatorHost + ' · 服务地址已配置', coordinatorHost + ' · Address configured') : tr('服务地址未配置', 'Service address not configured')) + '</span></p></div></li></ul></section>';
+        '<div class="ht-device-main"><div class="ht-device-title"><strong>' + esc(tr('Bot Studio 协调服务', 'Bot Studio coordinator')) + '</strong></div><p class="ht-device-status"><span>' + esc(coordinatorHost ? tr(coordinatorHost + ' · 服务地址已配置', coordinatorHost + ' · Address configured') : tr('服务地址未配置', 'Service address not configured')) + '</span></p></div></li></ul></section>';
       return '<section class="ht-account-page" data-account-panel="devices">' + accountPanelHeading(tr('我的设备', 'My devices'), description, personalMode) +
         '<p class="ht-device-summary" role="status">' + esc(network && network.available ? deviceSummary : (personalMode ? deviceSummary : tr('设备服务暂不可用，请检查团队服务是否已升级。', 'Device service is unavailable. Check that the team service has been upgraded.'))) + '</p>' +
         (networkFeedback ? '<p class="ht-account-note" role="status">' + esc(networkFeedback) + '</p>' : '') +
@@ -1149,7 +1149,7 @@
   }
   function renderPersonalSectionNavigation() {
     if (!personalMode || !model.status || !model.status.signedIn || (model.status.user && model.status.user.mustChangePassword === true)) return '';
-    return '<nav class="ht-personal-nav" aria-label="' + esc(tr('OpenBot 页面', 'OpenBot sections')) + '">' +
+    return '<nav class="ht-personal-nav" aria-label="' + esc(tr('Bot Studio 页面', 'Bot Studio sections')) + '">' +
       '<button type="button" data-personal-section="devices" data-focus-key="personal-section-devices" aria-current="' + (accountPanel === 'devices' ? 'page' : 'false') + '">' + esc(tr('账号与设备', 'Account and devices')) + '</button>' +
       '<button type="button" data-personal-section="collaboration" data-focus-key="personal-section-collaboration" aria-current="' + (personalCollaborationActive() ? 'page' : 'false') + '">' + esc(tr('小组协作', 'Group collaboration')) + '</button>' +
       '</nav>';
@@ -1161,7 +1161,7 @@
   }
   function renderMain() {
     if (secureStorageBlocked) return renderSecureStorageBlocked();
-    if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 OpenBot 账号与设备服务…', 'Checking OpenBot account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     var main = '';
     if (!model.status.signedIn) {
       main = authMarkup();
@@ -1292,7 +1292,7 @@
     var project = kind === 'project';
     var field = project ? 'projectRefIds' : 'botRefIds';
     var title = project ? tr('关联本机工程（可选）', 'Link local projects (optional)') : tr('关联 BOT（可选）', 'Link Bots (optional)');
-    var empty = project ? tr('目前没有可关联的工程。请先在 OpenBot 主界面创建工程，再重新读取。', 'No projects are available. Create a project in the OpenBot workspace, then reload this list.') : tr('目前没有可关联的 BOT。请先在 OpenBot 中创建或配置 BOT，再重新读取。', 'No Bots are available. Create or configure a Bot in OpenBot, then reload this list.');
+    var empty = project ? tr('目前没有可关联的工程。请先在 Bot Studio 主界面创建工程，再重新读取。', 'No projects are available. Create a project in the Bot Studio workspace, then reload this list.') : tr('目前没有可关联的 BOT。请先在 Bot Studio 中创建或配置 BOT，再重新读取。', 'No Bots are available. Create or configure a Bot in Bot Studio, then reload this list.');
     var choices = !catalogLoaded ? '<p class="ht-muted">' + esc(tr('读取名称列表后即可选择。', 'Load the names to choose from this list.')) + '</p>' : rows.length ? '<div class="ht-catalog-items">' + rows.map(function (row) {
       return '<label class="ht-check"><input type="checkbox" name="' + field + '" value="' + esc(row.id) + '" data-catalog-ref="' + kind + '"' + (selectedIds.indexOf(row.id) >= 0 ? ' checked' : '') + '><span>' + esc(row.name) + '</span></label>';
     }).join('') + '</div>' : '<p class="ht-muted">' + esc(empty) + '</p>';
@@ -1325,7 +1325,7 @@
   function renderInviteAccept() {
     var preview = invitePreview;
     return '<section class="ht-section ht-invite-accept"><h3>' + esc(personalMode ? tr('使用邀请码加入小组', 'Join a group with an invite code') : tr('使用邀请码加入团队', 'Join a team with an invite code')) + '</h3>' +
-      (personalMode ? '<p class="ht-help">' + esc(tr('请用当前 OpenBot 账号预览并接受。加入小组不会自动共享你绑定的 Bot。', 'Preview and accept with your current OpenBot account. Joining a group does not share your bound Bot.')) + '</p>' : '') +
+      (personalMode ? '<p class="ht-help">' + esc(tr('请用当前 Bot Studio 账号预览并接受。加入小组不会自动共享你绑定的 Bot。', 'Preview and accept with your current Bot Studio account. Joining a group does not share your bound Bot.')) + '</p>' : '') +
       '<form class="ht-invite-form" data-form="preview-invite"><label class="ht-field"><span>' + esc(tr('邀请码', 'Invite code')) + '</span><input name="code" required maxlength="200" autocomplete="off" data-focus-key="invite-code" value="' + esc(inputValue('inviteCode')) + '"></label><button class="ht-button" type="submit" data-submit>' + esc(tr('预览邀请', 'Preview invite')) + '</button></form>' +
       (preview ? '<div class="ht-invite-preview"><h4>' + esc(preview.teamName) + '</h4><p>' + esc(tr('邀请人', 'Invited by')) + ' · ' + esc(preview.inviterName) + '</p><p>' + esc(personalMode ? tr('加入小组总群和以下空间：', 'You will join the group room and these spaces:') : tr('获得团队总群权限，并加入以下部门：', 'You will get access to the team group and these departments:')) + ' ' + esc((preview.departments || []).map(function (department) { return department.name; }).join('、') || (personalMode ? tr('无额外空间', 'No additional spaces') : tr('无额外部门', 'No additional departments'))) + '</p>' + (personalMode ? '<p class="ht-muted">' + esc(tr('接受后不会自动共享本机 Bot；Bot 绑定与房间授权需分别确认。', 'Accepting does not share a local Bot. Bot binding and room access need separate confirmation.')) + '</p>' : '') + (preview.expiresAt ? '<p class="ht-muted">' + esc(tr('有效期至', 'Expires')) + ' · ' + esc(formatDate(preview.expiresAt)) + '</p>' : '') + '<button type="button" class="ht-button ht-primary" data-action="accept-invite" data-focus-key="accept-invite">' + esc(tr('接受邀请', 'Accept invite')) + '</button></div>' : '') +
       '</section>';
@@ -1344,7 +1344,7 @@
         }).join('') + '</div>' : '<p class="ht-empty-line">' + esc(tr('没有可显示的成员。', 'No members to show.')) + '</p>') +
       '</section>' +
       (admin ? '<section class="ht-section"><h3>' + esc(tr('邀请成员', 'Invite members')) + '</h3>' +
-        '<p class="ht-help">' + esc(personalMode ? tr('受邀者需用自己的 OpenBot 账号登录，再预览并接受。邀请码单次有效，7 天后过期；无需好友关系。邀请码只授予所选小组和空间成员资格，不会复制或共享 Bot。', 'The invitee signs in with their own OpenBot account, then previews and accepts. The code works once and expires after 7 days; no friend relationship is required. It grants only the selected group and space membership and does not copy or share a Bot.') : tr('持码者先验证自己的邮箱，再预览并接受邀请。邀请码会授予团队总群和下方所选部门权限。', 'The recipient verifies their own email, then previews and accepts the invite. The code grants access to the team group and the selected departments.')) + '</p>' +
+        '<p class="ht-help">' + esc(personalMode ? tr('受邀者需用自己的 Bot Studio 账号登录，再预览并接受。邀请码单次有效，7 天后过期；无需好友关系。邀请码只授予所选小组和空间成员资格，不会复制或共享 Bot。', 'The invitee signs in with their own Bot Studio account, then previews and accepts. The code works once and expires after 7 days; no friend relationship is required. It grants only the selected group and space membership and does not copy or share a Bot.') : tr('持码者先验证自己的邮箱，再预览并接受邀请。邀请码会授予团队总群和下方所选部门权限。', 'The recipient verifies their own email, then previews and accepts the invite. The code grants access to the team group and the selected departments.')) + '</p>' +
         '<form class="ht-invite-form" data-form="create-invite"><fieldset class="ht-member-choice"><legend>' + esc(personalMode ? tr('允许加入的空间', 'Spaces to include') : tr('允许加入的部门', 'Departments to include')) + '</legend>' + teamDepartments(team.id).map(function (department) { return '<label class="ht-check"><input type="checkbox" name="departmentIds" value="' + esc(department.id) + '"' + (Array.isArray(draft.inviteDepartments) && draft.inviteDepartments.indexOf(department.id) >= 0 ? ' checked' : '') + '><span>' + esc(department.name) + '</span></label>'; }).join('') + (teamDepartments(team.id).length ? '' : '<p class="ht-muted">' + esc(personalMode ? tr('目前没有协作空间。邀请仍可加入小组总群。', 'There are no spaces yet. The invite still grants group-room membership.') : tr('目前没有部门。邀请仍可加入团队总群。', 'There are no departments yet. The invite still grants access to the team group.')) + '</p>') + '</fieldset><button class="ht-button ht-primary" type="submit" data-submit>' + esc(personalMode ? tr('创建一次性邀请码', 'Create one-time invite') : tr('生成邀请码', 'Create invite code')) + '</button></form>' +
         (createdInvite && createdInvite.teamId === team.id ? '<div class="ht-created-code"><label class="ht-field"><span>' + esc(tr('一次性邀请码', 'Invite code')) + '</span><input readonly value="' + esc(createdInvite.code) + '" data-focus-key="created-invite-code"></label><p>' + esc(tr('有效期至', 'Expires')) + ' · ' + esc(formatDate(createdInvite.expiresAt)) + '</p></div>' : '') +
       '</section>' : '') +
@@ -1546,10 +1546,10 @@
     dom.signOut = overlay.querySelector('.ht-sign-out');
     dom.close = overlay.querySelector('.ht-close');
     dom.dialog.querySelector('#ht-title').textContent = personalMode ? tr('账号与设备', 'Account and devices') : tr('真人团队', 'Human team');
-    dom.dialog.querySelector('#ht-subtitle').textContent = personalMode ? tr('OpenBot 个人账号与设备', 'Personal OpenBot account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
+    dom.dialog.querySelector('#ht-subtitle').textContent = personalMode ? tr('Bot Studio 个人账号与设备', 'Personal Bot Studio account and devices') : tr('团队、部门工作空间与群聊', 'Teams, department workspaces and groups');
     dom.close.setAttribute('aria-label', personalMode ? tr('关闭账号与设备', 'Close account and devices') : tr('关闭真人团队', 'Close human team'));
     dom.close.title = tr('关闭', 'Close');
-    dom.signOut.textContent = personalMode ? tr('退出 OpenBot 账号', 'Sign out of OpenBot') : tr('退出登录', 'Sign out');
+    dom.signOut.textContent = personalMode ? tr('退出 Bot Studio 账号', 'Sign out of Bot Studio') : tr('退出登录', 'Sign out');
     dom.close.addEventListener('click', closeDialog);
     dom.signOut.addEventListener('click', signOut);
     dom.accountActions.addEventListener('click', handleAccountMenuClick);
@@ -1729,7 +1729,7 @@
       });
     }).catch(function (error) {
       if (live(ticket)) {
-        setStatus((personalMode ? tr('OpenBot 服务不可用：', 'OpenBot service unavailable: ') : tr('团队服务不可用：', 'Team service unavailable: ')) + safeError(error), 'error');
+        setStatus((personalMode ? tr('Bot Studio 服务不可用：', 'Bot Studio service unavailable: ') : tr('团队服务不可用：', 'Team service unavailable: ')) + safeError(error), 'error');
         render();
       }
       return null;
@@ -1926,7 +1926,7 @@
     var employeeNumber = value(data.get('employeeNumber')).trim();
     var password = value(data.get('password'));
     clearPasswordFields(form);
-    if (!validEmployeeNumber(employeeNumber)) { setStatus(personalMode ? tr('OpenBot 账号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'OpenBot account must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.') : tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
+    if (!validEmployeeNumber(employeeNumber)) { setStatus(personalMode ? tr('Bot Studio 账号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Bot Studio account must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.') : tr('员工号需为 1–64 个英文字母、数字、点、下划线或连字符。', 'Employee number must contain 1–64 ASCII letters, numbers, dots, underscores or hyphens.'), 'error'); return Promise.resolve(); }
     if (!validPassword(password)) { setStatus(tr('密码需为 8–128 个字符。', 'Passwords must be 8–128 characters.'), 'error'); return Promise.resolve(); }
     draft.authEmployeeNumber = employeeNumber.toLowerCase();
     var ticket = lifeEpoch;
@@ -1943,7 +1943,7 @@
       var returnedStatus = response && response.status && typeof response.status.signedIn === 'boolean' ? response.status : response;
       var mustChange = !!(returnedStatus && returnedStatus.user && returnedStatus.user.mustChangePassword === true);
       accountPanel = personalMode && !mustChange ? 'devices' : '';
-      setStatus(mustChange ? tr('登录成功，请先修改临时密码。', 'Sign-in succeeded. Change your temporary password first.') : (personalMode ? tr('已登录 OpenBot 个人账号。', 'Signed in to your personal OpenBot account.') : tr('已登录。', 'Signed in.')), 'ok');
+      setStatus(mustChange ? tr('登录成功，请先修改临时密码。', 'Sign-in succeeded. Change your temporary password first.') : (personalMode ? tr('已登录 Bot Studio 个人账号。', 'Signed in to your personal Bot Studio account.') : tr('已登录。', 'Signed in.')), 'ok');
       return refreshAll(ticket, true);
     }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
   }
@@ -1962,7 +1962,7 @@
       if (!live(ticket)) return response;
       applyReturnedStatus(response);
       accountPanel = personalMode ? 'devices' : '';
-      setStatus(personalMode ? tr('OpenBot 个人账号密码已更新。', 'Personal OpenBot account password updated.') : tr('密码已更新。', 'Password updated.'), 'ok');
+      setStatus(personalMode ? tr('Bot Studio 个人账号密码已更新。', 'Personal Bot Studio account password updated.') : tr('密码已更新。', 'Password updated.'), 'ok');
       return refreshAll(ticket, true);
     }).catch(function (error) { if (live(ticket)) setStatus(safeError(error), 'error'); }).finally(function () { if (live(ticket)) setBusy(false); });
   }

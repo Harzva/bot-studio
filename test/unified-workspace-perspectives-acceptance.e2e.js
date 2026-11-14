@@ -19,12 +19,12 @@ const { prepareUnifiedProfile, waitForProfileArchive } = require('../src/unified
 const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
-const canonicalApp = path.resolve('/Users/mac/Applications/OpenBot.app');
+const canonicalApps = ['/Users/mac/Applications/OpenBot.app', '/Users/mac/Applications/Bot Studio.app'].map(p => path.resolve(p));
 const selectedApp = process.env.OPENBOT_PERSPECTIVES_UI_APP ? path.resolve(process.env.OPENBOT_PERSPECTIVES_UI_APP) : '';
-if (selectedApp && (selectedApp === canonicalApp || selectedApp.startsWith(canonicalApp + path.sep))) {
-  throw new Error('Refusing to launch the canonical OpenBot.app from this fixture.');
+if (selectedApp && canonicalApps.some(canonicalApp => selectedApp === canonicalApp || selectedApp.startsWith(canonicalApp + path.sep))) {
+  throw new Error('Refusing to launch a canonical app from this fixture.');
 }
-const appExecutable = selectedApp && (selectedApp.endsWith('.app') ? path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot') : selectedApp);
+const appExecutable = selectedApp && (selectedApp.endsWith('.app') ? (fs.existsSync(path.join(selectedApp, 'Contents', 'MacOS', 'Bot Studio')) ? path.join(selectedApp, 'Contents', 'MacOS', 'Bot Studio') : path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot')) : selectedApp);
 const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 const evidence = path.resolve(process.env.OPENBOT_PERSPECTIVES_UI_EVIDENCE ||
   path.join('/Volumes/SanDisk/OpenBot/workspace-perspectives-20261108/evidence', 'perspectives-acceptance-' + stamp + '-' + process.pid));

@@ -71,7 +71,7 @@
   };
 
   var shortNames = {
-    dsh: 'DeepSeek', pi: 'Pi', legacy: 'OpenBot',
+    dsh: 'DeepSeek', pi: 'Pi', legacy: 'Bot Studio',
     codex: 'Codex', claude: 'Claude', gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen',
     grok: 'Grok', agy: 'Antigravity', opencode: 'OpenCode',
     'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot', amp: 'Amp',
@@ -320,7 +320,7 @@
     }
     if (row.kind === 'agui') {
       return { text: t('模型状态：由远端 AG-UI 配置管理', 'Models: managed by the remote AG-UI configuration'),
-        title: t('OpenBot 不读取远端 AG-UI 的模型列表', 'OpenBot does not read the remote AG-UI model list'), state: 'unknown' };
+        title: t('Bot Studio 不读取远端 AG-UI 的模型列表', 'Bot Studio does not read the remote AG-UI model list'), state: 'unknown' };
     }
     if (row.transports && row.transports.appserver) {
       return { text: t('模型状态：未知 · 需 Codex 登录后读取目录', 'Models: unknown · read the catalog after Codex sign-in'),
@@ -925,8 +925,8 @@
     acpPanel.appendChild(acpAuthMethodGroup);
 
     var acpAuthNote = make('p', 'ob-executor-switch-acp-auth-note', t(
-      '此操作会打开执行器提供的授权流程；已有登录状态可能被替换。请在打开的页面完成，OpenBot 不会收集密码。',
-      'This opens the executor’s sign-in flow and may replace an existing login. Finish in the opened page; OpenBot never collects your password.'));
+      '此操作会打开执行器提供的授权流程；已有登录状态可能被替换。请在打开的页面完成，Bot Studio 不会收集密码。',
+      'This opens the executor’s sign-in flow and may replace an existing login. Finish in the opened page; Bot Studio never collects your password.'));
     acpAuthNote.id = 'ob-executor-switch-acp-auth-note';
     acpAuthNote.hidden = true;
     els.acpAuthNote = acpAuthNote;

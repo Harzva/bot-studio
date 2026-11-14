@@ -60,7 +60,7 @@
 
   function callApi(name, args) {
     var method = apiMethod(name);
-    if (!method) return Promise.reject(new Error(tr('此功能需要更新后的 OpenBot 桌面版。', 'This feature requires an updated OpenBot desktop app.')));
+    if (!method) return Promise.reject(new Error(tr('此功能需要更新后的 Bot Studio 桌面版。', 'This feature requires an updated Bot Studio desktop app.')));
     return Promise.resolve().then(function () { return method.apply(root.grokbot, args || []); });
   }
 
@@ -236,7 +236,7 @@
     subscribeChanges();
     setMessage(apiMethod('superterminalStatus')
       ? tr('打开此页时读取本机插件状态，不会自动安装或启用。', 'Local plugin status is read when this page opens; the plugin is never installed or enabled automatically.')
-      : tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'), apiMethod('superterminalStatus') ? 'idle' : 'error');
+      : tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'), apiMethod('superterminalStatus') ? 'idle' : 'error');
     return true;
   }
 
@@ -542,7 +542,7 @@
     if (!method) {
       state.status = null;
       renderStatus();
-      setMessage(tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'), 'error');
+      setMessage(tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'), 'error');
       return Promise.resolve();
     }
     state.busy = state.busy || 'status';

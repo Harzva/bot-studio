@@ -155,8 +155,8 @@ async function main() {
   const pkg = require('../package.json');
   const uiBaseline = checkUiBaseline(root);
   // 版本号以 package.json 为准：写死会让每次升版都撞在同一句错误上
-  if (!/^\d+\.\d+\.\d+$/.test(pkg.version) || pkg.productName !== 'OpenBot') {
-    throw new Error('Release identity is not OpenBot with a semver version: ' + pkg.productName + '@' + pkg.version);
+  if (!/^\d+\.\d+\.\d+$/.test(pkg.version) || pkg.productName !== 'Bot Studio') {
+    throw new Error('Release identity is not Bot Studio with a semver version: ' + pkg.productName + '@' + pkg.version);
   }
   if (!pkg.dependencies?.['@openbot/bot-agent-runtime']) throw new Error('Release is missing its primary DSH runtime dependency');
   if (pkg.optionalDependencies?.['node-bin-darwin-arm64'] !== '22.23.3') throw new Error('Release is missing its pinned DSH Node runtime');
@@ -181,7 +181,7 @@ async function main() {
     if (!execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()) throw new Error('Missing capture permission purpose: ' + key);
   }
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' });
-  const dmg = appOnly ? null : path.join(root, 'dist', 'OpenBot-' + pkg.version + '-arm64.dmg');
+  const dmg = appOnly ? null : path.join(root, 'dist', pkg.productName + '-' + pkg.version + '-arm64.dmg');
   if (dmg) execFileSync('hdiutil', ['verify', dmg], { stdio: 'pipe' });
   console.log(JSON.stringify({ ok: true, artifact: appOnly ? 'signed-app-candidate' : 'app-and-dmg', version: pkg.version, app, dmg,
     sourceSha256: build.sourceSha256, capturePlugin, uiBaseline, ...dependencies, dmgSha256: dmg ? hash(fs.readFileSync(dmg)) : null, signature: 'ad-hoc; not notarized' }, null, 2));

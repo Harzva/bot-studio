@@ -55,7 +55,7 @@
       if(source==='previous-app')return tr('上一个应用','Previous app');
       if(source==='screen')return tr('当前屏幕','Current screen');
       if(source==='application')return tr('应用窗口','Application window');
-      return tr('当前 OpenBot','Current OpenBot');
+      return tr('当前 Bot Studio','Current Bot Studio');
     }
     function sourceLabel(metadata){
       metadata=metadata||{};
@@ -137,7 +137,7 @@
       pluginTitle=document.createElement('strong');pluginTitle.id='app-observation-plugin-title';pluginTitle.className='app-observation-plugin-title';
       pluginTitle.textContent=tr('屏幕与应用采集插件','Screen and app capture plugin');
       pluginCopy=document.createElement('p');pluginCopy.className='app-observation-plugin-copy';
-      pluginCopy.textContent=tr('截取当前 OpenBot、选定应用窗口或整个屏幕，也可录制最多 3 分钟的片段。','Capture OpenBot, an application window, or the whole screen, or record clips up to 3 minutes.');
+      pluginCopy.textContent=tr('截取当前 Bot Studio、选定应用窗口或整个屏幕，也可录制最多 3 分钟的片段。','Capture Bot Studio, an application window, or the whole screen, or record clips up to 3 minutes.');
       pluginDetails=document.createElement('p');pluginDetails.className='app-observation-plugin-details';
       pluginProgress=document.createElement('progress');pluginProgress.className='app-observation-plugin-progress';pluginProgress.max=100;pluginProgress.hidden=true;
       pluginProgress.setAttribute('aria-label',tr('插件下载进度','Plugin download progress'));
@@ -520,12 +520,12 @@
         if(!permissions.screen)return safeText(status.screenPermission&&status.screenPermission.message,220)||tr('需要屏幕录制权限。','Screen Recording permission is required.');
         if(selectedAudioMode!=='system'&&!permissions.microphone)return safeText(status.microphonePermission&&status.microphonePermission.message,220)||tr('所选音频模式需要麦克风权限。','The selected audio mode needs Microphone permission.');
         var audioCopy=selectedAudioMode==='system'?tr('仅系统声音，不请求麦克风权限。','System audio only; no microphone permission is requested.'):tr('系统声音和麦克风。','System audio and microphone.');
-        if(source==='app')return tr('录制 OpenBot 当前窗口；','Record the current OpenBot window; ')+audioCopy;
+        if(source==='app')return tr('录制 Bot Studio 当前窗口；','Record the current Bot Studio window; ')+audioCopy;
         if(source==='application')return tr('选择一个应用窗口；','Choose an application window; ')+audioCopy;
         return tr('录制鼠标所在显示器；','Record the display under your pointer; ')+audioCopy;
       }
       var permission=permissionState(status),entryMessage=entry&&safeText(entry.message,300);
-      if(source==='app')return tr('截取 OpenBot 当前窗口。','Capture the current OpenBot window.');
+      if(source==='app')return tr('截取 Bot Studio 当前窗口。','Capture the current Bot Studio window.');
       if(source==='application'){
         if(entry&&entry.available===true)return tr('选择一个应用窗口，再将截图和当前草稿一起发送。','Choose an application window to send with the current draft.');
         if(entry&&entry.permissionRequired===true)return entryMessage||permission.message||tr('需要屏幕录制权限。','Screen Recording permission is required.');
@@ -558,7 +558,7 @@
         if(titleNode)titleNode.textContent=title;
         if(descNode){
           if(loading)descNode.textContent=tr('正在检查此来源…','Checking this source…');
-          else if(operation==='capture'&&source==='app'&&!lastStatus&&statusError)descNode.textContent=tr('状态暂不可用，可重试当前 OpenBot 截图。','Source status is unavailable. You can still try an OpenBot screenshot.');
+          else if(operation==='capture'&&source==='app'&&!lastStatus&&statusError)descNode.textContent=tr('状态暂不可用，可重试当前 Bot Studio 截图。','Source status is unavailable. You can still try an Bot Studio screenshot.');
           else descNode.textContent=sourceDescription(source,lastStatus,entry);
         }
         sourceButton.disabled=loading||inFlight||recordStartBusy||permissionsBusy||unsupported||!!active||!isAvailable||!!(options.isPending&&options.isPending(menuBotId||activeBotId()));
@@ -772,7 +772,7 @@
           targetName:safeText(result.targetName,220)||selection.targetName};
         if(isImageDataUrl(result.dataUrl))cacheImage(captureKey(botId,metadata.captureId),result.dataUrl);
         var fallback=sourceValue==='application'?tr('帮我看看这个应用窗口','Please look at this application window'):
-          sourceValue==='screen'?tr('帮我看看当前屏幕','Please look at the current screen'):tr('帮我看看当前 OpenBot 界面','Please look at the current OpenBot window');
+          sourceValue==='screen'?tr('帮我看看当前屏幕','Please look at the current screen'):tr('帮我看看当前 Bot Studio 界面','Please look at the current Bot Studio window');
         var text=draft.trim()?lease.snapshot.value:fallback;
         if(!options.send||!options.send(botId,text,lease,metadata)){
           if(options.restoreComposer)options.restoreComposer(lease);

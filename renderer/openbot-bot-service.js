@@ -33,7 +33,7 @@
     PRIVATE_STATE_REQUIRED: ['服务目录权限不安全；服务未开放。请检查私有目录后重试。', 'The service directory permissions are unsafe. No service was opened. Check the private directory and try again.'],
     STATE_UNAVAILABLE: ['服务配置无法安全读取；服务未开放。请恢复私有配置后重试。', 'The service configuration could not be read safely. No service was opened. Restore the private configuration and try again.'],
     STATE_WRITE_FAILED: ['服务配置保存失败，请检查目录后重试。', 'The service configuration could not be saved. Check the directory and try again.'],
-    SERVICE_CLOSED: ['服务管理器已关闭，请重新打开 OpenBot。', 'The service manager has closed. Reopen OpenBot and try again.'],
+    SERVICE_CLOSED: ['服务管理器已关闭，请重新打开 Bot Studio。', 'The service manager has closed. Reopen Bot Studio and try again.'],
     STOP_REQUIRED: ['请先停止服务，再修改监听端口。', 'Stop the service before changing its port.'],
     SERVICE_RELOAD_FAILED: ['服务配置更新失败，入口已停止。请刷新状态后重试。', 'The service configuration update failed and the listener stopped. Refresh the status and try again.'],
     EADDRINUSE: ['监听端口已被占用，请修改端口后重试。', 'The port is already in use. Choose another port and try again.'],

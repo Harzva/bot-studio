@@ -455,7 +455,7 @@ async function closeAndArchive() {
         sourceSha256: info?.runtime?.build?.sourceSha256 || null
       };
     });
-    requireThat(runtime.product === 'OpenBot' && /^[a-f0-9]{64}$/.test(runtime.sourceSha256 || ''), 'CANDIDATE_RUNTIME_IDENTITY_UNAVAILABLE');
+    requireThat(['Bot Studio', 'OpenBot'].includes(runtime.product) && /^[a-f0-9]{64}$/.test(runtime.sourceSha256 || ''), 'CANDIDATE_RUNTIME_IDENTITY_UNAVAILABLE');
     requireThat(runtime.sourceSha256 === expectedSourceSha256, 'CANDIDATE_SOURCE_FINGERPRINT_MISMATCH');
     requireThat(fs.realpathSync(identity.appPath) === candidate.asarPath, 'RUNTIME_ASAR_PATH_MISMATCH');
     report.runtimeIdentity = {

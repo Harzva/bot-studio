@@ -10,7 +10,7 @@
   function seed(value) { var n=2166136261; for(var i=0;i<value.length;i++) n=Math.imul(n^value.charCodeAt(i),16777619); return n>>>0; }
   function timestamp(value) { var n=typeof value==='number'?value:typeof value==='string'?Date.parse(value):NaN; return Number.isFinite(n)?n:null; }
   function routeLabel(value,max) { value=text(value,max); return /:\/\/|[\\]|(?:\/Users\/|\/home\/|\/Volumes\/)|^(?:\/|~|sk-|xai-)|(?:api.?key|token|password|secret)\s*[:=]/i.test(value)?'':value; }
-  var harnessNames = {'dsh':'DeepSeek Harness','pi':'Pi Agent Core','legacy':'OpenBot','agent:kimi':'Kimi Code','agent:codex':'Codex','agent:claude':'Claude Code','agent:gemini':'Gemini CLI'};
+  var harnessNames = {'dsh':'DeepSeek Harness','pi':'Pi Agent Core','legacy':'Bot Studio','agent:kimi':'Kimi Code','agent:codex':'Codex','agent:claude':'Claude Code','agent:gemini':'Gemini CLI'};
   function registryState(value) { return ['yes','no','unknown'].includes(value)?value:'unknown'; }
   function bindingRevision(bot) { return Number.isSafeInteger(bot.settingsRevision)&&bot.settingsRevision>=0?bot.settingsRevision:0; }
   function bindingSignature(bots) {

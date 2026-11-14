@@ -39,7 +39,7 @@ function manifestBuild(root, appVersion) {
   try { manifest = readDocument(path.join(root, 'build-info.json'), MAX_MANIFEST_BYTES); }
   catch (error) { return unavailable(error.code === 'ENOENT' ? 'manifest-missing' : 'manifest-invalid'); }
   try {
-    if (!plain(manifest) || manifest.product !== 'OpenBot' || manifest.version !== appVersion ||
+    if (!plain(manifest) || manifest.product !== 'Bot Studio' || manifest.version !== appVersion ||
         !SHA.test(manifest.sourceSha256) || !iso(manifest.builtAt) || !plain(manifest.files)) throw new Error();
     const entries = Object.entries(manifest.files);
     if (!entries.length || entries.length > 20000 || entries.some(([name, digest]) =>
@@ -67,7 +67,7 @@ function createRuntimeInfo(options = {}) {
   if (!version(appVersion)) throw Object.assign(new Error('无法读取有效运行版本'), { code: 'RUNTIME_VERSION_UNAVAILABLE' });
   const versions = options.versions || process.versions;
   const info = {
-    schema: 1, product: 'OpenBot', kind, appVersion,
+    schema: 1, product: 'Bot Studio', kind, appVersion,
     runtimeId: 'runtime_' + crypto.randomUUID(), startedAt: Date.now(),
     platform: options.platform || process.platform, arch: options.arch || process.arch,
     nodeVersion: versions.node, electronVersion: versions.electron || null,
@@ -82,7 +82,7 @@ function createRuntimeInfo(options = {}) {
 // finite record rather than exposing unknown fields, paths, manifests or keys.
 function sanitizeRuntimeInfo(value) {
   try {
-    if (!plain(value) || value.schema !== 1 || value.product !== 'OpenBot' || !['desktop', 'node'].includes(value.kind) ||
+    if (!plain(value) || value.schema !== 1 || !['Bot Studio', 'OpenBot'].includes(value.product) || !['desktop', 'node'].includes(value.kind) ||
         !version(value.appVersion) || typeof value.runtimeId !== 'string' || !RUNTIME_ID.test(value.runtimeId) ||
         !Number.isSafeInteger(value.startedAt) || value.startedAt < 0 || !dimension(value.platform) || !dimension(value.arch) ||
         !version(value.nodeVersion) || value.electronVersion !== null && !version(value.electronVersion) || !plain(value.build)) return null;
@@ -94,7 +94,7 @@ function sanitizeRuntimeInfo(value) {
       if (build.status === 'manifest-recorded' && (value.kind !== 'desktop' || !iso(build.builtAt))) return null;
       if (build.status === 'source-snapshot' && build.builtAt !== null) return null;
     } else if (build.scope !== null || build.sourceSha256 !== null || build.builtAt !== null) return null;
-    return freeze({ schema: 1, product: 'OpenBot', kind: value.kind, appVersion: value.appVersion,
+    return freeze({ schema: 1, product: value.product, kind: value.kind, appVersion: value.appVersion,
       runtimeId: value.runtimeId, startedAt: value.startedAt, platform: value.platform, arch: value.arch,
       nodeVersion: value.nodeVersion, electronVersion: value.electronVersion,
       build: { status: build.status, scope: build.scope, sourceSha256: build.sourceSha256, builtAt: build.builtAt } });

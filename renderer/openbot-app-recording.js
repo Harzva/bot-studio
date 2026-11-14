@@ -143,7 +143,7 @@
       if(source==='application')return tr('应用窗口','Application window');
       if(source==='screen')return tr('当前屏幕','Current screen');
       if(source==='browser')return tr('当前网页','Current web page');
-      return tr('当前 OpenBot','Current OpenBot');
+      return tr('当前 Bot Studio','Current Bot Studio');
     }
     function sourceLabel(value,uiKind){
       var browserPlayback=uiKind==='browser-playback'||value&&(value.uiKind==='browser-playback'||value.kind==='browser-playback');

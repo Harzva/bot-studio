@@ -314,7 +314,7 @@
             'Magpie index: ' + magpie.sessionCount + ' conversations across ' + magpie.agentCount + ' agents');
           if (magpie.addedSources) magpieText += tr('，补充 ' + magpie.addedSources + ' 个来源', ', ' + magpie.addedSources + ' extra sources');
           magpieText += tr('。它是会话文件索引，正文仍从原智能体读取，无需重复导入。',
-            '. It indexes transcript files; OpenBot reads the originals, so nothing is duplicated.');
+            '. It indexes transcript files; Bot Studio reads the originals, so nothing is duplicated.');
           els.magpie.textContent = magpieText;
         }
         fillProviders(result.activeProfileId || '');

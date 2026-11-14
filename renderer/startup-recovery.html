@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenBot 正在启动</title>
+<title>Bot Studio 正在启动</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -13,8 +13,8 @@
     --muted: #6b6d72;
     --line: rgba(20, 20, 22, .09);
     --track: rgba(20, 20, 22, .08);
-    --accent: #4f46e5;
-    --accent-soft: rgba(79, 70, 229, .12);
+    --accent: #193F2A;
+    --accent-soft: rgba(25, 63, 42, .12);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -24,8 +24,8 @@
       --muted: #a2a5ab;
       --line: rgba(255, 255, 255, .09);
       --track: rgba(255, 255, 255, .10);
-      --accent: #8b87ff;
-      --accent-soft: rgba(139, 135, 255, .16);
+      --accent: #DDF2A5;
+      --accent-soft: rgba(221, 242, 165, .14);
     }
   }
   * { box-sizing: border-box; }
@@ -145,8 +145,8 @@
 </head>
 <body>
 <main class="card" role="status" aria-live="polite">
-  <div class="brand"><span class="mark" aria-hidden="true"></span>OpenBot</div>
-  <h1 id="title">正在准备 OpenBot</h1>
+  <div class="brand"><span class="mark" aria-hidden="true"></span>Bot Studio</div>
+  <h1 id="title">正在准备 Bot Studio</h1>
   <p class="detail" id="detail">检查资料与归档状态…</p>
   <div class="track indeterminate" id="track"><div class="bar" id="bar"></div></div>
   <div class="meta"><span id="stage">启动检查</span><span id="elapsed">已用 0 秒</span></div>
@@ -182,7 +182,7 @@
         track.classList.remove('indeterminate', 'verifying');
         bar.style.width = percent + '%';
         stage.textContent = percent + '% · ' + state.processedFiles + '/' + state.totalFiles + ' 个文件';
-        detail.textContent = '正在归档 ' + formatBytes(state.processedBytes) + ' / ' + formatBytes(state.totalBytes) + '，请不要退出 OpenBot。';
+        detail.textContent = '正在归档 ' + formatBytes(state.processedBytes) + ' / ' + formatBytes(state.totalBytes) + '，请不要退出 Bot Studio。';
       } else if (state.phase === 'verifying') {
         track.classList.remove('indeterminate');
         track.classList.add('verifying');

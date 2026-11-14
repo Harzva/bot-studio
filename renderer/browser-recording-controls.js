@@ -10,15 +10,15 @@
         stopping: ['正在完成录制', '正在验证并保存视频', '结束中…', '正在结束网页录制'],
         error: ['无法确认录制已结束', '', '重试停止', '重试停止网页录制']
       },
-      invalidControl: '此录制控制暂不可用，请返回 OpenBot。',
+      invalidControl: '此录制控制暂不可用，请返回 Bot Studio。',
       errors: {
         'missing-media': '录屏文件缺少有效视频或音频。',
         'permission-denied': '屏幕或系统音频权限不可用。',
         'window-closed': '浏览器窗口已关闭，录制已结束。',
-        'stop-failed': '无法确认录制已结束，请返回 OpenBot。',
-        unavailable: '录制暂不可用，请返回 OpenBot。'
+        'stop-failed': '无法确认录制已结束，请返回 Bot Studio。',
+        unavailable: '录制暂不可用，请返回 Bot Studio。'
       },
-      genericError: '录制失败，请返回 OpenBot。'
+      genericError: '录制失败，请返回 Bot Studio。'
     },
     en: {
       ariaLabel: 'Browser recording controls',

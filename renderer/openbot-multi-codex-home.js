@@ -63,8 +63,8 @@
   function callAction(action, input) {
     var method = apiMethod('multiCodexHomeAction');
     if (!method) return Promise.reject(new Error(tr(
-      '此功能需要更新后的 OpenBot 桌面版。',
-      'This feature requires an updated OpenBot desktop app.'
+      '此功能需要更新后的 Bot Studio 桌面版。',
+      'This feature requires an updated Bot Studio desktop app.'
     )));
     return Promise.resolve().then(function () {
       return method.call(root.grokbot, { action: action, input: input || {} });
@@ -266,7 +266,7 @@
     renderStatus();
     setMessage(apiMethod('multiCodexHomeAction')
       ? tr('打开此页时读取本机 Codex 状态；不会自动启动服务或登录。', 'Local Codex status is read when this page opens. Services and sign-in are never started automatically.')
-      : tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'),
+      : tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'),
       apiMethod('multiCodexHomeAction') ? 'idle' : 'error');
     updateControls();
     subscribeChanges();
@@ -455,7 +455,7 @@
       state.statusLoading = false;
       state.status = null;
       renderStatus();
-      setMessage(tr('此功能需要 OpenBot 桌面版。', 'This feature requires the OpenBot desktop app.'), 'error');
+      setMessage(tr('此功能需要 Bot Studio 桌面版。', 'This feature requires the Bot Studio desktop app.'), 'error');
       updateControls();
       return Promise.resolve();
     }

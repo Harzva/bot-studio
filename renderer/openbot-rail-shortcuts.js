@@ -217,7 +217,13 @@
   }
 
   var state = normalizeConfig(null);
-  var store = createStore(root && root.localStorage ? root.localStorage : null);
+  var rawStorage = null;
+  try {
+    rawStorage = root && root.localStorage ? root.localStorage : null;
+  } catch (_) {
+    rawStorage = null;
+  }
+  var store = createStore(rawStorage);
   var buttonPool = Object.create(null);
   var dialogBackdrop = null;
   var dialogOpener = null;

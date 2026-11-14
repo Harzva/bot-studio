@@ -398,7 +398,7 @@
       var details = el('details', 'pw-advanced');
       var summary = el('summary', '', tr('周期、重启与提醒', 'Schedule, restart and notifications'));
       details.append(summary);
-      details.append(el('p', 'pw-hint', tr('仅在 OpenBot 运行时持续检查；重新打开后，按重启授权恢复自动推进。', 'Checks run only while OpenBot is open. After reopening, automatic advancement resumes according to its restart authorization.')));
+      details.append(el('p', 'pw-hint', tr('仅在 Bot Studio 运行时持续检查；重新打开后，按重启授权恢复自动推进。', 'Checks run only while Bot Studio is open. After reopening, automatic advancement resumes according to its restart authorization.')));
       var schedule = el('div', 'pw-inline-fields');
       schedule.append(fieldLabel(tr('检查间隔（分钟）', 'Check interval (minutes)'), textControl('intervalMinutes', draft.intervalMinutes, { type: 'number', min: 1, step: 1 })));
       schedule.append(fieldLabel(tr('无进展后重新评估（分钟）', 'Reassess after no progress (minutes)'), textControl('stalledMinutes', draft.stalledMinutes, { type: 'number', min: 1, step: 1 })));

@@ -11,7 +11,7 @@ node scripts/check-ui-baseline.js
 node scripts/check-codexhome.js
 node scripts/sync-market-resources.js --check
 
-APP_NAME="OpenBot"
+APP_NAME="Bot Studio"
 VERSION=$(node -p "require('./package.json').version")
 BUILD_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/openbot-build.XXXXXX")
 OUT="${GROKBOT_BUILD_OUT:-$BUILD_ROOT/output}"
@@ -58,9 +58,9 @@ node "$SNAP/scripts/build-manifest.js"
 # Capture code and its native helper are distributed as an optional plugin.
 cat > "$BUILD_ROOT/recording-info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
-<key>NSMicrophoneUsageDescription</key><string>OpenBot uses the microphone when you record an app or screen with sound.</string>
-<key>NSScreenCaptureUsageDescription</key><string>OpenBot records the app window or display you choose for your Bot conversation.</string>
-<key>NSAudioCaptureUsageDescription</key><string>OpenBot includes system audio in the app or screen recording you start.</string>
+<key>NSMicrophoneUsageDescription</key><string>Bot Studio uses the microphone when you record an app or screen with sound.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Bot Studio records the app window or display you choose for your Bot conversation.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Bot Studio includes system audio in the app or screen recording you start.</string>
 </dict></plist>
 PLIST
 # build-info.json 同时留在工作区，便于对照「这份产物对应哪次构建」

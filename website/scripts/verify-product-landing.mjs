@@ -36,7 +36,7 @@ const report = {
   keyboard: [], internalLinks: [], anchors: [], faq: [], viewports: [],
   scope: 'Built consumer landing and its transition to DefaultTheme documentation. Browser widths are not a physical mobile-device test. Existing preview and idle-demo suites are required separately.',
 }
-const iframeSelector = 'iframe[title="OpenBot 可交互界面演示"]'
+const iframeSelector = 'iframe[title="Bot Studio 可交互界面演示"]'
 let browser, context, page
 const check = name => { report.checks.push(name); console.log('PASS | ' + name) }
 const hrefSelector = href => 'a[href=' + JSON.stringify(href) + ']'
@@ -154,7 +154,7 @@ try {
   assert.equal(await landing().locator('footer').count(), 1)
   assert.equal(await page.locator('.VPDoc, .VPNav, .VPSidebar, .VPDocAsideOutline').count(), 0, 'The consumer homepage must own its shell')
   assert.equal(await experience().count(), 1, 'The existing App experience must be embedded once')
-  assert((await page.title()).includes('OpenBot'))
+  assert((await page.title()).includes('Bot Studio'))
   check('The standalone consumer homepage owns one header, main, h1 and footer without the documentation shell')
 
   const marketing = await landing().evaluate(element => {

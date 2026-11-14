@@ -903,7 +903,7 @@
     function showApplied(result){
       callCallback(options.onApplied,result);
       session.body.replaceChildren();
-      pushCallout(session.body,tr('初始化方案已写入','Plan applied'),tr('OpenBot 已返回已应用批次回执。账号仍未连接，真实任务尚未验收。','OpenBot returned an applied batch receipt. Accounts remain unconnected and real tasks have not been verified.'),'success');
+      pushCallout(session.body,tr('初始化方案已写入','Plan applied'),tr('Bot Studio 已返回已应用批次回执。账号仍未连接，真实任务尚未验收。','Bot Studio returned an applied batch receipt. Accounts remain unconnected and real tasks have not been verified.'),'success');
       var facts=node('dl','ob-wp-facts');
       [['批次 ID','Batch ID',result.batch.batchId],['状态','Status',displayStatus(result.batch.status)],['工作区','Workspace',result.batch.name],['Space ID','Space ID',result.batch.spaceId],['BOT 数','BOTs',array(result.batch.botIds).length]].forEach(function(row){if(row[2]!==undefined&&row[2]!==null&&row[2]!=='')facts.append(node('dt','',tr(row[0],row[1])),node('dd','',row[2]));});
       session.body.appendChild(facts);
@@ -931,7 +931,7 @@
     applyButton.addEventListener('click',applyPlan);
     if(existing){
       if(resuming){
-        pushCallout(session.body,tr('初始化尚未完成','Setup is incomplete'),tr('继续操作会使用相同预览令牌和草稿，沿用这个耐久批次，不新建第二批。','Continue with the same preview token and draft. OpenBot will reuse this durable batch instead of creating another.'),'warning');
+        pushCallout(session.body,tr('初始化尚未完成','Setup is incomplete'),tr('继续操作会使用相同预览令牌和草稿，沿用这个耐久批次，不新建第二批。','Continue with the same preview token and draft. Bot Studio will reuse this durable batch instead of creating another.'),'warning');
         renderExistingPreview(session,existing,options.onOpenSettings,options.onOpenResources,options.invoke,preview,options.onApplied);
         applyButton.textContent=tr('继续初始化','Continue setup');
         setActions(session,[footerCancel,applyButton]);refreshActionState();return session.dialog;
@@ -1039,7 +1039,7 @@
       session.title.textContent=tr('预览空间重置','Preview workspace reset');
       session.body.replaceChildren();
       var summary=preview.summary||{};
-      pushCallout(session.body,tr('重置范围','Reset scope'),tr('只移除此初始化批次创建的 BOT 和专属空间。重置开始前会先生成并验证完整备份；历史消息、任务和记忆归档，工作文件保留。其他空间及 Codex、DSH、Pi 的账户配置保留。OpenBot 将安全退出并重启。','This removes only the BOTs and dedicated space created by this setup batch. A complete backup is created and verified first; historical messages, tasks and memories are archived; work files are retained. Other spaces and Codex, DSH and Pi account settings are kept. OpenBot will safely quit and restart.'),'warning');
+      pushCallout(session.body,tr('重置范围','Reset scope'),tr('只移除此初始化批次创建的 BOT 和专属空间。重置开始前会先生成并验证完整备份；历史消息、任务和记忆归档，工作文件保留。其他空间及 Codex、DSH、Pi 的账户配置保留。Bot Studio 将安全退出并重启。','This removes only the BOTs and dedicated space created by this setup batch. A complete backup is created and verified first; historical messages, tasks and memories are archived; work files are retained. Other spaces and Codex, DSH and Pi account settings are kept. Bot Studio will safely quit and restart.'),'warning');
       resetSummaryView(session.body,summary);
       var conflicts=array(preview.conflicts);
       if(conflicts.length){var box=pushCallout(session.body,tr('当前无法重置','Reset is unavailable'),tr('宿主发现冲突；请取消操作并先解决。','The host found conflicts. Cancel and resolve them first.'),'danger');appendTextList(box,conflicts);}
