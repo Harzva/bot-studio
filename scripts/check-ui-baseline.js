@@ -54,11 +54,13 @@ const LIMIT = 8 * 1024 * 1024;
 // isolated Electron picker checks. Full product Electron/package still separate.
 // Model source preview: full renderer, light/dark, 74 options and save/cancel/busy checks.
 // Harvis workbench: scoped rail and shortcut review in the candidate; packaged acceptance remains separate.
+// UI de-AI closeout: isolated Electron perspectives 8/8, project-session 7/7, customer-pilot 9/9,
+// right-rail keyboard & long-title 4/4, and independent OpenCode VL pixel review passed; packaged acceptance separate.
 const APPROVED = Object.freeze({
-  "id": "openbot-1.0.33-file-workspace-review",
-  "uiSourceCommit": "a14446c09919b1df3275cc7376c149d6997768de",
-  "kernelSourceCommit": "a14446c09919b1df3275cc7376c149d6997768de",
-  "installedSourceSha256": "b91274c59a2ad1f61e43e9a3414845c29ba5a17772d8be74dc6a583e95ee7ea5"
+  "id": "bot-studio-1.0.33-rebrand",
+  "uiSourceCommit": "d74ef16ef59af913a99eb90ad3ebd0202c194be7",
+  "kernelSourceCommit": "d74ef16ef59af913a99eb90ad3ebd0202c194be7",
+  "installedSourceSha256": "09fa54b96b0d36a69c10db6d4c0cb3978a2b9dce6e02242d0a6a2472334717bf"
 }
 );
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -595,7 +597,20 @@ const FILES = Object.freeze([
   "vendor/dsh-fish-hub/PROVENANCE.json",
   "vendor/dsh-fish-hub/lib/install.js",
   "vendor/dsh-fish-hub/lib/review-text-BhWMIAoZ.js",
-  "vendor/dsh-fish-hub/package.json"
+  "vendor/dsh-fish-hub/package.json",
+  "renderer/openbot-studio-avatars.js",
+  "renderer/assets/bot-studio/letter-b.svg",
+  "renderer/assets/bot-studio/letter-d.svg",
+  "renderer/assets/bot-studio/letter-i.svg",
+  "renderer/assets/bot-studio/letter-o1.svg",
+  "renderer/assets/bot-studio/letter-o2.svg",
+  "renderer/assets/bot-studio/letter-s.svg",
+  "renderer/assets/bot-studio/letter-t1.svg",
+  "renderer/assets/bot-studio/letter-t2.svg",
+  "renderer/assets/bot-studio/letter-u.svg",
+  "renderer/assets/bot-studio/role-acceptance.svg",
+  "renderer/assets/bot-studio/role-knowledge.svg",
+  "renderer/assets/bot-studio/role-support.svg"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
