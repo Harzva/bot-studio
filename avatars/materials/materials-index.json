@@ -1,0 +1,1052 @@
+{
+  "schema": "bot-studio.materials-index/1",
+  "note": "Agent (20x2) and Companion (45x2) dual-material PNG previews archived in BotStudio-资产中心-2026-11-14/03-本轮设计工作文件/bot-studio-legacy-materials/; third-party AI/Agent marks remain under their respective licenses and trademarks.",
+  "counts": {
+    "agentFelt": 20,
+    "agentClay": 20,
+    "companionFelt": 45,
+    "companionClay": 45
+  },
+  "entries": [
+    {
+      "asset_id": "BS-C3A564506F78734B",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/antigravity-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1870555,
+      "sha256": "5255005944178e4b4a1f75061e707d1cc8615c611ecb30104cc12ebc8bc86986"
+    },
+    {
+      "asset_id": "BS-1C9C79B59F579D0B",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/claude-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2374244,
+      "sha256": "f8e9bd88f881dcd3b5dbcdbfde31a4e1949089cba420ce77d11c87afba7b179e"
+    },
+    {
+      "asset_id": "BS-5E4A3ACB06164DBD",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/codebuddy-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2077391,
+      "sha256": "ce5586bcaa5b477aeb14221168e435a711c923d82e8bc72407d99679b0cc7a7b"
+    },
+    {
+      "asset_id": "BS-01FD20F8EB8EDCC2",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/copilot-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1693053,
+      "sha256": "24b272e5fc9715987456b457eba31d4b03f4a937196824ae2c2ca37f1f7727c3"
+    },
+    {
+      "asset_id": "BS-5CB328300D714841",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/cursor-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1877454,
+      "sha256": "362b9c4ecfc441e5f357f664f0a80a2c5bfb0fffb36f9a2eec79ff95b6c3eaa5"
+    },
+    {
+      "asset_id": "BS-15940932D0E61617",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/deepseek-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2007443,
+      "sha256": "787f42b0e84caaa45dd6b40fe13241f8a6210d14f01852252d0d270d471904a5"
+    },
+    {
+      "asset_id": "BS-2F7AB8CFFB217EBE",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/devin-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1770619,
+      "sha256": "344750cadeb81d24fe7d7521f9470d9ec6c8e41534dc5edd0a808752cedf2597"
+    },
+    {
+      "asset_id": "BS-924A338F2AAFE358",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/glm-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2240038,
+      "sha256": "398bb2eb1e994efd322994366fc8be9aeec6d19189f0f82c2dbcb932ba880fff"
+    },
+    {
+      "asset_id": "BS-A1399F7EB796D5E3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/grok-bot-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1238760,
+      "sha256": "dd495cc61429f734241651206d3f951160830a5893e9a03cf5b11d44c112464c"
+    },
+    {
+      "asset_id": "BS-F6D9B227E7FD7F76",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/grok-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1669567,
+      "sha256": "c7501511c977e9a833251189d0d4ef60ce69e4c9c015e867481be56c96447fb6"
+    },
+    {
+      "asset_id": "BS-F7810CAF23E88389",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/hermes-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1635335,
+      "sha256": "ed7d67a8b6bfa4695dfb1bc1940aaa4f51b70a8bad2826a48122689ced5f97de"
+    },
+    {
+      "asset_id": "BS-85BB2A1D876F0249",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/kimi-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1687980,
+      "sha256": "0a8e2664154f3e6228e0c1fccb587c38513aff3ab7a92ca5662ddac93d7d2781"
+    },
+    {
+      "asset_id": "BS-AF5B4471BD709F94",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/openai-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1949093,
+      "sha256": "9077efb3f5a75bd77c09a7cce063c38f6537c038e31bc5558b29952287567ac7"
+    },
+    {
+      "asset_id": "BS-3D685F3137E66B3A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/openclaw-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1921669,
+      "sha256": "58ccfbd57e924f2b0ee3620bc6dc5129cae971933c1189593fdf4276228a0a63"
+    },
+    {
+      "asset_id": "BS-8E26DFC0DFD2BBE3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/opencode-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2139053,
+      "sha256": "6eb5abae9accd1242a8370393fa23336461e49a849cf2b49c7bb336ea5cd2dbb"
+    },
+    {
+      "asset_id": "BS-F88A973AF8CB425D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/pi-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1819708,
+      "sha256": "d6c52ee3cd5161833917b084d3ec603c091536bfcf8d5b8268ab7fd73a965e8f"
+    },
+    {
+      "asset_id": "BS-02D4B94E1FB8F9D1",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/qoder-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1921645,
+      "sha256": "a5e7aae4517b0d8df1c236d681242e8413d6a791a09fd1adc411538a379ad5f6"
+    },
+    {
+      "asset_id": "BS-32AEEEAAAF40434C",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/qwen-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1979743,
+      "sha256": "9bb48ca79e133688297fa0dd542aff081afed074207c3f4c73931ae54421ca97"
+    },
+    {
+      "asset_id": "BS-0BED194320AA8A4A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/workbuddy-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2061178,
+      "sha256": "d1c46f4d08cbb2561d6aab6f34b8f37ddf3708f5ffe143365ec35eda1c79ea0c"
+    },
+    {
+      "asset_id": "BS-ADDA61500862C797",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-羊毛毡/zcode-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1890798,
+      "sha256": "9a4785f8a90dd25eb56fe2ec9c6d876b5b0b967b21262b4c192662f2b03ab10a"
+    },
+    {
+      "asset_id": "BS-EA88A1FECDBF73F3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/antigravity-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1136675,
+      "sha256": "d230966ef0cb5550d01de20349424e655beca405ce79133e5dd2dcb6a1b57c34"
+    },
+    {
+      "asset_id": "BS-955B2C92D28FE547",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/claude-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1342020,
+      "sha256": "b2ac5290d90efda6c4c410086c882deb88ff96d0ab641a6e8da27f54d98184b3"
+    },
+    {
+      "asset_id": "BS-FD73295FCB812681",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/codebuddy-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1211195,
+      "sha256": "8c9b46594d6e5909ad486c478549d9e160adc36e26c7186a97dcf83ab3e9ac04"
+    },
+    {
+      "asset_id": "BS-4D634925A125ABA5",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/copilot-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 864695,
+      "sha256": "b710f529d7706f318c45b5235a2798f6ff22f58d5bf2b79233c994c7c31ca2a6"
+    },
+    {
+      "asset_id": "BS-7D5EAE19EEC99BBA",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/cursor-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1113613,
+      "sha256": "c05c224d3daf0167c68880450a2b176feaba7b5a5c896522b1248bbd86d3cf07"
+    },
+    {
+      "asset_id": "BS-5DF09BFC2CDE78CB",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/deepseek-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1172803,
+      "sha256": "7de39af3e7a481e93fdf99e03157ebd281270c03e2f48a0c79478bb130d7733e"
+    },
+    {
+      "asset_id": "BS-97704A15C86A2D31",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/devin-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1050192,
+      "sha256": "fddb9b5b2549356eac298c1519689e83103b919241aec7b5ad8aef4aaec861c6"
+    },
+    {
+      "asset_id": "BS-05979A115C2F9A90",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/glm-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1253491,
+      "sha256": "a555c324a0d72f4e795eaf4d29ecc6c2e198ea1a0fbc19754d0b62e9698af35f"
+    },
+    {
+      "asset_id": "BS-746C247651D6E57D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/grok-bot-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1038950,
+      "sha256": "219f91b76a990fa179b8a2c9a734cfab920699730c7a7984722a2d378f89a75f"
+    },
+    {
+      "asset_id": "BS-CA47915B502DA626",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/grok-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 997951,
+      "sha256": "a5c764368b0c2638fc87c4df2aa8e0f47ac899e9c586e85b72e497c390dbbe37"
+    },
+    {
+      "asset_id": "BS-AFE62E48A35D01B9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/hermes-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 943191,
+      "sha256": "cb6ea36c8fb75c3485dc0a5697b235580f6d2c7dc466288499f72704fcb8978f"
+    },
+    {
+      "asset_id": "BS-58D5A261302BCBCB",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/kimi-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 876311,
+      "sha256": "907ca1a7f0f0cf9d09d7808b1031f3caee874160cbfef406717e2a2d8bb2fc1f"
+    },
+    {
+      "asset_id": "BS-A36A3414759CBF83",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/openai-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1188675,
+      "sha256": "17d8b31615536e0d656b4a171aa0d9daa563d3902cfa46dc2d4518407eb98708"
+    },
+    {
+      "asset_id": "BS-AD081EB7777249FC",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/openclaw-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1052281,
+      "sha256": "291dc6c932853402f8922e97b57170d625700c97f99a2e3fbd9eefdb62d11f9f"
+    },
+    {
+      "asset_id": "BS-8E8B689DF6579C5E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/opencode-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1275229,
+      "sha256": "96a6b1375f877220f3dc044314806b912aeff83fa4f4b61bc197446ee8ce67ed"
+    },
+    {
+      "asset_id": "BS-7AF2E9CE57EF27B0",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/pi-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1028785,
+      "sha256": "60af3db820ed87558a862358b3ba2a37867ad417fae0b74f8b91ab20d2395f9f"
+    },
+    {
+      "asset_id": "BS-9250453EF784A741",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/qoder-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1039979,
+      "sha256": "a381a76120a32c6bab51b3adaf609bc80b592c00b0151e92063db05a621b0320"
+    },
+    {
+      "asset_id": "BS-1F2A43DB88A22311",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/qwen-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1196550,
+      "sha256": "e974eac371bdb73e2d4b673bfe6996f449106024b9ada44ab5316c43a5fe8ed8"
+    },
+    {
+      "asset_id": "BS-BC0A9796DADC2C6D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/workbuddy-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1218279,
+      "sha256": "c0f46625d18d24e0961911f57a17daed801d60134fe1f48838bc3c8199db771e"
+    },
+    {
+      "asset_id": "BS-DE0A2C715D180552",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/Agent-软陶/zcode-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1072013,
+      "sha256": "bb524ae862eb15dfae1f113da25873a22e8d3c3893d196825295740b1fba7f9e"
+    },
+    {
+      "asset_id": "BS-DFC7A07949CF8BAB",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/antigravity-spark-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 819363,
+      "sha256": "8c43cf7addebe0be6f7fcd9f81a8a2b291d48e52a2f625489b2a03800b7940f4"
+    },
+    {
+      "asset_id": "BS-08DA8C11B000FBD3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/banana-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1502553,
+      "sha256": "1b66a7328d0ba1e0e0b15aee9b87ff0629bf655e2f8aedbdcc09a29690681376"
+    },
+    {
+      "asset_id": "BS-DB460F64719BCD58",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/blueberry-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2459626,
+      "sha256": "531ddbd38564d653ee0df25f8bb2d122636f4fb2bad461f79b877eb467173e9f"
+    },
+    {
+      "asset_id": "BS-743D850D70BE925B",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/bolt-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1481220,
+      "sha256": "098a1287216903c5c03121818bda739bde177a77b2b621cf1acc7b3b5ca09188"
+    },
+    {
+      "asset_id": "BS-154CB334FEDA2191",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/broccoli-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2393118,
+      "sha256": "d5238099ff9adf874bdf9e09066db2a0829966b2cc7be4cb09af8c52c4e3446f"
+    },
+    {
+      "asset_id": "BS-52E27F9F7BC1F9C7",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/bubble-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2498161,
+      "sha256": "527f0ec5ca6c617113d9c32fe938c56ef11adea24c42e822cde9755f57b38dd3"
+    },
+    {
+      "asset_id": "BS-CFC3C623BC1D67EC",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/capsule-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2171798,
+      "sha256": "465295b804fd5e3cb64a410945c18283cf1339b32b1636b24a5ebb6c2240458f"
+    },
+    {
+      "asset_id": "BS-4E9E22CB27CBE0D9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/carrot-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1727782,
+      "sha256": "f6c2d4677758e0ad3347185123c02259bde6e53ec230cf7c25d2bcffe750109c"
+    },
+    {
+      "asset_id": "BS-F09953CCA8DB3E7C",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/cat-calico-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1887813,
+      "sha256": "6929518202d508cd1dc6b2b6543f32d21350f74b97fa2d32730dc50276e95948"
+    },
+    {
+      "asset_id": "BS-33D68606B3AEC0DE",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/cat-ginger-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1838703,
+      "sha256": "55d10644689c896bdf999adfd325bcb41a4c7bc0eaa55e86d981decbb2a942fd"
+    },
+    {
+      "asset_id": "BS-338700484E0CDB8A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/cat-tuxedo-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1950525,
+      "sha256": "ea55e5a2bc018d0bd08035a70050fdafd3f10475994478b02ddde19e14ecaf99"
+    },
+    {
+      "asset_id": "BS-923BF9CF3B9AFF83",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/chili-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1399738,
+      "sha256": "60b0d048b0a3511a6f93597d0e6f1f864d661d033f93b960625b3443154e5480"
+    },
+    {
+      "asset_id": "BS-B4E2D1AF1DB6F92C",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/clawd-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1719090,
+      "sha256": "893fde99e42a5bdf2813172124c4a6c2e4224aa764c834912f14579d0dde188a"
+    },
+    {
+      "asset_id": "BS-0C410F54B76286BD",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/cloud-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1991642,
+      "sha256": "706bdd4f39f59ccdc03ad777fcef7b875a1cf7f9fdbe7e8f9b88e893e3a309b8"
+    },
+    {
+      "asset_id": "BS-C636E50FEA32A8DE",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/clover-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2444017,
+      "sha256": "149be1064b27ac15fa522dacca133dd18d4224a9035fc13907a39c68cfb5f06d"
+    },
+    {
+      "asset_id": "BS-001B315A63A18121",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/curl-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1976160,
+      "sha256": "68aa9160279ccddb2bd4dd4284e9adc5c65e99dc6dd5e3fa204f077418036e55"
+    },
+    {
+      "asset_id": "BS-B45AA6F031AD3242",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/deepseek-whale-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1272830,
+      "sha256": "e1a91c1c48c3b8f7d2a6aee881ae40f0589f603025e815534571aebbb0f651f7"
+    },
+    {
+      "asset_id": "BS-EA83C6440185FBEF",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/dog-corgi-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1926372,
+      "sha256": "f17f7811cf4404f8b5864581105873ef6f8db91cd03dff9a7796dea6a59bbb60"
+    },
+    {
+      "asset_id": "BS-1DD3CEB5928EE3EA",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/dog-shiba-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1768157,
+      "sha256": "6273cb528614fb0657e6413a4f9033257c1b0e1759dabdfed5b985efe75f230c"
+    },
+    {
+      "asset_id": "BS-8E0B81A3F759279A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/eggplant-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1820103,
+      "sha256": "00e4934a5e1ab583b9ee09368f6ff52c28dd7a4fa0ec499ba711b16c60582c40"
+    },
+    {
+      "asset_id": "BS-F33D4C6CE783B459",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/fold-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2438151,
+      "sha256": "d3c4e798885750cb47860f42af69b09dcc53cca3cdb5ba313210d7f80781044f"
+    },
+    {
+      "asset_id": "BS-295F25574EAC1294",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/garlic-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2006576,
+      "sha256": "469e7b7083facf9cd98f524fd645cdee69c7911056370fdad1cac760dee8cc57"
+    },
+    {
+      "asset_id": "BS-1AE12864A9D7635E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/ghost-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2540824,
+      "sha256": "e3890c14785d85de3e47e8ee23d26215dda4cb8922c3239407df010cd9cda10e"
+    },
+    {
+      "asset_id": "BS-9D4AB91348A3FB8B",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/grok-saturn-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1284396,
+      "sha256": "7ab7f5ebcc34bac8cc4ade21bde45c38d184d13fa69ed3603ec5ef193a3654b8"
+    },
+    {
+      "asset_id": "BS-874FA18DB9FF9011",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/ink-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2242966,
+      "sha256": "7b100c6d9b380c542879c66cd794953394d4845c65185418452d74d7c6376212"
+    },
+    {
+      "asset_id": "BS-E6E178CF50A326AA",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/jelly-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2522242,
+      "sha256": "2fb88204b56e4f87b22893c838d083b4167d66aceafdd6dc332b4b68f24e68c4"
+    },
+    {
+      "asset_id": "BS-CB6E39845117979D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/kimi-star-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1463255,
+      "sha256": "773b0f762a5f45d78da9eb61e00b607cc59cc0b09d1ce3da199abf59dfcf2bb7"
+    },
+    {
+      "asset_id": "BS-A20368E8A9C4145D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/lemon-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1742752,
+      "sha256": "0af693b9ba24ad9af5011379b933e29f64180bb4588233c8a325505f9ff0fe4c"
+    },
+    {
+      "asset_id": "BS-ED72F2F6F9594278",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/mochi-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1713198,
+      "sha256": "e141ea29a9e785b13c17263199705c66d118930aefa89a7c28d43d0a7fd68344"
+    },
+    {
+      "asset_id": "BS-5523DFB76E83707E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/moon-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1895962,
+      "sha256": "6f5bce279f6a240643de75b3e915f86e39a296806fdbef7b3f4f7d9cfb668bc4"
+    },
+    {
+      "asset_id": "BS-7ABA71E69B78F6F3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/mushroom-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2076765,
+      "sha256": "1e626c30b3546973682ae5de6bc4705571f5988a1f7ea5126e99afda71bb9bff"
+    },
+    {
+      "asset_id": "BS-02DF323392DEEDD6",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/opcat-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1725545,
+      "sha256": "bbed6b4dc1def3e87bf0e1ef18aaede129b8ac963c80248ebc1ce1c070daa23c"
+    },
+    {
+      "asset_id": "BS-106AEC5510B28959",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/openai-spark-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1689469,
+      "sha256": "82f279da5e6dd3312532abb2dd9da466c70675c88f05c121220c390d3eac13d4"
+    },
+    {
+      "asset_id": "BS-C6E756992D9CB66E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/peach-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1981106,
+      "sha256": "80646442a3eb8b43df5508cbdfb366bc783e1e007ce78e97f7559ed919ade061"
+    },
+    {
+      "asset_id": "BS-1DECFAAF67E54B89",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/pear-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2019620,
+      "sha256": "647330efacfc516ddf868f5e4473bba7cfca908353bd663502094a38a9065902"
+    },
+    {
+      "asset_id": "BS-3D457A4306796AD7",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/peas-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1524626,
+      "sha256": "10bc6d99033d0e786e020cd4fdec6def567e2beff452cc4421176623933e9ee9"
+    },
+    {
+      "asset_id": "BS-571B7BF7D66176D7",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/peek-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2208071,
+      "sha256": "b18452deb606dac5f974d3db285ba8359526a49ec45f505abac1359da84fdcc2"
+    },
+    {
+      "asset_id": "BS-383C217AB67D9427",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/pineapple-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1879898,
+      "sha256": "562bd4780c883ff609c5936d8bd2b93f6d59fc030e0ebdcc406b40e7e204b0b8"
+    },
+    {
+      "asset_id": "BS-9BE693812D871236",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/pumpkin-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2024206,
+      "sha256": "6ff7a797201e07be3386ae4f8ed1945a373a4a8032dd09c49e2a2c60bd17c878"
+    },
+    {
+      "asset_id": "BS-AF1107556FC93935",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/qwen-gem-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1503781,
+      "sha256": "f08819c62622ce8a1caea69852008f2d4abb14331b48c8b3732d4c86e28d94b8"
+    },
+    {
+      "asset_id": "BS-A23127F04DDF8C9E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/seed-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2033662,
+      "sha256": "d3aee3a063ce0aa951adc7617ed851985a026f0fbe0d7d9c05dfc751cfb5e3ab"
+    },
+    {
+      "asset_id": "BS-7FE3C7AA908499F0",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/sprout-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1788350,
+      "sha256": "8374473ea83957fe36c8dd745ae1e07f8a1a00e464d4c190bc0669135a813c70"
+    },
+    {
+      "asset_id": "BS-0A73933591883CA6",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/strawberry-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2237248,
+      "sha256": "50bdff1173e7675b6138a746683d2dacc57762a784fd36318ef081d08da0d606"
+    },
+    {
+      "asset_id": "BS-CED09ABB7C47699A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/tuantuan-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 2155341,
+      "sha256": "6c13a250b3e0cdefebcd2f11aa554a635bb842ad0c26725eea4578df6abde819"
+    },
+    {
+      "asset_id": "BS-F9637536E19E4DEF",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-羊毛毡/watermelon-羊毛毡.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1885182,
+      "sha256": "0c3ad431e744f53acb7640621a60dd39a83eb390d284f25997ebbda2a80160d4"
+    },
+    {
+      "asset_id": "BS-EB1C572DB9EC9204",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/antigravity-spark-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 398660,
+      "sha256": "e8720997fb912ce17ce014d32f7a216052995eefae0024f91f631d39be128034"
+    },
+    {
+      "asset_id": "BS-9C7161A440A8A252",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/banana-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1030029,
+      "sha256": "555856beeb6badc121353244c0ae4930730ca968dada646130304c58962eaa6c"
+    },
+    {
+      "asset_id": "BS-686667E46C9D616E",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/blueberry-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1395987,
+      "sha256": "6e82f6cb5fbc388257876c9ba3610c5966f6fe2d83e0819e11fc0d55678184e7"
+    },
+    {
+      "asset_id": "BS-BC74CD49521D5440",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/bolt-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 945912,
+      "sha256": "a9e25db33671108639a99e87aaf25c34de5693598ec557f9cfa2d9d671222de0"
+    },
+    {
+      "asset_id": "BS-2A8EBBD92AA7A9D5",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/broccoli-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1395483,
+      "sha256": "640275063180402e99bcbf07958e4e2b279ab1b82da4fcbd1f34959c0a3ca3b3"
+    },
+    {
+      "asset_id": "BS-835EDA72B6BBF9EC",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/bubble-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1358348,
+      "sha256": "01befb0399d622ae32c6b950c8b2cd6e5156134c4a41da5a6826e86cc8495de2"
+    },
+    {
+      "asset_id": "BS-2B1E8B09E3F6C6A9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/capsule-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1269312,
+      "sha256": "e4322cb38a6cf8b0bfb8519de0d30ec5d2b5d72b0f814d7d63781f1933cae0c4"
+    },
+    {
+      "asset_id": "BS-1074C63AD046EA26",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/carrot-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1092329,
+      "sha256": "f9d07d6fb7782ee8c84bd621b616b6e141ee164324b66808b681fa6025fc524b"
+    },
+    {
+      "asset_id": "BS-39C43949347019F2",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/cat-calico-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1288616,
+      "sha256": "120cdd9f98226cd0791ccb94cf60d5dd3a08197fa3f924fb083286d20ae4c1fc"
+    },
+    {
+      "asset_id": "BS-5B89D1A144CDC9F1",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/cat-ginger-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1193764,
+      "sha256": "0468b3ed93abc4afa1ed04eb695b9960e7c3b94c6db6943ca238cfc8fe3004cb"
+    },
+    {
+      "asset_id": "BS-AA0BFC429B1CF9D2",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/cat-tuxedo-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1142568,
+      "sha256": "2f95bfefa228ee37f4b931d7881055af8e53c781fece40b296f0947dad0cdc40"
+    },
+    {
+      "asset_id": "BS-1A4A2DCC7CDFEAA1",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/chili-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 815133,
+      "sha256": "0c656921db91b5361ab004d7fdda2235576ad2a05766963f172ffe330b3eabde"
+    },
+    {
+      "asset_id": "BS-B3F4578A99FCE319",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/clawd-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 942764,
+      "sha256": "6c292e610118b2738d3c921f4801e5fca4c51bdc53bb7035d876754d13f3c901"
+    },
+    {
+      "asset_id": "BS-A9D3163B9EFE5C74",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/cloud-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1167289,
+      "sha256": "c2a33112e34856a0e476ddafae9ff34e7e2df3ee7c64774763c2b2e987a1dd92"
+    },
+    {
+      "asset_id": "BS-D267DAA54E5D55F8",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/clover-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1417737,
+      "sha256": "56af706959c82be1449a59170f598bbd39b6151c08e1ae27e11acfdcf69bdef1"
+    },
+    {
+      "asset_id": "BS-8DFF74DBD4E073A3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/curl-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1200315,
+      "sha256": "cd62e983be77f954b3af6b2194f5f175e43113b2066a1b99de9163e91fa3e4f9"
+    },
+    {
+      "asset_id": "BS-8FDF58D36BFCF818",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/deepseek-whale-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1447151,
+      "sha256": "6c50bab5bbf24ab992e213a332c7c24a71acc4f3ee2a1bfcff201804e09f9657"
+    },
+    {
+      "asset_id": "BS-253329DA792A9D35",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/dog-corgi-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1201054,
+      "sha256": "8f42ffd601972578844b363ca44e738708b71ab429dfd859f16e402b608201b7"
+    },
+    {
+      "asset_id": "BS-E386D4051E470776",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/dog-shiba-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1177739,
+      "sha256": "b545d63a7ef772afddf00b2f59d12b97afbca8ccbceee179d6c47fb08ff7b55c"
+    },
+    {
+      "asset_id": "BS-3F210D55CC2A3835",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/eggplant-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1033281,
+      "sha256": "ae89e078181f81dc6817e5f44ba6bb98c8d8e0f27ada77e09233d5a23ca2a0fd"
+    },
+    {
+      "asset_id": "BS-0B655970C4460407",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/fold-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1371897,
+      "sha256": "6ff814c403c04e2bfde76e279990d7baa3892654ff00c5d1010e890bc32784af"
+    },
+    {
+      "asset_id": "BS-57F77351561AC37C",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/garlic-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1280055,
+      "sha256": "241db0337328022427dfb2b7cadc47d4cb78c5d99c79b0a6f21bae6466a32f72"
+    },
+    {
+      "asset_id": "BS-BE673F764CAB7733",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/ghost-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1447085,
+      "sha256": "9b65bcd240ec8910a88835c40d27371015bcf563940c2c85082470a326c16f49"
+    },
+    {
+      "asset_id": "BS-7C481F207FE61850",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/grok-saturn-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 876643,
+      "sha256": "0ba7a022c16e572919c261282db88dc1a5798a03fcfb14f13a30ec8da6f58c03"
+    },
+    {
+      "asset_id": "BS-B523397D419B14B9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/ink-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1346321,
+      "sha256": "95441ad53db63f11ceaea3d0821473e1c6ac5d48bd3a2e64a770585b0ef9aa5b"
+    },
+    {
+      "asset_id": "BS-56C58DA44E933EEB",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/jelly-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1440293,
+      "sha256": "5e06bdc132400392f5353042f54f643f921fe369de3dcee7a1cb29c61bed4510"
+    },
+    {
+      "asset_id": "BS-1D7E287BE17CFD4D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/kimi-star-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 768430,
+      "sha256": "e9eaf99d941f53b25400a1810d150725ef900e872be8a6a4aa6ecffba1d49cca"
+    },
+    {
+      "asset_id": "BS-E606D0BA7E23AAB5",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/lemon-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1069353,
+      "sha256": "c05a6873c396005a33dce6ff4134972389f98708561868c20fb6f41e66bf4d21"
+    },
+    {
+      "asset_id": "BS-0070D89771F4D52D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/mochi-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1062016,
+      "sha256": "e34869349be87818d2352d9ad738996465d962ec10e9e247800f11273e2918f8"
+    },
+    {
+      "asset_id": "BS-DBFDE15D387DA8F9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/moon-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1015486,
+      "sha256": "f04a9b4937e58da6d6b3235b40059e3d8952ad9207f1a1756f772eed58469bd7"
+    },
+    {
+      "asset_id": "BS-CAA017C224954F98",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/mushroom-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1303645,
+      "sha256": "d913333f808c0e3424f257b1f72046fc0f349ee8332985f5b49e9590648c5e7d"
+    },
+    {
+      "asset_id": "BS-60D3A42FE12BDBFD",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/opcat-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1171704,
+      "sha256": "03bc9c974946103b00893115efacb4860bccd5ebc7b99ec916f993fcb7c97416"
+    },
+    {
+      "asset_id": "BS-E32F7BFB75B7CE37",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/openai-spark-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1129325,
+      "sha256": "27ce68b6c323c668e64b74f86c6b8bfc45ef9897a95ce28f716633b540ce7b45"
+    },
+    {
+      "asset_id": "BS-5AD0E628EC13BAE0",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/peach-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1350006,
+      "sha256": "182af4d30332c814216dc8902a38da351cf637c11eb61b0d160f69f589144495"
+    },
+    {
+      "asset_id": "BS-330F34C36B1BD816",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/pear-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1265785,
+      "sha256": "f50f10e4cb4476e640de8a016a56ac1aec3f4999d285cc4f6ad2e52db89fa3db"
+    },
+    {
+      "asset_id": "BS-BCC95F1EB5E401F4",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/peas-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 936896,
+      "sha256": "511ddc6ad9738a90089e1fcfc2a5a8e8c3fe61a0a9ee85cc595cd673e8a5cbb1"
+    },
+    {
+      "asset_id": "BS-7D7E6C00E581ED1B",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/peek-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1347692,
+      "sha256": "6c122873f4a4de1f055bd3ce2b946e58edbe174fa20aa65528b2a812b0bed67e"
+    },
+    {
+      "asset_id": "BS-2F8F1C8ECF63F311",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/pineapple-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1235518,
+      "sha256": "cb33cd5ff2990223fe89f409770e197f9687a7f0cb241dea2cd7bc4e678626f3"
+    },
+    {
+      "asset_id": "BS-1E67F368BD593EFF",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/pumpkin-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1263501,
+      "sha256": "039e305c32cba4ce46399db6d645312448fc1d622ddf08672e56b0f2ec75d491"
+    },
+    {
+      "asset_id": "BS-00709D3E60817F68",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/qwen-gem-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 870171,
+      "sha256": "58d8c704d5f2cd240e5e7f71f5c978030a393cb5aeaeed0c24ab5a7f35e964ea"
+    },
+    {
+      "asset_id": "BS-90B69EEE8C4D708A",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/seed-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1186439,
+      "sha256": "5519f174ea022138d67632b67d342b11679f753ae2810b0857f06f6e0a1b6428"
+    },
+    {
+      "asset_id": "BS-1A1EF092EC9F3EB9",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/sprout-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1059987,
+      "sha256": "3fecc27233003185b089462b52789d85336c1b6fe372e4bc0c226b3af653e78a"
+    },
+    {
+      "asset_id": "BS-B80574EDF968C6E3",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/strawberry-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1378839,
+      "sha256": "27c797f505aee5186029410f9fadeb288f80aa2b7b38977d5b29035d6238e8d9"
+    },
+    {
+      "asset_id": "BS-2EAE56DCB0383051",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/tuantuan-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1226632,
+      "sha256": "ca747c707b8ac0a1b74ef7c2424d9147c43ed0b21c755c762e853d1539ebb543"
+    },
+    {
+      "asset_id": "BS-D8C2C79A3601E10D",
+      "path": "03-本轮设计工作文件/bot-studio-legacy-materials/伙伴-软陶/watermelon-软陶.png",
+      "category": "新设计及既有头像演绎",
+      "format": "png",
+      "bytes": 1151060,
+      "sha256": "fa6e3b881305c0c975b187685989fa9149093fe3c88178d3e27523f13dc485e7"
+    }
+  ]
+}
