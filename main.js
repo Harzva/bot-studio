@@ -173,10 +173,14 @@ function getDeepSeekL2KeyResolver() {
   if (!deepseekL2KeyResolver) {
     deepseekL2KeyResolver = createHostDeepSeekL2KeyResolver({
       getConfig: () => config,
-      getSecret: ({ profileId, bot }) => {
+      getBot: id => (validBotId(id) ? botById(id) : null),
+      getSecret: ({ profileId, bot, botId }) => {
         const data = secrets?.data;
         if (!data || typeof data !== 'object') return null;
-        const botSecrets = bot?.id && data[bot.id] && typeof data[bot.id] === 'object' ? data[bot.id] : null;
+        const resolvedBotId = (typeof bot?.id === 'string' && bot.id.trim())
+          || (typeof botId === 'string' && botId.trim())
+          || null;
+        const botSecrets = resolvedBotId && data[resolvedBotId] && typeof data[resolvedBotId] === 'object' ? data[resolvedBotId] : null;
         return (botSecrets && typeof botSecrets.deepseekL2 === 'string' && botSecrets.deepseekL2.trim())
           || (profileId && typeof data['deepseek_l2:' + profileId] === 'string' && data['deepseek_l2:' + profileId].trim())
           || (typeof data.deepseek_l2_api_key === 'string' && data.deepseek_l2_api_key.trim())
@@ -189,7 +193,21 @@ function getDeepSeekL2KeyResolver() {
 function getDeepSeekL2ToolClient() {
   if (!deepseekL2ToolClient) {
     deepseekL2ToolClient = createDeepSeekL2ToolClient({
-      getApiKey: ctx => getDeepSeekL2KeyResolver().resolveKey(ctx),
+      getApiKey: (ctx = {}) => {
+        const bot = (ctx?.bot && typeof ctx.bot === 'object')
+          ? ctx.bot
+          : (validBotId(ctx?.botId) ? botById(ctx.botId) : null);
+        const profileId = (typeof ctx?.profileId === 'string' && ctx.profileId.trim())
+          || (typeof bot?.deepseekL2?.profileId === 'string' && bot.deepseekL2.profileId.trim())
+          || (typeof bot?.providerId === 'string' && bot.providerId.trim())
+          || null;
+        return getDeepSeekL2KeyResolver().resolveKey({
+          ...ctx,
+          bot,
+          botId: bot?.id || (typeof ctx?.botId === 'string' ? ctx.botId : null),
+          profileId,
+        });
+      },
     });
   }
   return deepseekL2ToolClient;

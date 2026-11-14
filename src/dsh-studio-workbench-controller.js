@@ -329,7 +329,11 @@ function createCodexDshBridgeTools({
         throw makeCodeError('DSH_L2_TOOL_UNSUPPORTED', `Unsupported L2 endpoint ${l2Kind}`);
       }
       try {
-        return await l2Client.invoke(l2Kind, args, { botId: currentBot.id });
+        return await l2Client.invoke(l2Kind, args, {
+          botId: currentBot.id,
+          bot: currentBot,
+          profileId: currentBot?.deepseekL2?.profileId || currentBot?.providerId || null,
+        });
       } catch (error) {
         throw makeCodeError(error?.code || 'DSH_L2_TOOL_ERROR', redactSecrets(error?.message || 'L2 tool invocation failed'));
       }

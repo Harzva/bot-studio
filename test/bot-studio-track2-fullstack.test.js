@@ -152,6 +152,163 @@ test('Track 2 (4.1): DeepSeek L2 host key resolver verifies official endpoint wi
   }
 });
 
+test('Track 2 (4.1b): Production DeepSeek L2 tool client + key resolver composition preserves Bot credential context', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'track2-l2-compose-'));
+  try {
+    const mainSrc = fs.readFileSync(path.join(SOURCE_ROOT, 'main.js'), 'utf8');
+    assert.ok(mainSrc.includes('getBot: id => (validBotId(id) ? botById(id) : null)'));
+    assert.ok(mainSrc.includes('validBotId(ctx?.botId) ? botById(ctx.botId) : null'));
+
+    const cfg = new Config(tmp);
+    cfg.upsertProfile({
+      id: 'ds_official',
+      name: 'DeepSeek Official Primary',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-first-profile',
+      model: 'deepseek-chat',
+    });
+    cfg.upsertProfile({
+      id: 'ds_second_official',
+      name: 'DeepSeek Official Secondary',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-second-profile',
+      model: 'deepseek-chat',
+    });
+
+    const botA = {
+      id: 'bot_alpha',
+      agent: { id: 'codex', model: 'gpt-5-codex' },
+      executorBinding: {
+        schema: 1,
+        executorId: 'agent:codex',
+        transport: 'appserver',
+        model: 'gpt-5-codex',
+        revision: 1,
+        generation: 1,
+        codexHomeId: 'abcdef012345',
+        codexHomeIdentity: '1000:1000',
+      },
+    };
+    const botB = {
+      id: 'bot_beta',
+      deepseekL2: { profileId: 'ds_second_official' },
+      agent: { id: 'codex', model: 'gpt-5-codex' },
+      executorBinding: {
+        schema: 1,
+        executorId: 'agent:codex',
+        transport: 'appserver',
+        model: 'gpt-5-codex',
+        revision: 1,
+        generation: 1,
+        codexHomeId: 'abcdef012345',
+        codexHomeIdentity: '1000:1000',
+      },
+    };
+    const botByIdMap = new Map([
+      [botA.id, botA],
+      [botB.id, botB],
+    ]);
+    const secretsData = {
+      [botA.id]: { deepseekL2: 'sk-bot-specific-l2-key-1111' },
+    };
+
+    const resolver = createHostDeepSeekL2KeyResolver({
+      getConfig: () => cfg,
+      getBot: id => botByIdMap.get(id) || null,
+      getSecret: ({ profileId, bot, botId }) => {
+        const resolvedBotId = (typeof bot?.id === 'string' && bot.id.trim())
+          || (typeof botId === 'string' && botId.trim())
+          || null;
+        const botSecrets = resolvedBotId && secretsData[resolvedBotId] && typeof secretsData[resolvedBotId] === 'object'
+          ? secretsData[resolvedBotId]
+          : null;
+        return (botSecrets && typeof botSecrets.deepseekL2 === 'string' && botSecrets.deepseekL2.trim())
+          || (profileId && typeof secretsData['deepseek_l2:' + profileId] === 'string' && secretsData['deepseek_l2:' + profileId].trim())
+          || null;
+      },
+    });
+
+    const sentAuthHeaders = [];
+    const client = createDeepSeekL2ToolClient({
+      getApiKey: (ctx = {}) => {
+        const bot = (ctx?.bot && typeof ctx.bot === 'object') ? ctx.bot : (botByIdMap.get(ctx?.botId) || null);
+        const profileId = (typeof ctx?.profileId === 'string' && ctx.profileId.trim())
+          || (typeof bot?.deepseekL2?.profileId === 'string' && bot.deepseekL2.profileId.trim())
+          || (typeof bot?.providerId === 'string' && bot.providerId.trim())
+          || null;
+        return resolver.resolveKey({ ...ctx, bot, botId: bot?.id || ctx?.botId || null, profileId });
+      },
+      fetchImpl: async (_url, init) => {
+        sentAuthHeaders.push(init.headers.Authorization);
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map(),
+          text: async () => JSON.stringify({ results: [] }),
+        };
+      },
+    });
+
+    // Direct resolver check with { botId } only (without passing full bot object)
+    const statusA = resolver.inspectStatus({ bot: botA });
+    assert.equal(statusA.configured, true);
+    assert.equal(statusA.source, 'host-secret-store');
+
+    // Also test a bare createDeepSeekL2ToolClient -> resolver.resolveKey delegation using resolver.getBot lookup
+    const directResolverClient = createDeepSeekL2ToolClient({
+      getApiKey: ctx => resolver.resolveKey(ctx),
+      fetchImpl: async (_url, init) => {
+        sentAuthHeaders.push(init.headers.Authorization);
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map(),
+          text: async () => JSON.stringify({ results: [] }),
+        };
+      },
+    });
+
+    await client.invoke('search', { query: 'botA secret' }, { botId: botA.id });
+    assert.equal(sentAuthHeaders.at(-1), 'Bearer sk-bot-specific-l2-key-1111');
+
+    await directResolverClient.invoke('search', { query: 'botA via resolver.getBot' }, { botId: botA.id });
+    assert.equal(sentAuthHeaders.at(-1), 'Bearer sk-bot-specific-l2-key-1111');
+
+    await client.invoke('search', { query: 'botB secondary profile' }, { botId: botB.id });
+    assert.equal(sentAuthHeaders.at(-1), 'Bearer sk-second-profile');
+
+    await directResolverClient.invoke('search', { query: 'botB via resolver.getBot' }, { botId: botB.id });
+    assert.equal(sentAuthHeaders.at(-1), 'Bearer sk-second-profile');
+
+    // Through Codex DSH Bridge forwarding bot + profileId
+    const bridgeB = createCodexDshBridgeTools({
+      bot: botB,
+      selection: { executorId: 'agent:codex', transport: 'appserver', codexHomeId: 'abcdef012345' },
+      allowedBridgeTools: ['l2_search'],
+      l2Client: client,
+    });
+    await bridgeB.invokeTool('l2_search', { query: 'bridge botB' });
+    assert.equal(sentAuthHeaders.at(-1), 'Bearer sk-second-profile');
+
+    // Empty resolver with bot-specific secret vs missing bot rejects with DSH_L2_API_KEY_MISSING
+    const strictSecretsClient = createDeepSeekL2ToolClient({
+      getApiKey: ctx => createHostDeepSeekL2KeyResolver({
+        getBot: id => botByIdMap.get(id) || null,
+        getSecret: ({ bot, botId }) => secretsData[bot?.id || botId]?.deepseekL2 || null,
+      }).resolveKey(ctx),
+      fetchImpl: async () => {
+        throw new Error('fetch should not be called without key');
+      },
+    });
+    await assert.rejects(
+      strictSecretsClient.invoke('search', { query: 'missing bot key' }, { botId: 'bot_unknown' }),
+      { code: 'DSH_L2_API_KEY_MISSING' },
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, approval cancel, stale rev, and delegation TaskReceipt', async () => {
   const revA = 'a'.repeat(64);
   const revB = 'b'.repeat(64);

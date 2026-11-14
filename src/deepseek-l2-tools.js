@@ -369,7 +369,17 @@ function createDeepSeekL2ToolClient({
       sanitizedPayload.urls = sanitizedPayload.urls.map(u => validateExternalTargetUrl(u, { allowPrivateUrls }));
     }
 
-    const apiKey = await getApiKey({ botId: context.botId || null, tool: kind });
+    const bot = context && context.bot && typeof context.bot === 'object' ? context.bot : null;
+    const botId = (typeof context?.botId === 'string' && context.botId.trim())
+      || (typeof bot?.id === 'string' && bot.id.trim())
+      || null;
+    const profileId = (typeof context?.profileId === 'string' && context.profileId.trim()) || null;
+    const apiKey = await getApiKey({
+      botId,
+      ...(bot ? { bot } : {}),
+      ...(profileId ? { profileId } : {}),
+      tool: kind,
+    });
     if (typeof apiKey !== 'string' || !apiKey.trim()) {
       throw makeL2Error('DSH_L2_API_KEY_MISSING', 'Host DeepSeek API key unavailable');
     }
@@ -542,17 +552,24 @@ function isDeepSeekOfficialBaseUrl(baseUrl) {
 function createHostDeepSeekL2KeyResolver({
   getConfig = null,
   getSecret = null,
+  getBot = null,
   env = process.env,
   allowEnvFallback = false,
 } = {}) {
-  function resolveSecretRecord({ profileId = null, bot = null } = {}) {
+  function resolveSecretRecord({ profileId = null, bot = null, botId = null } = {}) {
+    const normalizedBotId = (typeof botId === 'string' && botId.trim())
+      || (typeof bot?.id === 'string' && bot.id.trim())
+      || null;
+    const resolvedBot = (bot && typeof bot === 'object')
+      ? bot
+      : (normalizedBotId && typeof getBot === 'function' ? getBot(normalizedBotId) || null : null);
     const candidateProfileId = (typeof profileId === 'string' && profileId.trim())
-      || (typeof bot?.deepseekL2?.profileId === 'string' && bot.deepseekL2.profileId.trim())
-      || (typeof bot?.providerId === 'string' && bot.providerId.trim())
+      || (typeof resolvedBot?.deepseekL2?.profileId === 'string' && resolvedBot.deepseekL2.profileId.trim())
+      || (typeof resolvedBot?.providerId === 'string' && resolvedBot.providerId.trim())
       || null;
 
     if (typeof getSecret === 'function') {
-      const provided = getSecret({ profileId: candidateProfileId, bot });
+      const provided = getSecret({ profileId: candidateProfileId, bot: resolvedBot, botId: normalizedBotId });
       if (typeof provided === 'string' && provided.trim()) {
         return { key: provided.trim(), source: 'host-secret-store', profileId: candidateProfileId, officialEndpointVerified: true };
       }
