@@ -42,3 +42,24 @@ Content-Type: application/json
 该地址为 `POST /v1/bots/<publication>/ag-ui/observe`，Bearer 使用同一调用者凭据，要求 `bot:read`。请求为协议1.0的 RunAgentInput，`messages: []`、`forwardedProps.openbot: {operation: "observe", requestHandle: "<原request.id>"}`。官方 core/encoder/client 固定1.0.3；完整字段、终态、配额和回滚契约见 vendored 模块的 `AG-UI.md`。它是明确的 OpenBot 观察扩展，不能宣称完整多轮 AG-UI 会话或内部全端接线。
 
 默认每5秒读取、每调用者/发布1条流、单流5分钟，全局32条，查询继续计配额。观察超时、断线或429不会取消或重跑任务；新观察run或原result按同一句柄对账。消费者必须读取 `outcome.type=cancelled`，不能把所有 RUN_FINISHED 显示成成功；任务与连接状态须分开。停服再关闭开关可退回原 API/MCP，关闭时移除新增设置字段，回退旧二进制前先完成这两步。模块归档标识与实际候选验收另见 `ag-ui-service-verification.json`。
+
+## 公开网页工具（按发布启用）
+
+先在既有设置发布一个已绑定 Pi 或 legacy 的研究 Bot，保留默认的文字调用凭据。使用本机 owner CLI 更新该发布；旧发布默认关闭工具。选择已保存的 DeepSeek 官方连接作为网页工具后端，它可以不同于 Bot 的模型连接。此设置只引用已有配置，不读取浏览器登录态，也不把供应商密钥交给调用方。
+
+```sh
+printf '%s\n' '{"action":"status"}' | openbot publication --stdin --json
+printf '%s\n' '{"action":"setWebPolicy","args":{"publicationId":"<发布ID>","expectedRevision":0,"profileId":"<DeepSeek官方连接ID>","modelTools":["web_search","web_read"],"directTools":[]}}' | openbot publication --stdin --json
+```
+
+使用原 requests 提交自然语言。已完成回执可能包含 `request.sources`，其中每项来自本轮成功工具响应；正文里的模型链接不算服务核验。未使用工具或结果为空时没有来源。只开放工具名单中的操作，不能授权桌面私有上下文。未支持工具的执行器不会自动切换。
+
+工具直调用途不同：先在该发布设置 `directTools`，再用 owner CLI 创建仅含指定工具的凭据。只直调的凭据不能提交 Bot 任务。输出中的 token 只展示一次，请直接存入受保护的凭据存储。
+
+```json
+{"action":"grant","args":{"publicationId":"<发布ID>","name":"research-client","directTools":["web_search"],"requestsPerMinute":30}}
+```
+
+HTTP：`POST /v1/bots/<发布ID>/tools/web_search`，参数 `{"query":"HTTP semantics RFC"}`；`web_read` 参数为 `{"url":"https://www.rfc-editor.org/rfc/rfc9110"}`。MCP 在原发布地址按授权显示 `web_search` 和 `web_read`。两者返回同样的结构化数据、都不调用模型。独立 Search/Fetch 有供应商用量；超时没有自动重试。
+
+撤销时以最新 `expectedRevision` 更新名单，或使用原「撤销调用者」。撤销会中止受影响的旧运行；撤掉直调工具后，旧凭据失去相应 scope，重新开放发布也不会恢复它。首次给旧配置加权限前保留可核回退；若回退到不识别工具策略的旧版，应先完整退出并使用原版本配置，不要手改运行中的资料。

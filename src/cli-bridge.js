@@ -58,6 +58,7 @@ class CliBridge {
     if (options.grantAuthorizations !== undefined && typeof options.grantAuthorizations !== 'function') fail('INVALID_HOST', 'grantAuthorizations 需要函数。');
     if (options.benchmarkAction !== undefined && typeof options.benchmarkAction !== 'function') fail('INVALID_HOST', 'benchmarkAction 需要函数。');
     this.nativeAdapter = options.nativeAdapter || null;
+    this.publicationAdmin = options.publicationAdmin;
     this.benchmarkAction = options.benchmarkAction || null;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
@@ -332,6 +333,17 @@ class CliBridge {
     const url = new URL(req.url, 'http://127.0.0.1');
     const route = `${req.method} ${url.pathname}`;
     this.requireScope(principal, 'bot:read');
+    if (route === 'POST /v1/publication-admin') {
+      if (principal.kind !== 'owner' || typeof this.publicationAdmin !== 'function') {
+        return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: '仅本机 owner 可以管理发布。' });
+      }
+      const input = await this.readBody(req);
+      if (!plain(input) || Object.keys(input).some(key => !['action', 'args'].includes(key)) ||
+          !['status', 'setWebPolicy', 'grant', 'revoke'].includes(input.action)) {
+        fail('INVALID_ARGUMENT', '无效的发布管理操作。');
+      }
+      return this.respond(res, 200, await this.publicationAdmin(input.action, input.args));
+    }
     if (route === 'GET /v1/bots') {
       const bots = principal.kind === 'grant' ? this.bots(principal).filter(bot => bot.id === principal.botId) : this.bots(principal);
       return this.respond(res, 200, { ok: true, bots });

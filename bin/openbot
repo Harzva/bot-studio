@@ -24,6 +24,7 @@ const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot �
   openbot wait <ID> [--timeout 秒]      等待任务结束
   openbot cancel <ID>                   取消任务
   openbot status                        CLI 桥与桌面端状态
+  openbot publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
   openbot benchmark status              查看能力基准与真实轮次状态计数
   openbot benchmark run [--capability webgen|appgen|mediaops]
                         [--difficulty easy|medium|hard|expert|extreme]
@@ -205,7 +206,7 @@ async function main() {
   // Validate the command name before touching the bridge, so an unknown
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
-  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'benchmark']);
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'benchmark', 'publication']);
   if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
   const rest = argv.slice(index + 1);
   if (command === 'benchmark' && argv.filter(arg => arg === '--home').length > 1) fail('benchmark 的 --home 不能重复。');
@@ -213,6 +214,12 @@ async function main() {
   // so usage errors remain visible even when the desktop app is not running.
   const benchmark = command === 'benchmark' ? parseBenchmark(rest, globalBot) : null;
   const api = client().call;
+  if (command === 'publication') {
+    if (rest.filter(arg => arg !== '--json').join(' ') !== '--stdin') fail('publication 要求 --stdin JSON。');
+    let input;
+    try { input = JSON.parse(fs.readFileSync(0, 'utf8')); } catch (_) { fail('无法读取发布管理 JSON。'); }
+    return emit(await api('POST', '/v1/publication-admin', input));
+  }
   const textFrom = args => {
     if (args.includes('--stdin')) {
       try { return fs.readFileSync(0, 'utf8'); } catch { fail('--stdin 无法读取管道输入。'); }

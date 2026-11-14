@@ -9,13 +9,20 @@ const { writeJson, validBotId } = require('./persistence');
 const { ExternalGateway } = require('./external-gateway');
 const { ExternalExecutor } = require('./external-executor');
 const { hasWorkspaceBinding } = require('./agent-workspace-binding');
+const { WEB_TOOL_NAMES, createPublicationWebTools } = require('./publication-web-tools');
 const ORIGIN = 'https://desktop.openbot.invalid';
 const SCOPES = ['bot:read', 'bot:invoke', 'bot:cancel'];
+const DIRECT_SCOPES = WEB_TOOL_NAMES.map(name => 'tool:' + name);
 const ACTIVE = new Set(['queued', 'running']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 function exact(value, keys) {
   if (!plain(value) || Object.keys(value).some(key => !keys.includes(key))) fail('INVALID_ARGUMENT', '服务设置含无效字段。');
+}
+function webNames(names) {
+  if (!Array.isArray(names) || names.length > WEB_TOOL_NAMES.length || new Set(names).size !== names.length ||
+      names.some(name => !WEB_TOOL_NAMES.includes(name))) fail('INVALID_ARGUMENT', '请选择受支持的公开网页工具。');
+  return WEB_TOOL_NAMES.filter(name => names.includes(name));
 }
 function privateDirectory(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -34,14 +41,23 @@ function validate(data) {
       data.agUiEnabled !== undefined && typeof data.agUiEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
-    exact(p, ['id', 'botId', 'name', 'grants']);
+    exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy']);
     if (!validBotId(p.id) || ids.has(p.id) || !validBotId(p.botId) || bots.has(p.botId) ||
         typeof p.name !== 'string' || !p.name.trim() || p.name.length > 120 || !Array.isArray(p.grants) || p.grants.length > 100) throw Error('publication');
     ids.add(p.id); bots.add(p.botId);
+    if (p.webPolicy !== undefined) {
+      exact(p.webPolicy, ['revision', 'modelTools', 'directTools', 'profileId']);
+      webNames(p.webPolicy.modelTools); webNames(p.webPolicy.directTools);
+      if (!Number.isSafeInteger(p.webPolicy.revision) || p.webPolicy.revision < 1 ||
+          (p.webPolicy.profileId !== null && !validBotId(p.webPolicy.profileId)) ||
+          ((p.webPolicy.modelTools.length || p.webPolicy.directTools.length) && !p.webPolicy.profileId)) throw Error('web policy');
+    }
     for (const g of p.grants) {
       exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash']);
       if (!validBotId(g.id) || grants.has(g.id) || typeof g.name !== 'string' || !g.name.trim() || g.name.length > 80 ||
-          !Array.isArray(g.scopes) || !g.scopes.length || g.scopes.some(s => !SCOPES.includes(s)) ||
+          !Array.isArray(g.scopes) || !g.scopes.length || new Set(g.scopes).size !== g.scopes.length ||
+          g.scopes.some(s => !SCOPES.includes(s) && !DIRECT_SCOPES.includes(s)) ||
+          (g.scopes.some(s => DIRECT_SCOPES.includes(s)) && g.scopes.some(s => SCOPES.includes(s))) ||
           !Number.isInteger(g.requestsPerMinute) || g.requestsPerMinute < 10 || g.requestsPerMinute > 600 ||
           !/^[a-f0-9]{64}$/.test(g.tokenHash)) throw Error('grant');
       grants.add(g.id);
@@ -52,11 +68,13 @@ function validate(data) {
 }
 
 class BotServiceManager {
-  constructor({ home, getState, config, bindingForBot, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, webFetch, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
     if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
     this.bindingForBot = bindingForBot;
+    this.webFetch = webFetch;
+    this.webActive = new Set();
     this.observeExecution = observeExecution;
     this.assertOpen = assertOpen; this.beforeMutation = beforeMutation; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
@@ -110,6 +128,94 @@ class BotServiceManager {
     if (reason) fail(reason, '请选择已配置模型连接的本机 API Bot；当前对象尚不能发布文字服务。');
     return bot;
   }
+  webKey(profileId) {
+    let api, url;
+    try { if (profileId) { api = this.config.effective(profileId); url = new URL(api.baseUrl); } } catch (_) {}
+    // The selected credential must belong to the fixed web tool provider.
+    if (!api || api.source !== 'profile' || !api.apiKey || url?.origin !== 'https://api.deepseek.com' ||
+        url.username || url.password || url.search || url.hash || !['/', '/v1', '/v1/', '/anthropic', '/anthropic/'].includes(url.pathname)) {
+      fail('PUBLISHED_WEB_NOT_CONFIGURED', '请选择已配置密钥的 DeepSeek 官方模型连接。');
+    }
+    return api.apiKey;
+  }
+  webPolicy(p) {
+    return p.webPolicy || { revision: 0, modelTools: [], directTools: [], profileId: null };
+  }
+  modelWebEligible(bot) {
+    const driver = this.bindingForBot ? this.bindingForBot(bot)?.executorId : bot.harness;
+    return driver === bot.harness && ['legacy', 'pi'].includes(driver);
+  }
+  setWebPolicy(input) { return this.serialized(async () => {
+    exact(input, ['publicationId', 'expectedRevision', 'modelTools', 'directTools', 'profileId']);
+    const p = this.publication(input.publicationId), old = this.webPolicy(p);
+    if (input.expectedRevision !== old.revision) fail('PUBLICATION_POLICY_CHANGED', '发布授权已变化，请刷新后重试。');
+    const modelTools = webNames(input.modelTools), directTools = webNames(input.directTools);
+    const enabled = modelTools.length || directTools.length;
+    if (modelTools.length && !this.modelWebEligible(this.requireBot(p.botId))) {
+      fail('PUBLICATION_EXECUTOR_UNSUPPORTED', '当前发布工具仅支持已保存的 Pi 或 legacy 执行器。');
+    }
+    const profileId = enabled ? input.profileId : null;
+    if (enabled) {
+      if (!validBotId(profileId)) fail('INVALID_ARGUMENT', '请选择 DeepSeek 官方模型连接。');
+      this.webKey(profileId);
+    }
+    // Revoking a direct tool removes it from existing credentials. A later
+    // publication regrant does not silently reactivate old bearer authority.
+    const removedDirect = old.directTools.filter(name => !directTools.includes(name));
+    const reduced = p.grants.filter(g => g.scopes.some(scope => removedDirect.includes(scope.slice(5))));
+    if (old.profileId === profileId && JSON.stringify(old.modelTools) === JSON.stringify(modelTools) &&
+        JSON.stringify(old.directTools) === JSON.stringify(directTools)) return this.status();
+    if (old.revision === Number.MAX_SAFE_INTEGER) fail('STATE_UNAVAILABLE', '发布授权版本已达上限。');
+    const next = structuredClone(this.data);
+    const target = next.publications.find(row => row.id === p.id);
+    target.webPolicy = { revision: old.revision + 1, modelTools, directTools, profileId };
+    target.grants = target.grants.map(g => ({ ...g, scopes: g.scopes.filter(scope => !removedDirect.includes(scope.slice(5))) }))
+      .filter(g => g.scopes.length);
+    this.commit(next);
+    this.abortWeb(entry => entry.publicationId === p.id);
+    // All queued and active jobs belong to this private gateway. Keep their
+    // original handles, and never re-run them when the policy is restored.
+    this.gateway?.cancelBindingJobs(new Set(p.grants.map(g => g.id)));
+    for (const g of reduced) if (!target.grants.some(row => row.id === g.id) &&
+        this.gateway?.data.bindings.some(row => row.id === g.id && row.enabled)) this.gateway.revoke(g.id);
+    if (reduced.length) await this.refresh();
+    return this.status();
+  }); }
+  abortWeb(predicate) {
+    for (const entry of this.webActive) if (predicate(entry)) entry.controller.abort();
+  }
+  webAccess({ publicationId, grantId, botId, revision, mode, name }) {
+    this.ready();
+    const p = this.data.publications.find(row => row.id === publicationId && row.botId === botId);
+    const grant = p?.grants.find(row => row.id === grantId);
+    if (!grant) fail('FORBIDDEN', '发布或凭据已撤销。');
+    try {
+      if (!this.gateway || this.gateway.binding(grantId).target.botId !== botId) throw Error();
+    } catch (_) { fail('FORBIDDEN', '发布或凭据已撤销。'); }
+    const policy = this.webPolicy(p);
+    if (revision !== policy.revision) fail('PUBLICATION_POLICY_CHANGED', '发布工具授权已变化。');
+    if (mode === 'model' && grant.scopes.includes('bot:invoke') && (!name || policy.modelTools.includes(name))) return policy;
+    if (mode === 'direct' && policy.directTools.includes(name) && grant.scopes.includes('tool:' + name)) return policy;
+    fail('FORBIDDEN', '调用方没有该网页工具的权限。');
+  }
+  async invokeWeb(access, args, { signal } = {}) {
+    const policy = this.webAccess(access);
+    if (this.webActive.size >= 16 || [...this.webActive].filter(row => row.grantId === access.grantId).length >= 4) {
+      fail('RATE_LIMITED', '网页工具当前繁忙。');
+    }
+    const controller = new AbortController();
+    const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const entry = { publicationId: access.publicationId, grantId: access.grantId, controller };
+    this.webActive.add(entry);
+    try {
+      combined.throwIfAborted();
+      const tool = createPublicationWebTools({ getApiKey: () => this.webKey(policy.profileId), fetchImpl: this.webFetch });
+      const result = await tool.invoke(access.name, args, { signal: combined });
+      this.webAccess(access);
+      combined.throwIfAborted();
+      return result;
+    } finally { this.webActive.delete(entry); }
+  }
   publication(id) {
     const p = this.data.publications.find(p => p.id === id);
     if (!p) fail('PUBLICATION_NOT_FOUND', '服务发布记录不存在。');
@@ -143,8 +249,23 @@ class BotServiceManager {
     };
     const executor = new ExternalExecutor({ runtime });
     const execute = executor.execute.bind(executor);
-    executor.execute = options => this.observeExecution(options, () => execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false,
-      guard: () => { owner.ready(); owner.requireBot(options.botId); options.guard?.(); } }));
+    executor.execute = options => this.observeExecution(options, () => {
+      const p = owner.data.publications.find(row => row.botId === options.botId && row.grants.some(g => g.id === options.bindingId));
+      if (!p) fail('FORBIDDEN', '发布或凭据已撤销。');
+      const policy = owner.webPolicy(p);
+      const access = { publicationId: p.id, grantId: options.bindingId, botId: p.botId, revision: policy.revision, mode: 'model' };
+      const guard = () => {
+        options.guard?.(); owner.webAccess(access);
+        const bot = owner.requireBot(options.botId);
+        if (policy.modelTools.length && !owner.modelWebEligible(bot)) {
+          fail('PUBLICATION_EXECUTOR_UNSUPPORTED', '当前发布执行器不支持此工具授权。');
+        }
+      };
+      guard();
+      return execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false, guard,
+        ...(policy.modelTools.length ? { publicationWeb: { names: policy.modelTools,
+          invoke: (name, args, context) => owner.invokeWeb({ ...access, name }, args, context) } } : {}) });
+    });
     this.gateway = new ExternalGateway({ runtime, executor });
     this.gateway.ready(); return this.gateway;
   }
@@ -158,6 +279,7 @@ class BotServiceManager {
         name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
         agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
+        webPolicy: { ...this.webPolicy(p), modelTools: [...this.webPolicy(p).modelTools], directTools: [...this.webPolicy(p).directTools] },
         grants: p.grants.map(({ tokenHash, ...g }) => ({ ...g })),
         recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
   }
@@ -198,10 +320,14 @@ class BotServiceManager {
     catch (_) { await this.stopInternal(); this.error = '服务配置更新未成功，入口已停止，请重试启动。'; fail('SERVICE_RELOAD_FAILED', this.error); }
   }
   grant(input) { return this.serialized(async () => {
-    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute']);
+    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools']);
     const p = this.publication(input.publicationId); this.requireBot(p.botId);
+    const direct = input.directTools === undefined ? null : webNames(input.directTools);
+    if (direct && (!direct.length || input.readOnly !== undefined || direct.some(name => !this.webPolicy(p).directTools.includes(name)))) {
+      fail('INVALID_ARGUMENT', '直调凭据必须单独创建，且只可选择此发布已开放的工具。');
+    }
     if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80 ||
-        typeof input.readOnly !== 'boolean' || !Number.isInteger(input.requestsPerMinute) || input.requestsPerMinute < 10 || input.requestsPerMinute > 600) {
+        (!direct && typeof input.readOnly !== 'boolean') || !Number.isInteger(input.requestsPerMinute) || input.requestsPerMinute < 10 || input.requestsPerMinute > 600) {
       fail('INVALID_ARGUMENT', '请输入调用者名称、权限及每分钟 10–600 次的配额。');
     }
     const gateway = await this.ensureGateway(), id = 'caller_' + crypto.randomUUID();
@@ -214,7 +340,7 @@ class BotServiceManager {
       fs.writeFileSync(this.credentialFile(id), binding.token, { flag: 'wx', mode: 0o600 });
       const next = structuredClone(this.data);
       next.publications.find(pub => pub.id === p.id).grants.push({ id, name: input.name.trim(),
-        scopes: input.readOnly ? ['bot:read'] : [...SCOPES], requestsPerMinute: input.requestsPerMinute,
+        scopes: direct ? direct.map(name => 'tool:' + name) : input.readOnly ? ['bot:read'] : [...SCOPES], requestsPerMinute: input.requestsPerMinute,
         tokenHash: crypto.createHash('sha256').update(token).digest('hex') });
       this.commit(next); committed = true; await this.refresh();
       return { ok: true, token, grantId: id, status: this.status() };
@@ -239,6 +365,7 @@ class BotServiceManager {
     if (!p) fail('GRANT_NOT_FOUND', '调用凭据不存在或已经撤销。');
     const gateway = await this.ensureGateway(); this.beforeMutation();
     if (gateway.data.bindings.some(b => b.id === input.grantId && b.enabled)) gateway.revoke(input.grantId);
+    this.abortWeb(entry => entry.grantId === input.grantId);
     const next = structuredClone(this.data);
     next.publications.find(pub => pub.id === p.id).grants = p.grants.filter(g => g.id !== input.grantId);
     this.commit(next); await this.refresh(); return this.status();
@@ -247,6 +374,7 @@ class BotServiceManager {
     exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway(); this.beforeMutation();
     for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
     this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
+    this.abortWeb(entry => entry.publicationId === p.id);
     await this.refresh(); return this.status();
   }); }
   start() { return this.serialized(async () => {
@@ -257,7 +385,33 @@ class BotServiceManager {
       const gateway = await this.ensureGateway(); this.beforeMutation();
       this.ready(); const mod = await this.loadModule(); this.ready(); this.beforeMutation(); await this.writeServiceConfig(); this.ready(); this.beforeMutation();
       const validated = await mod.loadConfig(this.configFile); this.ready(); this.beforeMutation();
-      service = await mod.createService(validated, { openbotRequest: async (ctx, route, method, body) => {
+      service = await mod.createService(validated, { isWebToolAllowed: (ctx, name) => {
+        try {
+          const p = this.publication(ctx.publication.id);
+          this.webAccess({ publicationId: p.id, grantId: ctx.grant.id, botId: p.botId,
+            revision: this.webPolicy(p).revision, mode: 'direct', name });
+          return true;
+        } catch (_) { return false; }
+      }, invokeWebTool: async (ctx, name, args) => {
+        try {
+          ctx.assertAuthorized();
+          const p = this.publication(ctx.publication.id);
+          const access = { publicationId: p.id, grantId: ctx.grant.id, botId: p.botId,
+            revision: this.webPolicy(p).revision, mode: 'direct', name };
+          const result = await this.invokeWeb(access, args);
+          return { response: { ok: true, ...result }, assertCurrent: () => {
+            try { ctx.assertAuthorized(); this.webAccess(access); }
+            catch (_) { throw new mod.ServiceError(403, 'FORBIDDEN', 'The web tool authorization changed.'); }
+          } };
+        } catch (error) {
+          const code = error.code || 'PUBLISHED_WEB_UNAVAILABLE';
+          const status = code === 'FORBIDDEN' || code === 'PUBLICATION_NOT_FOUND' || code === 'PUBLICATION_POLICY_CHANGED' ? 403
+            : code === 'RATE_LIMITED' ? 429 : /INVALID_ARG|INVALID_URL/.test(code) ? 400
+              : code === 'PUBLISHED_WEB_NOT_CONFIGURED' ? 503 : 502;
+          throw new mod.ServiceError(status, status === 403 ? 'FORBIDDEN' : /^[A-Z_]{1,80}$/.test(code) ? code : 'PUBLISHED_WEB_UNAVAILABLE',
+            status === 403 ? 'This credential does not allow the web tool.' : 'The web tool did not complete.');
+        }
+      }, openbotRequest: async (ctx, route, method, body) => {
         this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
         const binding = gateway.authenticate(ctx.grant.upstream.token);
         if (route === 'identity' && method === 'GET') return gateway.identity(binding);
@@ -281,6 +435,7 @@ class BotServiceManager {
   async stopInternal() {
     const server = this.server, service = this.service, gateway = this.gateway;
     this.server = null; this.service = null;
+    this.abortWeb(() => true);
     await server?.close(); if (!server) await service?.close();
     await gateway?.close();
     this.lastMetrics = service?.metrics() || this.lastMetrics;

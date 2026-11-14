@@ -273,6 +273,23 @@ test('real ExternalExecutor runs a dsh bot against the fixture provider end to e
 // -- grant-token unification (published bot-service tokens on the bridge) --
 const { createHash } = require('node:crypto');
 
+test('publication administration is only available to the local owner credential', options, async t => {
+  const f = await fixture(t);
+  const botToken = 'obs_' + 'b'.repeat(42), toolToken = 'obs_' + 't'.repeat(42);
+  f.bridge.grantAuthorizations = () => [
+    { grantId: 'chat', botId: 'support', scopes: ['bot:read', 'bot:invoke'], tokenHash: createHash('sha256').update(botToken).digest('hex') },
+    { grantId: 'tool', botId: 'support', scopes: ['tool:web_search'], tokenHash: createHash('sha256').update(toolToken).digest('hex') }
+  ];
+  const calls = [];
+  f.bridge.publicationAdmin = async (action, args) => { calls.push({ action, args }); return { ok: true }; };
+  const route = '/v1/publication-admin', args = { publicationId: 'p', expectedRevision: 1, modelTools: [] };
+  for (const token of [botToken, toolToken]) assert.notEqual((await f.call('POST', route, { action: 'setWebPolicy', args }, token)).status, 200);
+  assert.notEqual((await f.call('POST', route, { action: 'constructor' })).status, 200);
+  assert.equal(calls.length, 0);
+  assert.equal((await f.call('POST', route, { action: 'setWebPolicy', args })).status, 200);
+  assert.deepEqual(calls, [{ action: 'setWebPolicy', args }]);
+});
+
 test('benchmark control refuses every grant before dispatch, scoring or global reads', options, async t => {
   const f = await fixture(t);
   const token = 'obsvc_' + 'c'.repeat(40);

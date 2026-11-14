@@ -240,6 +240,7 @@ function cliBridgeHost() {
     getState: () => currentState, config,
     availabilityForBot: bot => botServices().availability(bot),
     grantAuthorizations: () => botServices().grantAuthorizations(),
+    publicationAdmin: (action, input) => botServices()[action](input),
     benchmarkAction,
     nativeAdapter: new OwnerNativeBridge({ getBot: botById,
       board: { get: id => board.get(id), list: () => board.list(), cancel: id => board.cancel(id) },
