@@ -379,8 +379,8 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig } = {}
     if (suppliedKey !== undefined && (typeof suppliedKey !== 'string' || !IDEMPOTENCY_KEY_RE.test(suppliedKey))) {
       fail(400, 'invalid_idempotency_key', 'Idempotency-Key must contain 16–128 printable ASCII characters without whitespace.');
     }
-    const parsed = normalizeOpenAIChatRequest(await readJson(req));
     const grant = findMatchingGrant(service, token);
+    const parsed = normalizeOpenAIChatRequest(await readJson(req));
     if (grant.publicationId !== parsed.model || !hasChatGrantScopes(grant)) {
       fail(404, 'model_not_found', 'The requested model is not available.');
     }

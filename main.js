@@ -293,13 +293,22 @@ function getCodexDshBridgeState() {
         }
       }
       for (const [receiptId, record] of Array.isArray(parsed?.recordsByReceiptId) ? parsed.recordsByReceiptId : []) {
-        if (typeof receiptId === 'string' && record && typeof record === 'object'
+        if (typeof receiptId === 'string'
+          && record && typeof record === 'object'
+          && typeof record.fromBotId === 'string' && record.fromBotId.trim()
+          && typeof record.targetBotId === 'string' && record.targetBotId.trim()
+          && Number.isSafeInteger(record.hopCount) && record.hopCount >= 1 && record.hopCount <= 32
+          && Array.isArray(record.visitedBotIds) && record.visitedBotIds.every(id => typeof id === 'string' && id.trim())
           && Array.from(nextState.receipts.values()).some(entry => entry.receipt?.receiptId === receiptId)) {
           nextState.recordsByReceiptId.set(receiptId, record);
         }
       }
       for (const [botId, lineage] of Array.isArray(parsed?.lineageByBotId) ? parsed.lineageByBotId : []) {
-        if (typeof botId === 'string' && lineage && typeof lineage === 'object') {
+        if (typeof botId === 'string'
+          && lineage && typeof lineage === 'object'
+          && typeof lineage.lastReceiptId === 'string' && lineage.lastReceiptId.trim()
+          && Number.isSafeInteger(lineage.hopCount) && lineage.hopCount >= 0 && lineage.hopCount <= 32
+          && Array.isArray(lineage.visitedBotIds) && lineage.visitedBotIds.every(id => typeof id === 'string' && id.trim())) {
           nextState.lineageByBotId.set(botId, lineage);
         }
       }
@@ -323,9 +332,23 @@ function saveCodexDshBridgeState(state = getCodexDshBridgeState()) {
     lineageByBotId: Array.from(state.lineageByBotId.entries()).slice(-200),
   };
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(payload, null, 2), 'utf8');
+    fs.fchmodSync(fd, 0o600);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   fs.renameSync(tmp, file);
+  try {
+    const dirFd = fs.openSync(dir, 'r');
+    try {
+      fs.fsyncSync(dirFd);
+    } finally {
+      fs.closeSync(dirFd);
+    }
+  } catch (_) {}
 }
 
 function createBotCodexDshBridge(bot, bridgeOpts = {}) {
@@ -8096,7 +8119,25 @@ function registerIpc() {
   }));
   for (const [channel, method] of Object.entries({ 'unified-workspace:file-tree': 'tree', 'unified-workspace:search': 'search',
     'unified-workspace:preview': 'preview', 'unified-workspace:resolve-file': 'resolve', 'unified-workspace:index-status': 'status', 'unified-workspace:reindex': 'startIndex' })) {
-    handle(channel, (_event, input) => unifiedReply(input, service => service.files[method](input)));
+    handle(channel, (_event, input) => unifiedReply(input, async service => {
+      const res = await service.files[method](input);
+      if (channel === 'unified-workspace:preview' && res && typeof res.digest === 'string' && /^[a-f0-9]{64}$/i.test(res.digest)) {
+        const fileSha256 = res.digest.toLowerCase();
+        const receipt = createDelegationTaskReceipt({
+          receiptId: 'preview_' + String(res.fileId || 'file').replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 48),
+          fromBotId: 'workspace',
+          targetBotId: String(res.spaceId || 'personal'),
+          correlationId: String(res.fileId || 'preview'),
+          status: 'completed',
+          hopCount: 1,
+          fileSha256,
+        });
+        const check = verifyDelegationTaskReceipt(receipt, { expectedFileSha256: fileSha256 });
+        const verified = Boolean(check.ok && check.verified);
+        return { ...res, taskReceipt: { ...receipt, verified }, receiptVerified: verified };
+      }
+      return res;
+    }));
   }
   handle('unified-workspace:pause-index', (_event, input) => unifiedReply(input, service => {
     service.root(input.spaceId, input.rootId); return service.files.pauseIndex(input);

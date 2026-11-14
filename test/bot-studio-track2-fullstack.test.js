@@ -420,6 +420,32 @@ test('Track 2 (3/4.2): Controller vertical inspect, IPC function rejection, appr
     { code: 'DELEGATION_PARENT_UNKNOWN' },
   );
 
+  // R1 regression: v1_tools_search / v1_tools_fetch bridge IDs (l2_v1_search, l2_v1_fetch) must construct and route cleanly
+  const l2Calls = [];
+  const v1Bridge = createCodexDshBridgeTools({
+    bot: codexBot,
+    selection: {
+      executorId: 'agent:codex',
+      transport: 'appserver',
+      codexHomeId: 'abcdef012345',
+    },
+    allowedBridgeTools: ['delegate_to_dsh_bot', 'l2_v1_search', 'l2_v1_fetch'],
+    allowedRecipientBotIds: ['dsh_worker'],
+    l2Client: {
+      invoke: async (kind, payload) => {
+        l2Calls.push({ kind, payload });
+        return { ok: true, kind, payload };
+      },
+    },
+  });
+  assert.ok(v1Bridge.describeCapabilities().activeBridgeTools.includes('l2_v1_search'));
+  assert.ok(v1Bridge.describeCapabilities().activeBridgeTools.includes('l2_v1_fetch'));
+  const v1SearchRes = await v1Bridge.invokeTool('l2_v1_search', { query: 'v1 search' });
+  const v1FetchRes = await v1Bridge.invokeTool('l2_v1_fetch', { url: 'https://example.com' });
+  assert.equal(v1SearchRes.kind, 'search');
+  assert.equal(v1FetchRes.kind, 'fetch');
+  assert.equal(l2Calls.length, 2);
+
   const deliveryReceipt = createDelegationTaskReceipt({
     kind: 'delivery',
     receiptId: 'delivery_run_1',

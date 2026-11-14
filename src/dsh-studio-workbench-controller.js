@@ -13,6 +13,8 @@ const HEX64_RE = /^[a-f0-9]{64}$/;
 const L2_BRIDGE_TOOL_MAP = Object.freeze({
   l2_search: 'search',
   l2_fetch: 'fetch',
+  l2_v1_search: 'search',
+  l2_v1_fetch: 'fetch',
   l2_ocr: 'ocr',
   l2_asr: 'asr',
   l2_tts: 'tts',
