@@ -67,6 +67,113 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function derivePageSlug(id, domain = 'custom') {
+  const raw = String(id || domain || 'workbench')
+    .trim()
+    .toLowerCase()
+    .replace(/^dsh2codex_/, 'dsh-')
+    .replace(/^dsh-plugin-/, 'dsh-')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return (raw || 'workbench').slice(0, 64);
+}
+
+function buildWorkbenchPages({ id, domain, title, description, source, panels, pageSlug }) {
+  const slug = pageSlug || derivePageSlug(id, domain);
+  const allActions = [];
+  for (const panel of panels || []) {
+    for (const action of panel.actions || []) {
+      allActions.push({
+        panelId: panel.id,
+        panelTitle: panel.title,
+        actionId: action.id,
+        title: action.title,
+        mode: action.mode,
+        zeroLLM: action.zeroLLM === true,
+        ...(action.rpcMethod ? { rpcMethod: action.rpcMethod } : {}),
+        ...(action.bridgeTool ? { bridgeTool: action.bridgeTool } : {}),
+        ...(action.defaultTask ? { defaultTask: action.defaultTask } : {}),
+      });
+    }
+  }
+  const zeroLlmActions = allActions.filter(a => a.mode === 'appserver_rpc' || a.mode === 'bridge_l2');
+  const workflowActions = allActions.filter(a => a.mode === 'turn_template' || a.mode === 'delegate_bot');
+  const quickPrompts = panels
+    .flatMap(panel => (panel.actions || [])
+      .filter(act => act.mode === 'turn_template' && act.promptTemplate)
+      .map(act => ({
+        panelId: panel.id,
+        actionId: act.id,
+        title: act.title,
+        promptPreview: act.promptTemplate,
+      })));
+
+  return [
+    {
+      id: 'overview',
+      slug: 'overview',
+      title: '概览与入口页',
+      kind: 'entrance',
+      summary: description || `${title}（领域：${domain}）结构化 Codex 工作台入口页。`,
+      domain,
+      source,
+      panelIds: panels.map(p => p.id),
+      stats: {
+        panelCount: panels.length,
+        actionCount: allActions.length,
+        zeroLlmCount: zeroLlmActions.length,
+        turnTemplateCount: allActions.filter(a => a.mode === 'turn_template').length,
+        dshDelegateCount: allActions.filter(a => a.mode === 'delegate_bot').length,
+      },
+      quickPrompts,
+    },
+    {
+      id: 'console',
+      slug: 'console',
+      title: '0-LLM 管控页',
+      kind: 'zero_llm_console',
+      summary: '直连 Codex AppServer 只读 RPC 与 DeepSeek L2 感知工具，零模型 Token 消耗。',
+      panelIds: panels
+        .filter(p => (p.actions || []).some(a => a.mode === 'appserver_rpc' || a.mode === 'bridge_l2'))
+        .map(p => p.id),
+      actions: zeroLlmActions,
+    },
+    {
+      id: 'workflows',
+      slug: 'workflows',
+      title: '工作流与 DSH 桥接',
+      kind: 'workflows_and_adapter',
+      summary: '结构化 1-Turn 提示词模板与 dsh2codex 跨 Bot TaskReceipt 协同动作。',
+      panelIds: panels
+        .filter(p => (p.actions || []).some(a => a.mode === 'turn_template' || a.mode === 'delegate_bot'))
+        .map(p => p.id),
+      actions: workflowActions,
+    },
+    {
+      id: 'page_spec',
+      slug: 'page-spec',
+      title: '独立 Page 与插件契约',
+      kind: 'standalone_page',
+      summary: '对应 GrokBot 风格独立静态 Web Page、Agent Markdown 卡、llms.txt 与标准化插件包。',
+      pageSlug: slug,
+      pageUrl: `pages/${slug}/index.html`,
+      agentMarkdownUrl: `agents/${slug}.md`,
+      agentJsonUrl: `agents/${slug}.json`,
+      pluginManifestUrl: `plugins/${slug}.plugin.json`,
+      schema: CODEX_WORKBENCH_PRESET_SCHEMA,
+    },
+  ];
+}
+
 function assertSafeString(value, fieldName, { maxLength = 2000, allowEmpty = false } = {}) {
   if (typeof value !== 'string') {
     throw makeCodeError('CODEX_WORKBENCH_PRESET_INVALID', `${fieldName} must be a string`);
@@ -317,6 +424,9 @@ function validateCodexWorkbenchPreset(rawPreset) {
     };
   });
 
+  const pageSlug = derivePageSlug(id, domain);
+  const pages = buildWorkbenchPages({ id, domain, title, description, source, panels, pageSlug });
+
   return deepFreeze({
     schema: CODEX_WORKBENCH_PRESET_SCHEMA,
     id,
@@ -324,6 +434,9 @@ function validateCodexWorkbenchPreset(rawPreset) {
     title,
     description,
     source,
+    pageSlug,
+    pageUrl: `pages/${pageSlug}/index.html`,
+    pages,
     panels,
   });
 }
@@ -725,6 +838,9 @@ function listBuiltinCodexPresets() {
     title: preset.title,
     description: preset.description,
     panelCount: preset.panels.length,
+    pageSlug: preset.pageSlug,
+    pageUrl: preset.pageUrl,
+    pageCount: Array.isArray(preset.pages) ? preset.pages.length : 4,
   }));
 }
 
@@ -1057,6 +1173,233 @@ function generateCodexWorkbenchPreset(spec = {}) {
   });
 }
 
+function renderWorkbenchAgentMarkdown(rawPreset, extra = {}) {
+  const preset = rawPreset?.pages && rawPreset?.pageSlug ? rawPreset : validateCodexWorkbenchPreset(rawPreset);
+  const pluginPkg = extra.pluginPackageName || `@codex-market/${preset.pageSlug}`;
+  const origin = extra.origin || (preset.source === 'imported' ? 'dsh2codex' : preset.source === 'creator' ? 'creator' : '0-to-1');
+  const lines = [
+    '---',
+    `id: ${preset.id}`,
+    `slug: ${preset.pageSlug}`,
+    `title: ${preset.title}`,
+    `domain: ${preset.domain}`,
+    `origin: ${origin}`,
+    `plugin: ${pluginPkg}`,
+    `schema: ${preset.schema}`,
+    `page_url: ${preset.pageUrl}`,
+    '---',
+    '',
+    `# ${preset.title}`,
+    '',
+    preset.description || 'Codex AppServer 标准化领域工作台。',
+    '',
+    '## 独立 Pages 结构',
+    '',
+    ...preset.pages.map((p, idx) => `${idx + 1}. **${p.title}** (\`${p.id}\`): ${p.summary}`),
+    '',
+    '## 面板与 4 路执行通道',
+    '',
+  ];
+  for (const panel of preset.panels) {
+    lines.push(`### ${panel.title} (\`${panel.id}\`)`);
+    if (panel.description) lines.push('', panel.description);
+    if (panel.fields?.length) {
+      lines.push('', '**输入参数:**', '');
+      for (const field of panel.fields) {
+        lines.push(`- \`${field.id}\` (${field.type}${field.required ? ', required' : ''}): ${field.label}`);
+      }
+    }
+    lines.push('', '**动作列表:**', '');
+    for (const action of panel.actions) {
+      lines.push(`- \`${action.id}\` [${action.mode}${action.zeroLLM ? ' · 0-LLM' : ''}]: ${action.title}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+function renderWorkbenchLlmsTxt(presets, options = {}) {
+  const title = options.title || 'Codex Workbench Market';
+  const baseUrl = String(options.baseUrl || '.').replace(/\/+$/, '');
+  const list = (presets || []).map(p => (p?.pages && p?.pageSlug ? p : validateCodexWorkbenchPreset(p)));
+  const lines = [
+    `# ${title}`,
+    '',
+    '> Standardized Codex AppServer Workbenches & DSH2Codex Universal Plugin Adapter Pages.',
+    '',
+    '## Independent Workbench Pages',
+    '',
+  ];
+  for (const preset of list) {
+    lines.push(`- [${preset.title}](${baseUrl}/${preset.pageUrl}) — Domain: ${preset.domain} | Agent Card: ${baseUrl}/agents/${preset.pageSlug}.md | Plugin: ${baseUrl}/plugins/${preset.pageSlug}.plugin.json`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function renderStandaloneWorkbenchPageHtml(rawPreset, options = {}) {
+  const preset = rawPreset?.pages && rawPreset?.pageSlug ? rawPreset : validateCodexWorkbenchPreset(rawPreset);
+  const slug = preset.pageSlug;
+  const origin = options.origin || (preset.source === 'imported' ? 'dsh2codex' : preset.source === 'creator' ? 'creator' : '0-to-1');
+  const pluginPackage = options.pluginPackageName || `@codex-market/${slug}`;
+  const backHref = options.backHref || '../../index.html';
+  const agentMdHref = options.agentMdHref || `../../agents/${slug}.md`;
+  const agentJsonHref = options.agentJsonHref || `../../agents/${slug}.json`;
+  const pluginHref = options.pluginHref || `../../plugins/${slug}.plugin.json`;
+  const safeJson = JSON.stringify({
+    preset,
+    origin,
+    pluginPackage,
+    adapter: preset.source === 'imported' ? 'dsh2codex-universal-adapter' : 'codex-native',
+  }).replace(/</g, '\\u003c');
+
+  const panelCardsHtml = preset.panels.map(panel => {
+    const fieldsHtml = (panel.fields || []).map(f => {
+      if (f.type === 'toggle') {
+        return `<label class="wb-field wb-toggle"><input type="checkbox" data-panel="${escapeHtml(panel.id)}" data-field="${escapeHtml(f.id)}" ${f.defaultValue ? 'checked' : ''}><span>${escapeHtml(f.label)}</span></label>`;
+      }
+      if (f.type === 'select') {
+        const opts = (f.options || []).map(o => `<option value="${escapeHtml(o.value)}" ${o.value === f.defaultValue ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
+        return `<label class="wb-field"><span>${escapeHtml(f.label)}</span><select data-panel="${escapeHtml(panel.id)}" data-field="${escapeHtml(f.id)}">${opts}</select></label>`;
+      }
+      return `<label class="wb-field"><span>${escapeHtml(f.label)}</span><input type="text" data-panel="${escapeHtml(panel.id)}" data-field="${escapeHtml(f.id)}" value="${escapeHtml(f.defaultValue || '')}" placeholder="${escapeHtml(f.placeholder || '')}"></label>`;
+    }).join('');
+    const actionsHtml = panel.actions.map(act => {
+      const badge = act.zeroLLM ? '0-LLM' : act.mode;
+      return `<button type="button" class="wb-action-btn" data-panel="${escapeHtml(panel.id)}" data-action="${escapeHtml(act.id)}" data-mode="${escapeHtml(act.mode)}">${escapeHtml(act.title)} <em>${escapeHtml(badge)}</em></button>`;
+    }).join('');
+    return `<section class="wb-card" data-panel-card="${escapeHtml(panel.id)}">
+      <div class="wb-card-head"><h3>${escapeHtml(panel.title)}</h3><code>${escapeHtml(panel.id)}</code></div>
+      ${panel.description ? `<p class="wb-muted">${escapeHtml(panel.description)}</p>` : ''}
+      ${fieldsHtml ? `<div class="wb-fields">${fieldsHtml}</div>` : ''}
+      <div class="wb-actions">${actionsHtml}</div>
+    </section>`;
+  }).join('\n');
+
+  const pageNavHtml = preset.pages.map((p, idx) =>
+    `<button type="button" class="wb-page-tab${idx === 0 ? ' is-active' : ''}" data-page-tab="${escapeHtml(p.id)}">${escapeHtml(p.title)}</button>`
+  ).join('');
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escapeHtml(preset.title)} · Codex Workbench Page</title>
+  <style>
+    :root { --bg: #0b1020; --card: #121933; --border: rgba(255,255,255,.12); --text: #eef2ff; --muted: #a5b4fc; --accent: #38bdf8; --accent-2: #818cf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: radial-gradient(circle at top right, #182349, var(--bg)); color: var(--text); line-height: 1.55; padding: 28px 18px 60px; }
+    .wb-shell { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .wb-topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .wb-topbar a { color: var(--accent); text-decoration: none; font-size: 13px; border: 1px solid var(--border); padding: 6px 10px; border-radius: 999px; }
+    .wb-hero { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
+    .wb-badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .wb-badge { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: rgba(56,189,248,.14); border: 1px solid rgba(56,189,248,.35); color: var(--accent); }
+    .wb-badge.adapter { background: rgba(129,140,248,.16); border-color: rgba(129,140,248,.4); color: #c7d2fe; }
+    .wb-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .wb-page-tab { cursor: pointer; background: rgba(255,255,255,.04); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; font-size: 13px; }
+    .wb-page-tab.is-active { background: linear-gradient(135deg, rgba(56,189,248,.22), rgba(129,140,248,.22)); border-color: var(--accent); font-weight: 600; }
+    .wb-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 12px; }
+    .wb-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .wb-card-head h3 { margin: 0; font-size: 16px; }
+    .wb-muted { color: #cbd5e1; font-size: 13px; margin: 6px 0 12px; }
+    .wb-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 12px 0; }
+    .wb-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #cbd5e1; }
+    .wb-field input[type="text"], .wb-field select { background: rgba(11,16,32,.85); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    .wb-toggle { flex-direction: row; align-items: center; gap: 8px; padding-top: 18px; }
+    .wb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .wb-action-btn { cursor: pointer; background: rgba(56,189,248,.12); color: var(--text); border: 1px solid rgba(56,189,248,.35); border-radius: 9px; padding: 8px 12px; font-size: 13px; }
+    .wb-action-btn em { font-style: normal; font-size: 11px; color: var(--accent); margin-left: 6px; }
+    pre { background: rgba(5,8,18,.9); border: 1px solid var(--border); border-radius: 12px; padding: 14px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wb-shell">
+    <nav class="wb-topbar">
+      <a href="${escapeHtml(backHref)}">← Codex Workbench Market</a>
+      <div class="wb-actions">
+        <a href="${escapeHtml(agentMdHref)}">Agent Card (.md)</a>
+        <a href="${escapeHtml(agentJsonHref)}">Agent Spec (.json)</a>
+        <a href="${escapeHtml(pluginHref)}">Plugin Package (.json)</a>
+      </div>
+    </nav>
+    <header class="wb-hero">
+      <div class="wb-badges">
+        <span class="wb-badge">Domain: ${escapeHtml(preset.domain)}</span>
+        <span class="wb-badge adapter">${origin === 'dsh2codex' ? 'DSH2Codex Universal Adapter' : '0-to-1 Codex Native'}</span>
+        <span class="wb-badge">Plugin: ${escapeHtml(pluginPackage)}</span>
+      </div>
+      <h1 style="margin:0 0 8px;font-size:24px;">${escapeHtml(preset.title)}</h1>
+      <p class="wb-muted" style="margin:0;">${escapeHtml(preset.description || '')}</p>
+    </header>
+    <div class="wb-tabs" role="tablist">${pageNavHtml}</div>
+    <div id="wb-page-overview" data-page-view="overview">
+      <div class="wb-card">
+        <h2 style="margin:0 0 8px;font-size:17px;">独立工作台入口与能力编排</h2>
+        <p class="wb-muted">本页为 <strong>${escapeHtml(preset.title)}</strong> 的独立 GrokBot 风格 Page，支持 Bot Studio AppServer 运行时挂载与标准化市场插件分发。</p>
+        <p class="wb-muted">安装命令：<code>codex-workbench-market install ${escapeHtml(pluginPackage)}</code></p>
+      </div>
+      ${panelCardsHtml}
+    </div>
+    <div id="wb-page-console" data-page-view="console" hidden></div>
+    <div id="wb-page-workflows" data-page-view="workflows" hidden></div>
+    <div id="wb-page-spec" data-page-view="page_spec" hidden>
+      <div class="wb-card">
+        <h3>Plugin & Page Specification</h3>
+        <pre id="wb-spec-json"></pre>
+      </div>
+    </div>
+    <div class="wb-card">
+      <h3 style="margin:0 0 8px;font-size:15px;">编译动作与 Adapter 路由输出</h3>
+      <pre id="wb-preview-output">点击上方任意动作按钮，实时查看 0-LLM RPC / L2 Bridge / TaskReceipt / Turn Template 结构化载荷。</pre>
+    </div>
+  </div>
+  <script id="wb-preset-data" type="application/json">${safeJson}</script>
+  <script>
+    (function(){
+      var data = JSON.parse(document.getElementById('wb-preset-data').textContent);
+      var preset = data.preset;
+      var out = document.getElementById('wb-preview-output');
+      document.getElementById('wb-spec-json').textContent = JSON.stringify(data, null, 2);
+      var consoleHost = document.getElementById('wb-page-console');
+      var wfHost = document.getElementById('wb-page-workflows');
+      preset.pages.forEach(function(pg){
+        if (pg.id === 'console') {
+          consoleHost.innerHTML = '<div class="wb-card"><h3>0-LLM 管控与感知动作 (' + pg.actions.length + ')</h3><p class="wb-muted">' + pg.summary + '</p><pre>' + JSON.stringify(pg.actions, null, 2) + '</pre></div>';
+        }
+        if (pg.id === 'workflows') {
+          wfHost.innerHTML = '<div class="wb-card"><h3>工作流模板与 DSH 桥接动作 (' + pg.actions.length + ')</h3><p class="wb-muted">' + pg.summary + '</p><pre>' + JSON.stringify(pg.actions, null, 2) + '</pre></div>';
+        }
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-page-tab]'), function(btn){
+        btn.addEventListener('click', function(){
+          var id = btn.getAttribute('data-page-tab');
+          Array.prototype.forEach.call(document.querySelectorAll('[data-page-tab]'), function(b){ b.classList.toggle('is-active', b === btn); });
+          Array.prototype.forEach.call(document.querySelectorAll('[data-page-view]'), function(view){ view.hidden = view.getAttribute('data-page-view') !== id; });
+        });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('.wb-action-btn'), function(btn){
+        btn.addEventListener('click', function(){
+          var panelId = btn.getAttribute('data-panel');
+          var actionId = btn.getAttribute('data-action');
+          var panel = preset.panels.find(function(p){ return p.id === panelId; });
+          var action = panel && panel.actions.find(function(a){ return a.id === actionId; });
+          var args = {};
+          Array.prototype.forEach.call(document.querySelectorAll('[data-panel="' + panelId + '"][data-field]'), function(el){
+            var key = el.getAttribute('data-field');
+            args[key] = el.type === 'checkbox' ? !!el.checked : el.value;
+          });
+          var compiled = action && action.promptTemplate ? action.promptTemplate.replace(/\\{\\{\\s*([a-zA-Z0-9._-]+)\\s*\\}\\}/g, function(_, k){ return args[k] !== undefined ? String(args[k]) : ''; }) : null;
+          out.textContent = JSON.stringify({ pluginPackage: data.pluginPackage, panelId: panelId, actionId: actionId, mode: action && action.mode, zeroLLM: !!(action && action.zeroLLM), rpcMethod: action && action.rpcMethod, bridgeTool: action && action.bridgeTool, compiledPrompt: compiled, arguments: args }, null, 2);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>\n`;
+}
+
 module.exports = {
   CODEX_WORKBENCH_PRESET_SCHEMA,
   CODEX_WORKBENCH_VIEW_SCHEMA,
@@ -1066,6 +1409,11 @@ module.exports = {
   ALLOWED_FIELD_TYPES,
   CREATOR_CAPABILITY_BLOCKS,
   CODEX_DOMAIN_PRESETS,
+  derivePageSlug,
+  buildWorkbenchPages,
+  renderWorkbenchAgentMarkdown,
+  renderWorkbenchLlmsTxt,
+  renderStandaloneWorkbenchPageHtml,
   listBuiltinCodexPresets,
   getBuiltinCodexPreset,
   validateCodexWorkbenchPreset,

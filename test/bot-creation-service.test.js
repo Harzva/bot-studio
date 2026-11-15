@@ -140,3 +140,26 @@ test('AG-UI creation binds metadata without API credentials, model or host tools
   assert.equal(bot.executorBinding.connectionId, connection.id); assert.equal(bot.executorBinding.connectionRevision, 4);
   await assert.rejects(service.create({ name: 'Bad', executorId: id, model: 'model' }), { code: 'BOT_CREATION_INVALID' });
 });
+
+test('Codex creation defaults to appserver transport with default home mode without requiring codexHomeId', async t => {
+  const x = fixture(t);
+  const codexBin = path.join(x.root, 'codex');
+  fs.writeFileSync(codexBin, '#!/bin/sh\necho ok\n', { mode: 0o700 });
+  const prevCodexBin = process.env.OPENBOT_CODEX_BIN;
+  process.env.OPENBOT_CODEX_BIN = codexBin;
+  t.after(() => {
+    if (prevCodexBin === undefined) delete process.env.OPENBOT_CODEX_BIN;
+    else process.env.OPENBOT_CODEX_BIN = prevCodexBin;
+  });
+  x.bins.codex = codexBin;
+  const catalog = await x.service.catalog();
+  const codexEntry = catalog.executors.find(row => row.id === 'agent:codex');
+  assert.equal(codexEntry.transport, 'appserver');
+  const created = await x.service.create({ executorId: 'agent:codex', name: 'Codex AppServer Bot' });
+  const bot = created.state.bots.find(row => row.id === created.botId);
+  assert.equal(bot.agent.id, 'codex');
+  assert.equal(bot.agent.transport, 'appserver');
+  assert.equal(bot.executorBinding.transport, 'appserver');
+  assert.equal(bot.executorBinding.codexHomeMode, 'default');
+  assert.equal(bot.executorBinding.codexHomeId, undefined);
+});

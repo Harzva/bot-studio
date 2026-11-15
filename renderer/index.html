@@ -7316,10 +7316,12 @@ function renderConfig(){
               ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+' readonly'+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器设置更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
               : '')
           + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
-              ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")
+              ? (b.executorBinding && b.executorBinding.codexHomeId
+                  ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")
+                  : tr("Codex App Server 默认使用本机 `~/.codex` 目录并保持持续会话；也可在 Multi-Codex Home 中绑定独立账号目录。模型可在执行器设置中调整。", "Codex App Server defaults to your local `~/.codex` Home with persistent sessions, or you can bind a dedicated Multi-Codex Home. Adjust its model in Executor settings."))
               : tr("这一轮使用本机智能体自己的模型与账号配置；工作目录是它自己的空间（spaces/", "This run uses the local agent’s model and account configuration. It works in its own directory (spaces/")+esc(b.id)+tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.")) + "</div>")
           + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='appserver'
-              ? tr("App Server 会话：持续绑定到此 Home", "App Server session: persistent on this Home")
+              ? (b.executorBinding && b.executorBinding.codexHomeId ? tr("App Server 会话：持续绑定到此 Home", "App Server session: persistent on this Home") : tr("App Server 会话：默认 Codex Home", "App Server session: default Codex Home"))
               : b.agent.transport==='acp' ? tr("ACP 会话状态：等待首次调用", "ACP session: waiting for the first call")
                 : tr("CLI：一次性调用，不保留连续会话", "CLI: one call, without a persistent session")))+'</span>'
           + '<button class="btn" id="cfg-reset-session"'+(usesPersistentAgentSession(b)?'':' disabled')+'>'+ (usesPersistentAgentSession(b) ? tr("重置执行会话", "Reset execution session") : tr("CLI 无连续会话", "CLI has no persistent session")) +'</button></div></div>'
@@ -11041,7 +11043,9 @@ function creationExecutorMessage(executor){
       ? tr("使用已保存的外部 Agent 连接。", "Uses the saved external Agent connection.")
       : tr("连接已停用；请在“设置 → 应用连接”中启用。", "Connection is disabled. Enable it in Settings → App connections."));
   } else if (executor.id.indexOf('agent:') === 0){
-    if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
+    if (executor.available === true && executor.id === 'agent:codex' && executor.transport === 'appserver') {
+      parts.push(tr("默认使用 Codex App Server（持续会话）；也可在设置中绑定独立 Codex Home。", "Defaults to Codex App Server (persistent sessions); optionally bind an isolated Codex Home in Settings."));
+    } else if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
   }
   if (executor.available !== true && !isAguiCreationExecutor(executor)) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
   return parts.join(' ');
@@ -11095,6 +11099,7 @@ function loadCreationExecutors(modalEpoch){
       var kind = executor.kind || '';
       var available = executor.available === true;
       return { id:executor.id, name:String(executor.name || executor.id) + (kind === 'agui' && !available ? tr("（已停用）", " (disabled)") : ''), kind:kind, available:available,
+        transport: executor.transport || '',
         authentication:executor.authentication || 'unknown', verification:executor.verification || 'declared',
         description:executor.description ? String(executor.description) : '' };
     });

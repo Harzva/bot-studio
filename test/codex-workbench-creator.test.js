@@ -15,7 +15,16 @@ const {
   getBuiltinCodexPreset,
   validateCodexWorkbenchPreset,
   generateCodexWorkbenchPreset,
+  renderWorkbenchAgentMarkdown,
+  renderWorkbenchLlmsTxt,
+  renderStandaloneWorkbenchPageHtml,
 } = require('../src/codex-workbench-presets');
+const {
+  CODEX_WORKBENCH_MARKET_SCHEMA,
+  CODEX_WORKBENCH_PLUGIN_SCHEMA,
+  adaptCatalogRecordToDshManifest,
+  createCodexWorkbenchMarket,
+} = require('../src/codex-workbench-market');
 const {
   assertCodexWorkbenchExecutor,
   createCodexStudioWorkbenchController,
@@ -454,7 +463,129 @@ test('Controller: enforces Codex fixed executor, Harvis revision/approval/nonce,
   assert.equal(directImportView.conversionReport.strategy, 'direct-preset');
 });
 
-test('IPC & Preload Contract: main.js and preload.js expose all 5 Codex workbench channels cleanly', () => {
+test('Independent Workbench Pages & Standardized codex-workbench-market: dsh2codex compiles live DSH catalog plugins without per-plugin adapters', async () => {
+  const summaries = listBuiltinCodexPresets();
+  const presets = summaries.map(summary => {
+    assert.ok(summary.pageSlug, `missing pageSlug on ${summary.id}`);
+    assert.equal(summary.pageUrl, `pages/${summary.pageSlug}/index.html`);
+    assert.equal(summary.pageCount, 4);
+    const full = getBuiltinCodexPreset(summary.id);
+    assert.deepEqual(full.pages.map(p => p.id), ['overview', 'console', 'workflows', 'page_spec']);
+    return full;
+  });
+
+  const weddingPreset = getBuiltinCodexPreset('wedding');
+  const md = renderWorkbenchAgentMarkdown(weddingPreset);
+  const llms = renderWorkbenchLlmsTxt(presets);
+  const html = renderStandaloneWorkbenchPageHtml(weddingPreset, { allPresets: presets });
+  assert.ok(md.includes(`page_url: pages/${weddingPreset.pageSlug}/index.html`));
+  assert.ok(llms.includes(`pages/${weddingPreset.pageSlug}/index.html`));
+  assert.ok(html.includes('<!doctype html>'));
+  assert.ok(html.includes(weddingPreset.title));
+
+  // Verify HTML escaping against XSS payloads
+  const unsafePreset = {
+    ...weddingPreset,
+    title: 'Test <script>alert(1)</script>',
+  };
+  const safeHtml = renderStandaloneWorkbenchPageHtml(unsafePreset);
+  assert.ok(!safeHtml.includes('<script>alert(1)</script>'));
+  assert.ok(safeHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+
+  // Simulate live DSH catalog entry (`openbot.agent-plugin-catalog/1`)
+  const liveCatalogRecord = {
+    id: 'dsh.live.invoice_qc',
+    version: '2.1.0',
+    source: { packageName: '@dsh-fish/invoice-qc' },
+    capabilities: [
+      { id: 'cap.invoice', title: '发票与合规质检', tools: ['inspect_invoice_batch', 'verify_tax_code'] },
+    ],
+    toolSchemas: [
+      {
+        name: 'inspect_invoice_batch',
+        description: '批量核查票据合规性',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            batchPath: { type: 'string', title: '票据目录', default: 'invoices/2026-q4' },
+            strictAudit: { type: 'boolean', title: '严格校验', default: true },
+          },
+        },
+      },
+    ],
+  };
+
+  const adaptedManifest = adaptCatalogRecordToDshManifest(liveCatalogRecord);
+  assert.equal(adaptedManifest.packageName, '@dsh-fish/invoice-qc');
+
+  let persistedMarket = [];
+  const market = createCodexWorkbenchMarket({
+    getInstalledDshPlugins: () => [liveCatalogRecord],
+    getInstalledMarketPlugins: () => persistedMarket,
+    saveInstalledMarketPlugins: entries => { persistedMarket = entries; },
+  });
+
+  const bot = makeCodexBot();
+  const presetStore = new Map();
+  const controller = createCodexStudioWorkbenchController({
+    market,
+    getBotPreset: ({ botId }) => presetStore.get(botId) || null,
+    saveBotPreset: ({ botId, preset }) => { presetStore.set(botId, preset); },
+  });
+
+  const initialView = await controller.getCodexWorkbenchView({ bot, botId: bot.id });
+  assert.equal(initialView.market.schema, CODEX_WORKBENCH_MARKET_SCHEMA);
+  assert.equal(initialView.market.adapterArchitecture.eliminatesPerPluginAdapters, true);
+  assert.ok(initialView.workbench.pages.length === 4);
+  const liveEntry = initialView.market.plugins.find(p => p.pluginId === 'dsh-live:dsh.live.invoice_qc');
+  assert.ok(liveEntry, 'Live installed DSH plugin should appear in codex-workbench-market');
+  assert.equal(liveEntry.sourceOrigin, 'dsh-live-catalog');
+  assert.equal(liveEntry.adapter.engine, 'dsh2codex');
+  assert.equal(liveEntry.adapter.eliminatesCustomAdapter, true);
+
+  // Install & mount live DSH catalog plugin directly as standardized Codex Workbench Plugin
+  const mounted = await controller.installCodexWorkbenchPlugin({
+    bot,
+    botId: bot.id,
+    pluginId: 'dsh-live:dsh.live.invoice_qc',
+    mount: true,
+    ipcUntrusted: true,
+  });
+  assert.equal(mounted.installedPlugin.schema, CODEX_WORKBENCH_PLUGIN_SCHEMA);
+  assert.equal(mounted.installedPlugin.adapter.engine, 'dsh2codex');
+  assert.equal(mounted.installedPlugin.pages.length, 4);
+  assert.equal(mounted.workbench.presetId, mounted.installedPlugin.presetId);
+  assert.ok(persistedMarket.some(p => p.pluginId === 'dsh-live:dsh.live.invoice_qc'));
+
+  const htmlArtifact = await controller.getCodexWorkbenchPageArtifact({
+    bot,
+    botId: bot.id,
+    presetId: mounted.installedPlugin.presetId,
+    format: 'html',
+  });
+  assert.equal(htmlArtifact.format, 'html');
+  assert.ok(htmlArtifact.content.includes('<!doctype html>'));
+
+  const mdArtifact = await controller.getCodexWorkbenchPageArtifact({
+    bot,
+    botId: bot.id,
+    presetId: mounted.installedPlugin.presetId,
+    format: 'md',
+  });
+  assert.equal(mdArtifact.format, 'md');
+  assert.ok(mdArtifact.content.includes('dsh2codex'));
+
+  const afterUninstall = await controller.uninstallCodexWorkbenchPlugin({
+    bot,
+    botId: bot.id,
+    pluginId: 'dsh-live:dsh.live.invoice_qc',
+    ipcUntrusted: true,
+  });
+  assert.equal(afterUninstall.removed, true);
+  assert.equal(persistedMarket.length, 0);
+});
+
+test('IPC & Preload Contract: main.js and preload.js expose all Codex workbench, market, and page channels cleanly', () => {
   const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
 
@@ -465,6 +596,9 @@ test('IPC & Preload Contract: main.js and preload.js expose all 5 Codex workbenc
     "'codex-workbench:creator-generate'",
     "'codex-workbench:dsh-convert'",
     "'codex-workbench:action'",
+    "'codex-workbench:market-install'",
+    "'codex-workbench:market-uninstall'",
+    "'codex-workbench:page-artifact'",
     'CODEX_IPC_FUNCTION_FORBIDDEN',
   ]) {
     assert.ok(mainSrc.includes(symbol), `main.js must contain ${symbol}`);
@@ -476,6 +610,9 @@ test('IPC & Preload Contract: main.js and preload.js expose all 5 Codex workbenc
     'codexWorkbenchPresetApply',
     'codexWorkbenchCreatorGenerate',
     'codexWorkbenchDshConvert',
+    'codexWorkbenchMarketInstall',
+    'codexWorkbenchMarketUninstall',
+    'codexWorkbenchPageArtifact',
   ]) {
     assert.ok(preloadSrc.includes(wrapper), `preload.js must expose ${wrapper}`);
   }
@@ -616,6 +753,30 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
       }
     });
 
+    await page.exposeFunction('hostCodexWorkbenchMarketInstall', async (botId, payload) => {
+      try {
+        return { ok: true, ...(await controller.installCodexWorkbenchPlugin({ bot: codexBot, botId, ...payload, ipcUntrusted: true })) };
+      } catch (err) {
+        return { ok: false, code: err.code || 'ERR', message: err.message };
+      }
+    });
+
+    await page.exposeFunction('hostCodexWorkbenchMarketUninstall', async (botId, payload) => {
+      try {
+        return { ok: true, ...(await controller.uninstallCodexWorkbenchPlugin({ bot: codexBot, botId, ...payload, ipcUntrusted: true })) };
+      } catch (err) {
+        return { ok: false, code: err.code || 'ERR', message: err.message };
+      }
+    });
+
+    await page.exposeFunction('hostCodexWorkbenchPageArtifact', async (botId, payload) => {
+      try {
+        return controller.getCodexWorkbenchPageArtifact({ bot: codexBot, botId, ...payload });
+      } catch (err) {
+        return { ok: false, code: err.code || 'ERR', message: err.message };
+      }
+    });
+
     await page.exposeFunction('hostCodexWorkbenchAction', async (botId, payload) => {
       try {
         return await controller.executeCodexWorkbenchAction({
@@ -645,6 +806,9 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
         codexWorkbenchPresetApply: (botId, payload) => window.hostCodexWorkbenchPresetApply(botId, payload),
         codexWorkbenchCreatorGenerate: (botId, payload) => window.hostCodexWorkbenchCreatorGenerate(botId, payload),
         codexWorkbenchDshConvert: (botId, payload) => window.hostCodexWorkbenchDshConvert(botId, payload),
+        codexWorkbenchMarketInstall: (botId, payload) => window.hostCodexWorkbenchMarketInstall(botId, payload),
+        codexWorkbenchMarketUninstall: (botId, payload) => window.hostCodexWorkbenchMarketUninstall(botId, payload),
+        codexWorkbenchPageArtifact: (botId, payload) => window.hostCodexWorkbenchPageArtifact(botId, payload),
         codexWorkbenchAction: (botId, payload) => window.hostCodexWorkbenchAction(botId, payload),
       };
       window.__pane = window.OpenBotBotWorkbenchPane.mount({
@@ -728,6 +892,27 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
     await page.waitForSelector('#workbench-codex-commerce_radar_panel-search_trend');
     const bannerText = await page.textContent('#workbench-codex-conversion-banner');
     assert.ok(bannerText.includes('@dsh-market/ecommerce-radar'));
+
+    // Standardized Codex Workbench Market install + 4-page tabs + standalone HTML page export + uninstall
+    await page.click('#workbench-codex-market-toggle');
+    await page.waitForSelector('[data-market-install="dsh-plugin-digital-wedding"]');
+    await page.click('[data-market-install="dsh-plugin-digital-wedding"]');
+    await page.waitForSelector('#workbench-codex-wedding_intake_panel-sync_story');
+
+    await page.click('[data-codex-page-tab="console"]');
+    await page.waitForSelector('#workbench-codex-wedding_intake_panel-fetch_preview');
+    await page.click('[data-codex-page-tab="workflows"]');
+    await page.waitForSelector('#workbench-codex-wedding_intake_panel-sync_story');
+    await page.click('[data-codex-page-tab="page_spec"]');
+    await page.waitForSelector('[data-codex-page-export="html"]');
+    await page.click('[data-codex-page-export="html"]');
+    await page.waitForFunction(() => document.querySelector('.bot-workbench-codex-output')?.textContent?.includes('<!doctype html>'));
+
+    await page.click('#workbench-codex-market-toggle');
+    await page.waitForSelector('[data-market-uninstall="dsh-plugin-digital-wedding"]');
+    await page.click('[data-market-uninstall="dsh-plugin-digital-wedding"]');
+    await page.waitForTimeout(100);
+    assert.equal(await page.$('[data-market-uninstall="dsh-plugin-digital-wedding"]'), null);
 
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);

@@ -20,7 +20,7 @@ function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
   return value;
 }
-const initialTransport = spec => spec.acp ? 'acp' : 'cli';
+const initialTransport = spec => spec.id === 'codex' && spec.appserver ? 'appserver' : spec.acp ? 'acp' : 'cli';
 const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
 const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
 function nativeCapabilities(spec, transport) {
@@ -95,16 +95,19 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
     const transport = saved ? b.transport : bot.agent.transport || oldTransport(spec);
     const model = bot.agent.model || '';
     if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport] ||
-        transport === 'appserver' && (!saved || !b.codexHomeId) ||
+        saved && b.codexHomeMode !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' || b.codexHomeMode !== 'default' || b.codexHomeId !== undefined) ||
+        transport === 'appserver' && (!saved || (!b.codexHomeId && b.codexHomeMode !== 'default')) ||
         saved && (bot.agent.transport && bot.agent.transport !== transport || b.model !== model) ||
         saved && b.codexHomeId !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' ||
           !/^[a-f0-9]{12}$/.test(b.codexHomeId) || !/^\d+:\d+$/.test(b.codexHomeIdentity || '')) ||
         saved && b.codexHomeId === undefined && b.codexHomeIdentity !== undefined ||
         bot.agent.codexHomeId && bot.agent.codexHomeId !== b?.codexHomeId) invalid();
-    return freeze({ executorId: id, model, transport, ...(b?.codexHomeId ? { codexHomeId: b.codexHomeId } : {}) });
+    return freeze({ executorId: id, model, transport,
+      ...(b?.codexHomeId ? { codexHomeId: b.codexHomeId } : {}),
+      ...(b?.codexHomeMode === 'default' ? { codexHomeMode: 'default' } : {}) });
   }
   if (!API.some(row => row.id === id) || bot.agent?.id || bot.model !== undefined && !modelText(bot.model) || saved && (b.transport !== null || bot.harness && bot.harness !== id ||
-      bot.model && bot.model !== b.model || b.codexHomeId !== undefined || b.codexHomeIdentity !== undefined)) invalid();
+      bot.model && bot.model !== b.model || b.codexHomeId !== undefined || b.codexHomeIdentity !== undefined || b.codexHomeMode !== undefined)) invalid();
   return freeze({ executorId: id, model: saved ? b.model : bot.model || '' });
 }
 
@@ -113,7 +116,11 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
 function assertFixedExecutorSelection(binding, selection = {}) {
   if (!binding || typeof binding.executorId !== 'string' || !selection || typeof selection !== 'object' || Array.isArray(selection))
     throw fail('EXECUTOR_BINDING_INVALID', 'Bot 的执行器绑定缺失或无效');
+  const firstHomeBind = binding.executorId === 'agent:codex' && binding.transport === 'appserver' &&
+    binding.codexHomeMode === 'default' && !binding.codexHomeId &&
+    typeof selection.codexHomeId === 'string' && /^[a-f0-9]{12}$/.test(selection.codexHomeId);
   for (const key of ['executorId', 'transport', 'codexHomeId', 'codexHomeIdentity', 'connectionId', 'connectionRevision']) {
+    if (firstHomeBind && (key === 'codexHomeId' || key === 'codexHomeIdentity')) continue;
     if (Object.hasOwn(selection, key) && selection[key] !== undefined && (selection[key] ?? null) !== (binding[key] ?? null)) {
       throw fail('EXECUTOR_FIXED_BINDING', '此 Bot 的执行器及入口已固定；请使用对应的 Bot。');
     }
@@ -182,7 +189,7 @@ class ExecutorCatalog {
         authentication: 'api-config', verification: 'declared', capabilities: apiCapabilities() });
     }
     const spec = typeof id === 'string' && id.startsWith('agent:') ? this.runtime.getSpec(id.slice(6)) : null;
-    if (!spec || (!spec.cli && !spec.acp)) throw fail('BOT_EXECUTOR_UNAVAILABLE', '这个执行器尚未适配');
+    if (!spec || (!spec.cli && !spec.acp && !spec.appserver)) throw fail('BOT_EXECUTOR_UNAVAILABLE', '这个执行器尚未适配');
     const transport = initialTransport(spec);
     return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
       ...(spec.adapter ? { package: { version: spec.adapter.packageVersion || null, source: spec.adapter.source || null,
@@ -225,6 +232,10 @@ class ExecutorCatalog {
     // agents.detectAgents treats an empty string as process.env.PATH. A lone
     // delimiter represents an intentionally empty search path without fallback.
     const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env, catalog: specs.map(spec => {
+      if (spec.id === 'codex') {
+        const appServerBin = codexAppServerBinary(this.env);
+        return appServerBin ? { ...spec, bin: appServerBin } : spec;
+      }
       if (spec.id !== 'opencode') return spec;
       try {
         const selected = this.resolveOpenCodeRuntime?.({})?.path;
@@ -290,12 +301,15 @@ class ExecutorCatalog {
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
     const homeId = input.codexHomeId === undefined && purpose === 'run' ? bot?.executorBinding?.codexHomeId : input.codexHomeId;
     if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');
-    if (transport === 'appserver' && purpose !== 'run' && !homeId) throw fail('CODEX_HOME_REQUIRED', '请选择 Codex 账号目录');
+    const defaultCodexHome = transport === 'appserver' && !homeId &&
+      (purpose === 'create' && input.transport === undefined || (purpose === 'run' || purpose === 'switch') && bot?.executorBinding?.codexHomeMode === 'default');
+    if (transport === 'appserver' && !homeId && !defaultCodexHome) throw fail('CODEX_HOME_REQUIRED', '请选择 Codex 账号目录');
     let codexHome;
     if (homeId) {
       if (!this.resolveCodexHome) throw fail('CODEX_HOME_UNAVAILABLE', 'Codex 账号目录不可用');
       codexHome = validateCodexHome(await this.resolveCodexHome(homeId));
-      if (codexHome.id !== homeId || purpose === 'run' && bot?.executorBinding?.codexHomeIdentity !== codexHome.identity) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+      const sameBoundHome = purpose === 'run' && bot?.executorBinding?.codexHomeIdentity !== undefined;
+      if (codexHome.id !== homeId || sameBoundHome && bot?.executorBinding?.codexHomeIdentity !== codexHome.identity) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
     }
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
@@ -303,7 +317,7 @@ class ExecutorCatalog {
     signal?.throwIfAborted();
     const openCode = id === 'opencode' && !spec.adapter ? this.resolveOpenCodeRuntime?.({ transport, bot, sessionKey, exactSessionKey }) : null;
     const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : openCode?.path;
-    if (transport === 'appserver' && !selectedBinary) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
+    if (transport === 'appserver' && !selectedBinary && this.env.OPENBOT_CODEX_APP_SERVER_BIN !== undefined) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到 Codex App Server，请安装 Codex 桌面端或 CLI');
     const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
       catalog: [selectedBinary ? { ...spec, bin: selectedBinary } : spec],
       ...(openCode?.managed ? { env: { ...this.env, OPENCODE_DISABLE_AUTOUPDATE: '1' } } : {}),
@@ -334,6 +348,7 @@ class ExecutorCatalog {
     return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
       agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
       ...(codexHome ? { codexHome } : {}),
+      ...(defaultCodexHome ? { codexHomeMode: 'default' } : {}),
       model: id, capabilities, executableIdentity,
       ...(id === 'opencode' && !spec.adapter && this.resolveOpenCodeRuntime ? { openCodeRuntimeResolved: true } : {}),
       ...(openCode?.env ? { openCodeEnvironment: openCode.env } : {}),

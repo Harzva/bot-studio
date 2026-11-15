@@ -233,13 +233,16 @@
     dshStatus.setAttribute('role','status');
     dshHeader.append(element('h3',tr('DSH 0-LLM 工作台面板','DSH 0-LLM workbench')),dshRev);
     dshSection.append(dshHeader,dshPanels,dshApproval,dshStatus);
-    var codexView=null, codexRead=0, codexBusy=false;
+    var codexView=null, codexRead=0, codexBusy=false, codexActivePage='overview';
     var codexSection=element('section'), codexHeader=element('div'), codexRev=element('span',''),
         codexPresetBar=element('div'), codexPresetSelect=document.createElement('select'),
         codexPresetApplyBtn=element('button',tr('应用预设','Apply preset')),
         codexCreatorToggleBtn=element('button',tr('创造模式','Creator Mode')),
         codexDshToggleBtn=element('button',tr('DSH2Codex 扩展','DSH2Codex')),
+        codexMarketToggleBtn=element('button',tr('插件市场','Market')),
         codexExportBtn=element('button',tr('导出预设 JSON','Export Preset JSON')),
+        codexPageTabs=document.createElement('div'),
+        codexPageSummaryCard=document.createElement('div'),
         codexCreatorDrawer=document.createElement('div'),
         codexCreatorDomain=document.createElement('select'),
         codexCreatorPrompt=document.createElement('input'),
@@ -251,6 +254,7 @@
         codexDshTargetBotInput=document.createElement('input'),
         codexDshManifestTextarea=document.createElement('textarea'),
         codexDshConvertBtn=element('button',tr('一键转译并挂载','Convert & Mount')),
+        codexMarketDrawer=document.createElement('div'),
         codexConversionBanner=element('p',''),
         codexPanels=document.createElement('div'),
         codexApproval=document.createElement('div'),
@@ -259,15 +263,23 @@
     codexSection.id='workbench-codex-section';
     codexHeader.className='bot-workbench-codex-header';
     codexRev.className='bot-workbench-codex-rev';
-    codexHeader.append(element('h3',tr('Codex AppServer 工作台 · 预设与创造模式','Codex AppServer workbench · Preset & Creator')),codexRev);
+    codexHeader.append(element('h3',tr('Codex AppServer 工作台 · 预设、Pages 与插件市场','Codex AppServer workbench · Presets, Pages & Market')),codexRev);
     codexPresetBar.className='bot-workbench-codex-bar';
     codexPresetSelect.id='workbench-codex-preset-select';
     codexPresetSelect.setAttribute('aria-label',tr('选择领域工作台预设','Select domain workbench preset'));
     codexPresetApplyBtn.id='workbench-codex-preset-apply';codexPresetApplyBtn.type='button';codexPresetApplyBtn.className='btn';
     codexCreatorToggleBtn.id='workbench-codex-creator-toggle';codexCreatorToggleBtn.type='button';codexCreatorToggleBtn.className='btn';
     codexDshToggleBtn.id='workbench-codex-dsh-toggle';codexDshToggleBtn.type='button';codexDshToggleBtn.className='btn';
+    codexMarketToggleBtn.id='workbench-codex-market-toggle';codexMarketToggleBtn.type='button';codexMarketToggleBtn.className='btn';
     codexExportBtn.id='workbench-codex-preset-export';codexExportBtn.type='button';codexExportBtn.className='btn';
-    codexPresetBar.append(codexPresetSelect,codexPresetApplyBtn,codexCreatorToggleBtn,codexDshToggleBtn,codexExportBtn);
+    codexPresetBar.append(codexPresetSelect,codexPresetApplyBtn,codexCreatorToggleBtn,codexDshToggleBtn,codexMarketToggleBtn,codexExportBtn);
+    codexPageTabs.id='workbench-codex-page-tabs';
+    codexPageTabs.className='bot-workbench-codex-page-tabs';
+    codexPageTabs.setAttribute('role','tablist');
+    codexPageTabs.hidden=true;
+    codexPageSummaryCard.id='workbench-codex-page-card';
+    codexPageSummaryCard.className='bot-workbench-codex-page-card';
+    codexPageSummaryCard.hidden=true;
     codexCreatorDrawer.id='workbench-codex-creator-drawer';
     codexCreatorDrawer.className='bot-workbench-codex-creator';
     codexCreatorDrawer.hidden=true;
@@ -331,6 +343,9 @@
     var dshRow=document.createElement('div');dshRow.className='bot-workbench-codex-creator-row';
     dshRow.append(codexDshSampleSelect,codexDshStrategySelect,codexDshTargetBotInput,codexDshConvertBtn);
     codexDshDrawer.append(dshRow,codexDshManifestTextarea);
+    codexMarketDrawer.id='workbench-codex-market-drawer';
+    codexMarketDrawer.className='bot-workbench-codex-creator';
+    codexMarketDrawer.hidden=true;
     codexConversionBanner.id='workbench-codex-conversion-banner';
     codexConversionBanner.className='bot-workbench-codex-banner cfg-note';
     codexConversionBanner.hidden=true;
@@ -341,7 +356,7 @@
     codexStatus.setAttribute('role','status');
     codexOutput.className='bot-workbench-codex-output bot-workbench-output';
     codexOutput.hidden=true;
-    codexSection.append(codexHeader,codexPresetBar,codexCreatorDrawer,codexDshDrawer,codexConversionBanner,codexPanels,codexApproval,codexStatus,codexOutput);
+    codexSection.append(codexHeader,codexPresetBar,codexPageTabs,codexPageSummaryCard,codexCreatorDrawer,codexDshDrawer,codexMarketDrawer,codexConversionBanner,codexPanels,codexApproval,codexStatus,codexOutput);
     function clearCodexApproval(){codexApproval.replaceChildren();codexApproval.hidden=true;}
     function isCodexBot(bot){return !!(bot&&(bot.agent?.id==='codex'||bot.executorBinding?.executorId==='agent:codex'));}
     function syncCodexCreatorBlockLabels(){
@@ -394,11 +409,151 @@
       codexApproval.hidden=false;
       codexStatus.textContent=tr('等待工作台修订确认…','Waiting for workbench revision approval…');
     }
+    async function previewPageArtifact(format){
+      if(!current||typeof bridge?.codexWorkbenchPageArtifact!=='function'||codexBusy)return;
+      codexBusy=true;codexStatus.textContent=tr('正在生成独立 Workbench Page 产物…','Generating standalone Workbench Page artifact…');
+      try{
+        var res=await bridge.codexWorkbenchPageArtifact(current.id,{presetId:codexView?.workbench?.presetId,format:format});
+        if(!visible||!current)return;
+        if(!res||res.ok===false){
+          codexStatus.textContent=res?.message||tr('读取独立 Page 产物失败。','Failed to load Page artifact.');
+          return;
+        }
+        codexOutput.textContent=typeof res.content==='string'?res.content:JSON.stringify(res,null,2);
+        codexOutput.hidden=false;
+        if(typeof res.content==='string'&&navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+          navigator.clipboard.writeText(res.content).catch(function(){});
+        }
+        codexStatus.textContent=tr('已生成独立 Page：','Generated Page artifact: ')+(res.filename||format);
+      }finally{
+        codexBusy=false;
+      }
+    }
+    function renderCodexMarketDrawer(){
+      codexMarketDrawer.replaceChildren();
+      var market=codexView?.market;
+      if(!market||!Array.isArray(market.plugins))return;
+      var adapterBox=document.createElement('div');
+      adapterBox.className='bot-workbench-codex-market-arch';
+      adapterBox.append(element('strong',tr('DSH2Codex 统一 Adapter 架构 · 插件市场','DSH2Codex Universal Adapter · Plugin Market')));
+      adapterBox.append(element('p',market.adapterArchitecture?.summary||tr('无需每个插件手写 Adapter，DSH 市场插件经 dsh2codex 自动转译后直接安装并供 Codex 调用。','dsh2codex automatically adapts DSH market plugins for Codex without per-plugin custom adapters.')).cloneNode(true));
+      codexMarketDrawer.append(adapterBox);
+      var list=document.createElement('div');
+      list.className='bot-workbench-codex-market-list';
+      market.plugins.forEach(function(plugin){
+        var item=document.createElement('div');
+        item.className='bot-workbench-codex-market-item';
+        item.setAttribute('data-market-plugin',plugin.pluginId);
+        var info=document.createElement('div');
+        info.className='bot-workbench-codex-market-info';
+        var tag=plugin.origin==='dsh2codex-adapter'?tr('DSH Adapter','DSH Adapter'):tr('0-to-1 原生','0-to-1 Native');
+        var liveBadge=plugin.sourceOrigin==='dsh-live-catalog'?tr(' · 本机已装 DSH',' · Live DSH'):'';
+        info.append(element('strong',plugin.title+' ['+tag+liveBadge+']'));
+        info.append(element('span',plugin.packageName+' · '+plugin.pageUrl+' · '+plugin.panelCount+' panels / '+plugin.actionCount+' actions'));
+        var btns=document.createElement('div');
+        btns.className='bot-workbench-codex-actions';
+        var installBtn=element('button',plugin.installed?tr('挂载此插件','Mount Plugin'):tr('安装并挂载','Install & Mount'));
+        installBtn.type='button';installBtn.className='btn';
+        installBtn.setAttribute('data-market-install',plugin.pluginId);
+        installBtn.onclick=async function(){
+          if(!current||typeof bridge?.codexWorkbenchMarketInstall!=='function'||codexBusy)return;
+          codexBusy=true;codexStatus.textContent=tr('正在安装并挂载插件：','Installing plugin: ')+plugin.packageName;
+          try{
+            var res=await bridge.codexWorkbenchMarketInstall(current.id,{pluginId:plugin.pluginId,mount:true});
+            if(!visible||!current)return;
+            if(!res||res.ok===false){
+              codexStatus.textContent=res?.message||tr('插件安装失败。','Plugin install failed.');
+              return;
+            }
+            codexView=res;codexActivePage='overview';renderCodexWorkbench();
+            codexStatus.textContent=tr('已安装并挂载插件：','Mounted plugin: ')+(plugin.packageName||plugin.pluginId);
+            if(res.conversionReport){
+              codexOutput.textContent=JSON.stringify(res.conversionReport,null,2);
+              codexOutput.hidden=false;
+            }
+          }finally{
+            codexBusy=false;
+          }
+        };
+        btns.append(installBtn);
+        if(plugin.customInstalled&&typeof bridge?.codexWorkbenchMarketUninstall==='function'){
+          var unBtn=element('button',tr('卸载','Uninstall'));
+          unBtn.type='button';unBtn.className='btn';
+          unBtn.setAttribute('data-market-uninstall',plugin.pluginId);
+          unBtn.onclick=async function(){
+            if(!current||codexBusy)return;
+            codexBusy=true;
+            try{
+              var res=await bridge.codexWorkbenchMarketUninstall(current.id,{pluginId:plugin.pluginId});
+              if(!visible||!current)return;
+              if(res&&res.ok!==false){
+                codexView=res;renderCodexWorkbench();
+                codexStatus.textContent=tr('已卸载插件：','Uninstalled plugin: ')+plugin.pluginId;
+              }
+            }finally{
+              codexBusy=false;
+            }
+          };
+          btns.append(unBtn);
+        }
+        item.append(info,btns);
+        list.append(item);
+      });
+      codexMarketDrawer.append(list);
+    }
+    function actionVisibleOnPage(action,pageId){
+      if(!pageId||pageId==='overview')return true;
+      if(pageId==='console')return action.mode==='appserver_rpc'||action.mode==='bridge_l2';
+      if(pageId==='workflows')return action.mode==='turn_template'||action.mode==='delegate_bot';
+      return false;
+    }
     function renderCodexWorkbench(){
       codexPanels.replaceChildren();clearCodexApproval();
-      if(!codexView||!codexView.workbench){codexRev.textContent='';codexConversionBanner.hidden=true;return;}
+      if(!codexView||!codexView.workbench){
+        codexRev.textContent='';codexConversionBanner.hidden=true;codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;return;
+      }
       var wb=codexView.workbench;
       codexRev.textContent=(wb.domain||'codex')+' · rev '+String(wb.revision||'').slice(0,8);
+      var pages=Array.isArray(wb.pages)?wb.pages:[];
+      if(pages.length&&!pages.some(function(p){return p.id===codexActivePage;})) codexActivePage='overview';
+      codexPageTabs.replaceChildren();
+      codexPageSummaryCard.replaceChildren();
+      if(pages.length){
+        pages.forEach(function(pg){
+          var tab=element('button',pg.title);
+          tab.type='button';
+          tab.className='btn bot-workbench-codex-page-tab'+(pg.id===codexActivePage?' is-active':'');
+          tab.setAttribute('role','tab');
+          tab.setAttribute('aria-selected',pg.id===codexActivePage?'true':'false');
+          tab.setAttribute('data-codex-page-tab',pg.id);
+          tab.onclick=function(){codexActivePage=pg.id;renderCodexWorkbench();};
+          codexPageTabs.append(tab);
+        });
+        codexPageTabs.hidden=false;
+        var activePageObj=pages.find(function(p){return p.id===codexActivePage;})||pages[0];
+        var sumTitle=element('strong',activePageObj.title+(wb.pageSlug?' · '+wb.pageSlug:''));
+        var sumDesc=element('p',activePageObj.summary||'');
+        sumDesc.className='cfg-note';
+        codexPageSummaryCard.append(sumTitle,sumDesc);
+        if(activePageObj.id==='page_spec'){
+          var specMeta=element('p',(wb.pageUrl||'')+' · Agent Card (.md) · Plugin (.plugin.json)');
+          specMeta.className='bot-workbench-codex-banner';
+          var pageBtns=document.createElement('div');
+          pageBtns.className='bot-workbench-codex-actions';
+          [['html',tr('预览独立 HTML Page','Preview Standalone HTML')],['md',tr('导出 Agent Card (.md)','Export Agent (.md)')],['plugin',tr('导出标准化 Plugin JSON','Export Plugin JSON')]].forEach(function(pair){
+            var b=element('button',pair[1]);
+            b.type='button';b.className='btn';
+            b.setAttribute('data-codex-page-export',pair[0]);
+            b.onclick=function(){void previewPageArtifact(pair[0]);};
+            pageBtns.append(b);
+          });
+          codexPageSummaryCard.append(specMeta,pageBtns);
+        }
+        codexPageSummaryCard.hidden=false;
+      }else{
+        codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;
+      }
+      renderCodexMarketDrawer();
       codexPresetSelect.replaceChildren();
       var listed=Array.isArray(codexView.availablePresets)?codexView.availablePresets:[];
       var hasActive=false;
@@ -443,6 +598,8 @@
         codexConversionBanner.hidden=true;
       }
       (wb.panels||[]).forEach(function(panel){
+        var visibleActions=(panel.actions||[]).filter(function(act){return actionVisibleOnPage(act,codexActivePage);});
+        if(codexActivePage==='page_spec'||!visibleActions.length)return;
         var card=document.createElement('div');
         card.className='bot-workbench-codex-card';
         card.setAttribute('data-codex-panel',panel.id);
@@ -478,7 +635,7 @@
           card.append(row);
         });
         var actionBar=document.createElement('div');actionBar.className='bot-workbench-codex-actions';
-        (panel.actions||[]).forEach(function(action){
+        visibleActions.forEach(function(action){
           var btn=element('button',action.title);
           btn.id='workbench-codex-'+panel.id+'-'+action.id;
           btn.type='button';btn.className='btn';
@@ -541,11 +698,15 @@
     };
     codexCreatorToggleBtn.onclick=function(){
       codexCreatorDrawer.hidden=!codexCreatorDrawer.hidden;
-      if(!codexCreatorDrawer.hidden) codexDshDrawer.hidden=true;
+      if(!codexCreatorDrawer.hidden){codexDshDrawer.hidden=true;codexMarketDrawer.hidden=true;}
     };
     codexDshToggleBtn.onclick=function(){
       codexDshDrawer.hidden=!codexDshDrawer.hidden;
-      if(!codexDshDrawer.hidden) codexCreatorDrawer.hidden=true;
+      if(!codexDshDrawer.hidden){codexCreatorDrawer.hidden=true;codexMarketDrawer.hidden=true;}
+    };
+    codexMarketToggleBtn.onclick=function(){
+      codexMarketDrawer.hidden=!codexMarketDrawer.hidden;
+      if(!codexMarketDrawer.hidden){codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;renderCodexMarketDrawer();}
     };
     codexDshSampleSelect.onchange=function(){
       var val=codexDshSampleSelect.value;
@@ -744,7 +905,7 @@
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
         dshView=null;clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
-        codexView=null;codexBusy=false;clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexConversionBanner.hidden=true;
+        codexView=null;codexBusy=false;codexActivePage='overview';clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexMarketDrawer.hidden=true;codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;codexConversionBanner.hidden=true;
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;

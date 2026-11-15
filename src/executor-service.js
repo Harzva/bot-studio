@@ -87,6 +87,7 @@ class ExecutorService {
       const b = bot.executorBinding;
       if (!b || b.schema !== 1 || !identifier(b.executorId) || !revision(b.revision) || !revision(b.generation) ||
           ![null, 'cli', 'acp', ...(b.executorId.startsWith('agui:') ? ['agui'] : []), ...(b.executorId === 'agent:codex' ? ['appserver'] : [])].includes(b.transport) || typeof b.model !== 'string' ||
+          b.codexHomeMode !== undefined && (b.executorId !== 'agent:codex' || b.transport !== 'appserver' || b.codexHomeId !== undefined || b.codexHomeMode !== 'default') ||
           b.codexHomeId !== undefined && (b.executorId !== 'agent:codex' || b.transport !== 'appserver' || typeof b.codexHomeId !== 'string' || !/^[a-f0-9]{12}$/.test(b.codexHomeId) || typeof b.codexHomeIdentity !== 'string' || !/^\d+:\d+$/.test(b.codexHomeIdentity)) ||
           b.codexHomeId === undefined && b.codexHomeIdentity !== undefined) throw fail('EXECUTOR_BINDING_INVALID');
       if (b.executorId.startsWith('agui:') ? (!/^agui:[a-f0-9]{16}$/.test(b.executorId) || b.transport !== 'agui' || b.model !== '' || b.connectionId !== b.executorId.slice(5) || !revision(b.connectionRevision) || Object.keys(b).some(key => !['schema', 'executorId', 'transport', 'model', 'connectionId', 'connectionRevision', 'revision', 'generation'].includes(key))) : (b.connectionId !== undefined || b.connectionRevision !== undefined)) throw fail('EXECUTOR_BINDING_INVALID');
@@ -287,9 +288,10 @@ class ExecutorService {
       guard();
       assertSourceCurrent();
     }
+    const targetCodexHomeId = binding.codexHomeId || (binding.codexHomeMode === 'default' && request.codexHomeId ? request.codexHomeId : undefined);
     const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: request.model !== undefined ? request.model : binding.model,
       ...(binding.transport ? { transport: binding.transport } : {}),
-      ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'switch',
+      ...(targetCodexHomeId ? { codexHomeId: targetCodexHomeId } : {}) }, { purpose: 'switch',
       bot: { ...clone(bot), ...(changeSource ? { providerId: request.providerId } : {}) } });
     guard();
     assertSourceCurrent?.();
@@ -305,7 +307,8 @@ class ExecutorService {
     const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
       model: prepared.agent ? prepared.agent.model || '' : prepared.model || '',
       ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
-      ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: binding.revision + 1, generation: binding.generation };
+      ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity }
+        : prepared.codexHomeMode === 'default' ? { codexHomeMode: 'default' } : {}), revision: binding.revision + 1, generation: binding.generation };
     const at = this.now();
     this._save(botId, current => {
       guard();
@@ -313,7 +316,7 @@ class ExecutorService {
       // This is a same-executor settings update, not a migration. Preserve the
       // existing workspace, authorization and legacy configuration verbatim.
       const projected = { ...current,
-        ...(prepared.agent ? { agent: { ...current.agent, model: prepared.agent.model || '' } } : {}),
+        ...(prepared.agent ? { agent: { ...current.agent, model: prepared.agent.model || '', ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id } : {}) } } : {}),
         ...(prepared.kind === 'api' ? { model: prepared.model } : {}),
         ...(changeSource ? { providerId: request.providerId } : {}),
         settingsRevision: (current.settingsRevision || 0) + 1 };

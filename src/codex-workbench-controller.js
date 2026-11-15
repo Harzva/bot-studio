@@ -18,6 +18,7 @@ const {
   getDshMarketplaceSample,
   convertDshToCodexPreset,
 } = require('./dsh2codex-workbench');
+const { createCodexWorkbenchMarket } = require('./codex-workbench-market');
 
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const SAFE_ARG_KEY_RE = /^[a-zA-Z0-9._-]{1,80}$/;
@@ -134,6 +135,11 @@ function createCodexStudioWorkbenchController(deps = {}) {
   const readAppServerRpc = typeof deps.readAppServerRpc === 'function' ? deps.readAppServerRpc : null;
   const invokeBridgeTool = typeof deps.invokeBridgeTool === 'function' ? deps.invokeBridgeTool : null;
   const runTurnTemplate = typeof deps.runTurnTemplate === 'function' ? deps.runTurnTemplate : null;
+  const market = deps.market || createCodexWorkbenchMarket({
+    getInstalledDshPlugins: deps.getInstalledDshPlugins,
+    getInstalledMarketPlugins: deps.getInstalledMarketPlugins,
+    saveInstalledMarketPlugins: deps.saveInstalledMarketPlugins,
+  });
 
   const memoryPresets = new Map();
   const botCustomPresets = new Map();
@@ -153,9 +159,24 @@ function createCodexStudioWorkbenchController(deps = {}) {
 
   function listAvailablePresetsForBot(botId) {
     const base = listBuiltinCodexPresets().map(p => ({ ...p, origin: '0-to-1' }));
+    const seen = new Set(base.map(p => p.id));
+    for (const preset of market.getInstalledPresets()) {
+      if (seen.has(preset.id)) continue;
+      seen.add(preset.id);
+      base.push({
+        id: preset.id,
+        domain: preset.domain,
+        title: preset.title,
+        description: preset.description,
+        panelCount: preset.panels.length,
+        pageSlug: preset.pageSlug,
+        pageUrl: preset.pageUrl,
+        pageCount: preset.pages?.length || 4,
+        origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
+      });
+    }
     const custom = botCustomPresets.get(botId);
     if (!custom || custom.size === 0) return Object.freeze(base);
-    const seen = new Set(base.map(p => p.id));
     for (const preset of custom.values()) {
       if (seen.has(preset.id)) continue;
       seen.add(preset.id);
@@ -165,6 +186,9 @@ function createCodexStudioWorkbenchController(deps = {}) {
         title: preset.title,
         description: preset.description,
         panelCount: preset.panels.length,
+        pageSlug: preset.pageSlug,
+        pageUrl: preset.pageUrl,
+        pageCount: preset.pages?.length || 4,
         origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
       });
     }
@@ -242,12 +266,16 @@ function createCodexStudioWorkbenchController(deps = {}) {
         title: activePreset.title,
         description: activePreset.description,
         source: activePreset.source,
+        pageSlug: activePreset.pageSlug,
+        pageUrl: activePreset.pageUrl,
+        pages: activePreset.pages,
         panels: activePreset.panels,
       }),
       activePreset,
       availablePresets: listAvailablePresetsForBot(botId),
       creatorBlocks: CREATOR_CAPABILITY_BLOCKS,
       dshMarketplaceSamples: Object.freeze(listDshMarketplaceSamples()),
+      market: market.listMarketCatalog(),
       lastConversionReport,
     });
   }
@@ -283,7 +311,9 @@ function createCodexStudioWorkbenchController(deps = {}) {
         });
         rememberCustomPreset(botId, nextPreset);
       } else {
-        const builtinPreset = getBuiltinCodexPreset(options.presetId) || botCustomPresets.get(botId)?.get(String(options.presetId || '').trim());
+        const builtinPreset = getBuiltinCodexPreset(options.presetId)
+          || botCustomPresets.get(botId)?.get(String(options.presetId || '').trim())
+          || market.getInstalledPresets().find(p => p.id === String(options.presetId || '').trim());
         if (!builtinPreset) {
           throw makeCodeError('CODEX_WORKBENCH_PRESET_NOT_FOUND', `Unknown Codex workbench preset "${String(options.presetId || '')}"`);
         }
@@ -520,11 +550,94 @@ function createCodexStudioWorkbenchController(deps = {}) {
     });
   }
 
+  async function installCodexWorkbenchPlugin(options = {}) {
+    const binding = assertCodexWorkbenchExecutor(options.bot, {
+      instanceId: options.instanceId,
+      selection: options.selection,
+    });
+    const botId = String(options.botId || options.bot?.id || '').trim();
+    if (!botId) {
+      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
+    }
+    if (options.ipcUntrusted === true && options.callModel !== undefined) {
+      throw makeCodeError('CODEX_IPC_FUNCTION_FORBIDDEN', 'Renderer IPC payload must not supply callModel functions');
+    }
+    return withBotLock(botId, async () => {
+      const { plugin, preset, conversionReport } = market.installPlugin({
+        pluginId: options.pluginId,
+        packageName: options.packageName,
+        sampleId: options.sampleId,
+        presetId: options.presetId,
+        plugin: options.plugin,
+        manifest: options.manifest,
+        strategy: options.strategy || 'auto',
+        targetBotId: options.targetBotId,
+        domain: options.domain,
+      });
+      rememberCustomPreset(botId, preset);
+      if (conversionReport) {
+        lastConversionReports.set(botId, { targetPresetId: preset.id, report: conversionReport });
+      }
+      if (options.mount !== false) {
+        await persistPreset(options.bot, botId, preset);
+      }
+      const activePreset = options.mount !== false ? preset : await resolveActivePreset(options.bot, botId);
+      const view = buildViewObject(botId, binding, activePreset);
+      return Object.freeze({
+        ...view,
+        installedPlugin: plugin,
+        conversionReport,
+      });
+    });
+  }
+
+  async function uninstallCodexWorkbenchPlugin(options = {}) {
+    const binding = assertCodexWorkbenchExecutor(options.bot, {
+      instanceId: options.instanceId,
+      selection: options.selection,
+    });
+    const botId = String(options.botId || options.bot?.id || '').trim();
+    if (!botId) {
+      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
+    }
+    return withBotLock(botId, async () => {
+      const removed = market.uninstallPlugin(options.pluginId);
+      const activePreset = await resolveActivePreset(options.bot, botId);
+      const view = buildViewObject(botId, binding, activePreset);
+      return Object.freeze({
+        ...view,
+        uninstalledPluginId: removed.pluginId,
+        removed: removed.removed,
+      });
+    });
+  }
+
+  async function getCodexWorkbenchPageArtifact(options = {}) {
+    assertCodexWorkbenchExecutor(options.bot, {
+      instanceId: options.instanceId,
+      selection: options.selection,
+    });
+    const botId = String(options.botId || options.bot?.id || '').trim();
+    if (!botId) {
+      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
+    }
+    const targetPreset = options.presetId
+      ? (getBuiltinCodexPreset(options.presetId)
+        || botCustomPresets.get(botId)?.get(String(options.presetId).trim())
+        || market.getInstalledPresets().find(p => p.id === String(options.presetId).trim())
+        || options.presetId)
+      : await resolveActivePreset(options.bot, botId);
+    return market.getPageArtifact(targetPreset, options.format || 'html');
+  }
+
   return Object.freeze({
     getCodexWorkbenchView,
     applyCodexWorkbenchPreset,
     generateCodexWorkbenchFromCreator,
     convertAndApplyDshWorkbench,
+    installCodexWorkbenchPlugin,
+    uninstallCodexWorkbenchPlugin,
+    getCodexWorkbenchPageArtifact,
     executeCodexWorkbenchAction,
   });
 }

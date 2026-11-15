@@ -37,3 +37,11 @@
 #bot-workbench-panel .bot-workbench-codex-card-title { font-size:12px; font-weight:600; }
 #bot-workbench-panel .bot-workbench-codex-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:2px; }
 #bot-workbench-panel .bot-workbench-codex-approval { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; padding:6px 8px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.32)); background:var(--bg-soft,rgba(127,127,127,0.08)); }
+#bot-workbench-panel .bot-workbench-codex-page-tabs { display:flex; flex-wrap:wrap; gap:4px; margin:0 0 8px; }
+#bot-workbench-panel .bot-workbench-codex-page-tab.is-active { background:var(--accent-soft,rgba(59,130,246,0.16)); border-color:var(--accent,rgba(59,130,246,0.55)); font-weight:600; }
+#bot-workbench-panel .bot-workbench-codex-page-card { display:grid; gap:4px; margin:0 0 8px; padding:8px 10px; border-radius:8px; background:var(--bg-soft,rgba(127,127,127,0.06)); border:1px solid var(--border-soft,rgba(127,127,127,0.2)); font-size:12px; }
+#bot-workbench-panel .bot-workbench-codex-market-arch { display:grid; gap:4px; font-size:12px; }
+#bot-workbench-panel .bot-workbench-codex-market-arch p { margin:0; color:var(--text-2,#62666f); }
+#bot-workbench-panel .bot-workbench-codex-market-list { display:grid; gap:6px; max-height:240px; overflow:auto; }
+#bot-workbench-panel .bot-workbench-codex-market-item { display:flex; flex-direction:column; gap:4px; padding:6px 8px; border-radius:6px; background:var(--bg-field,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
+#bot-workbench-panel .bot-workbench-codex-market-info { display:flex; flex-direction:column; gap:2px; font-size:11px; }

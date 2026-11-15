@@ -88,7 +88,8 @@ class BotCreationService {
       executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
         model: agent ? agent.model : model,
         ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),
-        ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity } : {}), revision: 0, generation: 0 },
+        ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id, codexHomeIdentity: prepared.codexHome.identity }
+          : prepared.codexHomeMode === 'default' ? { codexHomeMode: 'default' } : {}), revision: 0, generation: 0 },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
       ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };
     this.ensureSpace(id);

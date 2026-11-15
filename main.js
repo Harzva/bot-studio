@@ -295,6 +295,24 @@ function getCodexStudioController() {
   if (!codexStudioController) {
     codexStudioController = createCodexStudioWorkbenchController({
       getBotPreset: ({ bot }) => bot?.codexWorkbench || null,
+      getInstalledDshPlugins: () => {
+        try {
+          return typeof agentPluginManager?.catalogView === 'function' ? (agentPluginManager.catalogView()?.plugins || []) : [];
+        } catch (_) {
+          return [];
+        }
+      },
+      getInstalledMarketPlugins: () => (Array.isArray(currentState?.codexWorkbenchMarketPlugins) ? currentState.codexWorkbenchMarketPlugins : []),
+      saveInstalledMarketPlugins: plugins => {
+        settingsCommitContext.assertCurrent();
+        const saved = commitAgentSettingsState({ ...currentState, codexWorkbenchMarketPlugins: plugins });
+        if (!saved || saved.ok === false) {
+          throw Object.assign(
+            new Error(saved?.message || '保存 Codex 工作台插件市场状态失败'),
+            { code: saved?.code || 'CODEX_WORKBENCH_SAVE_FAILED' },
+          );
+        }
+      },
       saveBotPreset: ({ botId, preset }) => {
         settingsCommitContext.assertCurrent();
         const nextBots = (currentState?.bots || []).map(row => (row.id === botId ? { ...row, codexWorkbench: preset } : row));
@@ -7920,6 +7938,83 @@ function registerIpc() {
       };
     }
   });
+  handle('codex-workbench:market-install', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'CODEX_IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传递 callModel。' };
+      }
+      assertNoSecretLiterals(payload, 'codex-workbench:market-install');
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().installCodexWorkbenchPlugin({
+        bot,
+        botId,
+        pluginId: payload?.pluginId,
+        packageName: payload?.packageName,
+        sampleId: payload?.sampleId,
+        presetId: payload?.presetId,
+        plugin: payload?.plugin,
+        manifest: payload?.manifest,
+        strategy: payload?.strategy,
+        targetBotId: payload?.targetBotId,
+        domain: payload?.domain,
+        mount: payload?.mount !== false,
+        ipcUntrusted: true,
+        instanceId: payload?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_MARKET_INSTALL_FAILED',
+        message: redactSecrets(error?.message || '安装 Codex 工作台插件失败。'),
+      };
+    }
+  });
+  handle('codex-workbench:market-uninstall', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().uninstallCodexWorkbenchPlugin({
+        bot,
+        botId,
+        pluginId: payload?.pluginId,
+        instanceId: payload?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_MARKET_UNINSTALL_FAILED',
+        message: redactSecrets(error?.message || '卸载 Codex 工作台插件失败。'),
+      };
+    }
+  });
+  handle('codex-workbench:page-artifact', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      return await getCodexStudioController().getCodexWorkbenchPageArtifact({
+        bot,
+        botId,
+        presetId: payload?.presetId,
+        format: payload?.format || 'html',
+        instanceId: payload?.instanceId ?? null,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_PAGE_FAILED',
+        message: redactSecrets(error?.message || '读取独立工作台 Page 失败。'),
+      };
+    }
+  });
   handle('codex-workbench:action', async (_event, botId, payload = {}) => {
     try {
       assertExecutionOpen();
@@ -11501,9 +11596,19 @@ app.whenReady().then(async () => {
       const complete = result => Promise.resolve(result).then(value => guardBotGeneratedResult(options.botId, value));
       if (guarded.transport === 'appserver') {
         const lease = executorDispatch.current(options.botId);
-        if (hasWorkspaceBinding(bot) || !lease?.prepared.codexHome) throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
-        return complete(codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
-          codexHomeIdentity: lease.binding.codexHomeIdentity }));
+        if (hasWorkspaceBinding(bot)) throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+        if (lease?.prepared.codexHome) {
+          return complete(codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
+            codexHomeIdentity: lease.binding.codexHomeIdentity }));
+        }
+        if (lease?.binding?.codexHomeMode === 'default') {
+          return complete(require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
+            ...guarded,
+            bin: lease.prepared.executableIdentity?.path || guarded.bin,
+            sessionKey: guarded.sessionKey || ('bot-appserver:' + options.botId)
+          }));
+        }
+        throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
       }
       if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
       return complete(options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId }));
