@@ -163,12 +163,13 @@ const {
   serializeCodexDshBridgeState,
   hydrateCodexDshBridgeState,
 } = require('./src/dsh-studio-workbench-controller');
+const { createCodexStudioWorkbenchController } = require('./src/codex-workbench-controller');
 const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
 const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
 const { inspectDshCapabilities } = require('./src/dsh-agent');
 const { createDelegationTaskReceipt, verifyDelegationTaskReceipt } = require('./src/task-receipt');
 
-let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController;
+let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController, codexStudioController;
 function getDeepSeekL2KeyResolver() {
   if (!deepseekL2KeyResolver) {
     deepseekL2KeyResolver = createHostDeepSeekL2KeyResolver({
@@ -288,6 +289,124 @@ function getDshStudioController() {
     });
   }
   return dshStudioController;
+}
+
+function getCodexStudioController() {
+  if (!codexStudioController) {
+    codexStudioController = createCodexStudioWorkbenchController({
+      getBotPreset: ({ bot }) => bot?.codexWorkbench || null,
+      saveBotPreset: ({ botId, preset }) => {
+        settingsCommitContext.assertCurrent();
+        const nextBots = (currentState?.bots || []).map(row => (row.id === botId ? { ...row, codexWorkbench: preset } : row));
+        const saved = commitAgentSettingsState({ ...currentState, bots: nextBots });
+        if (!saved || saved.ok === false) {
+          throw Object.assign(
+            new Error(saved?.message || '保存 Codex 工作台预设失败'),
+            { code: saved?.code || 'CODEX_WORKBENCH_SAVE_FAILED' },
+          );
+        }
+      },
+      checkApproval: async ({ botId, workbenchRevision, panelId, actionId, mode, approved, confirmInHost, ipcUntrusted }) => {
+        if (approved === false) {
+          return { allowed: false, reason: 'USER_CANCELED' };
+        }
+        if (confirmInHost === true && dialog && typeof dialog.showMessageBox === 'function') {
+          const targetWin = win && !win.isDestroyed() ? win : undefined;
+          const response = await dialog.showMessageBox(targetWin, {
+            type: 'question',
+            buttons: [uiText('批准执行', 'Approve'), uiText('取消', 'Cancel')],
+            defaultId: 0,
+            cancelId: 1,
+            title: uiText('Codex 工作台审批确认', 'Codex Workbench Approval'),
+            message: uiText(`确认在 Bot (${botId}) 执行动作 ${panelId}.${actionId}？`, `Approve Codex workbench action ${panelId}.${actionId} for ${botId}?`),
+            detail: uiText(`工作台修订: ${String(workbenchRevision || '').slice(0, 12)} | 模式: ${mode}`, `Revision: ${String(workbenchRevision || '').slice(0, 12)} | Mode: ${mode}`),
+          });
+          return response.response === 0 ? { allowed: true } : { allowed: false, reason: 'USER_CANCELED' };
+        }
+        if (ipcUntrusted === true) {
+          return approved === true ? { allowed: true } : { allowed: false, reason: 'APPROVAL_REQUIRED' };
+        }
+        return approved === true ? { allowed: true } : { allowed: false, reason: 'APPROVAL_REQUIRED' };
+      },
+      readAppServerRpc: async ({ binding, method, params }) => {
+        const runtime = typeof codexWarmRuntime === 'function' ? codexWarmRuntime() : null;
+        const homes = typeof multiCodexHomes === 'function' ? multiCodexHomes() : null;
+        const rawHostSnap = runtime?.host?.snapshot ? runtime.host.snapshot() : null;
+        const rawPoolSnap = runtime?.pool?.snapshot ? runtime.pool.snapshot() : null;
+        const hostSummary = rawHostSnap
+          ? {
+              running: !!rawHostSnap.running,
+              ready: !!rawHostSnap.ready,
+              status: rawHostSnap.status || (rawHostSnap.ready ? 'ready' : 'idle'),
+            }
+          : { running: false, ready: false, status: 'idle' };
+        const poolSummary = rawPoolSnap
+          ? {
+              size: Number(rawPoolSnap.size || rawPoolSnap.total || 0),
+              ready: Number(rawPoolSnap.ready || 0),
+              busy: Number(rawPoolSnap.busy || 0),
+            }
+          : { size: 0, ready: 0, busy: 0 };
+
+        if (method === 'daemon/status') {
+          return {
+            ok: true,
+            method,
+            source: runtime ? 'warm-runtime' : 'idle',
+            host: hostSummary,
+            pool: poolSummary,
+            homesStatus: homes?.pool?.status ? homes.pool.status() : null,
+          };
+        }
+
+        const rawEntries = homes?.pool?.entries;
+        const entryList = rawEntries instanceof Map
+          ? Array.from(rawEntries.values())
+          : (Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries || {}));
+        const targetEntry = entryList.find(e => binding?.codexHomeId && e?.id === binding.codexHomeId && e?.client && typeof e.client.request === 'function')
+          || entryList.find(e => e?.client && typeof e.client.request === 'function');
+
+        if (targetEntry) {
+          const data = await targetEntry.client.request(method, params || {});
+          assertNoSecretLiterals(data, 'codex-appserver-rpc');
+          return { ok: true, method, source: 'appserver-client', data };
+        }
+
+        return {
+          ok: true,
+          method,
+          source: 'host-idle',
+          status: 'idle',
+          host: hostSummary,
+          pool: poolSummary,
+          note: '当前无运行中的 Codex AppServer 客户端，已返回宿主只读空闲状态。',
+        };
+      },
+      invokeBridgeTool: async ({ bot, toolName, args }) => {
+        const bridge = createBotCodexDshBridge(bot, { ipcUntrusted: true });
+        return bridge.invokeTool(toolName, args || {});
+      },
+      runTurnTemplate: async ({ botId, panelId, actionId, prompt }) => {
+        const requestId = `codex-wb-${panelId}-${actionId}-${Date.now()}`;
+        const dispatched = await submitOwnerTask({
+          botId,
+          requestId,
+          mode: 'text',
+          title: `Codex 工作台: ${actionId}`,
+          instruction: prompt,
+        });
+        return {
+          ok: true,
+          dispatched: true,
+          requestId,
+          taskId: dispatched?.task?.id || dispatched?.taskId || dispatched?.id || null,
+          status: dispatched?.status || 'accepted',
+          prompt,
+        };
+      },
+    });
+  }
+  return codexStudioController;
 }
 
 let codexDshBridgeState = null;
@@ -7695,6 +7814,110 @@ function registerIpc() {
       return { ok: true, botId, toolName, result };
     } catch (error) {
       return { ok: false, code: error?.code || 'CODEX_DSH_BRIDGE_FAILED', message: redactSecrets(error?.message || '跨 Bot 桥接调用失败。') };
+    }
+  });
+  handle('codex-workbench:view', async (_event, botId, options = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().getCodexWorkbenchView({
+        bot,
+        botId,
+        instanceId: options?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_VIEW_FAILED',
+        message: redactSecrets(error?.message || '加载 Codex 工作台失败。'),
+      };
+    }
+  });
+  handle('codex-workbench:preset-apply', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'CODEX_IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传递 callModel。' };
+      }
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().applyCodexWorkbenchPreset({
+        bot,
+        botId,
+        presetId: payload?.presetId,
+        preset: payload?.preset,
+        instanceId: payload?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_PRESET_APPLY_FAILED',
+        message: redactSecrets(error?.message || '切换 Codex 工作台预设失败。'),
+      };
+    }
+  });
+  handle('codex-workbench:creator-generate', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'CODEX_IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传递 callModel。' };
+      }
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().generateCodexWorkbenchFromCreator({
+        bot,
+        botId,
+        id: payload?.id,
+        domain: payload?.domain,
+        title: payload?.title,
+        prompt: payload?.prompt,
+        blocks: payload?.blocks,
+        customFields: payload?.customFields,
+        instanceId: payload?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_CREATOR_FAILED',
+        message: redactSecrets(error?.message || '一键生成 Codex 工作台失败。'),
+      };
+    }
+  });
+  handle('codex-workbench:action', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'CODEX_IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传递 callModel。' };
+      }
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      return await getCodexStudioController().executeCodexWorkbenchAction({
+        bot,
+        botId,
+        workbenchRevision: payload?.workbenchRevision,
+        panelId: payload?.panelId,
+        actionId: payload?.actionId,
+        arguments: payload?.arguments,
+        actionNonce: payload?.actionNonce,
+        approved: payload?.approved,
+        confirmInHost: payload?.confirmInHost === true,
+        ipcUntrusted: true,
+        instanceId: payload?.instanceId ?? null,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_ACTION_FAILED',
+        message: redactSecrets(error?.message || 'Codex 工作台动作执行失败。'),
+      };
     }
   });
   for (const [channel, method] of Object.entries({

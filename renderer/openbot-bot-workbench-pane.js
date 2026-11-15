@@ -233,6 +233,282 @@
     dshStatus.setAttribute('role','status');
     dshHeader.append(element('h3',tr('DSH 0-LLM 工作台面板','DSH 0-LLM workbench')),dshRev);
     dshSection.append(dshHeader,dshPanels,dshApproval,dshStatus);
+    var codexView=null, codexRead=0, codexBusy=false;
+    var codexSection=element('section'), codexHeader=element('div'), codexRev=element('span',''),
+        codexPresetBar=element('div'), codexPresetSelect=document.createElement('select'),
+        codexPresetApplyBtn=element('button',tr('应用预设','Apply preset')),
+        codexCreatorToggleBtn=element('button',tr('创造模式','Creator Mode')),
+        codexExportBtn=element('button',tr('导出预设 JSON','Export Preset JSON')),
+        codexCreatorDrawer=document.createElement('div'),
+        codexCreatorDomain=document.createElement('select'),
+        codexCreatorPrompt=document.createElement('input'),
+        codexCreatorBlocksWrap=document.createElement('div'),
+        codexCreatorGenerateBtn=element('button',tr('一键生成工作台','One-Click Generate')),
+        codexPanels=document.createElement('div'),
+        codexApproval=document.createElement('div'),
+        codexStatus=element('p',''),
+        codexOutput=element('pre','');
+    codexSection.id='workbench-codex-section';
+    codexHeader.className='bot-workbench-codex-header';
+    codexRev.className='bot-workbench-codex-rev';
+    codexHeader.append(element('h3',tr('Codex AppServer 工作台 · 预设与创造模式','Codex AppServer workbench · Preset & Creator')),codexRev);
+    codexPresetBar.className='bot-workbench-codex-bar';
+    codexPresetSelect.id='workbench-codex-preset-select';
+    codexPresetSelect.setAttribute('aria-label',tr('选择领域工作台预设','Select domain workbench preset'));
+    codexPresetApplyBtn.id='workbench-codex-preset-apply';codexPresetApplyBtn.type='button';codexPresetApplyBtn.className='btn';
+    codexCreatorToggleBtn.id='workbench-codex-creator-toggle';codexCreatorToggleBtn.type='button';codexCreatorToggleBtn.className='btn';
+    codexExportBtn.id='workbench-codex-preset-export';codexExportBtn.type='button';codexExportBtn.className='btn';
+    codexPresetBar.append(codexPresetSelect,codexPresetApplyBtn,codexCreatorToggleBtn,codexExportBtn);
+    codexCreatorDrawer.id='workbench-codex-creator-drawer';
+    codexCreatorDrawer.className='bot-workbench-codex-creator';
+    codexCreatorDrawer.hidden=true;
+    codexCreatorDomain.id='workbench-codex-creator-domain';
+    codexCreatorDomain.setAttribute('aria-label',tr('选择创造模式领域','Select Creator domain'));
+    [
+      ['wedding',tr('数字婚礼 (wedding)','Digital Wedding (wedding)')],
+      ['engineering',tr('工程研发 (engineering)','Engineering (engineering)')],
+      ['research',tr('深度调研 (research)','Research (research)')],
+      ['ops',tr('运维巡检 (ops)','Operations (ops)')],
+      ['product',tr('产品创作 (product)','Product Studio (product)')],
+      ['custom',tr('自定义领域 (custom)','Custom Domain (custom)')]
+    ].forEach(function(item){
+      var opt=document.createElement('option');opt.value=item[0];opt.textContent=item[1];codexCreatorDomain.append(opt);
+    });
+    codexCreatorPrompt.id='workbench-codex-creator-prompt';
+    codexCreatorPrompt.type='text';
+    codexCreatorPrompt.placeholder=tr('描述想要一键生成的工作台，例如：数字婚礼客户素材接入与交付门禁台','Describe desired workbench, e.g. Digital wedding asset intake & gate');
+    codexCreatorBlocksWrap.className='bot-workbench-codex-blocks';
+    var codexBlockCheckboxes=[];
+    [
+      ['appserver_rpc',tr('0-LLM AppServer 管控','0-LLM AppServer RPC'),true],
+      ['bridge_l2',tr('0-LLM L2 感知','0-LLM L2 Perception'),true],
+      ['delegate_bot',tr('跨 Bot DSH 委派','Cross-Bot DSH Delegate'),false],
+      ['turn_template',tr('1-Turn 标准化动作','1-Turn Template'),true]
+    ].forEach(function(block){
+      var lbl=document.createElement('label');lbl.className='bot-workbench-codex-block-item';
+      var cb=document.createElement('input');cb.type='checkbox';cb.checked=block[2];cb.setAttribute('data-codex-block',block[0]);
+      var span=element('span',block[1]);
+      lbl.append(cb,span);
+      codexBlockCheckboxes.push({id:block[0],checkbox:cb,labelSpan:span});
+      codexCreatorBlocksWrap.append(lbl);
+    });
+    codexCreatorGenerateBtn.id='workbench-codex-creator-generate';codexCreatorGenerateBtn.type='button';codexCreatorGenerateBtn.className='btn';
+    var creatorRow=document.createElement('div');creatorRow.className='bot-workbench-codex-creator-row';
+    creatorRow.append(codexCreatorDomain,codexCreatorPrompt,codexCreatorGenerateBtn);
+    codexCreatorDrawer.append(creatorRow,codexCreatorBlocksWrap);
+    codexPanels.className='bot-workbench-codex-panels';
+    codexApproval.className='bot-workbench-codex-approval';
+    codexApproval.hidden=true;
+    codexStatus.className='cfg-note';
+    codexStatus.setAttribute('role','status');
+    codexOutput.className='bot-workbench-codex-output bot-workbench-output';
+    codexOutput.hidden=true;
+    codexSection.append(codexHeader,codexPresetBar,codexCreatorDrawer,codexPanels,codexApproval,codexStatus,codexOutput);
+    function clearCodexApproval(){codexApproval.replaceChildren();codexApproval.hidden=true;}
+    function isCodexBot(bot){return !!(bot&&(bot.agent?.id==='codex'||bot.executorBinding?.executorId==='agent:codex'));}
+    function syncCodexCreatorBlockLabels(){
+      var map=new Map((codexView?.creatorBlocks||[]).map(function(b){return [b.id,b.title];}));
+      codexBlockCheckboxes.forEach(function(item){
+        var customTitle=map.get(item.id);
+        if(customTitle) item.labelSpan.textContent=customTitle;
+      });
+    }
+    async function executeCodexAction(panelId,actionId,args,expectedRevision,approved){
+      if(!current||typeof bridge?.codexWorkbenchAction!=='function'||codexBusy)return;
+      codexBusy=true;clearCodexApproval();
+      codexStatus.textContent=approved===false?tr('正在取消动作…','Canceling action…'):tr('正在执行 Codex 工作台动作…','Executing Codex workbench action…');
+      var nonce='wb-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      try{
+        var res=await bridge.codexWorkbenchAction(current.id,{
+          workbenchRevision:expectedRevision,
+          panelId:panelId,
+          actionId:actionId,
+          arguments:args||{},
+          actionNonce:nonce,
+          approved:approved
+        });
+        if(!visible||!current)return;
+        if(!res||res.ok===false){
+          codexStatus.textContent=(res?.code?'['+res.code+'] ':'')+(res?.message||tr('Codex 动作执行失败。','Codex action failed.'));
+          if(res?.code==='CODEX_WORKBENCH_STALE') void loadCodexWorkbench();
+          return;
+        }
+        codexStatus.textContent=tr('已完成：','Completed: ')+panelId+'.'+actionId+(res.zeroLLM?' (0-LLM)':' (1-Turn)');
+        codexOutput.textContent=JSON.stringify(res.result!==undefined?res.result:res,null,2);
+        codexOutput.hidden=false;
+      }catch(error){
+        if(!visible||!current)return;
+        codexStatus.textContent=error?.message||tr('Codex 动作调用异常。','Codex action error.');
+      }finally{
+        codexBusy=false;
+      }
+    }
+    function promptCodexApproval(panel,action,args,revision){
+      clearCodexApproval();
+      var summary=element('span',tr('待批准执行：','Approve execution: ')+panel.title+' / '+action.title+' ('+String(revision).slice(0,8)+')');
+      var approveBtn=element('button',tr('批准执行','Approve'));
+      approveBtn.id='workbench-codex-approve';approveBtn.type='button';approveBtn.className='btn';
+      var cancelBtn=element('button',tr('取消','Cancel'));
+      cancelBtn.id='workbench-codex-cancel';cancelBtn.type='button';cancelBtn.className='btn';
+      approveBtn.onclick=function(){void executeCodexAction(panel.id,action.id,args,revision,true);};
+      cancelBtn.onclick=function(){void executeCodexAction(panel.id,action.id,args,revision,false);};
+      codexApproval.append(summary,approveBtn,cancelBtn);
+      codexApproval.hidden=false;
+      codexStatus.textContent=tr('等待工作台修订确认…','Waiting for workbench revision approval…');
+    }
+    function renderCodexWorkbench(){
+      codexPanels.replaceChildren();clearCodexApproval();
+      if(!codexView||!codexView.workbench){codexRev.textContent='';return;}
+      var wb=codexView.workbench;
+      codexRev.textContent=(wb.domain||'codex')+' · rev '+String(wb.revision||'').slice(0,8);
+      codexPresetSelect.replaceChildren();
+      var listed=Array.isArray(codexView.availablePresets)?codexView.availablePresets:[];
+      var hasActive=false;
+      listed.forEach(function(preset){
+        var opt=document.createElement('option');opt.value=preset.id;opt.textContent=preset.title+' ('+preset.domain+')';
+        if(preset.id===wb.presetId)hasActive=true;
+        codexPresetSelect.append(opt);
+      });
+      if(wb.presetId&&!hasActive){
+        var customOpt=document.createElement('option');customOpt.value=wb.presetId;customOpt.textContent=(wb.title||wb.presetId)+' ('+(wb.source||'creator')+')';
+        codexPresetSelect.append(customOpt);
+      }
+      if(wb.presetId)codexPresetSelect.value=wb.presetId;
+      syncCodexCreatorBlockLabels();
+      (wb.panels||[]).forEach(function(panel){
+        var card=document.createElement('div');
+        card.className='bot-workbench-codex-card';
+        card.setAttribute('data-codex-panel',panel.id);
+        var titleEl=element('div',panel.title);titleEl.className='bot-workbench-codex-card-title';
+        card.append(titleEl);
+        if(panel.description){
+          var desc=element('p',panel.description);desc.className='cfg-note';card.append(desc);
+        }
+        var fieldInputs={};
+        (panel.fields||[]).forEach(function(field){
+          var row=document.createElement('label');row.className='bot-workbench-codex-field';
+          var input;
+          if(field.type==='toggle'){
+            input=document.createElement('input');input.type='checkbox';input.checked=field.defaultValue===true;
+            input.id='workbench-codex-field-'+panel.id+'-'+field.id;
+            row.append(input,element('span',field.label));
+          }else if(field.type==='select'){
+            row.append(element('span',field.label));
+            input=document.createElement('select');input.id='workbench-codex-field-'+panel.id+'-'+field.id;
+            (field.options||[]).forEach(function(opt){
+              var o=document.createElement('option');o.value=opt.value;o.textContent=opt.label||opt.value;input.append(o);
+            });
+            if(field.defaultValue!==undefined)input.value=String(field.defaultValue);
+            row.append(input);
+          }else{
+            row.append(element('span',field.label));
+            input=document.createElement('input');input.type='text';input.id='workbench-codex-field-'+panel.id+'-'+field.id;
+            input.placeholder=field.placeholder||'';
+            input.value=field.defaultValue!==undefined?String(field.defaultValue):'';
+            row.append(input);
+          }
+          fieldInputs[field.id]={field:field,input:input};
+          card.append(row);
+        });
+        var actionBar=document.createElement('div');actionBar.className='bot-workbench-codex-actions';
+        (panel.actions||[]).forEach(function(action){
+          var btn=element('button',action.title);
+          btn.id='workbench-codex-'+panel.id+'-'+action.id;
+          btn.type='button';btn.className='btn';
+          btn.onclick=function(){
+            var args={};
+            Object.keys(fieldInputs).forEach(function(fid){
+              var entry=fieldInputs[fid];
+              args[fid]=entry.field.type==='toggle'?!!entry.input.checked:entry.input.value;
+            });
+            if(action.requiresApproval===false){
+              void executeCodexAction(panel.id,action.id,args,wb.revision,true);
+            }else{
+              promptCodexApproval(panel,action,args,wb.revision);
+            }
+          };
+          actionBar.append(btn);
+        });
+        card.append(actionBar);
+        codexPanels.append(card);
+      });
+    }
+    async function loadCodexWorkbench(){
+      if(!current||typeof bridge?.codexWorkbenchView!=='function')return;
+      var seq=++codexRead;
+      codexStatus.textContent=tr('正在加载 Codex 工作台…','Loading Codex workbench…');
+      try{
+        var res=await bridge.codexWorkbenchView(current.id);
+        if(seq!==codexRead||!visible||!current)return;
+        if(!res||res.ok===false){
+          codexView=null;renderCodexWorkbench();
+          codexStatus.textContent=res?.message||tr('Codex 工作台暂不可用。','Codex workbench unavailable.');
+          return;
+        }
+        codexView=res;
+        renderCodexWorkbench();
+        codexStatus.textContent=tr('已就绪：','Ready: ')+(res.workbench?.title||res.workbench?.presetId||'Codex');
+      }catch(error){
+        if(seq!==codexRead||!visible||!current)return;
+        codexView=null;renderCodexWorkbench();
+        codexStatus.textContent=error?.message||tr('加载 Codex 工作台失败。','Failed to load Codex workbench.');
+      }
+    }
+    codexPresetApplyBtn.onclick=async function(){
+      if(!current||typeof bridge?.codexWorkbenchPresetApply!=='function'||codexBusy)return;
+      var presetId=codexPresetSelect.value;
+      if(!presetId)return;
+      codexBusy=true;codexStatus.textContent=tr('正在切换领域预设…','Switching domain preset…');
+      try{
+        var res=await bridge.codexWorkbenchPresetApply(current.id,{presetId:presetId});
+        if(!visible||!current)return;
+        if(!res||res.ok===false){
+          codexStatus.textContent=res?.message||tr('切换预设失败。','Failed to switch preset.');
+          return;
+        }
+        codexView=res;renderCodexWorkbench();
+        codexStatus.textContent=tr('已切换预设：','Switched preset: ')+(res.workbench?.title||presetId);
+      }finally{
+        codexBusy=false;
+      }
+    };
+    codexCreatorToggleBtn.onclick=function(){
+      codexCreatorDrawer.hidden=!codexCreatorDrawer.hidden;
+    };
+    codexCreatorGenerateBtn.onclick=async function(){
+      if(!current||typeof bridge?.codexWorkbenchCreatorGenerate!=='function'||codexBusy)return;
+      var blocks=codexBlockCheckboxes.filter(function(b){return b.checkbox.checked;}).map(function(b){return b.id;});
+      var promptVal=(codexCreatorPrompt.value||'').trim()||codexCreatorDomain.value+' workbench';
+      codexBusy=true;codexStatus.textContent=tr('正在生成标准化工作台…','Generating standardized workbench…');
+      try{
+        var res=await bridge.codexWorkbenchCreatorGenerate(current.id,{
+          domain:codexCreatorDomain.value,
+          prompt:promptVal,
+          blocks:blocks
+        });
+        if(!visible||!current)return;
+        if(!res||res.ok===false){
+          codexStatus.textContent=res?.message||tr('生成工作台失败。','Failed to generate workbench.');
+          return;
+        }
+        codexView=res;codexCreatorDrawer.hidden=true;renderCodexWorkbench();
+        codexStatus.textContent=tr('已一键生成：','Generated: ')+(res.workbench?.title||promptVal);
+        codexOutput.textContent=JSON.stringify(res.generatedPreset||res.activePreset||res.workbench,null,2);
+        codexOutput.hidden=false;
+      }finally{
+        codexBusy=false;
+      }
+    };
+    codexExportBtn.onclick=function(){
+      if(!codexView?.activePreset)return;
+      var json=JSON.stringify(codexView.activePreset,null,2);
+      codexOutput.textContent=json;
+      codexOutput.hidden=false;
+      if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+        navigator.clipboard.writeText(json).catch(function(){});
+      }
+      codexStatus.textContent=tr('已输出当前工作台 Preset JSON（已尝试写入剪贴板）。','Exported current Preset JSON.');
+    };
     var dshRead=0, dshView=null, pendingApproval=null;
     function clearApprovalBar(){
       pendingApproval=null;
@@ -349,14 +625,15 @@
         if(visible&&epoch===generation)dshStatus.textContent=tr('执行工作台操作时出错。','Error executing workbench action.');
       }
     }
-    root.append(workflows,dshSection,skills,files,permission,localTool,status);
+    root.append(workflows,dshSection,codexSection,skills,files,permission,localTool,status);
     function refresh(bot,isVisible){
       var changed=current?.id!==bot?.id||visible!==!!isVisible;
       current=bot;visible=!!isVisible;root.hidden=!visible;
       if(changed){
-        clearTimeout(permissionTimer);permissionRead++;dshRead++;
+        clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
         dshView=null;clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
+        codexView=null;codexBusy=false;clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
@@ -368,6 +645,8 @@
       saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
       dshSection.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.dshWorkbenchView!=='function';
       if(changed&&!dshSection.hidden)void loadDshWorkbench();
+      codexSection.hidden=['node','remote'].includes(bot.executionLocation)||!isCodexBot(bot)||typeof bridge?.codexWorkbenchView!=='function';
+      if(changed&&!codexSection.hidden)void loadCodexWorkbench();
       skillList.replaceChildren();
       var list=Array.isArray(bot.skills)?bot.skills.filter(x=>typeof x?.name==='string'):[];
       if(!list.length)skillList.append(element('li',tr('尚无技能卡','No skill cards yet')));
