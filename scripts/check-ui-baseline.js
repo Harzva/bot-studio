@@ -58,12 +58,12 @@ const LIMIT = 8 * 1024 * 1024;
 // right-rail keyboard & long-title 4/4, and independent OpenCode VL pixel review passed; packaged acceptance separate.
 // Executor versions: browser workspace flows and targeted dark/light visual review; candidate only.
 // Merged DSH Track 2 (2ce6737) + Bot Studio rebrand copy cleanup & @openbot/dsh-skin-bot-studio open-source asset plugin (fd3355f).
-// Standardized Codex AppServer Workbench, wedding vertical preset & One-Click Creator Mode (76a3300).
+// Standardized Codex AppServer Workbench, wedding vertical preset, One-Click Creator Mode & DSH2Codex market integration (d194fa1).
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "76a330023010b3608b535d9d2bd4ca3427893717",
-  "kernelSourceCommit": "76a330023010b3608b535d9d2bd4ca3427893717",
-  "installedSourceSha256": "42a1da2892629dd593e9ed390cc56bcbe457e540b055c9285c8049d0489983a7"
+  "uiSourceCommit": "d194fa10600b1c0330e5b1831a77562a4a63ea02",
+  "kernelSourceCommit": "d194fa10600b1c0330e5b1831a77562a4a63ea02",
+  "installedSourceSha256": "facbb4d4ff15bf14c5443a55eb2eecee9bed648c822a7544b2d12239bdf29936"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
