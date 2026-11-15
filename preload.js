@@ -374,6 +374,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   codexWorkbenchAction: (botId, payload) => ipcRenderer.invoke('codex-workbench:action', botId, payload || {}),
   codexWorkbenchPresetApply: (botId, payload) => ipcRenderer.invoke('codex-workbench:preset-apply', botId, payload || {}),
   codexWorkbenchCreatorGenerate: (botId, payload) => ipcRenderer.invoke('codex-workbench:creator-generate', botId, payload || {}),
+  codexWorkbenchDshConvert: (botId, payload) => ipcRenderer.invoke('codex-workbench:dsh-convert', botId, payload || {}),
   multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
   onMultiCodexHomeChanged: cb => subscribe('multi-codex-home:changed', cb),
   algorithmLabAction: request => ipcRenderer.invoke('algorithm-lab:action', request || {}),

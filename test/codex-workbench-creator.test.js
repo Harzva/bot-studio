@@ -22,6 +22,10 @@ const {
   computeWorkbenchRevision,
   compileTurnTemplate,
 } = require('../src/codex-workbench-controller');
+const {
+  DSH_MARKETPLACE_SAMPLES,
+  convertDshToCodexPreset,
+} = require('../src/dsh2codex-workbench');
 const { createDelegationTaskReceipt } = require('../src/task-receipt');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -423,9 +427,34 @@ test('Controller: enforces Codex fixed executor, Harvis revision/approval/nonce,
     }),
     err => err.code === 'CODEX_WORKBENCH_STALE',
   );
+
+  // 8. convertAndApplyDshWorkbench translates DSH Marketplace samples & custom presets
+  const convertedView = await controller.convertAndApplyDshWorkbench({
+    bot,
+    botId: bot.id,
+    sampleId: 'dsh-plugin-ecommerce-radar',
+    strategy: 'auto',
+    targetBotId: 'dsh_commerce_bot',
+    ipcUntrusted: true,
+  });
+  assert.equal(convertedView.workbench.source, 'imported');
+  assert.equal(convertedView.conversionReport.sourcePlugin, '@dsh-market/ecommerce-radar');
+  assert.ok(convertedView.dshMarketplaceSamples.length === DSH_MARKETPLACE_SAMPLES.length);
+  assert.ok(convertedView.availablePresets.some(p => p.id === convertedView.workbench.presetId && p.origin === 'dsh2codex'));
+
+  // Direct import of exported `openbot.codex-workbench-preset/1` via dsh2codex
+  const { preset: weddingCompiled } = convertDshToCodexPreset(DSH_MARKETPLACE_SAMPLES[0], { strategy: 'auto' });
+  const directImportView = await controller.convertAndApplyDshWorkbench({
+    bot,
+    botId: bot.id,
+    manifest: weddingCompiled,
+    ipcUntrusted: true,
+  });
+  assert.equal(directImportView.workbench.presetId, weddingCompiled.id);
+  assert.equal(directImportView.conversionReport.strategy, 'direct-preset');
 });
 
-test('IPC & Preload Contract: main.js and preload.js expose the 4 Codex workbench channels cleanly', () => {
+test('IPC & Preload Contract: main.js and preload.js expose all 5 Codex workbench channels cleanly', () => {
   const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
 
@@ -434,6 +463,7 @@ test('IPC & Preload Contract: main.js and preload.js expose the 4 Codex workbenc
     "'codex-workbench:view'",
     "'codex-workbench:preset-apply'",
     "'codex-workbench:creator-generate'",
+    "'codex-workbench:dsh-convert'",
     "'codex-workbench:action'",
     'CODEX_IPC_FUNCTION_FORBIDDEN',
   ]) {
@@ -445,6 +475,7 @@ test('IPC & Preload Contract: main.js and preload.js expose the 4 Codex workbenc
     'codexWorkbenchAction',
     'codexWorkbenchPresetApply',
     'codexWorkbenchCreatorGenerate',
+    'codexWorkbenchDshConvert',
   ]) {
     assert.ok(preloadSrc.includes(wrapper), `preload.js must expose ${wrapper}`);
   }
@@ -577,6 +608,14 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
       }
     });
 
+    await page.exposeFunction('hostCodexWorkbenchDshConvert', async (botId, payload) => {
+      try {
+        return { ok: true, ...(await controller.convertAndApplyDshWorkbench({ bot: codexBot, botId, ...payload, ipcUntrusted: true })) };
+      } catch (err) {
+        return { ok: false, code: err.code || 'ERR', message: err.message };
+      }
+    });
+
     await page.exposeFunction('hostCodexWorkbenchAction', async (botId, payload) => {
       try {
         return await controller.executeCodexWorkbenchAction({
@@ -605,6 +644,7 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
         codexWorkbenchView: botId => window.hostCodexWorkbenchView(botId),
         codexWorkbenchPresetApply: (botId, payload) => window.hostCodexWorkbenchPresetApply(botId, payload),
         codexWorkbenchCreatorGenerate: (botId, payload) => window.hostCodexWorkbenchCreatorGenerate(botId, payload),
+        codexWorkbenchDshConvert: (botId, payload) => window.hostCodexWorkbenchDshConvert(botId, payload),
         codexWorkbenchAction: (botId, payload) => window.hostCodexWorkbenchAction(botId, payload),
       };
       window.__pane = window.OpenBotBotWorkbenchPane.mount({
@@ -678,6 +718,16 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
     assert.equal(parsedExport.source, 'creator');
     assert.equal(parsedExport.domain, 'wedding');
     assert.equal(parsedExport.panels.length, 4);
+
+    // DSH2Codex Marketplace one-click conversion in the right rail
+    await page.click('#workbench-codex-dsh-toggle');
+    await page.waitForSelector('#workbench-codex-dsh-sample');
+    await page.selectOption('#workbench-codex-dsh-sample', 'dsh-plugin-ecommerce-radar');
+    await page.selectOption('#workbench-codex-dsh-strategy', 'auto');
+    await page.click('#workbench-codex-dsh-convert-btn');
+    await page.waitForSelector('#workbench-codex-commerce_radar_panel-search_trend');
+    const bannerText = await page.textContent('#workbench-codex-conversion-banner');
+    assert.ok(bannerText.includes('@dsh-market/ecommerce-radar'));
 
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);

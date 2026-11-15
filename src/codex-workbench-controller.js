@@ -13,6 +13,11 @@ const {
   validateCodexWorkbenchPreset,
   generateCodexWorkbenchPreset,
 } = require('./codex-workbench-presets');
+const {
+  listDshMarketplaceSamples,
+  getDshMarketplaceSample,
+  convertDshToCodexPreset,
+} = require('./dsh2codex-workbench');
 
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const SAFE_ARG_KEY_RE = /^[a-zA-Z0-9._-]{1,80}$/;
@@ -131,9 +136,40 @@ function createCodexStudioWorkbenchController(deps = {}) {
   const runTurnTemplate = typeof deps.runTurnTemplate === 'function' ? deps.runTurnTemplate : null;
 
   const memoryPresets = new Map();
+  const botCustomPresets = new Map();
+  const lastConversionReports = new Map();
   const botLocks = new Map();
   const nonceCache = new Map();
   const maxNonceEntries = 256;
+
+  function rememberCustomPreset(botId, preset) {
+    let map = botCustomPresets.get(botId);
+    if (!map) {
+      map = new Map();
+      botCustomPresets.set(botId, map);
+    }
+    map.set(preset.id, preset);
+  }
+
+  function listAvailablePresetsForBot(botId) {
+    const base = listBuiltinCodexPresets().map(p => ({ ...p, origin: '0-to-1' }));
+    const custom = botCustomPresets.get(botId);
+    if (!custom || custom.size === 0) return Object.freeze(base);
+    const seen = new Set(base.map(p => p.id));
+    for (const preset of custom.values()) {
+      if (seen.has(preset.id)) continue;
+      seen.add(preset.id);
+      base.push({
+        id: preset.id,
+        domain: preset.domain,
+        title: preset.title,
+        description: preset.description,
+        panelCount: preset.panels.length,
+        origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
+      });
+    }
+    return Object.freeze(base);
+  }
 
   function withBotLock(botId, task) {
     const key = String(botId || '__codex_default__');
@@ -191,6 +227,10 @@ function createCodexStudioWorkbenchController(deps = {}) {
 
   function buildViewObject(botId, binding, activePreset) {
     const revision = computeWorkbenchRevision(botId, binding, activePreset);
+    const savedReport = lastConversionReports.get(botId);
+    const lastConversionReport = savedReport && savedReport.targetPresetId === activePreset.id
+      ? savedReport.report
+      : null;
     return Object.freeze({
       schema: CODEX_WORKBENCH_VIEW_SCHEMA,
       botId,
@@ -205,8 +245,10 @@ function createCodexStudioWorkbenchController(deps = {}) {
         panels: activePreset.panels,
       }),
       activePreset,
-      availablePresets: Object.freeze(listBuiltinCodexPresets()),
+      availablePresets: listAvailablePresetsForBot(botId),
       creatorBlocks: CREATOR_CAPABILITY_BLOCKS,
+      dshMarketplaceSamples: Object.freeze(listDshMarketplaceSamples()),
+      lastConversionReport,
     });
   }
 
@@ -239,8 +281,9 @@ function createCodexStudioWorkbenchController(deps = {}) {
           ...options.preset,
           source: options.preset.source || 'imported',
         });
+        rememberCustomPreset(botId, nextPreset);
       } else {
-        const builtinPreset = getBuiltinCodexPreset(options.presetId);
+        const builtinPreset = getBuiltinCodexPreset(options.presetId) || botCustomPresets.get(botId)?.get(String(options.presetId || '').trim());
         if (!builtinPreset) {
           throw makeCodeError('CODEX_WORKBENCH_PRESET_NOT_FOUND', `Unknown Codex workbench preset "${String(options.presetId || '')}"`);
         }
@@ -269,11 +312,48 @@ function createCodexStudioWorkbenchController(deps = {}) {
         blocks: options.blocks,
         customFields: options.customFields,
       });
+      rememberCustomPreset(botId, generatedPreset);
       await persistPreset(options.bot, botId, generatedPreset);
       const view = buildViewObject(botId, binding, generatedPreset);
       return Object.freeze({
         ...view,
         generatedPreset,
+      });
+    });
+  }
+
+  async function convertAndApplyDshWorkbench(options = {}) {
+    const binding = assertCodexWorkbenchExecutor(options.bot, {
+      instanceId: options.instanceId,
+      selection: options.selection,
+    });
+    const botId = String(options.botId || options.bot?.id || '').trim();
+    if (!botId) {
+      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
+    }
+    if (options.ipcUntrusted === true && options.callModel !== undefined) {
+      throw makeCodeError('CODEX_IPC_FUNCTION_FORBIDDEN', 'Renderer IPC payload must not supply callModel functions');
+    }
+    const sourceManifest = options.manifest && typeof options.manifest === 'object'
+      ? options.manifest
+      : getDshMarketplaceSample(options.sampleId);
+    if (!sourceManifest) {
+      throw makeCodeError('DSH2CODEX_SOURCE_NOT_FOUND', 'Valid DSH plugin sampleId or manifest object is required');
+    }
+    return withBotLock(botId, async () => {
+      const { preset, report } = convertDshToCodexPreset(sourceManifest, {
+        strategy: options.strategy,
+        targetBotId: options.targetBotId,
+        domain: options.domain,
+      });
+      rememberCustomPreset(botId, preset);
+      lastConversionReports.set(botId, { targetPresetId: preset.id, report });
+      await persistPreset(options.bot, botId, preset);
+      const view = buildViewObject(botId, binding, preset);
+      return Object.freeze({
+        ...view,
+        convertedPreset: preset,
+        conversionReport: report,
       });
     });
   }
@@ -444,6 +524,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
     getCodexWorkbenchView,
     applyCodexWorkbenchPreset,
     generateCodexWorkbenchFromCreator,
+    convertAndApplyDshWorkbench,
     executeCodexWorkbenchAction,
   });
 }

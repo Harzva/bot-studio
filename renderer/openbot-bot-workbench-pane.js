@@ -238,12 +238,20 @@
         codexPresetBar=element('div'), codexPresetSelect=document.createElement('select'),
         codexPresetApplyBtn=element('button',tr('应用预设','Apply preset')),
         codexCreatorToggleBtn=element('button',tr('创造模式','Creator Mode')),
+        codexDshToggleBtn=element('button',tr('DSH2Codex 扩展','DSH2Codex')),
         codexExportBtn=element('button',tr('导出预设 JSON','Export Preset JSON')),
         codexCreatorDrawer=document.createElement('div'),
         codexCreatorDomain=document.createElement('select'),
         codexCreatorPrompt=document.createElement('input'),
         codexCreatorBlocksWrap=document.createElement('div'),
         codexCreatorGenerateBtn=element('button',tr('一键生成工作台','One-Click Generate')),
+        codexDshDrawer=document.createElement('div'),
+        codexDshSampleSelect=document.createElement('select'),
+        codexDshStrategySelect=document.createElement('select'),
+        codexDshTargetBotInput=document.createElement('input'),
+        codexDshManifestTextarea=document.createElement('textarea'),
+        codexDshConvertBtn=element('button',tr('一键转译并挂载','Convert & Mount')),
+        codexConversionBanner=element('p',''),
         codexPanels=document.createElement('div'),
         codexApproval=document.createElement('div'),
         codexStatus=element('p',''),
@@ -257,8 +265,9 @@
     codexPresetSelect.setAttribute('aria-label',tr('选择领域工作台预设','Select domain workbench preset'));
     codexPresetApplyBtn.id='workbench-codex-preset-apply';codexPresetApplyBtn.type='button';codexPresetApplyBtn.className='btn';
     codexCreatorToggleBtn.id='workbench-codex-creator-toggle';codexCreatorToggleBtn.type='button';codexCreatorToggleBtn.className='btn';
+    codexDshToggleBtn.id='workbench-codex-dsh-toggle';codexDshToggleBtn.type='button';codexDshToggleBtn.className='btn';
     codexExportBtn.id='workbench-codex-preset-export';codexExportBtn.type='button';codexExportBtn.className='btn';
-    codexPresetBar.append(codexPresetSelect,codexPresetApplyBtn,codexCreatorToggleBtn,codexExportBtn);
+    codexPresetBar.append(codexPresetSelect,codexPresetApplyBtn,codexCreatorToggleBtn,codexDshToggleBtn,codexExportBtn);
     codexCreatorDrawer.id='workbench-codex-creator-drawer';
     codexCreatorDrawer.className='bot-workbench-codex-creator';
     codexCreatorDrawer.hidden=true;
@@ -296,6 +305,35 @@
     var creatorRow=document.createElement('div');creatorRow.className='bot-workbench-codex-creator-row';
     creatorRow.append(codexCreatorDomain,codexCreatorPrompt,codexCreatorGenerateBtn);
     codexCreatorDrawer.append(creatorRow,codexCreatorBlocksWrap);
+    codexDshDrawer.id='workbench-codex-dsh-drawer';
+    codexDshDrawer.className='bot-workbench-codex-creator';
+    codexDshDrawer.hidden=true;
+    codexDshSampleSelect.id='workbench-codex-dsh-sample';
+    codexDshSampleSelect.setAttribute('aria-label',tr('选择 DSH 市场插件或自定义导入','Select DSH plugin sample or custom JSON'));
+    codexDshStrategySelect.id='workbench-codex-dsh-strategy';
+    codexDshStrategySelect.setAttribute('aria-label',tr('选择 DSH2Codex 转译策略','Select dsh2codex translation strategy'));
+    [
+      ['auto',tr('auto · 智能混合 (0-LLM + Turn + 必要 DSH)','auto (0-LLM + Turn + DSH)')],
+      ['codex_native',tr('codex_native · 尽量全部转 Codex 原生','codex_native (All Codex Native)')],
+      ['delegate_dsh',tr('delegate_dsh · 统一委派伴生 DSH Bot','delegate_dsh (Delegate DSH Bot)')]
+    ].forEach(function(item){
+      var opt=document.createElement('option');opt.value=item[0];opt.textContent=item[1];codexDshStrategySelect.append(opt);
+    });
+    codexDshTargetBotInput.id='workbench-codex-dsh-target-bot';
+    codexDshTargetBotInput.type='text';
+    codexDshTargetBotInput.placeholder='dsh_companion_bot';
+    codexDshTargetBotInput.value='dsh_companion_bot';
+    codexDshManifestTextarea.id='workbench-codex-dsh-manifest';
+    codexDshManifestTextarea.rows=5;
+    codexDshManifestTextarea.placeholder=tr('粘贴 DSH Manifest JSON 或导出的 openbot.codex-workbench-preset/1 JSON…','Paste DSH Manifest or openbot.codex-workbench-preset/1 JSON…');
+    codexDshManifestTextarea.hidden=true;
+    codexDshConvertBtn.id='workbench-codex-dsh-convert-btn';codexDshConvertBtn.type='button';codexDshConvertBtn.className='btn';
+    var dshRow=document.createElement('div');dshRow.className='bot-workbench-codex-creator-row';
+    dshRow.append(codexDshSampleSelect,codexDshStrategySelect,codexDshTargetBotInput,codexDshConvertBtn);
+    codexDshDrawer.append(dshRow,codexDshManifestTextarea);
+    codexConversionBanner.id='workbench-codex-conversion-banner';
+    codexConversionBanner.className='bot-workbench-codex-banner cfg-note';
+    codexConversionBanner.hidden=true;
     codexPanels.className='bot-workbench-codex-panels';
     codexApproval.className='bot-workbench-codex-approval';
     codexApproval.hidden=true;
@@ -303,7 +341,7 @@
     codexStatus.setAttribute('role','status');
     codexOutput.className='bot-workbench-codex-output bot-workbench-output';
     codexOutput.hidden=true;
-    codexSection.append(codexHeader,codexPresetBar,codexCreatorDrawer,codexPanels,codexApproval,codexStatus,codexOutput);
+    codexSection.append(codexHeader,codexPresetBar,codexCreatorDrawer,codexDshDrawer,codexConversionBanner,codexPanels,codexApproval,codexStatus,codexOutput);
     function clearCodexApproval(){codexApproval.replaceChildren();codexApproval.hidden=true;}
     function isCodexBot(bot){return !!(bot&&(bot.agent?.id==='codex'||bot.executorBinding?.executorId==='agent:codex'));}
     function syncCodexCreatorBlockLabels(){
@@ -358,14 +396,16 @@
     }
     function renderCodexWorkbench(){
       codexPanels.replaceChildren();clearCodexApproval();
-      if(!codexView||!codexView.workbench){codexRev.textContent='';return;}
+      if(!codexView||!codexView.workbench){codexRev.textContent='';codexConversionBanner.hidden=true;return;}
       var wb=codexView.workbench;
       codexRev.textContent=(wb.domain||'codex')+' · rev '+String(wb.revision||'').slice(0,8);
       codexPresetSelect.replaceChildren();
       var listed=Array.isArray(codexView.availablePresets)?codexView.availablePresets:[];
       var hasActive=false;
       listed.forEach(function(preset){
-        var opt=document.createElement('option');opt.value=preset.id;opt.textContent=preset.title+' ('+preset.domain+')';
+        var opt=document.createElement('option');opt.value=preset.id;
+        var originTag=preset.origin==='dsh2codex'?' [dsh2codex]':'';
+        opt.textContent=preset.title+' ('+preset.domain+')'+originTag;
         if(preset.id===wb.presetId)hasActive=true;
         codexPresetSelect.append(opt);
       });
@@ -375,6 +415,33 @@
       }
       if(wb.presetId)codexPresetSelect.value=wb.presetId;
       syncCodexCreatorBlockLabels();
+      var prevSample=codexDshSampleSelect.value;
+      codexDshSampleSelect.replaceChildren();
+      var samples=Array.isArray(codexView.dshMarketplaceSamples)?codexView.dshMarketplaceSamples:[];
+      samples.forEach(function(sample){
+        var o=document.createElement('option');o.value=sample.id;o.textContent=sample.title+' ('+sample.packageName+')';
+        codexDshSampleSelect.append(o);
+      });
+      var customJsonOpt=document.createElement('option');customJsonOpt.value='__custom__';customJsonOpt.textContent=tr('自定义 DSH / Preset JSON 导入','Custom DSH / Preset JSON');
+      codexDshSampleSelect.append(customJsonOpt);
+      if(prevSample&&Array.from(codexDshSampleSelect.options).some(function(o){return o.value===prevSample;})){
+        codexDshSampleSelect.value=prevSample;
+      }else if(samples[0]){
+        codexDshSampleSelect.value=samples[0].id;
+        codexDshTargetBotInput.value=samples[0].companionBotId||'dsh_companion_bot';
+      }
+      codexDshManifestTextarea.hidden=codexDshSampleSelect.value!=='__custom__';
+      var rep=codexView.lastConversionReport;
+      if(rep&&rep.mappedCounts){
+        codexConversionBanner.textContent=tr('DSH2Codex 转译来源：','DSH2Codex source: ')+String(rep.sourcePlugin||'')
+          +' · RPC:'+Number(rep.mappedCounts.appserver_rpc||0)
+          +' · L2:'+Number(rep.mappedCounts.bridge_l2||0)
+          +' · DSH:'+Number(rep.mappedCounts.delegate_bot||0)
+          +' · Turn:'+Number(rep.mappedCounts.turn_template||0);
+        codexConversionBanner.hidden=false;
+      }else{
+        codexConversionBanner.hidden=true;
+      }
       (wb.panels||[]).forEach(function(panel){
         var card=document.createElement('div');
         card.className='bot-workbench-codex-card';
@@ -474,6 +541,50 @@
     };
     codexCreatorToggleBtn.onclick=function(){
       codexCreatorDrawer.hidden=!codexCreatorDrawer.hidden;
+      if(!codexCreatorDrawer.hidden) codexDshDrawer.hidden=true;
+    };
+    codexDshToggleBtn.onclick=function(){
+      codexDshDrawer.hidden=!codexDshDrawer.hidden;
+      if(!codexDshDrawer.hidden) codexCreatorDrawer.hidden=true;
+    };
+    codexDshSampleSelect.onchange=function(){
+      var val=codexDshSampleSelect.value;
+      codexDshManifestTextarea.hidden=val!=='__custom__';
+      var sample=(codexView?.dshMarketplaceSamples||[]).find(function(s){return s.id===val;});
+      if(sample&&sample.companionBotId) codexDshTargetBotInput.value=sample.companionBotId;
+    };
+    codexDshConvertBtn.onclick=async function(){
+      if(!current||typeof bridge?.codexWorkbenchDshConvert!=='function'||codexBusy)return;
+      var val=codexDshSampleSelect.value;
+      var reqPayload={
+        strategy:codexDshStrategySelect.value,
+        targetBotId:(codexDshTargetBotInput.value||'').trim()||'dsh_companion_bot'
+      };
+      if(val==='__custom__'){
+        try{
+          reqPayload.manifest=JSON.parse(codexDshManifestTextarea.value||'{}');
+        }catch{
+          codexStatus.textContent=tr('粘贴的 JSON 不是合法对象。','Pasted JSON is invalid.');
+          return;
+        }
+      }else{
+        reqPayload.sampleId=val;
+      }
+      codexBusy=true;codexStatus.textContent=tr('正在通过 dsh2codex 转译并挂载工作台…','Converting and mounting workbench via dsh2codex…');
+      try{
+        var res=await bridge.codexWorkbenchDshConvert(current.id,reqPayload);
+        if(!visible||!current)return;
+        if(!res||res.ok===false){
+          codexStatus.textContent=res?.message||tr('DSH2Codex 转译失败。','DSH2Codex conversion failed.');
+          return;
+        }
+        codexView=res;codexDshDrawer.hidden=true;renderCodexWorkbench();
+        codexStatus.textContent=tr('已转译挂载：','Converted & mounted: ')+(res.workbench?.title||val);
+        codexOutput.textContent=JSON.stringify(res.conversionReport||res.convertedPreset||res.workbench,null,2);
+        codexOutput.hidden=false;
+      }finally{
+        codexBusy=false;
+      }
     };
     codexCreatorGenerateBtn.onclick=async function(){
       if(!current||typeof bridge?.codexWorkbenchCreatorGenerate!=='function'||codexBusy)return;
@@ -633,7 +744,7 @@
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
         dshView=null;clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
-        codexView=null;codexBusy=false;clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;
+        codexView=null;codexBusy=false;clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexConversionBanner.hidden=true;
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;

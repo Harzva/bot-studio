@@ -15,15 +15,19 @@
 #bot-workbench-panel .bot-workbench-codex-bar select,
 #bot-workbench-panel .bot-workbench-codex-creator input[type="text"],
 #bot-workbench-panel .bot-workbench-codex-creator select,
+#bot-workbench-panel .bot-workbench-codex-creator textarea,
 #bot-workbench-panel .bot-workbench-codex-field input[type="text"],
 #bot-workbench-panel .bot-workbench-codex-field select { min-height:28px; padding:4px 8px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.28)); background:var(--bg-field,var(--bg-soft,rgba(127,127,127,0.07))); color:inherit; }
 #bot-workbench-panel .bot-workbench-codex-bar select:focus-visible,
 #bot-workbench-panel .bot-workbench-codex-creator input[type="text"]:focus-visible,
 #bot-workbench-panel .bot-workbench-codex-creator select:focus-visible,
+#bot-workbench-panel .bot-workbench-codex-creator textarea:focus-visible,
 #bot-workbench-panel .bot-workbench-codex-field input[type="text"]:focus-visible,
 #bot-workbench-panel .bot-workbench-codex-field select:focus-visible,
 #bot-workbench-panel .btn:focus-visible { outline:2px solid var(--focus,rgba(59,130,246,0.55)); outline-offset:1px; }
 #bot-workbench-panel .bot-workbench-codex-creator { display:grid; gap:8px; margin:6px 0 10px; padding:8px 10px; border-radius:8px; background:var(--bg-soft,rgba(127,127,127,0.06)); border:1px solid var(--border-soft,rgba(127,127,127,0.2)); }
+#bot-workbench-panel .bot-workbench-codex-creator textarea { width:100%; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; resize:vertical; }
+#bot-workbench-panel .bot-workbench-codex-banner { margin:0 0 8px; padding:5px 8px; border-radius:6px; background:var(--bg-soft,rgba(127,127,127,0.06)); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; }
 #bot-workbench-panel .bot-workbench-codex-creator-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 #bot-workbench-panel .bot-workbench-codex-creator-row input[type="text"] { flex:1 1 200px; }
 #bot-workbench-panel .bot-workbench-codex-blocks { display:flex; flex-wrap:wrap; gap:10px; font-size:12px; }

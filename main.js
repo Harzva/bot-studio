@@ -7890,6 +7890,36 @@ function registerIpc() {
       };
     }
   });
+  handle('codex-workbench:dsh-convert', async (_event, botId, payload = {}) => {
+    try {
+      assertExecutionOpen();
+      if (!validBotId(botId)) return { ok: false, code: 'BOT_ID_INVALID', message: '无效 Bot ID。' };
+      if (payload && typeof payload === 'object' && Object.hasOwn(payload, 'callModel') && payload.callModel !== undefined) {
+        return { ok: false, code: 'CODEX_IPC_FUNCTION_FORBIDDEN', message: 'IPC 不允许传递 callModel。' };
+      }
+      assertNoSecretLiterals(payload, 'codex-workbench:dsh-convert');
+      const bot = botById(botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '未找到目标 Bot。' };
+      const view = await getCodexStudioController().convertAndApplyDshWorkbench({
+        bot,
+        botId,
+        sampleId: payload?.sampleId,
+        manifest: payload?.manifest,
+        strategy: payload?.strategy,
+        targetBotId: payload?.targetBotId,
+        domain: payload?.domain,
+        ipcUntrusted: true,
+        instanceId: payload?.instanceId ?? null,
+      });
+      return { ok: true, ...view };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error?.code || 'CODEX_WORKBENCH_DSH_CONVERT_FAILED',
+        message: redactSecrets(error?.message || 'DSH 插件工作台转译失败。'),
+      };
+    }
+  });
   handle('codex-workbench:action', async (_event, botId, payload = {}) => {
     try {
       assertExecutionOpen();
