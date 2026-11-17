@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "4a98abdcef9e6a49ecdceb6252a164453e33c6da",
-  "kernelSourceCommit": "4a98abdcef9e6a49ecdceb6252a164453e33c6da",
-  "installedSourceSha256": "15a35c95348ea72e2dcd551d5b80ac380a552c30f12f129ad7ac0c7a43698624",
+  "uiSourceCommit": "f6d3c64cd32471fa70d4bab4a6d7e9f5ebd8e3e3",
+  "kernelSourceCommit": "f6d3c64cd32471fa70d4bab4a6d7e9f5ebd8e3e3",
+  "installedSourceSha256": "fa4b02846c65c6650e080bc68cf618eae00c111fb009e4e96e314fd7a5e424c0",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "d47c4635dd0afc1ddf3015c11294bef993ed5ec68f4a5e363ef1814d07eaefb8",
@@ -159,8 +159,8 @@
     "renderer/assets/agent-logos/qwen.svg": "77f5768c66d08ce1d3d14e73373975c1bc0454be88c81523ddd0ffd7e2974029",
     "renderer/openbot-executor-picker.css": "a623025a678e38761c7cef313613a26fff4ad7a3b5770b012d02571d33440647",
     "renderer/openbot-executor-picker.js": "34ee74b15fbd06cefc4c2a74dbe205344d7d9a20703ba8b84218bcc43961251c",
-    "renderer/openbot-market.css": "7fe13a4f977cff12ea6071c8fe921f4eafa5ca5916ce6d36667f0a49e3b59689",
-    "renderer/openbot-market.js": "cc4db78c660245d75ceb9ad1110307dd898332815d9f5f3f51ab036ce4e9d88c",
+    "renderer/openbot-market.css": "2dcb3de05f21787e21050a78806335e8e4d26c3b2756d120294dd4662ccb3d94",
+    "renderer/openbot-market.js": "fe0b34dfd613db78b6d43115e06f63185211f05dffd1d71b8d57594313fd0778",
     "renderer/assets/agent-logos/AIDER-LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
     "renderer/assets/agent-logos/PI-LICENSE.txt": "31744355a80d9d982b201eb841bc72e75ab1ff475f6010a5ff3a2910d35f42f9",
@@ -553,7 +553,7 @@
   "inlineStyles": {
     "file": "renderer/index.html",
     "blocks": 1,
-    "sha256": "73cbe38a86e02f5b97b960aa052d9297f535a25f9094496ba1079379708a0f76"
+    "sha256": "c932f5c562ab20630d0d5d1cf115bc450f6cffa4b4bc44f7d3811d482760bbfc"
   },
   "externalResources": {
     "file": "renderer/index.html",
