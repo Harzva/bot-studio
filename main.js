@@ -1355,16 +1355,39 @@ async function handleSmartRouteAction(request = {}) {
           harnessFailed = true;
         } else if (eff?.apiKey && botHealthCenter) {
           const described = botHealthDescribe(bot);
-          const receipt = described?.identity ? botHealthCenter.inspect(described.identity) : null;
+          const pickFreshReceipt = (identity) => {
+            if (!identity || !identity.apiKey) return null;
+            const rawBase = String(identity.baseUrl || '').trim();
+            const normBase = rawBase.replace(/\/+$/, '');
+            const candidates = [rawBase];
+            if (normBase && !candidates.includes(normBase)) candidates.push(normBase);
+            if (normBase && !candidates.includes(normBase + '/')) candidates.push(normBase + '/');
+            let best = null;
+            for (const baseUrl of candidates) {
+              const r = botHealthCenter.inspect({
+                apiKey: identity.apiKey || '',
+                baseUrl,
+                model: identity.model || '',
+                providerId: identity.providerId || ''
+              });
+              if (!r || r.stale || r.status === 'unchecked' || !Number.isFinite(r.checkedAt)) continue;
+              if (!best || r.checkedAt > best.checkedAt) best = r;
+            }
+            return best;
+          };
+          let receipt = described?.identity ? pickFreshReceipt(described.identity) : null;
+          if (!receipt && described?.identity?.providerId) {
+            receipt = pickFreshReceipt({ ...described.identity, providerId: '' });
+          }
           const failedChecks = (receipt?.checks || []).filter(c => c && c.status === 'fail');
-          if (failedChecks.some(c => isQuotaOrSubscriptionFailure(c))) {
+          if ((receipt?.restUntil && receipt.restUntil > Date.now()) || failedChecks.some(c => isQuotaOrSubscriptionFailure(c))) {
             category = 'quota_429';
             badgeZh = '额度不足';
             reasonZh = '当前订阅或模型服务额度不足，补充额度或切换可用通道后即可恢复';
             severity = 'warn';
             repairable = false;
             harnessFailed = false;
-          } else if (failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required')) {
+          } else if (failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required' || c.detailCode === 'provider_invalid')) {
             category = 'auth_401';
             badgeZh = '凭据被拒绝 (401)';
             reasonZh = '当前模型服务 API Key 无效或已过期';
@@ -1453,8 +1476,8 @@ async function handleSmartRouteAction(request = {}) {
     const brokenCredentials = new Set();
     const coolingCredentials = new Set();
     const isMissingOrStaleReceipt = r => !r || r.stale || r.status === 'unchecked' || !Number.isFinite(r.checkedAt);
-    const inspectIdentityHealth = (identity) => {
-      if (!identity || !identity.apiKey || !botHealthCenter) return { broken: false, cooling: false };
+    const pickBestIdentityReceipt = (identity) => {
+      if (!identity || !identity.apiKey || !botHealthCenter) return null;
       const rawBase = String(identity.baseUrl || '').trim();
       const normBase = normBaseUrl(rawBase);
       const inspectBase = baseUrl => botHealthCenter.inspect({
@@ -1463,14 +1486,22 @@ async function handleSmartRouteAction(request = {}) {
         model: identity.model || '',
         providerId: identity.providerId || ''
       });
-      let receipt = inspectBase(rawBase);
-      if (isMissingOrStaleReceipt(receipt) && normBase !== rawBase) {
-        receipt = inspectBase(normBase);
+      const candidates = [rawBase];
+      if (normBase && !candidates.includes(normBase)) candidates.push(normBase);
+      if (normBase && !candidates.includes(normBase + '/')) candidates.push(normBase + '/');
+      let best = null;
+      for (const baseUrl of candidates) {
+        const candidate = inspectBase(baseUrl);
+        if (isMissingOrStaleReceipt(candidate)) continue;
+        if (!best || candidate.checkedAt > best.checkedAt) {
+          best = candidate;
+        }
       }
-      if (isMissingOrStaleReceipt(receipt) && normBase && rawBase === normBase) {
-        receipt = inspectBase(normBase + '/');
-      }
-      if (isMissingOrStaleReceipt(receipt)) return { broken: false, cooling: false };
+      return best;
+    };
+    const inspectIdentityHealth = (identity) => {
+      const receipt = pickBestIdentityReceipt(identity);
+      if (!receipt) return { broken: false, cooling: false };
       const checks = receipt.checks || [];
       const broken = checks.some(c => c && c.status === 'fail' && (
         c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'no_key' || c.detailCode === 'provider_invalid' || c.detailCode === 'login_required'
@@ -1537,7 +1568,7 @@ async function handleSmartRouteAction(request = {}) {
         return !routeBrokenOrCooling(r).broken;
       });
       if (!valid.length) return null;
-      return valid.find(r => !routeBrokenOrCooling(r).cooling) || valid[0];
+      return valid.find(r => !routeBrokenOrCooling(r).cooling) || null;
     };
 
     const repairedItems = [];
@@ -1669,10 +1700,16 @@ async function handleSmartRouteAction(request = {}) {
         let receiptAuthFail = false;
         if (eff?.apiKey && botHealthCenter) {
           const described = botHealthDescribe(bot);
-          const receipt = described?.identity ? botHealthCenter.inspect(described.identity) : null;
+          let receipt = described?.identity ? pickBestIdentityReceipt(described.identity) : null;
+          if (!receipt && described?.identity?.providerId) {
+            receipt = pickBestIdentityReceipt({ ...described.identity, providerId: '' });
+          }
           const failedChecks = (receipt?.checks || []).filter(c => c && c.status === 'fail');
-          receiptQuota = failedChecks.some(c => isQuotaOrSubscriptionFailure(c));
-          receiptAuthFail = !receiptQuota && failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required');
+          receiptQuota = Boolean(
+            (receipt?.restUntil && receipt.restUntil > Date.now()) ||
+            failedChecks.some(c => isQuotaOrSubscriptionFailure(c))
+          );
+          receiptAuthFail = !receiptQuota && failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required' || c.detailCode === 'provider_invalid');
         }
         if (receiptQuota) {
           skippedQuotaItems.push({

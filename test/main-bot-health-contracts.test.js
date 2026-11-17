@@ -202,3 +202,213 @@ test('inspectIdentityHealth matches trailing-slash and stripped baseUrl receipts
   const picked = helpers.healthyApiRouteFor({ id: 'bot_missing', routingPolicy: { harnessMode: 'auto', modelMode: 'auto', fallbackEnabled: true } }, null);
   assert.equal(picked?.providerId, 'healthy_p');
 });
+
+test('healthyApiRouteFor returns null when only 401 and 429 routes exist', async (t) => {
+  const os = require('node:os');
+  const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('../src/bot-health-center');
+  const smartRouteEngine = require('../src/smart-route-engine');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-only-401-429-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const botHealthCenter = new BotHealthCenter(dir);
+
+  await botHealthCenter.check({ id: 'b401', toolsEnabled: false }, {
+    identity: { providerId: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4101/v1/', model: 'm-401', apiKey: 'key-401' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+  await botHealthCenter.check({ id: 'b429', toolsEnabled: false }, {
+    identity: { providerId: 'cooling_slash_p', baseUrl: 'http://127.0.0.1:4201/v1/', model: 'm-429', apiKey: 'key-429' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Too Many Requests: insufficient_quota'), { code: 'API_ERROR', status: 429 }); }
+  });
+
+  const apiRoutes = [
+    { providerId: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4101/v1', model: 'm-401', apiKey: 'key-401' },
+    { providerId: 'cooling_slash_p', baseUrl: 'http://127.0.0.1:4201/v1', model: 'm-429', apiKey: 'key-429' }
+  ];
+  const ctx = {
+    Set, Map, Date, Number, String, Array, Boolean,
+    botHealthCenter,
+    isQuotaOrSubscriptionFailure,
+    smartRouteEngine,
+    currentState: { bots: [] },
+    botHealthDescribe: () => null,
+    config: { effective: () => null, view: () => ({ profiles: [] }) },
+    apiRoutes
+  };
+  const code = section('    const normBaseUrl =', '    const repairedItems = [];') +
+    '\n({ healthyApiRouteFor, routeBrokenOrCooling });';
+  const helpers = vm.runInNewContext(code, ctx);
+  assert.equal(helpers.routeBrokenOrCooling(apiRoutes[0]).broken, true);
+  assert.equal(helpers.routeBrokenOrCooling(apiRoutes[1]).cooling, true);
+  const picked = helpers.healthyApiRouteFor({ id: 'bot_missing', routingPolicy: { harnessMode: 'auto', modelMode: 'auto', fallbackEnabled: true } }, null);
+  assert.equal(picked, null);
+});
+
+test('pickBestIdentityReceipt handles multi-slash fallback and newest checkedAt precedence across rawBase/normBase', async (t) => {
+  const os = require('node:os');
+  const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('../src/bot-health-center');
+  const smartRouteEngine = require('../src/smart-route-engine');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-precedence-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let fakeNow = 1_000_000;
+  const botHealthCenter = new BotHealthCenter(dir, { now: () => fakeNow, ttlMs: 600_000 });
+
+  // Older fresh healthy receipt on normBase (t = 1_000_000)
+  await botHealthCenter.check({ id: 'b_norm_ok', toolsEnabled: false }, {
+    identity: { providerId: 'p1', baseUrl: 'http://127.0.0.1:4301/v1', model: 'm1', apiKey: 'k1' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => ({ text: 'OK' })
+  });
+
+  // Newer fresh 401 receipt on rawBase with trailing '/' (t = 1_010_000)
+  fakeNow = 1_010_000;
+  await botHealthCenter.check({ id: 'b_raw_401', toolsEnabled: false }, {
+    identity: { providerId: 'p1', baseUrl: 'http://127.0.0.1:4301/v1/', model: 'm1', apiKey: 'k1' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+
+  // Equal-timestamp tie-breaker: rawBase (healthy at t = 1_020_000) vs normBase (401 at t = 1_020_000)
+  fakeNow = 1_020_000;
+  await botHealthCenter.check({ id: 'b_tie_norm_401', toolsEnabled: false }, {
+    identity: { providerId: 'p_tie', baseUrl: 'http://127.0.0.1:4302/v1', model: 'm2', apiKey: 'k2' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+  await botHealthCenter.check({ id: 'b_tie_raw_ok', toolsEnabled: false }, {
+    identity: { providerId: 'p_tie', baseUrl: 'http://127.0.0.1:4302/v1/', model: 'm2', apiKey: 'k2' },
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => ({ text: 'OK' })
+  });
+
+  const ctx = {
+    Set, Map, Date: { now: () => fakeNow }, Number, String, Array, Boolean,
+    botHealthCenter,
+    isQuotaOrSubscriptionFailure,
+    smartRouteEngine,
+    currentState: { bots: [] },
+    botHealthDescribe: () => null,
+    config: { effective: () => null, view: () => ({ profiles: [] }) },
+    apiRoutes: []
+  };
+  const code = section('    const normBaseUrl =', '    const repairedItems = [];') +
+    '\n({ inspectIdentityHealth, pickBestIdentityReceipt });';
+  const helpers = vm.runInNewContext(code, ctx);
+
+  // Older fresh normBase healthy must NOT shadow newer fresh rawBase 401 (whether queried via normBase or ///)
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ providerId: 'p1', baseUrl: 'http://127.0.0.1:4301/v1', model: 'm1', apiKey: 'k1' }) }, { broken: true, cooling: false });
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ providerId: 'p1', baseUrl: 'http://127.0.0.1:4301/v1///', model: 'm1', apiKey: 'k1' }) }, { broken: true, cooling: false });
+  assert.equal(helpers.pickBestIdentityReceipt({ providerId: 'p1', baseUrl: 'http://127.0.0.1:4301/v1///', model: 'm1', apiKey: 'k1' })?.checkedAt, 1_010_000);
+
+  // Equal checkedAt prefers rawBase
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ providerId: 'p_tie', baseUrl: 'http://127.0.0.1:4302/v1/', model: 'm2', apiKey: 'k2' }) }, { broken: false, cooling: false });
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ providerId: 'p_tie', baseUrl: 'http://127.0.0.1:4302/v1', model: 'm2', apiKey: 'k2' }) }, { broken: true, cooling: false });
+});
+
+test('handleSmartRouteAction treats stale 401 receipts consistently across quick-diagnose-fleet, repair-fleet, and repair-bot', async (t) => {
+  const os = require('node:os');
+  const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('../src/bot-health-center');
+  const smartRouteEngine = require('../src/smart-route-engine');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-stale-consistency-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let fakeNow = 1_000_000;
+  const botHealthCenter = new BotHealthCenter(dir, { now: () => fakeNow, ttlMs: 60_000 });
+  const brokenIdentity = { providerId: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4401/v1/', model: 'm-401', apiKey: 'key-401' };
+
+  // Record a 401 receipt at t = 1_000_000, then advance clock past ttlMs so it becomes stale
+  await botHealthCenter.check({ id: 'bot_slash_401', toolsEnabled: false }, {
+    identity: brokenIdentity,
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+  fakeNow = 2_000_000;
+  assert.equal(botHealthCenter.inspect(brokenIdentity).stale, true);
+
+  const profiles = [
+    { id: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4401/v1/', apiKey: 'key-401', model: 'm-401' },
+    { id: 'healthy_p', baseUrl: 'http://127.0.0.1:4402/v1', apiKey: 'key-ok', model: 'healthy-model' }
+  ];
+  const makeCtx = (healthCenter) => {
+    const state = {
+      primaryBotId: 'bot_slash_401',
+      hiddenBotIds: [],
+      bots: [
+        { id: 'bot_slash_401', name: 'Slash Bot', harness: 'dsh', providerId: 'broken_slash_p', model: 'm-401', executorBinding: { schema: 1, executorId: 'dsh', model: 'm-401', revision: 1, generation: 1 }, messages: [] },
+        { id: 'bot_claude_missing', name: 'Missing Claude', harness: '', agent: { id: 'claude', name: 'Claude' }, providerId: '', model: '', executorBinding: { schema: 1, executorId: 'agent:claude', model: '', revision: 1, generation: 1 }, messages: [] }
+      ]
+    };
+    const ctx = {
+      Set, Map, Date: { now: () => fakeNow }, Number, String, Array, Boolean, Promise, Error, Object, JSON, path,
+      assertExecutionOpen: () => {},
+      app: { getPath: () => dir },
+      botById: id => ctx.currentState.bots.find(b => b.id === id) || null,
+      config: {
+        effective: (pid) => {
+          const p = profiles.find(x => x.id === pid) || profiles[0];
+          return { profileId: p.id, apiKey: p.apiKey, baseUrl: p.baseUrl, model: p.model };
+        },
+        view: () => ({ profiles })
+      },
+      smartRouteEngine,
+      botHealthCenter: healthCenter,
+      isQuotaOrSubscriptionFailure,
+      botHealthDescribe: (b) => b.providerId ? { identity: { providerId: b.providerId, baseUrl: profiles.find(p => p.id === b.providerId)?.baseUrl || '', model: b.model || '', apiKey: profiles.find(p => p.id === b.providerId)?.apiKey || '' } } : { identity: null },
+      executorCatalog: { list: async () => ({ executors: [{ id: 'agent:claude', name: 'Claude', available: false }] }) },
+      codexBotHomes: () => ({ listHomes: async () => ({ homes: [] }) }),
+      multiCodexHomes: () => null,
+      multiCodexBotBusy: () => false,
+      executorService: { inspect: () => ({ busy: false, state: { status: 'idle' } }) },
+      settingsCommitContext: { assertCurrent: () => {} },
+      profileWriteBlocked: false,
+      executionClosing: false,
+      currentState: state,
+      replaceCurrentState: (next) => { ctx.currentState = next; },
+      store: { save: (next) => ({ ok: true, state: next }) },
+      sendWorkbench: () => {},
+      maybeUnlockZeroEffectUnknownBot: async () => false
+    };
+    vm.runInNewContext(section('async function handleSmartRouteAction(', 'function resolveHarvisToolAuditApi('), ctx);
+    return ctx;
+  };
+
+  // Under stale 401 receipt: quick-diagnose-fleet, repair-fleet, and repair-bot must agree (never evacuate bot_slash_401 as auth_401 while routing another bot onto broken_slash_p)
+  const staleFleetCtx = makeCtx(botHealthCenter);
+  const diagStale = await staleFleetCtx.handleSmartRouteAction({ action: 'quick-diagnose-fleet', probeCodex: false });
+  assert.equal(diagStale.summary.auth_401, 0);
+  const repStale = await staleFleetCtx.handleSmartRouteAction({ action: 'repair-fleet', probeCodex: false });
+  assert.equal(repStale.repairedItems.some(i => i.botId === 'bot_slash_401'), false);
+  assert.equal(repStale.state.bots.find(b => b.id === 'bot_slash_401').providerId, 'broken_slash_p');
+
+  // Once fresh 401 receipt is recorded: quick-diagnose-fleet flags bot_slash_401 as auth_401, and both repair-fleet and repair-bot evacuate bot_slash_401 AND keep bot_claude_missing off broken_slash_p
+  const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-fresh-401-'));
+  t.after(() => fs.rmSync(freshDir, { recursive: true, force: true }));
+  const freshCenter = new BotHealthCenter(freshDir, { now: () => fakeNow, ttlMs: 60_000 });
+  await freshCenter.check({ id: 'bot_slash_401', toolsEnabled: false }, {
+    identity: brokenIdentity,
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+  const freshFleetCtx = makeCtx(freshCenter);
+  const diagFresh = await freshFleetCtx.handleSmartRouteAction({ action: 'quick-diagnose-fleet', probeCodex: false });
+  assert.equal(diagFresh.summary.auth_401, 1);
+  const repFresh = await freshFleetCtx.handleSmartRouteAction({ action: 'repair-fleet', probeCodex: false });
+  assert.equal(repFresh.repairedCount, 2);
+  assert.equal(repFresh.state.bots.find(b => b.id === 'bot_slash_401').providerId, 'healthy_p');
+  assert.equal(repFresh.state.bots.find(b => b.id === 'bot_claude_missing').providerId, 'healthy_p');
+
+  const freshSingleCtx = makeCtx(freshCenter);
+  const repSingleMissing = await freshSingleCtx.handleSmartRouteAction({ action: 'repair-bot', botId: 'bot_claude_missing', probeCodex: false });
+  assert.equal(repSingleMissing.repairedCount, 1);
+  assert.equal(repSingleMissing.state.bots.find(b => b.id === 'bot_claude_missing').providerId, 'healthy_p');
+});
