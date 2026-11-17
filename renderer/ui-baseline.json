@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "97a7a08429b13e0f793fb18e9792d337f18bd057",
-  "kernelSourceCommit": "97a7a08429b13e0f793fb18e9792d337f18bd057",
-  "installedSourceSha256": "60f137daef54980e200760d376958cc9f1a27960131081e16e9f55bf38ed1c7d",
+  "uiSourceCommit": "d0e1277891dcb1d60f2c9d92e6ffd4aff70baa96",
+  "kernelSourceCommit": "d0e1277891dcb1d60f2c9d92e6ffd4aff70baa96",
+  "installedSourceSha256": "03682ce61c0e6119bfefe3450940a5d332449922b5f6126e5e3fade5746336a1",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "d47c4635dd0afc1ddf3015c11294bef993ed5ec68f4a5e363ef1814d07eaefb8",
