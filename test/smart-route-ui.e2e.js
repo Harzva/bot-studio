@@ -160,7 +160,49 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
         harness: 'dsh',
         model: 'deepseek-flash',
         executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 2, generation: 1 },
-        executorState: { status: 'unknown', runId: 'stale_zero_effect', dispatch: { modelCalls: 0, toolCalls: 0, pluginCalls: 0 } },
+        executorState: {
+          status: 'unknown',
+          runId: 'stale_zero_effect',
+          dispatch: {
+            schema: 1,
+            attemptId: 'dispatch_stale_zero_effect:1',
+            state: 'not-sent',
+            boundary: 'before-business-write',
+            evidenceRef: 'fixture:pre-write',
+            notSentEvidence: {
+              trusted: true,
+              adapterId: 'dsh',
+              evidenceRef: 'fixture:pre-write',
+              attemptPersisted: true,
+              persistedBeforeBusinessBytes: true,
+              boundary: 'before-business-write',
+              businessBytesWritten: false,
+              partialWrite: false,
+              backpressure: false,
+              writeThrew: false,
+              firstAck: 'not-started',
+              modelRequestCount: 0,
+              toolEffectCount: 0,
+              pluginEffectCount: 0,
+              sideEffectHooksEntered: false
+            },
+            modelCalls: 0,
+            toolCalls: 0,
+            pluginCalls: 0
+          }
+        },
+        messages: []
+      },
+      {
+        id: 'bot_ops_unknown_locked',
+        name: '待核实锁定 Bot',
+        color: '#f59e0b',
+        avatar: 'shield',
+        persona: '用于验证缺乏未发送证据的未知状态必须保持锁定。',
+        harness: 'dsh',
+        model: 'deepseek-flash',
+        executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 2, generation: 1 },
+        executorState: { status: 'unknown', runId: 'stale_unverified', dispatch: {} },
         messages: []
       }
     ]
@@ -227,8 +269,11 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     }
     await until(async () => (await page.locator('#messages .msg.error').count()) === 0, 'Stale 401 error bubble automatically cleared once subsequent reply succeeded');
     await page.locator('#messages .msg.bot .meta[data-route-completed="dsh"]').waitFor({ state: 'visible' });
-    const fbMetaText = await page.locator('#messages .msg.bot .meta[data-route-completed="dsh"]').textContent();
+    const fbMetaLoc = page.locator('#messages .msg.bot .meta[data-route-completed="dsh"]');
+    const fbMetaText = await fbMetaLoc.textContent();
     assert.match(fbMetaText, /by dsh complete ·/);
+    assert.match(fbMetaText, /仅提供文字建议 · 未执行文件或命令操作/);
+    assert.equal(await fbMetaLoc.getAttribute('data-completion-status'), 'advisory-unexecuted');
     assert.equal(await page.locator('.msg-route-fallback-bar').count(), 0, 'No loud fallback banner in message stream');
     const allMessagesText = await page.locator('#messages').innerText();
     assert.doesNotMatch(allMessagesText, /兜底/, 'Zero developer/jargon "兜底" copy in message stream');
@@ -255,7 +300,7 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.keyboard.press('Escape');
     console.log('PASS 3: Health Center 0-token quick diagnose, 1-click hide failed-Harness Bots, and restore work');
 
-    // 4. Test zero-effect `unknown` Bot auto-unlock on send (`平台运维 Bot`)
+    // 4. Test verified zero-effect `unknown` Bot auto-unlock AND unverified `unknown` Bot stays locked
     await page.evaluate(() => {
       const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_ops_unknown');
       item?.querySelector('.bot-select')?.click();
@@ -267,7 +312,20 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
       const b = st.bots.find(x => x.id === 'bot_ops_unknown');
       return b.messages.some(m => m.role === 'bot' && m.text.includes('SMART_RESCUED_OK'));
     }, 'Zero-effect unknown Bot auto-unlocked and replied');
-    console.log('PASS 4: Zero-effect unknown Bot auto-unlocked and replied');
+
+    const hitsBeforeLocked = chatHits;
+    await page.locator('#bot-list .bot-item[data-id="bot_ops_unknown_locked"] .bot-select').click();
+    await until(async () => (await page.evaluate(() => window.grokbot.loadState().activeId)) === 'bot_ops_unknown_locked',
+      'Switched active Bot to bot_ops_unknown_locked');
+    await page.locator('#chat-input').fill('不可自动解锁测试');
+    await page.locator('#btn-send').click();
+    await page.locator('#messages .msg.error .msg-smart-route-bar[data-diag-kind="outcome_unknown"]').waitFor({ state: 'visible', timeout: 15000 });
+    const lockedSt = await page.evaluate(() => window.grokbot.loadState());
+    const lockedBot = lockedSt.bots.find(x => x.id === 'bot_ops_unknown_locked');
+    assert.equal(lockedBot.executorState.status, 'unknown', 'Unverified unknown Bot must stay locked');
+    assert.equal(lockedBot.messages.some(m => m.role === 'bot' && m.text.includes('SMART_RESCUED_OK')), false, 'Unverified unknown Bot must not send or rescue');
+    assert.equal(chatHits, hitsBeforeLocked, 'Unverified unknown Bot must make zero LLM chat requests');
+    console.log('PASS 4: Verified pre-write unknown Bot auto-unlocked while unverified unknown Bot remained locked');
 
     // 5. Verify Composer bar stays clean (`#composer-smart-route-btn` hidden) & Auto-Relay switch lives in Settings -> General
     assert.equal(await page.locator('#composer-smart-route-btn').isHidden(), true, 'Bottom composer bar hides smart-route button');

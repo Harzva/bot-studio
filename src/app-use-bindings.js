@@ -2,9 +2,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
+const { assertPrivateStorageNode, acquireExclusivePidLock } = require('./app-use-lock');
 
 const MAX_BINDINGS = 4096; // Includes revoked tombstones and their journal anchors.
 const BODY_NORMALIZATION = 'unicode-nfc-newlines-lf-v1';
@@ -117,31 +117,17 @@ class AppUseBindings {
   }
 
   _private(file, directory = false) {
-    const info = fs.lstatSync(file);
-    if (info.isSymbolicLink() || (directory ? !info.isDirectory() : !info.isFile() || info.nlink !== 1) ||
-        (info.mode & 0o077) !== 0 || (process.getuid && info.uid !== process.getuid())) throw coded('APP_USE_STORAGE_NOT_PRIVATE');
+    assertPrivateStorageNode(file, directory, coded);
   }
 
   _acquire() {
-    const guard = this.lock + '.recovering';
-    let guardFd;
-    try { guardFd = fs.openSync(guard, 'wx', 0o600); }
-    catch (error) { if (error.code === 'EEXIST') throw coded('APP_USE_LOCK_RECOVERY_REQUIRED'); throw error; }
-    try {
-      fs.writeFileSync(guardFd, JSON.stringify({ pid: process.pid, host: os.hostname() })); fs.fsyncSync(guardFd);
-      if (fs.existsSync(this.lock)) {
-        this._private(this.lock);
-        let prior;
-        try { prior = JSON.parse(fs.readFileSync(this.lock, 'utf8')); } catch { throw coded('APP_USE_LOCKED'); }
-        if (prior.host !== os.hostname() || !positive(prior.pid)) throw coded('APP_USE_LOCKED');
-        try { process.kill(prior.pid, 0); throw coded('APP_USE_LOCKED'); }
-        catch (error) { if (error.code !== 'ESRCH') throw coded('APP_USE_LOCKED'); }
-        fs.unlinkSync(this.lock);
-      }
-      const fd = fs.openSync(this.lock, 'wx', 0o600);
-      try { fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, host: os.hostname(), nonce: this.nonce })); fs.fsyncSync(fd); }
-      finally { fs.closeSync(fd); }
-    } finally { fs.closeSync(guardFd); fs.unlinkSync(guard); }
+    acquireExclusivePidLock({
+      lockPath: this.lock,
+      nonce: this.nonce,
+      coded,
+      positive,
+      assertPrivate: (targetPath, directory) => this._private(targetPath, directory)
+    });
   }
 
   _validate(data) {

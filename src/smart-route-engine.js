@@ -15,11 +15,19 @@ function normalizeRoutingPolicy(rawPolicy, bot = null) {
     ? raw.modelMode
     : (botModel === 'auto' ? 'auto' : 'fixed');
   const fallbackEnabled = raw.fallbackEnabled !== false;
+  const allowAccountFallback = typeof raw.allowAccountFallback === 'boolean'
+    ? raw.allowAccountFallback
+    : harnessMode === 'auto';
+  const allowedProviderIds = Array.isArray(raw.allowedProviderIds)
+    ? Object.freeze([...new Set(raw.allowedProviderIds.map(v => String(v == null ? '' : v).trim()).filter(Boolean))])
+    : Object.freeze([]);
   return Object.freeze({
     schema: 1,
     harnessMode,
     modelMode,
-    fallbackEnabled
+    fallbackEnabled,
+    allowAccountFallback,
+    allowedProviderIds
   });
 }
 
@@ -336,7 +344,124 @@ function discoverSmartApiRoutes({ bot, config, userDataDir } = {}) {
   // for Auto model routing: Omini first -> DSH DeepSeek Core -> Secondary API profiles.
   const tierRank = { omini: 1, 'dsh-core': 2, 'api-secondary': 3 };
   routes.sort((a, b) => (tierRank[a.tier] || 9) - (tierRank[b.tier] || 9));
+  const policy = normalizeRoutingPolicy(null, bot);
+  if (policy.allowedProviderIds.length > 0) {
+    const allowed = new Set(policy.allowedProviderIds);
+    return routes.filter(r => r.providerId && allowed.has(r.providerId));
+  }
   return routes;
+}
+
+const TOOL_INTENT_RE = /(修改|编辑|写入|创建|删除|运行|测试|执行|安装|构建|编译|提交|修复|重构|部署|排查|执行命令|脚本|\b(?:run|edit|write|create|delete|test|build|fix|install|commit|git|shell|bash|refactor|deploy|exec|npm|node|pytest|cargo)\b)/i;
+
+function classifyTurnCapabilityNeed({ bot, taskText, computerUse } = {}) {
+  if (computerUse === true || (typeof computerUse === 'string' && computerUse.trim())) {
+    return 'tool-execution';
+  }
+  const hasExecutionCapability = Boolean(bot?.workspaceBinding) || Boolean(bot?.agent?.id) || bot?.toolsEnabled === true;
+  if (!hasExecutionCapability) return 'chat-only';
+  const text = String(taskText || '').trim();
+  if (!text) return 'chat-only';
+  return TOOL_INTENT_RE.test(text) ? 'tool-execution' : 'chat-only';
+}
+
+function evaluateChatFailoverDecision({
+  bot,
+  error,
+  diag,
+  aborted = false,
+  streamedText = '',
+  executorStatus,
+  steering = false,
+  computerUse = false,
+  taskText = ''
+} = {}) {
+  const resolvedDiag = diag || diagnoseRouteError(error);
+  const policy = normalizeRoutingPolicy(null, bot);
+  const capabilityNeed = classifyTurnCapabilityNeed({ bot, taskText, computerUse });
+
+  let reason = 'eligible';
+  if (aborted) reason = 'aborted';
+  else if (steering) reason = 'steering';
+  else if (computerUse) reason = 'computer-use';
+  else if (streamedText) reason = 'already-streamed';
+  else if (error?.code === 'AGENT_CLEANUP_FAILED') reason = 'cleanup-failed';
+  else if (policy.fallbackEnabled === false) reason = 'fallback-disabled';
+  else if (executorStatus !== undefined && executorStatus !== 'idle') reason = 'executor-not-idle';
+  else if (!resolvedDiag.recoverablePreEffect) reason = 'not-recoverable-pre-effect';
+
+  return Object.freeze({
+    eligible: reason === 'eligible',
+    reason,
+    diag: resolvedDiag,
+    policy,
+    capabilityNeed
+  });
+}
+
+function buildRouteFallbackReceipt({
+  fromExecutor,
+  diag,
+  route,
+  capabilityStatus,
+  completionStatus,
+  degradedTextOnly = false,
+  at = Date.now()
+} = {}) {
+  const receipt = {
+    schema: 1,
+    fromExecutor: fromExecutor || 'unknown',
+    reasonCode: diag?.category || 'other_error',
+    reasonBadge: diag?.badgeZh || '调用异常',
+    toHarness: 'dsh',
+    toProvider: route?.providerLabel || '',
+    toProviderId: route?.providerId || '',
+    toModel: route?.model || '',
+    tier: route?.tier || 'dsh-core',
+    at
+  };
+  if (degradedTextOnly) {
+    receipt.degradedTextOnly = true;
+    receipt.capabilityStatus = capabilityStatus || 'advisory-unexecuted';
+    receipt.completionStatus = completionStatus || 'unexecuted';
+  } else if (capabilityStatus) {
+    receipt.capabilityStatus = capabilityStatus;
+    if (completionStatus) receipt.completionStatus = completionStatus;
+  }
+  return receipt;
+}
+
+async function runSmartRouteFailoverLoop({
+  candidates,
+  skipEndpoint = null,
+  signal,
+  primaryError = null,
+  throwOnAbort = true,
+  attemptRoute
+} = {}) {
+  const list = Array.isArray(candidates) ? candidates : [];
+  if (!list.length || typeof attemptRoute !== 'function') throw primaryError;
+  let lastErr = primaryError;
+  for (const route of list) {
+    if (!route) continue;
+    if (skipEndpoint && route.baseUrl === skipEndpoint.baseUrl && route.model === skipEndpoint.model) {
+      continue;
+    }
+    if (signal?.aborted) {
+      if (throwOnAbort) throw Object.assign(new Error('执行已取消'), { code: 'ABORTED' });
+      break;
+    }
+    try {
+      const result = await attemptRoute(route);
+      if (result !== undefined && result !== null) {
+        return { result, route };
+      }
+    } catch (err) {
+      if (err?.code === 'ABORTED' || err?.code === 'SETTINGS_CHANGED') throw err;
+      lastErr = err;
+    }
+  }
+  throw lastErr || primaryError;
 }
 
 function pickHealthyCodexHomes(homes, { excludePaths = [], excludeHomeIds = [], allowDefaultIfHealthy = true } = {}) {
@@ -517,7 +642,9 @@ function buildRoleCloneDraft(sourceBot, {
       schema: 1,
       harnessMode: resolvedHarnessMode,
       modelMode: resolvedModelMode,
-      fallbackEnabled: true
+      fallbackEnabled: true,
+      allowAccountFallback: resolvedHarnessMode === 'auto',
+      allowedProviderIds: []
     },
     clonedFrom: {
       botId: sourceBot.id,
@@ -606,6 +733,10 @@ module.exports = {
   diagnoseRouteError,
   readCustomProvidersSafe,
   discoverSmartApiRoutes,
+  classifyTurnCapabilityNeed,
+  evaluateChatFailoverDecision,
+  buildRouteFallbackReceipt,
+  runSmartRouteFailoverLoop,
   pickHealthyCodexHomes,
   buildRouteSuggestions,
   buildRoleCloneDraft,

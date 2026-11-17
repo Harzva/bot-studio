@@ -779,6 +779,34 @@ class ExecutorService {
     });
     return { ok: true, ...this.inspect(botId) };
   }
+
+  async reconcileVerifiedNotSent(botId) {
+    try {
+      const bot = this._bot(botId);
+      if (this.faults.has(botId) || this.active.has(botId) || this.dependencies.get(botId)?.pendingCount) return false;
+      if (sync(this.isBusy(botId))) return false;
+      if (bot.executorState?.status !== 'unknown') return false;
+      const binding = this._binding(bot);
+      const state = this._outcome(bot);
+      if (state.status !== 'unknown' || !identifier(state.runId)) return false;
+      const disp = bot.executorState?.dispatch;
+      if (!disp || disp.state !== 'not-sent' || disp.boundary !== 'before-business-write') return false;
+      if (!disp.notSentEvidence || typeof disp.notSentEvidence !== 'object' || disp.notSentInvalidated === true) return false;
+      if (!Number.isInteger(disp.modelCalls) || disp.modelCalls !== 0 ||
+          !Number.isInteger(disp.toolCalls) || disp.toolCalls !== 0 ||
+          !Number.isInteger(disp.pluginCalls) || disp.pluginCalls !== 0) return false;
+      await this.resolveUnknown({
+        botId,
+        expectedRevision: binding.revision,
+        runId: state.runId,
+        confirmed: true,
+        note: '执行器核对：上一轮保有业务写入前未发送证据且调用计数为 0，已安全恢复空闲就绪态。'
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 module.exports = { ExecutorService };

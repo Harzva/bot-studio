@@ -5863,9 +5863,18 @@ function renderChat(){
       ? ('by dsh complete · ' + String(m.routeFallback.toModel || m.model || 'deepseek-flash'))
       : m.model;
     var bits = metaBits(effectiveModelLabel, m.usage, m.ctx);
+    var isAdvisoryUnexecuted = m.completionStatus === 'advisory-unexecuted' || !!(m.routeFallback && m.routeFallback.degradedTextOnly === true);
+    if (isAdvisoryUnexecuted) bits.push(tr('仅提供文字建议 · 未执行文件或命令操作', 'Text advice only · no file or command actions executed'));
+    var accountHomeId = m.accountHomeId || (m.meta && m.meta.accountHomeId) || '';
+    var accountHomeLabel = m.accountHomeLabel || (m.meta && m.meta.accountHomeLabel) || '';
+    if (state.showToolDetails === true && accountHomeLabel) bits.push(String(accountHomeLabel));
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
-    var meta = bits.length ? '<span class="meta" data-route-completed="'+(m.routeFallback?'dsh':'')+'">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
+    var metaAttrs = ' data-route-completed="'+(m.routeFallback?'dsh':'')+'"';
+    if (isAdvisoryUnexecuted) metaAttrs += ' data-completion-status="advisory-unexecuted"';
+    if (m.routeFallback && m.routeFallback.toProviderId) metaAttrs += ' data-route-provider-id="'+esc(m.routeFallback.toProviderId)+'"';
+    if (accountHomeId) metaAttrs += ' data-account-home-id="'+esc(accountHomeId)+'"';
+    var meta = bits.length ? '<span class="meta"'+metaAttrs+'>'+esc(bits.join(' \u00b7 '))+'</span>' : '';
     return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body"></div>'+meta+messageFileCard(b, m)+messageActions+'</div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
@@ -12471,7 +12480,7 @@ function pruneResolvedBotErrors(bot){
 function smartRouteDiagnoseErrorText(text){
   var raw = String(text || '');
   var lower = raw.toLowerCase();
-  if (raw.indexOf('EXECUTOR_OUTCOME_UNKNOWN') !== -1 || raw.indexOf('上一轮结果待核查') !== -1){
+  if (raw.indexOf('EXECUTOR_OUTCOME_UNKNOWN') !== -1 || raw.indexOf('上一轮结果待核查') !== -1 || raw.indexOf('上一轮执行结果未知') !== -1){
     return { kind: 'outcome_unknown', badge: tr('⏸️ 上轮中断待恢复', '⏸️ Turn interrupted'), explain: tr('上一轮尚未产生外部改动即中断，可一键恢复并切换可用通道继续。', 'Previous turn stopped early; click below to resume on a healthy channel.') };
   }
   if (/\b401\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
@@ -14038,9 +14047,17 @@ function wireBridge(){
         if (p.messageId) message.id = p.messageId;
         if (p.kind) message.kind = p.kind;
         if (p.routeFallback && !message.routeFallback) message.routeFallback = p.routeFallback;
+        if (p.completionStatus && !message.completionStatus) message.completionStatus = p.completionStatus;
+        if (p.accountHomeId && !message.accountHomeId) message.accountHomeId = p.accountHomeId;
+        if (p.accountHomeLabel && !message.accountHomeLabel) message.accountHomeLabel = p.accountHomeLabel;
+        if (p.meta && !message.meta) message.meta = p.meta;
         bot.messages.push(message);
-      } else if (p.routeFallback && !persisted.routeFallback){
-        persisted.routeFallback = p.routeFallback;
+      } else {
+        if (p.routeFallback && !persisted.routeFallback) persisted.routeFallback = p.routeFallback;
+        if (p.completionStatus && !persisted.completionStatus) persisted.completionStatus = p.completionStatus;
+        if (p.accountHomeId && !persisted.accountHomeId) persisted.accountHomeId = p.accountHomeId;
+        if (p.accountHomeLabel && !persisted.accountHomeLabel) persisted.accountHomeLabel = p.accountHomeLabel;
+        if (p.meta && !persisted.meta) persisted.meta = p.meta;
       }
       if (!isEmptyResponse) pruneResolvedBotErrors(bot);
       save();

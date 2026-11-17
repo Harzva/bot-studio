@@ -835,6 +835,14 @@
       var ver=String(wb?.version||'').trim().replace(/^v/i,'');
       return [cat,ver?('v'+ver):''].filter(Boolean).join(' · ')||'Workbench';
     }
+    function formatWorkbenchSummary(wb){
+      var raw=String(wb?.summary||'').trim();
+      var cat=String(wb?.category||'').trim();
+      if(cat&&raw.startsWith('['+cat+']')){
+        raw=raw.slice(cat.length+2).trimStart();
+      }
+      return raw;
+    }
     function appendInstalledWorkbenchCards(container){
       dshInstalledWorkbenches.forEach(function(wb){
         if(!wb)return;
@@ -848,8 +856,9 @@
         tag.className='bot-workbench-dsh-ui-badge';
         cardHead.append(tag);
         card.append(cardHead);
-        if(wb.summary){
-          var desc=element('p',String(wb.summary));
+        var cleanSummary=formatWorkbenchSummary(wb);
+        if(cleanSummary){
+          var desc=element('p',cleanSummary);
           desc.className='cfg-note bot-workbench-dsh-card-summary';
           card.append(desc);
         }
@@ -1070,6 +1079,7 @@
               dshStageDialog.close();
               sendPromptToCurrentChat('请基于工作台「'+(panel.title||panel.id)+'」继续处理'+(summaryParts.length?'（参数：'+summaryParts.join('，')+'）':'')+'：');
             });
+            sendToChatBtn.classList.add('primary');
             actWrap.append(sendToChatBtn);
             pCard.append(actWrap);
             grid.append(pCard);
@@ -1089,8 +1099,9 @@
           var wBadge=element('span',formatWorkbenchTag(item));wBadge.className='bot-workbench-dsh-ui-badge';
           wHead.append(wBadge);
           wCard.append(wHead);
-          if(item.summary){
-            var wSummary=element('p',String(item.summary));wSummary.className='cfg-note';
+          var wCleanSummary=formatWorkbenchSummary(item);
+          if(wCleanSummary){
+            var wSummary=element('p',wCleanSummary);wSummary.className='cfg-note';
             wCard.append(wSummary);
           }
           var noteLbl=element('label');noteLbl.className='ob-dsh-stage__field';
@@ -1105,6 +1116,7 @@
             dshStageDialog.close();
             sendPromptToCurrentChat('请结合工作台「'+wbTitle+'」帮我协同处理'+(goal?'：'+goal:'接下来的任务：'));
           });
+          wChatBtn.classList.add('primary');
           wActs.append(wChatBtn);
           var rawUrl=String(item.sourceUrl||'').trim();
           if(/^https:\/\//i.test(rawUrl)){
@@ -1134,6 +1146,7 @@
             dshStageDialog.close();
             sendPromptToCurrentChat('【工作台结构化任务】\n- 目标：'+g+'\n- 期望交付格式：'+fmtSel.value);
           });
+          dispatchStageBtn.classList.add('primary');
           quickFormCard.append(goalLbl,fmtLbl,dispatchStageBtn);
           grid.append(quickFormCard);
         }

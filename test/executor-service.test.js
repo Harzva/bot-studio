@@ -396,3 +396,80 @@ test('未显式携带原因的拒绝码按对照表给出人话，错误码保�
     return true;
   });
 });
+
+test('reconcileVerifiedNotSent unlocks only verified pre-write zero-call unknown state and rejects unverified fixtures', async () => {
+  const validDispatch = {
+    schema: 1,
+    attemptId: 'dispatch_run1:1',
+    state: 'not-sent',
+    boundary: 'before-business-write',
+    evidenceRef: 'fixture:pre-write',
+    notSentEvidence: { trusted: true, boundary: 'before-business-write' },
+    modelCalls: 0,
+    toolCalls: 0,
+    pluginCalls: 0
+  };
+
+  // Positive case: verified pre-write unknown unlocks cleanly
+  {
+    const x = fixture();
+    x.mutate(state => {
+      state.bots[0].executorState = { status: 'unknown', runId: 'run_ok_0', dispatch: structuredClone(validDispatch) };
+    });
+    const ok = await x.service.reconcileVerifiedNotSent('a');
+    assert.equal(ok, true);
+    assert.equal(x.bot('a').executorState.status, 'idle');
+    assert.equal(x.service.binding('a').revision, 1);
+    assert.equal(x.service.binding('a').generation, 1);
+    assert.match(x.bot('a').executorState.resolution.note, /未发送证据/);
+    assert.doesNotMatch(x.bot('a').executorState.resolution.note, /工作区无变更/);
+  }
+
+  // Un-recovered 'running' refuses until recover() converts it to 'unknown'
+  {
+    const x = fixture();
+    x.mutate(state => {
+      state.bots[0].executorState = { status: 'running', runId: 'run_crashed', dispatch: structuredClone(validDispatch) };
+    });
+    assert.equal(await x.service.reconcileVerifiedNotSent('a'), false);
+    assert.equal(x.bot('a').executorState.status, 'running');
+    await x.service.recover();
+    assert.equal(x.bot('a').executorState.status, 'unknown');
+    assert.equal(await x.service.reconcileVerifiedNotSent('a'), true);
+    assert.equal(x.bot('a').executorState.status, 'idle');
+  }
+
+  // Negative cases: every invalid / missing / non-zero condition stays locked 'unknown'
+  const negatives = [
+    { label: 'empty dispatch', dispatch: {} },
+    { label: 'missing counts', dispatch: { state: 'not-sent', boundary: 'before-business-write', notSentEvidence: { trusted: true } } },
+    { label: 'missing notSentEvidence', dispatch: { state: 'not-sent', boundary: 'before-business-write', modelCalls: 0, toolCalls: 0, pluginCalls: 0 } },
+    { label: 'invalidated evidence', dispatch: { ...validDispatch, notSentInvalidated: true } },
+    { label: 'wrong state', dispatch: { ...validDispatch, state: 'unknown' } },
+    { label: 'wrong boundary', dispatch: { ...validDispatch, boundary: 'model-request' } },
+    { label: 'non-zero modelCalls', dispatch: { ...validDispatch, modelCalls: 1 } },
+    { label: 'non-zero toolCalls', dispatch: { ...validDispatch, toolCalls: 1 } },
+    { label: 'non-zero pluginCalls', dispatch: { ...validDispatch, pluginCalls: 1 } }
+  ];
+  for (const item of negatives) {
+    const x = fixture();
+    x.mutate(state => {
+      state.bots[0].executorState = { status: 'unknown', runId: 'run_neg', dispatch: item.dispatch };
+    });
+    const ok = await x.service.reconcileVerifiedNotSent('a');
+    assert.equal(ok, false, item.label + ' must stay locked');
+    assert.equal(x.bot('a').executorState.status, 'unknown', item.label + ' status remains unknown');
+    assert.equal(x.service.binding('a').revision, 0, item.label + ' revision unchanged');
+  }
+
+  // Busy bot stays locked
+  {
+    const x = fixture();
+    x.mutate(state => {
+      state.bots[0].executorState = { status: 'unknown', runId: 'run_busy', dispatch: structuredClone(validDispatch) };
+    });
+    x.busy(true);
+    assert.equal(await x.service.reconcileVerifiedNotSent('a'), false);
+    assert.equal(x.bot('a').executorState.status, 'unknown');
+  }
+});

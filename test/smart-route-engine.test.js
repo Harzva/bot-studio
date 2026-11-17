@@ -11,6 +11,10 @@ const {
   isDualAuto,
   diagnoseRouteError,
   discoverSmartApiRoutes,
+  classifyTurnCapabilityNeed,
+  evaluateChatFailoverDecision,
+  buildRouteFallbackReceipt,
+  runSmartRouteFailoverLoop,
   pickHealthyCodexHomes,
   buildRouteSuggestions,
   buildRoleCloneDraft,
@@ -183,7 +187,9 @@ test('BotCreationService keeps DSH default and supports Dual-Auto creation + hos
     schema: 1,
     harnessMode: 'auto',
     modelMode: 'auto',
-    fallbackEnabled: true
+    fallbackEnabled: true,
+    allowAccountFallback: true,
+    allowedProviderIds: []
   });
 
   // Verify stale renderer snapshots cannot clobber host-owned routingPolicy
@@ -195,4 +201,101 @@ test('BotCreationService keeps DSH default and supports Dual-Auto creation + hos
   const afterSaveBot = preserved.bots.find(b => b.id === bot.id);
   assert.equal(afterSaveBot.routingPolicy.harnessMode, 'auto');
   assert.equal(afterSaveBot.routingPolicy.modelMode, 'auto');
+});
+
+test('normalizeRoutingPolicy scopes allowAccountFallback and allowedProviderIds cleanly', () => {
+  const fixed = normalizeRoutingPolicy({ harnessMode: 'fixed', modelMode: 'fixed' });
+  assert.equal(fixed.allowAccountFallback, false);
+  assert.deepEqual(fixed.allowedProviderIds, []);
+
+  const auto = normalizeRoutingPolicy({ harnessMode: 'auto', allowedProviderIds: [' deepseek ', '', 'deepseek', 'qwen'] });
+  assert.equal(auto.allowAccountFallback, true);
+  assert.deepEqual(auto.allowedProviderIds, ['deepseek', 'qwen']);
+
+  const explicitFixedWithFallback = normalizeRoutingPolicy({ harnessMode: 'fixed', allowAccountFallback: true });
+  assert.equal(explicitFixedWithFallback.allowAccountFallback, true);
+
+  const profiles = {
+    deepseek: { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-1', model: 'deepseek-flash' },
+    qwen: { id: 'qwen', name: 'Qwen', baseUrl: 'https://coding.dashscope.aliyuncs.com/v1', apiKey: 'sk-2', model: 'qwen3.7-plus' }
+  };
+  const mockConfig = {
+    view: () => ({ profiles: Object.values(profiles) }),
+    effective: id => (id && profiles[id]) ? profiles[id] : profiles.deepseek
+  };
+  const filtered = discoverSmartApiRoutes({
+    bot: { id: 'b_wl', routingPolicy: { harnessMode: 'auto', modelMode: 'auto', allowedProviderIds: ['qwen'] } },
+    config: mockConfig
+  });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].providerId, 'qwen');
+});
+
+test('classifyTurnCapabilityNeed and evaluateChatFailoverDecision gate execution capability and pre-effect failover', () => {
+  const codexBot = { id: 'b_codex', agent: { id: 'codex', transport: 'appserver' }, routingPolicy: { harnessMode: 'fixed', fallbackEnabled: true } };
+  const chatBot = { id: 'b_chat', harness: 'dsh', toolsEnabled: false };
+
+  assert.equal(classifyTurnCapabilityNeed({ bot: codexBot, taskText: '修改 main.js 并运行测试' }), 'tool-execution');
+  assert.equal(classifyTurnCapabilityNeed({ bot: codexBot, taskText: '请总结一下这段文案的亮点' }), 'chat-only');
+  assert.equal(classifyTurnCapabilityNeed({ bot: chatBot, taskText: '修改文件', computerUse: false }), 'chat-only');
+  assert.equal(classifyTurnCapabilityNeed({ bot: chatBot, taskText: '看一下页面', computerUse: true }), 'tool-execution');
+
+  const err401 = new Error('HTTP 401 Unauthorized');
+  const okDecision = evaluateChatFailoverDecision({ bot: codexBot, error: err401, taskText: '修改代码并测试', executorStatus: 'idle' });
+  assert.equal(okDecision.eligible, true);
+  assert.equal(okDecision.reason, 'eligible');
+  assert.equal(okDecision.capabilityNeed, 'tool-execution');
+
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: err401, aborted: true }).reason, 'aborted');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: err401, steering: true }).reason, 'steering');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: err401, computerUse: true }).reason, 'computer-use');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: err401, streamedText: 'partial' }).reason, 'already-streamed');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: Object.assign(new Error('cleanup'), { code: 'AGENT_CLEANUP_FAILED' }) }).reason, 'cleanup-failed');
+  assert.equal(evaluateChatFailoverDecision({ bot: { ...codexBot, routingPolicy: { fallbackEnabled: false } }, error: err401 }).reason, 'fallback-disabled');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: err401, executorStatus: 'unknown' }).reason, 'executor-not-idle');
+  assert.equal(evaluateChatFailoverDecision({ bot: codexBot, error: new Error('random uncategorized failure') }).reason, 'not-recoverable-pre-effect');
+});
+
+test('buildRouteFallbackReceipt and runSmartRouteFailoverLoop preserve provider attribution and abort/settings guards', async () => {
+  const diag = diagnoseRouteError(new Error('HTTP 429 Too Many Requests'));
+  const r1 = { providerId: 'magpie', providerLabel: 'Omini', baseUrl: 'http://127.0.0.1:1/v1', model: 'group/omini-auto', tier: 'omini' };
+  const r2 = { providerId: 'deepseek', providerLabel: 'DSH · DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash', tier: 'dsh-core' };
+
+  const receipt = buildRouteFallbackReceipt({ fromExecutor: 'Codex (appserver)', diag, route: r2, degradedTextOnly: true, at: 12345 });
+  assert.equal(receipt.toProviderId, 'deepseek');
+  assert.equal(receipt.degradedTextOnly, true);
+  assert.equal(receipt.capabilityStatus, 'advisory-unexecuted');
+  assert.equal(receipt.completionStatus, 'unexecuted');
+
+  const seen = [];
+  const res = await runSmartRouteFailoverLoop({
+    candidates: [r1, r2],
+    skipEndpoint: { baseUrl: r1.baseUrl, model: r1.model },
+    primaryError: new Error('primary'),
+    attemptRoute: async (route) => {
+      seen.push(route.providerId);
+      return { text: 'ok' };
+    }
+  });
+  assert.deepEqual(seen, ['deepseek']);
+  assert.equal(res.route.providerId, 'deepseek');
+
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(
+    runSmartRouteFailoverLoop({ candidates: [r2], signal: ac.signal, primaryError: new Error('primary'), throwOnAbort: true, attemptRoute: async () => ({ text: 'ok' }) }),
+    { code: 'ABORTED' }
+  );
+  await assert.rejects(
+    runSmartRouteFailoverLoop({ candidates: [r2], signal: ac.signal, primaryError: new Error('primary-kept'), throwOnAbort: false, attemptRoute: async () => ({ text: 'ok' }) }),
+    { message: 'primary-kept' }
+  );
+  await assert.rejects(
+    runSmartRouteFailoverLoop({
+      candidates: [r1, r2],
+      primaryError: new Error('primary'),
+      attemptRoute: async () => { throw Object.assign(new Error('changed'), { code: 'SETTINGS_CHANGED' }); }
+    }),
+    { code: 'SETTINGS_CHANGED' }
+  );
 });
