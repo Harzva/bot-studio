@@ -27,6 +27,8 @@
     play: '<path d="m8 4 12 8-12 8V4Z"/>',
     external: '<path d="M13 4h7v7m0-7L10 14M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     minimize: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 16h8"/>',
+    expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-6.5 6.5M3 21l6.5-6.5"/>',
+    focus: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
     refresh: '<path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="m3 3 18 18M10 5.2a11.6 11.6 0 0 1 2-.2c6.5 0 10 7 10 7a18 18 0 0 1-3.2 4.1M6.2 6.2A18.7 18.7 0 0 0 2 12s3.5 7 10 7a11.7 11.7 0 0 0 5.1-1.2M10 10a2.8 2.8 0 0 0 4 4"/>',
@@ -119,6 +121,10 @@
         decorateButton(toggle, controlState(toggle,'running',['关闭','关闭屏幕','Close','Close screen']) ? 'eyeOff' : 'eye');
         var send = doc.getElementById('btn-send');
         decorateButton(send, send && send.classList.contains('stop') ? 'stop' : 'arrowUp');
+        var compExpand = doc.getElementById('composer-expand');
+        decorateButton(compExpand, compExpand && compExpand.getAttribute('aria-expanded') === 'true' ? 'minimize' : 'expand');
+        var compFocus = doc.getElementById('composer-focus');
+        decorateButton(compFocus, 'focus');
         doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'board' ? 'board' : b.dataset.view === 'space' ? 'folder' : 'chat'); });
         doc.querySelectorAll('.hint-action').forEach(function(b){ decorateButton(b, b.dataset.action === 'agent' ? 'terminal' : 'settings'); });
         doc.querySelectorAll('[data-approval-allow]').forEach(function(b){ decorateButton(b, 'check'); });
@@ -132,7 +138,7 @@
           el.insertAdjacentHTML('afterbegin', svg('monitor')); el.appendChild(copy);
         });
       } finally {
-        observer.observe(doc.body, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','title'] });
+        observer.observe(doc.body, { subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:['class','title','aria-expanded'] });
       }
     }
     function schedule() { if (!queued) { queued = true; rootRequest(render); } }

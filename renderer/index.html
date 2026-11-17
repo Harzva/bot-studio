@@ -300,6 +300,74 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .msg.look{border-color:rgba(91,140,255,.42);background:linear-gradient(180deg,rgba(91,140,255,.07),var(--bg-panel))}
 .msg.look .meta{color:var(--accent)}
 
+.bot-codex-home-tag{
+  position:absolute;
+  left:-4px;
+  bottom:-4px;
+  z-index:2;
+  max-width:50px;
+  padding:1px 4px;
+  border-radius:6px;
+  border:1px solid var(--border);
+  background:var(--bg-panel);
+  color:var(--ink-2);
+  font-size:9px;
+  font-weight:700;
+  line-height:1.15;
+  letter-spacing:-.01em;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  pointer-events:none;
+  box-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+.bot-codex-home-tag[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.45);background:rgba(22,163,74,.14)}
+.bot-codex-home-tag[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.5);background:rgba(217,119,6,.16)}
+.bot-codex-home-tag[data-state="unauthenticated"],
+.bot-codex-home-tag[data-state="expired"]{color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.16)}
+.bot-codex-home-tag[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.45);background:rgba(91,140,255,.14)}
+.codex-account-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  margin-left:6px;
+  padding:2px 8px;
+  border-radius:999px;
+  border:1px solid var(--border);
+  background:var(--bg-muted);
+  color:var(--ink-2);
+  font-size:11px;
+  font-weight:600;
+  line-height:1.35;
+  cursor:pointer;
+  transition:border-color .15s ease,background-color .15s ease,color .15s ease;
+}
+.codex-account-pill:hover{border-color:var(--accent);color:var(--ink)}
+.codex-account-pill[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.42);background:rgba(22,163,74,.12)}
+.codex-account-pill[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
+.codex-account-pill[data-state="unauthenticated"],
+.codex-account-pill[data-state="expired"]{color:#ef4444;border-color:rgba(239,68,68,.48);background:rgba(239,68,68,.14)}
+.codex-account-pill[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.42);background:rgba(91,140,255,.12)}
+.cfg-codex-home-box{
+  margin:8px 0 10px;
+  padding:9px 11px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--bg-muted);
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.cfg-codex-home-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600}
+.cfg-codex-home-path{font-size:11px;color:var(--ink-2);word-break:break-all;font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
+.cfg-codex-home-quota{font-size:11.5px;color:var(--ink-2)}
+.cfg-codex-home-quota[data-state="available"]{color:#16a34a}
+.cfg-codex-home-quota[data-state="low"]{color:#d97706}
+.cfg-codex-home-quota[data-state="unauthenticated"],
+.cfg-codex-home-quota[data-state="expired"]{color:#ef4444}
+.msg-codex-home-action-bar{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+.msg-codex-home-switch-btn{font-size:12px;padding:4px 10px}
+
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#2a3038;border-radius:4px}
 ::-webkit-scrollbar-track{background:transparent}
 
@@ -1024,7 +1092,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
+                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><span class="composer-computer-group"><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></span></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
                 <button type="button" id="chat-correct-now" hidden data-i18n-zh="停止并更正" data-i18n-en="Stop and correct">停止并更正</button>
                 <button type="button" id="chat-primary-inbox-recover" hidden></button>
@@ -1091,6 +1159,18 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <div class="executor-empty hidden" id="m-executor-empty" role="status" data-i18n-zh="没有匹配的执行器" data-i18n-en="No matching executors">没有匹配的执行器</div>
       </div>
     </div><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
+    <div class="cfg-row ob-executor-switch-codex-home hidden" id="m-codex-home-row" data-creation-codex-home-row="true" style="padding:0;margin-top:2px">
+      <div class="ob-executor-switch-codex-home-head">
+        <label class="f" for="m-codex-home" style="margin:0" data-i18n-zh="Codex Home 账号与额度" data-i18n-en="Codex Home account &amp; quota">Codex Home 账号与额度</label>
+        <div class="ob-executor-switch-codex-home-btns">
+          <button class="ob-executor-switch-text-button" id="m-codex-home-refresh" type="button" data-i18n-zh="扫描 / 刷新额度" data-i18n-en="Scan / refresh quota">扫描 / 刷新额度</button>
+          <button class="ob-executor-switch-text-button" id="m-codex-home-import" type="button" data-i18n-zh="导入自定义目录…" data-i18n-en="Import custom folder…">导入自定义目录…</button>
+        </div>
+      </div>
+      <select class="t ob-executor-switch-codex-home-select" id="m-codex-home"></select>
+      <div class="ob-executor-switch-codex-home-card hidden" id="m-codex-home-card"></div>
+      <p class="ob-executor-switch-codex-home-msg hidden" id="m-codex-home-msg" role="status" aria-live="polite"></p>
+    </div>
     <div class="cfg-row" id="m-model-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
     <div class="cfg-row"><label class="f" for="m-persona"><span data-i18n-zh="职责与说话方式" data-i18n-en="Role and communication style">职责与说话方式</span> <span class="optional-label" data-i18n-zh="可稍后填写" data-i18n-en="Optional for now">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-zh="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-en="What it does well, how it helps, and its boundaries"></textarea></div>
     <details class="dialog-disclosure" id="m-appearance">
@@ -1378,6 +1458,17 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <span data-i18n-zh="启用 AG-UI 观察接口" data-i18n-en="Enable AG-UI observation">启用 AG-UI 观察接口</span>
             </label>
             <span class="bot-service-field-note" id="bot-service-agui-note" data-i18n-zh="只观察已通过 API / MCP 提交的任务；不接收新任务。" data-i18n-en="Observes tasks already submitted through API / MCP; does not accept new tasks.">只观察已通过 API / MCP 提交的任务；不接收新任务。</span>
+          </div>
+          <div class="bot-service-agui-row">
+            <label class="bot-service-readonly" for="bot-service-openai-enabled">
+              <input type="checkbox" id="bot-service-openai-enabled" data-bot-service-action data-action="configure-openai" data-disabled-state="true" aria-describedby="bot-service-openai-note" disabled>
+              <span data-i18n-zh="启用 OpenAI Chat 兼容接口 (/v1/chat/completions)" data-i18n-en="Enable OpenAI Chat compatibility (/v1/chat/completions)">启用 OpenAI Chat 兼容接口 (/v1/chat/completions)</span>
+            </label>
+            <span class="bot-service-field-note" id="bot-service-openai-note" data-i18n-zh="通过 model=&lt;发布ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端及飞书网关。" data-i18n-en="Supports standard OpenAI clients and Feishu gateways with model=&lt;publicationId&gt; and Bearer token.">通过 model=&lt;发布ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端及飞书网关。</span>
+          </div>
+          <div class="bot-service-agui-row" id="bot-service-autostart-row">
+            <span class="bot-service-field-note" id="bot-service-autostart-status" data-i18n-zh="自动启动：未设置" data-i18n-en="Auto-start: Not set">自动启动：未设置</span>
+            <button type="button" class="btn" id="bot-service-autostart-clear" data-bot-service-action data-action="clear-autostart" hidden data-i18n-zh="清除自动启动偏好" data-i18n-en="Clear auto-start preference">清除自动启动偏好</button>
           </div>
           <div class="bot-service-base-row">
             <span data-i18n-zh="服务地址" data-i18n-en="Service address">服务地址</span>
@@ -2745,6 +2836,170 @@ function fixedExecutorTransportLabel(transport){
   if (transport === 'cli') return 'CLI';
   return transport || '';
 }
+var codexBotHomesCache = {
+  loaded: false,
+  homes: [],
+  byId: {},
+  defaultHome: null,
+  lastUpdatedAt: 0
+};
+var codexBotHomesInFlight = null;
+
+function refreshCodexBotHomesUi(){
+  try { renderSidebar(); } catch(_){}
+  try { renderHeader(); } catch(_){}
+  try {
+    if (window.OpenBotExecutorSwitch && typeof window.OpenBotExecutorSwitch.refresh === 'function'){
+      window.OpenBotExecutorSwitch.refresh();
+    }
+  } catch(_){}
+  try {
+    var modalMask = $('#modal-mask');
+    if (modalMask && !modalMask.classList.contains('hidden') && typeof updateCreationExecutorForm === 'function'){
+      updateCreationExecutorForm();
+    }
+  } catch(_){}
+  try {
+    if (document.querySelector('#cfg-switch-codex-home') && typeof renderConfig === 'function'){
+      renderConfig();
+    }
+  } catch(_){}
+}
+
+function refreshCodexBotHomes(opts){
+  opts = opts || {};
+  if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return Promise.resolve(null);
+  if (codexBotHomesInFlight && !opts.forceProbe) return codexBotHomesInFlight;
+  var action = opts.forceProbe ? 'probe' : 'list';
+  var req = {
+    action: action,
+    refresh: opts.noRefresh ? false : true,
+    probe: opts.probe !== false,
+    forceProbe: Boolean(opts.forceProbe)
+  };
+  var pending = Promise.resolve(bridge.codexBotHomeAction(req)).then(function(res){
+    if (codexBotHomesInFlight === pending) codexBotHomesInFlight = null;
+    if (res && res.ok && Array.isArray(res.homes)){
+      var byId = {};
+      var def = null;
+      for (var i = 0; i < res.homes.length; i++){
+        var h = res.homes[i];
+        if (!h) continue;
+        if (h.mode === 'default' || h.key === 'default') def = h;
+        if (h.homeId) byId[String(h.homeId)] = h;
+      }
+      codexBotHomesCache.loaded = true;
+      codexBotHomesCache.homes = res.homes;
+      codexBotHomesCache.byId = byId;
+      codexBotHomesCache.defaultHome = def;
+      codexBotHomesCache.lastUpdatedAt = Date.now();
+      refreshCodexBotHomesUi();
+    }
+    return res;
+  }).catch(function(){
+    if (codexBotHomesInFlight === pending) codexBotHomesInFlight = null;
+    return null;
+  });
+  codexBotHomesInFlight = pending;
+  return pending;
+}
+
+function isCodexAppServerBot(bot){
+  if (!bot || !botHasAgent(bot)) return false;
+  if (String(bot.agent.id || '').trim() !== 'codex') return false;
+  var transport = String((bot.executorBinding && bot.executorBinding.transport) || bot.agent.transport || 'appserver').trim().toLowerCase();
+  return transport === 'appserver';
+}
+
+function describeBotCodexHome(bot){
+  if (!isCodexAppServerBot(bot)) return null;
+  var homeId = String((bot.executorBinding && bot.executorBinding.codexHomeId) || (bot.agent && bot.agent.codexHomeId) || '').trim();
+  var home = homeId ? (codexBotHomesCache.byId[homeId] || null) : codexBotHomesCache.defaultHome;
+  var shortTag = (home && (home.shortTag || home.alias)) || (homeId ? ('#' + homeId.slice(0, 6)) : '.codex');
+  var avatarTag = shortTag.length <= 6 ? shortTag : shortTag.slice(0, 5);
+  var planLabel = (home && home.planLabel) ? String(home.planLabel) : '';
+  var authState = (home && home.authState) ? String(home.authState) : (home ? (home.hasAuth ? 'unknown' : 'unauthenticated') : (codexBotHomesCache.loaded && homeId ? 'missing' : 'unknown'));
+  var quota = (home && home.quota) || {};
+  var remainingPercent = (typeof quota.primaryRemainingPercent === 'number' && isFinite(quota.primaryRemainingPercent))
+    ? Math.max(0, Math.min(100, Math.round(quota.primaryRemainingPercent)))
+    : null;
+  var creditsText = quota.creditsUnlimited
+    ? '∞'
+    : ((typeof quota.creditsBalance === 'number' && isFinite(quota.creditsBalance) && quota.creditsBalance > 0)
+      ? ('$' + (quota.creditsBalance >= 100 ? Math.round(quota.creditsBalance) : quota.creditsBalance.toFixed(2)))
+      : '');
+  var pillState = 'pending';
+  if (authState === 'expired' || authState === 'missing') pillState = 'expired';
+  else if (authState === 'unauthenticated' || (home && !home.hasAuth)) pillState = 'unauthenticated';
+  else if (remainingPercent !== null && remainingPercent <= 20) pillState = 'low';
+  else if (authState === 'authenticated' || quota.state === 'available') pillState = 'available';
+
+  var homeDisplay = homeId ? shortTag : tr("默认 .codex", "Default .codex");
+  var compactQuota = [planLabel, remainingPercent !== null ? (remainingPercent + '%') : ''].filter(Boolean).join(' ');
+  var detailQuota = [
+    planLabel,
+    remainingPercent !== null ? (tr("剩余 ", "Left ") + remainingPercent + '%') : (home && home.shortQuotaText ? home.shortQuotaText : ''),
+    creditsText
+  ].filter(Boolean).join(' · ');
+
+  var sidebarSuffix = '';
+  var headerSuffix = '';
+  var pillText = '';
+  var triggerLabel = '';
+  var fullLabel = '';
+  if (pillState === 'unauthenticated'){
+    var unauthTxt = tr("未登录", "Not signed in");
+    sidebarSuffix = shortTag + ' · ' + unauthTxt;
+    headerSuffix = ' · ' + shortTag + ' · ' + unauthTxt;
+    pillText = homeDisplay + ' · ' + unauthTxt + ' · ' + tr("切换账号", "Switch");
+    triggerLabel = 'Codex · ' + shortTag + ' (' + unauthTxt + ')';
+    fullLabel = 'Codex App Server · ' + shortTag + ' (' + unauthTxt + ')';
+  } else if (pillState === 'expired'){
+    var expTxt = authState === 'missing' ? tr("Home 缺失", "Home missing") : tr("登录已失效", "Auth expired");
+    sidebarSuffix = shortTag + ' · ' + expTxt;
+    headerSuffix = ' · ' + shortTag + ' · ' + expTxt;
+    pillText = homeDisplay + ' · ' + expTxt + ' · ' + tr("切换账号", "Switch");
+    triggerLabel = 'Codex · ' + shortTag + ' (' + expTxt + ')';
+    fullLabel = 'Codex App Server · ' + shortTag + ' (' + expTxt + ')';
+  } else {
+    sidebarSuffix = shortTag + (compactQuota ? (' · ' + compactQuota) : '');
+    headerSuffix = ' · ' + shortTag + (compactQuota ? (' · ' + compactQuota) : '');
+    pillText = homeDisplay + (detailQuota ? (' · ' + detailQuota) : (home && home.probeStatus === 'pending' ? (' · ' + tr("检测额度中…", "Checking quota…")) : ''));
+    triggerLabel = 'Codex · ' + shortTag + (compactQuota ? (' · ' + compactQuota) : '');
+    fullLabel = 'Codex App Server · ' + shortTag + (detailQuota ? (' (' + detailQuota + ')') : '');
+  }
+
+  var tipLines = [];
+  tipLines.push('Codex Home: ' + ((home && (home.label || home.alias)) || homeDisplay));
+  if (home && (home.path || home.rawPath)) tipLines.push(tr("路径: ", "Path: ") + (home.path || home.rawPath));
+  if (home && home.summaryText) tipLines.push(tr("账号与额度: ", "Account & quota: ") + home.summaryText);
+  if (home && home.resetText) tipLines.push(home.resetText);
+  if (!home && !codexBotHomesCache.loaded) tipLines.push(tr("正在读取 Codex Home 与额度信息…", "Loading Codex Home and quota info…"));
+
+  return {
+    isCodexAppServer: true,
+    home: home,
+    homeId: homeId,
+    configuredModel: home && home.configuredModel ? String(home.configuredModel) : '',
+    shortTag: shortTag,
+    planLabel: planLabel,
+    authState: authState,
+    remainingPercent: remainingPercent,
+    avatarTag: avatarTag,
+    sidebarSuffix: sidebarSuffix,
+    headerSuffix: headerSuffix,
+    pillText: pillText,
+    pillState: pillState,
+    triggerLabel: triggerLabel,
+    fullLabel: fullLabel,
+    tooltip: tipLines.join('\n')
+  };
+}
+
+window.__openbotCodexBotHomeBadge = describeBotCodexHome;
+window.__openbotRefreshCodexBotHomes = refreshCodexBotHomes;
+window.__openbotRefreshCodexBotHomesUi = refreshCodexBotHomesUi;
+
 function openExecutorPickerForBot(b, expectedOwner){
   var current = activeBot();
   if (!b || (current && current.id !== b.id) || !window.OpenBotExecutorSwitch || typeof window.OpenBotExecutorSwitch.open !== 'function'){
@@ -3517,7 +3772,8 @@ function remoteSignalMarkup(bot){
 }
 
 function botAvatarStack(bot, avatar, showPeerFlow){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-drag-handle="chat" data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(showPeerFlow?remoteSignalMarkup(bot):'')+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
+  var codexHomeBadge = bot ? describeBotCodexHome(bot) : null;
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'"'+(showPeerFlow?' data-drag-handle="chat" data-bot-drag-id="'+esc(bot.id)+'"':'')+'>'+avatar+(showPeerFlow?remoteSignalMarkup(bot):'')+(codexHomeBadge?'<span class="bot-codex-home-tag" data-state="'+esc(codexHomeBadge.pillState)+'" title="'+esc(codexHomeBadge.tooltip)+'">'+esc(codexHomeBadge.avatarTag)+'</span>':'')+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
       +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
@@ -4152,7 +4408,8 @@ function renderSidebar(){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     if(pinned) cls+=' sidebar-pinned-bot';
     var n = chCount(b);
-    var sub = (isAguiBot(b) ? tr("AG-UI · 已绑定", "AG-UI · bound") : botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) : modelLabel(providerModelForBot(b)))
+    var codexInfo = describeBotCodexHome(b);
+    var sub = (isAguiBot(b) ? tr("AG-UI · 已绑定", "AG-UI · bound") : botHasAgent(b) ? b.agent.name + ' \u00b7 ' + agentTransportLabel(b) + (codexInfo && codexInfo.sidebarSuffix ? (' \u00b7 ' + codexInfo.sidebarSuffix) : '') : modelLabel(providerModelForBot(b)))
       + (n ? ' \u00b7 ' + n + tr(" 个渠道", " channels") : '');
     var sameNamed=sameNameBots[String(b.name||'').trim()]||[],disambiguator='';
     if(sameNamed.length>1){
@@ -4584,12 +4841,13 @@ function renderHeader(){
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var remoteStatus = remoteBotStatusFor(b);
   var live = remoteStatus ? remoteStatus.available : botLive(b);
+  var codexInfo = !remoteStatus && !isAguiBot(b) ? describeBotCodexHome(b) : null;
   var badgeTxt = remoteStatus ? remoteStatus.summary : isAguiBot(b)
     ? tr("外部 Agent · 已绑定", "External Agent · bound")
     : botHasAgent(b)
-    ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b))
+    ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b) + (codexInfo && codexInfo.headerSuffix ? codexInfo.headerSuffix : ''))
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
-  var badgeTitle = remoteStatus ? remoteStatus.title : live ? tr("真实模型调用已就绪", "Model connection ready") : tr("点「设置」填入 API Key", "Enter an API key in Settings");
+  var badgeTitle = remoteStatus ? remoteStatus.title : codexInfo && codexInfo.tooltip ? codexInfo.tooltip : live ? tr("真实模型调用已就绪", "Model connection ready") : tr("点「设置」填入 API Key", "Enter an API key in Settings");
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true, identity:sidebarIdentityById.get(b.id) })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
@@ -4616,7 +4874,7 @@ function renderHeader(){
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
-    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+esc(badgeTitle)+'">'+esc(badgeTxt)+'</span></div></div>'
+    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+esc(badgeTitle)+'">'+esc(badgeTxt)+'</span>'+(codexInfo?'<button type="button" class="codex-account-pill" id="bot-codex-account-pill" data-state="'+esc(codexInfo.pillState)+'" title="'+esc(codexInfo.tooltip)+'">'+esc(codexInfo.pillText)+'</button>':'')+'</div></div>'
     + ("<div class=\"view-switch\" role=\"group\" aria-label=\"" + tr("视图", "View") + "\"><button class=\"view-tab")+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+("\">" + tr("聊天", "Chat") + "</button><button class=\"view-tab")+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'"'+(state.botMode==='space'?' hidden disabled aria-hidden="true"':'')+(">" + tr("空间", "Space") + "</button><button class=\"view-tab")+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+("\">" + tr("矩阵", "Board") + "</button></div>")
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
@@ -4647,6 +4905,8 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
+  var codexAccountPill = $('#bot-codex-account-pill');
+  if (codexAccountPill) codexAccountPill.addEventListener('click', function(){ openExecutorPickerForBot(b); });
   ['sessions','files','projects'].forEach(function(mode){
     var opener=$('#btn-bot-'+mode),overflow=$('#menu-bot-'+mode);
     if(opener)opener.addEventListener('click',function(){openBotRightPane(mode,this.id);});
@@ -5171,7 +5431,11 @@ function renderChat(){
         esc(tr('已收到 · 执行待核查','Received · execution needs review'))+'</span>' : '';
       return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.text)+'</div>'+review+messageActions+'</div>';
     }
-    if (m.role === 'error' || m.error === true) return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+messageActions+'</div>';
+    if (m.role === 'error' || m.error === true){
+      var errTxt = String(m.text || '');
+      var showCodexHomeAction = isCodexAppServerBot(b) && (errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
+      return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+(showCodexHomeAction ? '<div class="msg-codex-home-action-bar"><button type="button" class="btn msg-codex-home-switch-btn" data-action="switch-codex-home">'+esc(tr("切换 / 导入 Codex Home 账号…", "Switch / import Codex Home…"))+'</button></div>' : '')+messageActions+'</div>';
+    }
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
@@ -5181,6 +5445,8 @@ function renderChat(){
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
     var index = Number(node.dataset.chatIndex);
     var message = b.messages[index];
+    var switchCodexHomeBtn = node.querySelector('[data-action="switch-codex-home"]');
+    if (switchCodexHomeBtn) switchCodexHomeBtn.addEventListener('click', function(){ openExecutorPickerForBot(b); });
     if (message?.kind==='primary-inbox-user' && (b.primaryInbox?.[message.id] || message.inboxTaskId))
       node.querySelector('[data-chat-action="retry"]')?.remove();
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
@@ -5990,7 +6256,12 @@ function syncNativeBrowserChoice(){
       tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
   if(mode){var selectedOption=mode.querySelector('[value="'+nativeComputerMode+'"]');if(selectedOption&&selectedOption.title)hint+=' '+selectedOption.title;}
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
-  if(mode) mode.value=nativeComputerMode;
+  if(mode){
+    mode.value=nativeComputerMode;
+    var selOpt=mode.options&&mode.options[mode.selectedIndex];
+    var optText=selOpt?String(selOpt.textContent||''):'';
+    mode.style.width=optText==='Mac'?'56px':((optText==='浏览器'||optText==='Browser')?'70px':(optText.length<=8?'92px':'136px'));
+  }
 }
 function updateActiveBusy(){ setBusy(activePending()); syncComposerTaskTargets(); syncNativeBrowserChoice(); syncAppObservationUi(); }
 
@@ -7318,8 +7589,28 @@ function renderConfig(){
           + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
               ? (b.executorBinding && b.executorBinding.codexHomeId
                   ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")
-                  : tr("Codex App Server 默认使用本机 `~/.codex` 目录并保持持续会话；也可在 Multi-Codex Home 中绑定独立账号目录。模型可在执行器设置中调整。", "Codex App Server defaults to your local `~/.codex` Home with persistent sessions, or you can bind a dedicated Multi-Codex Home. Adjust its model in Executor settings."))
+                  : tr("Codex App Server 默认使用本机 `~/.codex` 目录并保持持续会话；当默认账号未登录、失效或额度不足时，可切换为扫描到的本机 Home 或导入自定义目录。", "Codex App Server defaults to your local `~/.codex` Home with persistent sessions; when default auth fails or runs out of quota, switch to a scanned local Home or import a custom directory."))
               : tr("这一轮使用本机智能体自己的模型与账号配置；工作目录是它自己的空间（spaces/", "This run uses the local agent’s model and account configuration. It works in its own directory (spaces/")+esc(b.id)+tr("/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。", "/files). CLI exits after each call; ACP reuses or recovers sessions only when supported.")) + "</div>")
+          + (b.agent.transport==='appserver' ? (function(){
+              var ch = describeBotCodexHome(b);
+              var chPath = (ch && ch.home && (ch.home.path || ch.home.rawPath)) || '~/.codex';
+              var chHead = ch ? ch.shortTag : ((b.executorBinding && b.executorBinding.codexHomeId) ? ('#' + String(b.executorBinding.codexHomeId).slice(0, 6)) : tr("默认 .codex", "Default .codex"));
+              var chQuota = ch && ch.home && ch.home.summaryText ? ch.home.summaryText : (ch ? ch.pillText : tr("等待读取账号与额度…", "Loading account & quota…"));
+              var chModel = String((b.agent && b.agent.model) || '').trim();
+              var chModelLabel = chModel || (ch && ch.configuredModel ? tr("默认 ({model})", "Default ({model})").replace("{model}", ch.configuredModel) : tr("默认模型", "Default model"));
+              var chEffortRaw = String((b.agent && b.agent.reasoningEffort) || '').trim().toLowerCase();
+              var chEffortMap = { '': tr('默认', 'Default'), low: tr('低 (Low)', 'Low'), medium: tr('中 (Medium)', 'Medium'), high: tr('高 (High)', 'High'), xhigh: tr('超高 (xhigh)', 'Extra High') };
+              var chEffortLabel = chEffortMap[chEffortRaw] || chEffortRaw || tr('默认', 'Default');
+              return '<div class="cfg-codex-home-box">'
+                + '<div class="cfg-codex-home-head"><span>'+esc(tr("Codex Home 账号：", "Codex Home account: ") + chHead)+'</span><button type="button" class="btn" id="cfg-switch-codex-home">'+esc(tr("切换 / 导入 Codex Home 账号…", "Switch / import Codex Home…"))+'</button></div>'
+                + '<div class="cfg-codex-home-path">'+esc(chPath)+'</div>'
+                + '<div class="cfg-codex-home-quota" data-state="'+esc(ch ? ch.pillState : 'pending')+'">'+esc(chQuota)+'</div>'
+                + '<div class="cfg-codex-home-tuning">'
+                + '<span class="cfg-codex-home-tuning-badge">'+esc(tr("模型：", "Model: ") + chModelLabel)+'</span>'
+                + '<span class="cfg-codex-home-tuning-badge">'+esc(tr("推理深度：", "Reasoning: ") + chEffortLabel)+'</span>'
+                + '</div>'
+                + '</div>';
+            })() : '')
           + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='appserver'
               ? (b.executorBinding && b.executorBinding.codexHomeId ? tr("App Server 会话：持续绑定到此 Home", "App Server session: persistent on this Home") : tr("App Server 会话：默认 Codex Home", "App Server session: default Codex Home"))
               : b.agent.transport==='acp' ? tr("ACP 会话状态：等待首次调用", "ACP session: waiting for the first call")
@@ -7463,6 +7754,8 @@ function renderConfig(){
   });
   var unbind = $('#cfg-unbind');
   if (unbind) unbind.addEventListener('click', function(){ openExecutorPickerForBot(b); });
+  var cfgSwitchCodexHome = $('#cfg-switch-codex-home');
+  if (cfgSwitchCodexHome) cfgSwitchCodexHome.addEventListener('click', function(){ openExecutorPickerForBot(b); });
   var resetSession = $('#cfg-reset-session');
   if (resetSession && usesPersistentAgentSession(b)) resetSession.addEventListener('click', function(){ resetAgentSession(b); });
   $('#cfg-persona').addEventListener('input', function(e){
@@ -11014,6 +11307,11 @@ var creationLastPayloadKey = null;
 var creationCatalogReady = false;
 var creationBusy = false;
 var creationError = '';
+var creationCodexHomeSelectionKey = 'default';
+var creationCodexHomeManual = false;
+var creationCodexHomeAutoSwitched = false;
+var creationCodexHomeLoading = false;
+var creationCodexHomeError = '';
 function newCreationRequestId(){
   try { if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID(); }
   catch (e){}
@@ -11027,6 +11325,116 @@ function isCustomCreationExecutor(executor){
   return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
 }
 function isAguiCreationExecutor(executor){ return !!executor && (executor.kind === 'agui' || /^agui:[a-f0-9]{16}$/.test(executor.id)); }
+function codexHomeOptionKeyForCreation(item){
+  if (!item || item.mode === 'default' || item.key === 'default') return 'default';
+  if (item.homeId) return 'id:' + item.homeId;
+  if (item.path) return 'path:' + item.path;
+  return String(item.key || 'default');
+}
+function findCreationCodexHomeByKey(key){
+  var target = String(key || 'default');
+  var homes = Array.isArray(codexBotHomesCache.homes) ? codexBotHomesCache.homes : [];
+  for (var i = 0; i < homes.length; i++){
+    if (codexHomeOptionKeyForCreation(homes[i]) === target) return homes[i];
+  }
+  return target === 'default' ? codexBotHomesCache.defaultHome : null;
+}
+function applyCreationCodexHomesList(homes){
+  if (!Array.isArray(homes)) return;
+  var byId = {};
+  var def = null;
+  for (var i = 0; i < homes.length; i++){
+    var h = homes[i];
+    if (!h) continue;
+    if (h.mode === 'default' || h.key === 'default') def = h;
+    if (h.homeId) byId[String(h.homeId)] = h;
+  }
+  codexBotHomesCache.loaded = true;
+  codexBotHomesCache.homes = homes;
+  codexBotHomesCache.byId = byId;
+  codexBotHomesCache.defaultHome = def;
+  codexBotHomesCache.lastUpdatedAt = Date.now();
+}
+function startCreationCodexHomeLogin(item){
+  if (!item || creationBusy || creationCodexHomeLoading || !bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+  var modalEpoch = creationModalEpoch;
+  creationCodexHomeSelectionKey = codexHomeOptionKeyForCreation(item);
+  creationCodexHomeManual = true;
+  creationCodexHomeAutoSwitched = false;
+  creationCodexHomeLoading = true;
+  creationCodexHomeError = '';
+  updateCreationExecutorForm();
+  Promise.resolve(bridge.codexBotHomeAction({
+    action: 'login',
+    mode: item.mode === 'default' ? 'default' : 'bound',
+    homeId: item.homeId || undefined,
+    path: item.path || undefined,
+    type: 'chatgpt'
+  })).then(function(result){
+    if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationCodexHomeLoading = false;
+    if (!result || result.ok !== true) throw new Error((result && result.message) || tr("发起 Codex 登录失败。", "Failed to start Codex sign-in."));
+    applyCreationCodexHomesList(result.homes);
+    updateCreationExecutorForm();
+  }).catch(function(err){
+    if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationCodexHomeLoading = false;
+    creationCodexHomeError = String(err && err.message || err || tr("发起 Codex 登录失败。", "Failed to start Codex sign-in."));
+    updateCreationExecutorForm();
+  });
+}
+function cancelCreationCodexHomeLogin(){
+  if (creationBusy || creationCodexHomeLoading || !bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+  var modalEpoch = creationModalEpoch;
+  creationCodexHomeLoading = true;
+  creationCodexHomeError = '';
+  updateCreationExecutorForm();
+  Promise.resolve(bridge.codexBotHomeAction({ action: 'cancel-login' })).then(function(result){
+    if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationCodexHomeLoading = false;
+    if (result && Array.isArray(result.homes)) applyCreationCodexHomesList(result.homes);
+    updateCreationExecutorForm();
+  }).catch(function(err){
+    if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationCodexHomeLoading = false;
+    creationCodexHomeError = String(err && err.message || err || tr("取消登录失败。", "Failed to cancel sign-in."));
+    updateCreationExecutorForm();
+  });
+}
+function isCodexHomeUsableForCreation(item){
+  if (!item || item.available === false) return false;
+  if (item.authState === 'unauthenticated' || item.authState === 'expired' || item.authState === 'missing') return false;
+  if (item.authState === 'authenticated') return true;
+  return item.hasAuth === true;
+}
+function pickPreferredCreationCodexHome(homes){
+  var list = Array.isArray(homes) ? homes : [];
+  var defaultItem = null;
+  for (var i = 0; i < list.length; i++){
+    if (list[i] && (list[i].mode === 'default' || list[i].key === 'default')) { defaultItem = list[i]; break; }
+  }
+  if (isCodexHomeUsableForCreation(defaultItem)){
+    return { key: 'default', autoSwitched: false, item: defaultItem };
+  }
+  var candidates = list.filter(function(h){
+    return h && h.mode !== 'default' && h.key !== 'default' && isCodexHomeUsableForCreation(h);
+  });
+  candidates.sort(function(a, b){
+    var aAuth = a.authState === 'authenticated' ? 1 : 0;
+    var bAuth = b.authState === 'authenticated' ? 1 : 0;
+    if (aAuth !== bAuth) return bAuth - aAuth;
+    var aReg = a.source === 'registered' ? 1 : 0;
+    var bReg = b.source === 'registered' ? 1 : 0;
+    if (aReg !== bReg) return bReg - aReg;
+    var aRem = (a.quota && typeof a.quota.primaryRemainingPercent === 'number' && isFinite(a.quota.primaryRemainingPercent)) ? a.quota.primaryRemainingPercent : -1;
+    var bRem = (b.quota && typeof b.quota.primaryRemainingPercent === 'number' && isFinite(b.quota.primaryRemainingPercent)) ? b.quota.primaryRemainingPercent : -1;
+    return bRem - aRem;
+  });
+  if (candidates.length > 0){
+    return { key: codexHomeOptionKeyForCreation(candidates[0]), autoSwitched: true, item: candidates[0] };
+  }
+  return { key: 'default', autoSwitched: false, item: defaultItem || null };
+}
 function creationExecutorById(id){
   for (var i=0;i<creationExecutors.length;i++) if (creationExecutors[i].id === id) return creationExecutors[i];
   return null;
@@ -11044,11 +11452,220 @@ function creationExecutorMessage(executor){
       : tr("连接已停用；请在“设置 → 应用连接”中启用。", "Connection is disabled. Enable it in Settings → App connections."));
   } else if (executor.id.indexOf('agent:') === 0){
     if (executor.available === true && executor.id === 'agent:codex' && executor.transport === 'appserver') {
-      parts.push(tr("默认使用 Codex App Server（持续会话）；也可在设置中绑定独立 Codex Home。", "Defaults to Codex App Server (persistent sessions); optionally bind an isolated Codex Home in Settings."));
+      parts.push(tr("使用 Codex App Server（持续会话）；可在下方直接选择或导入要绑定的 Codex Home 账号。", "Uses Codex App Server (persistent sessions); select or import a Codex Home account below."));
     } else if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
   }
   if (executor.available !== true && !isAguiCreationExecutor(executor)) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
   return parts.join(' ');
+}
+function renderCreationCodexHomeRow(executor){
+  var rowEl = $('#m-codex-home-row');
+  var sel = $('#m-codex-home');
+  var refreshBtn = $('#m-codex-home-refresh');
+  var importBtn = $('#m-codex-home-import');
+  var card = $('#m-codex-home-card');
+  var msgEl = $('#m-codex-home-msg');
+  if (!rowEl || !sel) return;
+  var show = !!executor && executor.id === 'agent:codex' && executor.available === true && executor.transport === 'appserver';
+  rowEl.classList.toggle('hidden', !show);
+  if (!show){
+    sel.disabled = true;
+    if (refreshBtn) refreshBtn.disabled = true;
+    if (importBtn) importBtn.disabled = true;
+    return;
+  }
+  if (!creationCodexHomeManual && codexBotHomesCache.loaded){
+    var picked = pickPreferredCreationCodexHome(codexBotHomesCache.homes);
+    creationCodexHomeSelectionKey = picked.key;
+    creationCodexHomeAutoSwitched = picked.autoSwitched;
+  } else if (!findCreationCodexHomeByKey(creationCodexHomeSelectionKey) && creationCodexHomeSelectionKey !== 'default'){
+    creationCodexHomeSelectionKey = 'default';
+    creationCodexHomeAutoSwitched = false;
+  }
+  var homes = Array.isArray(codexBotHomesCache.homes) ? codexBotHomesCache.homes : [];
+  var currentKey = creationCodexHomeSelectionKey || 'default';
+  var sig = JSON.stringify(homes.map(function(item){
+    return [codexHomeOptionKeyForCreation(item), item.label, item.shortTag, item.shortQuotaText, item.available, item.authState, item.probeStatus, item.login && item.login.status];
+  })) + '|' + currentKey + '|' + creationCodexHomeLoading;
+
+  if (sel.dataset.renderKey !== sig){
+    var nodes = [];
+    if (!homes.length){
+      var defOpt = document.createElement('option');
+      defOpt.value = currentKey;
+      defOpt.textContent = currentKey === 'default'
+        ? tr("默认 Home (~/.codex)", "Default Home (~/.codex)")
+        : (currentKey.indexOf('id:') === 0 ? tr("已绑定 Home (", "Bound Home (") + currentKey.slice(3) + ')' : currentKey);
+      nodes.push(defOpt);
+    } else {
+      var defaultItem = homes.filter(function(item){ return item && item.mode === 'default'; })[0];
+      var registeredItems = homes.filter(function(item){ return item && item.source === 'registered'; });
+      var scannedItems = homes.filter(function(item){ return item && item.source === 'scanned'; });
+      var makeOption = function(item){
+        var opt = document.createElement('option');
+        opt.value = codexHomeOptionKeyForCreation(item);
+        var prefix = item.mode === 'default' ? tr("默认 Home (~/.codex)", "Default Home (~/.codex)") : item.shortTag;
+        var extraLabel = item.mode !== 'default' && item.label && item.label !== item.shortTag && item.label !== String(item.shortTag || '').slice(1)
+          ? ' (' + item.label + ')' : '';
+        var statusSuffix = item.available === false ? tr("不可用", "Unavailable") : (item.shortQuotaText || tr("待检测", "Unchecked"));
+        opt.textContent = prefix + extraLabel + ' · ' + statusSuffix;
+        if (item.available === false) opt.disabled = true;
+        return opt;
+      };
+      if (defaultItem) nodes.push(makeOption(defaultItem));
+      if (registeredItems.length){
+        var regGroup = document.createElement('optgroup');
+        regGroup.label = tr("已登记 Home", "Registered Homes");
+        registeredItems.forEach(function(item){ regGroup.appendChild(makeOption(item)); });
+        nodes.push(regGroup);
+      }
+      if (scannedItems.length){
+        var scanGroup = document.createElement('optgroup');
+        scanGroup.label = tr("本机扫描发现的账号（创建时自动导入）", "Scanned local accounts (auto-import on create)");
+        scannedItems.forEach(function(item){ scanGroup.appendChild(makeOption(item)); });
+        nodes.push(scanGroup);
+      }
+    }
+    sel.replaceChildren.apply(sel, nodes);
+    sel.value = currentKey;
+    sel.dataset.renderKey = sig;
+  } else if (sel.value !== currentKey){
+    sel.value = currentKey;
+  }
+  sel.disabled = creationBusy;
+  if (refreshBtn){
+    refreshBtn.disabled = creationBusy || creationCodexHomeLoading;
+    refreshBtn.textContent = creationCodexHomeLoading ? tr("检测中…", "Checking…") : tr("扫描 / 刷新额度", "Scan / refresh quota");
+  }
+  if (importBtn) importBtn.disabled = creationBusy || creationCodexHomeLoading;
+
+  var selectedItem = findCreationCodexHomeByKey(currentKey);
+  if (msgEl){
+    if (creationCodexHomeError){
+      msgEl.classList.remove('hidden');
+      msgEl.dataset.state = 'error';
+      msgEl.textContent = creationCodexHomeError;
+    } else if (creationCodexHomeAutoSwitched && !creationCodexHomeManual){
+      msgEl.classList.remove('hidden');
+      msgEl.dataset.state = 'info';
+      msgEl.textContent = tr("默认 Home (~/.codex) 未登录或已失效，已自动为你预选可用账号；也可在上方手动切换。",
+        "Default Home (~/.codex) is signed out or expired, so a working account has been pre-selected for you; you can switch above.");
+    } else if (selectedItem && selectedItem.source === 'scanned'){
+      msgEl.classList.remove('hidden');
+      msgEl.dataset.state = 'info';
+      msgEl.textContent = tr("创建时会自动导入并绑定此扫描账号到新 Bot，不会修改其他 Bot。",
+        "Creating the Bot will automatically register and bind this scanned account without affecting other Bots.");
+    } else {
+      msgEl.classList.add('hidden');
+      msgEl.dataset.state = '';
+      msgEl.textContent = '';
+    }
+  }
+  if (!card) return;
+  if (!selectedItem){
+    card.classList.add('hidden');
+    card.hidden = true;
+    card.replaceChildren();
+    return;
+  }
+  card.classList.remove('hidden');
+  card.hidden = false;
+  var makeNode = function(tag, cls, text){
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = String(text);
+    return el;
+  };
+  var topRow = makeNode('div', 'ob-codex-home-card-top');
+  var titleEl = makeNode('span', 'ob-codex-home-card-title', selectedItem.mode === 'default'
+    ? tr("默认 Home (.codex)", "Default Home (.codex)")
+    : selectedItem.shortTag + (selectedItem.label ? ' · ' + selectedItem.label : ''));
+  var badges = makeNode('span', 'ob-codex-home-card-badges');
+  if (selectedItem.planLabel) badges.appendChild(makeNode('span', 'ob-codex-home-pill ob-codex-home-pill-plan', selectedItem.planLabel));
+  var authState = selectedItem.authState || 'unknown';
+  var authText = authState === 'authenticated' ? tr("已登录", "Signed in")
+    : authState === 'unauthenticated' ? tr("未登录 (401)", "Not signed in (401)")
+    : authState === 'expired' ? tr("登录失效 (401)", "Session expired (401)")
+    : tr("待检测", "Pending");
+  var authBadge = makeNode('span', 'ob-codex-home-pill ob-codex-home-pill-auth', authText);
+  authBadge.dataset.state = authState;
+  badges.appendChild(authBadge);
+  topRow.appendChild(titleEl);
+  topRow.appendChild(badges);
+
+  var children = [topRow];
+  var q = selectedItem.quota || {};
+  if (typeof q.primaryRemainingPercent === 'number'){
+    var remain = Math.max(0, Math.min(100, Math.round(q.primaryRemainingPercent)));
+    var used = Math.max(0, Math.min(100, Math.round(typeof q.primaryUsedPercent === 'number' ? q.primaryUsedPercent : (100 - remain))));
+    var quotaRow = makeNode('div', 'ob-codex-home-quota-row');
+    var quotaMetaText = tr("主窗口剩余 ", "Primary quota: ") + remain + '% ' + tr("（已用 ", "(") + used + '%' + tr("）", " used)") +
+      (selectedItem.resetText ? ' · ' + selectedItem.resetText : '') +
+      (q.creditsHasCredits && !q.creditsUnlimited && typeof q.creditsBalance === 'number' && q.creditsBalance > 0
+        ? ' · Credits ' + (q.creditsBalance >= 100 ? Math.round(q.creditsBalance) : q.creditsBalance.toFixed(1)) : '');
+    var track = makeNode('div', 'ob-codex-home-quota-track');
+    var fill = makeNode('div', 'ob-codex-home-quota-fill');
+    fill.style.width = remain + '%';
+    fill.dataset.state = remain <= 0 ? 'exhausted' : remain <= 20 ? 'low' : 'available';
+    track.appendChild(fill);
+    quotaRow.appendChild(makeNode('div', 'ob-codex-home-quota-meta', quotaMetaText));
+    quotaRow.appendChild(track);
+    children.push(quotaRow);
+  } else if (authState === 'unauthenticated' || authState === 'expired'){
+    var loginPending = !!(selectedItem.login && (selectedItem.login.status === 'starting' || selectedItem.login.status === 'pending'));
+    var warnBox = makeNode('div', 'ob-codex-home-warn');
+    warnBox.appendChild(makeNode('div', '', loginPending
+      ? tr("正在浏览器中等待完成 Codex 登录授权… 登录完成后会自动刷新此 Home 状态。",
+          "Waiting for Codex sign-in in your browser… Status will refresh automatically once completed.")
+      : tr("当前 Home 未登录或授权已失效（401），直接对话会返回 CODEX_TURN_FAILED。可直接在此登录，或切换到其他已登录账号。",
+          "This Home is not signed in or its session expired (401), causing CODEX_TURN_FAILED. Sign in right here or switch to another signed-in account.")));
+    var actionsRow = makeNode('div', 'ob-codex-home-warn-actions');
+    actionsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center';
+    var loginBtn = makeNode('button', 'ob-executor-switch-text-button',
+      loginPending ? tr("重新打开登录页", "Reopen sign-in page") : tr("在此登录", "Sign in here"));
+    loginBtn.type = 'button';
+    loginBtn.dataset.action = 'codex-home-login';
+    loginBtn.style.cssText = 'padding:2px 9px;border-radius:6px;background:var(--accent,#2563eb);color:#fff;font-weight:500;font-size:11.5px;text-decoration:none';
+    loginBtn.disabled = creationBusy || creationCodexHomeLoading;
+    loginBtn.addEventListener('click', function(){ startCreationCodexHomeLogin(selectedItem); });
+    actionsRow.appendChild(loginBtn);
+    if (loginPending){
+      var cancelLoginBtn = makeNode('button', 'ob-executor-switch-text-button', tr("取消登录", "Cancel sign-in"));
+      cancelLoginBtn.type = 'button';
+      cancelLoginBtn.dataset.action = 'codex-home-cancel-login';
+      cancelLoginBtn.style.cssText = 'padding:0;font-weight:500;font-size:11.5px';
+      cancelLoginBtn.disabled = creationBusy || creationCodexHomeLoading;
+      cancelLoginBtn.addEventListener('click', cancelCreationCodexHomeLogin);
+      actionsRow.appendChild(cancelLoginBtn);
+    }
+    var workingPicked = pickPreferredCreationCodexHome(homes);
+    var bestCandidate = workingPicked && workingPicked.item;
+    if (bestCandidate && isCodexHomeUsableForCreation(bestCandidate) && codexHomeOptionKeyForCreation(bestCandidate) !== currentKey){
+      var candidateLabel = bestCandidate.shortTag || bestCandidate.label || bestCandidate.alias || '';
+      var quickSwitchBtn = makeNode('button', 'ob-executor-switch-text-button',
+        tr("切换到可用账号 (", "Switch to working account (") + candidateLabel + ')');
+      quickSwitchBtn.type = 'button';
+      quickSwitchBtn.dataset.action = 'codex-home-quick-switch';
+      quickSwitchBtn.style.cssText = 'padding:0;font-weight:500;font-size:11.5px';
+      quickSwitchBtn.disabled = creationBusy || creationCodexHomeLoading;
+      quickSwitchBtn.addEventListener('click', function(){
+        if (creationBusy || creationCodexHomeLoading) return;
+        creationCodexHomeSelectionKey = codexHomeOptionKeyForCreation(bestCandidate);
+        creationCodexHomeManual = true;
+        creationCodexHomeAutoSwitched = false;
+        creationCodexHomeError = '';
+        updateCreationExecutorForm();
+      });
+      actionsRow.appendChild(quickSwitchBtn);
+    }
+    warnBox.appendChild(actionsRow);
+    children.push(warnBox);
+  }
+  var metaLine = makeNode('div', 'ob-codex-home-path',
+    (selectedItem.configuredModel ? tr("默认模型：", "Default model: ") + selectedItem.configuredModel + ' · ' : '') +
+    (selectedItem.path || ''));
+  children.push(metaLine);
+  card.replaceChildren.apply(card, children);
 }
 function updateCreationExecutorForm(){
   var select = $('#m-executor');
@@ -11067,6 +11684,7 @@ function updateCreationExecutorForm(){
   if (creationError) message += (message ? ' ' : '') + creationError;
   note.textContent = message;
   note.classList.toggle('error', !!creationError);
+  renderCreationCodexHomeRow(executor);
   $('#m-model-row').classList.toggle('hidden', !apiExecutor);
   $('#m-model').disabled = !apiExecutor || creationBusy;
   $('#m-model-custom').disabled = !apiExecutor || creationBusy;
@@ -11143,6 +11761,11 @@ function openModal(){
   creationCatalogReady = false;
   creationBusy = false;
   creationError = '';
+  creationCodexHomeSelectionKey = 'default';
+  creationCodexHomeManual = false;
+  creationCodexHomeAutoSwitched = false;
+  creationCodexHomeLoading = false;
+  creationCodexHomeError = '';
   creationRequestId = newCreationRequestId();
   creationLastPayloadKey = null;
   $('#m-name').value = '';
@@ -11169,6 +11792,10 @@ function openModal(){
   renderModalAvatars();
   $('#modal-mask').classList.remove('hidden');
   updateCreationExecutorForm();
+  var hasPendingCodexHomes = Array.isArray(codexBotHomesCache.homes) && codexBotHomesCache.homes.some(function(h){ return h && h.probeStatus === 'pending'; });
+  if (bridge && typeof bridge.codexBotHomeAction === 'function' && (!codexBotHomesCache.loaded || hasPendingCodexHomes || Date.now() - codexBotHomesCache.lastUpdatedAt > 30000)){
+    refreshCodexBotHomes({ probe: true });
+  }
   $('#m-name').focus();
   loadCreationExecutors(creationModalEpoch);
 }
@@ -11198,10 +11825,14 @@ async function createBot(){
   var apiExecutor = isApiCreationExecutor(executor);
   var chosenModel = apiExecutor ? ($('#m-model').value === 'custom' ? $('#m-model-custom').value.trim() : $('#m-model').value) : '';
   if (apiExecutor && !chosenModel){ toast(tr("请填写自定义模型名称", "Enter a custom model name")); $('#m-model-custom').focus(); return; }
+  var isCodexCreation = executor.id === 'agent:codex' && executor.transport === 'appserver';
+  var selectedCodexHomeKey = isCodexCreation
+    ? String(($('#m-codex-home') && $('#m-codex-home').value) || creationCodexHomeSelectionKey || 'default')
+    : '';
   var request = { name:name, executorId:executor.id, persona:$('#m-persona').value.trim(), color:state.modalColor };
   if(creationAvatarManual)request.avatar=state.modalAvatar;
   if (apiExecutor) request.model = chosenModel;
-  var payloadKey = JSON.stringify(request);
+  var payloadKey = JSON.stringify(isCodexCreation ? { request: request, codexHomeKey: selectedCodexHomeKey } : request);
   if (!creationRequestId || (creationLastPayloadKey && creationLastPayloadKey !== payloadKey)) creationRequestId = newCreationRequestId();
   var modalEpoch = creationModalEpoch;
   var requestId = creationRequestId;
@@ -11211,6 +11842,29 @@ async function createBot(){
     var saved = await flush();
     if (saved && saved.ok === false) throw new Error(saved.error || saved.message || tr("保存当前状态失败。", "Couldn't save the current state."));
     if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    if (isCodexCreation && selectedCodexHomeKey && selectedCodexHomeKey !== 'default'){
+      if (selectedCodexHomeKey.indexOf('id:') === 0){
+        request.transport = 'appserver';
+        request.codexHomeId = selectedCodexHomeKey.slice(3);
+      } else if (selectedCodexHomeKey.indexOf('path:') === 0){
+        if (!bridge || typeof bridge.codexBotHomeAction !== 'function') throw new Error(tr("Codex Home 服务不可用。", "Codex Home service is unavailable."));
+        var selectedHomeItem = findCreationCodexHomeByKey(selectedCodexHomeKey);
+        var reg = await bridge.codexBotHomeAction({
+          action: 'ensure-registered',
+          path: (selectedHomeItem && selectedHomeItem.path) || selectedCodexHomeKey.slice(5),
+          label: (selectedHomeItem && selectedHomeItem.label) || '',
+          alias: (selectedHomeItem && selectedHomeItem.alias) || ''
+        });
+        if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+        if (!reg || reg.ok !== true) throw new Error((reg && reg.message) || tr("导入所选 Codex Home 失败。", "Failed to register selected Codex Home."));
+        if (reg.mode !== 'default'){
+          if (!reg.homeId) throw new Error(tr("无法确定所选 Codex Home 标识。", "Could not resolve selected Codex Home ID."));
+          creationCodexHomeSelectionKey = 'id:' + reg.homeId;
+          request.transport = 'appserver';
+          request.codexHomeId = reg.homeId;
+        }
+      }
+    }
     creationLastPayloadKey = payloadKey;
     request.requestId = requestId;
     if (!bridge || typeof bridge.createBot !== 'function') throw new Error(tr("桌面 Bot 创建服务不可用。", "Desktop Bot creation is unavailable."));
@@ -11219,6 +11873,7 @@ async function createBot(){
     if (modalEpoch !== creationModalEpoch) return;
     if (!result.botId || !result.state.bots.some(function(bot){ return bot && bot.id === result.botId; })) throw new Error(tr("创建结果中缺少新 Bot。", "The created Bot is missing from the result."));
     applyRemoteState(result.state);
+    if (isCodexCreation) refreshCodexBotHomes({ probe: false });
     if (state.botMode !== 'all') setBotMode('all', {restore:false});
     if (!selectVisibleBot(result.botId)) throw new Error(tr("无法打开新 Bot。", "Couldn't open the new Bot."));
     var selectedStateSave = await flush();
@@ -12181,6 +12836,9 @@ function wireBridge(){
     // second write while the first authoritative snapshot is pending.
     if (bootStateReady) applyRemoteState(next);
   });
+  if (bridge.onMultiCodexHomeChanged) bridge.onMultiCodexHomeChanged(function(){
+    refreshCodexBotHomes({ probe: true });
+  });
   if (bridge.onConfigChanged) bridge.onConfigChanged(function(next){ applyConfigView(next); });
 
   // files_present：bot 把空间文件递给你。卡片作为持久消息落盘（渲染层是
@@ -12271,7 +12929,60 @@ function init(){
   });
   $('#m-executor').addEventListener('change', function(){
     creationError = '';
+    creationCodexHomeError = '';
     updateCreationExecutorForm();
+  });
+  if ($('#m-codex-home')) $('#m-codex-home').addEventListener('change', function(){
+    creationCodexHomeSelectionKey = String(this.value || 'default');
+    creationCodexHomeManual = true;
+    creationCodexHomeAutoSwitched = false;
+    creationCodexHomeError = '';
+    creationError = '';
+    updateCreationExecutorForm();
+  });
+  if ($('#m-codex-home-refresh')) $('#m-codex-home-refresh').addEventListener('click', function(){
+    if (creationBusy || creationCodexHomeLoading) return;
+    var modalEpoch = creationModalEpoch;
+    creationCodexHomeLoading = true;
+    creationCodexHomeError = '';
+    updateCreationExecutorForm();
+    Promise.resolve(refreshCodexBotHomes({ forceProbe: true, probe: true })).then(function(res){
+      if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+      creationCodexHomeLoading = false;
+      if (!res || res.ok !== true) creationCodexHomeError = (res && res.message) || tr("扫描 Codex Home 失败。", "Failed to scan Codex Homes.");
+      updateCreationExecutorForm();
+    }).catch(function(err){
+      if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+      creationCodexHomeLoading = false;
+      creationCodexHomeError = String(err && err.message || err || tr("扫描 Codex Home 失败。", "Failed to scan Codex Homes."));
+      updateCreationExecutorForm();
+    });
+  });
+  if ($('#m-codex-home-import')) $('#m-codex-home-import').addEventListener('click', function(){
+    if (creationBusy || creationCodexHomeLoading || !bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+    var modalEpoch = creationModalEpoch;
+    creationCodexHomeLoading = true;
+    creationCodexHomeError = '';
+    updateCreationExecutorForm();
+    Promise.resolve(bridge.codexBotHomeAction({ action: 'pick-import', bind: false })).then(function(result){
+      if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+      creationCodexHomeLoading = false;
+      if (!result || result.ok !== true) throw new Error((result && result.message) || tr("导入自定义 Codex Home 失败。", "Failed to import custom Codex Home."));
+      if (!result.canceled){
+        applyCreationCodexHomesList(result.homes);
+        if (result.home){
+          creationCodexHomeSelectionKey = codexHomeOptionKeyForCreation(result.home);
+          creationCodexHomeManual = true;
+          creationCodexHomeAutoSwitched = false;
+        }
+      }
+      updateCreationExecutorForm();
+    }).catch(function(err){
+      if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+      creationCodexHomeLoading = false;
+      creationCodexHomeError = String(err && err.message || err || tr("导入自定义 Codex Home 失败。", "Failed to import custom Codex Home."));
+      updateCreationExecutorForm();
+    });
   });
   if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.init({
     getSelectedId:function(){ return $('#m-executor').value; },
@@ -12291,6 +13002,7 @@ function init(){
       if (typeof openAgents === 'function') openAgents();
     }
   });
+  refreshCodexBotHomes({ probe: true });
   $('#m-executor-retry').addEventListener('click', function(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);
   });

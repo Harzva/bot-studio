@@ -163,3 +163,53 @@ test('Codex creation defaults to appserver transport with default home mode with
   assert.equal(bot.executorBinding.codexHomeMode, 'default');
   assert.equal(bot.executorBinding.codexHomeId, undefined);
 });
+
+test('Codex creation with bound codexHomeId binds App Server directly to that Home', async t => {
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-codex-bound-create-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const codexBin = path.join(root, 'codex');
+  fs.writeFileSync(codexBin, '#!/bin/sh\necho ok\n', { mode: 0o700 });
+  const homeDir = path.join(root, 'bound-home');
+  fs.mkdirSync(homeDir, { recursive: true });
+  const stat = fs.statSync(homeDir);
+  const homeId = 'a821c2d78413';
+  const identity = `${stat.dev}:${stat.ino}`;
+
+  const runtime = {
+    CATALOG: agents.CATALOG,
+    getSpec: agents.getSpec,
+    detectAgents: async ({ catalog }) => catalog.map(spec => ({
+      id: spec.id, name: spec.name, desc: spec.desc,
+      installed: spec.id === 'codex', path: spec.id === 'codex' ? codexBin : '',
+      transports: { cli: !!spec.cli, acp: !!spec.acp }
+    }))
+  };
+  let state = { primaryBotId: 'old', activeId: 'old', bots: [{ id: 'old', name: 'Existing', messages: [] }] };
+  const catalog = new ExecutorCatalog({
+    runtime,
+    env: { ...process.env, OPENBOT_CODEX_APP_SERVER_BIN: codexBin, OPENBOT_CODEX_BIN: codexBin },
+    resolveCodexHome: async id => id === homeId ? { id: homeId, path: homeDir, identity, credentialStore: 'file' } : null
+  });
+  const service = new BotCreationService({
+    executorCatalog: catalog,
+    getState: () => state,
+    commitState: next => { state = structuredClone(next); return { ok: true }; }
+  });
+
+  const created = await service.create({
+    executorId: 'agent:codex',
+    name: 'Bound Codex Bot',
+    transport: 'appserver',
+    codexHomeId: homeId
+  });
+  const bot = created.state.bots.find(row => row.id === created.botId);
+  assert.equal(bot.agent.id, 'codex');
+  assert.equal(bot.agent.transport, 'appserver');
+  assert.equal(bot.agent.codexHomeId, homeId);
+  assert.equal(bot.executorBinding.executorId, 'agent:codex');
+  assert.equal(bot.executorBinding.transport, 'appserver');
+  assert.equal(bot.executorBinding.codexHomeId, homeId);
+  assert.equal(bot.executorBinding.codexHomeIdentity, identity);
+  assert.equal(bot.executorBinding.codexHomeMode, undefined);
+});

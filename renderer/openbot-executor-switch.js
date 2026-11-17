@@ -7,6 +7,10 @@
   var observer = null;
   var initialized = false;
   var composerTrigger = null;
+  var composerCodexControls = null;
+  var composerModelSelect = null;
+  var composerEffortSelect = null;
+  var inlineTuningBusy = false;
   var openerTrigger = null;
   var overlay = null;
   var dialog = null;
@@ -21,6 +25,24 @@
   var selectedId = '';
   var selectedTransport = '';
   var modelDrafts = Object.create(null);
+  var effortDraft = '';
+  var effortDirty = false;
+  var pendingFocusField = '';
+
+  var CODEX_MODEL_PRESETS = [
+    'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna',
+    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5',
+    'gpt-5.4', 'gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.1-codex-max', 'o3', 'o4-mini'
+  ];
+  var CODEX_EFFORT_OPTIONS = [
+    { value: '', labelZh: '推理：默认', labelEn: 'Reasoning: Default', modalZh: '默认 (Home 配置)', modalEn: 'Default (from Home)' },
+    { value: 'low', labelZh: '推理：低', labelEn: 'Reasoning: Low', modalZh: '低 · Low', modalEn: 'Low' },
+    { value: 'medium', labelZh: '推理：中', labelEn: 'Reasoning: Medium', modalZh: '中 · Medium', modalEn: 'Medium' },
+    { value: 'high', labelZh: '推理：高', labelEn: 'Reasoning: High', modalZh: '高 · High', modalEn: 'High' },
+    { value: 'xhigh', labelZh: '推理：超高', labelEn: 'Reasoning: Extra High', modalZh: '超高 · Extra High (xhigh)', modalEn: 'Extra High (xhigh)' },
+    { value: 'max', labelZh: '推理：极高', labelEn: 'Reasoning: Max', modalZh: '极高 · Max', modalEn: 'Max' },
+    { value: 'ultra', labelZh: '推理：极限', labelEn: 'Reasoning: Ultra', modalZh: '极限 · Ultra', modalEn: 'Ultra' }
+  ];
   var apiModelCache = Object.create(null);
   var apiModelSequence = 0;
   var apiModelIdentityKey = '';
@@ -29,6 +51,19 @@
   var planModelDrafts = Object.create(null);
   var planModelCache = Object.create(null);
   var planHomeInfo = null;
+  var codexHomesList = [];
+  var codexHomesLoading = false;
+  var codexHomesError = '';
+  var codexHomeSelectionKey = 'default';
+  var codexHomeDirty = false;
+  var codexHomesRequest = 0;
+  var codexDiscoveredModels = [];
+  var codexConfiguredModel = '';
+  var codexDefaultModel = '';
+  var codexModelsLoading = false;
+  var codexModelsStatus = '';
+  var codexModelsMessage = '';
+  var codexModelsRequest = 0;
   var activeOptionId = '';
   var loading = false;
   var reloadPending = false;
@@ -322,6 +357,20 @@
       return { text: t('模型状态：由远端 AG-UI 配置管理', 'Models: managed by the remote AG-UI configuration'),
         title: t('Bot Studio 不读取远端 AG-UI 的模型列表', 'Bot Studio does not read the remote AG-UI model list'), state: 'unknown' };
     }
+    if (row.id === 'agent:codex' && codexDiscoveredModels.length) {
+      var codexNames = codexDiscoveredModels.map(function (item) {
+        return item && (item.id || item.name) || '';
+      }).filter(Boolean);
+      var codexTitle = codexNames.join('、');
+      var codexShown = codexNames.slice(0, 3).join('、');
+      var codexCount = codexNames.length;
+      return {
+        text: t('可获取模型：{models}', 'Models available: {models}', { models: codexShown }) +
+          (codexCount > 3 ? t(' 等 {count} 个', ' + {count} total', { count: codexCount }) : ''),
+        title: t('可获取模型（{count}）：{models}', 'Available models ({count}): {models}', { count: codexCount, models: codexTitle }),
+        state: 'available'
+      };
+    }
     if (row.transports && row.transports.appserver) {
       return { text: t('模型状态：未知 · 需 Codex 登录后读取目录', 'Models: unknown · read the catalog after Codex sign-in'),
         title: t('Codex 模型目录尚未读取', 'The Codex model catalog has not been read'), state: 'unknown' };
@@ -357,23 +406,267 @@
     if (!element || !bot) return '';
     var id = executorIdForBot(bot);
     var name = executorName(id, bot);
-    var label = t('执行器：{name}', 'Executor: {name}', { name: name });
-    var key = id + '|' + name;
+    var codexBadge = typeof root.__openbotCodexBotHomeBadge === 'function'
+      ? root.__openbotCodexBotHomeBadge(bot, 'trigger') : null;
+    var displayName = shortNames[brandForId(id)] || name;
+    var currentModel = '';
+    var currentEffort = '';
+    if (isCodexAppServerBot(bot)) {
+      if (codexBadge && codexBadge.shortTag && codexBadge.shortTag !== '.codex') {
+        displayName += ' · ' + codexBadge.shortTag;
+      }
+      currentModel = String((bot.executorBinding && bot.executorBinding.model) || (bot.agent && bot.agent.model) || '').trim();
+      currentEffort = currentSavedEffort(bot).trim().toLowerCase();
+      if (currentModel) displayName += ' · ' + currentModel;
+      if (currentEffort) {
+        var effortShort = currentEffort === 'ultra' ? t('极限', 'Ultra')
+          : currentEffort === 'max' ? t('极高', 'Max')
+          : currentEffort === 'xhigh' ? t('超高', 'xHigh')
+          : currentEffort === 'high' ? t('高', 'High')
+          : currentEffort === 'medium' ? t('中', 'Med')
+          : currentEffort === 'low' ? t('低', 'Low')
+          : currentEffort;
+        displayName += ' · ' + effortShort;
+      }
+    } else if (codexBadge && codexBadge.triggerLabel) {
+      displayName = codexBadge.triggerLabel;
+    }
+    var tipParts = [];
+    if (codexBadge && codexBadge.tooltip) tipParts.push(codexBadge.tooltip);
+    if (isCodexAppServerBot(bot)) {
+      var modelLabel = currentModel || (codexBadge && codexBadge.configuredModel ? t('默认 ({model})', 'Default ({model})', { model: codexBadge.configuredModel }) : t('默认', 'Default'));
+      tipParts.push(t('模型：{model}', 'Model: {model}', { model: modelLabel }));
+      if (currentEffort) {
+        tipParts.push(t('推理深度：{effort}', 'Reasoning effort: {effort}', { effort: currentEffort }));
+      }
+    }
+    var fullTooltip = tipParts.length ? tipParts.join('\n') : name;
+    var label = t('执行器：{name}', 'Executor: {name}', {
+      name: codexBadge && codexBadge.fullLabel ? codexBadge.fullLabel : displayName
+    });
+    var key = id + '|' + name + '|' + displayName + '|' + currentModel + '|' + currentEffort + '|' + fullTooltip;
     if (element.dataset.executorSwitchKey !== key) {
       var logoWrap = element.querySelector('.ob-executor-switch-trigger-logo');
       logoWrap.replaceChildren(logoElement(id, 'ob-executor-switch-logo'));
-      element.querySelector('.ob-executor-switch-trigger-name').textContent = shortNames[brandForId(id)] || name;
+      element.querySelector('.ob-executor-switch-trigger-name').textContent = displayName;
       element.setAttribute('aria-label', label);
-      element.title = t('此 Bot 的执行器设置：{name}', 'This Bot’s executor settings: {name}', { name: name });
+      element.title = t('此 Bot 的执行器设置：{name}', 'This Bot’s executor settings: {name}', {
+        name: fullTooltip
+      });
       element.dataset.executorSwitchKey = key;
     }
     element.setAttribute('aria-expanded', opened ? 'true' : 'false');
     return key;
   }
 
+  function isCodexAppServerBot(bot) {
+    if (!bot || executorIdForBot(bot) !== 'agent:codex') return false;
+    var transport = (bot.executorBinding && bot.executorBinding.transport) || (bot.agent && bot.agent.transport) || 'appserver';
+    return transport === 'appserver' && !!(bridge && typeof bridge.codexBotHomeAction === 'function');
+  }
+
+  function currentSavedEffort(bot, binding) {
+    var source = binding || (snapshot && snapshot.binding);
+    if (source && typeof source.reasoningEffort === 'string') return source.reasoningEffort;
+    var target = bot || activeBot();
+    if (target && target.executorBinding && typeof target.executorBinding.reasoningEffort === 'string') {
+      return target.executorBinding.reasoningEffort;
+    }
+    return String(target && target.agent && target.agent.reasoningEffort || '');
+  }
+
+  function applyInlineCodexTuning(nextModel, nextEffort) {
+    var bot = activeBot();
+    if (!bot || !bridge || typeof bridge.codexBotHomeAction !== 'function' || inlineTuningBusy) return;
+    inlineTuningBusy = true;
+    updateComposerCodexControls(bot);
+    var requestedBotId = String(bot.id);
+    var payload = {
+      action: 'set-tuning',
+      botId: requestedBotId,
+      model: String(nextModel || '').trim(),
+      reasoningEffort: String(nextEffort || '').trim().toLowerCase()
+    };
+    if (bot.executorBinding && Number.isSafeInteger(bot.executorBinding.revision)) {
+      payload.expectedRevision = bot.executorBinding.revision;
+    }
+    Promise.resolve(bridge.codexBotHomeAction(payload)).then(function (result) {
+      inlineTuningBusy = false;
+      if (!result || result.ok !== true) {
+        throw new Error(result && result.message || t('保存 Codex 模型或推理深度失败。', 'Failed to save Codex model or reasoning effort.'));
+      }
+      var current = activeBot();
+      if (current && String(current.id) === requestedBotId) {
+        if (result.switched && result.switched.binding) {
+          current.executorBinding = result.switched.binding;
+        }
+        current.agent = Object.assign({}, current.agent || {}, {
+          id: 'codex',
+          transport: 'appserver',
+          model: payload.model
+        });
+        if (payload.reasoningEffort) current.agent.reasoningEffort = payload.reasoningEffort;
+        else delete current.agent.reasoningEffort;
+        if (opened && botId === requestedBotId && result.switched && result.switched.binding) {
+          snapshot = Object.assign({}, snapshot || {}, { binding: result.switched.binding });
+          effortDraft = payload.reasoningEffort;
+          effortDirty = false;
+          modelDrafts[modelKey(selectedId, selectedTransport)] = payload.model;
+          render();
+        }
+        updateTrigger(current);
+      }
+      if (typeof root.__openbotRefreshCodexBotHomesUi === 'function') {
+        root.__openbotRefreshCodexBotHomesUi();
+      }
+    }).catch(function (error) {
+      inlineTuningBusy = false;
+      var current = activeBot();
+      updateComposerCodexControls(current);
+      if (composerModelSelect && error && error.message) {
+        composerModelSelect.title = String(error.message);
+      }
+    });
+  }
+
+  function makePillIconSlot(iconName) {
+    if (!root.OpenBotIcons || typeof root.OpenBotIcons.svg !== 'function') return null;
+    var markup = root.OpenBotIcons.svg(iconName);
+    if (!markup) return null;
+    var iconSlot = make('span', 'ob-composer-pill-icon');
+    iconSlot.setAttribute('aria-hidden', 'true');
+    iconSlot.innerHTML = markup;
+    return iconSlot;
+  }
+
+  function makeComposerCodexControls() {
+    var wrap = make('div', 'ob-composer-codex-controls');
+    wrap.dataset.composerCodexControls = 'true';
+
+    var modelPill = make('label', 'ob-composer-pill');
+    var modelIcon = makePillIconSlot('model-sparkles');
+    if (modelIcon) modelPill.appendChild(modelIcon);
+    var modelSel = make('select', 'ob-composer-pill-select');
+    modelSel.id = 'composer-codex-model-select';
+    modelSel.dataset.composerCodexModel = 'true';
+    modelSel.setAttribute('aria-label', t('Codex 模型', 'Codex model'));
+    modelPill.appendChild(modelSel);
+
+    var effortPill = make('label', 'ob-composer-pill');
+    var effortIcon = makePillIconSlot('effort-brain');
+    if (effortIcon) effortPill.appendChild(effortIcon);
+    var effortSel = make('select', 'ob-composer-pill-select');
+    effortSel.id = 'composer-codex-effort-select';
+    effortSel.dataset.composerCodexEffort = 'true';
+    effortSel.setAttribute('aria-label', t('推理深度', 'Reasoning effort'));
+    effortPill.appendChild(effortSel);
+
+    modelSel.addEventListener('change', function () {
+      var val = String(modelSel.value || '');
+      if (val === '__custom__') {
+        var bot = activeBot();
+        var savedModel = String((bot && bot.executorBinding && bot.executorBinding.model) || (bot && bot.agent && bot.agent.model) || '').trim();
+        modelSel.value = savedModel;
+        open(composerTrigger || composerCodexControls, { focusModel: true });
+        return;
+      }
+      applyInlineCodexTuning(val, effortSel.value);
+    });
+
+    effortSel.addEventListener('change', function () {
+      applyInlineCodexTuning(modelSel.value, String(effortSel.value || ''));
+    });
+
+    wrap.appendChild(modelPill);
+    wrap.appendChild(effortPill);
+    composerModelSelect = modelSel;
+    composerEffortSelect = effortSel;
+    return wrap;
+  }
+
+  function updateComposerCodexControls(bot) {
+    if (!composerCodexControls || !composerModelSelect || !composerEffortSelect || !bot) return;
+    var currentModel = String((bot.executorBinding && bot.executorBinding.model) || (bot.agent && bot.agent.model) || '').trim();
+    var currentEffort = currentSavedEffort(bot).trim().toLowerCase();
+    var codexBadge = typeof root.__openbotCodexBotHomeBadge === 'function'
+      ? root.__openbotCodexBotHomeBadge(bot, 'trigger') : null;
+    var configuredModel = codexBadge && codexBadge.configuredModel ? String(codexBadge.configuredModel) : '';
+    var lang = root.OpenBotI18n ? root.OpenBotI18n.locale : root.document.documentElement.lang;
+
+    var badgeModelIds = codexBadge && Array.isArray(codexBadge.models)
+      ? codexBadge.models.map(function (m) { return typeof m === 'string' ? m : (m && (m.id || m.model) || ''); }).filter(Boolean)
+      : [];
+    var discoveredIds = codexDiscoveredModels.map(function (m) { return m && m.id || ''; }).filter(Boolean);
+    var modelList = [];
+    badgeModelIds.concat(discoveredIds, CODEX_MODEL_PRESETS).forEach(function (id) {
+      if (id && modelList.indexOf(id) === -1) modelList.push(id);
+    });
+    var modelRenderKey = [lang, configuredModel, currentModel, modelList.join(',')].join('|');
+    if (composerModelSelect.dataset.renderKey !== modelRenderKey) {
+      var mFrag = root.document.createDocumentFragment();
+      var defaultOpt = root.document.createElement('option');
+      defaultOpt.value = '';
+      defaultOpt.textContent = configuredModel
+        ? t('默认 ({model})', 'Default ({model})', { model: configuredModel })
+        : t('默认模型', 'Default model');
+      mFrag.appendChild(defaultOpt);
+
+      modelList.forEach(function (preset) {
+        var opt = root.document.createElement('option');
+        opt.value = preset;
+        opt.textContent = preset;
+        mFrag.appendChild(opt);
+      });
+
+      if (currentModel && modelList.indexOf(currentModel) === -1) {
+        var customOpt = root.document.createElement('option');
+        customOpt.value = currentModel;
+        customOpt.textContent = currentModel;
+        mFrag.appendChild(customOpt);
+      }
+
+      var pickCustomOpt = root.document.createElement('option');
+      pickCustomOpt.value = '__custom__';
+      pickCustomOpt.textContent = t('自定义模型…', 'Custom model…');
+      mFrag.appendChild(pickCustomOpt);
+
+      composerModelSelect.replaceChildren(mFrag);
+      composerModelSelect.dataset.renderKey = modelRenderKey;
+    }
+    composerModelSelect.value = currentModel;
+    composerModelSelect.title = t('选择 Codex 模型：{model}', 'Select Codex model: {model}', {
+      model: currentModel || (configuredModel ? configuredModel + ' (' + t('默认', 'default') + ')' : t('默认', 'default'))
+    });
+    composerModelSelect.disabled = inlineTuningBusy;
+
+    var effortRenderKey = String(lang || '');
+    if (composerEffortSelect.dataset.renderKey !== effortRenderKey) {
+      var eFrag = root.document.createDocumentFragment();
+      CODEX_EFFORT_OPTIONS.forEach(function (item) {
+        var opt = root.document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = t(item.labelZh, item.labelEn);
+        eFrag.appendChild(opt);
+      });
+      composerEffortSelect.replaceChildren(eFrag);
+      composerEffortSelect.dataset.renderKey = effortRenderKey;
+    }
+    composerEffortSelect.value = currentEffort;
+    composerEffortSelect.title = t('选择推理深度 (Reasoning Effort)', 'Select reasoning effort');
+    composerEffortSelect.disabled = inlineTuningBusy;
+  }
+
+  function removeComposerCodexControls() {
+    if (composerCodexControls && composerCodexControls.isConnected) composerCodexControls.remove();
+    composerCodexControls = null;
+    composerModelSelect = null;
+    composerEffortSelect = null;
+  }
+
   function updateTrigger(bot) {
     if (!bot) return;
     if (composerTrigger) applyTrigger(composerTrigger, bot);
+    if (composerCodexControls) updateComposerCodexControls(bot);
   }
 
   function mountTrigger(bot) {
@@ -384,16 +677,20 @@
       // through Settings before offering local executor choices.
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
+      removeComposerCodexControls();
       return;
     }
     var composerMount = root.document.getElementById('composer-executor-mount');
+    removeComposerCodexControls();
     if (composerMount) {
       if (!composerTrigger || !composerTrigger.isConnected) {
         composerTrigger = makeTrigger();
       }
       if (composerTrigger.parentElement !== composerMount) composerMount.appendChild(composerTrigger);
-    } else if (composerTrigger && composerTrigger.isConnected) {
-      composerTrigger.remove();
+    } else {
+      if (composerTrigger && composerTrigger.isConnected) {
+        composerTrigger.remove();
+      }
       composerTrigger = null;
     }
     updateTrigger(bot);
@@ -813,6 +1110,12 @@
     var modelLabel = make('label', '', t('模型 ID', 'Model ID'));
     modelLabel.htmlFor = 'ob-executor-switch-model';
     modelLabelRow.appendChild(modelLabel);
+    var codexModelRefresh = make('button', 'ob-executor-switch-text-button ob-executor-switch-codex-model-refresh', t('获取模型', 'Fetch models'));
+    codexModelRefresh.type = 'button';
+    codexModelRefresh.dataset.executorSwitchCodexModelRefresh = 'true';
+    codexModelRefresh.hidden = true;
+    codexModelRefresh.addEventListener('click', function () { fetchCodexModels(true); });
+    modelLabelRow.appendChild(codexModelRefresh);
     var apiModelRefresh = make('button', 'ob-executor-switch-text-button ob-executor-switch-api-model-refresh', t('刷新', 'Refresh'));
     apiModelRefresh.type = 'button';
     apiModelRefresh.dataset.executorSwitchApiModelRefresh = 'true';
@@ -842,6 +1145,17 @@
     model.dataset.executorSwitchModel = 'true';
     model.addEventListener('input', onModelInput);
     modelGroup.appendChild(model);
+    var modelPresets = make('div', 'ob-executor-switch-model-presets');
+    modelPresets.hidden = true;
+    modelPresets.dataset.executorSwitchModelPresets = 'true';
+    modelGroup.appendChild(modelPresets);
+    var codexModelState = make('p', 'ob-executor-switch-api-model-state ob-executor-switch-codex-model-state');
+    codexModelState.id = 'ob-executor-switch-codex-model-state';
+    codexModelState.dataset.executorSwitchCodexModelState = 'true';
+    codexModelState.hidden = true;
+    codexModelState.setAttribute('role', 'status');
+    codexModelState.setAttribute('aria-live', 'polite');
+    modelGroup.appendChild(codexModelState);
     var planModelSelect = make('select', 'ob-executor-switch-select ob-executor-switch-plan-model');
     planModelSelect.id = 'ob-executor-switch-plan-model';
     planModelSelect.dataset.executorSwitchPlanModel = 'true';
@@ -861,6 +1175,9 @@
     modelGroup.appendChild(planModelRefresh);
     els.modelGroup = modelGroup;
     els.model = model;
+    els.modelPresets = modelPresets;
+    els.codexModelRefresh = codexModelRefresh;
+    els.codexModelState = codexModelState;
     els.modelLabel = modelLabel;
     els.apiModelSelect = apiModelSelect;
     els.apiModelState = apiModelState;
@@ -869,7 +1186,78 @@
     els.planModelState = planModelState;
     els.planModelRefresh = planModelRefresh;
     settings.appendChild(modelGroup);
+
+    var effortGroup = make('div', 'ob-executor-switch-field');
+    effortGroup.id = 'ob-executor-switch-effort-group';
+    effortGroup.hidden = true;
+    var effortLabel = make('label', '', t('推理深度', 'Reasoning depth'));
+    effortLabel.htmlFor = 'ob-executor-switch-effort';
+    var effortSelect = make('select', 'ob-executor-switch-select');
+    effortSelect.id = 'ob-executor-switch-effort';
+    effortSelect.dataset.executorSwitchEffort = 'true';
+    CODEX_EFFORT_OPTIONS.forEach(function (item) {
+      var opt = root.document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = t(item.modalZh, item.modalEn);
+      effortSelect.appendChild(opt);
+    });
+    effortSelect.addEventListener('change', function () {
+      effortDraft = String(effortSelect.value || '');
+      effortDirty = true;
+      actionError = '';
+      actionNotice = '';
+      render();
+    });
+    effortGroup.appendChild(effortLabel);
+    effortGroup.appendChild(effortSelect);
+    settings.appendChild(effortGroup);
+    els.effortGroup = effortGroup;
+    els.effortSelect = effortSelect;
+
     dialog.appendChild(settings);
+
+    var codexHomePanel = make('section', 'ob-executor-switch-codex-home');
+    codexHomePanel.hidden = true;
+    codexHomePanel.dataset.executorSwitchCodexHomePanel = 'true';
+    var codexHomeHeader = make('div', 'ob-executor-switch-codex-home-head');
+    var codexHomeLabel = make('label', '', t('Codex Home 账号与额度', 'Codex Home account & quota'));
+    codexHomeLabel.htmlFor = 'ob-executor-switch-codex-home-select';
+    var codexHomeBtns = make('div', 'ob-executor-switch-codex-home-btns');
+    var codexHomeRefresh = make('button', 'ob-executor-switch-text-button', t('扫描 / 刷新额度', 'Scan / refresh quota'));
+    codexHomeRefresh.type = 'button';
+    codexHomeRefresh.dataset.action = 'codex-home-refresh';
+    codexHomeRefresh.addEventListener('click', function () { loadCodexHomes(true); });
+    var codexHomeImport = make('button', 'ob-executor-switch-text-button', t('导入自定义目录…', 'Import custom folder…'));
+    codexHomeImport.type = 'button';
+    codexHomeImport.dataset.action = 'codex-home-import';
+    codexHomeImport.addEventListener('click', onCodexHomeImport);
+    codexHomeBtns.appendChild(codexHomeRefresh);
+    codexHomeBtns.appendChild(codexHomeImport);
+    codexHomeHeader.appendChild(codexHomeLabel);
+    codexHomeHeader.appendChild(codexHomeBtns);
+    codexHomePanel.appendChild(codexHomeHeader);
+
+    var codexHomeSelect = make('select', 'ob-executor-switch-select ob-executor-switch-codex-home-select');
+    codexHomeSelect.id = 'ob-executor-switch-codex-home-select';
+    codexHomeSelect.dataset.role = 'codex-home-select';
+    codexHomeSelect.addEventListener('change', onCodexHomeChange);
+    codexHomePanel.appendChild(codexHomeSelect);
+
+    var codexHomeCard = make('div', 'ob-executor-switch-codex-home-card');
+    codexHomeCard.hidden = true;
+    codexHomePanel.appendChild(codexHomeCard);
+
+    var codexHomeMessage = make('p', 'ob-executor-switch-codex-home-msg');
+    codexHomeMessage.hidden = true;
+    codexHomePanel.appendChild(codexHomeMessage);
+
+    els.codexHomePanel = codexHomePanel;
+    els.codexHomeSelect = codexHomeSelect;
+    els.codexHomeRefresh = codexHomeRefresh;
+    els.codexHomeImport = codexHomeImport;
+    els.codexHomeCard = codexHomeCard;
+    els.codexHomeMessage = codexHomeMessage;
+    dialog.appendChild(codexHomePanel);
 
     var acpPanel = make('section', 'ob-executor-switch-acp');
     acpPanel.hidden = true;
@@ -1145,11 +1533,337 @@
     return value;
   }
 
-  function needsCodexHome(row, transport) {
-    if (!row || row.id !== 'agent:codex' || transport !== 'appserver') return false;
+  function needsCodexHome() {
+    return false;
+  }
+
+  function currentCodexHomeBindingKey() {
     var binding = snapshot && snapshot.binding;
-    return !(binding && binding.executorId === row.id && binding.transport === 'appserver' &&
-      typeof binding.codexHomeId === 'string' && binding.codexHomeId);
+    if (binding && binding.executorId === 'agent:codex' && binding.transport === 'appserver' && binding.codexHomeId) {
+      return 'id:' + binding.codexHomeId;
+    }
+    return 'default';
+  }
+
+  function findCodexHomeByKey(key) {
+    if (!Array.isArray(codexHomesList) || !codexHomesList.length) return null;
+    if (key === 'default') return codexHomesList.find(function (item) { return item && item.mode === 'default'; }) || null;
+    if (typeof key === 'string' && key.indexOf('id:') === 0) {
+      var id = key.slice(3);
+      return codexHomesList.find(function (item) { return item && item.homeId === id; }) || null;
+    }
+    if (typeof key === 'string' && key.indexOf('path:') === 0) {
+      var targetPath = key.slice(5);
+      return codexHomesList.find(function (item) { return item && item.path === targetPath; }) || null;
+    }
+    return null;
+  }
+
+  function codexHomeOptionKey(item) {
+    if (!item || item.mode === 'default') return 'default';
+    return item.homeId ? ('id:' + item.homeId) : ('path:' + item.path);
+  }
+
+  function syncCodexModelsFromHome() {
+    var homeItem = findCodexHomeByKey(codexHomeSelectionKey);
+    if (!homeItem) return;
+    codexConfiguredModel = String(homeItem.configuredModel || '').trim();
+    if (Array.isArray(homeItem.models) && homeItem.models.length > 0) {
+      codexDiscoveredModels = homeItem.models.slice();
+      var defaultItem = codexDiscoveredModels.find(function (item) { return item && item.isDefault; }) || null;
+      codexDefaultModel = String((defaultItem && defaultItem.id) || codexConfiguredModel || '').trim();
+      if (!codexModelsLoading && (!codexModelsStatus || codexModelsStatus === 'ready')) {
+        codexModelsStatus = 'ready';
+      }
+    } else if (!codexDiscoveredModels.length) {
+      codexDefaultModel = codexConfiguredModel;
+    }
+  }
+
+  function effectiveCodexModelIds() {
+    var seen = Object.create(null);
+    var out = [];
+    function pushId(id) {
+      var trimmed = String(id || '').trim();
+      if (!trimmed || seen[trimmed]) return;
+      seen[trimmed] = true;
+      out.push(trimmed);
+    }
+    var hasLiveModels = codexModelsStatus === 'ready' || codexDiscoveredModels.some(function (item) {
+      return item && item.id && item.source !== 'codex:config.toml';
+    });
+    if (hasLiveModels) {
+      codexDiscoveredModels.forEach(function (item) { pushId(item && item.id); });
+      if (codexConfiguredModel) pushId(codexConfiguredModel);
+      return out;
+    }
+    if (codexConfiguredModel) pushId(codexConfiguredModel);
+    codexDiscoveredModels.forEach(function (item) { pushId(item && item.id); });
+    CODEX_MODEL_PRESETS.forEach(pushId);
+    return out;
+  }
+
+  function renderCodexModelPresets(currentTextModel, disabled) {
+    if (!els.modelPresets) return;
+    var defaultModelName = codexDefaultModel || codexConfiguredModel || '';
+    var modelMetaById = Object.create(null);
+    codexDiscoveredModels.forEach(function (item) {
+      if (item && item.id) modelMetaById[item.id] = item;
+    });
+    var ids = [''].concat(effectiveCodexModelIds());
+    var lang = root.OpenBotI18n ? root.OpenBotI18n.locale : root.document.documentElement.lang;
+    var renderKey = [lang, defaultModelName, codexModelsStatus, ids.join(',')].join('|');
+    if (els.modelPresets.dataset.renderKey !== renderKey) {
+      var frag = root.document.createDocumentFragment();
+      ids.forEach(function (presetId) {
+        var label = presetId || (defaultModelName ? t('默认 ({model})', 'Default ({model})', { model: defaultModelName }) : t('默认', 'Default'));
+        var chip = make('button', 'ob-executor-switch-model-preset', label);
+        chip.type = 'button';
+        chip.dataset.modelPreset = presetId;
+        var meta = presetId ? modelMetaById[presetId] : null;
+        var tips = [];
+        if (meta && meta.name && meta.name !== presetId) tips.push(meta.name);
+        if (meta && meta.description) tips.push(meta.description);
+        if (defaultModelName && presetId === defaultModelName) tips.push(t('Codex 默认模型', 'Codex default model'));
+        if (tips.length) chip.title = tips.join(' · ');
+        chip.addEventListener('click', function () {
+          if (actionBusy || loading) return;
+          els.model.value = presetId;
+          onModelInput();
+          renderSettings();
+        });
+        frag.appendChild(chip);
+      });
+      els.modelPresets.replaceChildren(frag);
+      els.modelPresets.dataset.renderKey = renderKey;
+    }
+    var chips = els.modelPresets.children;
+    for (var ci = 0; ci < chips.length; ci += 1) {
+      var chip = chips[ci];
+      var presetVal = String(chip.dataset && chip.dataset.modelPreset || '');
+      chip.classList.toggle('is-active', presetVal === currentTextModel);
+      chip.disabled = disabled;
+    }
+  }
+
+  function fetchCodexModels(force) {
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function' || codexModelsLoading || loading) return;
+    var reqId = ++codexModelsRequest;
+    var token = epoch;
+    var homeItem = findCodexHomeByKey(codexHomeSelectionKey);
+    var payload = { action: 'list-models', force: force !== false };
+    if (homeItem) {
+      if (homeItem.mode === 'default') payload.mode = 'default';
+      else if (homeItem.homeId) payload.homeId = homeItem.homeId;
+      if (homeItem.path) payload.path = homeItem.path;
+    } else if (codexHomeSelectionKey === 'default') {
+      payload.mode = 'default';
+    } else if (typeof codexHomeSelectionKey === 'string' && codexHomeSelectionKey.indexOf('id:') === 0) {
+      payload.homeId = codexHomeSelectionKey.slice(3);
+    } else if (typeof codexHomeSelectionKey === 'string' && codexHomeSelectionKey.indexOf('path:') === 0) {
+      payload.path = codexHomeSelectionKey.slice(5);
+    }
+
+    codexModelsLoading = true;
+    codexModelsStatus = 'loading';
+    codexModelsMessage = t('正在读取 Codex 可用模型…', 'Fetching available Codex models…');
+    render();
+
+    Promise.resolve(bridge.codexBotHomeAction(payload)).then(function (result) {
+      if (!opened || token !== epoch || reqId !== codexModelsRequest) return;
+      codexModelsLoading = false;
+      if (!result || result.ok !== true) {
+        throw new Error(result && result.message || t('获取 Codex 模型失败。', 'Failed to fetch Codex models.'));
+      }
+      var list = Array.isArray(result.models) ? result.models : [];
+      codexDiscoveredModels = list;
+      codexConfiguredModel = String(result.configuredModel || '').trim();
+      codexDefaultModel = String(result.defaultModel || codexConfiguredModel || '').trim();
+      codexModelsStatus = String(result.modelStatus || (list.length ? 'ready' : 'empty'));
+      if (homeItem) {
+        homeItem.models = list.slice();
+        if (result.configuredModel) homeItem.configuredModel = result.configuredModel;
+      }
+      if (codexModelsStatus === 'ready') {
+        codexModelsMessage = codexDefaultModel
+          ? t('已获取 {count} 个可用模型 · 默认：{model}', 'Loaded {count} models · Default: {model}', { count: list.length, model: codexDefaultModel })
+          : t('已获取 {count} 个可用模型', 'Loaded {count} models', { count: list.length });
+      } else if (codexModelsStatus === 'config-only') {
+        codexModelsMessage = t('未返回实时目录，已读取配置默认模型：{model}', 'Live catalog empty; using config.toml default: {model}', { model: codexConfiguredModel });
+      } else if (codexModelsStatus === 'unauthenticated') {
+        codexModelsMessage = t('当前 Codex Home 未登录，请先登录或切换 Home（下方仍可使用预设）', 'Codex Home is signed out; presets remain available below.');
+      } else if (codexModelsStatus === 'expired') {
+        codexModelsMessage = t('当前 Codex Home 登录已失效，请重新登录或切换 Home', 'Codex Home sign-in expired; re-sign in or switch Home.');
+      } else if (codexModelsStatus === 'binary-missing') {
+        codexModelsMessage = t('未检测到 Codex CLI，当前显示内置预设列表', 'Codex CLI binary not found; showing built-in presets.');
+      } else if (codexModelsStatus === 'home-missing') {
+        codexModelsMessage = t('Codex Home 目录不存在，当前显示内置预设列表', 'Codex Home directory missing; showing built-in presets.');
+      } else {
+        codexModelsMessage = t('未获取到额外模型，当前显示内置预设列表', 'No extra models returned; showing built-in presets.');
+      }
+      render();
+      var current = activeBot();
+      if (current) updateComposerCodexControls(current);
+    }).catch(function (error) {
+      if (!opened || token !== epoch || reqId !== codexModelsRequest) return;
+      codexModelsLoading = false;
+      codexModelsStatus = 'error';
+      codexModelsMessage = String(error && error.message || error || t('获取 Codex 模型失败。', 'Failed to fetch Codex models.'));
+      render();
+    });
+  }
+
+  function loadCodexHomes(forceProbe) {
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+    var reqId = ++codexHomesRequest;
+    var token = epoch;
+    codexHomesLoading = true;
+    codexHomesError = '';
+    if (opened) renderCodexHomePanel();
+    bridge.codexBotHomeAction({
+      action: 'list',
+      refresh: !!forceProbe,
+      probe: !!forceProbe,
+      forceProbe: !!forceProbe
+    }).then(function (result) {
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
+      if (!result || result.ok !== true || !Array.isArray(result.homes)) {
+        throw new Error(result && result.message || t('读取 Codex Home 列表失败。', 'Could not read Codex Home list.'));
+      }
+      codexHomesList = result.homes;
+      var stillExists = !!findCodexHomeByKey(codexHomeSelectionKey);
+      if (!stillExists) {
+        var idMatch = codexHomeSelectionKey.indexOf('id:') === 0 ? codexHomeSelectionKey.slice(3) : '';
+        var byId = idMatch && codexHomesList.find(function (item) { return item && item.homeId === idMatch; });
+        if (!byId && !codexHomeDirty) codexHomeSelectionKey = currentCodexHomeBindingKey();
+      }
+      syncCodexModelsFromHome();
+      var hasPending = !forceProbe && codexHomesList.some(function (item) {
+        return item && item.available && (item.hasAuth || item.mode === 'default') && item.probeStatus === 'pending';
+      });
+      if (!hasPending) codexHomesLoading = false;
+      render();
+      if (hasPending) {
+        bridge.codexBotHomeAction({ action: 'list', refresh: false, probe: true, forceProbe: false }).then(function (probed) {
+          if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
+          codexHomesLoading = false;
+          if (probed && probed.ok === true && Array.isArray(probed.homes)) codexHomesList = probed.homes;
+          syncCodexModelsFromHome();
+          render();
+        }).catch(function () {
+          if (opened && token === epoch && reqId === codexHomesRequest) { codexHomesLoading = false; render(); }
+        });
+      }
+    }).catch(function (error) {
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
+      codexHomesLoading = false;
+      codexHomesError = String(error && error.message || error || t('扫描 Codex Home 失败。', 'Failed to scan Codex Homes.'));
+      renderCodexHomePanel();
+    });
+  }
+
+  function onCodexHomeChange() {
+    if (!els.codexHomeSelect) return;
+    codexHomeSelectionKey = String(els.codexHomeSelect.value || 'default');
+    codexHomeDirty = codexHomeSelectionKey !== currentCodexHomeBindingKey();
+    codexDiscoveredModels = [];
+    codexConfiguredModel = '';
+    codexDefaultModel = '';
+    codexModelsLoading = false;
+    codexModelsStatus = '';
+    codexModelsMessage = '';
+    codexModelsRequest += 1;
+    syncCodexModelsFromHome();
+    actionError = '';
+    actionNotice = '';
+    render();
+  }
+
+  function onCodexHomeImport() {
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy) return;
+    var token = epoch;
+    codexHomesLoading = true;
+    codexHomesError = '';
+    renderCodexHomePanel();
+    bridge.codexBotHomeAction({ action: 'pick-import' }).then(function (result) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      if (!result || result.ok !== true) {
+        throw new Error(result && result.message || t('导入自定义 Codex Home 失败。', 'Failed to import custom Codex Home.'));
+      }
+      if (result.canceled) {
+        renderCodexHomePanel();
+        return;
+      }
+      if (Array.isArray(result.homes)) codexHomesList = result.homes;
+      if (result.home) {
+        codexHomeSelectionKey = codexHomeOptionKey(result.home);
+        codexHomeDirty = codexHomeSelectionKey !== currentCodexHomeBindingKey();
+        codexDiscoveredModels = [];
+        codexConfiguredModel = '';
+        codexDefaultModel = '';
+        codexModelsStatus = '';
+        codexModelsMessage = '';
+        syncCodexModelsFromHome();
+      }
+      actionError = '';
+      render();
+    }).catch(function (error) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      codexHomesError = String(error && error.message || error || t('导入自定义 Codex Home 失败。', 'Failed to import custom Codex Home.'));
+      renderCodexHomePanel();
+    });
+  }
+
+  function onCodexHomeLogin(item) {
+    if (!item || !bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy || codexHomesLoading) return;
+    var token = epoch;
+    codexHomesLoading = true;
+    codexHomesError = '';
+    actionError = '';
+    renderCodexHomePanel();
+    bridge.codexBotHomeAction({
+      action: 'login',
+      mode: item.mode === 'default' ? 'default' : 'bound',
+      homeId: item.homeId || undefined,
+      path: item.path || undefined,
+      type: 'chatgpt'
+    }).then(function (result) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      if (!result || result.ok !== true) {
+        throw new Error(result && result.message || t('发起 Codex 登录失败。', 'Failed to start Codex sign-in.'));
+      }
+      if (Array.isArray(result.homes)) codexHomesList = result.homes;
+      syncCodexModelsFromHome();
+      render();
+    }).catch(function (error) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      codexHomesError = String(error && error.message || error || t('发起 Codex 登录失败。', 'Failed to start Codex sign-in.'));
+      renderCodexHomePanel();
+    });
+  }
+
+  function onCodexHomeCancelLogin() {
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy || codexHomesLoading) return;
+    var token = epoch;
+    codexHomesLoading = true;
+    codexHomesError = '';
+    renderCodexHomePanel();
+    bridge.codexBotHomeAction({ action: 'cancel-login' }).then(function (result) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      if (result && Array.isArray(result.homes)) codexHomesList = result.homes;
+      syncCodexModelsFromHome();
+      render();
+    }).catch(function (error) {
+      if (!opened || token !== epoch) return;
+      codexHomesLoading = false;
+      codexHomesError = String(error && error.message || error || t('取消登录失败。', 'Failed to cancel sign-in.'));
+      renderCodexHomePanel();
+    });
   }
 
   function modelKey(id, transport) { return id + '|' + (transport || ''); }
@@ -1805,7 +2519,9 @@
     var apiPicker = !!row && row.kind === 'api';
     renderApiSource(apiPicker);
     var showModel = apiPicker || (hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport));
-    var planContext = showModel && !apiPicker ? planContextForSelection(row, selectedTransport) : null;
+    var codexHomeSwitching = !!row && row.id === 'agent:codex' && selectedTransport === 'appserver' &&
+      codexHomeSelectionKey !== currentCodexHomeBindingKey();
+    var planContext = showModel && !apiPicker && !codexHomeSwitching ? planContextForSelection(row, selectedTransport) : null;
     var planPicker = !!planContext;
     els.modelGroup.hidden = !showModel;
     els.apiModelSelect.hidden = !apiPicker;
@@ -1931,8 +2647,38 @@
         els.model.setAttribute('aria-required', required ? 'true' : 'false');
         els.model.disabled = actionBusy || loading;
       }
+      var isCodexManualModel = !planPicker && !apiPicker && !!row && row.id === 'agent:codex' &&
+        (selectedTransport === 'appserver' || selectedTransport === 'cli');
+      var canFetchCodexModels = isCodexManualModel && !!(bridge && typeof bridge.codexBotHomeAction === 'function');
+      if (els.codexModelRefresh) {
+        els.codexModelRefresh.hidden = !canFetchCodexModels;
+        if (canFetchCodexModels) {
+          els.codexModelRefresh.disabled = codexModelsLoading || loading;
+          els.codexModelRefresh.textContent = codexModelsLoading ? t('获取中…', 'Fetching…') : t('获取模型', 'Fetch models');
+          els.codexModelRefresh.setAttribute('aria-label', t('获取 Codex 可用模型列表', 'Fetch Codex available model list'));
+        }
+      }
+      var showPresets = isCodexManualModel;
+      if (els.modelPresets) {
+        els.modelPresets.hidden = !showPresets;
+        if (showPresets) {
+          var currentTextModel = String(els.model.value || '').trim();
+          renderCodexModelPresets(currentTextModel, actionBusy || loading);
+        }
+      }
+      if (els.codexModelState) {
+        var showCodexState = isCodexManualModel && !!codexModelsMessage;
+        els.codexModelState.hidden = !showCodexState;
+        if (showCodexState) {
+          els.codexModelState.textContent = codexModelsMessage;
+          els.codexModelState.dataset.state = codexModelsStatus || '';
+        }
+      }
     } else {
       els.model.hidden = false;
+      if (els.modelPresets) els.modelPresets.hidden = true;
+      if (els.codexModelRefresh) els.codexModelRefresh.hidden = true;
+      if (els.codexModelState) els.codexModelState.hidden = true;
       els.apiModelSelect.hidden = true;
       els.apiModelState.hidden = true;
       els.apiModelRefresh.hidden = true;
@@ -1948,7 +2694,17 @@
       els.apiModelSelect.removeAttribute('aria-describedby');
       els.apiModelSelect.removeAttribute('aria-busy');
     }
-    els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden;
+    var showEffort = !!(row && row.id === 'agent:codex' && selectedTransport === 'appserver');
+    if (els.effortGroup && els.effortSelect) {
+      els.effortGroup.hidden = !showEffort;
+      if (showEffort) {
+        if (els.effortSelect.value !== effortDraft) els.effortSelect.value = effortDraft;
+        els.effortSelect.disabled = actionBusy || loading;
+      } else {
+        els.effortSelect.disabled = true;
+      }
+    }
+    els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden && (!els.effortGroup || els.effortGroup.hidden);
   }
 
   function renderAcpConfiguration() {
@@ -2185,10 +2941,196 @@
     els.retry.hidden = loading;
   }
 
+  function renderCodexHomePanel() {
+    if (!els.codexHomePanel) return;
+    var row = selectedRow();
+    var show = !!row && row.id === 'agent:codex' && selectedTransport === 'appserver';
+    els.codexHomePanel.hidden = !show;
+    if (!show) return;
+
+    els.codexHomeRefresh.disabled = actionBusy || loading || codexHomesLoading;
+    els.codexHomeRefresh.textContent = codexHomesLoading ? t('检测中…', 'Checking…') : t('扫描 / 刷新额度', 'Scan / refresh quota');
+    els.codexHomeImport.disabled = actionBusy || loading || codexHomesLoading;
+
+    var currentKey = codexHomeSelectionKey || currentCodexHomeBindingKey();
+    var items = Array.isArray(codexHomesList) ? codexHomesList.slice() : [];
+    var sig = JSON.stringify(items.map(function (item) {
+      return [codexHomeOptionKey(item), item.label, item.shortTag, item.shortQuotaText, item.available, item.authState, item.probeStatus, item.login && item.login.status];
+    })) + '|' + currentKey + '|' + codexHomesLoading;
+
+    if (els.codexHomeSelect.dataset.renderKey !== sig) {
+      var nodes = [];
+      if (!items.length) {
+        var placeholder = root.document.createElement('option');
+        placeholder.value = currentKey;
+        placeholder.textContent = currentKey === 'default'
+          ? t('默认 Home (~/.codex)', 'Default Home (~/.codex)')
+          : t('已绑定 Home ({id})', 'Bound Home ({id})', { id: currentKey.slice(3) });
+        nodes.push(placeholder);
+      } else {
+        var defaultItem = items.find(function (item) { return item && item.mode === 'default'; });
+        var registeredItems = items.filter(function (item) { return item && item.source === 'registered'; });
+        var scannedItems = items.filter(function (item) { return item && item.source === 'scanned'; });
+
+        function makeOption(item) {
+          var opt = root.document.createElement('option');
+          opt.value = codexHomeOptionKey(item);
+          var prefix = item.mode === 'default' ? t('默认 Home (~/.codex)', 'Default Home (~/.codex)') : item.shortTag;
+          var extraLabel = item.mode !== 'default' && item.label && item.label !== item.shortTag && item.label !== item.shortTag.slice(1)
+            ? ' (' + item.label + ')' : '';
+          var statusSuffix = item.available === false ? t('不可用', 'Unavailable') : (item.shortQuotaText || t('待检测', 'Unchecked'));
+          opt.textContent = prefix + extraLabel + ' · ' + statusSuffix;
+          if (item.available === false) opt.disabled = true;
+          return opt;
+        }
+
+        if (defaultItem) nodes.push(makeOption(defaultItem));
+        if (registeredItems.length) {
+          var regGroup = root.document.createElement('optgroup');
+          regGroup.label = t('已登记 Home', 'Registered Homes');
+          registeredItems.forEach(function (item) { regGroup.appendChild(makeOption(item)); });
+          nodes.push(regGroup);
+        }
+        if (scannedItems.length) {
+          var scanGroup = root.document.createElement('optgroup');
+          scanGroup.label = t('本机扫描发现的账号（选择即自动导入）', 'Scanned local accounts (auto-import on save)');
+          scannedItems.forEach(function (item) { scanGroup.appendChild(makeOption(item)); });
+          nodes.push(scanGroup);
+        }
+      }
+      els.codexHomeSelect.replaceChildren.apply(els.codexHomeSelect, nodes);
+      els.codexHomeSelect.value = currentKey;
+      els.codexHomeSelect.dataset.renderKey = sig;
+    } else if (els.codexHomeSelect.value !== currentKey) {
+      els.codexHomeSelect.value = currentKey;
+    }
+    els.codexHomeSelect.disabled = actionBusy || loading;
+
+    var selectedItem = findCodexHomeByKey(currentKey);
+    if (codexHomesError) {
+      els.codexHomeMessage.hidden = false;
+      els.codexHomeMessage.dataset.state = 'error';
+      els.codexHomeMessage.textContent = codexHomesError;
+    } else if (selectedItem && selectedItem.source === 'scanned') {
+      els.codexHomeMessage.hidden = false;
+      els.codexHomeMessage.dataset.state = 'info';
+      els.codexHomeMessage.textContent = t('保存时会自动导入并绑定此扫描账号到当前 Bot，不会修改其他 Bot。',
+        'Saving will automatically register and bind this scanned account to this Bot without affecting others.');
+    } else {
+      els.codexHomeMessage.hidden = true;
+      els.codexHomeMessage.textContent = '';
+    }
+
+    if (!selectedItem) {
+      els.codexHomeCard.hidden = true;
+      return;
+    }
+    els.codexHomeCard.hidden = false;
+    var topRow = make('div', 'ob-codex-home-card-top');
+    var titleEl = make('span', 'ob-codex-home-card-title', selectedItem.mode === 'default'
+      ? t('默认 Home (.codex)', 'Default Home (.codex)')
+      : selectedItem.shortTag + (selectedItem.label ? ' · ' + selectedItem.label : ''));
+    var badges = make('span', 'ob-codex-home-card-badges');
+    if (selectedItem.planLabel) badges.appendChild(make('span', 'ob-codex-home-pill ob-codex-home-pill-plan', selectedItem.planLabel));
+    var authState = selectedItem.authState || 'unknown';
+    var authText = authState === 'authenticated' ? t('已登录', 'Signed in')
+      : authState === 'unauthenticated' ? t('未登录 (401)', 'Not signed in (401)')
+      : authState === 'expired' ? t('登录失效 (401)', 'Session expired (401)')
+      : t('待检测', 'Pending');
+    var authBadge = make('span', 'ob-codex-home-pill ob-codex-home-pill-auth', authText);
+    authBadge.dataset.state = authState;
+    badges.appendChild(authBadge);
+    topRow.appendChild(titleEl);
+    topRow.appendChild(badges);
+
+    var children = [topRow];
+    var q = selectedItem.quota || {};
+    if (typeof q.primaryRemainingPercent === 'number') {
+      var remain = Math.max(0, Math.min(100, Math.round(q.primaryRemainingPercent)));
+      var used = Math.max(0, Math.min(100, Math.round(typeof q.primaryUsedPercent === 'number' ? q.primaryUsedPercent : (100 - remain))));
+      var quotaRow = make('div', 'ob-codex-home-quota-row');
+      var quotaMeta = make('div', 'ob-codex-home-quota-meta',
+        t('主窗口剩余 {remain}%（已用 {used}%）', 'Primary quota: {remain}% left ({used}% used)', { remain: remain, used: used }) +
+        (selectedItem.resetText ? ' · ' + selectedItem.resetText : '') +
+        (q.creditsHasCredits && !q.creditsUnlimited && typeof q.creditsBalance === 'number' && q.creditsBalance > 0
+          ? ' · Credits ' + (q.creditsBalance >= 100 ? Math.round(q.creditsBalance) : q.creditsBalance.toFixed(1)) : ''));
+      var track = make('div', 'ob-codex-home-quota-track');
+      var fill = make('div', 'ob-codex-home-quota-fill');
+      fill.style.width = remain + '%';
+      fill.dataset.state = remain <= 0 ? 'exhausted' : remain <= 20 ? 'low' : 'available';
+      track.appendChild(fill);
+      quotaRow.appendChild(quotaMeta);
+      quotaRow.appendChild(track);
+      children.push(quotaRow);
+    } else if (authState === 'unauthenticated' || authState === 'expired') {
+      var loginPending = !!(selectedItem.login && (selectedItem.login.status === 'starting' || selectedItem.login.status === 'pending'));
+      var warnBox = make('div', 'ob-codex-home-warn');
+      warnBox.appendChild(make('div', '', loginPending
+        ? t('正在浏览器中等待完成 Codex 登录授权… 登录完成后会自动刷新此 Home 状态。',
+            'Waiting for Codex sign-in in your browser… Status will refresh automatically once completed.')
+        : t('当前 Home 未登录或授权已失效（401），直接对话会返回 CODEX_TURN_FAILED。可直接在此登录，或切换到其他已登录账号。',
+            'This Home is not signed in or its session expired (401), causing CODEX_TURN_FAILED. Sign in right here or switch to another signed-in account.')));
+      var actionsRow = make('div', 'ob-codex-home-warn-actions');
+      actionsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center';
+      var loginBtn = make('button', 'ob-executor-switch-text-button',
+        loginPending ? t('重新打开登录页', 'Reopen sign-in page') : t('在此登录', 'Sign in here'));
+      loginBtn.type = 'button';
+      loginBtn.dataset.action = 'codex-home-login';
+      loginBtn.style.cssText = 'padding:2px 9px;border-radius:6px;background:var(--accent,#2563eb);color:#fff;font-weight:500;font-size:11.5px;text-decoration:none';
+      loginBtn.disabled = actionBusy || loading || codexHomesLoading;
+      loginBtn.addEventListener('click', function () { onCodexHomeLogin(selectedItem); });
+      actionsRow.appendChild(loginBtn);
+      if (loginPending) {
+        var cancelLoginBtn = make('button', 'ob-executor-switch-text-button', t('取消登录', 'Cancel sign-in'));
+        cancelLoginBtn.type = 'button';
+        cancelLoginBtn.dataset.action = 'codex-home-cancel-login';
+        cancelLoginBtn.style.cssText = 'padding:0;font-weight:500;font-size:11.5px';
+        cancelLoginBtn.disabled = actionBusy || loading || codexHomesLoading;
+        cancelLoginBtn.addEventListener('click', onCodexHomeCancelLogin);
+        actionsRow.appendChild(cancelLoginBtn);
+      }
+      var workingCandidates = items.filter(function (item) {
+        return item && item.available !== false && item.mode !== 'default' && item.authState === 'authenticated' &&
+          codexHomeOptionKey(item) !== currentKey;
+      });
+      workingCandidates.sort(function (a, b) {
+        var aReg = a.source === 'registered' ? 1 : 0;
+        var bReg = b.source === 'registered' ? 1 : 0;
+        if (aReg !== bReg) return bReg - aReg;
+        var aRem = (a.quota && typeof a.quota.primaryRemainingPercent === 'number' && isFinite(a.quota.primaryRemainingPercent)) ? a.quota.primaryRemainingPercent : -1;
+        var bRem = (b.quota && typeof b.quota.primaryRemainingPercent === 'number' && isFinite(b.quota.primaryRemainingPercent)) ? b.quota.primaryRemainingPercent : -1;
+        return bRem - aRem;
+      });
+      if (workingCandidates.length > 0 && !actionBusy && !loading) {
+        var bestCandidate = workingCandidates[0];
+        var candidateLabel = bestCandidate.shortTag || bestCandidate.label || bestCandidate.alias || '';
+        var quickSwitchBtn = make('button', 'ob-executor-switch-text-button',
+          t('切换到可用账号 ({label})', 'Switch to working account ({label})', { label: candidateLabel }));
+        quickSwitchBtn.type = 'button';
+        quickSwitchBtn.dataset.action = 'codex-home-quick-switch';
+        quickSwitchBtn.style.cssText = 'padding:0;font-weight:500;font-size:11.5px';
+        quickSwitchBtn.addEventListener('click', function () {
+          if (actionBusy || loading || !els.codexHomeSelect) return;
+          els.codexHomeSelect.value = codexHomeOptionKey(bestCandidate);
+          onCodexHomeChange();
+        });
+        actionsRow.appendChild(quickSwitchBtn);
+      }
+      warnBox.appendChild(actionsRow);
+      children.push(warnBox);
+    }
+    var metaLine = make('div', 'ob-codex-home-path',
+      (selectedItem.configuredModel ? t('默认模型：{model} · ', 'Default model: {model} · ', { model: selectedItem.configuredModel }) : '') +
+      selectedItem.path);
+    children.push(metaLine);
+    els.codexHomeCard.replaceChildren.apply(els.codexHomeCard, children);
+  }
+
   function render() {
     if (!opened || !dialog) return;
     renderOptions();
     renderSettings();
+    renderCodexHomePanel();
     renderAcpConfiguration();
     renderStatus();
     renderError();
@@ -2197,16 +3139,18 @@
     var status = currentStatus();
     var canSwitch = canSwitchCurrent();
     var needsLocalForAgui = aguiRequiresLocalExecutor(row);
+    var codexHomeChanged = !!row && row.id === 'agent:codex' && selectedTransport === 'appserver' &&
+      codexHomeSelectionKey !== currentCodexHomeBindingKey();
     els.submit.disabled = !canSwitch;
-    els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…') : t('保存模型设置', 'Save model settings');
+    els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…')
+      : codexHomeChanged ? t('保存 Home 与模型设置', 'Save Home & model settings') : t('保存模型设置', 'Save model settings');
     els.cancel.disabled = false;
     var footerNote = '';
     if (status === 'running') footerNote = t('停止后仍需单独保存模型设置。', 'Stop first, then save model settings separately.');
     else if (status === 'unknown') footerNote = t('先记录人工核对结果。', 'Record a human review before changing model settings.');
     else if (needsLocalForAgui) footerNote = aguiNodeLocationMessage();
-    else if (needsCodexHome(row, selectedTransport)) footerNote = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before editing App Server model settings.');
     else if (row && row.id === 'agent:codex' && selectedTransport === 'appserver') {
-      footerNote = t('App Server 使用此 Bot 绑定 Home 的持续会话；留空模型沿用该 Home 的默认模型。保存不会启动新一轮。', 'App Server uses this Bot’s persistent Home session. An empty model keeps that Home’s default; saving does not start a turn.');
+      footerNote = t('App Server 支持默认 Home、本机扫描账号或自定义导入目录；保存不会启动新一轮。', 'App Server supports the default Home, scanned local accounts, or custom imported directories. Saving does not start a turn.');
     } else if (row && row.available !== true) footerNote = t('此程序尚未检测到。', 'This program was not detected.');
     else if (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)) {
       footerNote = t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.');
@@ -2241,6 +3185,13 @@
     var binding = snapshot && snapshot.binding;
     selectedId = binding && typeof binding.executorId === 'string' ? binding.executorId : '';
     selectedTransport = binding && typeof binding.transport === 'string' ? binding.transport : '';
+    if (!preserveDraft || !codexHomeDirty) {
+      codexHomeSelectionKey = binding && binding.executorId === 'agent:codex' && binding.transport === 'appserver' && binding.codexHomeId
+        ? 'id:' + binding.codexHomeId : 'default';
+    }
+    if (!preserveDraft || !effortDirty) {
+      effortDraft = currentSavedEffort(activeBot(), binding);
+    }
   }
 
   function loadData(token, requestedBotId, preserveDraft) {
@@ -2297,7 +3248,15 @@
       loading = false;
       render();
       updateTrigger(current);
+      if (pendingFocusField === 'model') {
+        pendingFocusField = '';
+        if (els.model && !els.model.hidden && !els.model.disabled) {
+          els.model.focus({ preventScroll: true });
+          if (typeof els.model.select === 'function') els.model.select();
+        }
+      }
       syncAcpConfiguration(false);
+      if (selectedId === 'agent:codex' && selectedTransport === 'appserver') loadCodexHomes(false);
     }).catch(function (error) {
       if (!activeSession(token, requestedBotId)) return;
       loading = false;
@@ -2323,9 +3282,11 @@
   function open(sourceTrigger, ownerTarget) {
     var bot = activeBot();
     if (!initialized || !bot || !bridge || opened) return false;
-    if (ownerTarget && (String(bot.id) !== ownerTarget.botId ||
+    var hasOwnerTarget = !!(ownerTarget && ownerTarget.botId);
+    if (hasOwnerTarget && (String(bot.id) !== ownerTarget.botId ||
         String(bot.executorBinding && bot.executorBinding.revision) !== String(ownerTarget.bindingRevision))) return false;
-    expectedOwner = ownerTarget ? Object.assign({}, ownerTarget) : null;
+    expectedOwner = hasOwnerTarget ? Object.assign({}, ownerTarget) : null;
+    pendingFocusField = ownerTarget && ownerTarget.focusModel ? 'model' : '';
     opened = true;
     openerTrigger = sourceTrigger && sourceTrigger.isConnected ? sourceTrigger : null;
     botId = String(bot.id);
@@ -2336,7 +3297,20 @@
     snapshot = null;
     selectedId = executorIdForBot(bot);
     selectedTransport = bot.executorBinding && bot.executorBinding.transport || (bot.agent && bot.agent.transport) || '';
+    codexHomeSelectionKey = bot.executorBinding && bot.executorBinding.codexHomeId ? ('id:' + bot.executorBinding.codexHomeId) : 'default';
+    codexHomeDirty = false;
+    codexHomesError = '';
+    codexDiscoveredModels = [];
+    codexConfiguredModel = '';
+    codexDefaultModel = '';
+    codexModelsLoading = false;
+    codexModelsStatus = '';
+    codexModelsMessage = '';
+    codexModelsRequest += 1;
     modelDrafts = Object.create(null);
+    effortDraft = currentSavedEffort(bot);
+    effortDirty = false;
+    if (els.effortSelect) els.effortSelect.value = effortDraft;
     apiSourceDraft = '';
     var nextApiIdentity = apiBotSettingsIdentity(bot);
     invalidateApiModelRequests(apiModelIdentityKey !== nextApiIdentity || !!expectedOwner);
@@ -2378,6 +3352,8 @@
     expectedOwner = null;
     epoch += 1;
     invalidateApiModelRequests(false);
+    codexModelsLoading = false;
+    codexModelsRequest += 1;
     loading = false;
     reloadPending = false;
     actionBusy = false;
@@ -2421,7 +3397,9 @@
       actionNotice = successMessage;
       var bindingChanged = method === 'switchExecutor' && priorBinding && result.binding &&
         (priorBinding.executorId !== result.binding.executorId || priorBinding.transport !== result.binding.transport ||
-          priorBinding.generation !== result.binding.generation || priorBinding.revision !== result.binding.revision);
+          priorBinding.generation !== result.binding.generation || priorBinding.revision !== result.binding.revision ||
+          (priorBinding.codexHomeId || '') !== (result.binding.codexHomeId || '') ||
+          (priorBinding.codexHomeMode || '') !== (result.binding.codexHomeMode || ''));
       if (bindingChanged) {
         invalidateAcpConfiguration();
         invalidateApiModelRequests(true);
@@ -2677,12 +3655,9 @@
     }
     var transport = row.kind === 'native' ? selectedTransport : '';
     if (row.id !== binding.executorId || transport !== String(binding.transport || '')) return;
-    if (needsCodexHome(row, transport)) {
-      actionError = t('请先在「Codex 多账号」中为此 Bot 绑定一个 Home。', 'Bind a Home to this Bot in Codex Accounts before editing App Server model settings.');
-      render();
-      return;
-    }
-    var planContext = planContextForSelection(row, transport);
+    var isCodexAppServer = row.id === 'agent:codex' && transport === 'appserver';
+    var codexHomeChanged = isCodexAppServer && codexHomeSelectionKey !== currentCodexHomeBindingKey();
+    var planContext = isCodexAppServer && codexHomeChanged ? null : planContextForSelection(row, transport);
     var planCache = planModelCacheFor(planContext);
     var planModelValue = String(els.planModelSelect && els.planModelSelect.value || '');
     if (planContext && (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled ||
@@ -2700,7 +3675,7 @@
       var apiRecord = apiContext && apiModelCache[apiContext.key];
       model = String(els.apiModelSelect && els.apiModelSelect.value || '');
       if (!apiRecord || apiRecord.status !== 'ready' || !Array.isArray(apiRecord.models) ||
-          !apiRecord.models.some(function (item) { return item.id === model; })) {
+          !apiRecord.models.some(function (item) { return item.id === apiModel; })) {
         actionError = t('请选择当前 API 配置提供的可用模型。', 'Choose a model offered by the current API configuration.');
         render();
         if (apiRecord && apiRecord.status === 'error') els.apiModelRefresh.focus({ preventScroll: true });
@@ -2717,18 +3692,101 @@
       requestId: requestId
     };
     if (transport) request.transport = transport;
-    if (row.id === 'agent:codex' && transport === 'appserver' && binding.executorId === 'agent:codex' && binding.codexHomeId) request.codexHomeId = binding.codexHomeId;
     if (model) request.model = model;
+    if (isCodexAppServer && els.effortSelect) {
+      request.reasoningEffort = String(els.effortSelect.value || '');
+    }
     if (row.kind === 'api' && apiContext?.providerId) request.providerId = apiContext.providerId;
-    perform('switchExecutor', request, t('模型设置已保存。', 'Model settings saved.'), function (result) {
-      if (result.binding) {
-        apiSourceDraft = '';
-        selectedId = result.binding.executorId;
-        selectedTransport = result.binding.transport || '';
-        modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
-        activeOptionId = selectedId;
+
+    var submitSwitch = function (finalRequest) {
+      perform('switchExecutor', finalRequest, t('模型与账号设置已保存。', 'Executor settings saved.'), function (result) {
+        if (result.binding) {
+          apiSourceDraft = '';
+          selectedId = result.binding.executorId;
+          selectedTransport = result.binding.transport || '';
+          modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
+          activeOptionId = selectedId;
+          codexHomeDirty = false;
+          codexHomeSelectionKey = result.binding.codexHomeId ? ('id:' + result.binding.codexHomeId) : 'default';
+          if (isCodexAppServer) {
+            effortDraft = String(finalRequest.reasoningEffort || '');
+            effortDirty = false;
+          }
+          var current = activeBot();
+          if (current) {
+            if (result.binding) current.executorBinding = result.binding;
+            if (!current.agent && result.binding) {
+              current.agent = { id: String(result.binding.executorId || '').replace(/^agent:/, ''), transport: result.binding.transport || '' };
+            }
+            if (current.agent) {
+              current.agent.model = String(result.binding.model || '');
+              if (isCodexAppServer) {
+                if (finalRequest.reasoningEffort) current.agent.reasoningEffort = finalRequest.reasoningEffort;
+                else delete current.agent.reasoningEffort;
+              }
+            }
+          }
+          if (result.binding.executorId === 'agent:codex' && result.binding.transport === 'appserver') {
+            loadCodexHomes(false);
+          }
+          if (typeof root.__openbotRefreshCodexBotHomes === 'function') {
+            root.__openbotRefreshCodexBotHomes({ probe: false });
+          }
+          if (typeof root.__openbotRefreshCodexBotHomesUi === 'function') {
+            root.__openbotRefreshCodexBotHomesUi();
+          }
+        }
+      });
+    };
+
+    if (isCodexAppServer) {
+      var selectedHomeKey = codexHomeSelectionKey || currentCodexHomeBindingKey();
+      if (selectedHomeKey === 'default') {
+        request.codexHomeMode = 'default';
+      } else if (selectedHomeKey.indexOf('id:') === 0) {
+        request.codexHomeId = selectedHomeKey.slice(3);
+      } else if (selectedHomeKey.indexOf('path:') === 0) {
+        var scannedItem = findCodexHomeByKey(selectedHomeKey);
+        if (!scannedItem || !bridge || typeof bridge.codexBotHomeAction !== 'function') {
+          actionError = t('无法导入所选的 Codex Home 目录。', 'Could not import the selected Codex Home directory.');
+          render();
+          return;
+        }
+        var token = epoch;
+        var requestedBotId = botId;
+        actionBusy = true;
+        actionError = '';
+        actionNotice = '';
+        render();
+        bridge.codexBotHomeAction({
+          action: 'ensure-registered',
+          path: scannedItem.path,
+          label: scannedItem.label,
+          alias: scannedItem.alias
+        }).then(function (reg) {
+          if (!activeSession(token, requestedBotId)) return;
+          actionBusy = false;
+          if (!reg || reg.ok !== true) {
+            throw new Error(reg && reg.message || t('导入 Codex Home 目录失败。', 'Failed to register Codex Home directory.'));
+          }
+          if (reg.mode === 'default') {
+            codexHomeSelectionKey = 'default';
+            request.codexHomeMode = 'default';
+          } else {
+            codexHomeSelectionKey = 'id:' + reg.homeId;
+            request.codexHomeId = reg.homeId;
+          }
+          submitSwitch(request);
+        }).catch(function (error) {
+          if (!activeSession(token, requestedBotId)) return;
+          actionBusy = false;
+          actionError = apiFailureMessage(error);
+          render();
+        });
+        return;
       }
-    });
+    }
+    submitSwitch(request);
   }
 
   function onTransportChange() {
@@ -2740,6 +3798,13 @@
     var row = selectedRow();
     if (!row) return;
     modelDrafts[modelKey(row.id, selectedTransport)] = els.model.value;
+    if (els.modelPresets && !els.modelPresets.hidden) {
+      var val = String(els.model.value || '').trim();
+      var chips = els.modelPresets.children;
+      for (var ci = 0; ci < chips.length; ci += 1) {
+        chips[ci].classList.toggle('is-active', String(chips[ci].dataset && chips[ci].dataset.modelPreset || '') === val);
+      }
+    }
     if (actionError) { actionError = ''; renderError(); }
     if (els.submit) els.submit.disabled = !canSwitchCurrent();
   }
@@ -2767,15 +3832,17 @@
     if (aguiRequiresLocalExecutor(row)) return false;
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
     if (row.id !== binding.executorId || targetTransport !== String(binding.transport || '')) return false;
-    if (needsCodexHome(row, targetTransport)) return false;
+    var isCodexAppServer = row.id === 'agent:codex' && targetTransport === 'appserver';
+    var codexHomeChanged = isCodexAppServer && codexHomeSelectionKey !== currentCodexHomeBindingKey();
+    var effortChanged = isCodexAppServer && currentSavedEffort(activeBot(), binding) !== String(effortDraft || '');
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
-    var planContext = planContextForSelection(row, targetTransport);
+    var planContext = isCodexAppServer && codexHomeChanged ? null : planContextForSelection(row, targetTransport);
     if (planContext) {
       var planCache = planModelCacheFor(planContext);
       var planModel = String(els.planModelSelect && els.planModelSelect.value || '');
       if (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled || !planCache ||
           !Array.isArray(planCache.models) || !planCache.models.some(function (item) { return item.id === planModel; })) return false;
-      return !(sameBinding && String(binding.model || '') === planModel);
+      return !(sameBinding && String(binding.model || '') === planModel && !effortChanged);
     }
     if (isAcpSelection(row, targetTransport)) {
       if (!sameBinding) return true;
@@ -2792,7 +3859,7 @@
     }
     var supports = row && modelSupports(row, selectedTransport);
     var model = supports ? String(els.model.value || '').trim() : '';
-    var noChange = sameBinding && (!supports || String(binding.model || '') === model);
+    var noChange = sameBinding && (!supports || String(binding.model || '') === model) && !codexHomeChanged && !effortChanged;
     return !(row.kind === 'api' && supports && !model) && !noChange;
   }
 
@@ -2883,6 +3950,7 @@
       updatePlanIndicator(bot, false);
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
+      removeComposerCodexControls();
       return;
     }
     botId = nextId;
@@ -2920,13 +3988,19 @@
     }
     if (!planIndicatorSubscribed && typeof bridge.onMultiCodexHomeChanged === 'function') {
       planIndicatorSubscribed = true;
-      bridge.onMultiCodexHomeChanged(function () { updatePlanIndicator(activeBot(), true); });
+      bridge.onMultiCodexHomeChanged(function () {
+        updatePlanIndicator(activeBot(), true);
+        if (opened && selectedId === 'agent:codex' && selectedTransport === 'appserver' && !codexHomesLoading) {
+          loadCodexHomes(true);
+        }
+      });
     }
   }
 
   root.OpenBotExecutorSwitch = {
     init: init,
     sync: sync,
+    refresh: sync,
     open: open,
     close: closeDialog
   };

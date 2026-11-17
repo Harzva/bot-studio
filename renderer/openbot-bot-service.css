@@ -259,6 +259,20 @@
 #set-panel-apps .bot-service-readonly{display:flex;align-items:center;gap:6px;min-height:30px;color:var(--text-2);font-size:11.5px;line-height:1.35}
 #set-panel-apps .bot-service-readonly input{width:15px;height:15px;min-height:0;margin:0;accent-color:var(--accent)}
 #set-panel-apps .bot-service-grant-form .btn{min-height:30px}
+#set-panel-apps .bot-service-direct-tools{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:var(--text-2);font-size:11.5px}
+#set-panel-apps .bot-service-direct-tools-label{color:var(--settings-muted,var(--text-3));font-size:11px}
+#set-panel-apps .bot-service-web-policy-form{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:7px 12px;
+  margin-top:9px;
+  padding-top:9px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+}
+#set-panel-apps .bot-service-web-policy-title{color:var(--text-2);font-size:11.5px;font-weight:600}
+#set-panel-apps .bot-service-web-policy-profile{display:flex;align-items:center;gap:6px;color:var(--text-2);font-size:11.5px}
+#set-panel-apps .bot-service-web-policy-profile input{width:110px}
 #set-panel-apps .bot-service-guide{margin-top:12px;padding-top:10px;border-top:1px solid var(--settings-line,var(--border-soft))}
 #set-panel-apps .bot-service-guide>summary{color:var(--text-2);font-size:12px;line-height:1.5;cursor:pointer}
 #set-panel-apps .bot-service-guide>summary:hover{color:var(--text)}

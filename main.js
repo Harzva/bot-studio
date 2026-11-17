@@ -859,6 +859,27 @@ function multiCodexHomes() {
     onChanged: () => sendWorkbench('multi-codex-home:changed', {}) });
   return multiCodexHomeManager;
 }
+let codexBotHomeService;
+function codexBotHomes() {
+  if (!codexBotHomeService) codexBotHomeService = new (require('./src/codex-bot-home-service').CodexBotHomeService)({
+    multiCodexHomes: () => multiCodexHomes(),
+    executorService: () => executorService,
+    codexHomeRuntime: () => codexHomeRuntime,
+    env: process.env,
+    pickDirectory: async () => {
+      assertExecutionOpen();
+      const picked = await dialog.showOpenDialog(win, { title: '选择已有 Codex Home 目录', properties: ['openDirectory', 'showHiddenFiles'] });
+      assertExecutionOpen();
+      return picked.canceled ? null : picked.filePaths[0] || null;
+    },
+    openExternal: url => { assertExecutionOpen(); return shell.openExternal(url); },
+    onChanged: () => {
+      sendWorkbench('multi-codex-home:changed', {});
+      sendWorkbench('state:changed', currentState);
+    }
+  });
+  return codexBotHomeService;
+}
 async function terminalCodexHome(botId) {
   const binding = executorService.binding(botId);
   if (!binding.codexHomeId) return null;
@@ -954,6 +975,7 @@ function knowledgeForText(scope, query, external) {
     .slice(0, 6).map(({entry:{id,revision,kind,title,body,source}}) => ({ id, revision, kind, title, body:body.slice(0, 900), source:source.slice(0, 120) }));
 }
 function isolatedFeishuPilotHome() {
+  if (process.env.OPENBOT_FEISHU_PILOT_ALLOW_DEFAULT_HOME === '1' && process.env.OPENBOT_FEISHU_PILOT_BOT_ID) return true;
   const home = app.getPath('userData');
   const explicit = process.env.OPENBOT_USERDATA;
   if (!explicit || path.resolve(explicit) !== home) return false;
@@ -2998,6 +3020,7 @@ async function getUnifiedWorkspaceService() {
             model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
           if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
           return nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+            ...(options.bot?.agent?.reasoningEffort ? { effort: options.bot.agent.reasoningEffort } : {}),
             codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
         }
         if (nativeOptions.spec?.id === 'opencode') {
@@ -5307,6 +5330,7 @@ async function runAgentChat(event, streamId, r, turn) {
         spec,
         transport,
         model: r.agent.model,
+        ...(r.agent?.reasoningEffort ? { effort: r.agent.reasoningEffort } : {}),
         prompt: agents.composePrompt(compactModelMessages([{ role: 'system', content: [organizationHint, settingsHint].filter(Boolean).join('\n\n') }, ...appObservationPrompt(r), ...messages])),
         ...(mcpServers.length ? { mcpServers } : {}),
         ...(workspaceSettingsAuthority ? { workspaceSettingsAuthority } : {}),
@@ -8179,6 +8203,18 @@ function registerIpc() {
       return result;
     } catch (error) { return { ok: false, code: error.code || 'CODEXHOME_FAILED', message: error.message || 'Codex Home 操作未完成。' }; }
   });
+  handle('codex-bot-home:action', async (_event, request) => {
+    try {
+      assertExecutionOpen();
+      if (['set-tuning', 'select-for-bot'].includes(request?.action) && request?.botId &&
+          board?.list(request.botId).some(task => task.botId === request.botId && ['queued', 'running'].includes(task.status))) {
+        throw Object.assign(new Error('该 Bot 当前仍有运行中或排队中的任务，请等待完成或取消后再修改设置。'), { code: 'EXECUTOR_BUSY' });
+      }
+      return await codexBotHomes().action(request || {});
+    } catch (error) {
+      return { ok: false, code: error.code || 'CODEX_BOT_HOME_FAILED', message: error.message || 'Codex Home 操作未完成。' };
+    }
+  });
   handle('magpie:install', async (_event, input) => {
     assertExecutionOpen();
     if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
@@ -8201,7 +8237,7 @@ function registerIpc() {
         message: uiText('插件操作未成功，请检查依赖状态、网关地址和密钥。', 'Plugin operation failed. Check dependencies, gateway address and key.') }; }
     });
   }
-  for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop']) {
+  for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop', 'setAutoStart', 'setWebPolicy']) {
     handle('bot-service:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await botServices()[operation](input); }
       catch (error) { return { ok: false, code: error.code || 'BOT_SERVICE_FAILED',
@@ -8903,7 +8939,11 @@ function registerIpc() {
     if (request?.botId && board?.list(request.botId).some(task => task.botId === request.botId && ['queued', 'running'].includes(task.status))) {
       throw Object.assign(new Error('该 Bot 当前仍有运行中或排队中的任务，请等待完成或取消后再切换执行器。'), { code: 'EXECUTOR_BUSY' });
     }
+    const prevHomeId = request?.botId && botById(request.botId) ? (executorService.binding(request.botId)?.codexHomeId || null) : null;
     const result = await executorService.switch(request);
+    if (result?.binding?.executorId === 'agent:codex' && prevHomeId !== (result.binding.codexHomeId || null)) {
+      await codexHomeRuntime?.resetBotForHomeSwitch(request.botId, result.binding.codexHomeId || null).catch(() => {});
+    }
     sendWorkbench('state:changed', currentState);
     const apiSources = require('./src/executor-model-discovery').executorApiSources(botById(request.botId), result.binding, config);
     return { ...result, ...(apiSources ? { apiSources } : {}) };
@@ -11596,14 +11636,16 @@ app.whenReady().then(async () => {
       const complete = result => Promise.resolve(result).then(value => guardBotGeneratedResult(options.botId, value));
       if (guarded.transport === 'appserver') {
         const lease = executorDispatch.current(options.botId);
+        const effort = guarded.effort || bot?.agent?.reasoningEffort || undefined;
         if (hasWorkspaceBinding(bot)) throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
         if (lease?.prepared.codexHome) {
-          return complete(codexHomesRuntime().run({ ...guarded, codexHome: lease.prepared.codexHome,
+          return complete(codexHomesRuntime().run({ ...guarded, ...(effort ? { effort } : {}), codexHome: lease.prepared.codexHome,
             codexHomeIdentity: lease.binding.codexHomeIdentity }));
         }
         if (lease?.binding?.codexHomeMode === 'default') {
           return complete(require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
             ...guarded,
+            ...(effort ? { effort } : {}),
             bin: lease.prepared.executableIdentity?.path || guarded.bin,
             sessionKey: guarded.sessionKey || ('bot-appserver:' + options.botId)
           }));

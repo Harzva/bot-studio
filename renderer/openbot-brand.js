@@ -46,8 +46,8 @@
   }
   function iconSvg() {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Bot Studio"><title>Bot Studio</title>'
-      + '<rect x="96" y="96" width="832" height="832" rx="188" fill="' + color + '"/>'
-      + '<svg x="164" y="294" width="696" height="437" viewBox="' + viewBox + '">' + shape('lime') + staticEyes('lime') + '</svg></svg>';
+      + '<rect x="96" y="96" width="832" height="832" rx="188" fill="#F7F8F5" stroke="#E2E6DF" stroke-width="6"/>'
+      + '<svg x="164" y="294" width="696" height="437" viewBox="' + viewBox + '">' + shape('moss') + staticEyes('moss') + '</svg></svg>';
   }
   return { color: color, viewBox: viewBox, path: path, svg: svg, iconSvg: iconSvg };
 });

@@ -269,7 +269,7 @@ class ExecutorService {
       throw fail('EXECUTOR_INVALID_INPUT');
     }
     const assertSelection = require('./executor-catalog').assertFixedExecutorSelection;
-    assertSelection(currentBinding, request);
+    assertSelection(currentBinding, request, { allowCodexHomeSwitch: true });
     if (prior?.requestId === request.requestId) {
       if (prior.inputHash !== inputHash) throw fail('EXECUTOR_REQUEST_CONFLICT');
       if (prior.from !== prior.to) throw fail('EXECUTOR_FIXED_BINDING');
@@ -288,10 +288,13 @@ class ExecutorService {
       guard();
       assertSourceCurrent();
     }
-    const targetCodexHomeId = binding.codexHomeId || (binding.codexHomeMode === 'default' && request.codexHomeId ? request.codexHomeId : undefined);
+    const wantDefaultHome = binding.executorId === 'agent:codex' && (request.codexHomeMode === 'default' || request.codexHomeId === '');
+    const targetCodexHomeId = wantDefaultHome ? undefined : (request.codexHomeId || binding.codexHomeId);
+    const targetTransport = binding.executorId === 'agent:codex' && request.transport === 'appserver' ? 'appserver' : binding.transport;
     const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: request.model !== undefined ? request.model : binding.model,
-      ...(binding.transport ? { transport: binding.transport } : {}),
-      ...(targetCodexHomeId ? { codexHomeId: targetCodexHomeId } : {}) }, { purpose: 'switch',
+      ...(targetTransport ? { transport: targetTransport } : {}),
+      ...(request.reasoningEffort !== undefined ? { reasoningEffort: request.reasoningEffort } : {}),
+      ...(wantDefaultHome ? { codexHomeMode: 'default' } : targetCodexHomeId ? { codexHomeId: targetCodexHomeId } : {}) }, { purpose: 'switch',
       bot: { ...clone(bot), ...(changeSource ? { providerId: request.providerId } : {}) } });
     guard();
     assertSourceCurrent?.();
@@ -299,7 +302,7 @@ class ExecutorService {
     if (changeSource && prepared.kind !== 'api') throw fail('EXECUTOR_FIXED_BINDING');
     assertSelection(binding, { executorId: prepared.id, transport: prepared.transport || null,
       codexHomeId: prepared.codexHome?.id || null, codexHomeIdentity: prepared.codexHome?.identity || null,
-      connectionId: prepared.connection?.id || null, connectionRevision: prepared.connection?.revision ?? null });
+      connectionId: prepared.connection?.id || null, connectionRevision: prepared.connection?.revision ?? null }, { allowCodexHomeSwitch: true });
     const files = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
     await this._drain(botId, op); guard();
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
@@ -315,8 +318,19 @@ class ExecutorService {
       if (prepared.connection) this.catalog.assertAguiConnection(prepared.connection.id, prepared.connection.revision);
       // This is a same-executor settings update, not a migration. Preserve the
       // existing workspace, authorization and legacy configuration verbatim.
+      const nextAgent = prepared.agent ? (() => {
+        const base = { ...current.agent, model: prepared.agent.model || '' };
+        if (base.transport && base.transport !== prepared.transport) base.transport = prepared.transport;
+        if (prepared.codexHome) base.codexHomeId = prepared.codexHome.id;
+        else delete base.codexHomeId;
+        if (request.reasoningEffort !== undefined) {
+          if (request.reasoningEffort) base.reasoningEffort = request.reasoningEffort;
+          else delete base.reasoningEffort;
+        }
+        return base;
+      })() : null;
       const projected = { ...current,
-        ...(prepared.agent ? { agent: { ...current.agent, model: prepared.agent.model || '', ...(prepared.codexHome ? { codexHomeId: prepared.codexHome.id } : {}) } } : {}),
+        ...(nextAgent ? { agent: nextAgent } : {}),
         ...(prepared.kind === 'api' ? { model: prepared.model } : {}),
         ...(changeSource ? { providerId: request.providerId } : {}),
         settingsRevision: (current.settingsRevision || 0) + 1 };

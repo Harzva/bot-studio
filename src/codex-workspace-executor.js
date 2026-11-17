@@ -297,6 +297,15 @@ async function runCodexWorkspaceTurn(options = {}) {
       else if (reason?.code === 'rateLimitExceeded' || reason?.httpStatusCode === 429) error.message = 'ChatGPT 订阅请求暂时受限。请稍后手动重试，或在 Codex 多账号中打开“管理用量”查看。';
       else if (reason?.code === 'unauthorized' || reason?.httpStatusCode === 401) error.message = 'ChatGPT 授权未被服务接受，请在 Codex 多账号中重新登录后再试。';
       else error.message = 'ChatGPT 订阅请求失败，本次没有自动重试。请检查该 Home 的授权状态。';
+    } else if (error.code === 'CODEX_TURN_FAILED') {
+      const reason = error.nativeError;
+      if (reason?.code === 'unauthorized' || reason?.httpStatusCode === 401 || reason?.httpStatusCode === 403) {
+        error.message = `CODEX_TURN_FAILED：当前 Codex Home 未登录或登录已失效（HTTP ${reason?.httpStatusCode || 401}）。请点击下方「Codex」或会话顶部切换其他已登录的 Home 账号，或导入自定义 Home 目录。`;
+      } else if (['usageLimitExceeded', 'sessionBudgetExceeded'].includes(reason?.code)) {
+        error.message = 'CODEX_TURN_FAILED：当前 Codex Home 账号额度已用尽。请点击下方「Codex」切换其他 Codex Home 账号，或稍后再试。';
+      } else if (reason?.code === 'rateLimitExceeded' || reason?.httpStatusCode === 429) {
+        error.message = 'CODEX_TURN_FAILED：当前 Codex Home 请求触发限流（HTTP 429）。请稍后重试或切换其他 Codex Home 账号。';
+      }
     }
     if (context.authorization && ['CHATGPT_CONFIG_UNSAFE', 'CHATGPT_CONFIG_CHANGED'].includes(error.code)) error.message = '此 Home 或项目的 Codex 配置不符合订阅执行要求，或在检查后发生了变化；任务未发送。请检查配置后重试。';
     if (error.nativeEvidence?.sessionId) error.nativeEvidence = evidence(context, error.nativeEvidence);

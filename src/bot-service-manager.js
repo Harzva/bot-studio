@@ -281,6 +281,9 @@ class BotServiceManager {
     const executor = new ExternalExecutor({ runtime });
     const execute = executor.execute.bind(executor);
     executor.execute = options => this.observeExecution(options, () => {
+      if (options.origin?.channel === 'feishu') {
+        return execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false });
+      }
       const p = owner.data.publications.find(row => row.botId === options.botId && row.grants.some(g => g.id === options.bindingId));
       if (!p) fail('FORBIDDEN', '发布或凭据已撤销。');
       const policy = owner.webPolicy(p);

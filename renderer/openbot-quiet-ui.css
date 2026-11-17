@@ -79,12 +79,12 @@
 .side-footer{border:0}
 .side-footer:has(#browser-demo-note[hidden]){display:none}
 #config-panel{background:var(--bg-panel);border-left-color:var(--border-soft)}
-.composer{background:var(--mac-inset);border-color:transparent;box-shadow:none}
-.composer:focus-within{border-color:transparent;box-shadow:inset 0 -2px var(--accent)}
+.composer{background:var(--bg-panel);border-color:var(--border-soft);box-shadow:none}
+.composer:focus-within{border-color:var(--accent);box-shadow:none}
 #messages,.chat-input-bar,#task-strip,#brain-activity{max-width:calc(var(--ob-reading-width) + 64px)}
 #messages{padding:24px 28px 18px;gap:20px}
-.chat-input-bar{padding:12px 32px 16px;gap:4px}
-.composer{padding:8px 10px 8px 16px;border-radius:10px}
+.chat-input-bar{padding:12px 32px 16px;gap:6px}
+.composer{padding:10px 10px 8px 14px;border-radius:var(--ob-composer-radius,18px)}
 .chat-hint{max-width:400px;padding:24px 0}
 .chat-hint .hint-title{font-size:20px;line-height:1.5}
 .chat-hint .hint-character{margin-bottom:12px}
@@ -231,21 +231,17 @@
 /* Show only the current region's secondary actions; selected modes stay visible. */
 @media(hover:hover) and (pointer:fine){
   .space-item .mini:not(.on),
-  .side-section-head .new-bot-btn,
-  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){opacity:0;pointer-events:none;transition:opacity 120ms ease-out}
+  .side-section-head .new-bot-btn{opacity:0;pointer-events:none;transition:opacity 120ms ease-out}
   .space-item:is(:hover,:focus-within) .mini,
-  #sidebar:is(:hover,:focus-within) .side-section-head .new-bot-btn,
-  .chat-input-bar:is(:hover,:focus-within) .composer-tools button{opacity:1;pointer-events:auto}
+  #sidebar:is(:hover,:focus-within) .side-section-head .new-bot-btn{opacity:1;pointer-events:auto}
 }
 @media(any-pointer:coarse){
   .space-item .mini:not(.on),
-  .side-section-head .new-bot-btn,
-  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){opacity:1;pointer-events:auto}
+  .side-section-head .new-bot-btn{opacity:1;pointer-events:auto}
 }
 @media(prefers-reduced-motion:reduce){
   .space-item .mini:not(.on),
-  .side-section-head .new-bot-btn,
-  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){transition:none}
+  .side-section-head .new-bot-btn{transition:none}
 }
 .scr-actions button:disabled{display:none}
 .scr-url-row:has(#scr-text:disabled),.screen-workspace-input:has(input:disabled){display:none}

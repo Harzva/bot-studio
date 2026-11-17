@@ -15,7 +15,13 @@
   function setFocus(value){
     document.body.dataset.chatFocus=String(value);
     var button=document.getElementById('composer-focus');
-    if(button){button.setAttribute('aria-pressed',String(value));button.textContent=value?tr('退出专注',"Exit focus"):tr('专注对话',"Focus chat");}
+    if(button){
+      var label=value?tr('退出专注',"Exit focus"):tr('专注对话',"Focus chat");
+      button.setAttribute('aria-pressed',String(value));
+      button.setAttribute('aria-label',label);
+      button.title=label;
+      button.textContent=label;
+    }
     schedule();
   }
   function createHistory(){
@@ -313,6 +319,29 @@
   function init(){
     if(input)return;input=document.getElementById('chat-input');if(!input)return;
     var expand=document.getElementById('composer-expand'),focus=document.getElementById('composer-focus');
+    var bar=input.closest('.chat-input-bar'),composer=input.closest('.composer');
+    var followups=document.getElementById('chat-followups'),tools=(bar&&bar.querySelector('.composer-tools'))||(composer&&composer.querySelector('.composer-tools'));
+    var send=document.getElementById('btn-send');
+    if(bar&&composer&&followups&&followups.parentElement===bar&&(followups.compareDocumentPosition(composer)&Node.DOCUMENT_POSITION_PRECEDING)){
+      bar.insertBefore(followups,composer);
+    }
+    if(composer&&tools&&tools.parentElement!==composer){
+      if(send&&send.parentElement===composer){composer.insertBefore(tools,send);}else{composer.appendChild(tools);}
+    }
+    if(expand){
+      var expanded=document.body.dataset.inputExpanded==='true';
+      var expandLabel=expanded?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
+      expand.setAttribute('aria-expanded',String(expanded));
+      expand.setAttribute('aria-label',expandLabel);
+      expand.title=expandLabel;
+    }
+    if(focus){
+      var focused=document.body.dataset.chatFocus==='true';
+      var focusLabel=focused?tr('退出专注',"Exit focus"):tr('专注对话',"Focus chat");
+      focus.setAttribute('aria-pressed',String(focused));
+      focus.setAttribute('aria-label',focusLabel);
+      focus.title=focusLabel;
+    }
     var composing=false;
     input.addEventListener('compositionstart',function(){composing=true;});
     input.addEventListener('compositionend',function(){composing=false;});
@@ -324,7 +353,12 @@
     }
     function setExpanded(value){
       document.body.dataset.inputExpanded=String(value);
-      expand.setAttribute('aria-expanded',String(value));expand.textContent=value?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
+      if(!expand)return;
+      var label=value?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
+      expand.setAttribute('aria-expanded',String(value));
+      expand.setAttribute('aria-label',label);
+      expand.title=label;
+      expand.textContent=label;
     }
     function overlayOpen(){
       // These handlers are registered before the app's document Escape handler.

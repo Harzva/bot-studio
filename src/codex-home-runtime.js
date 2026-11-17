@@ -228,6 +228,18 @@ class CodexHomeRuntime {
       this._save(); return true;
     } finally { this.resettingBots.delete(botId); }
   }
+  async resetBotForHomeSwitch(botId, nextHomeId = null) {
+    this._guard();
+    let changed = false;
+    for (const [key, row] of Object.entries(this.saved)) {
+      if (row.botId === botId && row.status !== 'unknown' && (row.homeId || null) !== (nextHomeId || null)) {
+        delete this.saved[key];
+        changed = true;
+      }
+    }
+    if (changed) this._save();
+    return changed;
+  }
   activeForHome(id) { return [...this.active.values()].filter(op => op.homeId === id).length; }
   // Signing out revokes active processes, but is not an instruction to discard
   // conversation receipts or silently make an uncertain turn replayable.

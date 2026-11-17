@@ -160,7 +160,9 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
     assert.equal(await page.locator('[data-executor-id]').count(), 1);
     assert.deepEqual(await page.evaluate(() => window.__executorComposerFixture.calls),
       [{ method:'inspectExecutorSettings', id:'fixture' }]);
-    pass('only the fixed Codex binding is queried and displayed');
+    assert.equal(await page.locator('[data-executor-switch-model-presets]').isVisible(), true);
+    assert.equal(await page.locator('#ob-executor-switch-effort').isVisible(), true);
+    pass('only the fixed Codex binding is queried and displayed with model presets & reasoning effort');
 
     await page.screenshot({ path:path.join(output, 'composer-executor-models-1.0.33.png'), animations:'disabled' });
     await page.locator('[data-executor-switch-close]').click();
@@ -168,6 +170,93 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
     await page.waitForFunction(() => document.activeElement ===
       document.querySelector('#composer-executor-mount [data-executor-switch-trigger]'));
     pass('closing restores focus to the composer trigger');
+
+    await page.evaluate(() => {
+      const f = window.__executorComposerFixture;
+      const origSwitch = f.bridge.switchExecutor;
+      const origInspect = f.bridge.inspectExecutor;
+      const origInspectSettings = f.bridge.inspectExecutorSettings;
+      f.bridge.codexBotHomeAction = async req => {
+        f.calls.push({ method: 'codexBotHomeAction', req: { ...req } });
+        if (req && req.action === 'list-models') {
+          return {
+            ok: true,
+            models: [
+              { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', isDefault: true, reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
+              { id: 'gpt-6-astra', name: 'GPT-6 Astra', isDefault: false, reasoningEfforts: ['high', 'max', 'ultra'] }
+            ],
+            liveCount: 2,
+            configuredModel: 'gpt-6-astra',
+            defaultModel: 'gpt-6.1-sol',
+            modelStatus: 'ready',
+            authState: 'authenticated'
+          };
+        }
+        return { ok: true, homes: [] };
+      };
+      f.bridge.inspectExecutor = async id => {
+        const res = origInspect ? await origInspect(id) : { ok: true, botId: id };
+        return f.bot.executorBinding ? { ...res, binding: { ...f.bot.executorBinding } } : res;
+      };
+      f.bridge.inspectExecutorSettings = async id => {
+        const res = origInspectSettings ? await origInspectSettings(id) : { ok: true, botId: id };
+        return f.bot.executorBinding ? { ...res, binding: { ...f.bot.executorBinding } } : res;
+      };
+      f.bridge.switchExecutor = async req => {
+        const res = origSwitch ? await origSwitch(req) : { ok: true };
+        f.calls.push({ method: 'switchExecutor', req: { ...req } });
+        f.bot.agent = { ...(f.bot.agent || {}), id: 'codex', transport: 'appserver', model: req.model || '', reasoningEffort: req.reasoningEffort || undefined };
+        f.bot.executorBinding = { ...((res && res.binding) || f.bot.executorBinding || {}), executorId: req.executorId || 'agent:codex', transport: 'appserver', model: req.model || '', reasoningEffort: req.reasoningEffort || '', codexHomeId: req.codexHomeId || 'abcdef123456', revision: 3, generation: 1 };
+        return { ...(res && typeof res === 'object' ? res : {}), ok: true, botId: f.bot.id, binding: { ...f.bot.executorBinding } };
+      };
+      window.OpenBotExecutorSwitch.refresh();
+    });
+    assert.equal(await page.locator('#composer-codex-model-select').count(), 0);
+    assert.equal(await page.locator('#composer-codex-effort-select').count(), 0);
+    await page.locator('#composer-executor-mount [data-executor-switch-trigger]').click();
+    await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'visible' });
+    await page.locator('[data-model-preset="gpt-5.4"]').waitFor({ state: 'visible' });
+    await page.locator('[data-model-preset="gpt-5.4"]').click();
+    await page.locator('#ob-executor-switch-effort').waitFor({ state: 'visible' });
+    await page.locator('#ob-executor-switch-effort').selectOption('high');
+    await page.locator('[data-executor-switch-submit]').click();
+    await page.waitForFunction(() => {
+      const trigger = document.querySelector('#composer-executor-mount [data-executor-switch-trigger]');
+      return window.__executorComposerFixture.bot.agent?.model === 'gpt-5.4'
+        && window.__executorComposerFixture.bot.agent?.reasoningEffort === 'high'
+        && trigger && trigger.textContent.includes('gpt-5.4');
+    });
+    await page.locator('[data-executor-switch-close]').click();
+    await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'hidden' });
+    pass('single composer trigger opens modal and persists model & reasoning effort via switchExecutor');
+
+    await page.locator('#composer-executor-mount [data-executor-switch-trigger]').click();
+    await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'visible' });
+    await page.locator('#ob-executor-switch-effort').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#ob-executor-switch-effort').inputValue(), 'high');
+
+    const fetchBtn = page.locator('[data-executor-switch-codex-model-refresh]');
+    await fetchBtn.waitFor({ state: 'visible' });
+    assert.equal(await fetchBtn.isEnabled(), true);
+    await fetchBtn.click();
+    const stateEl = page.locator('[data-executor-switch-codex-model-state]');
+    await stateEl.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-executor-switch-codex-model-state]');
+      return el && el.textContent.includes('2') && el.textContent.includes('gpt-6.1-sol');
+    });
+    await page.locator('[data-model-preset="gpt-6.1-sol"]').waitFor({ state: 'visible' });
+    await page.locator('[data-model-preset="gpt-6-astra"]').waitFor({ state: 'visible' });
+    await page.locator('[data-model-preset="gpt-6.1-sol"]').click();
+    await page.locator('#ob-executor-switch-effort').selectOption('max');
+    await page.locator('[data-executor-switch-submit]').click();
+    await page.waitForFunction(() => {
+      return window.__executorComposerFixture.bot.agent?.model === 'gpt-6.1-sol'
+        && window.__executorComposerFixture.bot.agent?.reasoningEffort === 'max';
+    });
+    await page.locator('[data-executor-switch-close]').click();
+    await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'hidden' });
+    pass('modal reflects updated reasoning effort and fetches live Codex models with max effort');
     console.log(JSON.stringify({ ok:true, checks, screenshot:path.join(output, 'composer-executor-models-1.0.33.png') }));
   } finally {
     if (app) await app.close().catch(() => {});

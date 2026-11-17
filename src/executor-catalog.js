@@ -54,7 +54,7 @@ function aguiCapabilities() {
     authentication: 'host-connection', protocolVerification: 'unprobed' };
 }
 function requestCopy(value) {
-  const allowed = ['executorId', 'model', 'transport', 'codexHomeId'];
+  const allowed = ['executorId', 'model', 'transport', 'codexHomeId', 'codexHomeMode', 'reasoningEffort'];
   if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
     typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
     throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数包含未知或无效字段');
@@ -69,6 +69,8 @@ function requestCopy(value) {
   }
   if (!result.executorId || result.executorId !== result.executorId.trim()) throw fail('EXECUTOR_REQUEST_INVALID', '请选择执行器');
   if (result.codexHomeId !== undefined && result.codexHomeId !== '' && !/^[a-f0-9]{12}$/.test(result.codexHomeId)) throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号标识无效');
+  if (result.codexHomeMode !== undefined && result.codexHomeMode !== 'default') throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号模式无效');
+  if (result.reasoningEffort !== undefined && !['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(result.reasoningEffort)) throw fail('EXECUTOR_REQUEST_INVALID', '推理深度无效');
   return result;
 }
 
@@ -113,14 +115,17 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
 
 // Omitted fields do not override the Bot. A caller resolving a complete Thread
 // must pass null for an absent Home/transport to avoid an implicit default.
-function assertFixedExecutorSelection(binding, selection = {}) {
+function assertFixedExecutorSelection(binding, selection = {}, options = {}) {
   if (!binding || typeof binding.executorId !== 'string' || !selection || typeof selection !== 'object' || Array.isArray(selection))
     throw fail('EXECUTOR_BINDING_INVALID', 'Bot 的执行器绑定缺失或无效');
   const firstHomeBind = binding.executorId === 'agent:codex' && binding.transport === 'appserver' &&
     binding.codexHomeMode === 'default' && !binding.codexHomeId &&
     typeof selection.codexHomeId === 'string' && /^[a-f0-9]{12}$/.test(selection.codexHomeId);
+  const allowCodexHomeSwitch = options?.allowCodexHomeSwitch === true && binding.executorId === 'agent:codex' &&
+    (selection.executorId === undefined || selection.executorId === 'agent:codex');
   for (const key of ['executorId', 'transport', 'codexHomeId', 'codexHomeIdentity', 'connectionId', 'connectionRevision']) {
-    if (firstHomeBind && (key === 'codexHomeId' || key === 'codexHomeIdentity')) continue;
+    if ((firstHomeBind || allowCodexHomeSwitch) && (key === 'codexHomeId' || key === 'codexHomeIdentity')) continue;
+    if (allowCodexHomeSwitch && key === 'transport' && selection.transport === 'appserver') continue;
     if (Object.hasOwn(selection, key) && selection[key] !== undefined && (selection[key] ?? null) !== (binding[key] ?? null)) {
       throw fail('EXECUTOR_FIXED_BINDING', '此 Bot 的执行器及入口已固定；请使用对应的 Bot。');
     }
@@ -263,7 +268,8 @@ class ExecutorCatalog {
     const input = requestCopy(request);
     if (!['create', 'switch', 'run'].includes(purpose)) throw fail('EXECUTOR_REQUEST_INVALID', '执行器预检用途无效');
     const description = this.describe(input.executorId);
-    if (input.codexHomeId !== undefined && input.executorId !== 'agent:codex') throw fail('CODEX_HOME_UNSUPPORTED', '只有 Codex 支持账号目录');
+    if ((input.codexHomeId !== undefined || input.codexHomeMode !== undefined) && input.executorId !== 'agent:codex') throw fail('CODEX_HOME_UNSUPPORTED', '只有 Codex 支持账号目录');
+    if (input.reasoningEffort && input.executorId !== 'agent:codex') throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持推理深度设置');
     let bound;
     if (purpose === 'run' && bot) {
       bound = this.bindingForBot(bot);
@@ -299,10 +305,11 @@ class ExecutorCatalog {
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
-    const homeId = input.codexHomeId === undefined && purpose === 'run' ? bot?.executorBinding?.codexHomeId : input.codexHomeId;
+    const wantDefaultHome = input.codexHomeMode === 'default' || purpose === 'switch' && input.codexHomeId === '';
+    const homeId = wantDefaultHome ? '' : (input.codexHomeId === undefined && (purpose === 'run' || purpose === 'switch') ? bot?.executorBinding?.codexHomeId : input.codexHomeId);
     if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');
     const defaultCodexHome = transport === 'appserver' && !homeId &&
-      (purpose === 'create' && input.transport === undefined || (purpose === 'run' || purpose === 'switch') && bot?.executorBinding?.codexHomeMode === 'default');
+      (wantDefaultHome || purpose === 'create' && input.transport === undefined || (purpose === 'run' || purpose === 'switch') && bot?.executorBinding?.codexHomeMode === 'default');
     if (transport === 'appserver' && !homeId && !defaultCodexHome) throw fail('CODEX_HOME_REQUIRED', '请选择 Codex 账号目录');
     let codexHome;
     if (homeId) {
@@ -345,8 +352,16 @@ class ExecutorCatalog {
       const currentHome = validateCodexHome(await this.resolveCodexHome(homeId));
       if (JSON.stringify(currentHome) !== JSON.stringify(codexHome)) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
     }
+    const reasoningEffort = id === 'codex' && transport === 'appserver'
+      ? (input.reasoningEffort !== undefined ? input.reasoningEffort : (bot?.agent?.reasoningEffort || ''))
+      : '';
+    if (input.reasoningEffort && (id !== 'codex' || transport !== 'appserver')) {
+      throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持推理深度设置');
+    }
     return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
-      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model, ...(codexHome ? { codexHomeId: codexHome.id } : {}) },
+      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model,
+        ...(codexHome ? { codexHomeId: codexHome.id } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}) },
       ...(codexHome ? { codexHome } : {}),
       ...(defaultCodexHome ? { codexHomeMode: 'default' } : {}),
       model: id, capabilities, executableIdentity,

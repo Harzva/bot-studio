@@ -2,21 +2,21 @@
 .composer .app-observation-button{
   display:grid;
   place-items:center;
-  flex:0 0 32px;
-  width:32px;
-  height:32px;
-  padding:6px;
+  flex:0 0 28px;
+  width:28px;
+  height:28px;
+  padding:5px;
   border:0;
-  border-radius:8px;
+  border-radius:999px;
   background:transparent;
   color:var(--text-3);
   cursor:pointer;
   -webkit-app-region:no-drag;
 }
 .composer{position:relative}
-.app-observation-button svg{display:block;width:19px;height:19px}
+.app-observation-button svg{display:block;width:17px;height:17px}
 .app-observation-button:hover:not(:disabled){background:var(--bg-hover);color:var(--text)}
-.app-observation-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app-observation-button:focus-visible{outline:1.5px solid var(--accent);outline-offset:1px}
 .app-observation-button:disabled{opacity:.48;cursor:not-allowed}
 .app-observation-button[hidden]{display:none}
 .app-observation-feedback{
@@ -195,7 +195,7 @@
   .composer .app-observation-button{transition:none}
 }
 @media(max-width:980px){
-  .composer .app-observation-button{flex-basis:30px;width:30px;height:30px}
+  .composer .app-observation-button{flex-basis:28px;width:28px;height:28px}
   .app-observation-menu{left:4px;width:min(320px,calc(100vw - 28px));max-height:calc(100vh - 92px)}
   .app-observation-thumb{width:min(138px,65vw)}
 }

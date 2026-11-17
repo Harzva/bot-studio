@@ -15,17 +15,18 @@
     return node;
   }
 
-  var panel, settingsMask, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, botSelect, publishButton;
+  var panel, settingsMask, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, openAIChatEnabledInput, autoStartStatusEl, autoStartClearBtn, botSelect, publishButton;
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
   var returnFocusPublicationId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
   var drafts = Object.create(null), confirmation = null;
 
   var unavailableReasons = {
-    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器尚不支持 BOT 服务。', 'CLI/ACP Bots are not supported by the BOT service.'],
-    REMOTE_BOT_UNSUPPORTED: ['远程 BOT 暂不支持本机服务发布。', 'Remote Bots cannot be published by the local service.'],
+    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
+    REMOTE_BOT_UNSUPPORTED: ['远程节点 BOT 通过节点通道转发，不走本机 HTTP BOT 服务。', 'Remote node Bots route through node channels rather than the local HTTP BOT service.'],
     MODEL_UNCONFIGURED: ['BOT 尚未配置可用模型。', 'Configure an available model for this BOT first.'],
-    HARNESS_UNSUPPORTED: ['当前执行器尚不支持 BOT 服务发布。', 'This execution harness is not supported by the BOT service.']
+    HARNESS_UNSUPPORTED: ['当前执行器尚不支持 BOT 服务发布。', 'This execution harness is not supported by the BOT service.'],
+    EXECUTOR_BINDING_CHANGED: ['BOT 执行器绑定已变化，请重新保存模型设置。', 'The BOT executor binding changed. Save its model settings again.']
   };
 
   var errorTranslations = {
@@ -40,10 +41,15 @@
     SERVICE_START_FAILED: ['服务启动失败，请检查 BOT 配置和私有服务目录后重试。', 'The service could not start. Check the BOT configuration and private service directory, then try again.'],
     PUBLICATION_REQUIRED: ['请先选择并发布一个可用的本机 API BOT。', 'Publish an available local API BOT first.'],
     BOT_NOT_FOUND: ['该 BOT 不存在或已不可用，请刷新列表。', 'This BOT no longer exists or is unavailable. Refresh the list.'],
-    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器尚不支持 BOT 服务。', 'CLI/ACP Bots are not supported by the BOT service.'],
-    REMOTE_BOT_UNSUPPORTED: ['远程 BOT 暂不支持本机服务发布。', 'Remote Bots cannot be published by the local service.'],
+    CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
+    REMOTE_BOT_UNSUPPORTED: ['远程节点 BOT 通过节点通道转发，不走本机 HTTP BOT 服务。', 'Remote node Bots route through node channels rather than the local HTTP BOT service.'],
     HARNESS_UNSUPPORTED: ['当前执行器尚不支持 BOT 服务发布。', 'This execution harness is not supported by the BOT service.'],
     MODEL_UNCONFIGURED: ['BOT 尚未配置可用模型。', 'Configure an available model for this BOT first.'],
+    EXECUTOR_BINDING_CHANGED: ['BOT 执行器绑定已变化，请重新保存模型设置。', 'The BOT executor binding changed. Save its model settings again.'],
+    AUTO_START_SCOPE_DENIED: ['当前已绑定单发布自动启动偏好；请先点击「清除自动启动偏好」后再修改端口、开关或发布另一个 BOT。', 'Clear the single-publication auto-start preference before changing port/toggles or publishing another BOT.'],
+    PUBLICATION_POLICY_CHANGED: ['网页工具策略版本已变化，请刷新状态后重试。', 'The web tools policy changed. Refresh the status and try again.'],
+    PUBLICATION_EXECUTOR_UNSUPPORTED: ['当前 BOT 执行器不支持模型内网页工具，可仅启用直调网页工具。', 'This BOT executor does not support model web tools; you can enable direct web tools instead.'],
+    PUBLISHED_WEB_NOT_CONFIGURED: ['请填写已配置有效 DeepSeek API Key 的模型连接 ID（如 deepseek）。', 'Enter a configured DeepSeek profile ID with a valid API key (e.g. deepseek).'],
     PUBLICATION_NOT_FOUND: ['服务发布记录不存在，请刷新列表。', 'The publication no longer exists. Refresh the list.'],
     GRANT_NOT_FOUND: ['调用者不存在或已撤销，请刷新列表。', 'The caller no longer exists or has already been revoked. Refresh the list.']
   };
@@ -126,11 +132,11 @@
       button.disabled = pending || button.getAttribute('data-disabled-state') === 'true';
     });
     if (botSelect) botSelect.disabled = pending || !loaded;
-    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input').forEach(function (input) {
+    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-web-policy-form input, .bot-service-web-policy-form button').forEach(function (control) {
       var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
-        return item.id === input.form.getAttribute('data-publication-id');
+        return item.id === control.form.getAttribute('data-publication-id');
       });
-      input.disabled = pending || !loaded || !publication || !publication.available;
+      control.disabled = pending || !loaded || !publication || !publication.available;
     });
   }
   function renderServiceState() {
@@ -167,6 +173,35 @@
     if (!agUiEnabledInput) return;
     agUiEnabledInput.checked = !!(loaded && snapshot && snapshot.agUiEnabled === true);
     setDisabledState(agUiEnabledInput, !loaded || !snapshot || !!snapshot.running);
+  }
+  function renderOpenAIChatSetting() {
+    if (!openAIChatEnabledInput) return;
+    openAIChatEnabledInput.checked = !!(loaded && snapshot && snapshot.openAIChatEnabled === true);
+    setDisabledState(openAIChatEnabledInput, !loaded || !snapshot || !!snapshot.running);
+  }
+  function findPublication(id) {
+    return (snapshot && Array.isArray(snapshot.publications) ? snapshot.publications : []).find(function (publication) { return publication.id === id; });
+  }
+  function renderAutoStartSetting() {
+    if (!autoStartStatusEl || !autoStartClearBtn) return;
+    var autoStart = loaded && snapshot && snapshot.autoStart && typeof snapshot.autoStart === 'object' ? snapshot.autoStart : null;
+    var pubId = autoStart && typeof autoStart.publicationId === 'string' ? autoStart.publicationId : '';
+    var errText = autoStart && typeof autoStart.error === 'string' ? autoStart.error : '';
+    if (pubId) {
+      var pub = findPublication(pubId);
+      var label = pub && pub.name ? String(pub.name) : pubId;
+      autoStartStatusEl.textContent = tr('自动启动：已绑定 {name}', 'Auto-start: Bound to {name}', { name: label }) + (errText ? ' · ' + errText : '');
+      autoStartClearBtn.hidden = false;
+      setDisabledState(autoStartClearBtn, !loaded);
+    } else if (errText) {
+      autoStartStatusEl.textContent = tr('自动启动：{error}', 'Auto-start: {error}', { error: errText });
+      autoStartClearBtn.hidden = false;
+      setDisabledState(autoStartClearBtn, !loaded);
+    } else {
+      autoStartStatusEl.textContent = tr('自动启动：未设置（可在下方单发布卡片中开启）', 'Auto-start: Not set (can be enabled on a single publication below)');
+      autoStartClearBtn.hidden = true;
+      setDisabledState(autoStartClearBtn, true);
+    }
   }
   function findBot(id) {
     return (snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : []).find(function (bot) { return bot.id === id; });
@@ -220,6 +255,8 @@
     if (key === 'bot:read' || key === 'read' || key === 'read_only') return tr('只读', 'Read only');
     if (key === 'bot:invoke' || key === 'invoke' || key === 'call') return tr('调用 BOT', 'Invoke BOT');
     if (key === 'bot:cancel' || key === 'cancel') return tr('取消调用', 'Cancel calls');
+    if (key === 'tool:web_search') return tr('网页搜索', 'Web search');
+    if (key === 'tool:web_read') return tr('网页读取', 'Web read');
     return value;
   }
   function callerPermissions(grant) {
@@ -227,7 +264,7 @@
     return scopes.length ? scopes.map(translatedScope).join(' · ') : '—';
   }
   function ensureDraft(publicationId) {
-    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60' };
+    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', directWebSearch: false, directWebRead: false };
     return drafts[publicationId];
   }
   function saveDraft(form) {
@@ -238,16 +275,20 @@
     var name = form.elements.namedItem('name');
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
+    var dSearch = form.elements.namedItem('directWebSearch');
+    var dRead = form.elements.namedItem('directWebRead');
     if (name) draft.name = name.value;
     if (readOnly) draft.readOnly = readOnly.checked;
     if (rate) draft.requestsPerMinute = rate.value;
+    if (dSearch) draft.directWebSearch = dSearch.checked;
+    if (dRead) draft.directWebRead = dRead.checked;
   }
   function saveAllDrafts() {
     if (!publicationsHost) return;
     publicationsHost.querySelectorAll('.bot-service-grant-form').forEach(saveDraft);
   }
   function resetDraft(publicationId) {
-    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60' };
+    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', directWebSearch: false, directWebRead: false };
     var form = Array.from(publicationsHost.querySelectorAll('.bot-service-grant-form')).find(function (item) {
       return item.getAttribute('data-publication-id') === publicationId;
     });
@@ -255,9 +296,13 @@
     var name = form.elements.namedItem('name');
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
+    var dSearch = form.elements.namedItem('directWebSearch');
+    var dRead = form.elements.namedItem('directWebRead');
     if (name) name.value = '';
     if (readOnly) readOnly.checked = true;
     if (rate) rate.value = '60';
+    if (dSearch) dSearch.checked = false;
+    if (dRead) dRead.checked = false;
   }
   function createActionButton(label, action, publicationId, disabled) {
     var button = element('button', 'btn', label);
@@ -325,6 +370,48 @@
     }
     list.appendChild(item);
   }
+  function renderWebPolicyForm(publication, container) {
+    var wp = publication && publication.webPolicy && typeof publication.webPolicy === 'object'
+      ? publication.webPolicy
+      : { revision: 0, modelTools: [], directTools: [], profileId: null };
+    var modelTools = new Set(Array.isArray(wp.modelTools) ? wp.modelTools : []);
+    var directTools = new Set(Array.isArray(wp.directTools) ? wp.directTools : []);
+    var form = element('form', 'bot-service-web-policy-form');
+    form.setAttribute('data-action', 'web-policy');
+    form.setAttribute('data-publication-id', String(publication.id || ''));
+
+    form.appendChild(element('span', 'bot-service-web-policy-title', tr('网页工具策略', 'Web tools policy')));
+    function addPolicyToggle(name, labelText, checked) {
+      var label = element('label', 'bot-service-readonly');
+      var cb = element('input');
+      cb.type = 'checkbox'; cb.name = name; cb.checked = !!checked;
+      label.appendChild(cb);
+      label.appendChild(element('span', '', labelText));
+      form.appendChild(label);
+    }
+    addPolicyToggle('modelSearch', tr('模型搜索', 'Model search'), modelTools.has('web_search'));
+    addPolicyToggle('modelRead', tr('模型读取', 'Model read'), modelTools.has('web_read'));
+    addPolicyToggle('directSearch', tr('直调搜索', 'Direct search'), directTools.has('web_search'));
+    addPolicyToggle('directRead', tr('直调读取', 'Direct read'), directTools.has('web_read'));
+
+    var profileLabel = element('label', 'bot-service-web-policy-profile');
+    profileLabel.appendChild(element('span', '', tr('配置 ID', 'Profile ID')));
+    var profileInput = element('input');
+    profileInput.type = 'text'; profileInput.name = 'profileId'; profileInput.maxLength = 80;
+    profileInput.autocomplete = 'off'; profileInput.placeholder = 'deepseek';
+    profileInput.value = typeof wp.profileId === 'string' && wp.profileId ? wp.profileId : 'deepseek';
+    profileLabel.appendChild(profileInput);
+    form.appendChild(profileLabel);
+
+    var saveBtn = element('button', 'btn', tr('保存策略', 'Save policy'));
+    saveBtn.type = 'submit';
+    saveBtn.setAttribute('data-bot-service-action', '');
+    saveBtn.setAttribute('data-action', 'web-policy');
+    saveBtn.setAttribute('data-publication-id', String(publication.id || ''));
+    setDisabledState(saveBtn, !publication.available);
+    form.appendChild(saveBtn);
+    container.appendChild(form);
+  }
   function renderGrantForm(publication, container) {
     var form = element('form', 'bot-service-grant-form');
     form.setAttribute('data-action', 'grant');
@@ -361,6 +448,32 @@
     var unavailable = !publication.available;
     setDisabledState(grant, unavailable);
     form.appendChild(grant);
+
+    var policyDirect = publication && publication.webPolicy && Array.isArray(publication.webPolicy.directTools)
+      ? publication.webPolicy.directTools
+      : [];
+    if (policyDirect.length > 0) {
+      var directRow = element('div', 'bot-service-direct-tools');
+      directRow.appendChild(element('span', 'bot-service-direct-tools-label', tr('或颁发仅网页工具令牌（替代只读/任务调用）：', 'Or grant direct web tools only (instead of Bot access):')));
+      if (policyDirect.indexOf('web_search') >= 0) {
+        var wsLabel = element('label', 'bot-service-readonly');
+        var wsInput = element('input');
+        wsInput.type = 'checkbox'; wsInput.name = 'directWebSearch'; wsInput.checked = !!draft.directWebSearch;
+        wsLabel.appendChild(wsInput);
+        wsLabel.appendChild(element('span', '', tr('网页搜索', 'Web search')));
+        directRow.appendChild(wsLabel);
+      }
+      if (policyDirect.indexOf('web_read') >= 0) {
+        var wrLabel = element('label', 'bot-service-readonly');
+        var wrInput = element('input');
+        wrInput.type = 'checkbox'; wrInput.name = 'directWebRead'; wrInput.checked = !!draft.directWebRead;
+        wrLabel.appendChild(wrInput);
+        wrLabel.appendChild(element('span', '', tr('网页读取', 'Web read')));
+        directRow.appendChild(wrLabel);
+      }
+      form.appendChild(directRow);
+    }
+
     container.appendChild(form);
   }
   function renderPublication(publication) {
@@ -376,6 +489,8 @@
     status.dataset.state = publication.available ? 'ready' : 'idle';
     heading.appendChild(status);
     var actions = element('div', 'bot-service-publication-actions');
+    var autoStartPubId = snapshot && snapshot.autoStart && typeof snapshot.autoStart.publicationId === 'string' ? snapshot.autoStart.publicationId : '';
+    var pubCount = snapshot && Array.isArray(snapshot.publications) ? snapshot.publications.length : 0;
     if (confirmation && confirmation.action === 'remove' && confirmation.publicationId === id) {
       var confirmRemove = element('span', 'bot-service-confirm');
       confirmRemove.appendChild(element('span', '', tr('移除会撤销此发布的所有调用者。', 'Removing this publication revokes all of its callers.')));
@@ -384,6 +499,11 @@
       confirmRemove.appendChild(createActionButton(tr('确认移除', 'Remove BOT'), 'remove', id, false));
       actions.appendChild(confirmRemove);
     } else {
+      if (autoStartPubId === id) {
+        actions.appendChild(createActionButton(tr('取消自动启动', 'Disable auto-start'), 'clear-auto-start', id, false));
+      } else if (pubCount === 1) {
+        actions.appendChild(createActionButton(tr('设为自动启动', 'Set auto-start'), 'set-auto-start', id, !publication.available));
+      }
       actions.appendChild(createActionButton(tr('移除', 'Remove'), 'arm-remove', id, false));
     }
     heading.appendChild(actions);
@@ -400,7 +520,11 @@
     if (snapshot && snapshot.agUiEnabled === true && snapshot.running && typeof publication.agUiUrl === 'string' && publication.agUiUrl) {
       addresses.appendChild(makeAddress('AG-UI', publication.agUiUrl, 'ag-ui', id));
     }
+    if (snapshot && snapshot.openAIChatEnabled === true && snapshot.running && typeof snapshot.url === 'string' && snapshot.url) {
+      addresses.appendChild(makeAddress('OpenAI Chat', snapshot.url + '/v1/chat/completions', 'openai-chat', id));
+    }
     article.appendChild(addresses);
+    renderWebPolicyForm(publication, article);
 
     var grants = Array.isArray(publication.grants) ? publication.grants : [];
     var callersHeading = element('div', 'bot-service-callers-heading');
@@ -436,6 +560,8 @@
     renderBots();
     renderPublications();
     renderAgUiSetting();
+    renderOpenAIChatSetting();
+    renderAutoStartSetting();
     syncPort();
     syncActions();
     if (snapshot && snapshot.error) showMessage(formatStatusError(snapshot.error), 'error');
@@ -472,6 +598,9 @@
       if (next !== result && typeof result.agUiEnabled === 'boolean' && typeof next.agUiEnabled !== 'boolean') {
         next = Object.assign({}, next, { agUiEnabled: result.agUiEnabled });
       }
+      if (next !== result && typeof result.openAIChatEnabled === 'boolean' && typeof next.openAIChatEnabled !== 'boolean') {
+        next = Object.assign({}, next, { openAIChatEnabled: result.openAIChatEnabled });
+      }
       if (!statusShape(next)) failFromResult(next || { code: 'BOT_SERVICE_STATUS_INVALID', message: '服务状态格式无效。' });
       if (method === 'botServiceGrant') grantResult = result;
       if (method === 'botServiceConfigure' && args && Object.prototype.hasOwnProperty.call(args, 'port')) portDirty = false;
@@ -499,9 +628,15 @@
         showMessage(tr('本机服务已启动。', 'The local service started.'), 'ok');
       } else if (method === 'botServiceStop') {
         showMessage(tr('本机服务已停止。', 'The local service stopped.'), 'ok');
+      } else if (method === 'botServiceSetAutoStart') {
+        showMessage(args && args.publicationId ? tr('已绑定单发布自动启动。', 'Single-publication auto-start enabled.') : tr('自动启动偏好已清除。', 'Auto-start preference cleared.'), 'ok');
+      } else if (method === 'botServiceSetWebPolicy') {
+        showMessage(tr('网页工具策略已保存。', 'Web tools policy saved.'), 'ok');
       } else if (method === 'botServiceConfigure') {
         if (args && typeof args.agUiEnabled === 'boolean') {
           showMessage(args.agUiEnabled ? tr('AG-UI 观察接口已启用。', 'AG-UI observation is enabled.') : tr('AG-UI 观察接口已关闭。', 'AG-UI observation is disabled.'), 'ok');
+        } else if (args && typeof args.openAIChatEnabled === 'boolean') {
+          showMessage(args.openAIChatEnabled ? tr('OpenAI Chat 兼容接口已启用。', 'OpenAI Chat compatibility is enabled.') : tr('OpenAI Chat 兼容接口已关闭。', 'OpenAI Chat compatibility is disabled.'), 'ok');
         } else {
           showMessage(tr('服务端口已保存。', 'Service port saved.'), 'ok');
         }
@@ -600,10 +735,44 @@
     if (action === 'arm-remove') { armConfirmation('remove', publicationId); return; }
     if (action === 'arm-revoke') { armConfirmation('revoke', publicationId, grantId); return; }
     if (action === 'cancel-confirm') { confirmation = null; renderPublications(); return; }
+    if (action === 'set-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: publicationId }); return; }
+    if (action === 'clear-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: null }); return; }
     if (action === 'remove') { runMutation('botServiceRemove', { publicationId: publicationId }, { clearConfirmation: true }); return; }
     if (action === 'revoke') { runMutation('botServiceRevoke', { grantId: grantId }, { clearConfirmation: true }); return; }
   }
+  function onWebPolicySubmit(form) {
+    if (!form.reportValidity()) return;
+    var publicationId = form.getAttribute('data-publication-id');
+    var pub = findPublication(publicationId);
+    var expectedRevision = pub && pub.webPolicy && Number.isInteger(pub.webPolicy.revision) ? pub.webPolicy.revision : 0;
+    var modelTools = [];
+    var directTools = [];
+    var mSearch = form.elements.namedItem('modelSearch');
+    var mRead = form.elements.namedItem('modelRead');
+    var dSearch = form.elements.namedItem('directSearch');
+    var dRead = form.elements.namedItem('directRead');
+    if (mSearch && mSearch.checked) modelTools.push('web_search');
+    if (mRead && mRead.checked) modelTools.push('web_read');
+    if (dSearch && dSearch.checked) directTools.push('web_search');
+    if (dRead && dRead.checked) directTools.push('web_read');
+    var profileInput = form.elements.namedItem('profileId');
+    var rawProfile = profileInput ? String(profileInput.value || '').trim() : '';
+    var profileId = (modelTools.length || directTools.length) ? (rawProfile || null) : null;
+    runMutation('botServiceSetWebPolicy', {
+      publicationId: publicationId,
+      expectedRevision: expectedRevision,
+      modelTools: modelTools,
+      directTools: directTools,
+      profileId: profileId
+    });
+  }
   function onGrantSubmit(event) {
+    var policyForm = event.target.closest('form[data-action="web-policy"]');
+    if (policyForm) {
+      event.preventDefault();
+      onWebPolicySubmit(policyForm);
+      return;
+    }
     var form = event.target.closest('form[data-action="grant"]');
     if (!form) return;
     event.preventDefault();
@@ -614,6 +783,19 @@
     var rate = Number(form.elements.namedItem('requestsPerMinute').value);
     if (!Number.isInteger(rate) || rate < 10 || rate > 600) {
       showMessage(tr('配额必须在每分钟 10–600 次之间。', 'Quota must be between 10 and 600 requests per minute.'), 'error');
+      return;
+    }
+    var directTools = [];
+    var dSearch = form.elements.namedItem('directWebSearch');
+    var dRead = form.elements.namedItem('directWebRead');
+    if (dSearch && dSearch.checked) directTools.push('web_search');
+    if (dRead && dRead.checked) directTools.push('web_read');
+    if (directTools.length > 0) {
+      runMutation('botServiceGrant', {
+        publicationId: publicationId, name: name,
+        requestsPerMinute: rate,
+        directTools: directTools
+      }, { clearDraft: publicationId });
       return;
     }
     runMutation('botServiceGrant', {
@@ -643,6 +825,8 @@
     setDisabledState(publishButton, true);
     setDisabledState(byId('bot-service-copy-base'), true);
     renderAgUiSetting();
+    renderOpenAIChatSetting();
+    renderAutoStartSetting();
     syncPort();
     renderMetrics();
     syncActions();
@@ -655,6 +839,9 @@
     serviceStateLabel = byId('bot-service-state');
     portInput = byId('bot-service-port');
     agUiEnabledInput = byId('bot-service-agui-enabled');
+    openAIChatEnabledInput = byId('bot-service-openai-enabled');
+    autoStartStatusEl = byId('bot-service-autostart-status');
+    autoStartClearBtn = byId('bot-service-autostart-clear');
     botSelect = byId('bot-service-bot-select');
     publishButton = byId('bot-service-publish-button');
     publicationsHost = byId('bot-service-publications');
@@ -678,6 +865,21 @@
       }
       runMutation('botServiceConfigure', { agUiEnabled: agUiEnabledInput.checked });
     });
+    if (openAIChatEnabledInput) {
+      openAIChatEnabledInput.addEventListener('change', function () {
+        if (pending || !loaded || !snapshot || snapshot.running) {
+          renderOpenAIChatSetting(); syncActions();
+          return;
+        }
+        runMutation('botServiceConfigure', { openAIChatEnabled: openAIChatEnabledInput.checked });
+      });
+    }
+    if (autoStartClearBtn) {
+      autoStartClearBtn.addEventListener('click', function () {
+        if (pending || !loaded) return;
+        runMutation('botServiceSetAutoStart', { publicationId: null });
+      });
+    }
     byId('bot-service-start').addEventListener('click', function () { runMutation('botServiceStart'); });
     byId('bot-service-stop').addEventListener('click', function () { runMutation('botServiceStop'); });
     byId('bot-service-copy-base').addEventListener('click', function () {

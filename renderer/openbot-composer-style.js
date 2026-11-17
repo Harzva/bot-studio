@@ -3,7 +3,7 @@
   if (root.OpenBotComposerStyle) return;
   var KEY = 'openbot.composer-shape.v1';
   var shapes = ['pill', 'soft', 'compact'];
-  var shape = 'pill';
+  var shape = 'soft';
   var editors = new WeakMap();
   function tr(zh, en) { return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh; }
   function name(value) {
@@ -78,10 +78,8 @@
     return editor.dispose;
   }
   root.OpenBotComposerStyle = { createControl: createControl, resizeInput: resizeInput, watchInput: watchInput };
-  try { shape = root.localStorage.getItem(KEY) || 'pill'; } catch (_) {}
+  try { shape = root.localStorage.getItem(KEY) || 'soft'; } catch (_) {}
   apply(shape, false);
-  var legacy = document.querySelector('.composer-tools-actions');
-  if (legacy && !legacy.querySelector('[data-openbot-composer-shape-control]')) legacy.appendChild(createControl());
   if (root.MutationObserver) new root.MutationObserver(function () { apply(shape, false); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   root.addEventListener('storage', function (event) { if (event.key === KEY) apply(event.newValue, false); });
 })(window);
