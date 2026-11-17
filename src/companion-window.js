@@ -64,6 +64,13 @@ function nearestEdge(bounds, displays) {
 }
 function sameBounds(a,b){return a && b && ['x','y','width','height'].every(k=>a[k]===b[k]);}
 
+function sanitizeSkinId(v) {
+  return typeof v === 'string' && /^[a-z0-9_.-]{1,32}$/i.test(v.trim()) ? v.trim().toLowerCase() : null;
+}
+function sanitizePaletteId(v) {
+  return typeof v === 'string' && /^(?:auto|moss|indigo|lilac|apricot|graphite|#[0-9a-f]{6})$/i.test(v.trim()) ? v.trim().toLowerCase() : null;
+}
+
 function normalizePinnedBots(list, fallbackBotId, fallbackAvatar, limit = 32) {
   const out = [], seen = new Set();
   const items = Array.isArray(list) ? list : [];
@@ -72,10 +79,14 @@ function normalizePinnedBots(list, fallbackBotId, fallbackAvatar, limit = 32) {
     const botId = typeof item.botId === 'string' && item.botId ? item.botId : null;
     if (!botId) continue;
     const avatar = typeof item.avatar === 'string' && AVATARS.has(item.avatar) ? item.avatar : null;
+    const skin = sanitizeSkinId(item.skin);
+    const palette = sanitizePaletteId(item.palette);
     const pinKey = item.pinId || (botId + (avatar ? (':' + avatar) : ''));
     if (seen.has(pinKey)) continue;
     seen.add(pinKey);
     const entry = avatar ? { botId, avatar } : { botId };
+    if (skin && skin !== 'vector') entry.skin = skin;
+    if (palette && palette !== 'auto') entry.palette = palette;
     if (item.pinId) entry.pinId = item.pinId;
     out.push(entry);
   }
@@ -86,7 +97,7 @@ function normalizePinnedBots(list, fallbackBotId, fallbackAvatar, limit = 32) {
   return out.slice(0, limit);
 }
 
-function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinnedBotId, pinnedAvatar, sessionHint) {
+function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinnedBotId, pinnedAvatar, sessionHint, pinnedSkin, pinnedPalette) {
   const runs=Array.from(live.entries()).filter(([,c])=>c.botId===bot.id && !c.signal.aborted);
   const waitingRuns=new Set(runs.filter(([,c])=>c.companionWaiting).map(([id])=>id));
   for(const approval of approvals.values())if(runs.some(([id])=>id===approval.runId))waitingRuns.add(approval.runId);
@@ -96,6 +107,8 @@ function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinn
   const activity={activeCount:presence.activeCount,waitingCount:waitingRuns.size,taskCount:tasks.filter(t=>t && t.botId===bot.id && ['running','queued'].includes(t.status)).length};
   const fallbackAvatar=projectedSidebarAvatar(bots,bot);
   const effectiveAvatar=(bot.id===pinnedBotId&&pinnedAvatar&&AVATARS.has(pinnedAvatar))?pinnedAvatar:fallbackAvatar;
+  const effectiveSkin=sanitizeSkinId(pinnedSkin)||sanitizeSkinId(bot.avatarSkin)||'vector';
+  const effectivePalette=sanitizePaletteId(pinnedPalette)||sanitizePaletteId(bot.avatarPalette)||'auto';
   const cleanHint = sessionHint && typeof sessionHint === 'object' ? {
     topic: String(sessionHint.topic || '').slice(0, 60),
     detail: String(sessionHint.detail || '').slice(0, 80),
@@ -106,6 +119,8 @@ function summarizeCompanionBot(bot, bots, tasks, live, approvals, outcomes, pinn
       id:bot.id,
       name:String(bot.name||'Bot Studio').slice(0,60),
       avatar:effectiveAvatar,
+      ...(effectiveSkin!=='vector'?{avatarSkin:effectiveSkin}:{}),
+      ...(effectivePalette!=='auto'?{avatarPalette:effectivePalette}:{}),
       color:/^#[0-9a-f]{6}$/i.test(bot.color)?bot.color:'#5b8cff',
       ...(cleanHint ? { sessionHint: cleanHint } : {})
     },
@@ -122,9 +137,11 @@ function companionView(state, tasks, live, approvals, outcomes, pinned) {
   const pinnedList=pinned&&typeof pinned==='object'&&Array.isArray(pinned.pinnedBots)?normalizePinnedBots(pinned.pinnedBots):[];
   const pinnedBotId=typeof pinned==='string'?pinned:(pinned&&typeof pinned.botId==='string'?pinned.botId:(pinnedList[0]?.botId||null));
   const pinnedAvatar=pinned&&typeof pinned==='object'&&typeof pinned.avatar==='string'?pinned.avatar:(pinnedList[0]?.avatar||null);
+  const pinnedSkin=pinned&&typeof pinned==='object'&&typeof pinned.skin==='string'?pinned.skin:(pinnedList[0]?.skin||null);
+  const pinnedPalette=pinned&&typeof pinned==='object'&&typeof pinned.palette==='string'?pinned.palette:(pinnedList[0]?.palette||null);
   const bot=(pinnedBotId&&bots.find(b=>b.id===pinnedBotId))||bots.find(b=>b.id===state.activeId)||bots.find(b=>b.id===state.primaryBotId)||bots[0];
   if(!bot)return {bot:null,secondaryBot:null,pets:[],presence:{status:'idle',label:'先认识一个伙伴',activeCount:0},activity:{activeCount:0,waitingCount:0,taskCount:0},mode:normalizeMode(state.companionMode)};
-  const primary=summarizeCompanionBot(bot,bots,tasks,live,approvals,outcomes,pinnedBotId,pinnedAvatar,hints?.[bot.id]);
+  const primary=summarizeCompanionBot(bot,bots,tasks,live,approvals,outcomes,pinnedBotId,pinnedAvatar,hints?.[bot.id],pinnedSkin,pinnedPalette);
 
   let secondEntry=pinnedList.find((item,idx)=>idx>0||item.botId!==bot.id)||null;
   if(!secondEntry&&pinned&&typeof pinned==='object'&&typeof pinned.secondaryBotId==='string'&&pinned.secondaryBotId!==bot.id){
@@ -139,13 +156,13 @@ function companionView(state, tasks, live, approvals, outcomes, pinned) {
   }
   let secondaryBot=null;
   if(secondBot){
-    const secondSummary=summarizeCompanionBot(secondBot,bots,tasks,live,approvals,outcomes,secondEntry?.botId||secondBot.id,secondEntry?.avatar||null,hints?.[secondBot.id]);
+    const secondSummary=summarizeCompanionBot(secondBot,bots,tasks,live,approvals,outcomes,secondEntry?.botId||secondBot.id,secondEntry?.avatar||null,hints?.[secondBot.id],secondEntry?.skin||null,secondEntry?.palette||null);
     secondaryBot={...secondSummary.bot,status:secondSummary.presence.status,label:secondSummary.presence.label,activity:secondSummary.activity};
   }
 
   // Build full pets collection for multi-pet rendering
   const pets = [];
-  const entriesToProcess = pinnedList.length > 0 ? pinnedList : (secondEntry ? [{ botId: bot.id, avatar: pinnedAvatar }, secondEntry] : [{ botId: bot.id, avatar: pinnedAvatar }]);
+  const entriesToProcess = pinnedList.length > 0 ? pinnedList : (secondEntry ? [{ botId: bot.id, avatar: pinnedAvatar, skin: pinnedSkin, palette: pinnedPalette }, secondEntry] : [{ botId: bot.id, avatar: pinnedAvatar, skin: pinnedSkin, palette: pinnedPalette }]);
   for (let i = 0; i < entriesToProcess.length; i++) {
     const entry = entriesToProcess[i];
     const slot = i === 0 ? 'primary' : (i === 1 ? 'secondary' : `slot-${i}`);
@@ -154,7 +171,9 @@ function companionView(state, tasks, live, approvals, outcomes, pinned) {
       targetBot = { id: entry.botId || `bot-${i}`, name: bot.name || 'Bot Studio', avatar: entry.avatar || 'orbit', color: '#5b8cff' };
     }
     const effAvatar = entry.avatar || (i === 0 ? pinnedAvatar : null);
-    const summary = summarizeCompanionBot(targetBot, bots, tasks, live, approvals, outcomes, entry.botId, effAvatar, hints?.[targetBot.id]);
+    const effSkin = entry.skin || (i === 0 ? pinnedSkin : null);
+    const effPalette = entry.palette || (i === 0 ? pinnedPalette : null);
+    const summary = summarizeCompanionBot(targetBot, bots, tasks, live, approvals, outcomes, entry.botId, effAvatar, hints?.[targetBot.id], effSkin, effPalette);
     pets.push({
       slot,
       bot: summary.bot,
@@ -444,6 +463,8 @@ class DesktopCompanion {
           id:sec.id,
           name:sec.name,
           avatar:sec.avatar,
+          ...(sec.avatarSkin?{avatarSkin:sec.avatarSkin}:{}),
+          ...(sec.avatarPalette?{avatarPalette:sec.avatarPalette}:{}),
           color:sec.color,
           ...(sec.sessionHint?{sessionHint:sec.sessionHint}:{})
         },
@@ -468,6 +489,8 @@ class DesktopCompanion {
         id:pet.id,
         name:pet.name,
         avatar:pet.avatar,
+        ...(pet.avatarSkin?{avatarSkin:pet.avatarSkin}:{}),
+        ...(pet.avatarPalette?{avatarPalette:pet.avatarPalette}:{}),
         color:pet.color,
         ...(pet.sessionHint?{sessionHint:pet.sessionHint}:{})
       }:(base.bot||null),
@@ -782,9 +805,13 @@ class DesktopCompanion {
     }else if(pin&&typeof pin==='object'){
       const targetId=typeof pin.botId==='string'&&pin.botId?pin.botId:null;
       const targetAvatar=typeof pin.avatar==='string'&&AVATARS.has(pin.avatar)?pin.avatar:null;
+      const targetSkin=sanitizeSkinId(pin.skin);
+      const targetPalette=sanitizePaletteId(pin.palette);
       if(pin.action==='pin'){
         const effId=targetId||this.botId||'default';
         const entry=targetAvatar?{botId:effId,avatar:targetAvatar}:{botId:effId};
+        if(targetSkin&&targetSkin!=='vector')entry.skin=targetSkin;
+        if(targetPalette&&targetPalette!=='auto')entry.palette=targetPalette;
         if(pin.pinId)entry.pinId=pin.pinId;
         const rest=this.pinnedBots.filter(item=>{
           if(targetAvatar)return !(item.botId===effId && item.avatar===targetAvatar);
@@ -830,6 +857,8 @@ class DesktopCompanion {
         if(Object.hasOwn(pin,'singleOnly'))this.singleOnly=pin.singleOnly===true;
         if(this.botId){
           const entry=this.botAvatar?{botId:this.botId,avatar:this.botAvatar}:{botId:this.botId};
+          if(targetSkin&&targetSkin!=='vector')entry.skin=targetSkin;
+          if(targetPalette&&targetPalette!=='auto')entry.palette=targetPalette;
           const others=this.pinnedBots.filter(item=>item.botId!==this.botId);
           this.pinnedBots=[entry,...others].slice(0,32);
         }else if(Object.hasOwn(pin,'botId')){

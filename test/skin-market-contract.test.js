@@ -248,3 +248,121 @@ test('skin market renders bot-studio SVG cards, supports studio-* pin/avatar, an
   assert.match(builtinContainer.innerHTML,/src="assets\/bot-studio\/role-knowledge\.svg"/);
   assert.match(builtinContainer.innerHTML,/data-current-avatar="true"/);
 });
+
+test('skin registry resolves multi-resolution material assets, 5-palette transforms, and openbot.skin-pack/1.1 manifests',()=>{
+  const registry=require('../renderer/openbot-skin-registry');
+  const studioAvatars=require('../renderer/openbot-studio-avatars');
+
+  // Materials per character family
+  assert.deepEqual(registry.getAvailableMaterials('studio-kb').map(m=>m.id),['vector','clay','felt','pixel']);
+  assert.deepEqual(registry.getAvailableMaterials('studio-b').map(m=>m.id),['vector','clay','felt']);
+  assert.deepEqual(registry.getAvailableMaterials('pal-opcat').map(m=>m.id),['vector','clay','felt']);
+  assert.deepEqual(registry.getAvailableMaterials('agent-claude').map(m=>m.id),['vector','clay','felt']);
+
+  // Multi-resolution @1x/@3x WebP resolution + graceful fallback
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','small'),'assets/skin-materials/clay/studio-kb-64.webp');
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','large'),'assets/skin-materials/clay/studio-kb-192.webp');
+  assert.equal(registry.resolveMaterialAsset('pal-opcat','felt','small'),'assets/skin-materials/felt/opcat-64.webp');
+  assert.equal(registry.resolveMaterialAsset('agent-claude','clay','large'),'assets/skin-materials/clay/agent-claude-192.webp');
+  assert.equal(registry.resolveMaterialAsset('unknown-char','clay','small'),null);
+  assert.equal(registry.resolveMaterialAsset('studio-kb','vector','large'),null);
+
+  // Check every generated WebP exists physically on disk
+  for(const charId of ['studio-kb','studio-support','studio-acceptance','studio-b','opcat','clawd','agent-claude']){
+    for(const mat of ['clay','felt']){
+      for(const tier of ['small','large']){
+        const rel=registry.resolveMaterialAsset(charId,mat,tier);
+        assert.ok(rel&&fs.existsSync(path.join(__dirname,'../renderer',rel)),'Missing WebP asset: '+rel);
+      }
+    }
+  }
+
+  // Palette color resolution & bitmap filter calibration
+  const indigo=registry.resolvePaletteColors('indigo','#8FBA4B');
+  assert.equal(indigo.body,'#4A8CFF');
+  assert.equal(indigo.deep,'#15346D');
+  assert.match(registry.computePaletteFilter('indigo','#8FBA4B'),/^hue-rotate\(/);
+  assert.match(registry.computePaletteFilter('graphite','#8FBA4B'),/saturate\(0\.16\)/);
+  assert.equal(registry.computePaletteFilter('auto','#8FBA4B'),'');
+
+  // Inline Bot Studio SVG palette recoloring
+  const recolored=studioAvatars.svg('studio-d',{body:indigo.body,deep:indigo.deep,soft:indigo.soft,size:84});
+  assert.ok(recolored.includes('width="84" height="84"'));
+  assert.ok(!recolored.includes('width="128"'));
+  assert.ok(recolored.includes('--body:#4A8CFF'));
+
+  // openbot.skin-pack/1.1 multi-skin manifest validation & XSS rejection
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.equal(registry.registerCustomSkinPack({
+    schemaVersion:'openbot.skin-pack/1.1',
+    id:'custom.skin.multisample',
+    seriesId:'custom-multisample',
+    name:'Custom Multi',
+    characters:['studio-kb'],
+    characterSkins:{'studio-kb':{clay:png,felt:{'64':png,'192':png}}}
+  }),true);
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','large',registry.getSkinPack('custom-multisample')),png);
+
+  assert.throws(()=>registry.registerCustomSkinPack({
+    schemaVersion:'openbot.skin-pack/1.1',
+    id:'evil.skin.v11',
+    seriesId:'evil-v11',
+    name:'Evil 1.1',
+    characters:['studio-kb'],
+    characterSkins:{'studio-kb':{clay:'javascript:alert(1)'}}
+  }));
+});
+
+test('skin market renders material switchers, 6 palette dots, and pins/applies skin+palette metadata',async()=>{
+  const registry=require('../renderer/openbot-skin-registry');
+  const studioAvatars=require('../renderer/openbot-studio-avatars');
+  const pinned=[];
+  const {api,container}=load({
+    OpenBotSkinRegistry:registry,
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars,
+    activeBot:()=>({id:'b1',name:'KB',avatar:'studio-kb',avatarSkin:'clay',avatarPalette:'indigo',color:'#8FBA4B'}),
+    OpenBotAvatars:{markup:()=>'<span></span>'},
+    grokbot:{
+      async desktopCompanionStatus(){return {enabled:true,pinnedBots:pinned};},
+      async setDesktopCompanion(enabled,options){pinned.splice(0,pinned.length,...options.pinnedBots);return {enabled,pinnedBots:[...pinned]};}
+    },
+    applyDesktopCompanionStatus:value=>value
+  });
+
+  const studioPack=registry.getSkinPack('openbot.skin.bot-studio');
+  const {container:sContainer,api:sApi}=load({
+    OpenBotSkinRegistry:{
+      ...registry,
+      listSkinPacks:()=>[studioPack],
+      getSkinPack:()=>studioPack
+    },
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars,
+    activeBot:()=>({id:'b1',name:'KB',avatar:'studio-kb',avatarSkin:'clay',avatarPalette:'indigo',color:'#8FBA4B'}),
+    OpenBotAvatars:{markup:()=>'<span></span>'}
+  });
+  sApi.mount(sContainer);
+  assert.match(sContainer.innerHTML,/data-skin-material="clay"/);
+  assert.match(sContainer.innerHTML,/data-skin-material="felt"/);
+  assert.match(sContainer.innerHTML,/data-skin-palette="indigo"/);
+  assert.match(sContainer.innerHTML,/src="assets\/skin-materials\/clay\/studio-kb-192\.webp"/);
+  assert.match(sContainer.innerHTML,/hue-rotate\(/);
+  assert.match(sContainer.innerHTML,/data-current-avatar="true"/);
+
+  await api.__test.pinCompanionForBot('b1','studio-kb','primary',{skin:'felt',palette:'lilac'});
+  assert.deepEqual(JSON.parse(JSON.stringify(pinned)),[{botId:'b1',avatar:'studio-kb',skin:'felt',palette:'lilac'}]);
+  await api.__test.pinCompanionForBot('b2','agent-claude','append',{skin:'clay',palette:'moss'});
+  assert.deepEqual(JSON.parse(JSON.stringify(pinned.at(-1))),{botId:'b2',avatar:'agent-claude',skin:'clay',palette:'moss'});
+
+  // Verify companion-window preserves skin & palette across companionView & viewForSlot
+  const {companionView}=require('../src/companion-window');
+  const view=companionView(
+    {activeId:'b1',primaryBotId:'b1',bots:[{id:'b1',name:'KB',avatar:'studio-kb',avatarSkin:'clay',avatarPalette:'indigo'}]},
+    [],new Map(),new Map(),new Map(),
+    {pinnedBots:[{botId:'b1',avatar:'studio-kb',skin:'felt',palette:'lilac'}]}
+  );
+  assert.equal(view.bot.avatar,'studio-kb');
+  assert.equal(view.bot.avatarSkin,'felt');
+  assert.equal(view.bot.avatarPalette,'lilac');
+});

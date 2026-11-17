@@ -1,5 +1,6 @@
 /* OpenBot · Theme Skin & Mascot Market Controller.
  * Provides interactive Live Playground, multi-series character browsing,
+ * per-character Material (Vector/Clay/Felt/Pixel) & 5-Palette switching,
  * one-click companion pinning, and DSH plugin upload support.
  */
 (function (root, factory) {
@@ -29,14 +30,48 @@
   }
 
   let activeSeriesId = 'cats';
+  const cardSelection = new Map();
 
-  function playSoundFor(charId) {
+  function playSoundFor(charId, material) {
     if (typeof window === 'undefined') return;
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const now = ctx.currentTime;
-      if (charId.includes('cat') || charId === 'opcat') {
-        // Synthesize cute kitten meow
+      const mat = String(material || 'vector').toLowerCase();
+      if (mat === 'clay') {
+        // Tactile ceramic tap + soft bounce
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(760, now + 0.05);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.14);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.15);
+      } else if (mat === 'felt') {
+        // Warm cozy marimba thump
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(360, now);
+        osc.frequency.exponentialRampToValueAtTime(440, now + 0.07);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.18);
+      } else if (mat === 'pixel' || charId === 'clawd' || charId.includes('spark') || charId.includes('gem') || charId.includes('saturn') || charId.includes('whale') || charId.includes('star')) {
+        // Retro 8-bit cute pixel arpeggio
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.05);
+        osc.frequency.setValueAtTime(783.99, now + 0.10);
+        gain.gain.setValueAtTime(0.03, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.20);
+      } else if (charId.includes('cat') || charId === 'opcat') {
+        // Cute kitten meow
         const osc = ctx.createOscillator(), gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(680, now);
@@ -48,7 +83,7 @@
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(now); osc.stop(now + 0.25);
       } else if (charId.includes('dog')) {
-        // Synthesize friendly dog bark boop
+        // Friendly dog bark boop
         const osc = ctx.createOscillator(), gain = ctx.createGain();
         osc.type = 'triangle';
         osc.frequency.setValueAtTime(340, now);
@@ -58,19 +93,8 @@
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(now); osc.stop(now + 0.17);
-      } else if (charId === 'clawd' || charId.includes('spark') || charId.includes('gem') || charId.includes('saturn') || charId.includes('whale') || charId.includes('star')) {
-        // Synthesize retro 8-bit cute pixel arpeggio for Clawd & AI companions
-        const osc = ctx.createOscillator(), gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.setValueAtTime(659.25, now + 0.05);
-        osc.frequency.setValueAtTime(783.99, now + 0.10);
-        gain.gain.setValueAtTime(0.03, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(now); osc.stop(now + 0.20);
       } else {
-        // Synthesize soft mochi boop
+        // Soft mochi boop
         const osc = ctx.createOscillator(), gain = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(420, now);
@@ -146,12 +170,14 @@
     return Array.isArray(value) ? value.filter(pin => pin && typeof pin.botId === 'string' && pin.botId) : [];
   }
 
-  async function pinCompanionForBot(botId, avatar, placement) {
+  async function pinCompanionForBot(botId, avatar, placement, opts) {
     const bridge = companionBridge();
-    if (!bridge || typeof botId !== 'string' || !botId || typeof avatar !== 'string' || !/^(?:pal|studio)-[a-z0-9_.-]+$/i.test(avatar)) {
+    if (!bridge || typeof botId !== 'string' || !botId || typeof avatar !== 'string' || !/^(?:pal|studio|agent)-[a-z0-9_.-]+$/i.test(avatar)) {
       throw new Error('COMPANION_PIN_CONTEXT_REQUIRED');
     }
     const target = { botId, avatar };
+    if (opts && typeof opts.skin === 'string' && opts.skin && opts.skin !== 'vector') target.skin = opts.skin;
+    if (opts && typeof opts.palette === 'string' && opts.palette && opts.palette !== 'auto') target.palette = opts.palette;
     let status;
     if (typeof bridge.desktopCompanionStatus === 'function' && typeof bridge.setDesktopCompanion === 'function') {
       const current = await bridge.desktopCompanionStatus();
@@ -167,7 +193,7 @@
       }
       status = await bridge.setDesktopCompanion(true, { pinnedBots: next, singleOnly: false });
     } else if (typeof bridge.setDesktopCompanionPinned === 'function') {
-      status = await bridge.setDesktopCompanionPinned({ botId, avatar, action: 'pin' });
+      status = await bridge.setDesktopCompanionPinned({ botId, avatar, ...(target.skin ? { skin: target.skin } : {}), ...(target.palette ? { palette: target.palette } : {}), action: 'pin' });
     } else {
       throw new Error('COMPANION_PIN_UNAVAILABLE');
     }
@@ -179,19 +205,22 @@
   }
 
   function avatarIdForChar(charId) {
-    return /^studio-[a-z0-9_.-]+$/i.test(String(charId || '')) ? String(charId) : ('pal-' + String(charId || ''));
+    const s = String(charId || '');
+    if (/^(?:studio|agent|pal)-[a-z0-9_.-]+$/i.test(s)) return s;
+    return 'pal-' + s;
   }
 
-  function resolveCharacter(id, pack, charsApi, studioApi) {
+  function resolveCharacter(id, pack, charsApi, studioApi, agentApi) {
     const meta = pack && pack.characterMeta && typeof pack.characterMeta === 'object' ? pack.characterMeta[id] : null;
     const studioChar = studioApi && Array.isArray(studioApi.characters) ? studioApi.characters.find(c => c.id === id) : null;
+    const agentChar = agentApi && Array.isArray(agentApi.characters) ? agentApi.characters.find(c => c.id === id) : null;
     const palChar = charsApi && Array.isArray(charsApi.characters) ? charsApi.characters.find(c => c.id === id) : null;
-    if (!meta && !studioChar && !palChar) return null;
+    if (!meta && !studioChar && !agentChar && !palChar) return null;
     return {
       id,
-      name: (meta && typeof meta.name === 'string' && meta.name) || (studioChar && studioChar.name) || (palChar && palChar.name) || id,
+      name: (meta && typeof meta.name === 'string' && meta.name) || (studioChar && studioChar.name) || (agentChar && agentChar.name) || (palChar && palChar.name) || id,
       color: (meta && typeof meta.color === 'string' && meta.color) || (studioChar && studioChar.tone) || (palChar && palChar.color) || '#075BFF',
-      note: (meta && typeof meta.note === 'string' && meta.note) || (studioChar && studioChar.desc) || (palChar && palChar.note) || ''
+      note: (meta && typeof meta.note === 'string' && meta.note) || (studioChar && studioChar.desc) || (agentChar ? tr('Agent 专属形象 · 支持矢量/软陶/羊毛毡', 'Agent avatar · Vector/Clay/Felt') : '') || (palChar && palChar.note) || ''
     };
   }
 
@@ -204,21 +233,111 @@
     return null;
   }
 
-  function renderCharacterStage(c, pack, registry, charsApi, studioApi) {
+  function getSelectionForChar(charId, currentBot, pack, registry) {
+    const existing = cardSelection.get(charId);
+    const defaultMat = (pack && pack.material && registry && typeof registry.normalizeMaterial === 'function')
+      ? registry.normalizeMaterial(pack.material)
+      : 'vector';
+    if (existing) return existing;
+    const targetAvatar = avatarIdForChar(charId);
+    if (currentBot && currentBot.avatar === targetAvatar) {
+      return {
+        skin: (registry && typeof registry.normalizeMaterial === 'function') ? registry.normalizeMaterial(currentBot.avatarSkin || defaultMat) : (currentBot.avatarSkin || defaultMat),
+        palette: (registry && typeof registry.normalizePalette === 'function') ? registry.normalizePalette(currentBot.avatarPalette || 'auto') : (currentBot.avatarPalette || 'auto')
+      };
+    }
+    return { skin: defaultMat, palette: 'auto' };
+  }
+
+  function renderCharacterStage(c, pack, registry, charsApi, studioApi, selection) {
+    const sel = selection || { skin: 'vector', palette: 'auto' };
+    const skin = sel.skin || 'vector';
+    const palette = sel.palette || 'auto';
+    const baseColor = safeColor(c.color);
+
+    // 1. Non-vector material asset resolution (Clay / Felt / Pixel / Custom)
+    if (skin !== 'vector' && registry && typeof registry.resolveMaterialAsset === 'function') {
+      const matUri = registry.resolveMaterialAsset(c.id, skin, 'large', pack);
+      if (matUri) {
+        const filter = (palette !== 'auto' && typeof registry.computePaletteFilter === 'function')
+          ? registry.computePaletteFilter(palette, baseColor)
+          : '';
+        const filterStyle = filter ? ` style="filter:${escapeHtml(filter)}"` : '';
+        return `<img class="skin-card-stage-img skin-card-stage-img--material" src="${escapeHtml(matUri)}" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async"${filterStyle} />`;
+      }
+    }
+
+    // 2. Custom pack asset URI fallback
     const rawAsset = pack && pack.characterAssets && typeof pack.characterAssets === 'object' ? pack.characterAssets[c.id] : null;
     let safeUri = rawAsset
       ? (registry && typeof registry.sanitizeAssetUri === 'function' ? registry.sanitizeAssetUri(rawAsset) : fallbackSanitizeAssetUri(rawAsset))
       : null;
-    if (!safeUri && studioApi && typeof studioApi.fileFor === 'function') {
-      const studioFile = studioApi.fileFor(c.id);
-      if (studioFile && !String(studioFile).includes('..') && /^[a-z0-9/_.-]+\.(?:svg|png|webp|gif)$/i.test(studioFile)) {
-        safeUri = 'assets/bot-studio/' + studioFile;
+    if (safeUri) {
+      const filter = (palette !== 'auto' && registry && typeof registry.computePaletteFilter === 'function')
+        ? registry.computePaletteFilter(palette, baseColor)
+        : '';
+      const filterStyle = filter ? ` style="filter:${escapeHtml(filter)}"` : '';
+      return `<img class="skin-card-stage-img" src="${escapeHtml(safeUri)}" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async"${filterStyle} />`;
+    }
+
+    // 3. Bot Studio official family vector
+    const pColors = (palette !== 'auto' && registry && typeof registry.resolvePaletteColors === 'function')
+      ? registry.resolvePaletteColors(palette, baseColor)
+      : null;
+    if (studioApi) {
+      if (pColors && typeof studioApi.svg === 'function') {
+        const inlineSvg = studioApi.svg(c.id, { body: pColors.body, deep: pColors.deep, soft: pColors.soft, size: 84 });
+        if (inlineSvg) return inlineSvg;
+      }
+      if (typeof studioApi.fileFor === 'function') {
+        const studioFile = studioApi.fileFor(c.id);
+        if (studioFile && !String(studioFile).includes('..') && /^[a-z0-9/_.-]+\.(?:svg|png|webp|gif)$/i.test(studioFile)) {
+          return `<img class="skin-card-stage-img" src="assets/bot-studio/${escapeHtml(studioFile)}" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async" />`;
+        }
       }
     }
-    if (safeUri) {
-      return `<img class="skin-card-stage-img" src="${escapeHtml(safeUri)}" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async" />`;
+
+    // 4. Agent HUD icons
+    if (String(c.id || '').startsWith('agent-')) {
+      const key = String(c.id).slice(6);
+      const filter = (palette !== 'auto' && registry && typeof registry.computePaletteFilter === 'function')
+        ? registry.computePaletteFilter(palette, baseColor)
+        : '';
+      const filterStyle = filter ? ` style="filter:${escapeHtml(filter)}"` : '';
+      return `<img class="skin-card-stage-img skin-card-stage-agent-light" src="assets/agent-hud/${escapeHtml(key)}-light.png" alt="${escapeHtml(c.name)}" width="84" height="84" loading="lazy" decoding="async"${filterStyle} />`;
     }
-    return charsApi && typeof charsApi.svg === 'function' ? charsApi.svg(c.id, { state: 'idle', size: 84 }) : '';
+
+    // 5. Companion family inline SVG with optional dynamic palette CSS variables
+    const rawSvg = charsApi && typeof charsApi.svg === 'function' ? charsApi.svg(c.id, { state: 'idle', size: 84 }) : '';
+    if (pColors && rawSvg) {
+      return `<span class="skin-card-svg-tint" style="--ob-avatar-body-fill:${escapeHtml(pColors.body)};--ob-avatar-detail-fill:${escapeHtml(pColors.deep)};--ob-avatar-shadow-fill:${escapeHtml(pColors.deep)};">${rawSvg}</span>`;
+    }
+    return rawSvg;
+  }
+
+  function renderMaterialControls(c, pack, registry, selection) {
+    const materials = registry && typeof registry.getAvailableMaterials === 'function'
+      ? registry.getAvailableMaterials(c.id, pack)
+      : [{ id: 'vector', name: tr('矢量', 'Vector'), icon: '✨' }];
+    const palettes = (registry && Array.isArray(registry.PALETTES)) ? registry.PALETTES : [];
+    const showMaterials = materials.length > 1;
+    const matHtml = showMaterials ? `
+      <div class="skin-card-materials" role="group" aria-label="${tr('材质皮肤', 'Material Skin')}">
+        ${materials.map(m => `
+          <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id}" title="${escapeHtml(m.desc || m.name)}">
+            <span>${escapeHtml(m.icon || '')}</span><span>${escapeHtml(m.name)}</span>
+          </button>
+        `).join('')}
+      </div>` : '';
+
+    const palHtml = palettes.length ? `
+      <div class="skin-card-palettes" role="group" aria-label="${tr('品牌色板', 'Brand Palette')}">
+        ${palettes.map(p => `
+          <button type="button" class="skin-card-pal-dot" data-skin-palette="${escapeHtml(p.id)}" data-active="${selection.palette === p.id}" title="${escapeHtml(p.name)}" aria-label="${escapeHtml(p.name)}" style="background:${escapeHtml(p.swatch || p.hex || '#888')}"></button>
+        `).join('')}
+      </div>` : '';
+
+    return matHtml + palHtml;
   }
 
   function renderMarket(container, opts) {
@@ -226,6 +345,7 @@
     const registry = root.OpenBotSkinRegistry;
     const charsApi = root.OpenBotCharacters;
     const studioApi = root.OpenBotStudioAvatars || null;
+    const agentApi = root.OpenBotAgentAvatars || null;
     if (!registry || !charsApi) return;
 
     const inDialog = Boolean(opts && opts.inDialog) || Boolean(container._skinInDialog);
@@ -236,11 +356,13 @@
     const packs = registry.listSkinPacks();
     const currentPack = registry.getSkinPack(activeSeriesId) || packs[0];
     const charIds = currentPack.characters || [];
-    const characters = charIds.map(id => resolveCharacter(id, currentPack, charsApi, studioApi)).filter(Boolean);
+    const characters = charIds.map(id => resolveCharacter(id, currentPack, charsApi, studioApi, agentApi)).filter(Boolean);
     const currentBot = typeof root.activeBot === 'function' ? root.activeBot() : null;
     const currentBotAvatar = currentBot && typeof currentBot.avatar === 'string' ? currentBot.avatar : '';
+    const currentBotSkin = currentBot && typeof currentBot.avatarSkin === 'string' && currentBot.avatarSkin ? currentBot.avatarSkin : 'vector';
+    const currentBotPalette = currentBot && typeof currentBot.avatarPalette === 'string' && currentBot.avatarPalette ? currentBot.avatarPalette : 'auto';
     const currentBotMiniAvatar = currentBot && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function'
-      ? root.OpenBotAvatars.markup(currentBot.avatar, safeColor(currentBot.color), { size: 'list', pose: 'idle' })
+      ? root.OpenBotAvatars.markup(currentBot.avatar, safeColor(currentBot.color), { size: 'list', pose: 'idle', skin: currentBotSkin, palette: currentBotPalette })
       : '';
     const targetBotChip = currentBot ? `
       <span class="skin-market-target-bot" data-skin-el="target-bot">
@@ -258,11 +380,11 @@
         <span>🎨 ${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
         <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
       </h3>
-      <p class="skin-market-desc">${tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
-        'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.')}</p>
+      <p class="skin-market-desc">${tr('支持矢量 / 软陶 / 羊毛毡多材质与品牌五色自由切换；鼠标悬停试玩，点击召唤活体桌面宠物，随时一键收回。',
+        'Switch freely across Vector, Clay, Felt materials and 5 brand palettes. Hover for live physics preview, summon multi-pet desktop companions with one-click recall.')}</p>
     </div>`;
 
-    let html = `
+    const html = `
 <div class="skin-market-section${inDialog ? ' skin-market-section--dialog' : ''}"${idAttr('skin-market-root')}>
   <div class="skin-market-header">
     ${headerTitleBlock}
@@ -292,21 +414,27 @@
   <div class="skin-market-grid" data-skin-el="grid"${idAttr('skin-market-grid')}>
     ${characters.map(c => {
       const targetAvatar = avatarIdForChar(c.id);
-      const isCurrentAvatar = Boolean(currentBot && currentBotAvatar === targetAvatar);
+      const sel = getSelectionForChar(c.id, currentBot, currentPack, registry);
+      const isCurrentAvatar = Boolean(currentBot && currentBotAvatar === targetAvatar && currentBotSkin === sel.skin && currentBotPalette === sel.palette);
+      const activePalObj = (registry.PALETTES || []).find(p => p.id === sel.palette);
+      const swatchColor = (activePalObj && activePalObj.hex) ? activePalObj.hex : safeColor(c.color);
       return `
-      <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}" data-current-avatar="${isCurrentAvatar ? 'true' : 'false'}">
-        <div class="skin-card-stage" title="${tr('点击揉捏试听微音效', 'Click to squish & test audio')}">
-          ${renderCharacterStage(c, currentPack, registry, charsApi, studioApi)}
+      <div class="skin-card" data-char-id="${escapeHtml(c.id)}" data-color="${safeColor(c.color)}" data-skin="${escapeHtml(sel.skin)}" data-palette="${escapeHtml(sel.palette)}" data-current-avatar="${isCurrentAvatar ? 'true' : 'false'}">
+        <div class="skin-card-stage" data-skin="${escapeHtml(sel.skin)}" title="${tr('悬停互动 · 点击揉捏试听音效', 'Hover to interact · Click to squish & test audio')}">
+          ${renderCharacterStage(c, currentPack, registry, charsApi, studioApi, sel)}
         </div>
         <div class="skin-card-info">
           <div class="skin-card-name">
-            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeColor(c.color)};margin-right:2px;"></span>
+            <span class="skin-card-dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${escapeHtml(swatchColor)};margin-right:2px;"></span>
             <span>${escapeHtml(c.name)}</span>
           </div>
           <p class="skin-card-motto">${escapeHtml(c.note || '')}</p>
         </div>
+        <div class="skin-card-controls">
+          ${renderMaterialControls(c, currentPack, registry, sel)}
+        </div>
         <div class="skin-card-actions">
-          <button type="button" class="skin-card-btn skin-card-btn-summon" data-action="summon-pet" title="${tr('将此角色召唤至桌面（支持多只群宠同屏）', 'Summon this pet to desktop')}">
+          <button type="button" class="skin-card-btn skin-card-btn-summon" data-action="summon-pet" title="${tr('将此角色与所选材质召唤至桌面', 'Summon this pet with selected skin to desktop')}">
             🐾 ${tr('召唤', 'Summon')}
           </button>
           <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin-primary" title="${tr('设为 1 号主桌宠', 'Set as Companion #1')}">
@@ -315,7 +443,7 @@
           <button type="button" class="skin-card-btn" data-action="pin-secondary" title="${tr('设为 2 号伴侣桌宠', 'Set as Companion #2')}">
             ${tr('伴侣宠', 'Pet #2')}
           </button>
-          <button type="button" class="skin-card-btn${isCurrentAvatar ? ' is-current-avatar' : ''}" data-action="apply-avatar" title="${tr('设为当前 Bot 头像', 'Set as Bot Avatar')}">
+          <button type="button" class="skin-card-btn${isCurrentAvatar ? ' is-current-avatar' : ''}" data-action="apply-avatar" title="${tr('应用此形象、材质与颜色为当前 Bot 头像', 'Apply character, skin & color as Bot Avatar')}">
             ${isCurrentAvatar ? '✓ ' + tr('当前头像', 'Current') : tr('换头像', 'Avatar')}
           </button>
         </div>
@@ -326,7 +454,7 @@
 
   <div class="skin-market-dev-box">
     <div class="skin-market-dev-info">
-      <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('支持导入开源资产包 (Vector / 软陶 Clay / 羊毛毡 Felt · MIT / CC-BY-4.0) 与自定义 openbot.skin-pack/1 皮肤包', 'Import open-source Vector / Clay / Felt packs (MIT / CC-BY-4.0) or custom openbot.skin-pack/1 bundles')}
+      <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('已内置全家族 77 角色软陶/羊毛毡轻量皮肤包，并支持继续导入自定义 openbot.skin-pack/1(.1) 离线扩展包', 'Built-in 77-character Clay & Felt skins + custom openbot.skin-pack/1(.1) bundle import')}
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
       <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json,.tgz" style="display:none;" />
@@ -399,33 +527,93 @@
       });
     });
 
-    // Attach Live Playground Hover Gaze & Click Squish on each card
+    function refreshCardDom(card, cObj) {
+      const sel = getSelectionForChar(cObj.id, currentBot, currentPack, registry);
+      const stage = card.querySelector('.skin-card-stage');
+      if (stage) {
+        stage.dataset.skin = sel.skin;
+        stage.innerHTML = renderCharacterStage(cObj, currentPack, registry, charsApi, studioApi, sel);
+      }
+      card.dataset.skin = sel.skin;
+      card.dataset.palette = sel.palette;
+      const targetAvatar = avatarIdForChar(cObj.id);
+      const isNowCurrent = Boolean(currentBot && currentBotAvatar === targetAvatar && currentBotSkin === sel.skin && currentBotPalette === sel.palette);
+      card.dataset.currentAvatar = isNowCurrent ? 'true' : 'false';
+      const applyBtn = card.querySelector('button[data-action="apply-avatar"]');
+      if (applyBtn) {
+        applyBtn.classList.toggle('is-current-avatar', isNowCurrent);
+        applyBtn.textContent = isNowCurrent ? '✓ ' + tr('当前头像', 'Current') : tr('换头像', 'Avatar');
+      }
+      const activePalObj = (registry.PALETTES || []).find(p => p.id === sel.palette);
+      const dotEl = card.querySelector('.skin-card-dot');
+      if (dotEl) dotEl.style.background = (activePalObj && activePalObj.hex) ? activePalObj.hex : safeColor(cObj.color);
+      card.querySelectorAll('.skin-card-mat-btn').forEach(b => {
+        b.dataset.active = String(b.dataset.skinMaterial === sel.skin);
+      });
+      card.querySelectorAll('.skin-card-pal-dot').forEach(b => {
+        b.dataset.active = String(b.dataset.skinPalette === sel.palette);
+      });
+    }
+
+    // Attach Live Playground Hover Gaze / 3D Parallax & Material/Palette & Card Actions
+    const charById = new Map(characters.map(item => [item.id, item]));
     container.querySelectorAll('.skin-card').forEach(card => {
       const stage = card.querySelector('.skin-card-stage');
       const charId = card.dataset.charId;
-      const svgEl = stage.querySelector('svg');
+      const cObj = charById.get(charId) || { id: charId, name: charId, color: card.dataset.color };
 
       card.addEventListener('pointermove', e => {
-        if (!svgEl) return;
         const rect = stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height / 2;
         const nx = Math.max(-1, Math.min(1, (e.clientX - cx) / (rect.width / 2)));
         const ny = Math.max(-1, Math.min(1, (e.clientY - cy) / (rect.height / 2)));
-        svgEl.style.setProperty('--ob-look-x', (nx * 2.5) + 'px');
-        svgEl.style.setProperty('--ob-look-y', (ny * 2.0) + 'px');
+        const svgEl = stage.querySelector('svg');
+        if (svgEl) {
+          svgEl.style.setProperty('--ob-look-x', (nx * 2.5) + 'px');
+          svgEl.style.setProperty('--ob-look-y', (ny * 2.0) + 'px');
+        }
+        if (card.dataset.skin && card.dataset.skin !== 'vector') {
+          stage.style.setProperty('--ob-tilt-x', (-ny * 10).toFixed(1) + 'deg');
+          stage.style.setProperty('--ob-tilt-y', (nx * 10).toFixed(1) + 'deg');
+        }
       });
 
       card.addEventListener('pointerleave', () => {
-        if (!svgEl) return;
-        svgEl.style.removeProperty('--ob-look-x');
-        svgEl.style.removeProperty('--ob-look-y');
+        const svgEl = stage.querySelector('svg');
+        if (svgEl) {
+          svgEl.style.removeProperty('--ob-look-x');
+          svgEl.style.removeProperty('--ob-look-y');
+        }
+        stage.style.removeProperty('--ob-tilt-x');
+        stage.style.removeProperty('--ob-tilt-y');
       });
 
       stage.addEventListener('click', () => {
         stage.style.transform = 'scale(1.15, 0.88)';
-        playSoundFor(charId);
+        playSoundFor(charId, card.dataset.skin);
         setTimeout(() => { stage.style.transform = ''; }, 180);
+      });
+
+      // Material switch
+      card.querySelectorAll('.skin-card-mat-btn').forEach(matBtn => {
+        matBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          const prev = getSelectionForChar(charId, currentBot, currentPack, registry);
+          cardSelection.set(charId, { skin: matBtn.dataset.skinMaterial, palette: prev.palette });
+          refreshCardDom(card, cObj);
+        });
+      });
+
+      // Palette switch
+      card.querySelectorAll('.skin-card-pal-dot').forEach(palBtn => {
+        palBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          const prev = getSelectionForChar(charId, currentBot, currentPack, registry);
+          cardSelection.set(charId, { skin: prev.skin, palette: palBtn.dataset.skinPalette });
+          refreshCardDom(card, cObj);
+        });
       });
 
       // Actions
@@ -434,11 +622,12 @@
           e.stopPropagation();
           const action = btn.dataset.action;
           const palAvatar = avatarIdForChar(charId);
+          const sel = getSelectionForChar(charId, currentBot, currentPack, registry);
           const petName = card.querySelector('.skin-card-name span:last-child')?.textContent || charId;
 
           if (action === 'apply-avatar') {
             if (typeof root.applyBotAvatarChoice === 'function') {
-              const applied = root.applyBotAvatarChoice(palAvatar);
+              const applied = root.applyBotAvatarChoice(palAvatar, { skin: sel.skin, palette: sel.palette });
               if (!applied) {
                 showToast(tr('请先在侧栏选择一个 Bot 后再更换头像', 'Select a Bot first before changing its avatar'));
                 return;
@@ -469,7 +658,7 @@
           if (!placement) return;
           btn.disabled = true;
           try {
-            const status = await pinCompanionForBot(bot.id, palAvatar, placement);
+            const status = await pinCompanionForBot(bot.id, palAvatar, placement, { skin: sel.skin, palette: sel.palette });
             updateAllCompanionBadges(status);
             if (placement === 'primary') {
               showToast(tr('已设为主桌宠：', 'Set as Companion #1: ') + petName);
@@ -592,8 +781,8 @@
     dialogOpener = opts.opener || (doc && doc.activeElement) || null;
     dialogOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
     dom.title.textContent = '🎨 ' + tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market');
-    dom.subtitle.textContent = tr('每个系列均为统一的品牌 Logo、头像与活体桌面宠物；鼠标悬停即刻试玩，支持召唤多只群宠同屏互动，随时一键收回。',
-      'Each series offers unified brand logos, avatars and desktop companions. Hover to test live gaze tracking. Supports multi-pet concurrency with one-click recall.');
+    dom.subtitle.textContent = tr('支持矢量 / 软陶 / 羊毛毡多材质与品牌五色自由切换；鼠标悬停试玩，点击召唤活体桌面宠物，随时一键收回。',
+      'Switch freely across Vector, Clay, Felt materials and 5 brand palettes. Hover for live physics preview, summon multi-pet desktop companions with one-click recall.');
     dom.close.textContent = tr('关闭', 'Close');
     dom.close.setAttribute('aria-label', tr('关闭主题皮肤与桌宠工坊', 'Close Theme Skin & Mascot Market'));
     renderMarket(dom.body, { inDialog: true });

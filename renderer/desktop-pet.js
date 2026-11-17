@@ -124,17 +124,21 @@
     $('pet-name').textContent=bot?bot.name:'Bot Studio';
     $('pet-name').title=(bot?bot.name+' · ':'')+tr('拖动这里移动伙伴','Drag here to move your companion');
     var effectiveAvatar=bot?bot.avatar:'';
-    if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
-      effectiveAvatar=agentToPetMap[effectiveAvatar];
-    }else if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
-      var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
-      for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
-      effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
+    var skin=bot&&bot.avatarSkin?String(bot.avatarSkin):'vector';
+    var palette=bot&&bot.avatarPalette?String(bot.avatarPalette):'auto';
+    if(skin==='vector'){
+      if(bot&&typeof effectiveAvatar==='string'&&agentToPetMap[effectiveAvatar]){
+        effectiveAvatar=agentToPetMap[effectiveAvatar];
+      }else if(bot&&typeof effectiveAvatar==='string'&&effectiveAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+        var seed=String(bot.id||bot.name||effectiveAvatar),hash=2166136261;
+        for(var i=0;i<seed.length;i++)hash=Math.imul(hash^seed.charCodeAt(i),16777619)>>>0;
+        effectiveAvatar='pal-'+window.OpenBotCharacters.characters[hash%window.OpenBotCharacters.characters.length].id;
+      }
     }
-    var avatar=bot?[bot.id,effectiveAvatar,bot.color].join(':'):'';
+    var avatar=bot?[bot.id,effectiveAvatar,skin,palette,bot.color].join(':'):'';
     if($('pet-avatar').dataset.key!==avatar){
       $('pet-avatar').dataset.key=avatar;
-      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion'}):'';
+      $('pet-avatar').innerHTML=bot&&window.OpenBotAvatars?window.OpenBotAvatars.markup(effectiveAvatar,bot.color,{size:'companion',skin:skin,palette:palette}):'';
       reactionUntil=0;
     }
     var secondBot=view.secondaryBot&&view.secondaryBot.id?view.secondaryBot:null;
@@ -147,17 +151,21 @@
       secondTouch.disabled=!showInlineSecond;
       if(showInlineSecond){
         var secondAvatar=secondBot.avatar||'orbit';
-        if(typeof secondAvatar==='string'&&agentToPetMap[secondAvatar]){
-          secondAvatar=agentToPetMap[secondAvatar];
-        }else if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
-          var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
-          for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
-          secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
+        var secondSkin=secondBot.avatarSkin?String(secondBot.avatarSkin):'vector';
+        var secondPalette=secondBot.avatarPalette?String(secondBot.avatarPalette):'auto';
+        if(secondSkin==='vector'){
+          if(typeof secondAvatar==='string'&&agentToPetMap[secondAvatar]){
+            secondAvatar=agentToPetMap[secondAvatar];
+          }else if(typeof secondAvatar==='string'&&secondAvatar.indexOf('agent-')===0&&window.OpenBotCharacters&&Array.isArray(window.OpenBotCharacters.characters)&&window.OpenBotCharacters.characters.length){
+            var sSeed=String(secondBot.id||secondBot.name||secondAvatar),sHash=2166136261;
+            for(var j=0;j<sSeed.length;j++)sHash=Math.imul(sHash^sSeed.charCodeAt(j),16777619)>>>0;
+            secondAvatar='pal-'+window.OpenBotCharacters.characters[sHash%window.OpenBotCharacters.characters.length].id;
+          }
         }
-        var secondKey=[secondBot.id,secondAvatar,secondBot.color].join(':');
+        var secondKey=[secondBot.id,secondAvatar,secondSkin,secondPalette,secondBot.color].join(':');
         if(secondHolder.dataset.key!==secondKey){
           secondHolder.dataset.key=secondKey;
-          secondHolder.innerHTML=window.OpenBotAvatars?window.OpenBotAvatars.markup(secondAvatar,secondBot.color,{size:'companion'}):'';
+          secondHolder.innerHTML=window.OpenBotAvatars?window.OpenBotAvatars.markup(secondAvatar,secondBot.color,{size:'companion',skin:secondSkin,palette:secondPalette}):'';
         }
         secondTouch.setAttribute('aria-label',tr('摸摸','Pet ')+secondBot.name);
         var secondStatus=typeof secondBot.status==='string'?secondBot.status:'idle';
