@@ -29,12 +29,12 @@ export default defineConfig({
   lastUpdated: false,
   // Build-time repository artwork only; no runtime fetch or user-provided HTML.
   vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionMark), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
-  sitemap: { hostname: 'https://harzva.github.io/openbot/' },
+  sitemap: { hostname: 'https://harzva.github.io/bot-studio/' },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.OPENBOT_DOCS_BASE || '/'}favicon.svg` }]],
   themeConfig: {
     logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'Bot Studio' },
     siteTitle: 'Bot Studio',
-    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'Bot Studio GitHub 仓库' }],
+    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/bot-studio', ariaLabel: 'Bot Studio GitHub 仓库' }],
     footer: { message: 'MIT 许可 · 源码预览', copyright: 'Bot Studio / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },

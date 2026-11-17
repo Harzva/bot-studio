@@ -1,4 +1,4 @@
-name: Publish OpenBot website
+name: Publish Bot Studio website
 
 on:
   push:
@@ -32,13 +32,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     env:
-      OPENBOT_DOCS_BASE: /openbot/
+      OPENBOT_DOCS_BASE: /bot-studio/
       # SHA-256 of the reviewed frozen manifest; update with the snapshot.
-      PUBLISHED_SITE_MANIFEST_SHA256: '73ef70cabfe8bdab8691feb230c507de7c71acbd3415836f5ed3961b8967cc92'
+      PUBLISHED_SITE_MANIFEST_SHA256: 'bff9a408208c533cc526f18c7acd5a075ac236c3e7f183a37b6453922744c0ba'
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

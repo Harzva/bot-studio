@@ -2,7 +2,7 @@
 
 网站源码位于 `website/`，使用 VitePress 1.6.4。0.1.20 候选包含新版产品页、使用指南、架构报告和开发者接入指南。交互演示使用合成资料，安装渠道与能力范围见 `guide/platforms.md` 和 `guide/status.md`。
 
-[Wave](https://wave.sh.cn/openbot/) 和 [GitHub Pages](https://harzva.github.io/openbot/) 都使用 `/openbot/` 路径。当前分支提供 0.1.20 冻结产物，保留 0.1.19 已验收的 1.0.33 合成预览。构建和冻结步骤见 [网站发布快照](../docs/published-site.md)。
+[Wave](https://wave.sh.cn/openbot/) 使用 `/openbot/`，[GitHub Pages](https://harzva.github.io/bot-studio/) 使用 `/bot-studio/`。两站共享 0.1.20 的内容和 1.0.33 合成预览。构建和冻结步骤见 [网站发布快照](../docs/published-site.md)。
 
 ## 本地预览
 

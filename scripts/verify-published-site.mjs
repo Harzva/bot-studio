@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const CURRENT_VERSION = '0.1.20';
-const PREFIX = 'openbot/';
+const PREFIX = 'bot-studio/';
 const SHA256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const MANIFEST_KEYS = ['artifactSha256', 'bytes', 'files', 'sourceCommit', 'version'];

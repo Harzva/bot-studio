@@ -5,7 +5,7 @@
 ## 体验界面或安装桌面版
 
 - **先看界面**。打开首页的“点击体验”，切换示例 Bot、查看历史或展开工作屏幕。体验使用合成资料，输入留在当前演示会话。 [交互预览](/#product-experience)
-- **实际跑一次**。Apple 芯片 Mac 可从有权限访问的 GitHub Releases 选择带 arm64 DMG 的版本，用同页校验值核对后安装。截至 2026 年 11 月 17 日，最新带 Mac DMG 的版本是 OpenBot v0.14.0 公司试点预发布。Bot Studio 1.0.33 已在开发方本地 Mac 安装验收，尚无同版本 Releases 附件。 [安装与源码启动](/guide/quickstart) · [GitHub Releases](https://github.com/Harzva/openbot/releases)
+- **实际跑一次**。Apple 芯片 Mac 可从有权限访问的 GitHub Releases 选择带 arm64 DMG 的版本，用同页校验值核对后安装。截至 2026 年 11 月 17 日，最新带 Mac DMG 的版本是 OpenBot v0.14.0 公司试点预发布。Bot Studio 1.0.33 已在开发方本地 Mac 安装验收，尚无同版本 Releases 附件。 [安装与源码启动](/guide/quickstart) · [GitHub Releases](https://github.com/Harzva/bot-studio/releases)
 
 页面按实际入口介绍操作。下载较早的试点包时，请以该包的发布说明和可见功能为准。手机访问、自建节点以及各平台的分发状态见[平台与下载](/guide/platforms)和[支持范围](/guide/status)。
 

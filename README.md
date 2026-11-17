@@ -2,9 +2,9 @@
 
 Bot Studio（原 OpenBot）让你在自己的 Mac 上组建 Bot 团队。把任务交给合适的 Bot，按需批准工具操作，在浏览器工作屏查看或接管，再回到原会话收取结果。每个 Bot 保留自己的身份、运行绑定、记忆和工作记录。
 
-[在线体验](https://wave.sh.cn/openbot/#product-experience) · [用户指南](website/guide/using-bot-studio.md) · [技术架构报告](website/development/architecture-report.md) · [开发者接入与发布](website/development/integrate-and-publish.md)
+[Bot Studio 官网](https://harzva.github.io/bot-studio/) · [Wave 在线体验](https://wave.sh.cn/openbot/#product-experience) · [用户指南](website/guide/using-bot-studio.md) · [技术架构报告](website/development/architecture-report.md) · [开发者接入与发布](website/development/integrate-and-publish.md)
 
-截至 2026 年 11 月 17 日，官网提供公开交互预览。私有 GitHub 仓库的 Releases 有 **OpenBot v0.14.0 公司试点 DMG（Apple Silicon）**，需要仓库访问权限。**Bot Studio 1.0.33** 已在开发侧完成本机安装验收，同版本源码和 DMG 还未上传到主仓。 [平台与下载](website/guide/platforms.md) · [GitHub Releases（需授权）](https://github.com/Harzva/openbot/releases)
+截至 2026 年 11 月 17 日，官网提供公开交互预览。私有 GitHub 仓库的 Releases 有 **OpenBot v0.14.0 公司试点 DMG（Apple Silicon）**，需要仓库访问权限。**Bot Studio 1.0.33** 已在开发侧完成本机安装验收，同版本源码和 DMG 还未上传到主仓。 [平台与下载](website/guide/platforms.md) · [GitHub Releases（需授权）](https://github.com/Harzva/bot-studio/releases)
 
 ## 架构与实际集成
 
@@ -43,7 +43,7 @@ Codex Workbench Market 的 1.1.0 离线包与 `openbot.codex-workbench-market/1`
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-**0.14.0 智拓巨浪收集与同步试点版**继承 0.13.0 原生桌面，新增“真人团队 → 团队资料”：邮箱身份、邀请入队、明确选择资料、清洗预览、本地队列和中心持久回执。中心 Mac 与云端部署使用同版业务节点；多机准备、部署方式和未验边界见[试点指南](docs/company-pilot.md)。试点安装包、校验值和实际验收范围见 [GitHub Releases（需授权）](https://github.com/Harzva/openbot/releases)。
+**0.14.0 智拓巨浪收集与同步试点版**继承 0.13.0 原生桌面，新增“真人团队 → 团队资料”：邮箱身份、邀请入队、明确选择资料、清洗预览、本地队列和中心持久回执。中心 Mac 与云端部署使用同版业务节点；多机准备、部署方式和未验边界见[试点指南](docs/company-pilot.md)。试点安装包、校验值和实际验收范围见 [GitHub Releases（需授权）](https://github.com/Harzva/bot-studio/releases)。
 
 此前 0.10.2 已接通组织工作空间：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见0.10.2回执。
 
@@ -77,7 +77,7 @@ Bot 类共享资料与实例私有资产说明显式知识/技能版本、实例
 
 ## 五分钟开始
 
-安装与配置见[快速开始](website/guide/quickstart.md)，自建浏览器节点见[部署说明](docs/self-host.md)。Mac 试点包面向 Apple 芯片，获取 DMG 需要仓库访问权限。 [GitHub Releases（需授权）](https://github.com/Harzva/openbot/releases)
+安装与配置见[快速开始](website/guide/quickstart.md)，自建浏览器节点见[部署说明](docs/self-host.md)。Mac 试点包面向 Apple 芯片，获取 DMG 需要仓库访问权限。 [GitHub Releases（需授权）](https://github.com/Harzva/bot-studio/releases)
 
 源码运行需要 Node.js 22.19+ 与 npm：
 
@@ -159,6 +159,6 @@ npm run test:release
 
 ## 版本与共创
 
-版本变化见 [CHANGELOG](CHANGELOG.md)。有仓库权限的贡献者可以通过 [Issues](https://github.com/Harzva/openbot/issues) 反馈或发起 Pull Request。开发流程见[贡献说明](CONTRIBUTING.md)，安全问题请使用 [SECURITY.md](SECURITY.md) 中的私下联系方式。 [GitHub Releases（需授权）](https://github.com/Harzva/openbot/releases)
+版本变化见 [CHANGELOG](CHANGELOG.md)。有仓库权限的贡献者可以通过 [Issues](https://github.com/Harzva/bot-studio/issues) 反馈或发起 Pull Request。开发流程见[贡献说明](CONTRIBUTING.md)，安全问题请使用 [SECURITY.md](SECURITY.md) 中的私下联系方式。 [GitHub Releases（需授权）](https://github.com/Harzva/bot-studio/releases)
 
 工程底座是常驻 Bot 工程：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。

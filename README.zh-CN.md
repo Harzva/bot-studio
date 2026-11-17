@@ -12,7 +12,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 
 日常界面保持对话和必要进度，工具细节与高级设置按需展开。审批、停止和浏览器接管始终可访问。
 
-> **Mac 试点预览 v0.14.0** 位于私有仓库的 Releases，下载需要仓库权限。Bot Studio 1.0.33 已在本机安装验收，同版本安装包尚未上传。无需注册即可体验官网的合成交互演示。 [Releases（需授权）](https://github.com/Harzva/openbot/releases) · [在线体验](https://wave.sh.cn/openbot/#product-experience)
+> **Mac 试点预览 v0.14.0** 位于私有仓库的 Releases，下载需要仓库权限。Bot Studio 1.0.33 已在本机安装验收，同版本安装包尚未上传。无需注册即可体验官网的合成交互演示。 [Releases（需授权）](https://github.com/Harzva/bot-studio/releases) · [在线体验](https://wave.sh.cn/openbot/#product-experience)
 
 ## 为什么使用 OpenBot
 
@@ -39,7 +39,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 桌面预览面向 **Apple 芯片 Mac**。源码开发需要 **Node.js 22.19+** 和 npm。
 
 ```sh
-git clone https://github.com/Harzva/openbot.git
+git clone https://github.com/Harzva/bot-studio.git
 cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
@@ -99,7 +99,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 欢迎修复具体问题、改善文档、补充翻译，以及遵循现有权限和持久化约定的适配器。
 
-从 [Issue](https://github.com/Harzva/openbot/issues) 或[贡献指南](CONTRIBUTING.md)开始，说明可复现的问题，保持改动范围明确，并记录实际运行的检查。安全问题按 [SECURITY.md](SECURITY.md) 协调。
+从 [Issue](https://github.com/Harzva/bot-studio/issues) 或[贡献指南](CONTRIBUTING.md)开始，说明可复现的问题，保持改动范围明确，并记录实际运行的检查。安全问题按 [SECURITY.md](SECURITY.md) 协调。
 
 本地开发的基础检查：
 

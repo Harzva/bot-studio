@@ -10,7 +10,7 @@ Bot Studio 的桌面端在电脑上运行 Bot。移动端预览面向交办任�
 
 | 平台 | 归档产物 | 版本 / 架构 | 校验与说明 |
 | --- | --- | --- | --- |
-| **macOS** | [v0.14.0 试点发布（需授权）](https://github.com/Harzva/openbot/releases/tag/v0.14.0) · [UI 升级补丁 v1.0.28-r11](../downloads/openbot-macos-ui-upgrade-1.0.28-r11.patch){download} | `v0.14.0` / `v1.0.28-r11` (`arm64`) | 试点发布含 DMG 和校验值，补丁供源码开发 |
+| **macOS** | [v0.14.0 试点发布（需授权）](https://github.com/Harzva/bot-studio/releases/tag/v0.14.0) · [UI 升级补丁 v1.0.28-r11](../downloads/openbot-macos-ui-upgrade-1.0.28-r11.patch){download} | `v0.14.0` / `v1.0.28-r11` (`arm64`) | 试点发布含 DMG 和校验值，补丁供源码开发 |
 | **Windows** | [openbot-win32-x64-packaging-kit-1.0.28.tar.gz](../downloads/openbot-win32-x64-packaging-kit-1.0.28.tar.gz){download} | `v1.0.28` (`win32-x64`) | 含 `package-win.mjs`、7 尺寸 `icon.ico` 与 `WinAppCapture` 窗口捕获模块（SHA-256 `d62012b4...`） |
 | **Android** | [openbot-preview-1.0.0-dev.8.apk](../downloads/openbot-preview-1.0.0-dev.8.apk){download} · [语音预览 APK](../downloads/openbot-voice-preview-0.1.0-dev.1.apk){download} | `v1.0.0-dev.8` / `v0.1.0-dev.1` | 已在 Android 15（荣耀 Magic）与 Redmi Note 8 实机通过（SHA-256 `bf74710b...`） |
 | **HarmonyOS** | [openbot-tablet-0.1.2-huawei-debug.hap](../downloads/openbot-tablet-0.1.2-huawei-debug.hap){download} · [Public SDK HAP](../downloads/openbot-public-sdk-debug.hap){download} | `v0.1.2` (`API 8+`) | 华为平板 `BKY-W10`（HarmonyOS 4.2）实机配对与持久执行通过（SHA-256 `1cf68d3c...`） |
@@ -21,12 +21,12 @@ Bot Studio 的桌面端在电脑上运行 Bot。移动端预览面向交办任�
 
 当前 GitHub Releases 最新的 DMG 是 **OpenBot v0.14.0 公司试点预发布**。
 
-- **Apple Silicon（arm64）**。取得仓库权限后，在[试点发布页](https://github.com/Harzva/openbot/releases/tag/v0.14.0)下载 `OpenBot-0.14.0-arm64.dmg`，并用同页 `SHA256SUMS` 核对校验值。
+- **Apple Silicon（arm64）**。取得仓库权限后，在[试点发布页](https://github.com/Harzva/bot-studio/releases/tag/v0.14.0)下载 `OpenBot-0.14.0-arm64.dmg`，并用同页 `SHA256SUMS` 核对校验值。
 - **Intel（x86_64）**。暂无安装包。
 
 安装、模型接入与首次任务见[本机快速开始](./quickstart.md)。当前只有试点预览，尚无稳定渠道。没有仓库权限时可直接打开[网页交互预览](/#product-experience)。
 
-历史 v0.9.3 为开发预览，v0.10.9 为源码预览且没有对应二进制附件。Bot Studio 1.0.33 已在开发方安装验收，同版本安装包尚未上传。 [GitHub Releases（需授权）](https://github.com/Harzva/openbot/releases) · [支持范围](./status.md)
+历史 v0.9.3 为开发预览，v0.10.9 为源码预览且没有对应二进制附件。Bot Studio 1.0.33 已在开发方安装验收，同版本安装包尚未上传。 [GitHub Releases（需授权）](https://github.com/Harzva/bot-studio/releases) · [支持范围](./status.md)
 
 ## Windows {#windows}
 

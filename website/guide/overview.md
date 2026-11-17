@@ -58,4 +58,4 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 - **部署者**：[运行环境](/deployment/overview) → [Linux Node](/deployment/self-host) → [网络连接](/deployment/network) → [应用授权](/guide/app-authorizations)。
 - **开发者**：[技术架构报告](/development/architecture-report) → [接入 Bot 与发布连接器](/development/integrate-and-publish) → [Node API](/reference/node-api) → [参与贡献](/development/contributing)。
 
-源码与问题反馈：[GitHub 仓库](https://github.com/Harzva/openbot)。文档来自同一份 `website/` 源码，发布到 [wave](https://wave.sh.cn/openbot/guide/overview.html) 与 [GitHub Pages](https://harzva.github.io/openbot/guide/overview.html)；当前新版内容需分别验收。双站构建与部署方式见[文档维护说明](/development/contributing#文档站开发)。
+源码与问题反馈：[GitHub 仓库](https://github.com/Harzva/bot-studio)。文档来自同一份 `website/` 源码，发布到 [wave](https://wave.sh.cn/openbot/guide/overview.html) 与 [GitHub Pages](https://harzva.github.io/bot-studio/guide/overview.html)；当前新版内容需分别验收。双站构建与部署方式见[文档维护说明](/development/contributing#文档站开发)。

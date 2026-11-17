@@ -21,7 +21,7 @@ const statusHref = withBase('/guide/status.html')
 const architectureHref = withBase('/concepts/architecture.html')
 const harnessHref = withBase('/guide/harness.html')
 const contributingHref = withBase('/development/contributing.html')
-const repositoryHref = 'https://github.com/Harzva/openbot'
+const repositoryHref = 'https://github.com/Harzva/bot-studio'
 
 type ApiLayerSpec = {
   id: 'L1' | 'L2' | 'L3' | 'L4'

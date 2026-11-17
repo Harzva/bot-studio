@@ -1,13 +1,15 @@
 # Published website snapshot
 
-GitHub Pages publishes the frozen static files in `site-published/`. Its root
-`index.html` is served at the repository's `/openbot/` Pages base. The same files
-are mirrored at `https://wave.sh.cn/openbot/`.
+GitHub Pages publishes the frozen static files in `site-published/` at
+`https://harzva.github.io/bot-studio/`. The Wave mirror retains
+`https://wave.sh.cn/openbot/`. Compare the two releases by relative file path,
+allowing for the Pages base, repository links, and the documentation describing
+those paths.
 
-This branch freezes website 0.1.20 with 652 files and 48,967,993 bytes.
+This branch freezes the Pages version of website 0.1.20 with 652 files and 48,975,263 bytes.
 Its documentation source commit is `00730c4353dfe3d5577dc3b2da5bbfc0e45158cd`.
 The artifact map SHA-256 is
-`9854b380617c621a4be1c80b7981af443c208497c19bbb46749c9c342713738e`.
+`9f12cf26fa3da6d14d0715f8c4da65c0d9172bce074f318ae8eaea117bcef8a2`.
 The 1.0.33 synthetic preview keeps its renderer provenance
 `39a51c8cf12a749090439b3a47dab2f883c38292` and all 495 preview files from
 the preceding 0.1.19 snapshot.
@@ -23,11 +25,11 @@ the frozen manifest first and carry forward its byte-identical `experience/`
 directory so the site retains the 1.0.33 demo. In an isolated website build copy,
 put the verified demo at `website/public/experience/`. Run VitePress build
 directly to use that demo, then verify the artifact and browser interactions at
-the `/openbot/` base.
+the `/bot-studio/` base for GitHub Pages and `/openbot/` for Wave.
 
 `site-published-manifest.json` records the website version, product source commit
 as provenance, artifact map SHA-256, total bytes, and every file SHA-256. Its file
-keys keep the shared mirror prefix `openbot/`; the Pages verifier strips only
+keys use the Pages prefix `bot-studio/`; the Pages verifier strips only
 that prefix when locating files under `site-published/`. The source commit is
 provenance metadata; no additional source history is imported with the snapshot.
 
@@ -40,8 +42,8 @@ executes code from the published snapshot.
 
 For a future release, freeze and verify the website first, then update
 `site-published/`, the manifest, the workflow's manifest pin, and the verifier's
-current website version together. Preserve the artifact bytes across both
-mirrors. Review the public diff before publishing. Locally, run:
+current website version together. Check the same content across the two mirror
+paths. Review the public diff before publishing. Locally, run:
 
 ```sh
 PUBLISHED_SITE_MANIFEST_SHA256='<reviewed manifest SHA-256>' node scripts/verify-published-site.mjs

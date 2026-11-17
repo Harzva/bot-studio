@@ -80,7 +80,7 @@ npm --prefix website run build
 npm --prefix website run check:artifact
 ```
 
-同一份website源码用于wave和GitHub项目Pages；发布base均为`/openbot/`，不维护第二套正文。Pages只使用仓库内的构建产物和OIDC，无需云SSH或模型凭据。
+同一份网站源码用于两站。Wave 使用`/openbot/`，GitHub Pages 使用`/bot-studio/`。Pages 通过 GitHub Actions 发布冻结产物。
 
 正文使用标准 Markdown，站内链接指向已存在路由。仓库源码路径使用行内代码，避免把仓库文件当作文档站可访问页面。版本和支持能力以实际发布证据为准。
 

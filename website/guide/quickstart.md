@@ -12,7 +12,7 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-截至 2026 年 11 月 17 日，私有仓库的 GitHub Releases 最新带 Mac 安装包的是 OpenBot **v0.14.0 公司试点预发布**，附件包括 Apple 芯片版 DMG 和 `SHA256SUMS`。更名后的 **Bot Studio 1.0.33** 已在开发方本地 Mac 安装验收，同版本的安装包尚未上传到 Releases。取得仓库权限后，按所选发布页的附件和校验值下载。 [试点版发布（需授权）](https://github.com/Harzva/openbot/releases/tag/v0.14.0) · [平台与下载](/guide/platforms) · [验证状态](/guide/status)
+截至 2026 年 11 月 17 日，私有仓库的 GitHub Releases 最新带 Mac 安装包的是 OpenBot **v0.14.0 公司试点预发布**，附件包括 Apple 芯片版 DMG 和 `SHA256SUMS`。更名后的 **Bot Studio 1.0.33** 已在开发方本地 Mac 安装验收，同版本的安装包尚未上传到 Releases。取得仓库权限后，按所选发布页的附件和校验值下载。 [试点版发布（需授权）](https://github.com/Harzva/bot-studio/releases/tag/v0.14.0) · [平台与下载](/guide/platforms) · [验证状态](/guide/status)
 
 ## 2. 启动应用
 
@@ -22,7 +22,7 @@
 
 ```shell
 node --version
-git clone https://github.com/Harzva/openbot.git
+git clone https://github.com/Harzva/bot-studio.git
 cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
