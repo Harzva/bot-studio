@@ -1,17 +1,17 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "6756744003ad0e8c7775e1645fa0191745a0b71c",
-  "kernelSourceCommit": "6756744003ad0e8c7775e1645fa0191745a0b71c",
-  "installedSourceSha256": "dcf0e21240e2d19178a91b75b8829ea488bc415dc42900bbe16318b75330f62b",
+  "uiSourceCommit": "f14e7fec4c171ed08884267e0e65c42803cf6ded",
+  "kernelSourceCommit": "f14e7fec4c171ed08884267e0e65c42803cf6ded",
+  "installedSourceSha256": "bb2db3d6e564618c6271bbff0b6e650281cff8d63c3fc42a66fb7432159e8860",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "d47c4635dd0afc1ddf3015c11294bef993ed5ec68f4a5e363ef1814d07eaefb8",
     "renderer/openbot-knowledge.js": "14b4ca607cd64c4b6a28b252a0272a527ca7b70e838a46f213f2649955ce1ec2",
     "renderer/openbot-knowledge.css": "c5bbaf5faa858b7f6ebe2564a2b5edc8979c277deb5e03e0914b23d9e0c51589",
     "renderer/openbot-shortcuts.css": "e11ea8eeb2c593bc46e9924f09ec2124cae531fd6f8d3dbed674093cd1c25c8c",
-    "renderer/openbot-bot-workbench-pane.css": "957aa246bc2dd44affee1bdc7376e2fd66a987de17c61f1deee8066d697366d5",
-    "renderer/openbot-bot-workbench-pane.js": "e8833a1405b0f7f7e0fd8e19b9e662199de24fd944053f38d05241d78cf4381c",
+    "renderer/openbot-bot-workbench-pane.css": "072c436ea55711fa70cf3890568f06c50c171bc7fee7c416755bb83836af20ef",
+    "renderer/openbot-bot-workbench-pane.js": "5afcf7243f0a053a90d1a94501657353cbba461509c80d3013953455fe83acee",
     "renderer/openbot-office-runtime.js": "0522cfa652170818da9a56b323ede843c935ff6cce5be34004222f81c42cce06",
     "renderer/openbot-account-sidebar.js": "d81ea849902a94ab21e5cf06d0892ec2d9599849b692fbc1d8c37f25dc419175",
     "renderer/openbot-account-sidebar.css": "71275ef5a9794a5901e64466c11f3a4b0b03f57503b5b4910053171f615bcfd4",
@@ -160,7 +160,7 @@
     "renderer/openbot-executor-picker.css": "a623025a678e38761c7cef313613a26fff4ad7a3b5770b012d02571d33440647",
     "renderer/openbot-executor-picker.js": "34ee74b15fbd06cefc4c2a74dbe205344d7d9a20703ba8b84218bcc43961251c",
     "renderer/openbot-market.css": "099f3c8f159496b58231476d74efb94ec07515bef6eb8b6af5341bf6dba1287d",
-    "renderer/openbot-market.js": "2dc13727574397a91ae2a9b9f41a0460f4f8a7096b455e028a6b694587383df6",
+    "renderer/openbot-market.js": "0d9367075a429f0653acab06ce33df3f198b63f06f3c8e13bc99ba00ebca391d",
     "renderer/assets/agent-logos/AIDER-LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
     "renderer/assets/agent-logos/PI-LICENSE.txt": "31744355a80d9d982b201eb841bc72e75ab1ff475f6010a5ff3a2910d35f42f9",
@@ -521,8 +521,8 @@
     "renderer/openbot-voice-display-control.js": "6ecfe084abc19022901e824f00967d7ddb67f828b90c841327bf93d585637783",
     "renderer/openbot-dsh-capabilities.css": "e9aac38f70459a3b3b87f93e0e250de682b02f628da7fca6e05209d8d7144e29",
     "renderer/openbot-dsh-capabilities.js": "76a4fe8326ae1eaf9d1230ea0175f06e659a74d3154c8ff266865a4cd88aeb4a",
-    "renderer/openbot-dsh-hub.css": "c73276767cf16c98d260e7f802fe4430cb06a8862c38349bf7f8560377b574ca",
-    "renderer/openbot-dsh-hub.js": "d28454d31529578479407fea3f1a007432359d9e0885d043d0a5ec2f0eaab1c1",
+    "renderer/openbot-dsh-hub.css": "7406fc2332573d648e56746fb14d953c81c99d451b1f0f6ee5a26970cf3ecfb2",
+    "renderer/openbot-dsh-hub.js": "2e4bc0e87ca4698fb60e2f86a7eb3ca00096d8b26971feb7ee709c109643d846",
     "renderer/dsh-hub/LICENSE.hub.txt": "bc3f5a9037c261ddc1f66a19ec3eeb0ddff9ce00e7838a37261c71ad6d1720a8",
     "renderer/dsh-hub/LICENSE.react.txt": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
     "renderer/dsh-hub/PROVENANCE.md": "7fa533d128608925289ccb8be0d58120355475e1f1a56334084160fbc48ca459",
@@ -553,7 +553,7 @@
   "inlineStyles": {
     "file": "renderer/index.html",
     "blocks": 1,
-    "sha256": "aef756ab349a810b1e0eb71ca56d19cda924862539b14dc38b15adb9236b83b6"
+    "sha256": "ac616112cd624a53cd58f74975100231d3dfbb16ab28ba5bab8af3d7275911fa"
   },
   "externalResources": {
     "file": "renderer/index.html",

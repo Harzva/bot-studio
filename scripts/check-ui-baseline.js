@@ -61,9 +61,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Standardized Codex AppServer Workbench, wedding vertical preset, One-Click Creator Mode & DSH2Codex market integration (d194fa1).
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "6756744003ad0e8c7775e1645fa0191745a0b71c",
-  "kernelSourceCommit": "6756744003ad0e8c7775e1645fa0191745a0b71c",
-  "installedSourceSha256": "dcf0e21240e2d19178a91b75b8829ea488bc415dc42900bbe16318b75330f62b"
+  "uiSourceCommit": "f14e7fec4c171ed08884267e0e65c42803cf6ded",
+  "kernelSourceCommit": "f14e7fec4c171ed08884267e0e65c42803cf6ded",
+  "installedSourceSha256": "bb2db3d6e564618c6271bbff0b6e650281cff8d63c3fc42a66fb7432159e8860"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
