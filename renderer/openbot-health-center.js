@@ -1371,7 +1371,7 @@
       identity.appendChild(badges);
     }
     var statusBadgeClass = 'ob-health-status ob-health-status-' + (row.status === 'stale' ? 'stale' : effectiveOverall);
-    var statusBadgeLabel = (quotaIssue && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row);
+    var statusBadgeLabel = (quotaIssue && effectiveOverall === 'degraded' && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row);
     var status = el('span', statusBadgeClass, statusBadgeLabel);
     head.appendChild(identity);
     head.appendChild(status);
@@ -1383,7 +1383,7 @@
     card.appendChild(renderUsageStrip(row, identities));
 
     var issue = issueText(row);
-    if (issue) card.appendChild(el('p', 'ob-health-issue' + (quotaIssue ? ' is-warn' : ''), issue));
+    if (issue) card.appendChild(el('p', 'ob-health-issue' + ((quotaIssue && effectiveOverall === 'degraded') ? ' is-warn' : ''), issue));
     var qd = state.quickDiag && state.quickDiag[row.id];
     if (qd && qd.category && qd.category !== 'healthy') {
       var qdBox = el('div', 'ob-health-quickdiag ob-health-quickdiag-' + qd.category);
@@ -2315,7 +2315,7 @@
 
     var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : effectiveOverall));
     statusCell.appendChild(el('span', 'ob-health-statusdot'));
-    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', (quotaIssue && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row)));
+    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', (quotaIssue && effectiveOverall === 'degraded' && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row)));
     if (Number.isFinite(row.score)) statusCell.appendChild(el('span', 'ob-health-cellstatusscore', String(row.score)));
     rowEl.appendChild(statusCell);
 

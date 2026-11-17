@@ -299,3 +299,25 @@ test('buildRouteFallbackReceipt and runSmartRouteFailoverLoop preserve provider 
     { code: 'SETTINGS_CHANGED' }
   );
 });
+
+test('discoverSmartApiRoutes preserves named profiles over dsh-effective:default and avoids fabricating deepseek-flash on custom endpoints', () => {
+  const profiles = {
+    broken_401: { id: 'broken_401', name: 'Broken', baseUrl: 'http://127.0.0.1:9999/v1', apiKey: 'key-401', model: 'shared-model' },
+    healthy_p: { id: 'healthy_p', name: 'Healthy', baseUrl: 'http://127.0.0.1:9999/v1', apiKey: 'key-healthy', model: 'shared-model' }
+  };
+  const mockConfig = {
+    view: () => ({ profiles: Object.values(profiles) }),
+    effective: id => (id && profiles[id]) ? profiles[id] : { profileId: '', baseUrl: 'http://127.0.0.1:9999/v1', apiKey: 'key-healthy', model: 'shared-model' }
+  };
+  const routes = discoverSmartApiRoutes({ config: mockConfig });
+  assert.equal(routes.some(r => r.providerId === 'healthy_p' && r.apiKey === 'key-healthy'), true);
+  assert.equal(routes.some(r => r.providerId === 'broken_401' && r.apiKey === 'key-401'), true);
+  assert.equal(routes.some(r => r.id === 'dsh-effective:default'), false);
+
+  const customNoModelConfig = {
+    view: () => ({ profiles: [] }),
+    effective: () => ({ profileId: '', baseUrl: 'https://custom.example.com/v1', apiKey: 'sk-custom', model: '' })
+  };
+  const customRoutes = discoverSmartApiRoutes({ config: customNoModelConfig });
+  assert.equal(customRoutes.length, 0);
+});

@@ -214,7 +214,7 @@ function discoverSmartApiRoutes({ bot, config, userDataDir } = {}) {
   const seen = new Set();
   const pushRoute = (route) => {
     if (!route || !route.baseUrl || !route.model) return;
-    const key = `${route.baseUrl}|${route.model}`;
+    const key = `${route.baseUrl}|${route.model}|${route.apiKey || ''}`;
     if (seen.has(key)) return;
     seen.add(key);
     routes.push(Object.freeze(route));
@@ -301,29 +301,7 @@ function discoverSmartApiRoutes({ bot, config, userDataDir } = {}) {
     });
   }
 
-  // 4. Default effective config if not already added
-  if (config && typeof config.effective === 'function') {
-    try {
-      const eff = config.effective(bot?.providerId);
-      if (eff && eff.apiKey && eff.baseUrl) {
-        const model = (eff.model && eff.model !== 'auto' && eff.model !== 'custom') ? eff.model : 'deepseek-flash';
-        const isDeepSeek = /api\.deepseek\.com/i.test(eff.baseUrl);
-        pushRoute({
-          id: `dsh-effective:${eff.profileId || 'default'}`,
-          tier: isDeepSeek ? 'dsh-core' : 'api-secondary',
-          harness: 'dsh',
-          providerId: eff.profileId || '',
-          providerLabel: isDeepSeek ? 'DSH · DeepSeek' : `DSH · ${eff.profileId || '默认模型连接'}`,
-          baseUrl: eff.baseUrl.replace(/\/+$/, ''),
-          apiKey: eff.apiKey,
-          model,
-          guaranteedBackstop: isDeepSeek
-        });
-      }
-    } catch (_) {}
-  }
-
-  // 5. Remaining healthy API profiles (e.g., Aliyun Token Plan qwen3.7-plus)
+  // 4. Named API profiles before default effective so named profiles retain providerId
   for (const p of profiles) {
     const model = (p.model && p.model !== 'auto' && p.model !== 'custom') ? p.model : '';
     if (!model) continue;
@@ -338,6 +316,31 @@ function discoverSmartApiRoutes({ bot, config, userDataDir } = {}) {
       model,
       guaranteedBackstop: false
     });
+  }
+
+  // 5. Default effective config if not already added
+  if (config && typeof config.effective === 'function') {
+    try {
+      const eff = config.effective(bot?.providerId);
+      if (eff && eff.apiKey && eff.baseUrl) {
+        const isDeepSeek = /api\.deepseek\.com/i.test(eff.baseUrl);
+        const rawModel = (eff.model && eff.model !== 'auto' && eff.model !== 'custom') ? eff.model : '';
+        const model = rawModel || (isDeepSeek ? 'deepseek-flash' : '');
+        if (model) {
+          pushRoute({
+            id: `dsh-effective:${eff.profileId || 'default'}`,
+            tier: isDeepSeek ? 'dsh-core' : 'api-secondary',
+            harness: 'dsh',
+            providerId: eff.profileId || '',
+            providerLabel: isDeepSeek ? 'DSH · DeepSeek' : `DSH · ${eff.profileId || '默认模型连接'}`,
+            baseUrl: eff.baseUrl.replace(/\/+$/, ''),
+            apiKey: eff.apiKey,
+            model,
+            guaranteedBackstop: isDeepSeek
+          });
+        }
+      }
+    } catch (_) {}
   }
 
   // Order: If DSH guaranteed backstop is requested explicitly, caller can filter;

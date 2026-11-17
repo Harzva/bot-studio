@@ -266,12 +266,24 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await (await app.browserWindow(page)).evaluate(w => { w.setSize(1400, 900); w.setFocusable(false); w.showInactive(); });
 
     // 1. Verify historical 401 error bubble renders calm R11 guidance card (zero red), footnote error detail below bar, 1-click remedies, and manual dismiss button
-    await page.locator('.msg.error .msg-smart-route-bar').waitFor({ state: 'visible' });
-    await page.locator('.msg.error .msg-body.msg-guidance-detail').waitFor({ state: 'visible' });
-    await page.locator('.msg.error [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
+    await page.locator('.msg.error[data-issue-severity="guidance"] .msg-smart-route-bar').waitFor({ state: 'visible' });
+    await page.locator('.msg.error[data-issue-severity="guidance"] .msg-body.msg-guidance-detail').waitFor({ state: 'visible' });
+    await page.locator('.msg.error[data-issue-severity="guidance"] [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.msg.error[data-issue-severity="guidance"]');
+      if (!card || !card.isConnected) return false;
+      const bar = card.querySelector('.msg-smart-route-bar');
+      const detail = card.querySelector('.msg-body.msg-guidance-detail');
+      if (!bar || !detail) return false;
+      const br = bar.getBoundingClientRect();
+      const dr = detail.getBoundingClientRect();
+      return br.height > 0 && dr.height > 0 && br.top < dr.top;
+    });
     const causeText = await page.locator('.msg.error .msg-smart-route-cause').textContent();
     assert.match(causeText, /请重新登录或切换账号|Sign in or switch account|401/);
-    const pass1VisualCheck = await page.locator('.msg.error').first().evaluate(card => {
+    const pass1VisualCheck = await page.evaluate(() => {
+      const card = document.querySelector('.msg.error[data-issue-severity="guidance"]');
+      if (!card) return null;
       const severity = card.getAttribute('data-issue-severity');
       const bar = card.querySelector('.msg-smart-route-bar');
       const detail = card.querySelector('.msg-body.msg-guidance-detail');
@@ -301,6 +313,7 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
         hasSwitchBtn: Boolean(card.querySelector('[data-action="switch-codex-home"]'))
       };
     });
+    assert.ok(pass1VisualCheck, 'Guidance card must exist in DOM');
     assert.equal(pass1VisualCheck.severity, 'guidance', JSON.stringify(pass1VisualCheck));
     assert.equal(pass1VisualCheck.barAboveDetail, true, JSON.stringify(pass1VisualCheck));
     assert.equal(pass1VisualCheck.detailVisible, true);
@@ -601,9 +614,11 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
       const st = await window.grokbot.loadState();
       const qBot = st.bots.find(x => x.id === quotaRes.botId);
       const nkBot = st.bots.find(x => x.id === noKeyRes.botId);
+      if (!qBot || !nkBot) throw new Error('R12 created bots missing from state: ' + JSON.stringify({ quotaRes, noKeyRes, botIds: (st.bots || []).map(b => b.id) }));
       qBot.providerId = 'quota_prof';
       nkBot.providerId = 'no_key_prof';
-      await window.grokbot.saveState(st);
+      const saveRes = await window.grokbot.saveState(st);
+      if (!saveRes?.ok) throw new Error('R12 saveState failed: ' + JSON.stringify(saveRes));
       window.__openbotApplyRemoteState?.(st);
       await window.grokbot.botHealthCheck(quotaRes.botId, { force: true });
       return { quotaBotId: quotaRes.botId, noKeyBotId: noKeyRes.botId };

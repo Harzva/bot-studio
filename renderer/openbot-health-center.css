@@ -273,6 +273,11 @@
 #ob-health-dialog .ob-health-partner-jump:focus-visible,
 #ob-health-dialog .ob-health-chip-focus:focus-visible,
 #ob-health-dialog .ob-health-search:focus-visible{outline:2px solid var(--accent,#0866d5);outline-offset:2px}
+#ob-health-dialog .ob-health-card[data-overall="degraded"] .ob-health-issue,
+#ob-health-dialog .ob-health-issue.is-warn,
+#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-result,
+#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-reason{color:#8a5a08}
+#ob-health-dialog .ob-health-card:is([data-overall="unverified"],[data-overall="unchecked"],[data-overall="checking"]) .ob-health-issue{color:var(--text-3,#686871)}
 
 @media (prefers-color-scheme: dark){
   #ob-health-dialog .ob-health-window{
@@ -707,11 +712,6 @@
   border:1px solid var(--border-soft,rgba(0,0,0,.07));
 }
 #ob-health-dialog .ob-health-harness-diagtext{font-size:11px;color:var(--text-2,#51515a);line-height:1.4}
-#ob-health-dialog .ob-health-card[data-overall="degraded"] .ob-health-issue,
-#ob-health-dialog .ob-health-issue.is-warn,
-#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-result,
-#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-reason{color:#8a5a08}
-#ob-health-dialog .ob-health-card:is([data-overall="unverified"],[data-overall="unchecked"],[data-overall="checking"]) .ob-health-issue{color:var(--text-3,#686871)}
 #ob-health-dialog .ob-health-repair-btn{
   border-color:color-mix(in srgb,var(--accent,#0866d5) 45%,var(--border,#d3d3d9));
   background:rgba(8,102,213,.08);

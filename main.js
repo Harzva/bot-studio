@@ -1449,33 +1449,80 @@ async function handleSmartRouteAction(request = {}) {
       return false;
     };
 
-    const routeBrokenOrCooling = (route) => {
-      if (!route || !botHealthCenter) return { broken: false, cooling: false };
+    const normBaseUrl = u => String(u || '').trim().replace(/\/+$/, '');
+    const brokenCredentials = new Set();
+    const coolingCredentials = new Set();
+    const inspectIdentityHealth = (identity) => {
+      if (!identity || !identity.apiKey || !botHealthCenter) return { broken: false, cooling: false };
       const receipt = botHealthCenter.inspect({
-        apiKey: route.apiKey || '',
-        baseUrl: route.baseUrl || '',
-        model: route.model || '',
-        providerId: route.providerId || ''
+        apiKey: identity.apiKey || '',
+        baseUrl: normBaseUrl(identity.baseUrl),
+        model: identity.model || '',
+        providerId: identity.providerId || ''
       });
-      const checks = receipt?.checks || [];
+      if (!receipt || receipt.stale) return { broken: false, cooling: false };
+      const checks = receipt.checks || [];
       const broken = checks.some(c => c && c.status === 'fail' && (
-        c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'no_key' || c.detailCode === 'provider_invalid'
+        c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'no_key' || c.detailCode === 'provider_invalid' || c.detailCode === 'login_required'
       ));
       const cooling = Boolean(
-        (receipt?.restUntil && receipt.restUntil > Date.now()) ||
+        (receipt.restUntil && receipt.restUntil > Date.now()) ||
         checks.some(c => isQuotaOrSubscriptionFailure(c))
       );
       return { broken, cooling };
     };
+    const recordCredentialHealth = (identity) => {
+      if (!identity || !identity.apiKey) return;
+      const credKey = `${normBaseUrl(identity.baseUrl)}|${identity.apiKey}`;
+      const status = inspectIdentityHealth(identity);
+      if (status.broken) brokenCredentials.add(credKey);
+      if (status.cooling) coolingCredentials.add(credKey);
+      if (identity.providerId) {
+        const defaultPidStatus = inspectIdentityHealth({ ...identity, providerId: '' });
+        if (defaultPidStatus.broken) brokenCredentials.add(credKey);
+        if (defaultPidStatus.cooling) coolingCredentials.add(credKey);
+      }
+    };
+    if (botHealthCenter) {
+      for (const b of (currentState.bots || [])) {
+        try {
+          const described = botHealthDescribe(b);
+          if (described?.identity) recordCredentialHealth(described.identity);
+        } catch (_) {}
+      }
+      try {
+        const defaultEff = config.effective();
+        if (defaultEff?.apiKey) recordCredentialHealth({ apiKey: defaultEff.apiKey, baseUrl: defaultEff.baseUrl, model: defaultEff.model || '', providerId: defaultEff.profileId || '' });
+        for (const p of (config.view()?.profiles || [])) {
+          if (!p?.id) continue;
+          const pEff = config.effective(p.id);
+          if (pEff?.apiKey) recordCredentialHealth({ apiKey: pEff.apiKey, baseUrl: pEff.baseUrl, model: pEff.model || p.model || '', providerId: p.id });
+        }
+      } catch (_) {}
+      for (const r of apiRoutes) recordCredentialHealth(r);
+    }
 
-    const healthyApiRouteFor = (bot, excludeProviderId) => {
+    const routeBrokenOrCooling = (route) => {
+      if (!route || !botHealthCenter) return { broken: false, cooling: false };
+      const credKey = `${normBaseUrl(route.baseUrl)}|${route.apiKey || ''}`;
+      const direct = inspectIdentityHealth(route);
+      const fallbackDefault = route.providerId ? inspectIdentityHealth({ ...route, providerId: '' }) : { broken: false, cooling: false };
+      return {
+        broken: direct.broken || fallbackDefault.broken || brokenCredentials.has(credKey),
+        cooling: direct.cooling || fallbackDefault.cooling || coolingCredentials.has(credKey)
+      };
+    };
+
+    const healthyApiRouteFor = (bot, excludeProviderId, { excludeApiKey = '', excludeBaseUrl = '' } = {}) => {
       const policy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
       const allowed = Array.isArray(policy.allowedProviderIds) && policy.allowedProviderIds.length
         ? new Set(policy.allowedProviderIds)
         : null;
+      const normExclBase = normBaseUrl(excludeBaseUrl);
       const valid = apiRoutes.filter(r => {
         if (!r || !r.apiKey) return false;
         if (excludeProviderId && r.providerId === excludeProviderId) return false;
+        if (excludeApiKey && r.apiKey === excludeApiKey && (!normExclBase || normBaseUrl(r.baseUrl) === normExclBase)) return false;
         if (allowed && !allowed.has(r.providerId)) return false;
         return !routeBrokenOrCooling(r).broken;
       });
@@ -1628,7 +1675,10 @@ async function handleSmartRouteAction(request = {}) {
         }
         if (missingKey || receiptAuthFail) {
           const currentPid = bot.providerId || eff?.profileId || '';
-          const route = healthyApiRouteFor(bot, currentPid);
+          const route = healthyApiRouteFor(bot, currentPid, {
+            excludeApiKey: receiptAuthFail ? (eff?.apiKey || '') : '',
+            excludeBaseUrl: receiptAuthFail ? (eff?.baseUrl || '') : ''
+          });
           if (route) {
             botPatches.set(bot.id, { switchToDshRoute: route, policy, pruneErrors: true });
             repairedItems.push({
@@ -10237,9 +10287,11 @@ function registerIpc() {
           const saved = store.save(currentState);
           if (saved.ok) {
             replaceCurrentState(currentState);
-            result.state = structuredClone(currentState);
           }
         }
+      }
+      if (result?.ok && result.botId && !result.reused) {
+        result.state = structuredClone(currentState);
       }
       try { sendWorkbench('state:changed', currentState); } catch (_) {}
       return result;
@@ -12825,6 +12877,7 @@ app.whenReady().then(async () => {
   botCreation = new BotCreationService({ executorCatalog, getState: () => currentState, ensureSpace: id => store.ensureSpace(id),
     commitState: next => {
       assertExecutionOpen();
+      next.ownerSettingsRevision = (currentState.ownerSettingsRevision || 0) + 1;
       const saved = store.save(next);
       if (saved.ok) replaceCurrentState(next);
       return saved;

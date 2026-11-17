@@ -217,8 +217,26 @@ class CodexBotHomeService {
     });
     this.probeCache = new Map();
     this.inflightProbes = new Map();
+    this.linkLocks = new Map();
     this.scanCache = null;
     this.activeLogin = null;
+  }
+
+  async _withLinkLock(targetKey, fn) {
+    const prev = this.linkLocks.get(targetKey) || Promise.resolve();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const tail = prev.catch(() => {}).then(() => gate);
+    this.linkLocks.set(targetKey, tail);
+    await prev.catch(() => {});
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.linkLocks.get(targetKey) === tail) {
+        this.linkLocks.delete(targetKey);
+      }
+    }
   }
 
   defaultRawPath() {
@@ -298,7 +316,7 @@ class CodexBotHomeService {
     return Boolean(entry && this.now() - entry.observedAtMs <= this.probeTtlMs);
   }
 
-  _decorateEntry({ key, mode, homeId, alias, label, shortTag, path: targetPath, rawPath, source, available, hasAuth, hasConfig, configuredModel }) {
+  _decorateEntry({ key, mode, homeId, alias, label, shortTag, path: targetPath, rawPath, source, available, hasAuth, hasConfig, configuredModel, origin = null, authKind = null, isIsolated = false }) {
     const cached = this._cachedProbe(targetPath);
     let authState = cached?.authState || (hasAuth ? 'unknown' : 'unauthenticated');
     if (cached && cached.hasAuthDisk !== undefined && cached.hasAuthDisk !== hasAuth) {
@@ -332,6 +350,9 @@ class CodexBotHomeService {
       path: targetPath,
       rawPath: rawPath || targetPath,
       source,
+      origin: origin || null,
+      authKind: authKind || null,
+      isIsolated: Boolean(isIsolated),
       available: available !== false,
       hasAuth: Boolean(hasAuth),
       hasConfig: Boolean(hasConfig),
@@ -361,6 +382,7 @@ class CodexBotHomeService {
   }
 
   async _collectHomes({ refresh = false } = {}) {
+    const manager = typeof this.multiCodexHomes === 'function' ? this.multiCodexHomes() : this.multiCodexHomes;
     const defaultRaw = this.defaultRawPath();
     const defaultReal = realDirOrNull(defaultRaw);
     const defaultResolved = defaultReal || path.resolve(defaultRaw);
@@ -382,6 +404,9 @@ class CodexBotHomeService {
       path: defaultResolved,
       rawPath: defaultRaw,
       source: 'default',
+      origin: null,
+      authKind: null,
+      isIsolated: this._isIsolatedPlanPath(defaultRaw, manager) || this._isIsolatedPlanPath(defaultResolved, manager),
       available: Boolean(defaultReal),
       hasAuth: defaultReal ? hasAuthFile(defaultReal) : false,
       hasConfig: defaultReal ? fs.existsSync(path.join(defaultReal, 'config.toml')) : false,
@@ -400,6 +425,24 @@ class CodexBotHomeService {
       const scanMatch = scannedByPath.get(rp);
       seenPaths.add(rp);
       const shortTag = row.alias || deriveShortTagFromPath(rp);
+      let authKind = row.authKind || null;
+      let isIsolated = Boolean(
+        row.origin === 'created' ||
+        authKind === 'chatgpt-plan' ||
+        this._isIsolatedPlanPath(rp, manager) ||
+        this._isIsolatedPlanPath(row.path, manager)
+      );
+      if (!isIsolated && typeof manager?.describeHome === 'function') {
+        try {
+          const described = await manager.describeHome(row.id, row);
+          if (described?.authKind && !authKind) authKind = described.authKind;
+          if (described && (described.authKind === 'chatgpt-plan' || described.origin === 'created' || described.loginPending === true)) {
+            isIsolated = true;
+          }
+        } catch (_) {
+          isIsolated = true;
+        }
+      }
       entries.push(this._decorateEntry({
         key: `id:${row.id}`,
         mode: 'bound',
@@ -410,6 +453,9 @@ class CodexBotHomeService {
         path: rp,
         rawPath: row.path,
         source: 'registered',
+        origin: row.origin || null,
+        authKind,
+        isIsolated,
         available: row.available !== false,
         hasAuth: row.hasAuth === true || hasAuthFile(rp),
         hasConfig: row.hasConfig === true || fs.existsSync(path.join(rp, 'config.toml')),
@@ -433,6 +479,14 @@ class CodexBotHomeService {
         path: rp,
         rawPath: row.path,
         source: 'scanned',
+        origin: row.origin || null,
+        authKind: row.authKind || null,
+        isIsolated: Boolean(
+          row.origin === 'created' ||
+          row.authKind === 'chatgpt-plan' ||
+          this._isIsolatedPlanPath(rp, manager) ||
+          this._isIsolatedPlanPath(row.path, manager)
+        ),
         available: true,
         hasAuth: row.hasAuth === true || hasAuthFile(rp),
         hasConfig: fs.existsSync(path.join(rp, 'config.toml')),
@@ -859,11 +913,11 @@ class CodexBotHomeService {
       if (typeof manager?.describeHome === 'function') {
         try {
           const described = await manager.describeHome(row.id, row);
-          if (described && (described.authKind === 'chatgpt-plan' || described.loginPending === true)) {
+          if (described && (described.authKind === 'chatgpt-plan' || described.origin === 'created' || described.loginPending === true)) {
             return true;
           }
-        } catch (err) {
-          if (err && err.code === 'CHATGPT_HOME_HAS_NATIVE_AUTH') return true;
+        } catch (_) {
+          return true;
         }
       }
     }
@@ -938,183 +992,188 @@ class CodexBotHomeService {
       throw fail('CODEX_HOME_INVALID', '请指定要关联登录凭据的目标 Codex Home');
     }
 
-    const targetAuth = path.join(resolvedTarget, 'auth.json');
+    return this._withLinkLock(resolvedTarget, async () => {
+      const targetAuth = path.join(resolvedTarget, 'auth.json');
 
-    const resolveAuthFromCandidate = candidate => {
-      if (typeof candidate !== 'string' || !candidate.trim() || !path.isAbsolute(candidate.trim())) return null;
-      const absCandidate = path.resolve(candidate.trim());
-      let candidateAuth = null;
-      let candidateDir = realDirOrNull(absCandidate);
-      if (candidateDir) {
-        if (candidateDir === resolvedTarget) {
-          throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
-        }
-        candidateAuth = path.join(candidateDir, 'auth.json');
-      } else if (path.basename(absCandidate) === 'auth.json') {
-        candidateAuth = absCandidate;
-        candidateDir = realDirOrNull(path.dirname(absCandidate));
-        if (candidateDir && candidateDir === resolvedTarget) {
-          throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
-        }
-      } else {
-        return null;
-      }
-      if (!candidateAuth || !fs.existsSync(candidateAuth)) return null;
-      let resolvedSourceAuth = null;
-      try {
-        resolvedSourceAuth = fs.realpathSync(candidateAuth);
-        if (!fs.statSync(resolvedSourceAuth).isFile()) return null;
-      } catch (_) {
-        return null;
-      }
-      if (resolvedSourceAuth === targetAuth || path.dirname(resolvedSourceAuth) === resolvedTarget) {
-        throw fail('CODEX_AUTH_SELF_LINK', '源 auth.json 不能指向目标目录自身');
-      }
-      return { realSrcDir: candidateDir, resolvedSourceAuth };
-    };
-
-    let resolvedSource = null;
-    if (sourcePath !== undefined && sourcePath !== null && String(sourcePath).trim()) {
-      resolvedSource = resolveAuthFromCandidate(String(sourcePath));
-      if (!resolvedSource) {
-        throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源目录中未找到有效的 auth.json');
-      }
-    } else if (sourceHomeId !== undefined && sourceHomeId !== null && String(sourceHomeId).trim()) {
-      let current = await this._collectHomes({ refresh: false });
-      let matched = current.find(h => h.homeId === sourceHomeId);
-      if (!matched) {
-        current = await this._collectHomes({ refresh: true });
-        matched = current.find(h => h.homeId === sourceHomeId);
-      }
-      resolvedSource = matched?.path ? resolveAuthFromCandidate(matched.path) : null;
-      if (!resolvedSource) {
-        throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源 Codex Home 中未找到有效的 auth.json');
-      }
-    } else {
-      let candidates = await this._collectHomes({ refresh: true });
-      const eligible = [];
-      for (const h of candidates) {
-        if (!h || !h.path) continue;
-        const rp = realDirOrNull(h.path);
-        if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
-        if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
-        eligible.push({ ...h, realPath: rp });
-      }
-      const hasCachedAuth = eligible.some(h => h.authState === 'authenticated' && h.quota?.state !== 'exhausted');
-      if (!hasCachedAuth) {
-        const unprobed = eligible.filter(h => h.authState === 'unknown').map(h => h.realPath);
-        if (unprobed.length) {
-          await this._probeMany(unprobed, { force: false }).catch(() => {});
-          candidates = await this._collectHomes({ refresh: false });
-          eligible.length = 0;
-          for (const h of candidates) {
-            if (!h || !h.path) continue;
-            const rp = realDirOrNull(h.path);
-            if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
-            if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
-            eligible.push({ ...h, realPath: rp });
+      const resolveAuthFromCandidate = candidate => {
+        if (typeof candidate !== 'string' || !candidate.trim() || !path.isAbsolute(candidate.trim())) return null;
+        const absCandidate = path.resolve(candidate.trim());
+        let candidateAuth = null;
+        let candidateDir = realDirOrNull(absCandidate);
+        if (candidateDir) {
+          if (candidateDir === resolvedTarget) {
+            throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
           }
+          candidateAuth = path.join(candidateDir, 'auth.json');
+        } else if (path.basename(absCandidate) === 'auth.json') {
+          candidateAuth = absCandidate;
+          candidateDir = realDirOrNull(path.dirname(absCandidate));
+          if (candidateDir && candidateDir === resolvedTarget) {
+            throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
+          }
+        } else {
+          return null;
         }
-      }
-      const healthy = eligible.filter(h => (
+        if (!candidateAuth || !fs.existsSync(candidateAuth)) return null;
+        let resolvedSourceAuth = null;
+        try {
+          resolvedSourceAuth = fs.realpathSync(candidateAuth);
+          if (!fs.statSync(resolvedSourceAuth).isFile()) return null;
+        } catch (_) {
+          return null;
+        }
+        if (resolvedSourceAuth === targetAuth || path.dirname(resolvedSourceAuth) === resolvedTarget) {
+          throw fail('CODEX_AUTH_SELF_LINK', '源 auth.json 不能指向目标目录自身');
+        }
+        return { realSrcDir: candidateDir, resolvedSourceAuth };
+      };
+
+      const isHealthySource = h => Boolean(
+        h &&
         h.authState === 'authenticated' &&
         h.quota?.state !== 'exhausted' &&
         !(typeof h.quota?.primaryRemainingPercent === 'number' && h.quota.primaryRemainingPercent <= 0)
-      ));
-      healthy.sort((a, b) => {
-        const aRem = typeof a.quota?.primaryRemainingPercent === 'number' ? a.quota.primaryRemainingPercent : -1;
-        const bRem = typeof b.quota?.primaryRemainingPercent === 'number' ? b.quota.primaryRemainingPercent : -1;
-        if (bRem !== aRem) return bRem - aRem;
-        return (b.source === 'registered' ? 1 : 0) - (a.source === 'registered' ? 1 : 0);
-      });
-      for (const candidate of healthy) {
-        const found = resolveAuthFromCandidate(candidate.realPath);
-        if (found) {
-          resolvedSource = found;
-          break;
-        }
-      }
-      if (!resolvedSource && pick === true && typeof this.pickDirectory === 'function') {
-        const chosen = await this.pickDirectory();
-        if (!chosen) return { ok: true, canceled: true };
-        resolvedSource = resolveAuthFromCandidate(chosen);
-      }
-      if (!resolvedSource) {
-        throw fail('CODEX_AUTH_SOURCE_MISSING', '未找到可用的已登录 Codex auth.json，请先登录或选择其他已登录目录');
-      }
-    }
+      );
 
-    const { resolvedSourceAuth } = resolvedSource;
-    let backupPath = null;
-    let existingAuthStat = null;
-    try { existingAuthStat = fs.lstatSync(targetAuth); } catch (err) {
-      if (!err || err.code !== 'ENOENT') throw err;
-    }
-    if (existingAuthStat) {
-      if (existingAuthStat.isSymbolicLink()) {
-        fs.unlinkSync(targetAuth);
-      } else if (existingAuthStat.isFile()) {
-        const bak = path.join(resolvedTarget, 'auth.json.bak');
-        try {
-          fs.lstatSync(bak);
-          fs.unlinkSync(bak);
-        } catch (err) {
-          if (!err || err.code !== 'ENOENT') throw err;
+      let resolvedSource = null;
+      if (sourcePath !== undefined && sourcePath !== null && String(sourcePath).trim()) {
+        resolvedSource = resolveAuthFromCandidate(String(sourcePath));
+        if (!resolvedSource) {
+          throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源目录中未找到有效的 auth.json');
         }
-        fs.renameSync(targetAuth, bak);
-        fs.chmodSync(bak, 0o600);
-        backupPath = bak;
+      } else if (sourceHomeId !== undefined && sourceHomeId !== null && String(sourceHomeId).trim()) {
+        let current = await this._collectHomes({ refresh: false });
+        let matched = current.find(h => h.homeId === sourceHomeId);
+        if (!matched) {
+          current = await this._collectHomes({ refresh: true });
+          matched = current.find(h => h.homeId === sourceHomeId);
+        }
+        resolvedSource = matched?.path ? resolveAuthFromCandidate(matched.path) : null;
+        if (!resolvedSource) {
+          throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源 Codex Home 中未找到有效的 auth.json');
+        }
       } else {
-        throw fail('CODEX_HOME_INVALID', '目标 auth.json 路径不是有效文件');
+        let candidates = await this._collectHomes({ refresh: true });
+        const eligible = [];
+        for (const h of candidates) {
+          if (!h || !h.path || h.isIsolated) continue;
+          const rp = realDirOrNull(h.path);
+          if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
+          if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
+          eligible.push({ ...h, realPath: rp });
+        }
+        const hasCachedAuth = eligible.some(isHealthySource);
+        if (!hasCachedAuth) {
+          const unprobed = eligible.filter(h => h.authState === 'unknown').map(h => h.realPath);
+          if (unprobed.length) {
+            await this._probeMany(unprobed, { force: false }).catch(() => {});
+            candidates = await this._collectHomes({ refresh: false });
+            eligible.length = 0;
+            for (const h of candidates) {
+              if (!h || !h.path || h.isIsolated) continue;
+              const rp = realDirOrNull(h.path);
+              if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
+              if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
+              eligible.push({ ...h, realPath: rp });
+            }
+          }
+        }
+        const healthy = eligible.filter(isHealthySource);
+        healthy.sort((a, b) => {
+          const aRem = typeof a.quota?.primaryRemainingPercent === 'number' ? a.quota.primaryRemainingPercent : -1;
+          const bRem = typeof b.quota?.primaryRemainingPercent === 'number' ? b.quota.primaryRemainingPercent : -1;
+          if (bRem !== aRem) return bRem - aRem;
+          return (b.source === 'registered' ? 1 : 0) - (a.source === 'registered' ? 1 : 0);
+        });
+        for (const candidate of healthy) {
+          const found = resolveAuthFromCandidate(candidate.realPath);
+          if (found) {
+            resolvedSource = found;
+            break;
+          }
+        }
+        if (!resolvedSource && pick === true && typeof this.pickDirectory === 'function') {
+          const chosen = await this.pickDirectory();
+          if (!chosen) return { ok: true, canceled: true };
+          resolvedSource = resolveAuthFromCandidate(chosen);
+        }
+        if (!resolvedSource) {
+          throw fail('CODEX_AUTH_SOURCE_MISSING', '未找到可用的已登录 Codex auth.json，请先登录或选择其他已登录目录');
+        }
       }
-    }
 
-    let symlinked = false;
-    try {
-      fs.symlinkSync(resolvedSourceAuth, targetAuth);
-      symlinked = true;
-    } catch (err) {
-      if (err && (err.code === 'EPERM' || err.code === 'EXDEV')) {
-        const tmpFile = path.join(resolvedTarget, `.auth.json.tmp.${process.pid}.${Date.now()}`);
-        try {
-          fs.writeFileSync(tmpFile, fs.readFileSync(resolvedSourceAuth), { mode: 0o600 });
-          fs.chmodSync(tmpFile, 0o600);
-          fs.renameSync(tmpFile, targetAuth);
-          symlinked = false;
-        } catch (copyErr) {
-          try { fs.unlinkSync(tmpFile); } catch (_) {}
+      const { resolvedSourceAuth } = resolvedSource;
+      let backupPath = null;
+      let existingAuthStat = null;
+      try { existingAuthStat = fs.lstatSync(targetAuth); } catch (err) {
+        if (!err || err.code !== 'ENOENT') throw err;
+      }
+      if (existingAuthStat) {
+        if (existingAuthStat.isSymbolicLink()) {
+          fs.unlinkSync(targetAuth);
+        } else if (existingAuthStat.isFile()) {
+          const bak = path.join(resolvedTarget, 'auth.json.bak');
+          try {
+            fs.lstatSync(bak);
+            fs.unlinkSync(bak);
+          } catch (err) {
+            if (!err || err.code !== 'ENOENT') throw err;
+          }
+          fs.renameSync(targetAuth, bak);
+          fs.chmodSync(bak, 0o600);
+          backupPath = bak;
+        } else {
+          throw fail('CODEX_HOME_INVALID', '目标 auth.json 路径不是有效文件');
+        }
+      }
+
+      let symlinked = false;
+      try {
+        fs.symlinkSync(resolvedSourceAuth, targetAuth);
+        symlinked = true;
+      } catch (err) {
+        if (err && (err.code === 'EPERM' || err.code === 'EXDEV')) {
+          const tmpFile = path.join(resolvedTarget, `.auth.json.tmp.${process.pid}.${Date.now()}`);
+          try {
+            fs.writeFileSync(tmpFile, fs.readFileSync(resolvedSourceAuth), { mode: 0o600 });
+            fs.chmodSync(tmpFile, 0o600);
+            fs.renameSync(tmpFile, targetAuth);
+            symlinked = false;
+          } catch (copyErr) {
+            try { fs.unlinkSync(tmpFile); } catch (_) {}
+            if (backupPath && !fs.existsSync(targetAuth)) {
+              try { fs.renameSync(backupPath, targetAuth); } catch (_) {}
+            }
+            throw copyErr;
+          }
+        } else {
           if (backupPath && !fs.existsSync(targetAuth)) {
             try { fs.renameSync(backupPath, targetAuth); } catch (_) {}
           }
-          throw copyErr;
+          throw err;
         }
-      } else {
-        if (backupPath && !fs.existsSync(targetAuth)) {
-          try { fs.renameSync(backupPath, targetAuth); } catch (_) {}
-        }
-        throw err;
       }
-    }
 
-    this.probeCache.delete(resolvedTarget);
-    if (this.inflightProbes.has(resolvedTarget)) {
-      await this.inflightProbes.get(resolvedTarget).catch(() => {});
-    }
-    const probe = await this._probePath(resolvedTarget, { force: true }).catch(() => null);
-    if (this.activeLogin && this.activeLogin.path === resolvedTarget && probe?.authState === 'authenticated') {
-      await this._disposeActiveLogin(this.activeLogin);
-    }
-    this.scanCache = null;
-    const list = await this.listHomes({ refresh: false, probe: false });
-    try { this.onChanged(); } catch (_) {}
-    return {
-      ...list,
-      ok: true,
-      linkedFrom: resolvedSourceAuth,
-      targetPath: resolvedTarget,
-      symlinked,
-      authState: probe?.authState || (hasAuthFile(resolvedTarget) ? 'unknown' : 'unauthenticated')
-    };
+      this.probeCache.delete(resolvedTarget);
+      if (this.inflightProbes.has(resolvedTarget)) {
+        await this.inflightProbes.get(resolvedTarget).catch(() => {});
+      }
+      const probe = await this._probePath(resolvedTarget, { force: true }).catch(() => null);
+      if (this.activeLogin && this.activeLogin.path === resolvedTarget && probe?.authState === 'authenticated') {
+        await this._disposeActiveLogin(this.activeLogin);
+      }
+      this.scanCache = null;
+      const list = await this.listHomes({ refresh: false, probe: false });
+      try { this.onChanged(); } catch (_) {}
+      return {
+        ...list,
+        ok: true,
+        linkedFrom: resolvedSourceAuth,
+        targetPath: resolvedTarget,
+        symlinked,
+        authState: probe?.authState || (hasAuthFile(resolvedTarget) ? 'unknown' : 'unauthenticated')
+      };
+    });
   }
 
   async _disposeActiveLogin(targetState = this.activeLogin) {

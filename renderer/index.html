@@ -2296,6 +2296,7 @@ function syncPersonalComposer(bot){
   if(window.openBotVoiceDisplay)window.openBotVoiceDisplay.sync();
 }
 var saveTimer = null;
+var remoteStateEpoch = 0;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
 var settingsBusy = false;
 var sidebarPreferencesSaveBusy = false;
@@ -3179,7 +3180,7 @@ var codexGuidanceNotes = Object.create(null);
 var codexHomesWarmupScheduled = false;
 
 function isManagedChatgptPlanHome(home, pathStr){
-  if (home && (home.authKind === 'chatgpt-plan' || home.origin === 'created')) return true;
+  if (home && (home.isIsolated === true || home.authKind === 'chatgpt-plan' || home.origin === 'created')) return true;
   var p = String(pathStr || (home && (home.path || home.rawPath)) || '');
   if (!p) return false;
   if (/(?:^|[\\/])(?:\.chatgpt-plan|chatgpt-plan-homes)(?:[\\/]|$)/i.test(p)) return true;
@@ -3197,7 +3198,7 @@ function resolveBotCodexHomeRef(bot){
     home: home,
     path: pathStr,
     label: label,
-    isManagedPlanHome: isManagedChatgptPlanHome(home, pathStr)
+    isManagedPlanHome: isManagedChatgptPlanHome(home, pathStr) || Boolean(homeId && !home)
   };
 }
 
@@ -3894,21 +3895,26 @@ function applySidebarPreferenceRecord(record){
 function save(){
   if (creationRemotePending) return Promise.resolve({ ok:true, skipped:true });
   var snap = snapshot();
+  var capturedEpoch = remoteStateEpoch;
   // 浏览器分支是受限演示：不宣称本机文件落盘，也不写入持久化状态。
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   clearTimeout(saveTimer);
   saveTimer = setTimeout(function(){
     saveTimer = 0;
-    persistSnapshot(snap).catch(function(){});
+    if (capturedEpoch !== remoteStateEpoch) return;
+    persistSnapshot(snap, null, capturedEpoch).catch(function(){});
   }, 300);
   return Promise.resolve({ ok:true, queued:true });
 }
 
-function persistSnapshot(snap, hiddenOperation){
+function persistSnapshot(snap, hiddenOperation, expectedEpoch){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   // 实际写入串行化，避免旧的 debounce 写入覆盖刚保存的 profile / tools 状态。
   saveChain = saveChain.catch(function(){}).then(function(){
     if (creationRemotePending) return { ok:true, skipped:true };
+    if (expectedEpoch !== undefined && typeof remoteStateEpoch === 'number' && expectedEpoch !== remoteStateEpoch){
+      return { ok:true, skipped:true };
+    }
     // A queued render can predate a hidden-space rollback. Refresh only this
     // display preference at write time; keep the rest of that snapshot intact.
     var writeSnap = snap;
@@ -12725,6 +12731,19 @@ function smartRouteDiagnoseErrorText(text){
   };
 }
 
+function formatRecommendedHomeQuota(home, isEn){
+  if (!home) return '';
+  if (!isEn) return home.shortQuotaText ? (' · ' + home.shortQuotaText) : '';
+  var parts = [];
+  if (home.planLabel) parts.push(String(home.planLabel));
+  var rem = home.quota && typeof home.quota.primaryRemainingPercent === 'number' && isFinite(home.quota.primaryRemainingPercent)
+    ? Math.max(0, Math.min(100, Math.round(home.quota.primaryRemainingPercent)))
+    : null;
+  if (rem !== null) parts.push(rem + '% left');
+  else if (home.authState === 'authenticated') parts.push('signed in');
+  return parts.length ? (' · ' + parts.join(' · ')) : '';
+}
+
 function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, preDiag){
   var hasSmartBridge = !!(bridge && typeof bridge.smartRouteAction === 'function');
   var hasCodexBridge = !!(bridge && typeof bridge.codexBotHomeAction === 'function');
@@ -12749,8 +12768,9 @@ function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, pr
     if (diag.kind === 'auth_invalid' && hasCodexBridge){
       if (remedies.recHome){
         var recLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('已登录账号', 'Signed-in Home');
-        var recQuota = remedies.recHome.shortQuotaText ? (' · ' + remedies.recHome.shortQuotaText) : '';
-        html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + recLabel + recQuota + ' 并继续', '✓ Switch to ' + recLabel + ' & retry'))+'</button>';
+        var recQuotaZh = formatRecommendedHomeQuota(remedies.recHome, false);
+        var recQuotaEn = formatRecommendedHomeQuota(remedies.recHome, true);
+        html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + recLabel + recQuotaZh + ' 并继续', '✓ Switch to ' + recLabel + recQuotaEn + ' & retry'))+'</button>';
         hasCodexPrimary = true;
       }
       var loginCls = (!hasCodexPrimary && !remedies.loginPending) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
@@ -12769,8 +12789,9 @@ function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, pr
       hasCodexPrimary = true;
     } else if (diag.kind === 'quota_exhausted' && remedies.recHome){
       var qLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('可用账号', 'Ready Home');
-      var qQuota = remedies.recHome.shortQuotaText ? (' · ' + remedies.recHome.shortQuotaText) : '';
-      html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + qLabel + qQuota + ' 并继续', '✓ Switch to ' + qLabel + ' & retry'))+'</button>';
+      var qQuotaZh = formatRecommendedHomeQuota(remedies.recHome, false);
+      var qQuotaEn = formatRecommendedHomeQuota(remedies.recHome, true);
+      html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + qLabel + qQuotaZh + ' 并继续', '✓ Switch to ' + qLabel + qQuotaEn + ' & retry'))+'</button>';
       hasCodexPrimary = true;
     }
   }
@@ -13731,10 +13752,12 @@ function showToolEvent(ev){
 
 function applyRemoteState(next){
   if (!next || !Array.isArray(next.bots)) return;
-  if (saveTimer){
-    var prevBotIds = state.bots.map(function(b){ return b && b.id || ''; }).join(',');
-    var nextBotIds = next.bots.map(function(b){ return b && b.id || ''; }).join(',');
-    if (prevBotIds !== nextBotIds){ clearTimeout(saveTimer); saveTimer = 0; }
+  var prevBotIds = state.bots.map(function(b){ return b && b.id || ''; }).join(',');
+  var nextBotIds = next.bots.map(function(b){ return b && b.id || ''; }).join(',');
+  var remoteStructuralChange = (prevBotIds !== nextBotIds) || ((next.ownerSettingsRevision || 0) !== (state.ownerSettingsRevision || 0));
+  if (remoteStructuralChange){
+    remoteStateEpoch += 1;
+    if (saveTimer){ clearTimeout(saveTimer); saveTimer = 0; }
   }
   if(officeBindingSignature(state.bots)!==officeBindingSignature(next.bots))invalidateOfficeAvailability(next.bots);
   var previous = state.activeId;

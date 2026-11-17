@@ -916,3 +916,120 @@ test('CodexBotHomeService action("link-auth") falls back to 0o600 copy on EPERM/
   assert.equal(fs.readFileSync(destAuth, 'utf8'), '{"copied":true}\n');
   assert.equal((fs.statSync(destAuth).mode & 0o777), 0o600);
 });
+
+test('CodexBotHomeService fails closed on CHATGPT_STORE_UNAVAILABLE and exposes origin/isIsolated metadata', async t => {
+  const root = makeTempFixture(t);
+  const userCodexHomes = path.join(root, 'userData.codex-homes');
+  const createdOutside = path.join(userCodexHomes, 'created-acct');
+  const storeErrDir = path.join(root, 'store-err-home');
+  const srcDir = path.join(root, 'src');
+  fs.mkdirSync(createdOutside, { recursive: true });
+  fs.mkdirSync(storeErrDir, { recursive: true });
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.writeFileSync(path.join(srcDir, 'auth.json'), '{"token":"src"}\n');
+
+  const reg = [
+    { id: 'aaaaaaaaaaaa', alias: '@created', label: 'created', path: createdOutside, origin: 'created' },
+    { id: 'bbbbbbbbbbbb', alias: '@storeerr', label: 'storeerr', path: storeErrDir }
+  ];
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: {
+      bridge: { list: async () => ({ homes: reg }), scan: async () => [] },
+      describeHome: async id => {
+        if (id === 'bbbbbbbbbbbb') throw Object.assign(new Error('Keychain unavailable'), { code: 'CHATGPT_STORE_UNAVAILABLE' });
+        return null;
+      }
+    },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: {}
+  });
+
+  const listed = await service.listHomes({ refresh: true, probe: false });
+  const createdEntry = listed.homes.find(h => h.homeId === 'aaaaaaaaaaaa');
+  const errEntry = listed.homes.find(h => h.homeId === 'bbbbbbbbbbbb');
+  assert.equal(createdEntry.origin, 'created');
+  assert.equal(createdEntry.isIsolated, true);
+  assert.equal(errEntry.isIsolated, true);
+
+  await assert.rejects(
+    service.action({ action: 'link-auth', homeId: 'aaaaaaaaaaaa', sourcePath: srcDir }),
+    err => err.code === 'CODEX_AUTH_LINK_ISOLATED_TARGET'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', homeId: 'bbbbbbbbbbbb', sourcePath: srcDir }),
+    err => err.code === 'CODEX_AUTH_LINK_ISOLATED_TARGET'
+  );
+  assert.equal(fs.existsSync(path.join(createdOutside, 'auth.json')), false);
+  assert.equal(fs.existsSync(path.join(storeErrDir, 'auth.json')), false);
+});
+
+test('CodexBotHomeService link-auth probes unprobed healthy homes when cached home has primaryRemainingPercent 0 and serializes concurrent calls', async t => {
+  const root = makeTempFixture(t);
+  const defaultDir = path.join(root, 'default-codex');
+  const zeroCachedDir = path.join(root, 'zero-cached-home');
+  const healthyUnprobedDir = path.join(root, 'healthy-unprobed-home');
+  fs.mkdirSync(defaultDir, { recursive: true });
+  fs.mkdirSync(zeroCachedDir, { recursive: true });
+  fs.mkdirSync(healthyUnprobedDir, { recursive: true });
+  fs.writeFileSync(path.join(zeroCachedDir, 'auth.json'), '{"zero":1}\n');
+  fs.writeFileSync(path.join(healthyUnprobedDir, 'auth.json'), '{"healthy":1}\n');
+  const fakeBin = makeFakeCodexBinary(root, 'process.exit(0);');
+
+  const reg = [
+    { id: '111111111111', alias: '@zero', label: 'zero', path: zeroCachedDir },
+    { id: '222222222222', alias: '@fresh', label: 'fresh', path: healthyUnprobedDir }
+  ];
+
+  class MockClient {
+    constructor({ cwd }) { this.cwd = cwd; }
+    async initialize() {}
+    async readAccount() {
+      return { account: { type: 'chatgpt', email: 'ok@example.com', planType: 'pro' } };
+    }
+    async request(m) {
+      if (m === 'account/rateLimits/read') {
+        const used = this.cwd === zeroCachedDir ? 100 : 12;
+        return { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: used, windowDurationMins: 300 } } };
+      }
+      return { data: [] };
+    }
+    async close() {}
+  }
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: reg }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: { ...process.env, CODEX_HOME: defaultDir },
+    resolveBinary: () => fakeBin,
+    Client: MockClient
+  });
+
+  // Seed probeCache so zeroCachedDir has authState:'authenticated', quota.state:'available', primaryRemainingPercent:0
+  service.probeCache.set(fs.realpathSync(zeroCachedDir), {
+    observedAtMs: Date.now(),
+    observedAt: new Date().toISOString(),
+    hasAuthDisk: true,
+    authState: 'authenticated',
+    accountType: 'chatgpt',
+    email: 'zero@example.com',
+    planType: 'pro',
+    planLabel: 'Pro',
+    quota: { state: 'available', primaryUsedPercent: 100, primaryRemainingPercent: 0 },
+    models: []
+  });
+
+  const res = await service.action({ action: 'link-auth', mode: 'default' });
+  assert.equal(res.ok, true);
+  assert.equal(res.linkedFrom, fs.realpathSync(path.join(healthyUnprobedDir, 'auth.json')));
+
+  // Concurrent link-auth calls targeting the same directory serialize cleanly without EEXIST
+  const [r1, r2] = await Promise.all([
+    service.action({ action: 'link-auth', mode: 'default', sourcePath: zeroCachedDir }),
+    service.action({ action: 'link-auth', mode: 'default', sourcePath: healthyUnprobedDir })
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+});
