@@ -351,13 +351,21 @@ button.msg-delivery-pill-toggle[aria-expanded="true"] .msg-delivery-pill-chevron
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 22px;
-  padding: 0 8px;
+  min-height: 22px;
+  height: auto;
+  max-width: 100%;
+  padding: 3px 8px;
+  line-height: 1.35;
   border-radius: 6px;
   border: 1px solid var(--border-soft, #ededee);
   background: transparent;
   font-size: 11.5px;
   color: var(--text-2, #51515a);
+}
+
+.msg-delivery-ev-item > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .msg-delivery-ev-item[data-ok="true"] .msg-delivery-ev-icon {
