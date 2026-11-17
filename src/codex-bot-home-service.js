@@ -253,6 +253,8 @@ class CodexBotHomeService {
         return this.startLogin(request);
       case 'cancel-login':
         return this.cancelLogin(request);
+      case 'link-auth':
+        return this.linkExistingAuth(request);
       default:
         throw fail('CODEX_BOT_HOME_UNSUPPORTED_ACTION', `不支持的 Codex Home 操作: ${kind}`);
     }
@@ -814,6 +816,305 @@ class CodexBotHomeService {
       return matched?.path ? realDirOrNull(matched.path) : null;
     }
     return null;
+  }
+
+  _isPathInside(rootDir, candidatePath) {
+    if (!rootDir || !candidatePath) return false;
+    const normRoot = realDirOrNull(rootDir) || path.resolve(String(rootDir));
+    const normCandidate = realDirOrNull(candidatePath) || path.resolve(String(candidatePath));
+    const rel = path.relative(normRoot, normCandidate);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  }
+
+  _isIsolatedPlanPath(candidatePath, manager) {
+    if (!candidatePath) return false;
+    const raw = path.resolve(String(candidatePath));
+    const real = realDirOrNull(raw) || raw;
+    const isolatedRe = /(?:^|[\\/])(?:\.chatgpt-plan|chatgpt-plan-homes)(?:[\\/]|$)/i;
+    if (isolatedRe.test(raw) || isolatedRe.test(real)) return true;
+    const managedRoot = manager?.bridge?.managedRoot;
+    if (managedRoot && (this._isPathInside(managedRoot, raw) || this._isPathInside(managedRoot, real))) {
+      return true;
+    }
+    const planDir = manager?.planHost?.directory;
+    if (planDir && (this._isPathInside(planDir, raw) || this._isPathInside(planDir, real))) {
+      return true;
+    }
+    return false;
+  }
+
+  async _isIsolatedHomeRecord({ rawPath, realPath, homeId, manager } = {}) {
+    if (this._isIsolatedPlanPath(rawPath, manager) || this._isIsolatedPlanPath(realPath, manager)) {
+      return true;
+    }
+    const registered = await this._safeRegisteredHomes();
+    const normReal = realPath || (rawPath ? realDirOrNull(rawPath) : null);
+    for (const row of registered) {
+      if (!row) continue;
+      const rowReal = row.path ? (realDirOrNull(row.path) || path.resolve(row.path)) : null;
+      const matched = (homeId && row.id === homeId) || (normReal && rowReal && rowReal === normReal);
+      if (!matched) continue;
+      if (row.origin === 'created' || row.authKind === 'chatgpt-plan') return true;
+      if (row.path && this._isIsolatedPlanPath(row.path, manager)) return true;
+      if (typeof manager?.describeHome === 'function') {
+        try {
+          const described = await manager.describeHome(row.id, row);
+          if (described && (described.authKind === 'chatgpt-plan' || described.loginPending === true)) {
+            return true;
+          }
+        } catch (err) {
+          if (err && err.code === 'CHATGPT_HOME_HAS_NATIVE_AUTH') return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  async _assertNotIsolatedPlanTarget(opts) {
+    if (await this._isIsolatedHomeRecord(opts)) {
+      throw fail('CODEX_AUTH_LINK_ISOLATED_TARGET', '托管隔离的 ChatGPT Plan 目录禁止复用本地 auth.json');
+    }
+  }
+
+  async linkAuthFromHome(opts = {}) {
+    return this.linkExistingAuth(opts);
+  }
+
+  async linkExistingAuth({ mode, homeId, path: targetPath, sourceHomeId, sourcePath, pick = false } = {}) {
+    const manager = typeof this.multiCodexHomes === 'function' ? this.multiCodexHomes() : this.multiCodexHomes;
+    let resolvedTarget = null;
+
+    if (targetPath !== undefined && targetPath !== null) {
+      if (typeof targetPath !== 'string' || !targetPath.trim() || !path.isAbsolute(targetPath.trim())) {
+        throw fail('CODEX_HOME_INVALID', '目标 Codex Home 路径必须是有效的绝对路径');
+      }
+      const rawTarget = path.resolve(targetPath.trim());
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawTarget, realPath: realDirOrNull(rawTarget), homeId, manager });
+      resolvedTarget = realDirOrNull(rawTarget);
+      if (!resolvedTarget) {
+        throw fail('CODEX_HOME_INVALID', '选择的 Codex Home 目录不存在或不可用');
+      }
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawTarget, realPath: resolvedTarget, homeId, manager });
+    } else if (mode === 'default') {
+      const rawDefault = path.resolve(this.defaultRawPath());
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawDefault, realPath: realDirOrNull(rawDefault), homeId: null, manager });
+      let existingStat = null;
+      try { existingStat = fs.lstatSync(rawDefault); } catch (err) {
+        if (!err || err.code !== 'ENOENT') throw fail('CODEX_HOME_INVALID', '默认 Codex Home 目录不可访问');
+      }
+      if (existingStat) {
+        if (existingStat.isSymbolicLink() && !realDirOrNull(rawDefault)) {
+          throw fail('CODEX_HOME_INVALID', '默认 Codex Home 软链接指向无效目录');
+        }
+        if (!existingStat.isSymbolicLink() && !existingStat.isDirectory()) {
+          throw fail('CODEX_HOME_INVALID', '默认 Codex Home 路径不是目录');
+        }
+      } else {
+        fs.mkdirSync(rawDefault, { recursive: true, mode: 0o700 });
+      }
+      resolvedTarget = realDirOrNull(rawDefault);
+      if (!resolvedTarget) {
+        throw fail('CODEX_HOME_INVALID', '默认 Codex Home 目录创建失败');
+      }
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawDefault, realPath: resolvedTarget, homeId: null, manager });
+    } else if (homeId) {
+      let current = await this._collectHomes({ refresh: false });
+      let matched = current.find(h => h.homeId === homeId);
+      if (!matched) {
+        current = await this._collectHomes({ refresh: true });
+        matched = current.find(h => h.homeId === homeId);
+      }
+      if (!matched?.path) {
+        throw fail('CODEX_HOME_INVALID', '找不到指定的 Codex Home');
+      }
+      const rawMatched = path.resolve(matched.path);
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawMatched, realPath: realDirOrNull(rawMatched), homeId, manager });
+      resolvedTarget = realDirOrNull(rawMatched);
+      if (!resolvedTarget) {
+        throw fail('CODEX_HOME_INVALID', '指定的 Codex Home 目录不存在或不可用');
+      }
+      await this._assertNotIsolatedPlanTarget({ rawPath: rawMatched, realPath: resolvedTarget, homeId, manager });
+    } else {
+      throw fail('CODEX_HOME_INVALID', '请指定要关联登录凭据的目标 Codex Home');
+    }
+
+    const targetAuth = path.join(resolvedTarget, 'auth.json');
+
+    const resolveAuthFromCandidate = candidate => {
+      if (typeof candidate !== 'string' || !candidate.trim() || !path.isAbsolute(candidate.trim())) return null;
+      const absCandidate = path.resolve(candidate.trim());
+      let candidateAuth = null;
+      let candidateDir = realDirOrNull(absCandidate);
+      if (candidateDir) {
+        if (candidateDir === resolvedTarget) {
+          throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
+        }
+        candidateAuth = path.join(candidateDir, 'auth.json');
+      } else if (path.basename(absCandidate) === 'auth.json') {
+        candidateAuth = absCandidate;
+        candidateDir = realDirOrNull(path.dirname(absCandidate));
+        if (candidateDir && candidateDir === resolvedTarget) {
+          throw fail('CODEX_AUTH_SELF_LINK', '不能将 Codex Home 的 auth.json 关联到自身');
+        }
+      } else {
+        return null;
+      }
+      if (!candidateAuth || !fs.existsSync(candidateAuth)) return null;
+      let resolvedSourceAuth = null;
+      try {
+        resolvedSourceAuth = fs.realpathSync(candidateAuth);
+        if (!fs.statSync(resolvedSourceAuth).isFile()) return null;
+      } catch (_) {
+        return null;
+      }
+      if (resolvedSourceAuth === targetAuth || path.dirname(resolvedSourceAuth) === resolvedTarget) {
+        throw fail('CODEX_AUTH_SELF_LINK', '源 auth.json 不能指向目标目录自身');
+      }
+      return { realSrcDir: candidateDir, resolvedSourceAuth };
+    };
+
+    let resolvedSource = null;
+    if (sourcePath !== undefined && sourcePath !== null && String(sourcePath).trim()) {
+      resolvedSource = resolveAuthFromCandidate(String(sourcePath));
+      if (!resolvedSource) {
+        throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源目录中未找到有效的 auth.json');
+      }
+    } else if (sourceHomeId !== undefined && sourceHomeId !== null && String(sourceHomeId).trim()) {
+      let current = await this._collectHomes({ refresh: false });
+      let matched = current.find(h => h.homeId === sourceHomeId);
+      if (!matched) {
+        current = await this._collectHomes({ refresh: true });
+        matched = current.find(h => h.homeId === sourceHomeId);
+      }
+      resolvedSource = matched?.path ? resolveAuthFromCandidate(matched.path) : null;
+      if (!resolvedSource) {
+        throw fail('CODEX_AUTH_SOURCE_MISSING', '指定的源 Codex Home 中未找到有效的 auth.json');
+      }
+    } else {
+      let candidates = await this._collectHomes({ refresh: true });
+      const eligible = [];
+      for (const h of candidates) {
+        if (!h || !h.path) continue;
+        const rp = realDirOrNull(h.path);
+        if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
+        if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
+        eligible.push({ ...h, realPath: rp });
+      }
+      const hasCachedAuth = eligible.some(h => h.authState === 'authenticated' && h.quota?.state !== 'exhausted');
+      if (!hasCachedAuth) {
+        const unprobed = eligible.filter(h => h.authState === 'unknown').map(h => h.realPath);
+        if (unprobed.length) {
+          await this._probeMany(unprobed, { force: false }).catch(() => {});
+          candidates = await this._collectHomes({ refresh: false });
+          eligible.length = 0;
+          for (const h of candidates) {
+            if (!h || !h.path) continue;
+            const rp = realDirOrNull(h.path);
+            if (!rp || rp === resolvedTarget || !hasAuthFile(rp)) continue;
+            if (await this._isIsolatedHomeRecord({ rawPath: h.path, realPath: rp, homeId: h.homeId, manager })) continue;
+            eligible.push({ ...h, realPath: rp });
+          }
+        }
+      }
+      const healthy = eligible.filter(h => (
+        h.authState === 'authenticated' &&
+        h.quota?.state !== 'exhausted' &&
+        !(typeof h.quota?.primaryRemainingPercent === 'number' && h.quota.primaryRemainingPercent <= 0)
+      ));
+      healthy.sort((a, b) => {
+        const aRem = typeof a.quota?.primaryRemainingPercent === 'number' ? a.quota.primaryRemainingPercent : -1;
+        const bRem = typeof b.quota?.primaryRemainingPercent === 'number' ? b.quota.primaryRemainingPercent : -1;
+        if (bRem !== aRem) return bRem - aRem;
+        return (b.source === 'registered' ? 1 : 0) - (a.source === 'registered' ? 1 : 0);
+      });
+      for (const candidate of healthy) {
+        const found = resolveAuthFromCandidate(candidate.realPath);
+        if (found) {
+          resolvedSource = found;
+          break;
+        }
+      }
+      if (!resolvedSource && pick === true && typeof this.pickDirectory === 'function') {
+        const chosen = await this.pickDirectory();
+        if (!chosen) return { ok: true, canceled: true };
+        resolvedSource = resolveAuthFromCandidate(chosen);
+      }
+      if (!resolvedSource) {
+        throw fail('CODEX_AUTH_SOURCE_MISSING', '未找到可用的已登录 Codex auth.json，请先登录或选择其他已登录目录');
+      }
+    }
+
+    const { resolvedSourceAuth } = resolvedSource;
+    let backupPath = null;
+    let existingAuthStat = null;
+    try { existingAuthStat = fs.lstatSync(targetAuth); } catch (err) {
+      if (!err || err.code !== 'ENOENT') throw err;
+    }
+    if (existingAuthStat) {
+      if (existingAuthStat.isSymbolicLink()) {
+        fs.unlinkSync(targetAuth);
+      } else if (existingAuthStat.isFile()) {
+        const bak = path.join(resolvedTarget, 'auth.json.bak');
+        try {
+          fs.lstatSync(bak);
+          fs.unlinkSync(bak);
+        } catch (err) {
+          if (!err || err.code !== 'ENOENT') throw err;
+        }
+        fs.renameSync(targetAuth, bak);
+        fs.chmodSync(bak, 0o600);
+        backupPath = bak;
+      } else {
+        throw fail('CODEX_HOME_INVALID', '目标 auth.json 路径不是有效文件');
+      }
+    }
+
+    let symlinked = false;
+    try {
+      fs.symlinkSync(resolvedSourceAuth, targetAuth);
+      symlinked = true;
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EXDEV')) {
+        const tmpFile = path.join(resolvedTarget, `.auth.json.tmp.${process.pid}.${Date.now()}`);
+        try {
+          fs.writeFileSync(tmpFile, fs.readFileSync(resolvedSourceAuth), { mode: 0o600 });
+          fs.chmodSync(tmpFile, 0o600);
+          fs.renameSync(tmpFile, targetAuth);
+          symlinked = false;
+        } catch (copyErr) {
+          try { fs.unlinkSync(tmpFile); } catch (_) {}
+          if (backupPath && !fs.existsSync(targetAuth)) {
+            try { fs.renameSync(backupPath, targetAuth); } catch (_) {}
+          }
+          throw copyErr;
+        }
+      } else {
+        if (backupPath && !fs.existsSync(targetAuth)) {
+          try { fs.renameSync(backupPath, targetAuth); } catch (_) {}
+        }
+        throw err;
+      }
+    }
+
+    this.probeCache.delete(resolvedTarget);
+    if (this.inflightProbes.has(resolvedTarget)) {
+      await this.inflightProbes.get(resolvedTarget).catch(() => {});
+    }
+    const probe = await this._probePath(resolvedTarget, { force: true }).catch(() => null);
+    if (this.activeLogin && this.activeLogin.path === resolvedTarget && probe?.authState === 'authenticated') {
+      await this._disposeActiveLogin(this.activeLogin);
+    }
+    this.scanCache = null;
+    const list = await this.listHomes({ refresh: false, probe: false });
+    try { this.onChanged(); } catch (_) {}
+    return {
+      ...list,
+      ok: true,
+      linkedFrom: resolvedSourceAuth,
+      targetPath: resolvedTarget,
+      symlinked,
+      authState: probe?.authState || (hasAuthFile(resolvedTarget) ? 'unknown' : 'unauthenticated')
+    };
   }
 
   async _disposeActiveLogin(targetState = this.activeLogin) {

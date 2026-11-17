@@ -126,7 +126,7 @@ const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
-const { BotHealthCenter } = require('./src/bot-health-center');
+const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('./src/bot-health-center');
 const { officeAvailability, withMagpieAvailabilityCache } = require('./src/office-availability');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const { normalizeHiddenBotIds } = require('./src/bot-scope');
@@ -1261,6 +1261,7 @@ async function handleSmartRouteAction(request = {}) {
 
     const items = [];
     const failedHarnessBotIds = [];
+    const quotaWarnBotIds = [];
     const counts = { total: 0, healthy: 0, auth_401: 0, quota_429: 0, binary_missing: 0, no_api_key: 0, outcome_unknown: 0, other_error: 0 };
 
     for (const bot of (currentState.bots || [])) {
@@ -1274,12 +1275,19 @@ async function handleSmartRouteAction(request = {}) {
       let category = 'healthy';
       let badgeZh = '健康就绪';
       let reasonZh = 'Harness 与模型连接就绪';
+      let severity = 'ok';
+      let repairable = false;
       let harnessFailed = false;
+      let codexHomeId = null;
+      let codexHomeMode = null;
+      const hasAlternativeChannel = hasGlobalApiFallback || healthyHomes.length > 0;
 
       if (inspectState?.status === 'unknown') {
         category = 'outcome_unknown';
         badgeZh = '上轮状态待解锁';
         reasonZh = '上一轮启动异常留下待核查状态';
+        severity = 'warn';
+        repairable = true;
         harnessFailed = true;
       } else if (execId.startsWith('agent:')) {
         const catRow = execMap.get(execId);
@@ -1287,9 +1295,13 @@ async function handleSmartRouteAction(request = {}) {
           category = 'binary_missing';
           badgeZh = '程序未安装';
           reasonZh = `本机未安装 ${catRow?.name || execId.slice(6)} 执行器`;
+          severity = 'error';
+          repairable = true;
           harnessFailed = true;
         } else if (execId === 'agent:codex') {
           const boundHomeId = bot.executorBinding?.codexHomeId || null;
+          codexHomeId = boundHomeId || null;
+          codexHomeMode = boundHomeId ? 'bound' : 'default';
           const targetHome = boundHomeId
             ? homes.find(h => h.homeId === boundHomeId)
             : defaultHome;
@@ -1298,13 +1310,17 @@ async function handleSmartRouteAction(request = {}) {
             badgeZh = '未登录 / 授权失效 (401)';
             reasonZh = boundHomeId
               ? `绑定的 Codex Home (${targetHome?.shortTag || boundHomeId}) 登录已失效`
-              : `默认 ~/.codex 未登录 (401)` + (healthyHomes.length ? `；智能路由可自动借用 ${healthyHomes[0].shortTag}` : '');
+              : `默认 ~/.codex 未登录 (401)` + (healthyHomes.length ? `；可一键复用或切换 ${healthyHomes[0].shortTag}` : '');
+            severity = 'warn';
+            repairable = true;
             harnessFailed = true;
           } else if (targetHome.quota?.state === 'exhausted' || (typeof targetHome.quota?.primaryRemainingPercent === 'number' && targetHome.quota.primaryRemainingPercent <= 0)) {
             category = 'quota_429';
-            badgeZh = '额度已耗尽 (0%)';
-            reasonZh = `Codex Home (${targetHome.shortTag || '.codex'}) 当前窗口配额已用完`;
-            harnessFailed = true;
+            badgeZh = '额度不足';
+            reasonZh = `Codex Home (${targetHome.shortTag || '.codex'}) 当前窗口配额已用完，补充额度或切换账号后即可恢复`;
+            severity = 'warn';
+            repairable = false;
+            harnessFailed = false;
           }
         } else {
           const lastMsg = (bot.messages || []).at(-1);
@@ -1312,9 +1328,17 @@ async function handleSmartRouteAction(request = {}) {
             const diag = smartRouteEngine.diagnoseRouteError(lastMsg.text || '');
             if (diag.category !== 'aborted') {
               category = diag.category;
-              badgeZh = diag.badgeZh;
+              badgeZh = diag.category === 'quota_429' ? '额度不足' : diag.badgeZh;
               reasonZh = diag.reasonZh;
-              harnessFailed = true;
+              if (diag.category === 'quota_429') {
+                severity = 'warn';
+                repairable = false;
+                harnessFailed = false;
+              } else {
+                severity = diag.category === 'auth_401' ? 'warn' : 'error';
+                repairable = true;
+                harnessFailed = true;
+              }
             }
           }
         }
@@ -1326,12 +1350,35 @@ async function handleSmartRouteAction(request = {}) {
           category = 'no_api_key';
           badgeZh = '未配置 API Key';
           reasonZh = '该 Bot 所选的模型服务尚未配置凭据';
+          severity = 'error';
+          repairable = true;
           harnessFailed = true;
+        } else if (eff?.apiKey && botHealthCenter) {
+          const described = botHealthDescribe(bot);
+          const receipt = described?.identity ? botHealthCenter.inspect(described.identity) : null;
+          const failedChecks = (receipt?.checks || []).filter(c => c && c.status === 'fail');
+          if (failedChecks.some(c => isQuotaOrSubscriptionFailure(c))) {
+            category = 'quota_429';
+            badgeZh = '额度不足';
+            reasonZh = '当前订阅或模型服务额度不足，补充额度或切换可用通道后即可恢复';
+            severity = 'warn';
+            repairable = false;
+            harnessFailed = false;
+          } else if (failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required')) {
+            category = 'auth_401';
+            badgeZh = '凭据被拒绝 (401)';
+            reasonZh = '当前模型服务 API Key 无效或已过期';
+            severity = 'warn';
+            repairable = true;
+            harnessFailed = true;
+          }
         }
       }
 
       counts[counts[category] !== undefined ? category : 'other_error'] += 1;
-      if (harnessFailed && bot.id !== currentState.primaryBotId) {
+      if (category === 'quota_429') {
+        quotaWarnBotIds.push(bot.id);
+      } else if (harnessFailed && bot.id !== currentState.primaryBotId) {
         failedHarnessBotIds.push(bot.id);
       }
       items.push({
@@ -1339,9 +1386,14 @@ async function handleSmartRouteAction(request = {}) {
         botName: bot.name || bot.id,
         executorId: execId,
         category,
+        severity,
+        repairable,
         badgeZh,
         reasonZh,
         harnessFailed,
+        codexHomeId,
+        codexHomeMode,
+        hasAlternativeChannel,
         autoProtected: policy.fallbackEnabled !== false && hasGlobalApiFallback,
         dualAuto: smartRouteEngine.isDualAuto(bot),
         hidden: Array.isArray(currentState.hiddenBotIds) && currentState.hiddenBotIds.includes(bot.id)
@@ -1354,7 +1406,320 @@ async function handleSmartRouteAction(request = {}) {
       summary: counts,
       items,
       failedHarnessBotIds,
+      quotaWarnBotIds,
       hiddenCount: Array.isArray(currentState.hiddenBotIds) ? currentState.hiddenBotIds.length : 0
+    };
+  }
+
+  if (kind === 'repair-fleet' || kind === 'repair-bot') {
+    settingsCommitContext.assertCurrent();
+    if (profileWriteBlocked || executionClosing) {
+      throw Object.assign(new Error('当前资料只读或应用正在退出，无法执行自动修复'), { code: 'EXECUTION_CLOSED' });
+    }
+    const requestedIds = kind === 'repair-bot'
+      ? [String(request.botId || '')].filter(Boolean)
+      : (Array.isArray(request.botIds) && request.botIds.length ? request.botIds.map(String) : null);
+    const targetIdSet = requestedIds ? new Set(requestedIds) : null;
+    const targetBots = (currentState.bots || []).filter(b => b && b.id && (!targetIdSet || targetIdSet.has(b.id)));
+
+    const [catalogRes, codexRes] = await Promise.all([
+      executorCatalog.list().catch(() => ({ executors: [] })),
+      codexBotHomes().listHomes({ refresh: true, probe: request.probeCodex !== false }).catch(() => ({ homes: [] }))
+    ]);
+    const execMap = new Map((catalogRes.executors || []).map(e => [e.id, e]));
+    const homes = codexRes.homes || [];
+    const defaultHome = homes.find(h => h.mode === 'default') || null;
+    const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ config, userDataDir });
+    const manager = typeof multiCodexHomes === 'function' ? multiCodexHomes() : null;
+    const managedRoot = manager?.bridge?.managedRoot ? path.resolve(manager.bridge.managedRoot) : '';
+
+    const isIsolatedHome = (homePath, homeId) => {
+      if (homePath) {
+        const raw = path.resolve(String(homePath));
+        if (/(?:^|[\\/])(?:\.chatgpt-plan|chatgpt-plan-homes)(?:[\\/]|$)/i.test(raw)) return true;
+        if (managedRoot) {
+          const rel = path.relative(managedRoot, raw);
+          if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return true;
+        }
+      }
+      if (homeId) {
+        const matched = homes.find(h => h.homeId === homeId);
+        if (matched && (matched.origin === 'created' || matched.authKind === 'chatgpt-plan')) return true;
+      }
+      return false;
+    };
+
+    const routeBrokenOrCooling = (route) => {
+      if (!route || !botHealthCenter) return { broken: false, cooling: false };
+      const receipt = botHealthCenter.inspect({
+        apiKey: route.apiKey || '',
+        baseUrl: route.baseUrl || '',
+        model: route.model || '',
+        providerId: route.providerId || ''
+      });
+      const checks = receipt?.checks || [];
+      const broken = checks.some(c => c && c.status === 'fail' && (
+        c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'no_key' || c.detailCode === 'provider_invalid'
+      ));
+      const cooling = Boolean(
+        (receipt?.restUntil && receipt.restUntil > Date.now()) ||
+        checks.some(c => isQuotaOrSubscriptionFailure(c))
+      );
+      return { broken, cooling };
+    };
+
+    const healthyApiRouteFor = (bot, excludeProviderId) => {
+      const policy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
+      const allowed = Array.isArray(policy.allowedProviderIds) && policy.allowedProviderIds.length
+        ? new Set(policy.allowedProviderIds)
+        : null;
+      const valid = apiRoutes.filter(r => {
+        if (!r || !r.apiKey) return false;
+        if (excludeProviderId && r.providerId === excludeProviderId) return false;
+        if (allowed && !allowed.has(r.providerId)) return false;
+        return !routeBrokenOrCooling(r).broken;
+      });
+      if (!valid.length) return null;
+      return valid.find(r => !routeBrokenOrCooling(r).cooling) || valid[0];
+    };
+
+    const repairedItems = [];
+    const skippedQuotaItems = [];
+    const manualItems = [];
+    const botPatches = new Map();
+
+    for (const bot of targetBots) {
+      if (multiCodexBotBusy(bot.id) || executorService.inspect(bot.id)?.busy) {
+        manualItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'busy', reasonZh: '正在执行中，请稍后重试' });
+        continue;
+      }
+
+      const execId = bot.executorBinding?.executorId || (bot.agent?.id ? 'agent:' + bot.agent.id : (bot.harness || 'dsh'));
+      const policy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
+      let inspectState = null;
+      try { inspectState = executorService.inspect(bot.id)?.state; } catch (_) {}
+
+      if (inspectState?.status === 'unknown') {
+        const unlocked = await maybeUnlockZeroEffectUnknownBot(bot.id);
+        if (unlocked) {
+          botPatches.set(bot.id, { pruneErrors: true });
+          repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'outcome_unknown', actionZh: '已核实未发送证据并解锁恢复就绪' });
+        } else {
+          manualItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'outcome_unknown', reasonZh: '需核实上轮结果' });
+        }
+        continue;
+      }
+
+      if (execId.startsWith('agent:')) {
+        const catRow = execMap.get(execId);
+        if (!catRow || catRow.available !== true) {
+          const route = healthyApiRouteFor(bot, null);
+          if (route) {
+            botPatches.set(bot.id, { switchToDshRoute: route, policy, pruneErrors: true });
+            repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'binary_missing', actionZh: `已切换至可用通道 (${route.model})` });
+          } else {
+            manualItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'binary_missing', reasonZh: `未安装 ${catRow?.name || execId.slice(6)} 且无可用模型通道` });
+          }
+          continue;
+        }
+
+        if (execId === 'agent:codex') {
+          const boundHomeId = bot.executorBinding?.codexHomeId || null;
+          const targetHome = boundHomeId ? homes.find(h => h.homeId === boundHomeId) : defaultHome;
+          if (targetHome && (targetHome.quota?.state === 'exhausted' || (typeof targetHome.quota?.primaryRemainingPercent === 'number' && targetHome.quota.primaryRemainingPercent <= 0))) {
+            skippedQuotaItems.push({
+              botId: bot.id,
+              botName: bot.name || bot.id,
+              category: 'quota_429',
+              reasonZh: '额度不足，无法自动修复，请补充额度或手动切换账号'
+            });
+            continue;
+          }
+          if (!targetHome || ['unauthenticated', 'expired', 'missing'].includes(targetHome.authState)) {
+            const altHealthy = smartRouteEngine.pickHealthyCodexHomes(homes, {
+              excludePaths: targetHome?.path ? [targetHome.path] : [],
+              excludeHomeIds: boundHomeId ? [boundHomeId] : [],
+              allowDefaultIfHealthy: true
+            });
+            const nonIsolated = !isIsolatedHome(targetHome?.path, boundHomeId);
+            if (altHealthy.length > 0 && altHealthy[0].hasAuth && nonIsolated) {
+              try {
+                await codexBotHomes().linkAuthFromHome({
+                  mode: boundHomeId ? 'bound' : 'default',
+                  homeId: boundHomeId || undefined,
+                  path: targetHome?.path,
+                  sourceHomeId: altHealthy[0].homeId || undefined,
+                  sourcePath: altHealthy[0].path
+                });
+                botPatches.set(bot.id, { pruneErrors: true });
+                repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'auth_401', actionZh: `已关联 ${altHealthy[0].shortTag || '可用账号'} 登录态 (ln -s)` });
+                continue;
+              } catch (_) {}
+            }
+            if (altHealthy.length > 0 && (altHealthy[0].homeId || altHealthy[0].mode === 'default')) {
+              try {
+                await codexBotHomes().selectBotHome({
+                  botId: bot.id,
+                  mode: altHealthy[0].mode === 'default' ? 'default' : 'bound',
+                  homeId: altHealthy[0].homeId || undefined,
+                  path: altHealthy[0].path
+                });
+                botPatches.set(bot.id, { pruneErrors: true });
+                repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'auth_401', actionZh: `已切换至已登录账号 (${altHealthy[0].shortTag || 'Codex Home'})` });
+                continue;
+              } catch (_) {}
+            }
+            const route = healthyApiRouteFor(bot, null);
+            if (route) {
+              botPatches.set(bot.id, { enableSmartRelay: true, policy, pruneErrors: true });
+              repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'auth_401', actionZh: '已开启智能续答通道' });
+            } else {
+              manualItems.push({ botId: bot.id, botName: bot.name || bot.id, category: 'auth_401', reasonZh: '需登录 Codex' });
+            }
+          }
+          continue;
+        }
+
+        const lastMsg = (bot.messages || []).at(-1);
+        if (lastMsg && (lastMsg.role === 'error' || lastMsg.error === true)) {
+          const diag = smartRouteEngine.diagnoseRouteError(lastMsg.text || '');
+          if (diag.category === 'quota_429') {
+            skippedQuotaItems.push({
+              botId: bot.id,
+              botName: bot.name || bot.id,
+              category: 'quota_429',
+              reasonZh: '额度不足，无法自动修复，请补充额度或手动切换账号'
+            });
+          } else if (diag.category !== 'aborted') {
+            const route = healthyApiRouteFor(bot, null);
+            if (route) {
+              botPatches.set(bot.id, { switchToDshRoute: route, policy, pruneErrors: true });
+              repairedItems.push({ botId: bot.id, botName: bot.name || bot.id, category: diag.category, actionZh: `已切换至可用通道 (${route.model})` });
+            } else {
+              manualItems.push({ botId: bot.id, botName: bot.name || bot.id, category: diag.category, reasonZh: diag.reasonZh });
+            }
+          }
+        }
+        continue;
+      }
+
+      if (['dsh', 'pi', 'legacy'].includes(execId)) {
+        let eff = null;
+        try { eff = config.effective(bot.providerId); } catch (_) {}
+        const autoM = smartRouteEngine.isAutoModel(bot);
+        const missingKey = (!eff || !eff.apiKey) && !(autoM && apiRoutes.length > 0);
+        let receiptQuota = false;
+        let receiptAuthFail = false;
+        if (eff?.apiKey && botHealthCenter) {
+          const described = botHealthDescribe(bot);
+          const receipt = described?.identity ? botHealthCenter.inspect(described.identity) : null;
+          const failedChecks = (receipt?.checks || []).filter(c => c && c.status === 'fail');
+          receiptQuota = failedChecks.some(c => isQuotaOrSubscriptionFailure(c));
+          receiptAuthFail = !receiptQuota && failedChecks.some(c => c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'login_required');
+        }
+        if (receiptQuota) {
+          skippedQuotaItems.push({
+            botId: bot.id,
+            botName: bot.name || bot.id,
+            category: 'quota_429',
+            reasonZh: '额度不足，无法自动修复，请补充额度或手动切换账号'
+          });
+          continue;
+        }
+        if (missingKey || receiptAuthFail) {
+          const currentPid = bot.providerId || eff?.profileId || '';
+          const route = healthyApiRouteFor(bot, currentPid);
+          if (route) {
+            botPatches.set(bot.id, { switchToDshRoute: route, policy, pruneErrors: true });
+            repairedItems.push({
+              botId: bot.id,
+              botName: bot.name || bot.id,
+              category: missingKey ? 'no_api_key' : 'auth_401',
+              actionZh: `已切换至可用模型通道 (${route.model})`
+            });
+          } else {
+            manualItems.push({
+              botId: bot.id,
+              botName: bot.name || bot.id,
+              category: missingKey ? 'no_api_key' : 'auth_401',
+              reasonZh: missingKey ? '需配置可用 API Key' : '需更新模型凭据'
+            });
+          }
+        }
+      }
+    }
+
+    if (botPatches.size > 0) {
+      const nextState = {
+        ...currentState,
+        bots: (currentState.bots || []).map(row => {
+          if (!row || !botPatches.has(row.id)) return row;
+          const patch = botPatches.get(row.id);
+          const nextBot = { ...row };
+          if (patch.pruneErrors && Array.isArray(nextBot.messages)) {
+            nextBot.messages = nextBot.messages.filter(m => !(m && (m.role === 'error' || m.error === true)));
+          }
+          if (patch.switchToDshRoute) {
+            const route = patch.switchToDshRoute;
+            const oldRev = Number.isSafeInteger(row.executorBinding?.revision) ? row.executorBinding.revision : 0;
+            const oldGen = Number.isSafeInteger(row.executorBinding?.generation) ? row.executorBinding.generation : 0;
+            const hasSavedProfile = route.providerId && config.view().profiles.some(p => p.id === route.providerId);
+            const nextPolicy = smartRouteEngine.normalizeRoutingPolicy({
+              ...patch.policy,
+              harnessMode: 'auto',
+              modelMode: 'auto',
+              fallbackEnabled: true
+            }, row);
+            nextBot.harness = 'dsh';
+            nextBot.agent = null;
+            nextBot.providerId = hasSavedProfile ? route.providerId : '';
+            nextBot.model = route.model || 'auto';
+            nextBot.routingPolicy = { ...nextPolicy, allowedProviderIds: [...nextPolicy.allowedProviderIds] };
+            nextBot.executorBinding = {
+              schema: 1,
+              executorId: 'dsh',
+              transport: null,
+              model: route.model || 'auto',
+              revision: oldRev + 1,
+              generation: oldGen + 1
+            };
+            nextBot.executorState = {
+              ...(row.executorState || {}),
+              status: 'idle',
+              updatedAt: Date.now()
+            };
+            nextBot.settingsRevision = (row.settingsRevision || 0) + 1;
+            delete nextBot.workspaceBinding;
+            delete nextBot.agentWorkspaceProfile;
+            delete nextBot.agentWorkspaceNeedsSetup;
+          } else if (patch.enableSmartRelay) {
+            const nextPolicy = smartRouteEngine.normalizeRoutingPolicy({
+              ...patch.policy,
+              harnessMode: 'auto',
+              fallbackEnabled: true,
+              allowAccountFallback: true
+            }, row);
+            nextBot.routingPolicy = { ...nextPolicy, allowedProviderIds: [...nextPolicy.allowedProviderIds] };
+            nextBot.settingsRevision = (row.settingsRevision || 0) + 1;
+          }
+          return nextBot;
+        })
+      };
+      const saved = store.save(nextState);
+      if (!saved.ok) throw Object.assign(new Error(saved.message || '自动修复保存失败'), { code: 'SAVE_FAILED' });
+      replaceCurrentState(nextState);
+    }
+
+    sendWorkbench('state:changed', currentState);
+    return {
+      ok: true,
+      repairedCount: repairedItems.length,
+      repairedItems,
+      skippedQuotaCount: skippedQuotaItems.length,
+      skippedQuotaItems,
+      manualCount: manualItems.length,
+      manualItems,
+      state: currentState
     };
   }
 

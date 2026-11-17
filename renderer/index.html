@@ -193,7 +193,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .msg.streaming{opacity:.95}
 .msg.streaming::after{content:'▍';margin-left:2px;animation:caret 1s steps(1) infinite;color:var(--text-3)}
 @keyframes caret{0%,50%{opacity:1}51%,100%{opacity:0}}
-.msg.error{align-self:flex-start;background:rgba(229,83,75,.08);border:1px solid rgba(229,83,75,.35);color:#f2b8b4;font-size:12.5px}
+.msg.error{align-self:flex-start;background:var(--bg-panel);border:1px solid var(--border);color:var(--text);font-size:12.5px}
 .msg .meta{display:block;margin-top:5px;font-size:12px;color:var(--text-3)}
 .send-btn.stop{background:var(--danger)}
 .conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--border);border-radius:9px;padding:9px 11px;background:var(--bg-panel);margin-bottom:8px}
@@ -324,7 +324,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .bot-codex-home-tag[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.45);background:rgba(22,163,74,.14)}
 .bot-codex-home-tag[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.5);background:rgba(217,119,6,.16)}
 .bot-codex-home-tag[data-state="unauthenticated"],
-.bot-codex-home-tag[data-state="expired"]{color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.16)}
+.bot-codex-home-tag[data-state="expired"]{color:#b45309;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .bot-codex-home-tag[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.45);background:rgba(91,140,255,.14)}
 .codex-account-pill{
   display:inline-flex;
@@ -346,7 +346,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .codex-account-pill[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.42);background:rgba(22,163,74,.12)}
 .codex-account-pill[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .codex-account-pill[data-state="unauthenticated"],
-.codex-account-pill[data-state="expired"]{color:#ef4444;border-color:rgba(239,68,68,.48);background:rgba(239,68,68,.14)}
+.codex-account-pill[data-state="expired"]{color:#b45309;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .codex-account-pill[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.42);background:rgba(91,140,255,.12)}
 .cfg-codex-home-box{
   margin:8px 0 10px;
@@ -364,7 +364,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .cfg-codex-home-quota[data-state="available"]{color:#16a34a}
 .cfg-codex-home-quota[data-state="low"]{color:#d97706}
 .cfg-codex-home-quota[data-state="unauthenticated"],
-.cfg-codex-home-quota[data-state="expired"]{color:#ef4444}
+.cfg-codex-home-quota[data-state="expired"]{color:#b45309}
 .msg-codex-home-action-bar{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
 .msg-codex-home-switch-btn{font-size:12px;padding:4px 10px}
 
@@ -459,7 +459,7 @@ body{
 .msg.bot{align-self:stretch;background:transparent;border:none;padding:0;color:#ececed}
 .msg .meta{margin-top:8px;font-size:12px;color:var(--text-3);opacity:.85;letter-spacing:.01em}
 .msg.streaming::after{color:#fff}
-.msg.error{align-self:stretch;background:rgba(229,83,75,.09);border:1px solid rgba(229,83,75,.3);border-radius:14px;padding:10px 14px}
+.msg.error{align-self:stretch;background:var(--bg-panel);border:1px solid var(--border);border-radius:14px;padding:12px 14px;color:var(--text)}
 .msg.look{border:1px solid rgba(255,255,255,.13);background:#101013;border-radius:14px;padding:12px 15px}
 .msg.look .meta{color:var(--text-3)}
 
@@ -3031,6 +3031,13 @@ function refreshCodexBotHomesUi(){
       renderConfig();
     }
   } catch(_){}
+  try {
+    var curBot = typeof activeBot === 'function' ? activeBot() : null;
+    if (curBot && isCodexAppServerBot(curBot) && document.querySelector('#messages .msg.error[data-issue-severity]') && !(typeof activePending === 'function' && activePending())){
+      var sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
+      if (!sel || !String(sel.toString() || '').trim()) renderChat();
+    }
+  } catch(_){}
 }
 
 function refreshCodexBotHomes(opts){
@@ -3166,6 +3173,107 @@ function describeBotCodexHome(bot){
 window.__openbotCodexBotHomeBadge = describeBotCodexHome;
 window.__openbotRefreshCodexBotHomes = refreshCodexBotHomes;
 window.__openbotRefreshCodexBotHomesUi = refreshCodexBotHomesUi;
+
+var codexInlineLoginPending = null;
+var codexGuidanceNotes = Object.create(null);
+var codexHomesWarmupScheduled = false;
+
+function isManagedChatgptPlanHome(home, pathStr){
+  if (home && (home.authKind === 'chatgpt-plan' || home.origin === 'created')) return true;
+  var p = String(pathStr || (home && (home.path || home.rawPath)) || '');
+  if (!p) return false;
+  if (/(?:^|[\\/])(?:\.chatgpt-plan|chatgpt-plan-homes)(?:[\\/]|$)/i.test(p)) return true;
+  return false;
+}
+
+function resolveBotCodexHomeRef(bot){
+  var homeId = String((bot && bot.executorBinding && bot.executorBinding.codexHomeId) || (bot && bot.agent && bot.agent.codexHomeId) || '').trim();
+  var home = homeId ? (codexBotHomesCache.byId[homeId] || null) : codexBotHomesCache.defaultHome;
+  var pathStr = (home && (home.path || home.rawPath)) || '';
+  var label = (home && (home.shortTag || home.alias || home.label)) || (homeId ? ('#' + homeId.slice(0, 6)) : tr('默认 .codex', 'Default .codex'));
+  return {
+    mode: homeId ? 'bound' : 'default',
+    homeId: homeId,
+    home: home,
+    path: pathStr,
+    label: label,
+    isManagedPlanHome: isManagedChatgptPlanHome(home, pathStr)
+  };
+}
+
+function scheduleCodexHomesWarmup(){
+  if (codexBotHomesCache.loaded || codexBotHomesInFlight || codexHomesWarmupScheduled) return;
+  if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+  codexHomesWarmupScheduled = true;
+  Promise.resolve().then(function(){
+    codexHomesWarmupScheduled = false;
+    return refreshCodexBotHomes({ probe: false }).then(function(res){
+      var homes = (res && Array.isArray(res.homes)) ? res.homes : codexBotHomesCache.homes;
+      var needsProbe = (homes || []).some(function(h){ return h && h.hasAuth && h.authState === 'unknown'; });
+      if (needsProbe) return refreshCodexBotHomes({ probe: true });
+      return res;
+    });
+  }).catch(function(){ codexHomesWarmupScheduled = false; });
+}
+
+function pickCodexHomeRemedies(bot){
+  var homeRef = resolveBotCodexHomeRef(bot);
+  var homes = Array.isArray(codexBotHomesCache.homes) ? codexBotHomesCache.homes : [];
+  var curPath = homeRef.path;
+  var healthyCandidates = homes.filter(function(h){
+    if (!h || h.available === false) return false;
+    if (homeRef.homeId ? (h.homeId === homeRef.homeId) : (h.mode === 'default')) return false;
+    if (curPath && h.path && h.path === curPath) return false;
+    if (['unauthenticated', 'expired', 'missing'].includes(h.authState)) return false;
+    if (h.quota && (h.quota.state === 'exhausted' || (typeof h.quota.primaryRemainingPercent === 'number' && h.quota.primaryRemainingPercent <= 0))) return false;
+    return h.authState === 'authenticated' || (h.hasAuth === true && h.probeStatus === 'pending');
+  });
+  healthyCandidates.sort(function(a, b){
+    var aAuth = a.authState === 'authenticated' ? 1 : 0;
+    var bAuth = b.authState === 'authenticated' ? 1 : 0;
+    if (bAuth !== aAuth) return bAuth - aAuth;
+    var aRem = (a.quota && typeof a.quota.primaryRemainingPercent === 'number') ? a.quota.primaryRemainingPercent : -1;
+    var bRem = (b.quota && typeof b.quota.primaryRemainingPercent === 'number') ? b.quota.primaryRemainingPercent : -1;
+    if (bRem !== aRem) return bRem - aRem;
+    return (b.source === 'registered' ? 1 : 0) - (a.source === 'registered' ? 1 : 0);
+  });
+  var recHome = healthyCandidates[0] || null;
+
+  var linkSourceHome = null;
+  if (!homeRef.isManagedPlanHome){
+    var linkCandidates = homes.filter(function(h){
+      if (!h || !h.hasAuth || !h.path) return false;
+      if (curPath && h.path === curPath) return false;
+      if (homeRef.homeId ? (h.homeId === homeRef.homeId) : (h.mode === 'default')) return false;
+      if (isManagedChatgptPlanHome(h, h.path)) return false;
+      if (['unauthenticated', 'expired', 'missing'].includes(h.authState)) return false;
+      return true;
+    });
+    linkCandidates.sort(function(a, b){
+      var aAuth = a.authState === 'authenticated' ? 1 : 0;
+      var bAuth = b.authState === 'authenticated' ? 1 : 0;
+      if (bAuth !== aAuth) return bAuth - aAuth;
+      var aRem = (a.quota && typeof a.quota.primaryRemainingPercent === 'number') ? a.quota.primaryRemainingPercent : -1;
+      var bRem = (b.quota && typeof b.quota.primaryRemainingPercent === 'number') ? b.quota.primaryRemainingPercent : -1;
+      return bRem - aRem;
+    });
+    linkSourceHome = linkCandidates[0] || null;
+  }
+
+  var loginStatus = homeRef.home && homeRef.home.login ? homeRef.home.login.status : '';
+  var loginPending = Boolean(
+    (codexInlineLoginPending && bot && codexInlineLoginPending.botId === bot.id) ||
+    loginStatus === 'starting' ||
+    loginStatus === 'pending'
+  );
+
+  return {
+    homeRef: homeRef,
+    recHome: recHome,
+    linkSourceHome: linkSourceHome,
+    loginPending: loginPending
+  };
+}
 
 function openExecutorPickerForBot(b, expectedOwner){
   var current = activeBot();
@@ -5856,8 +5964,13 @@ function renderChat(){
     }
     if (m.role === 'error' || m.error === true){
       var errTxt = String(m.text || '');
-      var showCodexHomeAction = isCodexAppServerBot(b) && (errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
-      return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+renderSmartRouteErrorBar(b, errTxt, showCodexHomeAction, index)+messageActions+'</div>';
+      var diag = smartRouteDiagnoseErrorText(errTxt);
+      var showCodexHomeAction = isCodexAppServerBot(b) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
+      var barHtml = renderSmartRouteErrorBar(b, errTxt, showCodexHomeAction, index, diag);
+      if (diag.severity === 'guidance'){
+        return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="guidance" role="status">'+barHtml+'<div class="msg-body msg-guidance-detail">'+esc(m.text)+'</div>'+messageActions+'</div>';
+      }
+      return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="'+esc(diag.severity)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+barHtml+messageActions+'</div>';
     }
     var effectiveModelLabel = m.routeFallback
       ? ('by dsh complete · ' + String(m.routeFallback.toModel || m.model || 'deepseek-flash'))
@@ -5918,6 +6031,9 @@ function appendMsg(role, text){
   if (hint) hint.remove();
   var d = document.createElement('div');
   d.className = 'msg ' + role;
+  if (role.indexOf('error') !== -1){
+    d.dataset.issueSeverity = smartRouteDiagnoseErrorText(text).severity;
+  }
   var bot = activeBot(), last = bot && bot.messages && bot.messages[bot.messages.length-1];
   if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text){
     d.dataset.chatIndex = bot.messages.length-1;
@@ -8059,10 +8175,26 @@ function renderConfig(){
               var chEffortRaw = String((b.agent && b.agent.reasoningEffort) || '').trim().toLowerCase();
               var chEffortMap = { '': tr('默认', 'Default'), low: tr('低 (Low)', 'Low'), medium: tr('中 (Medium)', 'Medium'), high: tr('高 (High)', 'High'), xhigh: tr('超高 (xhigh)', 'Extra High') };
               var chEffortLabel = chEffortMap[chEffortRaw] || chEffortRaw || tr('默认', 'Default');
+              var remedies = pickCodexHomeRemedies(b);
+              var needsAuth = Boolean(
+                (ch && (ch.authState === 'unauthenticated' || ch.authState === 'expired' || (ch.home && !ch.home.hasAuth))) ||
+                (codexBotHomesCache.loaded && ch && !ch.home)
+              );
+              if (needsAuth && !codexBotHomesCache.loaded) scheduleCodexHomesWarmup();
+              var authActionsHtml = '';
+              if (needsAuth && bridge && typeof bridge.codexBotHomeAction === 'function'){
+                authActionsHtml = '<div class="cfg-codex-home-actions">'
+                  + '<button type="button" class="btn primary" id="cfg-codex-login">'+esc(remedies.loginPending ? tr('🔑 重新打开登录页', '🔑 Reopen sign-in') : tr('🔑 登录 Codex', '🔑 Sign in to Codex'))+'</button>'
+                  + (remedies.loginPending ? '<button type="button" class="btn" id="cfg-codex-cancel-login">'+esc(tr('取消登录', 'Cancel'))+'</button>' : '')
+                  + (!remedies.homeRef.isManagedPlanHome ? '<button type="button" class="btn" id="cfg-codex-link-auth">'+esc(tr('🔗 关联 auth.json', '🔗 Link auth.json'))+'</button>' : '')
+                  + '</div>'
+                  + (remedies.loginPending ? '<div class="cfg-codex-home-login-note">'+esc(tr('等待浏览器完成 Codex 登录授权…', 'Waiting for browser sign-in…'))+'</div>' : '');
+              }
               return '<div class="cfg-codex-home-box">'
                 + '<div class="cfg-codex-home-head"><span>'+esc(tr("Codex Home 账号：", "Codex Home account: ") + chHead)+'</span><button type="button" class="btn" id="cfg-switch-codex-home">'+esc(tr("切换 / 导入 Codex Home 账号…", "Switch / import Codex Home…"))+'</button></div>'
                 + '<div class="cfg-codex-home-path">'+esc(chPath)+'</div>'
                 + '<div class="cfg-codex-home-quota" data-state="'+esc(ch ? ch.pillState : 'pending')+'">'+esc(chQuota)+'</div>'
+                + authActionsHtml
                 + '<div class="cfg-codex-home-tuning">'
                 + '<span class="cfg-codex-home-tuning-badge">'+esc(tr("模型：", "Model: ") + chModelLabel)+'</span>'
                 + '<span class="cfg-codex-home-tuning-badge">'+esc(tr("推理深度：", "Reasoning: ") + chEffortLabel)+'</span>'
@@ -8236,6 +8368,63 @@ function renderConfig(){
   if (unbind) unbind.addEventListener('click', function(){ openExecutorPickerForBot(b); });
   var cfgSwitchCodexHome = $('#cfg-switch-codex-home');
   if (cfgSwitchCodexHome) cfgSwitchCodexHome.addEventListener('click', function(){ openExecutorPickerForBot(b); });
+  var cfgCodexLogin = $('#cfg-codex-login');
+  if (cfgCodexLogin) cfgCodexLogin.addEventListener('click', function(){
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+    var ref = resolveBotCodexHomeRef(b);
+    cfgCodexLogin.disabled = true;
+    bridge.codexBotHomeAction({
+      action: 'login',
+      mode: ref.mode,
+      homeId: ref.homeId || undefined,
+      path: ref.path || undefined,
+      type: 'chatgpt'
+    }).then(function(res){
+      cfgCodexLogin.disabled = false;
+      if (!res || !res.ok){ toast((res && res.message) || tr('发起 Codex 登录失败', 'Failed to start Codex sign-in')); return; }
+      codexInlineLoginPending = { botId: b.id, mode: ref.mode, homeId: ref.homeId || '', path: (res.login && res.login.path) || ref.path || '', msgIndex: -1 };
+      refreshCodexBotHomes({ probe: false });
+      renderConfig();
+      toast(tr('已打开 Codex 登录页，请在浏览器完成授权', 'Opened Codex sign-in page in browser'));
+    }).catch(function(err){ cfgCodexLogin.disabled = false; toast(String(err && err.message || err)); });
+  });
+  var cfgCodexCancelLogin = $('#cfg-codex-cancel-login');
+  if (cfgCodexCancelLogin) cfgCodexCancelLogin.addEventListener('click', function(){
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+    cfgCodexCancelLogin.disabled = true;
+    bridge.codexBotHomeAction({ action: 'cancel-login' }).then(function(){
+      if (codexInlineLoginPending && codexInlineLoginPending.botId === b.id) codexInlineLoginPending = null;
+      refreshCodexBotHomes({ probe: false });
+      renderConfig();
+    }).catch(function(){ cfgCodexCancelLogin.disabled = false; });
+  });
+  var cfgCodexLinkAuth = $('#cfg-codex-link-auth');
+  if (cfgCodexLinkAuth) cfgCodexLinkAuth.addEventListener('click', function(){
+    if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+    var remedies = pickCodexHomeRemedies(b);
+    var ref = remedies.homeRef;
+    cfgCodexLinkAuth.disabled = true;
+    var req = {
+      action: 'link-auth',
+      mode: ref.mode,
+      homeId: ref.homeId || undefined,
+      path: ref.path || undefined
+    };
+    if (remedies.linkSourceHome){
+      req.sourceHomeId = remedies.linkSourceHome.homeId || undefined;
+      req.sourcePath = remedies.linkSourceHome.path;
+    } else {
+      req.pick = true;
+    }
+    bridge.codexBotHomeAction(req).then(function(res){
+      cfgCodexLinkAuth.disabled = false;
+      if (res && res.canceled) return;
+      if (!res || !res.ok){ toast((res && res.message) || tr('关联 auth.json 失败', 'Failed to link auth.json')); return; }
+      refreshCodexBotHomes({ probe: false });
+      renderConfig();
+      toast(tr('已关联登录凭据 (auth.json)', 'Linked auth.json credential'));
+    }).catch(function(err){ cfgCodexLinkAuth.disabled = false; toast(String(err && err.message || err)); });
+  });
   var resetSession = $('#cfg-reset-session');
   if (resetSession && usesPersistentAgentSession(b)) resetSession.addEventListener('click', function(){ resetAgentSession(b); });
   $('#cfg-persona').addEventListener('input', function(e){
@@ -12480,48 +12669,142 @@ function pruneResolvedBotErrors(bot){
 function smartRouteDiagnoseErrorText(text){
   var raw = String(text || '');
   var lower = raw.toLowerCase();
+  if (/AGENT_CLEANUP_FAILED|APP_DEMO_INCOMPLETE|应用演示未完成|未取得执行器真实完成状态|退出尚未确认|退出仍未确认|尚未确认停止|\b(?:SIGSEGV|FATAL|TypeError|ReferenceError|SyntaxError|RangeError)\b/i.test(raw)){
+    return {
+      kind: 'internal_fault',
+      severity: 'fault',
+      badge: tr('🛠️ 执行遇到异常', '🛠️ Execution error'),
+      explain: tr('执行过程中遇到内部异常；可尝试重试或切换至其他通道继续。', 'An internal error occurred during execution. Retry or switch to another channel.')
+    };
+  }
   if (raw.indexOf('EXECUTOR_OUTCOME_UNKNOWN') !== -1 || raw.indexOf('上一轮结果待核查') !== -1 || raw.indexOf('上一轮执行结果未知') !== -1){
-    return { kind: 'outcome_unknown', badge: tr('⏸️ 上轮中断待恢复', '⏸️ Turn interrupted'), explain: tr('上一轮尚未产生外部改动即中断，可一键恢复并切换可用通道继续。', 'Previous turn stopped early; click below to resume on a healthy channel.') };
+    return {
+      kind: 'outcome_unknown',
+      severity: 'guidance',
+      badge: tr('⏸️ 上一轮待确认恢复', '⏸️ Review & resume turn'),
+      explain: tr('上一轮尚未产生外部改动即中断，可一键恢复并切换可用通道继续。', 'Previous turn stopped early; click below to resume on a healthy channel.')
+    };
   }
   if (/\b401\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
-    return { kind: 'auth_invalid', badge: tr('🔑 当前账号未登录或已过期', '🔑 Account signed out / expired'), explain: tr('当前默认账号未登录或凭据已过期；可一键切换可用通道继续对话。', 'Current account is signed out; switch to an available channel in one click.') };
+    return {
+      kind: 'auth_invalid',
+      severity: 'guidance',
+      badge: tr('🔑 请重新登录或切换账号', '🔑 Sign in or switch account'),
+      explain: tr('当前 Codex 账号未登录或凭据已过期（非软件故障）。点击下方即可直接登录、复用已有登录或一键切到就绪账号。', 'Your Codex account is not signed in or its session expired (not an app error). Sign in below, reuse an existing auth, or switch to a ready account.')
+    };
   }
-  if (/\b429\b/.test(raw) || lower.indexOf('quota') !== -1 || lower.indexOf('insufficient_balance') !== -1 || lower.indexOf('rate limit') !== -1 || raw.indexOf('额度') !== -1 || raw.indexOf('余额不足') !== -1 || raw.indexOf('限流') !== -1){
-    return { kind: 'quota_exhausted', badge: tr('🪫 当前通道额度不足或繁忙', '🪫 Channel quota reached / busy'), explain: tr('当前通道暂时限流或额度用完；其他独立执行器与 DSH 核心通道仍可顺畅使用。', 'Current channel is rate-limited; other independent executors and DSH remain ready.') };
+  if (/\b429\b/.test(raw) || /\b402\b/.test(raw) || lower.indexOf('quota') !== -1 || lower.indexOf('insufficient_balance') !== -1 || lower.indexOf('rate limit') !== -1 || raw.indexOf('额度') !== -1 || raw.indexOf('余额不足') !== -1 || raw.indexOf('限流') !== -1){
+    return {
+      kind: 'quota_exhausted',
+      severity: 'guidance',
+      badge: tr('🪫 当前账号额度已用尽', '🪫 Account quota reached'),
+      explain: tr('当前账号额度已达上限或暂时限流。可一键切换其他已登录账号或可用模型通道继续。', 'Account quota is exhausted or rate-limited. Switch to another signed-in account or an available channel in one click.')
+    };
   }
   if (lower.indexOf('enoent') !== -1 || raw.indexOf('未安装') !== -1 || lower.indexOf('not installed') !== -1){
-    return { kind: 'binary_missing', badge: tr('🧩 本机缺少该执行程序', '🧩 Local agent not installed'), explain: tr('本机尚未安装该命令行工具；可一键切换为 DSH 执行器或开启双 Auto。', 'CLI binary not installed; switch to DSH or enable Dual-Auto.') };
+    return {
+      kind: 'binary_missing',
+      severity: 'guidance',
+      badge: tr('🧩 本机尚未安装该执行程序', '🧩 Agent CLI not installed'),
+      explain: tr('本机尚未安装该命令行工具；可一键切换至可用智能通道或 DSH 通道继续。', 'CLI binary not installed; switch to an available smart or DSH channel.')
+    };
   }
   if (raw.indexOf('NO_KEY') !== -1 || raw.indexOf('未填写 API Key') !== -1){
-    return { kind: 'no_api_key', badge: tr('🔌 尚未配置模型连接', '🔌 Model connection not set'), explain: tr('当前配置未填写密钥；可一键切换到已就绪的智能通道。', 'No key on this profile; switch to a ready smart channel.') };
+    return {
+      kind: 'no_api_key',
+      severity: 'guidance',
+      badge: tr('🔌 请配置模型连接', '🔌 Connect a model provider'),
+      explain: tr('当前配置尚未填写密钥；可一键切换到已就绪的智能通道。', 'No key on this profile; switch to a ready smart channel.')
+    };
   }
-  return { kind: 'gateway_error', badge: tr('⚠️ 当前通道暂时无法响应', '⚠️ Channel temporarily unavailable'), explain: tr('可一键切换至可用智能通道立即重试；重试成功后此提示会自动清除。', 'Switch to an available channel to retry; this notice clears automatically once resolved.') };
+  return {
+    kind: 'gateway_error',
+    severity: 'caution',
+    badge: tr('🌐 服务连接暂未响应', '🌐 Connection did not respond'),
+    explain: tr('可一键切换至可用智能通道立即重试；重试成功后此提示会自动清除。', 'Switch to an available channel to retry; this notice clears automatically once resolved.')
+  };
 }
 
-function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex){
+function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, preDiag){
   var hasSmartBridge = !!(bridge && typeof bridge.smartRouteAction === 'function');
-  var diag = smartRouteDiagnoseErrorText(errTxt);
-  var html = '<div class="msg-smart-route-bar" data-diag-kind="'+esc(diag.kind)+'">';
-  if (hasSmartBridge){
+  var hasCodexBridge = !!(bridge && typeof bridge.codexBotHomeAction === 'function');
+  var diag = preDiag || smartRouteDiagnoseErrorText(errTxt);
+  if (showCodexHomeAction && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted') && !codexBotHomesCache.loaded){
+    scheduleCodexHomesWarmup();
+  }
+  var remedies = showCodexHomeAction ? pickCodexHomeRemedies(bot) : null;
+  var noteKey = (bot && bot.id ? bot.id : '') + ':' + String(msgIndex);
+  var liveNote = codexGuidanceNotes[noteKey] || (remedies && remedies.loginPending ? tr('等待浏览器完成 Codex 登录授权… 完成后将自动重试', 'Waiting for browser sign-in… Will retry automatically once signed in') : '');
+
+  var html = '<div class="msg-smart-route-bar" data-diag-kind="'+esc(diag.kind)+'" data-issue-severity="'+esc(diag.severity)+'">';
+  if (hasSmartBridge || showCodexHomeAction){
     html += '<div class="msg-smart-route-head"><span class="msg-smart-route-cause" data-kind="'+esc(diag.kind)+'">'+esc(diag.badge)+'</span><span class="msg-smart-route-explain">'+esc(diag.explain)+'</span></div>';
   }
+  if (liveNote){
+    html += '<div class="msg-smart-route-note">'+esc(liveNote)+'</div>';
+  }
   html += '<div class="msg-smart-route-actions">';
+  var hasCodexPrimary = false;
+  if (showCodexHomeAction && remedies){
+    if (diag.kind === 'auth_invalid' && hasCodexBridge){
+      if (remedies.recHome){
+        var recLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('已登录账号', 'Signed-in Home');
+        var recQuota = remedies.recHome.shortQuotaText ? (' · ' + remedies.recHome.shortQuotaText) : '';
+        html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + recLabel + recQuota + ' 并继续', '✓ Switch to ' + recLabel + ' & retry'))+'</button>';
+        hasCodexPrimary = true;
+      }
+      var loginCls = (!hasCodexPrimary && !remedies.loginPending) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
+      html += '<button type="button" class="'+loginCls+'" data-codex-remedy="login">'+esc(remedies.loginPending ? tr('🔑 重新打开登录页', '🔑 Reopen sign-in') : tr('🔑 登录 Codex', '🔑 Sign in to Codex'))+'</button>';
+      if (remedies.loginPending){
+        html += '<button type="button" class="btn msg-smart-route-btn" data-codex-remedy="cancel-login">'+esc(tr('取消登录', 'Cancel'))+'</button>';
+      }
+      if (!remedies.homeRef.isManagedPlanHome){
+        if (remedies.linkSourceHome){
+          var srcLabel = remedies.linkSourceHome.shortTag || remedies.linkSourceHome.label || remedies.linkSourceHome.alias || 'Home';
+          html += '<button type="button" class="btn msg-smart-route-btn" data-codex-remedy="link-auth" data-source-home-id="'+esc(remedies.linkSourceHome.homeId || '')+'" data-source-path="'+esc(remedies.linkSourceHome.path || '')+'">'+esc(tr('🔗 复用已有登录 (' + srcLabel + ' ln -s)', '🔗 Reuse auth (' + srcLabel + ' ln -s)'))+'</button>';
+        } else {
+          html += '<button type="button" class="btn msg-smart-route-btn" data-codex-remedy="link-auth" data-pick="1">'+esc(tr('🔗 关联其他 auth.json', '🔗 Link auth.json'))+'</button>';
+        }
+      }
+      hasCodexPrimary = true;
+    } else if (diag.kind === 'quota_exhausted' && remedies.recHome){
+      var qLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('可用账号', 'Ready Home');
+      var qQuota = remedies.recHome.shortQuotaText ? (' · ' + remedies.recHome.shortQuotaText) : '';
+      html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + qLabel + qQuota + ' 并继续', '✓ Switch to ' + qLabel + ' & retry'))+'</button>';
+      hasCodexPrimary = true;
+    }
+  }
   if (hasSmartBridge){
     if (diag.kind === 'outcome_unknown'){
       html += '<button type="button" class="btn primary msg-smart-route-btn" data-smart-route-action="unlock-dual-auto-retry">'+esc(tr("⚡ 恢复并智能续答", "⚡ Resume with Auto"))+'</button>';
     } else {
-      html += '<button type="button" class="btn primary msg-smart-route-btn" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 开启智能路由并重试", "⚡ Enable Auto & retry"))+'</button>';
+      var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
+      html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并继续", "⚡ Switch to smart channel & retry"))+'</button>';
     }
-    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道重试", "Retry via DSH"))+'</button>';
+    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道继续", "Continue via DSH"))+'</button>';
   }
   if (showCodexHomeAction){
-    html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(tr("切换 Codex 账号…", "Switch Codex account…"))+'</button>';
+    html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(tr("选择其他 Codex 账号…", "Choose another Codex account…"))+'</button>';
   }
   if (Number.isInteger(msgIndex) && msgIndex >= 0){
-    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dismiss-error" data-error-index="'+msgIndex+'">'+esc(tr("清除此提示", "Dismiss"))+'</button>';
+    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dismiss-error" data-error-index="'+msgIndex+'">'+esc(tr("知道了 / 忽略", "Dismiss"))+'</button>';
   }
   html += '</div></div>';
   return html;
+}
+
+function autoResendPrecedingPrompt(botId, msgIndex, successToast){
+  var updatedBot = botById(botId);
+  if (!updatedBot || pendingFor(updatedBot.id)) return false;
+  var retryText = findPrecedingUserPrompt(updatedBot, msgIndex);
+  if (!retryText) return false;
+  if (successToast) toast(successToast);
+  if (primaryInboxSupported(updatedBot)){
+    sendPrimaryInbox(updatedBot, { snapshot: { value: retryText } }, { taskRoute: 'conversation' });
+  } else {
+    sendBotMessage(updatedBot.id, retryText, null);
+  }
+  return true;
 }
 
 function findPrecedingUserPrompt(bot, fromIndex){
@@ -12536,6 +12819,108 @@ function findPrecedingUserPrompt(bot, fromIndex){
 
 function bindSmartRouteMessageActions(node, bot, index, message){
   if (!node || !bot) return;
+  Array.prototype.forEach.call(node.querySelectorAll('[data-codex-remedy]'), function(btn){
+    btn.addEventListener('click', function(){
+      var remedy = btn.dataset.codexRemedy;
+      var homeRef = resolveBotCodexHomeRef(bot);
+      var noteKey = bot.id + ':' + String(index);
+      if (remedy === 'login'){
+        if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+        btn.disabled = true;
+        bridge.codexBotHomeAction({
+          action: 'login',
+          mode: homeRef.mode,
+          homeId: homeRef.homeId || undefined,
+          path: homeRef.path || undefined,
+          type: 'chatgpt'
+        }).then(function(res){
+          btn.disabled = false;
+          if (!res || !res.ok){ toast((res && res.message) || tr('发起 Codex 登录失败', 'Failed to start Codex sign-in')); return; }
+          codexInlineLoginPending = {
+            botId: bot.id,
+            mode: homeRef.mode,
+            homeId: homeRef.homeId || '',
+            path: (res.login && res.login.path) || homeRef.path || '',
+            msgIndex: index
+          };
+          codexGuidanceNotes[noteKey] = tr('等待浏览器完成 Codex 登录授权… 完成后将自动重试', 'Waiting for browser sign-in… Will retry automatically once signed in');
+          refreshCodexBotHomes({ probe: false });
+          renderChat();
+        }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
+        return;
+      }
+      if (remedy === 'cancel-login'){
+        if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+        btn.disabled = true;
+        bridge.codexBotHomeAction({ action: 'cancel-login' }).then(function(){
+          if (codexInlineLoginPending && codexInlineLoginPending.botId === bot.id) codexInlineLoginPending = null;
+          delete codexGuidanceNotes[noteKey];
+          refreshCodexBotHomes({ probe: false });
+          renderChat();
+        }).catch(function(){ btn.disabled = false; });
+        return;
+      }
+      if (remedy === 'accept-recommended-home'){
+        if (!bridge || typeof bridge.smartRouteAction !== 'function') return;
+        btn.disabled = true;
+        bridge.smartRouteAction({
+          action: 'apply-route',
+          botId: bot.id,
+          routeKind: 'codex-home',
+          homeKey: btn.dataset.homeKey || '',
+          homeId: btn.dataset.homeId || '',
+          homePath: btn.dataset.homePath || ''
+        }).then(function(res){
+          btn.disabled = false;
+          if (!res || !res.ok){ toast((res && res.message) || tr('切换 Codex 账号失败', 'Failed to switch Codex account')); return; }
+          if (res.state) applyRemoteState(res.state);
+          refreshCodexBotHomes({ probe: false });
+          if (!autoResendPrecedingPrompt(bot.id, index, tr('已切换至就绪 Codex 账号，正在自动重试…', 'Switched to ready Codex account, retrying…'))){
+            toast(tr('已切换至就绪 Codex 账号', 'Switched to ready Codex account'));
+          }
+        }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
+        return;
+      }
+      if (remedy === 'link-auth'){
+        if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
+        btn.disabled = true;
+        bridge.codexBotHomeAction({
+          action: 'link-auth',
+          mode: homeRef.mode,
+          homeId: homeRef.homeId || undefined,
+          path: homeRef.path || undefined,
+          sourceHomeId: btn.dataset.sourceHomeId || undefined,
+          sourcePath: btn.dataset.sourcePath || undefined,
+          pick: btn.dataset.pick === '1'
+        }).then(function(res){
+          btn.disabled = false;
+          if (res && res.canceled) return;
+          if (!res || !res.ok){ toast((res && res.message) || tr('复用 auth.json 登录态失败', 'Failed to link auth.json')); return; }
+          if (Array.isArray(res.homes)){
+            var byId = {};
+            var def = null;
+            for (var i = 0; i < res.homes.length; i++){
+              var h = res.homes[i];
+              if (!h) continue;
+              if (h.mode === 'default' || h.key === 'default') def = h;
+              if (h.homeId) byId[String(h.homeId)] = h;
+            }
+            codexBotHomesCache.loaded = true;
+            codexBotHomesCache.homes = res.homes;
+            codexBotHomesCache.byId = byId;
+            codexBotHomesCache.defaultHome = def;
+            codexBotHomesCache.lastUpdatedAt = Date.now();
+            refreshCodexBotHomesUi();
+          } else {
+            refreshCodexBotHomes({ probe: false });
+          }
+          if (!autoResendPrecedingPrompt(bot.id, index, tr('已复用登录凭据 (ln -s)，正在自动重试…', 'Linked auth.json, retrying…'))){
+            toast(tr('已关联 Codex 登录凭据', 'Linked Codex credential'));
+          }
+        }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
+      }
+    });
+  });
   Array.prototype.forEach.call(node.querySelectorAll('[data-smart-route-action]'), function(btn){
     btn.addEventListener('click', function(){
       var act = btn.dataset.smartRouteAction;
@@ -14103,7 +14488,27 @@ function wireBridge(){
     if (bootStateReady) applyRemoteState(next);
   });
   if (bridge.onMultiCodexHomeChanged) bridge.onMultiCodexHomeChanged(function(){
-    refreshCodexBotHomes({ probe: true });
+    refreshCodexBotHomes({ probe: true }).then(function(res){
+      var pending = codexInlineLoginPending;
+      if (!pending) return;
+      var homes = (res && Array.isArray(res.homes)) ? res.homes : codexBotHomesCache.homes;
+      var matched = (homes || []).find(function(h){
+        if (!h) return false;
+        if (pending.homeId && h.homeId === pending.homeId) return true;
+        if (pending.path && (h.path === pending.path || h.rawPath === pending.path)) return true;
+        if (pending.mode === 'default' && h.mode === 'default') return true;
+        return false;
+      });
+      if (matched && matched.authState === 'authenticated'){
+        codexInlineLoginPending = null;
+        if (pending.msgIndex >= 0){
+          codexGuidanceNotes[pending.botId + ':' + String(pending.msgIndex)] = tr('已登录就绪 · 正在自动重试…', 'Signed in · retrying automatically…');
+          autoResendPrecedingPrompt(pending.botId, pending.msgIndex, tr('Codex 登录已就绪，正在自动重试…', 'Codex signed in, retrying…'));
+        } else if (typeof renderConfig === 'function' && document.querySelector('#cfg-switch-codex-home')){
+          renderConfig();
+        }
+      }
+    }).catch(function(){});
   });
   if (bridge.onConfigChanged) bridge.onConfigChanged(function(next){ applyConfigView(next); });
 

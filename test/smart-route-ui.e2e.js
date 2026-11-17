@@ -30,25 +30,44 @@ async function until(fn, label, timeout = 15000) {
   throw new Error('Timeout waiting for: ' + label);
 }
 
-// Create a mock `codex` binary that fails with HTTP 401 when auth.json is absent (exact live reproduction!)
+// Create a mock `codex` binary that honors CODEX_HOME/cwd auth.json dynamically (401 when absent, ready when present)
 const codexStub = `#!${process.execPath}
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const readline = require('node:readline');
 const args = process.argv.slice(2);
 if (args[0] === '--version') { console.log('codex-cli 0.163.0-fixture'); process.exit(0); }
+const codexHome = process.env.CODEX_HOME || process.cwd();
+const hasAuth = () => fs.existsSync(path.join(codexHome, 'auth.json'));
 const emit = v => process.stdout.write(JSON.stringify(v) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', line => {
   let m; try { m = JSON.parse(line); } catch { return; }
   if (m.method === 'initialize') return emit({ id: m.id, result: { userAgent: 'Codex Desktop/0.163.0' } });
-  if (m.method === 'account/read' || m.method === 'account/rateLimits/read') {
+  if (m.method === 'account/read') {
+    if (hasAuth()) {
+      return emit({ id: m.id, result: { account: { type: 'chatgpt', email: 'test@example.com', planType: 'pro' }, requiresOpenaiAuth: true } });
+    }
     return emit({ id: m.id, error: { code: -32001, message: 'HTTP 401 Unauthorized' } });
   }
+  if (m.method === 'account/rateLimits/read') {
+    if (hasAuth()) {
+      return emit({ id: m.id, result: { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 10, windowDurationMins: 300 } } } });
+    }
+    return emit({ id: m.id, error: { code: -32001, message: 'HTTP 401 Unauthorized' } });
+  }
+  if (m.method === 'model/list') return emit({ id: m.id, result: { data: [] } });
   if (m.method === 'thread/start') {
     return emit({ id: m.id, result: { thread: { id: 't1', cwd: m.params?.cwd || process.cwd() }, cwd: m.params?.cwd || process.cwd(), model: 'gpt-5', modelProvider: 'openai', approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: { type: 'workspaceWrite', networkAccess: false } } });
   }
   if (m.method === 'turn/start') {
     emit({ id: m.id, result: { turn: { id: 'turn-1', status: 'inProgress' } } });
-    emit({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'turn-1', status: 'failed', items: [], error: { message: 'Missing bearer authentication', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } } } });
+    if (hasAuth()) {
+      emit({ method: 'item/agentMessage/delta', params: { threadId: 't1', turnId: 'turn-1', itemId: 'item-1', delta: 'CODEX_HOME_READY_OK' } });
+      emit({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'turn-1', status: 'completed', items: [] } } });
+    } else {
+      emit({ method: 'turn/completed', params: { threadId: 't1', turn: { id: 'turn-1', status: 'failed', items: [], error: { message: 'Missing bearer authentication', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } } } } } });
+    }
     return;
   }
   if (m.id != null) emit({ id: m.id, result: {} });
@@ -73,6 +92,11 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
         let parsed = {};
         try { parsed = JSON.parse(body); } catch {}
         const model = parsed.model || 'deepseek-flash';
+        if (req.headers.authorization === 'Bearer quota-429-key' || model === 'quota-exhausted-model') {
+          res.writeHead(429, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'Too Many Requests: insufficient_quota', type: 'rate_limit_error' } }));
+          return;
+        }
         chatModelsSeen.push(model);
         const lastUser = (parsed.messages || []).filter(m => m.role === 'user').pop()?.content || '';
         const replyText = `SMART_RESCUED_OK [${model}] :: ${lastUser}`;
@@ -113,7 +137,9 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     baseUrl,
     model: 'deepseek-flash',
     profiles: [
-      { id: 'deepseek', name: 'DeepSeek DSH', baseUrl, apiKey: 'dsh-local-key', model: 'deepseek-flash' }
+      { id: 'deepseek', name: 'DeepSeek DSH', baseUrl, apiKey: 'dsh-local-key', model: 'deepseek-flash' },
+      { id: 'quota_prof', name: '限流配额测试', baseUrl, apiKey: 'quota-429-key', model: 'quota-exhausted-model' },
+      { id: 'no_key_prof', name: '未配置 Key 测试', baseUrl, apiKey: '', model: 'fixed-missing-model' }
     ]
   }), { mode: 0o600 });
 
@@ -239,13 +265,53 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 25000 });
     await (await app.browserWindow(page)).evaluate(w => { w.setSize(1400, 900); w.setFocusable(false); w.showInactive(); });
 
-    // 1. Verify historical 401 error bubble renders accurate 401 root-cause diagnosis, smart route actions, and manual dismiss button
+    // 1. Verify historical 401 error bubble renders calm R11 guidance card (zero red), footnote error detail below bar, 1-click remedies, and manual dismiss button
     await page.locator('.msg.error .msg-smart-route-bar').waitFor({ state: 'visible' });
+    await page.locator('.msg.error .msg-body.msg-guidance-detail').waitFor({ state: 'visible' });
     await page.locator('.msg.error [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
     const causeText = await page.locator('.msg.error .msg-smart-route-cause').textContent();
-    assert.match(causeText, /当前账号未登录或已过期|401/);
+    assert.match(causeText, /请重新登录或切换账号|Sign in or switch account|401/);
+    const pass1VisualCheck = await page.locator('.msg.error').first().evaluate(card => {
+      const severity = card.getAttribute('data-issue-severity');
+      const bar = card.querySelector('.msg-smart-route-bar');
+      const detail = card.querySelector('.msg-body.msg-guidance-detail');
+      const cause = card.querySelector('.msg-smart-route-cause[data-kind="auth_invalid"]');
+      const barRect = bar ? bar.getBoundingClientRect() : null;
+      const detailRect = detail ? detail.getBoundingClientRect() : null;
+      const isCrimson = (rgb) => {
+        const m = String(rgb || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (!m) return false;
+        const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+        return r > 140 && g < 75 && b < 75;
+      };
+      const csCard = getComputedStyle(card);
+      const csCause = cause ? getComputedStyle(cause) : null;
+      const csDetail = detail ? getComputedStyle(detail) : null;
+      return {
+        severity,
+        barTop: barRect ? barRect.top : null,
+        detailTop: detailRect ? detailRect.top : null,
+        barAboveDetail: Boolean(barRect && detailRect && barRect.height > 0 && detailRect.height > 0 && barRect.top < detailRect.top),
+        detailVisible: Boolean(detail && detail.textContent.includes('CODEX_TURN_FAILED')),
+        cardRed: isCrimson(csCard.color) || isCrimson(csCard.borderTopColor) || isCrimson(csCard.borderLeftColor) || isCrimson(csCard.backgroundColor),
+        causeRed: Boolean(csCause && (isCrimson(csCause.color) || isCrimson(csCause.backgroundColor))),
+        detailRed: Boolean(csDetail && isCrimson(csDetail.color)),
+        hasLoginBtn: Boolean(card.querySelector('[data-codex-remedy="login"]')),
+        hasLinkBtn: Boolean(card.querySelector('[data-codex-remedy="link-auth"]')),
+        hasSwitchBtn: Boolean(card.querySelector('[data-action="switch-codex-home"]'))
+      };
+    });
+    assert.equal(pass1VisualCheck.severity, 'guidance', JSON.stringify(pass1VisualCheck));
+    assert.equal(pass1VisualCheck.barAboveDetail, true, JSON.stringify(pass1VisualCheck));
+    assert.equal(pass1VisualCheck.detailVisible, true);
+    assert.equal(pass1VisualCheck.cardRed, false, 'Guidance card must have zero red color/border/bg');
+    assert.equal(pass1VisualCheck.causeRed, false, 'Guidance auth_invalid badge must have zero red color/bg');
+    assert.equal(pass1VisualCheck.detailRed, false, 'Guidance footnote detail must have zero red color');
+    assert.equal(pass1VisualCheck.hasLoginBtn, true);
+    assert.equal(pass1VisualCheck.hasLinkBtn, true);
+    assert.equal(pass1VisualCheck.hasSwitchBtn, true);
     await page.screenshot({ path: path.join(evidenceDir, '01-error-401-smart-route-bar.png') });
-    console.log('PASS 1: Historical 401 bubble displays accurate root-cause badge, smart route actions & dismiss button');
+    console.log('PASS 1: Historical 401 bubble displays calm R11 guidance card (zero red), 1-click Codex remedies & dismiss button');
 
     // 2. Send a new message to Codex 401 Bot `111` -> verify automatic pre-effect smart failover to Omini / DSH, auto-clearing of old error bubble, and subtle `by dsh complete` caption!
     await page.locator('#chat-input').fill('测试智能续答与自动清理旧报错');
@@ -386,8 +452,10 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.screenshot({ path: path.join(evidenceDir, '09-composer-attached-context-bar.png') });
 
     // Share message to `DSH 主脑` and import into its context
+    await firstUserBubble.scrollIntoViewIfNeeded();
     await firstUserBubble.hover();
-    await firstUserBubble.locator('[data-chat-action="share-to-bot"]').click();
+    await firstUserBubble.locator('[data-chat-action="share-to-bot"]').waitFor({ state: 'visible' });
+    await firstUserBubble.locator('[data-chat-action="share-to-bot"]').click({ force: true });
     await page.locator('#share-to-bot-mask:not(.hidden)').waitFor({ state: 'visible' });
     await page.locator('#share-bot-list [data-share-target-bot="bot_dsh_main"]').click();
     await page.screenshot({ path: path.join(evidenceDir, '10-share-to-bot-modal.png') });
@@ -413,10 +481,204 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
       'Assembled LLM request includes the imported conversation context layer');
     console.log('PASS 8: Quick Copy, Add to Context, and Share to Bot work end-to-end with real LLM prompt injection');
 
+    // 9. R11: Right-rail Bot Settings inline Login/Link + 1-click `link-auth` (`ln -s`) + 1-click `accept-recommended-home` & auto-retry
+    await page.evaluate(() => {
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_codex_111');
+      item?.querySelector('.bot-select')?.click();
+    });
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === 'bot_codex_111',
+      'Selected bot_codex_111 for Bot Settings inline check');
+    if (!await page.locator('#bot-right-pane').isVisible()) await page.locator('#btn-bot-sessions').click();
+    await page.locator('#bot-pane-tab-profile').click();
+    if (await page.locator('#inspector-advanced').isHidden()) {
+      await page.locator('#inspector-advanced-toggle').click();
+    }
+    await page.locator('#cfg-codex-login').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('#cfg-codex-link-auth').waitFor({ state: 'visible', timeout: 10000 });
+
+    const healthyCodexDir = path.join(tmpBase, 'healthy-codex-home');
+    fs.mkdirSync(healthyCodexDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(healthyCodexDir, 'auth.json'), '{"tokens":{"access_token":"fixture-healthy"}}\n', { mode: 0o600 });
+    const regHealthy = await page.evaluate(async (dirPath) => {
+      const reg = await window.grokbot.codexBotHomeAction({ action: 'ensure-registered', path: dirPath });
+      await window.grokbot.codexBotHomeAction({ action: 'probe', path: dirPath, force: true });
+      await window.__openbotRefreshCodexBotHomes?.({ forceProbe: true });
+      return reg;
+    }, healthyCodexDir);
+    assert.equal(regHealthy.ok, true);
+    const healthyHomeId = regHealthy.homeId;
+    assert.ok(healthyHomeId, 'Registered healthy Codex Home ID');
+
+    const linkTestBot = await page.evaluate(async () => {
+      const created = await window.grokbot.createBot({
+        name: 'Codex 复用登录测试',
+        executorId: 'agent:codex'
+      });
+      if (!created || !created.ok || !created.botId) throw new Error('createBot failed: ' + JSON.stringify(created));
+      const st = await window.grokbot.loadState();
+      const target = st.bots.find(x => x.id === created.botId);
+      target.toolsEnabled = false;
+      target.messages = [
+        { id: 'r11_u1', role: 'user', text: '请帮我总结今日进展', ts: Date.now() - 2000 },
+        { id: 'r11_e1', role: 'error', error: true, text: '调用失败：CODEX_TURN_FAILED: 当前 Codex Home 未登录或登录已失效 (HTTP 401)。', ts: Date.now() - 1000 }
+      ];
+      st.activeId = created.botId;
+      await window.grokbot.saveState(st);
+      window.__openbotApplyRemoteState?.(st);
+      return created.botId;
+    });
+    await page.evaluate((id) => {
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === id);
+      item?.querySelector('.bot-select')?.click();
+    }, linkTestBot);
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === linkTestBot,
+      'Switched active Bot to linkTestBot');
+    await page.locator('.msg.error [data-codex-remedy="accept-recommended-home"]').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.msg.error [data-codex-remedy="link-auth"]').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.msg.error [data-codex-remedy="link-auth"]').click();
+
+    await until(async () => {
+      const st = await page.evaluate(() => window.grokbot.loadState());
+      const b = st.bots.find(x => x.id === linkTestBot);
+      return b && b.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK'));
+    }, '1-click link-auth auto-resent prompt and succeeded via Codex Home', 15000);
+    const defaultAuthPath = path.join(userHome, '.codex', 'auth.json');
+    assert.equal(fs.lstatSync(defaultAuthPath).isSymbolicLink(), true, 'auth.json must be symlinked via ln -s');
+    assert.equal(fs.realpathSync(defaultAuthPath), fs.realpathSync(path.join(healthyCodexDir, 'auth.json')));
+    await until(async () => (await page.locator('#messages .msg.error').count()) === 0, 'Stale error cleared after link-auth retry');
+
+    // Remove default auth.json symlink and test 1-click accept-recommended-home + auto-retry
+    fs.unlinkSync(defaultAuthPath);
+    await page.evaluate(async () => {
+      await window.__openbotRefreshCodexBotHomes?.({ forceProbe: true });
+    });
+    const recTestBot = await page.evaluate(async () => {
+      const created = await window.grokbot.createBot({
+        name: 'Codex 推荐账号测试',
+        executorId: 'agent:codex'
+      });
+      if (!created || !created.ok || !created.botId) throw new Error('createBot failed: ' + JSON.stringify(created));
+      const st = await window.grokbot.loadState();
+      const target = st.bots.find(x => x.id === created.botId);
+      target.toolsEnabled = false;
+      target.messages = [
+        { id: 'r11_u2', role: 'user', text: '切换到推荐账号继续', ts: Date.now() - 2000 },
+        { id: 'r11_e2', role: 'error', error: true, text: '调用失败：CODEX_TURN_FAILED: 当前 Codex Home 未登录或登录已失效 (HTTP 401)。', ts: Date.now() - 1000 }
+      ];
+      st.activeId = created.botId;
+      await window.grokbot.saveState(st);
+      window.__openbotApplyRemoteState?.(st);
+      return created.botId;
+    });
+    await page.evaluate((id) => {
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === id);
+      item?.querySelector('.bot-select')?.click();
+    }, recTestBot);
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === recTestBot,
+      'Switched active Bot to recTestBot');
+    await page.locator('.msg.error [data-codex-remedy="accept-recommended-home"]').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.msg.error [data-codex-remedy="accept-recommended-home"]').click();
+    await until(async () => {
+      const st = await page.evaluate(() => window.grokbot.loadState());
+      const b = st.bots.find(x => x.id === recTestBot);
+      return b && b.executorBinding?.codexHomeId === healthyHomeId && b.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK'));
+    }, '1-click accept-recommended-home bound healthy Home and auto-retried prompt', 15000);
+    console.log('PASS 9: R11 Bot Settings inline buttons + 1-click link-auth (ln -s) + 1-click accept-recommended-home & auto-retry work');
+
+    // 10. R12: Health Center yellow quota_429 + #ob-health-one-click-fix repairs fixables, skips quota_429 yellow, keeps unverified unknown locked
+    const r12Bots = await page.evaluate(async () => {
+      const quotaRes = await window.grokbot.createBot({
+        name: '额度不足提醒 Bot',
+        executorId: 'dsh',
+        model: 'quota-exhausted-model'
+      });
+      const noKeyRes = await window.grokbot.createBot({
+        name: '缺Key待修复 Bot',
+        executorId: 'dsh',
+        model: 'fixed-missing-model'
+      });
+      if (!quotaRes?.ok || !noKeyRes?.ok) throw new Error('R12 createBot failed: ' + JSON.stringify({ quotaRes, noKeyRes }));
+      const st = await window.grokbot.loadState();
+      const qBot = st.bots.find(x => x.id === quotaRes.botId);
+      const nkBot = st.bots.find(x => x.id === noKeyRes.botId);
+      qBot.providerId = 'quota_prof';
+      nkBot.providerId = 'no_key_prof';
+      await window.grokbot.saveState(st);
+      window.__openbotApplyRemoteState?.(st);
+      await window.grokbot.botHealthCheck(quotaRes.botId, { force: true });
+      return { quotaBotId: quotaRes.botId, noKeyBotId: noKeyRes.botId };
+    });
+
+    const hitsBeforeR12Diag = chatHits;
+    await page.locator('#btn-rail-health').click();
+    await page.locator('#ob-health-dialog:not([hidden])').waitFor({ state: 'visible' });
+    await page.locator('#ob-health-quick-diagnose').click();
+    await until(async () => {
+      const card = page.locator(`#ob-health-dialog .ob-health-card[data-bot-id="${r12Bots.quotaBotId}"]`);
+      return (await card.count()) > 0 && (await card.getAttribute('data-overall')) === 'degraded';
+    }, 'Health Center shows quota_429 Bot as yellow degraded');
+    assert.equal(chatHits, hitsBeforeR12Diag, '0-token quick diagnose must make zero LLM chat requests');
+
+    const healthDialogText = await page.locator('#ob-health-dialog').innerText();
+    assert.doesNotMatch(healthDialogText, /双 Auto|兜底/, 'Zero developer jargon in Health Center');
+
+    const quotaYellowCheck = await page.locator(`#ob-health-dialog .ob-health-card[data-bot-id="${r12Bots.quotaBotId}"]`).evaluate(card => {
+      const isCrimson = (rgb) => {
+        const m = String(rgb || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (!m) return false;
+        const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+        return r > 140 && g < 80 && b < 80;
+      };
+      const badge = card.querySelector('.ob-health-status');
+      const issue = card.querySelector('.ob-health-issue');
+      const qdBadge = card.querySelector('.ob-health-quickdiag-badge');
+      return {
+        overall: card.dataset.overall,
+        hasDegradedClass: Boolean(badge && badge.classList.contains('ob-health-status-degraded')),
+        badgeText: badge ? badge.textContent.trim() : '',
+        badgeRed: badge ? isCrimson(getComputedStyle(badge).color) : false,
+        issueRed: issue ? isCrimson(getComputedStyle(issue).color) : false,
+        qdBadgeRed: qdBadge ? isCrimson(getComputedStyle(qdBadge).color) : false
+      };
+    });
+    assert.equal(quotaYellowCheck.overall, 'degraded');
+    assert.equal(quotaYellowCheck.hasDegradedClass, true);
+    assert.match(quotaYellowCheck.badgeText, /额度不足|Quota limited/);
+    assert.equal(quotaYellowCheck.badgeRed, false, 'Quota badge must NOT be red');
+    assert.equal(quotaYellowCheck.issueRed, false, 'Quota issue text must NOT be red');
+    assert.equal(quotaYellowCheck.qdBadgeRed, false, 'Quota quickdiag badge must NOT be red');
+
+    await page.locator('#ob-health-one-click-fix').click();
+    await until(async () => {
+      const prog = await page.locator('#ob-health-dialog .ob-health-progress').textContent();
+      return prog && prog.includes('已一键修复') && prog.includes('额度不足');
+    }, '1-click auto-repair completes and reports repaired + skipped quota summary', 15000);
+
+    const postRepairState = await page.evaluate(() => window.grokbot.loadState());
+    const repairedNoKey = postRepairState.bots.find(x => x.id === r12Bots.noKeyBotId);
+    const untouchedQuota = postRepairState.bots.find(x => x.id === r12Bots.quotaBotId);
+    const stillLockedUnknown = postRepairState.bots.find(x => x.id === 'bot_ops_unknown_locked');
+    assert.notEqual(repairedNoKey.providerId, 'no_key_prof', 'no_key Bot was repaired to a healthy provider');
+    assert.equal(untouchedQuota.providerId, 'quota_prof', 'quota_429 Bot was NOT altered by auto-repair');
+    assert.equal(stillLockedUnknown.executorState.status, 'unknown', 'Unverified unknown Bot stayed locked after auto-repair');
+    assert.equal(
+      await page.locator(`#ob-health-dialog .ob-health-card[data-bot-id="${r12Bots.quotaBotId}"]`).getAttribute('data-overall'),
+      'degraded',
+      'quota_429 card remains yellow degraded after 1-click auto-repair'
+    );
+    console.log('PASS 10: R12 Health Center yellow quota_429 + 1-click auto-repair repairs fixables, skips quota_429, keeps unverified unknown locked');
+
     assert.deepEqual(pageErrors, [], 'Zero uncaught renderer page errors');
   } finally {
-    await app.close().catch(() => {});
-    server.close();
-    fs.rmSync(tmpBase, { recursive: true, force: true });
+    try {
+      const child = app.process();
+      await Promise.race([app.evaluate(({ app: eApp }) => eApp.quit()).catch(() => {}), sleep(5000)]);
+      if (child && child.exitCode === null) {
+        try { child.kill('SIGKILL'); } catch (_) {}
+      }
+      await Promise.race([app.close().catch(() => {}), sleep(2000)]);
+    } catch (_) {}
+    try { server.closeAllConnections?.(); server.close(); } catch (_) {}
+    try { fs.rmSync(tmpBase, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch (_) {}
   }
 })();

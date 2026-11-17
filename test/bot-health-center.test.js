@@ -159,7 +159,8 @@ async function run() {
       identity: IDENTITY, chat, wiring: WIRING, binding: BINDING,
     });
     assert.equal(first.layers.model.score, 31);
-    assert.equal(first.status, 'unhealthy');
+    assert.equal(first.status, 'degraded');
+    assert.equal(first.layers.model.status, 'degraded');
     assert.equal(first.restUntil, 61000);
     assert.equal(first.cooling, true);
     assert.equal(calls.length, 1);
@@ -613,6 +614,38 @@ async function run() {
     } finally {
       fs.rmSync(dir3, { recursive: true, force: true });
     }
+  });
+
+  await check('R12: 429、402 与 insufficient_quota 判为黄色 degraded，401/500/no_key 保持 unhealthy', async (dir) => {
+    const center = new BotHealthCenter(dir);
+    for (const [idx, caseSpec] of [
+      { error: Object.assign(new Error('Too Many Requests'), { code: 'API_ERROR', status: 429 }), model: 'm-429', expected: 'degraded', expectedScore: 31 },
+      { error: Object.assign(new Error('Payment Required'), { code: 'API_ERROR', status: 402 }), model: 'm-402', expected: 'degraded', expectedScore: 31 },
+      { error: Object.assign(new Error('insufficient_quota: billing limit'), { code: 'API_ERROR', status: 400 }), model: 'm-quota', expected: 'degraded', expectedScore: 31 },
+      { error: Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }), model: 'm-401', expected: 'unhealthy', expectedScore: 31 },
+      { error: Object.assign(new Error('Server Error'), { code: 'API_ERROR', status: 500 }), model: 'm-500', expected: 'unhealthy', expectedScore: 31 },
+    ].entries()) {
+      const { chat } = chatFixture({ throwOn: caseSpec.error });
+      const res = await center.check(BOT, {
+        identity: { ...IDENTITY, model: caseSpec.model },
+        chat,
+        wiring: WIRING,
+        binding: BINDING,
+        force: true,
+      });
+      assert.equal(res.status, caseSpec.expected, `case ${idx} (${caseSpec.model}) status`);
+      assert.equal(res.layers.model.status, caseSpec.expected, `case ${idx} (${caseSpec.model}) model status`);
+      assert.equal(res.layers.model.score, caseSpec.expectedScore, `case ${idx} (${caseSpec.model}) score`);
+    }
+    const noKeyRes = await center.check(BOT, {
+      identity: { ...IDENTITY, apiKey: '', model: 'm-nokey' },
+      wiring: WIRING,
+      binding: BINDING,
+      force: true,
+    });
+    assert.equal(noKeyRes.status, 'unhealthy');
+    assert.equal(noKeyRes.layers.model.status, 'unhealthy');
+    assert.equal(noKeyRes.layers.model.score, 0);
   });
 
   return results;

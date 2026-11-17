@@ -118,7 +118,7 @@ button:disabled { opacity: .48; }
 .msg .meta { color: var(--text-3); font-size: 11px; opacity: 1; }
 .msg.streaming::after { color: var(--accent); }
 .msg.error, .msg.look { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 9px; color: var(--text); }
-.msg.error { color: var(--danger); }
+.msg.error { color: var(--text); }
 .msg.status, .tool-event { color: var(--text-3); font-size: 12px; }
 .typing span { background: var(--text-3); }
 .chat-hint .hint-mark { color: var(--text-2); }

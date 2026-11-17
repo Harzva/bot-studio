@@ -609,3 +609,310 @@ test('CodexBotHomeService action("login") starts browser login, opens URL, and r
   assert.equal(canceledLoginId, 'login-test-123');
   assert.equal(canceled.homes[0].login, null);
 });
+
+test('CodexBotHomeService action("link-auth") creates default dir (0o700), symlinks auth.json, clears probe cache, re-probes, and notifies', async t => {
+  const root = makeTempFixture(t);
+  const defaultDir = path.join(root, 'missing-default-codex');
+  const sourceDir = path.join(root, 'healthy-source');
+  fs.mkdirSync(sourceDir, { recursive: true, mode: 0o700 });
+  const sourceAuth = path.join(sourceDir, 'auth.json');
+  fs.writeFileSync(sourceAuth, '{"tokens":{"access_token":"src-ok"}}\n', { mode: 0o600 });
+  const fakeBin = makeFakeCodexBinary(root, 'process.exit(0);');
+  let changed = 0;
+
+  class MockLinkClient {
+    constructor({ cwd }) { this.cwd = cwd; }
+    async initialize() {}
+    async readAccount() {
+      const has = fs.existsSync(path.join(this.cwd, 'auth.json'));
+      return has
+        ? { account: { type: 'chatgpt', email: 'linked@example.com', planType: 'pro' } }
+        : { account: null };
+    }
+    async request(method) {
+      if (method === 'account/rateLimits/read') {
+        if (!fs.existsSync(path.join(this.cwd, 'auth.json'))) {
+          throw Object.assign(new Error('HTTP 401 unauthorized'), { rpcCode: -32603 });
+        }
+        return { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 15, windowDurationMins: 300 } } };
+      }
+      if (method === 'model/list') return { data: [] };
+      return {};
+    }
+    async close() {}
+  }
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: [] }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: { ...process.env, CODEX_HOME: defaultDir },
+    resolveBinary: () => fakeBin,
+    Client: MockLinkClient,
+    onChanged: () => { changed += 1; }
+  });
+
+  // Seed stale probeCache for defaultDir if created first? Missing dir creates 0o700 dir.
+  const res = await service.action({ action: 'link-auth', mode: 'default', sourcePath: sourceDir });
+  assert.equal(res.ok, true);
+  assert.equal(res.symlinked, true);
+  assert.equal(res.authState, 'authenticated');
+  assert.equal(res.linkedFrom, fs.realpathSync(sourceAuth));
+  assert.equal(res.targetPath, fs.realpathSync(defaultDir));
+  assert.equal((fs.statSync(defaultDir).mode & 0o777), 0o700);
+  const targetAuth = path.join(defaultDir, 'auth.json');
+  assert.equal(fs.lstatSync(targetAuth).isSymbolicLink(), true);
+  assert.equal(fs.realpathSync(targetAuth), fs.realpathSync(sourceAuth));
+  assert.equal(res.homes[0].authState, 'authenticated');
+  assert.equal(res.homes[0].quota.primaryRemainingPercent, 85);
+  assert.equal(changed, 1);
+});
+
+test('CodexBotHomeService action("link-auth") backs up existing auth.json to 0o600 .bak and replaces old symlinks cleanly', async t => {
+  const root = makeTempFixture(t);
+  const targetDir = path.join(root, 'target-home');
+  const srcA = path.join(root, 'src-a');
+  const srcB = path.join(root, 'src-b');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.mkdirSync(srcA, { recursive: true });
+  fs.mkdirSync(srcB, { recursive: true });
+  fs.writeFileSync(path.join(targetDir, 'auth.json'), '{"expired":true}\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(srcA, 'auth.json'), '{"token":"A"}\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(srcB, 'auth.json'), '{"token":"B"}\n', { mode: 0o600 });
+  const fakeBin = makeFakeCodexBinary(root, 'process.exit(0);');
+
+  class MockClient {
+    async initialize() {}
+    async readAccount() { return { account: { type: 'chatgpt', email: 'a@example.com', planType: 'plus' } }; }
+    async request(m) {
+      if (m === 'account/rateLimits/read') return { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'plus', primary: { usedPercent: 5, windowDurationMins: 300 } } };
+      return { data: [] };
+    }
+    async close() {}
+  }
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: [] }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: { ...process.env, CODEX_HOME: targetDir },
+    resolveBinary: () => fakeBin,
+    Client: MockClient
+  });
+
+  await service.action({ action: 'link-auth', path: targetDir, sourcePath: srcA });
+  const bakPath = path.join(targetDir, 'auth.json.bak');
+  assert.equal(fs.existsSync(bakPath), true);
+  assert.equal(fs.readFileSync(bakPath, 'utf8'), '{"expired":true}\n');
+  assert.equal((fs.statSync(bakPath).mode & 0o777), 0o600);
+  assert.equal(fs.realpathSync(path.join(targetDir, 'auth.json')), fs.realpathSync(path.join(srcA, 'auth.json')));
+
+  // Re-linking over an existing symlink removes old symlink without overwriting .bak
+  await service.action({ action: 'link-auth', path: targetDir, sourcePath: srcB });
+  assert.equal(fs.lstatSync(path.join(targetDir, 'auth.json')).isSymbolicLink(), true);
+  assert.equal(fs.realpathSync(path.join(targetDir, 'auth.json')), fs.realpathSync(path.join(srcB, 'auth.json')));
+  assert.equal(fs.readFileSync(bakPath, 'utf8'), '{"expired":true}\n');
+});
+
+test('CodexBotHomeService action("link-auth") supports auto-discovery, sourceHomeId, and pick:true fallback', async t => {
+  const root = makeTempFixture(t);
+  const defaultDir = path.join(root, 'default-codex');
+  const expiredDir = path.join(root, 'expired-home');
+  const healthyDir = path.join(root, 'healthy-home');
+  const pickedDir = path.join(root, 'picked-home');
+  fs.mkdirSync(defaultDir, { recursive: true });
+  fs.mkdirSync(expiredDir, { recursive: true });
+  fs.mkdirSync(healthyDir, { recursive: true });
+  fs.mkdirSync(pickedDir, { recursive: true });
+  fs.writeFileSync(path.join(expiredDir, 'auth.json'), '{"expired":1}\n');
+  fs.writeFileSync(path.join(healthyDir, 'auth.json'), '{"healthy":1}\n');
+  fs.writeFileSync(path.join(pickedDir, 'auth.json'), '{"picked":1}\n');
+  const fakeBin = makeFakeCodexBinary(root, 'process.exit(0);');
+
+  const reg = [
+    { id: '111111111111', alias: '@exp', label: 'expired', path: expiredDir },
+    { id: '222222222222', alias: '@ok', label: 'healthy', path: healthyDir }
+  ];
+
+  class MockClient {
+    constructor({ cwd }) { this.cwd = cwd; }
+    async initialize() {}
+    async readAccount() {
+      if (this.cwd === expiredDir) return { account: null };
+      if (fs.existsSync(path.join(this.cwd, 'auth.json'))) {
+        return { account: { type: 'chatgpt', email: 'ok@example.com', planType: 'pro' } };
+      }
+      return { account: null };
+    }
+    async request(m) {
+      if (m === 'account/rateLimits/read') {
+        if (this.cwd === expiredDir) throw Object.assign(new Error('HTTP 401 token_revoked'), { rpcCode: -32603 });
+        if (!fs.existsSync(path.join(this.cwd, 'auth.json'))) throw Object.assign(new Error('HTTP 401'), { rpcCode: -32603 });
+        return { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 10, windowDurationMins: 300 } } };
+      }
+      return { data: [] };
+    }
+    async close() {}
+  }
+
+  let pickReturn = null;
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: reg }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: { ...process.env, CODEX_HOME: defaultDir },
+    resolveBinary: () => fakeBin,
+    Client: MockClient,
+    pickDirectory: async () => pickReturn
+  });
+
+  // Auto-discovery picks healthyDir and skips expiredDir
+  const autoRes = await service.action({ action: 'link-auth', mode: 'default' });
+  assert.equal(autoRes.ok, true);
+  assert.equal(autoRes.linkedFrom, fs.realpathSync(path.join(healthyDir, 'auth.json')));
+
+  // Remove healthy & symlink, then verify pick:true canceled & selected flows
+  fs.unlinkSync(path.join(defaultDir, 'auth.json'));
+  reg.length = 0;
+  pickReturn = null;
+  const canceled = await service.action({ action: 'link-auth', mode: 'default', pick: true });
+  assert.deepEqual(canceled, { ok: true, canceled: true });
+
+  pickReturn = pickedDir;
+  const pickedRes = await service.action({ action: 'link-auth', mode: 'default', pick: true });
+  assert.equal(pickedRes.ok, true);
+  assert.equal(pickedRes.linkedFrom, fs.realpathSync(path.join(pickedDir, 'auth.json')));
+
+  // Without pick:true and no source, rejects with CODEX_AUTH_SOURCE_MISSING
+  fs.unlinkSync(path.join(defaultDir, 'auth.json'));
+  await assert.rejects(
+    service.action({ action: 'link-auth', mode: 'default' }),
+    err => err.code === 'CODEX_AUTH_SOURCE_MISSING'
+  );
+});
+
+test('CodexBotHomeService action("link-auth") enforces isolation guard against chatgpt-plan-homes / managedRoot / created homes', async t => {
+  const root = makeTempFixture(t);
+  const managedRoot = path.join(root, 'openbot.codex-homes');
+  const createdHome = path.join(managedRoot, 'acct-1');
+  const planPathDir = path.join(root, 'chatgpt-plan-homes', 'acct-2');
+  const symlinkIntoPlan = path.join(root, 'alias-to-plan');
+  const srcDir = path.join(root, 'src-dir');
+  fs.mkdirSync(createdHome, { recursive: true });
+  fs.mkdirSync(planPathDir, { recursive: true });
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.symlinkSync(planPathDir, symlinkIntoPlan);
+  fs.writeFileSync(path.join(srcDir, 'auth.json'), '{"token":"ok"}\n');
+
+  const reg = [
+    { id: 'aaaaaaaaaaaa', alias: '@plan', label: 'plan', path: createdHome, origin: 'created', authKind: 'chatgpt-plan' }
+  ];
+  const service = new CodexBotHomeService({
+    multiCodexHomes: {
+      bridge: { managedRoot, list: async () => ({ homes: reg }), scan: async () => [] },
+      describeHome: async id => (id === 'aaaaaaaaaaaa' ? { authKind: 'chatgpt-plan' } : null)
+    },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: {}
+  });
+
+  for (const req of [
+    { action: 'link-auth', path: createdHome, sourcePath: srcDir },
+    { action: 'link-auth', homeId: 'aaaaaaaaaaaa', sourcePath: srcDir },
+    { action: 'link-auth', path: planPathDir, sourcePath: srcDir },
+    { action: 'link-auth', path: symlinkIntoPlan, sourcePath: srcDir }
+  ]) {
+    await assert.rejects(service.action(req), err => err.code === 'CODEX_AUTH_LINK_ISOLATED_TARGET');
+  }
+  assert.equal(fs.existsSync(path.join(createdHome, 'auth.json')), false);
+  assert.equal(fs.existsSync(path.join(planPathDir, 'auth.json')), false);
+});
+
+test('CodexBotHomeService action("link-auth") rejects relative paths, self-links, symlink self-loops, and missing sources', async t => {
+  const root = makeTempFixture(t);
+  const targetDir = path.join(root, 'target');
+  const dirAlias = path.join(root, 'target-alias');
+  const loopSrcDir = path.join(root, 'loop-src');
+  const emptySrcDir = path.join(root, 'empty-src');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.mkdirSync(loopSrcDir, { recursive: true });
+  fs.mkdirSync(emptySrcDir, { recursive: true });
+  fs.symlinkSync(targetDir, dirAlias);
+  fs.writeFileSync(path.join(targetDir, 'auth.json'), '{"target":1}\n');
+  fs.symlinkSync(path.join(targetDir, 'auth.json'), path.join(loopSrcDir, 'auth.json'));
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: [] }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: {}
+  });
+
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: 'relative/path', sourcePath: emptySrcDir }),
+    err => err.code === 'CODEX_HOME_INVALID'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: path.join(root, 'missing-dir'), sourcePath: emptySrcDir }),
+    err => err.code === 'CODEX_HOME_INVALID'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: targetDir, sourcePath: targetDir }),
+    err => err.code === 'CODEX_AUTH_SELF_LINK'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: targetDir, sourcePath: dirAlias }),
+    err => err.code === 'CODEX_AUTH_SELF_LINK'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: targetDir, sourcePath: loopSrcDir }),
+    err => err.code === 'CODEX_AUTH_SELF_LINK'
+  );
+  await assert.rejects(
+    service.action({ action: 'link-auth', path: targetDir, sourcePath: emptySrcDir }),
+    err => err.code === 'CODEX_AUTH_SOURCE_MISSING'
+  );
+});
+
+test('CodexBotHomeService action("link-auth") falls back to 0o600 copy on EPERM/EXDEV', async t => {
+  const root = makeTempFixture(t);
+  const targetDir = path.join(root, 'target');
+  const srcDir = path.join(root, 'src');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.writeFileSync(path.join(srcDir, 'auth.json'), '{"copied":true}\n', { mode: 0o600 });
+  const fakeBin = makeFakeCodexBinary(root, 'process.exit(0);');
+
+  class MockClient {
+    async initialize() {}
+    async readAccount() { return { account: { type: 'chatgpt', email: 'copy@example.com', planType: 'pro' } }; }
+    async request(m) {
+      if (m === 'account/rateLimits/read') return { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 5, windowDurationMins: 300 } } };
+      return { data: [] };
+    }
+    async close() {}
+  }
+
+  t.mock.method(fs, 'symlinkSync', () => {
+    throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+  });
+
+  const service = new CodexBotHomeService({
+    multiCodexHomes: { bridge: { list: async () => ({ homes: [] }), scan: async () => [] } },
+    executorService: { inspect: () => ({}) },
+    userHome: root,
+    env: { ...process.env, CODEX_HOME: targetDir },
+    resolveBinary: () => fakeBin,
+    Client: MockClient
+  });
+
+  const res = await service.action({ action: 'link-auth', mode: 'default', sourcePath: srcDir });
+  assert.equal(res.ok, true);
+  assert.equal(res.symlinked, false);
+  assert.equal(res.authState, 'authenticated');
+  const destAuth = path.join(targetDir, 'auth.json');
+  assert.equal(fs.lstatSync(destAuth).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(destAuth, 'utf8'), '{"copied":true}\n');
+  assert.equal((fs.statSync(destAuth).mode & 0o777), 0o600);
+});

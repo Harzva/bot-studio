@@ -34,6 +34,9 @@
     tool_missing: tr('没有发起工具调用', 'No tool call returned'),
     tool_other: tr('调用了错误的工具', 'Called an unexpected tool'),
     api_error: tr('模型服务拒绝请求', 'Provider rejected the request'),
+    insufficient_quota: tr('当前账号或订阅额度不足', 'Insufficient account or subscription quota'),
+    quota_exceeded: tr('当前账号或订阅额度不足', 'Insufficient account or subscription quota'),
+    quota_429: tr('请求受限或额度不足', 'Rate limited or out of quota'),
     login_required: tr('需要重新登录', 'Login required'),
     network: tr('无法连接模型服务', 'Cannot reach the provider'),
     timeout: tr('模型响应超时', 'Model timed out'),
@@ -236,7 +239,7 @@
     suggestions: Object.create(null), suggestionLoading: Object.create(null),
     suggestionActions: Object.create(null),
     scheduler: null, schedulerLoading: false, schedulerError: '',
-    quickDiag: Object.create(null), quickDiagSummary: null, quickDiagRunning: false, failedHarnessBotIds: [],
+    quickDiag: Object.create(null), quickDiagSummary: null, quickDiagRunning: false, repairRunning: false, failedHarnessBotIds: [],
     historySource: Object.create(null), requestSequence: 0, batchSequence: 0,
   };
   var dom = {};
@@ -633,8 +636,37 @@
     return reason;
   }
 
+  var QUOTA_CHECK_CODES = ['quota_exceeded', 'quota_429', 'insufficient_quota', 'billing_not_active', 'usage_limit_exceeded'];
+  var QUOTA_REASON_RE = /quota|insufficient_quota|usage[_\s-]?limit|rate[_\s-]?limit|billing|余额不足|额度不足|额度已耗尽|订阅过期|欠费/i;
+
+  function isQuotaCheck(check) {
+    if (!check || check.status !== 'fail') return false;
+    var status = Number(check.httpStatus);
+    if (status === 429 || status === 402) return true;
+    if (QUOTA_CHECK_CODES.indexOf(check.detailCode) >= 0) return true;
+    return QUOTA_REASON_RE.test(String(check.reason || ''));
+  }
+
+  function isQuotaIssueRow(row) {
+    if (!row) return false;
+    if ((row.checks || []).some(isQuotaCheck)) return true;
+    var qd = state.quickDiag && state.quickDiag[row.id];
+    return Boolean(qd && qd.category === 'quota_429');
+  }
+
+  function effectiveRowOverall(row) {
+    var base = baseStatus(row);
+    if (!row || row.status === 'stale') return base;
+    if (isQuotaIssueRow(row)) {
+      var botBad = row.layers && row.layers.bot && row.layers.bot.status === 'unhealthy';
+      var harnessBad = row.layers && row.layers.harness && row.layers.harness.status === 'unhealthy';
+      if (!botBad && !harnessBad) return 'degraded';
+    }
+    return base;
+  }
+
   function renderCheck(check) {
-    var item = el('div', 'ob-health-check-row ob-health-check-' + check.status);
+    var item = el('div', 'ob-health-check-row ob-health-check-' + check.status + (isQuotaCheck(check) ? ' is-quota-warn' : ''));
     var head = el('div', 'ob-health-check-head');
     head.appendChild(el('span', 'ob-health-check-name', CHECK_LABEL[check.id] || check.id));
     var status = check.status === 'pass' ? tr('通过', 'Pass') : check.status === 'fail' ? tr('失败', 'Fail') :
@@ -1306,10 +1338,12 @@
   }
 
   function renderCard(row, identities) {
+    var quotaIssue = isQuotaIssueRow(row);
+    var effectiveOverall = effectiveRowOverall(row);
     var card = el('article', 'ob-health-card');
     card.dataset.botId = row.id;
     card.dataset.status = row.status;
-    card.dataset.overall = baseStatus(row);
+    card.dataset.overall = effectiveOverall;
     card.dataset.cooling = isCooling(row) ? '1' : '0';
     if (state.expanded[row.id]) card.classList.add('is-expanded');
 
@@ -1336,8 +1370,9 @@
         'Manually annotated · not a psychometric result' + (traits.note ? ' · ' + traits.note : ''));
       identity.appendChild(badges);
     }
-    var status = el('span', 'ob-health-status ob-health-status-' + (row.status === 'stale' ? 'stale' : baseStatus(row)),
-      displayStatus(row));
+    var statusBadgeClass = 'ob-health-status ob-health-status-' + (row.status === 'stale' ? 'stale' : effectiveOverall);
+    var statusBadgeLabel = (quotaIssue && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row);
+    var status = el('span', statusBadgeClass, statusBadgeLabel);
     head.appendChild(identity);
     head.appendChild(status);
     card.appendChild(head);
@@ -1348,25 +1383,55 @@
     card.appendChild(renderUsageStrip(row, identities));
 
     var issue = issueText(row);
-    if (issue) card.appendChild(el('p', 'ob-health-issue', issue));
+    if (issue) card.appendChild(el('p', 'ob-health-issue' + (quotaIssue ? ' is-warn' : ''), issue));
     var qd = state.quickDiag && state.quickDiag[row.id];
     if (qd && qd.category && qd.category !== 'healthy') {
       var qdBox = el('div', 'ob-health-quickdiag ob-health-quickdiag-' + qd.category);
       qdBox.appendChild(el('span', 'ob-health-quickdiag-badge', qd.badgeZh));
       qdBox.appendChild(el('span', 'ob-health-quickdiag-reason', qd.reasonZh + (qd.autoProtected ? tr('（已开启异常自动续答）', ' (Auto-continue active)') : '')));
-      if (!qd.dualAuto && root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
-        var fixBtn = button(tr('切为双 Auto', 'Set Dual-Auto'), 'ob-health-btn ob-health-quickdiag-btn');
-        fixBtn.addEventListener('click', function () {
-          fixBtn.disabled = true;
-          root.grokbot.smartRouteAction({ action: 'apply-route', botId: row.id, kind: 'dual-auto' }).then(function (res) {
-            fixBtn.disabled = false;
-            if (res && res.ok) {
-              if (typeof root.__openbotApplyRemoteState === 'function' && res.state) root.__openbotApplyRemoteState(res.state);
-              runQuickFleetDiagnose();
-              load();
-            }
-          }).catch(function () { fixBtn.disabled = false; });
-        });
+      if (qd.category === 'auth_401') {
+        if (qd.executorId === 'agent:codex' && root.grokbot && typeof root.grokbot.codexBotHomeAction === 'function') {
+          var loginBtn = button(tr('登录 Codex', 'Sign in to Codex'), 'ob-health-btn ob-health-quickdiag-btn');
+          loginBtn.addEventListener('click', function () {
+            loginBtn.disabled = true;
+            root.grokbot.codexBotHomeAction({
+              action: 'login',
+              mode: qd.codexHomeMode || 'default',
+              homeId: qd.codexHomeId || undefined,
+              type: 'chatgpt',
+            }).then(function () {
+              loginBtn.disabled = false;
+              setProgress(tr('已打开 Codex 登录页，请在浏览器完成授权', 'Opened Codex sign-in page'));
+            }).catch(function () { loginBtn.disabled = false; });
+          });
+          qdBox.appendChild(loginBtn);
+        }
+        if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+          var repairAuthBtn = button(tr('一键修复', '1-Click Repair'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+          repairAuthBtn.disabled = state.repairRunning || state.running > 0;
+          repairAuthBtn.addEventListener('click', function () { runRepairFleet([row.id]); });
+          qdBox.appendChild(repairAuthBtn);
+        }
+      } else if (qd.category === 'quota_429') {
+        if (qd.hasAlternativeChannel && root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+          var switchChanBtn = button(tr('切换可用通道', 'Switch channel'), 'ob-health-btn ob-health-quickdiag-btn');
+          switchChanBtn.addEventListener('click', function () {
+            switchChanBtn.disabled = true;
+            root.grokbot.smartRouteAction({ action: 'apply-route', botId: row.id, routeKind: 'dual-auto' }).then(function (res) {
+              switchChanBtn.disabled = false;
+              if (res && res.ok) {
+                if (typeof root.__openbotApplyRemoteState === 'function' && res.state) root.__openbotApplyRemoteState(res.state);
+                runQuickFleetDiagnose();
+                load();
+              }
+            }).catch(function () { switchChanBtn.disabled = false; });
+          });
+          qdBox.appendChild(switchChanBtn);
+        }
+      } else if ((qd.category === 'outcome_unknown' || qd.category === 'binary_missing' || qd.category === 'no_api_key' || qd.repairable) && root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+        var fixBtn = button(tr('一键修复', '1-Click Repair'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+        fixBtn.disabled = state.repairRunning || state.running > 0;
+        fixBtn.addEventListener('click', function () { runRepairFleet([row.id]); });
         qdBox.appendChild(fixBtn);
       }
       card.appendChild(qdBox);
@@ -1729,12 +1794,16 @@
         'One row per executor; the weakest member Harness layer sets the lamp. Native/remote unprobed stays unknown.')));
     var harnessBar = el('div', 'ob-health-harness-bar');
     var hDiagBtn = button(state.quickDiagRunning ? tr('正在诊断…', 'Diagnosing…') : tr('快速诊断病因 (0 Token)', 'Quick diagnose (0 token)'), 'ob-health-btn ob-health-primary');
-    hDiagBtn.disabled = state.quickDiagRunning;
+    hDiagBtn.disabled = state.quickDiagRunning || state.repairRunning;
     hDiagBtn.addEventListener('click', function () { runQuickFleetDiagnose(); });
+    var hRepairBtn = button(state.repairRunning ? tr('正在修复…', 'Repairing…') : tr('一键修复', '1-Click Repair'), 'ob-health-btn ob-health-repair-btn');
+    hRepairBtn.disabled = state.repairRunning || state.quickDiagRunning || state.running > 0;
+    hRepairBtn.addEventListener('click', function () { runRepairFleet(); });
     var hHideBtn = button(tr('一键隐藏失败 Harness 的 Bot', 'Hide failed-Harness Bots'), 'ob-health-btn');
-    hHideBtn.disabled = state.quickDiagRunning;
+    hHideBtn.disabled = state.quickDiagRunning || state.repairRunning;
     hHideBtn.addEventListener('click', function () { hideFailedHarnessBots(); });
     harnessBar.appendChild(hDiagBtn);
+    harnessBar.appendChild(hRepairBtn);
     harnessBar.appendChild(hHideBtn);
     var curHidden = typeof root.__openbotGetHiddenBotCount === 'function' ? root.__openbotGetHiddenBotCount() : 0;
     if (curHidden > 0) {
@@ -1986,8 +2055,9 @@
     dom.runIssues.disabled = state.running > 0 || !botScopeRows().some(function (row) {
       return canCheck(row) && needsAttention(row);
     });
-    if (dom.quickDiagnose) dom.quickDiagnose.disabled = state.quickDiagRunning || state.running > 0;
-    if (dom.hideFailed) dom.hideFailed.disabled = state.quickDiagRunning;
+    if (dom.quickDiagnose) dom.quickDiagnose.disabled = state.quickDiagRunning || state.repairRunning || state.running > 0;
+    if (dom.oneClickFix) dom.oneClickFix.disabled = state.repairRunning || state.quickDiagRunning || state.running > 0;
+    if (dom.hideFailed) dom.hideFailed.disabled = state.quickDiagRunning || state.repairRunning;
     if (dom.unhideBots && dom.actions) {
       var hiddenCnt = typeof root.__openbotGetHiddenBotCount === 'function' ? root.__openbotGetHiddenBotCount() : 0;
       if (hiddenCnt > 0) {
@@ -2000,16 +2070,19 @@
     }
   }
 
-  function runQuickFleetDiagnose(afterDone) {
+  function runQuickFleetDiagnose(afterDone, opts) {
     if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function' || state.quickDiagRunning) return Promise.resolve(null);
+    var preserveProgress = Boolean(opts && opts.preserveProgress);
     state.quickDiagRunning = true;
-    setProgress(tr('正在执行 0-Token 快速检测：核对全部 Bot 的登录态、额度、安装状态与 API 凭据…',
-      'Running 0-token diagnostic across all Bots (login, quota, binary installation & API keys)…'));
+    if (!preserveProgress) {
+      setProgress(tr('正在执行 0-Token 快速检测：核对全部 Bot 的登录态、额度、安装状态与 API 凭据…',
+        'Running 0-token diagnostic across all Bots (login, quota, binary installation & API keys)…'));
+    }
     render();
     return root.grokbot.smartRouteAction({ action: 'quick-diagnose-fleet', probeCodex: true }).then(function (res) {
       state.quickDiagRunning = false;
       if (!res || res.ok !== true) {
-        setProgress((res && res.message) || tr('快速诊断未完成', 'Quick diagnostic did not finish'));
+        if (!preserveProgress) setProgress((res && res.message) || tr('快速诊断未完成', 'Quick diagnostic did not finish'));
         render();
         return null;
       }
@@ -2019,22 +2092,77 @@
       state.quickDiagSummary = res.summary || null;
       state.failedHarnessBotIds = Array.isArray(res.failedHarnessBotIds) ? res.failedHarnessBotIds : [];
       var s = res.summary || {};
-      setProgress(tr(
-        '快速诊断完成（0 Token）：健康 ' + (s.healthy || 0) +
-        ' · 未登录/失效(401) ' + (s.auth_401 || 0) +
-        ' · 额度耗尽(429) ' + (s.quota_429 || 0) +
-        ' · 程序未安装 ' + (s.binary_missing || 0) +
-        ' · 缺 API Key ' + (s.no_api_key || 0) +
-        ' · 待解锁 ' + (s.outcome_unknown || 0) +
-        (state.failedHarnessBotIds.length ? '（可一键隐藏 ' + state.failedHarnessBotIds.length + ' 个异常 Harness Bot）' : '（全部主力可用）'),
-        'Diagnostic complete: ' + (s.healthy || 0) + ' healthy, ' + state.failedHarnessBotIds.length + ' with Harness issues.'
-      ));
+      if (!preserveProgress) {
+        setProgress(tr(
+          '快速诊断完成（0 Token）：健康 ' + (s.healthy || 0) +
+          ' · 未登录/失效(401) ' + (s.auth_401 || 0) +
+          ' · 额度不足(429) ' + (s.quota_429 || 0) +
+          ' · 程序未安装 ' + (s.binary_missing || 0) +
+          ' · 缺 API Key ' + (s.no_api_key || 0) +
+          ' · 待解锁 ' + (s.outcome_unknown || 0) +
+          (state.failedHarnessBotIds.length ? '（可点击“一键修复”或隐藏 ' + state.failedHarnessBotIds.length + ' 个异常 Bot）' : '（全部主力可用）'),
+          'Diagnostic complete: ' + (s.healthy || 0) + ' healthy, ' + state.failedHarnessBotIds.length + ' with Harness issues.'
+        ));
+      }
       render();
       if (typeof afterDone === 'function') afterDone(res);
       return res;
     }).catch(function (err) {
       state.quickDiagRunning = false;
-      setProgress(tr('快速诊断出错：', 'Quick diagnostic error: ') + (err && err.message || err));
+      if (!preserveProgress) setProgress(tr('快速诊断出错：', 'Quick diagnostic error: ') + (err && err.message || err));
+      render();
+      return null;
+    });
+  }
+
+  function runRepairFleet(botIds) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function' || state.repairRunning || state.running > 0) {
+      return Promise.resolve(null);
+    }
+    state.repairRunning = true;
+    setProgress(tr('正在检查并一键修复可恢复的异常 Bot（0 Token，跳过额度不足项）…',
+      'Running 0-token auto-repair for recoverable Bots (skipping quota-limited items)…'));
+    render();
+    var req = Array.isArray(botIds) && botIds.length === 1
+      ? { action: 'repair-bot', botId: botIds[0] }
+      : { action: 'repair-fleet', ...(Array.isArray(botIds) && botIds.length ? { botIds: botIds } : {}) };
+    return root.grokbot.smartRouteAction(req).then(function (res) {
+      state.repairRunning = false;
+      if (!res || res.ok !== true) {
+        setProgress((res && res.message) || tr('一键修复未完成', 'Auto-repair did not complete'));
+        render();
+        return null;
+      }
+      if (typeof root.__openbotApplyRemoteState === 'function' && res.state) {
+        root.__openbotApplyRemoteState(res.state);
+      }
+      var parts = [
+        tr('已一键修复 ' + (res.repairedCount || 0) + ' 个异常 Bot', 'Repaired ' + (res.repairedCount || 0) + ' Bots'),
+      ];
+      if ((res.skippedQuotaCount || 0) > 0) {
+        parts.push(tr(
+          '另有 ' + res.skippedQuotaCount + ' 个 Bot 订阅或额度不足（黄色提醒，补充额度后即可恢复）',
+          res.skippedQuotaCount + ' Bots are quota-limited (yellow notice; replenish quota to recover)'
+        ));
+      }
+      if ((res.manualCount || 0) > 0) {
+        parts.push(tr(
+          res.manualCount + ' 个需手动核实或登录',
+          res.manualCount + ' require manual verification or sign-in'
+        ));
+      }
+      var summaryText = parts.join('；');
+      setProgress(summaryText);
+      Promise.resolve(load()).then(function () {
+        return runQuickFleetDiagnose(null, { preserveProgress: true });
+      }).then(function () {
+        setProgress(summaryText);
+      }).catch(function () {});
+      render();
+      return res;
+    }).catch(function (err) {
+      state.repairRunning = false;
+      setProgress(tr('一键修复出错：', 'Auto-repair error: ') + (err && err.message || err));
       render();
       return null;
     });
@@ -2164,10 +2292,12 @@
 
   function renderListRow(row, identities) {
     var u = usageOf(row);
+    var quotaIssue = isQuotaIssueRow(row);
+    var effectiveOverall = effectiveRowOverall(row);
     var rowEl = el('tr', 'ob-health-listrow');
     rowEl.dataset.botId = row.id;
     rowEl.dataset.status = row.status;
-    rowEl.dataset.overall = baseStatus(row);
+    rowEl.dataset.overall = effectiveOverall;
     if (state.focusBotId === row.id) rowEl.classList.add('is-focus');
 
     var botCell = el('td', 'ob-health-cell-bot');
@@ -2183,9 +2313,9 @@
     botCell.addEventListener('click', function () { openCardFor(row.id); });
     rowEl.appendChild(botCell);
 
-    var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : baseStatus(row)));
+    var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : effectiveOverall));
     statusCell.appendChild(el('span', 'ob-health-statusdot'));
-    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', displayStatus(row)));
+    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', (quotaIssue && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row)));
     if (Number.isFinite(row.score)) statusCell.appendChild(el('span', 'ob-health-cellstatusscore', String(row.score)));
     rowEl.appendChild(statusCell);
 
@@ -2508,6 +2638,7 @@
     var runAll = button(tr('检测当前范围', 'Check current scope'), 'ob-health-btn ob-health-primary');
     var runIssues = button(tr('检测需关注项', 'Check attention'), 'ob-health-btn');
     var quickDiagnose = button(tr('快速诊断', 'Quick diagnose'), 'ob-health-btn');
+    var oneClickFix = button(tr('一键修复', '1-Click Repair'), 'ob-health-btn ob-health-repair-btn');
     var hideFailed = button(tr('隐藏失败 Harness', 'Hide failed Harness'), 'ob-health-btn');
     var unhideBots = button(tr('恢复隐藏', 'Unhide'), 'ob-health-btn ob-health-quiet');
     unhideBots.hidden = true;
@@ -2517,8 +2648,11 @@
     runAll.id = 'ob-health-run-all';
     runIssues.id = 'ob-health-run-issues';
     quickDiagnose.id = 'ob-health-quick-diagnose';
-    quickDiagnose.title = tr('0 Token 快速诊断全部 Bot：精准区分未登录(401)、额度耗尽(429)、未安装程序与缺 Key',
+    quickDiagnose.title = tr('0 Token 快速诊断全部 Bot：精准区分未登录(401)、额度不足(429)、未安装程序与缺 Key',
       '0-token fast diagnostic: distinguish 401 sign-out, 429 quota exhaustion, missing binaries, and missing keys');
+    oneClickFix.id = 'ob-health-one-click-fix';
+    oneClickFix.title = tr('0 Token 自动修复缺 Key、未登录关联与可解锁状态，并跳过额度不足项（黄色提醒）',
+      '0-token auto-repair for missing keys, auth linking, and verified unlocks while skipping quota-limited Bots');
     hideFailed.id = 'ob-health-hide-failed-harness';
     hideFailed.title = tr('一键把失败/未登录/未安装 Harness 下的 Bot 从左侧栏隐藏（不删除数据）',
       'Hide Bots whose Harness is failing/signed-out/missing from the sidebar (preserves all data)');
@@ -2533,6 +2667,7 @@
     actions.appendChild(runAll);
     actions.appendChild(runIssues);
     actions.appendChild(quickDiagnose);
+    actions.appendChild(oneClickFix);
     actions.appendChild(hideFailed);
     actions.appendChild(openDashboard);
     actions.appendChild(openOffice);
@@ -2587,7 +2722,7 @@
     dom = {
       overlay: overlay, win: win, body: body, summary: summary, actions: actions, progress: progress,
       filters: filters, sorts: sorts, search: search, runAll: runAll, runIssues: runIssues,
-      quickDiagnose: quickDiagnose, hideFailed: hideFailed, unhideBots: unhideBots,
+      quickDiagnose: quickDiagnose, oneClickFix: oneClickFix, hideFailed: hideFailed, unhideBots: unhideBots,
       refresh: refresh, close: close, views: views, tabs: tabs, toolbar: toolbar, note: note,
       controls: controls, scheduler: scheduler,
     };
@@ -2598,6 +2733,7 @@
       runQueue(botScopeRows().filter(function (row) { return canCheck(row) && needsAttention(row); }));
     });
     quickDiagnose.addEventListener('click', function () { runQuickFleetDiagnose(); });
+    oneClickFix.addEventListener('click', function () { runRepairFleet(); });
     hideFailed.addEventListener('click', function () { hideFailedHarnessBots(); });
     unhideBots.addEventListener('click', function () { restoreHiddenBotsFromHealth(); });
     openDashboard.addEventListener('click', function () {

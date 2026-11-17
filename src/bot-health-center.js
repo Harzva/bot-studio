@@ -505,6 +505,22 @@ function retryDelayMs(error, now) {
   return Math.max(0, ...values.filter((value) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER - now));
 }
 
+const QUOTA_DETAIL_CODES = new Set([
+  'quota_exceeded',
+  'quota_429',
+  'insufficient_quota',
+  'billing_not_active',
+  'usage_limit_exceeded',
+]);
+const QUOTA_REASON_RE = /quota|insufficient_quota|usage[_\s-]?limit|rate[_\s-]?limit|billing|余额不足|额度不足|额度已耗尽|订阅过期|欠费/i;
+
+function isQuotaOrSubscriptionFailure(row) {
+  if (!row || row.status !== 'fail') return false;
+  if (row.httpStatus === 429 || row.httpStatus === 402) return true;
+  if (QUOTA_DETAIL_CODES.has(row.detailCode)) return true;
+  return QUOTA_REASON_RE.test(String(row.reason || ''));
+}
+
 function errorCode(error, apiKey, now = Date.now()) {
   const code = typeof error?.code === 'string' ? error.code : '';
   const status = Number(error?.status || error?.httpStatus || 0);
@@ -526,7 +542,13 @@ function errorCode(error, apiKey, now = Date.now()) {
     HEALTH_PROBE_FENCED: 'probe_stopped',
     HEALTH_PERSIST_FAILED: 'probe_persist_failed',
   };
-  if (known[code]) return { detailCode: known[code], ...meta };
+  if (known[code]) {
+    const rawMsg = String(error?.message || '');
+    if (known[code] === 'api_error' && QUOTA_REASON_RE.test(rawMsg)) {
+      return { detailCode: known[code], ...meta, reason: scrub(rawMsg, apiKey) };
+    }
+    return { detailCode: known[code], ...meta };
+  }
   return { detailCode: /^[A-Z][A-Z0-9_]{0,39}$/.test(code) ? code.toLowerCase() : 'check_failed', ...meta, reason: scrub(error?.message || '', apiKey) };
 }
 
@@ -555,13 +577,15 @@ function layerOf(id, checks, { toolsEnabled = false } = {}) {
   const required = rows.filter((row) => requiredIds.includes(row.id));
   const failures = rows.filter((row) => row.status === 'fail');
   const requiredFailures = failures.filter((row) => requiredIds.includes(row.id));
+  const hardRequiredFailures = requiredFailures.filter((row) => !isQuotaOrSubscriptionFailure(row));
+  const quotaRequiredFailures = requiredFailures.filter((row) => isQuotaOrSubscriptionFailure(row));
   const requiredUnknown = required.some((row) => !['pass', 'fail'].includes(row.status));
   const scored = rows.filter((row) => row.status === 'pass' || row.status === 'fail');
   const total = scored.reduce((sum, row) => sum + weightOf(row.id), 0);
   const earned = scored.filter((row) => row.status === 'pass').reduce((sum, row) => sum + weightOf(row.id), 0);
   let status;
-  if (requiredFailures.length) status = 'unhealthy';
-  else if (failures.length) status = 'degraded';
+  if (hardRequiredFailures.length) status = 'unhealthy';
+  else if (quotaRequiredFailures.length || failures.length) status = 'degraded';
   else if (!rows.length || rows.every((row) => row.status === 'skip')) status = 'unchecked';
   else if (requiredUnknown) status = 'unverified';
   else if (required.length && required.every((row) => row.status === 'pass')) status = 'healthy';
@@ -975,6 +999,7 @@ module.exports = {
   layersOf,
   overallOf,
   scoreOf,
+  isQuotaOrSubscriptionFailure,
   scrub,
   CHECK_IDS,
   LAYER_IDS,

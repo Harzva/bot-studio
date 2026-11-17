@@ -482,6 +482,23 @@ async function waitForSettled() {
   check('限流 Bot 显示 HTTP 429 与冷却', (await rowOf('health_rate').locator('.ob-health-issue').innerText())
     .includes('请求受限或额度不足（HTTP 429）')
     && (await rowOf('health_rate').locator('.ob-health-card-foot').innerText()).includes('冷却'));
+  check('R12: 限流 Bot 以黄色 degraded 呈现且无红色文案', await rowOf('health_rate').evaluate((card) => {
+    const overall = card.dataset.overall;
+    const badge = card.querySelector('.ob-health-status');
+    const issue = card.querySelector('.ob-health-issue');
+    const isCrimson = (rgb) => {
+      const m = String(rgb || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!m) return false;
+      const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+      return r > 140 && g < 80 && b < 80;
+    };
+    const issueColor = issue ? getComputedStyle(issue).color : '';
+    const badgeColor = badge ? getComputedStyle(badge).color : '';
+    return overall === 'degraded'
+      && Boolean(badge && badge.classList.contains('ob-health-status-degraded'))
+      && !isCrimson(issueColor)
+      && !isCrimson(badgeColor);
+  }));
   check('43 Bot 汇总分母与未验证范围可见', (await page.locator('.ob-health-summary').innerText()).includes('当前 43 / 全部 43 个 Bot')
     && (await page.locator('.ob-health-summary').innerText()).includes('未验证'));
   check('共享模型只显示共享标记', (await rowOf('health_ok').locator('.ob-health-card-foot').innerText()).includes('共享 ×2'));

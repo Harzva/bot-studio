@@ -331,6 +331,15 @@
   #ob-health-dialog .ob-health-error{
     color:var(--danger,#f07c74);
   }
+  #ob-health-dialog .ob-health-card[data-overall="degraded"] .ob-health-issue,
+  #ob-health-dialog .ob-health-issue.is-warn,
+  #ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-result,
+  #ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-reason{
+    color:#f0c36d;
+  }
+  #ob-health-dialog .ob-health-card:is([data-overall="unverified"],[data-overall="unchecked"],[data-overall="checking"]) .ob-health-issue{
+    color:var(--text-3,#aaaab4);
+  }
   #ob-health-dialog .ob-health-check-pass .ob-health-check-result{
     color:var(--ok,#79d3a5);
   }
@@ -698,6 +707,22 @@
   border:1px solid var(--border-soft,rgba(0,0,0,.07));
 }
 #ob-health-dialog .ob-health-harness-diagtext{font-size:11px;color:var(--text-2,#51515a);line-height:1.4}
+#ob-health-dialog .ob-health-card[data-overall="degraded"] .ob-health-issue,
+#ob-health-dialog .ob-health-issue.is-warn,
+#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-result,
+#ob-health-dialog .ob-health-check-row.is-quota-warn .ob-health-check-reason{color:#8a5a08}
+#ob-health-dialog .ob-health-card:is([data-overall="unverified"],[data-overall="unchecked"],[data-overall="checking"]) .ob-health-issue{color:var(--text-3,#686871)}
+#ob-health-dialog .ob-health-repair-btn{
+  border-color:color-mix(in srgb,var(--accent,#0866d5) 45%,var(--border,#d3d3d9));
+  background:rgba(8,102,213,.08);
+  color:#0a58b8;
+  font-weight:560;
+}
+#ob-health-dialog .ob-health-repair-btn:hover:not([disabled]){
+  background:rgba(8,102,213,.15);
+  border-color:var(--accent,#0866d5);
+  color:#084b9e;
+}
 #ob-health-dialog .ob-health-quickdiag{
   display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;
   padding:6px 8px;border-radius:8px;font-size:11px;line-height:1.4;
@@ -707,15 +732,30 @@
   display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;
   font-weight:600;font-size:10.5px;background:rgba(180,83,9,.13);color:#92400e;
 }
-#ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(220,38,38,.12);color:#991b1b}
-#ob-health-dialog .ob-health-quickdiag-quota_429 .ob-health-quickdiag-badge{background:rgba(217,119,6,.14);color:#92400e}
+#ob-health-dialog .ob-health-quickdiag-auth_401{background:rgba(8,102,213,.06);border-color:rgba(8,102,213,.18)}
+#ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(8,102,213,.11);color:#0a58b8}
+#ob-health-dialog .ob-health-quickdiag-quota_429{background:rgba(217,119,6,.08);border-color:rgba(217,119,6,.22)}
+#ob-health-dialog .ob-health-quickdiag-quota_429 .ob-health-quickdiag-badge{background:rgba(217,119,6,.15);color:#8a5a08}
 #ob-health-dialog .ob-health-quickdiag-binary_missing .ob-health-quickdiag-badge{background:rgba(107,114,128,.16);color:#374151}
 #ob-health-dialog .ob-health-quickdiag-reason{flex:1 1 140px;color:var(--text-2,#51515a)}
-#ob-health-dialog .ob-health-quickdiag-btn{padding:2px 8px;font-size:10.5px;height:22px}
+#ob-health-dialog .ob-health-quickdiag-btn{padding:2px 8px;font-size:10.5px;height:22px;min-height:22px}
 @media (prefers-color-scheme: dark){
+  #ob-health-dialog .ob-health-repair-btn{
+    border-color:rgba(91,140,255,.36);
+    background:rgba(91,140,255,.15);
+    color:#9ec0ff;
+  }
+  #ob-health-dialog .ob-health-repair-btn:hover:not([disabled]){
+    background:rgba(91,140,255,.24);
+    border-color:rgba(91,140,255,.54);
+    color:#dbeafe;
+  }
   #ob-health-dialog .ob-health-harness-bar{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.09)}
   #ob-health-dialog .ob-health-quickdiag{background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.24)}
   #ob-health-dialog .ob-health-quickdiag-badge{background:rgba(245,158,11,.2);color:#fcd34d}
-  #ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(248,113,113,.2);color:#fca5a5}
+  #ob-health-dialog .ob-health-quickdiag-auth_401{background:rgba(91,140,255,.1);border-color:rgba(91,140,255,.24)}
+  #ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(91,140,255,.18);color:#9ec0ff}
+  #ob-health-dialog .ob-health-quickdiag-quota_429{background:rgba(230,174,68,.12);border-color:rgba(230,174,68,.26)}
+  #ob-health-dialog .ob-health-quickdiag-quota_429 .ob-health-quickdiag-badge{background:rgba(230,174,68,.18);color:#f0c36d}
   #ob-health-dialog .ob-health-quickdiag-binary_missing .ob-health-quickdiag-badge{background:rgba(156,163,175,.2);color:#d1d5db}
 }
