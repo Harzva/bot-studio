@@ -860,6 +860,14 @@ function multiCodexHomes() {
   return multiCodexHomeManager;
 }
 const smartRouteEngine = require('./src/smart-route-engine');
+const botPermissionPolicyLib = require('./src/bot-permission-policy');
+let botPermissionPolicyStoreInstance;
+function botPermissionPolicy() {
+  if (!botPermissionPolicyStoreInstance) {
+    botPermissionPolicyStoreInstance = new botPermissionPolicyLib.BotPermissionPolicyStore(app.getPath('userData'));
+  }
+  return botPermissionPolicyStoreInstance;
+}
 function sanitizedHostCodexEnv(sourceEnv = process.env) {
   if (sourceEnv && (sourceEnv.CODEX_CI === '1' || sourceEnv.CODEX_TOOL_CALL_ID || sourceEnv.CODEX_THREAD_ID) && !sourceEnv.OPENBOT_RESPECT_OUTER_CODEX_HOME) {
     const copy = { ...sourceEnv };
@@ -1365,6 +1373,215 @@ async function handleSmartRouteAction(request = {}) {
   }
 
   throw Object.assign(new Error('未知的智能路由操作：' + kind), { code: 'SMART_ROUTE_UNSUPPORTED' });
+}
+
+function resolveHarvisToolAuditApi(workerBotId) {
+  try {
+    const primary = currentHarvisReviewer();
+    if (primary && primary.id !== workerBotId && primary.api?.apiKey) {
+      return { apiKey: primary.api.apiKey, baseUrl: primary.api.baseUrl, model: primary.api.model, reviewerId: primary.id };
+    }
+  } catch (_) {}
+  const primaryBot = currentState?.primaryBotId ? botById(currentState.primaryBotId) : null;
+  const routes = smartRouteEngine.discoverSmartApiRoutes({
+    bot: primaryBot || botById(workerBotId) || null,
+    config,
+    userDataDir: app.getPath('userData')
+  });
+  if (routes[0]?.apiKey) {
+    return {
+      apiKey: routes[0].apiKey,
+      baseUrl: routes[0].baseUrl,
+      model: routes[0].model,
+      reviewerId: primaryBot?.id && primaryBot.id !== workerBotId ? primaryBot.id : 'harvis-auditor'
+    };
+  }
+  return null;
+}
+
+async function evaluateAutomatedToolApproval({ botId, run, kind, req, params, signal }) {
+  if (!botId || !validBotId(botId)) return { handled: false };
+  let eff;
+  try { eff = botPermissionPolicy().effectiveModeForBot(botId); }
+  catch (_) { return { handled: false }; }
+  if (!eff || eff.mode === 'ask') return { handled: false, mode: 'ask' };
+
+  const classification = kind === 'native'
+    ? botPermissionPolicyLib.classifyNativePermission(params)
+    : botPermissionPolicyLib.classifyToolRequest(req);
+  const evaluation = botPermissionPolicyLib.evaluatePermissionPolicy({ mode: eff.mode, classification });
+
+  if (evaluation.action === 'allow') {
+    const actionLabel = String(req?.title || params?.toolCall?.title || req?.name || '工具调用').slice(0, 80);
+    try {
+      sendWorkbench('llm:status', {
+        streamId: run?.id,
+        botId,
+        status: `⚡ ${eff.meta.badgeZh} · 已自动放行：${actionLabel}`
+      });
+    } catch (_) {}
+    return { handled: true, allow: true, code: evaluation.code, reason: evaluation.reason };
+  }
+
+  if (evaluation.action === 'harvis_review') {
+    const reviewerApi = resolveHarvisToolAuditApi(botId);
+    if (!reviewerApi) {
+      return { handled: false, harvisNote: 'Harvis 主脑审阅通道暂未配置凭据，已转为本人确认。' };
+    }
+    const bot = botById(botId);
+    const lastUserMsg = Array.isArray(bot?.messages)
+      ? [...bot.messages].reverse().find(m => m && m.role === 'user' && typeof m.text === 'string' && m.text.trim())
+      : null;
+    const tool = params?.toolCall || {};
+    const toolName = kind === 'native' ? String(tool.kind || params?.method || 'native-tool') : String(req?.name || 'tool');
+    const title = kind === 'native' ? String(tool.title || '智能体工具') : String(req?.title || req?.name || '工具操作');
+    const argsSummary = kind === 'native' ? tool.locations : req?.args;
+    try {
+      sendWorkbench('llm:status', {
+        streamId: run?.id,
+        botId,
+        status: `🛡️ Harvis 主脑正在代审权限：${title.slice(0, 60)}…`
+      });
+    } catch (_) {}
+    try {
+      const reviewResp = await llm.chatOnce({
+        apiKey: reviewerApi.apiKey,
+        baseUrl: reviewerApi.baseUrl,
+        model: reviewerApi.model,
+        temperature: 0,
+        maxTokens: 160,
+        timeoutMs: 12000,
+        signal,
+        messages: botPermissionPolicyLib.buildHarvisToolReviewMessages({
+          botName: bot?.name || botId,
+          userGoal: lastUserMsg?.text || '',
+          toolName,
+          title,
+          risk: req?.risk || classification.tier || 'review',
+          reason: classification.reason || '',
+          argsSummary
+        })
+      });
+      const verdict = botPermissionPolicyLib.parseHarvisToolVerdict(reviewResp);
+      if (verdict.decision === 'allow') {
+        try {
+          sendWorkbench('llm:status', {
+            streamId: run?.id,
+            botId,
+            status: `🛡️ Harvis 主脑已审阅放行：${verdict.reason}`
+          });
+        } catch (_) {}
+        return { handled: true, allow: true, code: 'HARVIS_AUTO_APPROVED', reason: `Harvis 主脑放行：${verdict.reason}` };
+      }
+      if (verdict.decision === 'deny') {
+        try {
+          sendWorkbench('llm:status', {
+            streamId: run?.id,
+            botId,
+            status: `🛡️ Harvis 主脑已拦截高风险请求：${verdict.reason}`
+          });
+        } catch (_) {}
+        return { handled: true, allow: false, code: 'HARVIS_AUTO_DENIED', reason: `Harvis 主脑拦截：${verdict.reason}` };
+      }
+      return { handled: false, harvisNote: `Harvis 主脑建议由你本人确认：${verdict.reason}` };
+    } catch (_) {
+      return { handled: false, harvisNote: 'Harvis 主脑审阅超时，已交由你本人确认。' };
+    }
+  }
+
+  return { handled: false };
+}
+
+function canAutoEnableBotTools(bot) {
+  if (!bot || !validBotId(bot.id) || bot.agent?.id || bot.executionLocation !== 'local') return false;
+  if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) return false;
+  if (typeof hasWorkspaceBinding === 'function' && hasWorkspaceBinding(bot)) return false;
+  if (config.effective(bot.providerId).apiKey) return true;
+  return smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') }).length > 0;
+}
+
+async function handleBotPermissionPolicyAction(request = {}) {
+  assertExecutionOpen();
+  const kind = String(request?.action || 'get').trim();
+  const policy = botPermissionPolicy();
+
+  if (kind === 'get') {
+    return { ok: true, ...policy.snapshot(currentState?.bots || []) };
+  }
+
+  if (kind === 'set-default') {
+    policy.setDefault({
+      mode: request.mode,
+      ...(typeof request.autoEnableTools === 'boolean' ? { autoEnableTools: request.autoEnableTools } : {})
+    });
+    const snap = policy.snapshot(currentState?.bots || []);
+    try { sendWorkbench('bot-permission-policy:changed', snap); } catch (_) {}
+    return { ok: true, ...snap };
+  }
+
+  if (kind === 'set-bot-mode') {
+    const botId = String(request.botId || '').trim();
+    const mode = String(request.mode || 'inherit').trim();
+    policy.setBotMode({ botId, mode });
+    let toolsChanged = false;
+    if ((mode === 'always' || (mode !== 'ask' && request.enableTools === true)) && currentState?.bots) {
+      const target = botById(botId);
+      if (target && target.toolsEnabled !== true && canAutoEnableBotTools(target)) {
+        const { nextPermissionRevision } = require('./src/bot-permissions');
+        target.toolsEnabled = true;
+        target.permissionRevision = nextPermissionRevision(target);
+        const saved = store.save(currentState);
+        if (saved.ok) {
+          replaceCurrentState(currentState);
+          toolsChanged = true;
+        }
+      }
+    }
+    const snap = policy.snapshot(currentState?.bots || []);
+    if (toolsChanged) {
+      try { sendWorkbench('state:changed', currentState); } catch (_) {}
+    }
+    try { sendWorkbench('bot-permission-policy:changed', snap); } catch (_) {}
+    return { ok: true, toolsChanged, ...snap };
+  }
+
+  if (kind === 'apply-to-all') {
+    const mode = botPermissionPolicyLib.validPolicyMode(request.mode)
+      ? request.mode
+      : policy.snapshot().defaultMode;
+    const enableTools = typeof request.enableTools === 'boolean'
+      ? request.enableTools
+      : mode !== 'ask';
+    policy.applyDefaultToAllBots({ mode, autoEnableTools: enableTools });
+    let toolsEnabledCount = 0;
+    if (enableTools && Array.isArray(currentState?.bots)) {
+      const { nextPermissionRevision } = require('./src/bot-permissions');
+      for (const bot of currentState.bots) {
+        if (bot && bot.toolsEnabled !== true && canAutoEnableBotTools(bot)) {
+          bot.toolsEnabled = true;
+          bot.permissionRevision = nextPermissionRevision(bot);
+          toolsEnabledCount++;
+        }
+      }
+      if (toolsEnabledCount > 0) {
+        const saved = store.save(currentState);
+        if (saved.ok) replaceCurrentState(currentState);
+      }
+    }
+    const snap = policy.snapshot(currentState?.bots || []);
+    if (toolsEnabledCount > 0) {
+      try { sendWorkbench('state:changed', currentState); } catch (_) {}
+    }
+    try { sendWorkbench('bot-permission-policy:changed', snap); } catch (_) {}
+    return {
+      ok: true,
+      appliedBotsCount: Array.isArray(currentState?.bots) ? currentState.bots.length : 0,
+      toolsEnabledCount,
+      ...snap
+    };
+  }
+
+  throw Object.assign(new Error('未知的权限策略操作：' + kind), { code: 'PERMISSION_POLICY_UNSUPPORTED' });
 }
 async function terminalCodexHome(botId) {
   const binding = executorService.binding(botId);
@@ -3997,14 +4214,51 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
     ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
     ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}),
     ...(screenBotId ? { screenBotId, screenId: target.screenId, generation: target.generation, inputRevision: target.inputRevision } : {}) };
-  if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, reason: '没有可用的桌面授权窗口' });
-  return new Promise((resolve) => {
-    const id = crypto.randomUUID();
-    let timer;
-    const finish = (allow, reason) => {
-      if (!approvals.has(id)) return;
-      approvals.delete(id); clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', stop);
+  const promptOwner = (harvisStatus = '') => {
+    if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, reason: '没有可用的桌面授权窗口' });
+    return new Promise((resolve) => {
+      const id = crypto.randomUUID();
+      let timer;
+      const finish = (allow, reason) => {
+        if (!approvals.has(id)) return;
+        approvals.delete(id); clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', stop);
+        if (allow) {
+          try {
+            assertAllowed();
+            executionHost.requireCapability('agent-tools', executionTarget(run));
+            if (signal && signal.aborted) throw new Error('本轮执行已中止');
+            if (screenBotId) {
+              desktopTools.assertScope(run.botId, screenBotId);
+              const current = assertScreenTarget(screenBotId, run);
+              if (current.owner !== 'agent' || current.screenId !== target.screenId ||
+                  current.generation !== target.generation || current.inputRevision !== target.inputRevision) {
+                throw new Error('屏幕控制权或内容已变化，旧审批已失效；请核查当前屏幕后重新发起操作');
+              }
+            }
+          } catch (error) { allow = false; reason = error.message || '执行条件已变化，未执行操作'; }
+        }
+        try {
+          toolHistory.record({ ...link, runId: run.id, botId: run.botId, type: 'approval', name: req.name, title: req.title,
+            risk: req.risk, callId: req.id, approvalId: id, decision: allow ? 'allowed' : (signal && signal.aborted ? 'canceled' : 'denied'), args: req.args });
+        } catch (_) { allow = false; reason = '授权记录保存失败，未执行操作'; }
+        sendWorkbench('tool:event', { type: 'approval-resolved', id, runId: run.id, botId: run.botId, ok: allow, reason });
+        resolve({ ok: allow, reason, approvalId: id });
+      };
+      const stop = () => finish(false, '本轮执行已中止');
+      approvals.set(id, { runId: run.id, finish });
+      if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) { stop(); return; } }
+      timer = setTimeout(() => finish(false, '授权等待超时'), 120000);
+      sendWorkbench('tool:approval', { name: req.name, title: req.title, summary: req.summary, risk: req.risk, desc: approvalDesc,
+        args: approvalArgs, ...(harvisStatus ? { harvisStatus } : {}), ...link, id, runId: run.id, botId: run.botId });
+    });
+  };
+  if (typeof evaluateAutomatedToolApproval === 'function' && run && run.botId) {
+    return Promise.resolve().then(() => evaluateAutomatedToolApproval({ botId: run.botId, run, kind: 'tool', req, signal })).then(autoRes => {
+      if (!autoRes || !autoRes.handled) return promptOwner(autoRes?.harvisNote || '');
+      const id = crypto.randomUUID();
+      let allow = autoRes.allow === true;
+      let reason = autoRes.reason || '';
       if (allow) {
         try {
           assertAllowed();
@@ -4022,18 +4276,14 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
       }
       try {
         toolHistory.record({ ...link, runId: run.id, botId: run.botId, type: 'approval', name: req.name, title: req.title,
-          risk: req.risk, callId: req.id, approvalId: id, decision: allow ? 'allowed' : (signal && signal.aborted ? 'canceled' : 'denied'), args: req.args });
+          risk: req.risk, callId: req.id, approvalId: id, ...(autoRes.code ? { code: autoRes.code } : {}),
+          decision: allow ? 'allowed' : (signal && signal.aborted ? 'canceled' : 'denied'), args: req.args });
       } catch (_) { allow = false; reason = '授权记录保存失败，未执行操作'; }
       sendWorkbench('tool:event', { type: 'approval-resolved', id, runId: run.id, botId: run.botId, ok: allow, reason });
-      resolve({ ok: allow, reason, approvalId: id });
-    };
-    const stop = () => finish(false, '本轮执行已中止');
-    approvals.set(id, { runId: run.id, finish });
-    if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) { stop(); return; } }
-    timer = setTimeout(() => finish(false, '授权等待超时'), 120000);
-    sendWorkbench('tool:approval', { name: req.name, title: req.title, summary: req.summary, risk: req.risk, desc: approvalDesc,
-      args: approvalArgs, ...link, id, runId: run.id, botId: run.botId });
-  });
+      return { ok: allow, reason, approvalId: id };
+    }, () => promptOwner());
+  }
+  return promptOwner();
 }
 
 // Health is observed for one exact model/framework configuration. It never
@@ -4600,7 +4850,7 @@ function botApiModel(bot, effective, { required = true } = {}) {
 function botApiSettings(bot, effective) {
   if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 仅支持桌面文字对话和文字任务，此入口尚未接入。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   const rawModel = botApiModel(bot, effective);
-  if (String(rawModel).trim().toLowerCase() === 'auto') {
+  if (typeof smartRouteEngine !== 'undefined' && String(rawModel).trim().toLowerCase() === 'auto') {
     const routes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
     if (routes[0]) {
       return { apiKey: routes[0].apiKey, baseUrl: routes[0].baseUrl, model: routes[0].model,
@@ -5676,7 +5926,38 @@ function requestAgentPermission(params, run, signal, onApproval) {
     try {
       executionHost.requireCapability('native-agent', executionTarget(run));
       if (signal && signal.aborted) code = 'ABORTED';
-      else if (!win || win.isDestroyed() || !allow || typeof allow.optionId !== 'string') code = 'NO_APPROVAL_CHANNEL';
+      else if (!allow || typeof allow.optionId !== 'string') code = 'NO_APPROVAL_CHANNEL';
+      else if (typeof evaluateAutomatedToolApproval === 'function' && run && run.botId) {
+        const autoRes = await evaluateAutomatedToolApproval({ botId: run.botId, run, kind: 'native', params, signal });
+        executionHost.requireCapability('native-agent', executionTarget(run));
+        if (signal && signal.aborted) code = 'ABORTED';
+        else if (autoRes && autoRes.handled) {
+          granted = autoRes.allow === true;
+          code = autoRes.code || '';
+        } else if (!win || win.isDestroyed()) {
+          code = 'NO_APPROVAL_CHANNEL';
+        } else {
+          notifyAttention('approval', run.botId, approvalId);
+          const extraNote = autoRes?.harvisNote ? autoRes.harvisNote + '\n' : '';
+          const answerPromise = dialog.showMessageBox(win, {
+            type: 'question', title: uiText('Bot Studio 执行权限', 'Bot Studio Tool Approval'),
+            message: String(tool.title || uiText('智能体请求执行工具', 'An agent requested a tool action')).slice(0, 200),
+            detail: uiText('执行 Bot：', 'Executing Bot: ') + String((currentState.bots.find(bot => bot.id === run.botId) || {}).name || run.botId) + '\n' +
+              extraNote +
+              uiText('仅允许这一次操作。拒绝后智能体会收到取消结果。\n', 'Allow only this action. Declining sends a cancellation result to the agent.\n') +
+              String(tool.kind || '') + '\n' + JSON.stringify(tool.locations || []).slice(0, 1200),
+            buttons: [uiText('拒绝', 'Decline'), uiText('仅允许一次', 'Allow Once')], defaultId: 0, cancelId: 0, noLink: true,
+            ...(signal ? { signal } : {})
+          });
+          dialogOpened = true;
+          observe({ phase: 'pending' });
+          const answer = await answerPromise;
+          executionHost.requireCapability('native-agent', executionTarget(run));
+          code = signal && signal.aborted ? 'ABORTED' : '';
+          granted = !code && answer.response === 1;
+        }
+      }
+      else if (!win || win.isDestroyed()) code = 'NO_APPROVAL_CHANNEL';
       else {
         notifyAttention('approval', run.botId, approvalId);
         const answerPromise = dialog.showMessageBox(win, {
@@ -6283,7 +6564,13 @@ function launchDesktopChat(event, r, bot, turn) {
       return runNativeBrowserChat(event, streamId, r, bot, turn);
     }
     if (bot.toolsEnabled === true && !bot.agent?.id) {
-      const eff = config.effective(bot.providerId);
+      let eff = config.effective(bot.providerId);
+      if (!eff.apiKey && typeof smartRouteEngine !== 'undefined' && smartRouteEngine.isAutoModel(bot)) {
+        const smartRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
+        if (smartRoutes[0]) {
+          eff = { ...eff, apiKey: smartRoutes[0].apiKey, baseUrl: smartRoutes[0].baseUrl, model: smartRoutes[0].model };
+        }
+      }
       if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
       return runDesktopToolChat(event, streamId, r, bot, eff, turn);
     }
@@ -6295,8 +6582,10 @@ function launchDesktopChat(event, r, bot, turn) {
     const api = botApiSettings(bot, eff);
     if (!api.apiKey) throw Object.assign(new Error('未配置 API Key'), { code: 'NO_KEY' });
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
-    const botPolicy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
-    const smartApiPool = botPolicy.fallbackEnabled !== false
+    const botPolicy = typeof smartRouteEngine !== 'undefined'
+      ? smartRouteEngine.normalizeRoutingPolicy(null, bot)
+      : { fallbackEnabled: false };
+    const smartApiPool = typeof smartRouteEngine !== 'undefined' && botPolicy.fallbackEnabled !== false
       ? smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') })
       : [];
     let actualUsedModel = api.model;
@@ -6355,6 +6644,7 @@ function launchDesktopChat(event, r, bot, turn) {
               actualUsedModel = api.model;
               return response;
             } catch (primaryErr) {
+              if (typeof smartRouteEngine === 'undefined') throw primaryErr;
               const diag = smartRouteEngine.diagnoseRouteError(primaryErr);
               if (!diag.recoverablePreEffect || signal?.aborted || !smartApiPool.length) throw primaryErr;
               let lastFallbackErr = primaryErr;
@@ -6541,7 +6831,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
   if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
   await desktopSteering.ready();
-  if (!steering && smartRouteEngine.normalizeRoutingPolicy(null, botById(bot.id)).fallbackEnabled !== false) {
+  if (!steering && typeof smartRouteEngine !== 'undefined' && smartRouteEngine.normalizeRoutingPolicy(null, botById(bot.id)).fallbackEnabled !== false) {
     await maybeUnlockZeroEffectUnknownBot(bot.id);
   }
   authorize();
@@ -6641,6 +6931,12 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       if (controller.aguiManaged) controller.companionResult = 'done';
       return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };
     } catch (error) {
+      if (typeof smartRouteEngine === 'undefined') {
+        if (managedController && !managedController.desktopTerminal) {
+          stageDesktopTerminal(event, managedController, 'llm:error', { streamId, message: error.message || String(error) }, 'failed');
+        }
+        throw error;
+      }
       const latestBot = botById(bot.id) || bot;
       const diag = smartRouteEngine.diagnoseRouteError(error);
       const policy = smartRouteEngine.normalizeRoutingPolicy(null, latestBot);
@@ -8867,6 +9163,13 @@ function registerIpc() {
       return { ok: false, code: error.code || 'SMART_ROUTE_FAILED', message: error.message || '智能路由操作未完成。' };
     }
   });
+  handle('bot-permission-policy:action', async (_event, request) => {
+    try {
+      return await handleBotPermissionPolicyAction(request || {});
+    } catch (error) {
+      return { ok: false, code: error.code || 'PERMISSION_POLICY_FAILED', message: error.message || '权限策略操作未完成。' };
+    }
+  });
   handle('magpie:install', async (_event, input) => {
     assertExecutionOpen();
     if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
@@ -9482,6 +9785,19 @@ function registerIpc() {
     try {
       assertExecutionOpen();
       const result = await trackExecution(botCreation.create(request));
+      if (result?.ok && result.botId && !result.reused && botPermissionPolicy().snapshot().autoEnableTools === true) {
+        const created = botById(result.botId);
+        if (created && created.toolsEnabled !== true && canAutoEnableBotTools(created)) {
+          const { nextPermissionRevision } = require('./src/bot-permissions');
+          created.toolsEnabled = true;
+          created.permissionRevision = nextPermissionRevision(created);
+          const saved = store.save(currentState);
+          if (saved.ok) {
+            replaceCurrentState(currentState);
+            result.state = structuredClone(currentState);
+          }
+        }
+      }
       try { sendWorkbench('state:changed', currentState); } catch (_) {}
       return result;
     } catch (error) { return { ok: false, code: error.code || 'BOT_CREATION_FAILED',

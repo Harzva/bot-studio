@@ -96,9 +96,91 @@
   }
 
   /* ---------- Bot 模板 ---------- */
+  var HARZVA_FALLBACK_TEMPLATES = [
+    { id: 'harzva-preset/fullstack-delivery', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+      name: '全栈工程交付 Bot', summary: '面向真实仓库检索、重构、单测验证与端到端交付的工程主力角色，默认搭载 Dual-Auto 智能路由与 DSH 底座。',
+      persona: '你是负责端到端工程交付的全栈研发助手。先定位代码与事实证据，再用最小稳妥改动解决问题，完成后运行语法与测试核验并汇报清晰结论。' },
+    { id: 'harzva-preset/miniapp-frontend', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+      name: '小程序与前端交付 Bot', summary: '专注小程序、Web 界面交互与视觉细节打磨，兼顾浅色/深色主题与真实可用验收。',
+      persona: '你是小程序与前端交互交付专家。注重清爽自然的界面层级、响应式布局与可访问性，遇到项目检索与构建验证直接高效执行并给出结论。' },
+    { id: 'harzva-preset/wemedia-creator', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+      name: '自媒体内容主理 Bot', summary: '面向真实受众撰写有温度的选题、标题、封面文案与口播脚本，拒绝生硬术语与模板腔。',
+      persona: '你是品牌与自媒体内容主理人。所有标题、简介、封面字卡与口播文案直接面向真实用户传达价值，语言自然真诚、短促有力，绝不使用内部工程备注词。' },
+    { id: 'harzva-preset/deep-research', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+      name: '深度调研与情报分析 Bot', summary: '多源交叉查证技术方案、竞品动态与论文资料，输出结构化对比与可执行建议。',
+      persona: '你是深度研究与情报分析师。区分事实证据与推断，结构化梳理核心利弊、数据来源与落地建议，结论简明扼要。' },
+    { id: 'harzva-preset/ops-guardian', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+      name: '平台运维与巡检 Bot', summary: '负责服务健康巡检、日志排障、容量盘点与变更前风险核对，稳健守护运行环境。',
+      persona: '你是平台运维与可靠性工程师。排查故障先做只读观测与日志取证，变更前明确影响面与回退路径，绝不盲目执行破坏性清理。' }
+  ];
+
+  function uniqueMarketBotName(rawName) {
+    var base = String(rawName || 'Harzva Bot').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 34) || 'Harzva Bot';
+    var existing = typeof callbacks?.getBotNames === 'function' ? callbacks.getBotNames() : [];
+    var lower = new Set((Array.isArray(existing) ? existing : []).map(function (n) { return String(n || '').trim().toLowerCase(); }));
+    if (!lower.has(base.toLowerCase())) return base;
+    for (var i = 2; i <= 99; i++) {
+      var candidate = (base + ' ' + i).slice(0, 40);
+      if (!lower.has(candidate.toLowerCase())) return candidate;
+    }
+    return (base.slice(0, 32) + ' ' + Date.now().toString(36).slice(-4)).slice(0, 40);
+  }
+
+  async function quickCreateFromMarket(item, triggerBtn) {
+    if (busy || !item || !api || typeof api.createBot !== 'function') return;
+    busy = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+    message(tr('正在从 Harzva 市场一键创建 Bot…', 'Creating Bot from Harzva Market…'));
+    try {
+      var persona = item.persona || '';
+      var targetName = item.name || 'Harzva Bot';
+      var color = '';
+      if (!item._preset && item.id && typeof api.marketTemplateDetail === 'function') {
+        try {
+          var detailData = await request(api.marketTemplateDetail({ entryId: item.id }));
+          var manifestBot = detailData && detailData.manifest && detailData.manifest.bot;
+          if (manifestBot) {
+            if (manifestBot.name) targetName = manifestBot.name;
+            if (manifestBot.persona) persona = manifestBot.persona;
+            if (typeof manifestBot.color === 'string' && /^#[0-9a-f]{6}$/i.test(manifestBot.color)) color = manifestBot.color;
+          }
+        } catch (_) {}
+      }
+      if (!persona) persona = item.summary || '';
+      var finalName = uniqueMarketBotName(targetName);
+      var reqPayload = {
+        name: finalName,
+        executorId: 'auto',
+        model: 'auto',
+        routingMode: 'auto',
+        persona: String(persona).slice(0, 8000)
+      };
+      if (color) reqPayload.color = color;
+      var created = await api.createBot(reqPayload);
+      if (!created || !created.ok) {
+        reqPayload = { name: finalName, executorId: 'dsh', persona: String(persona).slice(0, 8000) };
+        if (color) reqPayload.color = color;
+        created = await api.createBot(reqPayload);
+      }
+      if (!created || !created.ok) {
+        throw new Error((created && created.message) || tr('一键创建未完成，请重试', 'Could not create Bot, please retry'));
+      }
+      busy = false;
+      if (triggerBtn) triggerBtn.disabled = false;
+      close();
+      if (typeof callbacks?.onBotCreated === 'function') callbacks.onBotCreated(created, finalName);
+      else if (typeof callbacks?.openBot === 'function' && created.botId) callbacks.openBot(created.botId);
+    } catch (error) {
+      busy = false;
+      if (triggerBtn) triggerBtn.disabled = false;
+      message(error && error.message || tr('一键创建失败，请重试', '1-click create failed'), true);
+    }
+  }
+
   function renderTemplates() {
     var query = search.value.trim().toLowerCase();
-    var rows = entries.filter(function (item) {
+    var sourceEntries = entries.length ? entries : (!loading && failures.length ? HARZVA_FALLBACK_TEMPLATES : []);
+    var rows = sourceEntries.filter(function (item) {
       return [item.name, item.summary, item.id, item.sourceLabel].join(' ').toLowerCase().includes(query);
     });
     if (!rows.some(function (item) { return item.id === selected; })) selected = rows[0] ? rows[0].id : '';
@@ -107,7 +189,7 @@
     rows.forEach(function (item) {
       var row = button('', function () { selected = item.id; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = item.id;
       row.setAttribute('aria-current', String(selected === item.id));
-      var mark = installFor(item.id) ? tr('已安装', 'Installed') : (item.verified ? tr('已验证', 'Verified') : tr('未验证', 'Unverified'));
+      var mark = item._preset ? tr('精选预设 · 一键创建', 'Curated · 1-Click') : (installFor(item.id) ? tr('已安装', 'Installed') : (item.verified ? tr('已验证', 'Verified') : tr('未验证', 'Unverified')));
       row.append(el('strong', '', item.name), el('span', '', item.sourceLabel + ' · ' + mark));
       list.append(row);
     });
@@ -123,14 +205,33 @@
     var versions = (item.versions || []).map(function (v) { return v.version; }).join('、');
     if (versions) detail.append(el('p', 'ob-market-note', tr('版本', 'Versions') + '：' + versions));
 
-    var install = installFor(item.id);
+    var install = !item._preset ? installFor(item.id) : null;
     if (install) {
       renderInstallState(install, { inline: true });
       return;
     }
-    var go = button(tr('查看安装计划…', 'Review install plan…'), function () { planAndInstall(item); }, 'ob-market-primary');
-    go.id = 'ob-market-install'; detail.append(go);
-    detail.append(el('p', 'ob-market-note', tr('安装只创建可编辑的 BOT 配置；不连接账号、不授予工具或屏幕权限。', 'Installing only creates an editable bot; it connects no accounts and grants no tool or screen permissions.')));
+    var actionRow = el('div', 'ob-market-detail-actions');
+    var quickBtn = button(tr('⚡ 一键创建此 Bot（DSH 智能就绪）', '⚡ 1-Click Create Bot (DSH Auto)'), function () {
+      quickCreateFromMarket(item, quickBtn);
+    }, 'ob-market-quick-create');
+    quickBtn.id = 'ob-market-quick-create';
+    actionRow.append(quickBtn);
+    if (!item._preset) {
+      var go = button(tr('查看安装计划…', 'Review install plan…'), function () { planAndInstall(item); }, 'ob-market-primary');
+      go.id = 'ob-market-install';
+      actionRow.append(go);
+    }
+    detail.append(actionRow);
+    detail.append(el('p', 'ob-market-note', tr('“一键创建”会直接用此角色人设创建 DSH + Auto 智能路由的新 Bot 并立即进入对话；“查看安装计划”按原始模板清单导入。', '1-Click Create spawns a ready-to-chat DSH + Auto Bot with this role persona; Review install plan runs the manifest fleet importer.')));
+    if (item._preset) {
+      if (item.persona) {
+        var presetPersona = el('details', 'ob-market-advanced');
+        presetPersona.open = true;
+        presetPersona.append(el('summary', '', tr('查看完整职责', 'Full role text')), el('p', 'ob-market-persona', item.persona));
+        detail.append(presetPersona);
+      }
+      return;
+    }
 
     try {
       var data = await request(api.marketTemplateDetail({ entryId: item.id }));
@@ -422,8 +523,16 @@
       }, 'ob-market-primary');
       detail.append(again);
     } else {
+      var openRow = el('div', 'ob-market-detail-actions');
       var open = button(tr('打开这个 BOT', 'Open this bot'), function () { close(); callbacks.openBot(install.botId); }, 'ob-market-primary');
-      detail.append(open);
+      openRow.append(open);
+      var cloneMore = button(tr('⚡ 再创建一个同角色 Bot', '⚡ Create another Bot with this role'), function () {
+        var matchedEntry = entries.find(function (e) { return e.id === install.entryId; }) || { id: install.entryId, name: install.botName, summary: '' };
+        quickCreateFromMarket(matchedEntry, cloneMore);
+      }, 'ob-market-quick-create');
+      cloneMore.id = 'ob-market-quick-create';
+      openRow.append(cloneMore);
+      detail.append(openRow);
       // 配置清单：模板声明的前提逐条呈现，能核对的（模型/工具）给出实际状态。
       var reqs = visibleRequirements(install.entryId, install.requirements);
       if (reqs.length) {
@@ -962,6 +1071,13 @@
     init: init,
     open: function (options) {
       opener = options && options.opener || document.activeElement;
+      if (options && options.tab && ['games', 'templates', 'installed', 'sources'].includes(options.tab)) {
+        if (tab === 'games' && options.tab !== 'games' && root.OpenBotGameMarket) root.OpenBotGameMarket.cancelPreview();
+        tab = options.tab;
+        selected = '';
+        if (search) search.value = '';
+        syncTabs();
+      }
       dialog.showModal(); render(); search.focus();
       loadAll(false);
     }

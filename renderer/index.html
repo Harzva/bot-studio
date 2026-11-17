@@ -904,6 +904,17 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   .delegation-edge-hit{font-size:10px}
   .delegation-status{font-size:10px}
 }
+.ob-perm-policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:10px 0}
+.ob-perm-policy-card{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border-radius:9px;background:var(--bg-inset,rgba(127,127,127,.06));border:1px solid transparent;cursor:pointer;transition:background-color .14s ease,border-color .14s ease}
+.ob-perm-policy-card:hover{background:var(--bg-hover,rgba(127,127,127,.1))}
+.ob-perm-policy-card:has(input:checked){background:color-mix(in srgb,var(--accent,#0b66d6) 9%,var(--bg-inset,transparent));border-color:color-mix(in srgb,var(--accent,#0b66d6) 36%,var(--border-soft,transparent))}
+.ob-perm-policy-card:has(input:focus-visible){outline:2px solid var(--accent,#0b66d6);outline-offset:2px}
+.ob-perm-policy-card input[type="radio"]{margin:3px 0 0;accent-color:var(--accent,#0b66d6);flex-shrink:0}
+.ob-perm-policy-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ob-perm-policy-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--text)}
+.ob-perm-policy-rec{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);color:var(--accent,#0b66d6)}
+.ob-perm-policy-desc{font-size:11.5px;line-height:1.55;color:var(--text-3)}
+.ob-perm-policy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 </style>
 <link rel="stylesheet" href="openbot-avatars.css">
 <link rel="stylesheet" href="openbot-macos.css">
@@ -979,6 +990,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </div>
       <div id="sidebar-create-menu" role="menu" aria-labelledby="btn-sidebar-create" hidden>
         <button type="button" role="menuitem" id="btn-new-bot" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
+        <button type="button" role="menuitem" id="btn-harzva-bot-market" data-sidebar-create="bot-market" data-i18n-zh="Harzva Bot 市场（一键创建）" data-i18n-en="Harzva Bot Market (1-click create)">Harzva Bot 市场（一键创建）</button>
         <button type="button" role="menuitem" data-sidebar-create="clone-role" data-i18n-zh="复制当前角色（换身体）" data-i18n-en="Clone current role (new Harness)">复制当前角色（换身体）</button>
         <button type="button" role="menuitem" data-sidebar-create="group-chat" data-sidebar-personal hidden data-i18n-zh="发起群聊" data-i18n-en="Start group chat">发起群聊</button>
         <button type="button" role="menuitem" data-sidebar-create="workspace" data-sidebar-personal hidden data-i18n-zh="添加工作空间" data-i18n-en="Add workspace">添加工作空间</button>
@@ -1293,6 +1305,48 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </section>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
+    <section class="settings-section" id="set-bot-permission-section" aria-labelledby="set-bot-permission-heading" data-setting="Bot 默认执行权限" data-setting-control="set-perm-mode-auto" data-setting-keywords="Bot 默认权限 自动授权 请求 Auto Harvis 主脑授权 完全授权 免授权 工具 命令 antigravity permission policy">
+      <h4 aria-level="3" id="set-bot-permission-heading" data-i18n-zh="Bot 默认执行权限（免重复授权）" data-i18n-en="Default Bot execution permissions">Bot 默认执行权限（免重复授权）</h4>
+      <p class="sidebar-views-intro" data-i18n-zh="选择新建与现有 Bot 执行命令、读写文件及调用工具时的默认权限策略。单个 Bot 也可在右侧“Bot 设置”里单独覆盖。" data-i18n-en="Choose the default permission policy when Bots run commands, edit workspace files, or invoke tools. Individual Bots can override this in Bot Settings.">选择新建与现有 Bot 执行命令、读写文件及调用工具时的默认权限策略。单个 Bot 也可在右侧“Bot 设置”里单独覆盖。</p>
+      <div class="ob-perm-policy-grid" role="radiogroup" aria-labelledby="set-bot-permission-heading">
+        <label class="ob-perm-policy-card" for="set-perm-mode-ask">
+          <input type="radio" name="set-default-bot-permission" id="set-perm-mode-ask" value="ask">
+          <span class="ob-perm-policy-copy">
+            <span class="ob-perm-policy-title" data-i18n-zh="1 · 请求确认" data-i18n-en="1 · Ask Every Time">1 · 请求确认</span>
+            <span class="ob-perm-policy-desc" data-i18n-zh="命令执行、文件写入与屏幕操作每次弹窗确认（只读查看除外）。" data-i18n-en="Prompt before every command, file write, or screen action.">命令执行、文件写入与屏幕操作每次弹窗确认（只读查看除外）。</span>
+          </span>
+        </label>
+        <label class="ob-perm-policy-card" for="set-perm-mode-auto">
+          <input type="radio" name="set-default-bot-permission" id="set-perm-mode-auto" value="auto">
+          <span class="ob-perm-policy-copy">
+            <span class="ob-perm-policy-title"><span data-i18n-zh="2 · Auto 智能授权" data-i18n-en="2 · Auto Smart">2 · Auto 智能授权</span><span class="ob-perm-policy-rec" data-i18n-zh="推荐 · Antigravity 同款" data-i18n-en="Recommended">推荐 · Antigravity 同款</span></span>
+            <span class="ob-perm-policy-desc" data-i18n-zh="自动放行工作区读写与目录检索、代码搜索、Git 查看、语法校验等安全命令；仅高危删除或跨界操作询问。" data-i18n-en="Auto-approves workspace edits and safe search/git/check commands; prompts only for destructive or cross-boundary actions.">自动放行工作区读写与目录检索、代码搜索、Git 查看、语法校验等安全命令；仅高危删除或跨界操作询问。</span>
+          </span>
+        </label>
+        <label class="ob-perm-policy-card" for="set-perm-mode-harvis">
+          <input type="radio" name="set-default-bot-permission" id="set-perm-mode-harvis" value="harvis">
+          <span class="ob-perm-policy-copy">
+            <span class="ob-perm-policy-title"><span data-i18n-zh="3 · Harvis 主脑授权" data-i18n-en="3 · Harvis Brain Review">3 · Harvis 主脑授权</span><span class="ob-perm-policy-rec" data-i18n-zh="主脑自动把关" data-i18n-en="AI Supervisor">主脑自动把关</span></span>
+            <span class="ob-perm-policy-desc" data-i18n-zh="安全操作直通；中高风险操作不打扰你，自动交由 HarvisBrain 主脑按任务目标审阅放行，越权拦截、疑难才升级人工。" data-i18n-en="Safe actions pass immediately; medium/high-risk actions are reviewed by HarvisBrain against your goal.">安全操作直通；中高风险操作不打扰你，自动交由 HarvisBrain 主脑按任务目标审阅放行，越权拦截、疑难才升级人工。</span>
+          </span>
+        </label>
+        <label class="ob-perm-policy-card" for="set-perm-mode-always">
+          <input type="radio" name="set-default-bot-permission" id="set-perm-mode-always" value="always">
+          <span class="ob-perm-policy-copy">
+            <span class="ob-perm-policy-title" data-i18n-zh="4 · 完全授权" data-i18n-en="4 · Always Allow">4 · 完全授权</span>
+            <span class="ob-perm-policy-desc" data-i18n-zh="默认开启工具并自动批准本机命令、工作区读写、终端与浏览器操作，零弹窗打扰（保留防毁灭删盘底线与审计记录）。" data-i18n-en="Enables tools and auto-approves commands, workspace writes, terminal, and browser actions with audit logging.">默认开启工具并自动批准本机命令、工作区读写、终端与浏览器操作，零弹窗打扰（保留防毁灭删盘底线与审计记录）。</span>
+          </span>
+        </label>
+      </div>
+      <label class="setting-row preference-switch" data-setting="新建 Bot 默认开启工具执行" data-setting-control="set-perm-auto-tools" data-setting-keywords="新建 市场 一键创建 工具 权限 自动开启">
+        <span class="preference-switch-main"><span class="preference-switch-title" id="set-perm-auto-tools-label" data-i18n-zh="新建与市场一键创建的 Bot 默认开启工具权限" data-i18n-en="Auto-enable tools for newly created Bots">新建与市场一键创建的 Bot 默认开启工具权限</span><span class="preference-switch-note" id="set-perm-auto-tools-note" data-i18n-zh="开启后，新建的本机 DSH / API Bot 自动具备工具与浏览器执行能力，无需手动再开开关。" data-i18n-en="Newly created local DSH / API Bots start with tool capabilities enabled.">开启后，新建的本机 DSH / API Bot 自动具备工具与浏览器执行能力，无需手动再开开关。</span></span>
+        <input type="checkbox" role="switch" id="set-perm-auto-tools" aria-labelledby="set-perm-auto-tools-label" aria-describedby="set-perm-auto-tools-note">
+      </label>
+      <div class="ob-perm-policy-actions">
+        <button type="button" class="btn primary" id="set-perm-apply-all" data-i18n-zh="一键同步到现有全部 Bot" data-i18n-en="Apply to all existing Bots">一键同步到现有全部 Bot</button>
+        <span class="cfg-note" id="set-perm-status" role="status" aria-live="polite" style="margin:0"></span>
+      </div>
+    </section>
     <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 会话 文件 tabs dropdown sidebar views">
       <h4 aria-level="3" id="set-sidebar-views-heading" data-i18n-zh="侧边栏视角" data-i18n-en="Sidebar views">侧边栏视角</h4>
       <p class="sidebar-views-intro" data-i18n-zh="选择侧边栏提供的工作视角，以及它们的切换方式。" data-i18n-en="Choose which work views appear in the sidebar and how to switch between them.">选择侧边栏提供的工作视角，以及它们的切换方式。</p>
@@ -4365,6 +4419,11 @@ function bindSidebarOrganization(){
     closeSidebarCreateMenu(true);
     switch(button.dataset.sidebarCreate){
       case 'bot': openModal(); break;
+      case 'bot-market':
+        if (window.OpenBotMarket && typeof window.OpenBotMarket.open === 'function') {
+          window.OpenBotMarket.open({tab:'templates', opener:create});
+        }
+        break;
       case 'clone-role':
         if (activeBot()) openCloneRoleModal(activeBot());
         else openModal();
@@ -5769,6 +5828,23 @@ function appendToolUi(b, target){
       + (approvalRisk ? ("<div class=\"tool-approval-risk\">" + tr("风险：", "Risk: "))+esc(approvalRisk)+'</div>' : '')
       + (argsText ? ("<details class=\"tool-approval-details\" open><summary>" + tr("查看本次参数", "View parameters") + "</summary><pre>")+esc(argsText)+'</pre></details>' : '')
       + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary tool-approval-approve" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("允许一次", "Allow once") + "</button><button class=\"btn tool-approval-reject\" data-approval-deny=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+("\">" + tr("拒绝", "Deny") + "</button><button class=\"btn danger tool-approval-stop\" data-approval-stop=\"")+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+("\">" + tr("停止本轮", "Stop this run") + "</button></div>"));
+    if (!stateText && !isAppDemoApproval && bridge && typeof bridge.botPermissionPolicyAction === 'function'){
+      var quickAutoBtn=document.createElement('button');
+      quickAutoBtn.type='button';
+      quickAutoBtn.className='btn';
+      quickAutoBtn.dataset.approvalUpgradeAuto=req.id;
+      quickAutoBtn.dataset.approvalBot=owner.id;
+      quickAutoBtn.textContent=tr('切为 Auto 智能授权并允许','Switch to Auto & allow');
+      quickAutoBtn.addEventListener('click',async function(){
+        quickAutoBtn.disabled=true;
+        try{
+          await bridge.botPermissionPolicyAction({action:'set-bot-mode',botId:owner.id,mode:'auto'});
+          await bridge.respondToolApproval(req.id,true);
+          toast(tr('已将该 Bot 设为 Auto 智能授权并批准本次请求','Switched Bot to Auto Smart Approval and approved'));
+        }catch(_){quickAutoBtn.disabled=false;}
+      });
+      card.querySelector('.tool-approval-actions')?.appendChild(quickAutoBtn);
+    }
     if (!stateText && req.harvisReviewAvailable === true && bridge && typeof bridge.reviewToolWithHarvis === 'function'){
       var reviewButton=document.createElement('button');
       reviewButton.type='button';
@@ -7823,6 +7899,28 @@ function renderConfig(){
     + (aguiBot ? '' : renderBotProviderSection(b))
     + '<div class="cfg-section" id="cfg-executor-assets"></div>'
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("工具执行", "Tool execution") + "</div>")
+    + (aguiBot ? '' : (function(){
+        var curOverride = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.botModes && botPermissionPolicySnapshot.botModes[b.id]) || 'inherit';
+        var defMode = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'ask';
+        var modeNameMap = {
+          ask: tr('1 · 请求确认', '1 · Ask Every Time'),
+          auto: tr('2 · Auto 智能授权', '2 · Auto Smart'),
+          harvis: tr('3 · Harvis 主脑授权', '3 · Harvis Brain Review'),
+          always: tr('4 · 完全授权', '4 · Always Allow')
+        };
+        var inheritLabel = tr('跟随全局默认（当前：', 'Follow global default (') + (modeNameMap[defMode] || modeNameMap.ask) + tr('）', ')');
+        return '<div class="cfg-perm-mode-row" style="margin-bottom:10px">'
+          + '<label class="f" for="cfg-bot-permission-mode">' + tr('命令与工具授权策略', 'Command & tool approval policy') + '</label>'
+          + '<select class="t" id="cfg-bot-permission-mode">'
+          + '<option value="inherit"'+(curOverride==='inherit'?' selected':'')+'>'+esc(inheritLabel)+'</option>'
+          + '<option value="ask"'+(curOverride==='ask'?' selected':'')+'>'+esc(tr('1 · 请求确认（每次询问）', '1 · Ask Every Time'))+'</option>'
+          + '<option value="auto"'+(curOverride==='auto'?' selected':'')+'>'+esc(tr('2 · Auto 智能授权（推荐 · Antigravity 同款）', '2 · Auto Smart (Recommended)'))+'</option>'
+          + '<option value="harvis"'+(curOverride==='harvis'?' selected':'')+'>'+esc(tr('3 · Harvis 主脑授权（主脑自动把关）', '3 · Harvis Brain Review'))+'</option>'
+          + '<option value="always"'+(curOverride==='always'?' selected':'')+'>'+esc(tr('4 · 完全授权（总是允许 · 免确认直通）', '4 · Always Allow'))+'</option>'
+          + '</select>'
+          + '<div class="cfg-note" id="cfg-bot-permission-note">' + tr('Auto 模式会自动放行目录检索、代码查看与工作区写入，不再反复报“命令未获授权”。', 'Auto mode approves safe workspace inspection and writes automatically without repeated prompts.') + '</div>'
+          + '</div>';
+      })())
     + '<label class="tool-switch"'+(aguiBot?' hidden':'')+'><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+("><span class=\"tool-switch-main\"><span class=\"tool-switch-title\" id=\"cfg-tools-label\">" + tr("启用工具执行", "Enable tools") + "</span><span class=\"tool-switch-note\" id=\"cfg-tools-note\">" + tr("默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。", "Off by default. When enabled, this Bot can use its own browser tools. The Main Bot manages other Bots within its permissions.") + "</span></span></label>")
     + '<div class="cfg-permissions" id="cfg-permissions" hidden>'
     + '<div class="perm-head"><span class="perm-title">' + tr("权限总览", "Permission overview") + '</span><span class="perm-note" id="cfg-perm-note"></span></div>'
@@ -8075,6 +8173,28 @@ function renderConfig(){
     nativeBrowserBotId = nativeBrowserBotId===b.id || !nativeComputerReady(b)?null:b.id;
     syncBrowserChoice();
   };
+  var botPermSelect = $('#cfg-bot-permission-mode');
+  if (botPermSelect && bridge && typeof bridge.botPermissionPolicyAction === 'function') {
+    botPermSelect.addEventListener('change', async function(e){
+      var nextMode = e.target.value;
+      try {
+        var res = await bridge.botPermissionPolicyAction({
+          action: 'set-bot-mode',
+          botId: b.id,
+          mode: nextMode,
+          enableTools: nextMode === 'always'
+        });
+        if (res && res.ok) {
+          botPermissionPolicySnapshot = res;
+          toast(nextMode === 'inherit'
+            ? tr('已恢复跟随全局默认权限策略', 'Restored global default permission policy')
+            : tr('已更新当前 Bot 的执行权限策略', 'Updated execution permission policy for this Bot'));
+        }
+      } catch (err) {
+        toast((err && err.message) || tr('权限策略更新失败', 'Could not update permission policy'));
+      }
+    });
+  }
   $('#cfg-tools-enabled').addEventListener('change', function(e){
     b.toolsEnabled = !!e.target.checked;
     composerBrowser.setAttribute('data-browser-ready', 'false');
@@ -10646,6 +10766,35 @@ function restoreSidebarViewDefaults(){
   }):request;
 }
 
+var botPermissionPolicySnapshot = { defaultMode: 'ask', autoEnableTools: false, botModes: {} };
+function renderBotPermissionSettingsUi(snap) {
+  if (snap && snap.ok !== false && snap.defaultMode) botPermissionPolicySnapshot = snap;
+  var curMode = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'ask';
+  ['ask', 'auto', 'harvis', 'always'].forEach(function(m){
+    var radio = $('#set-perm-mode-' + m);
+    if (radio) radio.checked = (curMode === m);
+  });
+  var autoToolsChk = $('#set-perm-auto-tools');
+  if (autoToolsChk) autoToolsChk.checked = !!(botPermissionPolicySnapshot && botPermissionPolicySnapshot.autoEnableTools);
+  var statusEl = $('#set-perm-status');
+  if (statusEl) {
+    var labels = {
+      ask: tr('当前全局默认：1 · 请求确认', 'Current default: 1 · Ask Every Time'),
+      auto: tr('当前全局默认：2 · Auto 智能授权（自动放行常规检索与工作区读写）', 'Current default: 2 · Auto Smart Approval'),
+      harvis: tr('当前全局默认：3 · Harvis 主脑授权（主脑自动把关）', 'Current default: 3 · Harvis Brain Review'),
+      always: tr('当前全局默认：4 · 完全授权（总是允许直通）', 'Current default: 4 · Always Allow')
+    };
+    var overrides = Number(botPermissionPolicySnapshot && botPermissionPolicySnapshot.overriddenCount) || 0;
+    statusEl.textContent = (labels[curMode] || labels.ask) + (overrides > 0 ? tr(' · 另有 ' + overrides + ' 个 Bot 使用独立设置', ' · ' + overrides + ' Bot override(s)') : '');
+  }
+}
+function syncBotPermissionSettings() {
+  if (!bridge || typeof bridge.botPermissionPolicyAction !== 'function') return Promise.resolve();
+  return bridge.botPermissionPolicyAction({ action: 'get' }).then(function(res){
+    if (res && res.ok) renderBotPermissionSettingsUi(res);
+  }).catch(function(){});
+}
+
 var disposeMobileWebSettings = null;
 var disposeNativeVoiceSettings = null;
 function openSettings(section){
@@ -10658,6 +10807,7 @@ function openSettings(section){
   $('#set-status').classList.remove('error');
   syncSettingsProfile(false);
   syncDisplayPreferences();
+  syncBotPermissionSettings();
   renderRoleLabelSettings();
   refreshSettingsBotHealthSummary();
   renderAppConnections();
@@ -14110,7 +14260,89 @@ function init(){
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
-  window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
+  window.OpenBotMarket.init({
+    bridge:bridge,
+    getScope:unifiedWorkspaceScope,
+    getBotNames:function(){ return Array.isArray(state && state.bots) ? state.bots.map(function(b){ return b && b.name || ''; }) : []; },
+    openBot:function(botId){ selectVisibleBot(botId); },
+    onBotCreated:function(created, finalName){
+      if (created && created.state && Array.isArray(created.state.bots)) {
+        applyRemoteState(created.state);
+      }
+      if (created && created.botId) {
+        state.view = 'chat';
+        selectVisibleBot(created.botId);
+        renderAll();
+        var inputEl = $('#chat-input');
+        if (inputEl) inputEl.focus();
+      }
+      toast(tr('已从 Harzva 市场一键创建：', 'Created from Harzva Market: ') + (finalName || 'Bot'));
+    }
+  });
+  if (bridge && typeof bridge.botPermissionPolicyAction === 'function') {
+    syncBotPermissionSettings();
+    if (typeof bridge.onBotPermissionPolicyChanged === 'function') {
+      bridge.onBotPermissionPolicyChanged(function(snap){
+        renderBotPermissionSettingsUi(snap);
+        if (state && state.configOpen && activeBot()) renderConfig(activeBot());
+      });
+    }
+    ['ask', 'auto', 'harvis', 'always'].forEach(function(modeVal){
+      var radioEl = $('#set-perm-mode-' + modeVal);
+      if (!radioEl) return;
+      radioEl.addEventListener('change', async function(){
+        if (!radioEl.checked) return;
+        try {
+          var res = await bridge.botPermissionPolicyAction({
+            action: 'set-default',
+            mode: modeVal,
+            autoEnableTools: modeVal !== 'ask'
+          });
+          if (res && res.ok) {
+            renderBotPermissionSettingsUi(res);
+            toast(tr('已切换全局默认权限为：', 'Default Bot permission set to: ') + ((res.defaultMeta && res.defaultMeta.badgeZh) || modeVal));
+          }
+        } catch (err) {
+          toast((err && err.message) || tr('保存默认权限失败', 'Failed to save default permission'));
+        }
+      });
+    });
+    var autoToolsSwitch = $('#set-perm-auto-tools');
+    if (autoToolsSwitch) {
+      autoToolsSwitch.addEventListener('change', async function(){
+        try {
+          var res = await bridge.botPermissionPolicyAction({
+            action: 'set-default',
+            mode: (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'ask',
+            autoEnableTools: !!autoToolsSwitch.checked
+          });
+          if (res && res.ok) renderBotPermissionSettingsUi(res);
+        } catch (_) {}
+      });
+    }
+    var applyAllBtn = $('#set-perm-apply-all');
+    if (applyAllBtn) {
+      applyAllBtn.addEventListener('click', async function(){
+        applyAllBtn.disabled = true;
+        try {
+          var curMode = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'auto';
+          var res = await bridge.botPermissionPolicyAction({
+            action: 'apply-to-all',
+            mode: curMode,
+            enableTools: curMode !== 'ask'
+          });
+          if (res && res.ok) {
+            renderBotPermissionSettingsUi(res);
+            toast(tr('已同步到全部 Bot（开启工具 ', 'Applied to all Bots (tools enabled: ') + (res.toolsEnabledCount || 0) + tr(' 个）', ')'));
+          }
+        } catch (err) {
+          toast((err && err.message) || tr('同步权限失败', 'Failed to apply permissions'));
+        } finally {
+          applyAllBtn.disabled = false;
+        }
+      });
+    }
+  }
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;
     state.view='chat';

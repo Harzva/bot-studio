@@ -381,6 +381,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
   codexBotHomeAction: request => ipcRenderer.invoke('codex-bot-home:action', request || {}),
   smartRouteAction: request => ipcRenderer.invoke('smart-route:action', request || {}),
+  botPermissionPolicyAction: request => ipcRenderer.invoke('bot-permission-policy:action', request || {}),
+  onBotPermissionPolicyChanged: cb => subscribe('bot-permission-policy:changed', cb),
   onMultiCodexHomeChanged: cb => subscribe('multi-codex-home:changed', cb),
   algorithmLabAction: request => ipcRenderer.invoke('algorithm-lab:action', request || {}),
   onAlgorithmLabChanged: cb => subscribe('algorithm-lab:changed', cb),
