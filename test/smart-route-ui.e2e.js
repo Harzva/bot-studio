@@ -301,10 +301,9 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     console.log('PASS 3: Health Center 0-token quick diagnose, 1-click hide failed-Harness Bots, and restore work');
 
     // 4. Test verified zero-effect `unknown` Bot auto-unlock AND unverified `unknown` Bot stays locked
-    await page.evaluate(() => {
-      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_ops_unknown');
-      item?.querySelector('.bot-select')?.click();
-    });
+    await page.locator('#bot-list .bot-item[data-id="bot_ops_unknown"] .bot-select').click();
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === 'bot_ops_unknown',
+      'Switched active Bot to bot_ops_unknown');
     await page.locator('#chat-input').fill('巡检恢复测试');
     await page.locator('#btn-send').click();
     await until(async () => {
@@ -312,10 +311,11 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
       const b = st.bots.find(x => x.id === 'bot_ops_unknown');
       return b.messages.some(m => m.role === 'bot' && m.text.includes('SMART_RESCUED_OK'));
     }, 'Zero-effect unknown Bot auto-unlocked and replied');
+    await page.locator('#messages .msg.bot .msg-body', { hasText: 'SMART_RESCUED_OK' }).waitFor({ state: 'visible', timeout: 10000 });
 
     const hitsBeforeLocked = chatHits;
     await page.locator('#bot-list .bot-item[data-id="bot_ops_unknown_locked"] .bot-select').click();
-    await until(async () => (await page.evaluate(() => window.grokbot.loadState().activeId)) === 'bot_ops_unknown_locked',
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === 'bot_ops_unknown_locked',
       'Switched active Bot to bot_ops_unknown_locked');
     await page.locator('#chat-input').fill('不可自动解锁测试');
     await page.locator('#btn-send').click();
