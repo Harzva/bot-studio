@@ -1,6 +1,6 @@
 'use strict';
 // Source Electron + owned loopback fixture. Never launch canonical OpenBot or use real credentials.
-// node test/desktop-primary-inbox.e2e.cjs --output /Volumes/T7/Builds/openbot-primary-inbox-e2e/<fresh-run>
+// node test/desktop-primary-inbox.e2e.cjs --output /Volumes/SanDisk/Builds/openbot-primary-inbox-e2e/<fresh-run>
 // Append --workers for independent dispatch/targeted continuation, or --stop-recovery for stop/reopen.
 // --unknown-recovery seeds an uncertain durable starting record before boot; no crash is simulated.
 const assert = require('node:assert/strict');
@@ -23,13 +23,18 @@ const acceptanceMode = process.argv[4] === '--active-acceptance';
 if (process.argv.length === 5) assert(workerMode || stopMode || unknownMode || queueMode || acceptanceMode, 'Unsupported scenario mode');
 const out = process.argv[3];
 assert(path.isAbsolute(out) && out === path.resolve(out));
-assert(out.startsWith('/Volumes/T7/Builds/openbot-primary-inbox-e2e/'));
-const volume = execFileSync('/usr/sbin/diskutil', ['info', '-plist', '/Volumes/T7'], { encoding: 'utf8' });
+const outputTarget = out.startsWith('/Volumes/SanDisk/Builds/openbot-primary-inbox-e2e/')
+  ? { mount: '/Volumes/SanDisk', uuid: 'D7B5671D-0661-4446-8AEF-08F7345F662B' }
+  : out.startsWith('/Volumes/T7/Builds/openbot-primary-inbox-e2e/')
+    ? { mount: '/Volumes/T7', uuid: 'B019D3F1-0252-492E-9BEB-5AB258838080' }
+    : null;
+assert(outputTarget, 'Output directory must be under /Volumes/SanDisk/Builds/openbot-primary-inbox-e2e/ or /Volumes/T7/Builds/openbot-primary-inbox-e2e/');
+const volume = execFileSync('/usr/sbin/diskutil', ['info', '-plist', outputTarget.mount], { encoding: 'utf8' });
 const value = key => volume.match(new RegExp('<key>' + key + '</key>\\s*<(?:string|integer)>([^<]+)'))?.[1];
-assert.equal(value('VolumeUUID'), 'B019D3F1-0252-492E-9BEB-5AB258838080');
+assert.equal(value('VolumeUUID'), outputTarget.uuid);
 assert.equal(value('FilesystemType'), 'apfs');
-assert.equal(value('MountPoint'), '/Volumes/T7');
-assert.equal(fs.realpathSync('/Volumes/T7'), '/Volumes/T7');
+assert.equal(value('MountPoint'), outputTarget.mount);
+assert.equal(fs.realpathSync(outputTarget.mount), outputTarget.mount);
 assert(Number(value('APFSContainerFree')) > 10 * 1024 ** 3);
 fs.mkdirSync(out, { recursive: true, mode: 0o700 });
 assert.equal(fs.realpathSync(out), out);

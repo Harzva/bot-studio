@@ -406,34 +406,55 @@ async function until(fn, label, timeoutMs = 15000) {
     await page.screenshot({ path: path.join(evidenceDir, '05-harvis-brain-auto-approved-chat.png') });
     console.log('PASS | 6. Harvis Brain supervisor mode reviewed & approved command with full audit receipt');
 
-    // 7. Test `/compare` slash command -> opens native `<dialog id="ob-compare-dialog">` with Matrix & Multi-Bot Arena!
-    await page.locator('#bot-pane-close').click();
-    await page.locator('#chat-input').fill('/compare');
-    await page.locator('#btn-send').click();
-    await page.locator('dialog#ob-compare-dialog[open]').waitFor({ state: 'visible' });
-    const compareTitle = await page.locator('#ob-compare-dialog .ob-compare__head h3').textContent();
-    assert.match(compareTitle, /Bot Studio 对比中心/);
-    await page.screenshot({ path: path.join(evidenceDir, '06-compare-dialog-matrix.png') });
-    await page.locator('#ob-compare-dialog [data-compare-tab="arena"]').click();
-    await page.locator('#ob-compare-prompt').waitFor({ state: 'visible' });
-    await page.screenshot({ path: path.join(evidenceDir, '07-compare-dialog-arena.png') });
-    await page.locator('#ob-compare-dialog .ob-compare__head button').click();
-    await until(async () => !(await page.locator('dialog#ob-compare-dialog[open]').count()), 'Compare dialog closed');
-    console.log('PASS | 7. /compare command opens native Compare Center dialog (Matrix + Side-by-Side Arena)');
+    // 7. Verify in-app `/compare` has been removed from Desktop App (R8 Part A)
+    assert.equal(await page.locator('#btn-open-compare').count(), 0, '#btn-open-compare removed from create menu');
+    assert.equal(await page.locator('dialog#ob-compare-dialog').count(), 0, 'dialog#ob-compare-dialog removed');
+    await page.locator('#btn-sidebar-create').click();
+    await page.locator('#sidebar-create-menu').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar-create-menu [data-sidebar-create="compare"]').count(), 0, 'No compare item in create menu');
+    await page.keyboard.press('Escape');
+    console.log('PASS | 7. In-app /compare entry points and dialog confirmed removed (R8 Part A)');
 
-    // 8. Test Right-Rail DSH Workbench + Visual UI Stage (`#workbench-dsh-open-ui-stage` -> `dialog#ob-dsh-visual-stage[open]`)
-    await page.locator('#btn-bot-sessions').click();
+    // 8. Test Right-Rail DSH Workbench + 5th Plugin Type (`Workbench`) + Visual UI Stage (`dialog#ob-dsh-visual-stage[open]`)
+    if (!(await page.locator('#bot-right-pane').isVisible())) {
+      await page.locator('#btn-bot-sessions').click();
+    }
     await page.locator('#bot-pane-tab-workbench').click();
     await page.locator('#workbench-dsh-open-market').waitFor({ state: 'visible' });
     await page.locator('#workbench-dsh-open-ui-stage').waitFor({ state: 'visible' });
+
+    // Open dsh.fish Market -> select 5th plugin kind `workbench` -> 1-click install `求职工作台`
+    await page.locator('#workbench-dsh-open-market').click();
+    await page.locator('dialog.ob-dsh-hub[open]').waitFor({ state: 'visible' });
+    const hubFrame = page.frameLocator('dialog.ob-dsh-hub iframe.ob-dsh-hub__frame');
+    await hubFrame.locator('select.dshFish__select').waitFor({ state: 'visible' });
+    assert.equal(await hubFrame.locator('select.dshFish__select option[value="workbench"]').count(), 1, 'Workbench option present in dsh.fish filter');
+    await hubFrame.locator('select.dshFish__select').selectOption('workbench');
+    const upcvCard = hubFrame.locator('.dshFish__card').filter({ hasText: '求职工作台' }).first();
+    await upcvCard.waitFor({ state: 'visible', timeout: 15000 });
+    await upcvCard.getByRole('button', { name: '安装', exact: true }).click();
+    await upcvCard.getByRole('button', { name: '卸载', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+    await hubFrame.getByRole('tab', { name: '已安装', exact: true }).click();
+    const installedPanel = hubFrame.locator('[role="tabpanel"][id$="-panel-installed"]');
+    const installedUpcv = installedPanel.locator('.dshFish__card').filter({ hasText: '求职工作台' }).first();
+    await installedUpcv.waitFor({ state: 'visible', timeout: 15000 });
+    assert.equal(await installedPanel.locator('.dshFish__cardName').filter({ hasText: /^wb-1445688048-dsh-upcv-workspace$/ }).count(), 0, 'Installed tab shows friendly displayName instead of raw wb-... ID');
+    await page.locator('dialog.ob-dsh-hub').getByRole('button', { name: '完成并返回', exact: true }).click();
+    await until(async () => !(await page.locator('dialog.ob-dsh-hub[open]').count()), 'DSH Hub dialog closed');
+
+    // Verify installed Workbench renders in right-rail `工作台` and inside `#ob-dsh-visual-stage`
+    const railWbCard = page.locator('#bot-workbench-panel [data-workbench-id="wb-1445688048-dsh-upcv-workspace"]');
+    await railWbCard.waitFor({ state: 'visible', timeout: 15000 });
+    assert.match(await railWbCard.textContent(), /求职工作台/);
     await page.locator('#workbench-dsh-open-ui-stage').click();
     await page.locator('dialog#ob-dsh-visual-stage[open]').waitFor({ state: 'visible' });
     const stageText = await page.locator('#ob-dsh-visual-stage').textContent();
     assert.doesNotMatch(stageText, /bot_miniapp_worker/, 'Zero raw Bot ID leaked in visual DSH stage');
     assert.match(stageText, /小程序交付 Bot/, 'Visual DSH stage displays friendly Bot name');
+    assert.match(stageText, /求职工作台/, 'Visual DSH stage displays installed Workbench');
     await page.screenshot({ path: path.join(evidenceDir, '08-dsh-visual-ui-workbench-stage.png') });
     await page.keyboard.press('Escape');
-    console.log('PASS | 8. Right-rail DSH Workbench opens Visual UI Stage cleanly without raw Bot IDs');
+    console.log('PASS | 8. Right-rail DSH Workbench + 5th plugin type (Workbench) + Visual UI Stage verified cleanly');
 
     assert.deepEqual(pageErrors, [], 'Zero uncaught renderer page errors');
   } finally {

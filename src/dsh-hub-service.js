@@ -6,6 +6,17 @@ const { randomUUID, createHash } = require('node:crypto');
 const { isDeepStrictEqual: same } = require('node:util');
 const { validBotId } = require('./persistence');
 const { HUB, artifactId, identity, entryArtifact, createDshHubClient } = require('./dsh-hub-client');
+const {
+  DEFAULT_WORKBENCH_INDEX_URL,
+  WORKBENCH_CACHE_TTL_MS,
+  CURATED_WORKBENCH_FALLBACK,
+  isWorkbenchId,
+  safeHttpsUrl,
+  normalizeWorkbenchEntries,
+  workbenchMatchesQuery,
+  workbenchProjection,
+  buildWorkbenchDetail
+} = require('./dsh-workbench-catalog');
 
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const HASH = /^[a-f0-9]{64}$/;
@@ -90,6 +101,130 @@ function localStore(home) {
   };
 }
 
+function workbenchStore(home) {
+  if (typeof home !== 'string' || !path.isAbsolute(home) || home === path.parse(home).root) throw fail('DSH_HUB_HOST', '工作台偏好需要独立目录。');
+  const dir = path.join(home, 'dsh-hub');
+  const file = path.join(dir, 'workbenches.json');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  function assertDir() {
+    const stat = fs.lstatSync(dir);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.mode & 0o077 || process.getuid && stat.uid !== process.getuid()) {
+      throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好目录权限无效。');
+    }
+    return stat;
+  }
+  const initial = assertDir();
+  function read() {
+    const actual = assertDir();
+    if (actual.dev !== initial.dev || actual.ino !== initial.ino) throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好目录已变更。');
+    let fd;
+    try { fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); }
+    catch (error) { if (error.code === 'ENOENT') return { bots: [], raw: null }; throw error; }
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.nlink !== 1 || st.mode & 0o077 || process.getuid && st.uid !== process.getuid() || st.size > 1024 * 1024) {
+        throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好文件权限或大小无效。');
+      }
+      const buffer = Buffer.alloc(st.size + 1);
+      const length = fs.readSync(fd, buffer, 0, buffer.length, 0);
+      if (length !== st.size) throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好读取期间已变化。');
+      const raw = buffer.subarray(0, length).toString('utf8');
+      let state;
+      try { state = JSON.parse(raw); } catch (_) {}
+      const validItem = item => item && typeof item === 'object' && !Array.isArray(item) &&
+        isWorkbenchId(item.id) &&
+        typeof item.installedAt === 'string' && Number.isFinite(Date.parse(item.installedAt)) &&
+        typeof item.displayName === 'string' && item.displayName.length <= 200 &&
+        typeof item.summary === 'string' && item.summary.length <= 500 &&
+        typeof item.category === 'string' && item.category.length <= 60 &&
+        typeof item.version === 'string' && item.version.length <= 64 &&
+        typeof item.sourceUrl === 'string' && item.sourceUrl.length <= 2048 &&
+        typeof item.repo === 'string' && item.repo.length <= 200 &&
+        typeof item.nameEn === 'string' && item.nameEn.length <= 200 &&
+        typeof item.verified === 'boolean';
+      if (state?.schema !== 1 || !Array.isArray(state.bots) || state.bots.length > 1024 ||
+          new Set(state.bots.map(row => row?.botId)).size !== state.bots.length || state.bots.some(row =>
+            !validBotId(row?.botId) || !Array.isArray(row.workbenches) || row.workbenches.length > 64 ||
+            new Set(row.workbenches.map(item => item?.id)).size !== row.workbenches.length ||
+            row.workbenches.some(item => !validItem(item)))) {
+        throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好文件损坏，未重新初始化。');
+      }
+      return { bots: state.bots, raw };
+    } finally { fs.closeSync(fd); }
+  }
+  return {
+    read,
+    write(bots, expected) {
+      if (read().raw !== expected) throw fail('STALE_REVISION', '工作台偏好已变化，请重新读取。');
+      const data = JSON.stringify({ schema: 1, bots }) + '\n';
+      if (Buffer.byteLength(data) > 1024 * 1024 || bots.length > 1024) throw fail('DSH_HUB_LIMIT', '工作台偏好已达容量上限。');
+      const temporary = path.join(dir, 'workbenches-' + randomUUID() + '.tmp');
+      let fd, renamed = false;
+      try {
+        fd = fs.openSync(temporary, 'wx', 0o600);
+        fs.writeFileSync(fd, data); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;
+        if (read().raw !== expected) throw fail('STALE_REVISION', '工作台偏好已变化，请重新读取。');
+        fs.renameSync(temporary, file); renamed = true;
+        const dirFd = fs.openSync(dir, 'r'); try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+        if (read().raw !== data) throw fail('DSH_HUB_RECOVERY_REQUIRED', '工作台偏好写入未确认。');
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+        if (!renamed) { try { fs.unlinkSync(temporary); } catch (_) {} }
+      }
+    }
+  };
+}
+
+function validateWorkbenchIndexUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) throw fail('DSH_HUB_HOST', '工作台市场地址无效。');
+  let parsed;
+  try { parsed = new URL(rawUrl.trim()); } catch (_) { throw fail('DSH_HUB_HOST', '工作台市场地址无效。'); }
+  const isLoopback = parsed.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
+  if ((parsed.protocol !== 'https:' && !isLoopback) || parsed.username || parsed.password) {
+    throw fail('DSH_HUB_HOST', '工作台市场地址仅支持安全 HTTPS 或本机回环地址。');
+  }
+  return parsed.href;
+}
+
+async function readWorkbenchIndexJson(fetchImpl, url, maxBytes = 4 * 1024 * 1024) {
+  if (typeof fetchImpl !== 'function') throw fail('DSH_HUB_UNAVAILABLE', '工作台市场网络入口不可用。');
+  const timeout = AbortSignal.timeout(10000);
+  const response = await fetchImpl(url, {
+    signal: timeout,
+    redirect: 'error',
+    credentials: 'omit',
+    headers: { accept: 'application/json' }
+  });
+  if (!response?.ok) throw fail(response?.status === 404 ? 'DSH_HUB_NOT_FOUND' : 'DSH_HUB_HTTP', '工作台市场目录请求未成功。');
+  const contentLength = Number(response.headers?.get?.('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) throw fail('DSH_HUB_RESPONSE', '工作台市场目录超过大小限制。');
+  let parsed;
+  if (response.body && typeof response.body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      timeout.throwIfAborted();
+      const buf = Buffer.from(chunk);
+      size += buf.byteLength;
+      if (size > maxBytes) throw fail('DSH_HUB_RESPONSE', '工作台市场目录超过大小限制。');
+      chunks.push(buf);
+    }
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } else if (typeof response.text === 'function') {
+    const raw = await response.text();
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) throw fail('DSH_HUB_RESPONSE', '工作台市场目录超过大小限制。');
+    parsed = JSON.parse(raw);
+  } else if (typeof response.json === 'function') {
+    parsed = await response.json();
+  } else {
+    throw fail('DSH_HUB_RESPONSE', '工作台市场返回格式无效。');
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.entries)) {
+    throw fail('DSH_HUB_RESPONSE', '工作台市场目录缺少 entries 列表。');
+  }
+  return parsed;
+}
+
 function projection(item) {
   let id; try { id = artifactId(item?.id); } catch (_) { return null; }
   const url = value => {
@@ -102,14 +237,65 @@ function projection(item) {
     ...(item.author?.name ? { author: { name: text(item.author.name, 120), url: url(item.author.url) } } : {}) };
 }
 
-function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, approve, onChange = () => {}, client: injectedClient } = {}) {
+function createDshHubService({
+  home,
+  rootDir,
+  manager,
+  fetchImpl,
+  assertBot,
+  approve,
+  onChange = () => {},
+  client: injectedClient,
+  enableWorkbenchMarket = false,
+  workbenchIndexUrl = DEFAULT_WORKBENCH_INDEX_URL,
+  workbenchFetchImpl = fetchImpl
+} = {}) {
   if (typeof rootDir !== 'string' || !path.isAbsolute(rootDir) || typeof assertBot !== 'function' || !manager ||
       ['catalogView', 'getCatalog', 'inspect', 'getConfiguration', 'configure', 'installResolved'].some(key => typeof manager[key] !== 'function')) {
     throw fail('DSH_HUB_HOST', '插件宿主未接入。');
   }
   const client = injectedClient || createDshHubClient({ fetchImpl });
   const store = localStore(home);
+  const wbStore = workbenchStore(home);
+  const wbIndexUrl = validateWorkbenchIndexUrl(workbenchIndexUrl);
   const active = new Map();
+  let wbCache = { entries: null, fetchedAt: 0 };
+  let wbInFlight = null;
+
+  async function loadWorkbenchCatalog(signal) {
+    check(signal);
+    if (wbCache.entries && Date.now() - wbCache.fetchedAt < WORKBENCH_CACHE_TTL_MS) {
+      return wbCache.entries;
+    }
+    if (!wbInFlight) {
+      wbInFlight = (async () => {
+        try {
+          const fetcher = workbenchFetchImpl || globalThis.fetch;
+          const data = await readWorkbenchIndexJson(fetcher, wbIndexUrl);
+          const normalized = normalizeWorkbenchEntries(data.entries);
+          wbCache = { entries: normalized, fetchedAt: Date.now() };
+          return normalized;
+        } catch (_) {
+          if (wbCache.entries) return wbCache.entries;
+          const fallback = normalizeWorkbenchEntries(CURATED_WORKBENCH_FALLBACK);
+          wbCache = { entries: fallback, fetchedAt: Date.now() - WORKBENCH_CACHE_TTL_MS + 30000 };
+          return fallback;
+        } finally {
+          wbInFlight = null;
+        }
+      })();
+    }
+    if (!signal) return wbInFlight;
+    return await new Promise((resolve, reject) => {
+      const onAbort = () => reject(fail('ABORTED', '插件操作已取消。'));
+      if (signal.aborted) return onAbort();
+      signal.addEventListener('abort', onAbort, { once: true });
+      wbInFlight.then(
+        value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+        error => { signal.removeEventListener('abort', onAbort); reject(error); }
+      );
+    });
+  }
   const botRow = (rows, botId) => rows.find(row => row.botId === botId) || { botId, autoInstall: false, revision: 0, artifacts: [] };
   function valid(botId) {
     if (!validBotId(botId)) throw fail('DSH_HUB_SCOPE', '仅当前本机个人 DSH Bot 可管理插件。');
@@ -197,6 +383,30 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
       if (enabled || selected.has(entry.id)) bound.push(projected);
       if (id && enabled) installed.push({ ...projected, ...(record ? { installedAt: record.installedAt } : {}) });
       else if (id && record && !selected.has(entry.id)) admitted.push(projected);
+    }
+    const wbRow = wbStore.read().bots.find(row => row.botId === ctx.botId);
+    for (const wb of wbRow?.workbenches || []) {
+      installed.push({
+        artifactId: wb.id,
+        id: wb.id,
+        pluginId: wb.id,
+        kind: 'workbench',
+        displayName: wb.displayName || wb.id,
+        title: wb.displayName || wb.id,
+        nameEn: wb.nameEn || '',
+        summary: wb.summary || '',
+        category: wb.category || '',
+        version: wb.version || '',
+        sourceUrl: wb.sourceUrl || '',
+        repo: wb.repo || '',
+        verified: wb.verified === true,
+        status: 'enabled',
+        enabled: true,
+        installedAt: wb.installedAt,
+        packages: [],
+        files: [],
+        capabilities: []
+      });
     }
     return { profile: ctx.botId, baseUrl: HUB, account: { signedIn: false, error: 'Bot Studio 当前仅使用匿名插件目录。' },
       installed, admitted, boundPlugins: bound, pendingActivation: structuredClone(active.get(ctx.botId)?.pending || null),
@@ -295,15 +505,73 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
           locale !== undefined && (typeof locale !== 'string' || locale.length > 24) ||
           limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 50)) throw fail('DSH_HUB_INVALID', '插件查询参数无效。');
       const max = Math.min(model ? 8 : 50, limit ?? (model ? 6 : 50));
+      if (kind === 'workbench') {
+        const entries = await loadWorkbenchCatalog(ctx.signal);
+        await guard(ctx);
+        const matched = entries.filter(entry => workbenchMatchesQuery(entry, input));
+        return { total: matched.length, items: matched.slice(0, max).map(entry => workbenchProjection(entry, locale)) };
+      }
       const result = await client.search({ query: input, kind: kind || (model ? 'bundle' : undefined), locale, limit: max }, ctx.signal);
       await guard(ctx);
       if (!Array.isArray(result?.items)) throw fail('DSH_HUB_RESPONSE', '插件目录返回格式无效。');
-      return { total: integer(result.total), items: result.items.slice(0, max).map(projection).filter(Boolean) };
+      const upstreamItems = result.items.slice(0, max).map(projection).filter(Boolean);
+      if (!kind && !model && enableWorkbenchMarket) {
+        const entries = await loadWorkbenchCatalog(ctx.signal);
+        await guard(ctx);
+        const matchedWb = entries.filter(entry => workbenchMatchesQuery(entry, input));
+        const wbItems = matchedWb.slice(0, max).map(entry => workbenchProjection(entry, locale));
+        const merged = [];
+        let ui = 0, wi = 0;
+        while (merged.length < max && (ui < upstreamItems.length || wi < wbItems.length)) {
+          for (let k = 0; k < 2 && ui < upstreamItems.length && merged.length < max; k++) {
+            merged.push(upstreamItems[ui++]);
+          }
+          if (wi < wbItems.length && merged.length < max) {
+            merged.push(wbItems[wi++]);
+          }
+        }
+        return { total: integer(result.total) + matchedWb.length, items: merged };
+      }
+      return { total: integer(result.total), items: upstreamItems };
     }
     if (method === 'detail' || method === 'show' || method === 'plan') {
       const { artifactId: raw, locale } = argsFor(args, ['artifactId', 'locale']);
       const id = artifactId(raw);
       if (locale !== undefined && (typeof locale !== 'string' || locale.length > 24)) throw fail('DSH_HUB_INVALID', '插件目录语言无效。');
+      if (isWorkbenchId(id)) {
+        if (method === 'plan') {
+          throw fail('DSH_HUB_UNSUPPORTED_PLAN', '可视化工作台无需安装计划，支持直接一键安装。');
+        }
+        const entries = await loadWorkbenchCatalog(ctx.signal);
+        await guard(ctx);
+        let entry = entries.find(row => row.id === id);
+        if (!entry) {
+          const savedRow = wbStore.read().bots.find(row => row.botId === ctx.botId);
+          const saved = savedRow?.workbenches.find(row => row.id === id);
+          if (saved) {
+            entry = {
+              id: saved.id,
+              identity: saved.id,
+              repo: saved.repo || '',
+              name: saved.displayName || saved.id,
+              nameEn: saved.nameEn || '',
+              description: saved.summary || '',
+              category: saved.category || '',
+              version: saved.version || '',
+              source: saved.verified ? 'official' : 'community',
+              href: safeHttpsUrl(saved.sourceUrl),
+              installs: 0,
+              preview: null
+            };
+          }
+        }
+        if (!entry) throw fail('DSH_HUB_NOT_FOUND', '找不到目标可视化工作台。');
+        const detail = buildWorkbenchDetail(entry, locale);
+        return {
+          ...detail,
+          ...(model ? { installableKind: false, readmeMarkdown: text(detail.readmeMarkdown, 2000) } : {})
+        };
+      }
       if (method === 'plan') {
         const plan = await client.plan(id, ctx.signal);
         await guard(ctx);
@@ -335,6 +603,9 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
         await guard(ctx, true);
         if (action !== 'install') return read(ctx, action, args, true);
         const id = artifactId(argsFor(args, ['artifactId']).artifactId);
+        if (isWorkbenchId(id)) {
+          throw fail('DSH_HUB_UNSUPPORTED_PLAN', '可视化工作台请通过插件市场一键安装。');
+        }
         if (inFlight || pending) throw fail('DSH_HUB_BUSY', '先完成当前待装配插件再安装下一项。');
         if (activationCount >= 3) throw fail('DSH_HUB_LIMIT', '已达本轮插件启用次数上限。');
         inFlight = true;
@@ -382,6 +653,73 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
       const ctx = { ...options, botId, owner };
       active.set(botId, owner);
       try {
+        if (isWorkbenchId(id)) {
+          await guard(ctx, true);
+          if (method === 'install') {
+            const entries = await loadWorkbenchCatalog(ctx.signal);
+            await guard(ctx, true);
+            const entry = entries.find(row => row.id === id);
+            if (!entry) throw fail('DSH_HUB_NOT_FOUND', '找不到目标可视化工作台。');
+            const old = wbStore.read();
+            const row = old.bots.find(item => item.botId === botId) || { botId, workbenches: [] };
+            const existing = row.workbenches.find(item => item.id === id);
+            const alreadyEnabled = !!existing;
+            const proj = workbenchProjection(entry, 'zh-CN');
+            const nextWb = {
+              id,
+              displayName: text(proj.displayName, 200) || id,
+              nameEn: text(entry.nameEn, 200),
+              summary: text(proj.summary, 500),
+              category: text(entry.category, 60),
+              version: text(entry.version, 64),
+              sourceUrl: safeHttpsUrl(proj.sourceUrl),
+              repo: text(entry.repo, 200),
+              verified: entry.source === 'official',
+              installedAt: existing?.installedAt || new Date().toISOString()
+            };
+            if (!alreadyEnabled) {
+              if (row.workbenches.length >= 64) throw fail('DSH_HUB_LIMIT', '此 Bot 的可视化工作台数量已达上限。');
+              const nextRow = { botId, workbenches: [...row.workbenches, nextWb] };
+              wbStore.write([...old.bots.filter(item => item.botId !== botId), nextRow], old.raw);
+              notify(ctx, 'workbench-installed', {
+                artifactId: id,
+                displayName: nextWb.displayName,
+                version: nextWb.version
+              });
+            }
+            return {
+              artifactId: id,
+              kind: 'workbench',
+              version: nextWb.version,
+              displayName: nextWb.displayName,
+              admitted: true,
+              enabled: true,
+              alreadyEnabled,
+              activationPending: false,
+              restartRequired: false,
+              steps: [{ summary: alreadyEnabled ? '此 Bot 已安装该可视化工作台。' : '已为当前 Bot 安装可视化工作台。', applied: !alreadyEnabled }]
+            };
+          }
+          const old = wbStore.read();
+          const row = old.bots.find(item => item.botId === botId);
+          if (!row || !row.workbenches.some(item => item.id === id)) {
+            throw fail('DSH_HUB_NOT_INSTALLED', '这个 Bot 未安装该可视化工作台。');
+          }
+          const nextWorkbenches = row.workbenches.filter(item => item.id !== id);
+          const nextBots = nextWorkbenches.length
+            ? [...old.bots.filter(item => item.botId !== botId), { botId, workbenches: nextWorkbenches }]
+            : old.bots.filter(item => item.botId !== botId);
+          wbStore.write(nextBots, old.raw);
+          notify(ctx, 'workbench-removed', { artifactId: id });
+          return {
+            artifactId: id,
+            kind: 'workbench',
+            enabled: false,
+            admitted: false,
+            restartRequired: false,
+            steps: [{ summary: '已从当前 Bot 移除该可视化工作台。', applied: true }]
+          };
+        }
         if (method === 'install') {
           const staged = await stage(ctx, id);
           if (!staged.alreadyEnabled) await add(ctx, staged, staged.profileRevision);
@@ -405,6 +743,11 @@ function createDshHubService({ home, rootDir, manager, fetchImpl, assertBot, app
         notify(ctx, 'disabled', { artifactId: id, profileRevision: result.revision });
         return { artifactId: id, enabled: false, admitted: true, restartRequired: false, steps: [{ summary: '已移除该 Bot 的插件绑定。', applied: true }] };
       } finally { if (active.get(botId) === owner) active.delete(botId); }
+    },
+    listInstalledWorkbenches(botId) {
+      valid(botId);
+      const row = wbStore.read().bots.find(item => item.botId === botId);
+      return row ? structuredClone(row.workbenches) : [];
     },
     getPreference(botId) {
       valid(botId);

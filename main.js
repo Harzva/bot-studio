@@ -89,6 +89,7 @@ const { HARNESS_CODING_TOOL_NAMES, createHarnessCodingDependency } = require('./
 const { apiRuntimeContext, nativeRuntimeContext } = require('./src/harness-runtime-context');
 const { createDshHost } = require('./src/dsh-host');
 const { createDshHubService } = require('./src/dsh-hub-service');
+const { projectInstalledWorkbenchesToPanels } = require('./src/dsh-workbench-catalog');
 const { createDshHubProtocol, SCHEME: DSH_HUB_SCHEME } = require('./src/dsh-hub-protocol');
 const { DSH_HUB_TOOL_NAMES } = require('./src/dsh-hub-tools');
 const { createAgentSettingsHost } = require('./src/agent-settings-host');
@@ -8601,6 +8602,13 @@ function registerIpc() {
     }
   });
   handle('dsh-workbench:view', async (_event, botId, options = {}) => {
+    const safeInstalledWorkbenches = (targetBot, errorCode = null) => {
+      if (!targetBot || errorCode === 'DSH_PLUGIN_FLOW_UNAVAILABLE' || errorCode === 'DSH_INSTANCE_TEXT_ONLY' ||
+          options?.instanceId || !dshHubEligible(targetBot) || typeof dshHubService?.listInstalledWorkbenches !== 'function') {
+        return [];
+      }
+      try { return dshHubService.listInstalledWorkbenches(targetBot.id); } catch (_) { return []; }
+    };
     try {
       assertExecutionOpen();
       const bot = validBotId(botId) ? botById(botId) : null;
@@ -8609,7 +8617,17 @@ function registerIpc() {
         ...dshControllerRuntimeOptions(bot),
         instanceId: options?.instanceId || null,
       });
-      return { ok: true, ...view };
+      const installedWorkbenches = safeInstalledWorkbenches(bot);
+      const wbPanels = projectInstalledWorkbenchesToPanels(installedWorkbenches);
+      const baseWorkbench = view?.workbench && typeof view.workbench === 'object' ? view.workbench : { revision: null, panels: [] };
+      const basePanels = Array.isArray(baseWorkbench.panels) ? baseWorkbench.panels : [];
+      const mergedPanels = wbPanels.length ? [...basePanels, ...wbPanels] : basePanels;
+      return {
+        ok: true,
+        ...view,
+        installedWorkbenches,
+        workbench: { ...baseWorkbench, panels: mergedPanels },
+      };
     } catch (error) {
       const bot = validBotId(botId) ? botById(botId) : null;
       const l2Settings = bot ? normalizeDeepSeekL2BotSettings(bot.deepseekL2) : null;
@@ -8622,10 +8640,15 @@ function registerIpc() {
         installChannels,
         instanceId: options?.instanceId || null,
       }) : null;
+      const errorCode = error?.code || 'DSH_WORKBENCH_VIEW_FAILED';
+      const installedWorkbenches = safeInstalledWorkbenches(bot, errorCode);
+      const wbPanels = projectInstalledWorkbenchesToPanels(installedWorkbenches);
       return {
         ok: false,
-        code: error?.code || 'DSH_WORKBENCH_VIEW_FAILED',
+        code: errorCode,
         message: redactSecrets(error?.message || '读取 DSH 工作台失败。'),
+        installedWorkbenches,
+        ...(wbPanels.length ? { workbench: { revision: null, panels: wbPanels } } : {}),
         ...(fallbackManifest ? { manifest: fallbackManifest } : {}),
       };
     }
@@ -12307,8 +12330,28 @@ app.whenReady().then(async () => {
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
   try {
     dshHubService = createDshHubService({ home: app.getPath('userData'), rootDir: dshHost.rootDir, manager: agentPluginManager,
+      enableWorkbenchMarket: true,
       assertBot: botId => { assertExecutionOpen(); return dshHubEligible(botById(botId)); },
-      onChange: event => sendWorkbench('dsh-hub:changed', event) });
+      onChange: event => {
+        if (event && (event.phase === 'workbench-installed' || event.phase === 'workbench-removed')) {
+          try {
+            toolHistory?.record?.({
+              type: 'approval',
+              name: event.phase === 'workbench-removed' ? 'workbench_remove' : 'workbench_install',
+              title: event.phase === 'workbench-removed' ? uiText('移除可视化工作台', 'Remove workbench') : uiText('安装可视化工作台', 'Install workbench'),
+              risk: toolLib.RISK.safe,
+              botId: event.botId,
+              decision: 'allowed',
+              args: {
+                artifactId: event.artifactId,
+                ...(event.displayName ? { displayName: event.displayName } : {}),
+                ...(event.version ? { version: event.version } : {})
+              }
+            });
+          } catch (_) {}
+        }
+        sendWorkbench('dsh-hub:changed', event);
+      } });
     dshHubProtocol = createDshHubProtocol({ service: dshHubService, assertOpen: assertExecutionOpen });
   } catch (error) {
     dshHubService = null;

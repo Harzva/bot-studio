@@ -915,33 +915,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .ob-perm-policy-rec{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);color:var(--accent,#0b66d6)}
 .ob-perm-policy-desc{font-size:11.5px;line-height:1.55;color:var(--text-3)}
 .ob-perm-policy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
-dialog.ob-compare-dialog{width:min(940px,calc(100vw - 40px));max-height:min(740px,calc(100vh - 40px));margin:auto;padding:0;border:1px solid var(--border-soft,var(--border));border-radius:14px;background:var(--bg-panel,var(--bg));color:var(--text);box-shadow:0 20px 56px rgba(0,0,0,.24);overflow:hidden;font:inherit}
-dialog.ob-compare-dialog:modal{overscroll-behavior:contain}
-dialog.ob-compare-dialog::backdrop{background:rgba(0,0,0,.38);overflow:hidden;overscroll-behavior:contain}
-dialog.ob-compare-dialog[open]{display:flex;flex-direction:column}
-.ob-compare__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border-soft)}
-.ob-compare__head h3{margin:0;font-size:15.5px;font-weight:650}
-.ob-compare__tabs{display:flex;gap:6px;padding:10px 18px 0;border-bottom:1px solid var(--border-soft)}
-.ob-compare__tab{position:relative;border:0;background:transparent;color:var(--text-2);padding:8px 12px 10px;font:inherit;font-size:12.5px;font-weight:500;cursor:pointer}
-.ob-compare__tab:hover{color:var(--text)}
-.ob-compare__tab[aria-selected="true"]{color:var(--accent,#0b66d6)}
-.ob-compare__tab[aria-selected="true"]::after{content:"";position:absolute;inset-inline:0;inset-block-end:0;border-block-end:2px solid var(--accent,#0b66d6)}
-.ob-compare__tab:focus-visible,.ob-compare__table-wrap:focus-visible{outline:2px solid var(--accent,#0b66d6);outline-offset:-2px}
-dialog.ob-compare-dialog :is(button:not(.ob-compare__tab),select,input):focus-visible{outline:2px solid var(--accent,#0b66d6);outline-offset:2px}
-.ob-compare__body{padding:16px 18px;overflow:auto;flex:1 1 auto;display:grid;gap:12px;align-content:start}
-.ob-compare__arena-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.ob-compare__arena-controls select,.ob-compare__arena-controls input{padding:7px 10px;border-radius:8px;border:1px solid var(--border-soft);background:var(--bg-inset,rgba(127,127,127,.06));color:inherit;font:inherit;font-size:12.5px}
-.ob-compare__arena-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:700px){.ob-compare__arena-grid{grid-template-columns:1fr}}
-.ob-compare__col{padding:12px 14px;border-radius:10px;background:var(--bg-inset,rgba(127,127,127,.06));display:grid;gap:8px;align-content:start;min-height:140px}
-.ob-compare__col-reply{white-space:pre-wrap;font-size:12.5px;line-height:1.65;color:var(--text)}
-.ob-compare__table-wrap{overflow:auto;max-inline-size:100%;border-radius:8px}
-.ob-compare__table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
-.ob-compare__table th,.ob-compare__table td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--border-soft,var(--border));vertical-align:top;line-height:1.55}
-.ob-compare__table thead th{position:sticky;inset-block-start:0;z-index:2;background:var(--bg-panel,var(--bg,#ffffff))}
-.ob-compare__table tbody th{position:sticky;inset-inline-start:0;z-index:1;background:var(--bg-panel,var(--bg,#ffffff));white-space:nowrap}
-.ob-compare__table thead th:first-child{inset-inline-start:0;z-index:3}
-.ob-compare__table td.is-us,.ob-compare__table th.is-us{background:color-mix(in srgb,var(--accent,#0b66d6) 8%,var(--bg-panel,var(--bg,#ffffff)))}
 </style>
 <link rel="stylesheet" href="openbot-avatars.css">
 <link rel="stylesheet" href="openbot-macos.css">
@@ -1019,7 +992,6 @@ dialog.ob-compare-dialog :is(button:not(.ob-compare__tab),select,input):focus-vi
         <button type="button" role="menuitem" id="btn-new-bot" data-sidebar-create="bot" data-i18n-zh="新建 Bot" data-i18n-en="New Bot">新建 Bot</button>
         <button type="button" role="menuitem" id="btn-harzva-bot-market" data-sidebar-create="bot-market" data-i18n-zh="Awesome Bot 市场（一键创建）" data-i18n-en="Awesome Bot Market (1-click create)">Awesome Bot 市场（一键创建）</button>
         <button type="button" role="menuitem" data-sidebar-create="clone-role" data-i18n-zh="复制当前角色（换身体）" data-i18n-en="Clone current role (new Harness)">复制当前角色（换身体）</button>
-        <button type="button" role="menuitem" id="btn-open-compare" data-sidebar-create="compare" data-i18n-zh="同题与产品对比 (/compare)" data-i18n-en="Compare Bots &amp; apps (/compare)">同题与产品对比 (/compare)</button>
         <button type="button" role="menuitem" data-sidebar-create="group-chat" data-sidebar-personal hidden data-i18n-zh="发起群聊" data-i18n-en="Start group chat">发起群聊</button>
         <button type="button" role="menuitem" data-sidebar-create="workspace" data-sidebar-personal hidden data-i18n-zh="添加工作空间" data-i18n-en="Add workspace">添加工作空间</button>
         <button type="button" role="menuitem" data-sidebar-create="group" data-i18n-zh="新建分组" data-i18n-en="New group">新建分组</button>
@@ -4459,9 +4431,6 @@ function bindSidebarOrganization(){
           window.OpenBotMarket.open({tab:'templates', opener:create});
         }
         break;
-      case 'compare':
-        openBotCompareDialog('');
-        break;
       case 'clone-role':
         if (activeBot()) openCloneRoleModal(activeBot());
         else openModal();
@@ -5509,7 +5478,16 @@ function refreshAppearance(){
 function messageFileCard(b, m){
   if (!bridge) return '';
   if (bridge.chatTaskDelivery && state.botMode !== 'space' && m.kind === 'task' && m.taskId && m.taskResultSaved === true) {
-    return '<details class="msg-file" data-task-delivery><summary>'+esc(tr('交付记录','Delivery record'))+'</summary><div data-task-delivery-body></div></details>';
+    return '<details class="msg-file" data-task-delivery data-task-delivery-key="'+esc(String(b.id||'')+':'+String(m.id||m.taskId||''))+'"><summary class="msg-delivery-summary">'
+      + '<span class="msg-delivery-summary-lead">'
+      + '<svg class="msg-delivery-summary-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 4.5-4 7.8-8 9-4-1.2-8-4.5-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>'
+      + '<span class="msg-delivery-title">' + esc(tr('交付记录', 'Delivery record')) + '</span>'
+      + '</span>'
+      + '<span class="msg-delivery-summary-tail">'
+      + '<span class="msg-delivery-hint">' + esc(tr('展开核验', 'Inspect')) + '</span>'
+      + '<svg class="msg-delivery-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'
+      + '</span>'
+      + '</summary><div data-task-delivery-body></div></details>';
   }
   var name = '';
   if (m.fileView && m.fileView.name) name = m.fileView.name;
@@ -5526,20 +5504,54 @@ function bindChatTaskDelivery(card, botId, message){
   var body=card.querySelector('[data-task-delivery-body]');
   var ref={botId:botId,taskId:message.taskId,messageId:message.id};
   var current=function(){return card.isConnected&&activeBot()?.id===botId&&state.botMode!=='space';};
-  var text=function(value){var line=document.createElement('div');line.textContent=value;body.append(line);return line;};
-  var button=function(label,action){
-    var control=document.createElement('button');control.type='button';control.className='mini';control.textContent=label;
+  var svgIcon=function(cls,paths){
+    var ns='http://www.w3.org/2000/svg';
+    var svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('fill','none');
+    svg.setAttribute('stroke','currentColor');
+    svg.setAttribute('stroke-width','1.8');
+    svg.setAttribute('stroke-linecap','round');
+    svg.setAttribute('stroke-linejoin','round');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('class',cls);
+    paths.forEach(function(d){
+      var p=document.createElementNS(ns,'path');
+      p.setAttribute('d',d);
+      svg.append(p);
+    });
+    return svg;
+  };
+  var emptyNotice=function(value){
+    var box=document.createElement('div');
+    box.className='msg-delivery-empty';
+    box.textContent=value;
+    body.append(box);
+    return box;
+  };
+  var actionBtn=function(label,cls,paths,action){
+    var control=document.createElement('button');
+    control.type='button';
+    control.className=cls?'msg-delivery-btn '+cls:'msg-delivery-btn';
+    if(paths&&paths.length)control.append(svgIcon('msg-delivery-btn-icon',paths));
+    var span=document.createElement('span');
+    span.textContent=label;
+    control.append(span);
     control.addEventListener('click',async function(){
       if(!current()||control.disabled)return;
       control.disabled=true;
       try{await action();}catch(error){if(current())toast(error.message);}
       finally{control.disabled=false;}
     });
-    body.append(control);
+    return control;
   };
   card.addEventListener('toggle',async function(){
     if(!card.open||!current())return;
-    body.textContent=tr('正在读取已保存的记录…','Loading the saved record…');
+    body.replaceChildren();
+    var loading=document.createElement('div');
+    loading.className='msg-delivery-loading';
+    loading.textContent=tr('正在读取已保存的记录…','Loading the saved record…');
+    body.append(loading);
     var result=await bridge.chatTaskDelivery({...ref,action:'inspect'}).catch(function(){return null;});
     if(!current()||!card.open)return;
     body.replaceChildren();
@@ -5547,8 +5559,8 @@ function bindChatTaskDelivery(card, botId, message){
       var review=await bridge.taskAcceptanceStatus?.(ref).catch(function(){return null;});
       if(!current()||!card.open)return;
       var repair=review?.acceptance?.repair;
-      if(repair?.status==='accepted')text(tr('已发起返工 · ','Repair started · ')+repair.runId);
-      else if(repair?.status==='unknown')text(tr('返工受理待核对，请查看任务记录。','Check the task record to verify repair admission.'));
+      if(repair?.status==='accepted')emptyNotice(tr('已发起返工 · ','Repair started · ')+repair.runId);
+      else if(repair?.status==='unknown')emptyNotice(tr('返工受理待核对，请查看任务记录。','Check the task record to verify repair admission.'));
       else if(repair?.status==='stopped'){
         var notes={
           REPAIR_LIMIT_REACHED:tr('已达到返工次数上限。','The repair limit was reached.'),
@@ -5556,57 +5568,165 @@ function bindChatTaskDelivery(card, botId, message){
           REPAIR_AUTHORITY_CHANGED:tr('设置或权限已变化，未继续返工。','Repair stopped after settings or permissions changed.'),
           REPAIR_BUDGET_UNCONFIRMED:tr('原任务执行期限已到或无法核对。','The original deadline has passed or could not be verified.')
         };
-        text(notes[repair.code]||tr('未继续返工，请核对任务记录。','Repair did not continue. Check the task record.'));
-      }else text(tr('没有可核对的交付记录','No verified delivery record'));
+        emptyNotice(notes[repair.code]||tr('未继续返工，请核对任务记录。','Repair did not continue. Check the task record.'));
+      }else emptyNotice(tr('没有可核对的交付记录','No verified delivery record'));
       return;
     }
-    text(tr('运行 ','Run ')+result.runId);
-    if(result.evidence.length){
+
+    var meta=document.createElement('div');
+    meta.className='msg-delivery-meta';
+    var rawRunId=String(result.runId||'');
+    var shortRunId=rawRunId.replace(/^(?:bsvc_|task_)/,'').slice(0,10)||rawRunId;
+    var runPill=document.createElement('span');
+    runPill.className='msg-delivery-pill msg-delivery-run';
+    runPill.textContent='#'+shortRunId;
+    if(rawRunId)runPill.title=tr('运行 ID: ','Run ID: ')+rawRunId;
+    meta.append(runPill);
+
+    var workspace=result.workspaceChanges;
+    var changesPanel=null;
+    if(workspace?.status==='changed'){
+      var changeCount=Array.isArray(workspace.changes)?workspace.changes.length:0;
+      var panelId='ob-dc-'+Math.random().toString(36).slice(2,9);
+      var toggleBtn=document.createElement('button');
+      toggleBtn.type='button';
+      toggleBtn.className='msg-delivery-pill msg-delivery-pill-toggle';
+      toggleBtn.setAttribute('aria-expanded','false');
+      toggleBtn.setAttribute('aria-controls',panelId);
+      var toggleLabel=document.createElement('span');
+      toggleLabel.textContent=(workspace.scope==='bot-workspace'?tr('工作区有变更','Workspace changed'):tr('工作区变更','Workspace changes'))+(changeCount?' ('+changeCount+')':'');
+      toggleBtn.append(toggleLabel,svgIcon('msg-delivery-pill-chevron',['m6 9 6 6 6-6']));
+      meta.append(toggleBtn);
+
+      changesPanel=document.createElement('div');
+      changesPanel.id=panelId;
+      changesPanel.className='msg-delivery-changes-panel';
+      changesPanel.hidden=true;
+      var panelTitle=document.createElement('div');
+      panelTitle.className='msg-delivery-changes-title';
+      panelTitle.textContent=workspace.scope==='bot-workspace'?tr('运行前后的 Bot 工作区','Bot workspace before and after the run'):tr('本轮工作区变更','Workspace changes for this run');
+      changesPanel.append(panelTitle);
+
+      var files=document.createElement('ul');
+      files.className='msg-delivery-changes-list';
+      var names={added:tr('新增','Added'),modified:tr('修改','Modified'),deleted:tr('删除','Deleted')};
+      (workspace.changes||[]).forEach(function(row){
+        var item=document.createElement('li');
+        item.className='msg-delivery-change-row';
+        var mainEl=document.createElement('div');
+        mainEl.className='msg-delivery-change-main';
+        mainEl.title=String(row.name||'');
+        var kindEl=document.createElement('span');
+        kindEl.className='msg-delivery-change-kind';
+        kindEl.textContent=names[row.kind]||String(row.kind||'');
+        mainEl.append(kindEl,' '+String(row.name||''));
+        item.append(mainEl);
+        if(Array.isArray(row.hashes)&&row.hashes.length){
+          var hashEl=document.createElement('code');
+          hashEl.className='msg-delivery-change-hash';
+          hashEl.textContent=row.hashes.join(' → ');
+          item.append(hashEl);
+        }
+        files.append(item);
+      });
+      changesPanel.append(files);
+      if(workspace.truncated){
+        var more=document.createElement('p');
+        more.className='msg-delivery-changes-more';
+        more.textContent=tr('还有未显示的变更。','Some changes are not shown.');
+        changesPanel.append(more);
+      }
+      toggleBtn.addEventListener('click',function(){
+        var nextOpen=changesPanel.hidden;
+        changesPanel.hidden=!nextOpen;
+        toggleBtn.setAttribute('aria-expanded',nextOpen?'true':'false');
+        card.dataset.deliveryChangesOpen=nextOpen?'1':'0';
+      });
+      if(card.dataset.deliveryChangesOpen==='1'){
+        changesPanel.hidden=false;
+        toggleBtn.setAttribute('aria-expanded','true');
+      }
+    }else if(workspace?.status==='unchanged'){
+      var unchangedPill=document.createElement('span');
+      unchangedPill.className='msg-delivery-pill';
+      unchangedPill.textContent=tr('工作区无文件变更','No workspace changes');
+      meta.append(unchangedPill);
+    }else{
+      var unknownPill=document.createElement('span');
+      unknownPill.className='msg-delivery-pill';
+      unknownPill.textContent=tr('工作区记录待核对','Workspace record unverified');
+      meta.append(unknownPill);
+    }
+
+    if(result.receiptVerified||result.fileSha256){
+      var verifiedPill=document.createElement('span');
+      verifiedPill.className='msg-delivery-pill is-verified';
+      verifiedPill.append(svgIcon('msg-delivery-pill-icon',['M20 6 9 17l-5-5']));
+      var vText=document.createElement('span');
+      vText.textContent=tr('SHA-256 已核验','SHA-256 Verified');
+      verifiedPill.append(vText);
+      if(result.fileSha256)verifiedPill.title='SHA-256: '+result.fileSha256;
+      meta.append(verifiedPill);
+    }
+    body.append(meta);
+    if(changesPanel)body.append(changesPanel);
+
+    if(Array.isArray(result.evidence)&&result.evidence.length){
       var evidence=document.createElement('ul');
+      evidence.className='msg-delivery-evidence';
       result.evidence.forEach(function(row){
-        var item=document.createElement('li');item.textContent=row.name+' · '+(row.ok?tr('完成','Completed'):tr('未完成','Did not complete'));evidence.append(item);
+        var item=document.createElement('li');
+        item.className='msg-delivery-ev-item';
+        item.dataset.ok=row.ok?'true':'false';
+        item.append(svgIcon('msg-delivery-ev-icon',row.ok?['M20 6 9 17l-5-5']:['M18 6 6 18','m6 6 12 12']));
+        var evLabel=document.createElement('span');
+        evLabel.textContent=String(row.name||'')+' · '+(row.ok?tr('完成','Completed'):tr('未完成','Did not complete'));
+        item.append(evLabel);
+        evidence.append(item);
       });
       body.append(evidence);
     }
-    var workspace=result.workspaceChanges;
-    if(workspace?.status==='changed'){
-      var detail=document.createElement('details'), summary=document.createElement('summary'), files=document.createElement('ul');
-      summary.textContent=workspace.scope==='bot-workspace'?tr('运行前后的 Bot 工作区','Bot workspace before and after the run'):tr('本轮工作区变更','Workspace changes for this run');detail.append(summary,files);
-      var names={added:tr('新增','Added'),modified:tr('修改','Modified'),deleted:tr('删除','Deleted')};
-      workspace.changes.forEach(function(row){
-        var item=document.createElement('li'), hash=document.createElement('code');
-        item.append(row.name+' · '+names[row.kind]+' ');
-        hash.textContent=row.hashes.join(' → ');hash.style.overflowWrap='anywhere';item.append(hash);files.append(item);
-      });
-      if(workspace.truncated){var more=document.createElement('p');more.textContent=tr('还有未显示的变更。','Some changes are not shown.');detail.append(more);}
-      body.append(detail);
-    }else if(workspace?.status==='unchanged'){
-      text(tr('本轮受核工作区没有文件变更','No changes in the checked workspace'));
-    }else{
-      text(tr('没有可核对的工作区变更记录','No verified workspace change record'));
+
+    if(!result.file){emptyNotice(tr('没有可打开的交付文件','No verified delivery file to open'));return;}
+    var artifact=document.createElement('div');
+    artifact.className='msg-delivery-artifact';
+    artifact.append(svgIcon('msg-delivery-artifact-icon',['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z','M14 2v6h6']));
+    var filenameEl=document.createElement('span');
+    filenameEl.className='msg-delivery-filename';
+    filenameEl.textContent=result.file;
+    filenameEl.title=result.file+(result.fileSha256?'\nSHA-256: '+result.fileSha256:'');
+    artifact.append(filenameEl);
+    var extMatch=/\.([a-z0-9]{1,6})$/i.exec(String(result.file||''));
+    if(extMatch){
+      var extEl=document.createElement('span');
+      extEl.className='msg-delivery-ext';
+      extEl.textContent=extMatch[1].toUpperCase();
+      artifact.append(extEl);
     }
-    if(!result.file){text(tr('没有可打开的交付文件','No verified delivery file to open'));return;}
-    var artifact=text(result.file);
-    if(result.fileSha256)artifact.title='SHA-256: '+result.fileSha256;
+    body.append(artifact);
+
     var checked=async function(action,extra){
       var response=await bridge.chatTaskDelivery({...ref,action:action,...extra});
       if(!response?.ok)throw new Error(response?.message||tr('交付操作未完成','The delivery action did not complete'));
     };
-    button(tr('打开文件','Open file'),function(){return checked('open');});
-    if(bridge.listBotShortcuts)button(tr('固定到右栏','Pin to sidebar'),async function(){
+    var actionsBar=document.createElement('div');
+    actionsBar.className='msg-delivery-actions';
+    actionsBar.append(actionBtn(tr('打开文件','Open file'),'is-primary',['M14 3h7v7','M10 14 21 3','M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],function(){return checked('open');}));
+    if(bridge.listBotShortcuts)actionsBar.append(actionBtn(tr('固定到右栏','Pin to sidebar'),'',['M12 17v5','M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'],async function(){
       var shortcuts=await bridge.listBotShortcuts({botId:botId});
       if(!current())return;
       if(!shortcuts?.ok)throw new Error(shortcuts?.message||tr('无法读取快捷方式','Could not load shortcuts'));
       await checked('pin',{expectedRevision:shortcuts.revision});
       if(current())toast(tr('已固定到此 Bot 的右栏','Pinned to this Bot’s sidebar'));
-    });
-    if(result.canSaveWorkflow)button(tr('保存为交付草稿','Save as delivery draft'),async function(){
+    }));
+    if(result.canSaveWorkflow)actionsBar.append(actionBtn(tr('保存为交付草稿','Save as delivery draft'),'',['M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z','M17 21v-8H7v8','M7 3v5h8'],async function(){
       await checked('save-workflow');
       if(current()){
         toast(tr('已保存到工作台','Saved to Workbench'));
         openBotRightPane('workbench');
       }
-    });
+    }));
+    body.append(actionsBar);
   });
 }
 
@@ -5715,6 +5835,16 @@ function renderChat(){
     return;
   }
   if (pruneResolvedBotErrors(b)) save();
+  var openDeliveryKeys = new Set();
+  var openDeliveryChangesKeys = new Set();
+  Array.prototype.forEach.call(box.querySelectorAll('details[data-task-delivery][open]'), function(el){
+    if (el.dataset.taskDeliveryKey) {
+      openDeliveryKeys.add(el.dataset.taskDeliveryKey);
+      if (el.dataset.deliveryChangesOpen === '1' || el.querySelector('button.msg-delivery-pill-toggle[aria-expanded="true"]')) {
+        openDeliveryChangesKeys.add(el.dataset.taskDeliveryKey);
+      }
+    }
+  });
   box.innerHTML = b.messages.map(function(m,index){
     var messageActions = window.OpenBotChatMessageActions
       ? window.OpenBotChatMessageActions.markup(m,index,b.id) : '';
@@ -5749,7 +5879,12 @@ function renderChat(){
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
     fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant');
     var deliveryCard=node.querySelector('[data-task-delivery]');
-    if(deliveryCard)bindChatTaskDelivery(deliveryCard,b.id,message);
+    if(deliveryCard){
+      var deliveryKey=String(b.id||'')+':'+String(message.id||message.taskId||'');
+      if(openDeliveryChangesKeys.has(deliveryKey))deliveryCard.dataset.deliveryChangesOpen='1';
+      bindChatTaskDelivery(deliveryCard,b.id,message);
+      if(openDeliveryKeys.has(deliveryKey))deliveryCard.open=true;
+    }
   });
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
     x.addEventListener('click', function(){
@@ -10878,6 +11013,10 @@ window.__openbotOpenDshMarketForBot = async function(targetBotId, onDone) {
       url: res.url,
       title: tr('扩展插件市场 · ', 'Plugin Market · ') + String(bot.name || bot.id),
       onOpenWorkbench: function(){ if (typeof openBotRightPane === 'function') openBotRightPane('workbench'); },
+      onOpenLink: function(url){
+        if (typeof bridge?.openExternal === 'function') Promise.resolve(bridge.openExternal(url)).catch(function(){});
+        else if (/^https:\/\//i.test(String(url || ''))) window.open(url, '_blank', 'noopener,noreferrer');
+      },
       onClose: function(v){
         revokeBotDshView(v && v.url);
         if (typeof onDone === 'function') onDone();
@@ -10889,282 +11028,6 @@ window.__openbotOpenDshMarketForBot = async function(targetBotId, onDone) {
     return false;
   }
 };
-var compareDialogEl = null, compareTabsEl = null, compareBodyEl = null, compareTabBtns = [], compareActiveTab = 'matrix';
-var comparePollTimer = null, compareArenaPrompt = '', compareArenaBotAId = '', compareArenaBotBId = '';
-function compareMakeNode(tag, cls, text) {
-  var el = document.createElement(tag);
-  if (cls) el.className = cls;
-  if (text !== undefined) el.textContent = String(text);
-  return el;
-}
-function stopCompareArenaPolling() {
-  if (comparePollTimer) {
-    clearInterval(comparePollTimer);
-    comparePollTimer = null;
-  }
-}
-function isCompareBotBusy(b) {
-  return !!(b && (pendingFor(b.id) || (b.executorState && b.executorState.status === 'running')));
-}
-function syncCompareTabs() {
-  compareTabBtns.forEach(function(tb){
-    var active = tb.dataset.compareTab === compareActiveTab;
-    tb.setAttribute('aria-selected', active ? 'true' : 'false');
-    tb.tabIndex = active ? 0 : -1;
-  });
-  if (compareBodyEl) {
-    compareBodyEl.setAttribute('aria-labelledby', 'ob-compare-tab-' + compareActiveTab);
-  }
-}
-function selectCompareTab(nextTab, opts) {
-  var normalized = nextTab === 'arena' ? 'arena' : 'matrix';
-  if (compareActiveTab !== normalized) {
-    compareActiveTab = normalized;
-    if (compareActiveTab !== 'arena') stopCompareArenaPolling();
-    syncCompareTabs();
-    renderBotCompareBody();
-  } else {
-    syncCompareTabs();
-  }
-  if (opts && opts.focus) {
-    var targetBtn = compareTabBtns.find(function(tb){ return tb.dataset.compareTab === compareActiveTab; });
-    if (targetBtn) targetBtn.focus();
-  }
-}
-function ensureCompareDialogShell() {
-  if (compareDialogEl) return;
-  compareDialogEl = document.createElement('dialog');
-  compareDialogEl.id = 'ob-compare-dialog';
-  compareDialogEl.className = 'ob-compare-dialog';
-  compareDialogEl.setAttribute('closedby', 'any');
-  compareDialogEl.setAttribute('aria-labelledby', 'ob-compare-dialog-title');
-  compareDialogEl.addEventListener('cancel', function(ev){ ev.preventDefault(); compareDialogEl.close(); });
-  compareDialogEl.addEventListener('close', function(){ stopCompareArenaPolling(); });
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    var comparePointerDownOutside = false;
-    var outsideCompareDialog = function(ev) {
-      var r = compareDialogEl.getBoundingClientRect();
-      return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
-    };
-    compareDialogEl.addEventListener('pointerdown', function(ev){
-      comparePointerDownOutside = (ev.pointerType !== 'mouse' || ev.button === 0) && ev.target === compareDialogEl && outsideCompareDialog(ev);
-    });
-    compareDialogEl.addEventListener('pointerup', function(ev){
-      if (comparePointerDownOutside && (ev.pointerType !== 'mouse' || ev.button === 0) && ev.target === compareDialogEl && outsideCompareDialog(ev)) {
-        compareDialogEl.close();
-      }
-      comparePointerDownOutside = false;
-    });
-    compareDialogEl.addEventListener('pointercancel', function(){ comparePointerDownOutside = false; });
-    compareDialogEl.addEventListener('close', function(){ comparePointerDownOutside = false; });
-  }
-
-  var head = compareMakeNode('div', 'ob-compare__head');
-  var titleEl = compareMakeNode('h3', '', tr('Bot Studio 对比中心 (/compare)', 'Bot Studio Compare (/compare)'));
-  titleEl.id = 'ob-compare-dialog-title';
-  head.appendChild(titleEl);
-  var closeBtn = compareMakeNode('button', 'btn', tr('关闭', 'Close'));
-  closeBtn.type = 'button';
-  closeBtn.onclick = function(){ compareDialogEl.close(); };
-  head.appendChild(closeBtn);
-
-  compareTabsEl = compareMakeNode('div', 'ob-compare__tabs');
-  compareTabsEl.setAttribute('role', 'tablist');
-  compareTabsEl.setAttribute('aria-label', tr('对比中心视图', 'Compare center views'));
-  compareTabBtns = [];
-  [['matrix', tr('产品架构对比', 'Why Bot Studio')], ['arena', tr('多 Bot 同题竞技', 'Side-by-Side Bots')]].forEach(function(pair){
-    var tb = compareMakeNode('button', 'ob-compare__tab', pair[1]);
-    tb.type = 'button';
-    tb.id = 'ob-compare-tab-' + pair[0];
-    tb.setAttribute('role', 'tab');
-    tb.dataset.compareTab = pair[0];
-    tb.onclick = function(){ selectCompareTab(pair[0]); };
-    compareTabBtns.push(tb);
-    compareTabsEl.appendChild(tb);
-  });
-  compareTabsEl.addEventListener('keydown', function(ev){
-    if (ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-    var idx = compareTabBtns.indexOf(document.activeElement);
-    if (idx < 0) return;
-    var nextIdx = -1;
-    if (ev.key === 'ArrowRight') nextIdx = (idx + 1) % compareTabBtns.length;
-    else if (ev.key === 'ArrowLeft') nextIdx = (idx - 1 + compareTabBtns.length) % compareTabBtns.length;
-    else if (ev.key === 'Home') nextIdx = 0;
-    else if (ev.key === 'End') nextIdx = compareTabBtns.length - 1;
-    if (nextIdx < 0) return;
-    ev.preventDefault();
-    selectCompareTab(compareTabBtns[nextIdx].dataset.compareTab, { focus: true });
-  });
-
-  compareBodyEl = compareMakeNode('div', 'ob-compare__body');
-  compareBodyEl.setAttribute('role', 'tabpanel');
-  compareBodyEl.id = 'ob-compare-panel';
-  compareDialogEl.append(head, compareTabsEl, compareBodyEl);
-  document.body.appendChild(compareDialogEl);
-}
-function openBotCompareDialog(initialPrompt) {
-  var cleanSeed = String(initialPrompt || '').trim();
-  if (cleanSeed) {
-    compareActiveTab = 'arena';
-    compareArenaPrompt = cleanSeed;
-  }
-  ensureCompareDialogShell();
-  syncCompareTabs();
-  renderBotCompareBody();
-  if (!compareDialogEl.open) compareDialogEl.showModal();
-  if (compareActiveTab === 'arena') {
-    var pollBtn = compareBodyEl && compareBodyEl.querySelector('#ob-compare-run');
-    var selA = compareBodyEl && compareBodyEl.querySelector('#ob-compare-bot-a');
-    var selB = compareBodyEl && compareBodyEl.querySelector('#ob-compare-bot-b');
-    if (selA && selB && typeof compareBodyEl.__syncComparePolling === 'function') {
-      compareBodyEl.__syncComparePolling();
-    }
-  }
-}
-function renderBotCompareBody() {
-  if (!compareDialogEl || !compareBodyEl) return;
-  stopCompareArenaPolling();
-  compareBodyEl.__syncComparePolling = null;
-  compareBodyEl.replaceChildren();
-  var body = compareBodyEl;
-  if (compareActiveTab === 'matrix') {
-    var intro = compareMakeNode('p', 'cfg-note', tr(
-      '核心差异：我们将「身体 (Harness 执行器) × 灵魂 (大模型) × 角色 (Bot 人设与记忆)」彻底解耦。每个本机智能体均可独立成为 Bot，不绑定单一厂商账号，任何单一模型没额度都不会阻塞其他伙伴。',
-      'Decoupled Body (Harness) × Soul (Model) × Role (Bot): every local agent runs independently without single-vendor lock-in.'
-    ));
-    body.appendChild(intro);
-    var tableWrap = compareMakeNode('div', 'ob-compare__table-wrap');
-    tableWrap.tabIndex = 0;
-    tableWrap.setAttribute('role', 'region');
-    tableWrap.setAttribute('aria-label', tr('产品架构对比表', 'Architecture comparison table'));
-    var tbl = document.createElement('table');
-    tbl.className = 'ob-compare__table';
-    tbl.innerHTML = '<thead><tr><th>对比维度</th><th class="is-us">Bot Studio（我们）</th><th>Grok Bot / 单核套壳</th><th>Claude Code / Codex</th><th>Cursor / AI IDE</th></tr></thead>'
-      + '<tbody>'
-      + '<tr><th>执行架构</th><td class="is-us"><b>身体与角色解耦</b>：DSH 核心 + Codex / Claude / Gemini / Kimi 各自独立为 Bot，互不阻塞</td><td>所有调用必须先经过单一主模型，主模型没额度则全员停摆</td><td>单一厂商终端或云端会话</td><td>围绕代码编辑器单项目展开</td></tr>'
-      + '<tr><th>模型与智能续答</th><td class="is-us"><b>双 Auto 智能择优</b>：自带订阅与 API 混用，首选异常时自动切换可用通道续答</td><td>强绑定自有订阅</td><td>绑定单一模型家族</td><td>内置商业路由池</td></tr>'
-      + '<tr><th>权限体验</th><td class="is-us"><b>4 档策略</b>：请求确认 / Auto 智能放行 / <b>Harvis 主脑代审</b> / 完全授权，告别反复弹窗</td><td>固定沙盒或逐次确认</td><td>命令行逐次审批</td><td>IDE 内确认</td></tr>'
-      + '<tr><th>角色生态与工作台</th><td class="is-us"><b>Awesome Bot 市场一键创建</b> + <b>DSH 可视化插件工作台</b> + 角色一键换身体复制</td><td>预设固定角色</td><td>无可视化角色市场</td><td>插件面向编辑器</td></tr>'
-      + '<tr><th>数据与隐私</th><td class="is-us"><b>本机优先</b>：会话、记忆、知识库与凭据全在自己电脑</td><td>云端托管为主</td><td>本地 CLI + 云端</td><td>代码索引经云端</td></tr>'
-      + '</tbody>';
-    tableWrap.appendChild(tbl);
-    body.appendChild(tableWrap);
-  } else {
-    var bots = (state && Array.isArray(state.bots) ? state.bots : []).filter(function(b){ return b && b.id; });
-    var controls = compareMakeNode('div', 'ob-compare__arena-controls');
-    var selA = document.createElement('select'); selA.id = 'ob-compare-bot-a';
-    var selB = document.createElement('select'); selB.id = 'ob-compare-bot-b';
-    var hasA = bots.some(function(b){ return b.id === compareArenaBotAId; });
-    var hasB = bots.some(function(b){ return b.id === compareArenaBotBId; });
-    bots.forEach(function(b, idx){
-      var o1 = document.createElement('option'); o1.value = b.id; o1.textContent = b.name;
-      var o2 = document.createElement('option'); o2.value = b.id; o2.textContent = b.name;
-      if (hasA ? b.id === compareArenaBotAId : idx === 0) o1.selected = true;
-      if (hasB ? b.id === compareArenaBotBId : (idx === 1 || (bots.length === 1 && idx === 0))) o2.selected = true;
-      selA.appendChild(o1); selB.appendChild(o2);
-    });
-    compareArenaBotAId = selA.value;
-    compareArenaBotBId = selB.value;
-    var promptInp = document.createElement('input');
-    promptInp.type = 'text'; promptInp.id = 'ob-compare-prompt'; promptInp.style.flex = '1 1 260px';
-    promptInp.value = compareArenaPrompt || '';
-    promptInp.placeholder = tr('输入同一个问题，让两个不同角色/身体的 Bot 并排作答…', 'Enter one prompt to dispatch to two Bots side by side…');
-    promptInp.oninput = function(){ compareArenaPrompt = promptInp.value; };
-    var runBtn = compareMakeNode('button', 'btn primary', tr('同时发送对比', 'Send to Both'));
-    runBtn.type = 'button'; runBtn.id = 'ob-compare-run';
-    controls.append(selA, compareMakeNode('span', 'cfg-note', 'VS'), selB, promptInp, runBtn);
-    var grid = compareMakeNode('div', 'ob-compare__arena-grid');
-    var colA = compareMakeNode('div', 'ob-compare__col');
-    var colB = compareMakeNode('div', 'ob-compare__col');
-    function renderArenaCols() {
-      [ [colA, botById(selA.value)], [colB, botById(selB.value)] ].forEach(function(pair){
-        var col = pair[0], b = pair[1];
-        col.replaceChildren();
-        if (!b) {
-          col.removeAttribute('aria-busy');
-          return;
-        }
-        var pendingObj = pendingFor(b.id);
-        var busy = isCompareBotBusy(b);
-        var replyText = '';
-        if (busy) {
-          col.setAttribute('aria-busy', 'true');
-          var partialText = pendingObj && pendingObj.text ? String(pendingObj.text).trim() : '';
-          replyText = partialText
-            ? partialText + '\n\n' + tr('正在生成回复…', 'Generating reply…')
-            : tr('正在生成回复…', 'Generating reply…');
-        } else {
-          col.removeAttribute('aria-busy');
-          var msgs = Array.isArray(b.messages) ? b.messages : [];
-          var lastUserIdx = -1;
-          for (var mi = msgs.length - 1; mi >= 0; mi--) {
-            if (msgs[mi] && msgs[mi].role === 'user') { lastUserIdx = mi; break; }
-          }
-          var latestAfterUser = lastUserIdx >= 0
-            ? msgs.slice(lastUserIdx + 1).reverse().find(function(m){ return m && (m.role === 'bot' || m.role === 'error'); })
-            : null;
-          var lastReply = latestAfterUser || msgs.slice().reverse().find(function(m){ return m && m.role === 'bot' && !m.error; });
-          replyText = lastReply ? lastReply.text : tr('等待发送问题…', 'Waiting for prompt…');
-        }
-        col.append(
-          compareMakeNode('strong', '', b.name),
-          compareMakeNode('div', 'ob-compare__col-reply', replyText)
-        );
-        var openBtn = compareMakeNode('button', 'btn', tr('切换到此对话', 'Open Chat'));
-        openBtn.type = 'button';
-        openBtn.onclick = function(){ compareDialogEl.close(); selectVisibleBot(b.id); };
-        col.appendChild(openBtn);
-      });
-      runBtn.disabled = isCompareBotBusy(botById(selA.value)) || isCompareBotBusy(botById(selB.value));
-    }
-    function syncCompareArenaPolling() {
-      if (!compareDialogEl || !compareDialogEl.open || compareActiveTab !== 'arena') {
-        stopCompareArenaPolling();
-        return;
-      }
-      var busyNow = isCompareBotBusy(botById(selA.value)) || isCompareBotBusy(botById(selB.value));
-      if (!busyNow) {
-        stopCompareArenaPolling();
-        return;
-      }
-      if (!comparePollTimer) {
-        comparePollTimer = setInterval(function(){
-          if (!compareDialogEl || !compareDialogEl.open || compareActiveTab !== 'arena') {
-            stopCompareArenaPolling();
-            return;
-          }
-          renderArenaCols();
-          var bA = botById(selA.value), bB = botById(selB.value);
-          if (!isCompareBotBusy(bA) && !isCompareBotBusy(bB)) {
-            stopCompareArenaPolling();
-          }
-        }, 500);
-      }
-    }
-    compareBodyEl.__syncComparePolling = syncCompareArenaPolling;
-    selA.onchange = function(){ compareArenaBotAId = selA.value; renderArenaCols(); syncCompareArenaPolling(); };
-    selB.onchange = function(){ compareArenaBotBId = selB.value; renderArenaCols(); syncCompareArenaPolling(); };
-    runBtn.onclick = function(){
-      var b1 = botById(selA.value), b2 = botById(selB.value);
-      if (isCompareBotBusy(b1) || isCompareBotBusy(b2)) return;
-      var q = (promptInp.value || '').trim();
-      if (!q) { promptInp.focus(); return; }
-      compareArenaPrompt = q;
-      var sentCount = 0;
-      if (b1 && sendBotMessage(b1.id, q, null)) sentCount++;
-      if (b2 && (!b1 || b2.id !== b1.id) && sendBotMessage(b2.id, q, null)) sentCount++;
-      if (sentCount > 0) {
-        toast(tr('已同时发给两个 Bot，回复完成后自动刷新对比', 'Dispatched to both Bots'));
-      }
-      renderArenaCols();
-      syncCompareArenaPolling();
-    };
-    renderArenaCols();
-    if (compareDialogEl.open) syncCompareArenaPolling();
-    body.append(controls, grid);
-    grid.append(colA, colB);
-  }
-}
 function syncBotPermissionSettings() {
   if (!bridge || typeof bridge.botPermissionPolicyAction !== 'function') return Promise.resolve();
   return bridge.botPermissionPolicyAction({ action: 'get' }).then(function(res){
@@ -11717,11 +11580,6 @@ function knowledgeBotScope(){
 }
 function handleTypedFeaturePin(bot,lease){
   var rawVal=String(lease.snapshot.value||'').trim();
-  if(/^\/compare(?:\s+([\s\S]*))?$/i.test(rawVal)){
-    var topic=(RegExp.$1||'').trim();
-    openBotCompareDialog(topic);
-    return true;
-  }
   var text=rawVal.replace(/[。.!！?？]+$/u,'');
   if(!/^(?:(?:请)?帮我|请)?(?:给(?:这个|当前)\s*(?:bot|机器人)\s*)?(?:添加|增加|固定|加(?:一个)?)\s*(?:一个\s*)?飞书客服(?:的)?(?:快捷(?:方式|按钮)|按钮)$/iu.test(text)
       && !/^(?:please\s+)?(?:add|pin)\s+(?:a\s+)?feishu customer service shortcut$/iu.test(text))return false;
@@ -15322,6 +15180,7 @@ function init(){
             },
             onOpenLink: function(url){
               if (typeof bridge.openExternal === 'function') Promise.resolve(bridge.openExternal(url)).catch(function(){});
+              else if (/^https:\/\//i.test(String(url || ''))) window.open(url, '_blank', 'noopener,noreferrer');
             }
           });
         } finally {

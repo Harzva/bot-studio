@@ -20,9 +20,10 @@
   let friendlyBotName = '';
   const FRIENDLY_ZH_OVERRIDES = {
     intro: '从 dsh.fish 挑选扩展技能、工具包与可视化工作台，安装后即可让 {profile} 直接调用。',
+    'kind.workbench': 'Workbench',
     'market.title': '扩展插件市场 (dsh.fish)',
     'market.subtitle': '正在为 {profile} 挑选扩展能力，安装后立即可在对话或右侧「工作台」使用。',
-    'market.browse.subtitle': '精选技能、能力包、角色预设与可视化工作台组件。',
+    'market.browse.subtitle': '精选 Bundle、Profile、Skill、Agent 预设与 Workbench 可视化工作台。',
     'market.installed.subtitle': '已为 {profile} 启用的扩展组件。',
     'installed.empty': '还没有为 {profile} 安装扩展组件，可在「浏览」中一键安装。',
   };

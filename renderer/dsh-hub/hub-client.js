@@ -542,6 +542,7 @@ window.__ModuleLoader__.load({
     	"kind.profile": "Profile",
     	"kind.skill": "Skill",
     	"kind.agent-preset": "Agent 预设",
+    	"kind.workbench": "Workbench",
     	"browse.empty": "没有匹配的构件。",
     	"browse.verified": "已验证",
     	"browse.deprecated": "已弃用",
@@ -627,6 +628,7 @@ window.__ModuleLoader__.load({
     	"kind.profile": "Profile",
     	"kind.skill": "Skill",
     	"kind.agent-preset": "Agent preset",
+    	"kind.workbench": "Workbench",
     	"browse.empty": "No artifact matches.",
     	"browse.verified": "Verified",
     	"browse.deprecated": "Deprecated",
@@ -690,7 +692,7 @@ window.__ModuleLoader__.load({
     	"market.tab.installed": "Installed",
     	"market.tab.account": "Account",
     	"market.browse.title": "Discover artifacts",
-    	"market.browse.subtitle": "Bundles, profiles, skills and agent presets from dsh.fish.",
+    	"market.browse.subtitle": "Bundles, profiles, skills, agent presets and visual workbenches.",
     	"market.installed.title": "Installed",
     	"market.installed.subtitle": "Artifacts dsh.fish put into this profile.",
     	"market.account.title": "Account",
@@ -1150,6 +1152,9 @@ window.__ModuleLoader__.load({
     	if (!item) return null;
     	const currentDisplayName = detail?.displayName ?? item.displayName;
     	const currentSummary = detail?.summary ?? item.summary;
+    	const currentSourceUrl = detail?.sourceUrl || item.sourceUrl;
+    	const currentVerified = detail?.verified ?? item.verified;
+    	const currentInstalls = detail?.installs ?? item.installs ?? 0;
     	const kindKey = `kind.${item.kind}`;
     	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
     		className: "dshFish__modalOverlay",
@@ -1177,7 +1182,7 @@ window.__ModuleLoader__.load({
     									className: "dshFish__tag dshFish__tag--kind",
     									children: t(kindKey)
     								}),
-    								item.verified && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+    								currentVerified && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
     									className: "dshFish__tag dshFish__tag--verified",
     									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(VerifiedIcon, { size: 12 }), t("browse.verified")]
     								}),
@@ -1228,7 +1233,7 @@ window.__ModuleLoader__.load({
     						children: [
     							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
     								className: "dshFish__meta",
-    								children: t("browse.installs", { count: item.installs })
+    								children: t("browse.installs", { count: currentInstalls })
     							}),
     							detail?.author?.name && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
     								className: "dshFish__meta",
@@ -1238,8 +1243,8 @@ window.__ModuleLoader__.load({
     								className: "dshFish__meta",
     								children: t("modal.license", { license: detail.license })
     							}),
-    							item.sourceUrl && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("a", {
-    								href: item.sourceUrl,
+    							currentSourceUrl && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("a", {
+    								href: currentSourceUrl,
     								target: "_blank",
     								rel: "noreferrer noopener",
     								className: "dshFish__link dshFish__link--source",
@@ -1276,9 +1281,10 @@ window.__ModuleLoader__.load({
     	"bundle",
     	"profile",
     	"skill",
-    	"agent-preset"
+    	"agent-preset",
+    	"workbench"
     ];
-    function BrowseTab({ t }) {
+    function BrowseTab({ t, isActive = true }) {
     	const [query, setQuery] = (0, react.useState)("");
     	const [kind, setKind] = (0, react.useState)("");
     	const [items, setItems] = (0, react.useState)(void 0);
@@ -1305,6 +1311,9 @@ window.__ModuleLoader__.load({
     		search();
     		reloadInstalled();
     	}, []);
+    	(0, react.useEffect)(() => {
+    		if (isActive) reloadInstalled();
+    	}, [isActive]);
     	const install = (item) => {
     		setBusyId(item.id);
     		setError(void 0);
@@ -1524,7 +1533,7 @@ window.__ModuleLoader__.load({
     * `@dsh-fish/cli list` read — so an artifact an agent installed mid-session
     * shows up here, and one removed here disappears from the tools.
     */
-    function InstalledTab({ t }) {
+    function InstalledTab({ t, isActive = true }) {
     	const [items, setItems] = (0, react.useState)(void 0);
     	const [busyId, setBusyId] = (0, react.useState)(void 0);
     	const [restartRequired, setRestartRequired] = (0, react.useState)(false);
@@ -1541,14 +1550,17 @@ window.__ModuleLoader__.load({
     	(0, react.useEffect)(() => {
     		reload();
     	}, []);
+    	(0, react.useEffect)(() => {
+    		if (isActive) reload();
+    	}, [isActive]);
     	const handleUninstall = (item) => {
-    		const artifactId = "id" in item ? item.id : item.artifactId;
+    		const artifactId = item.artifactId || item.id;
     		setBusyId(artifactId);
     		setError(void 0);
     		request("/remove", { artifactId }).then((outcome) => {
     			setBusyId(void 0);
     			setRestartRequired(outcome.restartRequired);
-    			if (selectedItem?.id === artifactId) setSelectedItem(null);
+    			if (selectedItem?.id === artifactId || selectedItem?.id === item.artifactId) setSelectedItem(null);
     			reload();
     		}, (failure) => {
     			setBusyId(void 0);
@@ -1592,68 +1604,68 @@ window.__ModuleLoader__.load({
     				children: (items ?? []).map((item) => {
     					const isBusy = busyId === item.artifactId;
     					const kindKey = `kind.${item.kind}`;
+    					const displayTitle = item.displayName || item.title || item.artifactId;
+    					const modalSeed = {
+    						id: item.artifactId,
+    						kind: item.kind,
+    						displayName: displayTitle,
+    						summary: item.summary || "",
+    						verified: item.verified === true,
+    						deprecated: item.deprecated === true,
+    						installs: item.installs ?? 0,
+    						sourceUrl: item.sourceUrl || ""
+    					};
     					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
     						className: "dshFish__card dshFish__card--clickable",
     						tabIndex: 0,
     						role: "button",
-    						"aria-label": item.artifactId,
+    						"aria-label": displayTitle,
     						onClick: () => {
-    							setSelectedItem({
-    								id: item.artifactId,
-    								kind: item.kind,
-    								displayName: item.artifactId,
-    								summary: "",
-    								verified: false,
-    								deprecated: false,
-    								installs: 0,
-    								sourceUrl: ""
-    							});
+    							setSelectedItem(modalSeed);
     						},
     						onKeyDown: (e) => {
     							if (e.key === "Enter" || e.key === " ") {
     								if (e.target === e.currentTarget) {
     									e.preventDefault();
-    									setSelectedItem({
-    										id: item.artifactId,
-    										kind: item.kind,
-    										displayName: item.artifactId,
-    										summary: "",
-    										verified: false,
-    										deprecated: false,
-    										installs: 0,
-    										sourceUrl: ""
-    									});
+    									setSelectedItem(modalSeed);
     								}
     							}
     						},
-    						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-    							className: "dshFish__cardHead",
-    							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-    								className: "dshFish__cardName",
-    								children: item.artifactId
-    							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-    								className: "dshFish__tag dshFish__tag--kind",
-    								children: t(kindKey)
-    							})]
-    						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-    							className: "dshFish__cardFoot",
-    							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-    								className: "dshFish__meta",
-    								children: t("installed.at", { date: new Date(item.installedAt).toLocaleDateString() })
-    							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-    								className: "dshFish__cardActions",
-    								children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-    									className: "dshFish__buttonQuiet dshFish__button--destructive",
-    									type: "button",
-    									disabled: busyId !== void 0,
-    									onClick: (e) => {
-    										e.stopPropagation();
-    										handleUninstall(item);
-    									},
-    									children: [isBusy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpinnerIcon, { size: 13 }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrashIcon, { size: 13 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: isBusy ? t("installed.removing") : t("installed.remove") })]
-    								})
-    							})]
-    						})]
+    						children: [
+    							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+    								className: "dshFish__cardHead",
+    								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+    									className: "dshFish__cardName",
+    									children: displayTitle
+    								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+    									className: "dshFish__tag dshFish__tag--kind",
+    									children: t(kindKey)
+    								})]
+    							}),
+    							item.summary && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+    								className: "dshFish__cardSummary",
+    								children: item.summary
+    							}),
+    							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+    								className: "dshFish__cardFoot",
+    								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+    									className: "dshFish__meta",
+    									children: item.installedAt ? t("installed.at", { date: new Date(item.installedAt).toLocaleDateString() }) : ""
+    								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+    									className: "dshFish__cardActions",
+    									children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+    										className: "dshFish__buttonQuiet dshFish__button--destructive",
+    										type: "button",
+    										disabled: busyId !== void 0,
+    										onClick: (e) => {
+    											e.stopPropagation();
+    											handleUninstall(item);
+    										},
+    										children: [isBusy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SpinnerIcon, { size: 13 }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(TrashIcon, { size: 13 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: isBusy ? t("installed.removing") : t("installed.remove") })]
+    									})
+    								})]
+    							})
+    						]
     					}, item.artifactId);
     				})
     			}),
@@ -1984,8 +1996,8 @@ window.__ModuleLoader__.load({
     					hidden: id !== activeId,
     					className: "dshFishMarket__panel",
     					children: [
-    						id === "browse" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(BrowseTab, { t }),
-    						id === "installed" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(InstalledTab, { t }),
+    						id === "browse" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(BrowseTab, { t, isActive: id === activeId }),
+    						id === "installed" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(InstalledTab, { t, isActive: id === activeId }),
     						id === "account" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AccountTab, { t })
     					]
     				}, id) : null)]
