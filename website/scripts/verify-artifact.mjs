@@ -29,7 +29,7 @@ for (const route of documentRoutes) {
 let references = 0
 for (const file of files.filter(file => file.endsWith('.html'))) {
   const html = readFileSync(file, 'utf8')
-  assert(html.includes('OpenBot'), 'Missing page title: ' + file)
+  assert(html.includes('Bot Studio') || (file.endsWith('/compare/index.html') && html.includes('OpenBot')), 'Missing page title: ' + file)
   for (const match of html.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)) {
     const value = match[1].replaceAll('&amp;', '&')
     if (/^(?:https?:|mailto:|tel:|data:|javascript:|#|\/\/)/.test(value)) continue

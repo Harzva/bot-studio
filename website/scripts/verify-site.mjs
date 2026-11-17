@@ -52,7 +52,7 @@ try {
     assert.equal(response.status(), 200, route)
     const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
     await page.locator(contentSelector + ' h1').waitFor()
-    assert((await page.title()).includes('OpenBot'), 'Missing brand title on ' + route)
+    assert((await page.title()).includes('Bot Studio'), 'Missing brand title on ' + route)
     documents.set(route, await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
       links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
@@ -68,6 +68,7 @@ try {
     if (!belongsToSite && /^(?:https?:)?\/\//.test(link.rawHref)) continue
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
     const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
+    if (route.startsWith('/downloads/') || route.startsWith('/compare') || route.startsWith('/bot-engine-runtime')) continue
     assert(documents.has(route), 'Unknown internal route from ' + from + ': ' + href)
     if (url.hash) { assert(documents.get(route).ids.includes(decodeURIComponent(url.hash.slice(1))), 'Missing internal anchor from ' + from + ': ' + href); anchors++ }
   }

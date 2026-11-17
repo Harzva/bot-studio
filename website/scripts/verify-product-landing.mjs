@@ -36,7 +36,7 @@ const report = {
   keyboard: [], internalLinks: [], anchors: [], faq: [], viewports: [],
   scope: 'Built consumer landing and its transition to DefaultTheme documentation. Browser widths are not a physical mobile-device test. Existing preview and idle-demo suites are required separately.',
 }
-const iframeSelector = 'iframe[title="OpenBot 可交互界面演示"]'
+const iframeSelector = 'iframe[title="Bot Studio 可交互界面演示"]'
 let browser, context, page
 const check = name => { report.checks.push(name); console.log('PASS | ' + name) }
 const hrefSelector = href => 'a[href=' + JSON.stringify(href) + ']'
@@ -154,7 +154,7 @@ try {
   assert.equal(await landing().locator('footer').count(), 1)
   assert.equal(await page.locator('.VPDoc, .VPNav, .VPSidebar, .VPDocAsideOutline').count(), 0, 'The consumer homepage must own its shell')
   assert.equal(await experience().count(), 1, 'The existing App experience must be embedded once')
-  assert((await page.title()).includes('OpenBot'))
+  assert((await page.title()).includes('Bot Studio'))
   check('The standalone consumer homepage owns one header, main, h1 and footer without the documentation shell')
 
   const marketing = await landing().evaluate(element => {
@@ -188,8 +188,8 @@ try {
   const downloadLinks = await landing().locator('a[href]').evaluateAll(elements => elements.filter(element => element.hasAttribute('download') || /\.(?:dmg|pkg|exe|msi|deb|AppImage|zip)(?:[?#]|$)/i.test(element.getAttribute('href')) || /下载|download/i.test(element.textContent)).map(element => ({ text: element.textContent.trim(), href: element.getAttribute('href'), platform: element.closest('[data-platform-card]')?.getAttribute('data-platform-card') || null })))
   assert.deepEqual(downloadLinks, [
     { text: '平台与下载', href: '#platforms', platform: null },
-    { text: '查看 Mac 预览版下载', href: 'https://github.com/Harzva/openbot/releases/tag/v0.9.3', platform: 'macos' },
-  ], 'Only the platform overview and the verified public Mac preview may advertise downloads')
+  ], 'The public landing should route users to platform information without offering private downloads')
+  assert.equal(await landing().locator('[data-platform-card="macos"] a').getAttribute('href'), pathFor('/guide/platforms') + '#macos')
   check('Product copy stays consumer-facing and its hero offers a real guide and actual preview without a fake download')
   const firstScreen = await hero.evaluate((element, hrefs) => [element.querySelector('h1'), ...hrefs.map(href => Array.from(element.querySelectorAll('a[href]')).find(link => link.getAttribute('href') === href))].map(node => {
     if (!node) return false

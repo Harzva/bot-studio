@@ -61,6 +61,12 @@ function actionHref(href: string, external?: boolean) {
             <circle cx="20" cy="16" r="1" />
             <circle cx="28" cy="16" r="1" />
           </svg>
+          <svg v-else-if="platform.id === 'harmonyos'" viewBox="0 0 48 48" fill="none" focusable="false">
+            <path d="M12 24a12 12 0 1 1 24 0" />
+            <path d="M16 28a10 10 0 0 0 16 0" />
+            <path d="M9 34h30" />
+            <circle cx="24" cy="39" r="1.4" />
+          </svg>
           <svg v-else viewBox="0 0 48 48" fill="none" focusable="false">
             <rect x="14" y="5" width="20" height="38" rx="5" />
             <path d="M20 10h8" />

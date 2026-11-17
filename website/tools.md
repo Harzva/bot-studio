@@ -1,11 +1,23 @@
 ---
 title: 开发者工具
-description: OpenBot 之外的公开开发者工具：CodexHome Manager、AgentWorkOS 与 DSH SuperTerminal。
+description: Bot Studio 的开放协议、连接器和开发工具，包括多市场接入、跨 Bot 互通与 Bot 模板。
 ---
 
-# 为智能体开发，少处理一点杂事
+# Bot Studio 开放协议与开发者工具
 
-除了 OpenBot，我们也维护面向智能体开发者的公开工具。它们各自安装、各自维护；使用范围与发布状态以对应仓库为准。
+从你的接入目标出发。各工具独立维护，在对应仓库查阅适配范围与发行状态。 [技术架构报告](/development/architecture-report)
+
+## AgentApp Connector
+
+为自有应用的 MCP 入口生成客户端配置，准备七组智能体平台的预检和申报材料。源码和项目网站已公开，各市场审核由提交者完成。 [仓库](https://github.com/Harzva/agentapp-connector) · [接入 Bot 与发布连接器](/development/integrate-and-publish)
+
+## AnyBot Connector
+
+跨 Bot 互通的公开合约与参考 alpha，包含身份和授权、任务提交、查询、取消和回执。开发者可实现自己的后端适配器。 [仓库与规范](https://github.com/Harzva/anybot-connector)
+
+## Awesome Bot
+
+可下载的 Bot 角色模板与 Fleet 集合。开发者可读取机器可读的角色卡和发现索引。 [发现与导入](https://github.com/Harzva/awesome-bot/blob/main/docs/agent-integration.md)
 
 ## CodexHome Manager {#codexhome-manager}
 
@@ -31,8 +43,8 @@ description: OpenBot 之外的公开开发者工具：CodexHome Manager、AgentW
 
 [访问产品官网](https://harzva.github.io/dsh-superterminal/) · [访问公开仓库](https://github.com/Harzva/dsh-superterminal)
 
-## 回到 OpenBot
+## 回到 Bot Studio
 
-OpenBot 把长期存在的 Bot、任务和浏览器屏幕组织在一个工作台里。开发者工具可以独立使用；它们不会因出现在这里就自动安装到 OpenBot。
+使用前先确认所选工具的安装与配置要求。
 
-[了解 OpenBot](/) · [开始开发](/development/contributing) · [更多公开项目](https://github.com/Harzva)
+[Bot Studio 官网](/) · [参与贡献](/development/contributing) · [更多公开项目](https://github.com/Harzva)

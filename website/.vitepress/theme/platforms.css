@@ -2,8 +2,8 @@
   --platform-cards-accent: var(--landing-action, var(--vp-c-brand-1, #075bff));
   --platform-cards-surface: color-mix(in srgb, var(--vp-c-text-1, #24262d) 4%, var(--vp-c-bg, #fff));
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 28px;
   color: var(--vp-c-text-1, #24262d);
 }
@@ -19,7 +19,7 @@
   min-width: 0;
   min-height: 246px;
   flex-direction: column;
-  padding: 20px 18px 16px;
+  padding: 18px 16px 15px;
   border-radius: 14px;
   background: var(--platform-cards-surface);
 }

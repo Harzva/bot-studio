@@ -5,7 +5,7 @@ import { outlineLifecycleGuard } from './outline-lifecycle.mjs'
 
 const githubMark = readFileSync(new URL('../../renderer/assets/app-logos/github.svg', import.meta.url), 'utf8').replace('fill="#181717"', 'fill="currentColor"')
 const require = createRequire(import.meta.url)
-const companionBrand = require('../../renderer/openbot-brand.js')
+const companionMark = readFileSync(new URL('./theme/companion-mark.svg', import.meta.url), 'utf8').trim()
 // Build-time rendering of the app's own produce-companion cast (fruit,
 // vegetable and spirit characters, garlic included). No runtime fetch; the
 // shared character stylesheet ships once per page, each avatar inline without
@@ -20,21 +20,22 @@ const produceAvatars = Object.fromEntries(
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'OpenBot',
+  title: 'Bot Studio',
   description: '把事情交给你的 Bot 团队。一个主脑，和一群各有所长的伙伴；模型与运行设备，由你选择。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
   cleanUrls: false,
+  ignoreDeadLinks: [/^\/downloads\//, /^\/compare\//, /^\/bot-engine-runtime\//],
   srcExclude: ['README.md', 'PRODUCT.md', '**/*.surface.md'],
   lastUpdated: false,
   // Build-time repository artwork only; no runtime fetch or user-provided HTML.
-  vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionBrand.svg('current', true, true)), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
+  vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionMark), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
   sitemap: { hostname: 'https://harzva.github.io/openbot/' },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.OPENBOT_DOCS_BASE || '/'}favicon.svg` }]],
   themeConfig: {
-    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'OpenBot' },
-    siteTitle: 'OpenBot',
-    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'OpenBot GitHub 仓库' }],
-    footer: { message: 'MIT 许可 · 源码预览', copyright: 'OpenBot / Harzva' },
+    logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'Bot Studio' },
+    siteTitle: 'Bot Studio',
+    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'Bot Studio GitHub 仓库' }],
+    footer: { message: 'MIT 许可 · 源码预览', copyright: 'Bot Studio / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },
       { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
@@ -44,7 +45,8 @@ export default defineConfig({
     ],
     sidebar: [
       { text: '开始使用', items: [
-        { text: 'OpenBot 简介', link: '/guide/overview' },
+        { text: 'Bot Studio 简介', link: '/guide/overview' },
+        { text: 'Bot Studio 使用指南', link: '/guide/using-bot-studio' },
         { text: '平台与下载', link: '/guide/platforms' },
         { text: '支持范围与验证', link: '/guide/status' },
         { text: '运行与数据', link: '/guide/runtime-and-data' },
@@ -76,6 +78,8 @@ export default defineConfig({
         { text: '错误与恢复', link: '/reference/errors' }
       ] },
       { text: '开源开发', items: [
+        { text: '技术架构报告', link: '/development/architecture-report' },
+        { text: '接入 Bot 与发布连接器', link: '/development/integrate-and-publish' },
         { text: '公开开发者工具', link: '/tools' },
         { text: '官网与交互预览', link: '/development/website' },
         { text: '参与贡献', link: '/development/contributing' },

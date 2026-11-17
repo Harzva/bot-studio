@@ -1,8 +1,8 @@
-# OpenBot 产品站与开发者文档
+# Bot Studio 产品站与开发者文档
 
-单一 `website/` 源码，使用 VitePress 1.6.4。网站0.1.15复用既有产品站，并将可操作的界面预览更新为本树0.12.0组合候选；公开下载与能力文档范围单独记录。预览只包含合成资料，不连接模型或执行任务，不能作为同版安装包已经发布的证明。应用版本、公开安装包、云部署与手机原型分别验收，不由网站版本推导。
+网站源码位于 `website/`，使用 VitePress 1.6.4。0.1.20 候选包含新版产品页、使用指南、架构报告和开发者接入指南。交互演示使用合成资料，安装渠道与能力范围见 `guide/platforms.md` 和 `guide/status.md`。
 
-入口：[wave](https://wave.sh.cn/openbot/)已于2026-10-21部署0.1.4并通过公网验收。GitHub项目Pages现有入口为[harzva.github.io/openbot](https://harzva.github.io/openbot/)，仍保留公开0.1.3；本轮没有push或部署Pages，需先合流本树实际UI资源再重建，不能把新生成器单独放到旧0.10.9源码。两个站点使用同一源码、`/openbot/` base和显式`.html`文章路径，不维护第二份内容或提交构建目录。
+[Wave](https://wave.sh.cn/openbot/) 与 [GitHub Pages](https://harzva.github.io/openbot/) 发布的是冻结快照 0.1.19。两站使用 `/openbot/` 路径。构建当前源码用于开发验证，发布候选继续使用线上已经验收的 1.0.33 合成预览。构建和冻结步骤见 [网站发布快照](../docs/published-site.md)。
 
 ## 本地预览
 
@@ -55,7 +55,7 @@ OPENBOT_DOCS_BASE=/openbot/ npm run check:artifact --prefix website
 
 ### GitHub Pages
 
-`.github/workflows/pages.yml`使用同一目录与锁文件；PR只构建与浏览器检查，默认分支的push或手动运行可部署。workflow使用仓库项目路径base，校验产物并在GitHub托管Ubuntu预装Chrome中运行站点交互检查，再上传文档产物；只有部署job有Pages/OIDC写权限，不需要SSH密钥或模型凭据。
+`.github/workflows/pages.yml` 在 GitHub 托管的 Ubuntu 与 Chrome 中验证源码构建。工作流校验并上传 `site-published/` 中的冻结产物。PR 只执行验证，部署从默认分支执行。Pages 和 OIDC 写权限仅属于部署任务。
 
 首次由仓库维护者在Settings → Pages → Build and deployment选择 **GitHub Actions**。工作流成功后再核公开URL、深层文章、资源、搜索、404和手机导航；配置文件存在或Actions构建成功不等于公网已验收。自定义域名或更换仓库路径时同步base、配置中的sitemap hostname和robots.txt，不能直接复用错误路径的旧构建。
 

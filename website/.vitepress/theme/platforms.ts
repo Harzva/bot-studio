@@ -1,5 +1,5 @@
 export type PlatformCard = {
-  id: 'macos' | 'windows' | 'android' | 'ios'
+  id: 'macos' | 'windows' | 'android' | 'harmonyos' | 'ios'
   name: string
   status: 'preview' | 'development' | 'planned'
   statusLabel: string
@@ -9,32 +9,37 @@ export type PlatformCard = {
 }
 
 // One source for the product and docs cards, on Wave and GitHub Pages alike.
-// Public binary state checked against Harzva/openbot releases on 2026-10-21.
-// Source-only v0.10.9 and private installed candidates are not download assets.
+// Download availability was checked both with and without repository access.
 export const platformCards: readonly PlatformCard[] = [
   {
-    id: 'macos', name: 'macOS', status: 'preview', statusLabel: '公开预览',
+    id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览',
     description: '在自己的 Mac 上管理 Bot，连接模型与本机智能体。',
-    detail: '公开安装包 v0.9.3 · Apple Silicon',
-    action: { label: '查看 Mac 预览版下载', href: 'https://github.com/Harzva/openbot/releases/tag/v0.9.3', external: true },
+    detail: '试点安装包 v0.14.0 · Apple Silicon · 需要仓库权限',
+    action: { label: '查看 Mac 安装说明', href: '/guide/platforms.html#macos' },
   },
   {
-    id: 'windows', name: 'Windows', status: 'planned', statusLabel: '计划中',
+    id: 'windows', name: 'Windows', status: 'development', statusLabel: '开发中',
     description: '把 Bot 工作空间带到 Windows，复用熟悉的操作方式。',
-    detail: '安装包与实机适配待完成',
-    action: { label: '查看 Windows 计划', href: '/guide/platforms.html#windows' },
+    detail: '已完成 win32-x64 打包工程与原生标题栏，尚无公开安装包',
+    action: { label: '查看 Windows 进展', href: '/guide/platforms.html#windows' },
   },
   {
     id: 'android', name: 'Android', status: 'development', statusLabel: '开发中',
     description: '从手机交办任务、查看进度，接收电脑或节点的结果。',
-    detail: '已有预览验证，尚无公开安装包',
+    detail: 'v1.0.0-dev.8 开发 APK 可下载，暂无稳定发行',
     action: { label: '查看 Android 进展', href: '/guide/platforms.html#android' },
   },
   {
-    id: 'ios', name: 'iOS', status: 'planned', statusLabel: '计划中',
-    description: '在 iPhone 上连接自己的 Bot，随时查看工作结果。',
-    detail: '客户端与分发渠道规划中',
-    action: { label: '查看 iOS 计划', href: '/guide/platforms.html#ios' },
+    id: 'harmonyos', name: 'HarmonyOS', status: 'development', statusLabel: '开发中',
+    description: '在鸿蒙平板与设备上配对连接 Mac 或节点，跨端交办任务。',
+    detail: 'v0.1.2 调试 HAP 可下载，暂无应用市场发行',
+    action: { label: '查看 HarmonyOS 进展', href: '/guide/platforms.html#harmonyos' },
+  },
+  {
+    id: 'ios', name: 'iOS', status: 'development', statusLabel: '开发中',
+    description: '在 iPhone 与 iPad 上连接自己的 Bot，支持独立客户端与内置网页配对。',
+    detail: '已有 v0.3.0 模拟器通用包与内置网页通道，尚无公开安装包',
+    action: { label: '查看 iOS 进展', href: '/guide/platforms.html#ios' },
   },
 ]
 
@@ -48,6 +53,7 @@ export function detectPlatformId(input: {
   userAgentDataPlatform?: string
 }): PlatformCard['id'] | null {
   const declared = input.userAgentDataPlatform || input.platform || ''
+  if (/openharmony|harmonyos|arkweb/i.test(input.userAgent)) return 'harmonyos'
   if (/android/i.test(input.userAgent)) return 'android'
   if (/iphone|ipod|ipad/i.test(input.userAgent)) return 'ios'
   // iPadOS 13+ reports itself as desktop macOS; multi-touch gives it away.

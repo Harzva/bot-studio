@@ -4,20 +4,27 @@ GitHub Pages publishes the frozen static files in `site-published/`. Its root
 `index.html` is served at the repository's `/openbot/` Pages base. The same files
 are mirrored at `https://wave.sh.cn/openbot/`.
 
-The current snapshot is website 0.1.12: 227 files, 4,970,859 bytes. Its product
-source provenance is `393b85134fd78d6876dc94af90d3ab230d1477b3`; its artifact map
-SHA-256 is `d00d06713848f6fc6c49477966b9026380627d2468e092ff105cc9a98047612b`.
-
-This revision highlights the card matching the visitor's operating system,
-groups the Mac download by chip with checksum guidance on the platform page, and
-aligns the homepage getting-started copy with the published preview availability.
-No new download entries are introduced for platforms without public packages.
+The current frozen snapshot is website 0.1.19 with 643 files and 48,733,306
+bytes. Its product source provenance is `39a51c8cf12a749090439b3a47dab2f883c38292`.
+The artifact map SHA-256 is
+`626e88e1b7ba38f16c4e6b7de0e3c01125952055e5577bbe674db5073902a431`.
+It contains the BotEngine Runtime pages, the five-platform development archive,
+and a synthetic desktop preview built from the 1.0.33 renderer.
 
 This snapshot is a separately verified website release. It is not rebuilt from
 the older `website/` source in this public checkout, and it does not change the
 desktop app source or version. The Pages workflow still installs, builds, and
 checks the public website source, including its Chrome interaction checks. Those
 steps validate repository source; their build output is not uploaded to Pages.
+
+The 0.1.20 website source adds the usage guide, architecture report and
+developer publishing guide. Its standard source build generates a test preview
+from the repository's 0.14.0 renderer. For the 0.1.20 release candidate, verify
+the frozen manifest first and carry forward its byte-identical `experience/`
+directory so the site retains the 1.0.33 demo. In an isolated website build copy,
+put the verified demo at `website/public/experience/`. Run VitePress build
+directly to use that demo, then verify the artifact and browser interactions at
+the `/openbot/` base.
 
 `site-published-manifest.json` records the website version, product source commit
 as provenance, artifact map SHA-256, total bytes, and every file SHA-256. Its file

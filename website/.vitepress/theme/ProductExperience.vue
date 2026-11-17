@@ -421,14 +421,8 @@ onBeforeUnmount(() => {
     :data-app-version="ready ? appVersion : ''"
   >
     <div v-if="!expanded" class="experience-poster">
-      <div class="poster-media">
-        <img
-          :src="withBase('/screens/chat.png')"
-          alt="OpenBot 应用界面预览"
-          width="1440"
-          height="940"
-          fetchpriority="high"
-        >
+      <div class="experience-poster-bar">
+        <span class="poster-label">真实应用界面 · 示例资料</span>
         <div class="poster-controls">
           <button
             class="toolbar-button demo-toggle poster-demo-toggle"
@@ -444,14 +438,22 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <p class="poster-label">真实应用界面 · 示例资料</p>
+      <div class="poster-media">
+        <img
+          :src="withBase('/screens/chat.png')"
+          alt="Bot Studio 应用界面预览"
+          width="1440"
+          height="940"
+          fetchpriority="high"
+        >
+      </div>
     </div>
 
     <div v-else class="experience-live">
       <div class="experience-toolbar">
         <div class="toolbar-title">
           <span class="status-dot" :class="{ ready }" aria-hidden="true"></span>
-          <strong>OpenBot 界面演示</strong>
+          <strong>Bot Studio 界面演示</strong>
           <span class="toolbar-meta">
             {{ failed ? '演示暂时不可用' : ready ? '交互预览 · 示例资料' : frameLoaded ? '正在准备界面' : '正在加载' }}
           </span>
@@ -477,7 +479,7 @@ onBeforeUnmount(() => {
           ref="iframeRef"
           class="experience-iframe"
           :src="demoSrc"
-          title="OpenBot 可交互界面演示"
+          title="Bot Studio 可交互界面演示"
           sandbox="allow-scripts"
           :style="{ colorScheme: theme }"
           @load="onFrameLoad"
@@ -486,7 +488,7 @@ onBeforeUnmount(() => {
 
         <div v-if="loading" class="frame-state frame-loading" role="status" aria-live="polite">
           <span class="state-spinner" aria-hidden="true"></span>
-          <span>{{ frameLoaded ? '正在准备示例界面…' : '正在加载 OpenBot…' }}</span>
+          <span>{{ frameLoaded ? '正在准备示例界面…' : '正在加载 Bot Studio…' }}</span>
         </div>
 
         <div v-if="failed" class="frame-state frame-error" role="alert">
@@ -546,7 +548,18 @@ onBeforeUnmount(() => {
 
 .experience-poster {
   overflow: hidden;
-  background: #f8f9fb;
+  background: var(--experience-surface);
+}
+
+.experience-poster-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--experience-border);
+  background: var(--experience-surface);
 }
 
 .poster-media {
@@ -560,42 +573,34 @@ onBeforeUnmount(() => {
 }
 
 .poster-controls {
-  position: absolute;
-  top: 26px;
-  right: 28px;
-  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .poster-label {
   margin: 0;
-  padding: 10px 16px 11px;
-  border-top: 1px solid var(--experience-border);
   color: var(--experience-muted);
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .experience-cta {
-  position: absolute;
-  right: 28px;
-  top: 26px;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  min-height: 36px;
-  padding: 0 15px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--experience-brand);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--experience-brand);
   color: #fff;
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 12.5px;
+  font-weight: 600;
   transition: background 160ms ease;
 }
 
@@ -878,9 +883,13 @@ onBeforeUnmount(() => {
     background: var(--experience-surface);
   }
 
+  .experience-poster-bar {
+    padding: 9px 12px;
+  }
+
   .poster-controls {
-    top: 16px;
-    right: 16px;
+    width: 100%;
+    justify-content: flex-end;
     gap: 6px;
   }
 

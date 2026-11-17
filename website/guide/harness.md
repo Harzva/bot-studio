@@ -62,4 +62,36 @@ node -e 'const d=require("./src/agent-driver"); for(const id of ["dsh","pi","leg
 
 显式配置 `OPENBOT_AGENT_ENGINE=legacy` 可改变未单独保存内核的Bot默认值；Bot已明确选择的内核保持。源码入口为 `src/agent-driver.js`、`src/dsh-agent.js`、`src/pi-agent.js` 与 `src/tools.js`。
 
+## DSH 四层概念、五态能力真值与受控桥接（源码演进候选）
+
+为消除用户与插件作者对 DSH 内部概念、L2 工具加速器与固定执行器边界（`D24`/`D25`）的混淆，Bot Studio 在隔离工作树引入了一组统一投影与受控桥接模块（当前属源码候选，`22` 项集成测试通过，尚未合入正式安装包）：
+
+![DSH 5+1 架构、四层概念与受控桥接](/diagrams/dsh-architecture-analysis.png)
+
+### 四层概念 × 三种交付通道
+
+| DSH 概念 | Bot Studio 产品映射 | 交付通道规则 | 安全边界 |
+| --- | --- | --- | --- |
+| **Bundle（能力包）** | 可分发插件/能力包 | 仅单步 `kind: 'bundle'` 支持 `hub-auto-install`（dsh.fish），另有 `curated-manual` 与 `host-injected` | 目录配置严格保持 `{}`，禁止携带私钥或凭据 |
+| **Profile（装配档案）** | L4 Bot 装配身份与宿主设置 | 不支持自动 Hub 安装（`dshHubAutoInstallSupported: false`） | 每 Bot 独立版本修订校验（`profileRevision`）与隔离空间 |
+| **Agent Preset（角色预设）** | 编排 `HarnessPlan` 的运行时预设 | 仅作用于 `activeInPlan` 阶段 | 不跨执行器偷偷放权或重写绑定 |
+| **Workbench（工作台）** | 从 `HarnessPlan` 投影出的确定性 `tool-panel` | 由主进程控制器直接编排（`0` 次 L1 LLM 网络调用） | 强制 `workbenchRevision`（64 位十六进制）、动作幂等键与同修订审批绑定 |
+
+### `D24` 五态能力真值（`EffectiveCapabilityManifest`）
+
+渲染层与用户界面从 `projectBotCapabilityManifest` 获取只读五态事实，杜绝把“插件已安装”误判为“当前 Bot 可用”：
+
+1. `installed`：该能力包或工具是否真实安装在宿主清单中。
+2. `bound`：是否显式绑定到当前 Bot 的装配清单。
+3. `activeInPlan`：是否已进入当前运行时的 `HarnessPlan`。
+4. `invoked`：本轮或历史观察记录中是否真实被调用过。
+5. `blocked`：携带结构化阻塞码（如 Codex 固定执行器下显示 `DSH_PLUGIN_FLOW_UNAVAILABLE`、纯文本实例显示 `DSH_INSTANCE_TEXT_ONLY`、修订过期显示 `DSH_WORKBENCH_STALE`）；阻塞展示优先生效，但**绝不擦除底层 `installed` 事实**。
+
+### DeepSeek L2 加速器与 Codex × DSH 互补架构
+
+- **L2 加速器（`src/deepseek-l2-tools.js`）**：封装 `/v1/tools/{search,fetch,ocr,asr,tts}` 与 `deepseek_web_search` / `deepseek_read_url` 内置工具，在宿主通过 `getApiKey` 实时注钥；公开清单与错误堆栈执行值级凭据扫描（`assertNoSecretLiterals`）、幂等脱敏（`redactSecrets`）、`redirect: 'error'` 与私有 IP SSRF 阻断，以及响应体积与超时上限。
+- **Codex × DSH 受控桥接（`D25` 守卫）**：Codex 类 Bot（`agent:codex`）绝不在进程内偷跑 `runDshAgent` 或调用 DSH 插件工作流；在每次桥接工具调用前重新执行 `assertFixedExecutorSelection`，仅开放宿主代理的 L2 感知工具（`l2_search`、`l2_fetch`、`l2_ocr`、`l2_asr`、`l2_tts`）和跨 Bot 异步委派工具 `delegate_to_dsh_bot`，由具备 DSH 能力的接收 Bot 执行后返回 `openbot.task-receipt/1` 回执。
+
+![Bot Studio 六层融合全览](/diagrams/bot-studio-layers.png)
+
 继续阅读[主脑委派](/guide/jarvis)、[浏览器工作屏幕](/guide/computer-use)或[参与贡献](/development/contributing)。

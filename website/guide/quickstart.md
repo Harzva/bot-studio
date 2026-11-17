@@ -1,8 +1,8 @@
 # 快速开始
 
-本页面向 **0.10.9 源码预览**，先在 Mac 上完成一次真实对话，再验证一项可检查的小任务。自建 Linux Node 是可选执行位置，不是启动 OpenBot 的前提。
+先在 Mac 上完成一次真实对话，再交办一项结果可以核对的小任务。想先看界面，可以打开[产品首页的交互预览](/#product-experience)。预览使用示例 Bot 和任务，真实对话需要安装或启动桌面应用。
 
-先了解[三档使用门槛](/guide/requirements)：本机使用 → 手机同局域网连接 Mac（独立原型）→ 持续在线的自建主机。普通用户可以从本机使用起步，后面按需增加。
+有 Apple 芯片 Mac 和可用的模型 API，或已登录的受支持本机智能体，就可以从本机开始。需要跨设备执行时，再按[使用门槛](/guide/requirements)选择手机连接或自建节点。
 
 ## 1. 选择启动方式
 
@@ -12,11 +12,11 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-公开下载与附件校验以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。仓库中的本地交付记录不保证同版附件已公开；1.0.0尚未发布。源码、包和各端能力见[验证状态](/guide/status)。
+截至 2026 年 11 月 17 日，私有仓库的 GitHub Releases 最新带 Mac 安装包的是 OpenBot **v0.14.0 公司试点预发布**，附件包括 Apple 芯片版 DMG 和 `SHA256SUMS`。更名后的 **Bot Studio 1.0.33** 已在开发方本地 Mac 安装验收，同版本的安装包尚未上传到 Releases。取得仓库权限后，按所选发布页的附件和校验值下载。 [试点版发布（需授权）](https://github.com/Harzva/openbot/releases/tag/v0.14.0) · [平台与下载](/guide/platforms) · [验证状态](/guide/status)
 
 ## 2. 启动应用
 
-安装包：打开 DMG，将 `OpenBot.app` 拖入“应用程序”，再打开。当前包采用 ad-hoc 签名，尚未 Apple 公证。已有用户先退出旧应用并备份整个数据目录。
+先用发布页的 SHA-256 校验值核对 DMG，再打开 DMG，把其中的应用拖入“应用程序”。旧版试点安装包里的应用名称是 `OpenBot.app`。已有用户先退出应用并备份整个数据目录。签名、公证和安装说明以所下载版本的发布说明为准。
 
 源码：先取得仓库，再在仓库根目录执行以下命令，使用独立开发数据目录：
 
@@ -32,7 +32,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 ## 复用本机智能体
 
-如果已有受支持的CLI智能体，先在原程序完成安装与登录，再打开侧栏底部“智能体工作空间”，查看检测结果并显式接入。对应Bot固定绑定该执行器与登录上下文；单Bot对话可沿用原订阅，不要求再填一份模型API Key。
+如果已有受支持的 CLI 智能体，先在原程序完成安装与登录，再打开侧栏底部的“智能体工作空间”，选中已发现的执行器并显式接入。对应 Bot 固定绑定该执行器与登录上下文，使用该执行器支持的订阅与模型。
 
 扫描到程序不等于已验证登录、额度或全部能力。自动拆解与工具编排仍按API主Bot的现有条件执行，不能把CLI单Bot聊天当作已接通CLI主脑。
 
@@ -82,6 +82,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 ## 下一步
 
+- 从创建 Bot、审批、核对结果到接入外部渠道，见 [Bot Studio 使用指南](/guide/using-bot-studio)。
 - 调整模型或执行内核：[模型与连接](/guide/models)、[Harness](/guide/harness)。
 - 远端执行：[自建 Linux Node](/deployment/self-host)、[网络与连接](/deployment/network)。
-- 修改代码：[参与开发](/development/contributing)；了解边界：[架构](/concepts/architecture)。
+- 查看使用的协议、集成与对外发布物，见[技术架构与集成报告](/development/architecture-report)。参与修改见[开发贡献指南](/development/contributing)。

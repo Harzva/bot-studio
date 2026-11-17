@@ -1,10 +1,10 @@
 <img src="renderer/assets/openbot-mark.svg" width="88" alt="OpenBot 标志">
 
-# OpenBot
+# Bot Studio
 
 **让个人 Bot 使用你选择的模型，在你选择的机器上工作。**
 
-[English](README.md) · 简体中文
+[项目 README](README.md) · [用户指南](website/guide/using-bot-studio.md) · [技术架构报告](website/development/architecture-report.md) · [开发者接入与发布](website/development/integrate-and-publish.md)
 
 [开发者文档](https://wave.sh.cn/openbot/guide/quickstart.html) · [快速开始](docs/quickstart.md) · [参与贡献](CONTRIBUTING.md) · [版本记录](CHANGELOG.md)
 
@@ -12,7 +12,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 
 日常界面保持对话和必要进度，工具细节与高级设置按需展开。审批、停止和浏览器接管始终可访问。
 
-> **试点预览 · 0.14.0 收集与同步。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
+> **Mac 试点预览 v0.14.0** 位于私有仓库的 Releases，下载需要仓库权限。Bot Studio 1.0.33 已在本机安装验收，同版本安装包尚未上传。无需注册即可体验官网的合成交互演示。 [Releases（需授权）](https://github.com/Harzva/openbot/releases) · [在线体验](https://wave.sh.cn/openbot/#product-experience)
 
 ## 为什么使用 OpenBot
 

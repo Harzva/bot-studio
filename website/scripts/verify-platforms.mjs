@@ -38,12 +38,12 @@ assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chrome/Chromium
 // than expectations derived solely from the component rendering its own data.
 // Updating this contract requires checking public release evidence again.
 const publicCheckpoint = [
-  { id: 'macos', name: 'macOS', status: 'preview', statusLabel: '公开预览' },
-  { id: 'windows', name: 'Windows', status: 'planned', statusLabel: '计划中' },
+  { id: 'macos', name: 'macOS', status: 'preview', statusLabel: '试点预览' },
+  { id: 'windows', name: 'Windows', status: 'development', statusLabel: '开发中' },
   { id: 'android', name: 'Android', status: 'development', statusLabel: '开发中' },
-  { id: 'ios', name: 'iOS', status: 'planned', statusLabel: '计划中' },
+  { id: 'harmonyos', name: 'HarmonyOS', status: 'development', statusLabel: '开发中' },
+  { id: 'ios', name: 'iOS', status: 'development', statusLabel: '开发中' },
 ]
-const macRelease = 'https://github.com/Harzva/openbot/releases/tag/v0.9.3'
 const surfaces = [
   { route: '/', name: 'home' },
   { route: '/guide/platforms', name: 'guide' },
@@ -57,7 +57,7 @@ const report = {
   publicCheckpoint, cases: [], checks: [], screenshots: [], surfaces: [], links: [], navigation: [], keyboard: [], layouts: [], staticStates: [],
   errors: [], console: [], failedResponses: [], failedRequests: [], forbiddenRequests: [], sockets: [], currentSystem: [],
   scope: 'Actual built homepage, platform guide and overview. Six light/dark browser layouts per surface at 390/768/1440px; these are not physical-device tests. The current-system hint is checked against emulated browser platforms, not physical hardware. Existing preview, idle-demo, companion and motion suites remain separate gates.',
-  releasePolicy: 'The exact public Mac v0.9.3 release-page URL is checked as metadata only. This suite makes no external request and does not download or independently certify release attachments.',
+  releasePolicy: 'The site links to Mac pilot instructions. The GitHub attachment requires repository access and is not downloaded by this suite.',
   screenshotPolicy: 'PNG evidence requires independent visual review; geometry checks do not certify every painted pixel.',
 }
 let browser, page, context
@@ -145,7 +145,7 @@ async function runCase(name, callback) {
 
 async function renderedSurface(surface) {
   assert.equal(await wrapper().count(), 1, surface.name + ': exactly one shared platform grid')
-  assert.equal(await cards().count(), 4, surface.name + ': all four platforms must be rendered')
+  assert.equal(await cards().count(), 5, surface.name + ': all five platforms must be rendered')
   const actual = await cards().evaluateAll(elements => elements.map(element => ({
     id: element.getAttribute('data-platform-card'), status: element.getAttribute('data-platform-status'),
     heading: element.querySelector('h3')?.textContent.trim(), headingId: element.querySelector('h3')?.id,
@@ -271,22 +271,21 @@ async function staticState(label) {
 try {
   browser = await chromium.launch({ executablePath, headless: true, args: ['--no-proxy-server'] })
 
-  await runCase('Public metadata distinguishes the Mac preview, Android development and the two planned clients', async () => {
+  await runCase('Platform metadata discloses the restricted Mac pilot and development artifacts', async () => {
     assert.deepEqual(platformCards.map(({ id, name, status, statusLabel }) => ({ id, name, status, statusLabel })), publicCheckpoint)
     const mac = platformCards.find(platform => platform.id === 'macos')
-    assert.equal(mac.action.href, macRelease)
-    assert.equal(mac.action.external, true)
-    assert(/v0\.9\.3/.test(mac.detail) && /Apple Silicon|arm64/.test(mac.detail), 'Mac must name the actual public version and architecture')
-    assert(/预览/.test(mac.action.label), 'The public Mac action must disclose its preview status')
+    assert.equal(mac.action.href, '/guide/platforms.html#macos')
+    assert(!mac.action.external)
+    assert(/v0\.14\.0/.test(mac.detail) && /Apple Silicon/.test(mac.detail) && /需要仓库权限/.test(mac.detail), 'Mac must identify the restricted pilot version and architecture')
     for (const platform of platformCards.filter(platform => platform.id !== 'macos')) {
       assert.equal(platform.action.href, '/guide/platforms.html#' + platform.id)
       assert(!platform.action.external)
       assert(!/下载|download|安装|获取应用|试用/.test(platform.action.label), platform.id + ': a future client must offer progress, not an unavailable download')
     }
-    assert(/尚无公开安装包/.test(platformCards.find(platform => platform.id === 'android').detail), 'Android must state that its preview is not a public package')
+    assert(/开发 APK 可下载.*暂无稳定发行/.test(platformCards.find(platform => platform.id === 'android').detail), 'Android must distinguish the available development archive from a stable release')
   })
 
-  await runCase('The homepage, platform guide and overview each show the same four truthful cards', async () => {
+  await runCase('The homepage, platform guide and overview each show the same five platforms', async () => {
     await newPage()
     for (const surface of surfaces) {
       await visit(surface.route)
@@ -294,7 +293,7 @@ try {
     }
     await visit('/guide/platforms')
     const text = await page.locator('.VPDoc').innerText()
-    for (const phrase of ['v0.9.3', 'arm64', 'v0.10.9', '没有对应二进制附件', '尚无公开 Windows 安装包', '尚未提供公开 APK', '没有公开 iOS 下载', 'SHA256SUMS', 'Intel（x86_64）', '尚无稳定渠道', 'GitHub Releases']) assert(text.includes(phrase), 'The real platform guide must disclose: ' + phrase)
+    for (const phrase of ['v0.14.0', 'arm64', '需要仓库权限', '尚无公开 Windows 安装包', '开发预览 APK', '模拟器工程包', 'SHA256SUMS', 'Intel（x86_64）', '尚无稳定渠道', 'GitHub Releases']) assert(text.includes(phrase), 'The real platform guide must disclose: ' + phrase)
     for (const platform of publicCheckpoint) assert.equal(await page.locator('h2[id=' + JSON.stringify(platform.id) + ']').count(), 1, 'Progress actions need a real, unique section for ' + platform.name)
   })
 
@@ -304,6 +303,7 @@ try {
       { label: 'mac', contextOptions: { userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${chrome} Safari/537.36` }, expected: 'macos' },
       { label: 'windows', contextOptions: { userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36` }, expected: 'windows' },
       { label: 'android', contextOptions: { userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 8) ${chrome} Mobile Safari/537.36` }, expected: 'android' },
+      { label: 'harmonyos', contextOptions: { userAgent: `Mozilla/5.0 (Phone; OpenHarmony 5.0) ${chrome} Safari/537.36 ArkWeb/4.1.6.1 Mobile` }, expected: 'harmonyos' },
       { label: 'iphone', contextOptions: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }, expected: 'ios' },
       // iPadOS reports a desktop Mac user agent; multi-touch must resolve to iOS.
       { label: 'ipad-as-desktop-mac', contextOptions: { userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${chrome} Safari/537.36` }, touch: 3, expected: 'ios' },
@@ -323,7 +323,8 @@ try {
         const chip = card(profile.expected).locator('[data-platform-current]')
         assert(await chip.isVisible(), profile.label + ': hint must be visible on the matching card')
         assert.equal((await chip.innerText()).trim(), '当前系统', profile.label + ': hint copy')
-        assert(/公开预览|计划中|开发中/.test(await card(profile.expected).locator('.platform-cards__status').innerText()), profile.label + ': availability status must stay next to the hint')
+        const expectedStatus = publicCheckpoint.find(platform => platform.id === profile.expected).statusLabel
+        assert.equal((await card(profile.expected).locator('.platform-cards__status').innerText()).trim(), expectedStatus, profile.label + ': availability status must stay next to the hint')
       }
       assert.equal(await action(profile.expected ?? 'macos').count(), 1, profile.label + ': the hint must not add or replace card actions')
       report.currentSystem.push({ label: profile.label, marked, expected: profile.expected })
@@ -340,7 +341,6 @@ try {
       for (const platform of platformCards) {
         const href = await action(platform.id).evaluate(element => element.href)
         assert.equal(href, expectedHref(platform), surface.name + ': actual action must match metadata and public state')
-        if (platform.id === 'macos') { assert.equal(href, macRelease); continue }
         const url = new URL(href)
         assert.equal(url.origin, site.origin)
         assert(ownsPath(url.pathname), 'Internal action escaped deployment prefix: ' + href)
@@ -361,7 +361,6 @@ try {
       report.links.push({ platform, href, status: response.status(), anchor: platform })
       await response.dispose()
     }
-    report.links.push({ platform: 'macos', href: macRelease, verification: 'exact metadata URL only; not requested' })
   })
 
   await runCase('The three progress actions navigate to real sections and actual navigation returns to the homepage cards', async () => {
@@ -385,7 +384,7 @@ try {
         const r = document.getElementById('platforms')?.getBoundingClientRect()
         return location.hash === '#platforms' && r && r.top < innerHeight && r.bottom > 0
       })
-      assert.equal(await cards().count(), 4)
+      assert.equal(await cards().count(), 5)
       report.navigation.push({ platform: platform.id, reached, returned: page.url(), actualClicks: true })
     }
   })
