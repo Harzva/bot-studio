@@ -17,6 +17,33 @@
   const dictionaries = new Map();
   const effects = [];
   const close = () => send('close');
+  let friendlyBotName = '';
+  const FRIENDLY_ZH_OVERRIDES = {
+    intro: '从 dsh.fish 挑选扩展技能、工具包与可视化工作台，安装后即可让 {profile} 直接调用。',
+    'market.title': '扩展插件市场 (dsh.fish)',
+    'market.subtitle': '正在为 {profile} 挑选扩展能力，安装后立即可在对话或右侧「工作台」使用。',
+    'market.browse.subtitle': '精选技能、能力包、角色预设与可视化工作台组件。',
+    'market.installed.subtitle': '已为 {profile} 启用的扩展组件。',
+    'installed.empty': '还没有为 {profile} 安装扩展组件，可在「浏览」中一键安装。',
+  };
+  function formatProfileValue(val) {
+    const raw = String(val ?? '');
+    if (friendlyBotName) return language === 'zh' ? `「${friendlyBotName}」` : `"${friendlyBotName}"`;
+    if (/^bot_[0-9a-f-]{12,}$/i.test(raw)) return language === 'zh' ? '当前 Bot' : 'current Bot';
+    return raw;
+  }
+  window.addEventListener('message', (event) => {
+    if (event.data?.type === prefix + 'context' && typeof event.data.botName === 'string' && event.data.botName.trim()) {
+      friendlyBotName = event.data.botName.trim().slice(0, 60);
+      document.querySelectorAll('p, span, div').forEach((node) => {
+        if (node.childElementCount === 0 && /bot_[0-9a-f-]{12,}/i.test(node.textContent || '')) {
+          node.textContent = node.textContent
+            .replace(/浏览并安装\s*harness\s*构件，写入当前配置档\s*bot_[0-9a-f-]+。?/gi, `正在为「${friendlyBotName}」挑选扩展能力，安装后立即可在对话或右侧「工作台」使用。`)
+            .replace(/bot_[0-9a-f-]{12,}/gi, `「${friendlyBotName}」`);
+        }
+      });
+    }
+  });
   const host = {
     effect(start) {
       const dispose = start();
@@ -27,9 +54,12 @@
       bind(namespace) {
         const entries = dictionaries.get(namespace);
         return (key, values = {}) => {
-          const entry = entries?.[language]?.[key] ?? entries?.en?.[key] ?? key;
+          const override = language === 'zh' ? FRIENDLY_ZH_OVERRIDES[key] : undefined;
+          const entry = override ?? entries?.[language]?.[key] ?? entries?.en?.[key] ?? key;
           return entry.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) => (
-            Object.hasOwn(values, name) ? String(values[name]) : match
+            Object.hasOwn(values, name)
+              ? (name === 'profile' ? formatProfileValue(values[name]) : String(values[name]))
+              : match
           ));
         };
       }

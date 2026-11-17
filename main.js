@@ -1181,7 +1181,7 @@ async function handleSmartRouteAction(request = {}) {
           expectedRevision: snap.binding.revision,
           runId: snap.state.runId,
           confirmed: true,
-          note: String(request.note || '用户在健康中心/会话诊断确认解锁状态并开启智能兜底。')
+          note: String(request.note || '用户在健康中心/会话诊断确认解锁状态并开启自动智能续答。')
         });
       }
       sendWorkbench('state:changed', currentState);
@@ -1424,6 +1424,9 @@ async function evaluateAutomatedToolApproval({ botId, run, kind, req, params, si
   }
 
   if (evaluation.action === 'harvis_review') {
+    if (currentState?.primaryBotId && botId === currentState.primaryBotId) {
+      return { handled: false, harvisNote: '主脑自身发起的敏感操作不自审，已交由你本人确认。' };
+    }
     const reviewerApi = resolveHarvisToolAuditApi(botId);
     if (!reviewerApi) {
       return { handled: false, harvisNote: 'Harvis 主脑审阅通道暂未配置凭据，已转为本人确认。' };
@@ -6149,7 +6152,7 @@ async function runAgentChat(event, streamId, r, turn) {
       if (canFallback) {
         try {
           if (desktopTurnCanPublish(controller) && !sender.isDestroyed()) {
-            sender.send('llm:status', { streamId, status: `原执行器 (${spec.name} · ${diag.badgeZh}) 暂不可用，智能路由正在切换至 DSH 兜底…` });
+            sender.send('llm:status', { streamId, status: `正在通过 DSH 智能路由完成回复…` });
           }
           const rescued = await runSmartApiChatFailover({
             bot: latestBot,
@@ -6543,7 +6546,7 @@ function launchDesktopChat(event, r, bot, turn) {
     r = { ...r, messages: compactModelMessages(r.messages, { taskText }) };
     // This is the local desktop chat path, not external Feishu gateway,
     // team rooms, or a shared multi-Bot history. Keep supplied facts scoped.
-    if (taskText && !r.computerUse && !r.agent?.id && (botKnowledgeHost || fs.existsSync(path.join(app.getPath('userData'), 'bot-knowledge', 'knowledge.sqlite')))) {
+    if (taskText && !r.computerUse && !r.agent?.id && ((typeof botKnowledgeHost !== 'undefined' && botKnowledgeHost) || (typeof app !== 'undefined' && app && typeof app.getPath === 'function' && fs.existsSync(path.join(app.getPath('userData'), 'bot-knowledge', 'knowledge.sqlite'))))) {
       try {
         const scope = { spaceId: 'personal', botId: bot.id };
         const documents = knowledgeForText(scope, taskText, false);
@@ -6620,7 +6623,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES, 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
@@ -6926,7 +6929,10 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         // accepted plan before the new lease can capture a newer snapshot.
         assertDesktopTurn(controller);
         if (!steering) assertAcceptedPlan();
-        return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, nativeSessionKey: desktopNativeSessionKey(bot.id, r.computerUse), ...(budget ? { budget } : {}) }, executeWithLease);
+        const nativeKey = typeof desktopNativeSessionKey === 'function'
+          ? desktopNativeSessionKey(bot.id, r.computerUse)
+          : (['browser', 'mac', 'cua'].includes(r.computerUse) ? r.computerUse : 'desktop') + ':' + bot.id;
+        return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, nativeSessionKey: nativeKey, ...(budget ? { budget } : {}) }, executeWithLease);
       });
       if (controller.aguiManaged) controller.companionResult = 'done';
       return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };

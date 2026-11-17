@@ -435,9 +435,9 @@ function buildRouteSuggestions({ bot, error, codexHomes = [], apiRoutes = [] } =
       kind: 'dsh-backstop',
       providerId: dshCore.providerId,
       model: dshCore.model,
-      labelZh: `🛡️ 切换为 DSH 兜底身体 (${dshCore.model}) 并重试`,
-      labelEn: `🛡️ Switch to DSH backstop (${dshCore.model}) & retry`,
-      detailZh: 'DSH 核心身体 + 已验证模型连接，稳定不掉线'
+      labelZh: `⚡ 切换至 DSH 核心通道 (${dshCore.model}) 并重试`,
+      labelEn: `⚡ Switch to DSH core (${dshCore.model}) & retry`,
+      detailZh: 'DSH 核心执行器 + 已验证模型连接，稳定顺畅'
     });
   }
 

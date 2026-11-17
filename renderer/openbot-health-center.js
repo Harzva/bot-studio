@@ -1353,7 +1353,7 @@
     if (qd && qd.category && qd.category !== 'healthy') {
       var qdBox = el('div', 'ob-health-quickdiag ob-health-quickdiag-' + qd.category);
       qdBox.appendChild(el('span', 'ob-health-quickdiag-badge', qd.badgeZh));
-      qdBox.appendChild(el('span', 'ob-health-quickdiag-reason', qd.reasonZh + (qd.autoProtected ? tr('（智能路由 DSH 兜底已守护）', ' (Auto DSH fallback active)') : '')));
+      qdBox.appendChild(el('span', 'ob-health-quickdiag-reason', qd.reasonZh + (qd.autoProtected ? tr('（已开启异常自动续答）', ' (Auto-continue active)') : '')));
       if (!qd.dualAuto && root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
         var fixBtn = button(tr('切为双 Auto', 'Set Dual-Auto'), 'ob-health-btn ob-health-quickdiag-btn');
         fixBtn.addEventListener('click', function () {

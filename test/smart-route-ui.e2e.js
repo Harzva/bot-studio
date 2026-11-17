@@ -196,22 +196,23 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 25000 });
     await (await app.browserWindow(page)).evaluate(w => { w.setSize(1400, 900); w.setFocusable(false); w.showInactive(); });
 
-    // 1. Verify historical 401 error bubble renders accurate 401 root-cause diagnosis & smart route actions
+    // 1. Verify historical 401 error bubble renders accurate 401 root-cause diagnosis, smart route actions, and manual dismiss button
     await page.locator('.msg.error .msg-smart-route-bar').waitFor({ state: 'visible' });
+    await page.locator('.msg.error [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
     const causeText = await page.locator('.msg.error .msg-smart-route-cause').textContent();
     assert.match(causeText, /401/);
     await page.screenshot({ path: path.join(evidenceDir, '01-error-401-smart-route-bar.png') });
-    console.log('PASS 1: Historical 401 bubble displays accurate root-cause badge & smart route actions');
+    console.log('PASS 1: Historical 401 bubble displays accurate root-cause badge, smart route actions & dismiss button');
 
-    // 2. Send a new message to Codex 401 Bot `111` -> verify automatic pre-effect smart failover to Omini / DSH!
-    await page.locator('#chat-input').fill('测试自动兜底路由');
+    // 2. Send a new message to Codex 401 Bot `111` -> verify automatic pre-effect smart failover to Omini / DSH, auto-clearing of old error bubble, and subtle `by dsh complete` caption!
+    await page.locator('#chat-input').fill('测试智能续答与自动清理旧报错');
     await page.locator('#btn-send').click();
     try {
       await until(async () => {
         const st = await page.evaluate(() => window.grokbot.loadState());
         const b = st.bots.find(x => x.id === 'bot_codex_111');
         return b.messages.some(m => m.role === 'bot' && m.text.includes('SMART_RESCUED_OK') && m.routeFallback);
-      }, 'Codex 401 turn automatically rescued by Omini/DSH failover', 10000);
+      }, 'Codex 401 turn automatically completed via Omini/DSH relay', 10000);
     } catch (err) {
       const st = await page.evaluate(() => window.grokbot.loadState());
       const sr = await page.evaluate(() => window.grokbot.smartRouteAction({ action: 'status', botId: 'bot_codex_111' }));
@@ -223,11 +224,15 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
       console.error('DEBUG chatHits:', chatHits, 'pageErrors:', pageErrors);
       throw err;
     }
-    await page.locator('.msg-route-fallback-bar').waitFor({ state: 'visible' });
-    const fbText = await page.locator('.msg-route-fallback-bar').textContent();
-    assert.match(fbText, /智能路由已自动兜底/);
+    await until(async () => (await page.locator('#messages .msg.error').count()) === 0, 'Stale 401 error bubble automatically cleared once subsequent reply succeeded');
+    await page.locator('#messages .msg.bot .meta[data-route-completed="dsh"]').waitFor({ state: 'visible' });
+    const fbMetaText = await page.locator('#messages .msg.bot .meta[data-route-completed="dsh"]').textContent();
+    assert.match(fbMetaText, /by dsh complete ·/);
+    assert.equal(await page.locator('.msg-route-fallback-bar').count(), 0, 'No loud fallback banner in message stream');
+    const allMessagesText = await page.locator('#messages').innerText();
+    assert.doesNotMatch(allMessagesText, /兜底/, 'Zero developer/jargon "兜底" copy in message stream');
     await page.screenshot({ path: path.join(evidenceDir, '02-auto-rescued-provenance-bar.png') });
-    console.log('PASS 2: Codex 401 turn automatically rescued via Omini/DSH with provenance banner');
+    console.log('PASS 2: Codex 401 turn completed via smart relay with subtle "by dsh complete ·" caption & auto-cleared stale error');
 
     // 3. Test Health Center 0-Token Quick Diagnose + 1-Click Hide Failed-Harness Bots + Unhide
     const hitsBeforeDiag = chatHits;
@@ -263,13 +268,15 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     }, 'Zero-effect unknown Bot auto-unlocked and replied');
     console.log('PASS 4: Zero-effect unknown Bot auto-unlocked and replied');
 
-    // 5. Test Composer Smart Route Popover -> Enable Dual-Auto + Clone Role with New Body + Sidebar Dual-Dimension Grouping
-    await page.locator('#composer-smart-route-btn').click();
-    await page.locator('#smart-route-popover:not([hidden])').waitFor({ state: 'visible' });
-    await page.screenshot({ path: path.join(evidenceDir, '05-composer-smart-route-popover.png') });
-    await page.locator('#sr-btn-dual-auto').click();
-    await until(async () => (await page.locator('#composer-smart-route-btn').textContent()).includes('双 Auto'), 'Composer pill shows Dual Auto');
-    console.log('PASS 5: Composer Smart Route popover enables Dual-Auto');
+    // 5. Verify Composer bar stays clean (`#composer-smart-route-btn` hidden) & Auto-Relay switch lives in Settings -> General
+    assert.equal(await page.locator('#composer-smart-route-btn').isHidden(), true, 'Bottom composer bar hides smart-route button');
+    await page.locator('#btn-settings').click();
+    await page.locator('#set-auto-relay-switch').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#set-auto-relay-switch').isChecked(), true, 'Auto-relay switch enabled by default in Settings');
+    await page.screenshot({ path: path.join(evidenceDir, '05-settings-auto-relay-switch.png') });
+    await page.locator('#set-back').click();
+    await until(async () => await page.locator('#set-mask').evaluate(el => el.classList.contains('hidden')), 'Settings closed');
+    console.log('PASS 5: Bottom composer stays clean while Auto-Relay switch is configurable in Settings');
 
     // Clone Role from `111自媒体主编` onto Dual-Auto DSH body
     await page.evaluate(() => {

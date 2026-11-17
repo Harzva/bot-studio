@@ -25,7 +25,7 @@
     return true;
   }
 
-  function open({ botId, url, title, onClose, onOpenLink } = {}) {
+  function open({ botId, botName, url, title, onClose, onOpenLink, onOpenWorkbench } = {}) {
     if (typeof botId !== 'string' || !botId || typeof url !== 'string') return false;
     let frameUrl;
     try { frameUrl = new URL(url); } catch { return false; }
@@ -36,6 +36,9 @@
     if (current?.url === url && current.botId === botId) return true;
     close();
     const isZh = document.documentElement.lang.toLowerCase().startsWith('zh');
+    const cleanBotName = typeof botName === 'string' && botName.trim()
+      ? botName.trim()
+      : (typeof title === 'string' && title.includes('·') ? title.split('·').pop().trim() : '');
     const label = title || (isZh ? 'DSH 插件市场' : 'DSH plugin market');
     frameUrl.pathname = '/index.html';
     frameUrl.search = 'lang=' + (isZh ? 'zh' : 'en');
@@ -46,8 +49,31 @@
 
     const dialog = makeElement('dialog', 'ob-dsh-hub');
     dialog.setAttribute('aria-label', label);
+    const contextBar = makeElement('div', 'ob-dsh-hub__context-bar');
+    const contextCopy = makeElement('div', 'ob-dsh-hub__context-copy');
+    const targetDisplay = cleanBotName || (isZh ? '当前 Bot' : 'Current Bot');
+    contextCopy.append(
+      makeElement('span', 'ob-dsh-hub__context-badge', isZh ? '当前装配 Bot：' + targetDisplay : 'Target Bot: ' + targetDisplay),
+      makeElement('span', 'ob-dsh-hub__context-note', isZh
+        ? '安装后可直接在对话中让它调用，或到右侧「工作台」打开可视化面板'
+        : 'Once installed, invoke directly in chat or open its visual panel in Workbench')
+    );
+    const contextActions = makeElement('div', 'ob-dsh-hub__context-actions');
+    const jumpWorkbenchBtn = makeElement('button', 'ob-dsh-hub__dismiss', isZh ? '去右侧工作台' : 'Open Workbench');
+    jumpWorkbenchBtn.type = 'button';
+    jumpWorkbenchBtn.addEventListener('click', () => {
+      close();
+      if (typeof onOpenWorkbench === 'function') onOpenWorkbench();
+      else if (typeof window.__openbotFocusRightWorkbench === 'function') window.__openbotFocusRightWorkbench();
+    });
+    const topCloseBtn = makeElement('button', 'ob-dsh-hub__dismiss', isZh ? '完成并返回' : 'Done');
+    topCloseBtn.type = 'button';
+    topCloseBtn.addEventListener('click', close);
+    contextActions.append(jumpWorkbenchBtn, topCloseBtn);
+    contextBar.append(contextCopy, contextActions);
+
     const loading = makeElement('div', 'ob-dsh-hub__loading');
-    const status = makeElement('p', 'ob-dsh-hub__status', isZh ? '正在打开 DSH 插件市场…' : 'Opening the DSH plugin market…');
+    const status = makeElement('p', 'ob-dsh-hub__status', isZh ? '正在打开扩展插件市场…' : 'Opening the DSH plugin market…');
     status.setAttribute('role', 'status');
     const dismiss = makeElement('button', 'ob-dsh-hub__dismiss', isZh ? '返回对话' : 'Back to conversation');
     dismiss.type = 'button';
@@ -71,6 +97,9 @@
           window.clearTimeout(view.timeout);
           frame.hidden = false;
           loading.hidden = true;
+          if (cleanBotName) {
+            try { frame.contentWindow.postMessage({ type: prefix + 'context', botName: cleanBotName }, origin); } catch (_) {}
+          }
           frame.focus();
         } else if (message?.type === prefix + 'error') {
           fail();
@@ -99,7 +128,7 @@
     window.addEventListener('message', view.receive);
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     dialog.addEventListener('close', () => { if (current === view) close(); });
-    dialog.append(loading, frame);
+    dialog.append(contextBar, loading, frame);
     frame.src = frameUrl.href;
     document.body.append(dialog);
     dialog.showModal();

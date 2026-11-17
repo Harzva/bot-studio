@@ -89,13 +89,16 @@ const CATASTROPHIC_COMMAND_PATTERNS = [
 
 // Sensitive dotfile/credential targets inside a workspace that should still require review in `auto`.
 const SENSITIVE_FILE_RE = /(?:^|[\\/])(?:\.env(?:\.[^\\/]+)?|\.git[\\/]hooks[\\/]|id_rsa|id_ed25519|\.npmrc|\.pypirc|credentials\.json)$/i;
+// Catastrophic non-shell file write targets that must NEVER be auto-approved even in `always`.
+const CATASTROPHIC_FILE_RE = /(?:^|[\\/])\.ssh[\\/](?:authorized_keys|id_rsa|id_ed25519|config)$|^\/(?:etc\/(?:sudoers|passwd|shadow|hosts)|System\/|Library\/Launch(?:Daemons|Agents)\/)/i;
+const DANGEROUS_ENV_PREFIX_RE = /^(?:LD_|DYLD_|GIT_SSH|GIT_EXEC_PATH|GIT_EXTERNAL_DIFF|GIT_PAGER|PAGER=|NODE_OPTIONS=|PYTHONSTARTUP=|PYTHONPATH=|BASH_ENV=|ENV=)/i;
 
 // Safe read-only / inspection commands inspired by Antigravity's Auto (`proceed-in-sandbox`) allowlist.
 const SAFE_INSPECT_BINS = new Set([
   'pwd', 'ls', 'll', 'stat', 'file', 'du', 'df', 'realpath', 'readlink', 'basename', 'dirname',
   'tree', 'mdfind', 'mdls', 'which', 'whereis', 'type', 'uname', 'sw_vers', 'whoami', 'id',
   'date', 'uptime', 'ps', 'lsof', 'rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack',
-  'cat', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'awk', 'jq', 'yq',
+  'cat', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'jq', 'yq',
   'diff', 'comm', 'shasum', 'sha256sum', 'md5', 'echo', 'printf', 'true', 'false', 'test',
 ]);
 
@@ -115,8 +118,14 @@ function classifySingleShellSegment(rawSegment) {
   }
   const tokens = cleaned.match(/(?:"[^"]*"|'[^']*'|[^\s"']+)+/g) || [];
   let idx = 0;
-  // Skip leading ENV=val assignments.
-  while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) idx++;
+  // Reject dangerous loader/hook ENV=val assignments; skip benign ones.
+  while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) {
+    const rawAssign = tokens[idx].replace(/^['"]|['"]$/g, '');
+    if (DANGEROUS_ENV_PREFIX_RE.test(rawAssign)) {
+      return { safe: false, reason: '包含敏感运行时环境变量覆盖' };
+    }
+    idx++;
+  }
   if (idx >= tokens.length) return { safe: true };
 
   let bin = path.basename(tokens[idx].replace(/^['"]|['"]$/g, ''));
@@ -131,18 +140,15 @@ function classifySingleShellSegment(rawSegment) {
     return { safe: true };
   }
   if (bin === 'find') {
-    if (rest.some(arg => /^-(?:delete|exec|execdir|ok|okdir|fprint|fls)$/i.test(arg))) {
-      return { safe: false, reason: 'find 带有修改或执行动作参数' };
-    }
-    return { safe: true };
-  }
-  if (bin === 'sed') {
-    if (rest.some(arg => /^-i/.test(arg) || arg === '--in-place')) {
-      return { safe: false, reason: 'sed 原地改写文件' };
+    if (rest.some(arg => /^-(?:delete|exec.*|ok.*|fprint.*|fls)$/i.test(arg))) {
+      return { safe: false, reason: 'find 带有写盘或执行动作参数' };
     }
     return { safe: true };
   }
   if (bin === 'git') {
+    if (rest.some(arg => /^(?:-c|--config-env(?:=|$)|--exec-path(?:=|$)|--output(?:=|$)|--upload-pack(?:=|$)|--receive-pack(?:=|$))/.test(arg))) {
+      return { safe: false, reason: 'git 带有外部命令或文件输出参数' };
+    }
     const sub = rest[0] || '';
     if (['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog'].includes(sub)) {
       return { safe: true };
@@ -206,6 +212,9 @@ function classifyToolRequest(req) {
   }
   if (name === 'harness_write') {
     const filePath = String(args.file_path || '');
+    if (CATASTROPHIC_FILE_RE.test(filePath)) {
+      return { tier: 'catastrophic', reason: '禁止自动改写系统或 SSH 授权密钥文件' };
+    }
     if (SENSITIVE_FILE_RE.test(filePath)) {
       return { tier: 'review', reason: '写入敏感配置或钩子文件' };
     }
@@ -252,6 +261,9 @@ function classifyNativePermission(params) {
 
   if (kind === 'item/fileChange/requestApproval' || /^(?:edit|write|file_edit|file_write)$/i.test(kind)) {
     const targetPath = String(firstLoc.path || firstLoc.grantRoot || '');
+    if (CATASTROPHIC_FILE_RE.test(targetPath)) {
+      return { tier: 'catastrophic', reason: '禁止自动改写系统或 SSH 授权密钥文件' };
+    }
     if (SENSITIVE_FILE_RE.test(targetPath)) {
       return { tier: 'review', reason: '修改敏感配置或钩子文件' };
     }

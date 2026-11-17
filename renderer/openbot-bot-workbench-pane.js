@@ -223,16 +223,28 @@
     localTool.append(element('h3',tr('本地工具','Local tool')),toolNote,toolBind,toolRead,toolUnpin,toolUnbind);
     localTool.hidden=true;renderTool();
     var stopToolUpdates=bridge?.onDesktopPluginChanged?.(function(){if(visible&&current&&!localTool.hidden)updateTool('list');});
-    var dshSection=element('section'), dshHeader=element('div'), dshRev=element('span',''), dshPanels=element('div'), dshApproval=element('div'), dshStatus=element('p','');
+    var dshSection=element('section'), dshHeader=element('div'), dshRev=element('span',''), dshToolbar=element('div'), dshPluginsBar=element('div'), dshPanels=element('div'), dshApproval=element('div'), dshStatus=element('p','');
     dshHeader.className='bot-workbench-dsh-header';
     dshRev.className='bot-workbench-dsh-rev';
+    dshToolbar.className='bot-workbench-dsh-toolbar';
+    dshPluginsBar.className='bot-workbench-dsh-plugins';
+    dshPluginsBar.hidden=true;
     dshPanels.className='bot-workbench-dsh-panels';
     dshApproval.className='bot-workbench-dsh-approval';
     dshApproval.hidden=true;
     dshStatus.className='cfg-note';
     dshStatus.setAttribute('role','status');
-    dshHeader.append(element('h3',tr('DSH 0-LLM 工作台面板','DSH 0-LLM workbench')),dshRev);
-    dshSection.append(dshHeader,dshPanels,dshApproval,dshStatus);
+    var dshOpenMarketBtn=button(tr('+ 逛 dsh.fish 插件市场','+ Browse dsh.fish'),'workbench-dsh-open-market',function(){
+      if(current&&typeof global.__openbotOpenDshMarketForBot==='function'){
+        global.__openbotOpenDshMarketForBot(current.id,function(){void loadDshWorkbench();});
+      }
+    });
+    var dshOpenVisualStageBtn=button(tr('🎨 展开可视化工作台','🎨 Open UI Workbench'),'workbench-dsh-open-ui-stage',function(){
+      openDshVisualStage();
+    });
+    dshToolbar.append(dshOpenMarketBtn,dshOpenVisualStageBtn);
+    dshHeader.append(element('h3',tr('DSH 插件与可视化工作台','DSH Plugins & UI Workbench')),dshRev);
+    dshSection.append(dshHeader,dshToolbar,dshPluginsBar,dshPanels,dshApproval,dshStatus);
     var codexView=null, codexRead=0, codexBusy=false, codexActivePage='overview';
     var codexSection=element('section'), codexHeader=element('div'), codexRev=element('span',''),
         codexPresetBar=element('div'), codexPresetSelect=document.createElement('select'),
@@ -781,7 +793,203 @@
       }
       codexStatus.textContent=tr('已输出当前工作台 Preset JSON（已尝试写入剪贴板）。','Exported current Preset JSON.');
     };
-    var dshRead=0, dshView=null, pendingApproval=null;
+    var dshRead=0, dshView=null, dshBoundPlugins=[], dshStageDialog=null, dshStageTab='controls', dshBoardItems=[
+      {title:'核对需求与上下文',col:'todo'},
+      {title:'调用 DSH 扩展执行任务',col:'doing'},
+      {title:'输出可复用交付结果',col:'done'}
+    ], pendingApproval=null;
+    function sendPromptToCurrentChat(textValue){
+      var chatInput=document.getElementById('chat-input');
+      if(!chatInput)return false;
+      chatInput.value=textValue;
+      chatInput.dispatchEvent(new Event('input',{bubbles:true}));
+      chatInput.focus();
+      return true;
+    }
+    function openDshVisualStage(initialPanelId){
+      if(!current)return;
+      if(!dshStageDialog){
+        dshStageDialog=document.createElement('dialog');
+        dshStageDialog.id='ob-dsh-visual-stage';
+        dshStageDialog.className='ob-dsh-visual-stage';
+        dshStageDialog.addEventListener('cancel',function(ev){ev.preventDefault();dshStageDialog.close();});
+        document.body.appendChild(dshStageDialog);
+      }
+      if(initialPanelId)dshStageTab='controls';
+      renderDshVisualStage(initialPanelId);
+      if(!dshStageDialog.open)dshStageDialog.showModal();
+    }
+    function renderDshVisualStage(focusPanelId){
+      if(!dshStageDialog||!current)return;
+      dshStageDialog.replaceChildren();
+      var botLabel=current.name||current.id;
+      var head=element('div');head.className='ob-dsh-stage__head';
+      var headCopy=element('div');
+      headCopy.append(
+        element('h3',tr('可视化协同工作台 · ','Visual UI Workbench · ')+botLabel),
+        (function(){var s=element('div',tr('在这里使用带界面的 DSH 插件面板、编排任务看板，并将结构化结果一键发回对话。','Interact with visual DSH plugin panels, organize tasks, and send results straight back to chat.'));s.className='ob-dsh-stage__sub';return s;})()
+      );
+      var headActions=element('div');headActions.style.display='flex';headActions.style.gap='8px';
+      var addPluginFromStage=button(tr('+ 安装更多插件 (dsh.fish)','+ Add Plugins'),'ob-dsh-stage-market',function(){
+        dshStageDialog.close();
+        if(typeof global.__openbotOpenDshMarketForBot==='function'){
+          global.__openbotOpenDshMarketForBot(current.id,function(){void loadDshWorkbench();});
+        }
+      });
+      var closeStageBtn=button(tr('关闭','Close'),'ob-dsh-stage-close',function(){dshStageDialog.close();});
+      headActions.append(addPluginFromStage,closeStageBtn);
+      head.append(headCopy,headActions);
+
+      var tabsBar=element('div');tabsBar.className='ob-dsh-stage__tabs';tabsBar.setAttribute('role','tablist');
+      [
+        ['controls',tr('🎛️ 插件交互界面','🎛️ Plugin UI Panels')],
+        ['board',tr('📋 协同任务看板','📋 Collaboration Board')],
+        ['handoff',tr('💬 快速联动模板','💬 Chat Handoff')]
+      ].forEach(function(pair){
+        var tb=document.createElement('button');tb.type='button';tb.className='ob-dsh-stage__tab';
+        tb.setAttribute('role','tab');tb.setAttribute('aria-selected',dshStageTab===pair[0]?'true':'false');
+        tb.dataset.stageTab=pair[0];tb.textContent=pair[1];
+        tb.onclick=function(){dshStageTab=pair[0];renderDshVisualStage();};
+        tabsBar.append(tb);
+      });
+
+      var body=element('div');body.className='ob-dsh-stage__body';
+      var stageStatus=element('span',tr('与当前对话实时联动','Synced with active conversation'));
+
+      if(dshStageTab==='controls'){
+        var wb=dshView?.workbench||{};
+        var panels=Array.isArray(wb.panels)?wb.panels:[];
+        if(dshBoundPlugins.length){
+          var boundBox=element('div');boundBox.className='ob-dsh-stage__card';
+          boundBox.append(element('h4',tr('已装配的 DSH 扩展组件','Active DSH Extensions')));
+          var chipWrap=element('div');chipWrap.className='bot-workbench-dsh-plugins';
+          dshBoundPlugins.forEach(function(pkg){
+            var c=document.createElement('button');c.type='button';c.className='bot-workbench-dsh-chip';
+            c.textContent='🧩 '+pkg+' · '+tr('点此发到对话调用','Send to chat');
+            c.onclick=function(){
+              dshStageDialog.close();
+              sendPromptToCurrentChat('请结合已安装的扩展「'+pkg+'」帮我处理接下来的任务：');
+            };
+            chipWrap.append(c);
+          });
+          boundBox.append(chipWrap);
+          body.append(boundBox);
+        }
+        var grid=element('div');grid.className='ob-dsh-stage__grid';
+        if(panels.length){
+          panels.forEach(function(panel){
+            var pCard=element('div');pCard.className='ob-dsh-stage__card';
+            if(focusPanelId&&panel.id===focusPanelId)pCard.style.outline='2px solid var(--accent,#0b66d6)';
+            pCard.append(element('h4',String(panel.title||panel.id)));
+            if(panel.description)pCard.append(element('p',String(panel.description)));
+            var fieldValues={};
+            (panel.fields||[]).forEach(function(f){
+              var lbl=element('label');lbl.className='ob-dsh-stage__field';
+              lbl.append(element('span',String(f.label||f.title||f.id)));
+              var inp=document.createElement('input');inp.type='text';inp.value=f.defaultValue!=null?String(f.defaultValue):'';
+              inp.placeholder=String(f.placeholder||f.description||'');
+              fieldValues[f.id]=inp;lbl.append(inp);pCard.append(lbl);
+            });
+            var actWrap=element('div');actWrap.style.display='flex';actWrap.style.flexWrap='wrap';actWrap.style.gap='6px';
+            (panel.actions||[]).forEach(function(act){
+              var b=button(String(act.title||act.id),'',async function(){
+                stageStatus.textContent=tr('正在运行：','Running: ')+(act.title||act.id)+'…';
+                await executeDshAction(panel.id,act.id,wb.revision,true);
+                stageStatus.textContent=dshStatus.textContent||tr('已完成操作','Action completed');
+              });
+              actWrap.append(b);
+            });
+            var sendToChatBtn=button(tr('发到对话协同','Send to chat'),'',function(){
+              var summaryParts=Object.keys(fieldValues).map(function(k){return k+': '+fieldValues[k].value;}).filter(Boolean);
+              dshStageDialog.close();
+              sendPromptToCurrentChat('请基于工作台「'+(panel.title||panel.id)+'」继续处理'+(summaryParts.length?'（参数：'+summaryParts.join('，')+'）':'')+'：');
+            });
+            actWrap.append(sendToChatBtn);
+            pCard.append(actWrap);
+            grid.append(pCard);
+          });
+        }else{
+          var quickFormCard=element('div');quickFormCard.className='ob-dsh-stage__card';
+          quickFormCard.append(element('h4',tr('结构化任务参数面板','Structured Task Composer')));
+          var goalLbl=element('label');goalLbl.className='ob-dsh-stage__field';goalLbl.append(element('span',tr('任务目标','Goal')));
+          var goalInp=document.createElement('input');goalInp.type='text';goalInp.placeholder=tr('例如：梳理本周上线检查项并输出表格','e.g. Audit release checklist and output table');
+          goalLbl.append(goalInp);
+          var fmtLbl=element('label');fmtLbl.className='ob-dsh-stage__field';fmtLbl.append(element('span',tr('交付格式','Output Format')));
+          var fmtSel=document.createElement('select');
+          [tr('精炼结论 + 执行清单','Summary + Checklist'),tr('对比表格','Comparison Table'),tr('可直接运行的代码/脚本','Runnable Code/Script')].forEach(function(optTxt){
+            var o=document.createElement('option');o.value=optTxt;o.textContent=optTxt;fmtSel.append(o);
+          });
+          fmtLbl.append(fmtSel);
+          var dispatchStageBtn=button(tr('💬 一键带参数发给 Bot 执行','💬 Send Structured Brief to Bot'),'',function(){
+            var g=(goalInp.value||'').trim()||tr('按高标准梳理当前任务','Organize current task');
+            dshStageDialog.close();
+            sendPromptToCurrentChat('【工作台结构化任务】\n- 目标：'+g+'\n- 期望交付格式：'+fmtSel.value);
+          });
+          quickFormCard.append(goalLbl,fmtLbl,dispatchStageBtn);
+          grid.append(quickFormCard);
+        }
+        body.append(grid);
+      }else if(dshStageTab==='board'){
+        var cols=[['todo',tr('待推进','To Do')],['doing',tr('处理中','In Progress')],['done',tr('已完成','Done')]];
+        var boardGrid=element('div');boardGrid.className='ob-dsh-stage__grid';
+        cols.forEach(function(col){
+          var colCard=element('div');colCard.className='ob-dsh-stage__card';
+          colCard.append(element('h4',col[1]));
+          dshBoardItems.filter(function(it){return it.col===col[0];}).forEach(function(it){
+            var row=element('div');row.style.display='flex';row.style.justifyContent='space-between';row.style.alignItems='center';row.style.gap='6px';row.style.fontSize='12.5px';
+            row.append(element('span',it.title));
+            if(col[0]!=='done'){
+              var askBot=button(tr('派给 Bot','Ask Bot'),'',function(){
+                it.col='doing';dshStageDialog.close();
+                sendPromptToCurrentChat('请帮我推进看板事项：「'+it.title+'」，完成后给出核验结果。');
+              });
+              row.append(askBot);
+            }
+            colCard.append(row);
+          });
+          boardGrid.append(colCard);
+        });
+        var addRow=element('div');addRow.style.display='flex';addRow.style.gap='8px';
+        var newTaskInp=document.createElement('input');newTaskInp.type='text';newTaskInp.style.flex='1';newTaskInp.placeholder=tr('添加新的协同事项…','Add a new board item…');
+        var addTaskBtn=button(tr('+ 添加事项','+ Add Item'),'',function(){
+          var v=(newTaskInp.value||'').trim();if(!v)return;
+          dshBoardItems.push({title:v,col:'todo'});newTaskInp.value='';renderDshVisualStage();
+        });
+        addRow.append(newTaskInp,addTaskBtn);
+        body.append(boardGrid,addRow);
+      }else{
+        var handoffGrid=element('div');handoffGrid.className='ob-dsh-stage__grid';
+        [
+          [tr('项目现状体检','Project Health Check'),tr('扫描当前项目目录、关键配置与待办风险，输出清晰摘要。','Scan workspace structure, key configs, and open risks.')],
+          [tr('方案优劣对比','Solution Trade-off Matrix'),tr('针对当前问题给出 2–3 套可行方案的利弊表格与推荐路线。','Compare 2–3 viable approaches with trade-offs and a recommendation.')],
+          [tr('交付前自检清单','Pre-Delivery Checklist'),tr('逐项核对改动边界、测试覆盖与面向用户的文案表达。','Verify scope, tests, and user-facing copy before shipping.')]
+        ].forEach(function(tpl){
+          var tc=element('div');tc.className='ob-dsh-stage__card';
+          tc.append(element('h4',tpl[0]),element('p',tpl[1]));
+          var runTpl=button(tr('带入对话立即使用','Use in Chat'),'',function(){
+            dshStageDialog.close();
+            sendPromptToCurrentChat('【'+tpl[0]+'】'+tpl[1]);
+          });
+          tc.append(runTpl);
+          handoffGrid.append(tc);
+        });
+        body.append(handoffGrid);
+      }
+
+      var foot=element('div');foot.className='ob-dsh-stage__foot';
+      var pinShortcutBtn=button(tr('📌 固定到右下角快捷方式','📌 Pin to Shortcuts'),'',async function(){
+        if(bridge&&typeof bridge.addBotShortcutFeature==='function'&&current?.id){
+          try{
+            var pinRes=await bridge.addBotShortcutFeature({botId:current.id,feature:'workbench',title:tr('可视化工作台','Visual Workbench')});
+            stageStatus.textContent=pinRes?.ok!==false?tr('已固定到右下角快捷方式','Pinned to Bot shortcuts'):tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');
+          }catch(_){stageStatus.textContent=tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');}
+        }else{
+          stageStatus.textContent=tr('可在右侧「工作台」随时一键打开','Available anytime in Workbench tab');
+        }
+      });
+      foot.append(stageStatus,pinShortcutBtn);
+      dshStageDialog.append(head,tabsBar,body,foot);
+    }
     function clearApprovalBar(){
       pendingApproval=null;
       dshApproval.hidden=true;
@@ -790,16 +998,34 @@
     async function loadDshWorkbench(){
       if(!visible||!current||typeof bridge?.dshWorkbenchView!=='function'){dshSection.hidden=true;return;}
       var id=current.id, epoch=generation, seq=++dshRead;
-      dshView=null; clearApprovalBar(); dshPanels.replaceChildren();
-      dshStatus.textContent=tr('正在读取 DSH 工作台…','Loading DSH workbench…');
+      dshView=null; dshBoundPlugins=[]; clearApprovalBar(); dshPanels.replaceChildren(); dshPluginsBar.replaceChildren(); dshPluginsBar.hidden=true;
+      dshStatus.textContent=tr('正在同步插件与工作台…','Loading DSH workbench…');
       dshRev.textContent='';
       try{
+        if(typeof bridge?.dshHubState==='function'){
+          try{
+            var hubRes=await bridge.dshHubState(id);
+            var boundArr=Array.isArray(hubRes?.state?.boundPlugins)?hubRes.state.boundPlugins:(Array.isArray(hubRes?.boundPlugins)?hubRes.boundPlugins:[]);
+            dshBoundPlugins=boundArr.filter(function(p){return p&&p.enabled!==false;}).map(function(p){return String(p.title||p.source?.packageName||p.artifactId||p.id||'').trim();}).filter(Boolean);
+          }catch(_){}
+        }
         var res=await bridge.dshWorkbenchView(id);
         if(!visible||epoch!==generation||seq!==dshRead||current?.id!==id)return;
+        if(dshBoundPlugins.length){
+          dshBoundPlugins.forEach(function(pkg){
+            var chip=document.createElement('button');chip.type='button';chip.className='bot-workbench-dsh-chip';
+            chip.textContent='🧩 '+pkg;
+            chip.title=tr('点击在对话中调用此扩展','Click to use this plugin in chat');
+            chip.onclick=function(){sendPromptToCurrentChat('请结合已安装的「'+pkg+'」扩展帮我处理：');};
+            dshPluginsBar.append(chip);
+          });
+          dshPluginsBar.hidden=false;
+        }
         if(!res||res.ok!==true){
           if(res?.code==='DSH_PLUGIN_FLOW_UNAVAILABLE'){
             dshRev.textContent='DSH_PLUGIN_FLOW_UNAVAILABLE';
-            dshStatus.textContent=res.message||tr('当前执行器为固定非 DSH 执行器，禁止直接运行 DSH 插件流。','Fixed non-DSH executor isolates DSH plugin flows.');
+            dshOpenMarketBtn.hidden=true;
+            dshStatus.textContent=tr('当前 Bot 使用独立执行器，已保留历史安装的 DSH 扩展记录；也可展开通用可视化工作台协同。','Independent executor active; installed DSH plugins preserved.');
             var manifestOk=(!res.botId||res.botId===id)
               &&res.manifest
               &&res.manifest.schema==='openbot.effective-capability-manifest/1'
@@ -809,26 +1035,36 @@
             var installed=manifestOk&&Array.isArray(res.manifest?.states?.installed)?res.manifest.states.installed:[];
             if(installed.length){
               var ul=element('ul');
-              installed.slice(0,8).forEach(function(item){ul.append(element('li',String(item)+' ('+tr('已安装事实保留','installed preserved')+')'));});
+              installed.slice(0,8).forEach(function(item){ul.append(element('li',String(item)+' ('+tr('已保留','preserved')+')'));});
               dshPanels.append(ul);
             }
             return;
           }
-          dshStatus.textContent=res?.message||tr('无法读取 DSH 工作台面板。','Could not load DSH workbench panels.');
+          dshOpenMarketBtn.hidden=false;
+          dshStatus.textContent=res?.message||tr('可点击上方「展开可视化工作台」与当前 Bot 协同。','Click Open UI Workbench above to collaborate visually.');
           return;
         }
+        dshOpenMarketBtn.hidden=false;
         dshView=res;
         var wb=res.workbench||{};
         dshRev.textContent=wb.revision?('rev:'+String(wb.revision).slice(0,12)):'';
         var panels=Array.isArray(wb.panels)?wb.panels:[];
         if(!panels.length){
-          dshStatus.textContent=tr('当前 Bot 暂无可用的 0-LLM 工具面板。','No 0-LLM workbench panels configured.');
+          dshStatus.textContent=dshBoundPlugins.length
+            ? tr('已启用 '+dshBoundPlugins.length+' 个扩展组件，点组件标签可在对话中调用，或展开可视化工作台。','Active plugins ready; click a plugin chip or open the UI Workbench.')
+            : tr('从 dsh.fish 安装扩展组件，或直接展开上方「可视化工作台」与 Bot 联动。','Install extensions from dsh.fish or open the Visual UI Workbench above.');
           return;
         }
         dshStatus.textContent='';
         panels.forEach(function(panel){
           var card=element('div'); card.className='bot-workbench-dsh-card';
-          card.append(element('strong',String(panel.title||panel.id)));
+          var cardHead=element('div'); cardHead.className='bot-workbench-dsh-card-head';
+          cardHead.append(element('strong',String(panel.title||panel.id)));
+          var uiBadge=document.createElement('button'); uiBadge.type='button'; uiBadge.className='btn bot-workbench-dsh-ui-badge';
+          uiBadge.textContent=tr('🎨 展开界面','🎨 Open UI');
+          uiBadge.onclick=function(){openDshVisualStage(panel.id);};
+          cardHead.append(uiBadge);
+          card.append(cardHead);
           var acts=Array.isArray(panel.actions)?panel.actions:[];
           var row=element('div');
           acts.forEach(function(act){
@@ -844,7 +1080,7 @@
         });
       }catch(_){
         if(visible&&epoch===generation&&seq===dshRead){
-          dshStatus.textContent=tr('读取 DSH 工作台失败。','Failed to load DSH workbench.');
+          dshStatus.textContent=tr('读取工作台失败，请稍后重试。','Failed to load workbench.');
         }
       }
     }

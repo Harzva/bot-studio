@@ -14,11 +14,13 @@ const { Config } = require('../src/config');
 
 const root = path.resolve(__dirname, '..');
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-market-perm-e2e-')));
-const home = path.join(owned, 'home');
+const home = path.join(owned, 'userdata');
+const isolatedOsHome = path.join(owned, 'oshome');
 const evidenceDir = process.env.OPENBOT_E2E_OUT || path.join(
   '/Volumes/SanDisk/OpenBot/auto-routing-dsh-core-20261117/evidence/market-permission-e2e'
 );
 fs.mkdirSync(home, { recursive: true });
+fs.mkdirSync(isolatedOsHome, { recursive: true });
 fs.mkdirSync(evidenceDir, { recursive: true });
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'market-registry');
@@ -245,7 +247,7 @@ async function until(fn, label, timeoutMs = 15000) {
       shared: { files: [], skills: [] },
     });
 
-    const env = { ...process.env, OPENBOT_USERDATA: home, NODE_EXTRA_CA_CERTS: caFile };
+    const env = { ...process.env, HOME: isolatedOsHome, OPENBOT_USERDATA: home, NODE_EXTRA_CA_CERTS: caFile };
     for (const k of Object.keys(env)) {
       if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(k)) delete env[k];
     }
@@ -263,13 +265,13 @@ async function until(fn, label, timeoutMs = 15000) {
     await page.waitForFunction(() => !!window.grokbot);
     await page.locator('#btn-sidebar-create').waitFor({ state: 'visible' });
 
-    // 1. Verify Left Sidebar `+` Menu shows `Harzva Bot 市场（一键创建）` in 3-view mode!
+    // 1. Verify Left Sidebar `+` Menu shows `Awesome Bot 市场（一键创建）` in 3-view mode!
     await page.locator('#btn-sidebar-create').click();
     await page.locator('#btn-harzva-bot-market').waitFor({ state: 'visible' });
     const marketMenuLabel = await page.locator('#btn-harzva-bot-market').textContent();
-    assert.match(marketMenuLabel, /Harzva Bot 市场/);
+    assert.match(marketMenuLabel, /Awesome Bot 市场/);
     await page.screenshot({ path: path.join(evidenceDir, '01-sidebar-plus-harzva-market-menu.png') });
-    console.log('PASS | 1. Left rail + menu exposes Harzva Bot Market item in workspace views mode');
+    console.log('PASS | 1. Left rail + menu exposes Awesome Bot Market item in workspace views mode');
 
     // 2. Click `Harzva Bot 市场（一键创建）` -> opens Market on Bot Templates -> 1-click creates Bot!
     await page.locator('#btn-harzva-bot-market').click();
@@ -379,6 +381,37 @@ async function until(fn, label, timeoutMs = 15000) {
     assert.ok(llmCalls.length > callsBeforeHarvis + 1, 'HarvisBrain reviewer LLM call executed');
     await page.screenshot({ path: path.join(evidenceDir, '05-harvis-brain-auto-approved-chat.png') });
     console.log('PASS | 6. Harvis Brain supervisor mode reviewed & approved command with full audit receipt');
+
+    // 7. Test `/compare` slash command -> opens native `<dialog id="ob-compare-dialog">` with Matrix & Multi-Bot Arena!
+    await page.evaluate(() => {
+      state.configOpen = false;
+      renderAll();
+    });
+    await page.locator('#chat-input').fill('/compare');
+    await page.locator('#btn-send').click();
+    await page.locator('dialog#ob-compare-dialog[open]').waitFor({ state: 'visible' });
+    const compareTitle = await page.locator('#ob-compare-dialog .ob-compare__head h3').textContent();
+    assert.match(compareTitle, /Bot Studio 对比中心/);
+    await page.screenshot({ path: path.join(evidenceDir, '06-compare-dialog-matrix.png') });
+    await page.locator('#ob-compare-dialog [data-compare-tab="arena"]').click();
+    await page.locator('#ob-compare-prompt').waitFor({ state: 'visible' });
+    await page.screenshot({ path: path.join(evidenceDir, '07-compare-dialog-arena.png') });
+    await page.locator('#ob-compare-dialog .ob-compare__head button').click();
+    await until(async () => !(await page.locator('dialog#ob-compare-dialog[open]').count()), 'Compare dialog closed');
+    console.log('PASS | 7. /compare command opens native Compare Center dialog (Matrix + Side-by-Side Arena)');
+
+    // 8. Test Right-Rail DSH Workbench + Visual UI Stage (`#workbench-dsh-open-ui-stage` -> `dialog#ob-dsh-visual-stage[open]`)
+    await page.locator('#bot-pane-tab-workbench').click();
+    await page.locator('#workbench-dsh-open-market').waitFor({ state: 'visible' });
+    await page.locator('#workbench-dsh-open-ui-stage').waitFor({ state: 'visible' });
+    await page.locator('#workbench-dsh-open-ui-stage').click();
+    await page.locator('dialog#ob-dsh-visual-stage[open]').waitFor({ state: 'visible' });
+    const stageText = await page.locator('#ob-dsh-visual-stage').textContent();
+    assert.doesNotMatch(stageText, /bot_miniapp_worker/, 'Zero raw Bot ID leaked in visual DSH stage');
+    assert.match(stageText, /小程序交付 Bot/, 'Visual DSH stage displays friendly Bot name');
+    await page.screenshot({ path: path.join(evidenceDir, '08-dsh-visual-ui-workbench-stage.png') });
+    await page.keyboard.press('Escape');
+    console.log('PASS | 8. Right-rail DSH Workbench opens Visual UI Stage cleanly without raw Bot IDs');
 
     assert.deepEqual(pageErrors, [], 'Zero uncaught renderer page errors');
   } finally {

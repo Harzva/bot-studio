@@ -45,7 +45,12 @@ test('Antigravity-style shell risk classifier approves safe inspection commands 
   const reviewCommands = [
     'rm -f ./tmp-output.json',
     'git reset --hard HEAD~1',
+    'git -c core.pager=sh log',
+    'git log --output=/tmp/pwn',
+    'find . -fprintf /tmp/out.txt "%p"',
+    'awk \'BEGIN{system("id")}\'',
     'sed -i "" "s/foo/bar/g" file.txt',
+    'DYLD_INSERT_LIBRARIES=/tmp/evil.dylib ls',
     'find . -name "*.tmp" -delete',
     'echo "secret" > /etc/hosts',
     'npm publish',
@@ -85,6 +90,10 @@ test('classifyToolRequest and classifyNativePermission distinguish workspace-saf
   assert.equal(classifyNativePermission({
     method: 'item/commandExecution/requestApproval',
     toolCall: { kind: 'item/commandExecution/requestApproval', locations: [{ command: 'sudo rm -rf /System' }] },
+  }).tier, 'catastrophic');
+  assert.equal(classifyNativePermission({
+    method: 'item/fileChange/requestApproval',
+    toolCall: { kind: 'item/fileChange/requestApproval', locations: [{ path: '/Users/demo/.ssh/authorized_keys' }] },
   }).tier, 'catastrophic');
 });
 

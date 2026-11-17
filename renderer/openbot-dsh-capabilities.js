@@ -207,32 +207,36 @@
     const iso = manifest.executorIsolation || {};
     const execBar = element('div', 'ob-dsh-cap__badges');
     const execBadge = element('span', 'ob-dsh-cap__badge ' + (iso.dshPluginFlowAllowed ? 'is-ok' : 'is-isolated'),
-      tr('D25 执行器: ', 'D25 Executor: ') + String(iso.executorId || 'unknown')
-      + (iso.dshPluginFlowAllowed ? tr(' · 允许 DSH 插件流', ' · DSH flow allowed') : (' · ' + String(iso.blockCode || 'DSH_PLUGIN_FLOW_UNAVAILABLE'))));
+      iso.dshPluginFlowAllowed
+        ? tr('DSH 扩展引擎已就绪', 'DSH plugin engine ready')
+        : (tr('独立执行器 (', 'Isolated executor (') + String(iso.executorId || 'unknown') + tr(') · ', ') · ') + String(iso.blockCode || 'DSH_PLUGIN_FLOW_UNAVAILABLE')));
     execBar.append(execBadge);
-    const layerRow = element('div', 'ob-dsh-cap__badges');
-    ['Bundle', 'Profile', 'Preset', 'Workbench'].forEach(layer => {
-      layerRow.append(element('span', 'ob-dsh-cap__layer-tag', layer));
-    });
+    if (iso.dshPluginFlowAllowed && typeof root.__openbotFocusRightWorkbench === 'function') {
+      const wbJump = button('ob-dsh-cap__action', tr('打开可视化工作台 →', 'Open Workbench →'), () => {
+        root.__openbotFocusRightWorkbench();
+      });
+      execBar.append(wbJump);
+    }
     const states = manifest.states || {};
     const pills = element('div', 'ob-dsh-cap__states');
     [
-      ['installed', tr('已安装 installed', 'installed')],
-      ['bound', tr('已绑定 bound', 'bound')],
-      ['activeInPlan', tr('计划激活 activeInPlan', 'activeInPlan')],
-      ['invoked', tr('已调用 invoked', 'invoked')],
-      ['blocked', tr('已阻断 blocked', 'blocked')],
+      ['installed', tr('已安装', 'Installed')],
+      ['bound', tr('已启用', 'Enabled')],
+      ['activeInPlan', tr('待命可用', 'Ready')],
+      ['invoked', tr('已调用', 'Used')],
+      ['blocked', tr('受限', 'Blocked')],
     ].forEach(([key, label]) => {
       const count = array(states[key]).length;
+      if (key === 'blocked' && count === 0) return;
       const pill = element('span', 'ob-dsh-cap__pill' + (key === 'blocked' && count > 0 ? ' is-blocked' : ''),
-        label + ': ' + count);
+        label + ' ' + count);
       pill.dataset.obDshState = key;
       pills.append(pill);
     });
-    view.manifestBox.append(execBar, layerRow, pills);
+    view.manifestBox.append(execBar, pills);
     if (!iso.dshPluginFlowAllowed && array(states.installed).length) {
       view.manifestBox.append(element('p', 'ob-dsh-cap__meta',
-        tr('D24 保留已安装能力事实: ', 'D24 preserved installed capabilities: ') + array(states.installed).slice(0, 6).join(', ')));
+        tr('已保留历史安装记录：', 'Preserved installed plugins: ') + array(states.installed).slice(0, 6).join(', ')));
     }
     if (view.codexBridge?.ok === true) {
       const bridgeTools = array(view.codexBridge.activeBridgeTools);

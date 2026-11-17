@@ -177,15 +177,32 @@
     }
   }
 
+  var collectionFilter = 'all';
+  function isWorkflowTemplate(item) {
+    var tags = Array.isArray(item && item.tags) ? item.tags : [];
+    return tags.some(function (t) { return /task-template|workflow/i.test(String(t)); });
+  }
+
   function renderTemplates() {
     var query = search.value.trim().toLowerCase();
     var sourceEntries = entries.length ? entries : (!loading && failures.length ? HARZVA_FALLBACK_TEMPLATES : []);
     var rows = sourceEntries.filter(function (item) {
-      return [item.name, item.summary, item.id, item.sourceLabel].join(' ').toLowerCase().includes(query);
+      if (collectionFilter === 'roles' && isWorkflowTemplate(item)) return false;
+      if (collectionFilter === 'workflows' && !isWorkflowTemplate(item)) return false;
+      return [item.name, item.summary, item.id, item.sourceLabel, (item.tags || []).join(' ')].join(' ').toLowerCase().includes(query);
     });
     if (!rows.some(function (item) { return item.id === selected; })) selected = rows[0] ? rows[0].id : '';
     detail.replaceChildren();
     list.replaceChildren();
+    if (sourceEntries.length > 0) {
+      var filterBar = el('div', 'ob-market-collections');
+      [['all', tr('全部', 'All')], ['roles', tr('角色', 'Roles')], ['workflows', tr('任务', 'Tasks')]].forEach(function (pair) {
+        var fb = button(pair[1], function () { collectionFilter = pair[0]; renderTemplates(); });
+        fb.setAttribute('aria-pressed', String(collectionFilter === pair[0]));
+        filterBar.append(fb);
+      });
+      list.append(filterBar);
+    }
     rows.forEach(function (item) {
       var row = button('', function () { selected = item.id; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = item.id;
       row.setAttribute('aria-current', String(selected === item.id));
@@ -1030,7 +1047,7 @@
     }
     dialog = el('dialog', 'ob-market'); dialog.id = 'ob-market';
     dialog.setAttribute('aria-labelledby', 'ob-market-title');
-    var header = el('header'); var title = el('h2', '', tr('市场', 'Market')); title.id = 'ob-market-title';
+    var header = el('header'); var title = el('h2', '', tr('Awesome Bot · Bot 市场', 'Awesome Bot Market')); title.id = 'ob-market-title';
     var headerActions = el('div', 'ob-market-header-actions');
     fleetButton = button(tr('应用与版本管理', 'Apps & versions'), openFleetMarket, 'ob-market-fleet-open');
     fleetButton.id = 'ob-market-fleet-open';
