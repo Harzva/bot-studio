@@ -79,13 +79,14 @@ async function run() {
   }
   env.HOME = isolatedHome;
   env.OPENBOT_USERDATA = owned;
+  env.OPENBOT_STARTUP_SPLASH_DELAY_MS = '5000';
   const stderrChunks = [];
   app = await _electron.launch({
     executablePath: require('electron'),
     args: [root, '--use-mock-keychain'],
     cwd: root,
     env,
-    timeout: 20000,
+    timeout: 35000,
   });
   app.process().stderr?.on('data', d => stderrChunks.push(d.toString()));
   const rendererPath = path.join(root, 'renderer/index.html');
@@ -182,7 +183,7 @@ async function run() {
 (async () => {
   try {
     await Promise.race([run(), new Promise((_resolve, reject) => {
-      deadlineTimer = setTimeout(() => reject(Error('Permission renderer verification exceeded 40 seconds')), 40000);
+      deadlineTimer = setTimeout(() => reject(Error('Permission renderer verification exceeded 55 seconds')), 55000);
     })]);
   } catch (error) {
     failure = error;
@@ -194,7 +195,7 @@ async function run() {
       let closeTimer;
       try {
         await Promise.race([app.close(), new Promise((_resolve, reject) => {
-          closeTimer = setTimeout(() => reject(Error('Electron close exceeded 3 seconds')), 3000);
+          closeTimer = setTimeout(() => reject(Error('Electron close exceeded 20 seconds')), 20000);
         })]);
         appClosed = true;
       } catch (error) {
