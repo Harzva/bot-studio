@@ -1452,15 +1452,25 @@ async function handleSmartRouteAction(request = {}) {
     const normBaseUrl = u => String(u || '').trim().replace(/\/+$/, '');
     const brokenCredentials = new Set();
     const coolingCredentials = new Set();
+    const isMissingOrStaleReceipt = r => !r || r.stale || r.status === 'unchecked' || !Number.isFinite(r.checkedAt);
     const inspectIdentityHealth = (identity) => {
       if (!identity || !identity.apiKey || !botHealthCenter) return { broken: false, cooling: false };
-      const receipt = botHealthCenter.inspect({
+      const rawBase = String(identity.baseUrl || '').trim();
+      const normBase = normBaseUrl(rawBase);
+      const inspectBase = baseUrl => botHealthCenter.inspect({
         apiKey: identity.apiKey || '',
-        baseUrl: normBaseUrl(identity.baseUrl),
+        baseUrl,
         model: identity.model || '',
         providerId: identity.providerId || ''
       });
-      if (!receipt || receipt.stale) return { broken: false, cooling: false };
+      let receipt = inspectBase(rawBase);
+      if (isMissingOrStaleReceipt(receipt) && normBase !== rawBase) {
+        receipt = inspectBase(normBase);
+      }
+      if (isMissingOrStaleReceipt(receipt) && normBase && rawBase === normBase) {
+        receipt = inspectBase(normBase + '/');
+      }
+      if (isMissingOrStaleReceipt(receipt)) return { broken: false, cooling: false };
       const checks = receipt.checks || [];
       const broken = checks.some(c => c && c.status === 'fail' && (
         c.httpStatus === 401 || c.httpStatus === 403 || c.detailCode === 'no_key' || c.detailCode === 'provider_invalid' || c.detailCode === 'login_required'

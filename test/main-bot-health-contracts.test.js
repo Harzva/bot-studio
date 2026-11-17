@@ -140,3 +140,65 @@ test('remote health description never reads or probes local model configuration'
   const out = c.botHealthDescribe({ executionLocation: 'node', providerId: 'local', harness: 'dsh' });
   assert.equal(out.identity, null); assert.equal(out.detailCode, 'remote_unprobed'); assert.equal(localReads, 0);
 });
+
+test('inspectIdentityHealth matches trailing-slash and stripped baseUrl receipts across repair-fleet routing', async (t) => {
+  const os = require('node:os');
+  const { BotHealthCenter, isQuotaOrSubscriptionFailure } = require('../src/bot-health-center');
+  const smartRouteEngine = require('../src/smart-route-engine');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-slash-health-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const botHealthCenter = new BotHealthCenter(dir);
+
+  // 1. Record a 401 receipt under a trailing-slash baseUrl (like config.effective() / botHealthDescribe)
+  const slashIdentity = { providerId: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4100/v1/', model: 'm-401', apiKey: 'key-401' };
+  await botHealthCenter.check({ id: 'bot_slash_401', toolsEnabled: false }, {
+    identity: slashIdentity,
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Unauthorized'), { code: 'API_ERROR', status: 401 }); }
+  });
+
+  // 2. Record a 429 receipt under a stripped baseUrl
+  const coolingIdentity = { providerId: 'cooling_p', baseUrl: 'http://127.0.0.1:4200/v1', model: 'm-429', apiKey: 'key-429' };
+  await botHealthCenter.check({ id: 'bot_cool', toolsEnabled: false }, {
+    identity: coolingIdentity,
+    binding: { ok: true, executorId: 'dsh' },
+    wiring: { ok: true, harness: 'dsh', evidence: 'static' },
+    chat: async () => { throw Object.assign(new Error('Rate limit'), { code: 'API_ERROR', status: 429 }); }
+  });
+
+  const apiRoutes = [
+    { providerId: 'broken_slash_p', baseUrl: 'http://127.0.0.1:4100/v1', model: 'm-401', apiKey: 'key-401' },
+    { providerId: 'cooling_p', baseUrl: 'http://127.0.0.1:4200/v1', model: 'm-429', apiKey: 'key-429' },
+    { providerId: 'healthy_p', baseUrl: 'http://127.0.0.1:4300/v1', model: 'healthy-model', apiKey: 'key-ok' }
+  ];
+  const ctx = {
+    Set, Map, Date, Number, String, Array, Boolean,
+    botHealthCenter,
+    isQuotaOrSubscriptionFailure,
+    smartRouteEngine,
+    currentState: { bots: [] },
+    botHealthDescribe: () => null,
+    config: { effective: () => null, view: () => ({ profiles: [] }) },
+    apiRoutes
+  };
+  const code = section('    const normBaseUrl =', '    const repairedItems = [];') +
+    '\n({ inspectIdentityHealth, routeBrokenOrCooling, healthyApiRouteFor, brokenCredentials, coolingCredentials });';
+  const helpers = vm.runInNewContext(code, ctx);
+
+  // Stripped route matches trailing-slash 401 receipt
+  assert.deepEqual({ ...helpers.inspectIdentityHealth(apiRoutes[0]) }, { broken: true, cooling: false });
+  assert.equal(helpers.routeBrokenOrCooling(apiRoutes[0]).broken, true);
+  assert.equal(helpers.brokenCredentials.has('http://127.0.0.1:4100/v1|key-401'), true);
+
+  // Trailing-slash identity matches stripped 429 cooling receipt
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ ...coolingIdentity, baseUrl: 'http://127.0.0.1:4200/v1/' }) }, { broken: false, cooling: true });
+  assert.equal(helpers.coolingCredentials.has('http://127.0.0.1:4200/v1|key-429'), true);
+
+  // Empty baseUrl does not invent '/'
+  assert.deepEqual({ ...helpers.inspectIdentityHealth({ providerId: 'x', baseUrl: '', model: 'm', apiKey: 'k' }) }, { broken: false, cooling: false });
+
+  // healthyApiRouteFor skips broken_slash_p and cooling_p (prefers healthy_p)
+  const picked = helpers.healthyApiRouteFor({ id: 'bot_missing', routingPolicy: { harnessMode: 'auto', modelMode: 'auto', fallbackEnabled: true } }, null);
+  assert.equal(picked?.providerId, 'healthy_p');
+});
