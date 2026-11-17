@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "f924306a4d824ddefabd32d5efc25b4f8594d0f2",
-  "kernelSourceCommit": "f924306a4d824ddefabd32d5efc25b4f8594d0f2",
-  "installedSourceSha256": "376a1006f940400cd6be476dcb70440b3c83858cdac2dd2d19821c67480b337f",
+  "uiSourceCommit": "bd139a10af9f47ce6bad82a93bcdfd915164090e",
+  "kernelSourceCommit": "bd139a10af9f47ce6bad82a93bcdfd915164090e",
+  "installedSourceSha256": "b7ddab1ceb66586e154401a99aea63451ade7b96c7cbf3e595a45b60fc3ba607",
   "files": {
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "d47c4635dd0afc1ddf3015c11294bef993ed5ec68f4a5e363ef1814d07eaefb8",
@@ -96,7 +96,7 @@
     "renderer/openbot-companion.css": "a3aee3c8825a74680b97bf82e2e3cb55fc558cb1767d58e404b4517c55300fd3",
     "renderer/openbot-companion.js": "dd4d9316b464572081dc61ef8548b7b9e863a40f6e1d32fbb09cc45f8b326cfa",
     "renderer/openbot-dialogs.js": "a942744059aadc8663f08fb85432a4745372e7b20e9cf8dbe0e92a112b6d9100",
-    "renderer/openbot-file-cards.css": "eea1e15519e13d6013d67c13bd9377fa502612a8930f7cc63564ec57410d7e41",
+    "renderer/openbot-file-cards.css": "1b994ebae56cc11d27c2125274441434bbee5c815ff3751cb34e3ae8ab544692",
     "renderer/openbot-icons.js": "0baec0a9307acbbfa9fd2115c4afd3a28cf44524ddc47c76ab4ff614ab9fe856",
     "renderer/openbot-inspector.js": "086c22e56301a8dd969938049c244db7eb224829afef797e572e5f6c5bdd46c7",
     "renderer/openbot-macos.css": "938326ec96d686741df4ff4c20609dd709d66b4722297c997224a4fc778bbe67",
