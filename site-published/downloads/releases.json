@@ -1,27 +1,22 @@
 {
-  "generatedAt": "2026-11-06T03:12:00Z",
+  "generatedAt": "2026-11-17T03:23:09Z",
   "platforms": [
     {
       "id": "macos",
       "name": "macOS",
       "status": "preview",
-      "statusLabel": "公开预览",
-      "publicReleaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.9.3",
+      "statusLabel": "试点预览",
+      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.14.0",
+      "requiresRepositoryAccess": true,
       "packages": [
         {
-          "name": "OpenBot-0.9.3-arm64.dmg",
-          "version": "0.9.3",
+          "name": "OpenBot-0.14.0-arm64.dmg",
+          "version": "0.14.0",
           "arch": "darwin-arm64",
-          "channel": "public-github-release",
-          "url": "https://github.com/Harzva/openbot/releases/tag/v0.9.3"
-        },
-        {
-          "name": "OpenBot-1.0.27-arm64-invite.zip",
-          "version": "1.0.27",
-          "arch": "darwin-arm64",
-          "channel": "local-invite-archive",
-          "bytes": 573999854,
-          "sha256": "82a77b32cccd597d9e8df4db22996df83123930bb5317eb724526db1e3e200d0"
+          "channel": "restricted-github-release",
+          "bytes": 750846773,
+          "sha256": "5d85f3db726facbc5ad8771dedeca72ce354ae1cbb224df31abfcf18b45ddd4d",
+          "url": "https://github.com/Harzva/openbot/releases/tag/v0.14.0"
         },
         {
           "name": "openbot-macos-ui-upgrade-1.0.28-r11.patch",

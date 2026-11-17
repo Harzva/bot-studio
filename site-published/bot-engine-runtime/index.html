@@ -338,12 +338,12 @@ dialog::backdrop { background: rgba(2, 6, 23, 0.72); }
           业内把算力卷到了极致，单程脚手架（Harness）也已成熟，但真正决定 AI 能否成为 7×24 数字员工的，是承接“最后 100 米”的 <strong>Runtime 操作系统</strong>——身份常驻、零大模型成本的确定性动作、宿主密钥托管、人工审批与可验证交付。
         </p>
         <div class="cta-row">
-          <a class="btn-primary" href="#api-standard">探索 L1–L4 API 标准</a>
+          <a class="btn-primary" href="#api-standard">查看 L1–L4 接口提案</a>
           <a class="btn-ghost" href="#dsh-simulator">体验 D24 五态真值沙盘</a>
           <a class="btn-ghost" href="../concepts/architecture.html">浏览 BotEngine 架构文档</a>
         </div>
         <div class="truth-banner" role="note">
-          <strong>诚实口径边界：</strong>本页交互沙盘展示架构设计真值（合成数据，不向外部发起模型调用）。公开 macOS 预览下载位于 GitHub Release <code>v0.9.3</code>；本机桌面正式版当前为 <code>1.0.33</code>；DSH 四层融合与 0-LLM 控制器模块已在隔离工作树完成 <code>22/22</code> 集成测试（源码候选，合入主线前不冒充正式已安装）。
+          <strong>演示与支持范围</strong>。此沙盘使用合成数据，不执行真实任务。L1–L4 是项目的架构提案。DSH 四层融合的部分能力已在隔离环境验证，S0 后台运行和四窗口恢复仍为架构目标。Mac v0.14.0 试点包需要主仓权限，1.0.33 已在开发方本机验收。<a href="../guide/platforms.html">查看平台与安装状态</a>
         </div>
       </div>
     </section>
@@ -369,7 +369,7 @@ dialog::backdrop { background: rgba(2, 6, 23, 0.72); }
           <article class="card is-accent">
             <span class="tag">Tier 3 · BotEngine Runtime（最后一公里底座）</span>
             <h3>L4 Bot API · Bot Studio / OpenBot</h3>
-            <p>持有常驻身份、S0 后台运行与四窗口崩溃恢复、D25 固定执行器边界、Harvis 审批与 SHA-256 <code>openbot.task-receipt/1</code> 交付凭证。</p>
+            <p>设计覆盖常驻身份、固定执行器绑定、人工审批及 SHA-256 <code>openbot.task-receipt/1</code> 交付凭证。S0 和四窗口恢复仍在开发。</p>
           </article>
         </div>
 
