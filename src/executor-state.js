@@ -2,7 +2,7 @@
 
 // These records are written only by trusted executor/host-binding services, not an
 // ordinary renderer snapshot, model settings tool or imported profile.
-const HOST_FIELDS = Object.freeze(['executorBinding', 'executorState', 'executorOrigin', 'aguiConversation', 'executionLocation', 'nodeHostId']);
+const HOST_FIELDS = Object.freeze(['executorBinding', 'executorState', 'executorOrigin', 'aguiConversation', 'executionLocation', 'nodeHostId', 'routingPolicy']);
 const BINDING_FIELDS = Object.freeze(['agent', 'harness', 'model']);
 const clone = value => structuredClone(value);
 function isAguiBot(bot) { return /^agui:/.test(bot?.executorBinding?.executorId || '') || /^agui:/.test(bot?.harness || ''); }

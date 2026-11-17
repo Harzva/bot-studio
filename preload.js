@@ -380,6 +380,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   codexWorkbenchPageArtifact: (botId, payload) => ipcRenderer.invoke('codex-workbench:page-artifact', botId, payload || {}),
   multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
   codexBotHomeAction: request => ipcRenderer.invoke('codex-bot-home:action', request || {}),
+  smartRouteAction: request => ipcRenderer.invoke('smart-route:action', request || {}),
   onMultiCodexHomeChanged: cb => subscribe('multi-codex-home:changed', cb),
   algorithmLabAction: request => ipcRenderer.invoke('algorithm-lab:action', request || {}),
   onAlgorithmLabChanged: cb => subscribe('algorithm-lab:changed', cb),

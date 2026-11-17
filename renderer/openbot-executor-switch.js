@@ -430,6 +430,10 @@
       }
     } else if (codexBadge && codexBadge.triggerLabel) {
       displayName = codexBadge.triggerLabel;
+    } else if (bot.routingPolicy && bot.routingPolicy.harnessMode === 'auto' && (bot.routingPolicy.modelMode === 'auto' || String(bot.model || '').toLowerCase() === 'auto')) {
+      displayName = t('Auto · 全智能', 'Auto · Smart');
+    } else if (String(bot.model || '').toLowerCase() === 'auto' || (bot.routingPolicy && bot.routingPolicy.modelMode === 'auto')) {
+      displayName += ' · Auto';
     }
     var tipParts = [];
     if (codexBadge && codexBadge.tooltip) tipParts.push(codexBadge.tooltip);

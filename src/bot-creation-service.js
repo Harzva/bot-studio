@@ -28,7 +28,7 @@ class BotCreationService {
     return work;
   }
   input(value) {
-    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId'];
+    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId', 'routingMode'];
     if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
       typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
       throw fail('BOT_CREATION_INVALID', '创建参数不完整或包含未知字段');
@@ -39,11 +39,17 @@ class BotCreationService {
       if (typeof value[key] !== 'string' || /\0/.test(value[key])) throw fail('BOT_CREATION_INVALID', '创建参数必须是文本');
       copy[key] = value[key];
     }
+    if (copy.routingMode !== undefined && !['auto', 'fixed'].includes(copy.routingMode)) {
+      throw fail('BOT_CREATION_INVALID', '智能路由模式参数无效');
+    }
     if (!copy.name?.trim() || copy.name.trim().length > 40 || !copy.executorId || copy.executorId.length > 100 ||
       (copy.persona || '').length > 8000 || (copy.model || '').length > 120 ||
       copy.requestId !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(copy.requestId) ||
       copy.color !== undefined && !/^#[a-f0-9]{6}$/i.test(copy.color) ||
       copy.avatar !== undefined && !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(copy.avatar)) throw fail('BOT_CREATION_INVALID', '名称、执行器或外观参数无效');
+    if (copy.executorId === 'auto' && (copy.transport !== undefined || copy.codexHomeId !== undefined)) {
+      throw fail('BOT_CREATION_INVALID', 'Auto 智能执行器无需绑定单点传输协议或固定目录');
+    }
     if (copy.executorId.startsWith('agui:') && (copy.model || copy.codexHomeId !== undefined || copy.transport !== undefined && copy.transport !== 'agui')) throw fail('BOT_CREATION_INVALID', '外部连接不使用本机模型');
     if (!copy.executorId.startsWith('agui:') && (copy.transport !== undefined || copy.codexHomeId !== undefined) &&
         (copy.executorId !== 'agent:codex' || copy.transport !== 'appserver' || !/^[a-f0-9]{12}$/.test(copy.codexHomeId || ''))) {
@@ -64,11 +70,14 @@ class BotCreationService {
     };
     let { state, prior } = read();
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
-    const prepared = await this.executors.preflight({ executorId: input.executorId,
-      ...(input.model !== undefined ? { model: input.model } : {}),
+    const isAutoHarness = input.executorId === 'auto' || input.routingMode === 'auto';
+    const targetExecutorId = input.executorId === 'auto' ? 'dsh' : input.executorId;
+    const targetModel = input.executorId === 'auto' ? (input.model || 'auto') : input.model;
+    const prepared = await this.executors.preflight({ executorId: targetExecutorId,
+      ...(targetModel !== undefined ? { model: targetModel } : {}),
       ...(input.transport !== undefined ? { transport: input.transport } : {}),
       ...(input.codexHomeId !== undefined ? { codexHomeId: input.codexHomeId } : {}) }, { purpose: 'create' });
-    if (!prepared || prepared.id !== input.executorId || input.transport !== undefined && prepared.transport !== input.transport ||
+    if (!prepared || prepared.id !== targetExecutorId || input.transport !== undefined && prepared.transport !== input.transport ||
         input.codexHomeId !== undefined && prepared.codexHome?.id !== input.codexHomeId ||
         prepared.id.startsWith('agent:') && prepared.agent?.id !== prepared.id.slice(6) ||
         ['dsh', 'pi', 'legacy'].includes(prepared.id) && (prepared.harness !== prepared.id || prepared.agent)) {
@@ -80,11 +89,21 @@ class BotCreationService {
     if (state.bots.length >= 500) throw fail('BOT_CREATION_LIMIT', '已达到 Bot 数量上限');
     const id = 'bot_' + crypto.randomUUID();
     if (!validBotId(id)) throw fail('BOT_CREATION_INVALID', '无法分配 Bot 标识');
+    const modelAuto = String(model || '').trim().toLowerCase() === 'auto';
+    const includeRoutingPolicy = isAutoHarness || modelAuto || input.routingMode !== undefined;
     const bot = { id, name: input.name, color: input.color || '#5b8cff', avatar: input.avatar || availableForRoster(state.bots,agentAvatarForExecutor(prepared.id),companionArt),
       ...(input.avatar ? {avatarChoice:'manual'} : {}),
       persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
       supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
+      ...(includeRoutingPolicy ? {
+        routingPolicy: {
+          schema: 1,
+          harnessMode: isAutoHarness ? 'auto' : 'fixed',
+          modelMode: (modelAuto || (isAutoHarness && !input.model)) ? 'auto' : 'fixed',
+          fallbackEnabled: true
+        }
+      } : {}),
       executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
         model: agent ? agent.model : model,
         ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),

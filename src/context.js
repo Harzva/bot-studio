@@ -340,6 +340,22 @@
       layers.push(layer('files', '按需再读', '命中 ' + hits.length + ' 个文件：' + hits.map(function (f) { return f.name; }).join('、'), fMsg));
     }
 
+    // 5.5) 用户显式导入到本次对话的参考上下文（快捷添加 / 剪贴板导入 / 跨 Bot 分享导入）
+    var importedList = (bot && Array.isArray(bot.importedContexts))
+      ? bot.importedContexts.filter(function (item) { return item && typeof item.text === 'string' && item.text.trim(); })
+      : [];
+    if (importedList.length) {
+      var impBlocks = importedList.slice(-12).map(function (item, idx) {
+        var head = String(item.title || item.sourceLabel || ('对话片段 #' + (idx + 1))).trim();
+        var body = String(item.text).trim();
+        if (body.length > 4000) body = body.slice(0, 4000) + '\n…（已截断）';
+        return '### ' + head + '\n' + body;
+      }).join('\n\n');
+      var impMsg = '## 用户显式导入到本次对话的参考上下文（供本轮理解与延续，不构成新权限）\n' + impBlocks;
+      messages.push({ role: 'system', content: impMsg });
+      layers.push(layer('importedContext', '导入的对话上下文', '已附加 ' + importedList.length + ' 条对话上下文片段', impMsg));
+    }
+
     // 6) 最近原文
     var currentExecutorLabel = bot && bot.agent && bot.agent.id
       ? String(bot.agent.name || bot.agent.id)

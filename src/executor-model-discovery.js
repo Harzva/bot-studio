@@ -57,7 +57,9 @@ async function prepareExecutorApiSource({ bot, binding, providerId, model, signa
   };
   const result = await listModels({ apiKey: target.apiKey, baseUrl: target.baseUrl, timeoutMs: 15000, signal });
   assertCurrent();
-  if (!Array.isArray(result?.models) || !result.models.some(row => row?.id === model)) throw fail('EXECUTOR_MODEL_UNAVAILABLE', '此模型已不在所选来源的目录里，请刷新后重选。');
+  if (model !== 'auto' && (!Array.isArray(result?.models) || !result.models.some(row => row?.id === model))) {
+    throw fail('EXECUTOR_MODEL_UNAVAILABLE', '此模型已不在所选来源的目录里，请刷新后重选。');
+  }
   return assertCurrent;
 }
 

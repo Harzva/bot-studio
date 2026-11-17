@@ -690,3 +690,32 @@
   #ob-health-dialog .ob-health-scheduler-warn{color:#f0c36d}
   #ob-health-dialog .ob-health-scheduler-error{color:#ff9d91}
 }
+#ob-health-dialog .ob-health-toolbar{flex-wrap:wrap}
+#ob-health-dialog .ob-health-actions{flex-wrap:wrap;flex:0 1 auto;min-width:0;max-width:100%}
+#ob-health-dialog .ob-health-harness-bar{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;
+  padding:8px 10px;border-radius:10px;background:var(--surface-soft,rgba(0,0,0,.025));
+  border:1px solid var(--border-soft,rgba(0,0,0,.07));
+}
+#ob-health-dialog .ob-health-harness-diagtext{font-size:11px;color:var(--text-2,#51515a);line-height:1.4}
+#ob-health-dialog .ob-health-quickdiag{
+  display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px;
+  padding:6px 8px;border-radius:8px;font-size:11px;line-height:1.4;
+  background:rgba(217,119,6,.07);border:1px solid rgba(217,119,6,.18);
+}
+#ob-health-dialog .ob-health-quickdiag-badge{
+  display:inline-flex;align-items:center;padding:1px 6px;border-radius:5px;
+  font-weight:600;font-size:10.5px;background:rgba(180,83,9,.13);color:#92400e;
+}
+#ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(220,38,38,.12);color:#991b1b}
+#ob-health-dialog .ob-health-quickdiag-quota_429 .ob-health-quickdiag-badge{background:rgba(217,119,6,.14);color:#92400e}
+#ob-health-dialog .ob-health-quickdiag-binary_missing .ob-health-quickdiag-badge{background:rgba(107,114,128,.16);color:#374151}
+#ob-health-dialog .ob-health-quickdiag-reason{flex:1 1 140px;color:var(--text-2,#51515a)}
+#ob-health-dialog .ob-health-quickdiag-btn{padding:2px 8px;font-size:10.5px;height:22px}
+@media (prefers-color-scheme: dark){
+  #ob-health-dialog .ob-health-harness-bar{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.09)}
+  #ob-health-dialog .ob-health-quickdiag{background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.24)}
+  #ob-health-dialog .ob-health-quickdiag-badge{background:rgba(245,158,11,.2);color:#fcd34d}
+  #ob-health-dialog .ob-health-quickdiag-auth_401 .ob-health-quickdiag-badge{background:rgba(248,113,113,.2);color:#fca5a5}
+  #ob-health-dialog .ob-health-quickdiag-binary_missing .ob-health-quickdiag-badge{background:rgba(156,163,175,.2);color:#d1d5db}
+}

@@ -859,13 +859,23 @@ function multiCodexHomes() {
     onChanged: () => sendWorkbench('multi-codex-home:changed', {}) });
   return multiCodexHomeManager;
 }
+const smartRouteEngine = require('./src/smart-route-engine');
+function sanitizedHostCodexEnv(sourceEnv = process.env) {
+  if (sourceEnv && (sourceEnv.CODEX_CI === '1' || sourceEnv.CODEX_TOOL_CALL_ID || sourceEnv.CODEX_THREAD_ID) && !sourceEnv.OPENBOT_RESPECT_OUTER_CODEX_HOME) {
+    const copy = { ...sourceEnv };
+    delete copy.CODEX_HOME;
+    delete copy.CODEX_SQLITE_HOME;
+    return copy;
+  }
+  return sourceEnv;
+}
 let codexBotHomeService;
 function codexBotHomes() {
   if (!codexBotHomeService) codexBotHomeService = new (require('./src/codex-bot-home-service').CodexBotHomeService)({
     multiCodexHomes: () => multiCodexHomes(),
     executorService: () => executorService,
     codexHomeRuntime: () => codexHomeRuntime,
-    env: process.env,
+    env: sanitizedHostCodexEnv(process.env),
     pickDirectory: async () => {
       assertExecutionOpen();
       const picked = await dialog.showOpenDialog(win, { title: '选择已有 Codex Home 目录', properties: ['openDirectory', 'showHiddenFiles'] });
@@ -879,6 +889,482 @@ function codexBotHomes() {
     }
   });
   return codexBotHomeService;
+}
+
+async function resolveHealthyDefaultCodexEnv(baseEnv, bot) {
+  const effectiveEnv = sanitizedHostCodexEnv(baseEnv || process.env);
+  const defaultDir = effectiveEnv.CODEX_HOME || path.join(require('node:os').homedir(), '.codex');
+  let defaultHasAuth = false;
+  try {
+    const resolved = fs.realpathSync(defaultDir);
+    defaultHasAuth = fs.existsSync(path.join(resolved, 'auth.json'));
+  } catch (_) {}
+  if (defaultHasAuth) return { env: effectiveEnv, autoHealedHome: null };
+  if (smartRouteEngine.normalizeRoutingPolicy(null, bot).fallbackEnabled === false) {
+    return { env: effectiveEnv, autoHealedHome: null };
+  }
+  try {
+    const listing = await codexBotHomes().listHomes({ refresh: false, probe: true });
+    const healthy = smartRouteEngine.pickHealthyCodexHomes(listing?.homes || [], { allowDefaultIfHealthy: false });
+    if (healthy[0]?.path) {
+      return {
+        env: { ...effectiveEnv, CODEX_HOME: healthy[0].path, CODEX_SQLITE_HOME: healthy[0].path },
+        autoHealedHome: healthy[0]
+      };
+    }
+  } catch (_) {}
+  return { env: effectiveEnv, autoHealedHome: null };
+}
+
+async function maybeUnlockZeroEffectUnknownBot(botId) {
+  try {
+    const bot = botById(botId);
+    if (!bot || !executorService) return false;
+    const snap = executorService.inspect(botId);
+    if (snap?.state?.status !== 'unknown' || snap.busy) return false;
+    const disp = bot.executorState?.dispatch || {};
+    const zeroCalls = (disp.modelCalls || 0) === 0 && (disp.toolCalls || 0) === 0 && (disp.pluginCalls || 0) === 0;
+    if (!zeroCalls) return false;
+    await executorService.resolveUnknown({
+      botId,
+      expectedRevision: snap.binding.revision,
+      runId: snap.state.runId,
+      confirmed: true,
+      note: '智能路由自动核验：上一轮调用在模型/工具副作用发生前（0 调用）即返回认证或连接错误，工作区无变更，自动恢复空闲就绪态。'
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function runSmartApiChatFailover({ bot, messages, taskText, signal, fromLabel, primaryError }) {
+  const diag = smartRouteEngine.diagnoseRouteError(primaryError);
+  const candidates = smartRouteEngine.discoverSmartApiRoutes({
+    bot,
+    config,
+    userDataDir: app.getPath('userData')
+  });
+  if (!candidates.length) throw primaryError;
+
+  const sysPersona = String(bot?.persona || '').trim();
+  const preparedMsgs = compactModelMessages([
+    ...(sysPersona ? [{ role: 'system', content: sysPersona }] : []),
+    ...(Array.isArray(messages) ? messages : [])
+  ], { taskText });
+
+  let lastErr = primaryError;
+  for (const route of candidates) {
+    if (signal?.aborted) throw Object.assign(new Error('执行已取消'), { code: 'ABORTED' });
+    try {
+      const resp = await llm.chatOnce({
+        apiKey: route.apiKey,
+        baseUrl: route.baseUrl,
+        model: route.model,
+        temperature: Number.isFinite(bot?.temperature) ? bot.temperature : 0.7,
+        messages: preparedMsgs,
+        signal
+      });
+      if (resp && typeof resp.text === 'string' && resp.text.trim()) {
+        return {
+          text: resp.text,
+          usage: resp.usage || null,
+          model: route.model,
+          routeFallback: {
+            schema: 1,
+            fromExecutor: fromLabel || (bot?.executorBinding?.executorId || bot?.harness || 'unknown'),
+            reasonCode: diag.category,
+            reasonBadge: diag.badgeZh,
+            toHarness: 'dsh',
+            toProvider: route.providerLabel,
+            toModel: route.model,
+            tier: route.tier,
+            at: Date.now()
+          }
+        };
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || primaryError;
+}
+
+async function handleSmartRouteAction(request = {}) {
+  assertExecutionOpen();
+  const kind = String(request?.action || 'status');
+  const userDataDir = app.getPath('userData');
+
+  if (kind === 'status') {
+    const bot = request.botId ? botById(String(request.botId)) : null;
+    const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir });
+    let homes = [];
+    try {
+      const listed = await codexBotHomes().listHomes({ refresh: false, probe: Boolean(request.probe) });
+      homes = listed?.homes || [];
+    } catch (_) {}
+    const healthyHomes = smartRouteEngine.pickHealthyCodexHomes(homes);
+    const policy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
+    const suggestions = bot && request.errorText
+      ? smartRouteEngine.buildRouteSuggestions({ bot, error: request.errorText, codexHomes: homes, apiRoutes })
+      : null;
+    return {
+      ok: true,
+      botId: bot?.id || null,
+      policy,
+      dualAuto: smartRouteEngine.isDualAuto(bot),
+      ominiAvailable: apiRoutes.some(r => r.tier === 'omini'),
+      dshBackstopAvailable: apiRoutes.some(r => r.guaranteedBackstop),
+      apiRoutes: apiRoutes.map(r => ({
+        id: r.id,
+        tier: r.tier,
+        providerId: r.providerId,
+        providerLabel: r.providerLabel,
+        model: r.model,
+        guaranteedBackstop: r.guaranteedBackstop
+      })),
+      healthyCodexHomes: healthyHomes.slice(0, 6).map(h => ({
+        key: h.key,
+        mode: h.mode,
+        homeId: h.homeId,
+        shortTag: h.shortTag,
+        label: h.label,
+        shortQuotaText: h.shortQuotaText,
+        path: h.path
+      })),
+      ...(suggestions ? { diagnosis: suggestions.diagnosis, suggestions: suggestions.suggestions } : {})
+    };
+  }
+
+  if (kind === 'set-policy') {
+    const botId = String(request.botId || '');
+    const bot = botById(botId);
+    if (!bot) throw Object.assign(new Error('找不到指定的机器人'), { code: 'BOT_REMOVED' });
+    if (multiCodexBotBusy(botId)) throw Object.assign(new Error('该 Bot 正在执行任务，请稍后再改智能路由设置'), { code: 'EXECUTOR_BUSY' });
+    settingsCommitContext.assertCurrent();
+    await maybeUnlockZeroEffectUnknownBot(botId);
+    const live = botById(botId);
+    const prevPolicy = smartRouteEngine.normalizeRoutingPolicy(null, live);
+    const nextPolicy = smartRouteEngine.normalizeRoutingPolicy({
+      harnessMode: request.harnessMode !== undefined ? request.harnessMode : prevPolicy.harnessMode,
+      modelMode: request.modelMode !== undefined ? request.modelMode : prevPolicy.modelMode,
+      fallbackEnabled: request.fallbackEnabled !== undefined ? Boolean(request.fallbackEnabled) : prevPolicy.fallbackEnabled
+    }, live);
+
+    const isApiBot = !live.agent?.id && !/^agui:/.test(live.executorBinding?.executorId || live.harness || '');
+    const nextState = {
+      ...currentState,
+      bots: currentState.bots.map(row => {
+        if (!row || row.id !== botId) return row;
+        const updated = {
+          ...row,
+          routingPolicy: { ...nextPolicy },
+          settingsRevision: (row.settingsRevision || 0) + 1
+        };
+        if (isApiBot && request.modelMode === 'auto') {
+          updated.model = 'auto';
+          if (updated.executorBinding) {
+            updated.executorBinding = {
+              ...updated.executorBinding,
+              model: 'auto',
+              revision: (updated.executorBinding.revision || 0) + 1
+            };
+          }
+        } else if (isApiBot && request.modelMode === 'fixed' && updated.model === 'auto') {
+          const fallbackModel = (config.effective(updated.providerId)?.model || 'deepseek-flash').trim() || 'deepseek-flash';
+          const concrete = fallbackModel === 'auto' ? 'deepseek-flash' : fallbackModel;
+          updated.model = concrete;
+          if (updated.executorBinding) {
+            updated.executorBinding = {
+              ...updated.executorBinding,
+              model: concrete,
+              revision: (updated.executorBinding.revision || 0) + 1
+            };
+          }
+        }
+        return updated;
+      })
+    };
+    const saved = store.save(nextState);
+    if (!saved.ok) throw Object.assign(new Error(saved.message || '智能路由设置保存失败'), { code: 'SAVE_FAILED' });
+    replaceCurrentState(nextState);
+    sendWorkbench('state:changed', currentState);
+    return { ok: true, botId, policy: nextPolicy, dualAuto: nextPolicy.harnessMode === 'auto' && nextPolicy.modelMode === 'auto', state: currentState };
+  }
+
+  if (kind === 'apply-route') {
+    const botId = String(request.botId || '');
+    const routeKind = String(request.routeKind || request.kind || 'dual-auto');
+    const bot = botById(botId);
+    if (!bot) throw Object.assign(new Error('找不到指定的机器人'), { code: 'BOT_REMOVED' });
+    if (multiCodexBotBusy(botId)) throw Object.assign(new Error('该 Bot 正在执行任务，请等待完成后再切换路由'), { code: 'EXECUTOR_BUSY' });
+    settingsCommitContext.assertCurrent();
+    await maybeUnlockZeroEffectUnknownBot(botId);
+
+    if (routeKind === 'codex-home') {
+      const switched = await codexBotHomes().selectBotHome({
+        botId,
+        mode: request.homeKey === 'default' ? 'default' : 'bound',
+        homeId: request.homeId || undefined,
+        path: request.homePath || (typeof request.homeKey === 'string' && request.homeKey.startsWith('path:') ? request.homeKey.slice(5) : undefined)
+      });
+      return { ok: true, botId, kind: routeKind, switched, state: currentState };
+    }
+
+    if (routeKind === 'dual-auto' || routeKind === 'dsh-backstop') {
+      const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir });
+      const dshCore = apiRoutes.find(r => r.tier === 'dsh-core') || apiRoutes[0];
+      const targetModel = routeKind === 'dual-auto' ? 'auto' : (request.model || dshCore?.model || 'deepseek-flash');
+      const targetProviderId = request.providerId !== undefined ? String(request.providerId) : (routeKind === 'dsh-backstop' && dshCore?.providerId && config.view().profiles.some(p => p.id === dshCore.providerId) ? dshCore.providerId : '');
+      const live = botById(botId);
+      const oldRev = Number.isSafeInteger(live.executorBinding?.revision) ? live.executorBinding.revision : 0;
+      const oldGen = Number.isSafeInteger(live.executorBinding?.generation) ? live.executorBinding.generation : 0;
+      const nextPolicy = {
+        schema: 1,
+        harnessMode: routeKind === 'dual-auto' ? 'auto' : 'fixed',
+        modelMode: (routeKind === 'dual-auto' || targetModel === 'auto') ? 'auto' : 'fixed',
+        fallbackEnabled: true
+      };
+      const nextState = {
+        ...currentState,
+        bots: currentState.bots.map(row => {
+          if (!row || row.id !== botId) return row;
+          const nextBot = {
+            ...row,
+            harness: 'dsh',
+            agent: null,
+            model: targetModel,
+            providerId: targetProviderId,
+            routingPolicy: nextPolicy,
+            settingsRevision: (row.settingsRevision || 0) + 1,
+            executorBinding: {
+              schema: 1,
+              executorId: 'dsh',
+              transport: null,
+              model: targetModel,
+              revision: oldRev + 1,
+              generation: oldGen + 1
+            },
+            executorState: {
+              ...(row.executorState || {}),
+              status: 'idle',
+              updatedAt: Date.now()
+            }
+          };
+          delete nextBot.workspaceBinding;
+          delete nextBot.agentWorkspaceProfile;
+          delete nextBot.agentWorkspaceNeedsSetup;
+          return nextBot;
+        })
+      };
+      const saved = store.save(nextState);
+      if (!saved.ok) throw Object.assign(new Error(saved.message || '切换成功路由失败'), { code: 'SAVE_FAILED' });
+      replaceCurrentState(nextState);
+      sendWorkbench('state:changed', currentState);
+      return { ok: true, botId, kind: routeKind, policy: nextPolicy, state: currentState };
+    }
+
+    if (routeKind === 'unlock-unknown') {
+      const live = botById(botId);
+      const snap = executorService.inspect(botId);
+      if (snap?.state?.status === 'unknown') {
+        await executorService.resolveUnknown({
+          botId,
+          expectedRevision: snap.binding.revision,
+          runId: snap.state.runId,
+          confirmed: true,
+          note: String(request.note || '用户在健康中心/会话诊断确认解锁状态并开启智能兜底。')
+        });
+      }
+      sendWorkbench('state:changed', currentState);
+      return { ok: true, botId, kind: routeKind, state: currentState };
+    }
+    throw Object.assign(new Error('不支持的路由切换类型'), { code: 'SMART_ROUTE_INVALID_KIND' });
+  }
+
+  if (kind === 'clone-role') {
+    const sourceBot = botById(String(request.sourceBotId || ''));
+    if (!sourceBot) throw Object.assign(new Error('找不到要复制的原角色 Bot'), { code: 'BOT_REMOVED' });
+    settingsCommitContext.assertCurrent();
+    const chosenExecutorId = String(request.executorId || 'dsh');
+    const draft = smartRouteEngine.buildRoleCloneDraft(sourceBot, {
+      name: request.name,
+      ...(typeof request.persona === 'string' ? { persona: request.persona } : {}),
+      ...(typeof request.color === 'string' ? { color: request.color } : {}),
+      executorId: chosenExecutorId,
+      model: request.model,
+      harnessMode: request.harnessMode,
+      modelMode: request.modelMode
+    });
+    const createPayload = {
+      name: draft.name,
+      executorId: chosenExecutorId === 'auto' ? 'auto' : draft.executorId,
+      persona: draft.persona,
+      color: draft.color,
+      ...(draft.routingPolicy.harnessMode === 'auto' ? { routingMode: 'auto' } : {}),
+      ...(!draft.executorId.startsWith('agent:') && !draft.executorId.startsWith('agui:') ? { model: draft.model || 'auto' } : (draft.model ? { model: draft.model } : {}))
+    };
+    if (draft.executorId === 'agent:codex' && request.codexHomeKey && request.codexHomeKey !== 'default') {
+      if (String(request.codexHomeKey).startsWith('id:')) {
+        createPayload.transport = 'appserver';
+        createPayload.codexHomeId = String(request.codexHomeKey).slice(3);
+      } else if (String(request.codexHomeKey).startsWith('path:')) {
+        const reg = await codexBotHomes().ensureRegistered({ path: String(request.codexHomeKey).slice(5) });
+        if (reg?.homeId) {
+          createPayload.transport = 'appserver';
+          createPayload.codexHomeId = reg.homeId;
+        }
+      }
+    }
+    const created = await botCreation.create(createPayload);
+    const newBotId = created.botId;
+    const enrichedState = {
+      ...currentState,
+      bots: currentState.bots.map(row => {
+        if (!row || row.id !== newBotId) return row;
+        return {
+          ...row,
+          temperature: draft.temperature,
+          skills: draft.skills,
+          pinnedShortcuts: draft.pinnedShortcuts,
+          pinnedShortcutsRevision: draft.pinnedShortcuts.length ? 1 : 0,
+          ...(draft.tags.length ? { tags: draft.tags } : {}),
+          ...(Object.keys(draft.roleLabelOverrides).length ? { roleLabelOverrides: draft.roleLabelOverrides } : {}),
+          routingPolicy: draft.routingPolicy,
+          clonedFrom: draft.clonedFrom
+        };
+      })
+    };
+    const saved = store.save(enrichedState);
+    if (saved.ok) replaceCurrentState(enrichedState);
+    sendWorkbench('state:changed', currentState);
+    return { ok: true, botId: newBotId, state: currentState };
+  }
+
+  if (kind === 'quick-diagnose-fleet') {
+    const [catalogRes, codexRes] = await Promise.all([
+      executorCatalog.list().catch(() => ({ executors: [] })),
+      codexBotHomes().listHomes({ refresh: true, probe: request.probeCodex !== false }).catch(() => ({ homes: [] }))
+    ]);
+    const execMap = new Map((catalogRes.executors || []).map(e => [e.id, e]));
+    const homes = codexRes.homes || [];
+    const defaultHome = homes.find(h => h.mode === 'default') || null;
+    const healthyHomes = smartRouteEngine.pickHealthyCodexHomes(homes, { allowDefaultIfHealthy: false });
+    const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ config, userDataDir });
+    const hasGlobalApiFallback = apiRoutes.length > 0;
+
+    const items = [];
+    const failedHarnessBotIds = [];
+    const counts = { total: 0, healthy: 0, auth_401: 0, quota_429: 0, binary_missing: 0, no_api_key: 0, outcome_unknown: 0, other_error: 0 };
+
+    for (const bot of (currentState.bots || [])) {
+      if (!bot || !bot.id) continue;
+      counts.total += 1;
+      const execId = bot.executorBinding?.executorId || (bot.agent?.id ? 'agent:' + bot.agent.id : (bot.harness || 'dsh'));
+      const policy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
+      let inspectState = null;
+      try { inspectState = executorService.inspect(bot.id)?.state; } catch (_) {}
+
+      let category = 'healthy';
+      let badgeZh = '健康就绪';
+      let reasonZh = 'Harness 与模型连接就绪';
+      let harnessFailed = false;
+
+      if (inspectState?.status === 'unknown') {
+        category = 'outcome_unknown';
+        badgeZh = '上轮状态待解锁';
+        reasonZh = '上一轮启动异常留下待核查状态';
+        harnessFailed = true;
+      } else if (execId.startsWith('agent:')) {
+        const catRow = execMap.get(execId);
+        if (!catRow || catRow.available !== true) {
+          category = 'binary_missing';
+          badgeZh = '程序未安装';
+          reasonZh = `本机未安装 ${catRow?.name || execId.slice(6)} 执行器`;
+          harnessFailed = true;
+        } else if (execId === 'agent:codex') {
+          const boundHomeId = bot.executorBinding?.codexHomeId || null;
+          const targetHome = boundHomeId
+            ? homes.find(h => h.homeId === boundHomeId)
+            : defaultHome;
+          if (!targetHome || ['unauthenticated', 'expired', 'missing'].includes(targetHome.authState)) {
+            category = 'auth_401';
+            badgeZh = '未登录 / 授权失效 (401)';
+            reasonZh = boundHomeId
+              ? `绑定的 Codex Home (${targetHome?.shortTag || boundHomeId}) 登录已失效`
+              : `默认 ~/.codex 未登录 (401)` + (healthyHomes.length ? `；智能路由可自动借用 ${healthyHomes[0].shortTag}` : '');
+            harnessFailed = true;
+          } else if (targetHome.quota?.state === 'exhausted' || (typeof targetHome.quota?.primaryRemainingPercent === 'number' && targetHome.quota.primaryRemainingPercent <= 0)) {
+            category = 'quota_429';
+            badgeZh = '额度已耗尽 (0%)';
+            reasonZh = `Codex Home (${targetHome.shortTag || '.codex'}) 当前窗口配额已用完`;
+            harnessFailed = true;
+          }
+        } else {
+          const lastMsg = (bot.messages || []).at(-1);
+          if (lastMsg && (lastMsg.role === 'error' || lastMsg.error === true)) {
+            const diag = smartRouteEngine.diagnoseRouteError(lastMsg.text || '');
+            if (diag.category !== 'aborted') {
+              category = diag.category;
+              badgeZh = diag.badgeZh;
+              reasonZh = diag.reasonZh;
+              harnessFailed = true;
+            }
+          }
+        }
+      } else if (['dsh', 'pi', 'legacy'].includes(execId)) {
+        let eff = null;
+        try { eff = config.effective(bot.providerId); } catch (_) {}
+        const autoM = smartRouteEngine.isAutoModel(bot);
+        if ((!eff || !eff.apiKey) && !(autoM && hasGlobalApiFallback)) {
+          category = 'no_api_key';
+          badgeZh = '未配置 API Key';
+          reasonZh = '该 Bot 所选的模型服务尚未配置凭据';
+          harnessFailed = true;
+        }
+      }
+
+      counts[counts[category] !== undefined ? category : 'other_error'] += 1;
+      if (harnessFailed && bot.id !== currentState.primaryBotId) {
+        failedHarnessBotIds.push(bot.id);
+      }
+      items.push({
+        botId: bot.id,
+        botName: bot.name || bot.id,
+        executorId: execId,
+        category,
+        badgeZh,
+        reasonZh,
+        harnessFailed,
+        autoProtected: policy.fallbackEnabled !== false && hasGlobalApiFallback,
+        dualAuto: smartRouteEngine.isDualAuto(bot),
+        hidden: Array.isArray(currentState.hiddenBotIds) && currentState.hiddenBotIds.includes(bot.id)
+      });
+    }
+
+    return {
+      ok: true,
+      at: Date.now(),
+      summary: counts,
+      items,
+      failedHarnessBotIds,
+      hiddenCount: Array.isArray(currentState.hiddenBotIds) ? currentState.hiddenBotIds.length : 0
+    };
+  }
+
+  if (kind === 'group-bots') {
+    const dimension = request.dimension === 'harness' ? 'harness' : 'role';
+    const scopeIds = Array.isArray(request.botIds) && request.botIds.length
+      ? new Set(request.botIds.map(String))
+      : null;
+    const targetBots = (currentState.bots || []).filter(b => b && b.id && (!scopeIds || scopeIds.has(b.id)));
+    const groups = dimension === 'harness'
+      ? smartRouteEngine.classifyBotsByHarness(targetBots, currentState.primaryBotId)
+      : smartRouteEngine.classifyBotsByRole(targetBots, currentState.primaryBotId);
+    return { ok: true, dimension, groups };
+  }
+
+  throw Object.assign(new Error('未知的智能路由操作：' + kind), { code: 'SMART_ROUTE_UNSUPPORTED' });
 }
 async function terminalCodexHome(botId) {
   const binding = executorService.binding(botId);
@@ -4113,18 +4599,25 @@ function botApiModel(bot, effective, { required = true } = {}) {
 
 function botApiSettings(bot, effective) {
   if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 仅支持桌面文字对话和文字任务，此入口尚未接入。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
-  const model = botApiModel(bot, effective);
-  return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model,
+  const rawModel = botApiModel(bot, effective);
+  if (String(rawModel).trim().toLowerCase() === 'auto') {
+    const routes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
+    if (routes[0]) {
+      return { apiKey: routes[0].apiKey, baseUrl: routes[0].baseUrl, model: routes[0].model,
+        temperature: Number.isFinite(bot.temperature) ? bot.temperature : undefined };
+    }
+  }
+  return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model: rawModel,
     temperature: Number.isFinite(bot.temperature) ? bot.temperature : undefined };
 }
 
 function currentApiDispatch(bot) {
   if (/^agui:/.test(bot?.executorBinding?.executorId || bot?.harness || '')) throw Object.assign(new Error('外部 Agent 仅支持独立文字任务，此工具派单入口尚未接入。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
   const effective = config.effective(bot.providerId);
-  if (!effective.apiKey) throw Object.assign(new Error('接收 Bot 尚未配置模型凭据'), { code: 'NO_KEY' });
-  const api = { ...botApiSettings(bot, effective), providerId: bot.providerId || effective.profileId || '' };
+  const api = botApiSettings(bot, effective);
+  if (!api.apiKey) throw Object.assign(new Error('接收 Bot 尚未配置模型凭据'), { code: 'NO_KEY' });
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
-  return { api, driver };
+  return { api: { ...api, providerId: bot.providerId || effective.profileId || '' }, driver };
 }
 
 function prepareApiDispatch(bot, request = {}) {
@@ -5367,6 +5860,40 @@ async function runAgentChat(event, streamId, r, turn) {
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, outputGuard: out.outputGuard, usage: null, model: out.model }, 'completed');
       return out;
     } catch (e) {
+      const latestBot = botById(botId) || liveForSession;
+      const diag = smartRouteEngine.diagnoseRouteError(e);
+      const policy = smartRouteEngine.normalizeRoutingPolicy(null, latestBot);
+      const canFallback = !controller.signal.aborted && !controller.streamedText && e.code !== 'AGENT_CLEANUP_FAILED' &&
+        diag.recoverablePreEffect && policy.fallbackEnabled !== false;
+      if (canFallback) {
+        try {
+          if (desktopTurnCanPublish(controller) && !sender.isDestroyed()) {
+            sender.send('llm:status', { streamId, status: `原执行器 (${spec.name} · ${diag.badgeZh}) 暂不可用，智能路由正在切换至 DSH 兜底…` });
+          }
+          const rescued = await runSmartApiChatFailover({
+            bot: latestBot,
+            messages: [{ role: 'system', content: [organizationHint].filter(Boolean).join('\n\n') }, ...messages].filter(m => m.content || m.text),
+            taskText: (latestBot?.messages || []).findLast(m => m.role === 'user')?.text || '',
+            signal: controller.signal,
+            fromLabel: `${spec.name} (${transport})`,
+            primaryError: e
+          });
+          guard();
+          toolHistory.finish(streamId, { status: 'done', stop: 'smart-route-fallback' });
+          const guardedOut = guardBotGeneratedResult(botId, { text: rescued.text });
+          stageDesktopTerminal(event, controller, 'llm:done', {
+            streamId,
+            text: guardedOut.text,
+            outputGuard: guardedOut.outputGuard,
+            usage: rescued.usage || null,
+            model: rescued.model,
+            routeFallback: rescued.routeFallback
+          }, 'completed');
+          return { text: guardedOut.text, model: rescued.model, usage: rescued.usage || null, routeFallback: rescued.routeFallback };
+        } catch (_) {
+          // If all fallback candidates also fail, fall through to original error reporting
+        }
+      }
       if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
       controller.companionResult = 'failed';
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: e.code || 'AGENT_ERROR' }); } catch (_) {}
@@ -5375,7 +5902,8 @@ async function runAgentChat(event, streamId, r, turn) {
         stageDesktopTerminal(event, controller, 'llm:error', {
           streamId,
           message: e.message || '智能体调用失败',
-          code: e.code || 'AGENT_ERROR'
+          code: e.code || 'AGENT_ERROR',
+          routeDiagnosis: diag
         }, controller.cleanupError ? 'blocked' : 'failed');
       }
       throw e;
@@ -5764,9 +6292,15 @@ function launchDesktopChat(event, r, bot, turn) {
     if (r.agent && r.agent.id) return runAgentChat(event, streamId, r, turn);
 
     const eff = config.effective(bot.providerId);
-    if (!eff.apiKey) throw new Error('未配置 API Key');
     const api = botApiSettings(bot, eff);
+    if (!api.apiKey) throw Object.assign(new Error('未配置 API Key'), { code: 'NO_KEY' });
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+    const botPolicy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
+    const smartApiPool = botPolicy.fallbackEnabled !== false
+      ? smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') })
+      : [];
+    let actualUsedModel = api.model;
+    let dshRouteFallback = null;
 
     const sender = event.sender;
     const controller = turn ? turn.controller : new AbortController();
@@ -5811,12 +6345,54 @@ function launchDesktopChat(event, r, bot, turn) {
           callModel: async ({ messages: currentMessages, tools, signal }) => {
             settingsGuard();
             const hardware = hardwareRuntime?.chat?.runs.has(streamId);
-            const pending = llm[hardware ? 'chatStream' : 'chatOnce']({ ...api, messages: compactModelMessages(currentMessages, { taskText }), tools, signal,
-              ...(hardware ? { onDelta: text => { settingsGuard(); publishHardwareDelta(event, controller, streamId, text); } } : {}) });
-            if (turn) turn.trackDependency(pending);
-            const response = await pending;
-            settingsGuard();
-            return response;
+            const compacted = compactModelMessages(currentMessages, { taskText });
+            try {
+              const pending = llm[hardware ? 'chatStream' : 'chatOnce']({ ...api, messages: compacted, tools, signal,
+                ...(hardware ? { onDelta: text => { settingsGuard(); publishHardwareDelta(event, controller, streamId, text); } } : {}) });
+              if (turn) turn.trackDependency(pending);
+              const response = await pending;
+              settingsGuard();
+              actualUsedModel = api.model;
+              return response;
+            } catch (primaryErr) {
+              const diag = smartRouteEngine.diagnoseRouteError(primaryErr);
+              if (!diag.recoverablePreEffect || signal?.aborted || !smartApiPool.length) throw primaryErr;
+              let lastFallbackErr = primaryErr;
+              for (const alt of smartApiPool) {
+                if (alt.baseUrl === api.baseUrl && alt.model === api.model) continue;
+                if (signal?.aborted) break;
+                try {
+                  const fallbackPending = llm.chatOnce({
+                    apiKey: alt.apiKey,
+                    baseUrl: alt.baseUrl,
+                    model: alt.model,
+                    temperature: api.temperature,
+                    messages: compacted,
+                    tools,
+                    signal
+                  });
+                  if (turn) turn.trackDependency(fallbackPending);
+                  const fallbackResp = await fallbackPending;
+                  settingsGuard();
+                  actualUsedModel = alt.model;
+                  dshRouteFallback = {
+                    schema: 1,
+                    fromExecutor: `${driver.id} (${api.model})`,
+                    reasonCode: diag.category,
+                    reasonBadge: diag.badgeZh,
+                    toHarness: 'dsh',
+                    toProvider: alt.providerLabel,
+                    toModel: alt.model,
+                    tier: alt.tier,
+                    at: Date.now()
+                  };
+                  return fallbackResp;
+                } catch (altErr) {
+                  lastFallbackErr = altErr;
+                }
+              }
+              throw lastFallbackErr;
+            }
           }
         }, driver.id, executionTarget(r));
         settingsGuard();
@@ -5829,7 +6405,8 @@ function launchDesktopChat(event, r, bot, turn) {
             text: out.text,
             outputGuard: out.outputGuard,
             usage: out.usage,
-            model: api.model
+            model: actualUsedModel,
+            ...(dshRouteFallback ? { routeFallback: dshRouteFallback } : {})
         }, 'completed');
         return out;
       } catch (e) {
@@ -5964,6 +6541,9 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
   if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
   await desktopSteering.ready();
+  if (!steering && smartRouteEngine.normalizeRoutingPolicy(null, botById(bot.id)).fallbackEnabled !== false) {
+    await maybeUnlockZeroEffectUnknownBot(bot.id);
+  }
   authorize();
   assertHardwareAdmission(r);
   const priorIds = new Set([...streams.entries()].filter(([, controller]) => controller.botId === bot.id).map(([id]) => id));
@@ -6039,14 +6619,17 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             throw Object.assign(new Error('结果消息属于其他轮次，未覆盖原消息'), { code: 'EXECUTOR_RESULT_COLLISION' });
           const message = { ...(existingMessage || { id: messageId,
             role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
-            kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId };
+            ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}),
+            kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId,
+            ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}) };
           const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
             messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message] } : row) };
           const saved = store.save(next);
           if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
           replaceCurrentState(next);
           terminal.payload = { ...payload, messageId, message };
-          return { ...executionResult, text: message.text, model: message.model, usage: message.usage };
+          return { ...executionResult, text: message.text, model: message.model, usage: message.usage,
+            ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}) };
       });
       const settled = await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal }, () => {
         // Activity ledger begin may await I/O. Compare against the original
@@ -6058,11 +6641,73 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       if (controller.aguiManaged) controller.companionResult = 'done';
       return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };
     } catch (error) {
+      const latestBot = botById(bot.id) || bot;
+      const diag = smartRouteEngine.diagnoseRouteError(error);
+      const policy = smartRouteEngine.normalizeRoutingPolicy(null, latestBot);
+      const preflightRescueAllowed = !steering && !r.computerUse && !controller.signal.aborted &&
+        !controller.streamedText && error.code !== 'AGENT_CLEANUP_FAILED' &&
+        diag.recoverablePreEffect && policy.fallbackEnabled !== false &&
+        executorService.inspect(bot.id)?.state?.status === 'idle';
+      if (preflightRescueAllowed) {
+        try {
+          const rescued = await runSmartApiChatFailover({
+            bot: latestBot,
+            messages: r.messages,
+            taskText: source?.text || '',
+            signal: controller.signal,
+            fromLabel: latestBot?.executorBinding?.executorId || latestBot?.harness || 'unknown',
+            primaryError: error
+          });
+          assertDesktopTurn(controller);
+          const guardedOut = guardBotGeneratedResult(bot.id, { text: rescued.text });
+          const messageId = 'msg_executor_' + streamId;
+          const message = {
+            id: messageId,
+            role: 'bot',
+            text: guardedOut.text || '',
+            ts: Date.now(),
+            model: rescued.model,
+            usage: rescued.usage || null,
+            routeFallback: rescued.routeFallback,
+            kind: 'executor-result',
+            runId: streamId,
+            requestId: r.requestId || streamId
+          };
+          const liveNow = botById(bot.id);
+          const existingMessage = (liveNow?.messages || []).find(row => row.id === messageId);
+          const next = {
+            ...currentState,
+            bots: currentState.bots.map(row => row.id === bot.id ? {
+              ...row,
+              messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message]
+            } : row)
+          };
+          const saved = store.save(next);
+          if (saved.ok) {
+            replaceCurrentState(next);
+            stageDesktopTerminal(event, controller, 'llm:done', {
+              streamId,
+              text: message.text,
+              model: message.model,
+              usage: message.usage,
+              routeFallback: rescued.routeFallback,
+              messageId,
+              message
+            }, 'completed');
+            return {
+              result: { text: message.text, model: message.model, usage: message.usage, routeFallback: rescued.routeFallback },
+              binding: admittedBinding || executorService.binding(bot.id),
+              hostOrigin,
+              messageId
+            };
+          }
+        } catch (_) {}
+      }
       if (controller.aguiManaged) controller.companionResult = 'failed';
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       if (desktopTurnCanPublish(controller) && !controller.errorSent) {
         controller.errorSent = true;
-        stageDesktopTerminal(event, controller, 'llm:error', { streamId, code: error.code || 'ERROR', message: error.message || '调用失败' },
+        stageDesktopTerminal(event, controller, 'llm:error', { streamId, code: error.code || 'ERROR', message: error.message || '调用失败', routeDiagnosis: diag },
           controller.cleanupError ? 'blocked' : 'failed');
       }
       throw error;
@@ -8213,6 +8858,13 @@ function registerIpc() {
       return await codexBotHomes().action(request || {});
     } catch (error) {
       return { ok: false, code: error.code || 'CODEX_BOT_HOME_FAILED', message: error.message || 'Codex Home 操作未完成。' };
+    }
+  });
+  handle('smart-route:action', async (_event, request) => {
+    try {
+      return await handleSmartRouteAction(request || {});
+    } catch (error) {
+      return { ok: false, code: error.code || 'SMART_ROUTE_FAILED', message: error.message || '智能路由操作未完成。' };
     }
   });
   handle('magpie:install', async (_event, input) => {
@@ -11385,7 +12037,11 @@ app.whenReady().then(async () => {
     // recovery to the pinned runtime. Read-only readiness stays conservative;
     // the host never removes a lock or resolves the old run's unknown outcome.
     if (purpose !== 'create' && purpose !== 'run' && input.executorId === 'dsh') dshHost.assertAvailable(bot.id);
-    return purpose === 'create' || !!config.effective(bot?.providerId).apiKey;
+    if (purpose === 'create' || !!config.effective(bot?.providerId).apiKey) return true;
+    if (String(input.model || '').trim().toLowerCase() === 'auto' || smartRouteEngine.isAutoModel(bot)) {
+      return smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') }).length > 0;
+    }
+    return false;
   } });
   botCreation = new BotCreationService({ executorCatalog, getState: () => currentState, ensureSpace: id => store.ensureSpace(id),
     commitState: next => {
@@ -11643,16 +12299,25 @@ app.whenReady().then(async () => {
             codexHomeIdentity: lease.binding.codexHomeIdentity }));
         }
         if (lease?.binding?.codexHomeMode === 'default') {
-          return complete(require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
-            ...guarded,
-            ...(effort ? { effort } : {}),
-            bin: lease.prepared.executableIdentity?.path || guarded.bin,
-            sessionKey: guarded.sessionKey || ('bot-appserver:' + options.botId)
-          }));
+          return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv }) =>
+            require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
+              ...guarded,
+              env: effectiveEnv,
+              ...(effort ? { effort } : {}),
+              bin: lease.prepared.executableIdentity?.path || guarded.bin,
+              sessionKey: guarded.sessionKey || ('bot-appserver:' + options.botId)
+            })
+          ));
         }
         throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
       }
       if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
+      if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
+        return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv }) => {
+          const withEnv = { ...guarded, env: effectiveEnv };
+          return options.sessionKey ? agentRuntime.run(withEnv) : agentRuntime.runOnce({ ...withEnv, sessionKey: 'oneshot:' + guarded.botId });
+        }));
+      }
       return complete(options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId }));
     } });
 

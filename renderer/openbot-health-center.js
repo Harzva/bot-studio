@@ -236,6 +236,7 @@
     suggestions: Object.create(null), suggestionLoading: Object.create(null),
     suggestionActions: Object.create(null),
     scheduler: null, schedulerLoading: false, schedulerError: '',
+    quickDiag: Object.create(null), quickDiagSummary: null, quickDiagRunning: false, failedHarnessBotIds: [],
     historySource: Object.create(null), requestSequence: 0, batchSequence: 0,
   };
   var dom = {};
@@ -1348,6 +1349,28 @@
 
     var issue = issueText(row);
     if (issue) card.appendChild(el('p', 'ob-health-issue', issue));
+    var qd = state.quickDiag && state.quickDiag[row.id];
+    if (qd && qd.category && qd.category !== 'healthy') {
+      var qdBox = el('div', 'ob-health-quickdiag ob-health-quickdiag-' + qd.category);
+      qdBox.appendChild(el('span', 'ob-health-quickdiag-badge', qd.badgeZh));
+      qdBox.appendChild(el('span', 'ob-health-quickdiag-reason', qd.reasonZh + (qd.autoProtected ? tr('（智能路由 DSH 兜底已守护）', ' (Auto DSH fallback active)') : '')));
+      if (!qd.dualAuto && root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+        var fixBtn = button(tr('切为双 Auto', 'Set Dual-Auto'), 'ob-health-btn ob-health-quickdiag-btn');
+        fixBtn.addEventListener('click', function () {
+          fixBtn.disabled = true;
+          root.grokbot.smartRouteAction({ action: 'apply-route', botId: row.id, kind: 'dual-auto' }).then(function (res) {
+            fixBtn.disabled = false;
+            if (res && res.ok) {
+              if (typeof root.__openbotApplyRemoteState === 'function' && res.state) root.__openbotApplyRemoteState(res.state);
+              runQuickFleetDiagnose();
+              load();
+            }
+          }).catch(function () { fixBtn.disabled = false; });
+        });
+        qdBox.appendChild(fixBtn);
+      }
+      card.appendChild(qdBox);
+    }
 
     var bits = [];
     if (row.sharedWith > 1) bits.push(tr('共享 ×' + row.sharedWith, 'Shared ×' + row.sharedWith));
@@ -1704,6 +1727,28 @@
     dom.body.appendChild(tabHeading(tr('Harness', 'Harness'),
       tr('每个执行器独立一行；成员 Bot 的最弱 Harness 层决定灯色。原生/远端未自检时保持“未知”。',
         'One row per executor; the weakest member Harness layer sets the lamp. Native/remote unprobed stays unknown.')));
+    var harnessBar = el('div', 'ob-health-harness-bar');
+    var hDiagBtn = button(state.quickDiagRunning ? tr('正在诊断…', 'Diagnosing…') : tr('快速诊断病因 (0 Token)', 'Quick diagnose (0 token)'), 'ob-health-btn ob-health-primary');
+    hDiagBtn.disabled = state.quickDiagRunning;
+    hDiagBtn.addEventListener('click', function () { runQuickFleetDiagnose(); });
+    var hHideBtn = button(tr('一键隐藏失败 Harness 的 Bot', 'Hide failed-Harness Bots'), 'ob-health-btn');
+    hHideBtn.disabled = state.quickDiagRunning;
+    hHideBtn.addEventListener('click', function () { hideFailedHarnessBots(); });
+    harnessBar.appendChild(hDiagBtn);
+    harnessBar.appendChild(hHideBtn);
+    var curHidden = typeof root.__openbotGetHiddenBotCount === 'function' ? root.__openbotGetHiddenBotCount() : 0;
+    if (curHidden > 0) {
+      var hRestoreBtn = button(tr('恢复已隐藏 (' + curHidden + ')', 'Unhide all (' + curHidden + ')'), 'ob-health-btn ob-health-quiet');
+      hRestoreBtn.addEventListener('click', function () { restoreHiddenBotsFromHealth(); });
+      harnessBar.appendChild(hRestoreBtn);
+    }
+    if (state.quickDiagSummary) {
+      var s = state.quickDiagSummary;
+      harnessBar.appendChild(el('span', 'ob-health-harness-diagtext',
+        tr('诊断结果：健康 ' + s.healthy + ' · 未登录(401) ' + s.auth_401 + ' · 没额度(429) ' + s.quota_429 + ' · 未安装 ' + s.binary_missing + ' · 缺Key ' + s.no_api_key + ' · 待解锁 ' + s.outcome_unknown,
+          'Healthy ' + s.healthy + ' · Auth(401) ' + s.auth_401 + ' · Quota(429) ' + s.quota_429 + ' · Missing ' + s.binary_missing)));
+    }
+    dom.body.appendChild(harnessBar);
     var grid = el('div', 'ob-health-harnesses');
     harnesses.forEach(function (harness) {
       var card = el('article', 'ob-health-harness ob-health-lampborder-' + harness.lamp);
@@ -1941,6 +1986,90 @@
     dom.runIssues.disabled = state.running > 0 || !botScopeRows().some(function (row) {
       return canCheck(row) && needsAttention(row);
     });
+    if (dom.quickDiagnose) dom.quickDiagnose.disabled = state.quickDiagRunning || state.running > 0;
+    if (dom.hideFailed) dom.hideFailed.disabled = state.quickDiagRunning;
+    if (dom.unhideBots && dom.actions) {
+      var hiddenCnt = typeof root.__openbotGetHiddenBotCount === 'function' ? root.__openbotGetHiddenBotCount() : 0;
+      if (hiddenCnt > 0) {
+        dom.unhideBots.hidden = false;
+        dom.unhideBots.textContent = tr('恢复隐藏 (' + hiddenCnt + ')', 'Unhide (' + hiddenCnt + ')');
+        if (!dom.unhideBots.parentNode) dom.actions.insertBefore(dom.unhideBots, dom.refresh || null);
+      } else if (dom.unhideBots.parentNode) {
+        dom.unhideBots.remove();
+      }
+    }
+  }
+
+  function runQuickFleetDiagnose(afterDone) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function' || state.quickDiagRunning) return Promise.resolve(null);
+    state.quickDiagRunning = true;
+    setProgress(tr('正在执行 0-Token 快速检测：核对全部 Bot 的登录态、额度、安装状态与 API 凭据…',
+      'Running 0-token diagnostic across all Bots (login, quota, binary installation & API keys)…'));
+    render();
+    return root.grokbot.smartRouteAction({ action: 'quick-diagnose-fleet', probeCodex: true }).then(function (res) {
+      state.quickDiagRunning = false;
+      if (!res || res.ok !== true) {
+        setProgress((res && res.message) || tr('快速诊断未完成', 'Quick diagnostic did not finish'));
+        render();
+        return null;
+      }
+      var map = Object.create(null);
+      (res.items || []).forEach(function (item) { if (item && item.botId) map[item.botId] = item; });
+      state.quickDiag = map;
+      state.quickDiagSummary = res.summary || null;
+      state.failedHarnessBotIds = Array.isArray(res.failedHarnessBotIds) ? res.failedHarnessBotIds : [];
+      var s = res.summary || {};
+      setProgress(tr(
+        '快速诊断完成（0 Token）：健康 ' + (s.healthy || 0) +
+        ' · 未登录/失效(401) ' + (s.auth_401 || 0) +
+        ' · 额度耗尽(429) ' + (s.quota_429 || 0) +
+        ' · 程序未安装 ' + (s.binary_missing || 0) +
+        ' · 缺 API Key ' + (s.no_api_key || 0) +
+        ' · 待解锁 ' + (s.outcome_unknown || 0) +
+        (state.failedHarnessBotIds.length ? '（可一键隐藏 ' + state.failedHarnessBotIds.length + ' 个异常 Harness Bot）' : '（全部主力可用）'),
+        'Diagnostic complete: ' + (s.healthy || 0) + ' healthy, ' + state.failedHarnessBotIds.length + ' with Harness issues.'
+      ));
+      render();
+      if (typeof afterDone === 'function') afterDone(res);
+      return res;
+    }).catch(function (err) {
+      state.quickDiagRunning = false;
+      setProgress(tr('快速诊断出错：', 'Quick diagnostic error: ') + (err && err.message || err));
+      render();
+      return null;
+    });
+  }
+
+  function hideFailedHarnessBots() {
+    var applyHide = function (ids) {
+      var list = Array.isArray(ids) ? ids : [];
+      if (!list.length) {
+        setProgress(tr('当前没有检测到需要隐藏的失败 Harness Bot。', 'No failed-Harness Bots need hiding right now.'));
+        render();
+        return;
+      }
+      if (typeof root.__openbotHideBotsBatch === 'function') {
+        var added = root.__openbotHideBotsBatch(list);
+        setProgress(tr('已将 ' + list.length + ' 个失败 Harness 关联的 Bot 隐藏（本次新增隐藏 ' + added + ' 个）；对话数据完整保留，随时可点击“恢复隐藏”找回。',
+          'Hid ' + list.length + ' Bots with failed Harness (' + added + ' newly hidden). All data is preserved.'));
+      }
+      render();
+    };
+    if (state.quickDiagSummary) {
+      applyHide(state.failedHarnessBotIds);
+    } else {
+      runQuickFleetDiagnose(function (res) {
+        if (res) applyHide(res.failedHarnessBotIds);
+      });
+    }
+  }
+
+  function restoreHiddenBotsFromHealth() {
+    if (typeof root.__openbotUnhideAllBots === 'function') {
+      var restored = root.__openbotUnhideAllBots();
+      setProgress(tr('已恢复显示 ' + restored + ' 个隐藏的 Bot。', 'Restored ' + restored + ' hidden Bots.'));
+      render();
+    }
   }
 
   function openCardFor(botId) {
@@ -2378,11 +2507,22 @@
     var actions = el('div', 'ob-health-actions');
     var runAll = button(tr('检测当前范围', 'Check current scope'), 'ob-health-btn ob-health-primary');
     var runIssues = button(tr('检测需关注项', 'Check attention'), 'ob-health-btn');
+    var quickDiagnose = button(tr('快速诊断', 'Quick diagnose'), 'ob-health-btn');
+    var hideFailed = button(tr('隐藏失败 Harness', 'Hide failed Harness'), 'ob-health-btn');
+    var unhideBots = button(tr('恢复隐藏', 'Unhide'), 'ob-health-btn ob-health-quiet');
+    unhideBots.hidden = true;
     var openDashboard = button(tr('关系与数据面板', 'Fleet dashboard'), 'ob-health-btn');
     var openOffice = button(tr('办公室', 'Office'), 'ob-health-btn');
     var refresh = button(tr('刷新', 'Refresh'), 'ob-health-btn ob-health-quiet');
     runAll.id = 'ob-health-run-all';
     runIssues.id = 'ob-health-run-issues';
+    quickDiagnose.id = 'ob-health-quick-diagnose';
+    quickDiagnose.title = tr('0 Token 快速诊断全部 Bot：精准区分未登录(401)、额度耗尽(429)、未安装程序与缺 Key',
+      '0-token fast diagnostic: distinguish 401 sign-out, 429 quota exhaustion, missing binaries, and missing keys');
+    hideFailed.id = 'ob-health-hide-failed-harness';
+    hideFailed.title = tr('一键把失败/未登录/未安装 Harness 下的 Bot 从左侧栏隐藏（不删除数据）',
+      'Hide Bots whose Harness is failing/signed-out/missing from the sidebar (preserves all data)');
+    unhideBots.id = 'ob-health-unhide-bots';
     openDashboard.id = 'ob-health-open-dashboard';
     openDashboard.title = tr('打开 Bot 舰队数据面板，查看完整协作关系矩阵、互惠伙伴与趋势',
       'Open Bot fleet dashboard for full collaboration matrix, reciprocal partners, and trends');
@@ -2392,6 +2532,8 @@
     refresh.id = 'ob-health-refresh';
     actions.appendChild(runAll);
     actions.appendChild(runIssues);
+    actions.appendChild(quickDiagnose);
+    actions.appendChild(hideFailed);
     actions.appendChild(openDashboard);
     actions.appendChild(openOffice);
     actions.appendChild(refresh);
@@ -2443,8 +2585,9 @@
     overlay.appendChild(win);
     document.body.appendChild(overlay);
     dom = {
-      overlay: overlay, win: win, body: body, summary: summary, progress: progress,
+      overlay: overlay, win: win, body: body, summary: summary, actions: actions, progress: progress,
       filters: filters, sorts: sorts, search: search, runAll: runAll, runIssues: runIssues,
+      quickDiagnose: quickDiagnose, hideFailed: hideFailed, unhideBots: unhideBots,
       refresh: refresh, close: close, views: views, tabs: tabs, toolbar: toolbar, note: note,
       controls: controls, scheduler: scheduler,
     };
@@ -2454,6 +2597,9 @@
     runIssues.addEventListener('click', function () {
       runQueue(botScopeRows().filter(function (row) { return canCheck(row) && needsAttention(row); }));
     });
+    quickDiagnose.addEventListener('click', function () { runQuickFleetDiagnose(); });
+    hideFailed.addEventListener('click', function () { hideFailedHarnessBots(); });
+    unhideBots.addEventListener('click', function () { restoreHiddenBotsFromHealth(); });
     openDashboard.addEventListener('click', function () {
       var targetBotId = state.focusBotId || '';
       var openerEl = focusBefore || null;
