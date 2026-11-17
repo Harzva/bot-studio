@@ -11,6 +11,7 @@
   color-scheme: light dark;
 }
 .ob-dsh-hub[open] { display: flex; flex-direction: column; }
+.ob-dsh-hub:modal { overscroll-behavior: contain; }
 .ob-dsh-hub__context-bar {
   display: flex;
   align-items: center;
@@ -23,6 +24,7 @@
   flex-shrink: 0;
 }
 .ob-dsh-hub__context-copy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.ob-dsh-hub__title { margin: 0; font-size: 13.5px; font-weight: 600; }
 .ob-dsh-hub__context-badge {
   padding: 2px 8px;
   border-radius: 999px;
@@ -33,7 +35,7 @@
 }
 .ob-dsh-hub__context-note { color: var(--text-3, var(--text-2)); font-size: 12px; }
 .ob-dsh-hub__context-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.ob-dsh-hub::backdrop { background: rgba(0, 0, 0, .34); }
+.ob-dsh-hub::backdrop { background: rgba(0, 0, 0, .34); overflow: hidden; overscroll-behavior: contain; }
 .ob-dsh-hub__frame { display: block; width: 100%; flex: 1 1 auto; min-height: 0; border: 0; }
 .ob-dsh-hub__loading { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; }
 .ob-dsh-hub__status { text-align: center; }
@@ -45,7 +47,14 @@
   border-radius: 8px;
   cursor: pointer;
 }
-.ob-dsh-hub__dismiss:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ob-dsh-hub :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent, #0b66d6);
+  outline-offset: 2px;
+}
+.ob-dsh-hub__frame:focus-visible {
+  outline: 2px solid var(--accent, #0b66d6);
+  outline-offset: -2px;
+}
 .ob-dsh-hub [hidden] { display: none; }
 @media (max-width: 720px) {
   .ob-dsh-hub { width: calc(100% - 24px); height: calc(100% - 24px); }

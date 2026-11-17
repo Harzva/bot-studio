@@ -12,6 +12,7 @@ const { Store } = require('../src/store');
 
 const root = path.resolve(__dirname, '..');
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-'));
+const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-home-'));
 const workerId = 'permission_worker';
 const results = [];
 let app, watcher, page, deadlineTimer, writeEvents = 0, failure, appClosed = false;
@@ -76,10 +77,31 @@ async function run() {
     if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(key) ||
       /(?:API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
   }
+  env.HOME = isolatedHome;
   env.OPENBOT_USERDATA = owned;
-  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 15000 });
-  page = await app.firstWindow({ timeout: 10000 });
-  page.setDefaultTimeout(5000);
+  const stderrChunks = [];
+  app = await _electron.launch({
+    executablePath: require('electron'),
+    args: [root, '--use-mock-keychain'],
+    cwd: root,
+    env,
+    timeout: 20000,
+  });
+  app.process().stderr?.on('data', d => stderrChunks.push(d.toString()));
+  const rendererPath = path.join(root, 'renderer/index.html');
+  const rendererRealPath = fs.realpathSync(rendererPath);
+  for (let i = 0; i < 75 && !page; i++) {
+    page = app.windows().find(w => {
+      try {
+        const u = new URL(w.url());
+        const p = decodeURIComponent(u.pathname);
+        return u.protocol === 'file:' && (p === rendererPath || p === rendererRealPath);
+      } catch { return false; }
+    });
+    if (!page) await sleep(200);
+  }
+  if (!page) throw new Error('Main window did not open. stderr:\n' + stderrChunks.join(''));
+  page.setDefaultTimeout(10000);
   page.on('pageerror', error => errors.push(error.message));
   await page.locator('.bot-item[data-id="' + workerId + '"]').waitFor({ timeout: 10000 });
   const runtime = await app.evaluate(({ app, BrowserWindow }) => ({
@@ -182,6 +204,7 @@ async function run() {
       } finally { clearTimeout(closeTimer); }
     }
     fs.rmSync(owned, { recursive: true, force: true });
+    fs.rmSync(isolatedHome, { recursive: true, force: true });
     console.log(JSON.stringify({ passed: results.length, failed: failure ? 1 : 0,
       appClosed: !app || appClosed, temporaryProfileRemoved: !fs.existsSync(owned),
       paidModels: false, realBrowserScreens: false, checks: results }));

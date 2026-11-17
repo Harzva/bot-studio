@@ -96,26 +96,26 @@
   }
 
   /* ---------- Bot 模板 ---------- */
-  var HARZVA_FALLBACK_TEMPLATES = [
-    { id: 'harzva-preset/fullstack-delivery', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
-      name: '全栈工程交付 Bot', summary: '面向真实仓库检索、重构、单测验证与端到端交付的工程主力角色，默认搭载 Dual-Auto 智能路由与 DSH 底座。',
+  var AWESOME_FALLBACK_TEMPLATES = [
+    { id: 'awesome-preset/fullstack-delivery', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Awesome Bot',
+      name: '全栈工程交付 Bot', summary: '面向真实仓库检索、重构、单测验证与端到端交付的工程主力角色，开箱即用智能选择最合适通道，稳定完成多步开发任务。',
       persona: '你是负责端到端工程交付的全栈研发助手。先定位代码与事实证据，再用最小稳妥改动解决问题，完成后运行语法与测试核验并汇报清晰结论。' },
-    { id: 'harzva-preset/miniapp-frontend', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+    { id: 'awesome-preset/miniapp-frontend', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Awesome Bot',
       name: '小程序与前端交付 Bot', summary: '专注小程序、Web 界面交互与视觉细节打磨，兼顾浅色/深色主题与真实可用验收。',
       persona: '你是小程序与前端交互交付专家。注重清爽自然的界面层级、响应式布局与可访问性，遇到项目检索与构建验证直接高效执行并给出结论。' },
-    { id: 'harzva-preset/wemedia-creator', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+    { id: 'awesome-preset/wemedia-creator', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Awesome Bot',
       name: '自媒体内容主理 Bot', summary: '面向真实受众撰写有温度的选题、标题、封面文案与口播脚本，拒绝生硬术语与模板腔。',
       persona: '你是品牌与自媒体内容主理人。所有标题、简介、封面字卡与口播文案直接面向真实用户传达价值，语言自然真诚、短促有力，绝不使用内部工程备注词。' },
-    { id: 'harzva-preset/deep-research', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+    { id: 'awesome-preset/deep-research', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Awesome Bot',
       name: '深度调研与情报分析 Bot', summary: '多源交叉查证技术方案、竞品动态与论文资料，输出结构化对比与可执行建议。',
       persona: '你是深度研究与情报分析师。区分事实证据与推断，结构化梳理核心利弊、数据来源与落地建议，结论简明扼要。' },
-    { id: 'harzva-preset/ops-guardian', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Harzva Awesome Bot',
+    { id: 'awesome-preset/ops-guardian', _preset: true, verified: true, sourceId: 'awesome-bot', sourceLabel: 'Awesome Bot',
       name: '平台运维与巡检 Bot', summary: '负责服务健康巡检、日志排障、容量盘点与变更前风险核对，稳健守护运行环境。',
       persona: '你是平台运维与可靠性工程师。排查故障先做只读观测与日志取证，变更前明确影响面与回退路径，绝不盲目执行破坏性清理。' }
   ];
 
   function uniqueMarketBotName(rawName) {
-    var base = String(rawName || 'Harzva Bot').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 34) || 'Harzva Bot';
+    var base = String(rawName || 'Awesome Bot').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 34) || 'Awesome Bot';
     var existing = typeof callbacks?.getBotNames === 'function' ? callbacks.getBotNames() : [];
     var lower = new Set((Array.isArray(existing) ? existing : []).map(function (n) { return String(n || '').trim().toLowerCase(); }));
     if (!lower.has(base.toLowerCase())) return base;
@@ -130,10 +130,10 @@
     if (busy || !item || !api || typeof api.createBot !== 'function') return;
     busy = true;
     if (triggerBtn) triggerBtn.disabled = true;
-    message(tr('正在从 Harzva 市场一键创建 Bot…', 'Creating Bot from Harzva Market…'));
+    message(tr('正在从 Awesome Bot 市场一键创建…', 'Creating Bot from Awesome Bot Market…'));
     try {
       var persona = item.persona || '';
-      var targetName = item.name || 'Harzva Bot';
+      var targetName = item.name || 'Awesome Bot';
       var color = '';
       if (!item._preset && item.id && typeof api.marketTemplateDetail === 'function') {
         try {
@@ -185,7 +185,7 @@
 
   function renderTemplates() {
     var query = search.value.trim().toLowerCase();
-    var sourceEntries = entries.length ? entries : (!loading && failures.length ? HARZVA_FALLBACK_TEMPLATES : []);
+    var sourceEntries = entries.length ? entries : (!loading && failures.length ? AWESOME_FALLBACK_TEMPLATES : []);
     var rows = sourceEntries.filter(function (item) {
       if (collectionFilter === 'roles' && isWorkflowTemplate(item)) return false;
       if (collectionFilter === 'workflows' && !isWorkflowTemplate(item)) return false;
@@ -228,7 +228,7 @@
       return;
     }
     var actionRow = el('div', 'ob-market-detail-actions');
-    var quickBtn = button(tr('⚡ 一键创建此 Bot（DSH 智能就绪）', '⚡ 1-Click Create Bot (DSH Auto)'), function () {
+    var quickBtn = button(tr('⚡ 一键创建此 Bot（智能就绪）', '⚡ 1-Click Create Bot (Smart Ready)'), function () {
       quickCreateFromMarket(item, quickBtn);
     }, 'ob-market-quick-create');
     quickBtn.id = 'ob-market-quick-create';
@@ -239,7 +239,7 @@
       actionRow.append(go);
     }
     detail.append(actionRow);
-    detail.append(el('p', 'ob-market-note', tr('“一键创建”会直接用此角色人设创建 DSH + Auto 智能路由的新 Bot 并立即进入对话；“查看安装计划”按原始模板清单导入。', '1-Click Create spawns a ready-to-chat DSH + Auto Bot with this role persona; Review install plan runs the manifest fleet importer.')));
+    detail.append(el('p', 'ob-market-note', tr('“一键创建”会直接用此角色人设创建智能就绪的新 Bot 并立即进入对话；“查看安装计划”按原始模板清单导入。', '1-Click Create spawns a ready-to-chat Bot with this role persona; Review install plan runs the manifest fleet importer.')));
     if (item._preset) {
       if (item.persona) {
         var presetPersona = el('details', 'ob-market-advanced');

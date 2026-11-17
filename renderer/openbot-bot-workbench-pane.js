@@ -793,11 +793,43 @@
       }
       codexStatus.textContent=tr('已输出当前工作台 Preset JSON（已尝试写入剪贴板）。','Exported current Preset JSON.');
     };
-    var dshRead=0, dshView=null, dshBoundPlugins=[], dshStageDialog=null, dshStageTab='controls', dshBoardItems=[
-      {title:'核对需求与上下文',col:'todo'},
-      {title:'调用 DSH 扩展执行任务',col:'doing'},
-      {title:'输出可复用交付结果',col:'done'}
-    ], pendingApproval=null;
+    function defaultDshBoardItems(){
+      return [
+        {title:'核对需求与上下文',col:'todo'},
+        {title:'调用 DSH 扩展执行任务',col:'doing'},
+        {title:'输出可复用交付结果',col:'done'}
+      ];
+    }
+    function dshBoardStorageKey(botId){
+      return 'openbot.dshStageBoard.'+String(botId||'');
+    }
+    function loadDshBoardItems(botId){
+      if(!botId||typeof localStorage==='undefined')return defaultDshBoardItems();
+      try{
+        var raw=localStorage.getItem(dshBoardStorageKey(botId));
+        if(!raw)return defaultDshBoardItems();
+        var parsed=JSON.parse(raw);
+        if(!Array.isArray(parsed))return defaultDshBoardItems();
+        var validCols={todo:true,doing:true,done:true};
+        var clean=parsed.filter(function(it){
+          return it&&typeof it.title==='string'&&it.title.trim()&&validCols[it.col];
+        }).map(function(it){
+          return {title:it.title.trim(),col:it.col};
+        });
+        return clean.length?clean:defaultDshBoardItems();
+      }catch(_){
+        return defaultDshBoardItems();
+      }
+    }
+    function saveDshBoardItems(botId,items){
+      if(!botId||typeof localStorage==='undefined')return;
+      try{
+        localStorage.setItem(dshBoardStorageKey(botId),JSON.stringify(Array.isArray(items)?items:[]));
+      }catch(_){}
+    }
+    var dshRead=0, dshView=null, dshBoundPlugins=[], dshStageDialog=null, dshStageTab='controls',
+        dshStageTitleEl=null, dshStageTabsBar=null, dshStageTabButtons=[], dshStageBodyEl=null, dshStageStatusEl=null,
+        dshBoardItems=defaultDshBoardItems(), pendingApproval=null;
     function sendPromptToCurrentChat(textValue){
       var chatInput=document.getElementById('chat-input');
       if(!chatInput)return false;
@@ -806,33 +838,54 @@
       chatInput.focus();
       return true;
     }
-    function openDshVisualStage(initialPanelId){
-      if(!current)return;
-      if(!dshStageDialog){
-        dshStageDialog=document.createElement('dialog');
-        dshStageDialog.id='ob-dsh-visual-stage';
-        dshStageDialog.className='ob-dsh-visual-stage';
-        dshStageDialog.addEventListener('cancel',function(ev){ev.preventDefault();dshStageDialog.close();});
-        document.body.appendChild(dshStageDialog);
+    function syncDshStageTabs(){
+      dshStageTabButtons.forEach(function(tb){
+        var selected=tb.dataset.stageTab===dshStageTab;
+        tb.setAttribute('aria-selected',selected?'true':'false');
+        tb.tabIndex=selected?0:-1;
+      });
+      if(dshStageBodyEl){
+        dshStageBodyEl.setAttribute('aria-labelledby','ob-dsh-stage-tab-'+dshStageTab);
       }
-      if(initialPanelId)dshStageTab='controls';
-      renderDshVisualStage(initialPanelId);
-      if(!dshStageDialog.open)dshStageDialog.showModal();
     }
-    function renderDshVisualStage(focusPanelId){
-      if(!dshStageDialog||!current)return;
-      dshStageDialog.replaceChildren();
-      var botLabel=current.name||current.id;
+    function ensureDshStageDialog(){
+      if(dshStageDialog)return;
+      dshStageDialog=document.createElement('dialog');
+      dshStageDialog.id='ob-dsh-visual-stage';
+      dshStageDialog.className='ob-dsh-visual-stage';
+      dshStageDialog.setAttribute('closedby','any');
+      dshStageDialog.setAttribute('aria-labelledby','ob-dsh-stage-title');
+      dshStageDialog.addEventListener('cancel',function(ev){ev.preventDefault();dshStageDialog.close();});
+      if(!('closedBy' in HTMLDialogElement.prototype)){
+        var stagePressedOutside=false;
+        var isOutsideStage=function(ev){
+          var r=dshStageDialog.getBoundingClientRect();
+          return ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom;
+        };
+        dshStageDialog.addEventListener('pointerdown',function(ev){
+          stagePressedOutside=(ev.pointerType!=='mouse'||ev.button===0)&&isOutsideStage(ev);
+        });
+        dshStageDialog.addEventListener('pointerup',function(ev){
+          if(stagePressedOutside&&(ev.pointerType!=='mouse'||ev.button===0)&&isOutsideStage(ev)){
+            dshStageDialog.close();
+          }
+          stagePressedOutside=false;
+        });
+        dshStageDialog.addEventListener('pointercancel',function(){stagePressedOutside=false;});
+        dshStageDialog.addEventListener('close',function(){stagePressedOutside=false;});
+      }
+
       var head=element('div');head.className='ob-dsh-stage__head';
       var headCopy=element('div');
-      headCopy.append(
-        element('h3',tr('可视化协同工作台 · ','Visual UI Workbench · ')+botLabel),
-        (function(){var s=element('div',tr('在这里使用带界面的 DSH 插件面板、编排任务看板，并将结构化结果一键发回对话。','Interact with visual DSH plugin panels, organize tasks, and send results straight back to chat.'));s.className='ob-dsh-stage__sub';return s;})()
-      );
+      dshStageTitleEl=element('h3','');
+      dshStageTitleEl.id='ob-dsh-stage-title';
+      var headSub=element('div',tr('在这里使用带界面的 DSH 插件面板、编排任务看板，并将结构化结果一键发回对话。','Interact with visual DSH plugin panels, organize tasks, and send results straight back to chat.'));
+      headSub.className='ob-dsh-stage__sub';
+      headCopy.append(dshStageTitleEl,headSub);
       var headActions=element('div');headActions.style.display='flex';headActions.style.gap='8px';
       var addPluginFromStage=button(tr('+ 安装更多插件 (dsh.fish)','+ Add Plugins'),'ob-dsh-stage-market',function(){
         dshStageDialog.close();
-        if(typeof global.__openbotOpenDshMarketForBot==='function'){
+        if(typeof global.__openbotOpenDshMarketForBot==='function'&&current?.id){
           global.__openbotOpenDshMarketForBot(current.id,function(){void loadDshWorkbench();});
         }
       });
@@ -840,21 +893,89 @@
       headActions.append(addPluginFromStage,closeStageBtn);
       head.append(headCopy,headActions);
 
-      var tabsBar=element('div');tabsBar.className='ob-dsh-stage__tabs';tabsBar.setAttribute('role','tablist');
+      dshStageTabsBar=element('div');
+      dshStageTabsBar.className='ob-dsh-stage__tabs';
+      dshStageTabsBar.setAttribute('role','tablist');
+      dshStageTabsBar.setAttribute('aria-label',tr('可视化工作台视图','Visual workbench views'));
+      dshStageTabButtons=[];
       [
         ['controls',tr('🎛️ 插件交互界面','🎛️ Plugin UI Panels')],
         ['board',tr('📋 协同任务看板','📋 Collaboration Board')],
         ['handoff',tr('💬 快速联动模板','💬 Chat Handoff')]
       ].forEach(function(pair){
         var tb=document.createElement('button');tb.type='button';tb.className='ob-dsh-stage__tab';
-        tb.setAttribute('role','tab');tb.setAttribute('aria-selected',dshStageTab===pair[0]?'true':'false');
+        tb.id='ob-dsh-stage-tab-'+pair[0];
+        tb.setAttribute('role','tab');
         tb.dataset.stageTab=pair[0];tb.textContent=pair[1];
-        tb.onclick=function(){dshStageTab=pair[0];renderDshVisualStage();};
-        tabsBar.append(tb);
+        tb.onclick=function(){
+          if(dshStageTab===pair[0])return;
+          dshStageTab=pair[0];
+          syncDshStageTabs();
+          renderDshVisualStageBody();
+        };
+        dshStageTabButtons.push(tb);
+        dshStageTabsBar.append(tb);
+      });
+      dshStageTabsBar.addEventListener('keydown',function(ev){
+        if(ev.isComposing||ev.keyCode===229||ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;
+        var idx=dshStageTabButtons.indexOf(document.activeElement);
+        if(idx<0)return;
+        var nextIdx=-1;
+        if(ev.key==='ArrowRight')nextIdx=(idx+1)%dshStageTabButtons.length;
+        else if(ev.key==='ArrowLeft')nextIdx=(idx-1+dshStageTabButtons.length)%dshStageTabButtons.length;
+        else if(ev.key==='Home')nextIdx=0;
+        else if(ev.key==='End')nextIdx=dshStageTabButtons.length-1;
+        if(nextIdx<0)return;
+        ev.preventDefault();
+        var target=dshStageTabButtons[nextIdx];
+        dshStageTab=target.dataset.stageTab;
+        syncDshStageTabs();
+        renderDshVisualStageBody();
+        target.focus();
       });
 
-      var body=element('div');body.className='ob-dsh-stage__body';
-      var stageStatus=element('span',tr('与当前对话实时联动','Synced with active conversation'));
+      dshStageBodyEl=element('div');
+      dshStageBodyEl.className='ob-dsh-stage__body';
+      dshStageBodyEl.setAttribute('role','tabpanel');
+      dshStageBodyEl.id='ob-dsh-stage-panel';
+
+      var foot=element('div');foot.className='ob-dsh-stage__foot';
+      dshStageStatusEl=element('span',tr('与当前对话实时联动','Synced with active conversation'));
+      var pinShortcutBtn=button(tr('📌 固定到右下角快捷方式','📌 Pin to Shortcuts'),'',async function(){
+        if(bridge&&typeof bridge.addBotShortcutFeature==='function'&&current?.id){
+          try{
+            var pinRes=await bridge.addBotShortcutFeature({botId:current.id,feature:'workbench',title:tr('可视化工作台','Visual Workbench')});
+            dshStageStatusEl.textContent=pinRes?.ok!==false?tr('已固定到右下角快捷方式','Pinned to Bot shortcuts'):tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');
+          }catch(_){dshStageStatusEl.textContent=tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');}
+        }else{
+          dshStageStatusEl.textContent=tr('可在右侧「工作台」随时一键打开','Available anytime in Workbench tab');
+        }
+      });
+      foot.append(dshStageStatusEl,pinShortcutBtn);
+      dshStageDialog.append(head,dshStageTabsBar,dshStageBodyEl,foot);
+      document.body.appendChild(dshStageDialog);
+    }
+    function openDshVisualStage(initialPanelId){
+      if(!current)return;
+      dshBoardItems=loadDshBoardItems(current.id);
+      ensureDshStageDialog();
+      if(initialPanelId)dshStageTab='controls';
+      renderDshVisualStage(initialPanelId);
+      if(!dshStageDialog.open)dshStageDialog.showModal();
+    }
+    function renderDshVisualStage(focusPanelId){
+      if(!dshStageDialog||!current)return;
+      var botLabel=current.name||tr('当前 Bot','Current Bot');
+      if(dshStageTitleEl)dshStageTitleEl.textContent=tr('可视化协同工作台 · ','Visual UI Workbench · ')+botLabel;
+      if(dshStageStatusEl)dshStageStatusEl.textContent=tr('与当前对话实时联动','Synced with active conversation');
+      syncDshStageTabs();
+      renderDshVisualStageBody(focusPanelId);
+    }
+    function renderDshVisualStageBody(focusPanelId){
+      if(!dshStageBodyEl||!current)return;
+      var body=dshStageBodyEl;
+      body.replaceChildren();
+      var stageStatus=dshStageStatusEl;
 
       if(dshStageTab==='controls'){
         var wb=dshView?.workbench||{};
@@ -893,9 +1014,9 @@
             var actWrap=element('div');actWrap.style.display='flex';actWrap.style.flexWrap='wrap';actWrap.style.gap='6px';
             (panel.actions||[]).forEach(function(act){
               var b=button(String(act.title||act.id),'',async function(){
-                stageStatus.textContent=tr('正在运行：','Running: ')+(act.title||act.id)+'…';
+                if(stageStatus)stageStatus.textContent=tr('正在运行：','Running: ')+(act.title||act.id)+'…';
                 await executeDshAction(panel.id,act.id,wb.revision,true);
-                stageStatus.textContent=dshStatus.textContent||tr('已完成操作','Action completed');
+                if(stageStatus)stageStatus.textContent=dshStatus.textContent||tr('已完成操作','Action completed');
               });
               actWrap.append(b);
             });
@@ -940,7 +1061,9 @@
             row.append(element('span',it.title));
             if(col[0]!=='done'){
               var askBot=button(tr('派给 Bot','Ask Bot'),'',function(){
-                it.col='doing';dshStageDialog.close();
+                it.col='doing';
+                saveDshBoardItems(current?.id,dshBoardItems);
+                dshStageDialog.close();
                 sendPromptToCurrentChat('请帮我推进看板事项：「'+it.title+'」，完成后给出核验结果。');
               });
               row.append(askBot);
@@ -950,10 +1073,14 @@
           boardGrid.append(colCard);
         });
         var addRow=element('div');addRow.style.display='flex';addRow.style.gap='8px';
-        var newTaskInp=document.createElement('input');newTaskInp.type='text';newTaskInp.style.flex='1';newTaskInp.placeholder=tr('添加新的协同事项…','Add a new board item…');
+        var newTaskInp=document.createElement('input');newTaskInp.type='text';newTaskInp.id='ob-dsh-stage-board-input';newTaskInp.style.flex='1';newTaskInp.placeholder=tr('添加新的协同事项…','Add a new board item…');
         var addTaskBtn=button(tr('+ 添加事项','+ Add Item'),'',function(){
           var v=(newTaskInp.value||'').trim();if(!v)return;
-          dshBoardItems.push({title:v,col:'todo'});newTaskInp.value='';renderDshVisualStage();
+          dshBoardItems.push({title:v,col:'todo'});
+          saveDshBoardItems(current?.id,dshBoardItems);
+          renderDshVisualStageBody();
+          var nextInp=dshStageBodyEl?.querySelector('#ob-dsh-stage-board-input');
+          if(nextInp)nextInp.focus();
         });
         addRow.append(newTaskInp,addTaskBtn);
         body.append(boardGrid,addRow);
@@ -975,20 +1102,6 @@
         });
         body.append(handoffGrid);
       }
-
-      var foot=element('div');foot.className='ob-dsh-stage__foot';
-      var pinShortcutBtn=button(tr('📌 固定到右下角快捷方式','📌 Pin to Shortcuts'),'',async function(){
-        if(bridge&&typeof bridge.addBotShortcutFeature==='function'&&current?.id){
-          try{
-            var pinRes=await bridge.addBotShortcutFeature({botId:current.id,feature:'workbench',title:tr('可视化工作台','Visual Workbench')});
-            stageStatus.textContent=pinRes?.ok!==false?tr('已固定到右下角快捷方式','Pinned to Bot shortcuts'):tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');
-          }catch(_){stageStatus.textContent=tr('可在右侧「工作台」随时打开','Available anytime in Workbench tab');}
-        }else{
-          stageStatus.textContent=tr('可在右侧「工作台」随时一键打开','Available anytime in Workbench tab');
-        }
-      });
-      foot.append(stageStatus,pinShortcutBtn);
-      dshStageDialog.append(head,tabsBar,body,foot);
     }
     function clearApprovalBar(){
       pendingApproval=null;
@@ -1135,7 +1248,8 @@
     }
     root.append(workflows,dshSection,codexSection,skills,files,permission,localTool,status);
     function refresh(bot,isVisible){
-      var changed=current?.id!==bot?.id||visible!==!!isVisible;
+      var prevBotId=current?.id;
+      var changed=prevBotId!==bot?.id||visible!==!!isVisible;
       current=bot;visible=!!isVisible;root.hidden=!visible;
       if(changed){
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
@@ -1145,6 +1259,13 @@
         toolView=null;toolBusy=false;toolSeq++;renderTool();
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
+      }
+      if(prevBotId!==bot?.id){
+        dshBoardItems=loadDshBoardItems(bot?.id);
+      }
+      if(dshStageDialog?.open){
+        if(!visible||!bot)dshStageDialog.close();
+        else if(prevBotId!==bot?.id)renderDshVisualStage();
       }
       if(!visible||!bot)return;
       acceptance.hidden=typeof bridge?.botActiveAcceptance!=='function';
@@ -1168,7 +1289,9 @@
       if(changed&&!permission.hidden){showMode(null);refreshObservationPermission();}
     }
     return {render:refresh,destroy:function(){
-      generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();root.replaceChildren();
+      generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();
+      if(dshStageDialog){if(dshStageDialog.open)dshStageDialog.close();dshStageDialog.remove();dshStageDialog=null;}
+      root.replaceChildren();
     }};
   }
   global.OpenBotBotWorkbenchPane=Object.freeze({mount:mount});

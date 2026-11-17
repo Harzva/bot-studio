@@ -252,14 +252,30 @@ async function until(fn, label, timeoutMs = 15000) {
       if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(k)) delete env[k];
     }
 
+    const stderrChunks = [];
     app = await _electron.launch({
       executablePath: require('electron'),
-      args: [root],
+      args: [root, '--use-mock-keychain'],
       cwd: root,
       env,
       timeout: 25000,
     });
-    const page = await app.firstWindow({ timeout: 15000 });
+    app.process().stderr?.on('data', d => stderrChunks.push(d.toString()));
+    const rendererPath = path.join(root, 'renderer/index.html');
+    const rendererRealPath = fs.realpathSync(rendererPath);
+    let page = null;
+    for (let i = 0; i < 160 && !page; i++) {
+      page = app.windows().find(w => {
+        try {
+          const u = new URL(w.url());
+          const p = decodeURIComponent(u.pathname);
+          return u.protocol === 'file:' && (p === rendererPath || p === rendererRealPath);
+        } catch { return false; }
+      });
+      if (!page) await sleep(200);
+    }
+    if (!page) throw new Error('Main window did not open. stderr:\n' + stderrChunks.join(''));
+    page.setDefaultTimeout(15000);
     page.on('pageerror', err => pageErrors.push(err.message));
     await page.setViewportSize({ width: 1360, height: 860 });
     await page.waitForFunction(() => !!window.grokbot);

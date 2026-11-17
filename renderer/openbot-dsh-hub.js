@@ -48,11 +48,15 @@
     const origin = frameUrl.protocol + '//' + frameUrl.host;
 
     const dialog = makeElement('dialog', 'ob-dsh-hub');
-    dialog.setAttribute('aria-label', label);
+    dialog.setAttribute('closedby', 'any');
     const contextBar = makeElement('div', 'ob-dsh-hub__context-bar');
     const contextCopy = makeElement('div', 'ob-dsh-hub__context-copy');
+    const heading = makeElement('h3', 'ob-dsh-hub__title', label);
+    heading.id = 'ob-dsh-hub-title';
+    dialog.setAttribute('aria-labelledby', heading.id);
     const targetDisplay = cleanBotName || (isZh ? '当前 Bot' : 'Current Bot');
     contextCopy.append(
+      heading,
       makeElement('span', 'ob-dsh-hub__context-badge', isZh ? '当前装配 Bot：' + targetDisplay : 'Target Bot: ' + targetDisplay),
       makeElement('span', 'ob-dsh-hub__context-note', isZh
         ? '安装后可直接在对话中让它调用，或到右侧「工作台」打开可视化面板'
@@ -128,6 +132,23 @@
     window.addEventListener('message', view.receive);
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     dialog.addEventListener('close', () => { if (current === view) close(); });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      let pressedOutside = false;
+      const isOutside = (ev) => {
+        const r = dialog.getBoundingClientRect();
+        return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+      };
+      dialog.addEventListener('pointerdown', (ev) => {
+        pressedOutside = (ev.pointerType !== 'mouse' || ev.button === 0) && isOutside(ev);
+      });
+      dialog.addEventListener('pointerup', (ev) => {
+        if (pressedOutside && (ev.pointerType !== 'mouse' || ev.button === 0) && isOutside(ev) && current === view) {
+          close();
+        }
+        pressedOutside = false;
+      });
+      dialog.addEventListener('pointercancel', () => { pressedOutside = false; });
+    }
     dialog.append(contextBar, loading, frame);
     frame.src = frameUrl.href;
     document.body.append(dialog);
