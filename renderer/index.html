@@ -3812,6 +3812,7 @@ function applySidebarPreferenceRecord(record){
 }
 
 function save(){
+  if (creationRemotePending) return Promise.resolve({ ok:true, skipped:true });
   var snap = snapshot();
   // 浏览器分支是受限演示：不宣称本机文件落盘，也不写入持久化状态。
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
@@ -3827,6 +3828,7 @@ function persistSnapshot(snap, hiddenOperation){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   // 实际写入串行化，避免旧的 debounce 写入覆盖刚保存的 profile / tools 状态。
   saveChain = saveChain.catch(function(){}).then(function(){
+    if (creationRemotePending) return { ok:true, skipped:true };
     // A queued render can predate a hidden-space rollback. Refresh only this
     // display preference at write time; keep the rest of that snapshot intact.
     var writeSnap = snap;
@@ -3855,6 +3857,7 @@ function flush(hiddenOperation){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   clearTimeout(saveTimer);
   saveTimer = 0;
+  if (creationRemotePending) return saveChain.catch(function(){}).then(function(){ return { ok:true, skipped:true }; });
   return persistSnapshot(snapshot(), hiddenOperation);
 }
 
@@ -10888,6 +10891,12 @@ window.__openbotOpenDshMarketForBot = async function(targetBotId, onDone) {
 };
 var compareDialogEl = null, compareTabsEl = null, compareBodyEl = null, compareTabBtns = [], compareActiveTab = 'matrix';
 var comparePollTimer = null, compareArenaPrompt = '', compareArenaBotAId = '', compareArenaBotBId = '';
+function compareMakeNode(tag, cls, text) {
+  var el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = String(text);
+  return el;
+}
 function stopCompareArenaPolling() {
   if (comparePollTimer) {
     clearInterval(comparePollTimer);
@@ -10950,21 +10959,21 @@ function ensureCompareDialogShell() {
     compareDialogEl.addEventListener('close', function(){ comparePointerDownOutside = false; });
   }
 
-  var head = makeNode('div', 'ob-compare__head');
-  var titleEl = makeNode('h3', '', tr('Bot Studio 对比中心 (/compare)', 'Bot Studio Compare (/compare)'));
+  var head = compareMakeNode('div', 'ob-compare__head');
+  var titleEl = compareMakeNode('h3', '', tr('Bot Studio 对比中心 (/compare)', 'Bot Studio Compare (/compare)'));
   titleEl.id = 'ob-compare-dialog-title';
   head.appendChild(titleEl);
-  var closeBtn = makeNode('button', 'btn', tr('关闭', 'Close'));
+  var closeBtn = compareMakeNode('button', 'btn', tr('关闭', 'Close'));
   closeBtn.type = 'button';
   closeBtn.onclick = function(){ compareDialogEl.close(); };
   head.appendChild(closeBtn);
 
-  compareTabsEl = makeNode('div', 'ob-compare__tabs');
+  compareTabsEl = compareMakeNode('div', 'ob-compare__tabs');
   compareTabsEl.setAttribute('role', 'tablist');
   compareTabsEl.setAttribute('aria-label', tr('对比中心视图', 'Compare center views'));
   compareTabBtns = [];
   [['matrix', tr('产品架构对比', 'Why Bot Studio')], ['arena', tr('多 Bot 同题竞技', 'Side-by-Side Bots')]].forEach(function(pair){
-    var tb = makeNode('button', 'ob-compare__tab', pair[1]);
+    var tb = compareMakeNode('button', 'ob-compare__tab', pair[1]);
     tb.type = 'button';
     tb.id = 'ob-compare-tab-' + pair[0];
     tb.setAttribute('role', 'tab');
@@ -10987,7 +10996,7 @@ function ensureCompareDialogShell() {
     selectCompareTab(compareTabBtns[nextIdx].dataset.compareTab, { focus: true });
   });
 
-  compareBodyEl = makeNode('div', 'ob-compare__body');
+  compareBodyEl = compareMakeNode('div', 'ob-compare__body');
   compareBodyEl.setAttribute('role', 'tabpanel');
   compareBodyEl.id = 'ob-compare-panel';
   compareDialogEl.append(head, compareTabsEl, compareBodyEl);
@@ -11019,12 +11028,12 @@ function renderBotCompareBody() {
   compareBodyEl.replaceChildren();
   var body = compareBodyEl;
   if (compareActiveTab === 'matrix') {
-    var intro = makeNode('p', 'cfg-note', tr(
+    var intro = compareMakeNode('p', 'cfg-note', tr(
       '核心差异：我们将「身体 (Harness 执行器) × 灵魂 (大模型) × 角色 (Bot 人设与记忆)」彻底解耦。每个本机智能体均可独立成为 Bot，不绑定单一厂商账号，任何单一模型没额度都不会阻塞其他伙伴。',
       'Decoupled Body (Harness) × Soul (Model) × Role (Bot): every local agent runs independently without single-vendor lock-in.'
     ));
     body.appendChild(intro);
-    var tableWrap = makeNode('div', 'ob-compare__table-wrap');
+    var tableWrap = compareMakeNode('div', 'ob-compare__table-wrap');
     tableWrap.tabIndex = 0;
     tableWrap.setAttribute('role', 'region');
     tableWrap.setAttribute('aria-label', tr('产品架构对比表', 'Architecture comparison table'));
@@ -11042,7 +11051,7 @@ function renderBotCompareBody() {
     body.appendChild(tableWrap);
   } else {
     var bots = (state && Array.isArray(state.bots) ? state.bots : []).filter(function(b){ return b && b.id; });
-    var controls = makeNode('div', 'ob-compare__arena-controls');
+    var controls = compareMakeNode('div', 'ob-compare__arena-controls');
     var selA = document.createElement('select'); selA.id = 'ob-compare-bot-a';
     var selB = document.createElement('select'); selB.id = 'ob-compare-bot-b';
     var hasA = bots.some(function(b){ return b.id === compareArenaBotAId; });
@@ -11061,12 +11070,12 @@ function renderBotCompareBody() {
     promptInp.value = compareArenaPrompt || '';
     promptInp.placeholder = tr('输入同一个问题，让两个不同角色/身体的 Bot 并排作答…', 'Enter one prompt to dispatch to two Bots side by side…');
     promptInp.oninput = function(){ compareArenaPrompt = promptInp.value; };
-    var runBtn = makeNode('button', 'btn primary', tr('同时发送对比', 'Send to Both'));
+    var runBtn = compareMakeNode('button', 'btn primary', tr('同时发送对比', 'Send to Both'));
     runBtn.type = 'button'; runBtn.id = 'ob-compare-run';
-    controls.append(selA, makeNode('span', 'cfg-note', 'VS'), selB, promptInp, runBtn);
-    var grid = makeNode('div', 'ob-compare__arena-grid');
-    var colA = makeNode('div', 'ob-compare__col');
-    var colB = makeNode('div', 'ob-compare__col');
+    controls.append(selA, compareMakeNode('span', 'cfg-note', 'VS'), selB, promptInp, runBtn);
+    var grid = compareMakeNode('div', 'ob-compare__arena-grid');
+    var colA = compareMakeNode('div', 'ob-compare__col');
+    var colB = compareMakeNode('div', 'ob-compare__col');
     function renderArenaCols() {
       [ [colA, botById(selA.value)], [colB, botById(selB.value)] ].forEach(function(pair){
         var col = pair[0], b = pair[1];
@@ -11098,10 +11107,10 @@ function renderBotCompareBody() {
           replyText = lastReply ? lastReply.text : tr('等待发送问题…', 'Waiting for prompt…');
         }
         col.append(
-          makeNode('strong', '', b.name),
-          makeNode('div', 'ob-compare__col-reply', replyText)
+          compareMakeNode('strong', '', b.name),
+          compareMakeNode('div', 'ob-compare__col-reply', replyText)
         );
-        var openBtn = makeNode('button', 'btn', tr('切换到此对话', 'Open Chat'));
+        var openBtn = compareMakeNode('button', 'btn', tr('切换到此对话', 'Open Chat'));
         openBtn.type = 'button';
         openBtn.onclick = function(){ compareDialogEl.close(); selectVisibleBot(b.id); };
         col.appendChild(openBtn);
@@ -12029,6 +12038,7 @@ var creationRequestId = null;
 var creationLastPayloadKey = null;
 var creationCatalogReady = false;
 var creationBusy = false;
+var creationRemotePending = false;
 var creationError = '';
 var creationCodexHomeSelectionKey = 'default';
 var creationCodexHomeManual = false;
@@ -13219,22 +13229,27 @@ async function createBot(){
     creationLastPayloadKey = payloadKey;
     request.requestId = requestId;
     var result;
-    if (cloneSourceId && bridge && typeof bridge.smartRouteAction === 'function'){
-      result = await bridge.smartRouteAction({
-        action: 'clone-role',
-        sourceBotId: cloneSourceId,
-        name: name,
-        persona: $('#m-persona').value.trim(),
-        color: state.modalColor,
-        executorId: effectiveExecutorId,
-        harnessMode: isAutoHarness ? 'auto' : 'fixed',
-        modelMode: (isAutoHarness || request.model === 'auto') ? 'auto' : 'fixed',
-        model: request.model || '',
-        codexHomeKey: selectedCodexHomeKey || (request.codexHomeId ? 'id:' + request.codexHomeId : '')
-      });
-    } else {
-      if (!bridge || typeof bridge.createBot !== 'function') throw new Error(tr("桌面 Bot 创建服务不可用。", "Desktop Bot creation is unavailable."));
-      result = await bridge.createBot(request);
+    creationRemotePending = true;
+    try {
+      if (cloneSourceId && bridge && typeof bridge.smartRouteAction === 'function'){
+        result = await bridge.smartRouteAction({
+          action: 'clone-role',
+          sourceBotId: cloneSourceId,
+          name: name,
+          persona: $('#m-persona').value.trim(),
+          color: state.modalColor,
+          executorId: effectiveExecutorId,
+          harnessMode: isAutoHarness ? 'auto' : 'fixed',
+          modelMode: (isAutoHarness || request.model === 'auto') ? 'auto' : 'fixed',
+          model: request.model || '',
+          codexHomeKey: selectedCodexHomeKey || (request.codexHomeId ? 'id:' + request.codexHomeId : '')
+        });
+      } else {
+        if (!bridge || typeof bridge.createBot !== 'function') throw new Error(tr("桌面 Bot 创建服务不可用。", "Desktop Bot creation is unavailable."));
+        result = await bridge.createBot(request);
+      }
+    } finally {
+      creationRemotePending = false;
     }
     if (!result || result.ok !== true || !result.state) throw new Error((result && (result.error || result.message)) || tr("无法创建机器人。", "Couldn't create the Bot."));
     if (modalEpoch !== creationModalEpoch) return;
@@ -13464,6 +13479,11 @@ function showToolEvent(ev){
 
 function applyRemoteState(next){
   if (!next || !Array.isArray(next.bots)) return;
+  if (saveTimer){
+    var prevBotIds = state.bots.map(function(b){ return b && b.id || ''; }).join(',');
+    var nextBotIds = next.bots.map(function(b){ return b && b.id || ''; }).join(',');
+    if (prevBotIds !== nextBotIds){ clearTimeout(saveTimer); saveTimer = 0; }
+  }
   if(officeBindingSignature(state.bots)!==officeBindingSignature(next.bots))invalidateOfficeAvailability(next.bots);
   var previous = state.activeId;
   var previousView = state.view;
@@ -14611,8 +14631,19 @@ function init(){
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
+  var marketBridge = bridge ? Object.assign({}, bridge, typeof bridge.createBot === 'function' ? {
+    createBot: async function(req){
+      await flush();
+      creationRemotePending = true;
+      try {
+        return await bridge.createBot(req);
+      } finally {
+        creationRemotePending = false;
+      }
+    }
+  } : {}) : bridge;
   window.OpenBotMarket.init({
-    bridge:bridge,
+    bridge:marketBridge,
     getScope:unifiedWorkspaceScope,
     getBotNames:function(){ return Array.isArray(state && state.bots) ? state.bots.map(function(b){ return b && b.name || ''; }) : []; },
     openBot:function(botId){ selectVisibleBot(botId); },
@@ -14624,6 +14655,7 @@ function init(){
         state.view = 'chat';
         selectVisibleBot(created.botId);
         renderAll();
+        flush().catch(function(){});
         var inputEl = $('#chat-input');
         if (inputEl) inputEl.focus();
       }

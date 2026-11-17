@@ -19,8 +19,10 @@ const isolatedOsHome = path.join(owned, 'oshome');
 const evidenceDir = process.env.OPENBOT_E2E_OUT || path.join(
   '/Volumes/SanDisk/OpenBot/auto-routing-dsh-core-20261117/evidence/market-permission-e2e'
 );
-fs.mkdirSync(home, { recursive: true });
-fs.mkdirSync(isolatedOsHome, { recursive: true });
+fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+fs.chmodSync(home, 0o700);
+fs.mkdirSync(isolatedOsHome, { recursive: true, mode: 0o700 });
+fs.chmodSync(isolatedOsHome, 0o700);
 fs.mkdirSync(evidenceDir, { recursive: true });
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'market-registry');
@@ -247,7 +249,7 @@ async function until(fn, label, timeoutMs = 15000) {
       shared: { files: [], skills: [] },
     });
 
-    const env = { ...process.env, HOME: isolatedOsHome, OPENBOT_USERDATA: home, NODE_EXTRA_CA_CERTS: caFile };
+    const env = { ...process.env, HOME: isolatedOsHome, OPENBOT_USERDATA: home, NODE_EXTRA_CA_CERTS: caFile, OPENBOT_STARTUP_SPLASH_DELAY_MS: '5000' };
     for (const k of Object.keys(env)) {
       if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(k)) delete env[k];
     }
@@ -279,6 +281,8 @@ async function until(fn, label, timeoutMs = 15000) {
     page.on('pageerror', err => pageErrors.push(err.message));
     await page.setViewportSize({ width: 1360, height: 860 });
     await page.waitForFunction(() => !!window.grokbot);
+    await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 25000 });
+    await page.locator('.bot-item').first().waitFor({ state: 'visible', timeout: 15000 });
     await page.locator('#btn-sidebar-create').waitFor({ state: 'visible' });
 
     // 1. Verify Left Sidebar `+` Menu shows `Awesome Bot 市场（一键创建）` in 3-view mode!
@@ -301,7 +305,7 @@ async function until(fn, label, timeoutMs = 15000) {
     await until(async () => !(await page.locator('dialog#ob-market[open]').count()), 'Market closes after 1-click create');
     const stateAfterCreate = await until(async () => {
       const s = await page.evaluate(() => window.grokbot.loadState());
-      return s.bots.length === botsBefore + 1 ? s : null;
+      return s.bots.length === botsBefore + 1 && s.activeId === s.bots[0]?.id ? s : null;
     }, 'New Bot persisted from 1-click market creation');
     const createdMarketBot = stateAfterCreate.bots[0];
     assert.equal(stateAfterCreate.activeId, createdMarketBot.id, 'Newly created market Bot is immediately active');
@@ -339,15 +343,19 @@ async function until(fn, label, timeoutMs = 15000) {
       await window.grokbot.saveState(s);
     });
     await page.evaluate(() => {
-      if (typeof selectVisibleBot === 'function') selectVisibleBot('bot_miniapp_worker');
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_miniapp_worker');
+      item?.querySelector('.bot-select')?.click();
     });
 
     // Also verify per-Bot permission selector inside `#config-panel`
-    const cfgToggle = page.locator('#btn-config, [data-right-tab="settings"], #inspector-open-settings').first();
-    await page.evaluate(() => {
-      state.configOpen = true;
-      renderAll();
-    });
+    await page.locator('#btn-bot-sessions').click();
+    await page.locator('#bot-pane-tab-profile').click();
+    if (await page.locator('#inspector-advanced').isHidden()) {
+      await page.locator('#inspector-advanced-toggle').click();
+    }
+    if (!(await page.locator('#inspector-tools').evaluate(el => el.open))) {
+      await page.locator('#inspector-tools-toggle').click();
+    }
     await page.locator('#cfg-bot-permission-mode').waitFor({ state: 'visible' });
     const inheritedText = await page.locator('#cfg-bot-permission-mode option[value="inherit"]').textContent();
     assert.match(inheritedText, /2 · Auto 智能授权/);
@@ -399,10 +407,7 @@ async function until(fn, label, timeoutMs = 15000) {
     console.log('PASS | 6. Harvis Brain supervisor mode reviewed & approved command with full audit receipt');
 
     // 7. Test `/compare` slash command -> opens native `<dialog id="ob-compare-dialog">` with Matrix & Multi-Bot Arena!
-    await page.evaluate(() => {
-      state.configOpen = false;
-      renderAll();
-    });
+    await page.locator('#bot-pane-close').click();
     await page.locator('#chat-input').fill('/compare');
     await page.locator('#btn-send').click();
     await page.locator('dialog#ob-compare-dialog[open]').waitFor({ state: 'visible' });
@@ -417,6 +422,7 @@ async function until(fn, label, timeoutMs = 15000) {
     console.log('PASS | 7. /compare command opens native Compare Center dialog (Matrix + Side-by-Side Arena)');
 
     // 8. Test Right-Rail DSH Workbench + Visual UI Stage (`#workbench-dsh-open-ui-stage` -> `dialog#ob-dsh-visual-stage[open]`)
+    await page.locator('#btn-bot-sessions').click();
     await page.locator('#bot-pane-tab-workbench').click();
     await page.locator('#workbench-dsh-open-market').waitFor({ state: 'visible' });
     await page.locator('#workbench-dsh-open-ui-stage').waitFor({ state: 'visible' });
@@ -434,13 +440,20 @@ async function until(fn, label, timeoutMs = 15000) {
     if (app) {
       try {
         const child = app.process();
-        await app.evaluate(({ app: electronApp }) => electronApp.quit());
-        await until(() => child.exitCode !== null, 'Electron exit', 8000).catch(() => {});
-      } catch (_) {}
+        await Promise.race([
+          app.evaluate(({ app: electronApp }) => electronApp.quit()),
+          sleep(5000),
+        ]).catch(() => {});
+        await until(() => child.exitCode !== null, 'Electron exit', 5000).catch(() => {
+          try { child.kill('SIGKILL'); } catch (_) {}
+        });
+      } catch (_) {
+        try { app.process().kill('SIGKILL'); } catch (_) {}
+      }
     }
     modelServer.close();
     registryServer.close();
-    fs.rmSync(owned, { recursive: true, force: true });
+    try { fs.rmSync(owned, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 }); } catch (_) {}
   }
 })().catch(err => {
   console.error('FAIL | market-and-permission-ui.e2e.js:', err);

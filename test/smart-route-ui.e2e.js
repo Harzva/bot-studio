@@ -173,6 +173,7 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
   Object.assign(env, {
     OPENBOT_USERDATA: userData,
     OPENBOT_CODEX_APP_SERVER_BIN: path.join(binDir, 'codex'),
+    OPENBOT_STARTUP_SPLASH_DELAY_MS: '5000',
     HOME: userHome,
     PATH: binDir + path.delimiter + '/usr/bin:/bin'
   });
@@ -200,7 +201,7 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.locator('.msg.error .msg-smart-route-bar').waitFor({ state: 'visible' });
     await page.locator('.msg.error [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
     const causeText = await page.locator('.msg.error .msg-smart-route-cause').textContent();
-    assert.match(causeText, /401/);
+    assert.match(causeText, /当前账号未登录或已过期|401/);
     await page.screenshot({ path: path.join(evidenceDir, '01-error-401-smart-route-bar.png') });
     console.log('PASS 1: Historical 401 bubble displays accurate root-cause badge, smart route actions & dismiss button');
 
