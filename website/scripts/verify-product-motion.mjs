@@ -463,6 +463,15 @@ try {
     })
     assert(isOutsideViewport(item.offscreenBounds), 'The real showcase must be wholly outside the viewport')
     await waitState(page, 'offscreen')
+    // The DOM state can precede Chrome's application of the CSS pause.
+    await page.waitForFunction(({ rootSelector, trackSelector }) => {
+      const elements = [...document.querySelector(rootSelector).querySelectorAll(trackSelector)]
+      return elements.length === 2 && elements.every(element => {
+        const animations = element.getAnimations()
+        return animations.length > 0 && animations.every(animation => animation.playState === 'paused' && !animation.pending)
+      })
+    }, { rootSelector: hooks.root, trackSelector: hooks.track })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     item.paused = await sample(page)
     assertStill(item.paused, 'Actual offscreen showcase')
     item.pausedFlow = await assertFlowStill(page, 'Actual offscreen showcase')
