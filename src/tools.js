@@ -29,6 +29,8 @@ const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
 const { createOutboundDeliveryTools } = require('./outbound-delivery-tools');
 const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepareFeedback, redactDemoApprovalArgs } = require('./app-demo-tools');
 const { createTencentMeetingTools } = require('./tencent-meeting-tools');
+const { createAppRpaTools, APP_RPA_TOOL_NAMES } = require('./app-rpa-tools');
+const { createLocalAgentTools, LOCAL_AGENT_TOOL_NAMES } = require('./local-agent-tools');
 const { publicBrowserData } = require('./browser-url');
 
 const LIMITS = {
@@ -107,6 +109,8 @@ const TOOLS = [
   ...require('./desktop-plugin-contributions').createDesktopPluginTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
   ...createTencentMeetingTools({ RISK, failure }),
+  ...createAppRpaTools({ RISK, failure }),
+  ...createLocalAgentTools({ RISK, failure }),
   {
     name: 'feishu_phone_targets', title: '查看飞书电话接收人', risk: RISK.safe,
     desc: '查看绑定当前 Bot 的飞书应用及已允许的用户 open_id。不会返回密钥，也不拨打电话。',
@@ -1679,6 +1683,9 @@ function publicArgs(name, args, secrets) {
     if (Object.hasOwn(clean, 'body')) clean.body = '[已隐藏输入内容]';
     if (clean.action?.operation === 'type') clean.action.text = '[已隐藏输入内容]';
   }
+  if (name === 'app_rpa_run' && clean.params && typeof clean.params === 'object') {
+    if (Object.hasOwn(clean.params, 'text')) clean.params.text = '[已隐藏输入内容]';
+  }
   if ((name === 'screen_type' || ['mac_computer', 'cua_computer'].includes(name) && args.operation === 'type') && Object.hasOwn(clean, 'text')) clean.text = '[已隐藏输入内容]';
   if (['browser_fill', 'browser_select'].includes(name) && Object.hasOwn(clean, 'value')) clean.value = '[已隐藏输入内容]';
   if (name === 'browser_dialog' && Object.hasOwn(clean, 'promptText')) clean.promptText = '[已隐藏输入内容]';
@@ -1819,6 +1826,12 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     }
     if (tool.name.startsWith('tencent_meeting_')) {
       return typeof o.context?.tencentMeeting === 'object' && o.context.tencentMeeting !== null;
+    }
+    if (APP_RPA_TOOL_NAMES.includes(tool.name)) {
+      return typeof deps.appRpa === 'object' && deps.appRpa !== null;
+    }
+    if (LOCAL_AGENT_TOOL_NAMES.includes(tool.name)) {
+      return typeof deps.localAgentInvoke === 'function';
     }
     return true;
   });

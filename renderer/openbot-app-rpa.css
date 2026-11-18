@@ -1,0 +1,320 @@
+#bot-app-rpa-panel {
+  min-height: 0;
+  padding: 0 12px 14px;
+}
+
+#bot-app-rpa-panel[hidden] {
+  display: none !important;
+}
+
+#bot-app-rpa-panel .app-rpa-shell {
+  display: grid;
+  gap: 10px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+}
+
+#bot-app-rpa-panel .app-rpa-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#bot-app-rpa-panel .app-rpa-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+#bot-app-rpa-panel .app-rpa-subtitle {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2, #6b7280);
+}
+
+#bot-app-rpa-panel .app-rpa-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.24));
+  background: var(--mac-control, var(--bg-panel, rgba(127, 127, 127, 0.08)));
+  color: var(--text, inherit);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+#bot-app-rpa-panel .app-rpa-btn:hover:not(:disabled) {
+  background: var(--bg-hover, rgba(127, 127, 127, 0.14));
+  border-color: var(--border, rgba(127, 127, 127, 0.36));
+}
+
+#bot-app-rpa-panel .app-rpa-btn:focus-visible,
+#bot-app-rpa-panel .app-rpa-search:focus-visible {
+  outline: 2px solid var(--accent, #5b8cff);
+  outline-offset: 2px;
+}
+
+#bot-app-rpa-panel .app-rpa-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+#bot-app-rpa-panel .app-rpa-btn--primary {
+  background: var(--accent-soft, rgba(91, 140, 255, 0.14));
+  border-color: color-mix(in srgb, var(--accent, #5b8cff) 38%, transparent);
+  color: var(--accent, #5b8cff);
+}
+
+#bot-app-rpa-panel .app-rpa-btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #5b8cff) 22%, transparent);
+}
+
+#bot-app-rpa-panel .app-rpa-btn--danger {
+  color: var(--danger, #e5534b);
+}
+
+#bot-app-rpa-panel .app-rpa-status {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2, #6b7280);
+  overflow-wrap: anywhere;
+}
+
+#bot-app-rpa-panel .app-rpa-status[data-error="true"] {
+  color: var(--danger, #e5534b);
+}
+
+#bot-app-rpa-panel .app-rpa-picker {
+  display: grid;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.22));
+  background: var(--bg-soft, rgba(127, 127, 127, 0.06));
+}
+
+#bot-app-rpa-panel .app-rpa-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#bot-app-rpa-panel .app-rpa-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.28));
+  background: var(--bg-field, var(--bg, rgba(127, 127, 127, 0.06)));
+  color: var(--text, inherit);
+  font: inherit;
+  font-size: 12px;
+}
+
+#bot-app-rpa-panel .app-rpa-picker-list {
+  display: grid;
+  gap: 5px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+#bot-app-rpa-panel .app-rpa-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-panel, rgba(127, 127, 127, 0.05));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.14));
+}
+
+#bot-app-rpa-panel .app-rpa-picker-info {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+#bot-app-rpa-panel .app-rpa-picker-name {
+  font-size: 12px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#bot-app-rpa-panel .app-rpa-picker-id {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-3, #6b7280);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#bot-app-rpa-panel .app-rpa-empty {
+  display: grid;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.05));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+}
+
+#bot-app-rpa-panel .app-rpa-empty p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2, #6b7280);
+}
+
+#bot-app-rpa-panel .app-rpa-cards {
+  display: grid;
+  gap: 8px;
+}
+
+#bot-app-rpa-panel .app-rpa-card {
+  display: grid;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.18));
+}
+
+#bot-app-rpa-panel .app-rpa-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#bot-app-rpa-panel .app-rpa-card-meta {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+#bot-app-rpa-panel .app-rpa-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#bot-app-rpa-panel .app-rpa-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#bot-app-rpa-panel .app-rpa-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 550;
+  background: var(--bg-panel, rgba(127, 127, 127, 0.1));
+  color: var(--text-2, #6b7280);
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+}
+
+#bot-app-rpa-panel .app-rpa-badge--builtin {
+  background: var(--accent-soft, rgba(91, 140, 255, 0.14));
+  border-color: color-mix(in srgb, var(--accent, #5b8cff) 32%, transparent);
+  color: var(--accent, #5b8cff);
+}
+
+#bot-app-rpa-panel .app-rpa-card-toolbar,
+#bot-app-rpa-panel .app-rpa-actions-row,
+#bot-app-rpa-panel .app-rpa-quick-row,
+#bot-app-rpa-panel .app-rpa-agents-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+#bot-app-rpa-panel .app-rpa-action-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-panel, rgba(127, 127, 127, 0.05));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.14));
+}
+
+#bot-app-rpa-panel .app-rpa-action-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+#bot-app-rpa-panel .app-rpa-action-title {
+  font-size: 12px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+#bot-app-rpa-panel .app-rpa-action-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3, #6b7280);
+  overflow-wrap: anywhere;
+}
+
+#bot-app-rpa-panel .app-rpa-inspect-box {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--bg-panel, rgba(127, 127, 127, 0.05));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-2, #6b7280);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 150px;
+  overflow: auto;
+}
+
+#bot-app-rpa-panel .app-rpa-footer {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-soft, rgba(127, 127, 127, 0.05));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.15));
+}
+
+#bot-app-rpa-panel .app-rpa-footer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+#bot-app-rpa-panel .app-rpa-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--bg-panel, rgba(127, 127, 127, 0.08));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.18));
+  color: var(--text-2, inherit);
+}

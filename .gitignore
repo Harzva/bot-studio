@@ -17,6 +17,7 @@ __pycache__/
 
 /native/browser-ocr
 /native/app-audio-bridge
+/native/app-rpa-helper
 /native/.swift-module-cache/
 .phone-venv/
 

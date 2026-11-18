@@ -48,6 +48,9 @@ if (require.main === module) {
       'native/browser-ocr': hash(fs.readFileSync(path.join(root, 'native/browser-ocr'))),
       ...(fs.existsSync(path.join(root, 'native/app-audio-bridge'))
         ? { 'native/app-audio-bridge': hash(fs.readFileSync(path.join(root, 'native/app-audio-bridge'))) }
+        : {}),
+      ...(fs.existsSync(path.join(root, 'native/app-rpa-helper'))
+        ? { 'native/app-rpa-helper': hash(fs.readFileSync(path.join(root, 'native/app-rpa-helper'))) }
         : {})
     },
     platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(),

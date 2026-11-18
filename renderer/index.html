@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="openbot-a2ui-chat.css">
 <link rel="stylesheet" href="openbot-app-accounts.css">
 <link rel="stylesheet" href="openbot-app-use.css">
+<link rel="stylesheet" href="openbot-app-rpa.css">
 <link rel="stylesheet" href="openbot-github-accounts.css">
 <link rel="stylesheet" href="openbot-platform-account.css">
 <link rel="stylesheet" href="openbot-account-sidebar.css">
@@ -1187,6 +1188,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <section id="bot-knowledge-panel" role="tabpanel" aria-labelledby="bot-pane-tab-knowledge" hidden></section>
             <section id="bot-dsh-capabilities-panel" role="region" aria-label="插件" data-i18n-aria-label-zh="插件" data-i18n-aria-label-en="Plugins" hidden></section>
             <section id="bot-workbench-panel" role="region" aria-label="工作台" data-i18n-aria-label-zh="工作台" data-i18n-aria-label-en="Workbench" hidden></section>
+            <section id="bot-app-rpa-panel" role="region" aria-label="应用专精" data-i18n-aria-label-zh="应用专精" data-i18n-aria-label-en="App Use RPA" hidden></section>
           </div>
           <div id="config-panel" role="tabpanel" aria-labelledby="bot-pane-tab-profile"></div>
           <section id="bot-shortcuts" hidden aria-label="固定快捷方式" data-i18n-aria-label-zh="固定快捷方式" data-i18n-aria-label-en="Pinned shortcuts"></section>
@@ -2282,6 +2284,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-executor-switch.js"></script>
 <script src="openbot-executor-assets.js"></script>
 <script src="openbot-app-use.js"></script>
+<script src="openbot-app-rpa.js"></script>
 
 <script src="openbot-agui-connections.js"></script>
 <script src="openbot-app-observation.js"></script>
@@ -5414,6 +5417,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
+    + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-rpa" role="menuitem">'+tr("应用专精 (App Use)", "App Use (RPA)")+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
@@ -5491,6 +5495,13 @@ function renderHeader(){
   if (appUseMenu) appUseMenu.addEventListener('click', function(){
     setMoreMenu(false, true);
     if (appUseUi) appUseUi.open({botId:b.id,botName:b.name,opener:$('#btn-more')});
+  });
+  var appRpaMenu=$('#menu-app-rpa');
+  if (appRpaMenu) appRpaMenu.addEventListener('click', function(){
+    setMoreMenu(false, false);
+    openBotRightPane('dsh', 'btn-more');
+    var rpaEl=$('#bot-app-rpa-panel');
+    if (rpaEl && !rpaEl.hidden && typeof rpaEl.scrollIntoView === 'function') rpaEl.scrollIntoView({block:'start'});
   });
   var spaceTrigger=$('#space-mode-trigger'), spaceMenu=$('#space-mode-menu');
   if (spaceTrigger) spaceTrigger.addEventListener('click',function(){openSpaceModeMenu(spaceTrigger);});
@@ -12422,7 +12433,7 @@ function syncExecutorReview(){
     executorReviewRunId=String(result.state.runId);node.dataset.botId=id;node.dataset.runId=executorReviewRunId;node.hidden=false;
   }).catch(retryUnverifiedReview);
 }
-var botShortcutsController = null, botWorkbenchController = null, botKnowledgeController = null, botPagesController = null;
+var botShortcutsController = null, botWorkbenchController = null, botAppRpaController = null, botKnowledgeController = null, botPagesController = null;
 function personalPageBotId(){
   var bot = activeBot();
   if (!bot || state.view !== 'chat' || state.botMode === 'space' || ['node', 'remote'].includes(bot.executionLocation)) return null;
@@ -12546,6 +12557,24 @@ function syncBotRightPane(){
     });
   }
   if(botWorkbenchController)botWorkbenchController.render(b,showWorkbench);
+  var appRpaPanel=$('#bot-app-rpa-panel');
+  if(!botAppRpaController&&appRpaPanel&&window.OpenBotAppRpa){
+    botAppRpaController=window.OpenBotAppRpa.mount({
+      root:appRpaPanel,
+      bridge:bridge,
+      tr:tr,
+      toast:toast,
+      prefillPrompt:function(promptText){
+        var input=$('#chat-input');
+        if(!input)return;
+        input.value=String(promptText||'');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        input.focus();
+        try{input.setSelectionRange(input.value.length,input.value.length);}catch(_){}
+      }
+    });
+  }
+  if(botAppRpaController)botAppRpaController.render(b,showWorkbench);
   related.dataset.mode=experiment?'experiment':(botPaneTab==='files'?'files':'sessions');
   if(experiment)related.removeAttribute('aria-labelledby');else related.setAttribute('aria-labelledby','bot-pane-tab-'+related.dataset.mode);
   var paneTabs=typeof pane.querySelector==='function'?pane.querySelector('.bot-pane-header > [role="tablist"]'):null;if(paneTabs)paneTabs.hidden=experiment;

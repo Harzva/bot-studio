@@ -43,6 +43,10 @@ if [ -f native/app-audio-bridge.swift ]; then
   cp native/app-audio-bridge.swift "$SNAP/native/"
   CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/audio-bridge-module-cache" node "$SNAP/scripts/build-app-audio-bridge.js" "$SNAP/native/app-audio-bridge"
 fi
+if [ -f native/app-rpa-helper.swift ]; then
+  cp native/app-rpa-helper.swift "$SNAP/native/"
+  CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/rpa-helper-module-cache" node "$SNAP/scripts/build-app-rpa-helper.js" "$SNAP/native/app-rpa-helper"
+fi
 # Package the existing Feishu transport closure without unrelated integrations.
 mkdir -p "$SNAP/integrations/channels"
 cp integrations/client.mjs "$SNAP/integrations/"

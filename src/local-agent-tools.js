@@ -1,0 +1,202 @@
+'use strict';
+
+const fs = require('node:fs');
+const agents = require('./agents');
+
+const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
+const AUTO_ORDER = Object.freeze(['codex', 'agy', 'gemini', 'claude', 'kimi', 'qwen', 'grok', 'pi', 'opencode', 'workbuddy', 'codebuddy']);
+const fail = (code, message) => Object.assign(new Error(message), { code });
+
+function sanitizedEnv(baseEnv = process.env) {
+  const env = { ...baseEnv };
+  delete env.CODEX_HOME;
+  delete env.CFFIXED_USER_HOME;
+  return env;
+}
+
+const LIST_SCHEMA = {
+  type: 'object',
+  properties: {},
+  additionalProperties: false
+};
+
+const RUN_SCHEMA = {
+  type: 'object',
+  properties: {
+    agentId: {
+      type: 'string',
+      description: '本机已安装的智能体 ID（如 codex、agy、gemini、claude、kimi、qwen 等）；传 auto 自动选择最适合的本机 CLI 智能体。'
+    },
+    prompt: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 24000,
+      description: '派发给本机智能体执行的任务提示词。'
+    },
+    timeoutMs: {
+      type: 'integer',
+      minimum: 5000,
+      maximum: 120000,
+      description: '超时毫秒数，默认 60000（最高 120000）。'
+    }
+  },
+  required: ['prompt'],
+  additionalProperties: false
+};
+
+function createLocalAgentTools({ RISK, failure }) {
+  return [
+    {
+      name: 'local_agent_list',
+      title: '查看本机可用智能体',
+      risk: RISK.safe,
+      desc: '探测本机已安装的命令行智能体（如 Codex、Antigravity CLI、Gemini CLI、Claude Code、Kimi、Qwen、Pi、OpenCode 等），返回可用于协同的 agentId 与版本。',
+      params: LIST_SCHEMA,
+      async run(args, deps, context) {
+        if (typeof deps?.localAgentInvoke !== 'function') {
+          throw failure('当前宿主未接通本机智能体探测服务。', 'LOCAL_AGENT_UNAVAILABLE');
+        }
+        return deps.localAgentInvoke({ operation: 'list' }, context);
+      }
+    },
+    {
+      name: 'local_agent_run',
+      title: '调用本机智能体协同执行',
+      risk: RISK.confirm,
+      desc: '在当前 Bot 的私有工作目录内调用本机已安装的 CLI 智能体（如 codex、agy、gemini、claude 等）完成一次有界文本/方案/脚本推理并返回输出。适用于泛化推理、未知 App 的 RPA 剧本生成或复杂子任务协同。',
+      params: RUN_SCHEMA,
+      async run(args, deps, context) {
+        if (!args || typeof args !== 'object' || typeof args.prompt !== 'string' || !args.prompt.trim()) {
+          throw failure('调用本机智能体需要提供非空 prompt。', 'LOCAL_AGENT_INVALID_ARGS');
+        }
+        if (typeof deps?.localAgentInvoke !== 'function') {
+          throw failure('当前宿主未接通本机智能体执行服务。', 'LOCAL_AGENT_UNAVAILABLE');
+        }
+        return deps.localAgentInvoke({
+          operation: 'run',
+          agentId: typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : 'auto',
+          prompt: args.prompt.trim(),
+          ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {})
+        }, context);
+      }
+    }
+  ];
+}
+
+function summarizeCandidate(item) {
+  return {
+    id: item.id,
+    name: item.name,
+    vendor: item.vendor,
+    installed: Boolean(item.installed),
+    version: item.version || '',
+    supportsCli: Boolean(item.transports?.cli),
+    supportsAcp: Boolean(item.transports?.acp),
+    path: item.path || ''
+  };
+}
+
+function createLocalAgentDependency({
+  botId,
+  cwdProvider,
+  guard = () => {},
+  signal,
+  detectAgentsImpl = agents.detectAgents,
+  runAgentImpl = agents.runAgent,
+  getSpecImpl = agents.getSpec
+} = {}) {
+  const resolveCwd = () => {
+    const dir = typeof cwdProvider === 'function' ? cwdProvider(botId) : process.cwd();
+    if (!dir || typeof dir !== 'string' || !fs.existsSync(dir)) return process.cwd();
+    return dir;
+  };
+
+  return async function localAgentInvoke(req = {}, context = {}) {
+    guard();
+    const signals = [signal, context.signal].filter(Boolean);
+    const runSignal = signals.length ? AbortSignal.any(signals) : undefined;
+    if (runSignal?.aborted) throw fail('ABORTED', '本机智能体调用已停止');
+
+    const op = req.operation || 'list';
+    const cleanEnv = sanitizedEnv(process.env);
+    const detected = await detectAgentsImpl({ env: cleanEnv, pathEnv: cleanEnv.PATH || '', probeVersion: op === 'list' });
+    guard();
+
+    if (op === 'list') {
+      return {
+        ok: true,
+        agents: detected.map(summarizeCandidate),
+        usableCliAgentIds: detected.filter(a => a.installed && a.transports?.cli).map(a => a.id)
+      };
+    }
+
+    if (op !== 'run') throw fail('LOCAL_AGENT_INVALID_OP', '不支持的本机智能体操作');
+    const prompt = typeof req.prompt === 'string' ? req.prompt.trim() : '';
+    if (!prompt || prompt.length > 24000) throw fail('LOCAL_AGENT_INVALID_ARGS', '任务提示词不能为空或过长');
+    const timeoutMs = Number.isSafeInteger(req.timeoutMs)
+      ? Math.max(5000, Math.min(120000, req.timeoutMs))
+      : 60000;
+
+    const requested = typeof req.agentId === 'string' && req.agentId.trim() ? req.agentId.trim() : 'auto';
+    let targetId = requested;
+    if (requested === 'auto') {
+      const cliReady = detected.filter(a => a.installed && a.transports?.cli);
+      cliReady.sort((a, b) => {
+        const ia = AUTO_ORDER.indexOf(a.id);
+        const ib = AUTO_ORDER.indexOf(b.id);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+      if (!cliReady.length) {
+        throw fail('LOCAL_AGENT_NONE_INSTALLED', '本机未检测到支持命令行协同的已安装智能体');
+      }
+      targetId = cliReady[0].id;
+    }
+
+    const spec = getSpecImpl(targetId);
+    const info = detected.find(a => a.id === targetId);
+    if (!spec || !info?.installed) {
+      throw fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
+    }
+    if (!spec.cli) {
+      throw fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
+    }
+
+    const processOwner = agents.createProcessOwner();
+    const cwd = resolveCwd();
+    try {
+      const out = await runAgentImpl({
+        spec,
+        transport: 'cli',
+        prompt,
+        cwd,
+        timeoutMs,
+        signal: runSignal,
+        env: cleanEnv,
+        pathEnv: cleanEnv.PATH || '',
+        processOwner,
+        beforeExecute: () => { guard(); }
+      });
+      return {
+        ok: true,
+        agentId: spec.id,
+        agentName: spec.name,
+        model: out?.model || `${spec.name} · CLI`,
+        transport: out?.transport || 'cli',
+        cwd,
+        text: String(out?.text || '').trim()
+      };
+    } catch (error) {
+      await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
+      const err = new Error(error?.message || '本机智能体执行失败');
+      err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
+      throw err;
+    }
+  };
+}
+
+module.exports = {
+  LOCAL_AGENT_TOOL_NAMES,
+  createLocalAgentTools,
+  createLocalAgentDependency,
+  sanitizedEnv
+};

@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   onAppConnectionsChanged: cb => subscribe('app-connections:changed', cb),
   tencentMeetingAction: request => ipcRenderer.invoke('tencent-meeting:action', request),
   onTencentMeetingChanged: cb => subscribe('tencent-meeting:changed', cb),
+  appRpaAction: request => ipcRenderer.invoke('app-rpa:action', request),
+  onAppRpaChanged: cb => subscribe('app-rpa:changed', cb),
   seeduplexVoiceAction: request => ipcRenderer.invoke('seeduplex-voice:action', request),
   onSeeduplexVoiceEvent: cb => subscribe('seeduplex-voice:event', cb),
   externalMeetingAction: request => ipcRenderer.invoke('external-meeting:action', request),

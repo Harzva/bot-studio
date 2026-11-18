@@ -207,7 +207,8 @@ function classifyToolRequest(req) {
   const name = String(req?.name || '').trim();
   const args = req?.args && typeof req.args === 'object' ? req.args : {};
 
-  if (name === 'harness_read' || name === 'harness_workspace_info' || name === 'workflow_preview' || name === 'workflow_verify' || name === 'app_observe') {
+  if (name === 'harness_read' || name === 'harness_workspace_info' || name === 'workflow_preview' || name === 'workflow_verify' || name === 'app_observe'
+      || name === 'app_rpa_status' || name === 'app_rpa_inspect' || name === 'app_rpa_upsert_playbook' || name === 'local_agent_list') {
     return { tier: 'safe', reason: '只读工作区或状态查看工具' };
   }
   if (name === 'harness_write') {
@@ -243,8 +244,9 @@ function classifyToolRequest(req) {
   if (name.startsWith('screen_')) {
     return { tier: 'review', reason: `浏览器页面交互操作 (${name})` };
   }
-  if (name === 'mac_computer' || name === 'cua_computer' || name === 'app_use' || name === 'phone_act') {
-    return { tier: 'review', reason: `宿主机桌面或设备控制 (${name})` };
+  if (name === 'mac_computer' || name === 'cua_computer' || name === 'app_use' || name === 'phone_act'
+      || name === 'app_rpa_bind' || name === 'app_rpa_run' || name === 'app_rpa_synthesize' || name === 'local_agent_run') {
+    return { tier: 'review', reason: `宿主机桌面、应用绑定或智能体控制 (${name})` };
   }
   if (req?.risk === 'safe') {
     return { tier: 'safe', reason: '低风险工具操作' };
