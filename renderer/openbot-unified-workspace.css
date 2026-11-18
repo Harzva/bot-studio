@@ -2781,4 +2781,5 @@ body[data-workspace-perspective-experiment='true'] #btn-workspace-associations[a
   .ouw-experiment-enter,
   .ouw-experiment-enter .ouw-sidebar-list-content { animation: none !important; }
   .ouw-exp-assoc-chevron { transition: none; }
+  #bot-right-pane, #bot-right-pane * { transition: none !important; animation: none !important; }
 }

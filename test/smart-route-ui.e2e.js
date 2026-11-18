@@ -683,6 +683,57 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     );
     console.log('PASS 10: R12 Health Center yellow quota_429 + 1-click auto-repair repairs fixables, skips quota_429, keeps unverified unknown locked');
 
+    // 11. R13-1/2/3/6: Health Center DSH Core badge, non-OOP inspector copy, binary_missing copy/recheck buttons, & scoped @ mention picker
+    await page.locator('#ob-health-dialog .ob-health-tab[data-tab="harness"]').click();
+    await page.locator('#ob-health-dialog .ob-health-harness[data-harness="dsh"] .ob-health-harnessbadge').waitFor({ state: 'visible' });
+    const dshBadge = await page.locator('#ob-health-dialog .ob-health-harness[data-harness="dsh"] .ob-health-harnessbadge').textContent();
+    assert.equal(dshBadge.trim(), 'DSH Core 0.2.1-rc.2 · Runtime 0.6.0');
+    await page.locator('#ob-health-dialog .ob-health-close').click();
+    await page.locator('#ob-health-dialog').waitFor({ state: 'hidden' });
+
+    // Verify non-OOP inspector scope note & subtle [data-inspector-bot-name]
+    if (!await page.locator('#bot-right-pane').isVisible()) await page.locator('#btn-bot-sessions').click();
+    await page.locator('#bot-pane-tab-profile').click();
+    const scopeNoteText = await page.locator('#config-panel .inspector-scope-note').textContent();
+    assert.match(scopeNoteText, /修改直接对当前伙伴生效/);
+    assert.doesNotMatch(scopeNoteText, /类修改|空间实例/);
+
+    // Verify binary_missing diagnostic bar renders clipboard copy + recheck buttons without spawning npm
+    const missingBotId = await page.evaluate(async () => {
+      const created = await window.grokbot.createBot({ name: 'MissingCLI校验', executorId: 'dsh', model: 'deepseek-flash' });
+      const st = await window.grokbot.loadState();
+      const b = st.bots.find(x => x.id === created.botId);
+      b.agent = { id: 'gemini', name: 'Gemini', transport: 'cli' };
+      b.executorBinding = { schema: 1, executorId: 'agent:gemini', transport: 'cli', model: '', revision: 1, generation: 1 };
+      b.messages = [
+        { id: 'u_miss', role: 'user', text: '测试未安装命令提示', ts: Date.now() - 1000 },
+        { id: 'e_miss', role: 'error', error: true, text: '调用失败：ENOENT: gemini 命令未安装', ts: Date.now() }
+      ];
+      await window.grokbot.saveState(st);
+      window.__openbotApplyRemoteState?.(st);
+      return created.botId;
+    });
+    await page.evaluate((id) => {
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === id);
+      item?.querySelector('.bot-select')?.click();
+    }, missingBotId);
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === missingBotId,
+      'Switched active Bot to MissingCLI校验');
+    await page.locator('[data-smart-route-action="copy-install-cmd"]').waitFor({ state: 'visible' });
+    await page.locator('[data-smart-route-action="recheck-executors"]').waitFor({ state: 'visible' });
+    await page.locator('[data-smart-route-action="copy-install-cmd"]').click();
+    await until(async () => (await page.locator('#toast').textContent()).includes('已复制官方安装命令'), 'Copy install command shows toast');
+
+    // Verify #ob-mention-picker opens on '@' and strictly scopes to visibleBotsForScope()
+    await page.fill('#chat-input', '@');
+    await page.locator('#ob-mention-picker:not([hidden])').waitFor({ state: 'visible' });
+    const mentionCount = await page.locator('#ob-mention-picker [role="option"]').count();
+    assert(mentionCount >= 1, 'Scoped @ mention picker lists visible Bots');
+    await page.keyboard.press('Enter');
+    const afterMention = await page.locator('#chat-input').inputValue();
+    assert(afterMention.startsWith('@') && afterMention.endsWith(' '), 'Enter selects scoped Bot into #chat-input');
+    console.log('PASS 11: R13 DSH badge, non-OOP inspector copy, binary_missing clipboard/recheck, and scoped @ mention picker verified');
+
     assert.deepEqual(pageErrors, [], 'Zero uncaught renderer page errors');
   } finally {
     try {

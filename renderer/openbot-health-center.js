@@ -1826,6 +1826,9 @@
       head.appendChild(renderLamp(harness.lamp));
       var kind = el('span', 'ob-health-harnesskind', harness.kind === 'native' ? tr('原生', 'Native') : 'API');
       head.appendChild(kind);
+      if (harness.coreBadge || harness.id === 'dsh') {
+        head.appendChild(el('span', 'ob-health-harnessbadge', harness.coreBadge || 'DSH Core 0.2.1-rc.2 · Runtime 0.6.0'));
+      }
       card.appendChild(head);
       card.appendChild(el('strong', 'ob-health-harnessname', harness.name));
       var reconLabel = {

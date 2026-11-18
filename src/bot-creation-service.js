@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
 const builtin = require('./agents');
 const { ExecutorCatalog } = require('./executor-catalog');
+const { normalizeBlueprintSource } = require('./smart-route-engine');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 /** Initialization only. Changing an existing Bot is deliberately not exposed. */
@@ -28,7 +29,7 @@ class BotCreationService {
     return work;
   }
   input(value) {
-    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId', 'routingMode'];
+    const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId', 'routingMode', 'blueprintSource'];
     if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
       typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
       throw fail('BOT_CREATION_INVALID', '创建参数不完整或包含未知字段');
@@ -36,6 +37,13 @@ class BotCreationService {
     const copy = {};
     for (const key of allowed) {
       if (!Object.hasOwn(value, key)) continue;
+      if (key === 'blueprintSource') {
+        if (value[key] === undefined) continue;
+        const normalizedBp = normalizeBlueprintSource(value[key]);
+        if (!normalizedBp) throw fail('BOT_CREATION_INVALID', '模板来源参数无效');
+        copy.blueprintSource = normalizedBp;
+        continue;
+      }
       if (typeof value[key] !== 'string' || /\0/.test(value[key])) throw fail('BOT_CREATION_INVALID', '创建参数必须是文本');
       copy[key] = value[key];
     }
@@ -104,6 +112,7 @@ class BotCreationService {
           fallbackEnabled: true
         }
       } : {}),
+      ...(input.blueprintSource ? { blueprintSource: input.blueprintSource } : {}),
       executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
         model: agent ? agent.model : model,
         ...(prepared.connection ? { connectionId: prepared.connection.id, connectionRevision: prepared.connection.revision } : {}),

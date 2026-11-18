@@ -106,7 +106,7 @@
 #config-panel .inspector-header{position:sticky;top:0;z-index:4;display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0 0 12px;padding:14px 0 9px;border-bottom:1px solid var(--border-soft);background:inherit}
 #config-panel .inspector-header-copy{flex:1 1 auto;min-width:0}
 #config-panel .inspector-heading{font-size:16px;font-weight:600;line-height:24px;margin:0;color:var(--text)}
-#config-panel .inspector-target-name{display:block;max-width:100%;margin-top:2px;color:var(--text-2);font-size:12px;font-weight:500;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#config-panel .inspector-target-name{display:block;max-width:100%;margin-top:2px;color:var(--text-3);font-size:11px;font-weight:400;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #config-panel .inspector-close{display:flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:30px;margin:0;padding:4px 8px;border:1px solid var(--border-soft);border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}
 #config-panel .inspector-close:hover{background:var(--bg-hover);color:var(--text)}
 #config-panel .inspector-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

@@ -173,9 +173,101 @@
       }catch(_){if(isCurrent())savedStatus.textContent=tr('无法读取交付草稿。','Could not load delivery drafts.');}
     });
     var unsubscribeTask=bridge?.onTaskUpdate?.(event=>{for(var item of savedList.children)item.refreshTrial?.(event);});
-    workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output,saved);
+    var sopBox=element('div'); sopBox.className='bot-workbench-sop-box'; sopBox.id='workbench-sop-box';
+    var sopHeading=element('h4',tr('标准流程模板 (SOP)','Standard Operating Playbooks')); sopHeading.className='bot-workbench-sop-title';
+    var sopList=element('div'); sopList.id='workbench-sop-list';
+    var sopStatus=element('p',''); sopStatus.className='cfg-note'; sopStatus.setAttribute('role','status');
+    sopBox.append(sopHeading,sopList,sopStatus);
+    var sopRead=0, sopRevision=0;
+    function formatSopPrompt(pb){
+      var lines=[tr('请按标准流程「','Please follow the SOP "')+String(pb.title||'')+tr('」执行本轮任务：','":')];
+      if(pb.rolePrompt)lines.push(tr('角色与要求：','Role & guidance: ')+String(pb.rolePrompt));
+      lines.push(tr('步骤清单：','Steps:'));
+      (Array.isArray(pb.steps)?pb.steps:[]).forEach(function(step,idx){lines.push((idx+1)+'. '+String(step));});
+      if(pb.sourceDeliveryRef&&pb.sourceDeliveryRef.file)lines.push(tr('参考交付模板文件：','Reference artifact: ')+pb.sourceDeliveryRef.file);
+      return lines.join('\n');
+    }
+    async function loadSopPlaybooks(){
+      if(!current||!visible||typeof bridge?.sopPlaybooksList!=='function'){sopBox.hidden=true;return;}
+      sopBox.hidden=false;
+      var id=current.id, epoch=generation, seq=++sopRead;
+      var isCurrent=function(){return visible&&epoch===generation&&seq===sopRead&&current?.id===id;};
+      try{
+        var res=await bridge.sopPlaybooksList({botId:id});
+        if(!isCurrent())return;
+        if(!res?.ok){sopStatus.textContent=res?.message||tr('无法读取标准流程。','Could not load SOP playbooks.');return;}
+        sopRevision=Number(res.revision)||0;
+        var items=Array.isArray(res.playbooks)?res.playbooks:[];
+        sopList.replaceChildren();
+        sopStatus.textContent=items.length?'':tr('暂未保存标准流程，可在交付记录卡片点「存为标准流程」。','No SOP playbooks yet. Click "Save as SOP" on a delivery card.');
+        items.forEach(function(pb){
+          var card=element('div'); card.className='bot-workbench-sop-card'; card.dataset.sopId=pb.id;
+          var head=element('div'); head.className='bot-workbench-sop-head';
+          head.append(element('span',pb.title));
+          var meta=element('div',tr((pb.steps?.length||0)+' 个步骤',''+(pb.steps?.length||0)+' steps')+(pb.sourceDeliveryRef?.file?(' · '+pb.sourceDeliveryRef.file):''));
+          meta.className='bot-workbench-sop-meta';
+          var actions=element('div'); actions.className='bot-workbench-sop-actions';
+          var runBtn=element('button',tr('按此流程运行','Run this SOP')); runBtn.type='button'; runBtn.className='btn primary';
+          runBtn.addEventListener('click',function(){
+            var promptText=formatSopPrompt(pb);
+            if(typeof options.runPrompt==='function')options.runPrompt(promptText,pb);
+            else sendPromptToCurrentChat(promptText);
+          });
+          var delBtn=element('button',tr('移除','Remove')); delBtn.type='button'; delBtn.className='btn';
+          delBtn.addEventListener('click',async function(){
+            if(typeof bridge?.sopPlaybooksRemove!=='function')return;
+            delBtn.disabled=true;
+            try{
+              var out=await bridge.sopPlaybooksRemove({id:pb.id,expectedRevision:sopRevision});
+              if(isCurrent()&&out?.ok)await loadSopPlaybooks();
+              else if(isCurrent())sopStatus.textContent=out?.message||tr('移除未完成。','Could not remove SOP.');
+            }finally{if(isCurrent())delBtn.disabled=false;}
+          });
+          actions.append(runBtn,delBtn);
+          card.append(head,meta,actions);
+          sopList.append(card);
+        });
+      }catch(_){if(isCurrent())sopStatus.textContent=tr('无法读取标准流程。','Could not load SOP playbooks.');}
+    }
+    var onSopUpdated=function(){if(visible&&current)void loadSopPlaybooks();};
+    window.addEventListener('openbot:sop-updated',onSopUpdated);
+    workflows.append(element('h3',tr('工作流','Workflows')),summarize,copy,output,saved,sopBox);
     workflows.append(acceptance);
-    skills.append(element('h3',tr('技能卡','Skill cards')),skillList,button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills));
+    var skillSyncStatus=element('p',''); skillSyncStatus.className='cfg-note'; skillSyncStatus.setAttribute('role','status');
+    var skillSyncForceBtn=button(tr('强制覆盖未受管变更','Force overwrite conflicts'),'workbench-sync-cli-skills-force',function(){runCanonicalSkillSync(true);});
+    skillSyncForceBtn.hidden=true;
+    var lastSkillSyncRoot='';
+    async function runCanonicalSkillSync(force){
+      if(!current||!visible||typeof bridge?.syncCanonicalSkills!=='function')return;
+      syncSkillsBtn.disabled=true; skillSyncForceBtn.disabled=true;
+      var id=current.id, epoch=generation;
+      try{
+        var res=await bridge.syncCanonicalSkills({botId:id,pick:!force&&!lastSkillSyncRoot,force:force===true,...(force&&lastSkillSyncRoot?{root:lastSkillSyncRoot}:{})});
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        if(res?.canceled){skillSyncStatus.textContent=tr('已取消选择技能目录。','Skill sync canceled.');return;}
+        if(res?.root)lastSkillSyncRoot=res.root;
+        if(res?.ok){
+          skillSyncForceBtn.hidden=true;
+          skillSyncStatus.textContent=tr('已同步 '+((res.created?.length||0)+(res.updated?.length||0)+(res.overwritten?.length||0))+' 项到 .agents/.codex/.claude/.dsh（保持不变 '+(res.unchanged?.length||0)+' 项）。',
+            'Synced '+((res.created?.length||0)+(res.updated?.length||0)+(res.overwritten?.length||0))+' item(s) to .agents/.codex/.claude/.dsh.');
+        }else if(res?.code==='SKILL_SYNC_CONFLICT'){
+          skillSyncForceBtn.hidden=false;
+          skillSyncStatus.textContent=tr('发现 '+(res.conflicts?.length||0)+' 个用户已修改或未受管目标文件，已安全跳过。','Skipped '+(res.conflicts?.length||0)+' modified/unmanaged target file(s).');
+        }else{
+          skillSyncForceBtn.hidden=true;
+          skillSyncStatus.textContent=res?.message||tr('同步技能到各 CLI 失败。','Canonical skill sync failed.');
+        }
+      }catch(err){
+        if(visible&&epoch===generation)skillSyncStatus.textContent=(err&&err.message)||tr('同步技能到各 CLI 失败。','Canonical skill sync failed.');
+      }finally{
+        if(epoch===generation){syncSkillsBtn.disabled=false;skillSyncForceBtn.disabled=false;}
+      }
+    }
+    var syncSkillsBtn=button(tr('同步技能到各 CLI','Sync skills to CLIs'),'workbench-sync-cli-skills',function(){runCanonicalSkillSync(false);});
+    syncSkillsBtn.hidden=typeof bridge?.syncCanonicalSkills!=='function';
+    var skillsActions=element('div'); skillsActions.className='bot-workbench-skills-actions';
+    skillsActions.append(button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills),syncSkillsBtn,skillSyncForceBtn);
+    skills.append(element('h3',tr('技能卡','Skill cards')),skillList,skillsActions,skillSyncStatus);
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
     var toolView=null,toolSeq=0,toolBusy=false,toolNote=element('p',''); toolNote.className='cfg-note';
     var toolBind=button(tr('固定入口','Pin entry'),'workbench-local-tool-pin',function(){updateTool(toolView?.bound?'pin':'bind');});
@@ -804,8 +896,9 @@
       return 'openbot.dshStageBoard.'+String(botId||'');
     }
     function loadDshBoardItems(botId){
-      if(!botId||typeof localStorage==='undefined')return defaultDshBoardItems();
+      if(!botId)return defaultDshBoardItems();
       try{
+        if(typeof localStorage==='undefined')return defaultDshBoardItems();
         var raw=localStorage.getItem(dshBoardStorageKey(botId));
         if(!raw)return defaultDshBoardItems();
         var parsed=JSON.parse(raw);
@@ -822,8 +915,9 @@
       }
     }
     function saveDshBoardItems(botId,items){
-      if(!botId||typeof localStorage==='undefined')return;
+      if(!botId)return;
       try{
+        if(typeof localStorage==='undefined')return;
         localStorage.setItem(dshBoardStorageKey(botId),JSON.stringify(Array.isArray(items)?items:[]));
       }catch(_){}
     }
@@ -1394,6 +1488,7 @@
       if(changed&&!acceptance.hidden){acceptanceRevision=null;acceptanceMode='off';select.value='off';acceptanceStatus.textContent='';acceptanceSetting();}
       summarize.disabled=typeof bridge?.botWorkbenchSummary!=='function';
       saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
+      void loadSopPlaybooks();
       dshSection.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.dshWorkbenchView!=='function';
       if(changed&&!dshSection.hidden)void loadDshWorkbench();
       codexSection.hidden=['node','remote'].includes(bot.executionLocation)||!isCodexBot(bot)||typeof bridge?.codexWorkbenchView!=='function';
@@ -1412,6 +1507,7 @@
     }
     return {render:refresh,destroy:function(){
       generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();
+      window.removeEventListener('openbot:sop-updated',onSopUpdated);
       if(dshStageDialog){if(dshStageDialog.open)dshStageDialog.close();dshStageDialog.remove();dshStageDialog=null;}
       root.replaceChildren();
     }};

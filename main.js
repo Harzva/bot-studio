@@ -1237,7 +1237,8 @@ async function handleSmartRouteAction(request = {}) {
           ...(draft.tags.length ? { tags: draft.tags } : {}),
           ...(Object.keys(draft.roleLabelOverrides).length ? { roleLabelOverrides: draft.roleLabelOverrides } : {}),
           routingPolicy: draft.routingPolicy,
-          clonedFrom: draft.clonedFrom
+          clonedFrom: draft.clonedFrom,
+          ...(draft.blueprintSource ? { blueprintSource: draft.blueprintSource } : {})
         };
       })
     };
@@ -5804,6 +5805,26 @@ async function settleHardwareDesktopTurn(streamId, controller, terminal, receipt
   await run.notificationPending;
 }
 
+function resolveSettledOutcome({ receipt, terminal, executorStatus } = {}) {
+  if (
+    receipt?.status === 'succeeded' &&
+    receipt?.durable !== false &&
+    terminal?.channel === 'llm:done' &&
+    terminal?.notificationKind === 'completed' &&
+    !terminal?.payload?.stopped &&
+    terminal?.payload?.completionStatus !== 'advisory-unexecuted' &&
+    terminal?.payload?.completion?.status !== 'unconfirmed' &&
+    executorStatus !== 'unknown'
+  ) {
+    return 'completed';
+  }
+  if (receipt?.status === 'canceled' || terminal?.payload?.stopped) return 'stopped';
+  if (receipt?.status === 'blocked' || terminal?.notificationKind === 'blocked') return 'blocked';
+  if (executorStatus === 'unknown' || terminal?.payload?.completion?.status === 'unconfirmed') return 'unknown';
+  if (terminal?.payload?.completionStatus === 'advisory-unexecuted') return 'advisory-unexecuted';
+  return 'failed';
+}
+
 function stageDesktopTerminal(event, controller, channel, payload, notificationKind) {
   if (!desktopTurnCanPublish(controller)) return;
   payload = guardDesktopTerminal(controller, channel, payload);
@@ -5813,9 +5834,15 @@ function stageDesktopTerminal(event, controller, channel, payload, notificationK
     controller.desktopTerminal = { channel, payload, notificationKind };
     return;
   }
-  notifyAttention(notificationKind, controller.botId, payload.streamId);
-  trackExecution(settleHardwareDesktopTurn(payload.streamId, controller, { channel, payload, notificationKind })).catch(() => {});
-  emitDesktopTerminal(event, controller, channel, payload);
+  const settledOutcome = resolveSettledOutcome({
+    receipt: { status: channel === 'llm:done' ? 'succeeded' : 'failed', durable: true },
+    terminal: { channel, payload, notificationKind },
+    executorStatus: typeof executorService?.inspect === 'function' ? executorService.inspect(controller.botId)?.state?.status : undefined
+  });
+  const finalPayload = { ...payload, settledOutcome };
+  notifyAttention(notificationKind, controller.botId, finalPayload.streamId);
+  trackExecution(settleHardwareDesktopTurn(finalPayload.streamId, controller, { channel, payload: finalPayload, notificationKind })).catch(() => {});
+  emitDesktopTerminal(event, controller, channel, finalPayload);
 }
 
 async function publishDesktopCompletion(event, controller, receipt) {
@@ -5835,6 +5862,11 @@ async function publishDesktopCompletion(event, controller, receipt) {
   if (receipt.status === 'blocked') terminal = { channel: 'llm:error', notificationKind: 'blocked',
     payload: { streamId: receipt.streamId, code: receipt.error?.code || 'AGENT_CLEANUP_FAILED',
       message: '上一轮或子任务尚未确认退出，未继续执行；请先停止并核查执行记录。' } };
+  if (receipt.status === 'failed' && (!terminal || terminal.channel === 'llm:done')) {
+    terminal = { channel: 'llm:error', notificationKind: 'failed',
+      payload: { streamId: receipt.streamId, code: receipt.error?.code || 'DESKTOP_EXECUTION_FAILED',
+        message: receipt.error?.message || '本轮未取得已确认的执行结果，请核查执行记录。' } };
+  }
   if (!terminal) terminal = { channel: 'llm:error', notificationKind: 'failed',
     payload: { streamId: receipt.streamId, code: receipt.error?.code || 'DESKTOP_EXECUTION_FAILED', message: '本轮未取得已确认的执行结果，请核查执行记录。' } };
   terminal.payload = guardDesktopTerminal(controller || { botId: receipt.botId }, terminal.channel, terminal.payload);
@@ -5853,11 +5885,14 @@ async function publishDesktopCompletion(event, controller, receipt) {
       else replaceCurrentState(next);
     }
   }
+  const executorStatus = typeof executorService?.inspect === 'function' ? executorService.inspect(receipt.botId)?.state?.status : undefined;
+  const settledOutcome = resolveSettledOutcome({ receipt, terminal, executorStatus });
+  terminal = { ...terminal, payload: { ...terminal.payload, settledOutcome } };
   if (controller) controller.desktopTerminalPublished = true;
   if (!controller?.signal.aborted) notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
   emitDesktopTerminal(event, controller, terminal.channel, terminal.payload);
   await settlement;
-  if (typeof noteDesktopFollowupOutcome === 'function') noteDesktopFollowupOutcome(event, receipt, terminal);
+  if (typeof noteDesktopFollowupOutcome === 'function') noteDesktopFollowupOutcome(event, receipt, terminal, settledOutcome);
   if (typeof schedulePrimaryInbox === 'function') schedulePrimaryInbox(event);
 }
 
@@ -6094,9 +6129,11 @@ function publishFollowups(botId) {
   try { sendWorkbench('llm:followups', followupSnapshot(botId)); } catch (_) { /* Keep the durable queue for explicit review. */ }
 }
 
-function noteDesktopFollowupOutcome(event, receipt, terminal) {
+function noteDesktopFollowupOutcome(event, receipt, terminal, explicitSettledOutcome) {
   const botId = receipt.botId;
-  if (receipt.status === 'succeeded' && receipt.durable !== false && terminal.channel === 'llm:done' && terminal.payload.messageId) {
+  const executorStatus = typeof executorService?.inspect === 'function' ? executorService.inspect(botId)?.state?.status : undefined;
+  const settledOutcome = explicitSettledOutcome || terminal?.payload?.settledOutcome || resolveSettledOutcome({ receipt, terminal, executorStatus });
+  if (settledOutcome === 'completed' && terminal?.payload?.messageId) {
     followupReady.set(botId, receipt.streamId);
     trackExecution(startDesktopFollowup(event, botId, receipt.streamId));
   } else if (followupReady.get(botId) === receipt.streamId) followupReady.delete(botId);
@@ -7434,8 +7471,13 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       return { result: settled, binding: admittedBinding, hostOrigin, messageId: controller.desktopTerminal?.payload.messageId };
     } catch (error) {
       if (typeof smartRouteEngine === 'undefined') {
-        if (managedController && !managedController.desktopTerminal) {
-          stageDesktopTerminal(event, managedController, 'llm:error', { streamId, message: error.message || String(error) }, 'failed');
+        if (managedController && desktopTurnCanPublish(managedController) && !managedController.errorSent) {
+          managedController.errorSent = true;
+          stageDesktopTerminal(event, managedController, 'llm:error', {
+            streamId,
+            code: error.code || 'ERROR',
+            message: error.message || String(error)
+          }, error.code === 'AGENT_CLEANUP_FAILED' ? 'blocked' : 'failed');
         }
         throw error;
       }
@@ -10731,6 +10773,109 @@ function registerIpc() {
     return { ok:true, acceptance:tasksLib.publicTask(task).activeAcceptance || null };
   });
   handle('task:dispatch', (_e, req) => submitOwnerTask(req));
+  let sopPlaybookService = null;
+  function sopPlaybooks() {
+    if (!sopPlaybookService) {
+      sopPlaybookService = require('./src/sop-playbook-service').createSopPlaybookService({
+        home: path.join(app.getPath('userData'), 'sop-playbooks')
+      });
+    }
+    return sopPlaybookService;
+  }
+
+  handle('skills:sync-canonical', async (event, input) => {
+    try {
+      assertExecutionOpen();
+      if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame) {
+        throw Object.assign(new Error('拒绝非工作台窗口同步技能'), { code: 'SKILL_SYNC_FORBIDDEN_SENDER' });
+      }
+      const syncLib = require('./src/canonical-skill-sync');
+      let root = typeof input?.root === 'string' && input.root.trim() ? input.root.trim() : '';
+      if (!root && input?.botId) {
+        const targetBot = botById(String(input.botId));
+        const candidate = targetBot?.workspaceBinding?.root || targetBot?.agentWorkspaceProfile?.root || '';
+        if (candidate) root = candidate;
+      }
+      if (!root || input?.pick === true) {
+        const picked = await dialog.showOpenDialog(win, {
+          title: '选择包含 skills/ 目录的项目工作区',
+          properties: ['openDirectory']
+        });
+        if (picked.canceled || !picked.filePaths?.length) {
+          return { ok: false, canceled: true };
+        }
+        root = picked.filePaths[0];
+      }
+      return syncLib.syncCanonicalSkills({
+        root,
+        force: input?.force === true,
+        ...(Array.isArray(input?.targets) ? { targets: input.targets } : {})
+      });
+    } catch (error) {
+      return { ok: false, code: error.code || 'SKILL_SYNC_FAILED', message: error.message || '同步技能到 CLI 失败' };
+    }
+  });
+
+  handle('sop-playbooks:list', (_event, request) => {
+    try {
+      assertExecutionOpen();
+      return { ok: true, ...sopPlaybooks().list({ botId: typeof request?.botId === 'string' ? request.botId : undefined }) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'SOP_PLAYBOOK_LIST_FAILED', message: error.message || '读取标准流程失败' };
+    }
+  });
+
+  handle('sop-playbooks:save-from-delivery', (_event, request) => {
+    try {
+      assertExecutionOpen();
+      const ref = { botId: request?.botId, taskId: request?.taskId, messageId: request?.messageId };
+      const delivered = chatTaskDelivery(ref);
+      const history = toolHistory.list({ botId: delivered.owner.id, limit: 200 });
+      const runEvents = history.events.filter(row => row.runId === delivered.task.runId && row.type === 'result');
+      const fileSha256 = delivered.resolved ? crypto.createHash('sha256').update(delivered.file.content).digest('hex') : null;
+      const rawSteps = [];
+      const instructionLines = String(delivered.task.instruction || '')
+        .split(/\r?\n/)
+        .map(line => line.replace(/^\s*(?:[-*]|\d+[.)、])\s*/, '').trim())
+        .filter(Boolean);
+      for (const line of instructionLines.slice(0, 8)) rawSteps.push(line);
+      if (!rawSteps.length && runEvents.length) {
+        for (const ev of runEvents.slice(0, 8)) {
+          rawSteps.push(`执行工具步骤：${ev.name}`);
+        }
+      }
+      if (!rawSteps.length) {
+        rawSteps.push(delivered.resolved?.name ? `整理并交付 ${delivered.resolved.name}` : '按原交付目标完成输出并核验');
+      }
+      const title = String(request?.title || delivered.task.title || delivered.resolved?.name || '标准交付流程').trim().slice(0, 120);
+      const rolePrompt = String(delivered.owner.persona || '').trim().slice(0, 4000);
+      return sopPlaybooks().saveFromDelivery({
+        title,
+        rolePrompt,
+        steps: rawSteps,
+        sourceDeliveryRef: {
+          botId: delivered.owner.id,
+          taskId: delivered.task.id,
+          runId: delivered.task.runId,
+          ...(request?.messageId ? { messageId: String(request.messageId) } : {}),
+          file: delivered.resolved?.name || null,
+          fileSha256
+        }
+      });
+    } catch (error) {
+      return { ok: false, code: error.code || 'SOP_PLAYBOOK_SAVE_FAILED', message: error.message || '保存标准流程失败' };
+    }
+  });
+
+  handle('sop-playbooks:remove', (_event, request) => {
+    try {
+      assertExecutionOpen();
+      return sopPlaybooks().remove({ id: request?.id, expectedRevision: request?.expectedRevision });
+    } catch (error) {
+      return { ok: false, code: error.code || 'SOP_PLAYBOOK_REMOVE_FAILED', message: error.message || '删除标准流程失败' };
+    }
+  });
+
   handle('task:chat-delivery', async (_event, request) => {
     try {
       const { action, botId, taskId, messageId } = request || {};

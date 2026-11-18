@@ -1072,6 +1072,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
                 </div>
               </div>
               <div class="composer-imported-context-bar" id="composer-imported-context-bar" role="region" aria-label="本次对话附加的上下文" hidden></div>
+              <div class="ob-composer-steer-tray" id="ob-composer-steer-tray" role="region" aria-label="对话引导与排队" hidden></div>
+              <div class="ob-mention-picker" id="ob-mention-picker" role="listbox" aria-label="选择同空间伙伴" hidden></div>
               <div class="composer">
                 <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
@@ -1741,6 +1743,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label" data-i18n-zh="云上节点与共享仓库" data-i18n-en="Cloud node and shared vault">云上节点与共享仓库</span><p data-i18n-zh="连接自己的节点，管理共享文件。" data-i18n-en="Connect your own node and manage shared files.">连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库" data-i18n-aria-label-zh="设置云上节点与共享仓库" data-i18n-aria-label-en="Settings for cloud node and shared vault" data-i18n-zh="设置" data-i18n-en="Settings">设置</button></div>
         <div class="setting-row" data-setting="Super 模式（试验）" data-setting-control="set-superbot" data-setting-keywords="super superbot 模式 直通 多bot 派单"><div class="setting-copy"><span class="setting-label" data-i18n-zh="Super 模式（试验）" data-i18n-en="Super mode (experimental)">Super 模式（试验）</span><p data-i18n-zh="主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。" data-i18n-en="After the main bot dispatches, follow-up messages in the same conversation go straight to the receiving bot; unknown outcomes still escalate to you.">主 Bot 派单后，同一会话的跟进消息直通接收 Bot；结果未知时仍会升级给人。</p></div><button class="btn" id="set-superbot" aria-label="Super 模式：关闭" data-i18n-aria-label-zh="Super 模式：关闭" data-i18n-aria-label-en="Super mode: Off" data-i18n-zh="关闭" data-i18n-en="Off">关闭</button></div>
         <div class="setting-row" data-setting="工作空间" data-setting-control="org-workspaces-open" data-setting-keywords="空间 工作空间 组织 群聊 Bot 负责人 成员 记忆"><div class="setting-copy"><span class="setting-label" data-i18n-zh="工作空间" data-i18n-en="Spaces">工作空间</span><p data-i18n-zh="按空间组织负责人、成员 Bot、群聊与分域记忆。" data-i18n-en="Organize leaders, member Bots, group chats and scoped memory by Space.">按空间组织负责人、成员 Bot、群聊与分域记忆。</p></div><button class="btn" id="org-workspaces-open" aria-label="打开工作空间" data-i18n-aria-label-zh="打开工作空间" data-i18n-aria-label-en="Open Spaces" data-i18n-zh="打开" data-i18n-en="Open">打开</button></div>
+        <div class="setting-row" data-setting="同步技能到各 CLI" data-setting-control="set-sync-cli-skills" data-setting-keywords="技能 skills cli codex claude dsh agents 同步"><div class="setting-copy"><span class="setting-label" data-i18n-zh="同步技能到各 CLI" data-i18n-en="Sync skills to CLIs">同步技能到各 CLI</span><p data-i18n-zh="将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。" data-i18n-en="Project workspace skills/*/SKILL.md into .agents, .codex, .claude, and .dsh (refusing symlinks and never reading auth slots).">将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。</p></div><button class="btn" id="set-sync-cli-skills" data-i18n-zh="选择目录并同步" data-i18n-en="Sync folder">选择目录并同步</button></div>
       </div></section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 aria-level="3" id="set-migrate-heading" data-i18n-zh="配置迁移" data-i18n-en="Configuration migration">配置迁移</h4><div class="settings-group">
         <div class="setting-row" data-setting="导出 Meta Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导出 Meta Profile" data-i18n-en="Export Meta Profile">导出 Meta Profile</span><p data-i18n-zh="保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。" data-i18n-en="Save all Bots, personas, models, Harness settings, permissions and display preferences. Excludes chats, files and connection secrets.">保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Meta Profile" data-i18n-aria-label-zh="导出 Meta Profile" data-i18n-aria-label-en="Export Meta Profile" data-i18n-zh="导出" data-i18n-en="Export">导出</button></div>
@@ -2851,6 +2854,15 @@ function botScopeProjection(){
   if (mode === 'space') return {mode:'space',space:null,visibleBotIds:[],activeBotId:null};
   return {mode:mode,space:null,visibleBotIds:mode==='jarvis'?(state.primaryBotId?[state.primaryBotId]:[]):state.bots.map(function(bot){return bot.id;}),activeBotId:state.activeId || state.primaryBotId};
 }
+function visibleBotsForScope(){
+  var projection = botScopeProjection();
+  var allowed = new Set(Array.isArray(projection && projection.visibleBotIds) ? projection.visibleBotIds : []);
+  var hidden = new Set(Array.isArray(state && state.hiddenBotIds) ? state.hiddenBotIds : []);
+  return (Array.isArray(state && state.bots) ? state.bots : []).filter(function(bot){
+    return bot && allowed.has(bot.id) && !hidden.has(bot.id);
+  });
+}
+if (typeof window !== 'undefined') window.__openbotVisibleBotsForScope = visibleBotsForScope;
 function activeSpace(){
   var projection = botScopeProjection();
   return projection && projection.mode === 'space' ? projection.space : null;
@@ -5840,6 +5852,15 @@ function bindChatTaskDelivery(card, botId, message){
         openBotRightPane('workbench');
       }
     }));
+    if(bridge.sopPlaybooksSaveFromDelivery)actionsBar.append(actionBtn(tr('存为标准流程','Save as SOP'),'',['M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2','M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z','M9 12h6','M9 16h4'],async function(){
+      var saved=await bridge.sopPlaybooksSaveFromDelivery({botId:botId,taskId:message.taskId,messageId:message.id});
+      if(!saved?.ok)throw new Error(saved?.message||tr('保存标准流程失败','Failed to save SOP'));
+      if(current()){
+        window.dispatchEvent(new CustomEvent('openbot:sop-updated',{detail:{botId:botId}}));
+        toast(tr('已存为标准流程','Saved as SOP'));
+        openBotRightPane('workbench');
+      }
+    }));
     body.append(actionsBar);
   });
 }
@@ -6529,6 +6550,122 @@ function setPendingStatus(text, target){
 var correctionDrafts = Object.create(null);
 var followupsByBot = Object.create(null), followupFetch = Object.create(null);
 var followupEdits = Object.create(null);
+var steerOutcomeNotices = Object.create(null);
+
+function syncSteerTray(){
+  var tray = $('#ob-composer-steer-tray');
+  if (!tray) return;
+  var bot = activeBot();
+  var busy = !!(bot && activePending() && activePending().botId === bot.id);
+  var items = (bot && followupSupported(bot)) ? (followupsByBot[bot.id] || []) : [];
+  var notice = bot ? (steerOutcomeNotices[bot.id] || '') : '';
+  if (!bot || state.view !== 'chat' || state.botMode === 'space' || (!busy && !items.length && !notice)){
+    tray.hidden = true;
+    tray.replaceChildren();
+    return;
+  }
+  tray.hidden = false;
+  tray.replaceChildren();
+
+  var input = $('#chat-input');
+  var hasDraft = !!(input && String(input.value || '').trim());
+  var pending = activePending();
+  var stopping = !!(pending && (pending.stopping || pending.stopUnconfirmed));
+  var canQueue = followupSupported(bot);
+
+  if (busy){
+    var head = document.createElement('div');
+    head.className = 'ob-steer-tray-head';
+    var statusEl = document.createElement('span');
+    statusEl.className = 'ob-steer-tray-status';
+    statusEl.textContent = stopping
+      ? tr('正在停止当前轮次…', 'Stopping current turn…')
+      : tr('当前正在回复，可直接打断引导或排队发送', 'Generating reply — steer immediately or queue for next turn');
+    var actions = document.createElement('div');
+    actions.className = 'ob-steer-tray-actions';
+    var steerBtn = document.createElement('button');
+    steerBtn.type = 'button';
+    steerBtn.className = 'ob-steer-btn is-primary';
+    steerBtn.textContent = tr('⚡ 立即打断引导', '⚡ Steer now');
+    steerBtn.disabled = stopping || !hasDraft;
+    steerBtn.addEventListener('click', function(){ sendMessage(true); });
+    actions.appendChild(steerBtn);
+    if (canQueue){
+      var queueBtn = document.createElement('button');
+      queueBtn.type = 'button';
+      queueBtn.className = 'ob-steer-btn';
+      queueBtn.textContent = tr('🕒 排队（本轮后发送）', '🕒 Queue (after turn)');
+      queueBtn.disabled = !hasDraft;
+      queueBtn.addEventListener('click', function(){ sendMessage(false); });
+      actions.appendChild(queueBtn);
+    }
+    head.append(statusEl, actions);
+    tray.appendChild(head);
+  }
+
+  if (notice){
+    var noticeEl = document.createElement('p');
+    noticeEl.className = 'ob-steer-tray-notice';
+    noticeEl.setAttribute('role', 'status');
+    noticeEl.textContent = notice;
+    tray.appendChild(noticeEl);
+  }
+
+  if (items.length){
+    var listEl = document.createElement('div');
+    listEl.className = 'ob-steer-tray-list';
+    items.forEach(function(item){
+      var row = document.createElement('div');
+      row.className = 'ob-steer-tray-item';
+      var tag = document.createElement('span');
+      tag.className = 'ob-steer-tray-item-tag' + (item.paused ? ' is-paused' : '');
+      tag.textContent = item.paused
+        ? tr('待核查（未自动发送）', 'Held (needs check)')
+        : item.status === 'starting'
+          ? tr('发送中', 'Starting')
+          : tr('排队中', 'Queued');
+      var textEl = document.createElement('span');
+      textEl.className = 'ob-steer-tray-item-text';
+      textEl.textContent = item.text;
+      textEl.title = item.text;
+      row.append(tag, textEl);
+      if (item.status !== 'starting'){
+        var editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'ob-steer-btn';
+        editBtn.textContent = tr('编辑', 'Edit');
+        editBtn.addEventListener('click', function(){
+          if (input && !String(input.value || '').trim()){
+            input.value = item.text;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+            followupAction({ action: 'remove', botId: bot.id, id: item.id });
+          } else {
+            followupEdits[bot.id] = item.id;
+            var details = $('#chat-followups');
+            if (details) details.open = true;
+            syncFollowups();
+          }
+        });
+        var withdrawBtn = document.createElement('button');
+        withdrawBtn.type = 'button';
+        withdrawBtn.className = 'ob-steer-btn';
+        withdrawBtn.textContent = tr('撤回', 'Withdraw');
+        withdrawBtn.addEventListener('click', function(){
+          followupAction({ action: 'remove', botId: bot.id, id: item.id }).then(function(ok){
+            if (ok && input && !String(input.value || '').trim()){
+              input.value = item.text;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          });
+        });
+        row.append(editBtn, withdrawBtn);
+      }
+      listEl.appendChild(row);
+    });
+    tray.appendChild(listEl);
+  }
+}
 
 function primaryInboxSupported(bot){
   return !!(bot && bot.id===state.primaryBotId && bridge && bridge.primaryInbox &&
@@ -6649,6 +6786,7 @@ function applyFollowups(result){
   if(!result || result.ok===false || !result.botId || !Array.isArray(result.items))return;
   followupsByBot[result.botId]=result.items;
   syncFollowups();
+  if(typeof syncSteerTray==='function')syncSteerTray();
 }
 function followupAction(input){
   return Promise.resolve().then(function(){return bridge.chatFollowup(input);}).then(function(result){
@@ -6680,6 +6818,8 @@ function activateCorrectionDraft(botId, streamId){
 }
 
 function queueCorrection(bot, previous, text, composerLease, userMessage){
+  try { window.__openbotUserDismissedDrawerForTurn = false; } catch (_) {}
+  if (typeof steerOutcomeNotices !== 'undefined' && bot?.id) delete steerOutcomeNotices[bot.id];
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
   var draft = {previous:previous,activated:false,composerLease:composerLease,userMessage:userMessage,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true,computerUse:previous.computerUse}};
@@ -6768,6 +6908,7 @@ function setBusy(pending){
   var correct = $('#chat-correct-now');
   if(correct)correct.hidden=!(canQueue && busy && hasDraft && !stopping);
   if(typeof syncFollowups==='function')syncFollowups();
+  if(typeof syncSteerTray==='function')syncSteerTray();
   if(typeof syncPrimaryInboxFailure==='function')syncPrimaryInboxFailure();
   var showStop = busy && (!hasDraft || stopping && !inbox);
   btn.classList.toggle('stop', showStop);
@@ -6856,6 +6997,8 @@ function showNoEngineNotice(bot){
 }
 
 function startReal(bot, text, hardwareTicketId, taskRoute){
+  try { window.__openbotUserDismissedDrawerForTurn = false; } catch (_) {}
+  if (typeof steerOutcomeNotices !== 'undefined' && bot?.id) delete steerOutcomeNotices[bot.id];
   var computerUse = nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
   var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
@@ -8120,6 +8263,143 @@ function personalitySectionHtml(b){
   return html;
 }
 
+function blueprintDigestClient(persona, skills){
+  var normSkills = Array.isArray(skills) ? skills.map(function(s){ return typeof s === 'string' ? s : String(s?.name || s?.id || ''); }).filter(Boolean) : [];
+  var text = JSON.stringify({ persona: String(persona || '').trim(), skills: normSkills });
+  var h = 2166136261;
+  for (var i = 0; i < text.length; i++){
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function inspectBotBlueprintUpdate(bot){
+  var bp = bot && bot.blueprintSource;
+  if (!bp || !bp.sourceKind || !bp.sourceId) return null;
+  var upstreamPersona = null, upstreamSkills = null, sourceLabel = bp.sourceName || bp.sourceId;
+  if (bp.sourceKind === 'clone'){
+    var srcBot = botById(bp.sourceId);
+    if (!srcBot) return null;
+    sourceLabel = srcBot.name || sourceLabel;
+    upstreamPersona = String(srcBot.persona || '');
+    upstreamSkills = Array.isArray(srcBot.skills) ? srcBot.skills.map(function(s){ return typeof s === 'string' ? s : String(s?.name || ''); }).filter(Boolean) : [];
+  } else if (bp.sourceKind === 'market'){
+    var tpl = window.OpenBotMarket && typeof window.OpenBotMarket.getTemplateById === 'function' ? window.OpenBotMarket.getTemplateById(bp.sourceId) : null;
+    if (!tpl) return null;
+    sourceLabel = tpl.name || sourceLabel;
+    upstreamPersona = String(tpl.persona || tpl.summary || '');
+    upstreamSkills = Array.isArray(tpl.skills) ? tpl.skills.slice() : [];
+  }
+  if (upstreamPersona === null) return null;
+  var baseSkills = Array.isArray(bp.skills) ? bp.skills : [];
+  var baseKey = blueprintDigestClient(bp.persona || '', baseSkills);
+  var upstreamKey = blueprintDigestClient(upstreamPersona, upstreamSkills);
+  if (upstreamKey === baseKey || bp.dismissedDigest === upstreamKey) return null;
+  return {
+    sourceKind: bp.sourceKind,
+    sourceId: bp.sourceId,
+    sourceName: sourceLabel,
+    upstreamPersona: upstreamPersona,
+    upstreamSkills: upstreamSkills,
+    upstreamKey: upstreamKey
+  };
+}
+
+function openBlueprintDiffDialog(bot, update){
+  if (!bot || !update) return;
+  var dlg = $('#ob-blueprint-diff-dialog');
+  if (!dlg){
+    dlg = document.createElement('dialog');
+    dlg.id = 'ob-blueprint-diff-dialog';
+    dlg.className = 'ob-blueprint-diff-dialog';
+    dlg.setAttribute('closedby', 'any');
+    dlg.setAttribute('aria-labelledby', 'ob-bp-diff-title');
+    var bpPointerDown = false;
+    dlg.addEventListener('pointerdown', function(ev){ bpPointerDown = ev.target === dlg; });
+    dlg.addEventListener('pointerup', function(ev){
+      if (bpPointerDown && ev.target === dlg) dlg.close();
+      bpPointerDown = false;
+    });
+    document.body.appendChild(dlg);
+  }
+  var curPersona = String(bot.persona || tr('（空）', '(Empty)'));
+  var nextPersona = String(update.upstreamPersona || tr('（空）', '(Empty)'));
+  var curSkills = (Array.isArray(bot.skills) ? bot.skills.map(function(s){ return typeof s === 'string' ? s : String(s?.name || ''); }).filter(Boolean) : []).join('、') || tr('无', 'None');
+  var nextSkills = (update.upstreamSkills || []).join('、') || tr('无', 'None');
+  dlg.replaceChildren();
+  var head = document.createElement('div');
+  head.className = 'ob-bp-diff-head';
+  var h3 = document.createElement('h3');
+  h3.id = 'ob-bp-diff-title';
+  h3.textContent = tr('模板更新差异对比 · ', 'Blueprint update diff · ') + update.sourceName;
+  var closeX = document.createElement('button');
+  closeX.type = 'button';
+  closeX.className = 'btn';
+  closeX.textContent = tr('关闭', 'Close');
+  closeX.addEventListener('click', function(){ dlg.close(); });
+  head.append(h3, closeX);
+
+  var body = document.createElement('div');
+  body.className = 'ob-bp-diff-body';
+  var note = document.createElement('p');
+  note.className = 'cfg-note';
+  note.textContent = tr('此差异视图为只读对比，不会自动覆盖你当前伙伴的本地配置。', 'Read-only comparison. Your local companion settings are never overwritten automatically.');
+  var grid = document.createElement('div');
+  grid.className = 'ob-bp-diff-grid';
+  var left = document.createElement('div');
+  left.className = 'ob-bp-diff-col';
+  left.innerHTML = '<h4>' + esc(tr('当前本地版本', 'Current local version')) + '</h4>'
+    + '<div><strong>' + esc(tr('人设：', 'Persona: ')) + '</strong>' + esc(curPersona) + '</div>'
+    + '<div style="margin-top:8px"><strong>' + esc(tr('技能卡：', 'Skills: ')) + '</strong>' + esc(curSkills) + '</div>';
+  var right = document.createElement('div');
+  right.className = 'ob-bp-diff-col';
+  right.innerHTML = '<h4>' + esc(tr('源模板最新内容', 'Upstream template')) + '</h4>'
+    + '<div><strong>' + esc(tr('人设：', 'Persona: ')) + '</strong>' + esc(nextPersona) + '</div>'
+    + '<div style="margin-top:8px"><strong>' + esc(tr('技能卡：', 'Skills: ')) + '</strong>' + esc(nextSkills) + '</div>';
+  grid.append(left, right);
+  body.append(note, grid);
+
+  var foot = document.createElement('div');
+  foot.className = 'ob-bp-diff-foot';
+  var keepBtn = document.createElement('button');
+  keepBtn.type = 'button';
+  keepBtn.className = 'btn';
+  keepBtn.id = 'ob-bp-diff-keep';
+  keepBtn.textContent = tr('保留当前本地版本', 'Keep local version');
+  keepBtn.addEventListener('click', function(){
+    if (!bot.blueprintSource) bot.blueprintSource = {};
+    bot.blueprintSource.dismissedDigest = update.upstreamKey;
+    save();
+    dlg.close();
+    if (state.configOpen && activeBot()?.id === bot.id) renderConfig();
+    toast(tr('已保留当前本地版本', 'Kept current local version'));
+  });
+  var mergeBtn = document.createElement('button');
+  mergeBtn.type = 'button';
+  mergeBtn.className = 'btn primary';
+  mergeBtn.id = 'ob-bp-diff-merge';
+  mergeBtn.textContent = tr('确认合并更新', 'Confirm merge update');
+  mergeBtn.addEventListener('click', function(){
+    bot.persona = update.upstreamPersona;
+    if (update.upstreamSkills.length || (bot.skills && bot.skills.length)){
+      bot.skills = update.upstreamSkills.map(function(name){ return { id: uid(), name: String(name) }; });
+    }
+    if (!bot.blueprintSource) bot.blueprintSource = {};
+    bot.blueprintSource.persona = update.upstreamPersona;
+    bot.blueprintSource.skills = update.upstreamSkills.slice();
+    delete bot.blueprintSource.dismissedDigest;
+    save();
+    dlg.close();
+    if (state.configOpen && activeBot()?.id === bot.id) renderConfig();
+    renderChat();
+    toast(tr('已合并模板更新到当前伙伴', 'Merged blueprint update into this companion'));
+  });
+  foot.append(keepBtn, mergeBtn);
+  dlg.append(head, body, foot);
+  dlg.showModal();
+}
+
 function renderConfig(){
   if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
@@ -8276,6 +8556,18 @@ function renderConfig(){
 
   var remoteStatus=b.executionLocation==='node'?remoteBotStatusFor(b):null;
   window.OpenBotInspector.mount(p,b,aguiBot?'':screenStateLabel(screenFor(b.id)),aguiBot?tr("外部 AG-UI 执行器", "External AG-UI executor"):remoteStatus?remoteConnectionLabel(remoteStatus):botHasAgent(b)?tr("API 可选", "API optional"):live?tr("已连接", "Connected"):tr("未连接", "Not connected"),inspectorView);
+  var bpUpdate = inspectBotBlueprintUpdate(b);
+  if (bpUpdate){
+    var bpChip = document.createElement('button');
+    bpChip.type = 'button';
+    bpChip.id = 'cfg-blueprint-diff-btn';
+    bpChip.className = 'ob-blueprint-chip';
+    bpChip.textContent = tr('有模板更新 · 查看差异', 'Template update · View diff');
+    bpChip.addEventListener('click', function(){ openBlueprintDiffDialog(b, bpUpdate); });
+    var scopeNoteEl = p.querySelector('.inspector-scope-note');
+    if (scopeNoteEl && scopeNoteEl.parentNode) scopeNoteEl.insertAdjacentElement('afterend', bpChip);
+    else p.prepend(bpChip);
+  }
   fillPermissionCatalog(p,aguiBot);
   if (aguiBot) {
     var aguiLocationTitle=$('#inspector-tools .inspector-title');
@@ -9868,6 +10160,15 @@ function onTaskUpdate(p){
     renderChat();
     refreshTaskStrip();
   } else refreshTaskStrip();
+  var taskDoneOk = String(t.status || '').toLowerCase() === 'done' && !t.resultPending && t.completionStatus !== 'unconfirmed';
+  var taskHasDeliverable = Boolean(p.file || p.message?.taskResultSaved === true || p.message?.kind === 'task');
+  if (taskDoneOk && taskHasDeliverable && typeof maybeAutoOpenDeliverableDrawer === 'function'){
+    maybeAutoOpenDeliverableDrawer(t.botId, {
+      settledOutcome: 'completed',
+      hasDeliverable: true,
+      targetTab: p.file ? 'files' : 'workbench'
+    });
+  }
   renderOrgDrawer();
   refreshPresence();
 }
@@ -11749,6 +12050,7 @@ function openBotRightPane(tab,openerId){
   if(openerId&&pane&&!pane.hidden&&selectedTab)selectedTab.focus();
 }
 function closeBotRightPane(){
+  try { window.__openbotUserDismissedDrawerForTurn = true; } catch (_) {}
   botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();
   var opener;
   if(botPaneOpenerId.indexOf('bot-relations:')===0){
@@ -11808,6 +12110,19 @@ function handleTypedFeaturePin(bot,lease){
   }).catch(function(error){if(same()){personalComposer.restore(lease);toast(error.message);}});
   return true;
 }
+function maybeAutoOpenDeliverableDrawer(botId, opts){
+  opts = opts || {};
+  if (opts.settledOutcome !== 'completed' || opts.hasDeliverable !== true) return false;
+  var dismissed = false;
+  try { dismissed = window.__openbotUserDismissedDrawerForTurn === true; } catch (_) {}
+  if (dismissed) return false;
+  if (!botId || state.activeId !== botId || state.view !== 'chat' || state.botMode === 'space') return false;
+  if (document.body && document.body.dataset && document.body.dataset.chatFocus === 'true') return false;
+  var tab = opts.targetTab === 'workbench' ? 'workbench' : 'files';
+  openBotRightPane(tab);
+  return true;
+}
+
 function syncBotRightPane(){
   var pane=$('#bot-right-pane'),related=$('#bot-associations-panel'),config=$('#config-panel'),dshPanel=$('#bot-dsh-capabilities-panel');if(!pane)return;
   var b=activeBot();
@@ -11841,6 +12156,13 @@ function syncBotRightPane(){
       openSkills:function(){
         state.view='space';state.configOpen=false;renderAll();
         var control=$('#skill-create');if(control){control.open=true;control.querySelector('summary')?.focus();}
+      },
+      runPrompt:function(promptText){
+        var input=$('#chat-input');
+        if(!input)return;
+        input.value=String(promptText||'');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        sendMessage();
       }
     });
   }
@@ -12744,6 +13066,28 @@ function formatRecommendedHomeQuota(home, isEn){
   return parts.length ? (' · ' + parts.join(' · ')) : '';
 }
 
+var OFFICIAL_INSTALL_COMMANDS = {
+  codex: 'npm install -g @openai/codex',
+  claude: 'npm install -g @anthropic-ai/claude-code',
+  gemini: 'npm install -g @google/gemini-cli',
+  kimi: 'pip install kimi-cli',
+  qwen: 'npm install -g @qwen-code/qwen-code',
+  opencode: 'npm install -g opencode-ai',
+  copilot: 'npm install -g @github/copilot',
+  cline: 'npm install -g cline',
+  aider: 'pip install aider-chat',
+  goose: 'brew install block/goose/goose',
+  amp: 'npm install -g @sourcegraph/amp',
+  'cursor-agent': 'curl https://cursor.com/install -fsS | bash',
+  codebuddy: 'npm install -g @tencent-ai/codebuddy-code'
+};
+
+function officialInstallCommandForBot(bot){
+  var execId = String(bot?.executorBinding?.executorId || (bot?.agent?.id ? 'agent:' + bot.agent.id : '') || '').toLowerCase();
+  var agentId = execId.indexOf('agent:') === 0 ? execId.slice(6) : String(bot?.agent?.id || '').toLowerCase();
+  return OFFICIAL_INSTALL_COMMANDS[agentId] || 'npm install -g @openai/codex';
+}
+
 function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, preDiag){
   var hasSmartBridge = !!(bridge && typeof bridge.smartRouteAction === 'function');
   var hasCodexBridge = !!(bridge && typeof bridge.codexBotHomeAction === 'function');
@@ -12803,6 +13147,13 @@ function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, pr
       html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并继续", "⚡ Switch to smart channel & retry"))+'</button>';
     }
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道继续", "Continue via DSH"))+'</button>';
+  }
+  if (diag.kind === 'binary_missing'){
+    var installCmd = officialInstallCommandForBot(bot);
+    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="copy-install-cmd" data-install-cmd="'+esc(installCmd)+'">'+esc(tr("📋 复制官方安装命令", "📋 Copy install command"))+'</button>';
+    if (bridge && typeof bridge.listExecutors === 'function'){
+      html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="recheck-executors">'+esc(tr("↻ 重新检测并重试", "↻ Re-check & retry"))+'</button>';
+    }
   }
   if (showCodexHomeAction){
     html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(tr("选择其他 Codex 账号…", "Choose another Codex account…"))+'</button>';
@@ -12956,6 +13307,32 @@ function bindSmartRouteMessageActions(node, bot, index, message){
       }
       if (act === 'clone-role'){
         openCloneRoleModal(bot);
+        return;
+      }
+      if (act === 'copy-install-cmd'){
+        var cmd = btn.dataset.installCmd || officialInstallCommandForBot(bot);
+        writeClipboardTextWithToast(cmd, tr('已复制官方安装命令：', 'Copied official install command: ') + cmd);
+        return;
+      }
+      if (act === 'recheck-executors'){
+        if (!bridge || typeof bridge.listExecutors !== 'function') return;
+        var expectedExecId = String(bot?.executorBinding?.executorId || (bot?.agent?.id ? 'agent:' + bot.agent.id : '') || '');
+        btn.disabled = true;
+        bridge.listExecutors().then(function(res){
+          btn.disabled = false;
+          var list = Array.isArray(res?.executors) ? res.executors : [];
+          var matched = expectedExecId ? list.find(function(ex){ return ex && ex.id === expectedExecId; }) : null;
+          if (matched && matched.available === true){
+            if (!autoResendPrecedingPrompt(bot.id, index, tr('已检测到执行器就绪，正在重试…', 'Executor detected, retrying…'))){
+              toast(tr('已检测到执行器就绪，请重新发送消息', 'Executor detected; send your message again'));
+            }
+          } else {
+            toast(tr('仍未检测到该命令行工具，请先复制官方安装命令在终端安装。', 'CLI binary still missing; install it in Terminal first.'));
+          }
+        }).catch(function(err){
+          btn.disabled = false;
+          toast(String(err && err.message || err));
+        });
         return;
       }
       if (!bridge || typeof bridge.smartRouteAction !== 'function') return;
@@ -13531,6 +13908,12 @@ async function createBot(){
     if (isCodexCreation) refreshCodexBotHomes({ probe: false });
     if (state.botMode !== 'all') setBotMode('all', {restore:false});
     if (!selectVisibleBot(result.botId)) throw new Error(tr("无法打开新 Bot。", "Couldn't open the new Bot."));
+    var newBotObj = botById(result.botId);
+    if (state.configOpen !== true && newBotObj && (!newBotObj.messages || !newBotObj.messages.length) && (!newBotObj.files || !newBotObj.files.length)){
+      botPaneRequested = false;
+      botPaneDismissed = botPaneContextKey();
+      syncBotRightPane();
+    }
     var selectedStateSave = await flush();
     if (selectedStateSave && selectedStateSave.ok === false) throw new Error(selectedStateSave.error || selectedStateSave.message || tr("无法保存当前 Bot。", "Couldn't save the current Bot."));
     creationBusy = false;
@@ -14470,15 +14853,45 @@ function wireBridge(){
       if (!isEmptyResponse) pruneResolvedBotErrors(bot);
       save();
     }
+    var isExplicitCompleted = p && p.settledOutcome === 'completed';
+    if (!isExplicitCompleted){
+      var queuedForBot = (followupsByBot && Array.isArray(followupsByBot[cur.botId])) ? followupsByBot[cur.botId] : [];
+      if (queuedForBot.length && typeof steerOutcomeNotices !== 'undefined'){
+        steerOutcomeNotices[cur.botId] = tr('上一轮未以“已完成”状态结束，排队消息已安全保留，不会自动发送。', 'Previous turn did not finish as completed; queued drafts were kept safely.');
+      }
+    } else if (typeof steerOutcomeNotices !== 'undefined'){
+      delete steerOutcomeNotices[cur.botId];
+    }
     if (state.activeId === cur.botId) renderChat();
     refreshBoard();
     scrollChat();
     maybeSummarize(bot);
+    if (typeof syncSteerTray === 'function') syncSteerTray();
+    var hasDeliverable = Boolean(
+      p.kind === 'tool-run' ||
+      p.workbench ||
+      (Array.isArray(p.files) && p.files.length > 0) ||
+      (returnedMessage && (returnedMessage.taskDelivery || returnedMessage.fileView))
+    );
+    if (isExplicitCompleted && hasDeliverable && typeof maybeAutoOpenDeliverableDrawer === 'function'){
+      maybeAutoOpenDeliverableDrawer(cur.botId, {
+        settledOutcome: p.settledOutcome,
+        hasDeliverable: true,
+        targetTab: (p.kind === 'tool-run' || p.workbench) ? 'workbench' : 'files'
+      });
+    }
   });
   bridge.onError(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
+    if (typeof steerOutcomeNotices !== 'undefined' && cur.botId){
+      var queuedErr = (followupsByBot && Array.isArray(followupsByBot[cur.botId])) ? followupsByBot[cur.botId] : [];
+      if (queuedErr.length){
+        steerOutcomeNotices[cur.botId] = tr('上一轮未完成，已保留输入与排队内容，不会自动发送。', 'Previous turn did not complete; drafts and queued items were kept safely.');
+      }
+    }
     failPending(p.message || tr("调用失败", "Request failed"), cur.botId, cur.id);
+    if (typeof syncSteerTray === 'function') syncSteerTray();
   });
   if (bridge.onStatus){
     bridge.onStatus(function(p){
@@ -14552,6 +14965,9 @@ function wireBridge(){
     if (state.activeId === bot.id){ renderChat(); scrollChat(); }
     else { unread[bot.id] = (unread[bot.id] || 0) + 1; renderSidebar(); toast(tr("「", "“") + bot.name + tr("」递来文件「", "” sent file “") + card.name + tr("」", "”")); }
     save();
+    if (typeof maybeAutoOpenDeliverableDrawer === 'function'){
+      maybeAutoOpenDeliverableDrawer(bot.id, { settledOutcome: 'completed', hasDeliverable: true, targetTab: 'files' });
+    }
   });
 
   // 派单事件：排队 / 开始 / 结束（结束时会带回消息、产出文件与最新记忆）
@@ -14957,6 +15373,11 @@ function init(){
       if (created && created.botId) {
         state.view = 'chat';
         selectVisibleBot(created.botId);
+        var marketNewBot = botById(created.botId);
+        if (state.configOpen !== true && marketNewBot && (!marketNewBot.messages || !marketNewBot.messages.length) && (!marketNewBot.files || !marketNewBot.files.length)){
+          botPaneRequested = false;
+          botPaneDismissed = botPaneContextKey();
+        }
         renderAll();
         flush().catch(function(){});
         var inputEl = $('#chat-input');
@@ -15231,8 +15652,93 @@ function init(){
     openSettings('plugins');var panel=$('#desktop-plugin-manager-section');panel.tabIndex=-1;panel.scrollIntoView({block:'start'});panel.focus();return true;
   }});
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
+  var mentionState = { open: false, start: -1, end: -1, index: 0, items: [] };
+  function closeMentionPicker(){
+    var picker = $('#ob-mention-picker');
+    mentionState = { open: false, start: -1, end: -1, index: 0, items: [] };
+    if (picker){
+      picker.hidden = true;
+      picker.replaceChildren();
+    }
+  }
+  function applyMentionSelection(bot){
+    var input = $('#chat-input');
+    if (!input || !bot || mentionState.start < 0) return;
+    var val = String(input.value || '');
+    var before = val.slice(0, mentionState.start);
+    var after = val.slice(mentionState.end);
+    var insert = '@' + String(bot.name || bot.id) + ' ';
+    input.value = before + insert + after;
+    var caret = before.length + insert.length;
+    if (typeof input.setSelectionRange === 'function') input.setSelectionRange(caret, caret);
+    closeMentionPicker();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  }
+  function renderMentionPicker(){
+    var picker = $('#ob-mention-picker');
+    var input = $('#chat-input');
+    if (!picker || !input) return;
+    var caret = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+    var prefix = String(input.value || '').slice(0, caret);
+    var match = prefix.match(/(?:^|\s)@([^\s@]*)$/);
+    if (!match || state.view !== 'chat'){ closeMentionPicker(); return; }
+    var atOffset = prefix.lastIndexOf('@');
+    var q = String(match[1] || '').toLowerCase();
+    var scoped = visibleBotsForScope().filter(function(b){
+      var label = String(b.name || '').toLowerCase();
+      return !q || label.indexOf(q) >= 0;
+    }).slice(0, 8);
+    if (!scoped.length){ closeMentionPicker(); return; }
+    mentionState = {
+      open: true,
+      start: atOffset,
+      end: caret,
+      index: Math.max(0, Math.min(mentionState.index, scoped.length - 1)),
+      items: scoped
+    };
+    picker.hidden = false;
+    picker.replaceChildren();
+    scoped.forEach(function(b, idx){
+      var opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'ob-mention-option';
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-selected', idx === mentionState.index ? 'true' : 'false');
+      opt.dataset.botId = String(b.id);
+      var nameSpan = document.createElement('span');
+      nameSpan.textContent = '@' + String(b.name || b.id);
+      var metaSpan = document.createElement('span');
+      metaSpan.className = 'ob-mention-option-meta';
+      metaSpan.textContent = (b.executorBinding?.executorId || b.harness || 'dsh');
+      opt.append(nameSpan, metaSpan);
+      opt.addEventListener('mousedown', function(ev){ ev.preventDefault(); });
+      opt.addEventListener('click', function(){ applyMentionSelection(b); });
+      picker.appendChild(opt);
+    });
+  }
+  $('#chat-input').addEventListener('input', function(){
+    if (typeof syncSteerTray === 'function') syncSteerTray();
+    renderMentionPicker();
+  });
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
+    if (mentionState.open && mentionState.items.length){
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+        e.preventDefault();
+        var count = mentionState.items.length;
+        mentionState.index = (mentionState.index + (e.key === 'ArrowDown' ? 1 : count - 1)) % count;
+        var opts = $('#ob-mention-picker')?.querySelectorAll('[role="option"]') || [];
+        Array.prototype.forEach.call(opts, function(node, i){ node.setAttribute('aria-selected', i === mentionState.index ? 'true' : 'false'); });
+        return;
+      }
+      if (e.key === 'Escape'){ e.preventDefault(); closeMentionPicker(); return; }
+      if (e.key === 'Enter' && !e.shiftKey){
+        e.preventDefault();
+        applyMentionSelection(mentionState.items[mentionState.index] || mentionState.items[0]);
+        return;
+      }
+    }
     if (e.key === 'ArrowUp' && !e.defaultPrevented && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && this.value === ''){
       var bot = activeBot();
       if (!bot || state.configOpen || !personalComposer.ready(personalComposerKey(bot.id))) return;
@@ -15252,6 +15758,32 @@ function init(){
     if (e.key === 'Escape' && replySpeechController && replySpeechController.isActive()){e.preventDefault();replySpeechController.stop();return;}
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
   });
+
+  var syncCliSkillsBtn = $('#set-sync-cli-skills');
+  if (syncCliSkillsBtn){
+    syncCliSkillsBtn.addEventListener('click', async function(){
+      if (!bridge || typeof bridge.syncCanonicalSkills !== 'function'){
+        toast(tr('同步技能需要桌面版支持', 'Desktop app required for skill sync'));
+        return;
+      }
+      syncCliSkillsBtn.disabled = true;
+      try {
+        var res = await bridge.syncCanonicalSkills({ botId: activeBot()?.id, pick: true });
+        if (res?.canceled) return;
+        if (res?.ok){
+          toast(tr('已同步技能到 .agents / .codex / .claude / .dsh', 'Synced skills to .agents / .codex / .claude / .dsh'));
+        } else if (res?.code === 'SKILL_SYNC_CONFLICT'){
+          toast(tr('部分目标文件被用户修改，已跳过覆盖（可在工作台查看冲突）', 'Skipped user-modified targets'));
+        } else {
+          toast(res?.message || tr('同步技能失败', 'Skill sync failed'));
+        }
+      } catch (err) {
+        toast((err && err.message) || tr('同步技能失败', 'Skill sync failed'));
+      } finally {
+        syncCliSkillsBtn.disabled = false;
+      }
+    });
+  }
 
   $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });
   var superbtn = $('#set-superbot');

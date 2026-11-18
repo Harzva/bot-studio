@@ -148,17 +148,30 @@
       }
       if (!persona) persona = item.summary || '';
       var finalName = uniqueMarketBotName(targetName);
+      var blueprintSkills = Array.isArray(item.skills) ? item.skills.slice(0, 50) : [];
       var reqPayload = {
         name: finalName,
         executorId: 'auto',
         model: 'auto',
         routingMode: 'auto',
-        persona: String(persona).slice(0, 8000)
+        persona: String(persona).slice(0, 8000),
+        blueprintSource: {
+          sourceKind: 'market',
+          sourceId: String(item.id || targetName),
+          sourceName: String(targetName),
+          persona: String(persona).slice(0, 8000),
+          skills: blueprintSkills
+        }
       };
       if (color) reqPayload.color = color;
       var created = await api.createBot(reqPayload);
       if (!created || !created.ok) {
-        reqPayload = { name: finalName, executorId: 'dsh', persona: String(persona).slice(0, 8000) };
+        reqPayload = {
+          name: finalName,
+          executorId: 'dsh',
+          persona: String(persona).slice(0, 8000),
+          blueprintSource: reqPayload.blueprintSource
+        };
         if (color) reqPayload.color = color;
         created = await api.createBot(reqPayload);
       }
@@ -1086,6 +1099,13 @@
 
   root.OpenBotMarket = {
     init: init,
+    getTemplateById: function (id) {
+      if (!id) return null;
+      var list = (Array.isArray(entries) && entries.length ? entries : AWESOME_FALLBACK_TEMPLATES);
+      return list.find(function (e) { return e && String(e.id) === String(id); }) ||
+        AWESOME_FALLBACK_TEMPLATES.find(function (e) { return e && String(e.id) === String(id); }) ||
+        null;
+    },
     open: function (options) {
       opener = options && options.opener || document.activeElement;
       if (options && options.tab && ['games', 'templates', 'installed', 'sources'].includes(options.tab)) {

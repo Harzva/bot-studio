@@ -759,3 +759,15 @@
   #ob-health-dialog .ob-health-quickdiag-quota_429 .ob-health-quickdiag-badge{background:rgba(230,174,68,.18);color:#f0c36d}
   #ob-health-dialog .ob-health-quickdiag-binary_missing .ob-health-quickdiag-badge{background:rgba(156,163,175,.2);color:#d1d5db}
 }
+#ob-health-dialog .ob-health-harnessbadge{
+  margin-left:auto;
+  padding:2px 7px;
+  border-radius:999px;
+  border:1px solid var(--border-soft,rgba(0,0,0,.08));
+  background:var(--bg-hover,rgba(127,127,127,.08));
+  color:var(--text-2,#51515a);
+  font-size:10px;
+  font-weight:550;
+  line-height:1.3;
+  white-space:nowrap;
+}

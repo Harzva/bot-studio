@@ -5,6 +5,8 @@
 // provider rows carry only a stable identityKey (a SHA-256 fingerprint) and a
 // boolean for key presence.
 
+const { DSH_VERSION, DSH_RUNTIME_VERSION, describeDshCoreStatus } = require('./dsh-core-compat');
+
 const LAYER_STATUS = Object.freeze({
   healthy: 'ok',
   degraded: 'warn',
@@ -169,6 +171,7 @@ function harnessViews(rows) {
     else if (detailCodes.has('remote_unprobed') || detailCodes.has('native_unprobed') || detailCodes.has('external_unsupported')) recon = 'unprobed';
     const counts = { ok: 0, warn: 0, bad: 0, unknown: 0 };
     for (const status of layers) counts[LAYER_STATUS[status] || 'unknown'] += 1;
+    const dshMeta = id === 'dsh' ? describeDshCoreStatus() : null;
     out.push({
       id,
       name: id,
@@ -176,6 +179,11 @@ function harnessViews(rows) {
       recon,
       lamp: lampOf(layers),
       counts,
+      ...(dshMeta ? {
+        coreVersion: dshMeta.dshVersion || DSH_VERSION,
+        runtimeVersion: dshMeta.runtimeVersion || DSH_RUNTIME_VERSION,
+        coreBadge: dshMeta.badgeLabel
+      } : {}),
       members: members.map((row) => ({
         botId: row.id,
         name: text(row.name) || row.id,

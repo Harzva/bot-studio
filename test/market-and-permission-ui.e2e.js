@@ -310,6 +310,8 @@ async function until(fn, label, timeoutMs = 15000) {
     const createdMarketBot = stateAfterCreate.bots[0];
     assert.equal(stateAfterCreate.activeId, createdMarketBot.id, 'Newly created market Bot is immediately active');
     assert.equal(createdMarketBot.routingPolicy?.harnessMode, 'auto', 'Market 1-click Bot uses Dual-Auto DSH routing');
+    assert.equal(createdMarketBot.blueprintSource?.sourceKind, 'market', 'Market 1-click Bot persists blueprintSource');
+    assert.equal(typeof createdMarketBot.blueprintSource?.digest, 'string', 'Market 1-click Bot persists blueprint digest');
     console.log('PASS | 2. Harzva Bot Market 1-click create spawns Dual-Auto DSH Bot and opens it immediately:', createdMarketBot.name);
 
     // 3. Open Settings -> General -> Verify 4-tier Default Bot Permission Policy & 1-click Apply All

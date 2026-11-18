@@ -170,6 +170,7 @@ async function fixture(t, options = {}) {
     sendWorkbench: (channel, payload) => outputs.push({ channel, ...payload }), requestToolPermission() {},
     notifyAttention: (...args) => notices.push(args),
     superterminalManager: null,
+    localDeliveryDependency() { return null; },
     cancelInvalidToolRuns() {}, cancelDeletedBotTasks() {}, resetDeletedAgentSessions() {},
     executorDispatch: dispatch
   };
@@ -525,7 +526,7 @@ test('host directly tracks the underlying model even if a private harness return
 test('actual task notification reads the post-delivery record so a result-write failure is blocked', () => {
   const full = { id: 'owned-task', botId: 'writer', status: 'done', resultPending: false }, notices = [];
   const sandbox = { supervisor: { notify: task => { assert.equal(task.resultPending, full.resultPending); } }, board: { get: () => full, save() {} },
-    settleTaskActivity() {}, benchmarkBot: null, superbotEnabled: () => false,
+    settleTaskActivity() {}, evaluateTaskAcceptance() {}, benchmarkBot: null, superbotEnabled: () => false,
     ingestTaskResult() { throw new Error('owned result-write failure'); },
     // This notification-only fixture has no Bot/memory Store. Text is an
     // explicitly unprotected fixture value; the real guard is tested below.
@@ -735,4 +736,40 @@ test('selected task cancel checks original conversation and persists one stable 
   assert.equal(aborts, 1); assert.equal(board.get('directed_b').status, 'running');
   assert.equal(board.get('directed_a').cancelCommands.length, 1);
   board.live.clear();
+});
+
+test('R13-1 emits explicit settledOutcome and gates follow-up auto-send strictly on settledOutcome === completed', async t => {
+  const f = await fixture(t, { bot: { toolsEnabled: false } });
+  const ack = await f.chat(f.request('r13-ok'));
+  assert.equal(ack.ok, true);
+  assert.equal((await f.terminal('r13-ok')).status, 'succeeded');
+  await Promise.allSettled([...f.sandbox.executionSet]);
+  const doneEvt = f.outputs.find(o => o.channel === 'llm:done' && o.streamId === 'r13-ok');
+  assert.equal(doneEvt?.settledOutcome, 'completed');
+
+  // Verify resolveSettledOutcome rejects non-completed outcomes even if channel is llm:done
+  assert.equal(
+    f.sandbox.resolveSettledOutcome({
+      receipt: { status: 'succeeded', durable: true },
+      terminal: { channel: 'llm:done', notificationKind: 'completed', payload: { completionStatus: 'advisory-unexecuted' } },
+      executorStatus: 'idle'
+    }),
+    'advisory-unexecuted'
+  );
+  assert.equal(
+    f.sandbox.resolveSettledOutcome({
+      receipt: { status: 'succeeded', durable: true },
+      terminal: { channel: 'llm:done', notificationKind: 'completed', payload: { completion: { status: 'unconfirmed' } } },
+      executorStatus: 'idle'
+    }),
+    'unknown'
+  );
+  assert.equal(
+    f.sandbox.resolveSettledOutcome({
+      receipt: { status: 'succeeded', durable: true },
+      terminal: { channel: 'llm:done', notificationKind: 'completed', payload: {} },
+      executorStatus: 'unknown'
+    }),
+    'unknown'
+  );
 });

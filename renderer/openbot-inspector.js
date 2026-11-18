@@ -96,7 +96,7 @@
     close.textContent=tr('关闭',"Close");close.setAttribute('aria-label',tr('关闭 Bot 设置',"Close Bot settings"));close.title=tr('关闭 Bot 设置',"Close Bot settings");
     close.addEventListener('click',function(){var toggle=document.getElementById('toggle-config');if(toggle)toggle.click();});
     header.appendChild(headerCopy);header.appendChild(close);
-    var scopeNote=document.createElement('p');scopeNote.className='inspector-scope-note';scopeNote.textContent=tr('类修改应用于当前个人 Bot 和以后新建实例；已有空间实例独立保存。',"Class changes apply to the current personal Bot and future instances; existing space instances are stored independently.");
+    var scopeNote=document.createElement('p');scopeNote.className='inspector-scope-note';scopeNote.textContent=tr('修改直接对当前伙伴生效；复制到空间或克隆出的副本各自独立，互不影响。',"Changes apply to this companion directly; copies in spaces or clones stay independent.");
     panel.prepend(scopeNote);panel.prepend(header);
     panel.scrollTop=state.scroll;
     var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');

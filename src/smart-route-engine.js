@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const VALID_MODES = new Set(['auto', 'fixed']);
 
@@ -585,6 +586,44 @@ function buildRouteSuggestions({ bot, error, codexHomes = [], apiRoutes = [] } =
   };
 }
 
+function computeBlueprintDigest({ persona = '', skills = [] } = {}) {
+  const normSkills = Array.isArray(skills)
+    ? skills.map(s => (typeof s === 'string' ? s : String(s?.name || s?.id || ''))).filter(Boolean)
+    : [];
+  const payload = JSON.stringify({
+    persona: String(persona || '').trim(),
+    skills: normSkills
+  });
+  return crypto.createHash('sha256').update(payload).digest('hex').slice(0, 16);
+}
+
+function normalizeBlueprintSource(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const sourceKind = ['market', 'clone'].includes(raw.sourceKind) ? raw.sourceKind : '';
+  const sourceId = typeof raw.sourceId === 'string' ? raw.sourceId.trim().slice(0, 140) : '';
+  if (!sourceKind || !sourceId) return null;
+  const sourceName = typeof raw.sourceName === 'string' ? raw.sourceName.trim().slice(0, 80) : '';
+  const persona = typeof raw.persona === 'string' ? raw.persona.slice(0, 8000) : '';
+  const skills = Array.isArray(raw.skills)
+    ? raw.skills.slice(0, 50).map(s => (typeof s === 'string' ? s.slice(0, 120) : String(s?.name || '').slice(0, 120))).filter(Boolean)
+    : [];
+  const digest = typeof raw.digest === 'string' && /^[a-f0-9]{8,64}$/i.test(raw.digest)
+    ? raw.digest.toLowerCase()
+    : computeBlueprintDigest({ persona, skills });
+  const dismissedDigest = typeof raw.dismissedDigest === 'string' && /^[a-f0-9]{8,64}$/i.test(raw.dismissedDigest)
+    ? raw.dismissedDigest.toLowerCase()
+    : undefined;
+  return {
+    sourceKind,
+    sourceId,
+    sourceName,
+    persona,
+    skills,
+    digest,
+    ...(dismissedDigest ? { dismissedDigest } : {})
+  };
+}
+
 function buildRoleCloneDraft(sourceBot, {
   name,
   persona,
@@ -626,6 +665,10 @@ function buildRoleCloneDraft(sourceBot, {
     ? color
     : (/^#[a-f0-9]{6}$/i.test(sourceBot.color || '') ? sourceBot.color : '#5b8cff');
 
+  const clonedSkills = Array.isArray(sourceBot.skills) ? structuredClone(sourceBot.skills) : [];
+  const sourcePersona = String(sourceBot.persona || '').slice(0, 8000);
+  const blueprintSkills = clonedSkills.map(s => (typeof s === 'string' ? s : String(s?.name || s?.id || ''))).filter(Boolean);
+
   return {
     name: finalName,
     executorId: effectiveExecutorId,
@@ -635,7 +678,7 @@ function buildRoleCloneDraft(sourceBot, {
     persona: chosenPersona.slice(0, 8000),
     color: chosenColor,
     temperature: Number.isFinite(sourceBot.temperature) ? sourceBot.temperature : 0.7,
-    skills: Array.isArray(sourceBot.skills) ? structuredClone(sourceBot.skills) : [],
+    skills: clonedSkills,
     pinnedShortcuts: Array.isArray(sourceBot.pinnedShortcuts) ? structuredClone(sourceBot.pinnedShortcuts) : [],
     tags: Array.isArray(sourceBot.tags) ? structuredClone(sourceBot.tags) : [],
     roleLabelOverrides: sourceBot.roleLabelOverrides && typeof sourceBot.roleLabelOverrides === 'object'
@@ -653,6 +696,14 @@ function buildRoleCloneDraft(sourceBot, {
       botId: sourceBot.id,
       botName: sourceBot.name || '',
       at: Date.now()
+    },
+    blueprintSource: {
+      sourceKind: 'clone',
+      sourceId: sourceBot.id,
+      sourceName: String(sourceBot.name || ''),
+      persona: sourcePersona,
+      skills: blueprintSkills,
+      digest: computeBlueprintDigest({ persona: sourcePersona, skills: blueprintSkills })
     }
   };
 }
@@ -742,6 +793,8 @@ module.exports = {
   runSmartRouteFailoverLoop,
   pickHealthyCodexHomes,
   buildRouteSuggestions,
+  computeBlueprintDigest,
+  normalizeBlueprintSource,
   buildRoleCloneDraft,
   classifyBotsByHarness,
   classifyBotsByRole

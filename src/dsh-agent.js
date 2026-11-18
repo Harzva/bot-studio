@@ -6,13 +6,15 @@ const os = require('os');
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { validBotId } = require('./persistence');
-const { resolveDshRuntimeModule } = require('./dsh-module');
+const {
+  DSH_VERSION,
+  DSH_RUNTIME_VERSION,
+  PROXY_TOOL,
+  loadDshRuntimeCompat
+} = require('./dsh-core-compat');
 const { instanceIdOf, dshInstanceDirectory } = require('./task-instance');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
-const DSH_VERSION = '0.2.1-rc.2';
-const DSH_RUNTIME_VERSION = '0.6.0';
-const PROXY_TOOL = 'openbot_policy_execute';
 const MAX_PLUGIN_ACTIVATIONS = 3;
 const profileInitializations = new Map();
 // Process-local proof binds this exact sanitized error to the host lease.
@@ -82,17 +84,7 @@ function resolveRuntimeHome(options) {
 }
 
 async function loadRuntime(options) {
-  let location = options.dshRuntimeModule || process.env.OPENBOT_DSH_RUNTIME_MODULE || '@openbot/bot-agent-runtime';
-  let runtime;
-  try { runtime = await import(resolveDshRuntimeModule(location)); }
-  catch (error) {
-    throw Object.assign(failure('DSH BOT 底座尚未安装或无法加载', 'DSH_RUNTIME_UNAVAILABLE'), { cause: error });
-  }
-  if (runtime.DSH_VERSION !== DSH_VERSION || runtime.RUNTIME_VERSION !== DSH_RUNTIME_VERSION || typeof runtime.BotProfileStore !== 'function'
-    || typeof runtime.runDshProfile !== 'function' || typeof runtime.createHarnessPlan !== 'function' || typeof runtime.verifyHarnessPlan !== 'function') {
-    throw failure('DSH BOT 底座版本或接口不匹配', 'DSH_RUNTIME_VERSION_MISMATCH');
-  }
-  return runtime;
+  return loadDshRuntimeCompat(options);
 }
 
 function privatePluginStrings(profile) {
