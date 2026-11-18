@@ -142,6 +142,18 @@ test('strictly rejects homedir, ~/.codex, $CODEX_HOME, chatgpt-plan-homes, and a
   fs.mkdirSync(planHome, { recursive: true });
   assert.throws(() => syncCanonicalSkills({ root: planHome }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
 
+  const codexHomes = path.join(base, 'team.codex-homes', 'slot1');
+  fs.mkdirSync(codexHomes, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: codexHomes }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  const authDir = path.join(base, 'dir', 'auth.json');
+  fs.mkdirSync(authDir, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: authDir }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  const authNested = path.join(base, 'auth.json', 'nested-ws');
+  fs.mkdirSync(authNested, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: authNested }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
   const prev = process.env.CODEX_HOME;
   const customCodexHome = path.join(base, 'custom-codex-home');
   fs.mkdirSync(customCodexHome, { recursive: true });
