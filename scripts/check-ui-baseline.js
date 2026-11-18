@@ -62,10 +62,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-unified-release-20261118",
-  "uiSourceCommit": "a3c8047ed18281faed0f78d92d0eb311bf999f7c",
-  "kernelSourceCommit": "a3c8047ed18281faed0f78d92d0eb311bf999f7c",
-  "installedSourceSha256": "c5e61d3f8587cac45b46489be87230984c98a750caf344d48d61b39d6bea616c"
+  "id": "bot-studio-1.0.33-seeduplex-meeting-voice-20261118",
+  "uiSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
+  "kernelSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
+  "installedSourceSha256": "b3fde72d6b71749be21d52931fa59e4ac89437782541270485e51a293bf79981"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -614,7 +614,9 @@ const FILES = Object.freeze([
   "renderer/assets/bot-studio/letter-u.svg",
   "renderer/assets/bot-studio/role-acceptance.svg",
   "renderer/assets/bot-studio/role-knowledge.svg",
-  "renderer/assets/bot-studio/role-support.svg"
+  "renderer/assets/bot-studio/role-support.svg",
+  "renderer/seeduplex-voice-audio.js",
+  "renderer/voice-web-client.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
