@@ -77,6 +77,57 @@ test('chunks on paragraph boundaries or Unicode boundaries and skips an overlarg
   assert(result.documents.every(doc => doc.body.length <= 6000 && Buffer.from(doc.body).toString() === doc.body));
 });
 
+test('tracks the same source through folder and file pickers and distinguishes matching basenames', async t => {
+  const temp = await fixture(t);
+  const policies = path.join(temp, 'policies'), archive = path.join(temp, 'archive');
+  const first = path.join(policies, 'handbook.md'), second = path.join(archive, 'handbook.md');
+  await Promise.all([fs.mkdir(policies), fs.mkdir(archive)]);
+  await Promise.all([fs.writeFile(first, 'Original policy'), fs.writeFile(second, 'Archived policy')]);
+  const folder = await collectKnowledgeDocuments({ selectedPaths: [policies], directory: true, trackSources: true });
+  await fs.writeFile(first, 'Revised policy');
+  const files = await collectKnowledgeDocuments({ selectedPaths: [first, second], directory: false, trackSources: true });
+  const [fromFolder] = folder.sourceGroups;
+  const [fromFile, fromArchive] = files.sourceGroups;
+  assert.match(fromFolder.id, /^[a-f0-9]{64}$/);
+  assert.equal(fromFolder.id, fromFile.id);
+  assert.notEqual(fromFile.id, fromArchive.id);
+  assert.equal(fromFolder.label, 'policies/handbook.md');
+  assert.equal(fromFile.label, 'handbook.md');
+  assert.equal(fromFile.complete, true);
+  assert.equal(fromFile.documents[0].body, 'Revised policy');
+  assert.deepEqual(files.sourceGroups.flatMap(source => source.documents), files.documents);
+  assert(!JSON.stringify({ folder, files }).includes(temp));
+});
+
+test('reports truncated sources as incomplete and omits empty or failed sources', async t => {
+  const temp = await fixture(t);
+  const workbook = path.join(temp, 'limits.xlsx');
+  const empty = path.join(temp, 'empty.md'), invalid = path.join(temp, 'invalid.xlsx');
+  const sheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const relationship = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const packageRelationship = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const cellText = 'A'.repeat(6000);
+  await Promise.all([
+    fs.writeFile(workbook, zipSync({
+      'xl/workbook.xml': strToU8(`<workbook xmlns="${sheet}" xmlns:r="${relationship}"><sheets><sheet name="Limits" r:id="r1"/></sheets></workbook>`),
+      'xl/_rels/workbook.xml.rels': strToU8(`<Relationships xmlns="${packageRelationship}"><Relationship Id="r1" Type="${relationship}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+      'xl/worksheets/sheet1.xml': strToU8(`<worksheet xmlns="${sheet}"><sheetData><row><c t="str"><v>${cellText}truncated</v></c></row></sheetData></worksheet>`),
+    })),
+    fs.writeFile(empty, ' \n '),
+    fs.writeFile(invalid, 'invalid ZIP'),
+  ]);
+  const result = await collectKnowledgeDocuments({ selectedPaths: [workbook, empty, invalid], directory: false, trackSources: true });
+  assert.equal(result.sourceGroups.length, 1);
+  assert.equal(result.sourceGroups[0].complete, false);
+  assert.equal(result.sourceGroups[0].label, 'limits.xlsx');
+  assert.equal(result.sourceGroups[0].documents[0].body, cellText);
+  assert.deepEqual(result.skipped, [
+    { file: 'limits.xlsx', reason: 'selection-limit' },
+    { file: 'empty.md', reason: 'empty' },
+    { file: 'invalid.xlsx', reason: 'parse-failed' },
+  ]);
+});
+
 test('returns a bounded receipt even when a selected filesystem stops responding', async t => {
   const temp = await fixture(t);
   const filename = path.join(temp, 'delayed.txt');
@@ -94,6 +145,34 @@ test('returns a bounded receipt even when a selected filesystem stops responding
   t.mock.timers.tick(45_000);
   assert.deepEqual(await importWork, {files:0,documents:[],skipped:[{file:'',reason:'selection-limit'}]});
   release({isSymbolicLink:() => true});
+});
+
+test('keeps completed source groups in a deadline receipt and excludes any late file', async t => {
+  const temp = await fixture(t);
+  const first = path.join(temp, 'first.md'), second = path.join(temp, 'second.md');
+  await Promise.all([fs.writeFile(first, 'Imported before deadline'), fs.writeFile(second, 'Read after deadline')]);
+  let release, reached;
+  const waiting = new Promise(resolve => { reached = resolve; });
+  const original = fs.lstat;
+  t.mock.method(fs, 'lstat', (item, ...args) => {
+    if (item !== second || release) return original(item, ...args);
+    reached();
+    return new Promise(resolve => { release = resolve; });
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = collectKnowledgeDocuments({ selectedPaths: [first, second], directory: false, trackSources: true });
+  await waiting;
+  t.mock.timers.tick(45_000);
+  const receipt = await pending;
+  const snapshot = structuredClone(receipt);
+  assert.equal(receipt.files, 1);
+  assert.equal(receipt.sourceGroups.length, 1);
+  assert.equal(receipt.sourceGroups[0].complete, true);
+  assert.equal(receipt.sourceGroups[0].label, 'first.md');
+  assert.deepEqual(receipt.skipped, [{ file: '', reason: 'selection-limit' }]);
+  release(await original(second));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(receipt, snapshot);
 });
 
 test('extracts DOCX paragraphs without resolving external resources and reads the PDF text layer', { skip: process.platform !== 'darwin' }, async t => {

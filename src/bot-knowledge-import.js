@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { crc32, inflateRawSync } = require('node:zlib');
 const { extractPdfText } = require('./browser-ocr');
@@ -226,7 +227,9 @@ async function extract(bytes, extension, signal) {
       return { sections: [{ text: embedded, legacyPdf: true }, ...scanned], limited };
     } catch (error) {
       if (error.code === 'OCR_UNAVAILABLE') {
-        return decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_TEXT], bytes, signal));
+        const text = decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_TEXT], bytes, signal));
+        // The text-layer fallback cannot confirm extraction of scanned pages.
+        return { text, complete: false };
       }
       throw failed(error.code === 'OCR_TIMEOUT' || error.code === 'OCR_BUSY' ? 'parse-limit' : 'parse-failed');
     }
@@ -257,9 +260,10 @@ function knowledgeChunks(text, limit) {
 }
 
 function documentSections(extracted, limit) {
-  if (typeof extracted === 'string') {
-    if (PRIVATE_KEY.test(extracted)) throw failed('secret');
-    return { chunks: knowledgeChunks(extracted, Math.min(limit, MAX_FILE_CHUNKS)).map(body => ({ body })), limited: false };
+  const text = typeof extracted === 'string' ? extracted : extracted.text;
+  if (typeof text === 'string') {
+    if (PRIVATE_KEY.test(text)) throw failed('secret');
+    return { chunks: knowledgeChunks(text, Math.min(limit, MAX_FILE_CHUNKS)).map(body => ({ body })), limited: false };
   }
   if (extracted.sections.some(section => PRIVATE_KEY.test(section.text))) throw failed('secret');
   const chunks = [];
@@ -286,14 +290,16 @@ function documentSections(extracted, limit) {
 const SKIP_CODES = new Set(['unsupported', 'symlink', 'not-file', 'size-limit', 'changed', 'encoding',
   'parse-limit', 'parse-failed', 'chunk-limit', 'selection-limit', 'secret']);
 
-async function collectKnowledgeDocuments({ selectedPaths, directory }) {
+async function collectKnowledgeDocuments({ selectedPaths, directory, trackSources = false }) {
   if (!Array.isArray(selectedPaths) || typeof directory !== 'boolean') throw new TypeError('Invalid import selection');
   const result = { documents: [], files: 0, skipped: [] };
+  if (trackSources === true) result.sourceGroups = [];
   const controller = new AbortController();
   const { signal } = controller;
   const seen = new Set();
   let totalBytes = 0, inspected = 0, attempted = 0;
   const skip = (file, reason) => {
+    if (signal.aborted) return;
     const row = { file: file.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 400), reason };
     if (result.skipped.length < MAX_SKIPPED) result.skipped.push(row);
     else if (reason === 'selection-limit') result.skipped[MAX_SKIPPED - 1] = row;
@@ -324,18 +330,24 @@ async function collectKnowledgeDocuments({ selectedPaths, directory }) {
       }
       const name = path.basename(relative).replace(/[\x00-\x1f\x7f]/g, ' ').trim();
       const source = relative.split(path.sep).join('/').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 1000);
-      chunks.forEach(({ body, location, part, legacyPdf }, index) => {
+      const documents = chunks.map(({ body, location, part, legacyPdf }, index) => {
         const labels = location || legacyPdf ? [location, part].filter(Boolean)
           : chunks.length > 1 ? [(index + 1) + '/' + chunks.length] : [];
         const suffix = labels.length ? ' · ' + labels.join(' · ') : '';
-        result.documents.push({ title: (name || 'Document').slice(0, 170 - suffix.length) + suffix, body, source: source + suffix });
+        return { title: (name || 'Document').slice(0, 170 - suffix.length) + suffix, body, source: source + suffix };
       });
+      if (result.sourceGroups) {
+        const id = createHash('sha256').update('bot-knowledge-local-file-v1\0').update(filename).digest('hex');
+        result.sourceGroups.push({ id, complete: !limited && extracted.complete !== false, documents, label: source.slice(0, 400) });
+      }
+      result.documents.push(...documents);
       result.files++;
     } catch (error) { skip(relative, SKIP_CODES.has(error.code) ? error.code : 'unreadable'); }
   }
 
   async function walk(root, folder, relative, depth) {
     if (!isInside(root, folder) || await fs.realpath(folder) !== folder) return skip(relative, 'symlink');
+    signal.throwIfAborted();
     if (depth > MAX_DEPTH) return skip(relative, 'selection-limit');
     const handle = await fs.opendir(folder);
     for await (const item of handle) {
@@ -363,10 +375,12 @@ async function collectKnowledgeDocuments({ selectedPaths, directory }) {
       if (reason) { skip(name, reason); continue; }
       try {
         const stat = await fs.lstat(selected);
+        signal.throwIfAborted();
         if (stat.isSymbolicLink()) { skip(name, 'symlink'); continue; }
         if (directory ? !stat.isDirectory() : !stat.isFile()) { skip(name, 'not-file'); continue; }
         const pathname = await fs.realpath(selected);
         if (!sameFile(stat, await fs.lstat(pathname))) { skip(name, 'changed'); continue; }
+        signal.throwIfAborted();
         if (directory) await walk(pathname, pathname, name, 0);
         else await importFile(pathname, path.dirname(pathname), name);
       } catch (_) { skip(name, 'unreadable'); }
@@ -379,9 +393,11 @@ async function collectKnowledgeDocuments({ selectedPaths, directory }) {
   const timeout = new Promise(resolve => {
     timer = setTimeout(() => {
       controller.abort(failed('selection-limit'));
-      resolve({ files: result.files, documents: [...result.documents], skipped: [
+      const receipt = { files: result.files, documents: [...result.documents], skipped: [
         ...result.skipped.slice(0, MAX_SKIPPED - 1), { file: '', reason: 'selection-limit' },
-      ] });
+      ] };
+      if (result.sourceGroups) receipt.sourceGroups = [...result.sourceGroups];
+      resolve(receipt);
     }, MAX_BATCH_MS);
   });
   try { return await Promise.race([collect(), timeout]); }

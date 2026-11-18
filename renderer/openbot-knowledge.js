@@ -219,12 +219,17 @@
           const filesRead = Number.isSafeInteger(result.files) ? result.files : 0;
           const entries = Number.isSafeInteger(result.entries) ? result.entries : 0;
           const unchanged = Number.isSafeInteger(result.unchanged) ? result.unchanged : 0;
+          const updatedFiles = Number.isSafeInteger(result.updatedFiles) ? result.updatedFiles : 0;
+          const protectedFiles = Number.isSafeInteger(result.protectedFiles) ? result.protectedFiles : 0;
           const skipped = Array.isArray(result.skipped) ? result.skipped : [];
-          let message = entries ? tr(
+          let message = updatedFiles ? tr('已更新 ' + updatedFiles + ' 个文件，写入 ' + entries + ' 条专属知识。',
+            'Updated ' + updatedFiles + ' files and saved ' + entries + ' entries to this Bot.') : entries ? tr(
             '已读取 ' + filesRead + ' 个文件，新增 ' + entries + ' 条专属知识。',
             'Read ' + filesRead + ' files and added ' + entries + ' entries to this Bot.'
           ) : tr('没有新增知识条目。', 'No new knowledge entries.');
           if (unchanged) message += tr('已有 ' + unchanged + ' 条。', ' ' + unchanged + ' already present.');
+          if (protectedFiles) message += tr('已保留 ' + protectedFiles + ' 个未完整读取文件的上一版。',
+            ' Kept the previous version of ' + protectedFiles + ' partially read files.');
           lastImport = {key, message, skipped};
           if (entries) void refreshImportedEntries?.();
         } catch (error) {
@@ -242,7 +247,7 @@
     function drawBindings(scope, ticket) {
       const section = el('section', undefined, 'ob-knowledge-bound');
       const top = el('div', undefined, 'ob-knowledge-top');
-      const label = el('h3', tr('已绑定的知识库', 'Attached knowledge packs'));
+      const label = el('h3', tr('市场知识包', 'Marketplace knowledge packs'));
       const browse = button(tr('浏览市场', 'Browse market'), event => openMarketplace(scope, event.currentTarget), 'knowledgePackAction', 'browse');
       top.append(label, browse);
       const messages = status(section);
@@ -280,7 +285,7 @@
           if (!still() || read !== request) return;
           const rows = Array.isArray(bindings) ? bindings : [];
           items.replaceChildren();
-          messages.textContent = rows.length ? '' : tr('还没有绑定知识库。', 'No knowledge packs attached.');
+          messages.textContent = rows.length ? '' : tr('还没有绑定市场知识包。', 'No marketplace packs attached.');
           for (const pack of rows) {
             const row = el('li', undefined, 'ob-knowledge-bound-row');
             const name = el('span', undefined, 'ob-knowledge-bound-name');

@@ -2170,6 +2170,7 @@ function feishuConnections() {
 let botKnowledgeHost;
 let knowledgeMarketHost;
 let knowledgeSelectionRevision = 0;
+let knowledgeImportBusy = false;
 let customerPilotHost;
 const CUSTOMER_FEATURE = 'feishu-customer-service';
 function pilotError(code, message) { throw Object.assign(new Error(message), { code }); }
@@ -2249,6 +2250,16 @@ const marketKnowledgeContext = createKnowledgeContext({ getMarket: knowledgeMark
 
 function isLocalKnowledgeCurrent(scope, refs) {
   return !refs.length || Boolean(botKnowledgeHost?.isCurrentContext(scope, refs));
+}
+
+function localKnowledgeImportRevision(botId, spaceId) {
+  if (!validBotId(botId)) return 0;
+  try {
+    if (!botKnowledgeHost && !fs.existsSync(path.join(app.getPath('userData'), 'bot-knowledge', 'knowledge.sqlite'))) return 0;
+    return botKnowledge().importRevision({ botId, spaceId });
+  } catch (_) {
+    return 'unavailable';
+  }
 }
 
 function assertLocalKnowledgeCurrent(scope, reference) {
@@ -4232,6 +4243,7 @@ async function getUnifiedWorkspaceService() {
         throw Object.assign(new Error('项目讨论需要本机 DSH + DeepSeek Flash BOT；请核对原 BOT 配置'), { code: 'PC_MODEL_REQUIRED' });
       }
       const packBinding = knowledgeSessionKey(workspaceKnowledgeMarketBot(spaceId, bot), spaceId);
+      const localImportRevision = native && !bot.temporary ? localKnowledgeImportRevision(bot.id, spaceId) : 0;
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
@@ -4239,7 +4251,8 @@ async function getUnifiedWorkspaceService() {
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
           ...(thread?.nativeContinuation ? [thread.nativeContinuation] : []),
-          ...(packBinding ? [['knowledge-packs', packBinding]] : [])]) };
+          ...(packBinding ? [['knowledge-packs', packBinding]] : []),
+          ...(localImportRevision ? [['knowledge-import', localImportRevision]] : [])]) };
     };
     const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
@@ -7260,7 +7273,9 @@ function desktopNativeSessionKey(botId, mode, bot) {
   const lane = ['browser', 'mac', 'cua'].includes(mode) ? mode : 'desktop';
   const binding = bot?.knowledgePacksBySpace?.personal?.length || bot?.knowledgePackRevisionsBySpace?.personal
     ? knowledgeSessionKey(bot, 'personal') : '';
-  return lane + ':' + botId + (binding ? ':knowledge:' + binding : '');
+  const localImportRevision = localKnowledgeImportRevision(botId, 'personal');
+  return lane + ':' + botId + (binding ? ':knowledge:' + binding : '') +
+    (localImportRevision ? ':import:' + localImportRevision : '');
 }
 
 function launchDesktopChat(event, r, bot, turn) {
@@ -10976,6 +10991,7 @@ function registerIpc() {
         uiText('知识库操作未完成，请核对当前 Bot 和表单。', 'Could not update knowledge. Check the current Bot and form.') }; }
   });
   handle('bot-knowledge:import', async (_event, input) => {
+    let ownsImport = false;
     try {
       if (!['files', 'folder'].includes(input?.kind)) pilotError('KNOWLEDGE_IMPORT_INVALID', '请选择文件或文件夹。');
       const selectionRevision = knowledgeSelectionRevision;
@@ -10985,6 +11001,8 @@ function registerIpc() {
         return scope;
       };
       const scope = await lookup();
+      if (knowledgeImportBusy) pilotError('KNOWLEDGE_IMPORT_BUSY', '已有一批资料正在导入。');
+      knowledgeImportBusy = ownsImport = true;
       const { collectKnowledgeDocuments, KNOWLEDGE_IMPORT_EXTENSIONS } = require('./src/bot-knowledge-import');
       const directory = input.kind === 'folder';
       const selected = await dialog.showOpenDialog(win, directory
@@ -10993,13 +11011,22 @@ function registerIpc() {
           filters: [{ name: uiText('资料文件', 'Knowledge documents'), extensions: KNOWLEDGE_IMPORT_EXTENSIONS }] });
       if (selected.canceled || !selected.filePaths.length) return { ok: true, canceled: true };
       await lookup();
-      const { documents, files, skipped } = await trackExecution(collectKnowledgeDocuments({ selectedPaths: selected.filePaths, directory }));
+      const { sourceGroups, files, skipped } = await trackExecution(collectKnowledgeDocuments({
+        selectedPaths: selected.filePaths, directory, trackSources: true
+      }));
       await lookup();
-      return { ok: true, files, skipped, ...botKnowledge().importDocuments(scope, documents) };
+      const { protectedFiles, ...imported } = botKnowledge().importSources(scope, sourceGroups);
+      return { ok: true, files: files - protectedFiles.length, skipped, protectedFiles: protectedFiles.length, ...imported };
     } catch (error) {
-      return { ok: false, code: error.code || 'KNOWLEDGE_IMPORT_FAILED', message: error.code === 'KNOWLEDGE_SCOPE_DENIED'
+      const code = error.code || 'KNOWLEDGE_IMPORT_FAILED';
+      const message = code === 'KNOWLEDGE_SCOPE_DENIED'
         ? uiText('当前 Bot 或空间已变化，资料未写入。', 'The selected Bot or space changed. No documents were saved.')
-        : uiText('导入资料未完成，请核对文件后重试。', 'Could not import the documents. Check your files and try again.') };
+        : code === 'KNOWLEDGE_IMPORT_BUSY'
+          ? uiText('已有一批资料正在导入。', 'An import is already running.')
+          : uiText('导入资料未完成，请核对文件后重试。', 'Could not import the documents. Check your files and try again.');
+      return { ok: false, code, message };
+    } finally {
+      if (ownsImport) knowledgeImportBusy = false;
     }
   });
   handle('knowledge-market:command', async (_event, input) => {
