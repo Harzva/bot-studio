@@ -12,6 +12,7 @@ const { CodexHistoryService } = require('./codex-history-service');
 const { publicTask } = require('./tasks');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
+const { localDocumentRefs, parseLocalKnowledgeSource } = require('./knowledge-context');
 const {
   RECEIPT_ACTION,
   RECEIPT_EVIDENCE_KIND,
@@ -84,7 +85,7 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.prewarm = prewarm; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
@@ -96,6 +97,9 @@ class UnifiedWorkspaceService {
     // M14：RSI 结果端口——运行结算事件回传宿主 evaluator（对齐 RSI v0.2“接任务完成事件”）。
     this.onRunSettled = onRunSettled;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
+    this.getMarketKnowledge = getMarketKnowledge;
+    this.getMarketKnowledgeBinding = getMarketKnowledgeBinding;
+    this.isLocalKnowledgeCurrent = isLocalKnowledgeCurrent;
     this.botService = this.configureBotService(botService);
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -270,6 +274,15 @@ class UnifiedWorkspaceService {
         const thread = this.thread(spaceId, sourceRef.storeId), separator = sourceRef.nativeId.indexOf(':'), count = Number(sourceRef.nativeId.slice(0, separator));
         const prefix = this.messages(spaceId, thread).filter(message => ['user','bot'].includes(message.role)).slice(0, count).map(message => ({ messageId: message.id || null, text: String(message.text) }));
         return count > 0 && prefix.length === count && sha(prefix) === sourceRef.nativeId.slice(separator + 1);
+      }
+      if (sourceRef?.sourceType === 'market-knowledge-reference') {
+        const original = selected.bots.find(bot => sourceRef.storeId === spaceId + ':' + this.botReference(spaceId, bot.id).id);
+        if (!original) return false;
+        const bot = this.getBot({ spaceId, botId: original.id });
+        const local = parseLocalKnowledgeSource(sourceRef.nativeId);
+        if (local) return (!local.binding || this.getMarketKnowledgeBinding?.({ spaceId, bot }) === local.binding) &&
+          this.isLocalKnowledgeCurrent?.({ spaceId, botId: bot.id }, local.refs) === true;
+        return Boolean(sourceRef.nativeId && this.getMarketKnowledgeBinding?.({ spaceId, bot }) === sourceRef.nativeId);
       }
       if (['bot-context-item', 'bot-context-entry'].includes(sourceRef?.sourceType)) {
         if (sourceRef.storeId?.startsWith(spaceId + ':threadexec_')) {
@@ -2600,6 +2613,9 @@ class UnifiedWorkspaceService {
     const current = this.resolveBoundThreadBot(runtime.spaceId, thread);
     const actual = this.describeExecution({ spaceId: runtime.spaceId, bot: current, thread });
     if (actual.configIdentity !== runtime.descriptor.configIdentity) fail('UW_EXECUTION_CHANGED', 'BOT 配置已变化，本轮停止，历史记录保持');
+    if (runtime.marketKnowledgeLocalRefs?.length &&
+        this.isLocalKnowledgeCurrent?.({ spaceId: runtime.spaceId, botId: current.id }, runtime.marketKnowledgeLocalRefs) !== true)
+      fail('UW_EXECUTION_CHANGED', '本次引用的本地资料已变化，请重新发送。');
     if (runtime.root) {
       const root = this.root(runtime.spaceId, runtime.root.id);
       if (root.locatorRevision !== runtime.root.locatorRevision || fs.realpathSync(root.path) !== runtime.cwd) fail('UW_ROOT_CHANGED', '执行目录身份已变化');
@@ -2675,6 +2691,12 @@ class UnifiedWorkspaceService {
       // explicit input/context only, and record exactly that submitted manifest.
       const messages = descriptor.transport === 'appserver'
         ? allMessages.filter(message => message.runId === runId && message.role === 'user') : allMessages;
+      const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
+      const marketKnowledge = this.getMarketKnowledge?.({ spaceId, bot, query, includeLocal: !runtime.task?.parentWorkTaskId });
+      runtime.marketKnowledgeLocalRefs = localDocumentRefs(marketKnowledge);
+      const assembleForRun = (visibleMessages, contextOptions) => assembleManifest({
+        spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge
+      });
       // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
       // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。
       const policy = this.contextCompaction || { thresholdChars: CONTEXT_COMPACTION_THRESHOLD_CHARS, keepMessages: CONTEXT_COMPACTION_KEEP_MESSAGES };
@@ -2691,7 +2713,7 @@ class UnifiedWorkspaceService {
       if (budgetPlan.mode === 'token') {
         const contextOptions = { windowTurns: Math.max(32, messages.length + 1),
           charBudget: Math.max(9000, messages.reduce((sum, message) => sum + String(message.text || '').length, 0) + 10000) };
-        manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems, contextOptions });
+        manifest = assembleForRun(messages, contextOptions);
         const estimatedBefore = estimateMessagesTokens(manifest.messages);
         contextBudget.estimatedBefore = estimatedBefore;
         contextBudget.estimatedAfter = estimatedBefore;
@@ -2734,7 +2756,7 @@ class UnifiedWorkspaceService {
             }
             if (compacted) {
               submittedMessages = digest ? [digest, ...compacted.messages] : compacted.messages;
-              manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems, contextOptions });
+              manifest = assembleForRun(submittedMessages, contextOptions);
               const compactedManifestTokens = estimateMessagesTokens(manifest.messages);
               contextCompaction = { compactedAt: new Date().toISOString(), reason: 'context-token-threshold', mode: 'token',
                 model: contextBudget.model, capabilityDigest: contextBudget.capabilityDigest, capabilitySource: contextBudget.capabilitySource,
@@ -2753,7 +2775,7 @@ class UnifiedWorkspaceService {
             }
           }
         }
-        if (!manifest) manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems, contextOptions });
+        if (!manifest) manifest = assembleForRun(submittedMessages, contextOptions);
         const estimatedAfter = estimateMessagesTokens(manifest.messages);
         contextBudget.estimatedBefore = estimatedBefore;
         contextBudget.estimatedAfter = estimatedAfter;
@@ -2775,7 +2797,7 @@ class UnifiedWorkspaceService {
         // Keep the before/after estimates on the same manifest basis. Estimator
         // versions and locally added protocol text must not make the two values
         // look comparable when they were measured from different shapes.
-        manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems });
+        manifest = assembleForRun(messages);
         contextBudget.estimatedBefore = estimateMessagesTokens(manifest.messages);
         if (descriptor.transport !== 'appserver' && messages.length > contextBudget.keepMessages && totalChars > contextBudget.thresholdChars) {
           const kept = messages.slice(-contextBudget.keepMessages);
@@ -2804,7 +2826,7 @@ class UnifiedWorkspaceService {
           contextBudget.keptMessages = messages.length;
           contextBudget.submittedChars = totalChars;
         }
-        if (submittedMessages !== messages) manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: submittedMessages, task: runtime.task, fileItems: contextItems });
+        if (submittedMessages !== messages) manifest = assembleForRun(submittedMessages);
         contextBudget.estimatedAfter = estimateMessagesTokens(manifest.messages);
         runtime.contextBudget = contextBudget;
       }

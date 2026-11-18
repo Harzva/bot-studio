@@ -7,13 +7,15 @@ const { validBotId } = require('./persistence');
 const builtin = require('./agents');
 const { ExecutorCatalog } = require('./executor-catalog');
 const { normalizeBlueprintSource } = require('./smart-route-engine');
+const { MAX_KNOWLEDGE_PACKS } = require('./knowledge-market');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 /** Initialization only. Changing an existing Bot is deliberately not exposed. */
 class BotCreationService {
-  constructor({ runtime = builtin, getState, commitState, ensureSpace = () => {}, env = process.env, executorCatalog }) {
+  constructor({ runtime = builtin, getState, commitState, ensureSpace = () => {}, env = process.env, executorCatalog,
+    verifyKnowledgePack = () => null }) {
     if ([getState, commitState, ensureSpace].some(fn => typeof fn !== 'function')) throw fail('HOST_REQUIRED', '创建 Bot 需要宿主存储');
-    Object.assign(this, { runtime, getState, commitState, ensureSpace, env });
+    Object.assign(this, { runtime, getState, commitState, ensureSpace, env, verifyKnowledgePack });
     this.executors = executorCatalog || new ExecutorCatalog({ runtime, env });
     this.queue = Promise.resolve();
   }
@@ -31,7 +33,8 @@ class BotCreationService {
   input(value) {
     const allowed = ['name', 'executorId', 'model', 'persona', 'color', 'avatar', 'requestId', 'transport', 'codexHomeId', 'routingMode', 'blueprintSource'];
     if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
-      typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
+      typeof key !== 'string' || (!allowed.includes(key) && key !== 'knowledgePacks') ||
+      !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
       throw fail('BOT_CREATION_INVALID', '创建参数不完整或包含未知字段');
     }
     const copy = {};
@@ -62,6 +65,17 @@ class BotCreationService {
     if (!copy.executorId.startsWith('agui:') && (copy.transport !== undefined || copy.codexHomeId !== undefined) &&
         (copy.executorId !== 'agent:codex' || copy.transport !== 'appserver' || !/^[a-f0-9]{12}$/.test(copy.codexHomeId || ''))) {
       throw fail('BOT_CREATION_INVALID', '只有明确绑定 Home 的 Codex 创建请求可指定 App Server');
+    }
+    if (Object.hasOwn(value, 'knowledgePacks')) {
+      const packs = value.knowledgePacks;
+      if (!Array.isArray(packs) || packs.length > MAX_KNOWLEDGE_PACKS) {
+        throw fail('KNOWLEDGE_PACK_LIMIT', '请为此 Bot 选择最多 ' + MAX_KNOWLEDGE_PACKS + ' 个知识包。');
+      }
+      const verified = Array.from(packs, pack => this.verifyKnowledgePack(pack));
+      if (verified.some(pack => !pack) || new Set(verified.map(pack => pack.id)).size !== verified.length) {
+        throw fail('KNOWLEDGE_PACK_INVALID', '知识包未就绪或重复，请重新选择。');
+      }
+      if (verified.length) copy.knowledgePacks = verified;
     }
     copy.name = copy.name.trim();
     return copy;
@@ -104,6 +118,10 @@ class BotCreationService {
       persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
       supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
+      ...(input.knowledgePacks ? {
+        knowledgePacksBySpace: { personal: input.knowledgePacks },
+        knowledgePackRevisionsBySpace: { personal: 1 }
+      } : {}),
       ...(includeRoutingPolicy ? {
         routingPolicy: {
           schema: 1,

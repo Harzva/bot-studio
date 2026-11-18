@@ -118,6 +118,30 @@ test('Chinese short tokens fall back to bounded literal match while longer terms
   assert.deepEqual(ids(service.context(SPACE_A, { query: '不存在的词' })), []);
 });
 
+test('import is atomic, deduplicated and stays in the owning Bot scope and off external knowledge', t => {
+  const { service, file } = fixture(t);
+  const scope = { spaceId: SPACE_A.spaceId, botId: 'unrelated-bot' };
+  const docs = [
+    { title: '政策 1', body: '长辈服务政策规定特殊退款编号。', source: '资料/政策.md · 1/2' },
+    { title: '政策 2', body: '特殊退款编号须由直属负责人核对。', source: '资料/政策.md · 2/2' }
+  ];
+  assert.throws(() => service.importDocuments(SPACE_A, [...docs, { ...docs[0], title: '' }]), codeIs('INVALID_ARGUMENT'));
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款' }), []);
+  assert.deepEqual(service.importDocuments(SPACE_A, docs), { entries: 2, unchanged: 0 });
+  assert.deepEqual(service.importDocuments(SPACE_A, docs), { entries: 0, unchanged: 2 });
+  assert.deepEqual(service.context(scope, { query: '特殊退款', importedOnly: true }), []);
+  assert.deepEqual(service.context({ ...SPACE_A, spaceId: 'space-b' }, { query: '特殊退款', importedOnly: true }), []);
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款', external: true }), []);
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款', excludeImported: true }), []);
+  const entry = service.command(SPACE_A, { action: 'list', library: 'bot' }).entries[0];
+  assert.equal(entry.imported, true);
+  assert.throws(() => save(service, SPACE_A, { ...entry, expectedRevision: entry.revision, external: true }), codeIs('INVALID_ARGUMENT'));
+  service.close();
+  const reopened = createBotKnowledge({ file });
+  t.after(() => reopened.close());
+  assert.equal(reopened.context(SPACE_A, { query: '特殊退款', importedOnly: true }).length, 2);
+});
+
 test('shared and Bot partitions stay separate within and across spaces', t => {
   const { service } = fixture(t);
   const otherBot = { spaceId: SPACE_A.spaceId, botId: 'bot-a2' };
