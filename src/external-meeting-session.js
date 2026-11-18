@@ -160,6 +160,7 @@ function createExternalMeetingManager({
   onChanged = () => {}
 } = {}) {
   const events = new EventEmitter();
+  const activeBridgeChildren = new Set();
   let session = null;
   let closed = false;
   let lastError = null;
@@ -198,6 +199,15 @@ function createExternalMeetingManager({
       .map(b => ({ id: b.id, name: String(b.name || b.id).slice(0, 60), avatar: b.avatar || 'orbit' }));
   }
 
+  function killBridgeChild(child) {
+    if (!child || child.killed) return;
+    try { child.kill('SIGTERM'); } catch (_) {}
+    const forceTimer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch (_) {}
+    }, 300);
+    forceTimer.unref?.();
+  }
+
   function runBridgeOnce(payload, timeoutMs = 5000) {
     return new Promise((resolve, reject) => {
       let stdout = '', stderr = '', settled = false;
@@ -208,21 +218,25 @@ function createExternalMeetingManager({
         reject(fail('MEETING_BRIDGE_UNAVAILABLE', error.message));
         return;
       }
+      activeBridgeChildren.add(child);
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        try { child.kill('SIGKILL'); } catch (_) {}
+        activeBridgeChildren.delete(child);
+        killBridgeChild(child);
         reject(fail('MEETING_BRIDGE_TIMEOUT', '音频设备枚举超时'));
       }, timeoutMs);
       timer.unref?.();
       child.stdout?.on('data', chunk => { stdout += chunk.toString('utf8'); });
       child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8'); });
       child.once('error', err => {
+        activeBridgeChildren.delete(child);
         if (settled) return;
         settled = true; clearTimeout(timer);
         reject(fail('MEETING_BRIDGE_UNAVAILABLE', err.message));
       });
       child.once('close', code => {
+        activeBridgeChildren.delete(child);
         if (settled) return;
         settled = true; clearTimeout(timer);
         try {
@@ -769,6 +783,10 @@ function createExternalMeetingManager({
 
   async function close() {
     closed = true;
+    for (const child of activeBridgeChildren) {
+      killBridgeChild(child);
+    }
+    activeBridgeChildren.clear();
     if (session) await stop({ writeRecap: true });
     events.removeAllListeners();
   }
