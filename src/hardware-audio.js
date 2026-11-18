@@ -130,6 +130,7 @@ class HardwareAudio extends EventEmitter {
           return;
         }
         if (message.type === 'wake' || message.type === 'transcript') this.emit(message.type, { ...message.value, ...this.identity() });
+        if (message.type === 'vad') this.emit('vad', { ...message.value, ...this.identity() });
         if (message.type === 'error') {
           // Decode/ASR failures already erase worker buffers. Revoke host capture
           // evidence and queued commands without replaying a failed configure()
@@ -152,9 +153,12 @@ class HardwareAudio extends EventEmitter {
   }
   setSession(session) {
     if (this.closed) throw failure('AUDIO_CLOSED');
+    const mode = session?.inputMode;
+    const modeValid = mode === undefined || ['wake', 'ptt', 'meeting-passive', 'meeting-wake'].includes(mode);
+    const namesOptional = mode === 'ptt' || mode === 'meeting-passive';
     if (session !== null && (!session || typeof session.sessionId !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(session.sessionId) ||
-      !(typeof session.revision === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(session.revision) || Number.isSafeInteger(session.revision) && session.revision >= 0) || !Array.isArray(session.wakeNames) || session.inputMode !== 'ptt' && !session.wakeNames.length || session.wakeNames.length > 4 ||
-      session.wakeNames.some(name => typeof name !== 'string' || !name.trim() || name.length > 32 || session.inputMode !== 'ptt' && !/^[\u3400-\u9fffA-Za-z '-]+$/.test(name)) || session.sampleRate !== 16000 || session.frameDurationMs !== 60 || (session.inputMode !== undefined && !['wake', 'ptt'].includes(session.inputMode)))) throw failure('AUDIO_SESSION_INVALID');
+      !(typeof session.revision === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(session.revision) || Number.isSafeInteger(session.revision) && session.revision >= 0) || !Array.isArray(session.wakeNames) || !namesOptional && !session.wakeNames.length || session.wakeNames.length > 4 ||
+      session.wakeNames.some(name => typeof name !== 'string' || !name.trim() || name.length > 32 || mode !== 'ptt' && !/^[\u3400-\u9fffA-Za-z '-]+$/.test(name)) || session.sampleRate !== 16000 || session.frameDurationMs !== 60 || !modeValid)) throw failure('AUDIO_SESSION_INVALID');
     this.session = session ? { ...session, wakeNames: session.wakeNames.slice() } : null;
     this.invalidate();
   }
@@ -252,6 +256,17 @@ class HardwareAudio extends EventEmitter {
     }
     this.capture.inputType = 'pcm'; this.capture.frames++; this.manualFrames++; this.manualSamples += packet.length / 2;
     this.queue.push({ type: 'pcm', packet: Buffer.from(packet), captureId: this.capture.captureId, at: Date.now(), manual: true }); this.pump();
+    return true;
+  }
+  streamPcmFrame(pcmBuffer) {
+    const mode = this.session?.inputMode;
+    if (this.closed || !this.ready || !this.session || this.suppressed || (mode !== 'meeting-passive' && mode !== 'meeting-wake')) return false;
+    if (!Buffer.isBuffer(pcmBuffer) || pcmBuffer.length !== 1920) { this.publishError('AUDIO_PCM_INVALID'); return false; }
+    if (this.queue.length >= this.maxQueueFrames) {
+      this.queue.shift(); this.pendingGap = true;
+      if (!this.lastOverflow || Date.now() - this.lastOverflow > 1000) { this.publishError('AUDIO_QUEUE_FULL'); this.lastOverflow = Date.now(); }
+    }
+    this.queue.push({ type: 'streamPcm', packet: Buffer.from(pcmBuffer), at: Date.now(), manual: false }); this.pump();
     return true;
   }
   pump() {

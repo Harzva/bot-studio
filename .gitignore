@@ -16,6 +16,7 @@ __pycache__/
 .codex/supervisor/
 
 /native/browser-ocr
+/native/app-audio-bridge
 /native/.swift-module-cache/
 .phone-venv/
 

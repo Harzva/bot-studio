@@ -56,6 +56,15 @@ function dockBounds(bounds, displays, edge='free', expanded=false) {
   if(edge==='bottom')next.y=area.y+area.height-next.height;
   return next;
 }
+function meetingSlotBounds(bounds, displays, edge='free') {
+  const area=workArea(bounds,displays);
+  const next=clampBounds(bounds,displays,{width:336,height:436});
+  if(edge==='left')next.x=area.x;
+  if(edge==='right')next.x=area.x+area.width-next.width;
+  if(edge==='top')next.y=area.y;
+  if(edge==='bottom')next.y=area.y+area.height-next.height;
+  return next;
+}
 function nearestEdge(bounds, displays) {
   const a=workArea(bounds,displays);
   const distances=[['left',Math.abs(bounds.x-a.x)],['right',Math.abs(bounds.x+bounds.width-a.x-a.width)],['top',Math.abs(bounds.y-a.y)],['bottom',Math.abs(bounds.y+bounds.height-a.y-a.height)]];
@@ -220,6 +229,9 @@ class DesktopCompanion {
     }
 
     this.disposing=false;
+    this.meetingOpen=false;
+    this.onMeetingChanged=()=>{this.refresh();};
+    this.meetingManager?.on?.('changed',this.onMeetingChanged);
     this.draggingSlot=null;this.draggingUntil=0;
     this.lastAttention=null;
     this.socialPhase='seek';this.socialScene='seek';this.socialTick=0;this.socialBeat=0;this.chaseDir=1;
@@ -269,6 +281,40 @@ class DesktopCompanion {
     handle('companion:pet-feed-file',(slot,data)=>{
       if(typeof this.onFeedFile==='function')return this.onFeedFile(slot,data);
       return {ok:true};
+    });
+    handle('companion:meeting-panel',(slot,open)=>this.setMeetingOpen(open,slot));
+    handle('companion:meeting-targets',async ()=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.listTargets();
+    });
+    handle('companion:meeting-start',async (_slot,input)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      const snap=await this.meetingManager.start(input);
+      this.setMeetingOpen(true,'primary');
+      return snap;
+    });
+    handle('companion:meeting-stop',async ()=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.stop({writeRecap:true});
+    });
+    handle('companion:meeting-mode',async (_slot,mode,outputDeviceUid)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.setMode(mode,outputDeviceUid);
+    });
+    handle('companion:meeting-ask-cue',async (_slot,prompt)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.askCue(prompt);
+    });
+    handle('companion:meeting-share-link',async (_slot,input)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.shareLink(input);
+    });
+    handle('companion:meeting-live-demo',async (_slot,input)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.startLiveDemo(input);
+    });
+    handle('companion:meeting-stop-takeover',()=>{
+      return this.meetingManager?this.meetingManager.stopTakeover():{ok:true,interrupted:false};
     });
 
     this.displayChanged=()=>{
@@ -443,13 +489,17 @@ class DesktopCompanion {
     };
 
     if(slot==='primary'){
+      const meeting=this.meetingManager
+        ? {...this.meetingManager.snapshot(),panelOpen:this.meetingOpen}
+        : undefined;
       return {
         ...base,
         slot:'primary',
         separateWindows:Boolean(base.pets&&base.pets.length>1),
         partner,
         attention,
-        layout
+        layout,
+        ...(meeting?{meeting}:{})
       };
     }
     if(slot==='secondary'&&base.secondaryBot){
@@ -536,7 +586,7 @@ class DesktopCompanion {
     const isFling=userDrag==='fling';
     const isDragEnd=userDrag===true||userDrag==='end';
     if(!isDragMove&&!isDragEnd&&!isFling){
-      if(st.edge!=='free'||st.expanded)return {ok:false};
+      if(st.edge!=='free'||st.expanded||this.meetingOpen||this.meetingManager?.snapshot()?.active)return {ok:false};
     }
     const margin=(isDragMove||isDragEnd||isFling)?0:28;
     const rawX=Math.round(current.x+dx),rawY=Math.round(current.y+dy);
@@ -564,6 +614,10 @@ class DesktopCompanion {
       this.draggingUntil=Date.now()+600;
       st.edge=nearestEdge(nextBounds,displays);
       this.applyLayout(nextBounds,slot);
+      if(slot==='primary'&&this.meetingOpen&&st.bounds){
+        const compactSize=petSize(st.edge,false);
+        st.compactBounds=dockBounds({...st.bounds,width:compactSize.width,height:compactSize.height},displays,st.edge,false);
+      }
       if(this.petWindows.size>=2){
         const w1=this.petWindows.get('primary'),w2=this.petWindows.get('secondary');
         if(w1&&!w1.isDestroyed()&&w2&&!w2.isDestroyed()){
@@ -593,6 +647,7 @@ class DesktopCompanion {
 
   stepSocialDirector(base){
     if(!this.enabled||!base?.bot)return;
+    if(this.meetingOpen||this.meetingManager?.snapshot()?.active)return;
     const activeSlots=Array.from(this.petWindows.keys()).filter(slot=>{
       const w=this.petWindows.get(slot);
       return w&&!w.isDestroyed();
@@ -725,7 +780,9 @@ class DesktopCompanion {
   applyLayout(bounds,slot='primary'){
     const displays=this.screen.getAllDisplays();
     const st=this.getSlotState(slot);
-    st.bounds=dockBounds(bounds,displays,st.edge,st.expanded);
+    st.bounds=(slot==='primary'&&this.meetingOpen)
+      ? meetingSlotBounds(bounds,displays,st.edge)
+      : dockBounds(bounds,displays,st.edge,st.expanded);
     const win=this.petWindows.get(slot);
     if(win&&!win.isDestroyed()&&!sameBounds(win.getBounds(),st.bounds)){
       win.setBounds(st.bounds);
@@ -741,7 +798,7 @@ class DesktopCompanion {
     const previous={edge:st.edge,bounds:st.bounds,compactBounds:st.compactBounds};
     const bounds=st.compactBounds||(win&&!win.isDestroyed()?win.getBounds():st.bounds);
     st.edge=edge;
-    st.compactBounds=st.expanded?dockBounds(bounds,displays,edge,false):null;
+    st.compactBounds=(st.expanded||(slot==='primary'&&this.meetingOpen))?dockBounds(bounds,displays,edge,false):null;
     st.bounds=dockBounds(bounds,displays,edge,st.expanded);
     try{this.persist();}catch(error){Object.assign(st,previous);throw error;}
     try{this.applyLayout(st.bounds,slot);}catch(error){
@@ -756,9 +813,30 @@ class DesktopCompanion {
     if(expanded!==st.expanded){
       const previous={expanded:st.expanded,bounds:st.bounds,compactBounds:st.compactBounds};
       const anchor=st.compactBounds||st.bounds;
-      st.compactBounds=expanded?{...st.bounds}:null;
+      st.compactBounds=(expanded||(slot==='primary'&&this.meetingOpen))?(st.compactBounds||{...st.bounds}):null;
       st.expanded=expanded;
       try{this.applyLayout(anchor,slot);}catch(error){Object.assign(st,previous);throw error;}
+    }
+    return this.viewForSlot(slot);
+  }
+
+  setMeetingOpen(open,slot='primary'){
+    if(typeof open!=='boolean')throw new Error('参会面板状态必须是布尔值');
+    const st=this.getSlotState('primary');
+    if(open!==this.meetingOpen){
+      const previous={open:this.meetingOpen,bounds:st.bounds,compactBounds:st.compactBounds};
+      const anchor=st.compactBounds||st.bounds;
+      st.compactBounds=open
+        ? (st.compactBounds||(st.bounds?{...st.bounds}:null))
+        : (st.expanded?(st.compactBounds||(st.bounds?{...st.bounds}:null)):null);
+      this.meetingOpen=open;
+      try{this.applyLayout(anchor,'primary');}
+      catch(error){
+        this.meetingOpen=previous.open;
+        st.bounds=previous.bounds;
+        st.compactBounds=previous.compactBounds;
+        throw error;
+      }
     }
     return this.viewForSlot(slot);
   }
@@ -938,8 +1016,8 @@ class DesktopCompanion {
       st.moveTimer=setTimeout(()=>{
         if(w.isDestroyed()||sameBounds(w.getBounds(),st.bounds))return;
         const b=w.getBounds();
-        st.compactBounds=null;
         st.edge=nearestEdge(b,this.screen.getAllDisplays());
+        st.compactBounds=(slot==='primary'&&this.meetingOpen)?dockBounds(b,this.screen.getAllDisplays(),st.edge,false):null;
         this.applyLayout(b,slot);
         try{this.persist();}catch(_){}
       },350);
@@ -966,6 +1044,7 @@ class DesktopCompanion {
 
   destroyWindowForSlot(slot){
     const st=this.getSlotState(slot);
+    if(slot==='primary')this.meetingOpen=false;
     clearTimeout(st.moveTimer);
     const w=this.petWindows.get(slot);
     if(w&&!w.isDestroyed()){
@@ -1044,6 +1123,7 @@ class DesktopCompanion {
     for(const event of ['display-added','display-removed','display-metrics-changed']){
       this.screen.removeListener?.(event,this.displayChanged);
     }
+    this.meetingManager?.removeListener?.('changed',this.onMeetingChanged);
     this.destroyAllPetWindows();
   }
 }

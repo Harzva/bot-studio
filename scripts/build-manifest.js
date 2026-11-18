@@ -44,7 +44,12 @@ if (require.main === module) {
   const pkg = require('../package.json');
   fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify({
     product: pkg.productName, version: pkg.version, builtAt: new Date().toISOString(),
-    nativeHelpers: { 'native/browser-ocr': hash(fs.readFileSync(path.join(root, 'native/browser-ocr'))) },
+    nativeHelpers: {
+      'native/browser-ocr': hash(fs.readFileSync(path.join(root, 'native/browser-ocr'))),
+      ...(fs.existsSync(path.join(root, 'native/app-audio-bridge'))
+        ? { 'native/app-audio-bridge': hash(fs.readFileSync(path.join(root, 'native/app-audio-bridge'))) }
+        : {})
+    },
     platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(),
     ...productionFingerprint(root, { requireOfficeRuntime: true })
   }, null, 2) + '\n');

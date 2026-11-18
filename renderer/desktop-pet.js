@@ -37,6 +37,162 @@
   }
   var $=function(id){return document.getElementById(id);};
   var panel=$('pet-panel'),details=$('pet-details'),more=$('pet-more'),moreToggle=$('pet-more-toggle');
+  var meetingEl=$('pet-meeting'),meetingToggle=$('pet-meeting-toggle'),meetingMsgTimer=null;
+  var meetingTargetsData=null,meetingTargetsSig='',meetingModeChoice='copilot',meetingBusy=false;
+  function isMeetingOpen(){return Boolean(view&&view.meeting&&view.meeting.panelOpen===true);}
+  function isMeetingBusyPanel(){return Boolean(view&&view.meeting&&(view.meeting.panelOpen||view.meeting.active));}
+  function showMeetingMsg(msg,isError){
+    var el=$('pet-meeting-msg');if(!el)return;
+    clearTimeout(meetingMsgTimer);
+    if(!msg){el.textContent='';el.hidden=true;delete el.dataset.tone;return;}
+    el.textContent=msg;el.hidden=false;el.dataset.tone=isError?'error':'info';
+    if(!isError)meetingMsgTimer=setTimeout(function(){el.hidden=true;},4500);
+  }
+  function populateSelect(selectEl,items,getVal,getLabel,preferredVal){
+    if(!selectEl)return;
+    var current=selectEl.value;
+    selectEl.textContent='';
+    if(!items.length){
+      var emptyOpt=document.createElement('option');
+      emptyOpt.value='';emptyOpt.textContent=tr('（暂无可用项）','(None available)');
+      selectEl.appendChild(emptyOpt);return;
+    }
+    var chosen='';
+    items.forEach(function(item){
+      var val=String(getVal(item));
+      var opt=document.createElement('option');
+      opt.value=val;opt.textContent=getLabel(item);
+      selectEl.appendChild(opt);
+      if(val===current)chosen=current;
+    });
+    if(!chosen&&preferredVal){
+      var found=items.find(function(item){return String(getVal(item))===String(preferredVal);});
+      if(found)chosen=String(preferredVal);
+    }
+    if(chosen)selectEl.value=chosen;
+  }
+  function renderMeetingTargets(data){
+    if(!data)return;
+    meetingTargetsData=data;
+    var sig=JSON.stringify({
+      b:(data.bots||[]).map(function(x){return x.id+':'+x.name;}),
+      a:(data.apps||[]).map(function(x){return x.pid+':'+x.name;}),
+      d:(data.outputDevices||[]).map(function(x){return x.uid+':'+x.isVirtual;})
+    });
+    if(sig!==meetingTargetsSig){
+      meetingTargetsSig=sig;
+      var bots=Array.isArray(data.bots)?data.bots:[];
+      populateSelect($('pet-meeting-bot'),bots,function(b){return b.id;},function(b){return b.name;},view&&view.bot&&view.bot.id);
+      var apps=Array.isArray(data.apps)?data.apps:[];
+      var prefApp=apps.find(function(a){return /tencent|wemeet|腾讯会议/i.test((a.name||'')+' '+(a.bundleId||''));})||apps.find(function(a){return /feishu|lark|飞书|zoom|meet/i.test((a.name||'')+' '+(a.bundleId||''));})||apps[0];
+      populateSelect($('pet-meeting-app'),apps,function(a){return a.pid;},function(a){return a.name||a.bundleId||String(a.pid);},prefApp&&prefApp.pid);
+      var devs=Array.isArray(data.outputDevices)?data.outputDevices:[];
+      var prefDev=devs.find(function(d){return d.isVirtual&&/wemeet|腾讯/i.test(d.name||'');})||devs.find(function(d){return d.isVirtual;})||devs[0];
+      populateSelect($('pet-meeting-mic'),devs,function(d){return d.uid;},function(d){return d.name+(d.isVirtual?tr('（虚拟麦）',' (Virtual)'):'');},prefDev&&prefDev.uid);
+    }
+    var noteEl=$('pet-meeting-note');
+    if(noteEl){
+      if(data.screenPermission===false){
+        noteEl.textContent=tr('请在“系统设置 → 隐私与安全性 → 录屏与系统录音”中允许 Bot Studio。','Enable Screen & System Audio Recording for Bot Studio in System Settings.');
+        noteEl.hidden=false;
+      }else{
+        noteEl.textContent='';noteEl.hidden=true;
+      }
+    }
+  }
+  function refreshMeetingTargets(){
+    if(!api||typeof api.meetingTargets!=='function')return Promise.resolve(null);
+    return Promise.resolve(api.meetingTargets()).then(function(res){renderMeetingTargets(res);return res;}).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('获取会议窗口和音频设备失败','Failed to list meeting windows and audio devices'),true);
+      return null;
+    });
+  }
+  function syncMeetingSetupMode(){
+    var copBtn=$('pet-meeting-mode-copilot'),parBtn=$('pet-meeting-mode-participant'),micRow=$('pet-meeting-mic-row');
+    var isPart=meetingModeChoice==='participant';
+    if(copBtn)copBtn.setAttribute('aria-pressed',isPart?'false':'true');
+    if(parBtn)parBtn.setAttribute('aria-pressed',isPart?'true':'false');
+    if(micRow)micRow.hidden=!isPart;
+  }
+  function renderMeetingSection(next){
+    var isPrimary=!next.slot||next.slot==='primary';
+    var m=isPrimary&&next.meeting&&typeof next.meeting==='object'?next.meeting:null;
+    var open=Boolean(m&&m.panelOpen===true);
+    var active=Boolean(m&&m.active===true);
+    document.body.dataset.meetingOpen=open?'true':'false';
+    document.body.dataset.meetingActive=active?'true':'false';
+    if(meetingToggle){
+      meetingToggle.hidden=!isPrimary;
+      meetingToggle.setAttribute('aria-expanded',open?'true':'false');
+    }
+    if($('pet-menu-meeting'))$('pet-menu-meeting').hidden=!isPrimary;
+    if(!meetingEl)return;
+    meetingEl.hidden=!open;
+    if(!open)return;
+    if(!meetingTargetsData&&!active)refreshMeetingTargets();
+    if($('pet-meeting-setup'))$('pet-meeting-setup').hidden=active;
+    if($('pet-meeting-live'))$('pet-meeting-live').hidden=!active;
+    if(!active){
+      syncMeetingSetupMode();
+      return;
+    }
+    var phaseLabels={
+      listening:function(){return tr('正在旁听','Listening');},
+      thinking:function(){return tr('生成提词中','Thinking');},
+      speaking:function(){return tr('语音回应中','Speaking');},
+      demoing:function(){return tr('现场演示中','Live Demo');},
+      stopping:function(){return tr('正在保存纪要','Saving recap');}
+    };
+    var phaseEl=$('pet-meeting-phase');
+    if(phaseEl){
+      var labelFn=phaseLabels[m.phase];
+      phaseEl.textContent=(m.botName?m.botName+' · ':'')+(labelFn?labelFn():tr('参会中','In Meeting'));
+    }
+    var switchBtn=$('pet-meeting-switch-mode');
+    if(switchBtn){
+      switchBtn.textContent=m.mode==='participant'?tr('切回静默提词','Switch to Cue Only'):tr('切到点名开麦','Switch to Spoken');
+    }
+    var cueTextEl=$('pet-meeting-cue-text');
+    if(cueTextEl){
+      cueTextEl.textContent=m.latestCue&&m.latestCue.answer
+        ? m.latestCue.answer
+        : tr('等待会议发言或直接提问获取提词…','Waiting for speech or ask directly for a cue…');
+    }
+    var linksEl=$('pet-meeting-links');
+    if(linksEl){
+      var urls=[];
+      if(m.latestCue&&Array.isArray(m.latestCue.links))m.latestCue.links.forEach(function(u){if(urls.indexOf(u)<0)urls.push(u);});
+      if(Array.isArray(m.sharedLinks))m.sharedLinks.forEach(function(item){if(item&&item.url&&urls.indexOf(item.url)<0)urls.push(item.url);});
+      linksEl.textContent='';
+      linksEl.hidden=urls.length===0;
+      urls.slice(0,4).forEach(function(u){
+        var chip=document.createElement('button');
+        chip.type='button';chip.className='pet-meeting-link-chip';
+        chip.title=u;chip.textContent=tr('复制：','Copy: ')+u.replace(/^https?:\/\//,'');
+        chip.addEventListener('click',function(){
+          if(api&&typeof api.meetingShareLink==='function'){
+            Promise.resolve(api.meetingShareLink({url:u,channel:'clipboard'})).then(function(){
+              showMeetingMsg(tr('已复制链接到剪贴板','Link copied to clipboard'));
+            }).catch(function(err){showMeetingMsg((err&&err.message)||tr('复制失败','Copy failed'),true);});
+          }
+        });
+        linksEl.appendChild(chip);
+      });
+    }
+    var transEl=$('pet-meeting-transcript');
+    if(transEl){
+      transEl.textContent='';
+      var rows=Array.isArray(m.transcripts)?m.transcripts.slice(-3):[];
+      rows.forEach(function(row){
+        var div=document.createElement('div');
+        div.className='pet-meeting-transcript-row';
+        div.dataset.addressed=row.addressed?'true':'false';
+        div.textContent=(row.addressed?'📣 ':'· ')+String(row.text||'');
+        transEl.appendChild(div);
+      });
+    }
+    if(m.lastError)showMeetingMsg(String(m.lastError),true);
+  }
   var validEdges=['free','top','bottom','left','right'];
   var statusText={
     idle:function(){return tr('待命','Ready');},
@@ -199,6 +355,7 @@
       renderReminders();
     }
     panel.setAttribute('aria-label',bot?tr('桌面伙伴：','Desktop companion: ')+bot.name+(secondBot?' · '+secondBot.name:''):tr('Bot Studio 桌面伙伴','Bot Studio Companion'));
+    renderMeetingSection(view);
   }
   function botStatusBubble(botObj,statusStr,actObj,idleText){
     if(!botObj)return null;
@@ -357,7 +514,8 @@
       return;
     }
     var pStatus=view.presence&&typeof view.presence.status==='string'?view.presence.status:'idle';
-    var textA=idleA!==undefined?idleA:(bubbleState.activeText||'');
+    var meetingActiveCompact=Boolean(view.meeting&&view.meeting.active&&!view.meeting.panelOpen);
+    var textA=idleA!==undefined?idleA:(bubbleState.activeText||(meetingActiveCompact?tr('🎧 正在旁听会议 · 点击「参会」查看提词','🎧 Meeting active · Open Meet for cues'):''));
     var b1=botStatusBubble(view.bot,pStatus,view.activity,textA);
     applyBubbleElement($('pet-bubble-primary'),$('pet-bubble-title'),$('pet-bubble-sub'),b1,view.bot.id);
     var second=view.secondaryBot&&view.secondaryBot.id&&!view.separateWindows?view.secondaryBot:null;
@@ -372,10 +530,10 @@
     var badgeEl=$('pet-interact-badge');
     if(badgeEl){
       var partnerNearby=Boolean(second||(view.partner&&view.partner.nearby));
-      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'⚡':pStatus==='done'?'✨':'');
+      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'⚡':pStatus==='done'?'✨':(meetingActiveCompact?'🎧':''));
       // A single pet has no partner, but explicit interaction feedback
       // (poke / fidget / feeding / dizzy) still deserves its badge.
-      var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge);
+      var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge)||meetingActiveCompact;
       if((partnerNearby||hasExplicitBadge)&&effectiveBadge){
         if(badgeEl.hidden)badgeEl.hidden=false;
         if(badgeEl.textContent!==effectiveBadge)badgeEl.textContent=effectiveBadge;
@@ -390,6 +548,7 @@
     }
   }
   function requestExpansion(expanded,manual){
+    if(isMeetingOpen()&&!manual)return;
     if(manual)setManualExpanded(expanded);
     if(!api||typeof api.expand!=='function'){
       showError(tr('主窗口尚未提供展开操作。','The main window does not support expanding the companion yet.'));
@@ -439,6 +598,7 @@
   function focusWithin(){return panel.contains(document.activeElement);}
   function maybeCollapse(){
     window.setTimeout(function(){
+      if(isMeetingOpen())return;
       if(!hovered&&!focusWithin()&&manualExpanded!==true)requestExpansion(false,false);
     },0);
   }
@@ -1029,11 +1189,12 @@
     maybeCollapse();
   });
   panel.addEventListener('focusin',function(e){
-    if(e.target===moreToggle||e.target===$('pet-touch')||e.target===$('pet-touch-secondary'))return;
-    if(manualExpanded!==false)requestExpansion(true,false);
+    if(e.target===moreToggle||e.target===$('pet-touch')||e.target===$('pet-touch-secondary')||e.target===meetingToggle||(meetingEl&&meetingEl.contains(e.target)))return;
+    if(!isMeetingOpen()&&manualExpanded!==false)requestExpansion(true,false);
   });
   panel.addEventListener('focusout',maybeCollapse);
   more.addEventListener('toggle',function(){
+    if(isMeetingOpen())return;
     if(more.open){requestExpansion(true,false);return;}
     if(manualExpanded===false)requestExpansion(false,false);
     else maybeCollapse();
@@ -1070,10 +1231,171 @@
       }
     });
   }
+  function toggleMeetingPanel(explicitOpen){
+    if(!api||typeof api.meetingPanel!=='function')return;
+    var nextOpen=typeof explicitOpen==='boolean'?explicitOpen:!isMeetingOpen();
+    showMeetingMsg('');
+    Promise.resolve(api.meetingPanel(nextOpen)).then(function(next){
+      if(next)render(next);
+      if(nextOpen)refreshMeetingTargets();
+    }).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('无法打开参会面板','Could not open meeting copilot'),true);
+    });
+  }
+  if(meetingToggle){
+    meetingToggle.addEventListener('click',function(){toggleMeetingPanel();});
+  }
+  if($('pet-menu-meeting')){
+    $('pet-menu-meeting').addEventListener('click',function(){
+      more.open=false;
+      toggleMeetingPanel(true);
+    });
+  }
+  if($('pet-meeting-refresh'))$('pet-meeting-refresh').addEventListener('click',refreshMeetingTargets);
+  if($('pet-meeting-mode-copilot'))$('pet-meeting-mode-copilot').addEventListener('click',function(){
+    meetingModeChoice='copilot';syncMeetingSetupMode();showMeetingMsg('');
+  });
+  if($('pet-meeting-mode-participant'))$('pet-meeting-mode-participant').addEventListener('click',function(){
+    meetingModeChoice='participant';syncMeetingSetupMode();showMeetingMsg('');
+  });
+  if($('pet-meeting-start')){
+    $('pet-meeting-start').addEventListener('click',function(){
+      if(meetingBusy||!api||typeof api.meetingStart!=='function')return;
+      var botId=$('pet-meeting-bot')&&$('pet-meeting-bot').value;
+      var pidNum=Number($('pet-meeting-app')&&$('pet-meeting-app').value);
+      var appObj=(meetingTargetsData&&Array.isArray(meetingTargetsData.apps)?meetingTargetsData.apps:[]).find(function(a){return a.pid===pidNum;});
+      var outputDeviceUid=$('pet-meeting-mic')&&$('pet-meeting-mic').value?String($('pet-meeting-mic').value):null;
+      var agenda=$('pet-meeting-agenda')?$('pet-meeting-agenda').value.trim():'';
+      if(!botId){showMeetingMsg(tr('请先选择参会伙伴','Select a partner first'),true);return;}
+      if(!appObj){showMeetingMsg(tr('请先选择运行中的会议窗口','Select a running meeting app'),true);return;}
+      if(meetingModeChoice==='participant'&&!outputDeviceUid){
+        showMeetingMsg(tr('点名开麦需要选择虚拟麦克风设备','Select a virtual microphone device for spoken replies'),true);
+        return;
+      }
+      meetingBusy=true;$('pet-meeting-start').disabled=true;showMeetingMsg('');
+      Promise.resolve(api.meetingStart({
+        botId:botId,target:appObj,mode:meetingModeChoice,outputDeviceUid:outputDeviceUid,agenda:agenda
+      })).then(function(){
+        return api.state();
+      }).then(function(next){
+        if(next)render(next);
+      }).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('启动参会失败','Could not start meeting session'),true);
+      }).finally(function(){
+        meetingBusy=false;
+        if($('pet-meeting-start'))$('pet-meeting-start').disabled=false;
+      });
+    });
+  }
+  if($('pet-meeting-switch-mode')){
+    $('pet-meeting-switch-mode').addEventListener('click',function(){
+      if(!api||typeof api.meetingMode!=='function'||!view||!view.meeting)return;
+      var nextMode=view.meeting.mode==='participant'?'copilot':'participant';
+      var pickDev=function(){
+        if(nextMode!=='participant')return Promise.resolve(null);
+        var uid=view.meeting.outputDeviceUid||($('pet-meeting-mic')&&$('pet-meeting-mic').value);
+        if(uid)return Promise.resolve(uid);
+        return refreshMeetingTargets().then(function(data){
+          var devs=data&&Array.isArray(data.outputDevices)?data.outputDevices:[];
+          var d=devs.find(function(x){return x.isVirtual&&/wemeet|腾讯/i.test(x.name||'');})||devs.find(function(x){return x.isVirtual;})||devs[0];
+          return d?d.uid:null;
+        });
+      };
+      pickDev().then(function(uid){
+        return api.meetingMode(nextMode,uid);
+      }).then(function(){
+        return api.state();
+      }).then(function(next){if(next)render(next);}).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('切换模式失败','Could not switch mode'),true);
+      });
+    });
+  }
+  if($('pet-meeting-stop-takeover')){
+    $('pet-meeting-stop-takeover').addEventListener('click',function(){
+      if(!api||typeof api.meetingStopTakeover!=='function')return;
+      Promise.resolve(api.meetingStopTakeover()).then(function(){
+        showMeetingMsg(tr('已停止语音/演示接管','Takeover stopped'));
+        return api.state();
+      }).then(function(next){if(next)render(next);}).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('停止失败','Stop failed'),true);
+      });
+    });
+  }
+  function triggerAskCue(){
+    if(!api||typeof api.meetingAskCue!=='function')return;
+    var input=$('pet-meeting-prompt');
+    var q=input?input.value.trim():'';
+    showMeetingMsg('');
+    Promise.resolve(api.meetingAskCue(q)).then(function(){
+      if(input&&q)input.value='';
+      return api.state();
+    }).then(function(next){if(next)render(next);}).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('生成提词失败','Cue request failed'),true);
+    });
+  }
+  if($('pet-meeting-ask'))$('pet-meeting-ask').addEventListener('click',triggerAskCue);
+  if($('pet-meeting-prompt'))$('pet-meeting-prompt').addEventListener('keydown',function(e){
+    if(e.key==='Enter'&&!e.isComposing){
+      e.preventDefault();
+      triggerAskCue();
+    }
+  });
+  function triggerShareLink(channel){
+    if(!api||typeof api.meetingShareLink!=='function')return;
+    var input=$('pet-meeting-prompt');
+    var raw=input?input.value.trim():'';
+    var urlMatch=raw.match(/https?:\/\/[^\s)\]>'"`]+/);
+    var url=urlMatch?urlMatch[0]:((view&&view.meeting&&view.meeting.latestCue&&view.meeting.latestCue.links&&view.meeting.latestCue.links[0])||(view&&view.meeting&&view.meeting.sharedLinks&&view.meeting.sharedLinks.length&&view.meeting.sharedLinks[view.meeting.sharedLinks.length-1].url)||'');
+    if(!url){
+      showMeetingMsg(tr('请先输入 http/https 链接，或先生成带链接的提词','Enter an http/https link or generate a cue with a link first'),true);
+      return;
+    }
+    var title=raw&&urlMatch?raw.replace(urlMatch[0],'').trim():(view&&view.bot&&view.bot.name)||'';
+    Promise.resolve(api.meetingShareLink({url:url,title:title,channel:channel})).then(function(res){
+      if(res&&res.ok===false){
+        showMeetingMsg(res.message||tr('链接已复制到剪贴板，未发送到飞书','Copied to clipboard; Feishu unavailable'),true);
+      }else{
+        showMeetingMsg(channel==='feishu'?tr('已发送到飞书并复制链接','Sent via Feishu and copied to clipboard'):tr('链接已复制到剪贴板，请直接粘贴发送','Link copied to clipboard'));
+      }
+      return api.state();
+    }).then(function(next){if(next)render(next);}).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('分享链接失败','Share link failed'),true);
+    });
+  }
+  if($('pet-meeting-share-clip'))$('pet-meeting-share-clip').addEventListener('click',function(){triggerShareLink('clipboard');});
+  if($('pet-meeting-share-feishu'))$('pet-meeting-share-feishu').addEventListener('click',function(){triggerShareLink('feishu');});
+  if($('pet-meeting-demo'))$('pet-meeting-demo').addEventListener('click',function(){
+    if(!api||typeof api.meetingLiveDemo!=='function')return;
+    var input=$('pet-meeting-prompt');
+    var text=(input&&input.value.trim())||(view&&view.meeting&&view.meeting.latestCue&&view.meeting.latestCue.question)||tr('请现场演示当前目标应用的使用方式','Demonstrate the target app live');
+    showMeetingMsg(tr('正在启动现场演示…','Starting live demo…'));
+    Promise.resolve(api.meetingLiveDemo({instruction:text})).then(function(res){
+      if(res&&res.ok===false)showMeetingMsg(res.message||tr('现场演示未能完成','Live demo did not complete'),true);
+      else showMeetingMsg(tr('现场演示已完成','Live demo finished'));
+      return api.state();
+    }).then(function(next){if(next)render(next);}).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('现场演示无法启动','Live demo unavailable'),true);
+    });
+  });
+  if($('pet-meeting-stop'))$('pet-meeting-stop').addEventListener('click',function(){
+    if(!api||typeof api.meetingStop!=='function')return;
+    Promise.resolve(api.meetingStop()).then(function(res){
+      showMeetingMsg(res&&res.recapSaved?tr('参会已结束，纪要已写入伙伴对话','Meeting ended and recap saved'):tr('参会已结束','Meeting ended'));
+      return api.state();
+    }).then(function(next){if(next)render(next);}).catch(function(err){
+      showMeetingMsg((err&&err.message)||tr('结束参会失败','Failed to stop meeting'),true);
+    });
+  });
   document.addEventListener('keydown',function(e){
     markUserActivity();
     if(e.key!=='Escape')return;
     if(more.open){more.open=false;moreToggle.focus();e.preventDefault();return;}
+    if(isMeetingOpen()&&api&&typeof api.meetingPanel==='function'){
+      api.meetingPanel(false).then(function(next){if(next)render(next);}).catch(function(){});
+      if(meetingToggle)meetingToggle.focus();
+      e.preventDefault();
+      return;
+    }
     if(view&&view.layout&&view.layout.expanded===true){
       setManualExpanded(false);
       requestExpansion(false,false);
@@ -1221,7 +1543,7 @@
     // hidden or the window loses focus, so maybeCollapse() is never called and
     // the details stay expanded forever. Do it synchronously here: the 0ms
     // timer used by maybeCollapse() is throttled on hidden pages anyway.
-    if(manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true){
+    if(!isMeetingOpen()&&manualExpanded!==true&&view&&view.layout&&view.layout.expanded===true){
       requestExpansion(false,false);
     }
   }
@@ -1645,7 +1967,7 @@
         };
 
         // Occasional organic roaming locomotion (walking, sliding, inching)
-        if (!hovered && !dragState && edge === 'free' && api && typeof api.move === 'function' && stepIdx % 6 === 0) {
+        if (!hovered && !dragState && !isMeetingBusyPanel() && edge === 'free' && api && typeof api.move === 'function' && stepIdx % 6 === 0) {
           var roamDx = (stepIdx % 12 === 0) ? 14 : -14;
           var roamDy = Math.round(Math.cos(stepIdx * 0.3) * 4);
           var gait = getPetLocomotionStyle(view.bot && view.bot.avatar);

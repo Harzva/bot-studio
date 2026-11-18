@@ -39,6 +39,7 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   // Optional TeamAI source CLI metadata is shipped, never its mutable node_modules.
   if (fs.existsSync(path.join(base, 'integrations/teamai/package.json'))) paths = [...paths, ...['package.json','package-lock.json','PROVENANCE.json','TEAMAI-LICENSE.txt'].map(n => 'integrations/teamai/' + n)];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/browser-ocr.swift'))) paths = [...paths, 'native/browser-ocr.swift'];
+  if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/app-audio-bridge.swift'))) paths = [...paths, 'native/app-audio-bridge.swift'];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'src/office-runtime-packaging.js'))) paths = [...paths, 'bin/openbot-office.cjs'];
   if (kind === 'node' && fs.existsSync(path.join(base, 'src/context.js'))) {
     paths = [...paths, ...NODE_SHARED_RENDERER_PATHS];

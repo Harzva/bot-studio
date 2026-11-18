@@ -86,6 +86,14 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     }
     fs.accessSync(path.join(archive + '.unpacked', name), fs.constants.X_OK);
   }
+  if (build.files['native/app-audio-bridge.swift']) {
+    const name = 'native/app-audio-bridge';
+    if (!build.nativeHelpers?.[name] || JSON.stringify(embedded.nativeHelpers) !== JSON.stringify(build.nativeHelpers) ||
+        !asar.statFile(archive, name).unpacked || hash(asar.extractFile(archive, name)) !== build.nativeHelpers[name]) {
+      throw new Error('Packaged audio bridge helper is missing, packed or mismatched');
+    }
+    fs.accessSync(path.join(archive + '.unpacked', name), fs.constants.X_OK);
+  }
   const packedPkg = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
   if (build.files['src/desktop-plugin-worker.js']) {
     for (const name of ['src/desktop-plugin-worker.js', 'src/desktop-plugin-contract.js']) {

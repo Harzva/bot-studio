@@ -38,7 +38,7 @@ async function hashFile(file) {
 // The application supplies its existing store, recorder and current-turn guard.
 // No second Bot, recorder, queue or implicit action authorization is constructed.
 function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getRuntime,
-  presentFile, onChanged = () => {}, publishArtifacts = publishDemoArtifacts }) {
+  presentFile, onChanged = () => {}, publishArtifacts = publishDemoArtifacts, liveNarrate = null }) {
   for (const method of ['startControlled', 'stop', 'getMetadata']) check(typeof recording?.[method] === 'function', '缺少宿主录制能力');
   check(typeof getRuntime === 'function' && typeof ownWindowBinding?.acquire === 'function', '缺少可选演示插件宿主');
   const turns = new Set(); let active = null, closed = false;
@@ -137,9 +137,13 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
       await live(); check(s.stage === 'inspected' && !s.contract, '请先观察窗口，本回合只接受一个方案');
       check(typeof args.draft === 'string' && Buffer.byteLength(args.draft) <= 65536, '方案过大');
       const draft = JSON.parse(args.draft);
-      check(draft && Object.keys(draft).length === 4 && ['maxRecordingSeconds', 'steps', 'voice', 'rate'].every(k => Object.hasOwn(draft, k)), '方案字段无效');
+      const liveMode = draft?.liveMode === true;
+      const allowedKeys = liveMode ? ['maxRecordingSeconds', 'steps', 'voice', 'rate', 'liveMode'] : ['maxRecordingSeconds', 'steps', 'voice', 'rate'];
+      check(draft && !Array.isArray(draft) && Object.keys(draft).every(k => allowedKeys.includes(k)) &&
+        ['maxRecordingSeconds', 'steps', 'voice', 'rate'].every(k => Object.hasOwn(draft, k)), '方案字段无效');
       check(Number.isInteger(draft.maxRecordingSeconds) && draft.maxRecordingSeconds >= 1 && draft.maxRecordingSeconds <= 180 &&
-        s.voices.includes(draft.voice) && Number.isInteger(draft.rate) && draft.rate >= 80 && draft.rate <= 300, '录制时长、已安装声音或语速无效');
+        (liveMode ? (['Vivian', 'Ryan', 'live'].includes(draft.voice) || s.voices.includes(draft.voice)) : s.voices.includes(draft.voice)) &&
+        Number.isInteger(draft.rate) && draft.rate >= 80 && draft.rate <= 300, '录制时长、已安装声音或语速无效');
       const c = s.runtime.components;
       s.runId = crypto.randomUUID();
       const validated = c.validatePlan({ schemaVersion: 1, id: s.runId, target: s.target, maxRecordingSeconds: draft.maxRecordingSeconds, steps: draft.steps });
@@ -167,6 +171,7 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
       fs.mkdirSync(s.runRoot, { mode: 0o700 }); privateDirectory(s.runRoot);
       const body = { schema: 1, botId, turnId, runId: s.runId, planRef: crypto.randomUUID(), source: s.source,
         targetName: s.targetName, controls, plan: validated, directorPlanHash: c.hashPlan(validated), voice: draft.voice, rate: draft.rate,
+        ...(liveMode ? { liveMode: true } : {}),
         audio: { system: true, microphone: true }, sameHost: s.source === 'app', hostPID: process.pid,
         foreground: { required: s.source === 'application', timing: 'before-recording', maxAttempts: s.source === 'application' ? 1 : 0 } };
       s.contract = freeze({ ...body, planHash: hash(body) });
@@ -220,51 +225,87 @@ function createAppDemoHost({ store, recording, ownWindowBinding, stateRoot, getR
           s.stage = 'recording'; notify();
         }
         const exact = (id, recordingId) => check(id === botId && s.cleanup?.recordingId === recordingId, '清理目标不是本次演示录制');
-        const proxy = {
-          start: async (id, options) => {
-            s.startNotStarted = true;
-            await live(); check(id === botId, 'Bot身份不符');
-            let started;
-            s.startNotStarted = false;
-            try { started = await recording.startControlled(id, options); }
-            catch (error) { if (error.recordingNotStarted === true) s.startNotStarted = true; throw error; }
-            s.cleanup = started.cleanup;
-            const ready = await started.ready; notify(); return ready;
-          },
-          stop: async (id, recordingId) => { exact(id, recordingId); await live(); return recording.stop(id, recordingId); },
-          cancel: (id, recordingId) => { exact(id, recordingId); return s.cleanup.cancel(); },
-          statusExact: (id, recordingId) => { exact(id, recordingId); return s.cleanup.statusExact(); },
-          release: (id, recordingId) => { exact(id, recordingId); return s.cleanup.release(); }
-        };
+        let proxy;
+        if (contract.liveMode === true) {
+          let liveId = null, liveClosed = false;
+          proxy = {
+            start: async id => {
+              await live(); check(id === botId, 'Bot身份不符');
+              liveId = crypto.randomBytes(16).toString('hex'); liveClosed = false;
+              s.cleanup = { recordingId: liveId, cancel: async () => { liveClosed = true; }, statusExact: () => ({ state: liveClosed ? 'closed' : 'recording' }), release: () => {} };
+              notify();
+              return { ok: true, recordingId: liveId, botId, state: 'recording' };
+            },
+            stop: async id => { check(id === botId); liveClosed = true; return { ok: true, recordingId: liveId }; },
+            cancel: id => { check(id === botId); liveClosed = true; return Promise.resolve(); },
+            statusExact: (id, recordingId) => { exact(id, recordingId); return { recordingId, state: 'closed', captureClosed: true, startSettled: true, mediaState: 'complete', publishable: true }; },
+            release: (id, recordingId) => { exact(id, recordingId); }
+          };
+        } else {
+          proxy = {
+            start: async (id, options) => {
+              s.startNotStarted = true;
+              await live(); check(id === botId, 'Bot身份不符');
+              let started;
+              s.startNotStarted = false;
+              try { started = await recording.startControlled(id, options); }
+              catch (error) { if (error.recordingNotStarted === true) s.startNotStarted = true; throw error; }
+              s.cleanup = started.cleanup;
+              const ready = await started.ready; notify(); return ready;
+            },
+            stop: async (id, recordingId) => { exact(id, recordingId); await live(); return recording.stop(id, recordingId); },
+            cancel: (id, recordingId) => { exact(id, recordingId); return s.cleanup.cancel(); },
+            statusExact: (id, recordingId) => { exact(id, recordingId); return s.cleanup.statusExact(); },
+            release: (id, recordingId) => { exact(id, recordingId); return s.cleanup.release(); }
+          };
+        }
         s.capture = c.createRecordingAdapter({ recording: proxy, botId, source: s.source, targetId: s.targetId, target: s.target,
           resolveRecordingTarget: (...a) => s.runtime.capture.resolveRecordingTarget(...a),
           resolveOwnRecordingTarget: () => s.own.resolve(), guard: live });
         const ax = c.createAXAdapters({ client: s.client });
+        const stepNarration = new Map((contract.plan.steps || []).map(step => [step.id, step.narration]));
         // Recheck turn/plugin authority immediately before every native operation.
         const guarded = {};
-        for (const [group, method] of [['target', 'validate'], ['checks', 'evaluate'], ['action', 'execute']])
-          guarded[group] = { [method]: async (...a) => { await live(); return ax[group][method](...a); } };
+        for (const [group, method] of [['target', 'validate'], ['checks', 'evaluate'], ['action', 'execute']]) {
+          guarded[group] = { [method]: async (...a) => {
+            await live();
+            if (contract.liveMode === true && group === 'action' && method === 'execute' && typeof liveNarrate === 'function') {
+              const ctx = a[1];
+              const narration = stepNarration.get(ctx?.stepId);
+              const spoken = narration ? Promise.resolve(liveNarrate(narration, { signal: ctx?.signal || s.signal, voice: contract.voice })).catch(() => {}) : Promise.resolve();
+              const [actionResult] = await Promise.all([ax[group][method](...a), spoken]);
+              return actionResult;
+            }
+            return ax[group][method](...a);
+          } };
+        }
         const persistence = c.createFilePersistence({ root: privateDirectory(stateRoot, true) });
         const state = await c.createRunner({ adapters: { ...guarded, capture: s.capture, persistence } }).run({ plan: contract.plan,
           host: { botId, taskId: turnId, onStop: cancel => { s.stopCallbacks.add(cancel); return () => s.stopCallbacks.delete(cancel); } }, signal: s.signal });
         writeNew(path.join(s.runRoot, 'director.json'), state);
         check(state.status === 'completed' && state.capture?.status === 'stopped', '演示已停止，尚未完成全部分镜：' + String(state.reason || state.status));
-        await live(); s.stage = 'exporting'; notify();
-        const metadata = recording.getMetadata(botId, s.capture.recordingId);
-        check(metadata.source === s.source && !metadata.scope, '原片来源与演示不符');
-        const rawDir = privateDirectory(path.join(recording.root, s.capture.recordingId));
-        const source = path.join(rawDir, 'video.mp4'), stat = fs.lstatSync(source);
-        check(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.uid === process.getuid(), '原片不是当前用户的真实文件');
-        const narrated = await c.exportNarration({ schemaVersion: 1, source, outputDir: path.join(s.runRoot, 'export'),
-          voice: contract.voice, rate: contract.rate, ...c.segmentsFromDirector(state) }, { signal: s.signal });
         await live();
-        const publication = await publishArtifacts({ store, botId, runId: s.runId, sourceRoot: s.runRoot, signal: s.signal, guard: live, presentFile,
-          artifacts: [{ kind: 'film', path: narrated.output, sha256: narrated.outputSha256 },
-            { kind: 'captions', path: narrated.captions, sha256: await hashFile(narrated.captions) }] });
-        writeNew(path.join(s.runRoot, 'publication.json'), publication);
-        s.stage = publication.ok ? 'completed' : 'failed';
-        result = { ok: publication.ok, status: s.stage, runId: s.runId, recordingId: s.capture.recordingId,
-          cards: publication.cards, receipts: publication.receipts, ...(publication.code ? { code: publication.code } : {}) };
+        if (contract.liveMode === true) {
+          s.stage = 'completed';
+          result = { ok: true, live: true, status: s.stage, runId: s.runId, recordingId: s.capture.recordingId, cards: [], receipts: [] };
+        } else {
+          s.stage = 'exporting'; notify();
+          const metadata = recording.getMetadata(botId, s.capture.recordingId);
+          check(metadata.source === s.source && !metadata.scope, '原片来源与演示不符');
+          const rawDir = privateDirectory(path.join(recording.root, s.capture.recordingId));
+          const source = path.join(rawDir, 'video.mp4'), stat = fs.lstatSync(source);
+          check(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.uid === process.getuid(), '原片不是当前用户的真实文件');
+          const narrated = await c.exportNarration({ schemaVersion: 1, source, outputDir: path.join(s.runRoot, 'export'),
+            voice: contract.voice, rate: contract.rate, ...c.segmentsFromDirector(state) }, { signal: s.signal });
+          await live();
+          const publication = await publishArtifacts({ store, botId, runId: s.runId, sourceRoot: s.runRoot, signal: s.signal, guard: live, presentFile,
+            artifacts: [{ kind: 'film', path: narrated.output, sha256: narrated.outputSha256 },
+              { kind: 'captions', path: narrated.captions, sha256: await hashFile(narrated.captions) }] });
+          writeNew(path.join(s.runRoot, 'publication.json'), publication);
+          s.stage = publication.ok ? 'completed' : 'failed';
+          result = { ok: publication.ok, status: s.stage, runId: s.runId, recordingId: s.capture.recordingId,
+            cards: publication.cards, receipts: publication.receipts, ...(publication.code ? { code: publication.code } : {}) };
+        }
       } catch (error) {
         s.stage = s.signal.aborted ? 'cancelled' : 'failed';
         if (s.runRoot) writeNew(path.join(s.runRoot, 'failure.json'), { status: s.stage, code: error.code || 'APP_DEMO_FAILED', message: error.message });

@@ -10,7 +10,7 @@ let epoch = 0, session = null, suppressed = false, awakeUntil = 0, pausedWakeMs 
 let decoder, spotter, keywordStream, detector, recognizer, sherpa, tokens, englishLexicon;
 let manual = null, manualEnded = null;
 let preRoll = new Float32Array(0), sinceReset = 0, configuredNames = '', utterance = 0;
-let supportedWakeNames = [], unsupportedWakeNames = [], metricsAt = Date.now(), metricSquares = 0, metricSamples = 0, metricPeak = 0, decodedFrames = 0, kwsDecodeSteps = 0;
+let supportedWakeNames = [], unsupportedWakeNames = [], metricsAt = Date.now(), metricSquares = 0, metricSamples = 0, metricPeak = 0, decodedFrames = 0, kwsDecodeSteps = 0, lastVadSpeaking = false;
 const root = workerData.modelDir, work = workerData.workDir;
 const wakeWindowMs = Math.min(120000, Math.max(3000, workerData.wakeWindowMs || 60000));
 const energyEndpoint = workerData.energyEndpoint === true ? new EnergyEndpoint() : null;
@@ -75,9 +75,9 @@ function resetBuffers(preserveNoise = false) {
   if (detector) nativeCall(() => detector.reset());
   if (spotter) keywordStream = nativeCall(() => spotter.createStream());
   preRoll.fill(0); preRoll = new Float32Array(0); sinceReset = 0;
-  metricSquares = 0; metricSamples = 0; metricPeak = 0; metricsAt = Date.now();
+  metricSquares = 0; metricSamples = 0; metricPeak = 0; metricsAt = Date.now(); lastVadSpeaking = false;
   energyEndpoint?.reset({ preserveNoise });
-  if (energyEndpoint && session && spotter && !suppressed && awakeUntil > Date.now()) energyEndpoint.arm();
+  if (energyEndpoint && session && (spotter || session.inputMode === 'meeting-passive') && !suppressed && awakeUntil > Date.now()) energyEndpoint.arm();
 }
 function configure(message) {
   checkpoint();
@@ -86,28 +86,36 @@ function configure(message) {
   if (message.preserveWake && same && message.suppressed && !suppressed) { pausedWakeMs = Math.max(0, awakeUntil - Date.now()); awakeUntil = 0; }
   if (message.preserveWake && same && !message.suppressed && suppressed) { awakeUntil = pausedWakeMs ? Date.now() + pausedWakeMs : 0; pausedWakeMs = 0; }
   epoch = message.epoch; session = message.session; suppressed = message.suppressed;
+  const isMeetingPassive = session?.inputMode === 'meeting-passive';
+  if (isMeetingPassive && !suppressed) awakeUntil = Number.MAX_SAFE_INTEGER;
   try {
     if (session && session.inputMode !== 'ptt') {
       const signature = JSON.stringify(session.wakeNames);
-      if (signature !== configuredNames) {
+      if (!session.wakeNames.length && isMeetingPassive) {
+        spotter = null; configuredNames = ''; supportedWakeNames = []; unsupportedWakeNames = [];
+      } else if (signature !== configuredNames) {
         supportedWakeNames = []; unsupportedWakeNames = [];
         const lines = [];
         session.wakeNames.forEach((name, index) => {
           try { lines.push(tokenizeName(name).join(' ') + ' @wake' + index); supportedWakeNames.push(name); }
           catch (_) { unsupportedWakeNames.push(name); }
         });
-        if (!lines.length) throw new Error('AUDIO_WAKE_NAME_UNSUPPORTED');
-        const keywords = lines.join('\n') + '\n';
-        const file = path.join(work, 'keywords.txt'); fs.writeFileSync(file, keywords, { mode: 0o600 });
-        spotter = nativeCall(() => new sherpa.KeywordSpotter({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: {
-          transducer: { encoder: path.join(root, 'kws', kwsFile), decoder: path.join(root, 'kws/decoder-epoch-13-avg-2-chunk-8-left-64.onnx'), joiner: path.join(root, 'kws/joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx') },
-          tokens: path.join(root, 'kws/tokens.txt'), numThreads: 1, provider: 'cpu', debug: 0
-        }, maxActivePaths: 4, numTrailingBlanks: 1, keywordsScore: 1.5, keywordsThreshold: 0.25, keywordsFile: file }));
-        configuredNames = signature;
+        if (!lines.length && !isMeetingPassive) throw new Error('AUDIO_WAKE_NAME_UNSUPPORTED');
+        if (lines.length) {
+          const keywords = lines.join('\n') + '\n';
+          const file = path.join(work, 'keywords.txt'); fs.writeFileSync(file, keywords, { mode: 0o600 });
+          spotter = nativeCall(() => new sherpa.KeywordSpotter({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: {
+            transducer: { encoder: path.join(root, 'kws', kwsFile), decoder: path.join(root, 'kws/decoder-epoch-13-avg-2-chunk-8-left-64.onnx'), joiner: path.join(root, 'kws/joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx') },
+            tokens: path.join(root, 'kws/tokens.txt'), numThreads: 1, provider: 'cpu', debug: 0
+          }, maxActivePaths: 4, numTrailingBlanks: 1, keywordsScore: 1.5, keywordsThreshold: 0.25, keywordsFile: file }));
+          configuredNames = signature;
+        } else {
+          spotter = null; configuredNames = '';
+        }
       }
     }
     resetBuffers(Boolean(message.preserveWake && same));
-    send('state', { state: !session ? 'idle' : suppressed ? 'suppressed' : session.inputMode === 'ptt' ? 'ptt-idle' : awakeUntil > Date.now() ? 'awake' : 'listening', ready: Boolean(session), acousticBargeIn: false,
+    send('state', { state: !session ? 'idle' : suppressed ? 'suppressed' : session.inputMode === 'ptt' ? 'ptt-idle' : isMeetingPassive ? 'listening' : awakeUntil > Date.now() ? 'awake' : 'listening', ready: Boolean(session), acousticBargeIn: false,
       supportedWakeNames, unsupportedWakeNames, ...(unsupportedWakeNames.length ? { reason: 'some-wake-names-unsupported' } : {}) });
   } catch (error) { if (stopping()) throw canceled; spotter = null; configuredNames = ''; resetBuffers(); report('AUDIO_WAKE_NAME_UNSUPPORTED'); send('state', { state: 'wake-name-unsupported', ready: false }); }
 }
@@ -116,20 +124,26 @@ function remember(samples) {
   const tail = preRoll.subarray(Math.max(0, preRoll.length - (size - samples.length)));
   next.set(tail); next.set(samples, tail.length); preRoll.fill(0); preRoll = next;
 }
-function cleanTranscript(text) {
-  let value = String(text || '').replace(/<\|[^|]*\|>/g, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 3000);
-  const names = session.wakeNames.slice().sort((a, b) => b.length - a.length);
+function matchWakePrefix(rawText) {
+  let value = String(rawText || '').replace(/<\|[^|]*\|>/g, '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 3000);
+  const names = (session?.wakeNames || []).slice().sort((a, b) => b.length - a.length);
   const chinese = /^[\u3400-\u9fff]+$/;
   const sound = word => require('pinyin-pro').pinyin(word, { type: 'array', toneType: 'symbol' }).join(' ');
+  let wakeName = null;
   // Only a bounded configured-name prefix is removed, never a mention inside the question.
   for (let count = 0; count < 8 && value; count++) {
     const name = names.find(name => value.startsWith(name) ||
       (chinese.test(name) && chinese.test(value.slice(0, name.length)) && sound(name) === sound(value.slice(0, name.length))));
     if (!name) break;
+    if (!wakeName) wakeName = name;
     value = value.slice(name.length).replace(/^[\s，。！？、,:;.!?]+/, '');
   }
   // ASR can emit punctuation for non-speech. It is not a user utterance.
-  return /[\p{L}\p{N}]/u.test(value) ? value : '';
+  const cleanText = /[\p{L}\p{N}]/u.test(value) ? value : '';
+  return { cleanText, addressed: Boolean(wakeName), wakeName };
+}
+function cleanTranscript(text) {
+  return matchWakePrefix(text).cleanText;
 }
 function commitUtterance(speech, endpointSource, details = {}) {
   try {
@@ -155,13 +169,16 @@ function commitUtterance(speech, endpointSource, details = {}) {
   const stream = nativeCall(() => recognizer.createStream());
   nativeCall(() => stream.acceptWaveform({ sampleRate: 16000, samples: speech }));
   nativeCall(() => recognizer.decode(stream));
-  const text = cleanTranscript(nativeCall(() => recognizer.getResult(stream)).text);
+  const matched = matchWakePrefix(nativeCall(() => recognizer.getResult(stream)).text);
+  const isMeeting = session?.inputMode === 'meeting-passive' || session?.inputMode === 'meeting-wake';
+  const text = matched.cleanText || (isMeeting && matched.wakeName ? matched.wakeName : '');
   if (text) {
     send('transcript', { text, utteranceId: 'utterance-' + crypto.randomUUID() + '-' + (++utterance),
-      ...(energyEndpoint || endpointSource === 'ptt' ? { endpointSource } : {}) });
-    awakeUntil = Date.now() + wakeWindowMs;
+      ...(energyEndpoint || endpointSource === 'ptt' ? { endpointSource } : {}),
+      ...(isMeeting ? { addressed: matched.addressed, wakeName: matched.wakeName } : {}) });
+    awakeUntil = session?.inputMode === 'meeting-passive' ? Number.MAX_SAFE_INTEGER : Date.now() + wakeWindowMs;
   }
-  send('state', { state: endpointSource === 'ptt' ? 'ptt-idle' : 'awake', ready: true });
+  send('state', { state: endpointSource === 'ptt' ? 'ptt-idle' : session?.inputMode === 'meeting-passive' ? 'listening' : 'awake', ready: true });
   return true;
   } finally { speech.fill(0); }
 }
@@ -217,11 +234,22 @@ function handlePcm(packet) {
   if (!session || suppressed || session.inputMode !== 'ptt' || !manual) return;
   const pcm = Buffer.from(packet);
   try {
-  if (!pcm.length || pcm.length > 3200 || pcm.length % 2) throw new Error('AUDIO_PCM_INVALID');
-  const samples = new Float32Array(pcm.length / 2);
-  for (let index = 0; index < samples.length; index++) samples[index] = pcm.readInt16LE(index * 2) / 32768;
-  try { acceptSamples(samples, 'pcm'); }
-  finally { if (!manual?.frames.includes(samples)) samples.fill(0); }
+    if (!pcm.length || pcm.length > 3200 || pcm.length % 2) throw new Error('AUDIO_PCM_INVALID');
+    const samples = new Float32Array(pcm.length / 2);
+    for (let index = 0; index < samples.length; index++) samples[index] = pcm.readInt16LE(index * 2) / 32768;
+    try { acceptSamples(samples, 'pcm'); }
+    finally { if (!manual?.frames.includes(samples)) samples.fill(0); }
+  } finally { pcm.fill(0); }
+}
+function handleStreamPcm(packet) {
+  if (!session || suppressed || (session.inputMode !== 'meeting-passive' && session.inputMode !== 'meeting-wake')) return;
+  const pcm = Buffer.from(packet);
+  try {
+    if (pcm.length !== 1920) throw new Error('AUDIO_PCM_INVALID');
+    const samples = new Float32Array(960);
+    for (let index = 0; index < samples.length; index++) samples[index] = pcm.readInt16LE(index * 2) / 32768;
+    try { acceptSamples(samples, 'pcm'); }
+    finally { samples.fill(0); }
   } finally { pcm.fill(0); }
 }
 function acceptSamples(samples, inputType) {
@@ -247,8 +275,11 @@ function acceptSamples(samples, inputType) {
     }
   }
   remember(samples);
-  if (nativeCall(() => detector.isDetected()) && awakeUntil) awakeUntil = Date.now() + wakeWindowMs;
+  const isMeeting = session?.inputMode === 'meeting-passive' || session?.inputMode === 'meeting-wake';
+  const neuralNow = nativeCall(() => detector.isDetected());
+  if (neuralNow && awakeUntil && session?.inputMode !== 'meeting-passive') awakeUntil = Date.now() + wakeWindowMs;
   if (awakeUntil <= Date.now()) {
+    lastVadSpeaking = false;
     if (awakeUntil) {
       awakeUntil = 0; nativeCall(() => detector.reset()); energyEndpoint?.reset({ preserveNoise: true });
       if (energyEndpoint) preRoll = new Float32Array(0);
@@ -276,7 +307,10 @@ function acceptSamples(samples, inputType) {
     return;
   }
   nativeCall(() => detector.acceptWaveform(samples));
-  const fallback = energyEndpoint?.accept(samples, { neuralSpeech: nativeCall(() => detector.isDetected()) });
+  const detectedNow = nativeCall(() => detector.isDetected());
+  if (isMeeting && detectedNow && !lastVadSpeaking) send('vad', { speaking: true });
+  lastVadSpeaking = detectedNow;
+  const fallback = energyEndpoint?.accept(samples, { neuralSpeech: detectedNow });
   let committed = false;
   try {
     while (!nativeCall(() => detector.isEmpty())) {
@@ -310,13 +344,15 @@ function handleMessage(message) {
       }
       return;
     }
-    if (!['audio', 'pcm', 'manualStart', 'manualStop'].includes(message.type) || message.epoch !== epoch) return;
+    if (!['audio', 'pcm', 'streamPcm', 'manualStart', 'manualStop'].includes(message.type) || message.epoch !== epoch) return;
     try {
       if (message.type === 'manualStart') {
         if (session && !suppressed && !manual) { resetBuffers(); manual = { frames: [], samples: 0, captureId: message.captureId }; send('state', { state: 'ptt-recording', captureId: message.captureId, ready: true }); }
       } else if (message.type === 'manualStop') finishManual(message.reason, message);
       else if (!manual || message.captureId === manual.captureId) {
-        if (message.type === 'pcm') handlePcm(message.packet); else handleAudio(message.packet);
+        if (message.type === 'pcm') handlePcm(message.packet);
+        else if (message.type === 'streamPcm') handleStreamPcm(message.packet);
+        else handleAudio(message.packet);
       }
     }
     catch (error) { if (stopping()) throw canceled; report(/^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_RECOGNITION_FAILED'); resetBuffers(); }

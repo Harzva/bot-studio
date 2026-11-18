@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage, net } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor, desktopCapturer, systemPreferences, nativeImage, safeStorage, net, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -2432,6 +2432,117 @@ function getVoiceSpeechProvider() {
   return voiceSpeechProvider;
 }
 let mobileWebManager = null;
+let externalMeetingManager = null;
+function getExternalMeetingManager() {
+  if (!externalMeetingManager) {
+    const saveMeetingState = next => {
+      assertExecutionOpen();
+      const saved = store.save(next);
+      if (saved.ok) {
+        replaceCurrentState(next);
+        sendWorkbench('state:changed', currentState);
+      }
+      return saved;
+    };
+    const saveMeetingPromptMessage = (botId, streamId, requestId, promptText, kind = 'meeting-prompt') => {
+      const target = botById(botId);
+      if (!target) throw Object.assign(new Error('所选参会伙伴已不存在'), { code: 'MEETING_BOT_NOT_FOUND' });
+      const text = String(promptText || '');
+      if (!text.trim()) throw Object.assign(new Error('消息内容不能为空'), { code: 'MEETING_PROMPT_EMPTY' });
+      const sourceId = 'msg_' + streamId;
+      const msg = { id: sourceId, role: 'user', text, ts: Date.now(), kind, requestId: requestId || streamId };
+      const next = {
+        ...currentState,
+        bots: currentState.bots.map(b => b && b.id === botId ? { ...b, messages: [...(b.messages || []), msg] } : b)
+      };
+      const saved = saveMeetingState(next);
+      if (!saved?.ok) throw Object.assign(new Error(saved?.message || '无法保存参会提问'), { code: 'TASK_SOURCE_SAVE_FAILED' });
+      return sourceId;
+    };
+    const acceptMeetingChat = async (event, req, authorize, observeReceipt, kind = 'meeting-prompt') => {
+      const lastUserMsg = Array.isArray(req?.messages)
+        ? req.messages.slice().reverse().find(m => m && m.role === 'user')
+        : null;
+      const sourceId = saveMeetingPromptMessage(req.botId, req.streamId, req.requestId, lastUserMsg?.content || '', kind);
+      return acceptDesktopChat(event, { ...req, sourceMessageId: sourceId }, false, authorize, (receipt, publication) => {
+        const completion = publication || receipt?.completion;
+        completion?.catch?.(() => {});
+        observeReceipt?.({ ...receipt, completion }, publication);
+      });
+    };
+    externalMeetingManager = require('./src/external-meeting-session').createExternalMeetingManager({
+      getState: () => currentState,
+      saveState: saveMeetingState,
+      prepareMessages: bot => require('./src/context').assemble(bot, desktopContextOptions(bot)),
+      acceptChat: (event, req, authorize, observeReceipt) => acceptMeetingChat(event, req, authorize, observeReceipt, 'meeting-prompt'),
+      stopChat: streamId => stopDesktopChat(streamId),
+      inputArbiter: voiceInputArbiter,
+      speechProvider: getVoiceSpeechProvider(),
+      readTtsProfile: () => (config.data.profiles || []).find(item => {
+        try { return new URL(item.baseUrl).hostname === 'token-plan.cn-beijing.maas.aliyuncs.com' && item.apiKey; }
+        catch (_) { return false; }
+      }),
+      clipboard,
+      sendFeishuLink: async ({ botId, text }) => {
+        if (!botId) return { ok: false, code: 'FEISHU_NOT_CONNECTED', message: '未找到参会伙伴，链接已复制到剪贴板' };
+        try {
+          const phone = feishuPhoneForBot(botId);
+          const res = await phone.targets();
+          const conn = (res?.connections || []).find(c => c.connected && Array.isArray(c.recipientOpenIds) && c.recipientOpenIds.length);
+          if (!conn) return { ok: false, code: 'FEISHU_NOT_CONNECTED', message: '当前伙伴尚未绑定可用的飞书通知会话，链接已复制到剪贴板' };
+          await phone.notify({
+            connectionId: conn.connectionId,
+            connectionRevision: conn.connectionRevision,
+            requestId: 'mtg_' + crypto.randomUUID(),
+            recipientOpenId: conn.recipientOpenIds[0],
+            text
+          });
+          return { ok: true, channel: 'feishu', connectionName: conn.name };
+        } catch (error) {
+          return { ok: false, code: error?.code || 'FEISHU_SEND_FAILED', message: error?.message || '飞书发送失败，链接已复制到剪贴板' };
+        }
+      },
+      runLiveDemo: async ({ instruction, botId, signal }) => {
+        const taskText = String(instruction || '').trim() || '请现场演示当前目标应用的使用方式';
+        const prompt = `请针对会议请求执行「现场演示」：${taskText}\n如果目标应用适合用 app_demo_prepare / app_demo_run 演示，请在 app_demo_prepare(action="plan") 时传 liveMode: true，只现场操作并同步旁白解说（不保存离线视频）；若需人工确认或无法完成请直接说明。`;
+        const streamId = 'meeting_demo_' + crypto.randomUUID().slice(0, 12);
+        let receiptCompletion = null;
+        let deltaText = '';
+        const guard = () => {
+          assertExecutionOpen();
+          if (signal?.aborted) throw Object.assign(new Error('现场演示已停止'), { name: 'AbortError', code: 'ABORT_ERR' });
+        };
+        const onAbort = () => { void stopDesktopChat(streamId).catch(() => {}); };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        try {
+          const eventSink = {
+            sender: {
+              isDestroyed: () => Boolean(signal?.aborted || executionClosing),
+              send(channel, payload) {
+                if (payload?.streamId && payload.streamId !== streamId) return;
+                if (channel === 'llm:delta' && typeof payload?.text === 'string') deltaText += payload.text;
+                if (channel === 'llm:done' && typeof payload?.text === 'string' && !deltaText) deltaText = payload.text;
+              }
+            }
+          };
+          const accepted = await acceptMeetingChat(
+            eventSink,
+            { botId, streamId, requestId: streamId, taskRoute: 'conversation', messages: [{ role: 'user', content: prompt }] },
+            guard,
+            receipt => { if (receipt?.completion) receiptCompletion = receipt.completion; },
+            'meeting-demo'
+          );
+          if (accepted?.ok === false) return { ok: false, code: accepted.code, message: accepted.message || '现场演示未能启动' };
+          if (receiptCompletion) await receiptCompletion;
+          return { ok: true, streamId, text: String(deltaText || '').trim() };
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+        }
+      }
+    });
+  }
+  return externalMeetingManager;
+}
 const companionOutcomes = new Map();
 const healthChecks = new Map();
 // Once exit starts, cleanup may be retried but new work requires a restart.
@@ -2610,6 +2721,7 @@ function bindAppDemoTurn(botId, { turnId, signal, guard }) {
       getRecordingWindow: () => gameRoomRecordingHost?.recordingWindow() || win }),
     presentFile: (id, name) => { const resolved = fileViewerLib.resolveSpaceFile(store, id, name);
       sendWorkbench('file:card', { botId: id, name: resolved.name, kind: resolved.kind }); return { ok: true }; },
+    liveNarrate: (text, opts) => externalMeetingManager?.narrateLiveStep(text, opts),
     onChanged: event => sendWorkbench('tool:event', { type: 'progress', name: 'app_demo_run', botId: event.botId, runId: event.turnId,
       summary: ({ inspecting: '正在观察演示应用', inspected: '等待演示方案', prepared: '演示方案待批准', activating: '正在将所选应用窗口切到前台', recording: '正在演示并录制', exporting: '正在生成配音和成片', completed: '演示视频已保存', cancelled: '演示已停止', failed: '演示未完成', 'cleanup-unconfirmed': '正在核查演示资源退出状态' })[event.stage] || event.stage })
   });
@@ -13756,6 +13868,7 @@ app.whenReady().then(async () => {
     getView: currentCompanionView,
     openMain: openCompanionBot,
     onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
+    meetingManager: getExternalMeetingManager(),
     changed: status => {
       hardwareRuntime?.refresh();
       sendWorkbench('companion:changed', status);
@@ -13923,6 +14036,7 @@ app.on('before-quit', (event) => {
   stopLocalDeliveryTimer();
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
+  const meetingCleanup = Promise.resolve(externalMeetingManager?.close()).catch(() => {});
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
     () => hardwareInputModes?.close(), () => hardwareRuntime?.close(), () => hardwareManager?.dispose(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
   hardwareCleanup?.catch(() => {});
@@ -13952,6 +14066,7 @@ app.on('before-quit', (event) => {
       if (admissionClose && !admissionClose.ok) throw Object.assign(new Error('BotService受理尚未排空'), { code: 'BOT_SERVICE_DRAIN_FAILED' });
       await sidebarSuggestionsClosed;
       await openCodeCleanup;
+      await meetingCleanup;
       await hardwareCleanup;
       await appDemoHost?.close();
       await openScreenHost?.close();

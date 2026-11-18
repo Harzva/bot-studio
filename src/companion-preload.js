@@ -11,5 +11,14 @@ contextBridge.exposeInMainWorld('openbotPet',{
   attention:action=>ipcRenderer.invoke('companion:pet-attention',typeof action==='string'?action:'touch'),
   feedFile:data=>ipcRenderer.invoke('companion:pet-feed-file',data),
   triggerChase:()=>ipcRenderer.invoke('companion:pet-trigger-chase'),
+  meetingPanel:open=>ipcRenderer.invoke('companion:meeting-panel',Boolean(open)),
+  meetingTargets:()=>ipcRenderer.invoke('companion:meeting-targets'),
+  meetingStart:input=>ipcRenderer.invoke('companion:meeting-start',input&&typeof input==='object'?input:{}),
+  meetingStop:()=>ipcRenderer.invoke('companion:meeting-stop'),
+  meetingMode:(mode,outputDeviceUid)=>ipcRenderer.invoke('companion:meeting-mode',typeof mode==='string'?mode:'copilot',typeof outputDeviceUid==='string'?outputDeviceUid:null),
+  meetingAskCue:prompt=>ipcRenderer.invoke('companion:meeting-ask-cue',typeof prompt==='string'?prompt:''),
+  meetingShareLink:input=>ipcRenderer.invoke('companion:meeting-share-link',input&&typeof input==='object'?input:{}),
+  meetingLiveDemo:input=>ipcRenderer.invoke('companion:meeting-live-demo',input&&typeof input==='object'?input:{}),
+  meetingStopTakeover:()=>ipcRenderer.invoke('companion:meeting-stop-takeover'),
   onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
 });

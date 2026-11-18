@@ -39,6 +39,10 @@ cp -R bin "$SNAP"/
 mkdir -p "$SNAP/native"
 cp native/browser-ocr.swift "$SNAP/native/"
 CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/ocr-module-cache" node "$SNAP/scripts/build-browser-ocr.js" "$SNAP/native/browser-ocr"
+if [ -f native/app-audio-bridge.swift ]; then
+  cp native/app-audio-bridge.swift "$SNAP/native/"
+  CLANG_MODULE_CACHE_PATH="$BUILD_ROOT/audio-bridge-module-cache" node "$SNAP/scripts/build-app-audio-bridge.js" "$SNAP/native/app-audio-bridge"
+fi
 # Package the existing Feishu transport closure without unrelated integrations.
 mkdir -p "$SNAP/integrations/channels"
 cp integrations/client.mjs "$SNAP/integrations/"
