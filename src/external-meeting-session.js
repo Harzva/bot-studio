@@ -203,7 +203,9 @@ function createExternalMeetingManager({
         completedCount: session.demoState.completedBeats?.length || 0,
         totalBeats: session.demoState.totalBeats || 0,
         interruptedCount: session.demoState.interruptedCount || 0,
-        lastBargeInLatencyMs: session.demoState.lastBargeInLatencyMs ?? null
+        lastBargeInLatencyMs: session.demoState.lastBargeInLatencyMs ?? null,
+        lastUiStep: session.demoState.lastUiStep ? { ...session.demoState.lastUiStep } : null,
+        interruptedAtStep: session.demoState.interruptedAtStep ? { ...session.demoState.interruptedAtStep } : null
       } : null,
       tmState: session?.tmState ? { ...session.tmState } : null,
       primerTokens: session?.primerTokens || 0,
@@ -699,9 +701,20 @@ function createExternalMeetingManager({
     });
 
     bridgeChild.once('close', () => {
-      if (session === currentSession && !currentSession.stoppedByHost) {
-        void stop({ writeRecap: true }).catch(() => {});
+      if (session !== currentSession || currentSession.stoppedByHost) return;
+      let targetAlive = false;
+      if (currentSession.target?.pid > 0 && spawnBridge === cp.spawn) {
+        try {
+          process.kill(currentSession.target.pid, 0);
+          targetAlive = true;
+        } catch (_) {}
       }
+      if (targetAlive) {
+        if (currentSession.bridge === bridgeChild) currentSession.bridge = null;
+        notify();
+        return;
+      }
+      void stop({ writeRecap: true }).catch(() => {});
     });
 
     notify();
@@ -875,11 +888,25 @@ function createExternalMeetingManager({
             kind: 'meeting-recap',
             ...(arkSummary ? { meetingRecap: arkSummary } : {})
           };
+          const ctxEntry = {
+            id: 'ctx_recap_' + msg.id,
+            title: '会议纪要自动同步 · ' + new Date().toISOString().slice(0, 16),
+            text: recapText,
+            source: 'tencent-meeting-voice-auto-sync',
+            updatedAt: Date.now()
+          };
           const next = {
             ...state,
-            bots: state.bots.map(b => b && b.id === currentSession.botId
-              ? { ...b, messages: [...(b.messages || []), msg] }
-              : b)
+            bots: state.bots.map(b => {
+              if (!b || b.id !== currentSession.botId) return b;
+              const prevCtx = Array.isArray(b.importedContexts) ? b.importedContexts : [];
+              const dedupCtx = prevCtx.filter(c => c && c.id !== ctxEntry.id);
+              return {
+                ...b,
+                messages: [...(b.messages || []), msg],
+                importedContexts: [...dedupCtx, ctxEntry].slice(-20)
+              };
+            })
           };
           const saved = await saveState(next);
           recapSaved = saved?.ok !== false;
@@ -1212,6 +1239,9 @@ function createExternalMeetingManager({
 
     if (demoState) {
       demoState.pausedByBargeIn = true;
+      demoState.interruptedAtStep = demoState.lastUiStep
+        ? { ...demoState.lastUiStep, pausedAt: interruptStartedAt }
+        : (demoState.currentBeatId ? { beatId: demoState.currentBeatId, index: demoState.nextIndex, pausedAt: interruptStartedAt } : null);
       demoState.interruptedCount = (demoState.interruptedCount || 0) + 1;
     }
     if (currentSession.beatPlaybackAbort && !currentSession.beatPlaybackAbort.signal.aborted) {
@@ -1336,6 +1366,8 @@ function createExternalMeetingManager({
       totalBeats: beats.length,
       nextIndex: 0,
       currentBeatId: null,
+      lastUiStep: null,
+      interruptedAtStep: null,
       completedBeats: [],
       pausedByBargeIn: false,
       interruptedCount: 0,
@@ -1367,6 +1399,12 @@ function createExternalMeetingManager({
         const idx = demoState.nextIndex;
         const beat = beats[idx];
         demoState.currentBeatId = beat.id;
+        demoState.lastUiStep = {
+          beatId: beat.id,
+          action: beat.action || null,
+          index: idx,
+          at: Date.now()
+        };
         notify();
 
         if (typeof uiHandler === 'function' && beat.action) {

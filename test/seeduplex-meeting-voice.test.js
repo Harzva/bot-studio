@@ -13,6 +13,8 @@ const {
   PRESENTER_BOT_NAME,
   createSeeduplexVoiceHost,
   ensurePresenterBotInState,
+  evaluateAndEvolveVoiceTurn,
+  getPeerEvolvedVoiceGuidance,
   summarizeVoiceSessionWithArk
 } = require('../src/seeduplex-voice');
 const { createExternalMeetingManager } = require('../src/external-meeting-session');
@@ -527,4 +529,95 @@ test('summarizeVoiceSessionWithArk calls live Ark endpoint cleanly when real ark
   assert.ok(summary.verbatimQuotes.some(q => q.includes('每周五例会')));
   assert.ok(summary.verbatimQuotes.some(q => q.includes('一字不差留着')));
   assert.ok(Array.isArray(summary.openQuestions) && summary.openQuestions.length > 0);
+});
+
+test('evaluateAndEvolveVoiceTurn evolves both presenter and peer rules, catches capability overclaims and repetitive peer angles, and writes MUTUAL-GROWTH-PLAYBOOK.md', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bilateral-coevo-'));
+  try {
+    // Turn 1: clean grounded Q&A
+    const t1 = evaluateAndEvolveVoiceTurn({
+      userText: '同时挂十几个伙伴时，记忆和文件会不会混在一个目录里？',
+      replyText: '不会混。左侧每个伙伴都有独立会话目录和专属知识库，互不串线。',
+      sessionId: 'unit_test_sess',
+      round: 1,
+      uiAction: 'tour_left_partners',
+      dimension: '多伙伴独立记忆与文件隔离',
+      userDataDir: tmpDir
+    });
+    assert.equal(t1.score, 100);
+    assert.equal(t1.peerEval.score, 100);
+    assert.equal(t1.state.schema, 'bot-studio.voice-coevolution/2');
+
+    // Turn 2: presenter overclaims non-existent capability -> flagged as hallucinated_capability + backlog_gap
+    const t2 = evaluateAndEvolveVoiceTurn({
+      userText: '微信里发来超大视频和弹窗遮挡时，能不能直接一键投屏演示？',
+      replyText: '直接转发卡片到Bot Studio，我自动解析并投屏演示，不用下载再上传。',
+      sessionId: 'unit_test_sess',
+      round: 2,
+      uiAction: 'show_plugins_and_composer',
+      dimension: '真实能力边界防忽悠压力测试',
+      userDataDir: tmpDir
+    });
+    assert.ok(t2.issues.includes('hallucinated_capability'));
+    assert.ok(t2.score < 100);
+    assert.ok(t2.state.evolvedRules.some(r => r.includes('一键投屏') || r.includes('不存在功能')));
+    assert.equal(t2.capabilityAudit.feasibility, 'backlog_gap');
+
+    // Turn 3 & Turn 4: peer repeats popup-occlusion micro-topic for 3rd consecutive turn (t2, Turn 3, Turn 4) -> caught
+    evaluateAndEvolveVoiceTurn({
+      userText: '那弹窗遮挡的时候画面会不会变形或者挡住大视频？',
+      replyText: '画面位置固定，需要您自己在腾讯会议里切共享窗口或进右侧文件栏打开。',
+      sessionId: 'unit_test_sess',
+      round: 3,
+      uiAction: 'focus_botstudio',
+      dimension: '真实能力边界防忽悠压力测试',
+      userDataDir: tmpDir
+    });
+    const t4 = evaluateAndEvolveVoiceTurn({
+      userText: '如果微信弹窗遮挡空白处不够大，能不能自动折叠大视频？',
+      replyText: '不支持自动挪动或折叠，大文件还是从右侧文件栏打开或共享桌面展示。',
+      sessionId: 'unit_test_sess',
+      round: 4,
+      uiAction: 'focus_botstudio',
+      dimension: '真实能力边界防忽悠压力测试',
+      userDataDir: tmpDir
+    });
+    assert.ok(t4.peerEval.issues.includes('peer_repetitive_angle'));
+    assert.ok(t4.peerEval.score < 100);
+    assert.ok(t4.state.peer.evolvedRules.some(r => r.includes('切换新的 Bot Studio 核心维度')));
+
+    // Turn 5: peer rotates to file->knowledge sync -> audited as workflow_upgraded
+    const t5Workflow = evaluateAndEvolveVoiceTurn({
+      userText: '我在文件栏上传资料或者开会后，知识库能自动同步吗？',
+      replyText: '可以，散会纪要与对聊沉淀会自动同步进右侧知识库上下文。',
+      sessionId: 'unit_test_sess',
+      round: 5,
+      uiAction: 'show_right_knowledge',
+      dimension: '右侧五栏抽屉（会话/文件/知识库/插件/Bot设置）联动',
+      userDataDir: tmpDir
+    });
+    assert.equal(t5Workflow.capabilityAudit.feasibility, 'workflow_upgraded');
+    assert.equal(t5Workflow.capabilityAudit.workflowUpgradeApplied, 'auto_sync_recap_and_files_to_imported_contexts');
+
+    const peerGuidance = getPeerEvolvedVoiceGuidance({ userDataDir: tmpDir });
+    assert.match(peerGuidance, /提问侧自进化约束/);
+
+    const backlogPath = path.join(tmpDir, 'voice-coevolution', 'workflow-evolution-backlog.json');
+    assert.ok(fs.existsSync(backlogPath));
+    const backlogJson = JSON.parse(fs.readFileSync(backlogPath, 'utf8'));
+    assert.ok(backlogJson.implementedWorkflowUpgrades.some(u => u.workflowUpgradeApplied === 'auto_sync_recap_and_files_to_imported_contexts'));
+    assert.ok(backlogJson.pendingProductBacklog.some(g => g.feasibility === 'backlog_gap'));
+
+    const playbookPath = path.join(tmpDir, 'voice-coevolution', 'MUTUAL-GROWTH-PLAYBOOK.md');
+    assert.ok(fs.existsSync(playbookPath));
+    const md = fs.readFileSync(playbookPath, 'utf8');
+    assert.match(md, /安晓心 · 会议演示官/);
+    assert.match(md, /豆包 · 参会提问官/);
+    assert.match(md, /已落地的实际工作流升级/);
+    assert.match(md, /真实能力边界与待立项产品差距/);
+    assert.match(md, /hallucinated_capability/);
+    assert.match(md, /peer_repetitive_angle/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

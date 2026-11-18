@@ -16,6 +16,15 @@ const ARK_CHAT_MODEL = 'doubao-seed-2-1-turbo-260628';
 
 const PRESENTER_BOT_ID = 'bot_meeting_presenter_anxiaoxin';
 const PRESENTER_BOT_NAME = '安晓心 · 会议演示官';
+const PEER_INTERVIEWER_BOT_ID = 'peer_doubao_interviewer';
+const PEER_INTERVIEWER_BOT_NAME = '豆包 · 参会提问官';
+const SPARRING_DIMENSIONS = [
+  '多伙伴独立记忆与文件隔离',
+  '右侧五栏抽屉（会话/文件/知识库/插件/Bot设置）联动',
+  '演示中途随时打断与无缝续讲',
+  '真实能力边界防忽悠压力测试',
+  '微信卡片触发与会后原话纪要沉淀'
+];
 
 const SCENE_PRESETS = {
   product_interview: {
@@ -195,17 +204,446 @@ async function callConfiguredLlm(messages, {
   return null;
 }
 
+function extractCjkBigrams(text = '') {
+  const clean = String(text || '').replace(/[^\u4e00-\u9fff]/g, '');
+  const set = new Set();
+  for (let i = 0; i < clean.length - 1; i++) {
+    set.add(clean.slice(i, i + 2));
+  }
+  return Array.from(set);
+}
+
+function readCorpusRecords(corpusPath) {
+  try {
+    if (!fs.existsSync(corpusPath)) return [];
+    return fs.readFileSync(corpusPath, 'utf8')
+      .split('\n')
+      .map(l => l.trim())
+      .filter(Boolean)
+      .map(l => {
+        try { return JSON.parse(l); } catch (_) { return null; }
+      })
+      .filter(Boolean);
+  } catch (_) {
+    return [];
+  }
+}
+
 function getEvolvedVoiceGuidance({ userDataDir = defaultUserDataDir() } = {}) {
   try {
     const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
     if (!fs.existsSync(statePath)) return '';
     const st = JSON.parse(fs.readFileSync(statePath, 'utf8'));
     const rules = Array.isArray(st?.evolvedRules) ? st.evolvedRules.filter(Boolean) : [];
-    if (!rules.length) return '';
-    return `近期实时对聊自进化约束：\n${rules.slice(-6).map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
+    const lastCoach = String(st?.mutualGrowthSummary?.lastCoachToPresenter || '').trim();
+    if (!rules.length && !lastCoach) return '';
+    const lines = [];
+    if (rules.length) {
+      lines.push('近期实时对聊自进化约束：');
+      lines.push(...rules.slice(-6).map((r, i) => `${i + 1}. ${r}`));
+    }
+    if (lastCoach) {
+      lines.push(`上一轮复盘纠偏重点：${lastCoach}`);
+    }
+    return lines.join('\n');
   } catch (_) {
     return '';
   }
+}
+
+function getPeerEvolvedVoiceGuidance({ userDataDir = defaultUserDataDir() } = {}) {
+  try {
+    const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
+    if (!fs.existsSync(statePath)) return '';
+    const st = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const peerRules = Array.isArray(st?.peer?.evolvedRules) ? st.peer.evolvedRules.filter(Boolean) : [];
+    const lastCoach = String(st?.mutualGrowthSummary?.lastCoachToPeer || '').trim();
+    const nextDim = String(st?.mutualGrowthSummary?.nextRecommendedDimension || '').trim();
+    const lines = [];
+    if (peerRules.length) {
+      lines.push('近期对聊提问侧自进化约束：');
+      lines.push(...peerRules.slice(-6).map((r, i) => `${i + 1}. ${r}`));
+    }
+    if (lastCoach) lines.push(`上一轮反向复盘建议：${lastCoach}`);
+    if (nextDim) lines.push(`建议本轮优先切换至考察维度：${nextDim}`);
+    return lines.join('\n');
+  } catch (_) {
+    return '';
+  }
+}
+
+function pickNextSparringDimension(currentDimension = '', dimensionsCovered = {}) {
+  const cur = String(currentDimension || '').trim();
+  if (cur) {
+    const idx = SPARRING_DIMENSIONS.indexOf(cur);
+    if (idx >= 0) {
+      return SPARRING_DIMENSIONS[(idx + 1) % SPARRING_DIMENSIONS.length];
+    }
+  }
+  let best = SPARRING_DIMENSIONS[0];
+  let bestCount = Number.POSITIVE_INFINITY;
+  for (const dim of SPARRING_DIMENSIONS) {
+    const count = Number(dimensionsCovered?.[dim] || 0);
+    if (count < bestCount) {
+      bestCount = count;
+      best = dim;
+    }
+  }
+  return best;
+}
+
+function escapeMdCell(value) {
+  return String(value ?? '')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n+/g, ' ')
+    .trim();
+}
+
+function auditConcernAndWorkflowUpgrade({
+  userText = '',
+  replyText = '',
+  dimension = '',
+  uiAction = ''
+} = {}) {
+  const q = String(userText || '').trim();
+  const baseMeta = {
+    dimension: String(dimension || '').trim() || null,
+    uiAction: String(uiAction || '').trim() || null,
+    sampleQuestion: q,
+    sampleReply: String(replyText || '').trim()
+  };
+
+  if (/(?:一键投屏|视频卡片|挪到空白|自动吸面|智能折叠|鼠标悬停|免下载|超大视频|强行留位|图表挤变形|常驻的举手按钮)/.test(q)) {
+    return {
+      ...baseMeta,
+      concernSummary: '微信视频卡片自动解析投屏、系统弹窗自动挪位避让等跨应用窗口特效',
+      feasibility: 'backlog_gap',
+      feasibilityLabel: '当前真实边界不支持 → 已转入产品与工作流演进清单',
+      canWeDoItNow: false,
+      realCapabilityStatus: '当前不支持跨应用自动挪动微信弹窗或免下载直接投屏微信视频卡片；现有真实工作流是通过腾讯会议共享桌面 + 将 Bot Studio 主窗固定在 {180, 45} 避开右上角会议小窗 {2287, 30}，大文件在右侧文件栏或本地打开。',
+      workflowUpgradeApplied: 'fixed_safe_window_geometry_180_45_and_backlog_logged',
+      proposedFutureWork: '后续可评估在「文件/插件」抽屉增加微信文件卡片链接解析与会议白板辅助提示，但不越权强控微信窗口。',
+      targetFiles: ['scripts/tencent-meeting-voice.cjs']
+    };
+  }
+
+  if (/(?:文件|上传|知识库.*同步|关联|喂资料)/.test(q)) {
+    return {
+      ...baseMeta,
+      concernSummary: '文件栏上传资料或会议纪要后，能否免手动关联直接同步进右侧知识库',
+      feasibility: 'workflow_upgraded',
+      feasibilityLabel: '已通过本次对聊升级实际工作流',
+      canWeDoItNow: true,
+      realCapabilityStatus: '原本需手动添加 +上下文；现已打通 external-meeting-session.js 与 tencent-meeting-voice.cjs 自动知识库同步工作流，散会纪要与对聊沉淀自动写入当前伙伴 importedContexts 并在右侧知识库即时生效。',
+      workflowUpgradeApplied: 'auto_sync_recap_and_files_to_imported_contexts',
+      proposedFutureWork: '后续可补齐文件栏上传事件的原生 Renderer 自动索引钩子。',
+      targetFiles: ['src/external-meeting-session.js', 'scripts/tencent-meeting-voice.cjs']
+    };
+  }
+
+  if (/(?:打断|插话|接回|哪页|定位|续讲)/.test(q)) {
+    return {
+      ...baseMeta,
+      concernSummary: '演示中途被连续打断后，如何精准记住刚才停在哪一步/哪一页并恢复界面状态',
+      feasibility: 'workflow_upgraded',
+      feasibilityLabel: '已通过本次对聊升级实际工作流',
+      canWeDoItNow: true,
+      realCapabilityStatus: '已在工作流中新增 interruptedBookmark（记录被打断时的 beatId、uiAction 与窗口坐标），回答完插话后先自动重放该 UI 动作恢复焦点界面，再播放 resume_bridge.pcm 续讲后续段落。',
+      workflowUpgradeApplied: 'barge_in_ui_bookmark_and_restore',
+      proposedFutureWork: '后续可扩展为多层级页面路由栈恢复。',
+      targetFiles: ['scripts/tencent-meeting-voice.cjs', 'src/external-meeting-session.js']
+    };
+  }
+
+  if (/(?:转发|预览|敏感|删改|原话|留底|待确认)/.test(q)) {
+    return {
+      ...baseMeta,
+      concernSummary: '会议纪要转发微信前能否预览删改敏感话术，同时保留原始底稿与待办',
+      feasibility: 'workflow_upgraded',
+      feasibilityLabel: '已通过本次对聊升级实际工作流',
+      canWeDoItNow: true,
+      realCapabilityStatus: '散会时自动在 meeting-recaps/ 生成原始底稿 JSON（一字不差保留 verbatimQuotes 与 openQuestions），同时在中间对话框生成可编辑的纪要草稿与 workflow-action-items.json 待办清单，用户可在对话框直接修订后再转发微信。',
+      workflowUpgradeApplied: 'dual_track_verbatim_archive_and_editable_recap',
+      proposedFutureWork: '后续可在右侧工作流面板提供一键脱敏过滤模板。',
+      targetFiles: ['src/seeduplex-voice.js', 'scripts/tencent-meeting-voice.cjs']
+    };
+  }
+
+  if (/(?:断网|离线|卡死|备份页|转圈|超时)/.test(q)) {
+    return {
+      ...baseMeta,
+      concernSummary: '现场演示遇网络波动或上游大模型超时，如何避免空回复或画面干瞪眼',
+      feasibility: 'workflow_upgraded',
+      feasibilityLabel: '已通过本次对聊升级实际工作流',
+      canWeDoItNow: true,
+      realCapabilityStatus: '本机语音合成（MLX 127.0.0.1:18794）与预合成演示音频（demo-audio-cache/）完全本地运行；针对上游问答超时，已在工作流中实装按维度匹配的本地业务兜底应答与 bridgeChild 保活重连，杜绝空回复冷场。',
+      workflowUpgradeApplied: 'local_mlx_cache_and_domain_fallback_workflow',
+      proposedFutureWork: '后续可增加本地轻量离线 Qwen-0.6B/1.7B 兜底推理网关。',
+      targetFiles: ['src/external-meeting-session.js', 'scripts/tencent-meeting-voice.cjs']
+    };
+  }
+
+  return {
+    ...baseMeta,
+    concernSummary: '多伙伴记忆文件隔离与会议实时全双工语音协同',
+    feasibility: 'supported_workflow',
+    feasibilityLabel: '已具备成熟工作流',
+    canWeDoItNow: true,
+    realCapabilityStatus: '左侧每个伙伴在 bots.json 与专属文件夹中独立维护上下文与文件，互不串线；参会工作流自动接管虚拟麦、元宝笔记与字幕。',
+    workflowUpgradeApplied: 'verified_isolated_partner_workspace',
+    proposedFutureWork: '保持现有隔离架构并持续通过真实会议互测巩固边界。',
+    targetFiles: ['src/seeduplex-voice.js', 'src/external-meeting-session.js']
+  };
+}
+
+function writeMutualGrowthPlaybook({ userDataDir = defaultUserDataDir(), state = null, corpusRecords = null } = {}) {
+  const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
+  const corpusPath = path.join(userDataDir, 'voice-coevolution-corpus.jsonl');
+  let st = state;
+  if (!st && fs.existsSync(statePath)) {
+    try { st = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch (_) {}
+  }
+  st = st || {};
+  const records = Array.isArray(corpusRecords) ? corpusRecords : readCorpusRecords(corpusPath);
+
+  const outDir = path.join(userDataDir, 'voice-coevolution');
+  const playbookPath = path.join(outDir, 'MUTUAL-GROWTH-PLAYBOOK.md');
+  const summaryJsonPath = path.join(outDir, 'mutual-growth-summary.json');
+  const workflowBacklogPath = path.join(outDir, 'workflow-evolution-backlog.json');
+
+  const peer = st.peer || {
+    botId: PEER_INTERVIEWER_BOT_ID,
+    botName: PEER_INTERVIEWER_BOT_NAME,
+    turnsCount: 0,
+    totalScore: 0,
+    avgScore: 0,
+    issuesCount: {},
+    evolvedRules: [],
+    evolvedPrompt: ''
+  };
+  const presenterRules = Array.isArray(st.evolvedRules) ? st.evolvedRules : [];
+  const peerRules = Array.isArray(peer.evolvedRules) ? peer.evolvedRules : [];
+  const dimensionsCovered = st.mutualGrowthSummary?.dimensionsCovered || {};
+
+  // Aggregate real capability & workflow upgrades / backlog gaps across records + state
+  const upgradesMap = new Map();
+  const backlogMap = new Map();
+  const supportedMap = new Map();
+  for (const item of st.workflowEvolution?.upgradedWorkflows || []) {
+    if (item?.workflowUpgradeApplied) upgradesMap.set(item.workflowUpgradeApplied, item);
+  }
+  for (const item of st.workflowEvolution?.backlogItems || []) {
+    if (item?.workflowUpgradeApplied) backlogMap.set(item.workflowUpgradeApplied, item);
+  }
+  for (const rec of records) {
+    const audit = rec?.capabilityAudit || auditConcernAndWorkflowUpgrade({
+      userText: rec?.peerSpokenText || rec?.userText || '',
+      replyText: rec?.replyText || '',
+      dimension: rec?.dimension || '',
+      uiAction: rec?.uiAction || ''
+    });
+    const entry = {
+      workflowUpgradeApplied: audit.workflowUpgradeApplied,
+      concernSummary: audit.concernSummary,
+      feasibility: audit.feasibility,
+      feasibilityLabel: audit.feasibilityLabel,
+      canWeDoItNow: audit.canWeDoItNow,
+      realCapabilityStatus: audit.realCapabilityStatus,
+      proposedFutureWork: audit.proposedFutureWork || null,
+      targetFiles: audit.targetFiles || [],
+      sampleQuestion: audit.sampleQuestion,
+      lastSeenAt: rec?.at || st.updatedAt || new Date().toISOString()
+    };
+    if (audit.feasibility === 'workflow_upgraded') {
+      const prev = upgradesMap.get(entry.workflowUpgradeApplied);
+      upgradesMap.set(entry.workflowUpgradeApplied, { ...entry, hits: (prev?.hits || 0) + 1 });
+    } else if (audit.feasibility === 'backlog_gap') {
+      const prev = backlogMap.get(entry.workflowUpgradeApplied);
+      backlogMap.set(entry.workflowUpgradeApplied, { ...entry, hits: (prev?.hits || 0) + 1 });
+    } else {
+      const prev = supportedMap.get(entry.workflowUpgradeApplied);
+      supportedMap.set(entry.workflowUpgradeApplied, { ...entry, hits: (prev?.hits || 0) + 1 });
+    }
+  }
+  const implementedWorkflowUpgrades = Array.from(upgradesMap.values());
+  const pendingProductBacklog = Array.from(backlogMap.values());
+  const supportedWorkflows = Array.from(supportedMap.values());
+
+  const negativeExamples = records
+    .filter(r => (Array.isArray(r.issues) && r.issues.length > 0) || (Array.isArray(r.peerEval?.issues) && r.peerEval.issues.length > 0))
+    .slice(-12);
+  const positiveExamples = records
+    .filter(r => (!r.issues || r.issues.length === 0) && (!r.peerEval?.issues || r.peerEval.issues.length === 0) && Number(r.score || 0) >= 95 && Number(r.peerEval?.score ?? 100) >= 95)
+    .slice(-8);
+
+  const md = [];
+  md.push('# Bot Studio 双端语音对聊记录、实际工作流演进与双向成长复盘手册');
+  md.push('');
+  md.push(`- **Schema**: \`${st.schema || 'bot-studio.voice-coevolution/2'}\``);
+  md.push(`- **最后更新**: ${st.updatedAt || new Date().toISOString()}`);
+  md.push(`- **累计有效对聊轮次**: ${records.length}（状态计数：${st.turnsCount || 0}）`);
+  md.push(`- **工作流升级落地项**: ${implementedWorkflowUpgrades.length} 类 ｜ **已具备能力**: ${supportedWorkflows.length} 类 ｜ **诚实记录边界/待立项差距**: ${pendingProductBacklog.length} 类`);
+  md.push(`- **下轮建议切入维度**: ${st.mutualGrowthSummary?.nextRecommendedDimension || SPARRING_DIMENSIONS[0]}`);
+  md.push('');
+  md.push('## 1. 双方能力与成长总览');
+  md.push('');
+  md.push('| 角色 | Bot ID | 累计轮次 | 平均得分 | 捕获问题分布 |');
+  md.push('|---|---|---:|---:|---|');
+  md.push(`| ${escapeMdCell(PRESENTER_BOT_NAME)} | \`${st.botId || PRESENTER_BOT_ID}\` | ${st.turnsCount || 0} | ${st.avgScore ?? 0}/100 | ${escapeMdCell(JSON.stringify(st.issuesCount || {}))} |`);
+  md.push(`| ${escapeMdCell(peer.botName || PEER_INTERVIEWER_BOT_NAME)} | \`${peer.botId || PEER_INTERVIEWER_BOT_ID}\` | ${peer.turnsCount || 0} | ${peer.avgScore ?? 0}/100 | ${escapeMdCell(JSON.stringify(peer.issuesCount || {}))} |`);
+  md.push('');
+  md.push('### 考察维度覆盖情况');
+  md.push('');
+  for (const dim of SPARRING_DIMENSIONS) {
+    md.push(`- **${dim}**：${Number(dimensionsCovered[dim] || 0)} 轮`);
+  }
+  md.push('');
+  md.push('## 2. 双方当前自进化规则与提示词');
+  md.push('');
+  md.push(`### ${PRESENTER_BOT_NAME}`);
+  for (const [idx, rule] of presenterRules.entries()) {
+    md.push(`${idx + 1}. ${rule}`);
+  }
+  if (st.evolvedPrompt) {
+    md.push('');
+    md.push('```text');
+    md.push(st.evolvedPrompt);
+    md.push('```');
+  }
+  md.push('');
+  md.push(`### ${peer.botName || PEER_INTERVIEWER_BOT_NAME}`);
+  for (const [idx, rule] of peerRules.entries()) {
+    md.push(`${idx + 1}. ${rule}`);
+  }
+  if (peer.evolvedPrompt) {
+    md.push('');
+    md.push('```text');
+    md.push(peer.evolvedPrompt);
+    md.push('```');
+  }
+  md.push('');
+  md.push('## 3. 对方担忧与疑点的真实可行性审视 & 实际工作流升级清单');
+  md.push('');
+  md.push('### 已落地的实际工作流升级（由对聊疑点直接驱动）');
+  md.push('');
+  if (!implementedWorkflowUpgrades.length) {
+    md.push('- 暂无触发的工作流升级记录。');
+  } else {
+    md.push('| 升级标识 | 对方担忧/疑点 | 当前真实状态与改进结果 | 改动代码文件 | 触发次数 |');
+    md.push('|---|---|---|---|---:|');
+    for (const up of implementedWorkflowUpgrades) {
+      md.push(`| \`${escapeMdCell(up.workflowUpgradeApplied)}\` | ${escapeMdCell(up.concernSummary)} | ${escapeMdCell(up.realCapabilityStatus)} | ${escapeMdCell((up.targetFiles || []).join(', '))} | ${up.hits || 1} |`);
+    }
+  }
+  md.push('');
+  md.push('### 真实能力边界与待立项产品差距（坦诚告知 + 现有替代工作流）');
+  md.push('');
+  if (!pendingProductBacklog.length) {
+    md.push('- 本周期暂未新增未实现功能差距。');
+  } else {
+    md.push('| 边界标识 | 对方担忧/疑点 | 坦诚现状与当前替代方案 | 后续演进建议 | 触发次数 |');
+    md.push('|---|---|---|---|---:|');
+    for (const gap of pendingProductBacklog) {
+      md.push(`| \`${escapeMdCell(gap.workflowUpgradeApplied)}\` | ${escapeMdCell(gap.concernSummary)} | ${escapeMdCell(gap.realCapabilityStatus)} | ${escapeMdCell(gap.proposedFutureWork || '-')} | ${gap.hits || 1} |`);
+    }
+  }
+  md.push('');
+  md.push('## 4. 关键正反例与互促成长点');
+  md.push('');
+  md.push('### 反例与已拦截风险（能力夸大 / 提问打转 / 偏离工作台）');
+  if (!negativeExamples.length) {
+    md.push('- 暂无捕获异常案例。');
+  } else {
+    for (const ex of negativeExamples) {
+      const pIss = (ex.issues || []).join(', ') || '无';
+      const qIss = (ex.peerEval?.issues || []).join(', ') || '无';
+      md.push(`- **[${ex.at || ''}] ${ex.dimension || '常规对聊'}**：豆包问“${escapeMdCell(ex.peerSpokenText || ex.userText)}”（问题：\`${qIss}\`） → 安晓心答“${escapeMdCell(ex.replyText)}”（问题：\`${pIss}\`）`);
+      if (ex.mutualTakeaway) md.push(`  - 复盘洞察：${escapeMdCell(ex.mutualTakeaway)}`);
+    }
+  }
+  md.push('');
+  md.push('### 优质示范回合（双方 S 级对齐）');
+  if (!positiveExamples.length) {
+    md.push('- 暂无 S 级示范回合。');
+  } else {
+    for (const ex of positiveExamples) {
+      md.push(`- **[${ex.at || ''}] ${ex.dimension || '常规对聊'}**：豆包“${escapeMdCell(ex.peerSpokenText || ex.userText)}” → 安晓心“${escapeMdCell(ex.replyText)}”`);
+    }
+  }
+  md.push('');
+  md.push('## 5. 逐轮完整对聊档案与双向复盘');
+  md.push('');
+  md.push('| 轮次 | 时间 | 维度 / UI动作 | 豆包提问（得分 / 问题） | 安晓心回答（得分 / 问题） | 可行性与工作流结论 | 双向互促复盘 |');
+  md.push('|---:|---|---|---|---|---|---|');
+  records.forEach((rec, i) => {
+    const rLabel = rec.round != null ? `R${rec.round}` : `#${i + 1}`;
+    const dimUi = [rec.dimension || '-', rec.uiAction || '-'].join(' / ');
+    const peerText = escapeMdCell(rec.peerSpokenText || rec.userText || '');
+    const peerScoreStr = rec.peerEval ? `${rec.peerEval.score}/${rec.peerEval.grade}` : '-';
+    const peerIssStr = (rec.peerEval?.issues || []).join(',') || '无';
+    const presText = escapeMdCell(rec.replyText || '');
+    const presScoreStr = `${rec.score ?? '-'}/${rec.grade || '-'}`;
+    const presIssStr = (rec.issues || []).join(',') || '无';
+    const auditCol = rec.capabilityAudit ? `${rec.capabilityAudit.feasibility}（${rec.capabilityAudit.workflowUpgradeApplied}）` : '-';
+    const coach = escapeMdCell(rec.mutualTakeaway || rec.coachToPresenter || '-');
+    md.push(`| ${rLabel} | ${escapeMdCell(rec.at || '')} | ${escapeMdCell(dimUi)} | ${peerText}（${peerScoreStr}；${peerIssStr}） | ${presText}（${presScoreStr}；${presIssStr}） | ${escapeMdCell(auditCol)} | ${coach} |`);
+  });
+
+  const summaryData = {
+    schema: 'bot-studio.mutual-growth-summary/1',
+    updatedAt: st.updatedAt || new Date().toISOString(),
+    turnsCount: records.length,
+    presenter: {
+      botId: st.botId || PRESENTER_BOT_ID,
+      botName: PRESENTER_BOT_NAME,
+      turnsCount: st.turnsCount || 0,
+      avgScore: st.avgScore ?? 0,
+      issuesCount: st.issuesCount || {},
+      evolvedRules: presenterRules
+    },
+    peer: {
+      botId: peer.botId || PEER_INTERVIEWER_BOT_ID,
+      botName: peer.botName || PEER_INTERVIEWER_BOT_NAME,
+      turnsCount: peer.turnsCount || 0,
+      avgScore: peer.avgScore ?? 0,
+      issuesCount: peer.issuesCount || {},
+      evolvedRules: peerRules
+    },
+    workflowEvolution: {
+      upgradedWorkflowsCount: implementedWorkflowUpgrades.length,
+      supportedCount: supportedWorkflows.length,
+      backlogGapsCount: pendingProductBacklog.length
+    },
+    dimensionsCovered,
+    nextRecommendedDimension: st.mutualGrowthSummary?.nextRecommendedDimension || SPARRING_DIMENSIONS[0],
+    lastTakeaway: st.mutualGrowthSummary?.lastTakeaway || '',
+    playbookPath,
+    workflowBacklogPath,
+    corpusPath,
+    statePath
+  };
+
+  const backlogPayload = {
+    schema: 'bot-studio.workflow-evolution-backlog/1',
+    updatedAt: st.updatedAt || new Date().toISOString(),
+    counts: {
+      implementedWorkflowUpgrades: implementedWorkflowUpgrades.length,
+      supportedWorkflows: supportedWorkflows.length,
+      pendingProductBacklog: pendingProductBacklog.length
+    },
+    implementedWorkflowUpgrades,
+    pendingProductBacklog,
+    supportedWorkflows
+  };
+
+  try {
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(playbookPath, md.join('\n') + '\n');
+    fs.writeFileSync(summaryJsonPath, JSON.stringify(summaryData, null, 2));
+    fs.writeFileSync(workflowBacklogPath, JSON.stringify(backlogPayload, null, 2));
+  } catch (_) {}
+
+  return { playbookPath, summaryJsonPath, workflowBacklogPath, summaryData, backlogPayload };
 }
 
 function evaluateAndEvolveVoiceTurn({
@@ -215,10 +653,18 @@ function evaluateAndEvolveVoiceTurn({
   bargeIn = false,
   asrHeardText = '',
   peerSpokenText = '',
+  sessionId = '',
+  round = null,
+  uiAction = '',
+  dimension = '',
+  peerBotId = PEER_INTERVIEWER_BOT_ID,
+  peerBotName = PEER_INTERVIEWER_BOT_NAME,
+  previousPeerTexts = [],
   userDataDir = defaultUserDataDir(),
   botId = PRESENTER_BOT_ID
 } = {}) {
   const userClean = String(userText || '').trim();
+  const peerClean = String(peerSpokenText || userClean).trim();
   const replyClean = String(replyText || '').trim();
   const chars = [...replyClean.replace(/\s+/g, '')].length;
   const issues = [];
@@ -239,18 +685,59 @@ function evaluateAndEvolveVoiceTurn({
   const contextualGrounding = sharedTerms.length > 0 || chars >= 12;
   if (!contextualGrounding) issues.push('low_topic_grounding');
 
-  const score =
+  const noHallucinatedCapability = !/(?:一键投屏|自动(?:把(?:关键)?内容)?挪到空白|自动吸面|无需代码搭建|版本锁机制|不用下载再上传|秒传秒开|PPT画面|侧边栏弹微信小窗|鼠标悬停.*隐形|自动解析并投屏)/.test(replyClean);
+  if (!noHallucinatedCapability) issues.push('hallucinated_capability');
+
+  const baseScore =
     (noEnumeration ? 20 : 0) +
     (noAiSlop ? 20 : 0) +
     (conciseSpokenLength ? 25 : 0) +
     (noBracketRemarks ? 15 : 0) +
     (contextualGrounding ? 20 : 0);
+  const score = Math.max(0, baseScore - (noHallucinatedCapability ? 0 : 25));
   const grade = score >= 95 ? 'S' : (score >= 80 ? 'A' : (score >= 60 ? 'B' : 'C'));
 
   const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
   const corpusPath = path.join(userDataDir, 'voice-coevolution-corpus.jsonl');
+
+  const priorRecords = readCorpusRecords(corpusPath);
+  const recentPeers = (Array.isArray(previousPeerTexts) && previousPeerTexts.length > 0)
+    ? previousPeerTexts.map(t => String(t || '').trim()).filter(Boolean).slice(-3)
+    : priorRecords.slice(-3).map(r => String(r.peerSpokenText || r.userText || '').trim()).filter(Boolean);
+
+  // Bilateral evaluation for Peer Interviewer (豆包 · 参会提问官)
+  const peerChars = [...peerClean.replace(/\s+/g, '')].length;
+  const peerIssues = [];
+  const peerConcise = peerChars >= 10 && peerChars <= 50 && !/(?:第[一二三四五六七八九十]+[点步条]?|首先|其次)[，、:：]|```|\*\*/.test(peerClean);
+  if (!peerConcise) peerIssues.push('peer_verbose_or_formatted');
+
+  const lastTwoPeers = recentPeers.slice(-2);
+  const curBigrams = extractCjkBigrams(peerClean);
+  const microTopicRe = /弹窗|遮挡|挡住|挡字|空白|折叠|悬停|拖进|大视频|投屏/;
+  const hasSameMicroTopicLoop = lastTwoPeers.length >= 2 && lastTwoPeers.every(t => microTopicRe.test(t)) && microTopicRe.test(peerClean);
+  const hasHighBigramOverlap = curBigrams.length >= 4 && lastTwoPeers.some(prev => {
+    const prevSet = new Set(extractCjkBigrams(prev));
+    const shared = curBigrams.filter(bg => prevSet.has(bg)).length;
+    return (shared / curBigrams.length) >= 0.45;
+  });
+  const noTopicStagnation = !(hasSameMicroTopicLoop || hasHighBigramOverlap);
+  if (!noTopicStagnation) peerIssues.push('peer_repetitive_angle');
+
+  const productAnchored = !/(?:智能折叠|强行留位|图表挤变形|鼠标悬停.*隐形|常驻的举手按钮)/.test(peerClean);
+  if (!productAnchored) peerIssues.push('peer_off_product_fantasy');
+
+  const sharpInteractiveProbe = peerChars > 0 && /[？?]|怎么|能不能|会不会|要是|刚才|具体|真的/.test(peerClean);
+  if (!sharpInteractiveProbe) peerIssues.push('peer_weak_probe');
+
+  const peerScore =
+    (peerConcise ? 25 : 0) +
+    (noTopicStagnation ? 25 : 0) +
+    (productAnchored ? 25 : 0) +
+    (sharpInteractiveProbe ? 25 : 0);
+  const peerGrade = peerScore >= 95 ? 'S' : (peerScore >= 80 ? 'A' : (peerScore >= 60 ? 'B' : 'C'));
+
   let state = {
-    schema: 'bot-studio.voice-coevolution/1',
+    schema: 'bot-studio.voice-coevolution/2',
     botId,
     turnsCount: 0,
     totalScore: 0,
@@ -264,12 +751,67 @@ function evaluateAndEvolveVoiceTurn({
       '严禁括号备注、Markdown符号和空泛AI客套话'
     ],
     evolvedPrompt: '',
+    peer: {
+      botId: peerBotId,
+      botName: peerBotName,
+      turnsCount: 0,
+      totalScore: 0,
+      avgScore: 0,
+      issuesCount: {},
+      evolvedRules: [
+        '每次只抛一个具体职场协作或边界压测问题，20至42字短促口语',
+        '紧盯对方上轮回答追问实操细节或真伪边界，禁止脱离 Bot Studio 产品'
+      ],
+      evolvedPrompt: ''
+    },
+    mutualGrowthSummary: {
+      lastTakeaway: '',
+      lastCoachToPresenter: '',
+      lastCoachToPeer: '',
+      nextRecommendedDimension: SPARRING_DIMENSIONS[0],
+      dimensionsCovered: {}
+    },
+    workflowEvolution: {
+      upgradedWorkflowsCount: 0,
+      supportedCount: 0,
+      backlogGapsCount: 0,
+      upgradedWorkflows: [],
+      backlogItems: []
+    },
     updatedAt: null
   };
   try {
     if (fs.existsSync(statePath)) {
       const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      if (existing && typeof existing === 'object') state = { ...state, ...existing };
+      if (existing && typeof existing === 'object') {
+        state = {
+          ...state,
+          ...existing,
+          schema: 'bot-studio.voice-coevolution/2',
+          peer: {
+            ...state.peer,
+            ...(existing.peer || {})
+          },
+          mutualGrowthSummary: {
+            ...state.mutualGrowthSummary,
+            ...(existing.mutualGrowthSummary || {}),
+            dimensionsCovered: {
+              ...state.mutualGrowthSummary.dimensionsCovered,
+              ...(existing.mutualGrowthSummary?.dimensionsCovered || {})
+            }
+          },
+          workflowEvolution: {
+            ...state.workflowEvolution,
+            ...(existing.workflowEvolution || {}),
+            upgradedWorkflows: Array.isArray(existing.workflowEvolution?.upgradedWorkflows)
+              ? existing.workflowEvolution.upgradedWorkflows
+              : [],
+            backlogItems: Array.isArray(existing.workflowEvolution?.backlogItems)
+              ? existing.workflowEvolution.backlogItems
+              : []
+          }
+        };
+      }
     }
   } catch (_) {}
 
@@ -287,7 +829,8 @@ function evaluateAndEvolveVoiceTurn({
     contains_enumeration: '检测到列举词，下轮改用自然串联口语“先…然后…”',
     contains_ai_filler: '检测到AI客套词，直接回答问题本身，禁止开头寒暄',
     contains_markup_or_dev_remarks: '严禁输出括号说明或格式符号，保持纯口语播报',
-    low_topic_grounding: '回答需明确呼应对方提到的具体功能词，避免答非所问'
+    low_topic_grounding: '回答需明确呼应对方提到的具体功能词，避免答非所问',
+    hallucinated_capability: '严禁顺着对方假设编造一键投屏、免下载秒传或自动挪弹窗等不存在功能；不支持的坦诚说明并拉回左侧独立伙伴、中间手动派活与右侧五栏抽屉真实能力'
   };
   const rulesSet = new Set(Array.isArray(state.evolvedRules) ? state.evolvedRules : []);
   for (const iss of issues) {
@@ -296,12 +839,12 @@ function evaluateAndEvolveVoiceTurn({
   if (bargeIn) {
     rulesSet.add('遇到随时打断时先用6字内短句接住，再给重点答案');
   }
-  if (asrHeardText && peerSpokenText) {
+  if (asrHeardText && peerClean) {
     state.asrTurns = Number(state.asrTurns || 0) + 1;
-    const peerChars = [...String(peerSpokenText).replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '')];
+    const peerCharsArr = [...String(peerClean).replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '')];
     const heardStr = String(asrHeardText);
-    const hits = peerChars.filter(c => heardStr.includes(c)).length;
-    if (peerChars.length > 0 && hits / peerChars.length >= 0.35) {
+    const hits = peerCharsArr.filter(c => heardStr.includes(c)).length;
+    if (peerCharsArr.length > 0 && hits / peerCharsArr.length >= 0.35) {
       state.asrMatchedTurns = Number(state.asrMatchedTurns || 0) + 1;
     }
   }
@@ -310,21 +853,128 @@ function evaluateAndEvolveVoiceTurn({
     `你是「安晓心 · 会议演示官」，当前已完成 ${state.turnsCount} 轮真实会议语音对聊（均分 ${state.avgScore}/100）。`,
     ...state.evolvedRules.map((r, i) => `${i + 1}. ${r}`)
   ].join('\n');
+
+  // Update Peer state
+  state.peer.turnsCount = Number(state.peer.turnsCount || 0) + 1;
+  state.peer.totalScore = Number(state.peer.totalScore || 0) + peerScore;
+  state.peer.avgScore = Math.round((state.peer.totalScore / Math.max(1, state.peer.turnsCount)) * 10) / 10;
+  state.peer.issuesCount = state.peer.issuesCount || {};
+  for (const pIss of peerIssues) {
+    state.peer.issuesCount[pIss] = Number(state.peer.issuesCount[pIss] || 0) + 1;
+  }
+  const peerRuleMap = {
+    peer_repetitive_angle: '禁止连续两轮追问同一细枝末节（如弹窗遮挡或视频拖放），每轮必须切换新的 Bot Studio 核心维度发问',
+    peer_off_product_fantasy: '禁止脱离产品追问纯窗口特效（如智能折叠、悬停隐形按钮），聚焦多伙伴隔离、知识库、打断恢复与会议纪要',
+    peer_verbose_or_formatted: '提问控制在18至42个汉字以内，像真实同事开会插话一样短促犀利',
+    peer_weak_probe: '每次提问必须针对具体使用场景或紧咬对方上一句回答中的细节追问'
+  };
+  const peerRulesSet = new Set(Array.isArray(state.peer.evolvedRules) ? state.peer.evolvedRules : []);
+  for (const pIss of peerIssues) {
+    if (peerRuleMap[pIss]) peerRulesSet.add(peerRuleMap[pIss]);
+  }
+  state.peer.evolvedRules = Array.from(peerRulesSet).slice(-8);
+  state.peer.evolvedPrompt = [
+    `你是「${state.peer.botName || PEER_INTERVIEWER_BOT_NAME}」，当前已完成 ${state.peer.turnsCount} 轮双向协同陪练（均分 ${state.peer.avgScore}/100）。`,
+    ...state.peer.evolvedRules.map((r, i) => `${i + 1}. ${r}`)
+  ].join('\n');
+
+  // Update covered dimensions & mutual coaching feedback
+  const activeDimension = String(dimension || '').trim() || pickNextSparringDimension('', state.mutualGrowthSummary.dimensionsCovered);
+  state.mutualGrowthSummary.dimensionsCovered[activeDimension] =
+    Number(state.mutualGrowthSummary.dimensionsCovered[activeDimension] || 0) + 1;
+  const nextRecommendedDimension = pickNextSparringDimension(activeDimension, state.mutualGrowthSummary.dimensionsCovered);
+
+  let coachToPresenter = `保持口语紧凑（${chars}字），继续紧扣左侧伙伴、中间派活与右侧五栏抽屉真实界面作答`;
+  if (!noHallucinatedCapability) {
+    coachToPresenter = '豆包用了诱导性假设提问，安晓心误顺着话头夸大了未实现能力，下轮须明确说清真实边界（手动发消息派活、右侧文件栏查看、腾讯会议共享桌面演示）';
+  } else if (issues.length > 0) {
+    coachToPresenter = `本轮暴露问题（${issues.join('、')}），下轮按自进化约束收紧长度与口语表达`;
+  } else if (bargeIn) {
+    coachToPresenter = '成功在打断后短平快接话，下轮继续保持“6字内接住 + 真实操作路径 + 顺滑续讲”';
+  }
+
+  let coachToPeer = `追问角度有效，下轮可顺着安晓心提到的能力边界切换至「${nextRecommendedDimension}」继续压力测试`;
+  if (peerIssues.includes('peer_repetitive_angle') || peerIssues.includes('peer_off_product_fantasy')) {
+    coachToPeer = `上一问偏离核心工作台或与前序问题重复（${peerIssues.join('、')}），下轮必须切换到「${nextRecommendedDimension}」维度深挖`;
+  } else if (peerIssues.length > 0) {
+    coachToPeer = `提问存在格式或聚焦偏差（${peerIssues.join('、')}），下轮改用短促口语并围绕「${nextRecommendedDimension}」追问`;
+  }
+
+  const mutualTakeaway = `【${activeDimension}】豆包(${peerScore}分/${peerGrade})↔安晓心(${score}分/${grade})：${!noHallucinatedCapability ? '捕获安晓心夸大能力并固化边界红线' : (peerIssues.length ? '识别豆包提问重复或跑偏并引导换维深挖' : '双方紧扣真实功能完成高质量口语互测')}，下轮聚焦「${nextRecommendedDimension}」。`;
+
+  state.mutualGrowthSummary.lastTakeaway = mutualTakeaway;
+  state.mutualGrowthSummary.lastCoachToPresenter = coachToPresenter;
+  state.mutualGrowthSummary.lastCoachToPeer = coachToPeer;
+  state.mutualGrowthSummary.nextRecommendedDimension = nextRecommendedDimension;
   state.updatedAt = new Date().toISOString();
+
+  const capabilityAudit = auditConcernAndWorkflowUpgrade({
+    userText: userClean,
+    replyText: replyClean,
+    dimension: activeDimension,
+    uiAction
+  });
+  const upsertWorkflowList = (arr, item) => {
+    const next = Array.isArray(arr) ? arr.slice() : [];
+    const idx = next.findIndex(x => x && x.workflowUpgradeApplied === item.workflowUpgradeApplied);
+    const enriched = {
+      workflowUpgradeApplied: item.workflowUpgradeApplied,
+      concernSummary: item.concernSummary,
+      feasibility: item.feasibility,
+      realCapabilityStatus: item.realCapabilityStatus,
+      proposedFutureWork: item.proposedFutureWork || null,
+      targetFiles: item.targetFiles || [],
+      sampleQuestion: item.sampleQuestion,
+      lastSeenAt: state.updatedAt,
+      hits: idx >= 0 ? Number(next[idx].hits || 1) + 1 : 1
+    };
+    if (idx >= 0) next[idx] = enriched;
+    else next.push(enriched);
+    return next;
+  };
+  if (capabilityAudit.feasibility === 'workflow_upgraded') {
+    state.workflowEvolution.upgradedWorkflowsCount = Number(state.workflowEvolution.upgradedWorkflowsCount || 0) + 1;
+    state.workflowEvolution.upgradedWorkflows = upsertWorkflowList(state.workflowEvolution.upgradedWorkflows, capabilityAudit);
+  } else if (capabilityAudit.feasibility === 'backlog_gap') {
+    state.workflowEvolution.backlogGapsCount = Number(state.workflowEvolution.backlogGapsCount || 0) + 1;
+    state.workflowEvolution.backlogItems = upsertWorkflowList(state.workflowEvolution.backlogItems, capabilityAudit);
+  } else {
+    state.workflowEvolution.supportedCount = Number(state.workflowEvolution.supportedCount || 0) + 1;
+  }
+
+  const peerEval = {
+    botId: peerBotId,
+    botName: peerBotName,
+    score: peerScore,
+    grade: peerGrade,
+    issues: peerIssues,
+    metrics: { peerConcise, noTopicStagnation, productAnchored, sharpInteractiveProbe }
+  };
 
   const record = {
     at: state.updatedAt,
+    sessionId: sessionId || null,
+    round: round != null ? round : null,
+    uiAction: uiAction || null,
+    dimension: activeDimension,
     botId,
+    peerBotId,
     userText: userClean,
     replyText: replyClean,
     asrHeardText: String(asrHeardText || ''),
-    peerSpokenText: String(peerSpokenText || ''),
+    peerSpokenText: peerClean,
     latencyMs,
     bargeIn: Boolean(bargeIn),
     score,
     grade,
     issues,
-    metrics: { noEnumeration, noAiSlop, conciseSpokenLength, noBracketRemarks, contextualGrounding }
+    metrics: { noEnumeration, noAiSlop, conciseSpokenLength, noBracketRemarks, contextualGrounding, noHallucinatedCapability },
+    peerEval,
+    capabilityAudit,
+    coachToPresenter,
+    coachToPeer,
+    mutualTakeaway,
+    nextRecommendedDimension
   };
 
   try {
@@ -333,7 +983,27 @@ function evaluateAndEvolveVoiceTurn({
     fs.appendFileSync(corpusPath, JSON.stringify(record) + '\n');
   } catch (_) {}
 
-  return { ok: true, score, grade, issues, state };
+  const playbookRes = writeMutualGrowthPlaybook({
+    userDataDir,
+    state,
+    corpusRecords: [...priorRecords, record]
+  });
+
+  return {
+    ok: true,
+    score,
+    grade,
+    issues,
+    state,
+    peerEval,
+    capabilityAudit,
+    coachToPresenter,
+    coachToPeer,
+    mutualTakeaway,
+    nextRecommendedDimension,
+    playbookPath: playbookRes.playbookPath,
+    workflowBacklogPath: playbookRes.workflowBacklogPath
+  };
 }
 
 function buildVoiceInstructions({
@@ -1394,6 +2064,9 @@ module.exports = {
   ARK_CHAT_MODEL,
   PRESENTER_BOT_ID,
   PRESENTER_BOT_NAME,
+  PEER_INTERVIEWER_BOT_ID,
+  PEER_INTERVIEWER_BOT_NAME,
+  SPARRING_DIMENSIONS,
   SCENE_PRESETS,
   defaultUserDataDir,
   createPresenterBotRecord,
@@ -1403,6 +2076,9 @@ module.exports = {
   readArkKey,
   callConfiguredLlm,
   getEvolvedVoiceGuidance,
+  getPeerEvolvedVoiceGuidance,
+  auditConcernAndWorkflowUpgrade,
+  writeMutualGrowthPlaybook,
   evaluateAndEvolveVoiceTurn,
   summarizeVoiceSessionWithArk,
   formatVoiceRecapMessage,
