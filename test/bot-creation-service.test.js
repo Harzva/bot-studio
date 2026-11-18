@@ -80,6 +80,22 @@ test('repeated, concurrent and restarted identical creation requests return the 
   assert.equal((await new BotCreationService(x.options).create(req)).botId, a.botId);
   await assert.rejects(x.service.create({ ...req, name: 'changed' }), { code: 'BOT_CREATION_REQUEST_CONFLICT' });
 });
+test('creation commits only verified marketplace refs to the new Bot personal scope', async t => {
+  const x = fixture(t);
+  const pack = { id: 'sample', title: 'Host title', version: '1', digest: 'f'.repeat(64) };
+  const service = new BotCreationService({ ...x.options, verifyKnowledgePack: ref =>
+    ref?.id === pack.id && ref?.version === pack.version && ref?.digest === pack.digest ? { ...pack } : null });
+  const input = { executorId: 'dsh', name: 'Knowledge Bot', model: 'fixture/model', requestId: 'creation-with-pack' };
+  await assert.rejects(service.create({ ...input, knowledgePacks: [{ ...pack, digest: '0'.repeat(64) }] }),
+    { code: 'KNOWLEDGE_PACK_INVALID' });
+  await assert.rejects(service.create({ ...input, knowledgePacks: [pack, pack] }), { code: 'KNOWLEDGE_PACK_INVALID' });
+  assert.equal(x.state().bots.length, 1);
+  const created = await service.create({ ...input, knowledgePacks: [{ ...pack, title: 'Renderer title', body: 'Do not save' }] });
+  assert.deepEqual(x.state().bots.find(bot => bot.id === created.botId).knowledgePacksBySpace, { personal: [pack] });
+  assert.equal(x.state().bots.find(bot => bot.id === 'old').knowledgePacksBySpace, undefined);
+  assert.equal((await service.create({ ...input, knowledgePacks: [pack] })).reused, true);
+  await assert.rejects(service.create({ ...input, knowledgePacks: [] }), { code: 'BOT_CREATION_REQUEST_CONFLICT' });
+});
 test('a registered JSON adapter joins the same creation catalog without a provider-specific creation branch', async t => {
   const x = fixture(t), id = 'owned-creation-custom';
   agents.registerAdapter({ schema: 'openbot.agent-adapter', version: 1, id, name: 'Owned creation ACP', command: id,

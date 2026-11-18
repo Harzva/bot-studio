@@ -6,7 +6,9 @@
   var api, callbacks, dialog, status, opener, fleetButton;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
   var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, fleetOpening = false, projectWatchRefresh = null;
-  var search, list, detail, tabs;
+  var search, list, detail, tabs, refreshButton;
+  var knowledgeView = null, knowledgeItems = [], knowledgeSelected = null, knowledgeNext = null;
+  var knowledgeRead = 0, knowledgeTimer, knowledgeBusy = false;
 
   function tr(zh, en) { return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh; }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -41,7 +43,16 @@
       }
     }
   }
-  function close() { if(root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview(); epoch++; dialog.close(); if (opener && opener.isConnected) opener.focus(); }
+  function close() {
+    if(root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview();
+    epoch++;
+    var returnTab = knowledgeView?.returnTab;
+    resetKnowledge();
+    if (returnTab) tab = returnTab;
+    syncTabs();
+    dialog.close();
+    if (opener && opener.isConnected) opener.focus();
+  }
   function esc(v) { return v; } // 渲染只用 textContent，不做 HTML 拼接。
 
   function installFor(entryId) { return installs.find(function (r) { return r.entryId === entryId; }) || null; }
@@ -77,11 +88,12 @@
         if (ok) sources = ok.value;
       }
       loading = false;
+      if (tab === 'knowledge') return;
       if (failure && results[0].status === 'rejected') message(failure.reason.message, true);
       else if (failures.length) message(tr('部分市场源暂不可用：', 'Some sources are unavailable: ') + failures.map(function (f) { return f.label; }).join('、'), true);
       else message(noteText(), false);
       render();
-    } catch (error) { if (id === epoch && dialog.open) { loading = false; message(error.message, true); render(); } }
+    } catch (error) { if (id === epoch && dialog.open) { loading = false; if (tab !== 'knowledge') { message(error.message, true); render(); } } }
   }
 
   function noteText() {
@@ -884,11 +896,226 @@
   }
 
   /* ---------- 渲染框架 ---------- */
+  function resetKnowledge() {
+    clearTimeout(knowledgeTimer);
+    knowledgeRead++;
+    knowledgeView = null;
+    knowledgeItems = [];
+    knowledgeSelected = null;
+    knowledgeNext = null;
+    knowledgeBusy = false;
+    if (search) search.disabled = false;
+    if (refreshButton) refreshButton.disabled = false;
+  }
+
+  function enterKnowledge(options) {
+    var target = options?.knowledgeTarget || callbacks.getKnowledgeTarget?.();
+    knowledgeView = {
+      ...target,
+      ...options,
+      picker: Boolean(options),
+      returnTab: options ? tab : null
+    };
+    tab = 'knowledge';
+    selected = '';
+    search.value = '';
+    syncTabs();
+    loadKnowledge(0);
+  }
+
+  function knowledgeActive(view) {
+    return dialog.open && tab === 'knowledge' && knowledgeView === view;
+  }
+
+  function knowledgeTargetCurrent(view) {
+    if (typeof view.isCurrent === 'function') return view.isCurrent();
+    var target = callbacks.getKnowledgeTarget?.();
+    return view.scope?.botId && target?.scope?.botId === view.scope.botId &&
+      target.scope.spaceId === view.scope.spaceId && target.key === view.key;
+  }
+
+  async function knowledgeRequest(input) {
+    var result = await api.knowledgeMarket(input);
+    if (!result?.ok) throw new Error(result?.message || tr('知识库操作未完成。', 'The knowledge action did not complete.'));
+    return result;
+  }
+
+  function startKnowledgeSearch() {
+    clearTimeout(knowledgeTimer);
+    knowledgeRead++;
+    knowledgeItems = [];
+    knowledgeSelected = null;
+    knowledgeNext = null;
+    renderKnowledge();
+    message(tr('正在搜索知识库…', 'Searching knowledge packs…'));
+    knowledgeTimer = setTimeout(function () { loadKnowledge(0); }, 180);
+  }
+
+  async function loadKnowledge(offset, refresh = false) {
+    clearTimeout(knowledgeTimer);
+    var view = knowledgeView;
+    if (!view || !knowledgeActive(view)) return;
+    var ticket = ++knowledgeRead;
+    if (offset === 0) {
+      knowledgeItems = [];
+      knowledgeSelected = null;
+    }
+    knowledgeNext = null;
+    renderKnowledge();
+    message(tr('正在读取知识库目录…', 'Loading the knowledge catalog…'));
+    try {
+      var result = await knowledgeRequest({ action: 'list', query: search.value.trim(), offset: offset, refresh: refresh });
+      if (ticket !== knowledgeRead || !knowledgeActive(view)) return;
+      if (!Array.isArray(result.items)) throw new Error(tr('知识库目录格式无效。', 'The knowledge catalog format is invalid.'));
+      var known = new Set(knowledgeItems.map(function (item) { return item.id; }));
+      for (var item of result.items) {
+        if (!item || typeof item.id !== 'string' || !item.id || known.has(item.id)) continue;
+        knowledgeItems.push(item);
+        known.add(item.id);
+      }
+      knowledgeNext = Number.isInteger(result.nextOffset) && result.nextOffset > offset ? result.nextOffset : null;
+      message(knowledgeItems.length
+        ? tr('已显示 ' + knowledgeItems.length + ' 项', knowledgeItems.length + ' shown')
+        : tr('没有匹配的知识库。', 'No matching knowledge packs.'));
+      renderKnowledge();
+    } catch (error) {
+      if (ticket === knowledgeRead && knowledgeActive(view)) message(error.message, true);
+    }
+  }
+
+  function knowledgeFacts(container, entry) {
+    var facts = el('dl', 'ob-market-knowledge-facts');
+    for (var [label, text, isSource] of [
+      [tr('版本', 'Version'), entry.version],
+      [tr('许可', 'License'), entry.license],
+      [tr('上游更新', 'Last source update'), entry.updated || entry.updatedAt],
+      [tr('来源', 'Source'), entry.source || entry.sourceUrl, true]
+    ]) {
+      if (typeof text !== 'string' || !text) continue;
+      var value = el('dd', '', text);
+      if (isSource) {
+        try {
+          var url = new URL(text);
+          if (url.protocol === 'https:' && !url.username && !url.password) {
+            var sourceLink = el('a', '', tr('查看原始来源', 'View original source'));
+            sourceLink.href = url.href;
+            sourceLink.target = '_blank';
+            sourceLink.rel = 'noopener noreferrer';
+            value.replaceChildren(sourceLink);
+          }
+        } catch (_) { /* The original text remains visible for non-URL sources. */ }
+      }
+      facts.append(el('dt', '', label), value);
+    }
+    if (facts.childElementCount) container.append(facts);
+  }
+
+  async function knowledgeAction(view, selection, action) {
+    if (!knowledgeActive(view) || knowledgeBusy || selection !== knowledgeSelected) return;
+    knowledgeBusy = true;
+    search.disabled = true;
+    refreshButton.disabled = true;
+    var focus = document.activeElement?.dataset.knowledgeMarketAction;
+    renderKnowledge();
+    try { await action(); }
+    catch (error) { if (knowledgeActive(view)) message(error.message, true); }
+    finally {
+      if (knowledgeActive(view)) {
+        knowledgeBusy = false;
+        search.disabled = false;
+        refreshButton.disabled = false;
+        renderKnowledge();
+        if (focus) detail.querySelector('[data-knowledge-market-action]:not(:disabled)')?.focus();
+      }
+    }
+  }
+
+  function renderKnowledge() {
+    var view = knowledgeView;
+    if (!view) return;
+    list.replaceChildren();
+    detail.replaceChildren();
+    for (const entry of knowledgeItems) {
+      var row = button('', function () {
+        knowledgeSelected = { entry: entry, pack: null };
+        renderKnowledge();
+        detail.querySelector('h3')?.focus();
+      }, 'ob-market-row');
+      row.disabled = knowledgeBusy;
+      row.dataset.knowledgeMarketEntry = entry.id;
+      row.setAttribute('aria-current', String(knowledgeSelected?.entry.id === entry.id));
+      row.append(el('strong', '', entry.title || entry.id));
+      if (entry.description) row.append(el('span', '', entry.description));
+      list.append(row);
+    }
+    if (knowledgeNext !== null) {
+      var page = button(tr('加载更多', 'Load more'), function () { loadKnowledge(knowledgeNext); }, '');
+      page.disabled = knowledgeBusy;
+      page.dataset.knowledgeMarketAction = 'more';
+      list.append(page);
+    }
+
+    var selection = knowledgeSelected;
+    if (!selection) {
+      detail.append(el('p', 'ob-market-note', tr('选择一项知识库，查看来源和许可。', 'Choose a knowledge pack to see its source and license.')));
+      return;
+    }
+    var item = selection.entry;
+    var pack = selection.pack;
+    var title = el('h3', '', (pack || item).title || item.id);
+    title.tabIndex = -1;
+    detail.append(title);
+    if (item.description) detail.append(el('p', 'ob-market-description', item.description));
+    knowledgeFacts(detail, { ...item, ...pack });
+    var label = !pack ? tr('准备知识库', 'Prepare knowledge pack')
+      : view.onSelect ? tr('选用知识库', 'Select knowledge pack')
+        : view.targetName ? tr('绑定到「' + view.targetName + '」', 'Attach to “' + view.targetName + '”')
+          : tr('先选择 Bot', 'Select a Bot first');
+    var control = button(label, function () {
+      knowledgeAction(view, selection, async function () {
+        if (!pack) {
+          message(tr('正在验证知识库…', 'Verifying knowledge pack…'));
+          var result = await knowledgeRequest({ action: 'prepare', id: item.id, refresh: false });
+          if (knowledgeActive(view) && knowledgeSelected === selection) {
+            if (result.pack?.id !== item.id || !result.pack?.version || !result.pack?.digest)
+              throw new Error(tr('知识库未返回已验证版本。', 'The pack did not return a verified version.'));
+            selection.pack = result.pack;
+            message('');
+          }
+          return;
+        }
+        if (!knowledgeTargetCurrent(view)) throw new Error(tr('目标已变化，请重新打开。', 'The target changed. Reopen the market.'));
+        if (view.onSelect) {
+          view.onSelect(pack);
+          close();
+          return;
+        }
+        await callbacks.commitKnowledgeNavigation?.();
+        if (!knowledgeActive(view)) return;
+        if (!knowledgeTargetCurrent(view)) throw new Error(tr('目标已变化，请重新打开。', 'The target changed. Reopen the market.'));
+        await knowledgeRequest({ ...view.scope, action: 'bind', pack: { id: pack.id, version: pack.version, digest: pack.digest } });
+        if (!knowledgeActive(view) || !knowledgeTargetCurrent(view)) return;
+        callbacks.knowledgeBound?.(view.scope);
+        if (view.picker) close();
+        else {
+          selection.bound = true;
+          message(tr('知识库已绑定到当前 Bot。', 'The knowledge pack is attached to the current Bot.'));
+        }
+      });
+    }, 'ob-market-primary');
+    control.disabled = knowledgeBusy || Boolean(selection.bound) || Boolean(pack && !view.onSelect && !view.scope?.botId);
+    control.dataset.knowledgeMarketAction = pack ? 'bind' : 'prepare';
+    detail.append(control);
+    if (pack && !view.onSelect && !view.scope?.botId) detail.append(el('p', 'ob-market-note',
+      tr('选择一个 Bot 后可绑定这个知识库。', 'Choose a Bot to attach this knowledge pack.')));
+  }
+
   function render() {
     if (tab === 'games') {
       if(root.OpenBotGameMarket && api.gameMarketList) root.OpenBotGameMarket.mount({api:api,list:list,detail:detail,search:search,message:message,isActive:function(){return tab==='games'&&dialog.open;}});
       else {list.replaceChildren();detail.replaceChildren();detail.append(el('p','ob-market-note','游戏插件宿主尚未接入。'));}
     }
+    else if (tab === 'knowledge') renderKnowledge();
     else if (tab === 'templates') renderTemplates();
 
     else if (tab === 'installed') renderInstalled();
@@ -901,7 +1128,12 @@
     if (results[1].status === 'fulfilled') missions = results[1].value || [];
   }
 
-  function syncTabs() { tabs.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); }); }
+  function syncTabs() {
+    tabs.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); });
+    var picker = Boolean(knowledgeView?.picker);
+    tabs.hidden = picker;
+    fleetButton.hidden = picker;
+  }
 
   function focusOpener() { if (opener && opener.isConnected) opener.focus(); }
 
@@ -929,18 +1161,28 @@
     headerActions.append(fleetButton, closeButton);
     header.append(title, headerActions);
     tabs = el('nav', 'ob-market-tabs'); tabs.setAttribute('aria-label', tr('市场分区', 'Market sections'));
-    [['games', tr('游戏', 'Games')], ['templates', tr('Bot 模板', 'Bot templates')], ['installed', tr('已安装', 'Installed')], ['sources', tr('市场源', 'Sources')]].forEach(function (pair) {
+    var sections = [['games', tr('游戏', 'Games')], ['templates', tr('Bot 模板', 'Bot templates')], ['installed', tr('已安装', 'Installed')], ['sources', tr('市场源', 'Sources')]];
+    if (api?.knowledgeMarket) sections.splice(2, 0, ['knowledge', tr('知识库', 'Knowledge')]);
+    sections.forEach(function (pair) {
       var b = button(pair[1], function () {
-        if (busy || tab === pair[0]) return;
+        if (busy || knowledgeBusy || tab === pair[0]) return;
+        if (pair[0] === 'knowledge') { enterKnowledge(); return; }
+        if (tab === 'knowledge') resetKnowledge();
         if(tab==='games' && root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview();
-        tab = pair[0]; selected = ''; search.value = ''; syncTabs(); render();
+        tab = pair[0]; selected = ''; search.value = ''; syncTabs(); render(); message(noteText());
       }); b.dataset.tab = pair[0]; tabs.append(b);
     });
     search = el('input'); search.type = 'search'; search.placeholder = tr('搜索市场', 'Search market');
     search.setAttribute('aria-label', tr('搜索市场', 'Search market'));
-    search.addEventListener('input', function () { render(); });
-    var refresh = button(tr('刷新', 'Refresh'), function () { if (!busy) loadAll(true); }); refresh.id = 'ob-market-refresh';
-    var toolbar = el('div', 'ob-market-toolbar'); toolbar.append(tabs, search, refresh);
+    search.maxLength = 200;
+    search.addEventListener('input', function () { if (tab === 'knowledge') startKnowledgeSearch(); else render(); });
+    refreshButton = button(tr('刷新', 'Refresh'), function () {
+      if (busy || knowledgeBusy) return;
+      if (tab === 'knowledge') loadKnowledge(0, true);
+      else loadAll(true);
+    });
+    refreshButton.id = 'ob-market-refresh';
+    var toolbar = el('div', 'ob-market-toolbar'); toolbar.append(tabs, search, refreshButton);
     var body = el('div', 'ob-market-body');
     list = el('div', 'ob-market-list'); list.setAttribute('aria-label', tr('市场条目', 'Market entries'));
     detail = el('article', 'ob-market-detail');
@@ -961,9 +1203,20 @@
   root.OpenBotMarket = {
     init: init,
     open: function (options) {
+      if (!dialog || dialog.open) return;
       opener = options && options.opener || document.activeElement;
-      dialog.showModal(); render(); search.focus();
-      loadAll(false);
+      dialog.showModal();
+      if (tab === 'knowledge') enterKnowledge();
+      else { render(); loadAll(false); }
+      search.focus();
+    },
+    openKnowledge: function (options) {
+      if (!dialog || dialog.open || !api?.knowledgeMarket) return false;
+      opener = options.opener || document.activeElement;
+      dialog.showModal();
+      enterKnowledge(options);
+      search.focus();
+      return true;
     }
   };
 })(window);

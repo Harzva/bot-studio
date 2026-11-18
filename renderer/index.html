@@ -1209,6 +1209,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </div>
     <div class="cfg-row" id="m-model-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
     <div class="cfg-row"><label class="f" for="m-persona"><span data-i18n-zh="职责与说话方式" data-i18n-en="Role and communication style">职责与说话方式</span> <span class="optional-label" data-i18n-zh="可稍后填写" data-i18n-en="Optional for now">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-zh="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-en="What it does well, how it helps, and its boundaries"></textarea></div>
+    <div class="cfg-row hidden" id="m-knowledge-row">
+      <div class="ob-create-knowledge-head">
+        <span class="f" id="m-knowledge-label"><span data-i18n-zh="知识库" data-i18n-en="Knowledge packs">知识库</span> <span class="optional-label" data-i18n-zh="可稍后添加" data-i18n-en="Optional for now">可稍后添加</span></span>
+        <button class="ob-knowledge-button" id="m-knowledge-pick" type="button" data-i18n-zh="选择知识库…" data-i18n-en="Choose knowledge packs…">选择知识库…</button>
+      </div>
+      <ul class="ob-knowledge-list" id="m-knowledge-selected" aria-labelledby="m-knowledge-label"></ul>
+    </div>
     <details class="dialog-disclosure" id="m-appearance">
       <summary><span data-i18n-zh="形象与颜色" data-i18n-en="Appearance and color">形象与颜色</span> <span class="disclosure-preview" id="m-appearance-preview"></span></summary>
       <div class="disclosure-body">
@@ -11187,6 +11194,19 @@ function knowledgeBotScope(){
   var bot=activeBot();
   return bot ? {spaceId:unifiedWorkspaceScope().spaceId,botId:String(bot.id)} : null;
 }
+function knowledgeMarketTarget(){
+  var scope=knowledgeBotScope(), bot=activeBot();
+  return scope && bot ? {scope:scope, targetName:String(bot.name||bot.id), key:botPaneContextKey()} : null;
+}
+async function saveKnowledgeNavigation(){
+  var result = await flush();
+  if(result?.ok===false)throw new Error(result.message||result.error||tr('保存当前 Bot 失败。','Could not save the current Bot.'));
+}
+function openBotKnowledgeMarket(scope, opener){
+  var target=knowledgeMarketTarget();
+  if(!target||target.scope.botId!==scope.botId||target.scope.spaceId!==scope.spaceId)return false;
+  return window.OpenBotMarket.openKnowledge({opener:opener,knowledgeTarget:target});
+}
 function handleTypedFeaturePin(bot,lease){
   var text=String(lease.snapshot.value||'').trim().replace(/[。.!！?？]+$/u,'');
   if(!/^(?:(?:请)?帮我|请)?(?:给(?:这个|当前)\s*(?:bot|机器人)\s*)?(?:添加|增加|固定|加(?:一个)?)\s*(?:一个\s*)?飞书客服(?:的)?(?:快捷(?:方式|按钮)|按钮)$/iu.test(text)
@@ -11237,7 +11257,8 @@ function syncBotRightPane(){
   var knowledge=$('#bot-knowledge-panel');
   var showKnowledge=visible&&!experiment&&!state.configOpen&&botPaneTab==='knowledge';
   if(!botKnowledgeController&&knowledge&&window.OpenBotKnowledge&&bridge?.botKnowledge)
-    botKnowledgeController=window.OpenBotKnowledge.mount({root:knowledge,bridge:bridge,tr:tr,getScope:knowledgeBotScope,commitNavigation:flush});
+    botKnowledgeController=window.OpenBotKnowledge.mount({root:knowledge,bridge:bridge,tr:tr,getScope:knowledgeBotScope,
+      commitNavigation:saveKnowledgeNavigation,openMarketplace:openBotKnowledgeMarket});
   if(botKnowledgeController)botKnowledgeController.render(showKnowledge);
   if(!botWorkbenchController&&workbench&&window.OpenBotBotWorkbenchPane){
     botWorkbenchController=window.OpenBotBotWorkbenchPane.mount({root:workbench,bridge:bridge,tr:tr,
@@ -11502,6 +11523,7 @@ var creationModalEpoch = 0;
 var creationListEpoch = 0;
 var creationRequestId = null;
 var creationLastPayloadKey = null;
+var creationKnowledgePacks = [];
 var creationCatalogReady = false;
 var creationBusy = false;
 var creationError = '';
@@ -11514,6 +11536,39 @@ function newCreationRequestId(){
   try { if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID(); }
   catch (e){}
   return 'create_' + now().toString(36) + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+function renderCreationKnowledgePacks(focusChoice){
+  var list=$('#m-knowledge-selected'), opener=$('#m-knowledge-pick');
+  list.replaceChildren();
+  for(const pack of creationKnowledgePacks){
+    var item=document.createElement('li');
+    item.className='ob-knowledge-bound-row';
+    var name=document.createElement('span');
+    name.textContent=(pack.title||pack.id)+' · '+pack.version;
+    var remove=document.createElement('button');
+    remove.type='button';remove.className='ob-knowledge-button';
+    remove.textContent=tr('移除','Remove');
+    remove.setAttribute('aria-label',tr('移除 ','Remove ')+(pack.title||pack.id));
+    remove.disabled=creationBusy;
+    remove.addEventListener('click',function(){
+      creationKnowledgePacks=creationKnowledgePacks.filter(function(item){return item.id!==pack.id;});
+      renderCreationKnowledgePacks(true);
+    });
+    item.append(name,remove);list.append(item);
+  }
+  opener.disabled=creationBusy;
+  if(focusChoice)opener.focus();
+}
+function pickCreationKnowledgePack(event){
+  var opener=event.currentTarget, modalEpoch=creationModalEpoch;
+  var isCurrent=function(){return modalEpoch===creationModalEpoch&&!creationBusy&&!$('#modal-mask').classList.contains('hidden');};
+  window.OpenBotMarket.openKnowledge({
+    opener:opener,isCurrent:isCurrent,onSelect:function(pack){
+      creationKnowledgePacks=creationKnowledgePacks.filter(function(item){return item.id!==pack.id;});
+      creationKnowledgePacks.push(pack);
+      renderCreationKnowledgePacks(false);
+    }
+  });
 }
 function isApiCreationExecutor(executor){
   return !!executor && (executor.authentication === 'api-config' || ['dsh','pi','legacy'].indexOf(executor.id) >= 0);
@@ -11891,6 +11946,8 @@ function updateCreationExecutorForm(){
   $('#m-cancel').disabled = creationBusy;
   $('#m-name').disabled = creationBusy;
   $('#m-persona').disabled = creationBusy;
+  $('#m-knowledge-pick').disabled = creationBusy;
+  for (const control of $('#m-knowledge-selected').querySelectorAll('button')) control.disabled = creationBusy;
   $('#m-executor-retry').disabled = creationBusy;
   Array.prototype.forEach.call(document.querySelectorAll('#m-colors .swatch, #m-avatars .avatar-option'), function(option){ option.disabled = creationBusy; });
   if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
@@ -11970,6 +12027,9 @@ function openModal(){
   window.__creationHarnessAuto = false;
   creationRequestId = newCreationRequestId();
   creationLastPayloadKey = null;
+  creationKnowledgePacks = [];
+  $('#m-knowledge-row').classList.toggle('hidden', !bridge?.knowledgeMarket || Boolean(window.__creationCloneSourceBotId));
+  renderCreationKnowledgePacks(false);
   var titleEl = $('#new-bot-title');
   var subEl = $('#new-bot-sub');
   var createBtnEl = $('#m-create');
@@ -12678,6 +12738,9 @@ async function createBot(){
     : '';
   var effectiveExecutorId = isAutoHarness ? 'auto' : executor.id;
   var request = { name:name, executorId:effectiveExecutorId, persona:$('#m-persona').value.trim(), color:state.modalColor };
+  if(creationKnowledgePacks.length) request.knowledgePacks=creationKnowledgePacks.map(function(pack){
+    return {id:pack.id,version:pack.version,digest:pack.digest};
+  });
   if (isAutoHarness) request.routingMode = 'auto';
   if(creationAvatarManual)request.avatar=state.modalAvatar;
   if (isAutoHarness) request.model = chosenModel || 'auto';
@@ -14110,7 +14173,9 @@ function init(){
     closeSpaceMenu:function(){closeSpaceModeMenu(false);},
     openSpace:function(spaceId,snapshot){ orgWorkspaceSnapshot=snapshot; setBotMode('space',{spaceId:spaceId}); }
   });
-  window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); }});
+  window.OpenBotMarket.init({bridge:bridge, getScope:unifiedWorkspaceScope, openBot:function(botId){ selectVisibleBot(botId); },
+    getKnowledgeTarget:knowledgeMarketTarget,commitKnowledgeNavigation:saveKnowledgeNavigation,
+    knowledgeBound:function(){botKnowledgeController?.refreshPacks();}});
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;
     state.view='chat';
@@ -14130,6 +14195,7 @@ function init(){
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(false); });
   $('#m-cancel').addEventListener('click', closeModal);
   $('#m-create').addEventListener('click', createBot);
+  $('#m-knowledge-pick').addEventListener('click', pickCreationKnowledgePack);
   $('#modal-mask').addEventListener('click', function(e){ if (e.target === this) closeModal(); });
 
   $('#btn-send').addEventListener('click', function(){
@@ -14744,6 +14810,15 @@ function init(){
     btnRefresh.onclick = function(){ renderDshHubSettingsPanel(true); };
 
     actions.appendChild(btnMarket);
+    if (bridge?.knowledgeMarket) {
+      var btnKnowledge = document.createElement('button');
+      btnKnowledge.type = 'button';
+      btnKnowledge.className = 'btn';
+      btnKnowledge.id = 'set-dsh-hub-open-knowledge';
+      btnKnowledge.textContent = tr('浏览知识库', 'Browse knowledge packs');
+      btnKnowledge.onclick = function(){window.OpenBotMarket.openKnowledge({opener:btnKnowledge});};
+      actions.appendChild(btnKnowledge);
+    }
     actions.appendChild(btnPane);
     actions.appendChild(btnRefresh);
     root.appendChild(actions);
@@ -15023,6 +15098,7 @@ function init(){
       return;
     }
     if (e.key !== 'Escape') return;
+    if ($('#ob-market')?.open) return;
     if (($('#ob-health-dialog') && !$('#ob-health-dialog').hidden) || ($('#org-workspaces-dialog') && !$('#org-workspaces-dialog').hidden)) return;
     var dialogs=[['node-mask',closeNode],['task-mask',closeTaskModal],['agent-mask',closeAgents],['ctx-mask',closeContext],['set-mask',closeSettings],['modal-mask',closeModal]];
     for(var i=0;i<dialogs.length;i++){

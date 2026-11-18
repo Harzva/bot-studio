@@ -34,7 +34,11 @@ async function fixture(t, options = {}) {
   const config = { dir: path.join(home, 'profile'), getSnapshot: () => structuredClone(snapshot),
     getBot: ({ botId }) => structuredClone(snapshot.bots.find(bot => bot.id === botId)),
     getLegacyMessages: ({ spaceId, thread }) => structuredClone(legacy.get(spaceId + ':' + thread.botRef.id) || []),
-    describeExecution: () => structuredClone(descriptor),
+    getMarketKnowledge: options.marketKnowledge?.lookup, getMarketKnowledgeBinding: options.marketKnowledge
+      ? ({ bot, spaceId }) => options.marketKnowledge.bindingKey(bot, spaceId) : undefined,
+    isLocalKnowledgeCurrent: options.isLocalKnowledgeCurrent,
+    describeExecution: ({ bot, spaceId }) => ({ ...structuredClone(descriptor), configIdentity:
+      [descriptor.configIdentity, options.marketKnowledge?.bindingKey(bot, spaceId)].filter(Boolean).join(':') }),
     execute: async input => {
       calls.push({ threadId: input.thread.id, botId: input.bot.id, taskId: input.taskId, runId: input.runId, cwd: input.cwd, sessionKey: input.sessionKey, messages: structuredClone(input.messages), descriptor: structuredClone(input.descriptor) });
       calls[calls.length - 1].previousNativeLink = input.previousNativeLink ? structuredClone(input.previousNativeLink) : null;
@@ -374,6 +378,58 @@ test('service fixture: file snapshots retain submitted text after modification b
   fs.unlinkSync(path.join(f.root, 'renamed.txt')); await f.service.files.startIndex({ ...scope, rootId: root.id });
   detail = await f.detail(thread); items = detail.contextSnapshots.flatMap(snapshot => snapshot.items).filter(item => item.sourceRef.sourceType === 'file');
   assert.ok(items.length > 0); assert.ok(items.every(item => item.redacted === true && item.text === undefined));
+});
+
+test('market knowledge submitted to the model is recorded and redacted after an exact scope unbind', { timeout: 15000 }, async t => {
+  const pack = { id: 'tracking', version: '1.0.0', digest: 'a'.repeat(64),
+    license: 'CC-BY-4.0', source: 'https://openknowledgebank.com/bundles/tracking' };
+  const text = 'PINNED_DISTRIBUTION: Distribution is measured from catchment coverage.';
+  const marketKnowledge = require('../src/knowledge-context').createKnowledgeContext({ getMarket: () => ({
+    retrieve: (_, query) => query.includes('distribution') ? [{ ...pack, title: 'Distribution', body: text }] : [],
+  }) });
+  const f = await fixture(t, { marketKnowledge });
+  const owner = f.snapshot.bots[0];
+  owner.knowledgePacksBySpace = { personal: [pack] };
+  owner.knowledgePackRevisionsBySpace = { personal: 1 };
+  const thread = f.thread('knowledge-reference');
+  const unrelated = f.thread('unrelated-bot', 'b2');
+  completed(await f.execute(thread, 'actual-use', 'Explain distribution'));
+  completed(await f.execute(unrelated, 'other-bot', 'Explain distribution'));
+  const observed = f.calls[0].messages.find(message => message.content.includes(text));
+  assert.equal(observed?.role, 'user');
+  assert.ok(!f.calls[1].messages.some(message => message.content.includes(text)));
+  const historical = async () => (await f.detail(thread)).contextSnapshots
+    .flatMap(snapshot => snapshot.items).filter(item => item.sourceRef.sourceType === 'market-knowledge-reference');
+  assert.ok((await historical()).some(item => item.text === observed.content && item.inclusion === 'submitted'));
+  delete owner.knowledgePacksBySpace.personal;
+  owner.knowledgePackRevisionsBySpace.personal = 2;
+  completed(await f.execute(thread, 'detached', 'Explain distribution again'));
+  assert.ok(!f.calls[2].messages.some(message => message.content.includes(text)));
+  assert.notEqual(f.calls[0].sessionKey, f.calls[2].sessionKey);
+  assert.ok((await historical()).every(item => item.redacted && !item.text));
+});
+
+test('imported per-Bot knowledge appears in a Workspace run and its snapshot is redacted after withdrawal', { timeout: 15000 }, async t => {
+  const localText = 'PRIVATE_EXCERPT: diffraction observations were made with these samples.';
+  const local = { id: 'private-note', revision: 1, title: 'Experiment notes', source: 'reference/notes.md', body: localText };
+  let published = true;
+  const matchesScope = scope => scope.spaceId === 'personal' && scope.botId === 'b1';
+  const marketKnowledge = require('../src/knowledge-context').createKnowledgeContext({
+    getMarket: () => assert.fail('Unbound Bot attempted a marketplace read'),
+    getLocalDocuments: scope => published && matchesScope(scope) ? [local] : [],
+  });
+  const f = await fixture(t, { marketKnowledge, isLocalKnowledgeCurrent: (scope, refs) =>
+    published && matchesScope(scope) && refs.every(ref => ref.id === local.id && ref.revision === local.revision) });
+  const thread = f.thread('local-imports');
+  completed(await f.execute(thread, 'imported-notes', 'Read my imported diffraction notes'));
+  assert.ok(f.calls[0].messages.some(message => message.content.includes(localText)));
+  const historical = async () => (await f.detail(thread)).contextSnapshots
+    .flatMap(snapshot => snapshot.items).filter(item => item.sourceRef.nativeId.startsWith('local:'));
+  assert.ok((await historical()).some(item => item.text.includes(localText) && item.inclusion === 'submitted'));
+  published = false;
+  completed(await f.execute(thread, 'withdrawn-notes', 'Read my imported diffraction notes again'));
+  assert.ok(!f.calls[1].messages.some(message => message.content.includes(localText)));
+  assert.ok((await historical()).every(item => item.redacted && !item.text));
 });
 
 test('service fixture: root revocation prevents context reuse and clears historical file text', { timeout: 15000 }, async t => {

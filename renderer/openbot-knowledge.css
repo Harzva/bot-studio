@@ -90,6 +90,35 @@
   color: light-dark(#2056be, #a7c5ff); background: light-dark(#eef4ff, #1e2b40);
 }
 .ob-knowledge-list small, .ob-customer-log small { color: var(--text-2, #555c68); font-size: 11px; }
+.ob-knowledge-bound {
+  margin-block-end: 12px; padding-block-end: 8px;
+  border-block-end: 1px solid var(--border-soft, #e1e4ea);
+}
+.ob-knowledge-bound h3 { margin: 0; font-size: 12px; font-weight: 600; }
+.ob-knowledge-bound .ob-knowledge-actions { margin-block-end: 0; }
+.ob-knowledge-list .ob-knowledge-bound-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  padding-block: 5px; font-size: 12px; overflow-wrap: anywhere;
+}
+.ob-knowledge-bound-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 7px; }
+.ob-knowledge-bound-name strong { font-weight: 500; }
+.ob-knowledge-import { margin-block-end: 8px; }
+.ob-knowledge-import .ob-knowledge-actions { margin-block-end: 5px; }
+.ob-knowledge-import .ob-knowledge-status { margin-block: 4px; }
+.ob-knowledge-import-details { color: var(--text-2, #555c68); font-size: 12px; overflow-wrap: anywhere; }
+.ob-knowledge-import-details summary { cursor: pointer; }
+.ob-knowledge-import-details ul { margin-block: 4px; padding-inline-start: 18px; }
+.ob-create-knowledge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#m-knowledge-selected:empty { display: none; }
+.ob-market-list, .ob-market-detail { overscroll-behavior: contain; }
+.ob-market-knowledge-facts {
+  display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px;
+  margin: 12px 0; font-size: 12px; line-height: 1.5;
+}
+.ob-market-knowledge-facts dt { color: var(--text-3); }
+.ob-market-knowledge-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ob-market-knowledge-facts a { color: var(--accent); }
+.ob-market-knowledge-facts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ob-knowledge-dialog {
   position: fixed; inset: 0; margin: auto; max-inline-size: calc(100vw - 32px); inline-size: 580px; max-block-size: calc(100dvh - 54px);
   box-sizing: border-box; overflow: auto; padding: 18px; border: 1px solid var(--border, #d8dbe0); border-radius: 10px;
