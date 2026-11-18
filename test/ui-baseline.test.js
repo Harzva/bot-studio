@@ -578,12 +578,12 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
   assert.throws(() => checkUiBaseline(source), error => error.code === code && error.file === file && error.message.includes(file));
 }
 
-test('combined local candidate validates schema2; joint native acceptance is separate', () => {
+test('knowledge market candidate validates its approved schema2 baseline', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-codex-workbench-creator");
-  assert.equal(result.uiSourceCommit, "4a98abdcef9e6a49ecdceb6252a164453e33c6da");
+  assert.equal(result.id, "bot-studio-1.0.33-knowledge-market-local");
+  assert.equal(result.uiSourceCommit, "cfdcb0ddef1a10dcb3a01b8368df87b577239e7b");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "15a35c95348ea72e2dcd551d5b80ac380a552c30f12f129ad7ac0c7a43698624");
+  assert.equal(result.installedSourceSha256, "bcd7478b6cbe1724fa6be8395ad181467ccea7bc6a889ad13f8e30f33ca5f995");
   assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 544); assert.equal(result.externalResourceTags, 197);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
