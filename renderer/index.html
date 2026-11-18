@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
 <link rel="stylesheet" href="openbot-chat-message-actions.css">
 <link rel="stylesheet" href="openbot-reply-speech-view.css">
+<link rel="stylesheet" href="openbot-a2ui-chat.css">
 <link rel="stylesheet" href="openbot-app-accounts.css">
 <link rel="stylesheet" href="openbot-app-use.css">
 <link rel="stylesheet" href="openbot-github-accounts.css">
@@ -1172,7 +1173,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </section>
         <aside id="bot-right-pane" hidden aria-label="当前 Bot" data-i18n-aria-label-zh="当前 Bot" data-i18n-aria-label-en="Current Bot">
           <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
-            <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
+            <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-pages-panel bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
             <button type="button" role="tab" id="bot-pane-tab-knowledge" data-bot-pane-tab="knowledge" aria-controls="bot-knowledge-panel" aria-selected="false" tabindex="-1" data-i18n-zh="知识库" data-i18n-en="Knowledge">知识库</button>
             <button type="button" role="tab" id="bot-pane-tab-projects" data-bot-pane-tab="projects" aria-selected="false" tabindex="-1" hidden data-i18n-zh="工程" data-i18n-en="Projects">工程</button>
@@ -1181,6 +1182,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <button type="button" role="tab" id="bot-pane-tab-profile" data-bot-pane-tab="profile" aria-controls="config-panel" aria-selected="false" data-i18n-zh="Bot 设置" data-i18n-en="Bot settings">Bot 设置</button>
           </div><button type="button" id="bot-pane-close" aria-label="收起右栏" title="收起右栏" data-i18n-aria-label-zh="收起右栏" data-i18n-aria-label-en="Close sidebar" data-i18n-title-zh="收起右栏" data-i18n-title-en="Close sidebar">×</button></div>
           <div id="bot-pane-linked-content">
+            <section id="bot-pages-panel" aria-label="页面" data-i18n-aria-label-zh="页面" data-i18n-aria-label-en="Pages" hidden></section>
             <section id="bot-associations-panel" role="tabpanel" aria-labelledby="bot-pane-tab-sessions" data-mode="sessions" data-state="empty"></section>
             <section id="bot-knowledge-panel" role="tabpanel" aria-labelledby="bot-pane-tab-knowledge" hidden></section>
             <section id="bot-dsh-capabilities-panel" role="region" aria-label="插件" data-i18n-aria-label-zh="插件" data-i18n-aria-label-en="Plugins" hidden></section>
@@ -2203,6 +2205,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-brain-view.js"></script>
 <script src="openbot-history-media.js"></script>
 <script src="openbot-markdown.js"></script>
+<script src="openbot-a2ui-chat.bundle.js"></script>
 <script src="openbot-composer-style.js"></script>
 <script src="openbot-chat-layout.js"></script>
 <script src="openbot-composer-drafts.js"></script>
@@ -5699,7 +5702,7 @@ function metaBits(model, usage, ctx){
   return bits;
 }
 
-function fillMessageBody(node, value, markdown){
+function fillMessageBody(node, value, markdown, completedReply, previousA2uiViews){
   if (!node) return null;
   var body = node.querySelector('.msg-body');
   if (!body){
@@ -5709,6 +5712,8 @@ function fillMessageBody(node, value, markdown){
   }
   body.className = 'msg-body' + (markdown ? ' uw-thread-markdown' : '');
   body.replaceChildren();
+  if (markdown && completedReply && botPagesController?.renderCard(body, completedReply, tr)) return body;
+  if (markdown && completedReply && window.OpenBotA2uiChat?.renderReply(body, completedReply, previousA2uiViews)) return body;
   if (markdown && window.OpenBotMarkdown && typeof window.OpenBotMarkdown.render === 'function'){
     body.appendChild(window.OpenBotMarkdown.render(String(value == null ? '' : value), { links:true }));
   } else {
@@ -6169,6 +6174,7 @@ function renderChat(){
       }
     }
   });
+  var previousA2uiViews = window.OpenBotA2uiChat?.previousViews(box, b.id, b.messages);
   box.innerHTML = b.messages.map(function(m,index){
     var messageActions = window.OpenBotChatMessageActions
       ? window.OpenBotChatMessageActions.markup(m,index,b.id) : '';
@@ -6176,7 +6182,7 @@ function renderChat(){
       var inboxEntry = m.kind === 'primary-inbox-user' && b.primaryInbox && b.primaryInbox[m.id];
       var review = inboxEntry && inboxEntry.status === 'review' ? '<span class="meta" role="status">'+
         esc(tr('已收到 · 执行待核查','Received · execution needs review'))+'</span>' : '';
-      return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.text)+'</div>'+review+messageActions+'</div>';
+      return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body">'+esc(m.pageInstruction || m.text)+'</div>'+review+messageActions+'</div>';
     }
     if (m.role === 'error' || m.error === true){
       var errTxt = String(m.text || '');
@@ -6215,7 +6221,7 @@ function renderChat(){
     if (message?.kind==='primary-inbox-user' && (b.primaryInbox?.[message.id] || message.inboxTaskId))
       node.querySelector('[data-chat-action="retry"]')?.remove();
     if (!message || message.role === 'user' || message.role === 'error' || message.error === true) return;
-    fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant');
+    fillMessageBody(node, message.text, message.role === 'bot' || message.role === 'assistant', message, previousA2uiViews);
     var deliveryCard=node.querySelector('[data-task-delivery]');
     if(deliveryCard){
       var deliveryKey=String(b.id||'')+':'+String(message.id||message.taskId||'');
@@ -7185,10 +7191,10 @@ function showNoEngineNotice(bot){
   toast(bridge ? tr("请先接入模型或本机智能体", "Connect a model or local agent first") : tr("浏览器演示仅展示界面", "Browser demo is for preview only"));
 }
 
-function startReal(bot, text, hardwareTicketId, taskRoute){
+function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest){
   try { window.__openbotUserDismissedDrawerForTurn = false; } catch (_) {}
   if (typeof steerOutcomeNotices !== 'undefined' && bot?.id) delete steerOutcomeNotices[bot.id];
-  var computerUse = nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
+  var computerUse = !pageRequest && nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
   var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
@@ -7196,7 +7202,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute){
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
-  setPendingFor(bot.id, { id: streamId, botId: bot.id, hardwareTicketId:hardwareTicketId, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking', computerUse:computerUse });
+  setPendingFor(bot.id, { id: streamId, botId: bot.id, hardwareTicketId:hardwareTicketId, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking', computerUse:computerUse, pageRequest:pageRequest });
   syncBrainActivity();
   updateActiveBusy();
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
@@ -7218,6 +7224,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute){
     return bridge.chat({
       streamId: streamId,
       ...(taskRoute || {}),
+      ...(pageRequest ? { botPageRequest: pageRequest } : {}),
       ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
       sourceMessageId: sourceMessageId,
       messages: ctx.messages,
@@ -7275,6 +7282,7 @@ function failPending(message, botId, expectedStreamId){
   if (state.activeId === cur.botId) {
     renderChat();
   }
+  if(cur.pageRequest)botPagesController?.finished(cur.botId,null,'PAGE_SAVE_FAILED');
   toast(message);
 }
 
@@ -7282,6 +7290,19 @@ function sendMessage(correctNow){
   var input = $('#chat-input');
   var bot = activeBot();
   if (!bot || state.botMode==='space' || !personalComposer || !personalComposer.ready(personalComposerKey(bot.id)) || !input.value.trim()) return;
+  var pageCommand = /^\/page(?:\s+([\s\S]*))?$/i.exec(input.value.trim());
+  if (pageCommand && botPagesController){
+    if (botPagesController.newPage((pageCommand[1] || '').slice(0, 4000))) personalComposer.take(personalComposerKey(bot.id));
+    return;
+  }
+  var a2uiDraft = window.OpenBotA2uiChat?.prepareDraft(input.value, tr);
+  if (a2uiDraft !== undefined && a2uiDraft !== null){
+    input.value = a2uiDraft;
+    input.dispatchEvent(new Event('input', { bubbles:true }));
+    input.focus();
+    toast(tr('交互清单提示词已填入，核对后再发送。', 'Checklist prompt drafted. Review it, then send.'));
+    return;
+  }
   var lease=personalComposer.take(personalComposerKey(bot.id));
   if (!lease) return;
   if (handleTypedFeaturePin(bot, lease)) { if(personalComposer.ready(personalComposerKey(bot.id)))input.focus(); return; }
@@ -7320,14 +7341,15 @@ function sendMessage(correctNow){
 }
 
 window.OpenBotRoomRecordingSend = function(botId,text,composerLease,metadata) { return sendBotMessage(botId,text,composerLease,metadata); };
-function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
+function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId,page){
   var rawValue = String(value || '');
   var trimmedRight = rawValue.replace(/[\s\uFEFF\xA0]+$/, '');
   var text = trimmedRight.trim() ? trimmedRight : '';
   var bot = botById(botId);
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
-  var taskRoute = previous ? {} : composerTaskRoute(botId);
+  if (page && (previous || bot.id !== personalPageBotId())) return false;
+  var taskRoute = page ? { taskRoute: 'conversation' } : (previous ? {} : composerTaskRoute(botId));
   if (taskRoute === null) return false;
   if (hardwareTicketId && (previous || !botLive(bot))) {
     toast(previous ? tr('当前 Bot 仍在处理其他任务，请结束后再按住说话。', 'This Bot is still working on another task. Try again when it finishes.') : tr('当前 Bot 尚未接入模型，请先完成连接。', 'Connect this Bot to a model first.'));
@@ -7347,6 +7369,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
   var userMessage = {id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()};
+  if (page) userMessage.pageInstruction = page.instruction;
   if (attachment && /^[a-f0-9]{32}$/.test(String(attachment.recordingId || '')) &&
       Number.isFinite(Number(attachment.at)) && Number.isInteger(Number(attachment.width)) && Number(attachment.width) > 0 &&
       Number.isInteger(Number(attachment.height)) && Number(attachment.height) > 0 &&
@@ -7370,12 +7393,12 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId){
   save();
   var chatIndex = bot.messages.length - 1;
   if (state.activeId === botId) {
-    var userBubble = appendMsg('user', text);
+    var userBubble = appendMsg('user', page ? page.instruction : text);
     if (userBubble) userBubble.dataset.chatIndex = String(chatIndex);
   }
   if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
-  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute);
+  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -7426,6 +7449,7 @@ function settleConfirmedCanceledStream(botId, streamId, options){
     cur.node.parentNode.removeChild(cur.node);
   }
   if (state.activeId === botId) renderChat();
+  if (cur.pageRequest) botPagesController?.finished(botId, null, 'PAGE_CANCELED');
   refreshBoard();
   if (!options.silent){
     toast(options.canceled === true
@@ -12398,7 +12422,12 @@ function syncExecutorReview(){
     executorReviewRunId=String(result.state.runId);node.dataset.botId=id;node.dataset.runId=executorReviewRunId;node.hidden=false;
   }).catch(retryUnverifiedReview);
 }
-var botShortcutsController = null, botWorkbenchController = null, botKnowledgeController = null;
+var botShortcutsController = null, botWorkbenchController = null, botKnowledgeController = null, botPagesController = null;
+function personalPageBotId(){
+  var bot = activeBot();
+  if (!bot || state.view !== 'chat' || state.botMode === 'space' || ['node', 'remote'].includes(bot.executionLocation)) return null;
+  return bot.id;
+}
 function knowledgeBotScope(){
   var bot=activeBot();
   return bot ? {spaceId:unifiedWorkspaceScope().spaceId,botId:String(bot.id)} : null;
@@ -12480,6 +12509,22 @@ function syncBotRightPane(){
   var showWorkbench=visible&&!experiment&&!state.configOpen&&botPaneTab==='dsh'&&state.botMode!=='space';
   var knowledge=$('#bot-knowledge-panel');
   var showKnowledge=visible&&!experiment&&!state.configOpen&&botPaneTab==='knowledge';
+  var pages=$('#bot-pages-panel');
+  if(!botPagesController&&pages&&bridge?.listBotPages&&bridge?.openBotPage&&window.OpenBotPages){
+    botPagesController=window.OpenBotPages.mountConsole({root:pages,bridge:bridge,tr:tr,
+      openPane:function(){openBotRightPane('sessions');},
+      submit:function(botId,text,operation,instruction){
+        if(botId!==personalPageBotId())return false;
+        if(pendingFor(botId)){
+          toast(tr('此 Bot 正在回复，完成后再发送页面请求。','Wait for this Bot to finish before sending the page request.'));
+          return false;
+        }
+        return sendBotMessage(botId,text,null,null,null,{operation:operation,instruction:instruction});
+      },
+      onReferences:function(){if(personalPageBotId())renderChat();}
+    });
+  }
+  if(botPagesController)botPagesController.show(personalPageBotId(),visible&&!state.configOpen&&(experiment||botPaneTab==='sessions'),context);
   if(!botKnowledgeController&&knowledge&&window.OpenBotKnowledge&&bridge?.botKnowledge)
     botKnowledgeController=window.OpenBotKnowledge.mount({root:knowledge,bridge:bridge,tr:tr,getScope:knowledgeBotScope,
       commitNavigation:saveKnowledgeNavigation,openMarketplace:openBotKnowledgeMarket});
@@ -15402,6 +15447,7 @@ function wireBridge(){
       delete steerOutcomeNotices[cur.botId];
     }
     if (state.activeId === cur.botId) renderChat();
+    if (cur.pageRequest) botPagesController?.finished(cur.botId, p.botPage, p.botPageError || (!p.botPage && 'PAGE_SAVE_FAILED'));
     refreshBoard();
     scrollChat();
     maybeSummarize(bot);
@@ -16303,7 +16349,7 @@ function init(){
     }
     if (e.key === 'Escape' && activePending()){ e.preventDefault(); stopStreaming(); return; }
     if (e.key === 'Escape' && replySpeechController && replySpeechController.isActive()){e.preventDefault();replySpeechController.stop();return;}
-    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
+    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!e.repeat) sendMessage(); }
   });
 
   var syncCliSkillsBtn = $('#set-sync-cli-skills');

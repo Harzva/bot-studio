@@ -62,15 +62,21 @@ const LIMIT = 8 * 1024 * 1024;
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-seeduplex-meeting-voice-20261118",
+  "id": "bot-studio-1.0.33-a2page-console-20261119",
   "uiSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
   "kernelSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
-  "installedSourceSha256": "b3fde72d6b71749be21d52931fa59e4ac89437782541270485e51a293bf79981"
+  "installedSourceSha256": "881f1cc834b16846033df0fc3f59ab0ce91c3a63ebb39044e90474f6597a7bf4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 // Office card: full-renderer 9/9 and six-image Luna review; native candidate acceptance remains separate.
 const FILES = Object.freeze([
+  "renderer/openbot-a2ui-chat.bundle.js",
+  "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt",
+  "renderer/openbot-a2ui-chat.css",
+  "renderer/openbot-a2ui-chat.mjs",
+  "renderer/openbot-pages.mjs",
+  "src/bot-page-reply.js",
   "renderer/openbot-executor-assets.js",
   "renderer/openbot-shortcuts.js",
   "renderer/openbot-knowledge.js",

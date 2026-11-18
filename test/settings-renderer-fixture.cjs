@@ -1,8 +1,8 @@
 'use strict';
 // Complete real renderer with deterministic in-memory bridge; no production state.
 const path=require('node:path');
-async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[],executorFixture=false,composerHistory=false}={}){
-  await page.addInitScript(({language,agentBranch,executorFixture,composerHistory})=>{
+async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',agentBranch=false,errors=[],executorFixture=false,composerHistory=false,initialMessages=[]}={}){
+  await page.addInitScript(({language,agentBranch,executorFixture,composerHistory,initialMessages})=>{
     const noop=()=>{};
     const state={version:4,activeId:'ui_bot',primaryBotId:'ui_bot',view:'chat',showProgress:true,showToolDetails:false,
       bots:[{id:'ui_bot',name:'门门',avatar:'peek',color:'#2878f2',model:'grok-4',persona:'帮我把事情安排好。',temperature:.7,
@@ -11,6 +11,7 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
     const agents=[{id:'fixture',name:'本地工作助手',installed:true,path:'/fixture/worker',vendor:'UI fixture',version:'1.0',desc:'仅用于交互验收，不执行实际任务',transports:{cli:true,acp:false}},
       {id:'unavailable',name:'另一位助手',installed:false,bin:'unavailable',desc:'安装后可接入',transports:{cli:true,acp:false}}];
     state.bots.push({...JSON.parse(JSON.stringify(state.bots[0])),id:'ui_other',name:'未修改伙伴'});
+    state.bots[0].messages=initialMessages;
     if(agentBranch){
       agents[0].transports.acp=true;
       state.bots.push({...JSON.parse(JSON.stringify(state.bots[0])),id:'ui_agent',name:'Agent fixture',agent:{id:'fixture',name:'本地工作助手',transport:'cli',acpSupported:true},toolsEnabled:false});
@@ -101,7 +102,7 @@ async function seed(page,{root=path.resolve(__dirname,'..'),language='zh-CN',age
       window.__fixture.chats=[];
       window.grokbot.chat=async args=>{window.__fixture.chats.push(args);return {ok:true};};
     }
-  },{language,agentBranch,executorFixture,composerHistory});
+  },{language,agentBranch,executorFixture,composerHistory,initialMessages});
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('file://'+path.join(root,'renderer/index.html'));
   await page.waitForSelector('#chat-input');

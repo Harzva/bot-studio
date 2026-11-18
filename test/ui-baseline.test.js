@@ -10,6 +10,14 @@ const { checkUiBaseline } = require('../scripts/check-ui-baseline');
 
 const root = path.resolve(__dirname, '..');
 const TEMP_ROOT = path.join(os.tmpdir(), 'openbot-ui-baseline-fixtures'); fs.mkdirSync(TEMP_ROOT, { recursive: true });
+const EXPECTED_A2UI = Object.freeze([
+  'renderer/openbot-a2ui-chat.bundle.js',
+  'renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt',
+  'renderer/openbot-a2ui-chat.css',
+  'renderer/openbot-a2ui-chat.mjs',
+  'renderer/openbot-pages.mjs',
+  'src/bot-page-reply.js',
+]);
 const EXPECTED_FOOTER = Object.freeze([
   "renderer/openbot-account-sidebar.js",
   "renderer/openbot-account-sidebar.css",
@@ -582,11 +590,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-seeduplex-meeting-voice-20261118");
+  assert.equal(result.id, "bot-studio-1.0.33-a2page-console-20261119");
   assert.equal(result.uiSourceCommit, "2f7c09f80117b283a17eed0143cd5041c9331748");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "b3fde72d6b71749be21d52931fa59e4ac89437782541270485e51a293bf79981");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 546); assert.equal(result.externalResourceTags, 198);
+  assert.equal(result.installedSourceSha256, "881f1cc834b16846033df0fc3f59ab0ce91c3a63ebb39044e90474f6597a7bf4");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 552); assert.equal(result.externalResourceTags, 200);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -680,9 +688,13 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test("retains all 152 legacy paths, 388 reviewed additions and 4 reviewed footer assets",()=>{
+test('retains the latest formal baseline assets and exactly four A2UI files', () => {
  assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,388);assert.equal(EXPECTED_FOOTER.length,4);
- assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css'].sort());
+ assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css'].sort());
+});
+for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
+  const f = fixture(t); fs.appendFileSync(f.file(file), '\nchanged');
+  rejected(f.source, file, 'UI_BASELINE_CHANGED');
 });
 for(const file of EXPECTED_FOOTER)test('rejects changed footer asset: '+file,t=>{
  const f=fixture(t);fs.appendFileSync(f.file(file),Buffer.from([0,1,2]));rejected(f.source,file,'UI_BASELINE_CHANGED');

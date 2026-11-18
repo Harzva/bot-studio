@@ -230,6 +230,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   readAppRecording: req => ipcRenderer.invoke('app-recording:read', req),
   openAppRecordingPermissions: req => ipcRenderer.invoke('app-recording:permissions', req),
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
+  listBotPages: botId => ipcRenderer.invoke('bot-pages:list', botId),
+  openBotPage: (botId, id) => ipcRenderer.invoke('bot-pages:get', botId, id),
   computerCapabilities: (botId) => ipcRenderer.invoke('computer:capabilities', botId),
   steerChat: (req) => ipcRenderer.invoke('llm:steer', req),
   chatFollowup: (input) => ipcRenderer.invoke('llm:followup', input),

@@ -6070,6 +6070,58 @@ function guardBotGeneratedResult(botId, result) {
   return { ...result, text: guarded.text, outputGuard: mergeOutputGuard(guarded, result?.outputGuard, true) };
 }
 
+let botPages;
+function assertPersonalPageBot(botId) {
+  assertExecutionOpen();
+  const bot = validBotId(botId) && botById(botId);
+  if (!bot || currentState.botMode === 'space' || ['node', 'remote'].includes(bot.executionLocation)) {
+    throw Object.assign(new Error('此页面仅在所属 Bot 的本机个人会话中可用。'), { code: 'PAGE_SCOPE' });
+  }
+}
+
+function localBotPages() {
+  if (!botPages) botPages = require('./src/bot-page-store').createBotPageStore({
+    home: app.getPath('userData'),
+    assertBot: assertPersonalPageBot,
+  });
+  return botPages;
+}
+
+function assertPageOutput(botId, value) {
+  if (guardBotGeneratedOutput(botId, JSON.stringify(value)).blocked) {
+    throw Object.assign(new Error('页面内容当前无法通过输出保护检查。'), { code: 'PAGE_OUTPUT_BLOCKED' });
+  }
+  return value;
+}
+
+async function publishBotPage(botId, controller, terminal) {
+  const request = controller?.botPageRequest;
+  const { messageId, text, outputGuard, settledOutcome } = terminal.payload;
+  if (!request || terminal.channel !== 'llm:done' || settledOutcome !== 'completed' || !messageId) return terminal;
+  try {
+    const reply = require('./src/bot-page-reply').readPageReply(text);
+    if (!reply || outputGuard?.modelReplyBlocked) return {
+      ...terminal, payload: { ...terminal.payload, botPageError: 'PAGE_FORMAT' },
+    };
+    const assertCommit = () => {
+      assertPersonalPageBot(botId);
+      const snapshot = desktopSteering.snapshot();
+      const lane = snapshot.lanes.find(row => row.botId === botId);
+      const sources = botById(botId)?.messages?.filter(row => row.id === messageId);
+      if (snapshot.fault || lane?.currentStreamId !== terminal.payload.streamId || controller.signal.aborted ||
+          sources?.length !== 1 || sources[0].role !== 'bot' || sources[0].text !== text) {
+        throw Object.assign(new Error('已完成的回复已变化。'), { code: 'PAGE_SCOPE' });
+      }
+      assertPageOutput(botId, reply.draft);
+    };
+    const reference = await localBotPages().commit(botId, messageId, request, reply.draft, assertCommit);
+    return { ...terminal, payload: { ...terminal.payload, botPage: reference } };
+  } catch (error) {
+    return { ...terminal, payload: { ...terminal.payload,
+      botPageError: ['PAGE_CONFLICT', 'PAGE_NOT_FOUND', 'PAGE_SCOPE'].includes(error.code) ? error.code : 'PAGE_SAVE_FAILED' } };
+  }
+}
+
 function emitDesktopTerminal(event, controller, channel, payload) {
   if (event.sender.isDestroyed()) return;
   // Native deltas may split a deleted value, or a deletion may commit halfway
@@ -6346,6 +6398,7 @@ async function publishDesktopCompletion(event, controller, receipt) {
   const settledOutcome = resolveSettledOutcome({ receipt, terminal, executorStatus });
   terminal = { ...terminal, payload: { ...terminal.payload, settledOutcome } };
   if (controller) controller.desktopTerminalPublished = true;
+  if (controller?.botPageRequest) terminal = await publishBotPage(receipt.botId, controller, terminal);
   if (!controller?.signal.aborted) notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
   emitDesktopTerminal(event, controller, terminal.channel, terminal.payload);
   await settlement;
@@ -7767,6 +7820,22 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   const inbox = typeof primaryInboxRequest === 'symbol' && r[primaryInboxRequest] === true;
   r.includeLocalKnowledge = !steering && !inbox;
   const source = desktopChatSource(bot, r, inbox);
+  let botPageRequest;
+  if (r.botPageRequest !== undefined) {
+    if (steering || inbox || r.taskRoute !== 'conversation' || r.selectedTaskId !== undefined ||
+        r.selectedRunId !== undefined || r.hardwareTicketId || r.computerUse) {
+      throw Object.assign(new Error('请在个人会话中单独发送页面请求。'), { code: 'PAGE_REQUEST_INVALID' });
+    }
+    assertPersonalPageBot(bot.id);
+    botPageRequest = require('./src/bot-page-reply').readPageRequest(r.botPageRequest);
+    if (botPageRequest.type === 'update') {
+      const page = assertPageOutput(bot.id, await localBotPages().get(bot.id, botPageRequest.id));
+      if (page.revision !== botPageRequest.revision) throw Object.assign(new Error('页面已有新版本，请打开最新版后再修改。'), { code: 'PAGE_CONFLICT' });
+      authorize();
+      assertPersonalPageBot(bot.id);
+      desktopChatSource(botById(bot.id), r);
+    }
+  }
   // Super 模式（试验）：主 Bot 会话中已派单任务的跟进消息直通接收 Bot（确定性判定，默认关）。
   const explicitTaskTarget = r.selectedTaskId !== undefined || r.selectedRunId !== undefined;
   if (!steering && (explicitTaskTarget || (r.taskRoute !== 'conversation' && superbotEnabled() && r.botId === currentState.primaryBotId))) {
@@ -7891,6 +7960,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
     const controller = turn.controller;
     managedController = controller; controller.desktopManaged = true;
     controller.botId = bot.id; controller.isCurrent = turn.isCurrent;
+    controller.botPageRequest = botPageRequest;
     let admittedBinding;
     const hostOrigin = { hostId: executionHost.describe().id, screenDriverId: screens?.describe?.().id || null };
     try {
@@ -11937,6 +12007,8 @@ function registerIpc() {
     return { ok: true, granted: false };
   });
   handle('llm:chat', (event, req) => acceptDesktopChat(event, req));
+  handle('bot-pages:list', async (_event, botId) => assertPageOutput(botId, await localBotPages().list(botId)));
+  handle('bot-pages:get', async (_event, botId, id) => assertPageOutput(botId, await localBotPages().get(botId, id)));
   handle('llm:steer', (event, req) => acceptDesktopChat(event, req, true));
   handle('llm:primary-inbox', (event, input) => receivePrimaryInbox(event, input));
   handle('llm:primary-inbox-open', event => { openPrimaryInbox(event); return { ok: true }; });

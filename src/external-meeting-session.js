@@ -483,7 +483,7 @@ function createExternalMeetingManager({
     if (session.historyLog.length > MAX_HISTORY_LOG) session.historyLog.shift();
     notify();
 
-    if (session.demoState?.running && !session.demoState.pausedByBargeIn) {
+    if (session.demoState?.running && !session.demoState.interruptPromise) {
       void interruptDemoWithQuestion(cleanText);
     } else if (session.mode === 'participant' && matched.addressed) {
       void runMeetingTurn({ prompt: cleanText, spoken: true });
@@ -621,8 +621,11 @@ function createExternalMeetingManager({
               const rmsVal = Number(evt.rms) || 0;
               loudFrameRun = rmsVal >= 0.025 ? loudFrameRun + 1 : 0;
               if (loudFrameRun >= 2 && (currentSession.phase === 'speaking' || currentSession.phase === 'demoing')) {
-                if (currentSession.demoState?.running) pauseDemoForBargeIn('rms-barge-in');
-                else triggerBargeIn('rms-barge-in');
+                if (currentSession.demoState?.running) {
+                  if (latestApplePartial) pauseDemoForBargeIn('rms-barge-in');
+                } else {
+                  triggerBargeIn('rms-barge-in');
+                }
               }
               if (currentSession.endpoint) {
                 const samples = new Float32Array(960);
@@ -632,8 +635,11 @@ function createExternalMeetingManager({
                 const isSpeakingNow = currentSession.endpoint.state === 'starting' || currentSession.endpoint.state === 'speech';
                 appleWasActive = isSpeakingNow;
                 if (!prevActive && isSpeakingNow && (currentSession.phase === 'speaking' || currentSession.phase === 'demoing')) {
-                  if (currentSession.demoState?.running) pauseDemoForBargeIn('rms-barge-in');
-                  else triggerBargeIn('rms-barge-in');
+                  if (currentSession.demoState?.running) {
+                    if (latestApplePartial) pauseDemoForBargeIn('rms-barge-in');
+                  } else {
+                    triggerBargeIn('rms-barge-in');
+                  }
                 }
                 if (endpointResult && latestApplePartial) {
                   const committed = latestApplePartial;
@@ -1023,7 +1029,7 @@ function createExternalMeetingManager({
       const payload = {
         mode: 'play',
         sampleRate: Number(sampleRate) || 24000,
-        ...(deviceUid ? { outputDeviceUid: deviceUid } : {})
+        ...(deviceUid ? { deviceUid, outputDeviceUid: deviceUid } : {})
       };
       let child;
       try {
@@ -1275,8 +1281,12 @@ function createExternalMeetingManager({
           continue;
         }
         if (demoState.pausedByBargeIn) {
-          await new Promise(r => setTimeout(r, 80));
-          continue;
+          if (!demoState.interruptPromise && Date.now() - (demoState.pausedAt || 0) > 1200) {
+            demoState.pausedByBargeIn = false;
+          } else {
+            await new Promise(r => setTimeout(r, 80));
+            continue;
+          }
         }
 
         const idx = demoState.nextIndex;
