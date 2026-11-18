@@ -113,4 +113,5 @@ test('extracts DOCX paragraphs without resolving external resources and reads th
   assert.equal(result.files, 2);
   assert.equal(result.documents[0].body, '差旅审批\n\n须提交票据');
   assert.match(result.documents[1].body, /Returns desk: policy thirty days\./);
+  assert.equal(result.documents[1].source, '指南.pdf');
 });

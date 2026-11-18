@@ -5,12 +5,18 @@ const { constants } = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { crc32, inflateRawSync } = require('node:zlib');
+const { extractPdfText } = require('./browser-ocr');
+const { extractOfficeText, isOfficePart } = require('./knowledge-office-parts');
 
-const KNOWLEDGE_IMPORT_EXTENSIONS = Object.freeze(['md', 'markdown', 'txt', 'csv', 'tsv', 'pdf', 'docx']);
+const KNOWLEDGE_IMPORT_EXTENSIONS = Object.freeze(['md', 'markdown', 'txt', 'csv', 'tsv', 'pdf', 'docx', 'xlsx', 'pptx']);
 const MAX_FILES = 80;
 const MAX_ENTRIES = 1500;
 const MAX_DEPTH = 12;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_BYTES = 16 * 1024 * 1024;
+const MAX_OFFICE_FILE_BYTES = 12 * 1024 * 1024;
+const MAX_OFFICE_XML_BYTES = 8 * 1024 * 1024;
+const MAX_XML_PART_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 24 * 1024 * 1024;
 const MAX_DOCUMENTS = 240;
 const MAX_CHUNK = 6000;
@@ -45,12 +51,12 @@ async function readSelectedFile(filename, root, budget, signal) {
   const before = await fs.lstat(filename);
   if (before.isSymbolicLink()) throw failed('symlink');
   if (!before.isFile()) throw failed('not-file');
-  if (before.size > Math.min(budget, MAX_FILE_BYTES)) throw failed('size-limit');
+  if (before.size > budget) throw failed('size-limit');
   const file = await fs.open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0));
   try {
     const opened = await file.stat();
     if (!opened.isFile() || !sameFile(before, opened) || await fs.realpath(filename) !== filename) throw failed('changed');
-    if (opened.size > Math.min(budget, MAX_FILE_BYTES)) throw failed('size-limit');
+    if (opened.size > budget) throw failed('size-limit');
     const bytes = Buffer.alloc(opened.size + 1);
     let offset = 0;
     while (offset < bytes.length) {
@@ -150,57 +156,83 @@ function nativeText(program, args, bytes, signal) {
   });
 }
 
-function docxPart(bytes) {
+function readOfficeParts(bytes, accepts) {
   let eocd = bytes.length - 22;
   const minimum = Math.max(0, eocd - 65535);
   while (eocd >= minimum && (bytes.readUInt32LE(eocd) !== 0x06054b50 ||
       eocd + 22 + bytes.readUInt16LE(eocd + 20) !== bytes.length)) eocd--;
   if (eocd < minimum) throw failed('parse-failed');
   const count = bytes.readUInt16LE(eocd + 10);
-  let at = bytes.readUInt32LE(eocd + 16);
+  const centralStart = bytes.readUInt32LE(eocd + 16);
+  let at = centralStart;
   if (!count || count > 2048 || bytes.readUInt32LE(eocd + 4) ||
       bytes.readUInt16LE(eocd + 8) !== count || at + bytes.readUInt32LE(eocd + 12) !== eocd) throw failed('parse-failed');
-  let document;
+  const parts = new Map();
+  let expandedTotal = 0;
   for (let index = 0; index < count; index++) {
     if (at + 46 > eocd || bytes.readUInt32LE(at) !== 0x02014b50) throw failed('parse-failed');
     const length = bytes.readUInt16LE(at + 28);
     const next = at + 46 + length + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
     if (next > eocd) throw failed('parse-failed');
     const name = bytes.subarray(at + 46, at + 46 + length);
-    if (name.toString('utf8') === 'word/document.xml') {
+    const filename = name.toString('utf8');
+    if (accepts(filename)) {
       const expanded = bytes.readUInt32LE(at + 24);
-      if (!expanded || expanded > 2 * 1024 * 1024) throw failed('parse-limit');
+      expandedTotal += expanded;
+      if (!expanded || expanded > MAX_XML_PART_BYTES || expandedTotal > MAX_OFFICE_XML_BYTES) throw failed('parse-limit');
       const flags = bytes.readUInt16LE(at + 8);
       const method = bytes.readUInt16LE(at + 10);
       const local = bytes.readUInt32LE(at + 42);
-      if (document || flags & ~0x080e || ![0, 8].includes(method) || local + 30 + length > eocd ||
+      if (parts.has(filename) || flags & ~0x080e || ![0, 8].includes(method) || local + 30 + length > centralStart ||
           bytes.readUInt32LE(local) !== 0x04034b50 || bytes.readUInt16LE(local + 6) !== flags ||
           bytes.readUInt16LE(local + 8) !== method || bytes.readUInt16LE(local + 26) !== length ||
           !name.equals(bytes.subarray(local + 30, local + 30 + length))) throw failed('parse-failed');
       const start = local + 30 + length + bytes.readUInt16LE(local + 28);
       const end = start + bytes.readUInt32LE(at + 20);
-      if (end > bytes.readUInt32LE(eocd + 16)) throw failed('parse-failed');
+      if (start > centralStart || end > centralStart) throw failed('parse-failed');
       const payload = bytes.subarray(start, end);
+      let document;
       try { document = method === 0 ? payload : inflateRawSync(payload, { maxOutputLength: expanded }); }
       catch { throw failed('parse-failed'); }
       if (document.length !== expanded || crc32(document) !== bytes.readUInt32LE(at + 16)) throw failed('parse-failed');
+      const xml = decode(document);
+      if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw failed('parse-failed');
+      parts.set(filename, document);
     }
     at = next;
   }
-  if (!document || at !== eocd) throw failed('parse-failed');
-  const xml = decode(document);
-  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) throw failed('parse-failed');
-  return document;
+  if (!parts.size || at !== eocd) throw failed('parse-failed');
+  return parts;
 }
 
 async function extract(bytes, extension, signal) {
+  if (extension === 'xlsx' || extension === 'pptx') {
+    const parts = readOfficeParts(bytes, name => isOfficePart(name, extension));
+    return extractOfficeText(parts, extension, { signal });
+  }
   if (extension !== 'pdf' && extension !== 'docx') return decode(bytes);
   if (process.platform !== 'darwin') throw failed('unsupported');
   if (extension === 'pdf') {
     if (bytes.subarray(0, 5).toString('ascii') !== '%PDF-') throw failed('parse-failed');
-    return decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_TEXT], bytes, signal));
+    try {
+      const { pages, limited } = await extractPdfText(bytes, { signal });
+      signal.throwIfAborted();
+      // Preserve the previous import identity for embedded PDF text, including
+      // the readable pages of a previously imported mixed document.
+      const embedded = pages.filter(page => !page.ocr && page.text.trim()).map(page => page.text).join('\n\n');
+      const scanned = pages.filter(page => page.ocr && page.text.trim())
+        .map(({ number, text }) => ({ label: 'p. ' + number, text }));
+      if (!limited && !scanned.length) return embedded;
+      return { sections: [{ text: embedded, legacyPdf: true }, ...scanned], limited };
+    } catch (error) {
+      if (error.code === 'OCR_UNAVAILABLE') {
+        return decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', PDF_TEXT], bytes, signal));
+      }
+      throw failed(error.code === 'OCR_TIMEOUT' || error.code === 'OCR_BUSY' ? 'parse-limit' : 'parse-failed');
+    }
   }
-  return decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', DOCX_TEXT], docxPart(bytes), signal));
+  const member = 'word/document.xml';
+  return decode(await nativeText('/usr/bin/osascript', ['-l', 'JavaScript', '-e', DOCX_TEXT], readOfficeParts(bytes, name => name === member).get(member), signal));
 }
 
 function knowledgeChunks(text, limit) {
@@ -224,8 +256,35 @@ function knowledgeChunks(text, limit) {
   return chunks;
 }
 
+function documentSections(extracted, limit) {
+  if (typeof extracted === 'string') {
+    if (PRIVATE_KEY.test(extracted)) throw failed('secret');
+    return { chunks: knowledgeChunks(extracted, Math.min(limit, MAX_FILE_CHUNKS)).map(body => ({ body })), limited: false };
+  }
+  if (extracted.sections.some(section => PRIVATE_KEY.test(section.text))) throw failed('secret');
+  const chunks = [];
+  let limited = extracted.limited;
+  for (const { label, text, legacyPdf } of extracted.sections) {
+    if (!text.trim()) continue;
+    const remaining = limit - chunks.length;
+    if (!remaining) { limited = true; break; }
+    const location = String(label || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 80);
+    try {
+      const bodies = knowledgeChunks(text, legacyPdf ? Math.min(remaining, MAX_FILE_CHUNKS) : remaining);
+      for (const [index, body] of bodies.entries()) {
+        chunks.push({ body, location, legacyPdf,
+          part: bodies.length > 1 ? (index + 1) + '/' + bodies.length : '' });
+      }
+    } catch (error) {
+      if (error.code !== 'chunk-limit') throw error;
+      limited = true;
+    }
+  }
+  return { chunks, limited };
+}
+
 const SKIP_CODES = new Set(['unsupported', 'symlink', 'not-file', 'size-limit', 'changed', 'encoding',
-  'parse-limit', 'parse-failed', 'chunk-limit', 'selection-limit']);
+  'parse-limit', 'parse-failed', 'chunk-limit', 'selection-limit', 'secret']);
 
 async function collectKnowledgeDocuments({ selectedPaths, directory }) {
   if (!Array.isArray(selectedPaths) || typeof directory !== 'boolean') throw new TypeError('Invalid import selection');
@@ -250,19 +309,26 @@ async function collectKnowledgeDocuments({ selectedPaths, directory }) {
     if (!canContinue()) return skip(relative, 'selection-limit');
     attempted++;
     try {
-      const bytes = await readSelectedFile(filename, root, MAX_TOTAL_BYTES - totalBytes, signal);
+      const sizeLimit = extension === 'pdf' ? MAX_PDF_BYTES
+        : ['docx', 'xlsx', 'pptx'].includes(extension) ? MAX_OFFICE_FILE_BYTES : MAX_FILE_BYTES;
+      const bytes = await readSelectedFile(filename, root, Math.min(sizeLimit, MAX_TOTAL_BYTES - totalBytes), signal);
       signal.throwIfAborted();
       totalBytes += bytes.length;
-      const text = await extract(bytes, extension, signal);
+      const extracted = await extract(bytes, extension, signal);
       signal.throwIfAborted();
-      if (PRIVATE_KEY.test(text)) return skip(relative, 'secret');
-      const chunks = knowledgeChunks(text, Math.min(MAX_FILE_CHUNKS, MAX_DOCUMENTS - result.documents.length));
-      if (!chunks.length) return skip(relative, 'empty');
+      const { chunks, limited } = documentSections(extracted, MAX_DOCUMENTS - result.documents.length);
+      if (limited) skip(relative, 'selection-limit');
+      if (!chunks.length) {
+        if (!limited) skip(relative, 'empty');
+        return;
+      }
       const name = path.basename(relative).replace(/[\x00-\x1f\x7f]/g, ' ').trim();
       const source = relative.split(path.sep).join('/').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 1000);
-      chunks.forEach((body, index) => {
-        const part = chunks.length > 1 ? ' · ' + (index + 1) + '/' + chunks.length : '';
-        result.documents.push({ title: (name || 'Document').slice(0, 170) + part, body, source: source + part });
+      chunks.forEach(({ body, location, part, legacyPdf }, index) => {
+        const labels = location || legacyPdf ? [location, part].filter(Boolean)
+          : chunks.length > 1 ? [(index + 1) + '/' + chunks.length] : [];
+        const suffix = labels.length ? ' · ' + labels.join(' · ') : '';
+        result.documents.push({ title: (name || 'Document').slice(0, 170 - suffix.length) + suffix, body, source: source + suffix });
       });
       result.files++;
     } catch (error) { skip(relative, SKIP_CODES.has(error.code) ? error.code : 'unreadable'); }
