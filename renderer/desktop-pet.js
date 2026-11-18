@@ -1386,6 +1386,116 @@
       showMeetingMsg((err&&err.message)||tr('结束参会失败','Failed to stop meeting'),true);
     });
   });
+  function formatIsoWithLocalOffset(ms){
+    var d=new Date(ms),pad=function(n){return String(n).padStart(2,'0');};
+    var off=-d.getTimezoneOffset(),sign=off>=0?'+':'-',abs=Math.abs(off);
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+sign+pad(Math.floor(abs/60))+':'+pad(abs%60);
+  }
+  function setCloudStatus(text,isError){
+    var el=$('pet-cloud-status');
+    if(!el)return;
+    el.textContent=text||'';
+    el.hidden=!text;
+    el.style.color=isError?'var(--danger)':'';
+  }
+  function syncCloudAuthVisibility(){
+    if(!api||typeof api.meetingCloud!=='function')return Promise.resolve();
+    return Promise.resolve(api.meetingCloud({action:'status'})).then(function(st){
+      var authBtn=$('pet-cloud-auth-btn');
+      if(authBtn)authBtn.hidden=Boolean(st&&st.ready);
+      if(st&&!st.ready){
+        setCloudStatus(tr('配置官方令牌或完成 tmeet 登录后即可直接查询日程与建会','Configure an official token or sign in via tmeet to use cloud schedule'));
+      }else{
+        setCloudStatus('');
+      }
+    }).catch(function(){});
+  }
+  if($('pet-meeting-cloud')){
+    $('pet-meeting-cloud').addEventListener('toggle',function(){
+      if(this.open)syncCloudAuthVisibility();
+    });
+  }
+  if($('pet-cloud-auth-btn')){
+    $('pet-cloud-auth-btn').addEventListener('click',function(){
+      if(!api||typeof api.meetingCloud!=='function')return;
+      Promise.resolve(api.meetingCloud({action:'open-auth-page'})).then(function(){
+        setCloudStatus(tr('已打开腾讯会议授权页，请在主界面「设置 → 应用连接」粘贴令牌','Opened Tencent Meeting auth page; paste token in Settings → App connections'));
+      }).catch(function(){});
+    });
+  }
+  if($('pet-cloud-list-btn')){
+    $('pet-cloud-list-btn').addEventListener('click',function(){
+      if(!api||typeof api.meetingCloud!=='function')return;
+      setCloudStatus(tr('正在读取近期腾讯会议…','Loading upcoming meetings…'));
+      Promise.resolve(api.meetingCloud({action:'list-meetings'})).then(function(res){
+        if(!res||res.ok===false){
+          setCloudStatus((res&&res.message)||tr('读取失败，请先授权','Could not load meetings'),true);
+          var authBtn=$('pet-cloud-auth-btn');if(authBtn)authBtn.hidden=false;
+          return;
+        }
+        var items=Array.isArray(res.meetings)?res.meetings:[];
+        var listEl=$('pet-cloud-list');
+        if(!listEl)return;
+        listEl.textContent='';
+        if(!items.length){
+          listEl.hidden=true;
+          setCloudStatus(tr('近期暂无已预约会议','No upcoming meetings'));
+          return;
+        }
+        setCloudStatus(tr('点击会议可填入议程并复制入会链接','Click a meeting to load agenda and copy link'));
+        items.slice(0,8).forEach(function(item){
+          var btn=document.createElement('button');
+          btn.type='button';btn.className='pet-cloud-item';
+          var title=document.createElement('span');
+          title.textContent=(item.subject||'腾讯会议')+(item.meetingCode?' · '+item.meetingCode:'');
+          var sub=document.createElement('small');
+          sub.textContent=[item.startTime,item.status].filter(Boolean).join(' · ')||item.joinUrl||'';
+          btn.append(title,sub);
+          btn.addEventListener('click',function(){
+            var agendaInput=$('pet-meeting-agenda');
+            if(agendaInput&&item.subject)agendaInput.value=item.subject;
+            if(item.joinUrl&&typeof api.meetingShareLink==='function'){
+              Promise.resolve(api.meetingShareLink({url:item.joinUrl,title:item.subject||'',channel:'clipboard'})).catch(function(){});
+            }
+            showMeetingMsg(tr('已载入会议议程','Loaded meeting agenda')+(item.joinUrl?tr('并复制入会链接',' and copied join link'):''));
+          });
+          listEl.appendChild(btn);
+        });
+        listEl.hidden=false;
+      }).catch(function(err){
+        setCloudStatus((err&&err.message)||tr('读取失败','Load failed'),true);
+      });
+    });
+  }
+  if($('pet-cloud-create-btn')){
+    $('pet-cloud-create-btn').addEventListener('click',function(){
+      if(!api||typeof api.meetingCloud!=='function')return;
+      var subjEl=$('pet-cloud-subject');
+      var subject=(subjEl&&subjEl.value.trim())||($('pet-meeting-agenda')&&$('pet-meeting-agenda').value.trim())||tr('临时讨论会议','Quick Meeting');
+      var startMs=Date.now()+60000;
+      var endMs=startMs+30*60000;
+      setCloudStatus(tr('正在创建腾讯会议…','Creating meeting…'));
+      Promise.resolve(api.meetingCloud({
+        action:'create-meeting',
+        subject:subject,
+        startTime:formatIsoWithLocalOffset(startMs),
+        endTime:formatIsoWithLocalOffset(endMs)
+      })).then(function(res){
+        if(!res||res.ok===false){
+          setCloudStatus((res&&res.message)||tr('创建失败，请先完成授权','Create failed'),true);
+          var authBtn=$('pet-cloud-auth-btn');if(authBtn)authBtn.hidden=false;
+          return;
+        }
+        var agendaInput=$('pet-meeting-agenda');
+        if(agendaInput)agendaInput.value=res.subject||subject;
+        var summary=[res.meetingCode?tr('会议号 ','Code ')+res.meetingCode:'',res.joinUrl?tr('已复制链接','Link copied'):''].filter(Boolean).join(' · ');
+        setCloudStatus(summary||tr('会议已创建并复制到剪贴板','Meeting created and copied'));
+        showMeetingMsg(tr('已创建腾讯会议','Meeting created')+(res.meetingCode?' · '+res.meetingCode:''));
+      }).catch(function(err){
+        setCloudStatus((err&&err.message)||tr('创建失败','Create failed'),true);
+      });
+    });
+  }
   document.addEventListener('keydown',function(e){
     markUserActivity();
     if(e.key!=='Escape')return;

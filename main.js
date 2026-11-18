@@ -2543,6 +2543,110 @@ function getExternalMeetingManager() {
   }
   return externalMeetingManager;
 }
+const { TENCENT_MEETING_TOOL_NAMES } = require('./src/tencent-meeting-tools');
+let tencentMeetingConnector = null;
+function getTencentMeetingConnector() {
+  if (!tencentMeetingConnector) {
+    tencentMeetingConnector = require('./src/tencent-meeting-connector').createTencentMeetingConnector({
+      userDataDir: app.getPath('userData'),
+      safeStorage
+    });
+    tencentMeetingConnector.on('changed', snap => {
+      sendWorkbench('tencent-meeting:changed', snap);
+      desktopCompanion?.refresh?.();
+    });
+  }
+  return tencentMeetingConnector;
+}
+function tencentMeetingForRun() {
+  return getTencentMeetingConnector();
+}
+function tencentMeetingAllowedTools() {
+  return TENCENT_MEETING_TOOL_NAMES;
+}
+async function handleTencentMeetingAction(request = {}, { allowCopilotOpen = true } = {}) {
+  const r = request && typeof request === 'object' ? request : {};
+  const action = typeof r.action === 'string' ? r.action : 'status';
+  const connector = getTencentMeetingConnector();
+  if (action === 'status') return connector.status();
+  if (action === 'probe') {
+    assertExecutionOpen();
+    return connector.probe();
+  }
+  if (action === 'save-token') {
+    assertExecutionOpen();
+    return connector.saveToken({ token: r.token });
+  }
+  if (action === 'clear-token') {
+    assertExecutionOpen();
+    return connector.clearToken();
+  }
+  if (action === 'open-auth-page') {
+    await shell.openExternal('https://meeting.tencent.com/ai-skill.html');
+    return { ok: true, url: 'https://meeting.tencent.com/ai-skill.html' };
+  }
+  if (action === 'open-login-url') {
+    const parsed = new URL(String(r.url || '').trim());
+    if (parsed.protocol !== 'https:') throw Object.assign(new Error('仅支持打开 HTTPS 授权链接'), { code: 'TMEET_URL_INVALID' });
+    await shell.openExternal(parsed.toString());
+    return { ok: true, url: parsed.toString() };
+  }
+  if (action === 'cli-login') {
+    assertExecutionOpen();
+    const res = await connector.startCliLogin();
+    if (res?.loginUrl && r.openBrowser !== false) {
+      try {
+        const parsed = new URL(res.loginUrl);
+        if (parsed.protocol === 'https:') await shell.openExternal(parsed.toString());
+      } catch (_) {}
+    }
+    return res;
+  }
+  if (action === 'list-meetings') {
+    return connector.listMeetings({
+      keyword: r.keyword,
+      start: r.start,
+      end: r.end,
+      ended: r.ended === true
+    });
+  }
+  if (action === 'create-meeting') {
+    assertExecutionOpen();
+    const created = await connector.createMeeting({
+      subject: r.subject,
+      startTime: r.startTime,
+      endTime: r.endTime
+    });
+    if (created?.joinUrl || created?.meetingCode) {
+      try {
+        const copyLines = [
+          created.subject ? `会议主题：${created.subject}` : '',
+          created.meetingCode ? `会议号：${created.meetingCode}` : '',
+          created.joinUrl ? `入会链接：${created.joinUrl}` : ''
+        ].filter(Boolean).join('\n');
+        if (copyLines) clipboard.writeText(copyLines);
+      } catch (_) {}
+    }
+    return created;
+  }
+  if (action === 'smart-minutes') {
+    return connector.getSmartMinutes({
+      meetingId: r.meetingId,
+      recordFileId: r.recordFileId,
+      keyword: r.keyword
+    });
+  }
+  if (action === 'open-copilot' && allowCopilotOpen) {
+    assertExecutionOpen();
+    if (desktopCompanion) {
+      if (!desktopCompanion.enabled) desktopCompanion.setEnabled(true);
+      desktopCompanion.setMeetingOpen(true, 'primary');
+      desktopCompanion.refresh();
+    }
+    return { ok: true };
+  }
+  throw Object.assign(new Error('不支持的腾讯会议操作'), { code: 'TMEET_ACTION_INVALID' });
+}
 const companionOutcomes = new Map();
 const healthChecks = new Map();
 // Once exit starts, cleanup may be retried but new work requires a restart.
@@ -5691,13 +5795,13 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   return {
     signal,
     context: { botId: run.botId, runId: run.id, taskId: run.taskId, actionTaskId: actionTask.id,
-      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId), appConnections: appConnectionsForBot(run.botId),outboundDelivery:outboundForRun(run.botId,run.id,signal,guard) } : {}),
+      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId), appConnections: appConnectionsForBot(run.botId),outboundDelivery:outboundForRun(run.botId,run.id,signal,guard), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) } : {}),
       hostId: run.hostId, screenDriverId: run.screenDriverId,
       ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : [])] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -7320,8 +7424,8 @@ function launchDesktopChat(event, r, bot, turn) {
         const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
         settingsGuard();
         const out = await executionHost.runAgentTask({
-          botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) },
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
@@ -9814,6 +9918,12 @@ function registerIpc() {
     try { return await handleMobileWebAction(request); }
     catch (error) { return { ok: false, code: /^(?:MOBILE|APP|META_PROFILE)_[A-Z_]+$/.test(error.code || '') ? error.code : 'MOBILE_ACTION_FAILED',
       message: '手机连接操作未完成，请检查连接状态后重试。' }; }
+  });
+  handle('tencent-meeting:action', async (_event, request) => {
+    try { return await handleTencentMeetingAction(request, { allowCopilotOpen: true }); }
+    catch (error) {
+      return { ok: false, code: error.code || 'TMEET_ACTION_FAILED', message: error.message || '腾讯会议操作失败，请检查配置后重试。' };
+    }
   });
   for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove']) {
     handle('jev:' + operation, async (_event, input) => {
@@ -13869,6 +13979,12 @@ app.whenReady().then(async () => {
     openMain: openCompanionBot,
     onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
     meetingManager: getExternalMeetingManager(),
+    meetingCloud: request => {
+      const allowed = new Set(['status', 'list-meetings', 'create-meeting', 'save-token', 'open-auth-page', 'cli-login', 'open-login-url']);
+      const action = typeof request?.action === 'string' ? request.action : 'status';
+      if (!allowed.has(action)) return Promise.resolve({ ok: false, code: 'TMEET_ACTION_DENIED', message: '悬浮窗不支持该操作' });
+      return handleTencentMeetingAction(request, { allowCopilotOpen: false });
+    },
     changed: status => {
       hardwareRuntime?.refresh();
       sendWorkbench('companion:changed', status);

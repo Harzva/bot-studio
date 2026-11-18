@@ -14,6 +14,7 @@
   "scripts": {
     "test:external-agui": "node --test test/agui-connections.test.js test/agui-conversation.test.js test/agui-executor.test.js test/agui-host.test.js test/main-agui-wiring.test.js",
     "build:browser-ocr": "node scripts/build-browser-ocr.js",
+    "build:app-audio-bridge": "node scripts/build-app-audio-bridge.js",
     "test:desktop-plugins": "node --test --test-concurrency=1 test/desktop-plugin-contract.test.js test/desktop-plugin-store.test.js test/desktop-plugin-process.test.js test/desktop-plugin-service.test.js test/desktop-plugin-download.test.js test/desktop-plugin-resources.test.js test/desktop-plugin-terminal.test.js test/desktop-plugin-capture.test.js test/desktop-plugin-helper.test.js test/desktop-plugin-host.test.js test/desktop-plugin-manager.test.js test/desktop-plugin-contributions.test.js test/desktop-plugin-legacy.test.js test/desktop-plugin-distribution.test.js",
     "test:browser-ocr": "node --test test/browser-ocr.test.js test/browser-ocr-integration.test.js",
     "start": "electron .",

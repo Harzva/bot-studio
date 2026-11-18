@@ -28,6 +28,7 @@ const { createDshHubTools, DSH_HUB_TOOL_NAMES } = require('./dsh-hub-tools');
 const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
 const { createOutboundDeliveryTools } = require('./outbound-delivery-tools');
 const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepareFeedback, redactDemoApprovalArgs } = require('./app-demo-tools');
+const { createTencentMeetingTools } = require('./tencent-meeting-tools');
 const { publicBrowserData } = require('./browser-url');
 
 const LIMITS = {
@@ -105,6 +106,7 @@ const TOOLS = [
   ...require('./harness-coding-tools').createHarnessCodingTools({ RISK, failure }),
   ...require('./desktop-plugin-contributions').createDesktopPluginTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
+  ...createTencentMeetingTools({ RISK, failure }),
   {
     name: 'feishu_phone_targets', title: '查看飞书电话接收人', risk: RISK.safe,
     desc: '查看绑定当前 Bot 的飞书应用及已允许的用户 open_id。不会返回密钥，也不拨打电话。',
@@ -958,6 +960,11 @@ function summarizeCall(name, args) {
     case 'files_list': return '正在列文件';
     case 'files_read': return '正在读文件 ' + oneLine(a.name, 30);
     case 'files_write': return '正在写文件 ' + oneLine(a.name, 30);
+    case 'tencent_meeting_status': return '正在查看腾讯会议接入状态';
+    case 'tencent_meeting_list': return '正在查询腾讯会议日程' + (a.keyword ? '：' + oneLine(a.keyword, 24) : '');
+    case 'tencent_meeting_minutes': return '正在读取腾讯会议录制与智能纪要';
+    case 'tencent_meeting_create': return '正在预约腾讯会议「' + oneLine(a.subject, 24) + '」';
+    case 'tencent_meeting_cancel': return '正在取消腾讯会议 ' + oneLine(a.meetingId, 24);
     default: return '正在调用 ' + oneLine(name, 40);
   }
 }
@@ -1809,6 +1816,9 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
       return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';
+    }
+    if (tool.name.startsWith('tencent_meeting_')) {
+      return typeof o.context?.tencentMeeting === 'object' && o.context.tencentMeeting !== null;
     }
     return true;
   });

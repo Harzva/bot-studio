@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('openbotPet',{
   meetingShareLink:input=>ipcRenderer.invoke('companion:meeting-share-link',input&&typeof input==='object'?input:{}),
   meetingLiveDemo:input=>ipcRenderer.invoke('companion:meeting-live-demo',input&&typeof input==='object'?input:{}),
   meetingStopTakeover:()=>ipcRenderer.invoke('companion:meeting-stop-takeover'),
+  meetingCloud:input=>ipcRenderer.invoke('companion:meeting-cloud',input&&typeof input==='object'?input:{}),
   onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
 });

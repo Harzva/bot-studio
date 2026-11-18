@@ -316,6 +316,11 @@ class DesktopCompanion {
     handle('companion:meeting-stop-takeover',()=>{
       return this.meetingManager?this.meetingManager.stopTakeover():{ok:true,interrupted:false};
     });
+    handle('companion:meeting-cloud',async (_slot,input)=>{
+      if(typeof this.meetingCloud!=='function')return {ok:false,code:'TMEET_UNAVAILABLE',message:'腾讯会议云端服务暂未就绪'};
+      try{return await this.meetingCloud(input&&typeof input==='object'?input:{});}
+      catch(error){return {ok:false,code:error?.code||'TMEET_ACTION_FAILED',message:error?.message||'腾讯会议云端操作失败'};}
+    });
 
     this.displayChanged=()=>{
       const displays=this.screen.getAllDisplays();

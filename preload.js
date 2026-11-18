@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   platformAccountAction: request => ipcRenderer.invoke('platform-account:action', request),
   appConnectionsAction: request => ipcRenderer.invoke('app-connections:action', request),
   onAppConnectionsChanged: cb => subscribe('app-connections:changed', cb),
+  tencentMeetingAction: request => ipcRenderer.invoke('tencent-meeting:action', request),
+  onTencentMeetingChanged: cb => subscribe('tencent-meeting:changed', cb),
   getAppearance: () => ipcRenderer.invoke('appearance:get'),
   superbotStatus: () => ipcRenderer.invoke('superbot:status'),
   superbotSetEnabled: (value) => ipcRenderer.invoke('superbot:set-enabled', value),

@@ -315,3 +315,15 @@ body[data-meeting-open="true"] #pet-meeting-toggle{background:var(--accent-soft)
 #pet-meeting-stop{color:var(--danger)}
 .pet-meeting-msg{margin:0;font-size:10.5px;line-height:1.35;color:var(--text-2)}
 .pet-meeting-msg[data-tone="error"]{color:var(--danger)}
+.pet-meeting-cloud{border:1px solid var(--border-soft);border-radius:8px;background:var(--mac-inset);padding:4px 7px}
+.pet-meeting-cloud>summary{cursor:pointer;font-size:11px;font-weight:600;color:var(--text-2);list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:22px}
+.pet-meeting-cloud>summary::-webkit-details-marker{display:none}
+.pet-cloud-body{display:flex;flex-direction:column;gap:5px;padding-top:5px}
+.pet-cloud-row,.pet-cloud-create{display:flex;gap:4px;align-items:center}
+.pet-cloud-create input{flex:1;min-width:0}
+.pet-cloud-row button,.pet-cloud-create button{min-height:25px;padding:2px 8px;border:1px solid var(--border);border-radius:6px;background:var(--mac-control);color:var(--text);font-size:10.5px;white-space:nowrap}
+.pet-cloud-row button:hover,.pet-cloud-create button:hover{background:var(--bg-hover)}
+.pet-cloud-list{display:flex;flex-direction:column;gap:3px;max-height:84px;overflow-y:auto}
+.pet-cloud-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:4px 6px;border:1px solid var(--border-soft);border-radius:6px;background:var(--mac-control);color:var(--text);font-size:10.5px;text-align:left}
+.pet-cloud-item:hover{background:var(--bg-hover)}
+.pet-cloud-item small{color:var(--text-3);font-size:9.5px}

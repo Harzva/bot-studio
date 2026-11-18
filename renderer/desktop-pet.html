@@ -117,6 +117,24 @@
             data-i18n-placeholder-zh="可选：本场议题或重点关注问题"
             data-i18n-placeholder-en="Optional: agenda or key questions">
         </div>
+        <details id="pet-meeting-cloud" class="pet-meeting-cloud">
+          <summary data-i18n-zh="☁️ 云端建会 / 近期日程" data-i18n-en="☁️ Cloud Schedule &amp; Create">☁️ 云端建会 / 近期日程</summary>
+          <div class="pet-cloud-body">
+            <div class="pet-cloud-row">
+              <button id="pet-cloud-list-btn" type="button" data-i18n-zh="查近期会议" data-i18n-en="Upcoming">查近期会议</button>
+              <button id="pet-cloud-auth-btn" type="button" data-i18n-zh="配置官方令牌" data-i18n-en="Official Token" hidden>配置官方令牌</button>
+            </div>
+            <div class="pet-cloud-create">
+              <input id="pet-cloud-subject" type="text" maxlength="120"
+                placeholder="输入主题，一键开 30 分钟腾讯会议"
+                data-i18n-placeholder-zh="输入主题，一键开 30 分钟腾讯会议"
+                data-i18n-placeholder-en="Topic for a quick 30-min meeting">
+              <button id="pet-cloud-create-btn" type="button" data-i18n-zh="快速建会" data-i18n-en="Create">快速建会</button>
+            </div>
+            <p id="pet-cloud-status" class="pet-meeting-tip" hidden></p>
+            <div id="pet-cloud-list" class="pet-cloud-list" hidden></div>
+          </div>
+        </details>
         <p id="pet-meeting-note" class="pet-meeting-note" hidden></p>
         <button id="pet-meeting-start" class="pet-meeting-primary" type="button"
           data-i18n-zh="开始参会" data-i18n-en="Join Meeting">开始参会</button>

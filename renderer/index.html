@@ -1645,6 +1645,30 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </section>
       <article class="apps-card" id="magpie-interconnect-section" data-apps-group="plugins" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <article class="apps-card" id="multi-codex-home-section" data-apps-group="apps" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
+      <section class="bot-service tencent-meeting-settings" id="tencent-meeting-section" data-apps-group="apps" tabindex="-1" aria-labelledby="tm-settings-title" data-setting="腾讯会议" data-setting-control="tm-token-input" data-setting-keywords="腾讯会议 wemeet tencent meeting mcp tmeet 参会 会议号 纪要 录制">
+        <header class="tm-heading">
+          <div>
+            <h3 id="tm-settings-title" data-i18n-zh="腾讯会议" data-i18n-en="Tencent Meeting">腾讯会议</h3>
+            <p data-i18n-zh="支持腾讯会议单应用拾音提词、虚拟麦点名开麦，以及通过官方令牌或 tmeet 查询日程、预约建会与读取智能纪要。" data-i18n-en="Supports single-app live cueing, virtual-mic spoken replies, plus meeting scheduling, lookup, and smart minutes via official token or tmeet.">支持腾讯会议单应用拾音提词、虚拟麦点名开麦，以及通过官方令牌或 tmeet 查询日程、预约建会与读取智能纪要。</p>
+          </div>
+          <div class="tm-heading-actions">
+            <span class="tm-badge" id="tm-status-badge" role="status" data-state="idle" data-i18n-zh="尚未配置" data-i18n-en="Not configured">尚未配置</span>
+            <button type="button" class="btn" id="tm-open-copilot" data-i18n-zh="打开参会悬浮窗" data-i18n-en="Open Meeting Copilot">打开参会悬浮窗</button>
+            <button type="button" class="btn" id="tm-probe" data-i18n-zh="检测连接" data-i18n-en="Check connection">检测连接</button>
+          </div>
+        </header>
+        <div class="tm-token-row">
+          <input id="tm-token-input" type="password" maxlength="2048" autocomplete="new-password" spellcheck="false" placeholder="粘贴腾讯会议官方个人令牌" data-i18n-placeholder-zh="粘贴腾讯会议官方个人令牌" data-i18n-placeholder-en="Paste Tencent Meeting personal token">
+          <button type="button" class="btn primary" id="tm-token-save" data-i18n-zh="保存并验证" data-i18n-en="Save & verify">保存并验证</button>
+          <button type="button" class="btn" id="tm-open-auth" data-i18n-zh="获取官方令牌" data-i18n-en="Get official token">获取官方令牌</button>
+          <button type="button" class="btn" id="tm-token-clear" hidden data-i18n-zh="清除令牌" data-i18n-en="Clear token">清除令牌</button>
+        </div>
+        <div class="tm-cli-row">
+          <span id="tm-cli-status" data-i18n-zh="正在检测 tmeet 命令行…" data-i18n-en="Checking tmeet CLI…">正在检测 tmeet 命令行…</span>
+          <button type="button" class="btn" id="tm-cli-login" data-i18n-zh="tmeet 扫码登录" data-i18n-en="tmeet QR sign-in">tmeet 扫码登录</button>
+        </div>
+        <p class="tm-message" id="tm-message" role="status" aria-live="polite"></p>
+      </section>
       <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-apps-group="plugins" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
       <article class="apps-card" id="nas-app-section" data-apps-group="channels" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
       <article class="apps-card" id="superterminal-section" data-apps-group="plugins" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
@@ -11625,6 +11649,7 @@ function renderAppConnections(){
   if(window.OpenBotHardwareCatalog)window.OpenBotHardwareCatalog.mount($('#set-panel-apps'));
   if(window.OpenBotAguiConnections)window.OpenBotAguiConnections.init({bridge:bridge});
   if(window.OpenBotAppAccountHost)window.OpenBotAppAccountHost.update({bots:state.bots,activeBotId:state.activeId,channelStatus:chStatus,bridge:bridge,openTelegram:configureAppTelegram});
+  initTencentMeetingSection();
   renderDshHubSettingsPanel();
   renderAlgorithmLabPanel();
   if(window.OpenBotDialogs&&typeof window.OpenBotDialogs.syncAppsCategory==='function')window.OpenBotDialogs.syncAppsCategory();
@@ -11658,6 +11683,113 @@ function configureAppTelegram(accountId){
   window.OpenBotChatLayout.exitFocus();
   closeSettings();closeOrgDrawer();state.activeId=target.id;state.configOpen=true;renderAll();
   window.OpenBotInspector.reveal($('#ch-telegram')||$('#ch-tg-ids'));
+}
+
+var tencentMeetingBound = false;
+function applyTencentMeetingStatus(st){
+  var badge = $('#tm-status-badge'), cliEl = $('#tm-cli-status'), clearBtn = $('#tm-token-clear'), loginBtn = $('#tm-cli-login');
+  if (!badge) return;
+  if (!st || st.ok === false) {
+    badge.textContent = tr('状态未知', 'Status unknown');
+    badge.dataset.state = 'idle';
+    return;
+  }
+  if (st.ready) {
+    var modeText = st.activeBackend === 'mcp'
+      ? tr('官方令牌已就绪', 'Official token ready') + (st.tokenHint ? ' · ' + st.tokenHint : '')
+      : tr('tmeet 已登录', 'tmeet signed in');
+    badge.textContent = modeText;
+    badge.dataset.state = 'ready';
+  } else {
+    badge.textContent = tr('未登录（可配置令牌或 tmeet）', 'Not connected');
+    badge.dataset.state = 'idle';
+  }
+  if (clearBtn) clearBtn.hidden = !st.hasToken;
+  if (cliEl) {
+    if (!st.cliInstalled) {
+      cliEl.textContent = tr('未检测到 tmeet 命令行工具', 'tmeet CLI not installed');
+    } else if (st.cliLoggedIn) {
+      cliEl.textContent = tr('tmeet 已就绪', 'tmeet ready') + (st.cliVersion ? ' v' + st.cliVersion : '') + (st.cliUser ? ' · ' + st.cliUser : '');
+    } else {
+      cliEl.textContent = tr('已安装 tmeet', 'tmeet installed') + (st.cliVersion ? ' v' + st.cliVersion : '') + tr('（尚未扫码登录）', ' (not signed in)');
+    }
+  }
+  if (loginBtn) loginBtn.hidden = !st.cliInstalled;
+}
+function setTencentMeetingMsg(text, isError){
+  var el = $('#tm-message');
+  if (!el) return;
+  el.textContent = text || '';
+  el.dataset.state = isError ? 'error' : (text ? 'ok' : '');
+}
+function initTencentMeetingSection(){
+  if (!bridge || typeof bridge.tencentMeetingAction !== 'function') return;
+  if (!tencentMeetingBound) {
+    tencentMeetingBound = true;
+    var saveBtn = $('#tm-token-save'), clearBtn = $('#tm-token-clear'), probeBtn = $('#tm-probe'),
+        authBtn = $('#tm-open-auth'), loginBtn = $('#tm-cli-login'), copilotBtn = $('#tm-open-copilot'),
+        tokenInput = $('#tm-token-input');
+    if (authBtn) authBtn.onclick = function(){
+      bridge.tencentMeetingAction({ action: 'open-auth-page' }).catch(function(err){ setTencentMeetingMsg(err && err.message || '无法打开页面', true); });
+    };
+    if (copilotBtn) copilotBtn.onclick = function(){
+      bridge.tencentMeetingAction({ action: 'open-copilot' }).then(function(){
+        setTencentMeetingMsg(tr('已打开桌面参会悬浮窗', 'Meeting Copilot opened'));
+      }).catch(function(err){ setTencentMeetingMsg(err && err.message || '无法打开参会悬浮窗', true); });
+    };
+    if (probeBtn) probeBtn.onclick = function(){
+      setTencentMeetingMsg(tr('正在检测腾讯会议连接…', 'Checking Tencent Meeting…'));
+      bridge.tencentMeetingAction({ action: 'probe' }).then(function(res){
+        applyTencentMeetingStatus(res);
+        if (res && res.ok === false) setTencentMeetingMsg(res.message || tr('连接检测未通过', 'Check failed'), true);
+        else {
+          var count = Array.isArray(res && res.discoveredTools) ? res.discoveredTools.length : 0;
+          setTencentMeetingMsg(res && res.ready
+            ? tr('连接正常', 'Connected') + (count ? tr('（已发现 ' + count + ' 个官方工具）', ' (' + count + ' tools ready)') : '')
+            : tr('当前尚未授权，请粘贴官方令牌或用 tmeet 扫码登录', 'Not authorized yet. Save an official token or sign in via tmeet.'));
+        }
+      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('检测失败', 'Check failed'), true); });
+    };
+    if (saveBtn) saveBtn.onclick = function(){
+      var tok = tokenInput ? tokenInput.value.trim() : '';
+      if (!tok) { setTencentMeetingMsg(tr('请先粘贴腾讯会议个人令牌', 'Paste a token first'), true); return; }
+      setTencentMeetingMsg(tr('正在保存并验证令牌…', 'Saving and verifying token…'));
+      bridge.tencentMeetingAction({ action: 'save-token', token: tok }).then(function(saved){
+        if (saved && saved.ok === false) { setTencentMeetingMsg(saved.message || tr('保存失败', 'Save failed'), true); return null; }
+        if (tokenInput) tokenInput.value = '';
+        applyTencentMeetingStatus(saved);
+        return bridge.tencentMeetingAction({ action: 'probe' });
+      }).then(function(probed){
+        if (!probed) return;
+        applyTencentMeetingStatus(probed);
+        if (probed.ok === false) setTencentMeetingMsg((probed.message || tr('验证失败', 'Verification failed')) + tr('（令牌已保存，可核对后重测）', ' (token saved)'), true);
+        else {
+          var count = Array.isArray(probed.discoveredTools) ? probed.discoveredTools.length : 0;
+          setTencentMeetingMsg(tr('官方令牌已保存并验证通过', 'Token saved and verified') + (count ? tr(' · 已发现 ' + count + ' 个官方工具', ' · ' + count + ' tools discovered') : ''));
+        }
+      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('验证失败', 'Verification failed'), true); });
+    };
+    if (clearBtn) clearBtn.onclick = function(){
+      bridge.tencentMeetingAction({ action: 'clear-token' }).then(function(res){
+        applyTencentMeetingStatus(res);
+        if (tokenInput) tokenInput.value = '';
+        setTencentMeetingMsg(tr('已清除已保存令牌', 'Saved token cleared'));
+      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('清除失败', 'Clear failed'), true); });
+    };
+    if (loginBtn) loginBtn.onclick = function(){
+      setTencentMeetingMsg(tr('正在发起 tmeet 扫码登录…', 'Starting tmeet QR sign-in…'));
+      bridge.tencentMeetingAction({ action: 'cli-login' }).then(function(res){
+        if (res && res.ok === false) { setTencentMeetingMsg(res.message || tr('登录启动失败', 'Sign-in failed'), true); return; }
+        setTencentMeetingMsg(res && res.loginUrl
+          ? tr('已在浏览器打开授权页，扫码完成后点击「检测连接」', 'Authorization opened in browser; click Check connection after scanning.')
+          : tr('请在弹出的终端或浏览器完成扫码登录，完成后点击「检测连接」', 'Complete sign-in and click Check connection.'));
+      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('登录启动失败', 'Sign-in failed'), true); });
+    };
+    if (typeof bridge.onTencentMeetingChanged === 'function') {
+      bridge.onTencentMeetingChanged(applyTencentMeetingStatus);
+    }
+  }
+  bridge.tencentMeetingAction({ action: 'status' }).then(applyTencentMeetingStatus).catch(function(){});
 }
 
 function settingsModelError(message){
