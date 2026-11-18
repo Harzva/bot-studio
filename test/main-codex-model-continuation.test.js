@@ -55,6 +55,7 @@ test('desktop model tuning drains native connections while the settings and Mac 
     agents: { getSpec: () => ({ id: 'codex', cli: true, appserver: true }),
       agentMcpStrategy: realRequire('./src/agents').agentMcpStrategy, composePrompt: messages => JSON.stringify(messages) },
     nativeRuntimeContext: () => '', compactModelMessages: messages => messages,
+    marketKnowledgeContext: { lookup: () => null },
     organization: { instructions: () => '' }, store: { ensureSpace: () => dir },
     settingsDependencies: () => ({}), appConnectionsForBot: () => ({}), outboundForRun: () => undefined,
     desktopPluginHost: { computer: { status: () => ({ ...plugin }) } },

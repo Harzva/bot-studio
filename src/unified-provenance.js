@@ -2,6 +2,7 @@
 const crypto = require('node:crypto');
 const context = require('./context');
 const { unifiedContextLocator } = require('./unified-org-context');
+const { insertKnowledgeMessage, knowledgeSourceId } = require('./knowledge-context');
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const sha = value => crypto.createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(canonical(value))).digest('hex');
@@ -57,7 +58,7 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
 // Exact submitted prompt parts are captured by the assembler. A source ref and
 // digest describe EACH item, rather than re-labelling an entire current prompt
 // as historical context. The reader must re-authorize every source before text.
-function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null }) {
+function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null }) {
   const scopedPersona = spaceId !== 'personal' && !bot.unifiedRoleStyleApplied ? [bot.persona, bot.role ? '本空间角色说明：' + bot.role : '', bot.style ? '本空间表达风格：' + bot.style : ''].filter(Boolean).join('\n') : bot.persona;
   const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null },
     { ...(contextOptions || {}), returnEvidence: true });
@@ -102,6 +103,15 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
   for (const item of [...handoffItems, ...fileItems]) {
     assembled.messages.push({ role: 'system', content: item.text });
     items.push({ ...item, spaceId, phase: 'planned', digest: sha(item.text), evidence: item.evidence || 'explicit-context-selection' });
+  }
+  if (marketKnowledge) {
+    const text = marketKnowledge.message.content;
+    const sourceId = knowledgeSourceId(marketKnowledge);
+    assembled.messages = insertKnowledgeMessage(assembled.messages, marketKnowledge.message);
+    items.push({ kind: 'market-knowledge-reference', sourceRef: ref('market-knowledge-reference', storeId, sourceId),
+      spaceId, revision: sourceId, digest: sha(text), text,
+      truncated: marketKnowledge.documents.some(document => document.truncated === true), phase: 'planned',
+      evidence: sourceId.startsWith('local:') ? 'scoped-knowledge-reference' : 'pinned-knowledge-pack' });
   }
   return { messages: assembled.messages, items, completeness: 'openbot-submission-only', executorInternalContext: 'unavailable' };
 }

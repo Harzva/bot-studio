@@ -8,7 +8,7 @@
 // so rows owned by another space or Bot are neither listed nor addressable.
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const LIBRARIES = new Set(['shared', 'bot']);
@@ -27,6 +27,8 @@ const LIST_LIMIT = 200;
 const CANDIDATE_LIMIT = 400;
 const CONTEXT_LIMIT = 12;
 const CONTEXT_BODY_LIMIT = 8_000;
+const MAX_IMPORT_FILES = 80;
+const MAX_IMPORT_DOCUMENTS = 240;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS knowledge_entries (
@@ -44,6 +46,9 @@ const SCHEMA = `
     revision INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    import_key TEXT NOT NULL DEFAULT '',
+    import_source_id TEXT NOT NULL DEFAULT '',
+    import_replaced INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (space_id, owner_bot_id, id)
   );
   CREATE UNIQUE INDEX IF NOT EXISTS knowledge_entries_space_id ON knowledge_entries(space_id, id);
@@ -54,6 +59,12 @@ const SCHEMA = `
     value TEXT NOT NULL,
     revision INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
+    PRIMARY KEY (space_id, bot_id)
+  );
+  CREATE TABLE IF NOT EXISTS knowledge_import_revisions (
+    space_id TEXT NOT NULL,
+    bot_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
     PRIMARY KEY (space_id, bot_id)
   );
   CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(entry_rowid UNINDEXED, title, body, tokenize = 'trigram');
@@ -107,6 +118,10 @@ function guardSecrets(...values) {
   }
 }
 
+function importKey(...parts) {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
 function splitTerms(query) {
   const terms = [];
   for (const raw of query.split(TERM_SPLIT)) {
@@ -133,6 +148,7 @@ function entryView(row) {
     external: row.external === 1,
     status: row.status,
     revision: row.revision,
+    ...(row.import_key ? { imported: true } : {}),
   };
 }
 
@@ -167,6 +183,24 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
   const db = new DatabaseSync(location);
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  tx(() => {
+    const columns = new Set(db.prepare('PRAGMA table_info(knowledge_entries)').all().map(column => column.name));
+    if (!columns.has('import_key')) {
+      db.exec("ALTER TABLE knowledge_entries ADD COLUMN import_key TEXT NOT NULL DEFAULT '';");
+    }
+    if (!columns.has('import_source_id')) {
+      db.exec("ALTER TABLE knowledge_entries ADD COLUMN import_source_id TEXT NOT NULL DEFAULT '';");
+    }
+    if (!columns.has('import_replaced')) {
+      db.exec('ALTER TABLE knowledge_entries ADD COLUMN import_replaced INTEGER NOT NULL DEFAULT 0;');
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_import_active
+      ON knowledge_entries(space_id, owner_bot_id, import_key)
+      WHERE withdrawn = 0 AND import_key <> '';
+      CREATE INDEX IF NOT EXISTS knowledge_import_source
+      ON knowledge_entries(space_id, owner_bot_id, import_source_id, withdrawn, import_key)
+      WHERE import_source_id <> '';`);
+  });
 
   let closed = false;
 
@@ -205,7 +239,8 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     db.prepare('INSERT INTO knowledge_fts(entry_rowid, title, body) VALUES(?, ?, ?)').run(rowid, title, body);
   }
 
-  function scopeClause(scope, { library = null, kind = null, publishedOnly = false, externalOnly = false } = {}) {
+  function scopeClause(scope, { library = null, kind = null, publishedOnly = false, externalOnly = false,
+    importedOnly = false, excludeImported = false } = {}) {
     const where = ['e.space_id = ?'];
     const params = [scope.spaceId];
     if (library === 'shared') {
@@ -220,7 +255,9 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     }
     where.push('e.withdrawn = 0');
     if (publishedOnly) where.push("e.status = 'published'");
-    if (externalOnly) where.push('e.external = 1');
+    if (externalOnly) where.push("e.external = 1 AND e.import_key = ''");
+    if (importedOnly) where.push("e.import_key <> ''");
+    if (excludeImported) where.push("e.import_key = ''");
     if (kind) {
       where.push('e.kind = ?');
       params.push(kind);
@@ -311,6 +348,19 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       .get(scope.spaceId, scope.botId, id);
   }
 
+  function insert(scope, { library, kind, title, body, source, external, status, ts, importKey = '', importSourceId = '' }) {
+    const id = randomUUID();
+    const ownerBotId = library === 'shared' ? '' : scope.botId;
+    const info = db.prepare(`INSERT INTO knowledge_entries
+      (space_id, owner_bot_id, id, library, kind, title, body, source, external, status, withdrawn, revision,
+        created_at, updated_at, import_key, import_source_id)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?)`)
+      .run(scope.spaceId, ownerBotId, id, library, kind, title, body, source, external ? 1 : 0, status, ts, ts,
+        importKey, importSourceId);
+    syncFts(Number(info.lastInsertRowid), title, body);
+    return id;
+  }
+
   function save(scope, input) {
     const library = oneOf(input.library, LIBRARIES, 'library');
     const kind = oneOf(input.kind, KINDS, 'kind');
@@ -327,6 +377,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     if (id) {
       const existing = findOwned(scope, library, id);
       if (!existing) fail('NOT_FOUND', 'Entry not found.');
+      if (existing.import_key && external) fail('INVALID_ARGUMENT', 'Imported documents are private to this Bot.');
       if (existing.revision !== expectedRevision) conflict(existing.revision);
       const next = existing.revision + 1;
       tx(() => {
@@ -338,29 +389,151 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       });
       return {
         entry: entryView({
-          id, library, kind, title, body, source, external: external ? 1 : 0, status, revision: next,
+          id, library, kind, title, body, source, external: external ? 1 : 0, status, revision: next, import_key: existing.import_key,
         }),
       };
     }
 
     if (expectedRevision !== 0) conflict(0);
-    const newId = randomUUID();
-    const ownerBotId = library === 'shared' ? '' : scope.botId;
-    const taken = db.prepare('SELECT 1 AS present FROM knowledge_entries WHERE space_id = ? AND id = ?')
-      .get(scope.spaceId, newId);
-    if (taken) fail('NOT_FOUND', 'Entry not found.');
-    tx(() => {
-      const info = db.prepare(`INSERT INTO knowledge_entries
-        (space_id, owner_bot_id, id, library, kind, title, body, source, external, status, withdrawn, revision, created_at, updated_at)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`)
-        .run(scope.spaceId, ownerBotId, newId, library, kind, title, body, source, external ? 1 : 0, status, ts, ts);
-      syncFts(Number(info.lastInsertRowid), title, body);
-    });
+    const newId = tx(() => insert(scope, { library, kind, title, body, source, external, status, ts }));
     return {
       entry: entryView({
         id: newId, library, kind, title, body, source, external: external ? 1 : 0, status, revision: 1,
       }),
     };
+  }
+
+  function importDocuments(scope, documents) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    if (!Array.isArray(documents) || documents.length > MAX_IMPORT_DOCUMENTS) fail('INVALID_ARGUMENT', 'Invalid import batch.');
+    const ts = timestamp();
+    const rows = documents.map(doc => {
+      const title = text(doc.title, 'title', MAX_TITLE);
+      const body = text(doc.body, 'body', MAX_BODY);
+      const source = text(doc.source, 'source', MAX_SOURCE);
+      guardSecrets(title, body, source);
+      return { title, body, source, importKey: importKey(source, body) };
+    });
+    return tx(() => {
+      const existing = db.prepare(`SELECT 1 FROM knowledge_entries
+        WHERE space_id = ? AND owner_bot_id = ? AND import_key = ? AND withdrawn = 0`);
+      let entries = 0;
+      for (const row of rows) {
+        if (existing.get(resolved.spaceId, resolved.botId, row.importKey)) continue;
+        insert(resolved, { ...row, library: 'bot', kind: 'knowledge', status: 'published', external: false, ts });
+        entries++;
+      }
+      return { entries, unchanged: rows.length - entries };
+    });
+  }
+
+  function importRevision(scope) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    return db.prepare('SELECT revision FROM knowledge_import_revisions WHERE space_id = ? AND bot_id = ?')
+      .get(resolved.spaceId, resolved.botId)?.revision ?? 0;
+  }
+
+  function importSources(scope, groups) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    if (!Array.isArray(groups) || groups.length > MAX_IMPORT_FILES) fail('INVALID_ARGUMENT', 'Invalid import batch.');
+    const ids = new Set();
+    let documentCount = 0;
+    const sources = Array.from(groups, value => {
+      const group = object(value, 'import source');
+      if (typeof group.id !== 'string' || !/^[0-9a-f]{64}$/.test(group.id) || ids.has(group.id)) {
+        fail('INVALID_ARGUMENT', 'Invalid import source ID.');
+      }
+      ids.add(group.id);
+      const complete = boolean(group.complete, 'import completeness');
+      if (!Array.isArray(group.documents) || !group.documents.length) fail('INVALID_ARGUMENT', 'Invalid import documents.');
+      documentCount += group.documents.length;
+      if (documentCount > MAX_IMPORT_DOCUMENTS) fail('INVALID_ARGUMENT', 'Invalid import batch.');
+      const docs = Array.from(group.documents, value => {
+        const doc = object(value, 'import document');
+        const title = text(doc.title, 'title', MAX_TITLE);
+        const body = text(doc.body, 'body', MAX_BODY);
+        const source = text(doc.source, 'source', MAX_SOURCE);
+        guardSecrets(title, body, source);
+        return { title, body, source, importKey: importKey(group.id, title, body) };
+      });
+      return { id: group.id, complete, docs };
+    });
+    const ts = timestamp();
+
+    return tx(() => {
+      const owner = [resolved.spaceId, resolved.botId];
+      const foundSource = db.prepare(`SELECT 1 FROM knowledge_entries
+        WHERE space_id = ? AND owner_bot_id = ? AND import_source_id <> '' AND import_source_id = ? LIMIT 1`);
+      const activeRows = db.prepare(`SELECT rowid, import_key, status FROM knowledge_entries
+        WHERE space_id = ? AND owner_bot_id = ? AND import_source_id <> '' AND import_source_id = ? AND withdrawn = 0`);
+      const manuallyWithdrawn = db.prepare(`SELECT 1 FROM knowledge_entries
+        WHERE space_id = ? AND owner_bot_id = ? AND import_source_id <> '' AND import_source_id = ?
+          AND withdrawn = 1 AND import_replaced = 0 AND import_key = ? LIMIT 1`);
+      const legacy = db.prepare(`SELECT rowid FROM knowledge_entries
+        WHERE space_id = ? AND owner_bot_id = ? AND import_key = ? AND withdrawn = 0
+          AND import_source_id = '' AND library = 'bot' AND external = 0
+          AND title = ? AND body = ? AND source = ?`);
+      const adopt = db.prepare('UPDATE knowledge_entries SET import_key = ?, import_source_id = ? WHERE rowid = ?');
+      const retire = db.prepare(`UPDATE knowledge_entries
+        SET withdrawn = 1, status = 'draft', revision = revision + 1, updated_at = ?, import_replaced = 1
+        WHERE rowid = ?`);
+      const removeFts = db.prepare('DELETE FROM knowledge_fts WHERE entry_rowid = ?');
+      const result = { entries: 0, unchanged: 0, updatedFiles: 0, retired: 0, protectedFiles: [] };
+      let retrievalChanged = false;
+
+      for (const group of sources) {
+        const tracked = Boolean(foundSource.get(...owner, group.id));
+        if (tracked && !group.complete) {
+          result.protectedFiles.push(group.id);
+          continue;
+        }
+
+        const keys = new Set(group.docs.map(doc => doc.importKey));
+        const active = new Set();
+        let fileChanged = false;
+        for (const row of activeRows.all(...owner, group.id)) {
+          if (keys.has(row.import_key)) {
+            active.add(row.import_key);
+            continue;
+          }
+          retire.run(ts, row.rowid);
+          removeFts.run(row.rowid);
+          result.retired++;
+          fileChanged = true;
+          retrievalChanged ||= row.status === 'published';
+        }
+
+        for (const doc of group.docs) {
+          if (active.has(doc.importKey) || manuallyWithdrawn.get(...owner, group.id, doc.importKey)) {
+            result.unchanged++;
+            continue;
+          }
+          // Earlier imports stored only a display label. Adopt an exact match once;
+          // a relative label alone cannot establish ownership of different content.
+          const match = legacy.get(...owner, importKey(doc.source, doc.body), doc.title, doc.body, doc.source);
+          if (match) {
+            adopt.run(doc.importKey, group.id, match.rowid);
+            result.unchanged++;
+          } else {
+            insert(resolved, { ...doc, importSourceId: group.id, library: 'bot', kind: 'knowledge',
+              status: 'published', external: false, ts });
+            result.entries++;
+            fileChanged = true;
+            retrievalChanged = true;
+          }
+          active.add(doc.importKey);
+        }
+        if (tracked && fileChanged) result.updatedFiles++;
+      }
+      if (retrievalChanged) {
+        db.prepare(`INSERT INTO knowledge_import_revisions(space_id, bot_id, revision) VALUES(?, ?, 1)
+          ON CONFLICT(space_id, bot_id) DO UPDATE SET revision = revision + 1`).run(...owner);
+      }
+      return result;
+    });
   }
 
   function withdraw(scope, input) {
@@ -433,6 +606,8 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       query,
       publishedOnly: true,
       externalOnly: external,
+      importedOnly: input.importedOnly === true,
+      excludeImported: input.excludeImported === true,
       limit: CONTEXT_LIMIT,
       preferScripts: true,
     });
@@ -454,7 +629,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     db.close();
   }
 
-  return { command, context, isCurrentContext, close };
+  return { command, context, importDocuments, importSources, importRevision, isCurrentContext, close };
 }
 
 module.exports = { createBotKnowledge };

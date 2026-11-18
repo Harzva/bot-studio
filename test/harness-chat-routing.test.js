@@ -38,6 +38,7 @@ function fixture(t, { primary, toolsEnabled, trusted }) {
     isNodeBot: id => sandbox.currentState.bots.find(row => row.id === id)?.executionLocation === 'node',
     assertExecutionOpen() {}, assertHardwareAdmission() {}, assertDesktopTurn(controller) { toolLib.checkAbort(controller.signal); },
     hardwareRuntime: null, compactModelMessages: messages => messages,
+    marketKnowledgeContext: { lookup: () => null },
     config: { effective: () => api }, botApiSettings: () => api,
     botById: id => sandbox.currentState.bots.find(row => row.id === id),
     streams: new Map(), browserFileRuns: new Map(), browserFileFactories: new Map(),

@@ -326,6 +326,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   addBotShortcutUrl: input => ipcRenderer.invoke('bot-shortcuts:add-url', input),
   addBotShortcutFeature: input => ipcRenderer.invoke('bot-shortcuts:add-feature', input),
   botKnowledge: input => ipcRenderer.invoke('bot-knowledge:command', input),
+  botKnowledgeImport: input => ipcRenderer.invoke('bot-knowledge:import', input),
+  knowledgeMarket: input => ipcRenderer.invoke('knowledge-market:command', input),
   customerPilot: input => ipcRenderer.invoke('feishu-pilot:command', input),
   renameBotShortcut: input => ipcRenderer.invoke('bot-shortcuts:rename', input),
   moveBotShortcut: input => ipcRenderer.invoke('bot-shortcuts:move', input),

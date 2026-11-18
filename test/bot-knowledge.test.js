@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { createBotKnowledge } = require('../src/bot-knowledge');
 
 const SPACE_A = { spaceId: 'space-a', botId: 'bot-a1' };
@@ -116,6 +117,144 @@ test('Chinese short tokens fall back to bounded literal match while longer terms
   assert.deepEqual(ids(service.context(SPACE_A, { query: '部署 知识库' })), []);
   assert.deepEqual(ids(service.context(SPACE_A, { query: '发票' })), [unrelated.id]);
   assert.deepEqual(ids(service.context(SPACE_A, { query: '不存在的词' })), []);
+});
+
+test('import is atomic, deduplicated and stays in the owning Bot scope and off external knowledge', t => {
+  const { service, file } = fixture(t);
+  const scope = { spaceId: SPACE_A.spaceId, botId: 'unrelated-bot' };
+  const docs = [
+    { title: '政策 1', body: '长辈服务政策规定特殊退款编号。', source: '资料/政策.md · 1/2' },
+    { title: '政策 2', body: '特殊退款编号须由直属负责人核对。', source: '资料/政策.md · 2/2' }
+  ];
+  assert.throws(() => service.importDocuments(SPACE_A, [...docs, { ...docs[0], title: '' }]), codeIs('INVALID_ARGUMENT'));
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款' }), []);
+  assert.deepEqual(service.importDocuments(SPACE_A, docs), { entries: 2, unchanged: 0 });
+  assert.deepEqual(service.importDocuments(SPACE_A, docs), { entries: 0, unchanged: 2 });
+  assert.deepEqual(service.context(scope, { query: '特殊退款', importedOnly: true }), []);
+  assert.deepEqual(service.context({ ...SPACE_A, spaceId: 'space-b' }, { query: '特殊退款', importedOnly: true }), []);
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款', external: true }), []);
+  assert.deepEqual(service.context(SPACE_A, { query: '特殊退款', excludeImported: true }), []);
+  const entry = service.command(SPACE_A, { action: 'list', library: 'bot' }).entries[0];
+  assert.equal(entry.imported, true);
+  assert.throws(() => save(service, SPACE_A, { ...entry, expectedRevision: entry.revision, external: true }), codeIs('INVALID_ARGUMENT'));
+  service.close();
+  const reopened = createBotKnowledge({ file });
+  t.after(() => reopened.close());
+  assert.equal(reopened.context(SPACE_A, { query: '特殊退款', importedOnly: true }).length, 2);
+});
+
+const POLICY_SOURCE = 'a'.repeat(64);
+const OTHER_POLICY_SOURCE = 'b'.repeat(64);
+
+function policy(body, { source = '政策.md', title = '政策.md' } = {}) {
+  return { title, body, source };
+}
+
+function importedSource(id, documents, complete = true) {
+  return { id, complete, documents };
+}
+
+test('reimport replaces only superseded excerpts for the same canonical source and Bot', t => {
+  const { service, file } = fixture(t);
+  const sibling = { ...SPACE_A, botId: 'other-bot' };
+  const original = policy('仅旧版规定年假上限为十五天。');
+  const unchanged = policy('特殊请假需要填写审批编号。', { title: '申请备注' });
+  const replacement = policy('全新年假上限为二十天。');
+  service.importSources(sibling, [importedSource(POLICY_SOURCE, [original])]);
+  const independent = policy('同名文件适用另一地区。');
+  assert.deepEqual(service.importSources(SPACE_A, [
+    importedSource(POLICY_SOURCE, [original, unchanged]),
+    importedSource(OTHER_POLICY_SOURCE, [independent]),
+  ]), { entries: 3, unchanged: 0, updatedFiles: 0, retired: 0, protectedFiles: [] });
+  assert.equal(service.importRevision(SPACE_A), 1);
+  const [oldRef] = service.context(SPACE_A, { query: '仅旧版' });
+  const [unchangedRef] = service.context(SPACE_A, { query: '审批编号' });
+
+  assert.deepEqual(service.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [
+    { ...replacement, source: '资料/政策.md' }, { ...unchanged, source: '资料/政策.md' },
+  ])]), { entries: 1, unchanged: 1, updatedFiles: 1, retired: 1, protectedFiles: [] });
+  assert.equal(service.importRevision(SPACE_A), 2);
+  assert.equal(service.importRevision(sibling), 1);
+  assert.deepEqual(service.context(SPACE_A, { query: '仅旧版' }), []);
+  assert.equal(service.context(SPACE_A, { query: '全新年假' }).length, 1);
+  assert.equal(service.context(SPACE_A, { query: '同名文件' }).length, 1);
+  assert.equal(service.context(sibling, { query: '仅旧版' }).length, 1);
+  assert.equal(service.isCurrentContext(SPACE_A, [oldRef]), false);
+  assert.equal(service.isCurrentContext(SPACE_A, [unchangedRef]), true);
+
+  const db = new DatabaseSync(file, { readOnly: true });
+  t.after(() => db.close());
+  const historical = db.prepare('SELECT rowid, withdrawn, revision, body FROM knowledge_entries WHERE id = ?').get(oldRef.id);
+  assert.equal(historical.withdrawn, 1);
+  assert.equal(historical.revision, oldRef.revision + 1);
+  assert.equal(historical.body, original.body);
+  assert.equal(db.prepare('SELECT 1 FROM knowledge_fts WHERE entry_rowid = ?').get(historical.rowid), undefined);
+});
+
+test('partial refresh protects the tracked file and invalid batches do not commit any file', t => {
+  const { service } = fixture(t);
+  const original = policy('现行政策仍然有效。');
+  const proposed = policy('新规正在核对。');
+  const freshPartial = policy('首次导入的有效部分。');
+  service.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [original])]);
+  assert.deepEqual(service.importSources(SPACE_A, [
+    importedSource(POLICY_SOURCE, [proposed], false),
+    importedSource(OTHER_POLICY_SOURCE, [freshPartial], false),
+  ]), { entries: 1, unchanged: 0, updatedFiles: 0, retired: 0, protectedFiles: [POLICY_SOURCE] });
+  assert.equal(service.importRevision(SPACE_A), 2);
+  assert.throws(() => service.importSources(SPACE_A, [
+    importedSource(POLICY_SOURCE, [proposed]),
+    importedSource(OTHER_POLICY_SOURCE, [{ ...freshPartial, body: '' }]),
+  ]), codeIs('INVALID_ARGUMENT'));
+  assert.throws(() => service.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [])]), codeIs('INVALID_ARGUMENT'));
+  assert.equal(service.importRevision(SPACE_A), 2);
+  assert.deepEqual(service.context(SPACE_A, {}).map(doc => doc.body).sort(), [original.body, freshPartial.body].sort());
+});
+
+test('same source content keeps local edits and withdrawals and survives a reopen', t => {
+  const { service, file } = fixture(t);
+  const edited = policy('原始政策由直属经理审核。');
+  const removed = policy('作废内容不应重新发布。', { title: '作废' });
+  service.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [edited, removed])]);
+  const [editedRef] = service.context(SPACE_A, { query: '直属经理' });
+  const [removedRef] = service.context(SPACE_A, { query: '作废内容' });
+  const localEdit = save(service, SPACE_A, { ...editedRef, body: '本地批注：交给财务审核。', expectedRevision: editedRef.revision });
+  service.command(SPACE_A, { action: 'withdraw', id: removedRef.id, expectedRevision: removedRef.revision });
+  service.close();
+  const reopened = createBotKnowledge({ file });
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [
+    { ...edited, source: '文件夹/政策.md' }, removed,
+  ])]), { entries: 0, unchanged: 2, updatedFiles: 0, retired: 0, protectedFiles: [] });
+  assert.equal(reopened.importRevision(SPACE_A), 1);
+  assert.deepEqual(ids(reopened.context(SPACE_A, { query: '本地批注' })), [localEdit.id]);
+  assert.deepEqual(reopened.context(SPACE_A, { query: '作废内容' }), []);
+});
+
+test('in-place migration adopts exact legacy rows and leaves unidentified legacy rows alone', t => {
+  const { service, file } = fixture(t);
+  const exact = policy('此前原文完整保留。');
+  const unknownOwner = policy('较早的陌生版本没有文件身份。');
+  service.importDocuments(SPACE_A, [exact, unknownOwner]);
+  const [legacyRef] = service.context(SPACE_A, { query: '此前原文' });
+  service.close();
+
+  const legacyDb = new DatabaseSync(file);
+  legacyDb.exec(`DROP INDEX knowledge_import_source;
+    ALTER TABLE knowledge_entries DROP COLUMN import_source_id;
+    ALTER TABLE knowledge_entries DROP COLUMN import_replaced;
+    DROP TABLE knowledge_import_revisions;`);
+  legacyDb.close();
+
+  const reopened = createBotKnowledge({ file });
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [exact])]),
+    { entries: 0, unchanged: 1, updatedFiles: 0, retired: 0, protectedFiles: [] });
+  assert.equal(reopened.importRevision(SPACE_A), 0);
+  assert.equal(reopened.isCurrentContext(SPACE_A, [legacyRef]), true);
+  assert.equal(reopened.importSources(SPACE_A, [importedSource(POLICY_SOURCE, [policy('全新文件正文。')])]).retired, 1);
+  assert.equal(reopened.context(SPACE_A, { query: '陌生版本' }).length, 1);
+  assert.equal(reopened.isCurrentContext(SPACE_A, [legacyRef]), false);
 });
 
 test('shared and Bot partitions stay separate within and across spaces', t => {

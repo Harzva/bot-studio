@@ -26,7 +26,7 @@ const moduleCache = process.env.CLANG_MODULE_CACHE_PATH || path.join(path.dirnam
 fs.mkdirSync(moduleCache, { recursive: true });
 const result = spawnSync('/usr/bin/xcrun', [
   'swiftc', '-O', '-target', `${architecture}-apple-macos12.0`,
-  '-framework', 'Vision', '-framework', 'ImageIO', source, '-o', output,
+  '-framework', 'Vision', '-framework', 'ImageIO', '-framework', 'PDFKit', source, '-o', output,
 ], { shell: false, stdio: 'inherit', timeout: 120000,
   env: { ...process.env, CLANG_MODULE_CACHE_PATH: moduleCache } });
 if (result.error || result.status !== 0) {

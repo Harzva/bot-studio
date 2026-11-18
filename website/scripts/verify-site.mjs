@@ -132,6 +132,43 @@ try {
   await search.waitFor({ state: 'hidden' })
   assert.equal(new URL(page.url()).pathname, pathFor('/concepts/bot-communication'))
   pass('A2A search opens the communication boundary document')
+
+  const compareQueries = [
+    { query: 'OpenClaw', route: '/compare/openclaw', forbidPublic: false, navigate: true },
+    { query: 'Cursor', route: '/compare/cursor', forbidPublic: false, navigate: false },
+    { query: 'Claude Code', route: '/compare/claude-code', forbidPublic: true, navigate: false },
+    { query: 'Hermes', route: '/compare/best-ai-agent-apps', forbidPublic: false, navigate: false },
+    { query: '产品对比', route: '/compare', forbidPublic: false, navigate: false },
+  ]
+  for (const item of compareQueries) {
+    await page.getByRole('button', { name: '搜索文档', exact: true }).click()
+    await search.locator('input[type="search"]').fill(item.query)
+    const targetPath = pathFor(item.route)
+    const matching = search.locator(`a.result[href^="${targetPath}#"], a.result[href="${targetPath}"]`).first()
+    await matching.waitFor()
+    if (item.forbidPublic) {
+      const publicCount = await search.locator('a.result[href*="/public/experience/"]').count()
+      assert.equal(publicCount, 0, `Unexpected /public/experience/ result for ${item.query}`)
+    }
+    if (item.navigate) {
+      await matching.click()
+      await search.waitFor({ state: 'hidden' })
+      await page.waitForFunction(
+        ({ path, id }) => location.pathname === path && Boolean(document.getElementById(id)),
+        { path: targetPath, id: decodeURIComponent(new URL(page.url()).hash.slice(1)) || '' },
+        { timeout: 10000 },
+      ).catch(() => {})
+      const resolvedUrl = new URL(page.url())
+      assert.equal(resolvedUrl.pathname, targetPath)
+      const hashId = decodeURIComponent(resolvedUrl.hash.slice(1))
+      assert(hashId.length > 0, `Expected non-empty #hash for ${item.query}`)
+      await page.waitForFunction(id => Boolean(document.getElementById(id)), hashId, { timeout: 10000 })
+    } else {
+      await page.keyboard.press('Escape')
+      await search.waitFor({ state: 'hidden' })
+    }
+  }
+  pass('local search indexes all /compare* routes without /public/experience/ leaks and resolves DOM anchors')
   const theme = page.locator('.VPNavBarAppearance .VPSwitchAppearance')
   await theme.click()
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))

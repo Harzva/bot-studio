@@ -84,6 +84,7 @@ test('desktop Feishu factory provides the live executor binding check', () => {
   const end = source.indexOf("const { RemoteExecution }", start);
   let options, calls = 0, commitChecks = 0;
   const sandbox = { app: { getPath: () => '/owned-profile' }, process: { env: {} }, currentState: {}, config: {}, assertExecutionOpen() {},
+    require: name => require('../' + name.slice(2)),
     settingsCommitContext: { assertCurrent() { commitChecks++; } },
     executorCatalog: { bindingForBot(bot) { calls++; return { executorId: bot.harness }; } },
     FeishuManager: class { constructor(input) { options = input; } } };

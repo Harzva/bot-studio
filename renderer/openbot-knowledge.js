@@ -1,8 +1,9 @@
 (function (global) {
   'use strict';
-  function mount({root, bridge, tr, getScope, commitNavigation}) {
+  function mount({root, bridge, tr, getScope, commitNavigation, openMarketplace}) {
     let activeKey = '', visible = false, kind = 'knowledge', library = 'shared', query = '', view = 0;
-    let dialog = null, serial = 0;
+    let dialog = null, serial = 0, reloadBindings = null;
+    let pendingImport = null, lastImport = null, renderImport = null, refreshImportedEntries = null;
     const el = (tag, text, cls) => {
       const node = document.createElement(tag);
       if (text !== undefined) node.textContent = text;
@@ -90,13 +91,21 @@
       const scope = getScope(), key = scopeKey(scope);
       if (dialog?.open && dialog.dataset.scope !== key) dialog.close();
       if (visible === Boolean(show && scope) && key === activeKey) return;
-      if (key !== activeKey) { kind = 'knowledge'; library = 'shared'; query = ''; }
+      if (key !== activeKey) {
+        kind = 'knowledge'; library = 'shared'; query = ''; lastImport = null;
+      }
       visible = Boolean(show && scope); activeKey = key; root.hidden = !visible;
-      if (!visible) { view++; root.replaceChildren(); return; }
+      if (!visible) {
+        view++; reloadBindings = null; renderImport = null; refreshImportedEntries = null; root.replaceChildren();
+        return;
+      }
       draw(scope);
     }
     function draw(scope) {
       const ticket = ++view;
+      reloadBindings = null;
+      renderImport = null;
+      refreshImportedEntries = null;
       root.replaceChildren();
       const topBar = el('div', undefined, 'ob-knowledge-top');
       const header = el('div', undefined, 'ob-knowledge-segments');
@@ -117,6 +126,12 @@
         toggle(tr('共享', 'Shared'), library === 'shared', () => { library = 'shared'; draw(scope); root.querySelector('[data-knowledge-library="shared"]')?.focus(); }, 'knowledgeLibrary', 'shared'),
         toggle(tr('此 Bot 专属', 'This Bot'), library === 'bot', () => { library = 'bot'; draw(scope); root.querySelector('[data-knowledge-library="bot"]')?.focus(); }, 'knowledgeLibrary', 'bot')
       ); root.append(libraries);
+      if (kind === 'knowledge' && library === 'bot' && bridge.knowledgeMarket && openMarketplace) {
+        drawBindings(scope, ticket);
+      }
+      if (kind === 'knowledge' && library === 'bot' && typeof bridge.botKnowledgeImport === 'function') {
+        drawImport(scope, ticket);
+      }
       const search = el('search');
       const form = el('form'); form.className = 'ob-knowledge-search-form'; search.append(form); root.append(search);
       const term = document.createElement('input');
@@ -130,7 +145,198 @@
         await load(scope, ticket, items, messages);
       }, 'knowledgeAction', 'search', messages);
       const items = el('ul', undefined, 'ob-knowledge-list'); root.append(items);
+      if (renderImport) refreshImportedEntries = () => load(scope, ticket, items, messages);
       void load(scope, ticket, items, messages);
+    }
+
+    function importReason(reason) {
+      const labels = {
+        unsupported: ['格式不支持', 'Unsupported format'],
+        hidden: ['隐藏项', 'Hidden item'],
+        secret: ['可能含凭据', 'Possible credentials'],
+        symlink: ['符号链接', 'Symbolic link'],
+        'not-file': ['文件类型不匹配', 'Unexpected file type'],
+        'size-limit': ['超过大小限制', 'Size limit exceeded'],
+        'parse-limit': ['超过文档解析上限', 'Document parsing limit reached'],
+        'parse-failed': ['无法提取正文', 'Could not extract text'],
+        'chunk-limit': ['正文过长，请拆分文件', 'Split this long document before importing'],
+        'selection-limit': ['达到导入上限', 'Import limit reached'],
+        changed: ['读取期间已变化', 'Changed while reading'],
+        empty: ['没有可提取的文字', 'No extractable text'],
+        encoding: ['无法识别编码', 'Unsupported encoding'],
+        unreadable: ['无法读取', 'Could not read']
+      };
+      const pair = Object.hasOwn(labels, reason) ? labels[reason] : labels.unreadable;
+      return tr(...pair);
+    }
+
+    function drawImport(scope, ticket) {
+      const key = scopeKey(scope);
+      const section = el('section', undefined, 'ob-knowledge-import');
+      const actions = el('div', undefined, 'ob-knowledge-actions');
+      const files = button(tr('导入文件…', 'Import files…'), event => void importLocal('files', event.currentTarget), 'knowledgeImport', 'files');
+      const folder = button(tr('导入文件夹…', 'Import folder…'), event => void importLocal('folder', event.currentTarget), 'knowledgeImport', 'folder');
+      actions.append(files, folder);
+      section.append(actions);
+      const messages = status(section);
+      const details = el('div', undefined, 'ob-knowledge-import-details');
+      section.append(details);
+      root.append(section);
+
+      function renderLocal() {
+        files.disabled = folder.disabled = Boolean(pendingImport);
+        section.setAttribute('aria-busy', String(pendingImport?.key === key));
+        details.replaceChildren();
+        if (pendingImport?.key === key) {
+          messages.textContent = tr('正在等待选择或读取本机资料…', 'Waiting for your selection or reading local documents…');
+          return;
+        }
+        messages.textContent = lastImport?.key === key ? lastImport.message : '';
+        const skipped = lastImport?.key === key ? lastImport.skipped : null;
+        if (!skipped?.length) return;
+        const report = el('details');
+        report.append(el('summary', tr('查看跳过的项目', 'See skipped items') + ' · ' + skipped.length));
+        const list = el('ul');
+        for (const item of skipped) {
+          list.append(el('li', (item.file ? item.file + ' · ' : '') + importReason(item.reason)));
+        }
+        report.append(list);
+        details.append(report);
+      }
+
+      async function importLocal(selectionKind, trigger) {
+        if (pendingImport || !current(scope) || view !== ticket) return;
+        const operation = {key};
+        pendingImport = operation;
+        lastImport = null;
+        renderLocal();
+        try {
+          await commitNavigation?.();
+          if (!current(scope) || view !== ticket) return;
+          const result = await bridge.botKnowledgeImport({ ...scope, kind: selectionKind });
+          if (!result?.ok) throw new Error(result?.message || tr('导入资料未完成。', 'Could not import the documents.'));
+          if (!current(scope) || pendingImport !== operation || result.canceled) return;
+          const filesRead = Number.isSafeInteger(result.files) ? result.files : 0;
+          const entries = Number.isSafeInteger(result.entries) ? result.entries : 0;
+          const unchanged = Number.isSafeInteger(result.unchanged) ? result.unchanged : 0;
+          const updatedFiles = Number.isSafeInteger(result.updatedFiles) ? result.updatedFiles : 0;
+          const protectedFiles = Number.isSafeInteger(result.protectedFiles) ? result.protectedFiles : 0;
+          const skipped = Array.isArray(result.skipped) ? result.skipped : [];
+          let message = updatedFiles ? tr('已更新 ' + updatedFiles + ' 个文件，写入 ' + entries + ' 条专属知识。',
+            'Updated ' + updatedFiles + ' files and saved ' + entries + ' entries to this Bot.') : entries ? tr(
+            '已读取 ' + filesRead + ' 个文件，新增 ' + entries + ' 条专属知识。',
+            'Read ' + filesRead + ' files and added ' + entries + ' entries to this Bot.'
+          ) : tr('没有新增知识条目。', 'No new knowledge entries.');
+          if (unchanged) message += tr('已有 ' + unchanged + ' 条。', ' ' + unchanged + ' already present.');
+          if (protectedFiles) message += tr('已保留 ' + protectedFiles + ' 个未完整读取文件的上一版。',
+            ' Kept the previous version of ' + protectedFiles + ' partially read files.');
+          lastImport = {key, message, skipped};
+          if (entries) void refreshImportedEntries?.();
+        } catch (error) {
+          if (current(scope)) lastImport = {key, message: error.message};
+        } finally {
+          if (pendingImport === operation) pendingImport = null;
+          renderImport?.();
+          if (trigger.isConnected && document.activeElement === document.body) trigger.focus();
+        }
+      }
+
+      renderImport = renderLocal;
+      renderLocal();
+    }
+    function drawBindings(scope, ticket) {
+      const section = el('section', undefined, 'ob-knowledge-bound');
+      const top = el('div', undefined, 'ob-knowledge-top');
+      const label = el('h3', tr('市场知识包', 'Marketplace knowledge packs'));
+      const browse = button(tr('浏览市场', 'Browse market'), event => openMarketplace(scope, event.currentTarget), 'knowledgePackAction', 'browse');
+      top.append(label, browse);
+      const messages = status(section);
+      const items = el('ul', undefined, 'ob-knowledge-list');
+      section.prepend(top);
+      section.append(items);
+      root.append(section);
+      let read = 0, busy = false;
+      const still = () => view === ticket && section.isConnected && current(scope);
+
+      async function perform(action, refreshOnSuccess = false) {
+        if (busy || !still()) return;
+        busy = true;
+        const focus = document.activeElement;
+        const controls = [...section.querySelectorAll('button:not(:disabled)')];
+        controls.forEach(control => { control.disabled = true; });
+        try {
+          messages.textContent = '';
+          await commitNavigation?.();
+          if (!still()) return;
+          await action();
+          if (refreshOnSuccess && still()) await loadPacks();
+          if (refreshOnSuccess && still() && !focus.isConnected) browse.focus();
+        } catch (error) { if (still()) setError(messages, error); }
+        finally {
+          busy = false;
+          for (const control of controls) control.disabled = false;
+        }
+      }
+
+      async function loadPacks() {
+        const request = ++read;
+        try {
+          const {bindings} = await call(scope, 'knowledgeMarket', 'bindings');
+          if (!still() || read !== request) return;
+          const rows = Array.isArray(bindings) ? bindings : [];
+          items.replaceChildren();
+          messages.textContent = rows.length ? '' : tr('还没有绑定市场知识包。', 'No marketplace packs attached.');
+          for (const pack of rows) {
+            const row = el('li', undefined, 'ob-knowledge-bound-row');
+            const name = el('span', undefined, 'ob-knowledge-bound-name');
+            name.append(el('strong', pack.title || pack.id), el('small', pack.version));
+            const actions = el('div', undefined, 'ob-knowledge-actions');
+            const update = button(tr('检查更新', 'Check for update'), event => {
+              const trigger = event.currentTarget;
+              void perform(async () => {
+                messages.textContent = tr('正在检查版本…', 'Checking for an update…');
+                const {pack: next} = await call(scope, 'knowledgeMarket', 'prepare', {id: pack.id, refresh: true});
+                if (!still()) return;
+                if (next?.id !== pack.id || !next.version || !next.digest) {
+                  throw new Error(tr('知识库未返回已验证版本。', 'The pack did not return a verified version.'));
+                }
+                if (next.digest === pack.digest && next.version === pack.version) {
+                  messages.textContent = tr('已是最新版本。', 'Already on the latest version.');
+                  return;
+                }
+                messages.textContent = '';
+                const modal = shell('ob-knowledge-pack-update', tr('更新知识库', 'Update knowledge pack'), trigger, scope);
+                const form = el('form');
+                const formStatus = status(form);
+                form.prepend(
+                  el('strong', next.title || pack.title || pack.id),
+                  el('p', tr('当前版本 ' + pack.version + ' → ' + next.version, 'Current version ' + pack.version + ' → ' + next.version), 'ob-knowledge-hint')
+                );
+                if (next.license) form.insertBefore(el('p', tr('许可 ', 'License ') + next.license,'ob-knowledge-hint'), formStatus);
+                submit(form, tr('确认更新', 'Update pack'), async () => {
+                  if (!still() || !modal.open) return;
+                  await call(scope, 'knowledgeMarket', 'bind', {pack: {id: next.id, version: next.version, digest: next.digest}});
+                  if (!still() || !modal.open) return;
+                  modal.close();
+                  await loadPacks();
+                  if (still() && !trigger.isConnected) browse.focus();
+                }, 'knowledgePackAction', 'update-confirm', formStatus);
+                modal.append(form);
+                modal.showModal();
+              });
+            }, 'knowledgePackAction', 'update');
+            const remove = button(tr('解除绑定', 'Detach'), () => {
+              void perform(() => call(scope, 'knowledgeMarket', 'unbind', {id: pack.id}), true);
+            }, 'knowledgePackAction', 'unbind');
+            row.dataset.knowledgePackId = pack.id;
+            actions.append(update, remove);
+            row.append(name, actions);
+            items.append(row);
+          }
+        } catch (error) { if (still() && read === request) setError(messages, error); }
+      }
+      reloadBindings = loadPacks;
+      void loadPacks();
     }
     let searchTicket = 0;
     async function load(scope, ticket, items, messages) {
@@ -369,7 +575,10 @@
       modal.showModal();
       void action(listing);
     }
-    return {render,openStyle,openCustomer};
+    function refreshPacks() {
+      if (visible) void reloadBindings?.();
+    }
+    return {render,openStyle,openCustomer,refreshPacks};
   }
   global.OpenBotKnowledge = Object.freeze({mount});
 })(window);

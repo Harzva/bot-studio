@@ -1,6 +1,6 @@
 'use strict';
 
-// Only image bytes cross the native boundary. The production helper and arguments
+// Only image or PDF bytes cross the native boundary. The production helper and arguments
 // are fixed; no executable, file path, or shell command comes from a tool request.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,12 +9,16 @@ const { spawn } = require('node:child_process');
 const LIMITS = Object.freeze({
   inputBytes: 16 * 1024 * 1024,
   outputBytes: 512 * 1024,
+  pdfOutputBytes: 768 * 1024,
   imagePixels: 32 * 1024 * 1024,
   dimension: 16384,
   blocks: 256,
   blockText: 2048,
   totalText: 32768,
   timeoutMs: 15000,
+  pdfTimeoutMs: 30000,
+  pdfPages: 300,
+  pdfText: 96000,
   reapTimeoutMs: 2000,
   concurrent: 2,
 });
@@ -65,24 +69,50 @@ function validateResult(value, expected) {
   return { engine: 'apple-vision', width: value.width, height: value.height, blocks };
 }
 
-// Dependency injection is for host tests; recognize() never accepts these options.
-function createRecognizer({
+function validatePdfInput(pdf) {
+  if (!Buffer.isBuffer(pdf) || pdf.length < 8 || pdf.length > LIMITS.inputBytes
+    || pdf.toString('ascii', 0, 5) !== '%PDF-') {
+    throw failure('OCR_INVALID_PDF', 'OCR requires a bounded PDF document');
+  }
+}
+
+function validatePdfResult(value) {
+  if (!value || !Array.isArray(value.pages) || value.pages.length === 0
+    || value.pages.length > LIMITS.pdfPages
+    || typeof value.limited !== 'boolean') throw new Error('Invalid PDF output');
+  let textLength = 0;
+  const pages = value.pages.map((page, index) => {
+    if (!page || page.number !== index + 1 || typeof page.text !== 'string' ||
+        (page.ocr !== undefined && typeof page.ocr !== 'boolean')) {
+      throw new Error('Invalid PDF page');
+    }
+    textLength += page.text.length;
+    if (textLength > LIMITS.pdfText) throw new Error('PDF text exceeds the supported limit');
+    return { number: page.number, text: page.text, ...(page.ocr === undefined ? {} : { ocr: page.ocr }) };
+  });
+  return { pages, limited: value.limited };
+}
+
+// Dependency injection is for host tests. Public requests cannot provide a helper or mode.
+function createReader({
   platform = process.platform,
   helperPath = resolveHelperPath(),
   spawnHelper = spawn,
   accessHelper = file => fs.accessSync(file, fs.constants.X_OK),
-  timeoutMs = LIMITS.timeoutMs,
+  timeoutMs,
   reapTimeoutMs = LIMITS.reapTimeoutMs,
 } = {}) {
   let active = 0;
-  return async function recognize(png, { signal } = {}) {
+  return async function read(bytes, { signal } = {}, pdf = false) {
     if (signal?.aborted) throw failure('ABORTED', 'OCR cancelled');
     if (platform !== 'darwin') throw failure('OCR_UNAVAILABLE', 'Apple Vision OCR is available on macOS');
-    const expected = imageSize(png);
+    const expected = pdf ? validatePdfInput(bytes) : imageSize(bytes);
+    const inputType = pdf ? 'PDF' : 'image';
+    const outputLimit = pdf ? LIMITS.pdfOutputBytes : LIMITS.outputBytes;
     try { accessHelper(helperPath); } catch {
       throw failure('OCR_UNAVAILABLE', 'The bundled OCR helper is unavailable');
     }
-    if (active >= LIMITS.concurrent) throw failure('OCR_BUSY', 'OCR is already processing images');
+    if (active >= LIMITS.concurrent) throw failure('OCR_BUSY', 'OCR is already processing requests');
     active += 1;
     let retainSlot = false;
     let slotReleased = false;
@@ -126,18 +156,19 @@ function createRecognizer({
         signal?.addEventListener('abort', abort, { once: true });
         if (signal?.aborted) { abort(); return; }
         try {
-          child = spawnHelper(helperPath, [], { shell: false, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+          child = spawnHelper(helperPath, pdf ? ['--pdf-text'] : [], { shell: false, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
         } catch {
           finish(failure('OCR_FAILED', 'OCR helper could not start'));
           return;
         }
-        timer = setTimeout(() => finish(failure('OCR_TIMEOUT', 'OCR timed out')), timeoutMs);
+        timer = setTimeout(() => finish(failure('OCR_TIMEOUT', 'OCR timed out')),
+          timeoutMs ?? (pdf ? LIMITS.pdfTimeoutMs : LIMITS.timeoutMs));
         child.once('error', () => finish(failure('OCR_FAILED', 'OCR helper could not start')));
-        child.stdin.on('error', () => finish(failure('OCR_FAILED', 'OCR helper could not read the image')));
+        child.stdin.on('error', () => finish(failure('OCR_FAILED', `OCR helper could not read the ${inputType}`)));
         child.stdout.on('data', chunk => {
           if (settled || pendingError) return;
           outputBytes += chunk.length;
-          if (outputBytes > LIMITS.outputBytes) {
+          if (outputBytes > outputLimit) {
             finish(failure('OCR_INVALID_OUTPUT', 'OCR helper output exceeds the supported limit'));
             return;
           }
@@ -149,15 +180,18 @@ function createRecognizer({
           if (settled) return;
           if (pendingError) { settle(pendingError); return; }
           if (code !== 0 || exitSignal) {
-            finish(failure('OCR_FAILED', 'OCR helper failed to recognize the image'));
+            finish(failure('OCR_FAILED', `OCR helper failed to recognize the ${inputType}`));
             return;
           }
           let result;
-          try { result = validateResult(JSON.parse(Buffer.concat(output).toString('utf8')), expected); }
+          try {
+            const value = JSON.parse(Buffer.concat(output).toString('utf8'));
+            result = pdf ? validatePdfResult(value) : validateResult(value, expected);
+          }
           catch { finish(failure('OCR_INVALID_OUTPUT', 'OCR helper returned invalid output')); return; }
           finish(null, result);
         });
-        child.stdin.end(png);
+        child.stdin.end(bytes);
       });
     } finally {
       if (!retainSlot) releaseSlot();
@@ -165,4 +199,15 @@ function createRecognizer({
   };
 }
 
-module.exports = { recognize: createRecognizer(), createRecognizer, resolveHelperPath, LIMITS };
+const reader = createReader();
+const imageReader = read => (image, options) => read(image, options);
+const pdfReader = read => (pdf, options) => read(pdf, options, true);
+
+module.exports = {
+  recognize: imageReader(reader),
+  extractPdfText: pdfReader(reader),
+  createRecognizer: options => imageReader(createReader(options)),
+  createPdfExtractor: options => pdfReader(createReader(options)),
+  resolveHelperPath,
+  LIMITS,
+};

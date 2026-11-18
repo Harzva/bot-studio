@@ -2,6 +2,130 @@ import { defineConfig } from 'vitepress'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { outlineLifecycleGuard } from './outline-lifecycle.mjs'
+import {
+  COMPARE_HUB_META,
+  SHOWCASE_GALLERY,
+  getCompareArticle,
+  getHubArticles,
+} from './theme/compare-data'
+
+function searchText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .trim()
+}
+
+function buildCompareSearchMarkdown(relativePath: string): string | null {
+  if (relativePath === 'compare.md') {
+    const { spotlight, duels } = getHubArticles()
+    const allItems = [spotlight, ...duels]
+    const lines = [
+      `# 产品对比中心：${searchText(COMPARE_HUB_META.title)} {#cmp-hub-title}`,
+      `${searchText(COMPARE_HUB_META.eyebrow)} ${searchText(COMPARE_HUB_META.standfirst)}`,
+      '',
+      '## 产品对比目录 {#cmp-hub-panel}',
+      '全部对比、综合横评、终端与编码、云端智能体、开源与自托管。',
+      ...allItems.map(
+        item =>
+          `- ${searchText(item.cardTitle)}（${searchText(item.categoryLabel)}）：${searchText(item.cardSummary)} ${searchText(item.description)}`,
+      ),
+      '',
+      `## ${searchText(COMPARE_HUB_META.showcaseHeading)} {#cmp-showcase-title}`,
+      searchText(COMPARE_HUB_META.showcaseLead),
+      ...SHOWCASE_GALLERY.map(shot => `- ${searchText(shot.title)}：${searchText(shot.caption)}`),
+      '',
+      `## ${searchText(COMPARE_HUB_META.closingHeading)} {#cmp-hub-cta-title}`,
+      searchText(COMPARE_HUB_META.closingBody),
+    ]
+    return lines.join('\n')
+  }
+
+  if (relativePath.startsWith('compare/') && relativePath.endsWith('.md')) {
+    const slug = relativePath.slice('compare/'.length, -'.md'.length)
+    const article = getCompareArticle(slug)
+    if (!article) return null
+
+    const lines = [
+      `# ${searchText(article.title)} {#cmp-article-title}`,
+      `${searchText(article.eyebrow)} · ${searchText(article.categoryLabel)}。${searchText(article.standfirst)} ${searchText(article.description)}`,
+      `${searchText(article.sides.a.name)}（${searchText(article.sides.a.tagline)}）${article.sides.b ? ` vs ${searchText(article.sides.b.name)}（${searchText(article.sides.b.tagline)}）` : ''}`,
+      '',
+      '## 一句话结论 {#cmp-short-answer}',
+      searchText(article.shortAnswer),
+      article.disclosure ? searchText(article.disclosure) : '',
+      `${searchText(article.chooseA.heading)}：${article.chooseA.bullets.map(searchText).join(' ')}`,
+      article.chooseB
+        ? `${searchText(article.chooseB.heading)}：${article.chooseB.bullets.map(searchText).join(' ')}`
+        : '',
+    ]
+
+    if (article.plansNote) {
+      lines.push(
+        '',
+        `## ${searchText(article.plansNote.heading)} {#cmp-plans-title}`,
+        searchText(article.plansNote.lead),
+        searchText(article.plansNote.rivalPolicy),
+      )
+    }
+
+    lines.push(
+      '',
+      '## 核心差异一览 {#cmp-matrix-title}',
+      searchText(article.matrixIntro),
+      ...article.matrixRows.map(
+        row => `${searchText(row.dimension)}：${searchText(row.sideA)} | ${searchText(row.sideB)}`,
+      ),
+    )
+
+    if (article.roundupBreakdowns?.length) {
+      lines.push(
+        '',
+        '## 三类订阅与架构路线拆解 {#cmp-breakdowns-title}',
+        ...article.roundupBreakdowns.map(
+          card => `${searchText(card.title)}（${searchText(card.tools)}）：${searchText(card.summary)}`,
+        ),
+      )
+    }
+
+    if (article.roundupEntries?.length) {
+      lines.push('', '## 9 款产品逐一实测评价 {#cmp-entries-title}', '按日常适用场景逐款对比。')
+      for (const entry of article.roundupEntries) {
+        lines.push(
+          '',
+          `### ${searchText(entry.name)} {#cmp-entry-${searchText(entry.mark)}}`,
+          `最适合：${searchText(entry.bestFor)}；运行位置：${searchText(entry.runsOn)}；模型与订阅：${searchText(entry.models)}；费用方式：${searchText(entry.pricing)}。`,
+          searchText(entry.summary),
+        )
+      }
+    }
+
+    lines.push('', '## 五大维度深度对比 {#cmp-topics-title}', '按使用边界、模型订阅与权限控制逐项拆解。')
+    for (const topic of article.topics) {
+      lines.push(
+        '',
+        `### ${searchText(topic.title)} {#cmp-topic-${topic.index}}`,
+        `${searchText(topic.leftName)}：${searchText(topic.leftBody)}`,
+        `${searchText(topic.rightName)}：${searchText(topic.rightBody)}`,
+      )
+    }
+
+    if (article.synergyNote) {
+      lines.push('', '### 两者都能在 Bot Studio 中一起用 {#cmp-synergy}', searchText(article.synergyNote))
+    }
+
+    lines.push(
+      '',
+      '## 常见问题 {#cmp-faq-title}',
+      ...article.faqs.map(faq => `${searchText(faq.question)} ${searchText(faq.answer)}`),
+    )
+
+    return lines.filter(Boolean).join('\n')
+  }
+
+  return null
+}
 
 const githubMark = readFileSync(new URL('../../renderer/assets/app-logos/github.svg', import.meta.url), 'utf8').replace('fill="#181717"', 'fill="currentColor"')
 const require = createRequire(import.meta.url)
@@ -24,7 +148,7 @@ export default defineConfig({
   description: '把事情交给你的 Bot 团队。一个主脑，和一群各有所长的伙伴；模型与运行设备，由你选择。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
   cleanUrls: false,
-  srcExclude: ['README.md', 'PRODUCT.md', '**/*.surface.md'],
+  srcExclude: ['README.md', 'PRODUCT.md', '**/*.surface.md', 'public/**'],
   lastUpdated: false,
   // Build-time repository artwork only; no runtime fetch or user-provided HTML.
   vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionBrand.svg('current', true, true)), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
@@ -37,6 +161,7 @@ export default defineConfig({
     footer: { message: 'MIT 许可 · 源码预览', copyright: 'Bot Studio / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },
+      { text: '产品对比', link: '/compare', activeMatch: '^/compare' },
       { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
       { text: '文档', link: '/guide/overview', activeMatch: '^/(guide|concepts|reference)/' },
       { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
@@ -93,6 +218,13 @@ export default defineConfig({
     search: {
       provider: 'local',
       options: {
+        async _render(src, env, md) {
+          const html = md.render(src, env)
+          if (env.frontmatter?.search === false) return ''
+          const compareMd = buildCompareSearchMarkdown(env.relativePath)
+          if (!compareMd) return html
+          return md.render(compareMd, { ...env })
+        },
         translations: {
           button: { buttonText: '搜索文档', buttonAriaLabel: '搜索文档' },
           modal: { noResultsText: '未找到相关文档', resetButtonTitle: '清空搜索', displayDetails: '显示详细结果', footer: { selectText: '选择', navigateText: '切换', closeText: '关闭' } }

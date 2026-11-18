@@ -29,6 +29,7 @@ const footerGroups: FooterGroup[] = [
       { label: '团队协作', href: withBase('/#features') },
       { label: '工作屏幕', href: withBase('/#screens') },
       { label: '模型与设备', href: withBase('/#models') },
+      { label: '产品对比', href: withBase('/compare.html') },
       { label: '支持范围', href: statusHref },
     ],
   },
@@ -111,6 +112,7 @@ function closeNavigation() {
           <a href="#screens" @click="closeNavigation">工作屏幕</a>
           <a href="#models" @click="closeNavigation">模型与设备</a>
           <a href="#platforms" @click="closeNavigation">平台与下载</a>
+          <a :href="withBase('/compare.html')" @click="closeNavigation">产品对比</a>
           <a :href="docsHref" @click="closeNavigation">文档</a>
           <a :href="repositoryHref" target="_blank" rel="noreferrer" @click="closeNavigation">GitHub</a>
         </nav>

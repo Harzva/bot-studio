@@ -20,6 +20,7 @@ function fixture(t, overrides={}) {
  const context={memorySummaryReceipts:new (require('../src/memory-summary').MemorySummaryReceipts)(),console,process,AbortController,Map,Set,Buffer,fs,currentState:state,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),
   require:name=>name==='./src/dsh-module'?{resolveDshNodeExecutable:()=>process.execPath}:require('../'+name.slice(2)),
   agents:{getSpec:()=>spec,composePrompt:messages=>JSON.stringify(messages)},
+  marketKnowledgeContext:{lookup:()=>null},
   botById:id=>context.currentState.bots.find(b=>b.id===id),hasWorkspaceBinding:()=>false,isNodeBot:()=>false,
   executionTarget:r=>({...(r.hostId?{hostId:r.hostId}:{})}),
   executionHost:{describe:()=>({id:'this-mac'}),requireCapability:(_c,target)=>{if(target.hostId&&target.hostId!=='this-mac')throw Object.assign(Error('wrong host'),{code:'EXECUTION_TARGET_MISMATCH'});},
