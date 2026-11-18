@@ -59,11 +59,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Executor versions: browser workspace flows and targeted dark/light visual review; candidate only.
 // Merged DSH Track 2 (2ce6737) + Bot Studio rebrand copy cleanup & @openbot/dsh-skin-bot-studio open-source asset plugin (fd3355f).
 // Standardized Codex AppServer Workbench, wedding vertical preset, One-Click Creator Mode & DSH2Codex market integration (d194fa1).
+// Knowledge market and local import refresh on the Tencent Meeting baseline.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-tencent-meeting-suite",
-  "uiSourceCommit": "f49bcd03d03ff48960434522b897156b17a50f65",
-  "kernelSourceCommit": "f49bcd03d03ff48960434522b897156b17a50f65",
-  "installedSourceSha256": "960d94c36fcdbfec8f84e4557ef25982f446c2187674d571869e4685c0a039ec"
+  "id": "bot-studio-1.0.33-knowledge-refresh-meeting",
+  "uiSourceCommit": "10bfe362a3bf9168026d8081c57549fbe38ff105",
+  "kernelSourceCommit": "10bfe362a3bf9168026d8081c57549fbe38ff105",
+  "installedSourceSha256": "728c1b7310b51ef12d34517765c484034f53a9bc5971f30e1665ceba097554dd"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
