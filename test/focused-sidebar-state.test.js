@@ -514,3 +514,197 @@ test('R13-2 onTaskUpdate and maybeAutoOpenDeliverableDrawer open only on positiv
   assert.equal(fDirect.context.maybeAutoOpenDeliverableDrawer('a', { settledOutcome: 'completed', hasDeliverable: true, targetTab: 'files' }), true);
   assert.equal(fDirect.nodes['bot-right-pane'].hidden, false);
 });
+
+test('R13-2 onTaskUpdate blocks unverifiable/unmet activeAcceptance and unknown executorState while allowing passed+idle', () => {
+  const { publicTask } = require('../src/tasks');
+
+  const makeScoped = (executorStatus) => {
+    const f = taskUpdateDrawerFixture();
+    f.state.bots = [{ id: 'b1', messages: [], files: [], executorState: { status: executorStatus } }];
+    f.state.activeId = 'b1';
+    const openCalls = [];
+    const origOpen = f.context.openBotRightPane;
+    f.context.openBotRightPane = (tab, opener) => {
+      openCalls.push({ tab, opener });
+      return origOpen(tab, opener);
+    };
+    return { f, openCalls };
+  };
+
+  for (const status of ['unverifiable', 'unmet']) {
+    const { f, openCalls } = makeScoped('idle');
+    const pub = publicTask({
+      id: 't1',
+      runId: 't1',
+      botId: 'b1',
+      status: 'done',
+      resultPending: false,
+      activeAcceptanceResult: { status, code: 'ACCEPTANCE_DELIVERY_NOT_PROVEN' }
+    });
+    f.context.onTaskUpdate({
+      task: pub,
+      message: { id: 'm_' + status, kind: 'task', taskResultSaved: true },
+      file: { name: 'out-' + status + '.md', content: '# Out', size: 5 }
+    });
+    assert.equal(openCalls.length, 0, 'must not open for activeAcceptance=' + status);
+    assert.equal(f.context.botPaneRequested, false);
+    assert.equal(f.nodes['bot-right-pane'].hidden, true);
+  }
+
+  // Unknown executor state must never auto-open even when activeAcceptance is passed
+  {
+    const { f, openCalls } = makeScoped('unknown');
+    f.context.onTaskUpdate({
+      task: { id: 't2', runId: 't2', botId: 'b1', status: 'done', resultPending: false, activeAcceptance: { status: 'passed' } },
+      message: { id: 'm_unk', kind: 'task', taskResultSaved: true },
+      file: { name: 'out-unk.md', content: '# Out', size: 5 }
+    });
+    assert.equal(openCalls.length, 0, 'must not open when executorState.status === unknown');
+    assert.equal(f.context.botPaneRequested, false);
+    assert.equal(f.nodes['bot-right-pane'].hidden, true);
+  }
+
+  // Passed activeAcceptance with idle executor still opens
+  {
+    const { f, openCalls } = makeScoped('idle');
+    f.context.onTaskUpdate({
+      task: { id: 't3', runId: 't3', botId: 'b1', status: 'done', resultPending: false, activeAcceptance: { status: 'passed' } },
+      message: { id: 'm_ok', kind: 'task', taskResultSaved: true },
+      file: { name: 'out-ok.md', content: '# Out', size: 5 }
+    });
+    assert.equal(openCalls.length, 1);
+    assert.equal(openCalls[0].tab, 'files');
+    assert.equal(f.context.botPaneRequested, true);
+    assert.equal(f.nodes['bot-right-pane'].hidden, false);
+  }
+});
+
+test('R13-2 wireBridge onDone checks all completion sources independently and blocks unknown executorState', () => {
+  function runOnDoneCase({ payload, persistedMsg = null, executorStatus = 'idle' }) {
+    const handlers = {};
+    const openCalls = [];
+    const bot = {
+      id: 'b1',
+      messages: persistedMsg ? [persistedMsg] : [],
+      files: [],
+      executorState: { status: executorStatus }
+    };
+    const state = { bots: [bot], activeId: 'b1', view: 'chat', botMode: 'all' };
+    const cur = { id: 's1', botId: 'b1', text: 'reply' };
+    const steerOutcomeNotices = {};
+    const followupsByBot = { b1: [{ id: 'q1', text: 'queued followup' }] };
+    const context = vm.createContext({
+      state,
+      bridge: {
+        onDelta() {},
+        onDone(fn) { handlers.onDone = fn; },
+        onError() {}
+      },
+      pendingFromEvent: () => cur,
+      presenceOutcomes: {},
+      now: () => 1700000000000,
+      setPendingFor() {},
+      brainPausedRuns: {},
+      syncBrainActivity() {},
+      clearPendingStatus() {},
+      clearToolProgress() {},
+      updateActiveBusy() {},
+      botById: id => state.bots.find(b => b.id === id) || null,
+      providerModelForBot: () => 'gpt-5',
+      pruneResolvedBotErrors() {},
+      save() {},
+      tr: (zh, en) => en,
+      followupsByBot,
+      steerOutcomeNotices,
+      renderChat() {},
+      refreshBoard() {},
+      scrollChat() {},
+      maybeSummarize() {},
+      syncSteerTray() {},
+      maybeAutoOpenDeliverableDrawer: (botId, opts) => {
+        openCalls.push({ botId, opts });
+        return true;
+      }
+    });
+    vm.runInContext(functions(index, ['wireBridge']), context);
+    context.wireBridge();
+    assert.equal(typeof handlers.onDone, 'function');
+    handlers.onDone(payload);
+    return { openCalls, steerOutcomeNotices };
+  }
+
+  // 1. p.completionStatus='confirmed' must not mask message.completionStatus='advisory-unexecuted'
+  {
+    const res = runOnDoneCase({
+      payload: {
+        settledOutcome: 'completed',
+        completionStatus: 'confirmed',
+        message: { completionStatus: 'advisory-unexecuted', taskDelivery: {} },
+        kind: 'tool-run'
+      }
+    });
+    assert.equal(res.openCalls.length, 0);
+    assert(res.steerOutcomeNotices.b1, 'must preserve queued followups when message.completionStatus is advisory-unexecuted');
+  }
+
+  // 2. persisted.completionStatus='unmet' must block even if p.completionStatus='confirmed'
+  {
+    const res = runOnDoneCase({
+      persistedMsg: { id: 'msg_1', role: 'bot', text: 'done', completionStatus: 'unmet' },
+      payload: {
+        messageId: 'msg_1',
+        settledOutcome: 'completed',
+        completionStatus: 'confirmed',
+        kind: 'tool-run'
+      }
+    });
+    assert.equal(res.openCalls.length, 0);
+    assert(res.steerOutcomeNotices.b1, 'must preserve queued followups when persisted.completionStatus is unmet');
+  }
+
+  // 3. p.completion.status='unconfirmed' must block even if p.completionStatus='confirmed'
+  {
+    const res = runOnDoneCase({
+      payload: {
+        settledOutcome: 'completed',
+        completionStatus: 'confirmed',
+        completion: { status: 'unconfirmed' },
+        kind: 'tool-run'
+      }
+    });
+    assert.equal(res.openCalls.length, 0);
+    assert(res.steerOutcomeNotices.b1, 'must preserve queued followups when p.completion.status is unconfirmed');
+  }
+
+  // 4. bot.executorState.status='unknown' must block even if all completion statuses are confirmed
+  {
+    const res = runOnDoneCase({
+      executorStatus: 'unknown',
+      payload: {
+        settledOutcome: 'completed',
+        completionStatus: 'confirmed',
+        kind: 'tool-run'
+      }
+    });
+    assert.equal(res.openCalls.length, 0);
+    assert(res.steerOutcomeNotices.b1, 'must preserve queued followups when bot.executorState.status is unknown');
+  }
+
+  // 5. Positive control: all completion sources confirmed/not-required and executor idle
+  {
+    const res = runOnDoneCase({
+      executorStatus: 'idle',
+      persistedMsg: { id: 'msg_ok', role: 'bot', text: 'done', completionStatus: 'confirmed' },
+      payload: {
+        messageId: 'msg_ok',
+        settledOutcome: 'completed',
+        completionStatus: 'confirmed',
+        completion: { status: 'not-required' },
+        kind: 'tool-run'
+      }
+    });
+    assert.equal(res.openCalls.length, 1);
+    assert.equal(res.openCalls[0].opts.targetTab, 'workbench');
+    assert.equal(res.steerOutcomeNotices.b1, undefined);
+  }
+});

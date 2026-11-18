@@ -15,7 +15,7 @@ const CANONICAL_CLI_TARGETS = Object.freeze([
 const STATE_RELATIVE_PATH = '.openbot/skill-install-state.json';
 const MAX_SKILL_BYTES = 1024 * 1024;
 const VALID_SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const FORBIDDEN_ROOT_PATTERN = /(?:^|[\\/])(?:\.codex|\.chatgpt-plan|chatgpt-plan-homes|(?:[^\\/]*\.)?codex-homes|auth\.json)(?:[\\/]|$)/i;
+const FORBIDDEN_ROOT_PATTERN = /(?:^|[\\/])(?:\.codex|(?:[^\\/]*\.)?chatgpt-plan|chatgpt-plan-homes|(?:[^\\/]*\.)?codex-homes|auth\.json)(?:[\\/]|$)/i;
 
 function fail(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra });

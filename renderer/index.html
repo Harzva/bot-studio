@@ -10164,7 +10164,11 @@ function onTaskUpdate(p){
   var taskCompletionOk = !taskCompletionStatus || taskCompletionStatus === 'confirmed' || taskCompletionStatus === 'not-required';
   var msgCompletionStatus = String(p.message && p.message.completionStatus || '').trim().toLowerCase();
   var msgCompletionOk = !msgCompletionStatus || msgCompletionStatus === 'confirmed' || msgCompletionStatus === 'not-required';
-  var taskDoneOk = String(t.status || '').toLowerCase() === 'done' && !t.resultPending && taskCompletionOk && msgCompletionOk;
+  var activeAccStatus = String(t.activeAcceptance && t.activeAcceptance.status || '').trim().toLowerCase();
+  var activeAccResultStatus = String(t.activeAcceptanceResult && t.activeAcceptanceResult.status || '').trim().toLowerCase();
+  var activeAcceptanceOk = (!activeAccStatus || activeAccStatus === 'passed') && (!activeAccResultStatus || activeAccResultStatus === 'passed');
+  var botExecutorOk = !b || !b.executorState || String(b.executorState.status || '').trim().toLowerCase() !== 'unknown';
+  var taskDoneOk = String(t.status || '').toLowerCase() === 'done' && !t.resultPending && taskCompletionOk && msgCompletionOk && activeAcceptanceOk && botExecutorOk;
   var taskHasDeliverable = Boolean(p.file || p.message?.taskResultSaved === true || p.message?.kind === 'task');
   if (taskDoneOk && taskHasDeliverable && typeof maybeAutoOpenDeliverableDrawer === 'function'){
     maybeAutoOpenDeliverableDrawer(t.botId, {
@@ -14857,9 +14861,16 @@ function wireBridge(){
       if (!isEmptyResponse) pruneResolvedBotErrors(bot);
       save();
     }
-    var doneCompletion = String((p && p.completionStatus) || (returnedMessage && returnedMessage.completionStatus) || '').trim().toLowerCase();
-    var doneCompletionOk = !doneCompletion || doneCompletion === 'confirmed' || doneCompletion === 'not-required';
-    var isExplicitCompleted = Boolean(p && p.settledOutcome === 'completed' && !p.stopped && doneCompletionOk);
+    var isConfirmedOrNotRequired = function(val){
+      var s = String(val || '').trim().toLowerCase();
+      return !s || s === 'confirmed' || s === 'not-required';
+    };
+    var doneCompletionOk = isConfirmedOrNotRequired(p && p.completionStatus)
+      && isConfirmedOrNotRequired(returnedMessage && returnedMessage.completionStatus)
+      && isConfirmedOrNotRequired(persisted && persisted.completionStatus)
+      && isConfirmedOrNotRequired(p && p.completion && p.completion.status);
+    var botExecutorOk = !bot || !bot.executorState || String(bot.executorState.status || '').trim().toLowerCase() !== 'unknown';
+    var isExplicitCompleted = Boolean(p && p.settledOutcome === 'completed' && !p.stopped && doneCompletionOk && botExecutorOk);
     if (!isExplicitCompleted){
       var queuedForBot = (followupsByBot && Array.isArray(followupsByBot[cur.botId])) ? followupsByBot[cur.botId] : [];
       if (queuedForBot.length && typeof steerOutcomeNotices !== 'undefined'){

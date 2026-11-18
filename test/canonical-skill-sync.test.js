@@ -146,6 +146,14 @@ test('strictly rejects homedir, ~/.codex, $CODEX_HOME, chatgpt-plan-homes, and a
   fs.mkdirSync(codexHomes, { recursive: true });
   assert.throws(() => syncCanonicalSkills({ root: codexHomes }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
 
+  const prefixedChatgptPlan = path.join(base, 'openbot.chatgpt-plan');
+  fs.mkdirSync(prefixedChatgptPlan, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: prefixedChatgptPlan }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  const prefixedChatgptPlanSlot = path.join(base, 'Bot Studio.chatgpt-plan', 'slot1');
+  fs.mkdirSync(prefixedChatgptPlanSlot, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: prefixedChatgptPlanSlot }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
   const authDir = path.join(base, 'dir', 'auth.json');
   fs.mkdirSync(authDir, { recursive: true });
   assert.throws(() => syncCanonicalSkills({ root: authDir }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
