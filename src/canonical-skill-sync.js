@@ -15,7 +15,7 @@ const CANONICAL_CLI_TARGETS = Object.freeze([
 const STATE_RELATIVE_PATH = '.openbot/skill-install-state.json';
 const MAX_SKILL_BYTES = 1024 * 1024;
 const VALID_SKILL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const FORBIDDEN_ROOT_PATTERN = /(?:^|[\\/])(?:\.codex|\.chatgpt-plan|chatgpt-plan-homes|[^\\/]+\.codex-homes|auth\.json)(?:[\\/]|$)/i;
+const FORBIDDEN_ROOT_PATTERN = /(?:^|[\\/])(?:\.codex|\.chatgpt-plan|chatgpt-plan-homes|(?:[^\\/]*\.)?codex-homes|auth\.json)(?:[\\/]|$)/i;
 
 function fail(code, message, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra });
@@ -23,6 +23,26 @@ function fail(code, message, extra = {}) {
 
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function safeRealpath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch (_) {
+    return targetPath;
+  }
+}
+
+function isForbiddenSyncRoot(candidatePath, userHomeTargets, codexHomeTargets) {
+  const parsedRoot = path.parse(candidatePath).root;
+  if (candidatePath === parsedRoot) return true;
+  if (userHomeTargets.includes(candidatePath)) return true;
+  for (const codexHome of codexHomeTargets) {
+    if (codexHome && (candidatePath === codexHome || candidatePath.startsWith(codexHome + path.sep))) {
+      return true;
+    }
+  }
+  return FORBIDDEN_ROOT_PATTERN.test(candidatePath);
 }
 
 function assertSafeSyncRoot(rootInput) {
@@ -33,15 +53,11 @@ function assertSafeSyncRoot(rootInput) {
     throw fail('SKILL_SYNC_ROOT_INVALID', '技能同步根目录必须是绝对路径');
   }
   const resolved = path.resolve(rootInput);
-  const parsedRoot = path.parse(resolved).root;
   const userHome = path.resolve(os.homedir());
-  const codexHome = process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : '';
-  if (
-    resolved === parsedRoot ||
-    resolved === userHome ||
-    (codexHome && (resolved === codexHome || resolved.startsWith(codexHome + path.sep))) ||
-    FORBIDDEN_ROOT_PATTERN.test(resolved)
-  ) {
+  const userHomeTargets = Array.from(new Set([userHome, safeRealpath(userHome)]));
+  const codexHomeRaw = process.env.CODEX_HOME ? path.resolve(process.env.CODEX_HOME) : '';
+  const codexHomeTargets = codexHomeRaw ? Array.from(new Set([codexHomeRaw, safeRealpath(codexHomeRaw)])) : [];
+  if (isForbiddenSyncRoot(resolved, userHomeTargets, codexHomeTargets)) {
     throw fail('SKILL_SYNC_FORBIDDEN_ROOT', '技能同步仅限项目工作区目录，禁止指向用户主目录或 Codex 登录凭据目录');
   }
   let stat;
@@ -55,6 +71,15 @@ function assertSafeSyncRoot(rootInput) {
   }
   if (!stat.isDirectory()) {
     throw fail('SKILL_SYNC_ROOT_INVALID', '技能同步根目录必须是文件夹');
+  }
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(resolved);
+  } catch (error) {
+    throw fail('SKILL_SYNC_ROOT_INVALID', `项目根目录不可访问：${error.message}`);
+  }
+  if (isForbiddenSyncRoot(realRoot, userHomeTargets, codexHomeTargets)) {
+    throw fail('SKILL_SYNC_FORBIDDEN_ROOT', '技能同步仅限项目工作区目录，禁止指向用户主目录或 Codex 登录凭据目录');
   }
   return resolved;
 }

@@ -360,3 +360,157 @@ test('project and participant roles are projected separately from actual executo
   assert.deepEqual(byId['bot-b'], ['Project manager']);
   assert.equal(byId.threadexec_missing, undefined);
 });
+
+function taskUpdateDrawerFixture(extra = {}) {
+  const document = documentPort(), nodes = Object.create(null);
+  for (const id of ['bot-right-pane', 'bot-associations-panel', 'config-panel', 'bot-pane-close', 'executor-review-open', 'executor-review-notice', 'btn-bot-sessions', 'btn-bot-files', 'btn-more']) {
+    nodes[id] = document.createElement('div');
+    document.body.appendChild(nodes[id]);
+  }
+  const tabs = ['sessions', 'files', 'workbench', 'profile'].map(name => {
+    const node = document.createElement('button');
+    node.dataset.botPaneTab = name;
+    node.id = 'bot-pane-tab-' + name;
+    nodes[node.id] = node;
+    return node;
+  });
+  document.querySelectorAll = selector => selector === '[data-bot-pane-tab]' ? tabs : [];
+  const state = {
+    bots: [{ id: 'a', messages: [], files: [], executorState: { status: 'idle' } }],
+    activeId: 'a',
+    botMode: 'all',
+    view: 'chat',
+    configOpen: false,
+    sidebarNavigationMode: 'views',
+    sidebarViews: ['projects', 'files'],
+    sidebarSwitchStyle: 'dropdown',
+    orgMinimal: false,
+    primaryBotId: 'a'
+  };
+  const win = { __openbotUserDismissedDrawerForTurn: false };
+  const context = vm.createContext({
+    state,
+    document,
+    window: win,
+    Promise,
+    console,
+    $: selector => nodes[selector.slice(1)],
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} },
+    renderConfig() {},
+    save() {},
+    now: () => 1700000000000,
+    botById: id => state.bots.find(b => b.id === id) || null,
+    recordTask() {},
+    brainPausedRuns: {},
+    clearToolProgress() {},
+    syncBrainActivity() {},
+    renderAll() {},
+    renderChat() {},
+    refreshTaskStrip() {},
+    renderOrgDrawer() {},
+    refreshPresence() {},
+    syncExecutorReview() {},
+    botPaneRequested: false,
+    botPaneDismissed: '',
+    botPaneInitialized: false,
+    botShortcutsController: null,
+    botWorkbenchController: null,
+    botKnowledgeController: null,
+    botPaneTab: 'sessions',
+    botPaneOpenerId: '',
+    tr: (zh, en) => en,
+    bridge: { loadState: () => Promise.resolve(state) },
+    ...extra
+  });
+  vm.runInContext(functions(index, [
+    'activeBot',
+    'normalizeSidebarNavigationMode',
+    'normalizeWorkspacePerspectiveExperiment',
+    'botPaneContextKey',
+    'normalizeBotPaneTab',
+    'openBotRightPane',
+    'closeBotRightPane',
+    'syncBotRightPane',
+    'maybeAutoOpenDeliverableDrawer',
+    'onTaskUpdate'
+  ]), context);
+  context.syncBotRightPane();
+  return { context, state, document, nodes, win };
+}
+
+test('R13-2 onTaskUpdate never auto-opens deliverable drawer for non-confirmed completionStatus values', () => {
+  for (const badStatus of ['unknown', 'unmet', 'unconfirmed', 'advisory-unexecuted', 'failed']) {
+    const f = taskUpdateDrawerFixture();
+    assert.equal(f.nodes['bot-right-pane'].hidden, true);
+    f.context.onTaskUpdate({
+      task: { id: 'task_' + badStatus, botId: 'a', status: 'done', resultPending: false, completionStatus: badStatus },
+      message: { id: 'msg_' + badStatus, kind: 'task', taskResultSaved: true },
+      file: { name: 'deliverable-' + badStatus + '.md', content: '# Deliverable', size: 13 }
+    });
+    assert.equal(f.context.botPaneRequested, false, 'must not open for completionStatus=' + badStatus);
+    assert.equal(f.nodes['bot-right-pane'].hidden, true, 'pane stays hidden for completionStatus=' + badStatus);
+  }
+
+  // Also reject non-confirmed message.completionStatus or resultPending: true or non-done status
+  const fMsg = taskUpdateDrawerFixture();
+  fMsg.context.onTaskUpdate({
+    task: { id: 'task_msg_adv', botId: 'a', status: 'done', resultPending: false },
+    message: { id: 'msg_adv', kind: 'task', taskResultSaved: true, completionStatus: 'advisory-unexecuted' },
+    file: { name: 'adv.md', content: 'hi', size: 2 }
+  });
+  assert.equal(fMsg.context.botPaneRequested, false);
+  assert.equal(fMsg.nodes['bot-right-pane'].hidden, true);
+
+  const fPending = taskUpdateDrawerFixture();
+  fPending.context.onTaskUpdate({
+    task: { id: 'task_pend', botId: 'a', status: 'done', resultPending: true, completionStatus: 'confirmed' },
+    message: { id: 'msg_pend', kind: 'task', taskResultSaved: true },
+    file: { name: 'pend.md', content: 'hi', size: 2 }
+  });
+  assert.equal(fPending.context.botPaneRequested, false);
+  assert.equal(fPending.nodes['bot-right-pane'].hidden, true);
+});
+
+test('R13-2 onTaskUpdate and maybeAutoOpenDeliverableDrawer open only on positive completion and respect user dismissal', () => {
+  for (const goodStatus of ['confirmed', 'not-required', '']) {
+    const f = taskUpdateDrawerFixture();
+    f.context.onTaskUpdate({
+      task: { id: 'task_' + (goodStatus || 'empty'), botId: 'a', status: 'done', resultPending: false, completionStatus: goodStatus },
+      message: { id: 'msg_' + (goodStatus || 'empty'), kind: 'task', taskResultSaved: true },
+      file: { name: 'ok.md', content: '# OK', size: 4 }
+    });
+    assert.equal(f.context.botPaneRequested, true, 'auto-opens for completionStatus=' + JSON.stringify(goodStatus));
+    assert.equal(f.nodes['bot-right-pane'].hidden, false);
+    assert.equal(f.nodes['bot-right-pane'].dataset.activeTab, 'files');
+
+    // Workbench tab when task deliverable has no file
+    const fWb = taskUpdateDrawerFixture();
+    fWb.context.onTaskUpdate({
+      task: { id: 'task_wb_' + (goodStatus || 'empty'), botId: 'a', status: 'done', resultPending: false, completionStatus: goodStatus },
+      message: { id: 'msg_wb', kind: 'task', taskResultSaved: true }
+    });
+    assert.equal(fWb.context.botPaneRequested, true);
+    assert.equal(fWb.nodes['bot-right-pane'].dataset.activeTab, 'workbench');
+
+    // Respects user dismissal for the turn
+    const fDismissed = taskUpdateDrawerFixture();
+    fDismissed.win.__openbotUserDismissedDrawerForTurn = true;
+    fDismissed.context.onTaskUpdate({
+      task: { id: 'task_dis_' + (goodStatus || 'empty'), botId: 'a', status: 'done', resultPending: false, completionStatus: goodStatus },
+      message: { id: 'msg_dis', kind: 'task', taskResultSaved: true },
+      file: { name: 'ok.md', content: '# OK', size: 4 }
+    });
+    assert.equal(fDismissed.context.botPaneRequested, false);
+    assert.equal(fDismissed.nodes['bot-right-pane'].hidden, true);
+  }
+
+  // Direct maybeAutoOpenDeliverableDrawer contract checks
+  const fDirect = taskUpdateDrawerFixture();
+  for (const badOutcome of ['unknown', 'unmet', 'unconfirmed', 'advisory-unexecuted', 'failed', 'stopped', undefined, '']) {
+    assert.equal(fDirect.context.maybeAutoOpenDeliverableDrawer('a', { settledOutcome: badOutcome, hasDeliverable: true }), false);
+    assert.equal(fDirect.nodes['bot-right-pane'].hidden, true);
+  }
+  assert.equal(fDirect.context.maybeAutoOpenDeliverableDrawer('a', { settledOutcome: 'completed', hasDeliverable: true, targetTab: 'files' }), true);
+  assert.equal(fDirect.nodes['bot-right-pane'].hidden, false);
+});

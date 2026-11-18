@@ -164,3 +164,58 @@ test('strictly rejects homedir, ~/.codex, $CODEX_HOME, chatgpt-plan-homes, and a
   });
   assert.throws(() => syncCanonicalSkills({ root: customCodexHome }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
 });
+
+test('blocks bare .codex-homes and ancestor-symlink escapes to forbidden roots without blocking normal ancestor symlinks', t => {
+  const base = mkProject(t);
+
+  // Bare .codex-homes (no prefix before dot)
+  const bareCodexHomes = path.join(base, '.codex-homes', 'slot1');
+  fs.mkdirSync(bareCodexHomes, { recursive: true });
+  assert.throws(() => syncCanonicalSkills({ root: bareCodexHomes }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+  assert.throws(() => listCanonicalSkills({ root: bareCodexHomes }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  // Ancestor symlink pointing into team.codex-homes
+  const teamCodexHomes = path.join(base, 'team.codex-homes');
+  fs.mkdirSync(path.join(teamCodexHomes, 'slot1'), { recursive: true });
+  const innocentLink = path.join(base, 'innocent-link');
+  fs.symlinkSync(teamCodexHomes, innocentLink);
+  assert.throws(() => syncCanonicalSkills({ root: path.join(innocentLink, 'slot1') }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  // Ancestor symlink pointing into .codex
+  const dotCodex = path.join(base, '.codex');
+  fs.mkdirSync(path.join(dotCodex, 'sub'), { recursive: true });
+  const codexParentLink = path.join(base, 'codex-parent-link');
+  fs.symlinkSync(dotCodex, codexParentLink);
+  assert.throws(() => syncCanonicalSkills({ root: path.join(codexParentLink, 'sub') }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  // Ancestor symlink pointing into auth.json directory
+  const authDir = path.join(base, 'auth.json');
+  fs.mkdirSync(path.join(authDir, 'nested'), { recursive: true });
+  const authParentLink = path.join(base, 'auth-parent-link');
+  fs.symlinkSync(authDir, authParentLink);
+  assert.throws(() => syncCanonicalSkills({ root: path.join(authParentLink, 'nested') }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  // Ancestor symlink pointing into $CODEX_HOME
+  const prev = process.env.CODEX_HOME;
+  const customCodexHome = path.join(base, 'custom-env-codex');
+  fs.mkdirSync(path.join(customCodexHome, 'sub'), { recursive: true });
+  process.env.CODEX_HOME = customCodexHome;
+  t.after(() => {
+    if (prev === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prev;
+  });
+  const envLink = path.join(base, 'env-codex-link');
+  fs.symlinkSync(customCodexHome, envLink);
+  assert.throws(() => syncCanonicalSkills({ root: path.join(envLink, 'sub') }), { code: 'SKILL_SYNC_FORBIDDEN_ROOT' });
+
+  // Non-forbidden ancestor symlink (like macOS /tmp -> /private/tmp) remains allowed
+  const realParent = path.join(base, 'real-parent');
+  const projectDir = path.join(realParent, 'safe-project');
+  fs.mkdirSync(path.join(projectDir, 'skills', 'hello'), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, 'skills', 'hello', 'SKILL.md'), '# Hello\n', 'utf8');
+  const wsLink = path.join(base, 'ws-link');
+  fs.symlinkSync(realParent, wsLink);
+  const okRes = syncCanonicalSkills({ root: path.join(wsLink, 'safe-project') });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.created.length, 4);
+});
