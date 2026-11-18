@@ -59,11 +59,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Executor versions: browser workspace flows and targeted dark/light visual review; candidate only.
 // Merged DSH Track 2 (2ce6737) + Bot Studio rebrand copy cleanup & @openbot/dsh-skin-bot-studio open-source asset plugin (fd3355f).
 // Standardized Codex AppServer Workbench, wedding vertical preset, One-Click Creator Mode & DSH2Codex market integration (d194fa1).
+// Knowledge market and local import were exercised in isolated desktop Electron.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-codex-workbench-creator",
-  "uiSourceCommit": "4a98abdcef9e6a49ecdceb6252a164453e33c6da",
-  "kernelSourceCommit": "4a98abdcef9e6a49ecdceb6252a164453e33c6da",
-  "installedSourceSha256": "15a35c95348ea72e2dcd551d5b80ac380a552c30f12f129ad7ac0c7a43698624"
+  "id": "bot-studio-1.0.33-knowledge-market-local",
+  "uiSourceCommit": "cfdcb0ddef1a10dcb3a01b8368df87b577239e7b",
+  "kernelSourceCommit": "cfdcb0ddef1a10dcb3a01b8368df87b577239e7b",
+  "installedSourceSha256": "bcd7478b6cbe1724fa6be8395ad181467ccea7bc6a889ad13f8e30f33ca5f995"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
