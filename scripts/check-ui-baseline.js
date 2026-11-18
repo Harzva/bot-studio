@@ -62,10 +62,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-a2page-console-20261119",
-  "uiSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
-  "kernelSourceCommit": "2f7c09f80117b283a17eed0143cd5041c9331748",
-  "installedSourceSha256": "881f1cc834b16846033df0fc3f59ab0ce91c3a63ebb39044e90474f6597a7bf4"
+  "id": "bot-studio-1.0.33-app-use-rpa-20261119",
+  "uiSourceCommit": "49fc5ee9eec6922deaabebde951c2ea62c89fa0a",
+  "kernelSourceCommit": "49fc5ee9eec6922deaabebde951c2ea62c89fa0a",
+  "installedSourceSha256": "4e9b7bb4f0fc74e442683f75bf9f20b68498294a911103bafd549922d536c580"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -622,7 +622,9 @@ const FILES = Object.freeze([
   "renderer/assets/bot-studio/role-knowledge.svg",
   "renderer/assets/bot-studio/role-support.svg",
   "renderer/seeduplex-voice-audio.js",
-  "renderer/voice-web-client.js"
+  "renderer/voice-web-client.js",
+  "renderer/openbot-app-rpa.css",
+  "renderer/openbot-app-rpa.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
