@@ -316,6 +316,25 @@ class DesktopCompanion {
     handle('companion:meeting-stop-takeover',()=>{
       return this.meetingManager?this.meetingManager.stopTakeover():{ok:true,interrupted:false};
     });
+    handle('companion:meeting-switch-bot',async (_slot,botId)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.switchBot(botId);
+    });
+    handle('companion:meeting-quick-attach',async (_slot,input)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      const res=await this.meetingManager.joinOrAttachTencentMeeting(input||{});
+      this.setMeetingOpen(true,'primary');
+      return res;
+    });
+    handle('companion:meeting-playbook-demo',async (_slot,input)=>{
+      if(!this.meetingManager)throw new Error('参会服务暂未就绪');
+      return this.meetingManager.startPlaybookDemo(input||{});
+    });
+    handle('companion:meeting-voice-call',async (_slot,botId)=>{
+      if(typeof this.openVoiceCall==='function')return this.openVoiceCall(botId);
+      if(typeof this.openMain==='function')this.openMain(botId);
+      return {ok:true};
+    });
     handle('companion:meeting-cloud',async (_slot,input)=>{
       if(typeof this.meetingCloud!=='function')return {ok:false,code:'TMEET_UNAVAILABLE',message:'腾讯会议云端服务暂未就绪'};
       try{return await this.meetingCloud(input&&typeof input==='object'?input:{});}

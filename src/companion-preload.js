@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('openbotPet',{
   meetingShareLink:input=>ipcRenderer.invoke('companion:meeting-share-link',input&&typeof input==='object'?input:{}),
   meetingLiveDemo:input=>ipcRenderer.invoke('companion:meeting-live-demo',input&&typeof input==='object'?input:{}),
   meetingStopTakeover:()=>ipcRenderer.invoke('companion:meeting-stop-takeover'),
+  meetingSwitchBot:botId=>ipcRenderer.invoke('companion:meeting-switch-bot',typeof botId==='string'?botId:''),
+  meetingQuickAttach:input=>ipcRenderer.invoke('companion:meeting-quick-attach',input&&typeof input==='object'?input:{}),
+  meetingPlaybookDemo:input=>ipcRenderer.invoke('companion:meeting-playbook-demo',input&&typeof input==='object'?input:{}),
+  meetingVoiceCall:botId=>ipcRenderer.invoke('companion:meeting-voice-call',typeof botId==='string'?botId:''),
   meetingCloud:input=>ipcRenderer.invoke('companion:meeting-cloud',input&&typeof input==='object'?input:{}),
   onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
 });

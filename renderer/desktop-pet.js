@@ -82,7 +82,10 @@
     if(sig!==meetingTargetsSig){
       meetingTargetsSig=sig;
       var bots=Array.isArray(data.bots)?data.bots:[];
-      populateSelect($('pet-meeting-bot'),bots,function(b){return b.id;},function(b){return b.name;},view&&view.bot&&view.bot.id);
+      var presenterBot=bots.find(function(b){return b.id==='bot_meeting_presenter_anxiaoxin';});
+      var prefBotId=(presenterBot&&presenterBot.id)||(view&&view.bot&&view.bot.id);
+      populateSelect($('pet-meeting-bot'),bots,function(b){return b.id;},function(b){return b.name;},prefBotId);
+      populateSelect($('pet-meeting-live-bot'),bots,function(b){return b.id;},function(b){return b.name;},(view&&view.meeting&&view.meeting.botId)||prefBotId);
       var apps=Array.isArray(data.apps)?data.apps:[];
       var prefApp=apps.find(function(a){return /tencent|wemeet|腾讯会议/i.test((a.name||'')+' '+(a.bundleId||''));})||apps.find(function(a){return /feishu|lark|飞书|zoom|meet/i.test((a.name||'')+' '+(a.bundleId||''));})||apps[0];
       populateSelect($('pet-meeting-app'),apps,function(a){return a.pid;},function(a){return a.name||a.bundleId||String(a.pid);},prefApp&&prefApp.pid);
@@ -129,13 +132,15 @@
     if(!meetingEl)return;
     meetingEl.hidden=!open;
     if(!open)return;
-    if(!meetingTargetsData&&!active)refreshMeetingTargets();
     if($('pet-meeting-setup'))$('pet-meeting-setup').hidden=active;
     if($('pet-meeting-live'))$('pet-meeting-live').hidden=!active;
+    if(!meetingTargetsData)refreshMeetingTargets();
     if(!active){
       syncMeetingSetupMode();
       return;
     }
+    var liveBotSel=$('pet-meeting-live-bot');
+    if(liveBotSel&&m.botId&&liveBotSel.value!==m.botId)liveBotSel.value=m.botId;
     var phaseLabels={
       listening:function(){return tr('正在旁听','Listening');},
       thinking:function(){return tr('生成提词中','Thinking');},
@@ -1364,6 +1369,59 @@
   }
   if($('pet-meeting-share-clip'))$('pet-meeting-share-clip').addEventListener('click',function(){triggerShareLink('clipboard');});
   if($('pet-meeting-share-feishu'))$('pet-meeting-share-feishu').addEventListener('click',function(){triggerShareLink('feishu');});
+  if($('pet-meeting-quick-attach')){
+    $('pet-meeting-quick-attach').addEventListener('click',function(){
+      if(!api||typeof api.meetingQuickAttach!=='function'||meetingBusy)return;
+      var botId=($('pet-meeting-bot')&&$('pet-meeting-bot').value)||'bot_meeting_presenter_anxiaoxin';
+      var outputDeviceUid=$('pet-meeting-mic')&&$('pet-meeting-mic').value?String($('pet-meeting-mic').value):null;
+      var agenda=$('pet-meeting-agenda')?$('pet-meeting-agenda').value.trim():'';
+      meetingBusy=true;$('pet-meeting-quick-attach').disabled=true;
+      showMeetingMsg(tr('正在直接附着腾讯会议并开启字幕与元宝笔记…','Attaching to Tencent Meeting and enabling subtitles/Yuanbao…'));
+      Promise.resolve(api.meetingQuickAttach({
+        botId:botId,mode:'participant',outputDeviceUid:outputDeviceUid,agenda:agenda,wantSubtitles:true,wantYuanbao:true
+      })).then(function(){
+        return api.state();
+      }).then(function(next){
+        if(next)render(next);
+        showMeetingMsg(tr('已附着腾讯会议，随时可切伙伴、实演或开口打断','Attached to Tencent Meeting'));
+      }).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('附着腾讯会议失败','Quick attach failed'),true);
+      }).finally(function(){
+        meetingBusy=false;
+        if($('pet-meeting-quick-attach'))$('pet-meeting-quick-attach').disabled=false;
+      });
+    });
+  }
+  if($('pet-meeting-voice-call')){
+    $('pet-meeting-voice-call').addEventListener('click',function(){
+      if(!api||typeof api.meetingVoiceCall!=='function')return;
+      var botId=($('pet-meeting-bot')&&$('pet-meeting-bot').value)||'bot_meeting_presenter_anxiaoxin';
+      Promise.resolve(api.meetingVoiceCall(botId)).catch(function(){});
+    });
+  }
+  if($('pet-meeting-live-bot')){
+    $('pet-meeting-live-bot').addEventListener('change',function(e){
+      var nextId=e.target&&e.target.value;
+      if(!nextId||!api||typeof api.meetingSwitchBot!=='function')return;
+      Promise.resolve(api.meetingSwitchBot(nextId)).then(function(){
+        return api.state();
+      }).then(function(next){if(next)render(next);}).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('切换执勤伙伴失败','Switch partner failed'),true);
+      });
+    });
+  }
+  if($('pet-meeting-playbook-demo')){
+    $('pet-meeting-playbook-demo').addEventListener('click',function(){
+      if(!api||typeof api.meetingPlaybookDemo!=='function')return;
+      showMeetingMsg(tr('正在播放安晓心紧凑演示（随时开口可打断回答）…','Running Anxiaoxin playbook demo…'));
+      Promise.resolve(api.meetingPlaybookDemo({})).then(function(){
+        showMeetingMsg(tr('安晓心演示已完成，随时提问接续','Playbook demo finished'));
+        return api.state();
+      }).then(function(next){if(next)render(next);}).catch(function(err){
+        showMeetingMsg((err&&err.message)||tr('演示执行失败','Playbook demo failed'),true);
+      });
+    });
+  }
   if($('pet-meeting-demo'))$('pet-meeting-demo').addEventListener('click',function(){
     if(!api||typeof api.meetingLiveDemo!=='function')return;
     var input=$('pet-meeting-prompt');

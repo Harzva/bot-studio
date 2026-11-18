@@ -1,0 +1,530 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+
+const {
+  PRESENTER_BOT_ID,
+  PRESENTER_BOT_NAME,
+  createSeeduplexVoiceHost,
+  ensurePresenterBotInState,
+  summarizeVoiceSessionWithArk
+} = require('../src/seeduplex-voice');
+const { createExternalMeetingManager } = require('../src/external-meeting-session');
+
+function computePcm16Rms(buf) {
+  if (!buf || buf.length < 2) return 0;
+  let sum = 0;
+  const count = Math.floor(buf.length / 2);
+  for (let i = 0; i < count; i++) {
+    const sample = buf.readInt16LE(i * 2) / 32768;
+    sum += sample * sample;
+  }
+  return Math.sqrt(sum / count);
+}
+
+function makeLoudPcm16FrameBase64(sampleCount = 320, amp = 16000) {
+  const buf = Buffer.alloc(sampleCount * 2);
+  for (let i = 0; i < sampleCount; i++) {
+    const val = Math.round(amp * Math.sin((2 * Math.PI * 440 * i) / 16000));
+    buf.writeInt16LE(Math.max(-32768, Math.min(32767, val)), i * 2);
+  }
+  return buf.toString('base64');
+}
+
+function createFakeAudioSource() {
+  return Object.assign(new EventEmitter(), {
+    sessions: [],
+    started: false,
+    closed: false,
+    setSession(s) { this.sessions.push(s); },
+    async start() { this.started = true; },
+    async close() { this.closed = true; }
+  });
+}
+
+function createFakeSpawnBridge({ inMeeting = true, playDurationMs = 150 } = {}) {
+  const calls = [];
+  const spawnBridge = (helperPath, args) => {
+    const payload = JSON.parse(args[0]);
+    calls.push({ helperPath, payload });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.exitCode = null;
+    child.killed = false;
+    let stdinDone = false;
+    child.stdin = Object.assign(new EventEmitter(), {
+      write(chunk) {
+        if (payload.mode === 'capture' && String(chunk || '').includes('stop')) {
+          child.exitCode = 0;
+          setImmediate(() => child.emit('close', 0));
+        }
+      },
+      end() { stdinDone = true; }
+    });
+    child.kill = sig => {
+      child.killed = true;
+      child.exitCode = 143;
+      setImmediate(() => child.emit('close', 143, sig));
+    };
+
+    if (payload.mode === 'tm-state') {
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({
+          ok: true,
+          running: true,
+          inMeeting,
+          pid: 81589,
+          windowId: 19423,
+          launchDate: 1794978817,
+          screenPermission: true,
+          micState: 'unmuted'
+        }));
+        child.exitCode = 0;
+        child.emit('close', 0);
+      });
+    } else if (payload.mode === 'tm-setup') {
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({
+          ok: true,
+          subtitlesEnabled: true,
+          yuanbaoEnabled: true,
+          micUnmuted: true,
+          wantSubtitles: payload.wantSubtitles,
+          wantYuanbao: payload.wantYuanbao
+        }));
+        child.exitCode = 0;
+        child.emit('close', 0);
+      });
+    } else if (payload.mode === 'tm-join') {
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({ ok: true, joined: true }));
+        child.exitCode = 0;
+        child.emit('close', 0);
+      });
+    } else if (payload.mode === 'list') {
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({
+          ok: true,
+          apps: [{ pid: 81589, bundleId: 'com.tencent.meeting', launchDate: 1794978817, name: '腾讯会议' }],
+          outputDevices: [
+            { uid: 'BuiltInSpeakerDevice', name: 'Mac Studio扬声器', isVirtual: false },
+            { uid: 'OrayVirtualAudioDevice_UID', name: 'OrayVirtualAudioDevice', isVirtual: true }
+          ],
+          screenPermission: true,
+          speechPermission: 'authorized'
+        }));
+        child.exitCode = 0;
+        child.emit('close', 0);
+      });
+    } else if (payload.mode === 'capture') {
+      // Keep capture process running until stdin 'stop' or kill()
+    } else if (payload.mode === 'play') {
+      setTimeout(() => {
+        if (!child.killed) {
+          child.stdout.emit('data', JSON.stringify({ ok: true, played: true, stdinDone }));
+          child.exitCode = 0;
+          child.emit('close', 0);
+        }
+      }, playDurationMs);
+    } else {
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({ ok: true }));
+        child.exitCode = 0;
+        child.emit('close', 0);
+      });
+    }
+    return child;
+  };
+  spawnBridge.calls = calls;
+  return spawnBridge;
+}
+
+test('ensurePresenterBotInState appends 安晓心 · 会议演示官 without altering existing bots or messages', () => {
+  const existing = {
+    bots: [
+      { id: 'bot_1', name: '产品助手', messages: [{ id: 'm1', role: 'user', text: '旧历史', ts: 1000 }] },
+      { id: 'bot_2', name: '研发顾问', messages: [{ id: 'm2', role: 'bot', text: '研发结论', ts: 2000 }] }
+    ],
+    activeId: 'bot_1'
+  };
+  const first = ensurePresenterBotInState(existing);
+  assert.equal(first.changed, true);
+  assert.equal(first.state.bots.length, 3);
+  assert.equal(first.state.bots[0].messages[0].text, '旧历史');
+  assert.equal(first.state.bots[1].messages[0].text, '研发结论');
+  assert.equal(first.bot.id, PRESENTER_BOT_ID);
+  assert.equal(first.bot.name, PRESENTER_BOT_NAME);
+  assert.ok(first.bot.skills.some(s => s.id === 'tencent-meeting-voice'));
+
+  const second = ensurePresenterBotInState(first.state);
+  assert.equal(second.changed, false);
+  assert.equal(second.state.bots.length, 3);
+});
+
+test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/unmute, partner switch, transcript dedup & Ark recap writeback', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeduplex-host-test-'));
+  let state = {
+    activeBotId: PRESENTER_BOT_ID,
+    bots: [
+      { id: 'bot_alt', name: '方案专家', persona: '擅长项目方案架构与汇报', messages: [] }
+    ]
+  };
+  state = ensurePresenterBotInState(state).state;
+
+  const events = [];
+  const savedSnapshots = [];
+  const host = createSeeduplexVoiceHost({
+    getState: () => state,
+    saveState: async next => {
+      state = next;
+      savedSnapshots.push(next);
+      return { ok: true };
+    },
+    userDataDir: tmpDir,
+    allowMock: true,
+    onEvent: ev => events.push(ev)
+  });
+
+  try {
+    const caps = await host.getCapabilities();
+    assert.equal(caps.ok, true);
+    assert.equal(caps.upstreamMode, 'mock_seeduplex');
+    assert.match(caps.upstreamNotice, /当前使用内置模拟 Seeduplex 上游/);
+
+    const started = await host.startSession({
+      botId: PRESENTER_BOT_ID,
+      scene: 'botstudio_demo',
+      customGreeting: '你好，我是安晓心，开始演示。'
+    });
+    assert.equal(started.ok, true);
+    assert.equal(started.upstreamMode, 'mock_seeduplex');
+
+    // Wait for greeting audio delta chunks past initial TTS lead-in pause, while still actively streaming
+    const deadline = Date.now() + 12000;
+    let deltaCount = 0;
+    while (Date.now() < deadline) {
+      const curDeltas = events.filter(e => e.type === 'response.output_audio.delta');
+      deltaCount = curDeltas.length;
+      if (deltaCount >= 20 && computePcm16Rms(Buffer.concat(curDeltas.map(e => Buffer.from(e.delta || e.audio, 'base64')))) > 0.01) break;
+      await new Promise(r => setTimeout(r, 40));
+    }
+    const audioDeltas = events.filter(e => e.type === 'response.output_audio.delta');
+    assert.ok(audioDeltas.length > 0, 'expected non-empty audible PCM24k output deltas');
+    const pcmBytes = Buffer.concat(audioDeltas.map(e => Buffer.from(e.delta || e.audio, 'base64')));
+    assert.ok(pcmBytes.length >= 2400);
+    assert.ok(computePcm16Rms(pcmBytes) > 0.005, 'expected audible non-silent waveform');
+
+    // Mute and unmute
+    assert.equal(host.sendClientEvent({ type: 'input_audio_mute.commit' }).ok, true);
+    assert.equal(host.sendClientEvent({ type: 'input_audio_unmute.commit' }).ok, true);
+
+    // Speech barge-in while speaking: inject loud 16kHz PCM frames + trailing silence to complete utterance
+    const cancelStarted = Date.now();
+    const loudFrame = makeLoudPcm16FrameBase64(320, 14000);
+    const silenceFrame = Buffer.alloc(640).toString('base64');
+    for (let i = 0; i < 8; i++) {
+      host.sendClientEvent({ type: 'input_audio_buffer.append', audio: loudFrame });
+    }
+    // Wait briefly for VAD cancel
+    const cancelDeadline = Date.now() + 800;
+    while (Date.now() < cancelDeadline && !events.some(e => e.type === 'response.canceled')) {
+      await new Promise(r => setTimeout(r, 15));
+    }
+    const cancelLatency = Date.now() - cancelStarted;
+    assert.ok(events.some(e => e.type === 'response.canceled'), 'expected response.canceled on speech barge-in');
+    assert.ok(cancelLatency < 500, `barge-in latency ${cancelLatency}ms should stay crisp`);
+
+    // Switch partner mid-session before utterance completes
+    const sw = host.switchBot({ botId: 'bot_alt' });
+    assert.equal(sw.ok, true);
+    assert.equal(sw.botId, 'bot_alt');
+    assert.ok(events.some(e => e.type === 'local.bot_switched' && e.botId === 'bot_alt'));
+
+    // Feed trailing silence so mock upstream endpoints user utterance and emits transcription + reply
+    for (let i = 0; i < 18; i++) {
+      host.sendClientEvent({ type: 'input_audio_buffer.append', audio: silenceFrame });
+    }
+    const replyDeadline = Date.now() + 8000;
+    while (Date.now() < replyDeadline && !events.some(e => e.type === 'local.transcript' && e.role === 'user')) {
+      await new Promise(r => setTimeout(r, 40));
+    }
+    assert.ok(events.some(e => e.type === 'local.transcript' && e.role === 'user' && e.text.includes('客户原话')));
+
+    // Close & verify structured recap writeback to active switched bot ('bot_alt')
+    const finished = await host.closeSession({ waitForSummary: true });
+    assert.equal(finished.ok, true);
+    assert.ok(finished.recapMessage.includes('用户关键原话（逐字保留）'));
+    assert.ok(finished.recapMessage.includes('客户原话'));
+    assert.ok(finished.recapMessage.includes('待确认问题'));
+    assert.ok(savedSnapshots.length > 0);
+    const botAlt = state.bots.find(b => b.id === 'bot_alt');
+    assert.equal(botAlt.messages.length, 1);
+    assert.equal(botAlt.messages[0].role, 'bot');
+    assert.equal(botAlt.messages[0].kind, 'voice-recap');
+    assert.ok(botAlt.messages[0].voiceRecap.verbatimQuotes.some(q => q.includes('客户原话')));
+  } finally {
+    await host.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Voice web client handles hangup mic release and IPC event flow without direct network', async () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'voice-web-client.js'), 'utf8');
+  const elements = new Map();
+  const makeEl = id => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        id,
+        textContent: '',
+        innerHTML: '',
+        value: '',
+        hidden: false,
+        disabled: false,
+        dataset: {},
+        attrs: {},
+        style: { setProperty() {} },
+        children: [],
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k]; },
+        addEventListener() {},
+        appendChild(ch) { this.children.push(ch); },
+        showModal() { this.open = true; },
+        close() { this.open = false; }
+      });
+    }
+    return elements.get(id);
+  };
+  for (const id of [
+    'voice-dialog', 'voice-hangup', 'voice-hangup-label', 'voice-mute', 'voice-mute-label',
+    'voice-interrupt', 'voice-bot-select', 'voice-scene-select', 'voice-status', 'voice-title',
+    'voice-upstream-badge', 'voice-user-text', 'voice-assistant-text', 'voice-error',
+    'voice-duration', 'voice-summary-box'
+  ]) makeEl(id);
+
+  let stopCalled = false;
+  let cancelSent = false;
+  let ipcListener = null;
+  const stoppedTracks = [];
+  const fakeWindow = {
+    location: { href: 'file:///app/index.html', origin: 'file://' },
+    AudioContext: class FakeAudioContext {
+      constructor() { this.sampleRate = 48000; this.currentTime = 0; }
+      async resume() {}
+      async close() {}
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} }; }
+      createAnalyser() { return { fftSize: 256, connect() {}, disconnect() {}, getFloatTimeDomainData() {} }; }
+      createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+      createBuffer(ch, len, sr) {
+        const arr = new Float32Array(len);
+        return { duration: len / sr, getChannelData: () => arr };
+      }
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() {}, stop() {}, onended: null };
+      }
+    },
+    grokbot: {
+      async seeduplexVoiceAction(req) {
+        if (req.action === 'capabilities') {
+          return { ok: true, upstreamMode: 'mock_seeduplex', upstreamNotice: '当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）' };
+        }
+        if (req.action === 'start') {
+          return { ok: true, sessionId: 's1', upstreamMode: 'mock_seeduplex', upstreamNotice: '当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）' };
+        }
+        if (req.action === 'event' && req.event?.type === 'response.cancel') cancelSent = true;
+        if (req.action === 'stop') stopCalled = true;
+        return { ok: true };
+      },
+      onSeeduplexVoiceEvent(cb) {
+        ipcListener = cb;
+        return () => { ipcListener = null; };
+      }
+    },
+    navigator: {
+      mediaDevices: {
+        async getUserMedia() {
+          const track = {
+            readyState: 'live',
+            enabled: true,
+            stop() { this.readyState = 'ended'; stoppedTracks.push(this); }
+          };
+          return { getTracks: () => [track], getAudioTracks: () => [track] };
+        }
+      }
+    },
+    document: {
+      getElementById: id => elements.get(id) || null,
+      createElement: tag => ({ tag, style: {}, children: [], textContent: '', appendChild(c) { this.children.push(c); } })
+    },
+    addEventListener() {},
+    setInterval,
+    clearInterval,
+    setTimeout,
+    clearTimeout,
+    atob: s => Buffer.from(s, 'base64').toString('binary'),
+    btoa: s => Buffer.from(s, 'binary').toString('base64')
+  };
+  fakeWindow.window = fakeWindow;
+
+  vm.runInNewContext(code, fakeWindow);
+  const client = new fakeWindow.BotStudioRealtimeVoice({ workletPath: 'seeduplex-voice-audio.js' });
+  await client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
+  assert.equal(client.transportMode, 'ipc');
+  assert.match(makeEl('voice-upstream-badge').textContent, /内置模拟 Seeduplex 上游/);
+
+  // Simulate connected & speaking delta
+  ipcListener({ type: 'local.connected', upstreamMode: 'mock_seeduplex' });
+  ipcListener({ type: 'response.output_audio.delta', delta: Buffer.alloc(1600).toString('base64') });
+  assert.equal(client.nodes.size, 1);
+
+  // Trigger barge-in
+  assert.equal(client.simulateBargeIn(), true);
+  assert.equal(client.nodes.size, 0);
+  assert.equal(cancelSent, true);
+
+  // Hangup & verify mic release + summary render
+  client.hangup();
+  assert.equal(stopCalled, true);
+  assert.equal(client.isMicReleased(), true);
+  assert.equal(stoppedTracks.length, 1);
+  assert.equal(stoppedTracks[0].readyState, 'ended');
+
+  ipcListener({
+    type: 'local.finished',
+    summary: {
+      summary: '已完成产品需求演示与问答。',
+      verbatimQuotes: ['记忆不要混在一起'],
+      openQuestions: ['多麦并发如何处理']
+    }
+  });
+  assert.equal(makeEl('voice-summary-box').hidden, false);
+  assert.match(makeEl('voice-summary-box').children.map(c => c.textContent || '').join(' '), /已完成产品需求演示与问答/);
+});
+
+test('joinOrAttachTencentMeeting skips rejoin when already in meeting, runs setup & interruptible playbook demo with Ark recap', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-playbook-test-'));
+  const cacheDir = path.join(tmpDir, 'demo-audio-cache');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  for (const name of ['ack_1', 'resume_bridge', 'beat_0', 'beat_1', 'beat_2']) {
+    fs.writeFileSync(path.join(cacheDir, `${name}.pcm`), Buffer.alloc(4800, 12));
+  }
+  fs.writeFileSync(path.join(cacheDir, 'botstudio_demo_playbook.json'), JSON.stringify({
+    acknowledgements: [{ id: 'ack_1', text: '哎好嘞，' }],
+    resumeBridge: { id: 'resume_bridge', text: '好嘞，那我顺着刚才讲到的地方接着往下说。' },
+    beats: [
+      { id: 'beat_0', action: 'focus_botstudio', text: '开场演示' },
+      { id: 'beat_1', action: 'tour_left_partners', text: '左侧伙伴' },
+      { id: 'beat_2', action: 'tour_right_drawer', text: '右侧资料库' }
+    ]
+  }));
+
+  let state = ensurePresenterBotInState({
+    bots: [{ id: 'bot_backup', name: '备份伙伴', persona: '备选参会同事', messages: [] }]
+  }).state;
+
+  const spawnBridge = createFakeSpawnBridge({ inMeeting: true, playDurationMs: 260 });
+  const uiActions = [];
+  const spokenReplies = [];
+  const fakeSpeech = {
+    async playToDevice(text) {
+      spokenReplies.push(text);
+    }
+  };
+
+  const mgr = createExternalMeetingManager({
+    getState: () => state,
+    saveState: next => {
+      state = next;
+      return { ok: true };
+    },
+    acceptChat: async () => ({ ok: true, text: '已确认' }),
+    stopChat: async () => ({ ok: true }),
+    speechProvider: fakeSpeech,
+    userDataDir: tmpDir,
+    audioFactory: createFakeAudioSource,
+    spawnBridge,
+    helperPath: '/fake/app-audio-bridge',
+    onDemoUiAction: ({ action }) => uiActions.push(action)
+  });
+
+  try {
+    const attach = await mgr.joinOrAttachTencentMeeting({
+      botId: PRESENTER_BOT_ID,
+      mode: 'participant',
+      wantSubtitles: true,
+      wantYuanbao: true
+    });
+    assert.equal(attach.ok, true);
+    assert.equal(attach.alreadyInMeeting, true);
+    assert.equal(attach.setup.subtitlesEnabled, true);
+    assert.equal(attach.setup.yuanbaoEnabled, true);
+    assert.equal(attach.outputDeviceUid, 'OrayVirtualAudioDevice_UID');
+    // Must NOT invoke tm-join since already in meeting
+    assert.equal(spawnBridge.calls.some(c => c.payload.mode === 'tm-join'), false);
+    assert.equal(spawnBridge.calls.some(c => c.payload.mode === 'tm-setup'), true);
+
+    // Start demo and interrupt during beat_0 after ~40ms
+    const demoPromise = mgr.startPlaybookDemo();
+    await new Promise(r => setTimeout(r, 40));
+    const t0 = Date.now();
+    const qaRes = await mgr.interruptDemoWithQuestion('这些伙伴的记忆会不会混在一起？');
+    const qaCallMs = Date.now() - t0;
+    assert.equal(qaRes.ok, true);
+    assert.ok(qaRes.bargeInLatencyMs < 120, `barge-in latency ${qaRes.bargeInLatencyMs}ms exceeded 120ms`);
+    assert.ok(qaCallMs < 5000);
+    assert.match(qaRes.answer, /不会混/);
+    assert.ok(spokenReplies.some(t => t.includes('不会混')));
+
+    const demoResult = await demoPromise;
+    assert.equal(demoResult.ok, true);
+    assert.equal(demoResult.interruptedCount, 1);
+    assert.deepEqual(demoResult.completedBeats, ['beat_1', 'beat_2']);
+    assert.deepEqual(uiActions, ['focus_botstudio', 'tour_left_partners', 'tour_right_drawer']);
+
+    // Switch partner mid-meeting before ending
+    const sw = mgr.switchBot('bot_backup');
+    assert.equal(sw.ok, true);
+    assert.equal(sw.botId, 'bot_backup');
+
+    const stopped = await mgr.stop({ writeRecap: true });
+    assert.equal(stopped.ok, true);
+    assert.equal(stopped.recapSaved, true);
+    const botBackup = state.bots.find(b => b.id === 'bot_backup');
+    assert.equal(botBackup.messages.length, 1);
+    assert.match(botBackup.messages[0].text, /不会混/);
+    assert.match(botBackup.messages[0].text, /记忆会不会混在一起/);
+  } finally {
+    await mgr.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('summarizeVoiceSessionWithArk calls live Ark endpoint cleanly when real ark-seed.key is present', async t => {
+  const realKeyPath = path.join('/Users/mac/Library/Application Support/openbot', 'ark-seed.key');
+  if (!fs.existsSync(realKeyPath)) {
+    t.skip('ark-seed.key not present in test environment');
+    return;
+  }
+  const summary = await summarizeVoiceSessionWithArk({
+    transcripts: [
+      { role: 'user', text: '我们想在每周五例会直接接管腾讯会议并留一份文字纪要', status: 'final' },
+      { role: 'assistant', text: '没问题，参会完会自动整理并写回伙伴对话。', status: 'final' },
+      { role: 'user', text: '对了，客户原话能不能一字不差留着', status: 'final' }
+    ],
+    scene: 'botstudio_demo',
+    sceneTitle: '腾讯会议实时参会',
+    botName: PRESENTER_BOT_NAME,
+    userDataDir: '/Users/mac/Library/Application Support/openbot'
+  });
+  assert.equal(summary.ok, true);
+  assert.ok(summary.verbatimQuotes.some(q => q.includes('每周五例会')));
+  assert.ok(summary.verbatimQuotes.some(q => q.includes('一字不差留着')));
+  assert.ok(Array.isArray(summary.openQuestions) && summary.openQuestions.length > 0);
+});

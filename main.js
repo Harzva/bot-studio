@@ -2542,6 +2542,29 @@ function getVoiceSpeechProvider() {
 }
 let mobileWebManager = null;
 let externalMeetingManager = null;
+let seeduplexVoiceHost = null;
+function getSeeduplexVoiceHost() {
+  if (!seeduplexVoiceHost) {
+    const { createSeeduplexVoiceHost } = require('./src/seeduplex-voice');
+    seeduplexVoiceHost = createSeeduplexVoiceHost({
+      getState: () => currentState,
+      saveState: async next => {
+        assertExecutionOpen();
+        const saved = store.save(next);
+        if (saved?.ok) {
+          replaceCurrentState(next);
+          sendWorkbench('state:changed', currentState);
+        }
+        return saved;
+      },
+      userDataDir: app.getPath('userData'),
+      onEvent: ev => {
+        sendWorkbench('seeduplex-voice:event', ev);
+      }
+    });
+  }
+  return seeduplexVoiceHost;
+}
 function getExternalMeetingManager() {
   if (!externalMeetingManager) {
     const saveMeetingState = next => {
@@ -2592,6 +2615,21 @@ function getExternalMeetingManager() {
         catch (_) { return false; }
       }),
       clipboard,
+      userDataDir: app.getPath('userData'),
+      onDemoUiAction: ({ action, beat, session }) => {
+        if (win && !win.isDestroyed()) {
+          if (action === 'focus_botstudio') {
+            if (win.isMinimized()) win.restore();
+            win.show();
+            win.focus();
+          }
+          sendWorkbench('meeting:demo-ui-action', { action, beat, session });
+        }
+      },
+      onChanged: snap => {
+        sendWorkbench('external-meeting:changed', snap);
+        desktopCompanion?.refresh?.();
+      },
       sendFeishuLink: async ({ botId, text }) => {
         if (!botId) return { ok: false, code: 'FEISHU_NOT_CONNECTED', message: '未找到参会伙伴，链接已复制到剪贴板' };
         try {
@@ -9566,8 +9604,8 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if ((unifiedProfileShutdownFence && !['reply-speech:stop','native-voice:action','hardware:cancellation-ack','hardware:ptt-cancel'].includes(channel)) || (executionClosing && !['reply-speech:stop','native-voice:action','mobile-web:action','app-use:manage','android-phone:stop','llm:abort','hardware:cancellation-ack','hardware:ptt-cancel','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
-    if (profileWriteBlocked && !['reply-speech:stop','native-voice:action','mobile-web:action','app-use:manage', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'hardware:cancellation-ack', 'hardware:ptt-cancel', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
+    if ((unifiedProfileShutdownFence && !['reply-speech:stop','native-voice:action','hardware:cancellation-ack','hardware:ptt-cancel'].includes(channel)) || (executionClosing && !['reply-speech:stop','native-voice:action','seeduplex-voice:action','external-meeting:action','mobile-web:action','app-use:manage','android-phone:stop','llm:abort','hardware:cancellation-ack','hardware:ptt-cancel','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['reply-speech:stop','native-voice:action','seeduplex-voice:action','external-meeting:action','mobile-web:action','app-use:manage', 'android-phone:stop', 'app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'hardware:cancellation-ack', 'hardware:ptt-cancel', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     const result = handler(event, ...args);
@@ -10153,6 +10191,81 @@ function registerIpc() {
       return { ok: false, code: error.code || 'TMEET_ACTION_FAILED', message: error.message || '腾讯会议操作失败，请检查配置后重试。' };
     }
   });
+  handle('seeduplex-voice:action', async (_event, request) => {
+    const r = request && typeof request === 'object' ? request : {};
+    const action = typeof r.action === 'string' ? r.action : 'status';
+    try {
+      const host = getSeeduplexVoiceHost();
+      if (action === 'capabilities') return await host.getCapabilities();
+      if (action === 'status') return host.getStatus();
+      if (action === 'start') {
+        assertExecutionOpen();
+        return await host.startSession({
+          botId: r.botId || '',
+          scene: r.scene || 'product_interview',
+          sceneTitle: r.sceneTitle || '',
+          customInstructions: r.instructions || '',
+          customGreeting: r.greeting || ''
+        });
+      }
+      if (action === 'event') return host.sendClientEvent(r.event);
+      if (action === 'switch-bot') return host.switchBot({ botId: r.botId || '' });
+      if (action === 'stop') return await host.closeSession({ waitForSummary: Boolean(r.waitForSummary) });
+      return { ok: false, code: 'VOICE_ACTION_INVALID', message: '未知的语音操作' };
+    } catch (error) {
+      return { ok: false, code: error.code || 'VOICE_ACTION_FAILED', message: error.message || '实时语音操作失败' };
+    }
+  });
+  handle('external-meeting:action', async (_event, request) => {
+    const r = request && typeof request === 'object' ? request : {};
+    const action = typeof r.action === 'string' ? r.action : 'status';
+    try {
+      const mgr = getExternalMeetingManager();
+      if (action === 'status') return { ok: true, session: mgr.snapshot() };
+      if (action === 'targets') return await mgr.listTargets();
+      if (action === 'tm-setup') {
+        assertExecutionOpen();
+        return await mgr.setupTencentMeeting(r);
+      }
+      if (action === 'attach' || action === 'join-or-attach') {
+        assertExecutionOpen();
+        return await mgr.joinOrAttachTencentMeeting(r);
+      }
+      if (action === 'start') {
+        assertExecutionOpen();
+        return { ok: true, session: await mgr.start(r) };
+      }
+      if (action === 'switch-bot') {
+        assertExecutionOpen();
+        return mgr.switchBot(r.botId);
+      }
+      if (action === 'mode') {
+        assertExecutionOpen();
+        return { ok: true, session: await mgr.setMode(r.mode, r.outputDeviceUid) };
+      }
+      if (action === 'ask-cue') {
+        assertExecutionOpen();
+        return await mgr.askCue(r.prompt);
+      }
+      if (action === 'share-link') {
+        assertExecutionOpen();
+        return await mgr.shareLink(r);
+      }
+      if (action === 'playbook-demo') {
+        assertExecutionOpen();
+        return await mgr.startPlaybookDemo(r);
+      }
+      if (action === 'interrupt-qa') {
+        assertExecutionOpen();
+        return await mgr.interruptDemoWithQuestion(r.question, r);
+      }
+      if (action === 'stop-takeover') return mgr.stopTakeover();
+      if (action === 'stop') return await mgr.stop({ writeRecap: r.writeRecap !== false });
+      return { ok: false, code: 'MEETING_ACTION_INVALID', message: '未知的参会操作' };
+    } catch (error) {
+      return { ok: false, code: error.code || 'MEETING_ACTION_FAILED', message: error.message || '参会控制操作失败' };
+    }
+  });
   for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove']) {
     handle('jev:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await jevAdvice()[operation](input); }
@@ -10402,7 +10515,15 @@ function registerIpc() {
       return currentState;
     }
     if (store.lastError) { profileWriteBlocked = true; return currentState; }
-    if (st) replaceCurrentState(normalizePrimary(st));
+    if (st) {
+      const normalized = normalizePrimary(st);
+      const ensured = require('./src/seeduplex-voice').ensurePresenterBotInState(normalized);
+      st = ensured.state;
+      replaceCurrentState(st);
+      if (ensured.changed && !profileWriteBlocked) {
+        try { store.save(st); } catch (_) {}
+      }
+    }
     return st;
   });
 
@@ -13717,7 +13838,15 @@ app.whenReady().then(async () => {
   // A backup can predate a dispatched effect. Permit a read-only recovery
   // view, never resume execution from a silently rolled-back idle receipt.
   if (store.lastError) profileWriteBlocked = true;
-  if (prev && Array.isArray(prev.bots)) { currentState = normalizePrimary(prev); syncReplySpeechContext(); }
+  if (prev && Array.isArray(prev.bots)) {
+    const normalized = normalizePrimary(prev);
+    const ensured = require('./src/seeduplex-voice').ensurePresenterBotInState(normalized);
+    currentState = ensured.state;
+    syncReplySpeechContext();
+    if (ensured.changed && !profileWriteBlocked) {
+      try { store.save(currentState); } catch (_) {}
+    }
+  }
   const executorMemory = new ExecutorMemory();
   const executorFiles = createExecutorCheckpoint({ store, dir: path.join(app.getPath('userData'), 'executor-checkpoints') });
   const taskOrigin = createTaskOrigin({ getTask: id => board?.get(id),
@@ -14273,6 +14402,15 @@ app.whenReady().then(async () => {
   desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
     getView: currentCompanionView,
     openMain: openCompanionBot,
+    openVoiceCall: botId => {
+      if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        sendWorkbench('companion:open-voice-call', { botId: botId || currentState?.activeBotId || 'bot_meeting_presenter_anxiaoxin' });
+      }
+      return { ok: true };
+    },
     onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),
     meetingManager: getExternalMeetingManager(),
     meetingCloud: request => {
@@ -14449,6 +14587,7 @@ app.on('before-quit', (event) => {
   projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
   const meetingCleanup = Promise.resolve(externalMeetingManager?.close()).catch(() => {});
+  const seeduplexVoiceCleanup = Promise.resolve(seeduplexVoiceHost?.close()).catch(() => {});
   const hardwareCleanup = require('./src/hardware-runtime').settleHardwareCleanup([
     () => hardwareInputModes?.close(), () => hardwareRuntime?.close(), () => hardwareManager?.dispose(), () => mobileWebManager?.close()]).then(() => voiceSpeechProvider?.close());
   hardwareCleanup?.catch(() => {});
@@ -14479,6 +14618,7 @@ app.on('before-quit', (event) => {
       await sidebarSuggestionsClosed;
       await openCodeCleanup;
       await meetingCleanup;
+      await seeduplexVoiceCleanup;
       await hardwareCleanup;
       await appDemoHost?.close();
       await openScreenHost?.close();

@@ -919,6 +919,28 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .ob-perm-policy-rec{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);color:var(--accent,#0b66d6)}
 .ob-perm-policy-desc{font-size:11.5px;line-height:1.55;color:var(--text-3)}
 .ob-perm-policy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.composer-voice-btn{display:inline-flex;align-items:center;gap:4px}
+#voice-dialog{width:min(480px,calc(100vw - 32px));max-height:85vh;padding:0;border:1px solid var(--border);border-radius:16px;background:var(--surface,#17181c);color:var(--text,#f4f4f5);box-shadow:0 24px 64px rgba(0,0,0,.45);--level:0}
+#voice-dialog::backdrop{background:rgba(0,0,0,.52);backdrop-filter:blur(8px)}
+.voice-dialog-shell{display:flex;flex-direction:column;gap:12px;padding:18px 20px}
+.voice-dialog-head{display:flex;align-items:center;gap:10px}
+.voice-dialog-head strong{font-size:15px;font-weight:600;margin-right:auto}
+#voice-duration{font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-3);padding:2px 8px;border-radius:999px;background:var(--bg-inset,rgba(255,255,255,.06))}
+.voice-status-row{display:flex;flex-direction:column;gap:4px}
+#voice-status{font-size:13px;font-weight:500;color:var(--text)}
+#voice-upstream-badge{font-size:11px;line-height:1.4;color:var(--text-3);padding:4px 8px;border-radius:8px;background:var(--bg-inset,rgba(255,255,255,.05));border:1px solid var(--border-soft)}
+.voice-controls-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.voice-controls-grid select{width:100%;min-height:32px;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg-inset,rgba(255,255,255,.06));color:var(--text);font:inherit;font-size:12px}
+.voice-orb-bar{height:4px;border-radius:999px;background:var(--border-soft);overflow:hidden}
+.voice-orb-bar>span{display:block;height:100%;width:calc(12% + var(--level,0)*88%);background:var(--accent,#3b82f6);transition:width .08s linear}
+.voice-transcript-card{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:var(--bg-inset,rgba(255,255,255,.04));border:1px solid var(--border-soft);font-size:12.5px;line-height:1.5;max-height:180px;overflow-y:auto}
+.voice-transcript-line{display:flex;flex-direction:column;gap:2px}
+.voice-transcript-line small{font-size:11px;color:var(--text-3)}
+#voice-summary-box{padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--accent,#3b82f6) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent,#3b82f6) 28%,transparent);font-size:12px;line-height:1.55;max-height:180px;overflow-y:auto}
+#voice-error{margin:0;padding:8px 10px;border-radius:8px;background:rgba(220,38,38,.14);color:#fca5a5;font-size:12px}
+.voice-actions-bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.voice-actions-bar button{min-height:34px;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-inset,rgba(255,255,255,.06));color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}
+.voice-actions-bar button#voice-hangup{background:#dc2626;border-color:#b91c1c;color:#fff;font-weight:600}
 </style>
 <link rel="stylesheet" href="openbot-avatars.css">
 <link rel="stylesheet" href="openbot-macos.css">
@@ -1115,7 +1137,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><span class="composer-computer-group"><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></span></div>
+                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" class="composer-voice-btn" id="composer-voice-call-btn" title="打开豆包 Seeduplex 3.0 实时全双工语音通话">🎙️ 实时通话</button><button type="button" class="composer-voice-btn" id="composer-meeting-copilot-btn" title="一键附着腾讯会议并开启字幕与元宝笔记">🎧 腾讯会议</button><span class="composer-computer-group"><label class="composer-mode-control" id="native-browser-choice" hidden><select id="native-computer-mode" aria-label="电脑操作模式" data-i18n-aria-label-zh="电脑操作模式" data-i18n-aria-label-en="Computer control mode" disabled><option value="browser" data-i18n-zh="浏览器" data-i18n-en="Browser">浏览器</option><option value="mac" disabled>Mac</option><option value="cua" disabled data-i18n-zh="本机应用（CUA）" data-i18n-en="Local apps (CUA)">本机应用（CUA）</option></select></label><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></span></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
                 <button type="button" id="chat-correct-now" hidden data-i18n-zh="停止并更正" data-i18n-en="Stop and correct">停止并更正</button>
                 <button type="button" id="chat-primary-inbox-recover" hidden></button>
@@ -2105,6 +2127,38 @@ node integrations/channels/weixin.mjs login</code></pre>
   <video id="app-recording-video" controls playsinline preload="metadata"></video>
   <footer><button type="button" class="app-recording-send" id="app-recording-preview-send" hidden></button></footer>
 </dialog>
+<dialog id="voice-dialog" aria-labelledby="voice-title" data-state="ended">
+  <div class="voice-dialog-shell">
+    <div class="voice-dialog-head">
+      <strong id="voice-title">实时语音对话</strong>
+      <span id="voice-duration">00:00</span>
+    </div>
+    <div class="voice-status-row">
+      <div id="voice-status">准备连接...</div>
+      <div id="voice-upstream-badge">当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）</div>
+    </div>
+    <div class="voice-orb-bar" aria-hidden="true"><span></span></div>
+    <div class="voice-controls-grid">
+      <select id="voice-bot-select" aria-label="执勤伙伴"></select>
+      <select id="voice-scene-select" aria-label="语音场景">
+        <option value="botstudio_demo">Bot Studio 会议讲解与演示</option>
+        <option value="product_interview">产品需求访谈</option>
+        <option value="customer_followup">客户回访与需求跟进</option>
+      </select>
+    </div>
+    <div class="voice-transcript-card">
+      <div class="voice-transcript-line"><small>对方 / 你</small><div id="voice-user-text"></div></div>
+      <div class="voice-transcript-line"><small>执勤伙伴</small><div id="voice-assistant-text"></div></div>
+    </div>
+    <p id="voice-error" hidden></p>
+    <div id="voice-summary-box" hidden></div>
+    <div class="voice-actions-bar">
+      <button type="button" id="voice-mute" aria-pressed="false" disabled><span id="voice-mute-label">静音</span></button>
+      <button type="button" id="voice-interrupt">打断倾听</button>
+      <button type="button" id="voice-hangup"><span id="voice-hangup-label">关闭</span></button>
+    </div>
+  </div>
+</dialog>
 <span id="bot-name-help" class="ob-canvas-sr" data-i18n-zh="名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。" data-i18n-en="Names can have up to 20 characters and cannot be empty. Enter saves, Esc cancels. Clicking elsewhere also saves.">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
 <script src="../src/bot-directory-context.js"></script>
@@ -2229,6 +2283,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-agui-connections.js"></script>
 <script src="openbot-app-observation.js"></script>
 <script src="openbot-app-recording.js"></script>
+<script src="voice-web-client.js"></script>
 
 <script>
 (function(){
@@ -15035,6 +15090,145 @@ function wireBridge(){
     var msgBox = $('#messages');
     if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
     if ($('#chat-input')) $('#chat-input').focus();
+  });
+
+  function populateVoiceBotSelect(preferredBotId){
+    var sel = $('#voice-bot-select');
+    if (!sel) return;
+    var bots = (state.bots || []).filter(function(b){
+      return b && b.id && !['node', 'remote'].includes(b.executionLocation) && !b.nodeHostId;
+    });
+    sel.innerHTML = '';
+    bots.forEach(function(b){
+      var opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = b.name || b.id;
+      sel.appendChild(opt);
+    });
+    var chosen = preferredBotId && bots.some(function(b){ return b.id === preferredBotId; })
+      ? preferredBotId
+      : (botById('bot_meeting_presenter_anxiaoxin') ? 'bot_meeting_presenter_anxiaoxin' : (activeBot() && activeBot().id) || (bots[0] && bots[0].id) || '');
+    if (chosen) sel.value = chosen;
+  }
+
+  var realtimeVoiceClient = window.BotStudioRealtimeVoice ? new window.BotStudioRealtimeVoice({
+    workletPath: 'seeduplex-voice-audio.js',
+    onEnd: function(res){
+      if (bridge && typeof bridge.loadState === 'function') {
+        bridge.loadState().then(function(remote){
+          if (remote && Array.isArray(remote.bots)) applyRemoteState(remote);
+        }).catch(function(){});
+      }
+      if (res && res.recapMessage) {
+        toast('通话纪要已整理并写入伙伴会话');
+      }
+    }
+  }) : null;
+  window.__openBotVoiceClient = realtimeVoiceClient;
+
+  function openRealtimeVoiceModal(opts){
+    if (!realtimeVoiceClient) return;
+    var options = opts && typeof opts === 'object' ? opts : {};
+    var targetBotId = options.botId || (activeBot() && activeBot().id) || 'bot_meeting_presenter_anxiaoxin';
+    populateVoiceBotSelect(targetBotId);
+    var selBot = ($('#voice-bot-select') && $('#voice-bot-select').value) || targetBotId;
+    var sceneSel = $('#voice-scene-select');
+    var scene = options.scene || (sceneSel && sceneSel.value) || 'botstudio_demo';
+    var sceneTitle = sceneSel && sceneSel.selectedOptions && sceneSel.selectedOptions[0]
+      ? sceneSel.selectedOptions[0].textContent
+      : '实时语音对话';
+    realtimeVoiceClient.start({
+      botId: selBot,
+      scene: scene,
+      sceneTitle: sceneTitle,
+      preview: Boolean(options.preview)
+    });
+  }
+
+  if ($('#composer-voice-call-btn')) {
+    $('#composer-voice-call-btn').addEventListener('click', function(){
+      openRealtimeVoiceModal({});
+    });
+  }
+  if ($('#voice-scene-select')) {
+    $('#voice-scene-select').addEventListener('change', function(){
+      if (!realtimeVoiceClient || !realtimeVoiceClient.active) return;
+      var nextScene = $('#voice-scene-select').value || 'botstudio_demo';
+      var nextTitle = ($('#voice-scene-select').selectedOptions && $('#voice-scene-select').selectedOptions[0]?.textContent) || '实时语音对话';
+      var curBot = ($('#voice-bot-select') && $('#voice-bot-select').value) || realtimeVoiceClient.botId;
+      realtimeVoiceClient.hangup();
+      setTimeout(function(){
+        openRealtimeVoiceModal({ botId: curBot, scene: nextScene, sceneTitle: nextTitle });
+      }, 250);
+    });
+  }
+  if ($('#composer-meeting-copilot-btn')) {
+    $('#composer-meeting-copilot-btn').addEventListener('click', function(){
+      if (!bridge || typeof bridge.externalMeetingAction !== 'function') return;
+      var targetId = botById('bot_meeting_presenter_anxiaoxin')
+        ? 'bot_meeting_presenter_anxiaoxin'
+        : ((activeBot() && activeBot().id) || '');
+      toast('正在连接腾讯会议并开启字幕与元宝笔记…');
+      bridge.externalMeetingAction({
+        action: 'attach',
+        botId: targetId,
+        mode: 'participant',
+        wantSubtitles: true,
+        wantYuanbao: true
+      }).then(function(res){
+        if (bridge.setDesktopCompanion) {
+          bridge.setDesktopCompanion(true, { meetingOpen: true }).catch(function(){});
+        }
+        if (res && res.ok) {
+          toast(res.alreadyInMeeting ? '已直接附着当前腾讯会议并开启字幕/元宝笔记' : '已准备就绪，请在桌宠参会面板操作');
+        } else {
+          toast((res && res.message) || '腾讯会议附着未完成');
+        }
+      }).catch(function(err){
+        toast((err && err.message) || '打开腾讯会议助手失败');
+      });
+    });
+  }
+  if (bridge.onCompanionOpenVoiceCall) bridge.onCompanionOpenVoiceCall(function(value){
+    if (value && value.botId && botById(value.botId)) {
+      state.activeId = value.botId;
+      save();
+      renderAll();
+    }
+    openRealtimeVoiceModal({ botId: (value && value.botId) || 'bot_meeting_presenter_anxiaoxin', scene: 'botstudio_demo' });
+  });
+  if (bridge.onMeetingDemoUiAction) bridge.onMeetingDemoUiAction(function(payload){
+    var action = payload && payload.action;
+    if (!action) return;
+    if (action === 'focus_botstudio') {
+      state.view = 'chat'; state.configOpen = false; closeOrgDrawer(); renderAll();
+    } else if (action === 'tour_left_partners') {
+      if (document.body.dataset.sidebarCollapsed === 'true') $('#btn-toggle-sidebar')?.click();
+      state.view = 'chat'; renderAll();
+    } else if (action === 'tour_right_drawer') {
+      var pane = $('#bot-right-pane');
+      if (pane && pane.hidden) { ($('#btn-bot-files') || $('#btn-bot-sessions'))?.click(); }
+    } else if (action === 'send_live_task') {
+      var chatIn = $('#chat-input');
+      if (chatIn && !chatIn.value.trim()) {
+        chatIn.value = '请帮我梳理今天产品沟通会的三点核心执行清单';
+        $('#btn-send')?.click();
+      }
+    } else if (action === 'open_plus_menu') {
+      var menu = $('#sidebar-create-menu');
+      if (menu && menu.hidden) $('#btn-sidebar-create')?.click();
+    } else if (action === 'tour_matrix_and_back') {
+      var menu2 = $('#sidebar-create-menu');
+      if (menu2 && !menu2.hidden) $('#btn-sidebar-create')?.click();
+      document.querySelector('.view-tab[data-view="board"]')?.click();
+      setTimeout(function(){
+        document.querySelector('.view-tab[data-view="chat"]')?.click();
+      }, 2200);
+    } else if (action === 'open_floor') {
+      var menu3 = $('#sidebar-create-menu');
+      if (menu3 && !menu3.hidden) $('#btn-sidebar-create')?.click();
+      state.view = 'chat'; renderAll();
+    }
   });
   if (bridge.onCompanionFeedFile) bridge.onCompanionFeedFile(function(value){
     if (value && value.botId && botById(value.botId)) {

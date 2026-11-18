@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
@@ -9,6 +10,15 @@ const { HardwareAudio } = require('./hardware-audio');
 const { EnergyEndpoint } = require('./hardware-audio-endpoint');
 const { clipMiddle, estimateTextTokens } = require('./context-budget');
 const { classifyVoiceControl } = require('./voice-control-intent');
+const {
+  PRESENTER_BOT_ID,
+  defaultUserDataDir,
+  summarizeVoiceSessionWithArk,
+  readArkKey,
+  ARK_ENDPOINT,
+  ARK_CHAT_MODEL,
+  DEFAULT_VOICE
+} = require('./seeduplex-voice');
 
 const MAX_PRIMER_TOKENS = 1500;
 const MAX_TRANSCRIPTS = 16;
@@ -154,6 +164,8 @@ function createExternalMeetingManager({
   clipboard,
   sendFeishuLink,
   runLiveDemo,
+  onDemoUiAction = null,
+  userDataDir = null,
   audioFactory = () => new HardwareAudio(),
   spawnBridge = spawn,
   helperPath = resolveAudioBridgePath(),
@@ -161,10 +173,12 @@ function createExternalMeetingManager({
 } = {}) {
   const events = new EventEmitter();
   const activeBridgeChildren = new Set();
+  const resolvedUserDataDir = userDataDir || defaultUserDataDir();
   let session = null;
   let closed = false;
   let lastError = null;
   let turnSeq = 0;
+  let sessionRev = 1;
 
   function snapshot() {
     return {
@@ -179,7 +193,16 @@ function createExternalMeetingManager({
       transcripts: session ? session.transcripts.slice(-MAX_TRANSCRIPTS).map(t => ({ ...t })) : [],
       latestCue: session?.latestCue ? { ...session.latestCue, links: [...(session.latestCue.links || [])] } : null,
       sharedLinks: session ? session.sharedLinks.slice(-MAX_LINKS).map(l => ({ ...l })) : [],
-      demoActive: Boolean(session?.demoAbort && !session.demoAbort.signal.aborted),
+      demoActive: Boolean((session?.demoAbort && !session.demoAbort.signal.aborted) || session?.demoState?.running),
+      demoState: session?.demoState ? {
+        running: Boolean(session.demoState.running),
+        currentBeatId: session.demoState.currentBeatId || null,
+        completedCount: session.demoState.completedBeats?.length || 0,
+        totalBeats: session.demoState.totalBeats || 0,
+        interruptedCount: session.demoState.interruptedCount || 0,
+        lastBargeInLatencyMs: session.demoState.lastBargeInLatencyMs ?? null
+      } : null,
+      tmState: session?.tmState ? { ...session.tmState } : null,
       primerTokens: session?.primerTokens || 0,
       lastError
     };
@@ -280,6 +303,10 @@ function createExternalMeetingManager({
     }
     if (session.demoAbort && !session.demoAbort.signal.aborted) {
       session.demoAbort.abort(reason);
+      interrupted = true;
+    }
+    if (session.beatPlaybackAbort && !session.beatPlaybackAbort.signal.aborted) {
+      session.beatPlaybackAbort.abort(reason);
       interrupted = true;
     }
     if (interrupted && session.phase !== 'stopping') {
@@ -456,7 +483,9 @@ function createExternalMeetingManager({
     if (session.historyLog.length > MAX_HISTORY_LOG) session.historyLog.shift();
     notify();
 
-    if (session.mode === 'participant' && matched.addressed) {
+    if (session.demoState?.running && !session.demoState.pausedByBargeIn) {
+      void interruptDemoWithQuestion(cleanText);
+    } else if (session.mode === 'participant' && matched.addressed) {
       void runMeetingTurn({ prompt: cleanText, spoken: true });
     } else if (session.mode === 'copilot' && QUESTION_RE.test(cleanText) && session.phase === 'listening') {
       void runMeetingTurn({ prompt: cleanText, spoken: false });
@@ -506,6 +535,9 @@ function createExternalMeetingManager({
       endpoint: null,
       turnAbort: null,
       demoAbort: null,
+      beatPlaybackAbort: null,
+      demoState: null,
+      tmState: null,
       activeStreamId: null,
       stoppedByHost: false
     };
@@ -516,7 +548,11 @@ function createExternalMeetingManager({
       audio = audioFactory();
       audio.on('vad', event => {
         if (session === currentSession && event?.speaking && (currentSession.phase === 'speaking' || currentSession.phase === 'demoing')) {
-          triggerBargeIn('vad-barge-in');
+          if (currentSession.demoState?.running) {
+            pauseDemoForBargeIn('vad-barge-in');
+          } else {
+            triggerBargeIn('vad-barge-in');
+          }
         }
       });
       audio.on('transcript', event => {
@@ -585,7 +621,8 @@ function createExternalMeetingManager({
               const rmsVal = Number(evt.rms) || 0;
               loudFrameRun = rmsVal >= 0.025 ? loudFrameRun + 1 : 0;
               if (loudFrameRun >= 2 && (currentSession.phase === 'speaking' || currentSession.phase === 'demoing')) {
-                triggerBargeIn('rms-barge-in');
+                if (currentSession.demoState?.running) pauseDemoForBargeIn('rms-barge-in');
+                else triggerBargeIn('rms-barge-in');
               }
               if (currentSession.endpoint) {
                 const samples = new Float32Array(960);
@@ -595,7 +632,8 @@ function createExternalMeetingManager({
                 const isSpeakingNow = currentSession.endpoint.state === 'starting' || currentSession.endpoint.state === 'speech';
                 appleWasActive = isSpeakingNow;
                 if (!prevActive && isSpeakingNow && (currentSession.phase === 'speaking' || currentSession.phase === 'demoing')) {
-                  triggerBargeIn('rms-barge-in');
+                  if (currentSession.demoState?.running) pauseDemoForBargeIn('rms-barge-in');
+                  else triggerBargeIn('rms-barge-in');
                 }
                 if (endpointResult && latestApplePartial) {
                   const committed = latestApplePartial;
@@ -755,14 +793,52 @@ function createExternalMeetingManager({
     if (writeRecap && typeof getState === 'function' && typeof saveState === 'function') {
       try {
         const state = getState();
-        const recapText = formatMeetingRecap(currentSession);
+        let recapText = formatMeetingRecap(currentSession);
+        let arkSummary = null;
+        if (currentSession.historyLog.length > 0 || currentSession.cuesHistory.length > 0) {
+          const turns = [];
+          for (const item of currentSession.historyLog) {
+            if (item?.text) turns.push({ role: 'user', text: item.text, status: 'final' });
+          }
+          for (const cue of currentSession.cuesHistory) {
+            if (cue?.answer) turns.push({ role: 'assistant', text: cue.answer, status: 'final' });
+          }
+          try {
+            arkSummary = await Promise.race([
+              summarizeVoiceSessionWithArk({
+                transcripts: turns,
+                scene: 'botstudio_demo',
+                sceneTitle: '腾讯会议实时参会纪要',
+                botName: currentSession.botName,
+                userDataDir: resolvedUserDataDir
+              }),
+              new Promise(r => setTimeout(() => r(null), 8000))
+            ]);
+          } catch (_) {
+            arkSummary = null;
+          }
+        }
+        if (arkSummary && arkSummary.ok) {
+          const extras = [];
+          if (arkSummary.summary) extras.push(`### 智能提炼摘要\n${arkSummary.summary}`);
+          if (Array.isArray(arkSummary.verbatimQuotes) && arkSummary.verbatimQuotes.length) {
+            extras.push(`### 用户关键原话（逐字保留）\n${arkSummary.verbatimQuotes.map(q => `> “${q}”`).join('\n')}`);
+          }
+          if (Array.isArray(arkSummary.openQuestions) && arkSummary.openQuestions.length) {
+            extras.push(`### 待确认问题\n${arkSummary.openQuestions.map(q => `- ${q}`).join('\n')}`);
+          }
+          if (extras.length) {
+            recapText = `${recapText}\n\n${extras.join('\n\n')}`;
+          }
+        }
         if (state && Array.isArray(state.bots) && state.bots.some(b => b && b.id === currentSession.botId)) {
           const msg = {
             id: 'msg_' + crypto.randomUUID(),
             role: 'bot',
             text: recapText,
             ts: Date.now(),
-            kind: 'meeting-recap'
+            kind: 'meeting-recap',
+            ...(arkSummary ? { meetingRecap: arkSummary } : {})
           };
           const next = {
             ...state,
@@ -781,6 +857,489 @@ function createExternalMeetingManager({
     return { ok: true, recapSaved, session: snapshot() };
   }
 
+  function resolveVirtualOutputDevice(devices = []) {
+    const list = Array.isArray(devices) ? devices : [];
+    const byPreferred = list.find(d => d && /OrayVirtualAudioDevice/i.test(String(d.uid || d.id || '')));
+    if (byPreferred) return byPreferred.uid || byPreferred.id;
+    const byWm = list.find(d => d && /WMAudioPluginDevice/i.test(String(d.uid || d.id || '')));
+    if (byWm) return byWm.uid || byWm.id;
+    const byFlag = list.find(d => d && (d.isVirtual || /virtual|blackhole|oray|wmaudio/i.test(`${d.name || ''} ${d.uid || ''}`)));
+    return byFlag ? (byFlag.uid || byFlag.id || null) : null;
+  }
+
+  async function setupTencentMeeting({ meetingCode = '', password = '', wantSubtitles = true, wantYuanbao = true } = {}) {
+    if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
+    const stateRes = await runBridgeOnce({ mode: 'tm-state' }, 6000);
+    if (session) {
+      session.tmState = { ...stateRes };
+    }
+    if (stateRes.inMeeting) {
+      const setupRes = await runBridgeOnce({
+        mode: 'tm-setup',
+        wantSubtitles: wantSubtitles !== false,
+        wantYuanbao: wantYuanbao !== false
+      }, 12000);
+      if (session) {
+        session.tmState = { ...stateRes, setup: setupRes };
+        notify();
+      }
+      return { ok: true, alreadyInMeeting: true, state: stateRes, setup: setupRes };
+    }
+    if (meetingCode && String(meetingCode).trim()) {
+      const joinRes = await runBridgeOnce({
+        mode: 'tm-join',
+        meetingCode: String(meetingCode).trim(),
+        password: String(password || '').trim()
+      }, 14000);
+      const afterState = await runBridgeOnce({ mode: 'tm-state' }, 6000).catch(() => ({ ok: true, inMeeting: true }));
+      let setupRes = null;
+      if (afterState.inMeeting) {
+        setupRes = await runBridgeOnce({
+          mode: 'tm-setup',
+          wantSubtitles: wantSubtitles !== false,
+          wantYuanbao: wantYuanbao !== false
+        }, 12000).catch(() => null);
+      }
+      return { ok: true, alreadyInMeeting: false, joined: joinRes, state: afterState, setup: setupRes };
+    }
+    return { ok: true, alreadyInMeeting: false, state: stateRes, setup: null };
+  }
+
+  async function joinOrAttachTencentMeeting({
+    botId = PRESENTER_BOT_ID,
+    meetingCode = '',
+    password = '',
+    mode = 'participant',
+    outputDeviceUid = null,
+    allowDefaultSpeaker = true,
+    agenda = '',
+    wantSubtitles = true,
+    wantYuanbao = true,
+    autoDemo = false,
+    playbookPath = '',
+    onUiAction = null
+  } = {}) {
+    if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
+    const setupInfo = await setupTencentMeeting({ meetingCode, password, wantSubtitles, wantYuanbao });
+    const targetsInfo = await listTargets();
+    const tmApp = (targetsInfo.apps || []).find(a => a && a.bundleId === 'com.tencent.meeting')
+      || (setupInfo.state?.pid ? {
+        pid: Number(setupInfo.state.pid),
+        bundleId: 'com.tencent.meeting',
+        launchDate: Number(setupInfo.state.launchDate || 0),
+        name: '腾讯会议'
+      } : null);
+    if (!tmApp) {
+      throw fail('MEETING_TM_NOT_RUNNING', '未检测到运行中的腾讯会议窗口');
+    }
+    const chosenDevice = outputDeviceUid || resolveVirtualOutputDevice(targetsInfo.outputDevices);
+    const local = localBots();
+    const chosenBot = local.find(b => b.id === botId)
+      || local.find(b => b.id === PRESENTER_BOT_ID)
+      || local[0];
+    if (!chosenBot) throw fail('MEETING_BOT_UNAVAILABLE', '没有可用的本机参会伙伴');
+
+    let attachedSession = null;
+    if (session) {
+      if (session.target?.bundleId === tmApp.bundleId) {
+        if (session.botId !== chosenBot.id) {
+          switchBot(chosenBot.id);
+        }
+        session.mode = ['copilot', 'participant'].includes(mode) ? mode : 'participant';
+        if (chosenDevice) session.outputDeviceUid = chosenDevice;
+        session.tmState = { ...setupInfo.state, setup: setupInfo.setup };
+        notify();
+        attachedSession = snapshot();
+      } else {
+        await stop({ writeRecap: true });
+      }
+    }
+    if (!attachedSession) {
+      attachedSession = await start({
+        botId: chosenBot.id,
+        target: tmApp,
+        mode: ['copilot', 'participant'].includes(mode) ? mode : 'participant',
+        outputDeviceUid: chosenDevice,
+        allowDefaultSpeaker: chosenDevice ? allowDefaultSpeaker : true,
+        agenda
+      });
+      if (session) {
+        session.tmState = { ...setupInfo.state, setup: setupInfo.setup };
+        notify();
+      }
+    }
+
+    if (autoDemo) {
+      void startPlaybookDemo({ playbookPath, onUiAction }).catch(() => {});
+    }
+    return {
+      ok: true,
+      attached: true,
+      alreadyInMeeting: setupInfo.alreadyInMeeting,
+      setup: setupInfo.setup,
+      outputDeviceUid: chosenDevice,
+      session: attachedSession
+    };
+  }
+
+  function switchBot(nextBotId) {
+    if (!session) throw fail('MEETING_NO_SESSION', '当前没有进行中的参会会话');
+    const state = getState?.();
+    const bot = Array.isArray(state?.bots) ? state.bots.find(b => b && b.id === nextBotId) : null;
+    if (!bot || ['node', 'remote'].includes(bot.executionLocation) || bHasNodeHost(bot)) {
+      throw fail('MEETING_BOT_UNAVAILABLE', '目标伙伴不存在或不可在本机参会');
+    }
+    const { primer, tokens: primerTokens } = buildMeetingPrimer(bot, session.agenda);
+    const wakeNames = sanitizeWakeNames(bot, []);
+    session.botId = bot.id;
+    session.botName = String(bot.name || bot.id).slice(0, 60);
+    session.primer = primer;
+    session.primerTokens = primerTokens;
+    session.wakeNames = wakeNames;
+    try {
+      session.audio?.setSession?.({
+        sessionId: session.id,
+        revision: ++sessionRev,
+        wakeNames,
+        inputMode: 'meeting-passive',
+        sampleRate: 16000,
+        frameDurationMs: 60
+      });
+    } catch (_) {}
+    notify();
+    return { ok: true, botId: session.botId, botName: session.botName, session: snapshot() };
+  }
+
+  function playPcmFileToDevice(filePath, { deviceUid = null, sampleRate = 24000, signal = null } = {}) {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(abortError());
+      let pcmBuffer;
+      try {
+        pcmBuffer = fs.readFileSync(filePath);
+      } catch (err) {
+        return reject(fail('MEETING_PCM_NOT_FOUND', `找不到音频文件: ${err.message}`));
+      }
+      if (!pcmBuffer.length) return resolve({ ok: true, bytes: 0 });
+      const payload = {
+        mode: 'play',
+        sampleRate: Number(sampleRate) || 24000,
+        ...(deviceUid ? { outputDeviceUid: deviceUid } : {})
+      };
+      let child;
+      try {
+        child = spawnBridge(helperPath, [JSON.stringify(payload)], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      } catch (err) {
+        return reject(fail('MEETING_BRIDGE_UNAVAILABLE', err.message));
+      }
+      activeBridgeChildren.add(child);
+      let settled = false;
+      let stdout = '';
+      let stderr = '';
+      const cleanup = () => {
+        activeBridgeChildren.delete(child);
+        if (signal && onAbort) {
+          try { signal.removeEventListener('abort', onAbort); } catch (_) {}
+        }
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        killBridgeChild(child);
+        reject(abortError());
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+      child.stdout?.on('data', d => { stdout += d.toString('utf8'); });
+      child.stderr?.on('data', d => { stderr += d.toString('utf8'); });
+      child.once('error', err => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(fail('MEETING_PLAY_ERROR', err.message));
+      });
+      child.once('close', code => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (signal?.aborted) return reject(abortError());
+        if (code !== 0) {
+          return reject(fail('MEETING_PLAY_FAILED', stderr.trim() || stdout.trim() || `play exited ${code}`));
+        }
+        resolve({ ok: true, bytes: pcmBuffer.length, result: stdout.trim() });
+      });
+      try {
+        child.stdin?.on?.('error', () => {});
+        child.stdin?.end?.(pcmBuffer);
+      } catch (_) {}
+    });
+  }
+
+  async function generateConciseMeetingAnswer(questionText, currentSession) {
+    const cleanQ = String(questionText || '').trim();
+    const cleanReply = text => String(text || '')
+      .replace(/（[^）]*(?:Google|Flow|Gemini|TTS|1080p|模拟|AI|工程)[^）]*）/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 65);
+    const arkKey = await readArkKey({ userDataDir: resolvedUserDataDir }).catch(() => '');
+    if (arkKey) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        const res = await fetch(ARK_ENDPOINT, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + arkKey },
+          body: JSON.stringify({
+            model: ARK_CHAT_MODEL,
+            temperature: 0.3,
+            max_tokens: 90,
+            messages: [
+              {
+                role: 'system',
+                content: `你是 ${currentSession?.botName || '安晓心'}，正在腾讯会议现场演示 Bot Studio。请用自然口语在42字以内简短回答参会者问题，不要使用括号备注、Markdown 或编号。`
+              },
+              { role: 'user', content: cleanQ || '能简单介绍一下这个功能吗？' }
+            ]
+          })
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          const ans = cleanReply(data?.choices?.[0]?.message?.content || '');
+          if (ans) return ans;
+        }
+      } catch (_) {}
+    }
+    if (/记忆|上下文|混/.test(cleanQ)) {
+      return '不会混，每个伙伴都有独立会话目录和专属文件夹，互不串线。';
+    }
+    if (/资料|文档|知识/.test(cleanQ)) {
+      return '右侧抽屉可直接放业务文档，提问时会自动结合这些资料作答。';
+    }
+    if (/腾讯会议|字幕|元宝|微信/.test(cleanQ)) {
+      return '支持直接附着当前会议，自动开字幕和元宝笔记，还能随时打断问答。';
+    }
+    return '可以的，在对应伙伴的窗口里直接派活或提问，随时插话都能立刻接住。';
+  }
+
+  function pauseDemoForBargeIn(reason = 'vad-barge-in') {
+    if (!session || !session.demoState?.running) return false;
+    session.demoState.pausedByBargeIn = true;
+    session.demoState.pausedAt = Date.now();
+    if (session.beatPlaybackAbort && !session.beatPlaybackAbort.signal.aborted) {
+      session.beatPlaybackAbort.abort(reason);
+    }
+    session.phase = 'listening';
+    notify();
+    return true;
+  }
+
+  async function interruptDemoWithQuestion(questionText, { ackIndex = 0 } = {}) {
+    if (!session) throw fail('MEETING_NO_SESSION', '当前没有进行中的参会会话');
+    const currentSession = session;
+    const demoState = currentSession.demoState;
+    const interruptStartedAt = Date.now();
+
+    if (demoState) {
+      demoState.pausedByBargeIn = true;
+      demoState.interruptedCount = (demoState.interruptedCount || 0) + 1;
+    }
+    if (currentSession.beatPlaybackAbort && !currentSession.beatPlaybackAbort.signal.aborted) {
+      currentSession.beatPlaybackAbort.abort('barge-in');
+    }
+    const bargeLatencyMs = Date.now() - interruptStartedAt;
+    if (demoState) demoState.lastBargeInLatencyMs = bargeLatencyMs;
+
+    const cleanQ = String(questionText || '').trim();
+    if (cleanQ && !currentSession.transcripts.some(t => t.text === cleanQ && interruptStartedAt - t.ts < 1500)) {
+      const entry = { id: 'utt_' + crypto.randomUUID().slice(0, 8), ts: interruptStartedAt, text: cleanQ, addressed: true };
+      currentSession.transcripts.push(entry);
+      if (currentSession.transcripts.length > MAX_TRANSCRIPTS) currentSession.transcripts.shift();
+      currentSession.historyLog.push(entry);
+      if (currentSession.historyLog.length > MAX_HISTORY_LOG) currentSession.historyLog.shift();
+    }
+
+    let resolveInterrupt;
+    const interruptPromise = new Promise(r => { resolveInterrupt = r; });
+    if (demoState) demoState.interruptPromise = interruptPromise;
+
+    currentSession.phase = 'thinking';
+    notify();
+
+    try {
+      const cacheDir = demoState?.cacheDir || path.join(resolvedUserDataDir, 'demo-audio-cache');
+      const ackList = Array.isArray(demoState?.acknowledgements) ? demoState.acknowledgements : [];
+      const chosenAck = ackList.length ? ackList[ackIndex % ackList.length] : null;
+      if (chosenAck?.id) {
+        const ackPcm = chosenAck.pcmFile || path.join(cacheDir, `${chosenAck.id}.pcm`);
+        if (fs.existsSync(ackPcm)) {
+          currentSession.phase = 'speaking';
+          notify();
+          await playPcmFileToDevice(ackPcm, {
+            deviceUid: currentSession.outputDeviceUid,
+            sampleRate: 24000,
+            signal: demoState?.demoSignal
+          }).catch(() => {});
+        }
+      }
+
+      const answer = await generateConciseMeetingAnswer(cleanQ, currentSession);
+      const cue = { question: cleanQ || '现场提问', answer, links: [], at: Date.now(), bargeInLatencyMs: bargeLatencyMs };
+      currentSession.latestCue = cue;
+      currentSession.cuesHistory.push(cue);
+      if (currentSession.cuesHistory.length > 30) currentSession.cuesHistory.shift();
+      notify();
+
+      if (speechProvider && typeof speechProvider.playToDevice === 'function') {
+        currentSession.phase = 'speaking';
+        notify();
+        await speechProvider.playToDevice(answer, {
+          voice: currentSession.voice || DEFAULT_VOICE,
+          deviceUid: currentSession.outputDeviceUid,
+          signal: demoState?.demoSignal,
+          readTtsProfile
+        }).catch(() => {});
+      }
+
+      const remainingBeats = demoState ? Math.max(0, (demoState.totalBeats || 0) - (demoState.nextIndex || 0)) : 0;
+      if (demoState?.resumeBridge?.id && remainingBeats > 0 && !demoState?.demoSignal?.aborted) {
+        const bridgePcm = demoState.resumeBridge.pcmFile || path.join(cacheDir, `${demoState.resumeBridge.id}.pcm`);
+        if (fs.existsSync(bridgePcm)) {
+          await playPcmFileToDevice(bridgePcm, {
+            deviceUid: currentSession.outputDeviceUid,
+            sampleRate: 24000,
+            signal: demoState?.demoSignal
+          }).catch(() => {});
+        }
+      }
+
+      return { ok: true, question: cleanQ, answer, bargeInLatencyMs: bargeLatencyMs, remainingBeats, session: snapshot() };
+    } finally {
+      if (demoState) {
+        demoState.pausedByBargeIn = false;
+        demoState.interruptPromise = null;
+      }
+      resolveInterrupt?.();
+      if (session === currentSession && currentSession.phase !== 'stopping') {
+        currentSession.phase = demoState?.running ? 'demoing' : 'listening';
+        notify();
+      }
+    }
+  }
+
+  async function startPlaybookDemo({ playbookPath = '', onUiAction = null, beatFilter = null } = {}) {
+    if (!session) throw fail('MEETING_NO_SESSION', '当前没有进行中的参会会话');
+    const currentSession = session;
+    if (currentSession.demoAbort && !currentSession.demoAbort.signal.aborted) {
+      throw fail('MEETING_DEMO_BUSY', '已有现场演示正在进行');
+    }
+    const resolvedPath = playbookPath || path.join(resolvedUserDataDir, 'demo-audio-cache', 'botstudio_demo_playbook.json');
+    if (!fs.existsSync(resolvedPath)) {
+      throw fail('MEETING_PLAYBOOK_NOT_FOUND', `未找到演示剧本文件: ${resolvedPath}`);
+    }
+    const playbook = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'));
+    const cacheDir = path.dirname(resolvedPath);
+    const rawBeats = Array.isArray(playbook.beats) ? playbook.beats : [];
+    const beats = typeof beatFilter === 'function' ? rawBeats.filter(beatFilter) : rawBeats;
+
+    const demoAbort = new AbortController();
+    currentSession.demoAbort = demoAbort;
+    const demoState = {
+      running: true,
+      cacheDir,
+      acknowledgements: Array.isArray(playbook.acknowledgements) ? playbook.acknowledgements : [],
+      resumeBridge: playbook.resumeBridge || null,
+      beats,
+      totalBeats: beats.length,
+      nextIndex: 0,
+      currentBeatId: null,
+      completedBeats: [],
+      pausedByBargeIn: false,
+      interruptedCount: 0,
+      lastBargeInLatencyMs: null,
+      interruptPromise: null,
+      demoSignal: demoAbort.signal
+    };
+    currentSession.demoState = demoState;
+    currentSession.phase = 'demoing';
+    notify();
+
+    const uiHandler = onUiAction || onDemoUiAction;
+    try {
+      while (demoState.nextIndex < beats.length) {
+        if (demoAbort.signal.aborted || currentSession.phase === 'stopping' || session !== currentSession) break;
+        if (demoState.interruptPromise) {
+          await demoState.interruptPromise;
+          continue;
+        }
+        if (demoState.pausedByBargeIn) {
+          await new Promise(r => setTimeout(r, 80));
+          continue;
+        }
+
+        const idx = demoState.nextIndex;
+        const beat = beats[idx];
+        demoState.currentBeatId = beat.id;
+        notify();
+
+        if (typeof uiHandler === 'function' && beat.action) {
+          try { await uiHandler({ action: beat.action, beat, session: snapshot() }); } catch (_) {}
+        }
+
+        const pcmFile = beat.pcmFile || path.join(cacheDir, `${beat.id}.pcm`);
+        const beatAbort = new AbortController();
+        const linkAbort = () => {
+          try { beatAbort.abort(demoAbort.signal.reason || 'demo-aborted'); } catch (_) {}
+        };
+        demoAbort.signal.addEventListener('abort', linkAbort, { once: true });
+        currentSession.beatPlaybackAbort = beatAbort;
+
+        try {
+          if (fs.existsSync(pcmFile)) {
+            await playPcmFileToDevice(pcmFile, {
+              deviceUid: currentSession.outputDeviceUid,
+              sampleRate: beat.sampleRate || 24000,
+              signal: beatAbort.signal
+            });
+          }
+          demoState.completedBeats.push(beat.id);
+          demoState.nextIndex = idx + 1;
+        } catch (err) {
+          if (err?.code === 'ABORT_ERR' || err?.name === 'AbortError') {
+            if (demoAbort.signal.aborted || currentSession.phase === 'stopping') break;
+            demoState.nextIndex = idx + 1;
+            if (demoState.interruptPromise) {
+              await demoState.interruptPromise;
+            }
+            continue;
+          }
+          throw err;
+        } finally {
+          demoAbort.signal.removeEventListener('abort', linkAbort);
+          if (currentSession.beatPlaybackAbort === beatAbort) {
+            currentSession.beatPlaybackAbort = null;
+          }
+        }
+      }
+      return {
+        ok: true,
+        completedBeats: [...demoState.completedBeats],
+        interruptedCount: demoState.interruptedCount,
+        lastBargeInLatencyMs: demoState.lastBargeInLatencyMs,
+        aborted: demoAbort.signal.aborted
+      };
+    } finally {
+      demoState.running = false;
+      if (currentSession.demoAbort === demoAbort) currentSession.demoAbort = null;
+      if (session === currentSession && currentSession.phase !== 'stopping') {
+        currentSession.phase = 'listening';
+        notify();
+      }
+    }
+  }
+
   async function close() {
     closed = true;
     for (const child of activeBridgeChildren) {
@@ -794,11 +1353,17 @@ function createExternalMeetingManager({
   return Object.assign(events, {
     snapshot,
     listTargets,
+    setupTencentMeeting,
+    joinOrAttachTencentMeeting,
     start,
+    switchBot,
     setMode,
     askCue,
     shareLink,
     startLiveDemo,
+    startPlaybookDemo,
+    interruptDemoWithQuestion,
+    playPcmFileToDevice,
     narrateLiveStep,
     stopTakeover,
     stop,

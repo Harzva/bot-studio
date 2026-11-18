@@ -136,6 +136,15 @@
           </div>
         </details>
         <p id="pet-meeting-note" class="pet-meeting-note" hidden></p>
+        <p id="pet-meeting-upstream-tip" class="pet-meeting-tip"
+          data-i18n-zh="当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）"
+          data-i18n-en="Built-in simulated Seeduplex upstream (pending dedicated real key)">当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）</p>
+        <div class="pet-meeting-action-row">
+          <button id="pet-meeting-quick-attach" class="pet-meeting-primary" type="button"
+            data-i18n-zh="⚡ 一键附着腾讯会议（开字幕/元宝）" data-i18n-en="⚡ Quick Attach (Subtitles/Yuanbao)">⚡ 一键附着腾讯会议（开字幕/元宝）</button>
+          <button id="pet-meeting-voice-call" type="button"
+            data-i18n-zh="🎙️ 实时语音对话" data-i18n-en="🎙️ Voice Call">🎙️ 实时语音对话</button>
+        </div>
         <button id="pet-meeting-start" class="pet-meeting-primary" type="button"
           data-i18n-zh="开始参会" data-i18n-en="Join Meeting">开始参会</button>
       </div>
@@ -143,6 +152,7 @@
       <div id="pet-meeting-live" class="pet-meeting-live" hidden>
         <div class="pet-meeting-live-bar">
           <span id="pet-meeting-phase" class="pet-meeting-phase" data-i18n-zh="正在旁听" data-i18n-en="Listening">正在旁听</span>
+          <select id="pet-meeting-live-bot" aria-label="切换执勤伙伴"></select>
           <button id="pet-meeting-switch-mode" type="button" data-i18n-zh="切到点名开麦" data-i18n-en="Switch to Spoken">切到点名开麦</button>
           <button id="pet-meeting-stop-takeover" type="button" data-i18n-zh="停止接管" data-i18n-en="Stop Now">停止接管</button>
         </div>
@@ -166,6 +176,7 @@
             <button id="pet-meeting-ask" type="button" data-i18n-zh="给我提词" data-i18n-en="Cue">给我提词</button>
             <button id="pet-meeting-share-clip" type="button" data-i18n-zh="复制链接" data-i18n-en="Copy Link">复制链接</button>
             <button id="pet-meeting-share-feishu" type="button" data-i18n-zh="发飞书" data-i18n-en="Feishu">发飞书</button>
+            <button id="pet-meeting-playbook-demo" type="button" data-i18n-zh="🎬 安晓心实演" data-i18n-en="🎬 Playbook Demo">🎬 安晓心实演</button>
             <button id="pet-meeting-demo" type="button" data-i18n-zh="现场演示" data-i18n-en="Live Demo">现场演示</button>
             <button id="pet-meeting-stop" type="button" data-i18n-zh="结束并存纪要" data-i18n-en="End & Save">结束并存纪要</button>
           </div>

@@ -40,7 +40,7 @@ const swiftArgs = [
   '-module-cache-path', moduleCache,
   '-framework', 'Foundation', '-framework', 'AppKit', '-framework', 'ScreenCaptureKit',
   '-framework', 'AVFoundation', '-framework', 'CoreAudio', '-framework', 'AudioToolbox',
-  '-framework', 'Speech',
+  '-framework', 'Speech', '-framework', 'Vision', '-framework', 'ApplicationServices',
   source, '-o', output,
 ];
 const result = spawnSync(useXcode ? xcodeCompiler : '/usr/bin/xcrun', swiftArgs, {
