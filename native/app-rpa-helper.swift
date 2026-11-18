@@ -405,7 +405,7 @@ func runInspect(_ bundleId: String) {
     let schemes = meta?.urlSchemes ?? []
     let scriptable = meta?.scriptable ?? false
     let pid = app.map { Int($0.processIdentifier) }
-    let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId
+    let frontmost = isBundleFrontmost(bundleId, pid: app?.processIdentifier)
 
     var wins: [[String: Any]] = []
     var axNodes: [AxNodeInfo] = []
@@ -432,18 +432,66 @@ func runInspect(_ bundleId: String) {
     ])
 }
 
+func isBundleFrontmost(_ bundleId: String, pid: pid_t? = nil) -> Bool {
+    _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.025))
+    if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId {
+        return true
+    }
+    if let resolvedPid = pid ?? runningApp(for: bundleId)?.processIdentifier {
+        let axApp = AXUIElementCreateApplication(resolvedPid)
+        var frontVal: CFTypeRef?
+        if AXUIElementCopyAttributeValue(axApp, kAXFrontmostAttribute as CFString, &frontVal) == .success,
+           let flag = frontVal as? Bool, flag {
+            return true
+        }
+        if let app = NSRunningApplication(processIdentifier: resolvedPid), app.isActive {
+            return true
+        }
+    }
+    return false
+}
+
 @discardableResult
-func activateBundle(_ bundleId: String, waitMs: Int = 1500) -> NSRunningApplication? {
+func activateBundle(_ bundleId: String, waitMs: Int = 2000) -> NSRunningApplication? {
     guard let app = runningApp(for: bundleId) else { return nil }
+    app.unhide()
+    let axApp = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    var winsVal: CFTypeRef?
+    if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &winsVal) == .success,
+       let wins = winsVal as? [AXUIElement], let firstWin = wins.first {
+        AXUIElementPerformAction(firstWin, kAXRaiseAction as CFString)
+    }
     app.activate(options: [.activateAllWindows])
-    let deadline = Date().addingTimeInterval(Double(waitMs) / 1000.0)
+
+    let totalWaitSec = Double(waitMs) / 1000.0
+    let coopDeadline = Date().addingTimeInterval(min(totalWaitSec, 0.45))
+    while Date() < coopDeadline {
+        if isBundleFrontmost(bundleId, pid: app.processIdentifier) {
+            return app
+        }
+        usleep(35_000)
+    }
+
+    if let appUrl = app.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        cfg.addsToRecentItems = false
+        let sem = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.openApplication(at: appUrl, configuration: cfg) { _, _ in
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 1.0)
+    }
+
+    let deadline = Date().addingTimeInterval(totalWaitSec)
     while Date() < deadline {
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId {
+        if isBundleFrontmost(bundleId, pid: app.processIdentifier) {
             return app
         }
         usleep(40_000)
     }
-    return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId ? app : nil
+    return isBundleFrontmost(bundleId, pid: app.processIdentifier) ? app : nil
 }
 
 func pointInAppWindows(_ pid: pid_t, _ pt: CGPoint) -> Bool {
@@ -519,6 +567,9 @@ func keyCodeForName(_ raw: String) -> CGKeyCode? {
     case "right": return 124
     case "down": return 125
     case "up": return 126
+    case "*": return 67
+    case "+": return 69
+    case "clear": return 71
     default: return nil
     }
 }
@@ -626,7 +677,7 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
                 failOut("AX_TARGET_NO_FRAME", "Matched AX element has empty frame")
             }
             let pt = CGPoint(x: target.cx, y: target.cy)
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId,
+            guard isBundleFrontmost(bundleId, pid: app.processIdentifier),
                   pointInAppWindows(app.processIdentifier, pt) else {
                 failOut("POINT_OUTSIDE_APP_WINDOW", "Target coordinate is not inside an active window of \(bundleId)")
             }
@@ -641,7 +692,7 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
         }
         if step.clickCenter != false && target.w > 0 && target.h > 0 {
             let pt = CGPoint(x: target.cx, y: target.cy)
-            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId,
+            guard isBundleFrontmost(bundleId, pid: app.processIdentifier),
                   pointInAppWindows(app.processIdentifier, pt) else {
                 failOut("AX_PRESS_FAILED", "AXPress failed (\(axErr.rawValue)) and point is outside \(bundleId) windows")
             }
@@ -669,7 +720,7 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
         }
         let target = matches[occ]
         let pt = CGPoint(x: target.cx, y: target.cy)
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId,
+        guard isBundleFrontmost(bundleId, pid: app.processIdentifier),
               pointInAppWindows(app.processIdentifier, pt) else {
             failOut("POINT_OUTSIDE_APP_WINDOW", "Matched OCR coordinate is not inside \(bundleId) windows")
         }
@@ -680,11 +731,11 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
         guard let txt = step.text else {
             failOut("INVALID_STEP", "type_text requires text")
         }
-        guard activateBundle(bundleId) != nil else {
+        guard let app = activateBundle(bundleId) else {
             failOut("FOCUS_MISMATCH", "Bound app \(bundleId) failed focus verification before typing")
         }
         usleep(100_000)
-        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId else {
+        guard isBundleFrontmost(bundleId, pid: app.processIdentifier) else {
             failOut("FOCUS_MISMATCH", "Frontmost app changed before typing into \(bundleId)")
         }
         let pb = NSPasteboard.general
@@ -729,8 +780,8 @@ func runExecStep(_ bundleId: String, _ step: RpaStep) {
         if flags.contains(.maskCommand) && keyName.lowercased() == "q" && step.allowQuit != true {
             failOut("QUIT_BLOCKED", "Command+Q is blocked unless allowQuit=true")
         }
-        guard activateBundle(bundleId) != nil,
-              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId else {
+        guard let app = activateBundle(bundleId),
+              isBundleFrontmost(bundleId, pid: app.processIdentifier) else {
             failOut("FOCUS_MISMATCH", "Bound app \(bundleId) is not frontmost before key shortcut")
         }
         usleep(80_000)

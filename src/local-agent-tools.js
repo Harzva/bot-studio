@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const agents = require('./agents');
 
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
-const AUTO_ORDER = Object.freeze(['codex', 'agy', 'gemini', 'claude', 'kimi', 'qwen', 'grok', 'pi', 'opencode', 'workbuddy', 'codebuddy']);
+const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'codex', 'agy', 'claude', 'grok', 'workbuddy', 'codebuddy']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 function sanitizedEnv(baseEnv = process.env) {
@@ -138,7 +138,7 @@ function createLocalAgentDependency({
       : 60000;
 
     const requested = typeof req.agentId === 'string' && req.agentId.trim() ? req.agentId.trim() : 'auto';
-    let targetId = requested;
+    let candidateIds = [];
     if (requested === 'auto') {
       const cliReady = detected.filter(a => a.installed && a.transports?.cli);
       cliReady.sort((a, b) => {
@@ -149,48 +149,64 @@ function createLocalAgentDependency({
       if (!cliReady.length) {
         throw fail('LOCAL_AGENT_NONE_INSTALLED', '本机未检测到支持命令行协同的已安装智能体');
       }
-      targetId = cliReady[0].id;
+      candidateIds = cliReady.slice(0, 3).map(a => a.id);
+    } else {
+      candidateIds = [requested];
     }
 
-    const spec = getSpecImpl(targetId);
-    const info = detected.find(a => a.id === targetId);
-    if (!spec || !info?.installed) {
-      throw fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
-    }
-    if (!spec.cli) {
-      throw fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
-    }
-
-    const processOwner = agents.createProcessOwner();
     const cwd = resolveCwd();
-    try {
-      const out = await runAgentImpl({
-        spec,
-        transport: 'cli',
-        prompt,
-        cwd,
-        timeoutMs,
-        signal: runSignal,
-        env: cleanEnv,
-        pathEnv: cleanEnv.PATH || '',
-        processOwner,
-        beforeExecute: () => { guard(); }
-      });
-      return {
-        ok: true,
-        agentId: spec.id,
-        agentName: spec.name,
-        model: out?.model || `${spec.name} · CLI`,
-        transport: out?.transport || 'cli',
-        cwd,
-        text: String(out?.text || '').trim()
-      };
-    } catch (error) {
-      await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
-      const err = new Error(error?.message || '本机智能体执行失败');
-      err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
-      throw err;
+    let lastError = null;
+    for (const targetId of candidateIds) {
+      const spec = getSpecImpl(targetId);
+      const info = detected.find(a => a.id === targetId);
+      if (!spec || !info?.installed) {
+        lastError = fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
+        continue;
+      }
+      if (!spec.cli) {
+        lastError = fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
+        continue;
+      }
+
+      const processOwner = agents.createProcessOwner();
+      const attemptTimeout = requested === 'auto' && candidateIds.length > 1
+        ? Math.min(timeoutMs, 30000)
+        : timeoutMs;
+      try {
+        const out = await runAgentImpl({
+          spec,
+          transport: 'cli',
+          prompt,
+          cwd,
+          timeoutMs: attemptTimeout,
+          signal: runSignal,
+          env: cleanEnv,
+          pathEnv: cleanEnv.PATH || '',
+          processOwner,
+          beforeExecute: () => { guard(); }
+        });
+        const trimmedText = String(out?.text || '').trim();
+        if (!trimmedText) {
+          throw fail('LOCAL_AGENT_EMPTY_OUTPUT', `${spec.name || targetId} 未返回有效文本`);
+        }
+        return {
+          ok: true,
+          agentId: spec.id,
+          agentName: spec.name,
+          model: out?.model || `${spec.name} · CLI`,
+          transport: out?.transport || 'cli',
+          cwd,
+          text: trimmedText
+        };
+      } catch (error) {
+        await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
+        const err = new Error(error?.message || '本机智能体执行失败');
+        err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
+        lastError = err;
+        if (runSignal?.aborted || error?.code === 'ABORTED') throw err;
+      }
     }
+    throw lastError || fail('LOCAL_AGENT_RUN_FAILED', '本机智能体执行失败');
   };
 }
 

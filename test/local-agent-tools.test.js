@@ -36,9 +36,11 @@ test('local_agent tools are registered and respect invocation contracts', async 
   }
 
   let ranWith = null;
+  const attemptIds = [];
   const fakeAgents = [
-    { id: 'gemini', name: 'Gemini CLI', vendor: 'Google', installed: true, version: '0.1', transports: { cli: true, acp: true }, path: '/usr/local/bin/gemini' },
     { id: 'codex', name: 'Codex CLI', vendor: 'OpenAI', installed: true, version: '0.99', transports: { cli: true, acp: false }, path: '/usr/local/bin/codex' },
+    { id: 'gemini', name: 'Gemini CLI', vendor: 'Google', installed: true, version: '0.1', transports: { cli: true, acp: true }, path: '/usr/local/bin/gemini' },
+    { id: 'pi', name: 'Pi', vendor: 'Pi', installed: true, version: '1.5', transports: { cli: true, acp: false }, path: '/usr/local/bin/pi' },
     { id: 'aider', name: 'Aider', vendor: 'Aider', installed: false, version: '', transports: { cli: true, acp: false }, path: '' }
   ];
 
@@ -48,20 +50,23 @@ test('local_agent tools are registered and respect invocation contracts', async 
     detectAgentsImpl: async () => fakeAgents,
     getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id.toUpperCase(), cli: { bin: id } } : null,
     runAgentImpl: async opts => {
+      attemptIds.push(opts.spec.id);
       ranWith = opts;
       assert.equal(Object.hasOwn(opts.env, 'CODEX_HOME'), false);
-      return { text: '  delegated answer  ', model: 'codex-mini', transport: 'cli' };
+      if (opts.spec.id === 'pi') throw new Error('pi transient failure');
+      return { text: '  delegated answer  ', model: 'gemini-3', transport: 'cli' };
     }
   });
 
   const listed = await invoke({ operation: 'list' });
   assert.equal(listed.ok, true);
-  assert.deepEqual(listed.usableCliAgentIds, ['gemini', 'codex']);
+  assert.deepEqual(listed.usableCliAgentIds, ['codex', 'gemini', 'pi']);
 
-  // auto should select codex ahead of gemini
+  // auto prioritizes external subscription pi -> fails over cleanly to gemini ahead of codex
   const res = await invoke({ operation: 'run', agentId: 'auto', prompt: 'Summarize architecture' });
   assert.equal(res.ok, true);
-  assert.equal(res.agentId, 'codex');
+  assert.deepEqual(attemptIds, ['pi', 'gemini']);
+  assert.equal(res.agentId, 'gemini');
   assert.equal(res.text, 'delegated answer');
   assert.equal(res.cwd, cwd);
   assert.equal(ranWith.transport, 'cli');
