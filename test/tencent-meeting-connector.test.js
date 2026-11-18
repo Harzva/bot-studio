@@ -334,6 +334,7 @@ test('production Tencent MCP envelope injects _client_info, unwraps data.body, r
               { name: 'get_meeting_by_code', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, meeting_code: { type: 'string' }, is_compact: { type: 'boolean' } } } },
               { name: 'schedule_meeting', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, subject: { type: 'string' }, start_time: { type: 'string' }, end_time: { type: 'string' }, time_zone: { type: 'string' } } } },
               { name: 'cancel_meeting', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, meeting_id: { type: 'string' } } } },
+              { name: 'record_content', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, action: { type: 'string' }, record_file_id: { type: 'string' }, meeting_id: { type: 'string' }, text: { type: 'string' }, is_compact: { type: 'boolean' } } } },
               { name: 'get_smart_minutes', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, record_file_id: { type: 'string' }, is_compact: { type: 'boolean' } } } },
               { name: 'search_records', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, is_compact: { type: 'boolean' } } } }
             ]
@@ -346,6 +347,7 @@ test('production Tencent MCP envelope injects _client_info, unwraps data.body, r
         assert.ok(body.params?.arguments?._client_info?.agent, '_client_info must be injected');
         if (!validToken) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
+          // Return v1.1.0 top-level { status_code, headers, body } error envelope as seen on real server
           res.end(JSON.stringify({
             jsonrpc: '2.0',
             id: body.id,
@@ -353,8 +355,9 @@ test('production Tencent MCP envelope injects _client_info, unwraps data.body, r
               content: [{
                 type: 'text',
                 text: JSON.stringify({
-                  _meta: { hints: [] },
-                  data: { status_code: 500, body: '{"error":"type:business, code:-1, msg:token not found"}' }
+                  status_code: 500,
+                  headers: { rpcUuid: 'Production-top' },
+                  body: '{"error":"type:business, code:-1, msg:token not found"}'
                 })
               }]
             }
@@ -367,6 +370,24 @@ test('production Tencent MCP envelope injects _client_info, unwraps data.body, r
             jsonrpc: '2.0',
             id: body.id,
             result: { jsonrpc: '2.0', id: body.id, error: { code: -32603, message: 'tool execution failed: invalid code' } }
+          }));
+          return;
+        }
+        if (body.params?.name === 'record_content') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              content: [{
+                type: 'text',
+                text: JSON.stringify({
+                  status_code: 200,
+                  headers: { rpcUuid: 'Production-top-ok' },
+                  body: JSON.stringify({ action: body.params.arguments.action, summary: 'v1.1.0 智能纪要内容' })
+                })
+              }]
+            }
           }));
           return;
         }
@@ -424,6 +445,15 @@ test('production Tencent MCP envelope injects _client_info, unwraps data.body, r
   });
   assert.equal(created.meetingCode, '998877665');
   assert.equal(seenCalls.find(c => c.name === 'schedule_meeting')?.args?.time_zone, 'Asia/Shanghai');
+
+  const rcMinutes = await conn.getSmartMinutes({ recordFileId: 'rf_100', meetingId: 'pm_1' });
+  assert.equal(rcMinutes.tool, 'record_content');
+  assert.equal(rcMinutes.data.action, 'minutes');
+  assert.equal(rcMinutes.data.summary, 'v1.1.0 智能纪要内容');
+
+  const rcTranscript = await conn.getSmartMinutes({ recordFileId: 'rf_100', keyword: '发布' });
+  assert.equal(rcTranscript.tool, 'record_content');
+  assert.equal(rcTranscript.data.action, 'transcript');
 
   await assert.rejects(() => conn.getMeeting({ meetingCode: '000' }), err => err.code === 'TMEET_MCP_RPC_ERROR');
 });

@@ -199,17 +199,23 @@ function parseMcpToolContent(result) {
   if (!parsed) {
     parsed = result.structuredContent || result;
   }
-  // Unwrap production Tencent Meeting MCP envelope: { _meta, data: { status_code, headers, body } }
-  if (parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object' &&
-      (Object.hasOwn(parsed.data, 'status_code') || Object.hasOwn(parsed.data, 'body'))) {
-    let bodyVal = parsed.data.body;
+  // Unwrap production Tencent Meeting MCP envelope:
+  // v1.0.1 returns { _meta, data: { status_code, headers, body } }, whereas
+  // v1.1.0 returns { status_code, headers, body } directly at top level.
+  const envelope = (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+    ? ((parsed.data && typeof parsed.data === 'object' && (Object.hasOwn(parsed.data, 'status_code') || Object.hasOwn(parsed.data, 'body')))
+      ? parsed.data
+      : ((Object.hasOwn(parsed, 'status_code') && Object.hasOwn(parsed, 'body')) ? parsed : null))
+    : null;
+  if (envelope) {
+    let bodyVal = envelope.body;
     if (typeof bodyVal === 'string') {
       const s = bodyVal.trim();
       if (s) {
         try { bodyVal = JSON.parse(s); } catch (_) {}
       }
     }
-    const statusCode = Number(parsed.data.status_code ?? 200);
+    const statusCode = Number(envelope.status_code ?? 200);
     const errText = typeof bodyVal === 'string'
       ? bodyVal
       : (bodyVal?.error_info?.message || bodyVal?.error?.message ||
@@ -226,7 +232,7 @@ function parseMcpToolContent(result) {
       }
       throw fail('TMEET_MCP_TOOL_ERROR', errText || '腾讯会议工具执行失败');
     }
-    return (bodyVal && typeof bodyVal === 'object') ? bodyVal : parsed.data;
+    return (bodyVal && typeof bodyVal === 'object') ? bodyVal : envelope;
   }
   return parsed;
 }
@@ -900,9 +906,9 @@ function createTencentMeetingConnector({
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
       const tool = recordFileId && keyword
-        ? pickMcpTool([/^search_transcripts$/i, /transcript/i, /smart.*minute|minute|record.*content/i], tools)
+        ? pickMcpTool([/^record_content$/i, /^search_transcripts$/i, /transcript/i, /smart.*minute|minute|record.*content/i], tools)
         : recordFileId
-          ? pickMcpTool([/^get_smart_minutes$/i, /smart.*minute|minute|transcript|record.*content/i], tools)
+          ? pickMcpTool([/^record_content$/i, /^get_smart_minutes$/i, /smart.*minute|minute|transcript|record.*content/i], tools)
           : meetingId
             ? pickMcpTool([/^get_minutes$/i, /^get_records_list$/i, /^search_records$/i, /smart.*minute|minute|record.*list|list.*record|record/i], tools)
             : keyword
@@ -910,6 +916,7 @@ function createTencentMeetingConnector({
               : pickMcpTool([/^search_records$/i, /^search_minutes$/i, /record.*list|list.*record|smart.*minute|minute|record/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, {
+          'action': recordFileId ? (keyword ? 'transcript' : 'minutes') : undefined,
           'meeting_id|meetingId': meetingId,
           'record_file_id|recordFileId|file_id': recordFileId,
           'text|q|query|keyword': keyword,
