@@ -46,9 +46,24 @@ function fixture() {
       }
       return {outcome:'confirmed',meetingId:'merged',title:'Merged review'};
     };
+    value.meetingGroupDrop=async input=>{
+      const room={id:'drag_new',title:'ui_other、ui_bot',participantBotIds:['ui_other','ui_bot']};
+      if (!window.testRooms.some(record=>record.id===room.id)) window.testRooms.push(room);
+      localStorage.setItem('layout-fixture-rooms',JSON.stringify(window.testRooms));
+      window.refreshFixtureRooms();
+      return {ok:true,meetingId:room.id,title:room.title,duplicate:false};
+    };
+    value.meetingGroupDissolve=async input=>{
+      window.testDissolveCalls.push({...input});
+      window.testRooms = window.testRooms.filter(record=>record.id!==input.meetingId);
+      localStorage.setItem('layout-fixture-rooms',JSON.stringify(window.testRooms));
+      window.refreshFixtureRooms();
+      return {ok:true,meetingId:input.meetingId,dissolved:true,duplicate:false};
+    };
     value.platformAccountAction=async()=>({ok:true,status:{configured:false,connected:false}});
   }});
   window.testMergeCalls=[];
+  window.testDissolveCalls=[];
 }
 
 (async()=>{
@@ -166,8 +181,28 @@ function fixture() {
     assert.equal(await cold.page.locator('[data-sidebar-chat-id]').count(),3);
     assert.deepEqual(await cold.page.evaluate(key=>JSON.parse(localStorage.getItem(key)),preferences),layout);
     assert.deepEqual(await cold.page.evaluate(()=>window.testMergeCalls),[]);
+    // Verify bottom placement default, 1-click hide/show all, and dissolve modal.
+    await cold.page.locator('#btn-sidebar-filter').click();
+    await cold.page.locator('#sidebar-group-filter [data-sidebar-collect-rooms]').setChecked(false);
+    await cold.page.locator('#sidebar-group-filter').press('Escape');
+    const cMenu = cold.page.locator('#sidebar-layout-menu');
+    const cAction = name => cMenu.getByRole('menuitem', {name, exact:true});
+    await cold.page.locator('[data-sidebar-chat-id="asset"] .sidebar-chat-link').press('Shift+F10');
+    await cAction('Hide all group chats').click();
+    await cold.page.locator('[data-sidebar-rooms-hidden-bar]').waitFor({state:'visible'});
+    assert.equal(await cold.page.locator('[data-sidebar-chat-id]').count(),0);
+    await cold.page.locator('[data-sidebar-show-all-rooms]').click();
+    await cold.page.locator('[data-sidebar-chat-id="asset"]').waitFor({state:'visible'});
+    await cold.page.locator('[data-sidebar-chat-id="asset"] .sidebar-chat-link').press('Shift+F10');
+    await cAction('Dissolve chat…').click();
+    const dissolveDialog = cold.page.locator('dialog#sidebar-room-dissolve-dialog[open]');
+    await dissolveDialog.waitFor({state:'visible'});
+    await cold.page.locator('#sidebar-room-dissolve-confirm').click();
+    await dissolveDialog.waitFor({state:'hidden'});
+    assert.equal(await cold.page.locator('[data-sidebar-chat-id="asset"]').count(),0);
+    assert.equal((await cold.page.evaluate(()=>window.testDissolveCalls)).length,1);
     assert.deepEqual(cold.errors,[]);
-    console.log('PASS functional room homes, duplicate names, collapsed and hidden groups, collection, editing while collected, revoke filtering, menu/keyboard/drag ordering, pin boundaries, dissolving group, durable recovery after lost merge acknowledgement, source histories, clean Chromium restart.');
+    console.log('PASS functional room homes, duplicate names, collapsed and hidden groups, collection, editing while collected, revoke filtering, menu/keyboard/drag ordering, pin boundaries, dissolving group, bottom group chats default, hide all/show chats, dissolve group chat, durable recovery after lost merge acknowledgement, source histories, clean Chromium restart.');
   } finally {
     if (context) await context.close();
     fs.rmSync(scratch,{recursive:true,force:true});

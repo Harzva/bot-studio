@@ -84,6 +84,7 @@
       const botsById = new Map((options.getBots?.() || []).map(bot => [bot.id, bot]));
       const hidden = new Set(options.getHiddenBotIds?.() || []);
       const org = options.readOrganization();
+      const hideAllRooms = org.hideAllRooms === true;
       const layout = root.OpenBotSidebarRoomLayout;
       const slots = new Map([...list.querySelectorAll('[data-sidebar-room-slot]')].map(slot => [slot.dataset.sidebarRoomSlot,slot]));
       function faces(room) {
@@ -98,25 +99,31 @@
           .filter(item => !query || item.caption.toLocaleLowerCase().includes(query) ||
             item.count != null && layout.roomMatches({id:item.id,name:item.caption},org,query));
       }
-      const roomEntries = active ? links(rooms) : [];
+      const roomEntries = active && !hideAllRooms ? links(rooms) : [];
+      const scatteredCount = active ? rooms.filter(room => layout.roomHome(org, room.id) !== '').length : 0;
+      const hiddenRoomCount = active && hideAllRooms ? rooms.length : 0;
       const sections = [];
-      if (active && org.collectRooms) sections.push({type:'room',heading:tr('群聊','Group chats'),icon:'chat',entries:roomEntries});
-      else for (const [home] of slots) {
-        sections.push({type:'room',home,heading:tr('群聊','Group chats'),icon:'chat',
-          entries:roomEntries.filter(item => layout.roomHome(org,item.id) === home)});
+      if (active && !hideAllRooms) {
+        if (org.collectRooms) sections.push({type:'room',heading:tr('群聊','Group chats'),icon:'chat',entries:roomEntries});
+        else for (const [home] of slots) {
+          sections.push({type:'room',home,heading:tr('群聊','Group chats'),icon:'chat',
+            entries:roomEntries.filter(item => layout.roomHome(org,item.id) === home)});
+        }
       }
       if (active) sections.push({type:'space',heading:tr('工作空间','Workspaces'),icon:'folder',entries:links(visibleSpaces)});
       const removeLabel = tr('移除快捷方式','Remove shortcut');
-      const signature = JSON.stringify([sections,org.roomHomes,removeLabel]);
+      const signature = JSON.stringify([sections,org.roomHomes,hideAllRooms,scatteredCount,hiddenRoomCount,removeLabel]);
       const noBots = list.querySelector('p.space-sidebar-empty');
       if (noBots) noBots.hidden = !!(query && sections.some(section => section.entries.length));
       if (host === renderedHost && signature === renderedLinks) return;
       const focused = list.contains(doc.activeElement) && doc.activeElement.dataset.recordId ? doc.activeElement.dataset : null;
       const fragment = doc.createDocumentFragment();
       for (const slot of slots.values()) slot.replaceChildren();
+      const bottomSlot = slots.get('');
       for (const {entries,type,home,heading,icon} of sections) {
         if (!entries.length) continue;
         const group = home === undefined ? doc.createElement('section') : slots.get(home);
+        if (!group) continue;
         if (home === undefined) {
           const title = doc.createElement('h3');
           title.className = 'bot-list-group-heading';
@@ -133,6 +140,30 @@
             title.append(more);
           }
           group.append(title);
+        } else if (type === 'room' && home === '') {
+          const header = doc.createElement('div');
+          header.className = 'bot-group-heading-row sidebar-bottom-rooms-header';
+          header.dataset.sidebarBottomRoomsHeading = '';
+          const title = doc.createElement('h3');
+          title.className = 'bot-list-group-heading';
+          title.textContent = heading;
+          const hideBtn = doc.createElement('button');
+          hideBtn.type = 'button';
+          hideBtn.className = 'sidebar-rooms-hide-btn';
+          hideBtn.dataset.sidebarHideAllRooms = '';
+          hideBtn.textContent = tr('隐藏群聊','Hide chats');
+          hideBtn.title = tr('一键隐藏所有群聊','Hide all group chats');
+          hideBtn.setAttribute('aria-label',hideBtn.title);
+          const more = doc.createElement('button');
+          more.className = 'bot-group-manage';
+          more.type = 'button';
+          more.dataset.sidebarBottomRoomsMore = '';
+          more.textContent = '⋯';
+          more.setAttribute('aria-label',tr('群聊列表操作','Group chat list actions'));
+          more.setAttribute('aria-haspopup','menu');
+          more.setAttribute('aria-expanded','false');
+          header.append(title, hideBtn, more);
+          group.append(header);
         }
         for (const item of entries) {
           const row = doc.createElement('div');
@@ -200,6 +231,39 @@
           group.append(row);
         }
         if (home === undefined) fragment.append(group);
+      }
+      if (bottomSlot && active) {
+        if (hideAllRooms && hiddenRoomCount > 0) {
+          const bar = doc.createElement('div');
+          bar.className = 'sidebar-rooms-hidden-bar';
+          bar.dataset.sidebarRoomsHiddenBar = '';
+          const note = doc.createElement('span');
+          note.className = 'sidebar-rooms-hidden-note';
+          note.textContent = tr('已隐藏 ' + hiddenRoomCount + ' 个群聊', hiddenRoomCount + ' group chats hidden');
+          const showBtn = doc.createElement('button');
+          showBtn.type = 'button';
+          showBtn.className = 'sidebar-rooms-restore-btn';
+          showBtn.dataset.sidebarShowAllRooms = '';
+          showBtn.textContent = tr('显示群聊', 'Show chats');
+          bar.append(note, showBtn);
+          bottomSlot.append(bar);
+        } else if (!hideAllRooms && !org.collectRooms && scatteredCount > 0 && !bottomSlot.hasChildNodes()) {
+          const bar = doc.createElement('div');
+          bar.className = 'sidebar-rooms-hidden-bar';
+          bar.dataset.sidebarRoomsScatteredBar = '';
+          const gatherBtn = doc.createElement('button');
+          gatherBtn.type = 'button';
+          gatherBtn.className = 'sidebar-rooms-restore-btn';
+          gatherBtn.dataset.sidebarGatherRoomsBottom = '';
+          gatherBtn.textContent = tr('收拢群聊到底部', 'Move chats to bottom');
+          const hideBtn = doc.createElement('button');
+          hideBtn.type = 'button';
+          hideBtn.className = 'sidebar-rooms-hide-btn';
+          hideBtn.dataset.sidebarHideAllRooms = '';
+          hideBtn.textContent = tr('隐藏群聊', 'Hide chats');
+          bar.append(gatherBtn, hideBtn);
+          bottomSlot.append(bar);
+        }
       }
       // Background refreshes should preserve an existing focused action.
       host.replaceChildren(fragment);
@@ -276,12 +340,20 @@
       return options.saveHome(id,home);
     }
     function saveCreatedHome(input,result) {
-      if (result?.outcome === 'absent' || !result?.meetingId || !personal() || !input.targetRoomId && !input.targetBotId) return;
+      if (result?.outcome === 'absent' || !result?.meetingId || !personal() || (!input.targetRoomId && !input.targetBotId)) return;
       const org = options.readOrganization();
-      if (root.OpenBotSidebarRoomLayout.roomHome(org,result.meetingId)) return;
-      const home = input.targetRoomId ? root.OpenBotSidebarRoomLayout.roomHome(org,input.targetRoomId) :
-        org.groups.find(group => group.botIds.includes(input.targetBotId))?.id;
-      if (home && !options.saveHome(result.meetingId,home)) notify(tr('群聊已创建，可在侧栏调整归属。','Chat created. You can move it from the sidebar.'));
+      let changed = false;
+      if (org.hideAllRooms) {
+        org.hideAllRooms = false;
+        changed = true;
+      }
+      if (input.targetRoomId) {
+        const home = root.OpenBotSidebarRoomLayout.roomHome(org,input.targetRoomId);
+        if (home && !root.OpenBotSidebarRoomLayout.roomHome(org,result.meetingId)) {
+          if (root.OpenBotSidebarRoomLayout.assign(org,result.meetingId,home)) changed = true;
+        }
+      }
+      if (changed) options.writeOrganization?.(org);
     }
 
     function forgetDrop() {
@@ -472,6 +544,29 @@
     }
 
     list.addEventListener('click', async event => {
+      if (event.target.closest('[data-sidebar-hide-all-rooms]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.hideAllRooms = true;
+        options.writeOrganization?.(org);
+        return;
+      }
+      if (event.target.closest('[data-sidebar-show-all-rooms]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.hideAllRooms = false;
+        options.writeOrganization?.(org);
+        return;
+      }
+      if (event.target.closest('[data-sidebar-gather-rooms-bottom]')) {
+        if (!personal()) return;
+        const org = options.readOrganization();
+        org.roomHomes = {};
+        org.collectRooms = false;
+        org.hideAllRooms = false;
+        options.writeOrganization?.(org);
+        return;
+      }
       const button = event.target.closest('[data-shortcut]');
       if (!button || !personal()) return;
       const id = button.dataset.recordId, intent = ++navigationRevision;
@@ -543,6 +638,7 @@
     inspectAccount();
     return { render, openPicker, identityChanged, canMerge, canAdd, canDragToChat:id => !memberReason(id),
       getRooms: () => personal() ? rooms.map(room => ({...room,members:room.members.slice()})) : [],
+      refresh: refreshRooms,
       canMergeRooms,moveRoom,
       explainRejected(kind,source,target) {
         const reason = dropReason(kind,source,target);

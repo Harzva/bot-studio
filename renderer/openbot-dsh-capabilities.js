@@ -206,17 +206,14 @@
     view.manifestBox.hidden = false;
     const iso = manifest.executorIsolation || {};
     const execBar = element('div', 'ob-dsh-cap__badges');
-    const execBadge = element('span', 'ob-dsh-cap__badge ' + (iso.dshPluginFlowAllowed ? 'is-ok' : 'is-isolated'),
-      iso.dshPluginFlowAllowed
-        ? tr('DSH 扩展引擎已就绪', 'DSH plugin engine ready')
-        : (tr('独立执行器 (', 'Isolated executor (') + String(iso.executorId || 'unknown') + tr(') · ', ') · ') + String(iso.blockCode || 'DSH_PLUGIN_FLOW_UNAVAILABLE')));
+    const engineReady = Boolean(iso.dshPluginFlowAllowed || (iso.executorId === 'dsh' && iso.blockCode === 'DSH_PROFILE_REVISION_MISSING'));
+    const statusLabel = engineReady
+      ? tr('插件引擎已就绪', 'Plugin engine ready')
+      : iso.blockCode === 'DSH_INSTANCE_TEXT_ONLY'
+        ? tr('纯文本会话模式', 'Text-only session')
+        : tr('当前执行器独立运行', 'Standalone executor');
+    const execBadge = element('span', 'ob-dsh-cap__badge ' + (engineReady ? 'is-ok' : 'is-neutral'), statusLabel);
     execBar.append(execBadge);
-    if (iso.dshPluginFlowAllowed && typeof root.__openbotFocusRightWorkbench === 'function') {
-      const wbJump = button('ob-dsh-cap__action', tr('打开可视化工作台 →', 'Open Workbench →'), () => {
-        root.__openbotFocusRightWorkbench();
-      });
-      execBar.append(wbJump);
-    }
     const states = manifest.states || {};
     const pills = element('div', 'ob-dsh-cap__states');
     [
@@ -507,7 +504,7 @@
     const shell = element('div', 'ob-dsh-cap');
     const header = element('header', 'ob-dsh-cap__header');
     view.add = button('ob-dsh-cap__action', tr('+ 添加插件', '+ Add plugin'), () => void openMarket(view));
-    header.append(element('h2', 'ob-dsh-cap__title', tr('DSH 插件', 'DSH plugins')), view.add);
+    header.append(element('h2', 'ob-dsh-cap__title', tr('插件', 'Plugins')), view.add);
     view.manifestBox = element('div', 'ob-dsh-cap__manifest');
     view.manifestBox.hidden = true;
     view.list = element('div', 'ob-dsh-cap__list');

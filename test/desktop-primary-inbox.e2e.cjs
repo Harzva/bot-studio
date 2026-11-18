@@ -344,10 +344,10 @@ async function activeAcceptanceJourney() {
     {botId:id,taskId:unverified.id,messageId:unverified.deliveryEvidence.messageId});
   assert.equal(refused.code,'WORKFLOW_SOURCE_UNVERIFIED');
   pass('Feedback-only reports unmet without dispatch; no check reports unverified');
-  if (!await page.locator('#bot-pane-tab-workbench').isVisible()) {
+  if (!await page.locator('#bot-pane-tab-dsh').isVisible()) {
     await page.locator('#btn-more').click();await page.locator('#menu-bot-files').click();
   }
-  await page.locator('#bot-pane-tab-workbench').click();
+  await page.locator('#bot-pane-tab-dsh').click();
   const selector=page.getByLabel('主动验收',{exact:true});
   await selector.waitFor();
   await selector.selectOption('repair');

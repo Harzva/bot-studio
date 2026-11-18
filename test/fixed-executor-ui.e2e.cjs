@@ -343,7 +343,7 @@ async function journey() {
   const digestBefore = {dsh:digestTree(path.join(data,'dsh')),home:digestTree(homeDescriptor.path)};
   await setAssetsOpen(true);
   const textA = await readAssets();
-  check('native Bot hides the DSH capability tab',!await page.locator('#bot-pane-tab-dsh').isVisible());
+  check('native Bot hides DSH capabilities panel while keeping unified Plugins tab',!await page.locator('#bot-dsh-capabilities-panel').isVisible());
   check('native Skill and MCP are explicitly unobserved',textA.includes('尚未取得加载回执'));
   check('reading assets leaves DSH and native Home files unchanged',digestTree(path.join(data,'dsh'))===digestBefore.dsh && digestTree(homeDescriptor.path)===digestBefore.home);
   check('A assets show A instruction only', textA.includes(BOT_A.text) && !textA.includes(BOT_B.text));

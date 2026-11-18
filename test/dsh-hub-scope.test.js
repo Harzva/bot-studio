@@ -67,7 +67,7 @@ function fixture(t) {
     dialog: { showMessageBox(_window, { signal }) { opened.resolve(signal); return answer.promise; } },
     codexHomeRuntime: null, superterminalManager: null, hardwareInputModes: null, botServiceManager: null,
     feishuManager: null, supervisor: null, syncReplySpeechContext: noop, cancelInvalidToolRuns: noop,
-    cancelDeletedBotTasks: noop, resetDeletedAgentSessions: noop
+    cancelDeletedBotTasks: noop, resetDeletedAgentSessions: noop, knowledgeSelectionRevision: 0
   };
   vm.runInNewContext(actualMainScope, sandbox, { filename: 'main.js (DSH scope)' });
   return {

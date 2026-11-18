@@ -417,11 +417,15 @@ async function until(fn, label, timeoutMs = 15000) {
     await page.keyboard.press('Escape');
     console.log('PASS | 7. In-app /compare entry points and dialog confirmed removed (R8 Part A)');
 
-    // 8. Test Right-Rail DSH Workbench + 5th Plugin Type (`Workbench`) + Visual UI Stage (`dialog#ob-dsh-visual-stage[open]`)
+    // 8. Test Right-Rail Plugins Tab ("插件", unified DSH plugins + Workbench) + Visual UI Stage
     if (!(await page.locator('#bot-right-pane').isVisible())) {
       await page.locator('#btn-bot-sessions').click();
     }
-    await page.locator('#bot-pane-tab-workbench').click();
+    assert.equal(await page.locator('#bot-pane-tab-projects').isVisible(), false, 'Separate Projects tab retired');
+    assert.equal(await page.locator('#bot-pane-tab-workbench').isVisible(), false, 'Separate Workbench tab folded into Plugins');
+    await page.locator('#bot-pane-tab-dsh').click();
+    assert.equal((await page.locator('#bot-pane-tab-dsh').textContent()).trim(), '插件');
+    assert.equal((await page.locator('#bot-right-pane').textContent()).includes('DSH_PROFILE_REVISION_MISSING'), false, 'No developer error code in Plugins tab');
     await page.locator('#workbench-dsh-open-market').waitFor({ state: 'visible' });
     await page.locator('#workbench-dsh-open-ui-stage').waitFor({ state: 'visible' });
 

@@ -139,6 +139,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   meetingView: (input) => ipcRenderer.invoke('meetings:view', input),
   meetingGroupDrop: (input) => ipcRenderer.invoke('meetings:group-drop', input),
   meetingGroupMerge: (input) => ipcRenderer.invoke('meetings:group-merge', input),
+  meetingGroupDissolve: (input) => ipcRenderer.invoke('meetings:group-dissolve', input),
   meetingSend: (input) => ipcRenderer.invoke('meetings:send', input),
   meetingFinish: (input) => ipcRenderer.invoke('meetings:finish', input),
   meetingStop: (input) => ipcRenderer.invoke('meetings:stop', input),

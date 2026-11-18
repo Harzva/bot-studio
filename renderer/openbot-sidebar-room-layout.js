@@ -44,7 +44,7 @@
   }
 
   function mount(options) {
-    const {list, read, write, tr, personal, edit, createIn, changeRoomGroup, merge, canMerge} = options;
+    const {list, read, write, tr, personal, edit, createIn, changeRoomGroup, merge, canMerge, dissolve} = options;
     const doc = list.ownerDocument;
     const menu = doc.createElement('div');
     menu.id = 'sidebar-layout-menu';
@@ -88,11 +88,12 @@
       if (write(state.org)) focusHeading(groupId);
     }
 
-    function add(title, action, disabled = false) {
+    function add(title, action, disabled = false, danger = false) {
       const button = doc.createElement('button');
       button.type = 'button';
       button.setAttribute('role','menuitem');
       button.textContent = title;
+      if (danger) button.className = 'is-danger';
       button.disabled = disabled;
       button.addEventListener('click', () => { close(true); action(); });
       menu.append(button);
@@ -101,13 +102,28 @@
     function open(node, x, y) {
       close(false);
       const room = node.closest('[data-sidebar-chat-id]');
-      const heading = node.closest('.bot-group-heading-row');
+      const heading = node.closest('.bot-group-heading-row:not([data-sidebar-bottom-rooms-heading])');
       const groupId = heading?.closest('[data-group-id]')?.dataset.groupId;
       if (room && personal()) {
         const id = room.dataset.sidebarChatId;
+        const currentHome = roomHome(read(), id);
         trigger = room.querySelector('.sidebar-room-more') || room.querySelector('.sidebar-chat-link');
         add(tr('移到分组…','Move to group…'), () => changeRoomGroup(id));
+        if (currentHome) {
+          add(tr('移到底部','Move to bottom'), () => {
+            const org = read();
+            if (assign(org, id, '')) write(org);
+          });
+        }
         add(tr('合并群聊…','Merge chats…'), () => merge(id,room.querySelector('.sidebar-chat-link')), !canMerge(id));
+        add(tr('一键隐藏所有群聊','Hide all group chats'), () => {
+          const org = read();
+          org.hideAllRooms = true;
+          write(org);
+        });
+        if (typeof dissolve === 'function') {
+          add(tr('解散群聊…','Dissolve chat…'), () => dissolve(id, trigger), false, true);
+        }
       } else if (groupId) {
         const state = stateFor(groupId);
         if (!state || state.index < 0) return false;
@@ -123,10 +139,28 @@
         });
         if (personal()) add(tr('在此分组建群聊','Start chat in this group'), () => createIn(groupId,heading.querySelector('button')));
         add(tr('解散分组…','Dissolve group…'), () => edit({group:groupId,confirmDissolve:true}));
+      } else if (node.closest('[data-sidebar-bottom-rooms-heading]') && personal()) {
+        trigger = node.closest('[data-sidebar-bottom-rooms-heading]').querySelector('[data-sidebar-bottom-rooms-more]');
+        const orgNow = read();
+        const hasScattered = Object.keys(orgNow.roomHomes || {}).length > 0;
+        add(tr('一键隐藏所有群聊','Hide all group chats'), () => {
+          const org = read(); org.hideAllRooms = true; write(org);
+        });
+        add(tr('集中置顶群聊','Pin chats together'), () => {
+          const org = read(); org.collectRooms = true; write(org);
+        });
+        if (hasScattered) {
+          add(tr('收拢全部群聊到底部','Move all chats to bottom'), () => {
+            const org = read(); org.roomHomes = {}; org.collectRooms = false; write(org);
+          });
+        }
       } else if (node.closest('[data-sidebar-collected-heading]') && personal()) {
         trigger = node.closest('[data-sidebar-collected-heading]').querySelector('button');
         add(tr('取消集中置顶','Stop pinning chats together'), () => {
           const org = read(); org.collectRooms = false; write(org);
+        });
+        add(tr('一键隐藏所有群聊','Hide all group chats'), () => {
+          const org = read(); org.hideAllRooms = true; write(org);
         });
       } else return false;
       const rect = trigger.getBoundingClientRect();
@@ -145,14 +179,14 @@
       if (event.target.closest(target) && open(event.target,event.clientX,event.clientY)) event.preventDefault();
     });
     list.addEventListener('click', event => {
-      if (event.target.closest('.sidebar-room-more,[data-edit-sidebar-group],[data-sidebar-collected-more]')) open(event.target);
+      if (event.target.closest('.sidebar-room-more,[data-edit-sidebar-group],[data-sidebar-collected-more],[data-sidebar-bottom-rooms-more]')) open(event.target);
     });
     list.addEventListener('keydown', event => {
       if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
         if (event.target.closest(target) && open(event.target)) event.preventDefault();
         return;
       }
-      const id = event.target.closest('.bot-group-heading-row')?.parentElement.dataset.groupId;
+      const id = event.target.closest('.bot-group-heading-row:not([data-sidebar-bottom-rooms-heading])')?.parentElement.dataset.groupId;
       if (id && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key)) {
         event.preventDefault();
         step(id,event.key === 'ArrowUp' ? -1 : 1);
@@ -168,7 +202,7 @@
         (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length;
       buttons[next]?.focus();
     });
-    doc.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !e.target.closest('.sidebar-room-more,[data-edit-sidebar-group],[data-sidebar-collected-more]')) close(false); });
+    doc.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !e.target.closest('.sidebar-room-more,[data-edit-sidebar-group],[data-sidebar-collected-more],[data-sidebar-bottom-rooms-more]')) close(false); });
     doc.addEventListener('focusin', e => { if (!menu.contains(e.target) && e.target !== trigger) close(false); });
     root.addEventListener('blur', () => close(false));
     function clearMark() {

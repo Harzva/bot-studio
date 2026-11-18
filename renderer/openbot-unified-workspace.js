@@ -1565,6 +1565,9 @@
         group('projects',tr('关联工程','Linked projects'),projects,tr('此 Bot 暂无关联工程。','This Bot has no linked projects.'));
       }else{
         group('sessions',tr('会话','Sessions'),sessions,tr('暂无会话','No sessions'));
+        if(projects.length){
+          group('projects',tr('关联工程','Linked projects'),projects,'');
+        }
       }
       if(associationsMount.querySelector('button'))associationsMount.removeAttribute('tabindex');
       else associationsMount.tabIndex=0;

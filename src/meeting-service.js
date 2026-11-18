@@ -121,7 +121,7 @@ function normalizeDocument(raw) {
   for (const room of array(raw.meetings, LIMITS.meetings)) {
     const fields = ['id', 'title', 'topic', 'participantBotIds', 'chairBotId', 'participants', 'status', 'createdAt',
       'closedAt', 'createRequestId', 'createRequestDigest', 'messages', 'runs', 'proposal'];
-    data(room, [...fields, 'kind', 'groupJoins', 'mergedFrom'], fields);
+    data(room, [...fields, 'kind', 'groupJoins', 'mergedFrom', 'dissolvedAt'], fields);
     const group = room.kind === GROUP_CHAT;
     if (Object.hasOwn(room, 'kind') && !group) fail('MEETING_INVALID_INPUT', '未知会话类型。');
     const item = { id: id(room.id), ...(group ? { kind: GROUP_CHAT } : {}),
@@ -129,6 +129,11 @@ function normalizeDocument(raw) {
       participantBotIds: members(room.participantBotIds, group), chairBotId: id(room.chairBotId), participants: [], status: room.status,
       createdAt: integer(room.createdAt), closedAt: integer(room.closedAt), createRequestId: uniqueRequest(room.createRequestId),
       createRequestDigest: validDigest(room.createRequestDigest), messages: [], runs: [], proposal: null };
+    if (Object.hasOwn(room, 'dissolvedAt')) {
+      const dissolvedAt = integer(room.dissolvedAt);
+      if (!group || !dissolvedAt) fail('MEETING_INVALID_INPUT', '仅个人群聊支持解散时间。');
+      item.dissolvedAt = dissolvedAt;
+    }
     if (roomsById.has(item.id) || !item.participantBotIds.includes(item.chairBotId) ||
         !['open', 'closing', 'closed'].includes(item.status)) fail('MEETING_INVALID_INPUT', '会议身份或状态无效。');
     if (group && (item.status !== 'open' || room.proposal !== null || item.closedAt !== 0)) {
@@ -229,6 +234,9 @@ function normalizeDocument(raw) {
     if (item.runs.some(run => run.kind === 'discussion' && (!counts.has(run.id) ||
         (run.status === 'done' && counts.get(run.id) !== (roundSizes.get(run.id) || (run.participantBotIds || item.participantBotIds).length) + 1)))) {
       fail('MEETING_INVALID_INPUT', '会议讨论缺少对应发言。');
+    }
+    if (item.dissolvedAt && (messages.length || room.runs.length)) {
+      fail('MEETING_INVALID_INPUT', '已解散群聊不应保留发言或执行记录。');
     }
     if (room.proposal !== null) {
       data(room.proposal, ['text', 'at', 'authorBotId', 'runId', 'source']);
@@ -385,9 +393,14 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     if (document.revision === Number.MAX_SAFE_INTEGER) fail('MEETING_LIMIT', '会议版本已达上限。');
     next.revision = document.revision + 1; persist(next, sidebarDrop); notify();
   }
-  function roomById(meetingId) {
+  function rawRoomById(meetingId) {
     const room = document.meetings.find(item => item.id === id(meetingId));
     if (!room) fail('MEETING_NOT_FOUND', '没有这场会议。');
+    return room;
+  }
+  function roomById(meetingId) {
+    const room = rawRoomById(meetingId);
+    if (room.dissolvedAt) fail('MEETING_NOT_FOUND', '该群聊已解散。');
     return room;
   }
   function priorRequest(request, expected) {
@@ -457,7 +470,7 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     for (let index = 0; index < pending.length; index++) {
       const { roomId, participantCount } = pending[index], previous = found.get(roomId);
       if (previous && previous.participantBotIds.length >= participantCount) continue;
-      const source = roomById(roomId);
+      const source = rawRoomById(roomId);
       found.set(roomId, { roomId, title: source.title, participantBotIds: source.participantBotIds.slice(0, participantCount) });
       if (found.size > LIMITS.sourceGroups) fail('MEETING_LIMIT', '一次合并最多可保留 ' + LIMITS.sourceGroups + ' 个来源群聊。');
       if (!previous && source.mergedFrom) pending.push(...source.mergedFrom);
@@ -468,6 +481,7 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     const runtime = [...active.values()].find(item => item.meetingId === room.id);
     const run = runtime ? room.runs.find(item => item.id === runtime.id) : room.runs.find(item => item.status === 'running');
     const groupInfo = room.kind === GROUP_CHAT ? { kind: GROUP_CHAT, lastMessageAt: room.messages.at(-1)?.at || room.createdAt,
+      ...(room.dissolvedAt && { dissolvedAt: room.dissolvedAt }),
       ...(room.mergedFrom && { sourceGroups: sourceGroups(room.mergedFrom) }) } : {};
     return { ...groupInfo, id: room.id, title: room.title, topic: room.topic, participantBotIds: effectiveIds(room),
       permanentBotIds: [...room.participantBotIds], temporaryBotIds: temporaryGuests(room).map(visit => visit.botId),
@@ -527,7 +541,11 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
       text: message.text, at: message.at })) }) }];
   }
   function settle(runtime, status, error = '') {
-    const next = clone(document), room = next.meetings.find(item => item.id === runtime.meetingId), run = room.runs.find(item => item.id === runtime.id);
+    const next = clone(document), room = next.meetings.find(item => item.id === runtime.meetingId), run = room?.runs.find(item => item.id === runtime.id);
+    if (!room || room.dissolvedAt || !run) {
+      return { id: runtime.id, runId: runtime.id, requestId: '', kind: runtime.kind, status: 'cancelled',
+        error: String(error || '群聊已解散。').slice(0, 1000), startedAt: 0, endedAt: Date.now() };
+    }
     if (run.status !== 'running') return publicRun(run);
     run.status = status; run.error = String(error).slice(0, 1000); run.endedAt = Date.now();
     if (runtime.kind === 'finish' && room.status === 'closing') room.status = 'open';
@@ -778,6 +796,57 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
     commit(next, sidebarDrop); return { meetingId, duplicate: false };
   }
 
+  async function dissolveGroupChat(input) {
+    data(input, ['meetingId', 'requestId', 'verifyOnly'], ['meetingId', 'requestId']);
+    const meetingId = id(input.meetingId);
+    requestId(input.requestId);
+    if (Object.hasOwn(input, 'verifyOnly') && input.verifyOnly !== true) fail('MEETING_INVALID_INPUT', '仅支持只读核对。');
+    ready(); storageGuard();
+    if (input.verifyOnly) {
+      if (groupWrites.size) await Promise.allSettled(groupWrites);
+      const room = document.meetings.find(item => item.id === meetingId);
+      const dissolved = !room || !!room.dissolvedAt;
+      return { ok: true, outcome: dissolved ? 'confirmed' : 'absent', meetingId, dissolved };
+    }
+    await ensureWrite();
+    ready(); storageGuard();
+    const existing = document.meetings.find(item => item.id === meetingId);
+    if (!existing || existing.dissolvedAt) {
+      return { ok: true, meetingId, title: existing?.title || '', dissolved: true, duplicate: true };
+    }
+    if (existing.kind !== GROUP_CHAT) fail('GROUP_DISSOLVE_NOT_GROUP', '只能解散个人群聊。');
+    for (const runtime of active.values()) {
+      if (runtime.meetingId === meetingId) runtime.controller.abort();
+    }
+    const next = clone(document);
+    const target = next.meetings.find(item => item.id === meetingId);
+    const nowAt = Date.now();
+    const referencedByChild = next.meetings.some(item => item.id !== meetingId &&
+      Array.isArray(item.mergedFrom) && item.mergedFrom.some(parent => parent.roomId === meetingId));
+    if (referencedByChild) {
+      target.dissolvedAt = nowAt;
+      target.messages = [];
+      target.runs = [];
+      if (Array.isArray(target.groupJoins)) {
+        target.groupJoins = target.groupJoins.map(join => ({ ...join, messageIndex: 0 }));
+      }
+    } else {
+      next.meetings = next.meetings.filter(item => item.id !== meetingId);
+      // Prune any already-dissolved parent tombstones no longer referenced by any live merged chat.
+      let pruned = true;
+      while (pruned) {
+        pruned = false;
+        const referencedIds = new Set(next.meetings.flatMap(item =>
+          (item.mergedFrom || []).map(parent => parent.roomId)));
+        const beforeCount = next.meetings.length;
+        next.meetings = next.meetings.filter(item => !item.dissolvedAt || referencedIds.has(item.id));
+        if (next.meetings.length !== beforeCount) pruned = true;
+      }
+    }
+    commit(next, true);
+    return { ok: true, meetingId, title: existing.title, dissolved: true, duplicate: false };
+  }
+
   return Object.freeze({
     state() {
       ready(); storageGuard();
@@ -785,11 +854,12 @@ async function openMeetingService({ home, getBots, getSidebarDropBotIds = () => 
       return { revision: document.revision, bots: actualBots().map(bot => ({ ...publicIdentity(bot), unsupportedReason: unsupportedReason(bot),
         groupChatUnsupportedReason: groupUnsupportedReason(bot) })),
         meetings: rooms.filter(room => room.kind !== GROUP_CHAT),
-        groupChats: rooms.filter(room => room.kind === GROUP_CHAT), limits: { ...LIMITS } };
+        groupChats: rooms.filter(room => room.kind === GROUP_CHAT && !room.dissolvedAt), limits: { ...LIMITS } };
     },
     create: createRoom,
     groupDrop,
     mergeGroupChats,
+    dissolveGroupChat,
     joinTemporary(input) {
       data(input, ['meetingId', 'botId', 'sessionId']); ready(); storageGuard();
       const room = roomById(input.meetingId), botId = id(input.botId), session = requestId(input.sessionId);

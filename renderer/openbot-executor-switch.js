@@ -3679,7 +3679,7 @@
       var apiRecord = apiContext && apiModelCache[apiContext.key];
       model = String(els.apiModelSelect && els.apiModelSelect.value || '');
       if (!apiRecord || apiRecord.status !== 'ready' || !Array.isArray(apiRecord.models) ||
-          !apiRecord.models.some(function (item) { return item.id === apiModel; })) {
+          !apiRecord.models.some(function (item) { return item.id === model; })) {
         actionError = t('请选择当前 API 配置提供的可用模型。', 'Choose a model offered by the current API configuration.');
         render();
         if (apiRecord && apiRecord.status === 'error') els.apiModelRefresh.focus({ preventScroll: true });

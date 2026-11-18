@@ -1035,9 +1035,9 @@ test('Track 2 (3.3/3.4): Real Chromium Playwright UI integration covers stale au
     });
   });
 
-  // Open Right Pane -> Workbench tab
+  // Open Right Pane -> Plugins ("插件") tab (contains DSH plugins + Workbench)
   if (!await page.locator('#bot-right-pane').isVisible()) await page.locator('#btn-bot-sessions').click();
-  await page.locator('#bot-pane-tab-workbench').click();
+  await page.locator('#bot-pane-tab-dsh').click();
   await page.locator('#workbench-dsh-panel_main-act_echo').waitFor();
 
   // 1) Approval cancellation: click action -> click cancel -> verifies action was NOT executed with approved:true
@@ -1067,11 +1067,12 @@ test('Track 2 (3.3/3.4): Real Chromium Playwright UI integration covers stale au
   });
   await page.waitForFunction(() => {
     const text = document.querySelector('#track2-dsh-cap-host')?.innerText || '';
-    return text.includes('DSH_PLUGIN_FLOW_UNAVAILABLE') && text.includes('dsh_bundle_echo');
+    return (text.includes('Standalone executor') || text.includes('当前执行器独立运行')) && text.includes('dsh_bundle_echo');
   });
   const capDomText = await page.locator('#track2-dsh-cap-host').innerText();
-  assert.ok(capDomText.includes('agent:codex'), 'Codex executor badge shown');
-  assert.ok(capDomText.includes('DSH_PLUGIN_FLOW_UNAVAILABLE'), 'Isolation code displayed');
+  assert.ok(capDomText.includes('Standalone executor') || capDomText.includes('当前执行器独立运行'), 'Calm non-technical executor badge shown');
+  assert.equal(capDomText.includes('DSH_PLUGIN_FLOW_UNAVAILABLE'), false, 'Zero raw developer isolation code leaked');
+  assert.equal(capDomText.includes('DSH_PROFILE_REVISION_MISSING'), false, 'Zero raw revision missing code leaked');
   assert.ok(capDomText.includes('dsh_bundle_echo'), 'D24 installed capability facts preserved');
   assert.doesNotMatch(capDomText, /sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/-]{8,}/);
 

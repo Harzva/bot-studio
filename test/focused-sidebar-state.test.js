@@ -184,7 +184,7 @@ test('sessions/files are exclusive projections of one authorized cached DTO', as
   const f=associationFixture(), work=f.sync();await turn();
   f.control.calls[0].resolve(f.reply(0,{files:[{id:'a-file',relativePath:'alpha.txt'}],roots:[{id:'a-root',name:'Alpha folder'}],
     relations:[{subjectRef:{type:'BotInstanceRef',id:'instance-a'},predicate:'bot_owns_project',objectRef:{type:'Project',id:'a-project'},objectLabel:'Alpha project'}]}));await work;
-  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-section]').map(n=>n.dataset.botRelatedSection),['sessions']);
+  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-section]').map(n=>n.dataset.botRelatedSection),['sessions','projects']);
   assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,0);
   f.mount.dataset.mode='projects';await f.sync();
   assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-section]').map(n=>n.dataset.botRelatedSection),['projects']);
@@ -491,7 +491,7 @@ test('R13-2 onTaskUpdate and maybeAutoOpenDeliverableDrawer open only on positiv
       message: { id: 'msg_wb', kind: 'task', taskResultSaved: true }
     });
     assert.equal(fWb.context.botPaneRequested, true);
-    assert.equal(fWb.nodes['bot-right-pane'].dataset.activeTab, 'workbench');
+    assert.equal(fWb.nodes['bot-right-pane'].dataset.activeTab, 'dsh');
 
     // Respects user dismissal for the turn
     const fDismissed = taskUpdateDrawerFixture();

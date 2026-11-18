@@ -185,7 +185,7 @@ const composer = () => page.locator('.ouw-composer-input');
 const message = (thread, id) => pageFor(thread).locator('[data-ouw-session-message-id="' + id + '"]');
 const portraitIn = (thread, id) => message(thread, id).locator('[data-ouw-account-avatar] img');
 async function openProject(project) {
-  await page.locator('#bot-pane-tab-projects').click();
+  await page.locator('#bot-pane-tab-sessions').click();
   await page.locator('[data-bot-related-project="' + project.id + '"]').click();
   await pageFor(project).waitFor({ state: 'visible' });
 }

@@ -10754,7 +10754,7 @@ function registerIpc() {
 
   for (const [channel, method] of Object.entries({
     'meetings:state': 'state', 'meetings:create': 'create', 'meetings:view': 'view', 'meetings:group-drop': 'groupDrop',
-    'meetings:group-merge': 'mergeGroupChats',
+    'meetings:group-merge': 'mergeGroupChats', 'meetings:group-dissolve': 'dissolveGroupChat',
     'meetings:send': 'send', 'meetings:finish': 'finish', 'meetings:export': 'export'
   })) handle(channel, async (_event, input) => {
     const service = await getMeetingService();

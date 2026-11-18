@@ -930,3 +930,41 @@ test('a group-eligible remote Bot remains ineligible for meetings and an offline
   await f.reopen();
   assert.deepEqual(f.service.view({ meetingId }).meeting.participantBotIds, visible);
 });
+
+test('dissolveGroupChat removes standalone chats, preserves mergedFrom lineage via tombstones, and prunes obsolete tombstones', async t => {
+  const visible = ['alpha', 'beta', 'other'];
+  const f = await fixture(t, undefined, { getSidebarDropBotIds: () => visible });
+  const formal = (await make(f.service, 'formal', 'Formal Meeting', ['alpha', 'beta'])).meetingId;
+  await assert.rejects(f.service.dissolveGroupChat({ meetingId: formal, requestId: 'reject-formal' }), { code: 'GROUP_DISSOLVE_NOT_GROUP' });
+
+  const standalone = (await f.service.groupDrop({ sourceBotId: 'beta', targetBotId: 'alpha', requestId: 'drop-standalone' })).meetingId;
+  assert.equal((await f.service.wait(send(f.service, standalone, 'hi-standalone', 'Standalone turn').runId)).status, 'done');
+  const gone = await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'dissolve-standalone' });
+  assert.equal(gone.ok, true);
+  assert.equal(gone.dissolved, true);
+  assert.equal(gone.duplicate, false);
+  assert.equal(f.service.state().groupChats.some(room => room.id === standalone), false);
+  assert.throws(() => f.service.view({ meetingId: standalone }), { code: 'MEETING_NOT_FOUND' });
+  const retry = await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'dissolve-standalone-retry' });
+  assert.equal(retry.dissolved, true);
+  assert.equal(retry.duplicate, true);
+  assert.deepEqual(await f.service.dissolveGroupChat({ meetingId: standalone, requestId: 'check-gone', verifyOnly: true }),
+    { ok: true, outcome: 'confirmed', meetingId: standalone, dissolved: true });
+
+  const parentA = (await f.service.create({ kind: 'group-chat', title: 'Parent A', participantBotIds: ['alpha', 'beta'], requestId: 'pa' })).meetingId;
+  await f.service.groupDrop({ meetingId: parentA, sourceBotId: 'other', requestId: 'pa-join' });
+  const parentB = (await f.service.create({ kind: 'group-chat', title: 'Parent B', participantBotIds: ['alpha', 'other'], requestId: 'pb' })).meetingId;
+  const child = (await f.service.mergeGroupChats({ targetRoomId: parentA, sourceRoomId: parentB, requestId: 'merge-ab' })).meetingId;
+
+  const dissolvedParent = await f.service.dissolveGroupChat({ meetingId: parentA, requestId: 'dissolve-pa' });
+  assert.equal(dissolvedParent.dissolved, true);
+  assert.deepEqual(f.service.state().groupChats.map(r => r.id).sort(), [child, parentB].sort());
+  assert.throws(() => f.service.view({ meetingId: parentA }), { code: 'MEETING_NOT_FOUND' });
+  await f.reopen();
+  assert.equal(f.service.view({ meetingId: child }).meeting.sourceGroups.length, 2);
+
+  await f.service.dissolveGroupChat({ meetingId: child, requestId: 'dissolve-child' });
+  await f.reopen();
+  assert.deepEqual(saved(f).meetings.filter(m => m.id === parentA || m.id === child), []);
+  assert.deepEqual(f.service.state().groupChats.map(r => r.id), [parentB]);
+});

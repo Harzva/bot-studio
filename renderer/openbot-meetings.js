@@ -1181,6 +1181,8 @@
         var assignGroup = onGroupCreated;
         onGroupCreated = null;
         assignGroup(chatId);
+      } else if (typeof root.__openbotEnsureGroupChatsVisible === 'function') {
+        root.__openbotEnsureGroupChatsVisible();
       }
       selectedMeetingId = chatId;
       selectedScheduleId = '';
@@ -1412,6 +1414,14 @@
     copy.appendChild(el('h3', '', groupChatTitle(summary)));
     copy.appendChild(el('span', 'ob-meetings-meeting-meta', countLabel(groupParticipantBots(summary).length, ' 个 Bot', 'Bot')));
     head.appendChild(copy);
+    if (typeof root.__openbotPromptDissolveGroupChat === 'function') {
+      var dissolveBtn = button('ob-group-chat-dissolve', 'ob-meetings-stop', tr('解散群聊…', 'Dissolve chat…'));
+      dissolveBtn.disabled = busy || closing;
+      dissolveBtn.addEventListener('click', function () {
+        root.__openbotPromptDissolveGroupChat(summary.id, groupChatTitle(summary), dissolveBtn);
+      });
+      head.appendChild(dissolveBtn);
+    }
     panel.appendChild(head);
     panel.appendChild(renderGroupChatMembers(summary));
     var runBanner = renderGroupChatRunBanner(summary);
