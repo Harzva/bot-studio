@@ -703,7 +703,7 @@ function createExternalMeetingManager({
     bridgeChild.once('close', () => {
       if (session !== currentSession || currentSession.stoppedByHost) return;
       let targetAlive = false;
-      if (currentSession.target?.pid > 0 && spawnBridge === cp.spawn) {
+      if (currentSession.target?.pid > 0 && spawnBridge === spawn) {
         try {
           process.kill(currentSession.target.pid, 0);
           targetAlive = true;
