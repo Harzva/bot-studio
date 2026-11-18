@@ -142,6 +142,28 @@
     return 'ok';
   }
 
+  function harnessHasStudioFault(harness) {
+    if (!harness) return false;
+    if (Array.isArray(harness.detailCodes) && harness.detailCodes.some(function (code) {
+      return STUDIO_WIRING_CODES.indexOf(code) >= 0;
+    })) {
+      return true;
+    }
+    if (Array.isArray(harness.members) && harness.members.some(function (bot) {
+      var row = bot && bot.botId ? currentRow(bot.botId) : null;
+      return Boolean(row && classifyExternalIssue(row).faultOwner === 'studio');
+    })) {
+      return true;
+    }
+    return false;
+  }
+
+  function harnessLamp(harness) {
+    if (!harness || !harness.lamp) return 'unknown';
+    if (harness.lamp === 'bad' && !harnessHasStudioFault(harness)) return 'warn';
+    return harness.lamp;
+  }
+
   function needsAttention(row) {
     var execution = row && row.execution || {};
     return Boolean(row && (row.stale || ['stale', 'checking', 'unchecked', 'unverified', 'unknown'].includes(row.status) || baseStatus(row) !== 'healthy' ||
@@ -214,6 +236,10 @@
         var badge = el('span', 'ob-health-tabcount', String(count));
         if (tab.id === 'bots' && !(state.rows || []).some(function (row) {
           return baseStatus(row) === 'unhealthy' && classifyExternalIssue(row).faultOwner === 'studio';
+        })) {
+          badge.classList.add('is-warn');
+        } else if (tab.id === 'harness' && !(state.harnesses || []).some(function (harness) {
+          return harnessLamp(harness) === 'bad';
         })) {
           badge.classList.add('is-warn');
         } else if (tab.id === 'providers') {
@@ -664,7 +690,7 @@
 
   var QUOTA_CHECK_CODES = ['quota_exceeded', 'quota_429', 'insufficient_quota', 'billing_not_active', 'usage_limit_exceeded'];
   var QUOTA_REASON_RE = /quota|insufficient_quota|usage[_\s-]?limit|rate[_\s-]?limit|billing|余额不足|额度不足|额度已耗尽|订阅过期|欠费/i;
-  var STUDIO_WIRING_CODES = ['harness_locked', 'harness_unavailable', 'wiring_missing', 'executor_blocked'];
+  var STUDIO_WIRING_CODES = ['harness_locked', 'harness_unavailable', 'wiring_missing', 'executor_blocked', 'harness_detection_unavailable'];
   var CONFIG_CHECK_CODES = ['no_key', 'no_provider', 'no_model', 'no_base_url', 'provider_invalid', 'invalid_url'];
   var BINARY_CHECK_CODES = ['harness_missing', 'agent_missing', 'binary_missing'];
   var UPSTREAM_CHECK_CODES = ['network', 'timeout'];
@@ -686,7 +712,11 @@
     var harnessLayer = row.layers && row.layers.harness;
     var wiringCheck = checks.find(function (c) { return c && c.id === 'wiring'; });
     var wiringCode = (wiringCheck && wiringCheck.detailCode) || (harnessLayer && harnessLayer.detailCode) || '';
-    if (botBad || (harnessLayer && harnessLayer.status === 'unhealthy' && STUDIO_WIRING_CODES.indexOf(wiringCode) >= 0)) {
+    var hasOutcomeUnknown = wiringCode === 'executor_outcome_unknown' ||
+      failedChecks.some(function (c) { return c.detailCode === 'executor_outcome_unknown'; });
+    var hasBinaryMissing = BINARY_CHECK_CODES.indexOf(wiringCode) >= 0 ||
+      failedChecks.some(function (c) { return BINARY_CHECK_CODES.indexOf(c.detailCode) >= 0; });
+    if (botBad || (harnessLayer && harnessLayer.status === 'unhealthy' && !hasOutcomeUnknown && !hasBinaryMissing)) {
       return { faultOwner: 'studio', category: 'studio', statusLabel: '', layerState: '', originText: '' };
     }
 
@@ -2183,10 +2213,12 @@
     dom.body.appendChild(harnessBar);
     var grid = el('div', 'ob-health-harnesses');
     harnesses.forEach(function (harness) {
-      var card = el('article', 'ob-health-harness ob-health-lampborder-' + harness.lamp);
+      var effectiveLamp = harnessLamp(harness);
+      var harnessStudioFault = harnessHasStudioFault(harness);
+      var card = el('article', 'ob-health-harness ob-health-lampborder-' + effectiveLamp);
       card.dataset.harness = harness.id;
       var head = el('div', 'ob-health-harness-head');
-      head.appendChild(renderLamp(harness.lamp));
+      head.appendChild(renderLamp(effectiveLamp));
       var kind = el('span', 'ob-health-harnesskind', harness.kind === 'native' ? tr('原生', 'Native') : 'API');
       head.appendChild(kind);
       if (harness.coreBadge || harness.id === 'dsh') {
@@ -2209,7 +2241,15 @@
           (harness.counts.bad || 0) + ' failed / ' + (harness.counts.warn || 0) + ' degraded')));
       var members = el('div', 'ob-health-harnessmembers');
       harness.members.forEach(function (bot) {
-        var chip = button(bot.name, 'ob-health-botchip ob-health-botharness-' + lampOfStatus(bot.status));
+        var chipLamp = lampOfStatus(bot.status);
+        if (chipLamp === 'bad') {
+          var memberRow = bot && bot.botId ? currentRow(bot.botId) : null;
+          var memberStudioFault = memberRow
+            ? classifyExternalIssue(memberRow).faultOwner === 'studio'
+            : harnessStudioFault;
+          if (!memberStudioFault) chipLamp = 'warn';
+        }
+        var chip = button(bot.name, 'ob-health-botchip ob-health-botharness-' + chipLamp);
         chip.dataset.botId = bot.botId;
         chip.title = tr('Harness 层：' + (STATUS[bot.status] || bot.status), 'Harness layer: ' + bot.status);
         chip.addEventListener('click', function () { jumpToBot(bot.botId); });

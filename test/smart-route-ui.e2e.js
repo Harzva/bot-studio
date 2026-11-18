@@ -763,6 +763,38 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     const dshBadge = await page.locator('#ob-health-dialog .ob-health-harness[data-harness="dsh"] .ob-health-harnessbadge').textContent();
     assert.equal(dshBadge.trim(), 'DSH Core 0.2.1-rc.2 · Runtime 0.6.0');
 
+    const harnessZeroCrimson = await page.evaluate(() => {
+      const isCrimson = (rgb) => {
+        const m = String(rgb || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (!m) return false;
+        const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+        return r > 140 && g < 80 && b < 80;
+      };
+      const tabBadge = document.querySelector('#ob-health-tab-harness .ob-health-tabcount');
+      const dshCard = document.querySelector('#ob-health-dialog .ob-health-harness[data-harness="dsh"]');
+      const lampEl = dshCard?.querySelector('.ob-health-lamp');
+      const lampDot = dshCard?.querySelector('.ob-health-lampdot');
+      const lockedChip = dshCard?.querySelector('.ob-health-botchip[data-bot-id="bot_ops_unknown_locked"]');
+      return {
+        tabBadgeWarn: Boolean(tabBadge && tabBadge.classList.contains('is-warn')),
+        tabBadgeCrimson: tabBadge ? isCrimson(getComputedStyle(tabBadge).color) : false,
+        cardWarnBorder: Boolean(dshCard && dshCard.classList.contains('ob-health-lampborder-warn') && !dshCard.classList.contains('ob-health-lampborder-bad')),
+        lampWarn: Boolean(lampEl && lampEl.classList.contains('ob-health-lamp-warn') && !lampEl.classList.contains('ob-health-lamp-bad')),
+        lampDotCrimson: lampDot ? isCrimson(getComputedStyle(lampDot).backgroundColor) : false,
+        cardBorderCrimson: dshCard ? isCrimson(getComputedStyle(dshCard).borderColor) : false,
+        lockedChipWarn: Boolean(lockedChip && lockedChip.classList.contains('ob-health-botharness-warn') && !lockedChip.classList.contains('ob-health-botharness-bad')),
+        lockedChipCrimson: lockedChip ? isCrimson(getComputedStyle(lockedChip).borderColor) : false
+      };
+    });
+    assert.equal(harnessZeroCrimson.tabBadgeWarn, true, 'Harness tab badge must carry .is-warn for non-Studio issues');
+    assert.equal(harnessZeroCrimson.tabBadgeCrimson, false, 'Harness tab badge must NOT be crimson');
+    assert.equal(harnessZeroCrimson.cardWarnBorder, true, 'DSH harness card must use amber warn border for executor_outcome_unknown');
+    assert.equal(harnessZeroCrimson.lampWarn, true, 'DSH harness lamp must use amber warn class');
+    assert.equal(harnessZeroCrimson.lampDotCrimson, false, 'DSH harness lamp dot must NOT be crimson');
+    assert.equal(harnessZeroCrimson.cardBorderCrimson, false, 'DSH harness card border must NOT be crimson');
+    assert.equal(harnessZeroCrimson.lockedChipWarn, true, 'Locked unknown Bot chip must use amber warn class');
+    assert.equal(harnessZeroCrimson.lockedChipCrimson, false, 'Locked unknown Bot chip border must NOT be crimson');
+
     // 11b. R15: Harness Tab Kimi subscription scan/repair + inline API configure + 1-click Magpie sync (zero leaked keys in DOM)
     const kimiScanBtn = page.locator('#ob-health-dialog button[data-harness-scan="agent:kimi"]');
     await kimiScanBtn.waitFor({ state: 'visible' });

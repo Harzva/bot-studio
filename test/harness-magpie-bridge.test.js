@@ -256,3 +256,135 @@ test('R15 configureHarnessApi & syncStudioToMagpie are idempotent, skip loopback
   assert.equal(calls.filter(c => c.args[0] === 'provider' && c.args[1] === 'add').length, 1);
   assert.equal(calls.filter(c => c.args[0] === 'provider' && c.args[1] === 'key').length, 1);
 });
+
+test('R15 real subprocess failure with non-sk API keys never leaks plaintext secrets or Command failed argv', async t => {
+  const dir = makeTempDir('openbot-magpie-redact-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cliHome = path.join(dir, 'cli-home');
+  const userDataDir = path.join(dir, 'userdata');
+  fs.mkdirSync(cliHome, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const mockBin = path.join(dir, 'mock-magpie.sh');
+  fs.writeFileSync(
+    mockBin,
+    '#!/bin/sh\nif [ "$1" = "providers" ]; then exit 0; fi\necho "simulated magpie failure: $*" >&2\nexit 2\n',
+    { mode: 0o755 }
+  );
+
+  const config = new Config(userDataDir);
+  const bridge = createHarnessMagpieBridge({
+    userDataDir,
+    config,
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, OPENBOT_MAGPIE_BIN: mockBin }
+  });
+
+  const googleSecret = 'AIzaSyD_SuperSecretGoogleApiKey_987654321';
+  const customSecret = 'custom_secret_token_987654321';
+
+  const res = await bridge.configureHarnessApi({
+    harnessId: 'agent:gemini',
+    name: 'Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-pro',
+    apiKey: googleSecret,
+    syncToMagpie: true
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.magpieSynced, false);
+  assert.equal(res.syncResult.status, 'sync_failed');
+  assert.equal(JSON.stringify(res).includes(googleSecret), false);
+  assert.equal(JSON.stringify(res).includes('AIzaSyD_SuperSecret'), false);
+  assert.equal(JSON.stringify(res).includes('Command failed:'), false);
+  assert.match(res.syncResult.error, /simulated magpie failure/);
+
+  assert.equal(config.upsertProfile({
+    id: 'custom_non_sk',
+    name: 'Custom Endpoint',
+    baseUrl: 'https://custom.example.com/v1',
+    apiKey: customSecret,
+    model: 'custom-model'
+  }).ok, true);
+
+  const syncRes = await bridge.syncStudioToMagpie();
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.errorCount, 2);
+  const syncText = JSON.stringify(syncRes);
+  assert.equal(syncText.includes(googleSecret), false);
+  assert.equal(syncText.includes(customSecret), false);
+  assert.equal(syncText.includes('Command failed:'), false);
+});
+
+test('R15 syncStudioToMagpie skips studio-default when activeProfileId is set, isolates XDG dirs, and avoids built-in provider IDs', async t => {
+  const dir = makeTempDir('openbot-magpie-dedupe-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cliHome = path.join(dir, 'cli-home');
+  const userDataDir = path.join(dir, 'userdata');
+  fs.mkdirSync(cliHome, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const config = new Config(userDataDir);
+  assert.equal(config.upsertProfile({
+    id: 'ds_active',
+    name: 'DeepSeek Active',
+    baseUrl: 'https://api.deepseek.com/v1',
+    apiKey: 'sk-ds-active-111111',
+    model: 'deepseek-chat'
+  }).ok, true);
+  assert.equal(config.selectProfile('ds_active').ok, true);
+
+  const calls = [];
+  const envs = [];
+  const magpieProviders = new Set(['codex']);
+  const bridge = createHarnessMagpieBridge({
+    userDataDir,
+    config,
+    env: {
+      ...process.env,
+      OPENBOT_CLI_HOME: cliHome,
+      XDG_CONFIG_HOME: '/outside/xdg-config',
+      XDG_DATA_HOME: '/outside/xdg-data',
+      OPENBOT_MAGPIE_BIN: '/mock/bin/magpie'
+    },
+    execFileImpl: async (_bin, args, opts) => {
+      calls.push(args);
+      envs.push(opts?.env || {});
+      if (args[0] === 'providers') {
+        const lines = [...magpieProviders].map(id =>
+          id === 'codex'
+            ? '  Codex  codex  chatgpt.com  ● signed in as user@example.com  8 models'
+            : `  Provider  ${id}  api.example.com  ● active`
+        );
+        return { stdout: lines.join('\n'), stderr: '' };
+      }
+      if (args[0] === 'provider' && args[1] === 'add') {
+        const idArg = args.find(a => a.startsWith('id='));
+        if (idArg) magpieProviders.add(idArg.slice(3));
+      }
+      return { stdout: 'ok', stderr: '' };
+    }
+  });
+
+  const sync1 = await bridge.syncStudioToMagpie();
+  assert.equal(sync1.addedCount, 1);
+  assert.equal(sync1.providerResults.length, 1);
+  assert.equal(sync1.providerResults[0].profileId, 'ds_active');
+  assert.equal(sync1.providerResults.some(r => r.profileId === 'studio-default'), false);
+  assert.equal(envs[0].HOME, cliHome);
+  assert.equal(envs[0].XDG_CONFIG_HOME, path.join(cliHome, '.config'));
+  assert.equal(envs[0].XDG_DATA_HOME, path.join(cliHome, '.local', 'share'));
+
+  // Studio profile literally named `codex` must map to `studio-codex` via `provider add`, never `provider key codex`
+  assert.equal(config.upsertProfile({
+    id: 'codex',
+    name: 'OpenAI Key',
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: 'sk-openai-key-222222',
+    model: 'gpt-5'
+  }).ok, true);
+  const sync2 = await bridge.syncStudioToMagpie();
+  assert.equal(sync2.addedCount, 1);
+  assert.equal(sync2.unchangedCount, 1);
+  assert.ok(calls.some(a => a[0] === 'provider' && a[1] === 'add' && a.includes('id=studio-codex')));
+  assert.equal(calls.some(a => a[0] === 'provider' && a[1] === 'key' && a[2] === 'codex'), false);
+});

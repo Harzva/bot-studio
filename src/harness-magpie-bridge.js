@@ -68,11 +68,65 @@ const CLI_LOGIN_COMMANDS = Object.freeze({
   'agent:opencode': 'opencode auth login'
 });
 
-function scrubSecrets(text) {
-  return String(text || '')
+const BUILTIN_MAGPIE_PROVIDER_IDS = new Set(['codex', 'claude', 'gemini', 'antigravity', 'copilot']);
+
+function isInsideDir(targetPath, parentDir) {
+  if (!targetPath || !parentDir) return false;
+  const rel = path.relative(path.resolve(parentDir), path.resolve(targetPath));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function scrubSecrets(text, extraSecrets = []) {
+  let out = String(text || '');
+  if (Array.isArray(extraSecrets)) {
+    for (const secret of extraSecrets) {
+      const s = String(secret || '');
+      if (s.length >= 4) {
+        out = out.split(s).join('***');
+      }
+    }
+  }
+  return out
     .replace(/\b(sk|obs|obi|ghp|gho|xai|ms)-[A-Za-z0-9._-]{6,}/g, '$1-***')
+    .replace(/\b(AIza)[A-Za-z0-9_-]{10,}/g, '$1***')
+    .replace(/\b(gsk_|csk-|pplx-|hf_|nvapi-|r8_)[A-Za-z0-9._-]{6,}/g, '$1***')
     .replace(/(Bearer\s+)[A-Za-z0-9._-]{6,}/gi, '$1***')
-    .replace(/([?&](?:api_?key|token|key)=)[^&\s]+/gi, '$1***');
+    .replace(/(^|[\s"'?&])((?:api_?key|access_?token|auth_?token|token|secret|password|key)=)([^\s"'&]+)/gi, '$1$2***')
+    .replace(/(\bprovider\s+add\s+(?!url=|key=|id=|name=)\S+\s+)(?!url=|key=|id=|name=)[^\s]+/gi, '$1***')
+    .replace(/(\bprovider\s+key\s+\S+\s+)[^\s]+/gi, '$1***');
+}
+
+function sanitizeCliError(err, stdout, stderr, redactValues = []) {
+  const secrets = Array.isArray(redactValues) ? redactValues : [];
+  const cleanStdout = scrubSecrets(err?.stdout ?? stdout ?? '', secrets);
+  const cleanStderr = scrubSecrets(err?.stderr ?? stderr ?? '', secrets);
+  let rawMsg = typeof err === 'string' ? err : String(err?.message || '');
+  const cmd = typeof err?.cmd === 'string' ? err.cmd : '';
+  if (cmd && rawMsg.startsWith('Command failed: ' + cmd)) {
+    rawMsg = rawMsg.slice(('Command failed: ' + cmd).length).replace(/^\r?\n/, '');
+  } else {
+    rawMsg = rawMsg.replace(/^Command failed:[^\r\n]*(?:\r?\n)?/i, '');
+  }
+  let cleanMsg = scrubSecrets(rawMsg, secrets).trim();
+  if (!cleanMsg) {
+    cleanMsg = cleanStderr.trim()
+      || (err?.code != null ? `CLI failed (${err.code})` : (err?.signal ? `CLI terminated (${err.signal})` : 'CLI failed'));
+  }
+  if (err && typeof err === 'object') {
+    try {
+      err.message = cleanMsg;
+      err.stdout = cleanStdout;
+      err.stderr = cleanStderr;
+      if ('cmd' in err) delete err.cmd;
+      return err;
+    } catch (_) {}
+  }
+  return Object.assign(new Error(cleanMsg), {
+    code: err?.code,
+    signal: err?.signal,
+    stdout: cleanStdout,
+    stderr: cleanStderr
+  });
 }
 
 function sha256Hex(value) {
@@ -168,7 +222,8 @@ function sanitizeMagpieId(rawId) {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 48);
-  return clean || 'studio-provider';
+  if (!clean) return 'studio-provider';
+  return BUILTIN_MAGPIE_PROVIDER_IDS.has(clean) ? `studio-${clean}` : clean;
 }
 
 function parseMagpieProvidersTable(stdout) {
@@ -237,17 +292,24 @@ function createHarnessMagpieBridge({
     return fs.existsSync(DEFAULT_KIMI_BIN) ? DEFAULT_KIMI_BIN : 'kimi';
   };
 
-  function runCli(bin, args, { timeout = 15000 } = {}) {
+  function runCli(bin, args, { timeout = 15000, redactValues = [] } = {}) {
+    const current = resolveEnv();
     const cliHome = resolveCliHome();
-    const childEnv = { ...resolveEnv(), HOME: cliHome };
+    const childEnv = { ...current, HOME: cliHome };
+    if (current.OPENBOT_CLI_HOME) {
+      if (!isInsideDir(current.XDG_CONFIG_HOME, cliHome)) {
+        childEnv.XDG_CONFIG_HOME = path.join(cliHome, '.config');
+      }
+      if (!isInsideDir(current.XDG_DATA_HOME, cliHome)) {
+        childEnv.XDG_DATA_HOME = path.join(cliHome, '.local', 'share');
+      }
+    }
     if (typeof execFileImpl === 'function') {
       return new Promise((resolve, reject) => {
         try {
           const maybePromise = execFileImpl(bin, args, { env: childEnv, timeout, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
             if (err) {
-              err.stdout = err.stdout ?? stdout;
-              err.stderr = err.stderr ?? stderr;
-              reject(err);
+              reject(sanitizeCliError(err, stdout, stderr, redactValues));
             } else {
               resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
             }
@@ -255,20 +317,18 @@ function createHarnessMagpieBridge({
           if (maybePromise && typeof maybePromise.then === 'function') {
             maybePromise.then(
               res => resolve({ stdout: String(res?.stdout || ''), stderr: String(res?.stderr || '') }),
-              reject
+              err => reject(sanitizeCliError(err, err?.stdout, err?.stderr, redactValues))
             );
           }
         } catch (err) {
-          reject(err);
+          reject(sanitizeCliError(err, err?.stdout, err?.stderr, redactValues));
         }
       });
     }
     return new Promise((resolve, reject) => {
       execFile(bin, args, { env: childEnv, timeout, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) {
-          err.stdout = err.stdout ?? stdout;
-          err.stderr = err.stderr ?? stderr;
-          reject(err);
+          reject(sanitizeCliError(err, stdout, stderr, redactValues));
         } else {
           resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
         }
@@ -644,14 +704,18 @@ function createHarnessMagpieBridge({
     const normUrl = baseUrl.replace(/\/+$/, '');
     const fingerprintSha256 = sha256Hex(normUrl + '\0' + apiKey);
     const ledgerEntry = ledger.entries[profileId];
-    const magpieProviderId = sanitizeMagpieId(ledgerEntry?.magpieProviderId || profileId);
-    if (ledgerEntry && ledgerEntry.fingerprintSha256 === fingerprintSha256 && existingIds.has(magpieProviderId)) {
+    const ledgerProviderId = ledgerEntry?.magpieProviderId && !BUILTIN_MAGPIE_PROVIDER_IDS.has(String(ledgerEntry.magpieProviderId).toLowerCase())
+      ? ledgerEntry.magpieProviderId
+      : profileId;
+    const magpieProviderId = sanitizeMagpieId(ledgerProviderId);
+    const isUpdatableExisting = existingIds.has(magpieProviderId) && !BUILTIN_MAGPIE_PROVIDER_IDS.has(magpieProviderId);
+    if (ledgerEntry && ledgerEntry.fingerprintSha256 === fingerprintSha256 && isUpdatableExisting) {
       return { profileId, magpieProviderId, status: 'unchanged' };
     }
 
     const magpieBin = resolveMagpieBin();
-    if (existingIds.has(magpieProviderId)) {
-      await runCli(magpieBin, ['provider', 'key', magpieProviderId, apiKey], { timeout: 12000 });
+    if (isUpdatableExisting) {
+      await runCli(magpieBin, ['provider', 'key', magpieProviderId, apiKey], { timeout: 12000, redactValues: [apiKey] });
       ledger.entries[profileId] = {
         fingerprintSha256,
         magpieProviderId,
@@ -665,7 +729,7 @@ function createHarnessMagpieBridge({
     const args = preset
       ? ['provider', 'add', preset, apiKey, `id=${magpieProviderId}`, `name=${name}`]
       : ['provider', 'add', name, `url=${normUrl}`, `key=${apiKey}`, `id=${magpieProviderId}`];
-    await runCli(magpieBin, args, { timeout: 12000 });
+    await runCli(magpieBin, args, { timeout: 12000, redactValues: [apiKey] });
     existingIds.add(magpieProviderId);
     ledger.entries[profileId] = {
       fingerprintSha256,
@@ -725,7 +789,7 @@ function createHarnessMagpieBridge({
           magpieSynced = ['added', 'updated', 'unchanged'].includes(syncResult.status);
           try { await magpieConnections?.()?.invoke?.('sync'); } catch (_) {}
         } catch (err) {
-          syncResult = { profileId: safeId, status: 'sync_failed', error: scrubSecrets(err?.message || 'Magpie 同步失败') };
+          syncResult = { profileId: safeId, status: 'sync_failed', error: scrubSecrets(err?.message || 'Magpie 同步失败', [cleanKey]) };
         }
       } else {
         syncResult = { profileId: safeId, status: 'magpie_not_installed' };
@@ -764,13 +828,16 @@ function createHarnessMagpieBridge({
     const ledger = readLedger();
     const candidates = [];
     if (config && typeof config.effective === 'function') {
+      let profiles = [];
+      try { profiles = config.view?.()?.profiles || []; } catch (_) {}
+      const profileIds = new Set(profiles.map(p => p && p.id).filter(Boolean));
       try {
         const def = config.effective('');
-        if (def && def.source !== 'none' && def.apiKey && def.baseUrl) {
+        const isNamedProfile = def?.source === 'profile' || Boolean(def?.profileId && profileIds.has(def.profileId));
+        if (def && !def.profileId && !isNamedProfile && def.source !== 'none' && !profileIds.has('studio-default') && def.apiKey && def.baseUrl) {
           candidates.push({ id: 'studio-default', name: 'Studio Default', baseUrl: def.baseUrl, apiKey: def.apiKey });
         }
       } catch (_) {}
-      const profiles = config.view?.()?.profiles || [];
       for (const p of profiles) {
         try {
           const eff = config.effective(p.id);
@@ -789,7 +856,7 @@ function createHarnessMagpieBridge({
         providerResults.push({
           profileId: candidate.id,
           status: 'error',
-          error: scrubSecrets(err?.message || '同步失败')
+          error: scrubSecrets(err?.message || '同步失败', [candidate.apiKey])
         });
       }
     }

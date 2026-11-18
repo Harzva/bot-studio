@@ -9,10 +9,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
+const { gracefulClose } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-')));
 const isolatedHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-home-')));
+const quitDir = path.join(isolatedHome, 'quit-proof');
+fs.mkdirSync(quitDir, { recursive: true, mode: 0o700 });
 const workerId = 'permission_worker';
 const results = [];
 let app, watcher, page, deadlineTimer, writeEvents = 0, failure, appClosed = false;
@@ -192,20 +195,17 @@ async function run() {
     clearTimeout(deadlineTimer);
     watcher?.close();
     if (app) {
-      let closeTimer;
       try {
-        await Promise.race([app.close(), new Promise((_resolve, reject) => {
-          closeTimer = setTimeout(() => reject(Error('Electron close exceeded 20 seconds')), 20000);
-        })]);
-        appClosed = true;
+        const proof = await gracefulClose(app, quitDir, { timeoutMs: 30000 });
+        appClosed = Boolean(proof && proof.graceful);
       } catch (error) {
-        app.process().kill('SIGKILL');
+        try { app.process().kill('SIGKILL'); } catch (_) {}
         appClosed = app.process().exitCode !== null || app.process().signalCode !== null;
         failure ||= error;
-      } finally { clearTimeout(closeTimer); }
+      }
     }
-    fs.rmSync(owned, { recursive: true, force: true });
-    fs.rmSync(isolatedHome, { recursive: true, force: true });
+    fs.rmSync(owned, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
+    fs.rmSync(isolatedHome, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
     console.log(JSON.stringify({ passed: results.length, failed: failure ? 1 : 0,
       appClosed: !app || appClosed, temporaryProfileRemoved: !fs.existsSync(owned),
       paidModels: false, realBrowserScreens: false, checks: results }));

@@ -17,7 +17,7 @@ function controller(bridge = {}, documentOverrides = {}) {
   const window = { grokbot: bridge };
   const document = { querySelector: () => null, activeElement: null, contains: () => false, ...documentOverrides };
   const instrumented = source.replace('root.OpenBotHealthCenter = { open: open, close: closeDialog };',
-    'root.OpenBotHealthCenter = { open: open, close: closeDialog }; root.contract = {state:state,dom:dom,runQueue:runQueue,close:closeDialog,tabCount:tabCount,providerLamp:providerLamp,loadTrend:loadTrend,paintTrend:paintTrend,loadSuggestions:loadSuggestions,performSuggestionAction:performSuggestionAction,targetStamp:targetStamp,suggestionState:suggestionState,schedulerStatusText:schedulerStatusText,applyResult:applyResult};');
+    'root.OpenBotHealthCenter = { open: open, close: closeDialog }; root.contract = {state:state,dom:dom,runQueue:runQueue,close:closeDialog,tabCount:tabCount,providerLamp:providerLamp,harnessLamp:harnessLamp,classifyExternalIssue:classifyExternalIssue,loadTrend:loadTrend,paintTrend:paintTrend,loadSuggestions:loadSuggestions,performSuggestionAction:performSuggestionAction,targetStamp:targetStamp,suggestionState:suggestionState,schedulerStatusText:schedulerStatusText,applyResult:applyResult};');
   vm.runInNewContext(instrumented, { window, document, console, setTimeout, clearTimeout, Promise, Date });
   return { window, api: window.contract };
 }
@@ -240,4 +240,23 @@ test('H1 review: force does not bypass an initial cooldown', () => {
   api.state.rows = [bot('cooling', { restUntil: Date.now() + 60000 })];
   api.runQueue(api.state.rows, { force: true });
   assert.equal(checks, 0);
+});
+
+test('R14 harnessLamp maps non-Studio harness failures to warn while preserving Studio wiring faults and unprobed unknown', () => {
+  const { api } = controller();
+  assert.equal(api.harnessLamp({ lamp: 'bad', detailCodes: ['executor_outcome_unknown'], members: [] }), 'warn');
+  assert.equal(api.harnessLamp({ lamp: 'bad', detailCodes: ['binary_missing'], members: [] }), 'warn');
+  assert.equal(api.harnessLamp({ lamp: 'bad', detailCodes: ['harness_locked'], members: [] }), 'bad');
+  assert.equal(api.harnessLamp({ lamp: 'bad', detailCodes: ['harness_detection_unavailable'], members: [] }), 'bad');
+  assert.equal(api.harnessLamp({ lamp: 'unknown', detailCodes: ['native_login_unverified'], members: [] }), 'unknown');
+
+  api.state.rows = [
+    bot('bot_binding_bad', { status: 'unhealthy', overall: 'unhealthy', layers: { bot: { status: 'unhealthy' }, harness: { status: 'healthy' } } }),
+    bot('bot_detection_bad', { status: 'unhealthy', overall: 'unhealthy', layers: { bot: { status: 'healthy' }, harness: { status: 'unhealthy', detailCode: 'harness_detection_unavailable' } } })
+  ];
+  assert.equal(api.classifyExternalIssue(api.state.rows[1]).faultOwner, 'studio');
+  assert.equal(
+    api.harnessLamp({ lamp: 'bad', detailCodes: [], members: [{ botId: 'bot_binding_bad', status: 'unhealthy' }] }),
+    'bad'
+  );
 });
