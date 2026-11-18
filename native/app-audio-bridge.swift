@@ -109,11 +109,77 @@ func appPriority(_ bundleId: String) -> Int {
     return 10
 }
 
+final class OnceListEmitter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var emitted = false
+
+    func emitOnce(_ value: [String: Any]) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !emitted else { return false }
+        emitted = true
+        emit(value)
+        fflush(stdout)
+        return true
+    }
+}
+
+func workspaceAppsFallback(selfPid: pid_t) -> [[String: Any]] {
+    var rows: [[String: Any]] = []
+    for app in NSWorkspace.shared.runningApplications {
+        let pid = app.processIdentifier
+        if pid == selfPid || app.isTerminated || app.activationPolicy != .regular { continue }
+        let bundleId = app.bundleIdentifier ?? ""
+        if bundleId.isEmpty { continue }
+        rows.append([
+            "pid": pid,
+            "bundleId": bundleId,
+            "name": app.localizedName ?? bundleId,
+            "launchDate": processBirth(pid) ?? 0,
+            "windowCount": 0,
+            "priority": appPriority(bundleId)
+        ])
+    }
+    return rows
+}
+
 @available(macOS 15.0, *)
 func runList() async {
     let screenGranted = CGPreflightScreenCaptureAccess()
-    var apps: [[String: Any]] = []
     let selfPid = ProcessInfo.processInfo.processIdentifier
+    let emitter = OnceListEmitter()
+    let watchdog = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
+    watchdog.schedule(deadline: .now() + .milliseconds(3800))
+    watchdog.setEventHandler {
+        var fallbackApps = workspaceAppsFallback(selfPid: selfPid)
+        fallbackApps.sort {
+            let p0 = ($0["priority"] as? Int) ?? 10
+            let p1 = ($1["priority"] as? Int) ?? 10
+            if p0 != p1 { return p0 < p1 }
+            return (($0["name"] as? String) ?? "") < (($1["name"] as? String) ?? "")
+        }
+        let cleaned = fallbackApps.map { row -> [String: Any] in
+            var copy = row
+            copy.removeValue(forKey: "priority")
+            return copy
+        }
+        let devices = enumerateOutputDevices().map { row -> [String: Any] in
+            ["uid": row.uid, "name": row.name, "isVirtual": row.isVirtual]
+        }
+        if emitter.emitOnce([
+            "ok": true,
+            "apps": cleaned,
+            "outputDevices": devices,
+            "screenPermission": screenGranted,
+            "speechPermission": speechPermissionString(),
+            "fallback": true
+        ]) {
+            Darwin._exit(0)
+        }
+    }
+    watchdog.resume()
+
+    var apps: [[String: Any]] = []
     if screenGranted, let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) {
         var windowMap: [pid_t: [UInt32]] = [:]
         for w in content.windows {
@@ -140,20 +206,7 @@ func runList() async {
             ])
         }
     } else {
-        for app in NSWorkspace.shared.runningApplications {
-            let pid = app.processIdentifier
-            if pid == selfPid || app.isTerminated || app.activationPolicy != .regular { continue }
-            let bundleId = app.bundleIdentifier ?? ""
-            if bundleId.isEmpty { continue }
-            apps.append([
-                "pid": pid,
-                "bundleId": bundleId,
-                "name": app.localizedName ?? bundleId,
-                "launchDate": processBirth(pid) ?? 0,
-                "windowCount": 0,
-                "priority": appPriority(bundleId)
-            ])
-        }
+        apps = workspaceAppsFallback(selfPid: selfPid)
     }
     apps.sort {
         let p0 = ($0["priority"] as? Int) ?? 10
@@ -169,7 +222,8 @@ func runList() async {
     let devices = enumerateOutputDevices().map { row -> [String: Any] in
         ["uid": row.uid, "name": row.name, "isVirtual": row.isVirtual]
     }
-    emit([
+    watchdog.cancel()
+    _ = emitter.emitOnce([
         "ok": true,
         "apps": cleanedApps,
         "outputDevices": devices,
@@ -629,7 +683,8 @@ func runPlay(_ request: BridgeRequest) -> Int32 {
         src.setEventHandler {
             ctx.stopUnit()
             emit(["ok": true, "interrupted": true, "playedBytes": ctx.ring.totalReadBytes])
-            exit(0)
+            fflush(stdout)
+            Darwin._exit(0)
         }
         src.resume()
         sigSources.append(src)
@@ -661,32 +716,39 @@ func runPlay(_ request: BridgeRequest) -> Int32 {
     static func main() async {
         guard #available(macOS 15.0, *) else {
             emit(["ok": false, "error": "单应用音频通道需要 macOS 15 或更高版本"])
-            exit(1)
+            fflush(stdout)
+            Darwin._exit(1)
         }
         guard CommandLine.arguments.count == 2, CommandLine.arguments[1].utf8.count < 8192 else {
             emit(["ok": false, "error": "参数无效"])
-            exit(1)
+            fflush(stdout)
+            Darwin._exit(1)
         }
         do {
             let request = try JSONDecoder().decode(BridgeRequest.self, from: Data(CommandLine.arguments[1].utf8))
             switch request.mode {
             case "list":
                 await runList()
-                exit(0)
+                fflush(stdout)
+                Darwin._exit(0)
             case "capture":
                 let cap = AudioStreamCapture(request)
                 let code = await cap.start()
-                exit(code)
+                fflush(stdout)
+                Darwin._exit(code)
             case "play":
                 let code = runPlay(request)
-                exit(code)
+                fflush(stdout)
+                Darwin._exit(code)
             default:
                 emit(["ok": false, "error": "未知工作模式"])
-                exit(1)
+                fflush(stdout)
+                Darwin._exit(1)
             }
         } catch {
             emit(["ok": false, "error": error.localizedDescription])
-            exit(1)
+            fflush(stdout)
+            Darwin._exit(1)
         }
     }
 }

@@ -299,3 +299,131 @@ test('parseSseOrJson parses SSE event-stream payloads accurately', () => {
   const res = parseSseOrJson('text/event-stream; charset=utf-8', 'event: message\ndata: {"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n\n');
   assert.deepEqual(res, { jsonrpc: '2.0', id: 2, result: { ok: true } });
 });
+
+test('production Tencent MCP envelope injects _client_info, unwraps data.body, rejects invalid tokens on probe, and surfaces nested errors', async t => {
+  assert.equal(SKILL_VERSION, 'v1.1.0');
+  const dir = mkTmpDir(t);
+  let validToken = false;
+  const seenCalls = [];
+
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.equal(req.headers['x-skill-version'], 'v1.1.0');
+      if (body.method === 'initialize') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26' } }));
+        return;
+      }
+      if (body.method === 'notifications/initialized') {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      if (body.method === 'tools/list') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            tools: [
+              { name: 'get_user_meetings', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, is_compact: { type: 'boolean' }, page_size: { type: 'number' } } } },
+              { name: 'search_meetings', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, q: { type: 'string' }, meeting_code: { type: 'string' }, is_compact: { type: 'boolean' } } } },
+              { name: 'get_meeting_by_code', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, meeting_code: { type: 'string' }, is_compact: { type: 'boolean' } } } },
+              { name: 'schedule_meeting', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, subject: { type: 'string' }, start_time: { type: 'string' }, end_time: { type: 'string' }, time_zone: { type: 'string' } } } },
+              { name: 'cancel_meeting', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, meeting_id: { type: 'string' } } } },
+              { name: 'get_smart_minutes', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, record_file_id: { type: 'string' }, is_compact: { type: 'boolean' } } } },
+              { name: 'search_records', inputSchema: { type: 'object', properties: { _client_info: { type: 'object' }, is_compact: { type: 'boolean' } } } }
+            ]
+          }
+        }));
+        return;
+      }
+      if (body.method === 'tools/call') {
+        seenCalls.push({ name: body.params?.name, args: body.params?.arguments });
+        assert.ok(body.params?.arguments?._client_info?.agent, '_client_info must be injected');
+        if (!validToken) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              content: [{
+                type: 'text',
+                text: JSON.stringify({
+                  _meta: { hints: [] },
+                  data: { status_code: 500, body: '{"error":"type:business, code:-1, msg:token not found"}' }
+                })
+              }]
+            }
+          }));
+          return;
+        }
+        if (body.params?.name === 'get_meeting_by_code' && body.params?.arguments?.meeting_code === '000') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: { jsonrpc: '2.0', id: body.id, error: { code: -32603, message: 'tool execution failed: invalid code' } }
+          }));
+          return;
+        }
+        let innerBody = { meeting_info_list: [] };
+        if (body.params?.name === 'search_meetings') {
+          innerBody = { meeting_list: [{ meeting_id: 'pm_1', meeting_code: '445566778', subject: '线上架构讨论' }] };
+        } else if (body.params?.name === 'schedule_meeting') {
+          innerBody = { meeting_info_list: [{ meeting_id: 'pm_2', meeting_code: '998877665', subject: body.params.arguments.subject, join_url: 'https://meeting.tencent.com/dm/998877665' }] };
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: {
+            content: [{
+              type: 'text',
+              text: JSON.stringify({ _meta: {}, data: { status_code: 200, body: JSON.stringify(innerBody) } })
+            }]
+          }
+        }));
+      }
+    });
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const port = server.address().port;
+
+  const conn = createTencentMeetingConnector({
+    userDataDir: dir,
+    safeStorage: fakeSafeStorage(),
+    endpointUrl: `http://127.0.0.1:${port}/mcp`,
+    cliBinary: '/nonexistent/tmeet'
+  });
+
+  await conn.saveToken({ token: 'bad_token_12345678' });
+  await assert.rejects(() => conn.probe(), err => err.code === 'TMEET_AUTH_FAILED');
+  const stAfterBad = await conn.status();
+  assert.equal(stAfterBad.ready, false, 'invalid token probe must flip ready to false');
+  assert.equal(stAfterBad.activeBackend, 'none');
+
+  validToken = true;
+  const stAfterGood = await conn.probe();
+  assert.equal(stAfterGood.ready, true);
+  assert.equal(stAfterGood.activeBackend, 'mcp');
+
+  const searched = await conn.listMeetings({ keyword: '架构' });
+  assert.equal(searched.tool, 'search_meetings');
+  assert.equal(searched.meetings[0].meetingCode, '445566778');
+
+  const created = await conn.createMeeting({
+    subject: '实机评审',
+    startTime: '2026-11-18T17:00+08:00',
+    endTime: '2026-11-18T17:30+08:00'
+  });
+  assert.equal(created.meetingCode, '998877665');
+  assert.equal(seenCalls.find(c => c.name === 'schedule_meeting')?.args?.time_zone, 'Asia/Shanghai');
+
+  await assert.rejects(() => conn.getMeeting({ meetingCode: '000' }), err => err.code === 'TMEET_MCP_RPC_ERROR');
+});

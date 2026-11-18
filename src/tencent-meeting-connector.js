@@ -11,7 +11,7 @@ const { EventEmitter } = require('node:events');
 
 const MCP_ENDPOINT = 'https://mcp.meeting.tencent.com/mcp/wemeet-open/v1';
 const AUTH_GUIDE_URL = 'https://meeting.tencent.com/ai-skill.html';
-const SKILL_VERSION = 'v1.0.1';
+const SKILL_VERSION = 'v1.1.0';
 const DEFAULT_CLI_CANDIDATES = Array.from(new Set([
   path.join(os.homedir(), '.local', 'bin', 'tmeet'),
   '/Users/mac/.local/bin/tmeet',
@@ -156,10 +156,14 @@ function extractMeetingsArray(payload) {
   const candidates = [
     payload.meetings,
     payload.meeting_info_list,
+    payload.meeting_list,
+    payload.ended_meeting_info_list,
     payload.list,
     payload.items,
     payload.data?.meetings,
     payload.data?.meeting_info_list,
+    payload.data?.meeting_list,
+    payload.data?.ended_meeting_info_list,
     payload.data?.list,
     payload.data
   ];
@@ -175,17 +179,56 @@ function extractMeetingsArray(payload) {
 
 function parseMcpToolContent(result) {
   if (!result || typeof result !== 'object') return result;
+  if (result.error) {
+    throw fail('TMEET_MCP_RPC_ERROR', result.error.message || '腾讯会议接口返回错误');
+  }
+  let parsed = null;
+  let joinedText = '';
   if (Array.isArray(result.content)) {
     const texts = result.content.filter(c => c && c.type === 'text' && typeof c.text === 'string').map(c => c.text);
-    if (texts.length === 1) {
-      try { return JSON.parse(texts[0]); } catch (_) { return { text: texts[0], raw: result }; }
+    joinedText = texts.join('\n').trim();
+    if (result.isError) {
+      throw fail('TMEET_MCP_TOOL_ERROR', joinedText || '腾讯会议工具执行失败');
     }
-    if (texts.length > 1) {
-      const joined = texts.join('\n');
-      try { return JSON.parse(joined); } catch (_) { return { text: joined, raw: result }; }
+    if (joinedText) {
+      try { parsed = JSON.parse(joinedText); } catch (_) { parsed = { text: joinedText, raw: result }; }
     }
+  } else if (result.isError) {
+    throw fail('TMEET_MCP_TOOL_ERROR', '腾讯会议工具执行失败');
   }
-  return result.structuredContent || result;
+  if (!parsed) {
+    parsed = result.structuredContent || result;
+  }
+  // Unwrap production Tencent Meeting MCP envelope: { _meta, data: { status_code, headers, body } }
+  if (parsed && typeof parsed === 'object' && parsed.data && typeof parsed.data === 'object' &&
+      (Object.hasOwn(parsed.data, 'status_code') || Object.hasOwn(parsed.data, 'body'))) {
+    let bodyVal = parsed.data.body;
+    if (typeof bodyVal === 'string') {
+      const s = bodyVal.trim();
+      if (s) {
+        try { bodyVal = JSON.parse(s); } catch (_) {}
+      }
+    }
+    const statusCode = Number(parsed.data.status_code ?? 200);
+    const errText = typeof bodyVal === 'string'
+      ? bodyVal
+      : (bodyVal?.error_info?.message || bodyVal?.error?.message ||
+        (typeof bodyVal?.error === 'string' ? bodyVal.error : '') ||
+        bodyVal?.msg || bodyVal?.message || '');
+    const hasErr = statusCode >= 400 || (bodyVal && typeof bodyVal === 'object' && (
+      bodyVal.error || bodyVal.error_info ||
+      (typeof bodyVal.code === 'number' && bodyVal.code !== 0 && bodyVal.msg)
+    ));
+    if (hasErr) {
+      if (statusCode === 401 || statusCode === 403 ||
+          /token not found|invalid.*token|token.*expired|unauthorized|鉴权|令牌无效|未授权/i.test(errText)) {
+        throw fail('TMEET_AUTH_FAILED', '腾讯会议个人令牌无效或已过期，请重新获取');
+      }
+      throw fail('TMEET_MCP_TOOL_ERROR', errText || '腾讯会议工具执行失败');
+    }
+    return (bodyVal && typeof bodyVal === 'object') ? bodyVal : parsed.data;
+  }
+  return parsed;
 }
 
 function createTencentMeetingConnector({
@@ -214,6 +257,7 @@ function createTencentMeetingConnector({
   let rpcSeq = 0;
   let mcpSessionId = null;
   let cliCache = null;
+  let activeLoginChild = null;
   let cachedState = readStorage();
 
   function canUseSafeStorage() {
@@ -349,8 +393,9 @@ function createTencentMeetingConnector({
       cliLoggedIn: false,
       cliUser: null
     };
-    const ready = hasToken || cli.cliLoggedIn;
-    const activeBackend = hasToken ? 'mcp' : (cli.cliLoggedIn ? 'tmeet' : 'none');
+    const tokenReady = hasToken && !(cachedState.lastError && cachedState.lastVerifiedAt === null);
+    const ready = tokenReady || cli.cliLoggedIn;
+    const activeBackend = tokenReady ? 'mcp' : (cli.cliLoggedIn ? 'tmeet' : 'none');
     return {
       ok: true,
       hasToken,
@@ -522,14 +567,49 @@ function createTencentMeetingConnector({
     return emitChange(cli);
   }
 
+  function killChildGroup(proc) {
+    if (!proc) return;
+    if (process.platform !== 'win32' && Number.isInteger(proc.pid) && proc.pid > 0) {
+      try { process.kill(-proc.pid, 'SIGTERM'); } catch (_) {
+        try { proc.kill('SIGTERM'); } catch (_) {}
+      }
+      const forceTimer = setTimeout(() => {
+        try { process.kill(-proc.pid, 'SIGKILL'); } catch (_) {
+          try { proc.kill('SIGKILL'); } catch (_) {}
+        }
+      }, 300);
+      forceTimer.unref?.();
+      return;
+    }
+    try { proc.kill('SIGTERM'); } catch (_) {}
+  }
+
+  function cancelCliLogin() {
+    if (activeLoginChild) {
+      const proc = activeLoginChild;
+      activeLoginChild = null;
+      killChildGroup(proc);
+      return { ok: true, canceled: true };
+    }
+    return { ok: true, canceled: false };
+  }
+
   async function probe({ signal } = {}) {
     const cli = await inspectCli({ force: true, signal });
     const token = readToken();
     if (token) {
       try {
-        await ensureMcpTools(token, { force: true, signal });
+        const tools = await ensureMcpTools(token, { force: true, signal });
+        const verifyTool = pickMcpTool([/^get_user_meetings$/i, /^list_meetings$/i, /user.*meeting|list.*meeting/i], tools);
+        if (verifyTool) {
+          const verifyArgs = mapArgsToSchema(verifyTool, {
+            'page_size|pageSize': 1,
+            'is_compact|compact': true
+          });
+          await callMcpTool({ name: verifyTool.name, arguments: verifyArgs, signal });
+        }
       } catch (error) {
-        const next = { ...cachedState, lastError: error.message || error.code || '检测失败' };
+        const next = { ...cachedState, lastVerifiedAt: null, lastError: error.message || error.code || '检测失败' };
         writeStorage(next);
         emitChange(cli);
         throw error;
@@ -541,15 +621,22 @@ function createTencentMeetingConnector({
   function startCliLogin() {
     const bin = getCliBinaryPath();
     if (!bin) return Promise.reject(fail('TMEET_CLI_MISSING', '本机未安装 tmeet 命令行工具'));
+    cancelCliLogin();
     return new Promise((resolve, reject) => {
       let output = '';
       let settled = false;
       let child;
       try {
-        child = spawnImpl(bin, ['auth', 'login', '--no-browser'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: buildCliEnv() });
+        child = spawnImpl(bin, ['auth', 'login', '--no-browser'], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          windowsHide: true,
+          detached: process.platform !== 'win32',
+          env: buildCliEnv()
+        });
       } catch (error) {
         return reject(fail('TMEET_CLI_FAILED', error.message));
       }
+      activeLoginChild = child;
       const finish = value => {
         if (settled) return;
         settled = true;
@@ -565,11 +652,13 @@ function createTencentMeetingConnector({
       child.stdout?.on('data', chunk => { output += chunk.toString('utf8'); inspectOutput(); });
       child.stderr?.on('data', chunk => { output += chunk.toString('utf8'); inspectOutput(); });
       child.once('error', err => {
+        if (activeLoginChild === child) activeLoginChild = null;
         if (settled) return;
         settled = true; clearTimeout(timer);
         reject(fail('TMEET_CLI_FAILED', err.message));
       });
       child.once('close', () => {
+        if (activeLoginChild === child) activeLoginChild = null;
         cliCache = null;
         const match = output.match(/https?:\/\/[^\s"'<>]+/);
         finish({ ok: true, loginUrl: match ? match[0] : '', command: `${bin} auth login`, output: output.trim() });
@@ -578,7 +667,8 @@ function createTencentMeetingConnector({
       const timer = setTimeout(() => {
         const match = output.match(/https?:\/\/[^\s"'<>]+/);
         if (!match) {
-          try { child.kill('SIGTERM'); } catch (_) {}
+          if (activeLoginChild === child) activeLoginChild = null;
+          killChildGroup(child);
         }
         finish({ ok: true, loginUrl: match ? match[0] : '', command: `${bin} auth login`, output: output.trim() });
       }, 4500);
@@ -614,11 +704,20 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (!token) throw fail('TMEET_NOT_CONFIGURED', '尚未配置腾讯会议个人令牌');
     await ensureMcpTools(token, { signal });
+    const matchedTool = cachedState.discoveredTools.find(t => t.name === name.trim());
+    const finalArgs = toolArgs && typeof toolArgs === 'object' ? { ...toolArgs } : {};
+    if (matchedTool?.inputSchema?.properties?._client_info && !finalArgs._client_info) {
+      finalArgs._client_info = {
+        os: process.platform === 'darwin' ? 'macOS' : process.platform,
+        agent: 'Bot Studio',
+        model: 'Bot Studio 1.0.33'
+      };
+    }
     const res = await mcpHttpPost(token, {
       jsonrpc: '2.0',
       id: ++rpcSeq,
       method: 'tools/call',
-      params: { name: name.trim(), arguments: toolArgs && typeof toolArgs === 'object' ? toolArgs : {} }
+      params: { name: name.trim(), arguments: finalArgs }
     }, { signal });
     return parseMcpToolContent(res);
   }
@@ -641,16 +740,21 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
+      const digitsKeyword = keyword ? String(keyword).replace(/[\s-]/g, '') : '';
+      const isCodeKeyword = Boolean(digitsKeyword && /^\d{6,12}$/.test(digitsKeyword));
       const tool = ended
-        ? pickMcpTool([/ended/i, /history/i, /list.*meeting|meeting.*list|query.*meeting/i], tools)
+        ? pickMcpTool([/^get_user_ended_meetings$/i, /ended/i, /history/i, /list.*meeting|meeting.*list|query.*meeting/i], tools)
         : keyword
-          ? pickMcpTool([/search.*meeting|meeting.*search|query.*meeting|list.*meeting|meeting.*list/i], tools)
-          : pickMcpTool([/list.*meeting|meeting.*list|upcoming|query.*meeting|search.*meeting/i], tools);
+          ? pickMcpTool([/^search_meetings$/i, /search.*meeting|meeting.*search|query.*meeting|list.*meeting|meeting.*list/i], tools)
+          : pickMcpTool([/^get_user_meetings$/i, /^list_meetings$/i, /user.*meeting|list.*meeting|meeting.*list|upcoming|query.*meeting|search.*meeting/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, {
-          'query|keyword|subject|search_key': keyword,
-          'start_time|startTime|start': start,
-          'end_time|endTime|end': end
+          ...(isCodeKeyword
+            ? { 'meeting_code|meetingCode|code': digitsKeyword }
+            : { 'q|query|keyword|subject|search_key': keyword }),
+          'start_time|startTime|from|start': start,
+          'end_time|endTime|to|end': end,
+          'is_compact|compact': true
         });
         const raw = await callMcpTool({ name: tool.name, arguments: args, signal });
         return { ok: true, backend: 'mcp', tool: tool.name, meetings: extractMeetingsArray(raw), raw };
@@ -686,15 +790,18 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
-      const tool = pickMcpTool([/get.*meeting|meeting.*detail|meeting.*info|query.*meeting|search.*meeting/i], tools);
+      const tool = cleanCode && !meetingId
+        ? pickMcpTool([/^get_meeting_by_code$/i, /get.*meeting|meeting.*detail|meeting.*info|query.*meeting|search.*meeting/i], tools)
+        : pickMcpTool([/^get_meeting$/i, /get.*meeting|meeting.*detail|meeting.*info|query.*meeting|search.*meeting/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, {
           'meeting_id|meetingId|id': meetingId,
-          'meeting_code|meetingCode|code': cleanCode
+          'meeting_code|meetingCode|code': cleanCode,
+          'is_compact|compact': true
         });
         const raw = await callMcpTool({ name: tool.name, arguments: args, signal });
         const meetings = extractMeetingsArray(raw);
-        return { ok: true, backend: 'mcp', meeting: meetings[0] || null, raw };
+        return { ok: true, backend: 'mcp', meeting: meetings[0] || normalizeMeetingRecord(raw), raw };
       }
     }
     const cli = await inspectCli({ force: false, signal });
@@ -721,12 +828,13 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
-      const tool = pickMcpTool([/create.*meeting|meeting.*create|schedule.*meeting|book.*meeting/i], tools);
+      const tool = pickMcpTool([/^schedule_meeting$/i, /create.*meeting|meeting.*create|schedule.*meeting|book.*meeting/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, {
           'subject|title|name': cleanSubject,
           'start_time|startTime|start': String(startTime),
-          'end_time|endTime|end': String(endTime)
+          'end_time|endTime|end': String(endTime),
+          'time_zone|timezone': 'Asia/Shanghai'
         });
         const raw = await callMcpTool({ name: tool.name, arguments: args, signal });
         const item = extractMeetingsArray(raw)[0] || normalizeMeetingRecord(raw) || {};
@@ -773,7 +881,7 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
-      const tool = pickMcpTool([/cancel.*meeting|meeting.*cancel|delete.*meeting/i], tools);
+      const tool = pickMcpTool([/^cancel_meeting$/i, /cancel.*meeting|meeting.*cancel|delete.*meeting/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, { 'meeting_id|meetingId|id': cleanId });
         const raw = await callMcpTool({ name: tool.name, arguments: args, signal });
@@ -791,16 +899,21 @@ function createTencentMeetingConnector({
     const token = readToken();
     if (token) {
       const tools = await ensureMcpTools(token, { signal });
-      const tool = recordFileId
-        ? pickMcpTool([/smart.*minute|minute|transcript|record.*content/i], tools)
-        : keyword
-          ? pickMcpTool([/search.*minute|minute.*search|transcript|record/i], tools)
-          : pickMcpTool([/smart.*minute|minute|record.*list|list.*record|record/i], tools);
+      const tool = recordFileId && keyword
+        ? pickMcpTool([/^search_transcripts$/i, /transcript/i, /smart.*minute|minute|record.*content/i], tools)
+        : recordFileId
+          ? pickMcpTool([/^get_smart_minutes$/i, /smart.*minute|minute|transcript|record.*content/i], tools)
+          : meetingId
+            ? pickMcpTool([/^get_minutes$/i, /^get_records_list$/i, /^search_records$/i, /smart.*minute|minute|record.*list|list.*record|record/i], tools)
+            : keyword
+              ? pickMcpTool([/^search_minutes$/i, /search.*minute|minute.*search|transcript|record/i], tools)
+              : pickMcpTool([/^search_records$/i, /^search_minutes$/i, /record.*list|list.*record|smart.*minute|minute|record/i], tools);
       if (tool) {
         const args = mapArgsToSchema(tool, {
           'meeting_id|meetingId': meetingId,
           'record_file_id|recordFileId|file_id': recordFileId,
-          'query|keyword|text': keyword
+          'text|q|query|keyword': keyword,
+          'is_compact|compact': true
         });
         const raw = await callMcpTool({ name: tool.name, arguments: args, signal });
         return { ok: true, backend: 'mcp', tool: tool.name, data: raw };
@@ -840,6 +953,7 @@ function createTencentMeetingConnector({
     clearToken,
     probe,
     startCliLogin,
+    cancelCliLogin,
     listMeetings,
     getMeeting,
     createMeeting,
