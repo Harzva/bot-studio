@@ -24,25 +24,31 @@ const isVerifiedDshCancellation = (error, signal) => !!signal && verifiedCancell
 
 function clearManagedBundleLinks(profile) {
   if (!profile?.envDir || !profile?.profileDir) return;
-  try { fs.lstatSync(path.join(profile.envDir, 'run.lock')); return; }
-  catch (error) { if (error.code !== 'ENOENT') return; }
+  for (const lockName of ['run.lock', 'configure.lock']) {
+    try { fs.lstatSync(path.join(profile.envDir, lockName)); return; }
+    catch (error) { if (error.code !== 'ENOENT') return; }
+  }
   const recordFile = path.join(profile.profileDir, '.openbot-managed-bundles.json');
-  let stat;
-  try { stat = fs.lstatSync(recordFile); }
-  catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  if (!stat.isFile() || stat.isSymbolicLink()) return;
-  const record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
-  if (record?.schema !== 1 || !record.links || typeof record.links !== 'object' || Array.isArray(record.links)) return;
-  const modules = path.join(profile.profileDir, 'node_modules');
-  for (const [name, target] of Object.entries(record.links)) {
-    if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || typeof target !== 'string' || path.resolve(target) !== target) continue;
-    const link = path.join(modules, name);
-    let info;
-    try { info = fs.lstatSync(link); }
-    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-    if (info.isSymbolicLink() && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target) {
-      fs.unlinkSync(link);
+  try {
+    let stat;
+    try { stat = fs.lstatSync(recordFile); }
+    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    if (!stat.isFile() || stat.isSymbolicLink()) return;
+    const record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+    if (record?.schema !== 1 || !record.links || typeof record.links !== 'object' || Array.isArray(record.links)) return;
+    const modules = path.join(profile.profileDir, 'node_modules');
+    for (const [name, target] of Object.entries(record.links)) {
+      if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/.test(name) || typeof target !== 'string' || path.resolve(target) !== target) continue;
+      const link = path.join(modules, name);
+      let info;
+      try { info = fs.lstatSync(link); }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      if (info.isSymbolicLink() && path.resolve(path.dirname(link), fs.readlinkSync(link)) === target) {
+        fs.unlinkSync(link);
+      }
     }
+  } catch (error) {
+    console.warn('清理 DSH 受管 bundle 链接失败:', error?.message || error);
   }
 }
 

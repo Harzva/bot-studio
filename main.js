@@ -1101,9 +1101,9 @@ async function handleSmartRouteAction(request = {}) {
     const routeKind = String(request.routeKind || request.kind || 'dual-auto');
     const bot = botById(botId);
     if (!bot) throw Object.assign(new Error('找不到指定的机器人'), { code: 'BOT_REMOVED' });
-    if (multiCodexBotBusy(botId)) throw Object.assign(new Error('该 Bot 正在执行任务，请等待完成后再切换路由'), { code: 'EXECUTOR_BUSY' });
+    if (multiCodexBotBusy(botId) || executorService?.inspect(botId)?.busy) throw Object.assign(new Error('该 Bot 正在执行任务，请等待完成后再切换路由'), { code: 'EXECUTOR_BUSY' });
     settingsCommitContext.assertCurrent();
-    await maybeUnlockZeroEffectUnknownBot(botId);
+    const unlocked = await maybeUnlockZeroEffectUnknownBot(botId);
 
     if (routeKind === 'codex-home') {
       const switched = await codexBotHomes().selectBotHome({
@@ -1116,11 +1116,14 @@ async function handleSmartRouteAction(request = {}) {
     }
 
     if (routeKind === 'dual-auto' || routeKind === 'dsh-backstop') {
+      const live = botById(botId);
+      if (!unlocked && (live?.executorState?.status === 'unknown' || executorService?.inspect(botId)?.state?.status === 'unknown')) {
+        throw Object.assign(new Error('上一轮执行结果尚未核对确认，已保留锁定状态；请先核查上一轮结果后再切换路由。'), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+      }
       const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir });
       const dshCore = apiRoutes.find(r => r.tier === 'dsh-core') || apiRoutes[0];
       const targetModel = routeKind === 'dual-auto' ? 'auto' : (request.model || dshCore?.model || 'deepseek-flash');
       const targetProviderId = request.providerId !== undefined ? String(request.providerId) : (routeKind === 'dsh-backstop' && dshCore?.providerId && config.view().profiles.some(p => p.id === dshCore.providerId) ? dshCore.providerId : '');
-      const live = botById(botId);
       const oldRev = Number.isSafeInteger(live.executorBinding?.revision) ? live.executorBinding.revision : 0;
       const oldGen = Number.isSafeInteger(live.executorBinding?.generation) ? live.executorBinding.generation : 0;
       const nextPolicyRaw = smartRouteEngine.normalizeRoutingPolicy({
@@ -1833,6 +1836,46 @@ async function handleSmartRouteAction(request = {}) {
     return { ok: true, dimension, groups };
   }
 
+  if (kind === 'harness-sub-scan') {
+    return await harnessMagpieBridge().scanHarnessSubscription(request.harnessId || 'all');
+  }
+
+  if (kind === 'harness-sub-login') {
+    return await harnessMagpieBridge().loginHarnessSubscription(request.harnessId, { region: request.region });
+  }
+
+  if (kind === 'harness-sub-repair') {
+    return await harnessMagpieBridge().repairHarnessSubscription(request.harnessId);
+  }
+
+  if (kind === 'harness-configure-api') {
+    settingsCommitContext.assertCurrent();
+    const res = await harnessMagpieBridge().configureHarnessApi({
+      harnessId: request.harnessId,
+      profileId: request.profileId,
+      name: request.name,
+      baseUrl: request.baseUrl,
+      apiKey: request.apiKey,
+      model: request.model,
+      syncToMagpie: request.syncToMagpie !== false
+    });
+    if (res?.ok) {
+      sendWorkbench('config:changed', config.view());
+    }
+    return res;
+  }
+
+  if (kind === 'magpie-sync-all') {
+    settingsCommitContext.assertCurrent();
+    const res = await harnessMagpieBridge().syncStudioToMagpie();
+    sendWorkbench('config:changed', config.view());
+    return res;
+  }
+
+  if (kind === 'magpie-hub-summary') {
+    return await harnessMagpieBridge().getMagpieHubSummary();
+  }
+
   throw Object.assign(new Error('未知的智能路由操作：' + kind), { code: 'SMART_ROUTE_UNSUPPORTED' });
 }
 
@@ -2090,6 +2133,20 @@ function superterminalChanged() { sendWorkbench('superterminal:changed', {}); }
 function magpieConnections() {
   if (!magpieManager) magpieManager = withMagpieAvailabilityCache(createMagpieHost({ home: app.getPath('userData'), config, assertOpen: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } }));
   return magpieManager;
+}
+let _harnessMagpieBridge = null;
+function harnessMagpieBridge() {
+  if (!_harnessMagpieBridge) {
+    const { createHarnessMagpieBridge } = require('./src/harness-magpie-bridge');
+    _harnessMagpieBridge = createHarnessMagpieBridge({
+      userDataDir: app.getPath('userData'),
+      config,
+      codexBotHomes: () => codexBotHomes(),
+      magpieConnections: () => magpieConnections(),
+      openExternal: url => (url ? shell.openExternal(url) : Promise.resolve())
+    });
+  }
+  return _harnessMagpieBridge;
 }
 let feishuManager;
 function feishuConnections() {
@@ -10806,6 +10863,7 @@ function registerIpc() {
         }
         root = picked.filePaths[0];
       }
+      assertExecutionOpen();
       return syncLib.syncCanonicalSkills({
         root,
         force: input?.force === true,
@@ -13845,7 +13903,7 @@ app.on('before-quit', (event) => {
   if (shutdownComplete) return;
   // Startup was refused before any Store or business runtime was initialized.
   // Preserve the recovery failure; there are no business writers to archive.
-  if (profileWriteBlocked && !store && !unifiedProfileStartupFence) {
+  if ((!ownsInstanceLock && !store) || (profileWriteBlocked && !store && !unifiedProfileStartupFence)) {
     executionClosing = true; shutdownStarted = true; shutdownComplete = true;
     return;
   }
@@ -13981,8 +14039,21 @@ app.on('before-quit', (event) => {
         buttons: ['知道了'] });
       return;
     }
-    if (steeringCleanup && (await steeringCleanup).some(result => result.status === 'blocked')) {
-      throw Object.assign(new Error('桌面对话执行器尚未确认停止'), { code: 'AGENT_CLEANUP_FAILED' });
+    if (steeringCleanup) {
+      let steeringResults = [];
+      try {
+        steeringResults = await steeringCleanup;
+        if (Array.isArray(steeringResults) && steeringResults.some(result => result.status === 'blocked')) {
+          throw Object.assign(new Error('桌面对话执行器尚未确认停止'), { code: 'AGENT_CLEANUP_FAILED' });
+        }
+      } catch (error) {
+        shutdownStarted = false;
+        console.warn('桌面对话执行器退出清理未完成：' + error.message);
+        await dialog.showMessageBox({ type: 'error', title: 'Bot Studio 暂未退出',
+          message: '桌面对话执行器尚未确认停止。', detail: '请稍后再次退出。Bot Studio 会继续等待并重试清理。\n' + error.message,
+          buttons: ['知道了'] });
+        return;
+      }
     }
     // Aborting active work normally rejects its result; cleanup failures above
     // are separate and must never be mistaken for these expected rejections.
@@ -14020,6 +14091,7 @@ app.on('before-quit', (event) => {
         await browserSession.cookies.flushStore();
         await browserSession.closeAllConnections();
       }
+      await botHealthScheduler?.dispose();
       await archiveUnifiedProfileOnClose({ home: app.getPath('userData'),
         afterExit: true,
         isBoundaryHeld: () => ownsInstanceLock && executionClosing && shutdownStarted && unifiedProfileShutdownFence && executions.size === 0 && inFlightWorkbenchIpc.size === 0 });
@@ -14029,7 +14101,6 @@ app.on('before-quit', (event) => {
         detail: '原资料与失败记录已保留；请检查磁盘空间或目录后再次退出。\n' + error.message, buttons: ['知道了'] });
       return;
     }
-    await botHealthScheduler?.dispose();
     shutdownComplete = true;
     app.quit();
   })().catch((e) => {

@@ -19,7 +19,7 @@
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
   var returnFocusPublicationId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
-  var drafts = Object.create(null), confirmation = null;
+  var drafts = Object.create(null), confirmation = null, oneTimeBanner = null;
 
   var unavailableReasons = {
     CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
@@ -132,7 +132,7 @@
       button.disabled = pending || button.getAttribute('data-disabled-state') === 'true';
     });
     if (botSelect) botSelect.disabled = pending || !loaded;
-    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-web-policy-form input, .bot-service-web-policy-form button').forEach(function (control) {
+    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-grant-form select, .bot-service-web-policy-form input, .bot-service-web-policy-form button').forEach(function (control) {
       var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
         return item.id === control.form.getAttribute('data-publication-id');
       });
@@ -263,8 +263,33 @@
     var scopes = Array.isArray(grant.scopes) ? grant.scopes : [];
     return scopes.length ? scopes.map(translatedScope).join(' · ') : '—';
   }
+  function formatExpiry(expiresAt) {
+    if (!expiresAt) return tr('永不过期', 'Never expires');
+    var ts = Number(expiresAt);
+    if (!Number.isFinite(ts)) return '—';
+    var dateText = formatTime(ts);
+    var diffDays = Math.ceil((ts - Date.now()) / 86400000);
+    if (diffDays <= 0) return tr('已过期 ({date})', 'Expired ({date})', { date: dateText });
+    return tr('{days} 天后到期 ({date})', 'Expires in {days}d ({date})', { days: formatNumber(diffDays), date: dateText });
+  }
+  function setFieldError(input, errorEl, valid, message) {
+    if (!input) return;
+    input.setAttribute('aria-invalid', valid ? 'false' : 'true');
+    input.classList.toggle('user-invalid-fallback', !valid);
+    if (errorEl) {
+      if (valid) {
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+        if (input.getAttribute('aria-describedby') === errorEl.id) input.removeAttribute('aria-describedby');
+      } else {
+        errorEl.textContent = message || '';
+        errorEl.hidden = false;
+        if (errorEl.id) input.setAttribute('aria-describedby', errorEl.id);
+      }
+    }
+  }
   function ensureDraft(publicationId) {
-    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', directWebSearch: false, directWebRead: false };
+    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', directWebSearch: false, directWebRead: false };
     return drafts[publicationId];
   }
   function saveDraft(form) {
@@ -275,11 +300,13 @@
     var name = form.elements.namedItem('name');
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
+    var expiry = form.elements.namedItem('expiresInDays');
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
     if (name) draft.name = name.value;
     if (readOnly) draft.readOnly = readOnly.checked;
     if (rate) draft.requestsPerMinute = rate.value;
+    if (expiry) draft.expiresInDays = expiry.value;
     if (dSearch) draft.directWebSearch = dSearch.checked;
     if (dRead) draft.directWebRead = dRead.checked;
   }
@@ -288,7 +315,7 @@
     publicationsHost.querySelectorAll('.bot-service-grant-form').forEach(saveDraft);
   }
   function resetDraft(publicationId) {
-    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', directWebSearch: false, directWebRead: false };
+    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', directWebSearch: false, directWebRead: false };
     var form = Array.from(publicationsHost.querySelectorAll('.bot-service-grant-form')).find(function (item) {
       return item.getAttribute('data-publication-id') === publicationId;
     });
@@ -296,11 +323,13 @@
     var name = form.elements.namedItem('name');
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
+    var expiry = form.elements.namedItem('expiresInDays');
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
-    if (name) name.value = '';
+    if (name) { name.value = ''; name.setAttribute('aria-invalid', 'false'); name.classList.remove('user-invalid-fallback'); }
     if (readOnly) readOnly.checked = true;
-    if (rate) rate.value = '60';
+    if (rate) { rate.value = '60'; rate.setAttribute('aria-invalid', 'false'); rate.classList.remove('user-invalid-fallback'); }
+    if (expiry) expiry.value = '';
     if (dSearch) dSearch.checked = false;
     if (dRead) dRead.checked = false;
   }
@@ -349,8 +378,17 @@
     item.setAttribute('data-publication-id', String(publication.id || ''));
     item.setAttribute('data-grant-id', String(grant.id || ''));
     var main = element('span', 'bot-service-caller-main');
-    main.appendChild(element('span', 'bot-service-caller-name', String(grant.name || grant.id || '—')));
+    var titleRow = element('span', 'bot-service-caller-title');
+    titleRow.appendChild(element('span', 'bot-service-caller-name', String(grant.name || grant.id || '—')));
+    titleRow.appendChild(element('code', 'bot-service-key-suffix', grant.keySuffix ? '••••' + String(grant.keySuffix) : '—'));
+    main.appendChild(titleRow);
     main.appendChild(element('span', 'bot-service-caller-meta', callerPermissions(grant) + ' · ' + tr('{count} 次/分钟', '{count} requests/min', { count: formatNumber(grant.requestsPerMinute) })));
+    var lifecycleParts = [
+      tr('创建于 {time}', 'Created {time}', { time: grant.createdAt ? formatTime(grant.createdAt) : '—' }),
+      tr('最后使用：{time}', 'Last used: {time}', { time: grant.lastUsedAt ? formatTime(grant.lastUsedAt) : tr('从未使用', 'Never used') }),
+      tr('有效期：{expiry}', 'Expiry: {expiry}', { expiry: formatExpiry(grant.expiresAt) })
+    ];
+    main.appendChild(element('span', 'bot-service-caller-meta', lifecycleParts.join(' · ')));
     item.appendChild(main);
     var confirmRevoke = confirmation && confirmation.action === 'revoke' && confirmation.grantId === grant.id;
     if (confirmRevoke) {
@@ -398,6 +436,7 @@
     profileLabel.appendChild(element('span', '', tr('配置 ID', 'Profile ID')));
     var profileInput = element('input');
     profileInput.type = 'text'; profileInput.name = 'profileId'; profileInput.maxLength = 80;
+    profileInput.setAttribute('aria-invalid', 'false');
     profileInput.autocomplete = 'off'; profileInput.placeholder = 'deepseek';
     profileInput.value = typeof wp.profileId === 'string' && wp.profileId ? wp.profileId : 'deepseek';
     profileLabel.appendChild(profileInput);
@@ -413,18 +452,24 @@
     container.appendChild(form);
   }
   function renderGrantForm(publication, container) {
+    var pubId = String(publication.id || '');
     var form = element('form', 'bot-service-grant-form');
     form.setAttribute('data-action', 'grant');
-    form.setAttribute('data-publication-id', String(publication.id || ''));
-    var draft = ensureDraft(String(publication.id || ''));
+    form.setAttribute('data-publication-id', pubId);
+    var draft = ensureDraft(pubId);
 
     var nameLabel = element('label', 'bot-service-field');
     nameLabel.appendChild(element('span', '', tr('调用者名称', 'Caller name')));
     var name = element('input');
     name.type = 'text'; name.name = 'name'; name.maxLength = 80; name.required = true;
+    name.setAttribute('aria-invalid', 'false');
     name.autocomplete = 'off'; name.value = draft.name;
     name.placeholder = tr('例如：飞书后端', 'e.g. Feishu backend');
     nameLabel.appendChild(name);
+    var nameErr = element('span', 'bot-service-field-error');
+    nameErr.id = 'bot-service-err-name-' + pubId;
+    nameErr.hidden = true;
+    nameLabel.appendChild(nameErr);
     form.appendChild(nameLabel);
 
     var permission = element('label', 'bot-service-readonly');
@@ -438,13 +483,36 @@
     rateLabel.appendChild(element('span', '', tr('每分钟请求数', 'Requests per minute')));
     var rate = element('input');
     rate.type = 'number'; rate.name = 'requestsPerMinute'; rate.inputMode = 'numeric'; rate.min = '10'; rate.max = '600'; rate.step = '1';
-    rate.required = true; rate.value = draft.requestsPerMinute || '60';
+    rate.required = true; rate.setAttribute('aria-invalid', 'false'); rate.value = draft.requestsPerMinute || '60';
     rateLabel.appendChild(rate);
+    var rateErr = element('span', 'bot-service-field-error');
+    rateErr.id = 'bot-service-err-rate-' + pubId;
+    rateErr.hidden = true;
+    rateLabel.appendChild(rateErr);
     form.appendChild(rateLabel);
+
+    var expiryLabel = element('label', 'bot-service-field');
+    expiryLabel.appendChild(element('span', '', tr('有效期', 'Expiry')));
+    var expirySelect = element('select');
+    expirySelect.name = 'expiresInDays';
+    expirySelect.setAttribute('aria-invalid', 'false');
+    [
+      ['', tr('永不过期', 'Never expires')],
+      ['7', tr('7 天', '7 days')],
+      ['30', tr('30 天', '30 days')],
+      ['90', tr('90 天', '90 days')]
+    ].forEach(function (pair) {
+      var opt = element('option', '', pair[1]);
+      opt.value = pair[0];
+      expirySelect.appendChild(opt);
+    });
+    expirySelect.value = draft.expiresInDays || '';
+    expiryLabel.appendChild(expirySelect);
+    form.appendChild(expiryLabel);
 
     var grant = element('button', 'btn', tr('创建调用者', 'Create caller'));
     grant.type = 'submit'; grant.setAttribute('data-bot-service-action', ''); grant.setAttribute('data-action', 'grant');
-    grant.setAttribute('data-publication-id', String(publication.id || ''));
+    grant.setAttribute('data-publication-id', pubId);
     var unavailable = !publication.available;
     setDisabledState(grant, unavailable);
     form.appendChild(grant);
@@ -531,6 +599,23 @@
     callersHeading.appendChild(element('h5', '', tr('调用者', 'Callers')));
     callersHeading.appendChild(element('span', 'bot-service-field-note', tr('可为不同客户端分别授权', 'Create a separate grant for each client')));
     article.appendChild(callersHeading);
+    if (oneTimeBanner && oneTimeBanner.publicationId === id && oneTimeBanner.token) {
+      var banner = element('div', 'bot-service-token-banner');
+      banner.setAttribute('role', 'region');
+      banner.setAttribute('aria-label', tr('一次性密钥提醒', 'One-time key notice'));
+      var bannerHead = element('div', 'bot-service-token-banner-head');
+      bannerHead.appendChild(element('span', 'bot-service-token-banner-title',
+        tr('新调用者「{name}」已创建（仅此一次显示，刷新或离开后不再可见）', 'Caller "{name}" created (shown once; disappears after refresh or leaving)', { name: oneTimeBanner.name || '—' })));
+      var bannerActions = element('div', 'bot-service-token-banner-actions');
+      var copyBannerBtn = createActionButton(oneTimeBanner.copied ? tr('✓ 已复制', '✓ Copied') : tr('📋 复制密钥', '📋 Copy key'), 'copy-token-banner', id, false);
+      copyBannerBtn.classList.add('primary');
+      bannerActions.appendChild(copyBannerBtn);
+      bannerActions.appendChild(createActionButton(tr('收起', 'Dismiss'), 'dismiss-token-banner', id, false));
+      bannerHead.appendChild(bannerActions);
+      banner.appendChild(bannerHead);
+      banner.appendChild(element('code', 'bot-service-token-banner-code', oneTimeBanner.token));
+      article.appendChild(banner);
+    }
     if (grants.length) {
       var list = element('ul', 'bot-service-caller-list');
       grants.forEach(function (grant) { renderGrant(publication, grant, list); });
@@ -539,6 +624,30 @@
       article.appendChild(element('p', 'bot-service-field-note', tr('还没有调用者。', 'No callers yet.')));
     }
     renderGrantForm(publication, article);
+    var tombstones = Array.isArray(publication.revokedGrants) ? publication.revokedGrants : [];
+    if (tombstones.length) {
+      var details = element('details', 'bot-service-tombstones');
+      details.appendChild(element('summary', '', tr('已撤销 / 已过期记录 ({count})', 'Revoked / expired records ({count})', { count: formatNumber(tombstones.length) })));
+      var tList = element('ul', 'bot-service-tombstone-list');
+      tombstones.forEach(function (entry) {
+        var row = element('li', 'bot-service-tombstone-item');
+        var reasonLabel = entry.reason === 'expired' ? tr('已过期', 'Expired') : tr('已撤销', 'Revoked');
+        var suffixText = entry.keySuffix ? '••••' + String(entry.keySuffix) : '—';
+        var topLine = element('span', 'bot-service-tombstone-top');
+        topLine.appendChild(element('strong', '', String(entry.name || entry.id || '—')));
+        topLine.appendChild(element('code', 'bot-service-key-suffix', suffixText));
+        topLine.appendChild(element('span', 'bot-service-tombstone-reason', reasonLabel));
+        row.appendChild(topLine);
+        row.appendChild(element('span', 'bot-service-caller-meta',
+          tr('创建于 {created} · 失效于 {revoked}', 'Created {created} · Ended {revoked}', {
+            created: entry.createdAt ? formatTime(entry.createdAt) : '—',
+            revoked: formatTime(entry.revokedAt)
+          })));
+        tList.appendChild(row);
+      });
+      details.appendChild(tList);
+      article.appendChild(details);
+    }
     renderRecent(publication, article);
     return article;
   }
@@ -569,6 +678,7 @@
   async function refreshStatus() {
     if (pending) return;
     pending = true;
+    oneTimeBanner = null;
     showMessage(tr('正在读取服务状态…', 'Reading service status…'), 'pending');
     syncActions(); syncPort();
     try {
@@ -607,6 +717,16 @@
       if (method === 'botServicePublish') botSelect.value = '';
       if (options.clearDraft) resetDraft(options.clearDraft);
       if (options.clearConfirmation) confirmation = null;
+      if (method === 'botServiceRevoke' || method === 'botServiceRemove' || method === 'botServiceStop') oneTimeBanner = null;
+      if (method === 'botServiceGrant' && typeof result.token === 'string' && result.token) {
+        oneTimeBanner = {
+          publicationId: args && args.publicationId ? String(args.publicationId) : '',
+          grantId: result.grantId ? String(result.grantId) : '',
+          name: args && args.name ? String(args.name) : '',
+          token: result.token,
+          copied: false
+        };
+      }
       takeSnapshot(next);
       if (method === 'botServiceGrant') {
         if (typeof result.token !== 'string' || !result.token) {
@@ -667,10 +787,12 @@
       }
       if (targetStatus) targetStatus.textContent = message;
       else showMessage(message, 'ok');
+      return true;
     } catch (error) {
       var text = tr('复制失败，请手动选择并复制。', 'Could not copy. Select and copy the value manually.');
       if (targetStatus) targetStatus.textContent = text;
       else showMessage(text, 'error');
+      return false;
     }
   }
   function showToken(token, publicationId) {
@@ -680,6 +802,8 @@
     }
     tokenInput.value = String(token);
     tokenStatus.textContent = '';
+    var tokenCopyBtn = byId('bot-service-token-copy');
+    if (tokenCopyBtn) tokenCopyBtn.textContent = tr('复制令牌', 'Copy token');
     returnFocus = root.document.activeElement;
     returnFocusPublicationId = String(publicationId || '');
     try {
@@ -735,6 +859,18 @@
     if (action === 'arm-remove') { armConfirmation('remove', publicationId); return; }
     if (action === 'arm-revoke') { armConfirmation('revoke', publicationId, grantId); return; }
     if (action === 'cancel-confirm') { confirmation = null; renderPublications(); return; }
+    if (action === 'copy-token-banner') {
+      if (oneTimeBanner && oneTimeBanner.token) {
+        copyText(oneTimeBanner.token, tr('密钥已复制。', 'Key copied.')).then(function (ok) {
+          if (ok && oneTimeBanner) {
+            oneTimeBanner.copied = true;
+            button.textContent = tr('✓ 已复制', '✓ Copied');
+          }
+        });
+      }
+      return;
+    }
+    if (action === 'dismiss-token-banner') { oneTimeBanner = null; renderPublications(); return; }
     if (action === 'set-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: publicationId }); return; }
     if (action === 'clear-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: null }); return; }
     if (action === 'remove') { runMutation('botServiceRemove', { publicationId: publicationId }, { clearConfirmation: true }); return; }
@@ -777,14 +913,25 @@
     if (!form) return;
     event.preventDefault();
     saveDraft(form);
-    if (!form.reportValidity()) return;
-    var publicationId = form.getAttribute('data-publication-id');
-    var name = String(form.elements.namedItem('name').value || '').trim();
-    var rate = Number(form.elements.namedItem('requestsPerMinute').value);
-    if (!Number.isInteger(rate) || rate < 10 || rate > 600) {
-      showMessage(tr('配额必须在每分钟 10–600 次之间。', 'Quota must be between 10 and 600 requests per minute.'), 'error');
+    var pubId = form.getAttribute('data-publication-id');
+    var nameInput = form.elements.namedItem('name');
+    var rateInput = form.elements.namedItem('requestsPerMinute');
+    var expiryInput = form.elements.namedItem('expiresInDays');
+    var nameErr = byId('bot-service-err-name-' + pubId);
+    var rateErr = byId('bot-service-err-rate-' + pubId);
+    var name = String(nameInput.value || '').trim();
+    var nameValid = Boolean(name && name.length <= 80);
+    setFieldError(nameInput, nameErr, nameValid, tr('请输入调用者名称。', 'Enter a caller name.'));
+    var rate = Number(rateInput.value);
+    var rateValid = Number.isInteger(rate) && rate >= 10 && rate <= 600;
+    setFieldError(rateInput, rateErr, rateValid, tr('配额需为 10–600 的整数。', 'Enter an integer 10–600.'));
+    if (!nameValid || !rateValid || !form.reportValidity()) {
+      if (!rateValid) showMessage(tr('配额必须在每分钟 10–600 次之间。', 'Quota must be between 10 and 600 requests per minute.'), 'error');
       return;
     }
+    var publicationId = pubId;
+    var expiryRaw = expiryInput ? String(expiryInput.value || '').trim() : '';
+    var expiresInDays = expiryRaw ? Number(expiryRaw) : null;
     var directTools = [];
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
@@ -794,14 +941,16 @@
       runMutation('botServiceGrant', {
         publicationId: publicationId, name: name,
         requestsPerMinute: rate,
-        directTools: directTools
+        directTools: directTools,
+        ...(expiresInDays ? { expiresInDays: expiresInDays } : {})
       }, { clearDraft: publicationId });
       return;
     }
     runMutation('botServiceGrant', {
       publicationId: publicationId, name: name,
       readOnly: form.elements.namedItem('readOnly').checked,
-      requestsPerMinute: rate
+      requestsPerMinute: rate,
+      ...(expiresInDays ? { expiresInDays: expiresInDays } : {})
     }, { clearDraft: publicationId });
   }
   function onPublishSubmit(event) {
@@ -887,16 +1036,37 @@
     });
     portInput.addEventListener('input', function () {
       portDirty = !snapshot || portInput.value !== String(snapshot.port);
+      var portOk = portInput.checkValidity() && Number.isInteger(Number(portInput.value));
+      setFieldError(portInput, null, portOk);
       syncPort(); syncActions();
     });
     botSelect.addEventListener('change', function () { renderBots(); syncActions(); });
     byId('bot-service-publish-form').addEventListener('submit', onPublishSubmit);
     publicationsHost.addEventListener('click', onPublicationClick);
-    publicationsHost.addEventListener('input', function (event) { saveDraft(event.target.closest('.bot-service-grant-form')); });
+    publicationsHost.addEventListener('input', function (event) {
+      var target = event.target;
+      var form = target.closest('.bot-service-grant-form');
+      if (form) {
+        saveDraft(form);
+        if (target.name === 'name') {
+          var pubId = form.getAttribute('data-publication-id');
+          setFieldError(target, byId('bot-service-err-name-' + pubId), Boolean(String(target.value || '').trim()), tr('请输入调用者名称。', 'Enter a caller name.'));
+        } else if (target.name === 'requestsPerMinute') {
+          var pubId2 = form.getAttribute('data-publication-id');
+          var val = Number(target.value);
+          setFieldError(target, byId('bot-service-err-rate-' + pubId2), Number.isInteger(val) && val >= 10 && val <= 600, tr('配额需为 10–600 的整数。', 'Enter an integer 10–600.'));
+        }
+      }
+    });
     publicationsHost.addEventListener('change', function (event) { saveDraft(event.target.closest('.bot-service-grant-form')); });
     publicationsHost.addEventListener('submit', onGrantSubmit);
     byId('bot-service-token-copy').addEventListener('click', function () {
-      copyText(tokenInput.value, tr('令牌已复制。', 'Token copied.'), tokenStatus);
+      var btn = byId('bot-service-token-copy');
+      copyText(tokenInput.value, tr('令牌已复制。', 'Token copied.'), tokenStatus).then(function (ok) {
+        if (ok && btn) {
+          btn.textContent = tr('✓ 已复制', '✓ Copied');
+        }
+      });
     });
     byId('bot-service-token-close').addEventListener('click', closeToken);
     tokenDialog.addEventListener('close', onTokenDialogClose);
@@ -907,7 +1077,10 @@
     if (typeof root.MutationObserver === 'function') {
       var observer = new root.MutationObserver(function () {
         var visible = isAppsVisible();
-        if (wasVisible && !visible && tokenDialog.open) closeToken();
+        if (wasVisible && !visible) {
+          oneTimeBanner = null;
+          if (tokenDialog.open) closeToken();
+        }
         if (!wasVisible && visible) refreshStatus();
         wasVisible = visible;
       });

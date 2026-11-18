@@ -286,7 +286,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .scr-url-row button:hover{color:var(--accent);border-color:var(--accent)}
 .scr-url-row button:disabled{opacity:.45;cursor:not-allowed}
 .scr-meta{font-size:12px;color:var(--text-3);line-height:1.55;word-break:break-all;min-height:17px}
-.scr-meta.err{color:#f2b8b4}
+.scr-meta.err{color:#b91c1c}
+@media (prefers-color-scheme:dark){.scr-meta.err{color:#f2b8b4}}
 .scr-actions{display:flex;gap:6px;flex-wrap:wrap}
 .scr-actions button{border:1px solid var(--border);background:var(--bg-side);color:var(--text-2);border-radius:7px;padding:6px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
 .scr-actions button:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
@@ -321,10 +322,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   pointer-events:none;
   box-shadow:0 1px 4px rgba(0,0,0,.22);
 }
-.bot-codex-home-tag[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.45);background:rgba(22,163,74,.14)}
-.bot-codex-home-tag[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.5);background:rgba(217,119,6,.16)}
+.bot-codex-home-tag[data-state="available"]{color:#15803d;border-color:rgba(22,163,74,.45);background:rgba(22,163,74,.14)}
+.bot-codex-home-tag[data-state="low"]{color:#92400e;border-color:rgba(217,119,6,.5);background:rgba(217,119,6,.16)}
 .bot-codex-home-tag[data-state="unauthenticated"],
-.bot-codex-home-tag[data-state="expired"]{color:#b45309;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
+.bot-codex-home-tag[data-state="expired"]{color:#92400e;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .bot-codex-home-tag[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.45);background:rgba(91,140,255,.14)}
 .codex-account-pill{
   display:inline-flex;
@@ -343,10 +344,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   transition:border-color .15s ease,background-color .15s ease,color .15s ease;
 }
 .codex-account-pill:hover{border-color:var(--accent);color:var(--ink)}
-.codex-account-pill[data-state="available"]{color:#16a34a;border-color:rgba(22,163,74,.42);background:rgba(22,163,74,.12)}
-.codex-account-pill[data-state="low"]{color:#d97706;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
+.codex-account-pill[data-state="available"]{color:#15803d;border-color:rgba(22,163,74,.42);background:rgba(22,163,74,.12)}
+.codex-account-pill[data-state="low"]{color:#92400e;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .codex-account-pill[data-state="unauthenticated"],
-.codex-account-pill[data-state="expired"]{color:#b45309;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
+.codex-account-pill[data-state="expired"]{color:#92400e;border-color:rgba(217,119,6,.48);background:rgba(217,119,6,.14)}
 .codex-account-pill[data-state="pending"]{color:var(--accent);border-color:rgba(91,140,255,.42);background:rgba(91,140,255,.12)}
 .cfg-codex-home-box{
   margin:8px 0 10px;
@@ -546,7 +547,9 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .modal-actions{margin-top:22px}
 .ctx-layer{background:#101013;border:1px solid var(--border-soft);border-radius:12px}
 .ctx-layer pre{background:#08080a;border-radius:9px}
-#toast{position:fixed;top:76px;bottom:auto;background:#1c1c20;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:10px 18px;font-size:12.5px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+#toast{position:fixed;top:76px;bottom:auto;max-width:min(560px,calc(100vw - 32px));z-index:260;background:#1c1c20;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:10px 18px;font-size:12.5px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+body:has(#modal-mask:not(.hidden),#set-mask:not(.hidden),#share-to-bot-mask:not(.hidden),#ctx-mask:not(.hidden),#agent-mask:not(.hidden),#task-mask:not(.hidden),#node-mask:not(.hidden),#ob-health-dialog:not([hidden])) #toast{top:auto;bottom:20px;max-width:min(560px,calc(100vw - 32px))}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:999px;border:3px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2);background-clip:content-box}
@@ -904,7 +907,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   .delegation-edge-hit{font-size:10px}
   .delegation-status{font-size:10px}
 }
-.ob-perm-policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:10px 0}
+.ob-perm-policy-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:10px 0}
+@media (min-width:680px){.ob-perm-policy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ob-perm-policy-card{display:flex;align-items:flex-start;gap:9px;padding:11px 12px;border-radius:9px;background:var(--bg-inset,rgba(127,127,127,.06));border:1px solid transparent;cursor:pointer;transition:background-color .14s ease,border-color .14s ease}
 .ob-perm-policy-card:hover{background:var(--bg-hover,rgba(127,127,127,.1))}
 .ob-perm-policy-card:has(input:checked){background:color-mix(in srgb,var(--accent,#0b66d6) 9%,var(--bg-inset,transparent));border-color:color-mix(in srgb,var(--accent,#0b66d6) 36%,var(--border-soft,transparent))}
@@ -1560,7 +1564,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div class="bot-service-server-controls">
             <label class="bot-service-port" for="bot-service-port">
               <span data-i18n-zh="端口" data-i18n-en="Port">端口</span>
-              <input id="bot-service-port" type="number" inputmode="numeric" min="1024" max="65535" step="1" value="4818" aria-describedby="bot-service-port-note">
+              <input id="bot-service-port" type="number" inputmode="numeric" min="1024" max="65535" step="1" value="4818" aria-invalid="false" aria-describedby="bot-service-port-note">
             </label>
             <button type="button" class="btn" id="bot-service-configure" data-bot-service-action data-action="configure" data-i18n-zh="保存端口" data-i18n-en="Save port">保存端口</button>
             <span class="bot-service-port-note" id="bot-service-port-note" data-i18n-zh="仅服务停止时可修改。" data-i18n-en="Can be changed only while the service is stopped.">仅服务停止时可修改。</span>
@@ -5994,8 +5998,8 @@ function renderChat(){
       var diag = smartRouteDiagnoseErrorText(errTxt);
       var showCodexHomeAction = isCodexAppServerBot(b) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
       var barHtml = renderSmartRouteErrorBar(b, errTxt, showCodexHomeAction, index, diag);
-      if (diag.severity === 'guidance'){
-        return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="guidance" role="status">'+barHtml+'<div class="msg-body msg-guidance-detail">'+esc(m.text)+'</div>'+messageActions+'</div>';
+      if (diag.severity === 'guidance' || diag.severity === 'caution'){
+        return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="'+esc(diag.severity)+'" role="status">'+barHtml+'<div class="msg-body msg-guidance-detail">'+esc(m.text)+'</div>'+messageActions+'</div>';
       }
       return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="'+esc(diag.severity)+'" role="status"><div class="msg-body">'+esc(m.text)+'</div>'+barHtml+messageActions+'</div>';
     }
@@ -11557,7 +11561,7 @@ function openSettings(section){
   settingsNewProfileId = null;
   $('#set-key').value = '';
   $('#set-profile-name').value = '';
-  $('#set-status').classList.remove('error');
+  $('#set-status').classList.remove('error', 'warn');
   syncSettingsProfile(false);
   syncDisplayPreferences();
   syncBotPermissionSettings();
@@ -11815,6 +11819,7 @@ function testConn(){
   btn.disabled = true;
   if (saveBtn) saveBtn.disabled = true;
   btn.textContent = tr("测试中…", "Testing…");
+  $('#set-status').classList.remove('error', 'warn');
   $('#set-status').textContent = tr("正在连接…", "Connecting…");
   // 先保存当前输入的 base url / key，测试才反映出用户填的值
   var key = $('#set-key').value.trim();
@@ -11826,12 +11831,21 @@ function testConn(){
     return bridge.testConnection({ profileId:prepared.profileId || '' });
   }).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("连接测试失败", "Connection test failed"));
-    $('#set-status').classList.remove('error');
+    $('#set-status').classList.remove('error', 'warn');
     $('#set-status').textContent = '✅ ' + (r.message || tr("接口可访问", "Endpoint reachable")) + (r.ms ? ' · ' + r.ms + 'ms' : '') + tr("；仍需发送一条对话验证模型。", "; send a chat message to verify the model.");
     renderHeader(); renderConfig();
   }).catch(function(e){
-    $('#set-status').textContent = '❌ ' + ((e && e.message) || e);
-    $('#set-status').classList.add('error');
+    var errText = String((e && e.message) || e || '');
+    var isExternal = /\b(?:401|402|403|404|408|429|5\d{2})\b|timeout|network|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|unauthorized|quota|rate limit|api key|未填写|未配置|超时|无法连接/i.test(errText);
+    if (isExternal){
+      $('#set-status').classList.remove('error');
+      $('#set-status').classList.add('warn');
+      $('#set-status').textContent = '⚠️ ' + tr('Studio 本机已发出请求，外部服务返回：', 'Studio sent the request; external service returned: ') + errText;
+    } else {
+      $('#set-status').classList.remove('warn');
+      $('#set-status').classList.add('error');
+      $('#set-status').textContent = '❌ ' + errText;
+    }
     if (!$('#set-mask').classList.contains('hidden')) window.OpenBotDialogs.settings('model');
   }).then(function(){
     btn.disabled = false;
@@ -11855,7 +11869,7 @@ function saveSettings(){
   var testBtn = $('#set-test');
   if (btn){ btn.disabled = true; btn.textContent = tr("保存中…", "Saving…"); }
   if (testBtn) testBtn.disabled = true;
-  $('#set-status').classList.remove('error');
+  $('#set-status').classList.remove('error', 'warn');
   $('#set-status').textContent = tr("正在保存…", "Saving…");
   prepareSettingsConnection(validated, selection, base, key).then(function(prepared){
     if (prepared.isNew) return bindNewProfileToTarget(validated, prepared.profileId).then(function(){ return prepared; });
@@ -13009,6 +13023,8 @@ function smartRouteDiagnoseErrorText(text){
     return {
       kind: 'internal_fault',
       severity: 'fault',
+      faultOwner: 'studio',
+      ownerBadge: tr('🛠️ Studio 内部运行状态', '🛠️ Studio runtime status'),
       badge: tr('🛠️ 执行遇到异常', '🛠️ Execution error'),
       explain: tr('执行过程中遇到内部异常；可尝试重试或切换至其他通道继续。', 'An internal error occurred during execution. Retry or switch to another channel.')
     };
@@ -13017,22 +13033,28 @@ function smartRouteDiagnoseErrorText(text){
     return {
       kind: 'outcome_unknown',
       severity: 'guidance',
+      faultOwner: 'turn_guard',
+      ownerBadge: tr('🛡️ Studio 安全防重保护', '🛡️ Studio turn guard'),
       badge: tr('⏸️ 上一轮待确认恢复', '⏸️ Review & resume turn'),
       explain: tr('上一轮尚未产生外部改动即中断，可一键恢复并切换可用通道继续。', 'Previous turn stopped early; click below to resume on a healthy channel.')
     };
   }
-  if (/\b401\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
+  if (/\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
     return {
       kind: 'auth_invalid',
       severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 外部账号或对方鉴权状态', '✓ Studio OK · External auth status'),
       badge: tr('🔑 请重新登录或切换账号', '🔑 Sign in or switch account'),
-      explain: tr('当前 Codex 账号未登录或凭据已过期（非软件故障）。点击下方即可直接登录、复用已有登录或一键切到就绪账号。', 'Your Codex account is not signed in or its session expired (not an app error). Sign in below, reuse an existing auth, or switch to a ready account.')
+      explain: tr('当前账号未登录、凭据已过期，或对方网站鉴权接口暂时异常（Studio 本机连接正常）。点击下方可直接登录、复用已有授权或一键切换就绪通道。', 'Your account is not signed in, credentials expired, or the upstream auth service is temporarily rejecting requests (Studio itself is healthy). Sign in below, reuse existing auth, or switch to a ready channel.')
     };
   }
   if (/\b429\b/.test(raw) || /\b402\b/.test(raw) || lower.indexOf('quota') !== -1 || lower.indexOf('insufficient_balance') !== -1 || lower.indexOf('rate limit') !== -1 || raw.indexOf('额度') !== -1 || raw.indexOf('余额不足') !== -1 || raw.indexOf('限流') !== -1){
     return {
       kind: 'quota_exhausted',
       severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 第三方账号额度状态', '✓ Studio OK · Third-party quota status'),
       badge: tr('🪫 当前账号额度已用尽', '🪫 Account quota reached'),
       explain: tr('当前账号额度已达上限或暂时限流。可一键切换其他已登录账号或可用模型通道继续。', 'Account quota is exhausted or rate-limited. Switch to another signed-in account or an available channel in one click.')
     };
@@ -13041,6 +13063,8 @@ function smartRouteDiagnoseErrorText(text){
     return {
       kind: 'binary_missing',
       severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🧩 本机尚未安装该执行程序', '🧩 Agent CLI not installed'),
       explain: tr('本机尚未安装该命令行工具；可一键切换至可用智能通道或 DSH 通道继续。', 'CLI binary not installed; switch to an available smart or DSH channel.')
     };
@@ -13049,6 +13073,8 @@ function smartRouteDiagnoseErrorText(text){
     return {
       kind: 'no_api_key',
       severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🔌 请配置模型连接', '🔌 Connect a model provider'),
       explain: tr('当前配置尚未填写密钥；可一键切换到已就绪的智能通道。', 'No key on this profile; switch to a ready smart channel.')
     };
@@ -13056,8 +13082,10 @@ function smartRouteDiagnoseErrorText(text){
   return {
     kind: 'gateway_error',
     severity: 'caution',
-    badge: tr('🌐 服务连接暂未响应', '🌐 Connection did not respond'),
-    explain: tr('可一键切换至可用智能通道立即重试；重试成功后此提示会自动清除。', 'Switch to an available channel to retry; this notice clears automatically once resolved.')
+    faultOwner: 'external',
+    ownerBadge: tr('✓ Studio 本机正常 · 对方网站/网络未响应', '✓ Studio OK · Upstream / network unreachable'),
+    badge: tr('🌐 外部网站或接口暂不可达', '🌐 External endpoint unreachable'),
+    explain: tr('对方模型网站、API 网关或当前网络暂时打不通（Studio 本机已正常发出请求，非软件未写好）。可稍后重试，或一键切换至其他可用通道继续。', 'The upstream model endpoint or network is temporarily unreachable (Studio sent the request normally). Retry shortly or switch to another available channel.')
   };
 }
 
@@ -13109,7 +13137,8 @@ function renderSmartRouteErrorBar(bot, errTxt, showCodexHomeAction, msgIndex, pr
 
   var html = '<div class="msg-smart-route-bar" data-diag-kind="'+esc(diag.kind)+'" data-issue-severity="'+esc(diag.severity)+'">';
   if (hasSmartBridge || showCodexHomeAction){
-    html += '<div class="msg-smart-route-head"><span class="msg-smart-route-cause" data-kind="'+esc(diag.kind)+'">'+esc(diag.badge)+'</span><span class="msg-smart-route-explain">'+esc(diag.explain)+'</span></div>';
+    var ownerHtml = diag.ownerBadge ? '<span class="msg-smart-route-owner" data-fault-owner="'+esc(diag.faultOwner || 'external')+'">'+esc(diag.ownerBadge)+'</span>' : '';
+    html += '<div class="msg-smart-route-head"><span class="msg-smart-route-cause" data-kind="'+esc(diag.kind)+'">'+esc(diag.badge)+'</span>'+ownerHtml+'<span class="msg-smart-route-explain">'+esc(diag.explain)+'</span></div>';
   }
   if (liveNote){
     html += '<div class="msg-smart-route-note">'+esc(liveNote)+'</div>';
@@ -16467,11 +16496,11 @@ function init(){
   $('#set-profile').addEventListener('change', function(e){ selectBotProfile(e.target.value); });
   $('#set-profile-name').addEventListener('input', function(){
     this.removeAttribute('aria-invalid');
-    $('#set-status').classList.remove('error');
+    $('#set-status').classList.remove('error', 'warn');
   });
   $('#set-model').addEventListener('input', function(){
     this.removeAttribute('aria-invalid');
-    $('#set-status').classList.remove('error');
+    $('#set-status').classList.remove('error', 'warn');
   });
   $('#set-base').addEventListener('keydown', function(e){ if (e.key === 'Enter') saveSettings(); });
 

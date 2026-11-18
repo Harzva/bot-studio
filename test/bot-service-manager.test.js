@@ -735,3 +735,103 @@ test('auto-start does not bind if the Bot changes while the service loads', opti
   await assert.rejects(restored, { code: 'CLI_ACP_UNSUPPORTED' });
   assert.equal(bound, false); assert.equal(cold.status().running, false);
 });
+
+test('R16 legacy settings.json compatibility, service.json strict schema exclusion, tombstone without tokenHash, and credential cleanup', options, async t => {
+  const f = await fixture(t);
+  const pubRes = await f.manager.publish({ botId: 'support' });
+  const pubId = pubRes.publications[0].id;
+
+  // 1. Legacy settings.json without createdAt/lastUsedAt/keySuffix/expiresAt or revokedGrants loads cleanly
+  const legacyHash = createHash('sha256').update('obs_legacy-token-1234').digest('hex');
+  fs.writeFileSync(f.manager.file, JSON.stringify({
+    version: 1,
+    port: f.manager.data.port,
+    publications: [{
+      id: pubId,
+      botId: 'support',
+      name: 'Support Bot',
+      grants: [{ id: 'caller_legacy1', name: 'Legacy Caller', scopes: ['bot:read'], requestsPerMinute: 60, tokenHash: legacyHash }]
+    }]
+  }), { mode: 0o600 });
+  const legacyMgr = f.newManager();
+  assert.equal(legacyMgr.storageError, false);
+  const legacyStatus = legacyMgr.status();
+  assert.equal(legacyStatus.publications[0].grants[0].createdAt, null);
+  assert.equal(legacyStatus.publications[0].grants[0].keySuffix, null);
+  assert.deepEqual(legacyStatus.publications[0].revokedGrants, []);
+  await legacyMgr.close();
+
+  // 2. Grant with expiresInDays stores lifecycle metadata in settings.json/status(), excludes them from service.json, and unlinks credential file on revoke
+  const created = await f.manager.grant({ publicationId: pubId, name: 'Expiring Key', readOnly: false, requestsPerMinute: 60, expiresInDays: 7 });
+  assert.equal(created.ok, true);
+  assert.ok(fs.existsSync(f.manager.credentialFile(created.grantId)));
+  const activeGrant = created.status.publications[0].grants.find(g => g.id === created.grantId);
+  assert.equal(activeGrant.keySuffix, created.token.slice(-4));
+  assert.equal(Number.isSafeInteger(activeGrant.createdAt), true);
+  assert.equal(activeGrant.lastUsedAt, null);
+  assert.equal(Number.isSafeInteger(activeGrant.expiresAt) && activeGrant.expiresAt > activeGrant.createdAt, true);
+
+  await f.manager.start();
+  const serviceJson = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  const svcGrant = serviceJson.grants.find(g => g.id === created.grantId);
+  assert.deepEqual(Object.keys(svcGrant).sort(), ['id', 'publicationId', 'requestsPerMinute', 'scopes', 'tokenHash', 'upstream']);
+
+  // Revoke archives tombstone without tokenHash or raw token, unlinks credentialFile
+  const revoked = await f.manager.revoke({ grantId: created.grantId });
+  assert.equal(fs.existsSync(f.manager.credentialFile(created.grantId)), false);
+  const tomb = revoked.publications[0].revokedGrants[0];
+  assert.equal(tomb.id, created.grantId);
+  assert.equal(tomb.keySuffix, created.token.slice(-4));
+  assert.equal(tomb.reason, 'revoked');
+  assert.equal(Object.hasOwn(tomb, 'tokenHash'), false);
+  const serializedAll = JSON.stringify(revoked);
+  assert.equal(serializedAll.includes(created.token), false);
+  assert.equal(serializedAll.includes('tokenHash'), false);
+});
+
+test('R16 double-lock expiry rejects inline before reload, purges expired grant from service.json, and handles non-fatal lastUsedAt flush', options, async t => {
+  const f = await fixture(t);
+  const pubId = (await f.manager.publish({ botId: 'support' })).publications[0].id;
+  await f.manager.start();
+
+  // Create valid grant first, verify live HTTP works & records lastUsedAt
+  const good = await f.manager.grant({ publicationId: pubId, name: 'Active Caller', readOnly: false, requestsPerMinute: 60, expiresInDays: 30 });
+  const apiUrl = f.manager.status().publications[0].apiUrl;
+  const okResp = await fetch(apiUrl, { headers: { Authorization: 'Bearer ' + good.token } });
+  assert.equal(okResp.status, 200);
+  const afterUse = f.manager.status().publications[0].grants.find(g => g.id === good.grantId);
+  assert.equal(Number.isSafeInteger(afterUse.lastUsedAt), true);
+
+  // Non-fatal throttled lastUsedAt flush failure must never fail requests or set storageError
+  f.manager.lastUsedFlushAt = 0;
+  const origFile = f.manager.file;
+  f.manager.file = path.join(f.home, 'missing-dir-for-flush', 'settings.json');
+  f.manager.recordGrantUsed(good.grantId, Date.now() + 120_000);
+  assert.equal(f.manager.storageError, false);
+  f.manager.file = origFile;
+
+  // Create already-expired grant (expiresAt in past) while gateway has active binding to verify inline rejection + async tombstone cleanup
+  const exp = await f.manager.grant({ publicationId: pubId, name: 'Expired Caller', readOnly: false, requestsPerMinute: 60, expiresAt: Date.now() + 100 });
+  await delay(130);
+  assert.equal(f.manager.grantAuthorizations().some(a => a.grantId === exp.grantId), false);
+  await f.manager.writeServiceConfig();
+  const svcAfterWrite = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  assert.equal(svcAfterWrite.grants.some(g => g.id === exp.grantId), false);
+
+  // Inline HTTP request triggers FORBIDDEN (403) or 401 after async reload and archives expired tombstone
+  const expResp = await fetch(apiUrl, { headers: { Authorization: 'Bearer ' + exp.token } });
+  assert.equal([401, 403].includes(expResp.status), true);
+  await until(() => f.manager.status().publications[0].revokedGrants.some(r => r.id === exp.grantId && r.reason === 'expired'), 'expired grant tombstone archived');
+});
+
+test('R17 stopInternal closes gateway even if server.close() throws', options, async t => {
+  const f = await fixture(t);
+  let gatewayClosed = false;
+  f.manager.server = { close: async () => { throw new Error('close boom'); } };
+  f.manager.service = { close: async () => {}, metrics: () => null };
+  f.manager.gateway = { close: async () => { gatewayClosed = true; }, data: { jobs: [] } };
+  await assert.rejects(() => f.manager.stopInternal(), /close boom/);
+  assert.equal(gatewayClosed, true);
+  assert.equal(f.manager.server, null);
+  assert.equal(f.manager.gateway, null);
+});

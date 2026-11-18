@@ -103,3 +103,29 @@ test('3-step call-time DI canary executes live PROXY_TOOL and Cordis workingDire
   assert.equal(result.step3CallTimeDi.probeOutput.hasAgent, true);
   assert.equal(result.step3CallTimeDi.probeOutput.cwd, result.step3CallTimeDi.workDir);
 });
+
+test('relinkManagedBundlesIfUnlocked rejects corrupt JSON with DSH_BUNDLE_RECORD_INVALID and creates 0o700 dirs', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dsh-corrupt-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const profileDir = path.join(dir, 'profile');
+  const envDir = path.join(dir, 'env');
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.mkdirSync(envDir, { recursive: true });
+  fs.writeFileSync(path.join(profileDir, '.openbot-managed-bundles.json'), '{bad json');
+
+  assert.throws(
+    () => relinkManagedBundlesIfUnlocked({ profileDir, envDir }),
+    err => err && err.code === 'DSH_BUNDLE_RECORD_INVALID'
+  );
+
+  const targetDir = path.join(dir, 'bundle-target');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(path.join(profileDir, '.openbot-managed-bundles.json'), JSON.stringify({
+    schema: 1,
+    links: { '@org/test-plugin': targetDir }
+  }));
+  const res = relinkManagedBundlesIfUnlocked({ profileDir, envDir });
+  assert.equal(res.ok, true);
+  assert.equal(fs.statSync(path.join(profileDir, 'node_modules')).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(profileDir, 'node_modules', '@org')).mode & 0o777, 0o700);
+});

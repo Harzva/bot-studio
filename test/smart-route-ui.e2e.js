@@ -75,6 +75,62 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 `;
 fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
 
+// Seed isolated Kimi subscription with stale default_model + mock kimi & magpie CLIs for R15
+fs.mkdirSync(path.join(userHome, '.kimi-code', 'credentials'), { recursive: true, mode: 0o700 });
+fs.writeFileSync(path.join(userHome, '.kimi-code', 'credentials', 'kimi-code.json'), JSON.stringify({ access_token: 'mock-kimi-sub-token' }), { mode: 0o600 });
+fs.writeFileSync(path.join(userHome, '.kimi-code', 'config.toml'), [
+  'default_model = "magpie/codex/removed-model"',
+  '[providers."managed:kimi-code"]',
+  'type = "kimi"',
+  '[models."kimi-code/kimi-for-coding"]',
+  'provider = "managed:kimi-code"'
+].join('\n'), { mode: 0o600 });
+
+const kimiStub = `#!${process.execPath}
+'use strict';
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('kimi 1.9.0-fixture'); process.exit(0); }
+if (args[0] === 'login') { console.log('Open https://auth.kimi.example/login?user_code=KIMI-9999'); process.exit(0); }
+console.log('ok');
+`;
+fs.writeFileSync(path.join(binDir, 'kimi'), kimiStub, { mode: 0o700 });
+
+const magpieStateFile = path.join(tmpBase, 'magpie-providers.json');
+fs.writeFileSync(magpieStateFile, JSON.stringify({ providers: [] }), { mode: 0o600 });
+const magpieStub = `#!${process.execPath}
+'use strict';
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const stateFile = ${JSON.stringify(magpieStateFile)};
+const read = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+const write = d => fs.writeFileSync(stateFile, JSON.stringify(d));
+if (args[0] === '--version') { console.log('magpie 0.7.2-fixture'); process.exit(0); }
+if (args[0] === 'providers') {
+  const st = read();
+  for (const p of st.providers) console.log('  Provider  ' + p.id + '  api.example.com  ● active');
+  process.exit(0);
+}
+if (args[0] === 'provider' && args[1] === 'add') {
+  const st = read();
+  const idArg = args.find(a => a.startsWith('id='));
+  const id = idArg ? idArg.slice(3) : 'custom';
+  if (!st.providers.some(p => p.id === id)) st.providers.push({ id, added: true });
+  write(st);
+  console.log('added ' + id);
+  process.exit(0);
+}
+if (args[0] === 'provider' && args[1] === 'key') {
+  console.log('updated ' + args[2]);
+  process.exit(0);
+}
+if (args[0] === 'accounts' && args[1] === '--json') {
+  console.log(JSON.stringify([{ agent: 'codex', user: 'e2e@example.com', plan: 'pro', active: true }]));
+  process.exit(0);
+}
+console.log('ok');
+`;
+fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
+
 (async () => {
   let chatHits = 0;
   const chatModelsSeen = [];
@@ -230,6 +286,19 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
         executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 2, generation: 1 },
         executorState: { status: 'unknown', runId: 'stale_unverified', dispatch: {} },
         messages: []
+      },
+      {
+        id: 'bot_kimi_sub',
+        name: 'Kimi 订阅助手',
+        color: '#8b5cf6',
+        avatar: 'orbit',
+        persona: '使用本机 Kimi CLI 订阅执行。',
+        harness: '',
+        model: '',
+        agent: { id: 'kimi', name: 'Kimi', transport: 'cli' },
+        executorBinding: { schema: 1, executorId: 'agent:kimi', transport: 'cli', model: '', revision: 1, generation: 1 },
+        executorState: { status: 'idle' },
+        messages: []
       }
     ]
   }, null, 2), { mode: 0o600 });
@@ -241,6 +310,9 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
   Object.assign(env, {
     OPENBOT_USERDATA: userData,
     OPENBOT_CODEX_APP_SERVER_BIN: path.join(binDir, 'codex'),
+    OPENBOT_KIMI_BIN: path.join(binDir, 'kimi'),
+    OPENBOT_MAGPIE_BIN: path.join(binDir, 'magpie'),
+    OPENBOT_CLI_HOME: userHome,
     OPENBOT_STARTUP_SPLASH_DELAY_MS: '5000',
     HOME: userHome,
     PATH: binDir + path.delimiter + '/usr/bin:/bin'
@@ -281,6 +353,8 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     });
     const causeText = await page.locator('.msg.error .msg-smart-route-cause').textContent();
     assert.match(causeText, /请重新登录或切换账号|Sign in or switch account|401/);
+    const ownerText = await page.locator('.msg.error .msg-smart-route-owner').textContent();
+    assert.ok(ownerText && ownerText.includes('Studio 本机正常'), 'R14 401 guidance card shows Studio 本机正常 owner badge');
     const pass1VisualCheck = await page.evaluate(() => {
       const card = document.querySelector('.msg.error[data-issue-severity="guidance"]');
       if (!card) return null;
@@ -688,8 +762,95 @@ fs.writeFileSync(path.join(binDir, 'codex'), codexStub, { mode: 0o700 });
     await page.locator('#ob-health-dialog .ob-health-harness[data-harness="dsh"] .ob-health-harnessbadge').waitFor({ state: 'visible' });
     const dshBadge = await page.locator('#ob-health-dialog .ob-health-harness[data-harness="dsh"] .ob-health-harnessbadge').textContent();
     assert.equal(dshBadge.trim(), 'DSH Core 0.2.1-rc.2 · Runtime 0.6.0');
+
+    // 11b. R15: Harness Tab Kimi subscription scan/repair + inline API configure + 1-click Magpie sync (zero leaked keys in DOM)
+    const kimiScanBtn = page.locator('#ob-health-dialog button[data-harness-scan="agent:kimi"]');
+    await kimiScanBtn.waitFor({ state: 'visible' });
+    await kimiScanBtn.click();
+    const kimiRepairBtn = page.locator('#ob-health-dialog button[data-harness-repair="agent:kimi"]');
+    await kimiRepairBtn.waitFor({ state: 'visible' });
+    await kimiRepairBtn.click();
+    await until(async () => {
+      const cardText = await page.locator('#ob-health-dialog .ob-health-harness[data-harness="agent:kimi"]').innerText();
+      return cardText.includes('kimi-code/kimi-for-coding') && cardText.includes('已安全修复默认模型');
+    }, 'R15 Kimi default_model repaired in Harness tab');
+    const repairedToml = fs.readFileSync(path.join(userHome, '.kimi-code', 'config.toml'), 'utf8');
+    assert.match(repairedToml, /^default_model = "kimi-code\/kimi-for-coding"/m);
+
+    const apiSecret = 'sk-e2e-secret-never-leak-998877';
+    await page.locator('#ob-health-dialog button[data-harness-api-toggle="agent:kimi"]').click();
+    const apiForm = page.locator('#ob-health-dialog form[data-harness-api-form="agent:kimi"]');
+    await apiForm.waitFor({ state: 'visible' });
+    await apiForm.locator('input[type="url"]').fill(baseUrl);
+    await apiForm.locator('input[type="text"]').fill('kimi-k2.5');
+    await apiForm.locator('input[type="password"]').fill(apiSecret);
+    await apiForm.locator('button[type="submit"]').click();
+    await until(async () => {
+      const t = await page.locator('#ob-health-dialog .ob-health-harness[data-harness="agent:kimi"]').innerText();
+      return t.includes('API 已保存') || t.includes('API 配置已保存');
+    }, 'R15 inline Harness API configure saved');
+    assert.equal((await page.locator('#ob-health-dialog').innerText()).includes(apiSecret), false, 'API key never leaks in Health Center DOM');
+
+    await page.locator('#ob-health-harness-sync-magpie').click();
+    await until(async () => {
+      const s = await page.locator('#ob-health-harness-magpie-status').innerText();
+      return s.includes('已同步至 Magpie');
+    }, 'R15 1-click Magpie sync completes cleanly');
+
     await page.locator('#ob-health-dialog .ob-health-close').click();
     await page.locator('#ob-health-dialog').waitFor({ state: 'hidden' });
+
+    // 11c. R14 Chat 502/upstream attribution (Studio 本机正常 + zero crimson) & R17 bottom modal-safe #toast
+    const netBotId = await page.evaluate(async () => {
+      const created = await window.grokbot.createBot({ name: '外部网关波动校验', executorId: 'dsh', model: 'deepseek-flash' });
+      const st = await window.grokbot.loadState();
+      const b = st.bots.find(x => x.id === created.botId);
+      b.messages = [
+        { id: 'u_502', role: 'user', text: '测试 502 外部归因', ts: Date.now() - 1000 },
+        { id: 'e_502', role: 'error', error: true, text: '请求失败：HTTP 502 Bad Gateway', ts: Date.now() }
+      ];
+      await window.grokbot.saveState(st);
+      window.__openbotApplyRemoteState?.(st);
+      return created.botId;
+    });
+    await page.evaluate((id) => {
+      const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === id);
+      item?.querySelector('.bot-select')?.click();
+    }, netBotId);
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === netBotId, 'Switched to 502 attribution Bot');
+    const netCard = await page.evaluate(() => {
+      const card = document.querySelector('.msg.error[data-issue-severity="caution"]');
+      if (!card) return null;
+      const owner = card.querySelector('.msg-smart-route-owner');
+      const bar = card.querySelector('.msg-smart-route-bar');
+      const detail = card.querySelector('.msg-body.msg-guidance-detail');
+      const br = bar?.getBoundingClientRect();
+      const dr = detail?.getBoundingClientRect();
+      return {
+        ownerText: owner?.textContent || '',
+        barAboveDetail: Boolean(br && dr && br.top < dr.top)
+      };
+    });
+    assert.ok(netCard && netCard.ownerText.includes('Studio 本机正常') && netCard.barAboveDetail, 'R14 502 caution card renders Studio 本机正常 above footnote detail');
+
+    // R17 modal-safe bottom #toast while modal is open
+    await page.locator('#btn-sidebar-create').click();
+    await page.locator('#btn-new-bot').click();
+    await page.locator('#modal-mask:not(.hidden)').waitFor({ state: 'visible' });
+    const toastModalCheck = await page.evaluate(() => {
+      const t = document.querySelector('#toast');
+      const modalTitle = document.querySelector('#modal-mask .modal h3');
+      t.textContent = 'R17 弹窗底部提示检查';
+      t.classList.add('show');
+      const tr = t.getBoundingClientRect();
+      const mr = modalTitle.getBoundingClientRect();
+      const cs = getComputedStyle(t);
+      t.classList.remove('show');
+      return { zIndex: Number(cs.zIndex), top: cs.top, bottom: cs.bottom, noHeaderOverlap: tr.top > mr.bottom };
+    });
+    assert.ok(toastModalCheck.zIndex >= 260 && toastModalCheck.noHeaderOverlap, 'R17 toast anchors at bottom without overlapping open modal header');
+    await page.keyboard.press('Escape');
+    await page.locator('#modal-mask.hidden').waitFor({ state: 'attached' });
 
     // Verify non-OOP inspector scope note & subtle [data-inspector-bot-name]
     if (!await page.locator('#bot-right-pane').isVisible()) await page.locator('#btn-bot-sessions').click();

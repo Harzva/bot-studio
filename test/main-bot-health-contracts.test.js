@@ -412,3 +412,55 @@ test('handleSmartRouteAction treats stale 401 receipts consistently across quick
   assert.equal(repSingleMissing.repairedCount, 1);
   assert.equal(repSingleMissing.state.bots.find(b => b.id === 'bot_claude_missing').providerId, 'healthy_p');
 });
+
+test('R17 apply-route keeps unverified unknown locked and rejects when executorService reports busy', async t => {
+  const smartRouteEngine = require('../src/smart-route-engine');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'openbot-main-apply-route-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const state = {
+    version: 3,
+    primaryBotId: 'bot_unknown',
+    bots: [{
+      id: 'bot_unknown',
+      name: '未知锁 Bot',
+      harness: 'dsh',
+      model: 'deepseek-flash',
+      providerId: 'healthy_p',
+      executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 1, generation: 1 },
+      executorState: { status: 'unknown', runId: 'run_unverified', dispatch: {} }
+    }]
+  };
+  let busyFlag = false;
+  const ctx = {
+    Set, Map, Date, Number, String, Array, Boolean, Promise, Error, Object, JSON, path,
+    assertExecutionOpen: () => {},
+    app: { getPath: () => dir },
+    botById: id => ctx.currentState.bots.find(b => b.id === id) || null,
+    config: {
+      effective: () => ({ profileId: 'healthy_p', apiKey: 'sk-ok', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash' }),
+      view: () => ({ profiles: [{ id: 'healthy_p', name: 'DS', apiKey: 'sk-ok', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash' }] })
+    },
+    smartRouteEngine,
+    multiCodexBotBusy: () => false,
+    executorService: { inspect: () => ({ busy: busyFlag, state: { status: 'unknown' } }) },
+    settingsCommitContext: { assertCurrent: () => {} },
+    currentState: state,
+    replaceCurrentState: next => { ctx.currentState = next; },
+    store: { save: next => ({ ok: true, state: next }) },
+    sendWorkbench: () => {},
+    maybeUnlockZeroEffectUnknownBot: async () => false
+  };
+  vm.runInNewContext(section('async function handleSmartRouteAction(', 'function resolveHarvisToolAuditApi('), ctx);
+
+  await assert.rejects(
+    () => ctx.handleSmartRouteAction({ action: 'apply-route', botId: 'bot_unknown', routeKind: 'dual-auto' }),
+    { code: 'EXECUTOR_OUTCOME_UNKNOWN' }
+  );
+  assert.equal(ctx.currentState.bots[0].executorState.status, 'unknown');
+
+  busyFlag = true;
+  await assert.rejects(
+    () => ctx.handleSmartRouteAction({ action: 'apply-route', botId: 'bot_unknown', routeKind: 'dual-auto' }),
+    { code: 'EXECUTOR_BUSY' }
+  );
+});

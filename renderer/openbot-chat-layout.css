@@ -857,6 +857,7 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   color:var(--text);
 }
 .msg.error[data-issue-severity="guidance"] .msg-body,
+.msg.error[data-issue-severity="caution"] .msg-body,
 .msg-guidance-detail{
   margin-top:8px;
   padding-top:7px;
@@ -873,7 +874,8 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   flex-direction:column;
   gap:8px;
 }
-.msg.error[data-issue-severity="guidance"] .msg-smart-route-bar{
+.msg.error[data-issue-severity="guidance"] .msg-smart-route-bar,
+.msg.error[data-issue-severity="caution"] .msg-smart-route-bar{
   margin-top:0;
   padding-top:0;
   border-top:0;
@@ -883,6 +885,24 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   flex-wrap:wrap;
   align-items:center;
   gap:7px;
+}
+.msg-smart-route-owner{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:11px;
+  font-weight:560;
+  background:rgba(22,163,74,.11);
+  color:#15803d;
+}
+.msg-smart-route-owner[data-fault-owner="turn_guard"]{
+  background:rgba(8,102,213,.1);
+  color:#0a58b8;
+}
+.msg-smart-route-owner[data-fault-owner="studio"]{
+  background:rgba(196,128,18,.13);
+  color:#8a5a08;
 }
 .msg-smart-route-cause{
   display:inline-flex;
@@ -999,6 +1019,24 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
     background:rgba(224,124,116,.16);
     color:#f0a8a1;
   }
+  .msg-smart-route-owner{
+    background:rgba(74,222,128,.14);
+    color:#86efac;
+  }
+  .msg-smart-route-owner[data-fault-owner="turn_guard"]{
+    background:rgba(91,140,255,.16);
+    color:#93c5fd;
+  }
+  .msg-smart-route-owner[data-fault-owner="studio"]{
+    background:rgba(245,158,11,.15);
+    color:#fbbf24;
+  }
+  .bot-codex-home-tag[data-state="available"],
+  .codex-account-pill[data-state="available"]{
+    color:#4ade80;
+  }
+  .bot-codex-home-tag[data-state="low"],
+  .codex-account-pill[data-state="low"],
   .bot-codex-home-tag[data-state="unauthenticated"],
   .bot-codex-home-tag[data-state="expired"],
   .codex-account-pill[data-state="unauthenticated"],
@@ -1253,7 +1291,7 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   flex-direction:column;
   gap:6px;
   padding:8px 11px;
-  border-radius:11px;
+  border-radius:10px;
   border:1px solid var(--border-soft,rgba(15,23,42,.1));
   background:var(--bg-panel,var(--bg-side));
   font-size:12px;
@@ -1353,7 +1391,7 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   max-height:210px;
   overflow-y:auto;
   padding:6px;
-  border-radius:11px;
+  border-radius:10px;
   border:1px solid var(--border-soft,rgba(15,23,42,.12));
   background:var(--bg-panel,var(--bg));
   box-shadow:0 8px 24px rgba(0,0,0,.12);

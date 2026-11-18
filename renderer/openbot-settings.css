@@ -74,6 +74,8 @@
 #set-mask .settings-intro{font-size:13px;line-height:1.7;color:var(--settings-muted);margin:0 0 28px}
 #set-mask #set-status{font-size:12px;line-height:1.65;color:var(--settings-muted);margin-top:-20px;overflow-wrap:anywhere}
 #set-mask #set-status.error{color:var(--danger)}
+#set-mask #set-status.warn,.cfg-note.warn{color:#92400e}
+@media (prefers-color-scheme:dark){#set-mask #set-status.warn,.cfg-note.warn{color:#fbbf24}}
 #set-mask .settings-footer{display:flex;align-items:center;flex:0 0 auto;width:100%;max-width:calc(var(--ob-reading-width) + 80px);min-height:68px;margin:0 auto;padding:12px 40px 24px;border:0;background:var(--settings-surface)}
 .settings-model-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
 .settings-model-actions .btn{min-height:32px;border-radius:7px;font-size:12px;padding:6px 12px}

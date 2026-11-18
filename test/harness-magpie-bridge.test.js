@@ -1,0 +1,258 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const { Config } = require('../src/config');
+const {
+  parseKimiToml,
+  repairKimiDefaultModelText,
+  isLoopbackMagpieUrl,
+  matchMagpiePresetForUrl,
+  createHarnessMagpieBridge
+} = require('../src/harness-magpie-bridge');
+
+function makeTempDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test('parseKimiToml & repairKimiDefaultModelText preserve comments, providers, and hooks', () => {
+  const sample = [
+    '# User config comment',
+    'default_model = "magpie/codex/gpt-6.1-sol" # stale',
+    '',
+    '[providers."managed:kimi-code"]',
+    'type = "kimi"',
+    '',
+    '[models."kimi-code/kimi-for-coding"]',
+    'provider = "managed:kimi-code"',
+    '',
+    '[[hooks]]',
+    'event = "PreToolUse"'
+  ].join('\n');
+
+  const parsed = parseKimiToml(sample);
+  assert.equal(parsed.defaultModel, 'magpie/codex/gpt-6.1-sol');
+  assert.equal(parsed.hasManagedProvider, true);
+  assert.deepEqual(parsed.kimiCodeModels, ['kimi-code/kimi-for-coding']);
+
+  const fixed = repairKimiDefaultModelText(sample, 'kimi-code/kimi-for-coding');
+  assert.match(fixed, /^default_model = "kimi-code\/kimi-for-coding" # stale/m);
+  assert.ok(fixed.includes('# User config comment'));
+  assert.ok(fixed.includes('[[hooks]]'));
+  assert.ok(fixed.includes('[models."kimi-code/kimi-for-coding"]'));
+});
+
+test('isLoopbackMagpieUrl skips local Magpie gateway URLs without skipping custom test endpoints', () => {
+  assert.equal(isLoopbackMagpieUrl('http://127.0.0.1:3425/v1'), true);
+  assert.equal(isLoopbackMagpieUrl('http://localhost:3425/v1'), true);
+  assert.equal(isLoopbackMagpieUrl('http://[::1]:3425/v1'), true);
+  assert.equal(isLoopbackMagpieUrl('http://127.0.0.1:49999/v1', 'http://127.0.0.1:3425', 'deepseek'), false);
+  assert.equal(isLoopbackMagpieUrl('http://127.0.0.1:49999/v1', '', 'magpie_abc123'), true);
+  assert.equal(matchMagpiePresetForUrl('https://api.deepseek.com/v1'), 'deepseek');
+  assert.equal(matchMagpiePresetForUrl('https://api.moonshot.cn/v1'), 'moonshot-cn');
+  assert.equal(matchMagpiePresetForUrl('https://custom.example.com/v1'), '');
+});
+
+test('R15 Kimi scan/repair fails closed without credentials and repairs stale default_model atomically', async t => {
+  const dir = makeTempDir('openbot-kimi-sub-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const cliHome = path.join(dir, 'cli-home');
+  const userDataDir = path.join(dir, 'userdata');
+  fs.mkdirSync(cliHome, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const bridge = createHarnessMagpieBridge({
+    userDataDir,
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, HOME: cliHome }
+  });
+
+  // 1. Unauthenticated -> repair fails closed (anti-false-green)
+  const unauth = await bridge.scanHarnessSubscription('agent:kimi');
+  assert.equal(unauth.item.status, 'unauthenticated');
+  assert.equal(unauth.item.repairable, false);
+  await assert.rejects(() => bridge.repairHarnessSubscription('agent:kimi'), { code: 'KIMI_REPAIR_PRECONDITION_FAILED' });
+
+  // 2. Write valid credentials + config with stale default_model
+  const kimiDir = path.join(cliHome, '.kimi-code');
+  fs.mkdirSync(path.join(kimiDir, 'credentials'), { recursive: true });
+  fs.writeFileSync(path.join(kimiDir, 'credentials', 'kimi-code.json'), JSON.stringify({ access_token: 'secret-tok-123' }), { mode: 0o600 });
+  const origToml = [
+    '# header comment',
+    'default_model = "magpie/codex/removed-model"',
+    '[providers."managed:kimi-code"]',
+    'type = "kimi"',
+    '[models."kimi-code/kimi-for-coding"]',
+    'provider = "managed:kimi-code"',
+    '[[hooks]]',
+    'name = "keep-me"'
+  ].join('\n');
+  fs.writeFileSync(path.join(kimiDir, 'config.toml'), origToml, { mode: 0o600 });
+
+  const stale = await bridge.scanHarnessSubscription('agent:kimi');
+  assert.equal(stale.item.status, 'authenticated_model_stale');
+  assert.equal(stale.item.repairable, true);
+  assert.equal(stale.item.suggestedModel, 'kimi-code/kimi-for-coding');
+  assert.equal(JSON.stringify(stale).includes('secret-tok-123'), false, 'Never expose credential tokens in scan output');
+
+  const repaired = await bridge.repairHarnessSubscription('agent:kimi');
+  assert.equal(repaired.ok, true);
+  assert.equal(repaired.repaired, true);
+  assert.equal(repaired.currentModel, 'kimi-code/kimi-for-coding');
+  assert.equal(repaired.scan.status, 'authenticated_ready');
+
+  const updatedToml = fs.readFileSync(path.join(kimiDir, 'config.toml'), 'utf8');
+  assert.match(updatedToml, /^default_model = "kimi-code\/kimi-for-coding"/m);
+  assert.ok(updatedToml.includes('# header comment'));
+  assert.ok(updatedToml.includes('[[hooks]]'));
+  assert.equal(fs.readFileSync(path.join(kimiDir, 'config.toml.bak'), 'utf8'), origToml);
+  assert.equal(fs.statSync(path.join(kimiDir, 'config.toml')).mode & 0o777, 0o600);
+});
+
+test('R15 loginHarnessSubscription invokes kimi login via execFile array args and opens verification URL', async t => {
+  const dir = makeTempDir('openbot-kimi-login-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cliHome = path.join(dir, 'cli-home');
+  fs.mkdirSync(cliHome, { recursive: true });
+
+  const cliCalls = [];
+  const openedUrls = [];
+  const bridge = createHarnessMagpieBridge({
+    userDataDir: dir,
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, OPENBOT_KIMI_BIN: '/mock/bin/kimi' },
+    openExternal: async url => { openedUrls.push(url); },
+    execFileImpl: async (bin, args, opts) => {
+      cliCalls.push({ bin, args, home: opts?.env?.HOME });
+      return { stdout: 'Visit https://auth.kimi.example/device?user_code=ABCD-1234 code: ABCD-1234', stderr: '' };
+    }
+  });
+
+  const res = await bridge.loginHarnessSubscription('agent:kimi', { region: 'global' });
+  assert.equal(res.ok, true);
+  assert.equal(res.authUrl, 'https://auth.kimi.example/device?user_code=ABCD-1234');
+  assert.equal(res.userCode, 'ABCD-1234');
+  assert.deepEqual(openedUrls, ['https://auth.kimi.example/device?user_code=ABCD-1234']);
+  assert.deepEqual(cliCalls, [{ bin: '/mock/bin/kimi', args: ['login', '--region', 'global'], home: cliHome }]);
+});
+
+test('R15 configureHarnessApi & syncStudioToMagpie are idempotent, skip loopback, write 0o600 SHA-256 ledger, and probe models', async t => {
+  const dir = makeTempDir('openbot-magpie-sync-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cliHome = path.join(dir, 'cli-home');
+  const userDataDir = path.join(dir, 'userdata');
+  const codexHomeDir = path.join(dir, 'codex-home-1');
+  fs.mkdirSync(cliHome, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.mkdirSync(codexHomeDir, { recursive: true });
+  fs.writeFileSync(path.join(codexHomeDir, 'auth.json'), JSON.stringify({ tokens: { access_token: 'codex-tok' } }), { mode: 0o600 });
+
+  const gateway = http.createServer((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ data: [{ id: 'moonshot-cn/kimi-k2.5' }, { id: 'codex/gpt-5' }] }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve));
+  t.after(() => { gateway.closeAllConnections(); gateway.close(); });
+  const gwUrl = `http://127.0.0.1:${gateway.address().port}`;
+
+  const config = new Config(userDataDir);
+  // Pre-seed a loopback Magpie profile that MUST be skipped when pushing to Magpie
+  assert.equal(config.upsertProfile({
+    id: 'magpie_local',
+    name: 'Magpie Loopback',
+    baseUrl: 'http://127.0.0.1:3425/v1',
+    apiKey: 'local-magpie-secret',
+    model: 'group/omini-auto'
+  }).ok, true);
+
+  const magpieProviders = new Map();
+  const calls = [];
+  const bridge = createHarnessMagpieBridge({
+    userDataDir,
+    config,
+    codexBotHomes: () => ({
+      listHomes: async () => ({ homes: [{ path: codexHomeDir, authState: 'authenticated', hasAuth: true }] })
+    }),
+    magpieConnections: () => ({
+      invoke: async op => op === 'status' ? { gatewayUrl: gwUrl } : { ok: true }
+    }),
+    env: { ...process.env, OPENBOT_CLI_HOME: cliHome, OPENBOT_MAGPIE_BIN: '/mock/bin/magpie' },
+    execFileImpl: async (bin, args) => {
+      calls.push({ bin, args });
+      if (args[0] === 'providers') {
+        const lines = [...magpieProviders.keys()].map(id => `  Provider  ${id}  api.example.com  ● active`);
+        return { stdout: lines.join('\n'), stderr: '' };
+      }
+      if (args[0] === 'provider' && args[1] === 'add') {
+        const idArg = args.find(a => a.startsWith('id='));
+        const id = idArg ? idArg.slice(3) : 'custom';
+        magpieProviders.set(id, { args });
+        return { stdout: `added ${id}`, stderr: '' };
+      }
+      if (args[0] === 'provider' && args[1] === 'key') {
+        magpieProviders.set(args[2], { keyUpdated: true });
+        return { stdout: `updated ${args[2]}`, stderr: '' };
+      }
+      if (args[0] === 'accounts' && args[1] === '--json') {
+        return { stdout: JSON.stringify([{ agent: 'codex', user: 'test@example.com', plan: 'plus', active: true }]), stderr: '' };
+      }
+      return { stdout: 'ok', stderr: '' };
+    }
+  });
+
+  const secretKey1 = 'sk-moonshot-secret-111111';
+  const res1 = await bridge.configureHarnessApi({
+    harnessId: 'agent:kimi',
+    name: 'Kimi Moonshot',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'kimi-k2.5',
+    apiKey: secretKey1,
+    syncToMagpie: true
+  });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.magpieSynced, true);
+  assert.equal(res1.syncResult.status, 'added');
+  assert.equal(res1.gatewayReachable, true);
+  assert.equal(res1.modelsCount, 2);
+  assert.equal(JSON.stringify(res1).includes(secretKey1), false, 'API key never returned in response');
+
+  // Verify ledger permissions & zero plaintext secrets on disk
+  const ledgerFile = path.join(userDataDir, 'magpie-provider-sync.json');
+  assert.equal(fs.statSync(ledgerFile).mode & 0o777, 0o600);
+  const ledgerText = fs.readFileSync(ledgerFile, 'utf8');
+  assert.equal(ledgerText.includes(secretKey1), false);
+  assert.equal(ledgerText.includes('local-magpie-secret'), false);
+
+  // Sync all first time -> harness_agent_kimi unchanged, magpie_local skipped loopback, codex imported w/ --access-only --yes
+  const sync1 = await bridge.syncStudioToMagpie();
+  assert.equal(sync1.ok, true);
+  assert.equal(sync1.unchangedCount, 1);
+  assert.equal(sync1.skippedLoopbackCount, 1);
+  assert.equal(sync1.importedCodexCount, 1);
+  assert.equal(sync1.accountsCount, 1);
+  assert.equal(sync1.gatewayReachable, true);
+  assert.equal(sync1.modelsCount, 2);
+  assert.ok(calls.some(c => c.args[0] === 'accounts' && c.args[1] === 'import' && c.args.includes('--access-only') && c.args.includes('--yes')));
+  assert.equal(calls.some(c => c.args.includes('local-magpie-secret')), false, 'Loopback Magpie profile must NEVER be pushed back into Magpie');
+
+  // Update API key -> must use `provider key`, NOT duplicate `provider add`
+  const secretKey2 = 'sk-moonshot-secret-222222';
+  const res2 = await bridge.configureHarnessApi({
+    harnessId: 'agent:kimi',
+    name: 'Kimi Moonshot',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'kimi-k2.5',
+    apiKey: secretKey2,
+    syncToMagpie: true
+  });
+  assert.equal(res2.syncResult.status, 'updated');
+  assert.equal(calls.filter(c => c.args[0] === 'provider' && c.args[1] === 'add').length, 1);
+  assert.equal(calls.filter(c => c.args[0] === 'provider' && c.args[1] === 'key').length, 1);
+});

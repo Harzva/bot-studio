@@ -11,8 +11,8 @@ const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
 
 const root = path.resolve(__dirname, '..');
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-'));
-const isolatedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-home-'));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-renderer-')));
+const isolatedHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-permission-home-')));
 const workerId = 'permission_worker';
 const results = [];
 let app, watcher, page, deadlineTimer, writeEvents = 0, failure, appClosed = false;

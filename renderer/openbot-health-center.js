@@ -134,9 +134,9 @@
     if (!provider || !Array.isArray(provider.models) || !provider.models.length) return 'unknown';
     var lamps = provider.models.map(function (model) {
       if (!model || !model.status || model.status === 'unprobed') return 'unknown';
+      if (model.status === 'unhealthy') return 'warn';
       return lampOfStatus(model.status === 'healthy' ? 'healthy' : model.status);
     });
-    if (lamps.indexOf('bad') >= 0) return 'bad';
     if (lamps.indexOf('warn') >= 0) return 'warn';
     if (lamps.indexOf('unknown') >= 0) return 'unknown';
     return 'ok';
@@ -212,6 +212,13 @@
       var count = tabCount(tab.id);
       if (count > 0) {
         var badge = el('span', 'ob-health-tabcount', String(count));
+        if (tab.id === 'bots' && !(state.rows || []).some(function (row) {
+          return baseStatus(row) === 'unhealthy' && classifyExternalIssue(row).faultOwner === 'studio';
+        })) {
+          badge.classList.add('is-warn');
+        } else if (tab.id === 'providers') {
+          badge.classList.add('is-warn');
+        }
         badge.setAttribute('aria-label', tr(count + ' 项需要关注', count + ' need attention'));
         node.appendChild(badge);
       }
@@ -240,6 +247,9 @@
     suggestionActions: Object.create(null),
     scheduler: null, schedulerLoading: false, schedulerError: '',
     quickDiag: Object.create(null), quickDiagSummary: null, quickDiagRunning: false, repairRunning: false, failedHarnessBotIds: [],
+    magpieHub: null, magpieSyncing: false, magpieStatusText: '', magpieStatusKind: 'idle',
+    subScans: Object.create(null), subScanning: false, subBusy: Object.create(null), subStatus: Object.create(null),
+    apiDrawerOpen: Object.create(null), apiSaving: Object.create(null), apiDrafts: Object.create(null),
     historySource: Object.create(null), requestSequence: 0, batchSequence: 0,
   };
   var dom = {};
@@ -468,21 +478,25 @@
   function summarize() {
     var out = {
       total: botScopeRows().length, healthy: 0, degraded: 0, unhealthy: 0,
+      studioUnhealthy: 0, externalAttention: 0,
       unchecked: 0, unverified: 0, stale: 0, cooling: 0,
       usage: {
         botReplies: 0, userMessages: 0, invocations: 0, meteredRuns: 0,
         inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedTokens: 0,
       },
       layers: {
-        bot: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0 },
-        harness: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0 },
-        model: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0 },
+        bot: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0, studioUnhealthy: 0, externalAttention: 0 },
+        harness: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0, studioUnhealthy: 0, externalAttention: 0 },
+        model: { healthy: 0, degraded: 0, unhealthy: 0, unverified: 0, studioUnhealthy: 0, externalAttention: 0 },
       },
     };
     botScopeRows().forEach(function (row) {
       var status = baseStatus(row);
+      var cls = classifyExternalIssue(row);
       if (!needsAttention(row) && status === 'healthy') out.healthy += 1;
       else if (status !== 'healthy' && out[status] !== undefined) out[status] += 1;
+      if (status === 'unhealthy' && cls.faultOwner === 'studio') out.studioUnhealthy += 1;
+      else if ((status === 'unhealthy' || status === 'degraded') && (cls.faultOwner === 'external' || cls.faultOwner === 'turn_guard')) out.externalAttention += 1;
       if (row.status === 'stale') out.stale += 1;
       if (isCooling(row)) out.cooling += 1;
       var u = usageOf(row);
@@ -497,6 +511,10 @@
       LAYERS.forEach(function (id) {
         var statusOfLayer = row.stale || row.status === 'stale' ? 'unverified' : layer(row, id).status;
         if (out.layers[id][statusOfLayer] !== undefined) out.layers[id][statusOfLayer] += 1;
+        if (statusOfLayer === 'unhealthy') {
+          if (id === 'model' || cls.faultOwner === 'external' || cls.faultOwner === 'turn_guard') out.layers[id].externalAttention += 1;
+          else out.layers[id].studioUnhealthy += 1;
+        }
       });
     });
     return out;
@@ -569,15 +587,17 @@
         dom.summary.appendChild(clear);
     }
     if (s.healthy) addSummaryChip('ok', tr('已验证正常 ' + s.healthy, s.healthy + ' verified healthy'));
-    if (s.unhealthy) addSummaryChip('bad', tr('总异常 ' + s.unhealthy, s.unhealthy + ' unhealthy'));
-    if (s.degraded) addSummaryChip('warn', tr('待改善 ' + s.degraded, s.degraded + ' degraded'));
+    if (s.studioUnhealthy) addSummaryChip('bad', tr('Studio 异常 ' + s.studioUnhealthy, s.studioUnhealthy + ' Studio unhealthy'));
+    if (s.externalAttention) addSummaryChip('warn', tr('外部服务/账号提醒 ' + s.externalAttention + ' · Studio 正常', s.externalAttention + ' external notices · Studio OK'));
+    var nonExternalDegraded = Math.max(0, s.degraded - Math.max(0, s.externalAttention - (s.unhealthy - s.studioUnhealthy)));
+    if (nonExternalDegraded && !s.externalAttention) addSummaryChip('warn', tr('待改善 ' + nonExternalDegraded, nonExternalDegraded + ' degraded'));
     if (s.unverified) addSummaryChip('muted', tr('未验证 ' + s.unverified, s.unverified + ' unverified'));
     if (s.unchecked) addSummaryChip('muted', tr('待检测 ' + s.unchecked, s.unchecked + ' unchecked'));
     if (s.stale) addSummaryChip('muted', tr('证据过期 ' + s.stale, s.stale + ' stale'));
     if (s.cooling) addSummaryChip('warn', tr('冷却 ' + s.cooling, 'Cooling ' + s.cooling));
     LAYERS.forEach(function (id) {
       var count = s.layers[id];
-      var suffix = count.unhealthy ? 'bad' : count.degraded || count.unverified ? 'warn' : count.healthy ? 'ok' : 'muted';
+      var suffix = count.studioUnhealthy ? 'bad' : (count.externalAttention || count.degraded || count.unverified) ? 'warn' : count.healthy ? 'ok' : 'muted';
       addSummaryChip(suffix, layerSummary(id, count));
     });
   }
@@ -607,13 +627,19 @@
   function renderLayerSegment(row, id) {
     var value = layer(row, id);
     var status = value.status || 'unchecked';
-    var node = el('div', 'ob-health-layer ob-health-layer-' + status);
+    var cls = classifyExternalIssue(row);
+    var visualStatus = (status === 'unhealthy' && (id === 'model' || cls.faultOwner === 'external' || cls.faultOwner === 'turn_guard'))
+      ? 'degraded' : status;
+    var stateText = (status === 'unhealthy' && visualStatus === 'degraded')
+      ? (cls.layerState || tr('外部异常', 'External'))
+      : (STATUS[status] || status);
+    var node = el('div', 'ob-health-layer ob-health-layer-' + visualStatus);
     node.dataset.layer = id;
     node.dataset.status = status;
     node.title = layerTitle(row, id);
     var top = el('div', 'ob-health-layer-top');
     top.appendChild(el('span', 'ob-health-layer-label', LAYER_LABEL[id]));
-    top.appendChild(el('span', 'ob-health-layer-state', STATUS[status] || status));
+    top.appendChild(el('span', 'ob-health-layer-state', stateText));
     node.appendChild(top);
     var score = Number.isFinite(value.score) ? String(value.score) : '—';
     node.appendChild(el('strong', 'ob-health-layer-score', score));
@@ -638,6 +664,10 @@
 
   var QUOTA_CHECK_CODES = ['quota_exceeded', 'quota_429', 'insufficient_quota', 'billing_not_active', 'usage_limit_exceeded'];
   var QUOTA_REASON_RE = /quota|insufficient_quota|usage[_\s-]?limit|rate[_\s-]?limit|billing|余额不足|额度不足|额度已耗尽|订阅过期|欠费/i;
+  var STUDIO_WIRING_CODES = ['harness_locked', 'harness_unavailable', 'wiring_missing', 'executor_blocked'];
+  var CONFIG_CHECK_CODES = ['no_key', 'no_provider', 'no_model', 'no_base_url', 'provider_invalid', 'invalid_url'];
+  var BINARY_CHECK_CODES = ['harness_missing', 'agent_missing', 'binary_missing'];
+  var UPSTREAM_CHECK_CODES = ['network', 'timeout'];
 
   function isQuotaCheck(check) {
     if (!check || check.status !== 'fail') return false;
@@ -647,26 +677,121 @@
     return QUOTA_REASON_RE.test(String(check.reason || ''));
   }
 
-  function isQuotaIssueRow(row) {
-    if (!row) return false;
-    if ((row.checks || []).some(isQuotaCheck)) return true;
+  function classifyExternalIssue(row) {
+    var empty = { faultOwner: 'none', category: '', statusLabel: '', layerState: '', originText: '' };
+    if (!row) return empty;
+    var checks = Array.isArray(row.checks) ? row.checks : [];
+    var failedChecks = checks.filter(function (c) { return c && c.status === 'fail'; });
+    var botBad = row.layers && row.layers.bot && row.layers.bot.status === 'unhealthy';
+    var harnessLayer = row.layers && row.layers.harness;
+    var wiringCheck = checks.find(function (c) { return c && c.id === 'wiring'; });
+    var wiringCode = (wiringCheck && wiringCheck.detailCode) || (harnessLayer && harnessLayer.detailCode) || '';
+    if (botBad || (harnessLayer && harnessLayer.status === 'unhealthy' && STUDIO_WIRING_CODES.indexOf(wiringCode) >= 0)) {
+      return { faultOwner: 'studio', category: 'studio', statusLabel: '', layerState: '', originText: '' };
+    }
+
+    var base = baseStatus(row);
     var qd = state.quickDiag && state.quickDiag[row.id];
-    return Boolean(qd && qd.category === 'quota_429');
+    var hasFailure = base === 'unhealthy' || base === 'degraded' || failedChecks.length > 0 || Boolean(qd && qd.category && qd.category !== 'healthy');
+    if (!hasFailure) return empty;
+
+    if (failedChecks.some(function (c) { return c.detailCode === 'executor_outcome_unknown'; }) ||
+        wiringCode === 'executor_outcome_unknown' || (qd && qd.category === 'outcome_unknown')) {
+      return {
+        faultOwner: 'turn_guard',
+        category: 'turn_guard',
+        statusLabel: tr('待确认上轮', 'Verify prior run'),
+        layerState: tr('待确认', 'Review'),
+        originText: tr('🛡️ 安全防重保护 · Studio 本机正常', '🛡️ Turn guard active · Studio OK')
+      };
+    }
+
+    if (failedChecks.some(isQuotaCheck) || (qd && qd.category === 'quota_429')) {
+      return {
+        faultOwner: 'external',
+        category: 'quota',
+        statusLabel: tr('额度不足', 'Quota limited'),
+        layerState: tr('额度不足', 'Quota'),
+        originText: tr('🪫 第三方账号额度限制 · Studio 本机正常', '🪫 Third-party quota limit · Studio OK')
+      };
+    }
+
+    var hasConfigFail = failedChecks.some(function (c) { return CONFIG_CHECK_CODES.indexOf(c.detailCode) >= 0; });
+    if (failedChecks.some(function (c) {
+      return Number(c.httpStatus) === 401 || Number(c.httpStatus) === 403 || c.detailCode === 'login_required';
+    }) || (!hasConfigFail && qd && qd.category === 'auth_401')) {
+      return {
+        faultOwner: 'external',
+        category: 'auth',
+        statusLabel: tr('待登录 / 401', 'Sign-in / 401'),
+        layerState: tr('待登录', 'Auth'),
+        originText: tr('🔑 账号登录或对方鉴权波动 · Studio 本机正常', '🔑 Account or upstream auth · Studio OK')
+      };
+    }
+
+    if (failedChecks.some(function (c) { return BINARY_CHECK_CODES.indexOf(c.detailCode) >= 0; }) ||
+        BINARY_CHECK_CODES.indexOf(wiringCode) >= 0 || (qd && qd.category === 'binary_missing')) {
+      return {
+        faultOwner: 'external',
+        category: 'binary',
+        statusLabel: tr('待装外部程序', 'Missing CLI'),
+        layerState: tr('待装程序', 'Missing CLI'),
+        originText: tr('⚙️ 待补充外部凭据/工具 · Studio 本机正常', '⚙️ External tool needed · Studio OK')
+      };
+    }
+
+    if (hasConfigFail || (qd && qd.category === 'no_api_key')) {
+      return {
+        faultOwner: 'external',
+        category: 'config',
+        statusLabel: tr('待配置凭据', 'Needs config'),
+        layerState: tr('待配置', 'Config'),
+        originText: tr('⚙️ 待补充外部凭据/工具 · Studio 本机正常', '⚙️ External config needed · Studio OK')
+      };
+    }
+
+    if (failedChecks.some(function (c) {
+      var st = Number(c.httpStatus);
+      return UPSTREAM_CHECK_CODES.indexOf(c.detailCode) >= 0 || st >= 500 || st === 404 || st === 408;
+    })) {
+      return {
+        faultOwner: 'external',
+        category: 'upstream',
+        statusLabel: tr('外部服务异常', 'Upstream error'),
+        layerState: tr('外部异常', 'External'),
+        originText: tr('🌐 外部网站/接口未响应 · Studio 本机正常', '🌐 Upstream unreachable · Studio OK')
+      };
+    }
+
+    if (failedChecks.length > 0 || base === 'unhealthy' || base === 'degraded') {
+      return {
+        faultOwner: 'external',
+        category: 'model_other',
+        statusLabel: tr('外部待处理', 'External issue'),
+        layerState: tr('外部异常', 'External'),
+        originText: tr('🌐 外部网站/接口未响应 · Studio 本机正常', '🌐 Upstream issue · Studio OK')
+      };
+    }
+
+    return empty;
+  }
+
+  function isQuotaIssueRow(row) {
+    return classifyExternalIssue(row).category === 'quota';
   }
 
   function effectiveRowOverall(row) {
     var base = baseStatus(row);
     if (!row || row.status === 'stale') return base;
-    if (isQuotaIssueRow(row)) {
-      var botBad = row.layers && row.layers.bot && row.layers.bot.status === 'unhealthy';
-      var harnessBad = row.layers && row.layers.harness && row.layers.harness.status === 'unhealthy';
-      if (!botBad && !harnessBad) return 'degraded';
-    }
+    var cls = classifyExternalIssue(row);
+    if (cls.faultOwner === 'external' || cls.faultOwner === 'turn_guard') return 'degraded';
     return base;
   }
 
-  function renderCheck(check) {
-    var item = el('div', 'ob-health-check-row ob-health-check-' + check.status + (isQuotaCheck(check) ? ' is-quota-warn' : ''));
+  function renderCheck(check, isExternal) {
+    var quota = isQuotaCheck(check);
+    var extraClass = quota ? ' is-quota-warn' : (check.status === 'fail' && isExternal ? ' is-external-warn' : '');
+    var item = el('div', 'ob-health-check-row ob-health-check-' + check.status + extraClass);
     var head = el('div', 'ob-health-check-head');
     head.appendChild(el('span', 'ob-health-check-name', CHECK_LABEL[check.id] || check.id));
     var status = check.status === 'pass' ? tr('通过', 'Pass') : check.status === 'fail' ? tr('失败', 'Fail') :
@@ -1304,9 +1429,11 @@
       }
       head.appendChild(tail);
       section.appendChild(head);
+      var cls = classifyExternalIssue(row);
+      var isExtSection = id === 'model' || cls.faultOwner === 'external' || cls.faultOwner === 'turn_guard';
       (CHECK_ORDER[id] || []).forEach(function (checkId) {
         var found = checkOf(row, checkId);
-        if (found) section.appendChild(renderCheck(found));
+        if (found) section.appendChild(renderCheck(found, isExtSection));
       });
       detail.appendChild(section);
     });
@@ -1338,12 +1465,13 @@
   }
 
   function renderCard(row, identities) {
-    var quotaIssue = isQuotaIssueRow(row);
+    var cls = classifyExternalIssue(row);
     var effectiveOverall = effectiveRowOverall(row);
     var card = el('article', 'ob-health-card');
     card.dataset.botId = row.id;
     card.dataset.status = row.status;
     card.dataset.overall = effectiveOverall;
+    if (cls.faultOwner !== 'none') card.dataset.faultOwner = cls.faultOwner;
     card.dataset.cooling = isCooling(row) ? '1' : '0';
     if (state.expanded[row.id]) card.classList.add('is-expanded');
 
@@ -1371,7 +1499,7 @@
       identity.appendChild(badges);
     }
     var statusBadgeClass = 'ob-health-status ob-health-status-' + (row.status === 'stale' ? 'stale' : effectiveOverall);
-    var statusBadgeLabel = (quotaIssue && effectiveOverall === 'degraded' && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row);
+    var statusBadgeLabel = (row.status !== 'stale' && cls.statusLabel) ? cls.statusLabel : displayStatus(row);
     var status = el('span', statusBadgeClass, statusBadgeLabel);
     head.appendChild(identity);
     head.appendChild(status);
@@ -1382,8 +1510,16 @@
     card.appendChild(layers);
     card.appendChild(renderUsageStrip(row, identities));
 
+    if (cls.originText && row.status !== 'stale') {
+      var origin = el('p', 'ob-health-origin', cls.originText);
+      origin.dataset.faultOwner = cls.faultOwner;
+      card.appendChild(origin);
+    }
     var issue = issueText(row);
-    if (issue) card.appendChild(el('p', 'ob-health-issue' + ((quotaIssue && effectiveOverall === 'degraded') ? ' is-warn' : ''), issue));
+    if (issue) {
+      var warnIssue = cls.faultOwner !== 'studio' && (effectiveOverall === 'degraded' || row.status === 'stale');
+      card.appendChild(el('p', 'ob-health-issue' + (warnIssue ? ' is-warn' : ''), issue));
+    }
     var qd = state.quickDiag && state.quickDiag[row.id];
     if (qd && qd.category && qd.category !== 'healthy') {
       var qdBox = el('div', 'ob-health-quickdiag ob-health-quickdiag-' + qd.category);
@@ -1620,6 +1756,7 @@
         state.providersAt = result.at || Date.now();
       }
       if (state.tab === 'providers') render();
+      loadMagpieHubSummary();
     }).catch(function (error) {
       state.providersLoading = false;
       state.providers = [];
@@ -1645,6 +1782,7 @@
         state.harnessesAt = result.at || Date.now();
       }
       if (state.tab === 'harness') render();
+      loadMagpieHubSummary();
     }).catch(function (error) {
       state.harnessesLoading = false;
       state.harnesses = [];
@@ -1667,11 +1805,198 @@
     return head;
   }
 
+  var HARNESS_UI_PRESETS = {
+    'agent:kimi': { name: 'Kimi (Moonshot CN)', baseUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k2.5' },
+    dsh: { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    'agent:claude': { name: 'Anthropic Claude', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' },
+    'agent:codex': { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5' },
+    'agent:gemini': { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-pro' },
+    'agent:qwen': { name: 'Qwen (China)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+    'agent:opencode': { name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/v1', model: 'kimi-k2.5' },
+  };
+
+  function loadMagpieHubSummary() {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function') return Promise.resolve(null);
+    return root.grokbot.smartRouteAction({ action: 'magpie-hub-summary' }).then(function (res) {
+      if (!res || res.ok === false) return null;
+      state.magpieHub = res;
+      if (Array.isArray(res.subscriptions)) {
+        res.subscriptions.forEach(function (item) {
+          if (item && item.harnessId) state.subScans[item.harnessId] = item;
+        });
+      }
+      if (state.tab === 'harness' || state.tab === 'providers') render();
+      return res;
+    }).catch(function () { return null; });
+  }
+
+  function runHarnessSubScan(harnessId) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function') return Promise.resolve(null);
+    state.subBusy[harnessId] = true;
+    state.subStatus[harnessId] = tr('正在扫描本机订阅状态…', 'Scanning local subscription…');
+    render();
+    return root.grokbot.smartRouteAction({ action: 'harness-sub-scan', harnessId: harnessId }).then(function (res) {
+      state.subBusy[harnessId] = false;
+      if (res && res.ok && res.item) {
+        state.subScans[harnessId] = res.item;
+        state.subStatus[harnessId] = res.item.summary || '';
+      } else {
+        state.subStatus[harnessId] = (res && res.message) || tr('订阅扫描未完成', 'Subscription scan failed');
+      }
+      render();
+      return res;
+    }).catch(function (err) {
+      state.subBusy[harnessId] = false;
+      state.subStatus[harnessId] = (err && err.message) || tr('订阅扫描出错', 'Subscription scan error');
+      render();
+      return null;
+    });
+  }
+
+  function runHarnessSubRepair(harnessId) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function') return Promise.resolve(null);
+    state.subBusy[harnessId] = true;
+    state.subStatus[harnessId] = tr('正在安全修复默认模型配置…', 'Repairing default model configuration…');
+    render();
+    return root.grokbot.smartRouteAction({ action: 'harness-sub-repair', harnessId: harnessId }).then(function (res) {
+      state.subBusy[harnessId] = false;
+      if (res && res.ok) {
+        if (res.scan) state.subScans[harnessId] = res.scan;
+        state.subStatus[harnessId] = res.repaired
+          ? tr('✓ 已安全修复默认模型为 ' + (res.currentModel || '') + '，可立即使用。', 'Repaired default model to ' + (res.currentModel || '') + '.')
+          : tr('✓ 默认模型已就绪（' + (res.currentModel || '') + '）。', 'Default model ready (' + (res.currentModel || '') + ').');
+        loadHarnesses({ force: true });
+      } else {
+        state.subStatus[harnessId] = (res && res.message) || tr('修复未完成', 'Repair did not finish');
+      }
+      render();
+      return res;
+    }).catch(function (err) {
+      state.subBusy[harnessId] = false;
+      state.subStatus[harnessId] = (err && err.message) || tr('修复出错', 'Repair error');
+      render();
+      return null;
+    });
+  }
+
+  function runHarnessSubLogin(harnessId) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function') return Promise.resolve(null);
+    state.subBusy[harnessId] = true;
+    state.subStatus[harnessId] = tr('正在发起订阅登录…', 'Starting subscription sign-in…');
+    render();
+    return root.grokbot.smartRouteAction({ action: 'harness-sub-login', harnessId: harnessId, region: 'mainland-cn' }).then(function (res) {
+      state.subBusy[harnessId] = false;
+      if (res && res.ok) {
+        if (res.scan) state.subScans[harnessId] = res.scan;
+        if (res.authUrl) {
+          state.subStatus[harnessId] = tr('已打开登录授权页' + (res.userCode ? '（授权码：' + res.userCode + '）' : '') + '，完成后点击扫描确认。',
+            'Opened sign-in page' + (res.userCode ? ' (code: ' + res.userCode + ')' : '') + '. Scan again after completion.');
+        } else {
+          state.subStatus[harnessId] = res.message || tr('请按指引完成订阅登录后重新扫描。', 'Complete sign-in and scan again.');
+        }
+      } else {
+        state.subStatus[harnessId] = (res && res.message) || tr('登录启动未完成', 'Sign-in did not start');
+      }
+      render();
+      return res;
+    }).catch(function (err) {
+      state.subBusy[harnessId] = false;
+      state.subStatus[harnessId] = (err && err.message) || tr('登录出错', 'Sign-in error');
+      render();
+      return null;
+    });
+  }
+
+  function runSyncAllToMagpie() {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function' || state.magpieSyncing) return Promise.resolve(null);
+    state.magpieSyncing = true;
+    state.magpieStatusKind = 'idle';
+    state.magpieStatusText = tr('正在汇总同步 Studio API 配置与本机订阅到 Magpie 路由池…', 'Syncing Studio API profiles and local subscriptions to Magpie…');
+    render();
+    return root.grokbot.smartRouteAction({ action: 'magpie-sync-all' }).then(function (res) {
+      state.magpieSyncing = false;
+      if (!res || res.ok === false) {
+        state.magpieStatusKind = 'warn';
+        state.magpieStatusText = (res && res.message) || tr('Magpie 同步未完成', 'Magpie sync did not complete');
+        render();
+        return res;
+      }
+      state.magpieHub = res;
+      if (Array.isArray(res.subscriptions)) {
+        res.subscriptions.forEach(function (item) {
+          if (item && item.harnessId) state.subScans[item.harnessId] = item;
+        });
+      }
+      state.magpieStatusKind = res.gatewayReachable ? 'ok' : 'warn';
+      state.magpieStatusText = tr(
+        '已同步至 Magpie（新增 ' + (res.addedCount || 0) + ' · 更新 ' + (res.updatedCount || 0) +
+        ' · 已汇入订阅 ' + (res.importedCodexCount || 0) + '）· 当前供应商 ' + (res.providersCount || 0) +
+        ' 个 · 网关' + (res.gatewayReachable ? '在线（' + (res.modelsCount || 0) + ' 模型）' : '未运行'),
+        'Synced to Magpie (' + (res.addedCount || 0) + ' added, ' + (res.updatedCount || 0) + ' updated, ' +
+        (res.modelsCount || 0) + ' models)'
+      );
+      loadProviders({ force: true });
+      loadHarnesses({ force: true });
+      load();
+      render();
+      return res;
+    }).catch(function (err) {
+      state.magpieSyncing = false;
+      state.magpieStatusKind = 'warn';
+      state.magpieStatusText = tr('同步到 Magpie 出错：', 'Magpie sync error: ') + ((err && err.message) || err);
+      render();
+      return null;
+    });
+  }
+
+  function runHarnessConfigureApi(harnessId, payload) {
+    if (!root.grokbot || typeof root.grokbot.smartRouteAction !== 'function' || state.apiSaving[harnessId]) return Promise.resolve(null);
+    state.apiSaving[harnessId] = true;
+    state.subStatus[harnessId] = tr('正在保存 API 配置…', 'Saving API configuration…');
+    render();
+    return root.grokbot.smartRouteAction({
+      action: 'harness-configure-api',
+      harnessId: harnessId,
+      name: payload.name,
+      baseUrl: payload.baseUrl,
+      model: payload.model,
+      apiKey: payload.apiKey,
+      syncToMagpie: payload.syncToMagpie !== false
+    }).then(function (res) {
+      state.apiSaving[harnessId] = false;
+      if (res && res.ok) {
+        if (state.apiDrafts[harnessId]) state.apiDrafts[harnessId].apiKey = '';
+        state.apiDrawerOpen[harnessId] = false;
+        state.subStatus[harnessId] = res.magpieSynced
+          ? tr('✓ API 已保存并汇入 Magpie 路由池' + (res.gatewayReachable ? '（网关在线 · ' + (res.modelsCount || 0) + ' 模型）' : '') + '。',
+              'API saved and synced to Magpie.')
+          : tr('✓ API 配置已保存至 Studio。', 'API profile saved to Studio.');
+        loadProviders({ force: true });
+        loadHarnesses({ force: true });
+        loadMagpieHubSummary();
+        load();
+      } else {
+        state.subStatus[harnessId] = (res && res.message) || tr('保存 API 配置失败', 'Failed to save API config');
+      }
+      render();
+      return res;
+    }).catch(function (err) {
+      state.apiSaving[harnessId] = false;
+      state.subStatus[harnessId] = (err && err.message) || tr('保存 API 配置出错', 'API save error');
+      render();
+      return null;
+    });
+  }
+
   function renderProviderModel(provider, model) {
     var row = el('div', 'ob-health-modelrow');
     row.dataset.model = model.model;
-    var lamp = model.status === 'unprobed' || !model.status ? 'unknown' : lampOfStatus(model.status);
-    row.appendChild(renderLamp(lamp, model.status === 'unprobed' ? tr('未观测', 'Not observed') : (STATUS[model.status] || model.status)));
+    var effectiveModelStatus = model.status === 'unhealthy' ? 'degraded' : model.status;
+    var lamp = model.status === 'unprobed' || !model.status ? 'unknown' : lampOfStatus(effectiveModelStatus);
+    var labelText = model.status === 'unprobed'
+      ? tr('未观测', 'Not observed')
+      : (model.status === 'unhealthy' ? tr('外部待处理', 'External issue') : (STATUS[model.status] || model.status));
+    row.appendChild(renderLamp(lamp, labelText));
     var main = el('div', 'ob-health-modelmain');
     main.appendChild(el('strong', 'ob-health-modelname', model.model));
     var meta = [];
@@ -1737,9 +2062,24 @@
         return;
       }
     }
-    dom.body.appendChild(tabHeading(tr('供应商 · 模型', 'Providers · Models'),
+    var provHead = tabHeading(tr('供应商 · 模型', 'Providers · Models'),
       tr('按供应商下钻；灯色取旗下模型身份回执的最坏值。未知不等于不可用。',
-        'Drill into a provider; the lamp is the worst model identity receipt. Unknown is not unavailable.')));
+        'Drill into a provider; the lamp is the worst model identity receipt. Unknown is not unavailable.'));
+    if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+      var provActions = el('div', 'ob-health-tabhead-actions');
+      var syncProvBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('⚡ 一键同步 API 与本机订阅到 Magpie', '⚡ Sync API & Subscriptions to Magpie'), 'ob-health-btn ob-health-primary');
+      syncProvBtn.id = 'ob-health-providers-sync-magpie';
+      syncProvBtn.disabled = state.magpieSyncing;
+      syncProvBtn.addEventListener('click', function () { runSyncAllToMagpie(); });
+      provActions.appendChild(syncProvBtn);
+      var provStatus = el('span', 'ob-health-magpie-status is-' + (state.magpieStatusKind || 'idle'), state.magpieStatusText || '');
+      provStatus.id = 'ob-health-providers-magpie-status';
+      provStatus.setAttribute('role', 'status');
+      provStatus.setAttribute('aria-live', 'polite');
+      provActions.appendChild(provStatus);
+      provHead.appendChild(provActions);
+    }
+    dom.body.appendChild(provHead);
     var grid = el('div', 'ob-health-providers');
     providers.forEach(function (provider) {
       var lamp = providerLamp(provider);
@@ -1817,6 +2157,29 @@
         tr('诊断结果：健康 ' + s.healthy + ' · 未登录(401) ' + s.auth_401 + ' · 没额度(429) ' + s.quota_429 + ' · 未安装 ' + s.binary_missing + ' · 缺Key ' + s.no_api_key + ' · 待解锁 ' + s.outcome_unknown,
           'Healthy ' + s.healthy + ' · Auth(401) ' + s.auth_401 + ' · Quota(429) ' + s.quota_429 + ' · Missing ' + s.binary_missing)));
     }
+    if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+      var syncHarnessBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('⚡ 汇总同步至 Magpie 路由池', '⚡ Sync All to Magpie Hub'), 'ob-health-btn ob-health-repair-btn');
+      syncHarnessBtn.id = 'ob-health-harness-sync-magpie';
+      syncHarnessBtn.disabled = state.magpieSyncing;
+      syncHarnessBtn.addEventListener('click', function () { runSyncAllToMagpie(); });
+      harnessBar.appendChild(syncHarnessBtn);
+      if (state.magpieHub) {
+        var hub = state.magpieHub;
+        var hubLabel = !hub.magpieInstalled
+          ? tr('Magpie 未安装', 'Magpie not installed')
+          : (hub.gatewayReachable
+              ? tr('Magpie 在线 · ' + (hub.providersCount || 0) + ' 供应商 · ' + (hub.accountsCount || 0) + ' 订阅 · ' + (hub.modelsCount || 0) + ' 模型',
+                  'Magpie online · ' + (hub.providersCount || 0) + ' providers · ' + (hub.modelsCount || 0) + ' models')
+              : tr('Magpie 已安装 · ' + (hub.providersCount || 0) + ' 供应商 · 网关待启动',
+                  'Magpie installed · gateway offline'));
+        harnessBar.appendChild(el('span', 'ob-health-magpie-pill' + (hub.gatewayReachable ? ' is-online' : ''), hubLabel));
+      }
+      var hMagpieStatus = el('span', 'ob-health-magpie-status is-' + (state.magpieStatusKind || 'idle'), state.magpieStatusText || '');
+      hMagpieStatus.id = 'ob-health-harness-magpie-status';
+      hMagpieStatus.setAttribute('role', 'status');
+      hMagpieStatus.setAttribute('aria-live', 'polite');
+      harnessBar.appendChild(hMagpieStatus);
+    }
     dom.body.appendChild(harnessBar);
     var grid = el('div', 'ob-health-harnesses');
     harnesses.forEach(function (harness) {
@@ -1855,6 +2218,149 @@
       card.appendChild(members);
       if (harness.detailCodes && harness.detailCodes.length) {
         card.appendChild(el('span', 'ob-health-harnesscodes', harness.detailCodes.join(' · ')));
+      }
+      if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+        var remedies = el('div', 'ob-health-harness-remedies');
+        var subScan = state.subScans[harness.id];
+        var busy = Boolean(state.subBusy[harness.id] || state.apiSaving[harness.id]);
+        var btnRow = el('div', 'ob-health-harness-remedy-actions');
+        if (harness.kind === 'native' || /^agent:/.test(String(harness.id || ''))) {
+          var scanBtn = button(tr('🪪 扫描/登录订阅', '🪪 Scan / Sign-in'), 'ob-health-btn ob-health-quickdiag-btn');
+          scanBtn.dataset.harnessScan = harness.id;
+          scanBtn.disabled = busy;
+          scanBtn.addEventListener('click', function () { runHarnessSubScan(harness.id); });
+          btnRow.appendChild(scanBtn);
+          if (subScan && subScan.repairable) {
+            var repairSubBtn = button(tr('🔧 一键修复默认模型', '🔧 Repair default model'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+            repairSubBtn.dataset.harnessRepair = harness.id;
+            repairSubBtn.disabled = busy;
+            repairSubBtn.addEventListener('click', function () { runHarnessSubRepair(harness.id); });
+            btnRow.appendChild(repairSubBtn);
+          } else if (subScan && (subScan.needsLogin || subScan.status === 'unauthenticated' || subScan.status === 'expired')) {
+            var loginSubBtn = button(tr('🔑 登录订阅', '🔑 Sign in'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+            loginSubBtn.dataset.harnessLogin = harness.id;
+            loginSubBtn.disabled = busy;
+            loginSubBtn.addEventListener('click', function () { runHarnessSubLogin(harness.id); });
+            btnRow.appendChild(loginSubBtn);
+          }
+        }
+        var apiToggleBtn = button(state.apiDrawerOpen[harness.id] ? tr('收起 API 配置', 'Close API setup') : tr('🔌 配置 API / 汇入 Magpie', '🔌 Configure API / Magpie'), 'ob-health-btn ob-health-quickdiag-btn');
+        apiToggleBtn.dataset.harnessApiToggle = harness.id;
+        apiToggleBtn.setAttribute('aria-expanded', state.apiDrawerOpen[harness.id] ? 'true' : 'false');
+        apiToggleBtn.disabled = busy;
+        apiToggleBtn.addEventListener('click', function () {
+          state.apiDrawerOpen[harness.id] = !state.apiDrawerOpen[harness.id];
+          render();
+        });
+        btnRow.appendChild(apiToggleBtn);
+        remedies.appendChild(btnRow);
+
+        var subMsg = state.subStatus[harness.id] || (subScan && subScan.summary) || '';
+        if (subMsg) {
+          var subNote = el('p', 'ob-health-harness-substatus' + (subScan && subScan.status === 'authenticated_ready' ? ' is-ready' : ''), subMsg);
+          subNote.setAttribute('role', 'status');
+          remedies.appendChild(subNote);
+        }
+
+        if (state.apiDrawerOpen[harness.id]) {
+          var preset = HARNESS_UI_PRESETS[harness.id] || { name: harness.name || harness.id, baseUrl: '', model: '' };
+          if (!state.apiDrafts[harness.id]) {
+            state.apiDrafts[harness.id] = { name: preset.name, baseUrl: preset.baseUrl, model: preset.model, syncToMagpie: true };
+          }
+          var draft = state.apiDrafts[harness.id];
+          var drawer = el('form', 'ob-health-api-drawer');
+          drawer.dataset.harnessApiForm = harness.id;
+          var urlLabel = el('label', 'ob-health-api-field');
+          urlLabel.appendChild(el('span', '', 'Base URL'));
+          var urlInput = el('input', 'ob-health-api-input');
+          urlInput.type = 'url';
+          urlInput.required = true;
+          urlInput.setAttribute('aria-invalid', 'false');
+          urlInput.value = draft.baseUrl || '';
+          urlInput.placeholder = 'https://api.example.com/v1';
+          urlInput.addEventListener('input', function () {
+            draft.baseUrl = urlInput.value;
+            var ok = Boolean(urlInput.value.trim()) && urlInput.checkValidity();
+            urlInput.setAttribute('aria-invalid', ok ? 'false' : 'true');
+            urlInput.classList.toggle('user-invalid-fallback', !ok);
+          });
+          urlLabel.appendChild(urlInput);
+          drawer.appendChild(urlLabel);
+
+          var modelLabel = el('label', 'ob-health-api-field');
+          modelLabel.appendChild(el('span', '', tr('默认模型', 'Default model')));
+          var modelInput = el('input', 'ob-health-api-input');
+          modelInput.type = 'text';
+          modelInput.required = true;
+          modelInput.setAttribute('aria-invalid', 'false');
+          modelInput.value = draft.model || '';
+          modelInput.placeholder = preset.model || 'model-id';
+          modelInput.addEventListener('input', function () {
+            draft.model = modelInput.value;
+            var ok = Boolean(modelInput.value.trim());
+            modelInput.setAttribute('aria-invalid', ok ? 'false' : 'true');
+            modelInput.classList.toggle('user-invalid-fallback', !ok);
+          });
+          modelLabel.appendChild(modelInput);
+          drawer.appendChild(modelLabel);
+
+          var keyLabel = el('label', 'ob-health-api-field');
+          keyLabel.appendChild(el('span', '', 'API Key'));
+          var keyInput = el('input', 'ob-health-api-input');
+          keyInput.type = 'password';
+          keyInput.required = true;
+          keyInput.autocomplete = 'off';
+          keyInput.setAttribute('aria-invalid', 'false');
+          keyInput.value = '';
+          keyInput.placeholder = tr('输入 API Key（不回显已存密钥）', 'Enter API key (stored key never shown)');
+          keyInput.addEventListener('input', function () {
+            var ok = Boolean(keyInput.value.trim());
+            keyInput.setAttribute('aria-invalid', ok ? 'false' : 'true');
+            keyInput.classList.toggle('user-invalid-fallback', !ok);
+          });
+          keyLabel.appendChild(keyInput);
+          drawer.appendChild(keyLabel);
+
+          var syncLabel = el('label', 'ob-health-api-sync');
+          var syncCb = document.createElement('input');
+          syncCb.type = 'checkbox';
+          syncCb.checked = draft.syncToMagpie !== false;
+          syncCb.addEventListener('change', function () { draft.syncToMagpie = syncCb.checked; });
+          syncLabel.appendChild(syncCb);
+          syncLabel.appendChild(el('span', '', tr('同步加入 Magpie 供应商路由池', 'Sync into Magpie routing hub')));
+          drawer.appendChild(syncLabel);
+
+          var drawerBtns = el('div', 'ob-health-api-actions');
+          var saveApiBtn = button(state.apiSaving[harness.id] ? tr('保存中…', 'Saving…') : tr('保存并接入', 'Save & Connect'), 'ob-health-btn ob-health-primary ob-health-quickdiag-btn');
+          saveApiBtn.type = 'submit';
+          saveApiBtn.disabled = Boolean(state.apiSaving[harness.id]);
+          drawerBtns.appendChild(saveApiBtn);
+          drawer.appendChild(drawerBtns);
+
+          drawer.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var cleanUrl = String(urlInput.value || '').trim();
+            var cleanModel = String(modelInput.value || '').trim();
+            var cleanKey = String(keyInput.value || '').trim();
+            urlInput.setAttribute('aria-invalid', cleanUrl && urlInput.checkValidity() ? 'false' : 'true');
+            urlInput.classList.toggle('user-invalid-fallback', !(cleanUrl && urlInput.checkValidity()));
+            modelInput.setAttribute('aria-invalid', cleanModel ? 'false' : 'true');
+            modelInput.classList.toggle('user-invalid-fallback', !cleanModel);
+            keyInput.setAttribute('aria-invalid', cleanKey ? 'false' : 'true');
+            keyInput.classList.toggle('user-invalid-fallback', !cleanKey);
+            if (!cleanUrl || !urlInput.checkValidity() || !cleanModel || !cleanKey) return;
+            keyInput.value = '';
+            runHarnessConfigureApi(harness.id, {
+              name: draft.name || preset.name || harness.name,
+              baseUrl: cleanUrl,
+              model: cleanModel,
+              apiKey: cleanKey,
+              syncToMagpie: syncCb.checked
+            });
+          });
+          remedies.appendChild(drawer);
+        }
+        card.appendChild(remedies);
       }
       grid.appendChild(card);
     });
@@ -2295,7 +2801,7 @@
 
   function renderListRow(row, identities) {
     var u = usageOf(row);
-    var quotaIssue = isQuotaIssueRow(row);
+    var cls = classifyExternalIssue(row);
     var effectiveOverall = effectiveRowOverall(row);
     var rowEl = el('tr', 'ob-health-listrow');
     rowEl.dataset.botId = row.id;
@@ -2318,7 +2824,7 @@
 
     var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : effectiveOverall));
     statusCell.appendChild(el('span', 'ob-health-statusdot'));
-    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', (quotaIssue && effectiveOverall === 'degraded' && row.status !== 'stale') ? tr('额度不足', 'Quota limited') : displayStatus(row)));
+    statusCell.appendChild(el('span', 'ob-health-cellstatuslabel', (row.status !== 'stale' && cls.statusLabel) ? cls.statusLabel : displayStatus(row)));
     if (Number.isFinite(row.score)) statusCell.appendChild(el('span', 'ob-health-cellstatusscore', String(row.score)));
     rowEl.appendChild(statusCell);
 
@@ -2608,7 +3114,7 @@
       try { cb(); } catch (_) {}
     }
     var restore = !(options && options.restoreFocus === false);
-    if (restore && focusBefore && typeof focusBefore.focus === 'function' && document.contains(focusBefore)) focusBefore.focus();
+    if (restore && focusBefore && typeof focusBefore.focus === 'function' && document.contains(focusBefore) && !focusBefore.disabled) focusBefore.focus();
   }
 
   function ensureModal() {

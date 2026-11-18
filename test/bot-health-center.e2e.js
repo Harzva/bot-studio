@@ -499,6 +499,29 @@ async function waitForSettled() {
       && !isCrimson(issueColor)
       && !isCrimson(badgeColor);
   }));
+  check('R14: 401/缺Key 等外部故障卡片以琥珀色呈现并标注 Studio 本机正常（零红字）', await Promise.all(['health_bad', 'health_empty'].map((bid) => rowOf(bid).evaluate((card) => {
+    const overall = card.dataset.overall;
+    const owner = card.dataset.faultOwner;
+    const badge = card.querySelector('.ob-health-status');
+    const origin = card.querySelector('.ob-health-origin');
+    const issue = card.querySelector('.ob-health-issue');
+    const modelLayer = card.querySelector('.ob-health-layer[data-layer="model"]');
+    const isCrimson = (rgb) => {
+      const m = String(rgb || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (!m) return false;
+      const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
+      return r > 140 && g < 80 && b < 80;
+    };
+    return overall === 'degraded'
+      && owner === 'external'
+      && Boolean(origin && origin.textContent.includes('Studio 本机正常'))
+      && Boolean(badge && badge.classList.contains('ob-health-status-degraded'))
+      && Boolean(modelLayer && modelLayer.classList.contains('ob-health-layer-degraded'))
+      && !isCrimson(badge ? getComputedStyle(badge).color : '')
+      && !isCrimson(origin ? getComputedStyle(origin).color : '')
+      && !isCrimson(issue ? getComputedStyle(issue).color : '')
+      && !isCrimson(modelLayer ? getComputedStyle(modelLayer).color : '');
+  }))).then((results) => results.every(Boolean)));
   check('43 Bot 汇总分母与未验证范围可见', (await page.locator('.ob-health-summary').innerText()).includes('当前 43 / 全部 43 个 Bot')
     && (await page.locator('.ob-health-summary').innerText()).includes('未验证'));
   check('共享模型只显示共享标记', (await rowOf('health_ok').locator('.ob-health-card-foot').innerText()).includes('共享 ×2'));

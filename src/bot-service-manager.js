@@ -15,6 +15,12 @@ const ORIGIN = 'https://desktop.openbot.invalid';
 const SCOPES = ['bot:read', 'bot:invoke', 'bot:cancel'];
 const DIRECT_SCOPES = WEB_TOOL_NAMES.map(name => 'tool:' + name);
 const ACTIVE = new Set(['queued', 'running']);
+const LAST_USED_FLUSH_MS = 60_000;
+const MAX_REVOKED_GRANTS = 50;
+const VALID_EXPIRY_DAYS = new Set([7, 30, 90]);
+const isGrantExpired = (grant, now = Date.now()) => Boolean(grant && Number.isSafeInteger(grant.expiresAt) && grant.expiresAt <= now);
+const isOptionalTimestamp = value => value === undefined || value === null || (Number.isSafeInteger(value) && value >= 0);
+const isOptionalKeySuffix = value => value === undefined || value === null || (typeof value === 'string' && value.length > 0 && value.length <= 8 && !/[\u0000-\u001f]/.test(value));
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 function exact(value, keys) {
@@ -51,7 +57,7 @@ function validate(data) {
       data.openAIChatEnabled !== undefined && typeof data.openAIChatEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
-    exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy']);
+    exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy', 'revokedGrants']);
     if (!validBotId(p.id) || ids.has(p.id) || !validBotId(p.botId) || bots.has(p.botId) ||
         typeof p.name !== 'string' || !p.name.trim() || p.name.length > 120 || !Array.isArray(p.grants) || p.grants.length > 100) throw Error('publication');
     ids.add(p.id); bots.add(p.botId);
@@ -63,14 +69,25 @@ function validate(data) {
           ((p.webPolicy.modelTools.length || p.webPolicy.directTools.length) && !p.webPolicy.profileId)) throw Error('web policy');
     }
     for (const g of p.grants) {
-      exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash']);
+      exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash', 'createdAt', 'lastUsedAt', 'keySuffix', 'expiresAt']);
       if (!validBotId(g.id) || grants.has(g.id) || typeof g.name !== 'string' || !g.name.trim() || g.name.length > 80 ||
           !Array.isArray(g.scopes) || !g.scopes.length || new Set(g.scopes).size !== g.scopes.length ||
           g.scopes.some(s => !SCOPES.includes(s) && !DIRECT_SCOPES.includes(s)) ||
           (g.scopes.some(s => DIRECT_SCOPES.includes(s)) && g.scopes.some(s => SCOPES.includes(s))) ||
           !Number.isInteger(g.requestsPerMinute) || g.requestsPerMinute < 10 || g.requestsPerMinute > 600 ||
-          !/^[a-f0-9]{64}$/.test(g.tokenHash)) throw Error('grant');
+          !/^[a-f0-9]{64}$/.test(g.tokenHash) ||
+          !isOptionalTimestamp(g.createdAt) || !isOptionalTimestamp(g.lastUsedAt) || !isOptionalTimestamp(g.expiresAt) ||
+          !isOptionalKeySuffix(g.keySuffix)) throw Error('grant');
       grants.add(g.id);
+    }
+    if (p.revokedGrants !== undefined) {
+      if (!Array.isArray(p.revokedGrants) || p.revokedGrants.length > MAX_REVOKED_GRANTS) throw Error('revokedGrants');
+      for (const r of p.revokedGrants) {
+        exact(r, ['id', 'name', 'keySuffix', 'createdAt', 'revokedAt', 'reason']);
+        if (!validBotId(r.id) || typeof r.name !== 'string' || !r.name.trim() || r.name.length > 80 ||
+            !isOptionalKeySuffix(r.keySuffix) || !isOptionalTimestamp(r.createdAt) ||
+            !Number.isSafeInteger(r.revokedAt) || r.revokedAt < 0 || !['revoked', 'expired'].includes(r.reason)) throw Error('revokedGrant');
+      }
     }
   }
   if (grants.size > 1000) throw Error('capacity');
@@ -93,6 +110,7 @@ class BotServiceManager {
     this.queue = Promise.resolve(); this.pending = 0; this.closed = false; this.error = ''; this.storageError = false;
     this.autoStartRestoreAttempted = false;
     this.gateway = null; this.server = null; this.service = null; this.lastRecent = []; this.lastMetrics = null;
+    this.lastUsedMap = new Map(); this.lastUsedFlushAt = 0; this.expiringGrants = new Set();
     try {
       if (fs.existsSync(this.home)) privateDirectory(this.home);
       if (fs.existsSync(this.file)) this.data = validate(privateJson(this.file));
@@ -215,18 +233,96 @@ class BotServiceManager {
   abortWeb(predicate) {
     for (const entry of this.webActive) if (predicate(entry)) entry.controller.abort();
   }
+  unlinkCredentialFile(id) {
+    try { fs.unlinkSync(this.credentialFile(id)); }
+    catch (error) { if (error?.code !== 'ENOENT') console.warn('移除调用凭据文件失败:', error?.message || error); }
+  }
+  recordGrantUsed(grantId, now = Date.now()) {
+    if (!grantId || this.closed || this.storageError) return;
+    this.lastUsedMap.set(grantId, now);
+    if (this.pending || (now - this.lastUsedFlushAt) < LAST_USED_FLUSH_MS) return;
+    this.lastUsedFlushAt = now;
+    try {
+      const next = structuredClone(this.data);
+      let changed = false;
+      for (const p of next.publications) {
+        for (const g of p.grants) {
+          const mem = this.lastUsedMap.get(g.id);
+          if (mem !== undefined && mem !== g.lastUsedAt) {
+            g.lastUsedAt = mem;
+            changed = true;
+          }
+        }
+      }
+      if (!changed) return;
+      validate(next);
+      privateDirectory(this.home);
+      writeJson(this.file, next);
+      this.data = next;
+    } catch (_) {
+      // Non-fatal: never interrupt active requests or mark storageError.
+    }
+  }
+  async archiveGrantRevocation(grantId, reason = 'revoked') {
+    const p = this.data.publications.find(row => row.grants.some(g => g.id === grantId));
+    if (!p) {
+      if (reason === 'revoked') fail('GRANT_NOT_FOUND', '调用凭据不存在或已经撤销。');
+      return this.status();
+    }
+    const grant = p.grants.find(g => g.id === grantId);
+    const gateway = await this.ensureGateway(); this.beforeMutation();
+    if (gateway.data.bindings.some(b => b.id === grantId && b.enabled)) gateway.revoke(grantId);
+    this.abortWeb(entry => entry.grantId === grantId);
+    const next = structuredClone(this.data);
+    const targetPub = next.publications.find(pub => pub.id === p.id);
+    targetPub.grants = targetPub.grants.filter(g => g.id !== grantId);
+    const tombstone = {
+      id: grant.id,
+      name: grant.name,
+      keySuffix: grant.keySuffix ?? null,
+      createdAt: grant.createdAt ?? null,
+      revokedAt: Date.now(),
+      reason
+    };
+    targetPub.revokedGrants = [tombstone, ...(Array.isArray(targetPub.revokedGrants) ? targetPub.revokedGrants : [])].slice(0, MAX_REVOKED_GRANTS);
+    this.commit(next);
+    this.unlinkCredentialFile(grantId);
+    this.lastUsedMap.delete(grantId);
+    await this.refresh();
+    return this.status();
+  }
+  scheduleExpiredGrantCleanup(grantId) {
+    if (!grantId || this.closed || this.storageError || this.expiringGrants.has(grantId)) return;
+    this.expiringGrants.add(grantId);
+    queueMicrotask(() => {
+      this.serialized(() => this.archiveGrantRevocation(grantId, 'expired'))
+        .catch(() => {})
+        .finally(() => { this.expiringGrants.delete(grantId); });
+    });
+  }
   webAccess({ publicationId, grantId, botId, revision, mode, name }) {
     this.ready();
+    const now = Date.now();
     const p = this.data.publications.find(row => row.id === publicationId && row.botId === botId);
     const grant = p?.grants.find(row => row.id === grantId);
     if (!grant) fail('FORBIDDEN', '发布或凭据已撤销。');
+    if (isGrantExpired(grant, now)) {
+      this.scheduleExpiredGrantCleanup(grant.id);
+      fail('FORBIDDEN', '调用凭据已过期。');
+    }
     try {
       if (!this.gateway || this.gateway.binding(grantId).target.botId !== botId) throw Error();
     } catch (_) { fail('FORBIDDEN', '发布或凭据已撤销。'); }
     const policy = this.webPolicy(p);
     if (revision !== policy.revision) fail('PUBLICATION_POLICY_CHANGED', '发布工具授权已变化。');
-    if (mode === 'model' && grant.scopes.includes('bot:invoke') && (!name || policy.modelTools.includes(name))) return policy;
-    if (mode === 'direct' && policy.directTools.includes(name) && grant.scopes.includes('tool:' + name)) return policy;
+    if (mode === 'model' && grant.scopes.includes('bot:invoke') && (!name || policy.modelTools.includes(name))) {
+      this.recordGrantUsed(grant.id, now);
+      return policy;
+    }
+    if (mode === 'direct' && policy.directTools.includes(name) && grant.scopes.includes('tool:' + name)) {
+      this.recordGrantUsed(grant.id, now);
+      return policy;
+    }
     fail('FORBIDDEN', '调用方没有该网页工具的权限。');
   }
   async invokeWeb(access, args, { signal } = {}) {
@@ -256,7 +352,8 @@ class BotServiceManager {
   // grant tokens exist, their scopes and the single Bot each grant may see.
   // Hashes only — raw tokens live in the credentials directory, never here.
   grantAuthorizations() {
-    return this.data.publications.flatMap(p => p.grants.map(g => ({
+    const now = Date.now();
+    return this.data.publications.flatMap(p => p.grants.filter(g => !isGrantExpired(g, now)).map(g => ({
       grantId: g.id, botId: p.botId, scopes: g.scopes, tokenHash: g.tokenHash })));
   }
   commit(next) {
@@ -286,6 +383,11 @@ class BotServiceManager {
       }
       const p = owner.data.publications.find(row => row.botId === options.botId && row.grants.some(g => g.id === options.bindingId));
       if (!p) fail('FORBIDDEN', '发布或凭据已撤销。');
+      const grant = p.grants.find(g => g.id === options.bindingId);
+      if (isGrantExpired(grant)) {
+        owner.scheduleExpiredGrantCleanup(grant.id);
+        fail('FORBIDDEN', '调用凭据已过期。');
+      }
       const policy = owner.webPolicy(p);
       const access = { publicationId: p.id, grantId: options.bindingId, botId: p.botId, revision: policy.revision, mode: 'model' };
       const guard = () => {
@@ -296,6 +398,7 @@ class BotServiceManager {
         }
       };
       guard();
+      owner.recordGrantUsed(options.bindingId);
       return execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false, guard,
         ...(policy.modelTools.length ? { publicationWeb: { names: policy.modelTools,
           invoke: (name, args, context) => owner.invokeWeb({ ...access, name }, args, context) } } : {}) });
@@ -317,7 +420,21 @@ class BotServiceManager {
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
         agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
         webPolicy: { ...this.webPolicy(p), modelTools: [...this.webPolicy(p).modelTools], directTools: [...this.webPolicy(p).directTools] },
-        grants: p.grants.map(({ tokenHash, ...g }) => ({ ...g })),
+        grants: p.grants.map(({ tokenHash, ...g }) => ({
+          ...g,
+          createdAt: g.createdAt ?? null,
+          lastUsedAt: this.lastUsedMap.get(g.id) ?? g.lastUsedAt ?? null,
+          keySuffix: g.keySuffix ?? null,
+          expiresAt: g.expiresAt ?? null
+        })),
+        revokedGrants: (p.revokedGrants || []).map(r => ({
+          id: r.id,
+          name: r.name,
+          keySuffix: r.keySuffix ?? null,
+          createdAt: r.createdAt ?? null,
+          revokedAt: r.revokedAt,
+          reason: r.reason
+        })),
         recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
   }
   configure(input) { return this.serialized(() => {
@@ -358,11 +475,12 @@ class BotServiceManager {
   async writeServiceConfig() {
     this.beforeMutation();
     privateDirectory(this.home);
+    const now = Date.now();
     writeJson(this.configFile, { version: 1,
       listen: { host: '127.0.0.1', port: this.data.port, allowedHosts: ['127.0.0.1', 'localhost'], allowedOrigins: [] },
       stateDir: './state', agUi: { enabled: this.data.agUiEnabled === true }, publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: p.name, tenantId: 'desktop', backend: { type: 'openbot', url: ORIGIN } })),
-      grants: this.data.publications.flatMap(p => p.grants.map(g => ({ id: g.id, publicationId: p.id,
+      grants: this.data.publications.flatMap(p => p.grants.filter(g => !isGrantExpired(g, now)).map(g => ({ id: g.id, publicationId: p.id,
         tokenHash: g.tokenHash, scopes: g.scopes, requestsPerMinute: g.requestsPerMinute,
         upstream: { bindingId: g.id, userId: g.id, tokenFile: this.credentialFile(g.id) } }))) });
   }
@@ -373,7 +491,7 @@ class BotServiceManager {
     catch (_) { await this.stopInternal(); this.error = '服务配置更新未成功，入口已停止，请重试启动。'; fail('SERVICE_RELOAD_FAILED', this.error); }
   }
   grant(input) { return this.serialized(async () => {
-    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools']);
+    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools', 'expiresInDays', 'expiresAt']);
     const p = this.publication(input.publicationId); this.requireBot(p.botId);
     const direct = input.directTools === undefined ? null : webNames(input.directTools);
     if (direct && (!direct.length || input.readOnly !== undefined || direct.some(name => !this.webPolicy(p).directTools.includes(name)))) {
@@ -383,6 +501,13 @@ class BotServiceManager {
         (!direct && typeof input.readOnly !== 'boolean') || !Number.isInteger(input.requestsPerMinute) || input.requestsPerMinute < 10 || input.requestsPerMinute > 600) {
       fail('INVALID_ARGUMENT', '请输入调用者名称、权限及每分钟 10–600 次的配额。');
     }
+    const hasDays = input.expiresInDays !== undefined && input.expiresInDays !== null;
+    const hasExpiresAt = input.expiresAt !== undefined && input.expiresAt !== null;
+    if (hasDays && hasExpiresAt) fail('INVALID_ARGUMENT', '有效期参数不能同时指定天数与截止时间。');
+    if (hasDays && !VALID_EXPIRY_DAYS.has(input.expiresInDays)) fail('INVALID_ARGUMENT', '有效期仅支持 7、30、90 天或永不过期。');
+    if (hasExpiresAt && (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= 0)) fail('INVALID_ARGUMENT', '有效期截止时间无效。');
+    const now = Date.now();
+    const expiresAt = hasExpiresAt ? input.expiresAt : (hasDays ? now + input.expiresInDays * 86_400_000 : null);
     const gateway = await this.ensureGateway(), id = 'caller_' + crypto.randomUUID();
     const binding = gateway.createBinding({ id, name: input.name.trim(), channel: 'mcp', botId: p.botId,
       allowedUsers: [id], allowTextDelegation: false, allowBrowserDelegation: false });
@@ -394,7 +519,8 @@ class BotServiceManager {
       const next = structuredClone(this.data);
       next.publications.find(pub => pub.id === p.id).grants.push({ id, name: input.name.trim(),
         scopes: direct ? direct.map(name => 'tool:' + name) : input.readOnly ? ['bot:read'] : [...SCOPES], requestsPerMinute: input.requestsPerMinute,
-        tokenHash: crypto.createHash('sha256').update(token).digest('hex') });
+        tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+        createdAt: now, lastUsedAt: null, keySuffix: token.slice(-4), expiresAt });
       this.commit(next); committed = true; await this.refresh();
       return { ok: true, token, grantId: id, status: this.status() };
     } catch (error) {
@@ -407,6 +533,7 @@ class BotServiceManager {
       try { if (committed) { const next = structuredClone(this.data);
         next.publications.find(pub => pub.id === p.id).grants = p.grants; this.commit(next); }
       } catch (e) { cleanupError = e; }
+      this.unlinkCredentialFile(id);
       if (cleanupError) { await this.stopInternal(); this.storageError = true;
         this.error = '凭据创建回滚未完成，服务已停止，请恢复私有配置后重启。'; }
       throw error;
@@ -414,14 +541,7 @@ class BotServiceManager {
   }); }
   revoke(input) { return this.serialized(async () => {
     exact(input, ['grantId']);
-    const p = this.data.publications.find(p => p.grants.some(g => g.id === input.grantId));
-    if (!p) fail('GRANT_NOT_FOUND', '调用凭据不存在或已经撤销。');
-    const gateway = await this.ensureGateway(); this.beforeMutation();
-    if (gateway.data.bindings.some(b => b.id === input.grantId && b.enabled)) gateway.revoke(input.grantId);
-    this.abortWeb(entry => entry.grantId === input.grantId);
-    const next = structuredClone(this.data);
-    next.publications.find(pub => pub.id === p.id).grants = p.grants.filter(g => g.id !== input.grantId);
-    this.commit(next); await this.refresh(); return this.status();
+    return this.archiveGrantRevocation(input.grantId, 'revoked');
   }); }
   remove(input) { return this.serialized(async () => {
     exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway(); this.beforeMutation();
@@ -429,6 +549,7 @@ class BotServiceManager {
     if (autoStart.publicationId === p.id) this.writeAutoStart(null);
     for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
     this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
+    for (const g of p.grants) { this.unlinkCredentialFile(g.id); this.lastUsedMap.delete(g.id); }
     this.abortWeb(entry => entry.publicationId === p.id);
     await this.refresh(); return this.status();
   }); }
@@ -487,7 +608,15 @@ class BotServiceManager {
         }
       }, openbotRequest: async (ctx, route, method, body) => {
         this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
+        const pub = this.data.publications.find(row => row.id === ctx.publication.id);
+        const grant = pub?.grants.find(row => row.id === ctx.grant.id);
+        if (!grant) throw Object.assign(new Error('发布或凭据已撤销。'), { code: 'FORBIDDEN', status: 403 });
+        if (isGrantExpired(grant)) {
+          this.scheduleExpiredGrantCleanup(grant.id);
+          throw Object.assign(new Error('调用凭据已过期。'), { code: 'FORBIDDEN', status: 403 });
+        }
         const binding = gateway.authenticate(ctx.grant.upstream.token);
+        this.recordGrantUsed(grant.id);
         if (route === 'identity' && method === 'GET') return gateway.identity(binding);
         if (route === 'requests' && method === 'POST') return gateway.submit(binding, body);
         const match = /^requests\/([^/]+)(\/cancel)?$/.exec(route);
@@ -527,12 +656,24 @@ class BotServiceManager {
   }); }
   async stopInternal() {
     const server = this.server, service = this.service, gateway = this.gateway;
-    this.server = null; this.service = null;
     this.abortWeb(() => true);
-    await server?.close(); if (!server) await service?.close();
-    await gateway?.close();
-    this.lastMetrics = service?.metrics() || this.lastMetrics;
-    this.lastRecent = gateway?.data.jobs || this.lastRecent; this.gateway = null;
+    try {
+      await server?.close();
+    } finally {
+      try {
+        if (!server) await service?.close();
+      } finally {
+        try {
+          await gateway?.close();
+        } finally {
+          this.lastMetrics = service?.metrics() || this.lastMetrics;
+          this.lastRecent = gateway?.data.jobs || this.lastRecent;
+          this.server = null;
+          this.service = null;
+          this.gateway = null;
+        }
+      }
+    }
   }
   stop() { return this.serialized(async () => {
     const autoStart = this.readAutoStart();

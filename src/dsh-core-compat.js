@@ -124,13 +124,18 @@ function relinkManagedBundlesIfUnlocked(profile) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
     throw compatError('受管 bundle 记录文件不可信', 'DSH_SYMLINK_REFUSED');
   }
-  const record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  let record;
+  try {
+    record = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+  } catch (_) {
+    throw compatError('受管 bundle 记录格式无效', 'DSH_BUNDLE_RECORD_INVALID');
+  }
   if (record?.schema !== 1 || !record.links || typeof record.links !== 'object' || Array.isArray(record.links)) {
     throw compatError('受管 bundle 记录格式无效', 'DSH_BUNDLE_RECORD_INVALID');
   }
 
   const modulesDir = path.join(profile.profileDir, 'node_modules');
-  fs.mkdirSync(modulesDir, { recursive: true, mode: 0o755 });
+  fs.mkdirSync(modulesDir, { recursive: true, mode: 0o700 });
   assertNonSymlinkDir(modulesDir);
 
   const relinked = [];
@@ -145,7 +150,7 @@ function relinkManagedBundlesIfUnlocked(profile) {
     const linkPath = path.join(modulesDir, name);
     if (name.startsWith('@')) {
       const scopeDir = path.dirname(linkPath);
-      fs.mkdirSync(scopeDir, { recursive: true, mode: 0o755 });
+      fs.mkdirSync(scopeDir, { recursive: true, mode: 0o700 });
       assertNonSymlinkDir(scopeDir);
     }
     let existing = null;
