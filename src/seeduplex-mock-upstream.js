@@ -3,7 +3,7 @@
 const { WebSocketServer } = require('ws');
 const { once } = require('node:events');
 const { randomUUID } = require('node:crypto');
-const { VOICE_MODEL, DEFAULT_VOICE, ARK_ENDPOINT, ARK_CHAT_MODEL, readArkKey } = require('./seeduplex-voice');
+const { VOICE_MODEL, DEFAULT_VOICE, ARK_ENDPOINT, ARK_CHAT_MODEL, readArkKey, callConfiguredLlm } = require('./seeduplex-voice');
 
 function synthesizeToneSpeechPcm24k(text) {
   const charCount = Math.max(4, Math.min(40, [...String(text || '').replace(/\s+/g, '')].length));
@@ -50,16 +50,16 @@ async function synthesizeAudiblePcm24k(text) {
 }
 
 async function generateInterviewReplyWithArk({ instructions, history, userText, arkKeyFile, userDataDir }) {
+  const messages = [
+    { role: 'system', content: instructions || '你是一个实时语音访谈助手，每次只追问一个具体问题，30~70字，自然口语。' },
+    ...history.slice(-10),
+    { role: 'user', content: userText }
+  ];
   const secret = await readArkKey({ keyFile: arkKeyFile, userDataDir });
   if (secret) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      const messages = [
-        { role: 'system', content: instructions || '你是一个实时语音访谈助手，每次只追问一个具体问题，30~70字，自然口语。' },
-        ...history.slice(-10),
-        { role: 'user', content: userText }
-      ];
       const res = await fetch(ARK_ENDPOINT, {
         method: 'POST',
         signal: controller.signal,
@@ -82,6 +82,13 @@ async function generateInterviewReplyWithArk({ instructions, history, userText, 
       }
     } catch (_) {}
   }
+  const llmRes = await callConfiguredLlm(messages, {
+    userDataDir: userDataDir || undefined,
+    maxTokens: 180,
+    temperature: 0.35,
+    timeoutMs: 6000
+  });
+  if (llmRes?.text) return llmRes.text;
   return `明白，你刚才提到的「${String(userText || '').slice(0, 22)}」，具体是在哪一步最耽误事呀？`;
 }
 

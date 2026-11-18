@@ -15,6 +15,9 @@ const {
   defaultUserDataDir,
   summarizeVoiceSessionWithArk,
   readArkKey,
+  callConfiguredLlm,
+  getEvolvedVoiceGuidance,
+  evaluateAndEvolveVoiceTurn,
   ARK_ENDPOINT,
   ARK_CHAT_MODEL,
   DEFAULT_VOICE
@@ -426,12 +429,24 @@ function createExternalMeetingManager({
       if (spoken && currentSession.mode === 'participant' && speechProvider && typeof speechProvider.playToDevice === 'function') {
         currentSession.phase = 'speaking';
         notify();
+        const speakStartedAt = Date.now();
         await speechProvider.playToDevice(replyText, {
           voice: currentSession.voice,
           deviceUid: currentSession.outputDeviceUid,
           signal: abort.signal,
           readTtsProfile
         });
+        currentSession.lastSpokenAt = Date.now();
+        currentSession.lastSpokenText = replyText;
+        if (currentSession.autoEvolve !== false) {
+          evaluateAndEvolveVoiceTurn({
+            userText: prompt,
+            replyText,
+            latencyMs: Date.now() - speakStartedAt,
+            userDataDir: resolvedUserDataDir,
+            botId: currentSession.botId
+          });
+        }
       }
       return cue;
     } catch (error) {
@@ -460,6 +475,14 @@ function createExternalMeetingManager({
     if (!session || session.phase === 'stopping') return;
     const raw = String(text || '').trim();
     if (!raw) return;
+    const strippedNoise = [...raw.replace(/[\s，。！？、,.!?:;"'()（）~～…]/g, '')];
+    if (strippedNoise.length < 2) return;
+
+    if (session.autoDiscuss && session.lastSpokenAt && Date.now() - session.lastSpokenAt < 1800 && session.lastSpokenText) {
+      const spokenSet = new Set([...String(session.lastSpokenText).replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '')]);
+      const overlap = strippedNoise.filter(c => spokenSet.has(c)).length;
+      if (strippedNoise.length > 0 && overlap / strippedNoise.length >= 0.6) return;
+    }
 
     const control = classifyVoiceControl({ text: raw, final: true });
     if (STOP_PHRASE_RE.test(raw) || control.kind === 'cancel_switch') {
@@ -485,7 +508,7 @@ function createExternalMeetingManager({
 
     if (session.demoState?.running && !session.demoState.interruptPromise) {
       void interruptDemoWithQuestion(cleanText);
-    } else if (session.mode === 'participant' && matched.addressed) {
+    } else if (session.mode === 'participant' && (matched.addressed || session.autoDiscuss === true)) {
       void runMeetingTurn({ prompt: cleanText, spoken: true });
     } else if (session.mode === 'copilot' && QUESTION_RE.test(cleanText) && session.phase === 'listening') {
       void runMeetingTurn({ prompt: cleanText, spoken: false });
@@ -495,7 +518,7 @@ function createExternalMeetingManager({
   async function start(input = {}) {
     if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
     if (session) throw fail('MEETING_SESSION_BUSY', '已有进行中的参会会话');
-    const { botId, target, mode = 'copilot', outputDeviceUid = null, allowDefaultSpeaker = false, agenda = '', wakeWords = [], voice = 'Vivian' } = input || {};
+    const { botId, target, mode = 'copilot', outputDeviceUid = null, allowDefaultSpeaker = false, agenda = '', wakeWords = [], voice = 'Vivian', autoDiscuss = false, autoEvolve = true } = input || {};
     if (!['copilot', 'participant'].includes(mode)) throw fail('MEETING_MODE_INVALID', '无效的参会模式');
     const bot = Array.isArray(getState?.()?.bots) ? getState().bots.find(b => b && b.id === botId) : null;
     if (!bot || ['node', 'remote'].includes(bot.executionLocation) || bHasNodeHost(bot)) {
@@ -518,6 +541,8 @@ function createExternalMeetingManager({
       target: { pid: target.pid, bundleId: target.bundleId, launchDate: Number(target.launchDate || 0), name: String(target.name || target.bundleId).slice(0, 80) },
       outputDeviceUid: outputDeviceUid || null,
       allowDefaultSpeaker: allowDefaultSpeaker === true,
+      autoDiscuss: autoDiscuss === true,
+      autoEvolve: autoEvolve !== false,
       agenda: String(agenda || '').trim().slice(0, 500),
       voice: ['Vivian', 'Ryan'].includes(voice) ? voice : 'Vivian',
       wakeNames,
@@ -539,7 +564,9 @@ function createExternalMeetingManager({
       demoState: null,
       tmState: null,
       activeStreamId: null,
-      stoppedByHost: false
+      stoppedByHost: false,
+      lastSpokenAt: 0,
+      lastSpokenText: ''
     };
 
     lastError = null;
@@ -553,6 +580,8 @@ function createExternalMeetingManager({
           } else {
             triggerBargeIn('vad-barge-in');
           }
+        } else if (session === currentSession && event?.speaking && currentSession.demoState?.pausedByBargeIn) {
+          currentSession.demoState.pausedAt = Date.now();
         }
       });
       audio.on('transcript', event => {
@@ -873,7 +902,7 @@ function createExternalMeetingManager({
     return byFlag ? (byFlag.uid || byFlag.id || null) : null;
   }
 
-  async function setupTencentMeeting({ meetingCode = '', password = '', wantSubtitles = true, wantYuanbao = true } = {}) {
+  async function setupTencentMeeting({ meetingCode = '', password = '', wantSubtitles = true, wantYuanbao = true, wantShareScreen = false } = {}) {
     if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
     const stateRes = await runBridgeOnce({ mode: 'tm-state' }, 6000);
     if (session) {
@@ -883,8 +912,9 @@ function createExternalMeetingManager({
       const setupRes = await runBridgeOnce({
         mode: 'tm-setup',
         wantSubtitles: wantSubtitles !== false,
-        wantYuanbao: wantYuanbao !== false
-      }, 12000);
+        wantYuanbao: wantYuanbao !== false,
+        wantShareScreen: wantShareScreen === true
+      }, 15000);
       if (session) {
         session.tmState = { ...stateRes, setup: setupRes };
         notify();
@@ -895,16 +925,18 @@ function createExternalMeetingManager({
       const joinRes = await runBridgeOnce({
         mode: 'tm-join',
         meetingCode: String(meetingCode).trim(),
-        password: String(password || '').trim()
-      }, 14000);
+        password: String(password || '').trim(),
+        wantShareScreen: wantShareScreen === true
+      }, 16000);
       const afterState = await runBridgeOnce({ mode: 'tm-state' }, 6000).catch(() => ({ ok: true, inMeeting: true }));
       let setupRes = null;
       if (afterState.inMeeting) {
         setupRes = await runBridgeOnce({
           mode: 'tm-setup',
           wantSubtitles: wantSubtitles !== false,
-          wantYuanbao: wantYuanbao !== false
-        }, 12000).catch(() => null);
+          wantYuanbao: wantYuanbao !== false,
+          wantShareScreen: wantShareScreen === true
+        }, 15000).catch(() => null);
       }
       return { ok: true, alreadyInMeeting: false, joined: joinRes, state: afterState, setup: setupRes };
     }
@@ -918,15 +950,18 @@ function createExternalMeetingManager({
     mode = 'participant',
     outputDeviceUid = null,
     allowDefaultSpeaker = true,
+    autoDiscuss = false,
+    autoEvolve = true,
     agenda = '',
     wantSubtitles = true,
     wantYuanbao = true,
+    wantShareScreen = false,
     autoDemo = false,
     playbookPath = '',
     onUiAction = null
   } = {}) {
     if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
-    const setupInfo = await setupTencentMeeting({ meetingCode, password, wantSubtitles, wantYuanbao });
+    const setupInfo = await setupTencentMeeting({ meetingCode, password, wantSubtitles, wantYuanbao, wantShareScreen });
     const targetsInfo = await listTargets();
     const tmApp = (targetsInfo.apps || []).find(a => a && a.bundleId === 'com.tencent.meeting')
       || (setupInfo.state?.pid ? {
@@ -952,6 +987,8 @@ function createExternalMeetingManager({
           switchBot(chosenBot.id);
         }
         session.mode = ['copilot', 'participant'].includes(mode) ? mode : 'participant';
+        session.autoDiscuss = autoDiscuss === true;
+        session.autoEvolve = autoEvolve !== false;
         if (chosenDevice) session.outputDeviceUid = chosenDevice;
         session.tmState = { ...setupInfo.state, setup: setupInfo.setup };
         notify();
@@ -967,6 +1004,8 @@ function createExternalMeetingManager({
         mode: ['copilot', 'participant'].includes(mode) ? mode : 'participant',
         outputDeviceUid: chosenDevice,
         allowDefaultSpeaker: chosenDevice ? allowDefaultSpeaker : true,
+        autoDiscuss: autoDiscuss === true,
+        autoEvolve: autoEvolve !== false,
         agenda
       });
       if (session) {
@@ -1072,6 +1111,7 @@ function createExternalMeetingManager({
         if (code !== 0) {
           return reject(fail('MEETING_PLAY_FAILED', stderr.trim() || stdout.trim() || `play exited ${code}`));
         }
+        if (session) session.lastSpokenAt = Date.now();
         resolve({ ok: true, bytes: pcmBuffer.length, result: stdout.trim() });
       });
       try {
@@ -1085,9 +1125,29 @@ function createExternalMeetingManager({
     const cleanQ = String(questionText || '').trim();
     const cleanReply = text => String(text || '')
       .replace(/（[^）]*(?:Google|Flow|Gemini|TTS|1080p|模拟|AI|工程)[^）]*）/gi, '')
+      .replace(/[*_`#]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 65);
+    const evolved = getEvolvedVoiceGuidance({ userDataDir: resolvedUserDataDir });
+    const recentCues = (currentSession?.cuesHistory || []).slice(-3)
+      .flatMap(c => [
+        c?.question ? { role: 'user', content: c.question } : null,
+        c?.answer ? { role: 'assistant', content: c.answer } : null
+      ])
+      .filter(Boolean);
+    const llmMessages = [
+      {
+        role: 'system',
+        content: [
+          `你是 ${currentSession?.botName || '安晓心 · 会议演示官'}，正在腾讯会议里与参会者面对面沟通并现场演示 Bot Studio。`,
+          '请用自然、亲切的同事口语在42字以内直接回答核心问题，禁止编号、分点、Markdown 和任何括号备注。',
+          evolved || ''
+        ].filter(Boolean).join('\n')
+      },
+      ...recentCues,
+      { role: 'user', content: cleanQ || '能简单介绍一下这个功能吗？' }
+    ];
     const arkKey = await readArkKey({ userDataDir: resolvedUserDataDir }).catch(() => '');
     if (arkKey) {
       try {
@@ -1101,13 +1161,7 @@ function createExternalMeetingManager({
             model: ARK_CHAT_MODEL,
             temperature: 0.3,
             max_tokens: 90,
-            messages: [
-              {
-                role: 'system',
-                content: `你是 ${currentSession?.botName || '安晓心'}，正在腾讯会议现场演示 Bot Studio。请用自然口语在42字以内简短回答参会者问题，不要使用括号备注、Markdown 或编号。`
-              },
-              { role: 'user', content: cleanQ || '能简单介绍一下这个功能吗？' }
-            ]
+            messages: llmMessages
           })
         });
         clearTimeout(timer);
@@ -1118,6 +1172,14 @@ function createExternalMeetingManager({
         }
       } catch (_) {}
     }
+    const llmRes = await callConfiguredLlm(llmMessages, {
+      userDataDir: resolvedUserDataDir,
+      maxTokens: 110,
+      temperature: 0.35,
+      timeoutMs: 5500
+    });
+    const configuredAns = cleanReply(llmRes?.text || '');
+    if (configuredAns) return configuredAns;
     if (/记忆|上下文|混/.test(cleanQ)) {
       return '不会混，每个伙伴都有独立会话目录和专属文件夹，互不串线。';
     }
@@ -1201,12 +1263,25 @@ function createExternalMeetingManager({
       if (speechProvider && typeof speechProvider.playToDevice === 'function') {
         currentSession.phase = 'speaking';
         notify();
+        const speakStartedAt = Date.now();
         await speechProvider.playToDevice(answer, {
           voice: currentSession.voice || DEFAULT_VOICE,
           deviceUid: currentSession.outputDeviceUid,
           signal: demoState?.demoSignal,
           readTtsProfile
         }).catch(() => {});
+        currentSession.lastSpokenAt = Date.now();
+        currentSession.lastSpokenText = answer;
+        if (cleanQ && currentSession.autoEvolve !== false) {
+          evaluateAndEvolveVoiceTurn({
+            userText: cleanQ,
+            replyText: answer,
+            latencyMs: Date.now() - speakStartedAt,
+            bargeIn: true,
+            userDataDir: resolvedUserDataDir,
+            botId: currentSession.botId
+          });
+        }
       }
 
       const remainingBeats = demoState ? Math.max(0, (demoState.totalBeats || 0) - (demoState.nextIndex || 0)) : 0;
@@ -1281,7 +1356,7 @@ function createExternalMeetingManager({
           continue;
         }
         if (demoState.pausedByBargeIn) {
-          if (!demoState.interruptPromise && Date.now() - (demoState.pausedAt || 0) > 1200) {
+          if (!demoState.interruptPromise && Date.now() - (demoState.pausedAt || 0) > 4000) {
             demoState.pausedByBargeIn = false;
           } else {
             await new Promise(r => setTimeout(r, 80));

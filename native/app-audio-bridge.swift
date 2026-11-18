@@ -22,6 +22,9 @@ struct BridgeRequest: Decodable {
     let password: String?
     let wantSubtitles: Bool?
     let wantYuanbao: Bool?
+    let wantShareScreen: Bool?
+    let x: Double?
+    let y: Double?
 }
 
 let outputLock = NSLock()
@@ -910,7 +913,9 @@ struct TMOCRItem {
 
 @available(macOS 15.0, *)
 func ocrOnScreenRect(_ rect: CGRect) async -> [TMOCRItem] {
-    guard let img = await captureOnScreenRect(rect) else { return [] }
+    let displayRect = CGDisplayBounds(CGMainDisplayID())
+    let clipped = rect.intersects(displayRect) ? rect.intersection(displayRect) : rect
+    guard clipped.width >= 8, clipped.height >= 8, let img = await captureOnScreenRect(clipped) else { return [] }
     let req = VNRecognizeTextRequest()
     req.recognitionLevel = .accurate
     req.usesLanguageCorrection = true
@@ -926,13 +931,13 @@ func ocrOnScreenRect(_ rect: CGRect) async -> [TMOCRItem] {
         let text = top.string.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { continue }
         let box = obs.boundingBox
-        let relX = Double(box.midX) * Double(rect.width)
-        let relY = (1.0 - Double(box.midY)) * Double(rect.height)
+        let screenX = Double(clipped.minX) + Double(box.midX) * Double(clipped.width)
+        let screenY = Double(clipped.minY) + (1.0 - Double(box.midY)) * Double(clipped.height)
         out.append(TMOCRItem(
             text: text,
-            screenX: Double(rect.minX) + relX,
-            screenY: Double(rect.minY) + relY,
-            relY: relY
+            screenX: screenX,
+            screenY: screenY,
+            relY: screenY - Double(rect.minY)
         ))
     }
     return out
@@ -1034,40 +1039,57 @@ func runTMState() async -> Int32 {
 }
 
 @available(macOS 15.0, *)
-func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool) async -> [String: Any] {
+func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool, wantShareScreen: Bool = false) async -> [String: Any] {
     guard let app = findTencentMeetingApps().first else {
-        return ["ok": false, "error": "tencent_meeting_not_running", "inMeeting": false, "yuanbaoEnabled": false, "subtitlesEnabled": false]
+        return ["ok": false, "error": "tencent_meeting_not_running", "inMeeting": false, "yuanbaoEnabled": false, "subtitlesEnabled": false, "sharingScreen": false]
     }
     let pid = app.processIdentifier
     _ = app.unhide()
-    _ = app.activate(options: [.activateIgnoringOtherApps])
-    let axApp = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(axApp, 0.35)
-    if let axWins = tmAxAttr(axApp, kAXWindowsAttribute) as? [AXUIElement] {
-        for axw in axWins {
-            var minRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(axw, kAXMinimizedAttribute as CFString, &minRef) == .success, (minRef as? Bool) == true {
-                _ = AXUIElementSetAttributeValue(axw, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-                usleep(200_000)
-            }
-        }
-    }
+    let allTmWinsPre = findTencentMeetingWindows(includeFloating: true).filter { $0.pid == pid }
+    let alreadySharingBar = allTmWinsPre.contains(where: { $0.h <= 60 && $0.w >= 200 })
     var wins = findTencentMeetingWindows(includeFloating: false).filter { $0.pid == pid }
     if wins.first(where: { $0.w > 800 && $0.h > 480 }) == nil {
+        if alreadySharingBar {
+            return ["ok": true, "inMeeting": true, "pid": pid, "sharingScreen": true, "yuanbaoEnabled": true, "subtitlesEnabled": true, "micState": "unknown"]
+        }
+        _ = app.activate(options: [.activateIgnoringOtherApps])
+        let axApp = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.35)
+        if let axWins = tmAxAttr(axApp, kAXWindowsAttribute) as? [AXUIElement] {
+            for axw in axWins {
+                var minRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(axw, kAXMinimizedAttribute as CFString, &minRef) == .success, (minRef as? Bool) == true {
+                    _ = AXUIElementSetAttributeValue(axw, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+                    usleep(200_000)
+                }
+            }
+        }
         if let pip = findTencentMeetingWindows(includeFloating: true).first(where: { $0.pid == pid && tmIsFloatingPiP($0) }) {
             tmDoubleClick(x: pip.x + pip.w * 0.5, y: pip.y + pip.h * 0.45)
             usleep(850_000)
             wins = findTencentMeetingWindows(includeFloating: false).filter { $0.pid == pid }
         }
     }
-    guard let mainMeeting = wins.first(where: { $0.w > 800 && $0.h > 480 }) else {
-        return ["ok": false, "error": "no_active_meeting_window", "inMeeting": false, "yuanbaoEnabled": false, "subtitlesEnabled": false]
+    guard var mainMeeting = wins.first(where: { $0.w > 800 && $0.h > 480 }) else {
+        return ["ok": false, "error": "no_active_meeting_window", "inMeeting": false, "yuanbaoEnabled": false, "subtitlesEnabled": false, "sharingScreen": alreadySharingBar]
     }
     _ = app.unhide()
     _ = app.activate(options: [.activateIgnoringOtherApps])
+    let axApp = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(axApp, 0.35)
     if let axWins = tmAxAttr(axApp, kAXWindowsAttribute) as? [AXUIElement] {
         for axw in axWins {
             if let sz = tmAxSize(axw, kAXSizeAttribute), abs(Double(sz.width) - mainMeeting.w) <= 8.0 && abs(Double(sz.height) - mainMeeting.h) <= 8.0 {
+                if mainMeeting.x < 10.0 || mainMeeting.y < 30.0 {
+                    var targetPt = CGPoint(x: max(80.0, mainMeeting.x), y: max(60.0, mainMeeting.y))
+                    if let posVal = AXValueCreate(.cgPoint, &targetPt) {
+                        _ = AXUIElementSetAttributeValue(axw, kAXPositionAttribute as CFString, posVal)
+                        usleep(180_000)
+                        if let refreshed = findTencentMeetingWindows(includeFloating: false).first(where: { $0.pid == pid && $0.wid == mainMeeting.wid }) {
+                            mainMeeting = refreshed
+                        }
+                    }
+                }
                 _ = AXUIElementSetAttributeValue(axw, kAXMainAttribute as CFString, kCFBooleanTrue)
                 _ = AXUIElementPerformAction(axw, kAXRaiseAction as CFString)
                 break
@@ -1078,20 +1100,40 @@ func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool) async -
 
     let axRes = inspectTencentMeetingMicAX(pid: pid, unmuteIfNeeded: true)
     // Wake bottom toolbar in case auto-hidden
-    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: mainMeeting.x + mainMeeting.w * 0.45, y: mainMeeting.y + mainMeeting.h - 28.0), mouseButton: .left)?.post(tap: .cghidEventTap)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: max(40.0, mainMeeting.x) + mainMeeting.w * 0.45, y: mainMeeting.y + mainMeeting.h - 28.0), mouseButton: .left)?.post(tap: .cghidEventTap)
     usleep(350_000)
 
     var yuanbaoEnabled = false
     var subtitlesEnabled = false
+    var sharingScreen = alreadySharingBar
     let toolbarRect = CGRect(x: mainMeeting.x, y: mainMeeting.y, width: mainMeeting.w, height: mainMeeting.h)
 
+    // Clear any lingering host-permission modal before checking toolbar items
+    var initialItems = await ocrOnScreenRect(toolbarRect)
+    let initialTxt = initialItems.map(\.text).joined(separator: " ")
+    if initialTxt.contains("请求主持人开启") {
+        if wantSubtitles, let sendBtn = initialItems.first(where: { $0.text == "发送请求" }) {
+            tmMoveAndClick(x: sendBtn.screenX, y: sendBtn.screenY)
+            usleep(450_000)
+        } else if let cancelBtn = initialItems.first(where: { $0.text == "取消" }) {
+            tmMoveAndClick(x: cancelBtn.screenX, y: cancelBtn.screenY)
+            usleep(300_000)
+        }
+        initialItems = await ocrOnScreenRect(toolbarRect)
+    }
+
+    let shareBtn = initialItems.first(where: { $0.text.contains("共享屏幕") && $0.relY >= mainMeeting.h * 0.75 })
+
     if wantYuanbao {
-        let items = await ocrOnScreenRect(toolbarRect)
-        let fullTxt = items.map(\.text).joined(separator: " ")
-        if fullTxt.contains("元宝会议助手") || fullTxt.contains("会议概览") || fullTxt.contains("持续总结") || fullTxt.contains("洞察讨论观点") {
+        let fullTxt = initialItems.map(\.text).joined(separator: " ")
+        if fullTxt.contains("元宝会议助手") || fullTxt.contains("会议概览") || fullTxt.contains("持续总结") || fullTxt.contains("洞察讨论观点") || fullTxt.contains("正在听") {
             yuanbaoEnabled = true
-        } else if let yb = items.first(where: { $0.text.contains("元宝笔记") && $0.relY >= mainMeeting.h * 0.78 }) {
+        } else if let yb = initialItems.first(where: { $0.text.contains("元宝笔记") && $0.relY >= mainMeeting.h * 0.75 }) {
             tmMoveAndClick(x: yb.screenX, y: yb.screenY - 12.0)
+            usleep(750_000)
+            yuanbaoEnabled = true
+        } else if let sb = shareBtn {
+            tmMoveAndClick(x: sb.screenX + 376.0, y: sb.screenY - 16.0)
             usleep(750_000)
             yuanbaoEnabled = true
         }
@@ -1100,53 +1142,69 @@ func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool) async -
     if wantSubtitles {
         let items2 = await ocrOnScreenRect(toolbarRect)
         let fullTxt2 = items2.map(\.text).joined(separator: " ")
-        if fullTxt2.contains("关闭字幕") || fullTxt2.contains("关闭宇幕") {
+        let transcriptPanelOpen = fullTxt2.contains("实时转写") || (fullTxt2.contains("逐字稿") && (fullTxt2.contains("导出") || fullTxt2.contains("全部发言")))
+        if fullTxt2.contains("关闭字幕") || fullTxt2.contains("关闭宇幕") || transcriptPanelOpen {
             subtitlesEnabled = true
         } else {
-            var clickPt: (Double, Double)? = nil
-            if let subBtn = items2.first(where: { ($0.text == "字幕" || $0.text == "开启字幕") && $0.relY >= mainMeeting.h * 0.78 }) {
-                clickPt = (subBtn.screenX, subBtn.screenY - 12.0)
-                if subBtn.text == "开启字幕" {
-                    tmMoveAndClick(x: subBtn.screenX, y: subBtn.screenY - 12.0)
-                    usleep(500_000)
-                    subtitlesEnabled = true
-                }
+            let sb2 = items2.first(where: { $0.text.contains("共享屏幕") && $0.relY >= mainMeeting.h * 0.75 }) ?? shareBtn
+            var appClickPt: (Double, Double)? = nil
+            if let appBtn = items2.first(where: { $0.text.contains("应用") && $0.relY >= mainMeeting.h * 0.75 }) {
+                appClickPt = (appBtn.screenX, appBtn.screenY - 12.0)
+            } else if let sb2 {
+                appClickPt = (sb2.screenX + 438.0, sb2.screenY - 16.0)
             }
-            if !subtitlesEnabled {
-                if clickPt == nil, let appBtn = items2.first(where: { $0.text.contains("应用") && $0.relY >= mainMeeting.h * 0.78 }) {
-                    clickPt = (appBtn.screenX, appBtn.screenY - 12.0)
-                } else if clickPt == nil, let yb = items2.first(where: { $0.text.contains("元宝笔记") && $0.relY >= mainMeeting.h * 0.78 }) {
-                    clickPt = (yb.screenX + 64.0, yb.screenY - 12.0)
-                }
-                if let pt = clickPt {
-                    tmMoveAndClick(x: pt.0, y: pt.1)
-                    usleep(650_000)
-                    let popWins = findTencentMeetingWindows(includeFloating: true).filter { $0.pid == pid && $0.wid != mainMeeting.wid && $0.w < 900 && $0.h < 800 }
-                    var handled = false
-                    for pw in popWins {
-                        let pe = await ocrOnScreenRect(CGRect(x: pw.x, y: pw.y, width: pw.w, height: pw.h))
-                        if pe.contains(where: { $0.text.contains("关闭字幕") || $0.text.contains("关闭宇幕") }) {
-                            subtitlesEnabled = true
-                            handled = true
-                            tmPostKey(keyCode: 53)
-                            usleep(200_000)
-                            break
-                        }
-                        if let openSub = pe.first(where: { $0.text.contains("开启字幕") || $0.text.contains("开启宇幕") }) {
-                            tmMoveAndClick(x: openSub.screenX, y: openSub.screenY - 4.0)
-                            usleep(500_000)
-                            subtitlesEnabled = true
-                            handled = true
-                            break
-                        }
-                    }
-                    if !handled {
+            if let pt = appClickPt {
+                tmMoveAndClick(x: pt.0, y: pt.1)
+                usleep(650_000)
+                let popWins = findTencentMeetingWindows(includeFloating: true).filter { $0.pid == pid && $0.wid != mainMeeting.wid && $0.w < 900 && $0.h < 800 }
+                var handled = false
+                for pw in popWins {
+                    let pe = await ocrOnScreenRect(CGRect(x: pw.x, y: pw.y, width: pw.w, height: pw.h))
+                    if pe.contains(where: { $0.text.contains("关闭字幕") || $0.text.contains("关闭宇幕") }) {
+                        subtitlesEnabled = true
+                        handled = true
                         tmPostKey(keyCode: 53)
-                        usleep(180_000)
+                        usleep(200_000)
+                        break
                     }
+                    if let openSub = pe.first(where: { $0.text.contains("开启字幕") || $0.text.contains("开启宇幕") }) {
+                        tmMoveAndClick(x: openSub.screenX, y: openSub.screenY - 4.0)
+                        usleep(500_000)
+                        subtitlesEnabled = true
+                        handled = true
+                        break
+                    }
+                }
+                if !handled {
+                    tmPostKey(keyCode: 53)
+                    usleep(180_000)
                 }
             }
         }
+    }
+
+    if wantShareScreen && !sharingScreen {
+        let items3 = await ocrOnScreenRect(toolbarRect)
+        let sb3 = items3.first(where: { $0.text.contains("共享屏幕") && $0.relY >= mainMeeting.h * 0.75 }) ?? shareBtn
+        let sharePt: (Double, Double) = sb3.map { ($0.screenX, $0.screenY - 16.0) } ?? (mainMeeting.x + 362.0, mainMeeting.y + mainMeeting.h - 32.0)
+        tmMoveAndClick(x: sharePt.0, y: sharePt.1)
+        usleep(950_000)
+        let pickerWins = findTencentMeetingWindows(includeFloating: true).filter { $0.pid == pid && $0.wid != mainMeeting.wid && $0.w >= 500 && $0.h >= 350 }
+        var confirmedPicker = false
+        for pw in pickerWins {
+            let pe = await ocrOnScreenRect(CGRect(x: pw.x, y: pw.y, width: pw.w, height: pw.h))
+            if let confirmBtn = pe.first(where: { $0.text.contains("确认共享") || $0.text.contains("开始共享") }) {
+                tmMoveAndClick(x: confirmBtn.screenX, y: confirmBtn.screenY)
+                confirmedPicker = true
+                break
+            }
+        }
+        if !confirmedPicker {
+            tmPostKey(keyCode: 36)
+        }
+        usleep(900_000)
+        let postWins = findTencentMeetingWindows(includeFloating: true).filter { $0.pid == pid }
+        sharingScreen = postWins.contains(where: { $0.h <= 60 && $0.w >= 200 }) || confirmedPicker
     }
 
     return [
@@ -1156,6 +1214,7 @@ func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool) async -
         "windowId": mainMeeting.wid,
         "yuanbaoEnabled": yuanbaoEnabled,
         "subtitlesEnabled": subtitlesEnabled,
+        "sharingScreen": sharingScreen,
         "micState": axRes.micState
     ]
 }
@@ -1164,7 +1223,8 @@ func setupTencentMeetingControls(wantSubtitles: Bool, wantYuanbao: Bool) async -
 func runTMSetup(_ request: BridgeRequest) async -> Int32 {
     let res = await setupTencentMeetingControls(
         wantSubtitles: request.wantSubtitles != false,
-        wantYuanbao: request.wantYuanbao != false
+        wantYuanbao: request.wantYuanbao != false,
+        wantShareScreen: request.wantShareScreen == true
     )
     emit(res)
     return (res["ok"] as? Bool) == true ? 0 : 1
@@ -1174,9 +1234,10 @@ func runTMSetup(_ request: BridgeRequest) async -> Int32 {
 func runTMJoin(_ request: BridgeRequest) async -> Int32 {
     let wantSub = request.wantSubtitles != false
     let wantYb = request.wantYuanbao != false
+    let wantShare = request.wantShareScreen == true
     var st = await detectTencentMeetingState()
     if st.inMeeting {
-        let setupRes = await setupTencentMeetingControls(wantSubtitles: wantSub, wantYuanbao: wantYb)
+        let setupRes = await setupTencentMeetingControls(wantSubtitles: wantSub, wantYuanbao: wantYb, wantShareScreen: wantShare)
         var out = setupRes
         out["alreadyInMeeting"] = true
         out["joined"] = true
@@ -1249,7 +1310,7 @@ func runTMJoin(_ request: BridgeRequest) async -> Int32 {
     }
     var setupRes: [String: Any] = [:]
     if st.inMeeting {
-        setupRes = await setupTencentMeetingControls(wantSubtitles: wantSub, wantYuanbao: wantYb)
+        setupRes = await setupTencentMeetingControls(wantSubtitles: wantSub, wantYuanbao: wantYb, wantShareScreen: wantShare)
     }
     emit([
         "ok": true,
@@ -1261,6 +1322,7 @@ func runTMJoin(_ request: BridgeRequest) async -> Int32 {
         "meetingSetup": setupRes,
         "yuanbaoEnabled": setupRes["yuanbaoEnabled"] ?? false,
         "subtitlesEnabled": setupRes["subtitlesEnabled"] ?? false,
+        "sharingScreen": setupRes["sharingScreen"] ?? false,
         "micState": setupRes["micState"] ?? st.micState
     ])
     return 0
@@ -1306,6 +1368,22 @@ func runTMJoin(_ request: BridgeRequest) async -> Int32 {
                 let code = await runTMJoin(request)
                 fflush(stdout)
                 Darwin._exit(code)
+            case "ui-click":
+                if let bundleId = request.bundleId, !bundleId.isEmpty,
+                   let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first {
+                    _ = app.unhide()
+                    _ = app.activate(options: [.activateIgnoringOtherApps])
+                    usleep(120_000)
+                }
+                if let x = request.x, let y = request.y {
+                    tmMoveAndClick(x: x, y: y)
+                    usleep(150_000)
+                    emit(["ok": true, "x": x, "y": y])
+                } else {
+                    emit(["ok": false, "error": "missing_xy"])
+                }
+                fflush(stdout)
+                Darwin._exit(0)
             default:
                 emit(["ok": false, "error": "未知工作模式"])
                 fflush(stdout)

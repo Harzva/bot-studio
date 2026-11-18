@@ -136,11 +136,212 @@ function safeJsonParse(raw, fallback = null) {
   }
 }
 
+function readConfiguredLlmProfiles({ userDataDir = defaultUserDataDir() } = {}) {
+  try {
+    const cfgPath = path.join(userDataDir, 'config.json');
+    if (!fs.existsSync(cfgPath)) return [];
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const profiles = Array.isArray(cfg?.profiles) ? cfg.profiles.filter(p => p && p.baseUrl && p.apiKey) : [];
+    const rank = p => {
+      if (/aliyun-token-plan/i.test(String(p.id || '')) || /dashscope|token-plan/i.test(String(p.baseUrl || ''))) return 0;
+      if (/magpie|qwen/i.test(String(p.id || p.model || ''))) return 1;
+      if (/deepseek/i.test(String(p.id || ''))) return 2;
+      return 3;
+    };
+    return profiles.sort((a, b) => rank(a) - rank(b));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function callConfiguredLlm(messages, {
+  userDataDir = defaultUserDataDir(),
+  maxTokens = 220,
+  temperature = 0.35,
+  timeoutMs = 7000,
+  modelOverride = ''
+} = {}) {
+  const profiles = readConfiguredLlmProfiles({ userDataDir });
+  for (const profile of profiles) {
+    const endpoint = String(profile.baseUrl || '').replace(/\/$/, '') + '/chat/completions';
+    const model = modelOverride || profile.model || 'qwen3.7-plus';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + profile.apiKey
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          max_tokens: maxTokens,
+          enable_thinking: false
+        })
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const text = String(data?.choices?.[0]?.message?.content || '').trim();
+      if (text) {
+        return { ok: true, text, providerId: profile.id || 'configured', model };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function getEvolvedVoiceGuidance({ userDataDir = defaultUserDataDir() } = {}) {
+  try {
+    const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
+    if (!fs.existsSync(statePath)) return '';
+    const st = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    const rules = Array.isArray(st?.evolvedRules) ? st.evolvedRules.filter(Boolean) : [];
+    if (!rules.length) return '';
+    return `近期实时对聊自进化约束：\n${rules.slice(-6).map((r, i) => `${i + 1}. ${r}`).join('\n')}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+function evaluateAndEvolveVoiceTurn({
+  userText = '',
+  replyText = '',
+  latencyMs = null,
+  bargeIn = false,
+  asrHeardText = '',
+  peerSpokenText = '',
+  userDataDir = defaultUserDataDir(),
+  botId = PRESENTER_BOT_ID
+} = {}) {
+  const userClean = String(userText || '').trim();
+  const replyClean = String(replyText || '').trim();
+  const chars = [...replyClean.replace(/\s+/g, '')].length;
+  const issues = [];
+
+  const noEnumeration = !/(?:第[一二三四五六七八九十]+[点步条个]?|首先|其次|再次|最后)[，、:：\s]|(?:^|\s)[1-9]\s*[\.、]/.test(replyClean);
+  if (!noEnumeration) issues.push('contains_enumeration');
+
+  const noAiSlop = !/(?:哈哈+收到|收到您?的?(?:问题|反馈)|总的来说|简单来说|为您(?:服务|解答|说明)|很荣幸|哒[~！!]?$)/.test(replyClean);
+  if (!noAiSlop) issues.push('contains_ai_filler');
+
+  const conciseSpokenLength = chars >= 8 && chars <= 56;
+  if (!conciseSpokenLength) issues.push(chars < 8 ? 'reply_too_short' : 'reply_too_long');
+
+  const noBracketRemarks = !/(?:\(|（)[^)）]*(?:Google|Flow|Gemini|TTS|1080p|模拟|AI|工程)[^)）]*(?:\)|）)|```|\*\*/i.test(replyClean);
+  if (!noBracketRemarks) issues.push('contains_markup_or_dev_remarks');
+
+  const sharedTerms = (userClean.match(/[\u4e00-\u9fff]{2}|[A-Za-z0-9]{2,}/g) || []).filter(t => replyClean.includes(t));
+  const contextualGrounding = sharedTerms.length > 0 || chars >= 12;
+  if (!contextualGrounding) issues.push('low_topic_grounding');
+
+  const score =
+    (noEnumeration ? 20 : 0) +
+    (noAiSlop ? 20 : 0) +
+    (conciseSpokenLength ? 25 : 0) +
+    (noBracketRemarks ? 15 : 0) +
+    (contextualGrounding ? 20 : 0);
+  const grade = score >= 95 ? 'S' : (score >= 80 ? 'A' : (score >= 60 ? 'B' : 'C'));
+
+  const statePath = path.join(userDataDir, 'voice-coevolution-state.json');
+  const corpusPath = path.join(userDataDir, 'voice-coevolution-corpus.jsonl');
+  let state = {
+    schema: 'bot-studio.voice-coevolution/1',
+    botId,
+    turnsCount: 0,
+    totalScore: 0,
+    avgScore: 0,
+    asrTurns: 0,
+    asrMatchedTurns: 0,
+    issuesCount: {},
+    evolvedRules: [
+      '直接切入核心结论，禁止使用首先/其次/一二三等列表枚举',
+      '单轮口语回复控制在12至42个汉字之间，节奏像真实产品女同事',
+      '严禁括号备注、Markdown符号和空泛AI客套话'
+    ],
+    evolvedPrompt: '',
+    updatedAt: null
+  };
+  try {
+    if (fs.existsSync(statePath)) {
+      const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+      if (existing && typeof existing === 'object') state = { ...state, ...existing };
+    }
+  } catch (_) {}
+
+  state.turnsCount = Number(state.turnsCount || 0) + 1;
+  state.totalScore = Number(state.totalScore || 0) + score;
+  state.avgScore = Math.round((state.totalScore / Math.max(1, state.turnsCount)) * 10) / 10;
+  state.issuesCount = state.issuesCount || {};
+  for (const iss of issues) {
+    state.issuesCount[iss] = Number(state.issuesCount[iss] || 0) + 1;
+  }
+
+  const ruleMap = {
+    reply_too_long: '回复超长，务必压在38字以内并在首句说完重点',
+    reply_too_short: '回复过短，补足1句具体业务细节再收尾',
+    contains_enumeration: '检测到列举词，下轮改用自然串联口语“先…然后…”',
+    contains_ai_filler: '检测到AI客套词，直接回答问题本身，禁止开头寒暄',
+    contains_markup_or_dev_remarks: '严禁输出括号说明或格式符号，保持纯口语播报',
+    low_topic_grounding: '回答需明确呼应对方提到的具体功能词，避免答非所问'
+  };
+  const rulesSet = new Set(Array.isArray(state.evolvedRules) ? state.evolvedRules : []);
+  for (const iss of issues) {
+    if (ruleMap[iss]) rulesSet.add(ruleMap[iss]);
+  }
+  if (bargeIn) {
+    rulesSet.add('遇到随时打断时先用6字内短句接住，再给重点答案');
+  }
+  if (asrHeardText && peerSpokenText) {
+    state.asrTurns = Number(state.asrTurns || 0) + 1;
+    const peerChars = [...String(peerSpokenText).replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '')];
+    const heardStr = String(asrHeardText);
+    const hits = peerChars.filter(c => heardStr.includes(c)).length;
+    if (peerChars.length > 0 && hits / peerChars.length >= 0.35) {
+      state.asrMatchedTurns = Number(state.asrMatchedTurns || 0) + 1;
+    }
+  }
+  state.evolvedRules = Array.from(rulesSet).slice(-8);
+  state.evolvedPrompt = [
+    `你是「安晓心 · 会议演示官」，当前已完成 ${state.turnsCount} 轮真实会议语音对聊（均分 ${state.avgScore}/100）。`,
+    ...state.evolvedRules.map((r, i) => `${i + 1}. ${r}`)
+  ].join('\n');
+  state.updatedAt = new Date().toISOString();
+
+  const record = {
+    at: state.updatedAt,
+    botId,
+    userText: userClean,
+    replyText: replyClean,
+    asrHeardText: String(asrHeardText || ''),
+    peerSpokenText: String(peerSpokenText || ''),
+    latencyMs,
+    bargeIn: Boolean(bargeIn),
+    score,
+    grade,
+    issues,
+    metrics: { noEnumeration, noAiSlop, conciseSpokenLength, noBracketRemarks, contextualGrounding }
+  };
+
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+    fs.appendFileSync(corpusPath, JSON.stringify(record) + '\n');
+  } catch (_) {}
+
+  return { ok: true, score, grade, issues, state };
+}
+
 function buildVoiceInstructions({
   scene = 'product_interview',
   bot = null,
   customInstructions = '',
-  extraContext = ''
+  extraContext = '',
+  userDataDir = defaultUserDataDir()
 } = {}) {
   const base = String(customInstructions || '').trim()
     || (SCENE_PRESETS[scene] || SCENE_PRESETS.product_interview).instructions;
@@ -148,6 +349,8 @@ function buildVoiceInstructions({
   if (bot?.name) parts.push(`当前执勤伙伴：${String(bot.name).trim()}`);
   if (bot?.persona) parts.push(`伙伴人设参考：\n${String(bot.persona).trim().slice(0, 800)}`);
   parts.push(base);
+  const evolved = getEvolvedVoiceGuidance({ userDataDir });
+  if (evolved) parts.push(evolved);
   const ctxParts = [];
   const msgs = Array.isArray(bot?.messages) ? bot.messages.filter(m => m && typeof m.text === 'string' && m.text.trim()).slice(-6) : [];
   if (msgs.length) {
@@ -206,21 +409,53 @@ async function summarizeVoiceSessionWithArk({
   }
 
   const secret = await readArkKey({ apiKey: arkKey, keyFile: arkKeyFile, userDataDir });
-  const fallbackResult = (reason = '') => ({
-    ok: true,
-    model: 'local_fallback',
-    fallbackReason: reason || undefined,
-    scene,
-    sceneTitle,
-    botName,
-    summary: `共记录 ${userTurns.length} 条用户原话：${rawQuotes.slice(0, 2).join('；')}`,
-    keyPoints: rawQuotes.slice(0, 5),
-    verbatimQuotes: rawQuotes,
-    openQuestions: ['请结合上述用户原话进一步确认具体使用频率与期待交付形式。']
-  });
+  const tryConfiguredSummary = async arkReason => {
+    const llmPrompt = [
+      `请根据以下由 Bot Studio「${botName}」完成的实时语音通话转写，整理「${sceneTitle}」结构化纪要（严格输出合法 JSON：{"summary":string,"keyPoints":string[],"verbatimQuotes":string[],"openQuestions":string[]}）。`,
+      '要求：仅陈述明确说过的事实，verbatimQuotes 逐字保留用户原话，openQuestions 列出待确认具体问题，不得编造。',
+      ...cleanTurns.map((t, idx) => `${idx + 1}. [${t.role === 'user' ? '用户' : '助手'}${t.status === 'partial' ? '(中断)' : ''}] ${t.text}`)
+    ].join('\n');
+    const llmRes = await callConfiguredLlm([
+      { role: 'system', content: '你是严谨的会议与产品需求纪要助理，只返回合法 JSON。' },
+      { role: 'user', content: llmPrompt }
+    ], { userDataDir, maxTokens: 700, temperature: 0.2, timeoutMs: 8000 });
+    const parsed = llmRes?.text ? safeJsonParse(llmRes.text, null) : null;
+    if (parsed && typeof parsed.summary === 'string' && parsed.summary.trim()) {
+      const quotes = Array.isArray(parsed.verbatimQuotes) && parsed.verbatimQuotes.length
+        ? parsed.verbatimQuotes.map(s => String(s || '').trim()).filter(Boolean)
+        : [...rawQuotes];
+      for (const q of rawQuotes) {
+        if (!quotes.some(existing => existing.includes(q))) quotes.push(q);
+      }
+      return {
+        ok: true,
+        model: llmRes.model || 'configured_llm',
+        fallbackReason: arkReason || 'configured_llm',
+        scene,
+        sceneTitle,
+        botName,
+        summary: String(parsed.summary).trim(),
+        keyPoints: Array.isArray(parsed.keyPoints) && parsed.keyPoints.length ? parsed.keyPoints.map(s => String(s || '').trim()).filter(Boolean) : rawQuotes.slice(0, 5),
+        verbatimQuotes: quotes,
+        openQuestions: Array.isArray(parsed.openQuestions) && parsed.openQuestions.length ? parsed.openQuestions.map(s => String(s || '').trim()).filter(Boolean) : ['请结合上述用户原话进一步确认具体使用频率与期待交付形式。']
+      };
+    }
+    return {
+      ok: true,
+      model: 'local_fallback',
+      fallbackReason: arkReason || undefined,
+      scene,
+      sceneTitle,
+      botName,
+      summary: `共记录 ${userTurns.length} 条用户原话：${rawQuotes.slice(0, 2).join('；')}`,
+      keyPoints: rawQuotes.slice(0, 5),
+      verbatimQuotes: rawQuotes,
+      openQuestions: ['请结合上述用户原话进一步确认具体使用频率与期待交付形式。']
+    };
+  };
 
   if (!secret) {
-    return fallbackResult('ark_key_missing');
+    return tryConfiguredSummary('ark_key_missing');
   }
 
   const prompt = [
@@ -258,13 +493,13 @@ async function summarizeVoiceSessionWithArk({
     });
     clearTimeout(timer);
     if (!res.ok) {
-      return fallbackResult(`ark_http_${res.status}`);
+      return tryConfiguredSummary(`ark_http_${res.status}`);
     }
     const data = await res.json();
     const content = data?.choices?.[0]?.message?.content || '';
     const parsed = safeJsonParse(content, null);
     if (!parsed || typeof parsed.summary !== 'string') {
-      return fallbackResult('ark_unparseable_json');
+      return tryConfiguredSummary('ark_unparseable_json');
     }
     const quotes = Array.isArray(parsed.verbatimQuotes) && parsed.verbatimQuotes.length
       ? parsed.verbatimQuotes.map(s => String(s || '').trim()).filter(Boolean)
@@ -287,7 +522,7 @@ async function summarizeVoiceSessionWithArk({
       openQuestions: Array.isArray(parsed.openQuestions) ? parsed.openQuestions.map(s => String(s || '').trim()).filter(Boolean) : []
     };
   } catch (err) {
-    return fallbackResult('ark_error_' + (err?.message || 'unknown'));
+    return tryConfiguredSummary('ark_error_' + (err?.message || 'unknown'));
   }
 }
 
@@ -1166,6 +1401,9 @@ module.exports = {
   buildVoiceInstructions,
   buildVoiceGreeting,
   readArkKey,
+  callConfiguredLlm,
+  getEvolvedVoiceGuidance,
+  evaluateAndEvolveVoiceTurn,
   summarizeVoiceSessionWithArk,
   formatVoiceRecapMessage,
   createVoice,
