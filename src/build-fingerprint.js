@@ -42,6 +42,8 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/app-audio-bridge.swift'))) paths = [...paths, 'native/app-audio-bridge.swift'];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'native/app-rpa-helper.swift'))) paths = [...paths, 'native/app-rpa-helper.swift'];
   if (kind === 'desktop' && fs.existsSync(path.join(base, 'src/office-runtime-packaging.js'))) paths = [...paths, 'bin/openbot-office.cjs'];
+  if (kind === 'desktop' && fs.existsSync(path.join(base, 'bin/openbot'))) paths = [...paths, 'bin/openbot'];
+  if (kind === 'desktop' && fs.existsSync(path.join(base, 'bin/openbot-mcp'))) paths = [...paths, 'bin/openbot-mcp'];
   if (kind === 'node' && fs.existsSync(path.join(base, 'src/context.js'))) {
     paths = [...paths, ...NODE_SHARED_RENDERER_PATHS];
   }

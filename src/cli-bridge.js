@@ -401,6 +401,9 @@ class CliBridge {
       this.ready();
       if (!this.workbench) fail('DSH_WORKBENCH_UNAVAILABLE', '宿主未接入工作台。');
       if (url.search) fail('INVALID_ARGUMENT', '工作台路由不接收查询参数。');
+      if (route === 'GET /v1/workbench/providers' && typeof this.workbench.providers === 'function') {
+        return this.respond(res, 200, { ok: true, providers: await this.workbench.providers() });
+      }
       const view = /^GET \/v1\/workbench\/bots\/([A-Za-z0-9_-]+)$/.exec(route);
       if (view) return this.respond(res, 200, { ok: true, workbench: await this.workbench.list(view[1]) });
       const status = /^GET \/v1\/workbench\/actions\/([a-fA-F0-9-]+)$/.exec(route);
@@ -433,7 +436,7 @@ class CliBridge {
     this.closing = true;
     const server = this.server;
     this.server = null;
-    const workbenchClose = Promise.resolve().then(() => this.workbench?.close());
+    const workbenchClose = Promise.resolve().then(() => this.workbench?.close?.());
     // Retain the workbench outcome while the existing CLI jobs drain.
     workbenchClose.catch(() => {});
     await new Promise(resolve => server ? server.close(resolve) : resolve());

@@ -58,6 +58,20 @@ function normalizeRequest(value) {
   return boundedJson(value);
 }
 
+function normalizeScope(scope) {
+  if (scope === undefined) return undefined;
+  const { consumerBotId, providerBotId, signal, guard } = scope || {};
+  if (!validBotId(consumerBotId) || !validBotId(providerBotId) ||
+      (signal !== undefined && !(signal instanceof AbortSignal)) || (guard !== undefined && typeof guard !== 'function')) {
+    throw failure('需要有效的工作台调用范围。', 'DSH2AGENT_SCOPE_DENIED');
+  }
+  return { consumerBotId, providerBotId, signal, guard };
+}
+
+function matchesScope(receipt, scope) {
+  return receipt.consumerBotId === scope?.consumerBotId && (!scope || receipt.botId === scope.providerBotId);
+}
+
 function publicAction(action) {
   if (typeof action?.id !== 'string' || !ACTION_ID.test(action.id) || !title(action.title) || typeof action.tool !== 'string' ||
       !/^[a-z][a-z0-9_]{0,99}$/.test(action.tool) || action.inputSchema?.type !== 'object') return null;
@@ -125,9 +139,17 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
   const active = new Map();
   let closed = false;
 
-  function ready() {
+  function ready(signal, guard) {
+    checkAbort(signal);
     if (closed) throw failure('工作台已关闭。', 'SERVICE_CLOSED');
     assertOpen();
+    const authorized = guard?.();
+    if (authorized && typeof authorized.then === 'function') {
+      Promise.resolve(authorized).catch(() => {});
+      throw failure('工作台授权检查必须同步完成。', 'ASYNC_EXECUTION_GUARD');
+    }
+    if (authorized === false) throw failure('当前 Bot 的工作台授权已撤销。', 'DSH2AGENT_SCOPE_DENIED');
+    checkAbort(signal);
   }
 
   function localBot(botId) {
@@ -155,6 +177,7 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
       const record = JSON.parse(fs.readFileSync(file, 'utf8'));
       const receipt = record?.receipt;
       if (receipt?.schema !== SCHEMA || receipt.requestId !== requestId || !validBotId(receipt.botId) ||
+          (Object.hasOwn(receipt, 'consumerBotId') && !validBotId(receipt.consumerBotId)) ||
           typeof receipt.workbenchRevision !== 'string' || !REVISION.test(receipt.workbenchRevision) ||
           typeof receipt.panelId !== 'string' || !PANEL_ID.test(receipt.panelId) ||
           typeof receipt.actionId !== 'string' || !ACTION_ID.test(receipt.actionId) ||
@@ -162,12 +185,13 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
           typeof record.requestDigest !== 'string' || !REVISION.test(record.requestDigest)) {
         throw new Error('Invalid receipt data');
       }
-      const { schema, botId, workbenchRevision, panelId, actionId, status, updatedAt } = receipt;
+      const { schema, botId, consumerBotId, workbenchRevision, panelId, actionId, status, updatedAt } = receipt;
       const outcome = status === 'completed'
         ? (receipt.resultOmitted === true ? { resultOmitted: true } : projectResult(receipt.result))
         : status === 'accepted' ? {} : { code: codeOf(receipt) };
       return { requestDigest: record.requestDigest, receipt: { schema, requestId, botId, workbenchRevision,
         panelId, actionId, status, updatedAt, ...outcome,
+        ...(consumerBotId ? { consumerBotId } : {}),
         ...(status === 'failed' && receipt.effectMayHaveStarted === true ? { effectMayHaveStarted: true } : {}) } };
     } catch (error) {
       if (error?.code === 'ENOENT' && !fs.existsSync(file + '.bak')) return null;
@@ -187,34 +211,41 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
     return projectView(await inspect(localBot(botId)), botId);
   }
 
-  function status(requestId) {
-    ready();
+  function status(requestId, callerScope) {
+    const scope = normalizeScope(callerScope);
+    ready(scope?.signal, scope?.guard);
     const record = readReceipt(receiptPath(requestId), requestId);
-    if (!record) throw failure('找不到原工作台回执。', 'DSH2AGENT_REQUEST_NOT_FOUND');
+    if (!record || (scope && !matchesScope(record.receipt, scope))) {
+      throw failure('找不到原工作台回执。', 'DSH2AGENT_REQUEST_NOT_FOUND');
+    }
     return publicReceipt(record.receipt);
   }
 
-  async function deliver(request, signal) {
+  async function deliver(request, signal, scope) {
     let effect = false;
     try {
-      checkAbort(signal);
+      ready(signal, scope?.guard);
       const bindingDigest = authorityDigest(localBot(request.botId));
-      const original = selectAction(await list(request.botId), request);
       const argumentsDigest = digest(request.arguments);
       const verifyLive = () => {
-        checkAbort(signal);
-        ready();
+        ready(signal, scope?.guard);
         const bot = localBot(request.botId);
         if (authorityDigest(bot) !== bindingDigest) throw failure('Bot 执行器绑定或权限已变更。', 'EXECUTOR_FIXED_BINDING');
         return bot;
       };
+      const originalView = await list(request.botId);
       verifyLive();
-      if (await approve({ ...request, arguments: structuredClone(request.arguments), signal }) !== true) {
+      const original = selectAction(originalView, request);
+      const approved = await approve({ ...request, arguments: structuredClone(request.arguments), signal,
+        ...(scope ? { consumerBotId: scope.consumerBotId } : {}) });
+      ready(signal, scope?.guard);
+      if (approved !== true) {
         return { status: 'canceled', code: 'DSH_WORKBENCH_APPROVAL_CANCELED' };
       }
-      const latest = selectAction(await list(request.botId), request);
-      if (digest(latest) !== digest(original)) throw failure('动作声明已变更。', 'DSH_WORKBENCH_STALE');
+      const latestView = await list(request.botId);
       const bot = verifyLive();
+      const latest = selectAction(latestView, request);
+      if (digest(latest) !== digest(original)) throw failure('动作声明已变更。', 'DSH_WORKBENCH_STALE');
       let toolApproved = false;
       const result = await execute({
         ...request, arguments: structuredClone(request.arguments), bot, signal,
@@ -237,6 +268,7 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
           result.workbenchRevision === request.workbenchRevision && result.panelId === request.panelId && result.actionId === request.actionId) {
         return { status: 'completed', ...projectResult(result.data) };
       }
+      checkAbort(signal);
       const code = codeOf({ code: result?.code });
       if (result?.actionApplied || (effect && UNKNOWN_TOOL_RESULTS.has(code))) {
         return { status: 'unknown', code };
@@ -247,23 +279,30 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
     }
   }
 
-  async function invoke(input) {
-    ready();
+  async function invoke(input, callerScope) {
+    const scope = normalizeScope(callerScope);
+    ready(scope?.signal, scope?.guard);
     const request = normalizeRequest(input);
     const requestDigest = digest(request);
     const { requestId, botId, workbenchRevision, panelId, actionId } = request;
+    if (scope && botId !== scope.providerBotId) {
+      throw failure('工作台请求的提供者不在当前授权范围。', 'DSH2AGENT_SCOPE_DENIED');
+    }
     const file = receiptPath(requestId);
     const original = () => {
       const record = readReceipt(file, requestId);
       if (!record) return null;
-      if (record.requestDigest !== requestDigest) throw failure('原请求 ID 已用于其他动作或参数。', 'DSH2AGENT_REQUEST_CONFLICT');
+      if (!matchesScope(record.receipt, scope) || record.requestDigest !== requestDigest) {
+        throw failure('原请求 ID 已用于其他动作或参数。', 'DSH2AGENT_REQUEST_CONFLICT');
+      }
       return publicReceipt(record.receipt);
     };
     const prior = original();
     if (prior) return prior;
     if (active.size >= MAX_ACTIVE) throw failure('有多项工作台动作正在等待处理。', 'CLI_BUSY');
     localBot(botId);
-    const receipt = { schema: SCHEMA, requestId, botId, workbenchRevision, panelId, actionId, status: 'accepted', updatedAt: Date.now() };
+    const receipt = { schema: SCHEMA, requestId, botId, workbenchRevision, panelId, actionId, status: 'accepted',
+      updatedAt: Date.now(), ...(scope ? { consumerBotId: scope.consumerBotId } : {}) };
     let fd;
     try {
       fd = fs.openSync(file, 'wx', 0o600);
@@ -280,8 +319,9 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
       if (fd !== undefined) fs.closeSync(fd);
     }
     const controller = new AbortController();
+    const signal = scope?.signal ? AbortSignal.any([controller.signal, scope.signal]) : controller.signal;
     const run = Promise.resolve().then(async () => {
-      const terminal = await deliver(request, controller.signal);
+      const terminal = await deliver(request, signal, scope);
       try { writeJson(file, { requestDigest, receipt: { ...receipt, ...terminal, updatedAt: Date.now() } }); }
       catch (_) { /* The durable accepted record becomes unknown on status reads. */ }
     }).finally(() => active.delete(requestId));

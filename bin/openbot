@@ -24,6 +24,10 @@ const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot �
   openbot wait <ID> [--timeout 秒]      等待任务结束
   openbot cancel <ID>                   取消任务
   openbot status                        CLI 桥与桌面端状态
+  openbot workbench doctor              检查本机 DSH 工作台入口
+  openbot workbench list <botId>        读取指定 Bot 的工作台面板与动作
+  openbot workbench invoke --stdin      提交一个 JSON 工作台动作并立即返回回执
+  openbot workbench status <requestId>  按原请求 ID 查询动作回执
   openbot publication --stdin           用 JSON 管理发布工具与直调凭据（仅本机 owner）
   openbot benchmark status              查看能力基准与真实轮次状态计数
   openbot benchmark run [--capability webgen|appgen|mediaops]
@@ -46,6 +50,12 @@ const USAGE = `OpenBot CLI — 把任务真实派发给桌面 OpenBot 的 Bot �
 const fail = (message, code = 2) => { process.stderr.write(`error: ${message}\n`); process.exit(code); };
 const JSON_OUT = process.argv.includes('--json');
 const emit = value => { process.stdout.write((JSON_OUT ? JSON.stringify(value, null, 2) : typeof value === 'string' ? value : JSON.stringify(value)) + '\n'); };
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const BOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+const HEX64 = /^[a-f0-9]{64}$/;
+const PANEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const WORKBENCH_FIELDS = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
 
 function homeDir() {
   const flag = process.argv.indexOf('--home');
@@ -109,6 +119,119 @@ function taskLine(task) {
 }
 
 function collect(values, value) { values.push(value); return values; }
+
+function plainObject(value) {
+  return value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function readStdinJson() {
+  const bytes = Buffer.alloc(32 * 1024 + 1);
+  let length = 0, count;
+  try {
+    while (length < bytes.length && (count = fs.readSync(0, bytes, length, bytes.length - length, null))) length += count;
+  }
+  catch { fail('无法读取 stdin JSON。'); }
+  if (length === bytes.length) fail('workbench JSON 输入超过 32 KiB。');
+  try { return JSON.parse(bytes.toString('utf8', 0, length)); } catch { fail('workbench JSON 输入不是有效 JSON。'); }
+}
+
+function strictWorkbenchRequest(input) {
+  if (!plainObject(input) || Object.keys(input).length !== WORKBENCH_FIELDS.length ||
+      !WORKBENCH_FIELDS.every(key => Object.hasOwn(input, key))) {
+    fail('workbench invoke 需要 requestId、botId、workbenchRevision、panelId、actionId 和 arguments。');
+  }
+  if (typeof input.requestId !== 'string' || !UUID_V4.test(input.requestId)) fail('requestId 必须是调用方预先生成并保存的小写 UUID v4。');
+  if (typeof input.botId !== 'string' || !BOT_ID.test(input.botId)) fail('botId 无效。');
+  if (typeof input.workbenchRevision !== 'string' || !HEX64.test(input.workbenchRevision)) fail('workbenchRevision 必须是 list 返回的 64 位小写十六进制修订。');
+  if (typeof input.panelId !== 'string' || !PANEL_ID.test(input.panelId)) fail('panelId 无效。');
+  if (typeof input.actionId !== 'string' || !ACTION_ID.test(input.actionId)) fail('actionId 无效。');
+  if (!plainObject(input.arguments)) fail('arguments 必须是 JSON object。');
+  return input;
+}
+
+function parseWorkbench(rest) {
+  const args = [];
+  let stdin = false;
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === '--json') continue;
+    if (arg === '--stdin') {
+      if (stdin) fail('workbench 的 --stdin 不能重复。');
+      stdin = true;
+      continue;
+    }
+    if (arg === '--home') {
+      if (!rest[index + 1] || rest[index + 1].startsWith('-')) fail('--home 需要一个目录。');
+      index += 1;
+      continue;
+    }
+    args.push(arg);
+  }
+  const action = args.shift() || fail('请提供 workbench 动作：doctor / list / invoke / status。');
+  if (!['doctor', 'list', 'invoke', 'status'].includes(action)) fail(`未知 workbench 动作 "${action}"。可选：doctor / list / invoke / status。`);
+  if (stdin !== (action === 'invoke')) fail('仅 workbench invoke 使用 --stdin JSON。');
+  if (args.some(arg => arg.startsWith('-'))) fail('workbench 不接受额外选项；动作输入只通过 --stdin JSON 提交。');
+  if (action === 'doctor' && args.length) fail('workbench doctor 不接受位置参数。');
+  if (action === 'list') {
+    if (args.length !== 1) fail('workbench list 需要一个 botId。');
+    if (!BOT_ID.test(args[0])) fail('workbench list 的 botId 无效。');
+  }
+  if (action === 'invoke' && args.length) fail('workbench invoke 只接受 --stdin JSON，不接受位置参数。');
+  if (action === 'status') {
+    if (args.length !== 1) fail('workbench status 需要一个 requestId。');
+    if (!UUID_V4.test(args[0])) fail('workbench status 的 requestId 必须是小写 UUID v4。');
+  }
+  return { action, ...(action === 'list' ? { botId: args[0] } : {}), ...(action === 'status' ? { requestId: args[0] } : {}),
+    ...(action === 'invoke' ? { input: strictWorkbenchRequest(readStdinJson()) } : {}) };
+}
+
+function workbenchReceiptText(receipt) {
+  const lines = [
+    `request: ${receipt.requestId}`, `bot:     ${receipt.botId}`,
+    `panel:   ${receipt.panelId}`, `action:  ${receipt.actionId}`,
+    `state:   ${receipt.status}`,
+  ];
+  if (receipt.code) lines.push(`code:    ${receipt.code}`);
+  if (receipt.resultOmitted) lines.push('result:  omitted (too large or not public JSON)');
+  else if (receipt.result !== undefined) lines.push('result:  ' + JSON.stringify(receipt.result, null, 2));
+  if (receipt.status === 'accepted') lines.push('', '已提交；请保存 requestId，并用 openbot workbench status <requestId> 回查。本命令不会自动等待或重试。');
+  if (receipt.status === 'unknown') lines.push('', '结果未知；请继续用原 requestId 回查，不要重新提交。');
+  return lines.join('\n');
+}
+
+async function workbenchCommand({ api, home, request }) {
+  if (request.action === 'doctor') {
+    const { providers } = await api('GET', '/v1/workbench/providers');
+    if (JSON_OUT) return emit({ ok: true, home, providers });
+    return emit([
+      'workbench: available',
+      `home:      ${home}`,
+      `providers: ${providers.length}`,
+      ...providers.map(provider => `  ${provider.botId}  ${provider.name}`),
+    ].join('\n'));
+  }
+  if (request.action === 'list') {
+    const result = await api('GET', `/v1/workbench/bots/${encodeURIComponent(request.botId)}`);
+    if (JSON_OUT) return emit({ ok: true, workbench: result.workbench });
+    const lines = [`bot:       ${result.workbench.botId}`, `revision:  ${result.workbench.revision}`];
+    for (const panel of result.workbench.panels || []) {
+      lines.push('', `panel: ${panel.id} — ${panel.title}`);
+      for (const item of panel.actions || []) lines.push(`  action: ${item.id} — ${item.title}`);
+    }
+    return emit(lines.join('\n'));
+  }
+  if (request.action === 'invoke') {
+    const { receipt } = await api('POST', '/v1/workbench/actions', request.input);
+    if (JSON_OUT) emit({ ok: true, receipt });
+    else emit(workbenchReceiptText(receipt));
+    process.exitCode = receipt.status === 'failed' || receipt.status === 'canceled' ? 1 : receipt.status === 'unknown' ? 3 : 0;
+    return;
+  }
+  const { receipt } = await api('GET', `/v1/workbench/actions/${encodeURIComponent(request.requestId)}`);
+  if (JSON_OUT) emit({ ok: true, receipt });
+  else emit(workbenchReceiptText(receipt));
+  process.exitCode = receipt.status === 'failed' || receipt.status === 'canceled' ? 1 : receipt.status === 'unknown' ? 3 : 0;
+}
 
 const BENCHMARK_ACTIONS = new Set(['status', 'run', 'get', 'score']);
 const BENCHMARK_CAPABILITIES = new Set(['webgen', 'appgen', 'mediaops']);
@@ -206,14 +329,17 @@ async function main() {
   // Validate the command name before touching the bridge, so an unknown
   // command reports itself even when the desktop app is not running. A
   // non-command first word combined with -b is the implicit-exec shortcut.
-  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'benchmark', 'publication']);
+  const COMMANDS = new Set(['bots', 'bot', 'exec', 'run', 'send', 'tasks', 'task', 'wait', 'cancel', 'status', 'whoami', 'workbench', 'benchmark', 'publication']);
   if (!COMMANDS.has(command) && !globalBot.length) fail(`未知命令 "${command}"。用 openbot --help 查看用法。`);
   const rest = argv.slice(index + 1);
   if (command === 'benchmark' && argv.filter(arg => arg === '--home').length > 1) fail('benchmark 的 --home 不能重复。');
+  if (command === 'workbench' && argv.filter(arg => arg === '--home').length > 1) fail('workbench 的 --home 不能重复。');
   // Benchmark syntax and receipt files are validated before bridge discovery,
   // so usage errors remain visible even when the desktop app is not running.
   const benchmark = command === 'benchmark' ? parseBenchmark(rest, globalBot) : null;
-  const api = client().call;
+  const workbenchRequest = command === 'workbench' ? parseWorkbench(rest) : null;
+  const { call: api, home } = client();
+  if (command === 'workbench') return workbenchCommand({ api, home, request: workbenchRequest });
   if (command === 'publication') {
     if (rest.filter(arg => arg !== '--json').join(' ') !== '--stdin') fail('publication 要求 --stdin JSON。');
     let input;

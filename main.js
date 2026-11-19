@@ -158,6 +158,7 @@ const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
 const { createDsh2AgentWorkbench } = require('./src/dsh2agent-workbench');
+const { createSharedDshWorkbench } = require('./src/dsh2agent-shared');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 const {
@@ -655,13 +656,49 @@ async function benchmarkAction(req = {}) {
   if (action !== 'status') throw Object.assign(new Error('未知基准操作。'), { code: 'BENCHMARK_ACTION_INVALID' });
   return { ok: true, summary: benchmarkBot.summary(), rounds: benchmarkBot.state.rounds.slice(-50) };
 }
-function localDshWorkbenchBot(botId) {
+function localWorkbenchConsumer(botId) {
   const bot = validBotId(botId) ? botById(botId) : null;
-  if (bot && ((bot.executionLocation ?? 'local') !== 'local' || bot.nodeHostId || bot.workspaceInstanceId ||
-      executorBindingFromBot(bot).executorId !== 'dsh')) {
+  return bot && (bot.executionLocation ?? 'local') === 'local' && !bot.nodeHostId && !bot.workspaceInstanceId ? bot : null;
+}
+
+function localDshWorkbenchBot(botId) {
+  const bot = localWorkbenchConsumer(botId);
+  if (bot && executorBindingFromBot(bot).executorId !== 'dsh') {
     throw Object.assign(new Error('工作台需要使用本机 DSH Bot。'), { code: 'DSH_PLUGIN_FLOW_UNAVAILABLE' });
   }
   return bot;
+}
+
+function dshWorkbenchProviders() {
+  assertExecutionOpen();
+  return currentState.bots.flatMap(row => {
+    let bot;
+    try { bot = localDshWorkbenchBot(row.id); }
+    catch (_) { return []; }
+    return bot ? [{ botId: bot.id, name: String(bot.name || bot.id).slice(0, 120) }] : [];
+  });
+}
+
+function canUseWorkbenchAgentTools(bot) {
+  if (!bot?.agent?.id) return false;
+  try {
+    const binding = executorBindingFromBot(bot);
+    return agents.agentMcpStrategy(agents.getSpec(bot.agent.id), binding.transport) !== 'none';
+  } catch (_) { return false; }
+}
+
+let sharedDshWorkbench;
+function sharedDshWorkbenchHost() {
+  return sharedDshWorkbench ||= createSharedDshWorkbench({
+    file: path.join(app.getPath('userData'), 'dsh2agent-workbench-bindings.json'),
+    getConsumer: localWorkbenchConsumer,
+    getProvider: localDshWorkbenchBot,
+    listProviders: dshWorkbenchProviders,
+    supportsAgentTools: canUseWorkbenchAgentTools,
+    getBridge: () => cliBridgeHost().workbench,
+    assertOpen: assertExecutionOpen,
+    beforeSave: () => settingsCommitContext.assertCurrent(),
+  });
 }
 
 async function inspectOwnerDshWorkbench(bot) {
@@ -697,7 +734,7 @@ function ownerDshWorkbenchBridge() {
           type: 'question',
           title: uiText('确认外部 Agent 工作台操作', 'Confirm external agent workbench action'),
           message: uiText('允许在本机 DSH 工作台执行这项操作？', 'Allow this action in the local DSH workbench?'),
-          detail: `${detail.botId}\n${detail.panelId} / ${detail.actionId}\n${detail.workbenchRevision}\n\n${preview}`,
+          detail: `${detail.consumerBotId ? detail.consumerBotId + ' → ' : ''}${detail.botId}\n${detail.panelId} / ${detail.actionId}\n${detail.workbenchRevision}\n\n${preview}`,
           buttons: [uiText('取消', 'Cancel'), uiText('批准执行', 'Approve')],
           defaultId: 0,
           cancelId: 0,
@@ -725,9 +762,10 @@ function ownerDshWorkbenchBridge() {
     },
   });
   return {
+    providers: dshWorkbenchProviders,
     list: botId => getService().list(botId),
-    invoke: payload => getService().invoke(payload),
-    status: requestId => getService().status(requestId),
+    invoke: (payload, scope) => getService().invoke(payload, scope),
+    status: (requestId, scope) => getService().status(requestId, scope),
     close: () => service?.close(),
     isBusy: () => service?.isBusy?.() === true,
   };
@@ -7249,6 +7287,14 @@ async function runAgentChat(event, streamId, r, turn) {
           sessionScope: codexToolScope || { agent: settingsActor.agent, workspaceBinding: settingsActor.workspaceBinding, settingsRevision: settingsActor.settingsRevision, permissionRevision: settingsActor.permissionRevision, primaryBotId: currentState.primaryBotId },
           abortRun: () => controller.abort(),
           getDeps: (signal, current) => settingsDependencies(botId, { spaceId: null }, { runId: streamId, signal, guard: current, approveRun: run }),
+          getDshWorkbench: (signal, current) => {
+            if (!localWorkbenchConsumer(botId)) return null;
+            try { return sharedDshWorkbenchHost().connect(botId, { signal, guard: current, agent: true }); }
+            catch (error) {
+              if (error?.code === 'DSH2AGENT_BINDING_UNAVAILABLE') return null;
+              throw error;
+            }
+          },
           onEvent: value => settingsToolEvent(value, { botId, runId: streamId }), trackDependency: turn?.trackDependency });
         const bot = currentState.bots.find(bot => bot.id === botId);
         if (hasWorkspaceBinding(bot)) workspaceSettingsAuthority = createWorkspaceSettingsAuthority({ bot,
@@ -9854,6 +9900,21 @@ function registerIpc() {
       }
     };
   }
+  function sharedWorkbenchIpc(method) {
+    return async (_event, botId, argument) => {
+      try { return { ok: true, ...await method(sharedDshWorkbenchHost(), botId, argument) }; }
+      catch (error) {
+        const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)
+          ? error.code : 'DSH2AGENT_ACTION_FAILED';
+        return { ok: false, code };
+      }
+    };
+  }
+  handle('shared-dsh-workbench:catalog', sharedWorkbenchIpc((host, id) => host.catalog(id)));
+  handle('shared-dsh-workbench:bind', sharedWorkbenchIpc((host, id, provider) => host.bind(id, provider)));
+  handle('shared-dsh-workbench:view', sharedWorkbenchIpc(async (host, id) => ({ workbench: await host.connect(id).list() })));
+  handle('shared-dsh-workbench:invoke', sharedWorkbenchIpc(async (host, id, input) => ({ receipt: await host.connect(id).invoke(input) })));
+  handle('shared-dsh-workbench:status', sharedWorkbenchIpc((host, id, requestId) => ({ receipt: host.connect(id).status(requestId) })));
   handle('dsh-hub:state', hubIpc(async (event, botId) => {
     const owner = dshHubOwnerContext(event, botId);
     return { ok: true, botId, state: await dshHubService.request(botId, 'state', {}, owner) };

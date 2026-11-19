@@ -1,5 +1,272 @@
 (function(global){
   'use strict';
+  function mountSharedWorkbench({ bridge, tr, element, button }) {
+    const section = element('section');
+    section.id = 'workbench-shared-dsh';
+    section.className = 'bot-workbench-shared-dsh';
+    section.hidden = true;
+    const provider = element('select');
+    const action = element('select');
+    const args = element('textarea');
+    provider.id = 'workbench-shared-dsh-provider';
+    action.id = 'workbench-shared-dsh-action';
+    args.id = 'workbench-shared-dsh-arguments';
+    args.rows = 3;
+    args.maxLength = 2400;
+    args.spellcheck = false;
+    const providerLabel = element('label', tr('提供工作台的 Bot', 'Workbench provider'));
+    const actionLabel = element('label', tr('动作', 'Action'));
+    const argsLabel = element('label', tr('参数（JSON）', 'Arguments (JSON)'));
+    providerLabel.htmlFor = provider.id;
+    actionLabel.htmlFor = action.id;
+    argsLabel.htmlFor = args.id;
+    const accessStatus = element('p');
+    const runStatus = element('p');
+    for (const region of [accessStatus, runStatus]) {
+      region.className = 'cfg-note';
+      region.setAttribute('role', 'status');
+    }
+    args.setAttribute('aria-describedby', 'workbench-shared-dsh-run-status');
+    runStatus.id = 'workbench-shared-dsh-run-status';
+    const actions = element('div');
+    const bindingButtons = element('div');
+    const runButtons = element('div');
+    const receiptButtons = element('div');
+    const receiptRow = element('p');
+    const receiptId = element('code');
+    const result = element('pre');
+    const schema = element('details');
+    const schemaBody = element('pre');
+    actions.className = 'bot-workbench-shared-dsh-actions';
+    bindingButtons.className = runButtons.className = receiptButtons.className = 'bot-workbench-dsh-card-actions';
+    receiptRow.className = 'cfg-note';
+    schemaBody.className = result.className = 'bot-workbench-output';
+    schema.append(element('summary', tr('参数说明', 'Argument schema')), schemaBody);
+    receiptRow.append(tr('请求编号 ', 'Request ID '), receiptId);
+    const save = button(tr('保存授权', 'Grant access'), 'workbench-shared-dsh-bind', () => bind(provider.value));
+    const unbind = button(tr('解除授权', 'Revoke access'), 'workbench-shared-dsh-unbind', () => bind(null));
+    const run = button(tr('请求执行', 'Request run'), 'workbench-shared-dsh-run', invoke);
+    const read = button(tr('查询回执', 'Check receipt'), 'workbench-shared-dsh-read', () => {
+      const request = attempts.get(scope());
+      if (request) void checkReceipt(epoch, request, 0);
+    });
+    bindingButtons.append(save, unbind);
+    runButtons.append(run);
+    receiptButtons.append(read);
+    actions.append(actionLabel, action, argsLabel, args, schema, runButtons);
+    section.append(element('h3', tr('共享 DSH 工作台', 'Shared DSH workbench')),
+      providerLabel, provider, bindingButtons, accessStatus, actions, runStatus, receiptRow, receiptButtons, result);
+
+    const attempts = new Map();
+    let botId = null, bound = null, catalog = null, revision = '', choices = [], timer, epoch = 0, reading = 0, busy = false;
+    const available = ['Catalog', 'Bind', 'View', 'Invoke', 'Status']
+      .every(suffix => typeof bridge?.['sharedDshWorkbench' + suffix] === 'function');
+    function scope() { return `${botId}:${bound}`; }
+    function active(token) { return token === epoch && !section.hidden; }
+    function currentChoice() { return choices[Number(action.value)]; }
+    function invalidate() { clearTimeout(timer); reading++; return ++epoch; }
+    function isBound() { return !!bound && provider.value === bound; }
+    function option(value, text) {
+      const node = element('option', text);
+      node.value = value;
+      return node;
+    }
+
+    function showRequest() {
+      const request = !busy && isBound() ? attempts.get(scope()) : null;
+      const selected = currentChoice();
+      const uncertain = request?.status === 'unknown' && request.panelId === selected?.panel.id && request.actionId === selected?.action.id;
+      run.disabled = !selected || request?.status === 'accepted' || uncertain;
+      read.hidden = !request || !['accepted', 'unknown'].includes(request.status);
+      receiptButtons.hidden = read.hidden;
+      receiptRow.hidden = !request;
+      receiptId.textContent = request?.id || '';
+      result.hidden = request?.result === undefined;
+      result.textContent = result.hidden ? '' : JSON.stringify(request.result, null, 2);
+      const statuses = {
+        accepted: tr('等待桌面确认或执行结果。', 'Waiting for desktop approval or a result.'),
+        completed: tr('动作已完成。', 'Action completed.'),
+        canceled: tr('已取消。', 'Canceled.'),
+        failed: tr('动作未完成。', 'Action did not complete.'),
+        unknown: tr('结果待确认，请查询原回执。', 'Result uncertain. Check the original receipt.'),
+      };
+      runStatus.textContent = request?.code === 'DSH_WORKBENCH_STALE'
+        ? tr('工作台已更新，请重新选择动作。', 'Workbench updated. Choose the action again.')
+        : (statuses[request?.status] || '');
+      if (request?.status === 'completed' && request.resultOmitted) {
+        runStatus.textContent = tr('动作已完成，结果无法在此显示。', 'Action completed. The result cannot be displayed here.');
+      }
+      runStatus.hidden = !runStatus.textContent;
+    }
+
+    function showChoice() {
+      const selected = currentChoice();
+      args.value = '{}';
+      args.disabled = !selected;
+      schema.open = false;
+      schema.hidden = !selected?.action.inputSchema;
+      schemaBody.textContent = schema.hidden ? '' : JSON.stringify(selected.action.inputSchema, null, 2);
+      showRequest();
+    }
+
+    async function loadView(token) {
+      revision = '';
+      choices = [];
+      action.replaceChildren();
+      actions.hidden = true;
+      showRequest();
+      if (!isBound()) return;
+      const result = await bridge.sharedDshWorkbenchView(botId).catch(() => null);
+      if (!active(token) || !isBound()) return;
+      const view = result?.workbench;
+      if (!result?.ok || view?.botId !== bound || !/^[a-f0-9]{64}$/.test(view.revision || '') || !Array.isArray(view.panels)) {
+        accessStatus.textContent = tr('无法读取已授权的工作台。', 'Could not load the authorized workbench.');
+        return;
+      }
+      revision = view.revision;
+      choices = view.panels.flatMap(panel => Array.isArray(panel?.actions)
+        ? panel.actions.filter(item => typeof item?.id === 'string').map(action => ({ panel, action })) : []);
+      if (!choices.length) {
+        accessStatus.textContent = tr('这个工作台暂无可调用的动作。', 'No callable actions on this workbench.');
+        return;
+      }
+      accessStatus.textContent = catalog?.agentTools
+        ? tr('可在此操作，也可请当前 Bot 在对话中使用。', 'Run an action here or ask this Bot to use it in chat.')
+        : tr('可从此处操作共享工作台。', 'Run shared workbench actions here.');
+      choices.forEach(({ panel, action: item }, index) => action.append(option(String(index), `${panel.title || panel.id} / ${item.title || item.id}`)));
+      action.value = '0';
+      actions.hidden = false;
+      showChoice();
+      const request = attempts.get(scope());
+      if (request && ['accepted', 'unknown'].includes(request.status)) void checkReceipt(token, request, 0);
+    }
+
+    function formState() {
+      provider.disabled = busy || !catalog;
+      save.disabled = busy || !provider.value || provider.value === bound;
+      unbind.hidden = !bound;
+      unbind.disabled = busy;
+    }
+
+    function showCatalog(next, token) {
+      catalog = next;
+      bound = typeof next.providerBotId === 'string' ? next.providerBotId : null;
+      provider.replaceChildren(option('', tr('选择提供方', 'Choose a provider')));
+      const providers = Array.isArray(next.providers) ? next.providers : [];
+      for (const row of providers) {
+        const name = row.name || row.botId;
+        const duplicate = providers.some(other => other.botId !== row.botId && (other.name || other.botId) === name);
+        provider.append(option(row.botId, duplicate ? `${name} · ${row.botId}` : name));
+      }
+      if (bound && !providers.some(row => row.botId === bound)) provider.append(option(bound, tr('已授权的 Bot 不可用', 'Authorized Bot unavailable')));
+      provider.value = bound || '';
+      formState();
+      if (!providers.length && !bound) accessStatus.textContent = tr('暂无提供工作台的本机 DSH Bot。', 'No local DSH Bots are providing a workbench.');
+      else accessStatus.textContent = bound ? tr('正在读取共享工作台。', 'Loading shared workbench.') : '';
+      void loadView(token);
+    }
+
+    async function bind(next) {
+      if (!botId || busy || next === bound) return;
+      const token = invalidate();
+      busy = true;
+      actions.hidden = true;
+      showRequest();
+      formState();
+      accessStatus.textContent = tr('正在更新授权。', 'Updating access.');
+      const response = await bridge.sharedDshWorkbenchBind(botId, next).catch(() => null);
+      if (!active(token)) return;
+      busy = false;
+      if (response?.ok && response.providerBotId === next) {
+        showCatalog(response, token);
+        if (!next) accessStatus.textContent = tr('已解除授权。', 'Access revoked.');
+      } else {
+        formState();
+        accessStatus.textContent = tr('无法确认授权更新，请重新打开此面板核对。', 'Could not confirm the change. Reopen this panel to check.');
+      }
+    }
+
+    function applyReceipt(token, request, response) {
+      const receipt = response?.receipt;
+      if (!response?.ok || receipt?.botId !== bound || receipt.requestId !== request.id ||
+          !['accepted', 'completed', 'canceled', 'failed', 'unknown'].includes(receipt.status)) {
+        Object.assign(request, { status: 'unknown', result: undefined, code: undefined, resultOmitted: false });
+      } else {
+        Object.assign(request, { status: receipt.status, result: receipt.result, code: receipt.code, resultOmitted: receipt.resultOmitted });
+      }
+      showRequest();
+      if (request.code === 'DSH_WORKBENCH_STALE') void loadView(token);
+    }
+
+    async function checkReceipt(token, request, remaining) {
+      if (!active(token) || !isBound() || attempts.get(scope()) !== request) return;
+      clearTimeout(timer);
+      const id = ++reading;
+      const response = await bridge.sharedDshWorkbenchStatus(botId, request.id).catch(() => null);
+      if (!active(token) || reading !== id || !isBound() || attempts.get(scope()) !== request) return;
+      applyReceipt(token, request, response);
+      if (request.status === 'accepted' && remaining > 0) timer = setTimeout(() => checkReceipt(token, request, remaining - 1), 600);
+    }
+
+    async function invoke() {
+      const selected = currentChoice();
+      if (run.disabled || !selected || !isBound() || !revision) return;
+      let input;
+      try {
+        input = JSON.parse(args.value);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error();
+      } catch (_) {
+        args.setAttribute('aria-invalid', 'true');
+        runStatus.textContent = tr('请输入有效的 JSON 对象。', 'Enter a valid JSON object.');
+        runStatus.hidden = false;
+        args.focus();
+        return;
+      }
+      args.removeAttribute('aria-invalid');
+      const token = epoch;
+      const request = { id: crypto.randomUUID(), status: 'accepted', panelId: selected.panel.id, actionId: selected.action.id };
+      attempts.set(scope(), request);
+      if (attempts.size > 32) attempts.delete(attempts.keys().next().value);
+      showRequest();
+      const response = await bridge.sharedDshWorkbenchInvoke(botId, {
+        requestId: request.id, workbenchRevision: revision, panelId: request.panelId, actionId: request.actionId, arguments: input,
+      }).catch(() => null);
+      if (!active(token) || !isBound() || attempts.get(scope()) !== request) return;
+      applyReceipt(token, request, response);
+      if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(token, request, 40);
+    }
+
+    provider.addEventListener('change', () => {
+      const token = invalidate();
+      formState();
+      accessStatus.textContent = isBound() ? tr('正在读取共享工作台。', 'Loading shared workbench.')
+        : provider.value ? tr('保存授权后可使用这个工作台。', 'Grant access to use this workbench.') : '';
+      void loadView(token);
+    });
+    action.addEventListener('change', showChoice);
+    args.addEventListener('input', () => args.removeAttribute('aria-invalid'));
+    async function update(bot, visible) {
+      const next = available && visible && bot && (!bot.executionLocation || bot.executionLocation === 'local') &&
+        !bot.nodeHostId && !bot.workspaceInstanceId ? bot.id : null;
+      section.hidden = !next;
+      if (next === botId) return;
+      const token = invalidate();
+      botId = next;
+      bound = catalog = null;
+      busy = false;
+      actions.hidden = true;
+      provider.replaceChildren();
+      formState();
+      showRequest();
+      if (!next) return;
+      accessStatus.textContent = tr('正在读取工作台来源。', 'Loading workbench providers.');
+      const response = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
+      if (!active(token)) return;
+      if (response?.ok) showCatalog(response, token);
+      else accessStatus.textContent = tr('无法读取工作台来源。', 'Could not load workbench providers.');
+    }
+    return { section, update };
+  }
   function mount(options){
     var root=options.root,bridge=options.bridge,tr=options.tr;
     var current=null, visible=false, generation=0, report='', busy=false;
@@ -1462,11 +1729,13 @@
         if(visible&&epoch===generation)dshStatus.textContent=tr('执行工作台操作时出错。','Error executing workbench action.');
       }
     }
-    root.append(workflows,dshSection,codexSection,skills,files,permission,localTool,status);
+    var sharedWorkbench=mountSharedWorkbench({bridge,tr,element,button});
+    root.append(workflows,dshSection,sharedWorkbench.section,codexSection,skills,files,permission,localTool,status);
     function refresh(bot,isVisible){
       var prevBotId=current?.id;
       var changed=prevBotId!==bot?.id||visible!==!!isVisible;
       current=bot;visible=!!isVisible;root.hidden=!visible;
+      void sharedWorkbench.update(bot,visible);
       if(changed){
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
@@ -1507,6 +1776,7 @@
     }
     return {render:refresh,destroy:function(){
       generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();
+      void sharedWorkbench.update(null,false);
       window.removeEventListener('openbot:sop-updated',onSopUpdated);
       if(dshStageDialog){if(dshStageDialog.open)dshStageDialog.close();dshStageDialog.remove();dshStageDialog=null;}
       root.replaceChildren();

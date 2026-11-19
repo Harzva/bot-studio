@@ -6,6 +6,7 @@ const { normalizeMcpServers } = require('./agents');
 const sessionIdentities = new WeakMap();
 const codexToolScopes = new WeakSet();
 const { createComputerToolBridge } = require('./computer-tool-bridge');
+const { sharedDshWorkbenchTools } = require('./dsh2agent-shared');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
   '先用 actionId=settings.describe（json={"query":"设置关键词"}）查找，再精确查询动作参数。' +
@@ -13,7 +14,8 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
   '修改后核对实际回读；需要重启、尚未支持、被拒绝或取消时如实说明。' +
   '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。' +
   '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。' +
-  '若目录提供 app_connections_list/app_connection_call，只能通过这些工具读取当前 Bot 已获授权的应用；不能取得凭据、创建连接或扩大授权。';
+  '若目录提供 app_connections_list/app_connection_call，只能通过这些工具读取当前 Bot 已获授权的应用；不能取得凭据、创建连接或扩大授权。' +
+  '若目录提供 dsh_workbench_list，先读当前绑定的工作台，再用精确动作参数调用。提交后保留原请求 ID 并查询状态。';
 
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
@@ -45,7 +47,7 @@ function createCodexToolAuthorizationScope(bot, { transport, primaryBotId } = {}
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
 // or asynchronous commit, not merely stop sending its result back to the CLI.
-async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery } = {}) {
+async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, getDshWorkbench, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery } = {}) {
   if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
   const local = new AbortController();
   const boundSignal = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
@@ -60,15 +62,17 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     current();
     return getDeps(operationSignal, current)[name](args, context);
   }]));
-  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
+  const workbench = getDshWorkbench?.(boundSignal, assertCurrent);
+  const workbenchTools = sharedDshWorkbenchTools(workbench);
+  const policy = createToolPolicy({ extraTools: workbenchTools, allowedTools: ['settings_manage', ...workbenchTools.map(tool => tool.name), ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
     ...(typeof dependencies.desktopPluginInvoke === 'function' ? ['desktop_plugin'] : []),
     ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[])], maxSteps: 64,
     signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
   let calls = 0;
   const tools = policy.schemas.map(({ function: tool }) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }));
-  const scopeSha256 = createHash('sha256').update(JSON.stringify(codexToolScopes.has(sessionScope)
-    ? canonical({ authority: sessionScope, tools }) : sessionScope ?? null)).digest('hex');
+  const authority = codexToolScopes.has(sessionScope) ? canonical({ authority: sessionScope, tools }) : sessionScope ?? null;
+  const scopeSha256 = createHash('sha256').update(JSON.stringify(workbench ? { authority, bindingId: workbench.bindingId } : authority)).digest('hex');
   const bridge = await createComputerToolBridge({ serverName: 'openbot_settings', nodePath,
     nodeEnv: { ELECTRON_RUN_AS_NODE: '1' }, guard: assertCurrent, signal: boundSignal,
     tools,

@@ -9,9 +9,13 @@ let entry;
 try {
   entry = require.resolve('../src/cli-bridge-mcp.js');
 } catch (error) {
+  const fs = require('node:fs');
   const path = require('node:path');
   if (!__dirname.includes(`${path.sep}app.asar.unpacked`)) throw error;
-  const appBin = path.resolve(__dirname, '..', '..', '..', 'MacOS', 'OpenBot');
+  const macos = path.resolve(__dirname, '..', '..', '..', 'MacOS');
+  const candidates = [path.join(macos, 'Bot Studio'), path.join(macos, 'OpenBot')];
+  const appBin = candidates.find(file => fs.existsSync(file));
+  if (!appBin) throw error;
   const asarEntry = path.resolve(__dirname, '..', '..', 'app.asar', 'src', 'cli-bridge-mcp.js');
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(appBin, [asarEntry, ...process.argv.slice(2)], {

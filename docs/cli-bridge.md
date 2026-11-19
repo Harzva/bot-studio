@@ -67,3 +67,9 @@ codex mcp add dsh2agent -- node /absolute/path/to/bin/openbot-mcp --dsh2agent
 | `GET /v1/workbench/actions/{requestId}` | 原回执、当前状态及可公开的结果 |
 
 HTTP 首次受理返回 `202`。同 ID 同请求返回已有回执，异参复用返回冲突。App 重启时端口可能变化，客户端重新读取本机端点文件查询原 ID。
+
+### 在 Bot Studio 使用共享工作台
+
+选择本机 Bot，打开右栏「插件 → 共享 DSH 工作台」，选择另一个本机 DSH Bot 并保存授权。通过此区可以选择动作，查看参数，提交并按原 ID 查询回执。支持受控 MCP 的原生 Bot 可以在对话中使用绑定的提供者。工具调用沿用当前回合的授权和桌面确认。
+
+从已安装 App 的 `Contents/Resources/app.asar.unpacked/bin` 使用 `openbot workbench doctor` 发现本机提供者，然后使用 `list`、`invoke --stdin` 和 `status`。用 `--json` 获取机器可读输出。 [DSH2Agent 技能](/Volumes/SanDisk/OpenBot/dsh2agent-20261119/source/skills/dsh2agent/SKILL.md)

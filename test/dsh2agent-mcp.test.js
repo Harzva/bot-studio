@@ -13,6 +13,9 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { CliBridge } = require('../src/cli-bridge');
 const { createDsh2AgentWorkbench } = require('../src/dsh2agent-workbench');
+const { createSharedDshWorkbench } = require('../src/dsh2agent-shared');
+const { createNativeSettingsTools } = require('../src/native-settings-tools');
+const { agentMcpStrategy, getSpec } = require('../src/agents');
 const { resolveDshRuntimeModule } = require('../src/dsh-module');
 const { createDshStudioWorkbenchController } = require('../src/dsh-studio-workbench-controller');
 const { inspectDshCapabilities } = require('../src/dsh-agent');
@@ -66,7 +69,7 @@ async function ownerHost({ home, bot, runtimeOptions, showMessageBox }) {
   return vm.runInContext([
     source.slice(approvalStart, approvalEnd),
     take('getDshStudioController', 'getCodexStudioController'),
-    take('localDshWorkbenchBot', 'cliBridgeHost'),
+    take('localWorkbenchConsumer', 'cliBridgeHost'),
     'ownerDshWorkbenchBridge()',
   ].join('\n'), context);
 }
@@ -227,4 +230,102 @@ export function apply(ctx, config) {
   assert.deepEqual(privatePathView.panels, []);
   assert(!JSON.stringify(privatePathView).includes(workDir));
   assert.equal(await fs.readFile(file, 'utf8'), '{"value":"alpha"}\n');
+});
+
+test('two native executor tool sessions share one provider and cannot read each other’s receipts', { timeout: 45000 }, async t => {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'dsh2agent-shared-')));
+  const provider = { id: 'shared_dsh', harness: 'dsh' };
+  const consumers = [
+    { id: 'codex_consumer', agent: { id: 'codex', transport: 'appserver' } },
+    { id: 'opencode_consumer', agent: { id: 'opencode', transport: 'acp' } },
+  ];
+  const executions = [], clients = [], bridges = [];
+  const revision = '1'.repeat(64);
+  const approved = { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false };
+  const filename = path.join(home, 'shared-fixture.mjs');
+  await fs.writeFile(filename, `
+export const name = 'shared-dsh-fixture'; export const inject = ['tools'];
+export function apply(ctx) { ctx.effect(() => ctx.tools.register({ name:'shared_record',
+  description:'Record a test value', parameters:${JSON.stringify(approved)},
+  output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
+  async execute({value}) { return 'shared:' + value; },
+})); }
+`);
+  const catalog = [{ id: 'shared', version: '1.0.0', modulePath: filename,
+    capabilities: [{ id: 'record', title: 'Record', tools: ['shared_record'] }],
+    toolSchemas: [{ name: 'shared_record', description: 'Record a test value', parameters: approved }],
+    workbench: { panels: [{ id: 'notes', title: 'Notes', capabilityId: 'record',
+      actions: [{ id: 'record', title: 'Record', tool: 'shared_record' }] }] } }];
+  const runtimeOptions = { botId: provider.id, dshRuntimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime'),
+    dshRuntimeRoot: path.join(home, 'dsh'), dshPluginCatalog: catalog };
+  const runtime = await import(runtimeOptions.dshRuntimeModule);
+  const profileStore = new runtime.BotProfileStore({ rootDir: runtimeOptions.dshRuntimeRoot, pluginCatalog: catalog });
+  await profileStore.configure({ botId: provider.id, plugins: [{ id: 'shared' }] });
+  const controller = createDshStudioWorkbenchController();
+  const service = createDsh2AgentWorkbench({
+    directory: path.join(home, 'receipts'), getBot: id => id === provider.id ? provider : null,
+    inspect: async () => (await inspectDshCapabilities({ ...runtimeOptions, includeWorkbenchInputSchemas: true })).workbench,
+    approve: async detail => { executions.push(detail.consumerBotId); return true; },
+    execute: request => controller.executeStudioWorkbenchAction({ ...runtimeOptions, ...request }),
+  });
+  t.after(async () => {
+    await Promise.allSettled(clients.map(client => client.close()));
+    await Promise.allSettled(bridges.map(bridge => bridge.close()));
+    await service.close();
+    await fs.rm(home, { recursive: true, force: true });
+  });
+  const shared = createSharedDshWorkbench({
+    file: path.join(home, 'bindings.json'), getConsumer: id => consumers.find(bot => bot.id === id),
+    getProvider: id => id === provider.id ? provider : null,
+    listProviders: () => [{ botId: provider.id, name: 'Shared notes' }],
+    supportsAgentTools: bot => agentMcpStrategy(getSpec(bot.agent.id), bot.agent.transport) !== 'none',
+    getBridge: () => service, assertOpen() {}, beforeSave() {},
+  });
+  assert.equal(shared.connect(consumers[0].id, { agent: true }), null);
+  for (const bot of consumers) {
+    assert.equal(shared.bind(bot.id, provider.id).agentTools, true);
+    const bridge = await createNativeSettingsTools({
+      botId: bot.id, nodePath: process.execPath, guard() {}, getDeps: () => ({}),
+      getDshWorkbench: (signal, guard) => shared.connect(bot.id, { signal, guard, agent: true }),
+    });
+    bridges.push(bridge);
+    const [server] = bridge.mcpServers;
+    const client = new Client({ name: bot.id, version: '1.0.0' });
+    clients.push(client);
+    await client.connect(new StdioClientTransport({
+      command: server.command, args: server.args, env: Object.fromEntries(server.env.map(item => [item.name, item.value])),
+    }));
+    assert((await client.listTools()).tools.some(tool => tool.name === 'dsh_workbench_invoke'));
+  }
+
+  const views = await Promise.all(clients.map(client => callTool(client, 'dsh_workbench_list', {})));
+  assert.deepEqual(views[0].data.workbench, views[1].data.workbench);
+  assert.equal(views[0].data.workbench.botId, provider.id);
+  const view = views[0].data.workbench;
+  const ids = consumers.map(() => randomUUID());
+  for (let index = 0; index < clients.length; index++) {
+    const client = clients[index];
+    const { data } = await callTool(client, 'dsh_workbench_invoke', {
+      requestId: ids[index], workbenchRevision: view.revision, panelId: 'shared/notes', actionId: 'record',
+      argumentsJson: JSON.stringify({ value: consumers[index].id }),
+    });
+    assert.equal(data.receipt.requestId, ids[index]);
+    let final;
+    for (let tries = 0; tries < 120; tries++) {
+      ({ data: { receipt: final } } = await callTool(client, 'dsh_workbench_status', { requestId: ids[index] }));
+      if (final.status !== 'accepted') break;
+      await delay(20);
+    }
+    assert.equal(final.status, 'completed', JSON.stringify(final));
+    assert.match(JSON.stringify(final.result), new RegExp(consumers[index].id));
+  }
+  assert.deepEqual(executions, consumers.map(bot => bot.id));
+  const denied = await clients[1].callTool({ name: 'dsh_workbench_status', arguments: { requestId: ids[0] } });
+  assert.equal(denied.isError, true);
+  assert.equal(JSON.parse(denied.content[0].text).code, 'DSH2AGENT_REQUEST_NOT_FOUND');
+  shared.bind(consumers[0].id, null);
+  const revoked = await clients[0].callTool({ name: 'dsh_workbench_list', arguments: {} });
+  assert.equal(revoked.isError, true);
+  assert.equal(JSON.parse(revoked.content[0].text).code, 'DSH2AGENT_SCOPE_DENIED');
+  assert.notEqual(view.revision, revision);
 });

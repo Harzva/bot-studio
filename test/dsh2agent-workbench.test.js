@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -22,6 +23,16 @@ const action = { id: actionId, title: 'Append note', tool: 'append_note', inputS
 
 function request(fields = {}) {
   return { requestId: randomUUID(), botId: bot.id, workbenchRevision: revision, panelId, actionId, arguments: { value: 'v', extra: 2 }, ...fields };
+}
+
+function caller(fields = {}) {
+  return { consumerBotId: 'native_a', providerBotId: bot.id, ...fields };
+}
+
+function latch() {
+  let open;
+  const pending = new Promise(resolve => { open = resolve; });
+  return { open, pending };
 }
 
 function directory(t) {
@@ -198,4 +209,146 @@ test('formatted output remains queryable and missing native results are unknown'
   const unresolved = await terminal(service, second.requestId);
   assert.equal(unresolved.status, 'unknown');
   assert.equal(unresolved.code, 'DSH_PLUGIN_RESULT_INVALID');
+});
+
+test('scoped receipts only replay to the recorded consumer and provider after restart', async t => {
+  const approvingBots = [];
+  const { service, deps, effects } = fixture(t, { approve: async details => {
+    approvingBots.push([details.consumerBotId, details.botId]);
+    return true;
+  } });
+  const input = request();
+  const scope = caller();
+  assert.equal((await service.invoke(input, scope)).consumerBotId, scope.consumerBotId);
+  const result = await terminal(service, input.requestId);
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(approvingBots, [[scope.consumerBotId, scope.providerBotId]]);
+  const restarted = createDsh2AgentWorkbench(deps);
+  t.after(() => restarted.close());
+  assert.deepEqual(restarted.status(input.requestId, scope), result);
+  assert.deepEqual(restarted.status(input.requestId), result);
+  assert.deepEqual(await restarted.invoke(input, scope), result);
+  const otherBot = caller({ consumerBotId: 'native_b' });
+  const otherProvider = caller({ providerBotId: 'bot_b' });
+  assert.throws(() => restarted.status(input.requestId, otherBot), { code: 'DSH2AGENT_REQUEST_NOT_FOUND' });
+  assert.throws(() => restarted.status(input.requestId, otherProvider), { code: 'DSH2AGENT_REQUEST_NOT_FOUND' });
+  await assert.rejects(restarted.invoke(input, otherBot), { code: 'DSH2AGENT_REQUEST_CONFLICT' });
+  await assert.rejects(restarted.invoke(input, otherProvider), { code: 'DSH2AGENT_SCOPE_DENIED' });
+  await assert.rejects(restarted.invoke({ ...input, botId: otherProvider.providerBotId }, otherProvider), { code: 'DSH2AGENT_REQUEST_CONFLICT' });
+  await assert.rejects(restarted.invoke(input), { code: 'DSH2AGENT_REQUEST_CONFLICT' });
+  assert.equal(effects(), 1);
+});
+
+test('legacy owner receipts cannot be read or replayed by a consumer Bot', async t => {
+  const { service, effects } = fixture(t);
+  const input = request();
+  await service.invoke(input);
+  const ownerResult = await terminal(service, input.requestId);
+  assert.equal(Object.hasOwn(ownerResult, 'consumerBotId'), false);
+  assert.throws(() => service.status(input.requestId, caller()), { code: 'DSH2AGENT_REQUEST_NOT_FOUND' });
+  await assert.rejects(service.invoke(input, caller()), { code: 'DSH2AGENT_REQUEST_CONFLICT' });
+  assert.deepEqual(await service.invoke(input), ownerResult);
+  assert.equal(effects(), 1);
+});
+
+test('invalid, revoked, asynchronous and pre-aborted scopes fail before receipt access', async t => {
+  const { service, deps, effects } = fixture(t);
+  const input = request();
+  const aborted = AbortSignal.abort();
+  for (const [scope, code] of [
+    [null, 'DSH2AGENT_SCOPE_DENIED'],
+    [caller({ consumerBotId: '../../invalid' }), 'DSH2AGENT_SCOPE_DENIED'],
+    [caller({ providerBotId: undefined }), 'DSH2AGENT_SCOPE_DENIED'],
+    [caller({ guard: () => false }), 'DSH2AGENT_SCOPE_DENIED'],
+    [caller({ guard: async () => true }), 'ASYNC_EXECUTION_GUARD'],
+    [caller({ signal: aborted }), 'ABORTED'],
+  ]) {
+    await assert.rejects(service.invoke(input, scope), { code });
+    assert.throws(() => service.status(input.requestId, scope), { code });
+  }
+  await assert.rejects(service.invoke({ ...input, consumerBotId: 'native_a' }), { code: 'INVALID_ARGUMENT' });
+  assert.equal(fs.existsSync(deps.directory), false);
+  assert.equal(effects(), 0);
+});
+
+test('revoking access during discovery or approval prevents any tool effect', async t => {
+  let authorized = true;
+  let revokeDuringInspect = true;
+  let approvals = 0;
+  const { service, effects } = fixture(t, {
+    inspect: async () => {
+      if (revokeDuringInspect) authorized = false;
+      return { botId: bot.id, revision, panels: [{ id: panelId, title: 'Notes', actions: [action] }] };
+    },
+    approve: async () => {
+      approvals++;
+      await wait(1);
+      authorized = false;
+      return true;
+    },
+  });
+  const scope = caller({ guard: () => authorized });
+  const first = await service.invoke(request(), scope);
+  assert.equal((await terminal(service, first.requestId)).code, 'DSH2AGENT_SCOPE_DENIED');
+  assert.equal(approvals, 0);
+  revokeDuringInspect = false;
+  authorized = true;
+  const second = await service.invoke(request(), scope);
+  assert.equal((await terminal(service, second.requestId)).code, 'DSH2AGENT_SCOPE_DENIED');
+  assert.throws(() => service.status(second.requestId, scope), { code: 'DSH2AGENT_SCOPE_DENIED' });
+  assert.equal(approvals, 1);
+  assert.equal(effects(), 0);
+});
+
+test('the native tool cannot cross its effect boundary after scope revocation', async t => {
+  let authorized = true;
+  let effects = 0;
+  const { service } = fixture(t, { execute: async options => {
+    assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+    authorized = false;
+    options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+    effects++;
+  } });
+  const accepted = await service.invoke(request(), caller({ guard: () => authorized }));
+  const result = await terminal(service, accepted.requestId);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.code, 'DSH2AGENT_SCOPE_DENIED');
+  assert.equal(effects, 0);
+});
+
+test('aborting a caller cancels pending approval and keeps post-effect uncertainty', async t => {
+  const approval = latch();
+  const pendingTurn = new AbortController();
+  const executingTurn = new AbortController();
+  let shouldWait = true;
+  let effects = 0;
+  const { service } = fixture(t, {
+    approve: async ({ signal }) => {
+      if (!shouldWait) return true;
+      approval.open(signal);
+      await once(signal, 'abort');
+      return true;
+    },
+    execute: async options => {
+      assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+      options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+      effects++;
+      executingTurn.abort();
+      return { code: 'TOOL_FAILED' };
+    },
+  });
+  const first = await service.invoke(request(), caller({ signal: pendingTurn.signal }));
+  const approvalSignal = await approval.pending;
+  pendingTurn.abort();
+  assert.equal(approvalSignal.aborted, true);
+  const canceled = await terminal(service, first.requestId);
+  assert.equal(canceled.status, 'canceled');
+  assert.equal(canceled.code, 'ABORTED');
+  assert.equal(effects, 0);
+  shouldWait = false;
+  const second = await service.invoke(request(), caller({ signal: executingTurn.signal }));
+  const unknown = await terminal(service, second.requestId);
+  assert.equal(unknown.status, 'unknown');
+  assert.equal(unknown.code, 'ABORTED');
+  assert.equal(effects, 1);
 });

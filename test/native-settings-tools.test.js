@@ -286,6 +286,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
       composePrompt: messages => JSON.stringify(messages) },
     currentState: f.state, organization: { instructions: () => '' }, store: f.store, streams,
     botById: id => f.state.bots.find(bot => bot.id === id),
+    localWorkbenchConsumer: () => null, marketKnowledgeContext: { lookup: () => null },
     appObservationStatus: () => ({ supported: false }), appObservationPrompt: () => [],
     browserRecordingHost: null, closeBrowserRecordingTurn: async () => {},
     bindAndroidPhoneTurn: () => ({ invoke: async () => { throw new Error('This settings fixture must not invoke phone tools'); }, close: async () => {} }),
