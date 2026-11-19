@@ -157,6 +157,7 @@ const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
+const { createDsh2AgentWorkbench } = require('./src/dsh2agent-workbench');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 const {
@@ -654,6 +655,84 @@ async function benchmarkAction(req = {}) {
   if (action !== 'status') throw Object.assign(new Error('未知基准操作。'), { code: 'BENCHMARK_ACTION_INVALID' });
   return { ok: true, summary: benchmarkBot.summary(), rounds: benchmarkBot.state.rounds.slice(-50) };
 }
+function localDshWorkbenchBot(botId) {
+  const bot = validBotId(botId) ? botById(botId) : null;
+  if (bot && ((bot.executionLocation ?? 'local') !== 'local' || bot.nodeHostId || bot.workspaceInstanceId ||
+      executorBindingFromBot(bot).executorId !== 'dsh')) {
+    throw Object.assign(new Error('工作台需要使用本机 DSH Bot。'), { code: 'DSH_PLUGIN_FLOW_UNAVAILABLE' });
+  }
+  return bot;
+}
+
+async function inspectOwnerDshWorkbench(bot) {
+  const { workbench } = await inspectDshCapabilities({ ...dshControllerRuntimeOptions(bot), includeWorkbenchInputSchemas: true });
+  return workbench;
+}
+
+function ownerDshWorkbenchBridge() {
+  let service;
+  let approvals = Promise.resolve();
+  const requireBot = botId => {
+    const bot = localDshWorkbenchBot(botId);
+    if (!bot) throw Object.assign(new Error('找不到目标 Bot。'), { code: 'BOT_NOT_FOUND' });
+    return bot;
+  };
+  const getService = () => service ||= createDsh2AgentWorkbench({
+    directory: path.join(app.getPath('userData'), 'dsh2agent-workbench'),
+    getBot: localDshWorkbenchBot,
+    inspect: inspectOwnerDshWorkbench,
+    assertOpen: assertExecutionOpen,
+    track: trackExecution,
+    approve: detail => {
+      const pending = approvals.then(() => {
+        toolLib.checkAbort(detail.signal);
+        requireBot(detail.botId);
+        const preview = JSON.stringify(detail.arguments, null, 2)
+          .replace(/[\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu, value =>
+            Array.from({ length: value.length }, (_, index) => '\\u' + value.charCodeAt(index).toString(16).padStart(4, '0')).join(''));
+        if (preview.length > 2400) {
+          throw Object.assign(new Error('参数过长，无法在批准窗口完整显示。'), { code: 'DSH2AGENT_APPROVAL_PREVIEW_TOO_LARGE' });
+        }
+        return ownerApproval({
+          type: 'question',
+          title: uiText('确认外部 Agent 工作台操作', 'Confirm external agent workbench action'),
+          message: uiText('允许在本机 DSH 工作台执行这项操作？', 'Allow this action in the local DSH workbench?'),
+          detail: `${detail.botId}\n${detail.panelId} / ${detail.actionId}\n${detail.workbenchRevision}\n\n${preview}`,
+          buttons: [uiText('取消', 'Cancel'), uiText('批准执行', 'Approve')],
+          defaultId: 0,
+          cancelId: 0,
+        }, detail.signal);
+      });
+      approvals = pending.catch(() => {});
+      return pending;
+    },
+    execute: ({ botId, workbenchRevision, panelId, actionId, arguments: args, signal, approve, onExecutionBoundary }) => {
+      const check = () => {
+        assertExecutionOpen();
+        toolLib.checkAbort(signal);
+        settingsCommitContext.assertCurrent();
+        return requireBot(botId);
+      };
+      const bot = check();
+      return trackExecution(getDshStudioController().executeStudioWorkbenchAction({
+        ...dshControllerRuntimeOptions(bot), workbenchRevision, panelId, actionId,
+        arguments: args, signal, approve, trackDependency: trackExecution,
+        onExecutionBoundary: event => {
+          check();
+          return onExecutionBoundary(event);
+        },
+      }));
+    },
+  });
+  return {
+    list: botId => getService().list(botId),
+    invoke: payload => getService().invoke(payload),
+    status: requestId => getService().status(requestId),
+    close: () => service?.close(),
+    isBusy: () => service?.isBusy?.() === true,
+  };
+}
+
 function cliBridgeHost() {
   if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
     getState: () => currentState, config,
@@ -661,6 +740,7 @@ function cliBridgeHost() {
     grantAuthorizations: () => botServices().grantAuthorizations(),
     publicationAdmin: (action, input) => botServices()[action](input),
     benchmarkAction,
+    workbench: ownerDshWorkbenchBridge(),
     nativeAdapter: new OwnerNativeBridge({ getBot: botById,
       board: { get: id => board.get(id), list: () => board.list(), cancel: id => board.cancel(id) },
       dispatch: dispatchOwnerTask }),
@@ -779,20 +859,26 @@ function applicationCredentials() {
   return credentialBrokerHost;
 }
 let personalOwnerServicesHost;
-async function ownerApproval(options) {
+async function ownerApproval(options, signal) {
   assertExecutionOpen();
+  toolLib.checkAbort(signal);
   const window = win;
   if (!window || window.isDestroyed()) throw Object.assign(new Error('Owner window unavailable'), {code:'OWNER_WINDOW_CHANGED'});
   const contents = window.webContents, controller = new AbortController();
   const abort = () => controller.abort();
   const navigate = (_event,_url,_inPlace,mainFrame) => {if(mainFrame)abort();};
   window.on('closed',abort);contents.on('did-start-navigation',navigate);contents.on('render-process-gone',abort);
+  signal?.addEventListener('abort', abort, { once: true });
   try {
     const answer = await dialog.showMessageBox(window,{...options,signal:controller.signal});
     assertExecutionOpen();
+    toolLib.checkAbort(signal);
     if(controller.signal.aborted || win!==window || window.isDestroyed() || contents.isDestroyed()) throw Object.assign(new Error('Owner window changed'),{code:'OWNER_WINDOW_CHANGED'});
     return answer.response===1;
-  } finally {window.removeListener('closed',abort);contents.removeListener('did-start-navigation',navigate);contents.removeListener('render-process-gone',abort);}
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    window.removeListener('closed',abort);contents.removeListener('did-start-navigation',navigate);contents.removeListener('render-process-gone',abort);
+  }
 }
 function personalOwnerServices() {
   if(!personalOwnerServicesHost)personalOwnerServicesHost=require('./src/personal-owner-services').createPersonalOwnerServices({dir:path.join(app.getPath('userData'),'owner-services'),safeStorage,getBot:botById,assertOpen:assertExecutionOpen,notifications:quietNotifications,

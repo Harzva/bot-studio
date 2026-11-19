@@ -93,10 +93,11 @@ async function loadRuntime(options) {
   return loadDshRuntimeCompat(options);
 }
 
-function privatePluginStrings(profile) {
+function privatePluginStrings(profile, includeProfileDirs = false) {
   const values = profile.plugins.flatMap(plugin => [plugin.modulePath, plugin.bundlePath]);
+  if (includeProfileDirs) values.push(profile.envDir, profile.homeDir, profile.dshHome, profile.workDir, profile.profileDir);
   const collect = (item, depth = 0) => {
-    if (!item || typeof item !== 'object' || depth > 8) return;
+    if (!item || typeof item !== 'object' || depth > (includeProfileDirs ? 20 : 8)) return;
     for (const [key, value] of Object.entries(item)) {
       if (/(token|secret|password|apikey|api_key|authorization|credential)/i.test(key) && typeof value === 'string' && value) values.push(value);
       else if (value && typeof value === 'object') collect(value, depth + 1);
@@ -115,6 +116,11 @@ function scrubPluginData(value, privateStrings) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
     /^(modulePath|bundlePath|config|configuration|pluginCatalog)$/i.test(key) ? '[已隐藏插件配置]' : scrubPluginData(item, privateStrings)]));
   return value;
+}
+
+function schemaContainsPrivateValue(schema, privateStrings) {
+  const serialized = JSON.stringify(schema) || '';
+  return privateStrings.some(value => serialized.includes(JSON.stringify(value).slice(1, -1)));
 }
 
 function normalizedAllowedTools(allowedTools) {
@@ -188,9 +194,22 @@ async function inspectDshCapabilities(options = {}) {
   const botId = profile.botId;
   const plan = createTaskPlan(runtime, profile, options);
   const visiblePlan = publicHarnessPlan(profile, plan);
+  const workbench = workbenchSnapshot(visiblePlan);
+  if (options.includeWorkbenchInputSchemas === true) {
+    const reviewed = approvedPluginSchemas(options.dshPluginCatalog || [], profile);
+    const privateStrings = privatePluginStrings(profile, true);
+    for (const panel of workbench.panels) {
+      for (const action of panel.actions) {
+        const parameters = reviewed.get(action.tool)?.parameters;
+        if (parameters && action.tool !== PROXY_TOOL && !getTool(action.tool) && !schemaContainsPrivateValue(parameters, privateStrings)) {
+          action.inputSchema = structuredClone(parameters);
+        }
+      }
+    }
+  }
   return { botId, profileRevision: profile.revision, dshVersion: profile.dshVersion,
     plugins: profile.plugins.map(plugin => ({ id: plugin.id, version: plugin.version })),
-    capabilities: capabilityInventory(profile, plan.allowedTools, plan.capabilities), harnessPlan: visiblePlan, workbench: workbenchSnapshot(visiblePlan) };
+    capabilities: capabilityInventory(profile, plan.allowedTools, plan.capabilities), harnessPlan: visiblePlan, workbench };
 }
 
 /** Run DSH scheduling while OpenBot retains the provider transcript and every tool effect. */
@@ -283,8 +302,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       if (approved && !isDeepStrictEqual({ name: tool.name, description: tool.description || '', parameters: tool.parameters }, approved)) {
         throw failure('DSH 插件实际工具定义与已审核版本不一致，请停用或核对该插件', 'DSH_PLUGIN_SCHEMA_CHANGED');
       }
-      const serializedSchema = JSON.stringify(tool.parameters) || '';
-      if (privateStrings.some(value => serializedSchema.includes(JSON.stringify(value).slice(1, -1)))) {
+      if (schemaContainsPrivateValue(tool.parameters, privateStrings)) {
         // Defaults, enums and consts affect validation. Reject private data
         // rather than replacing it and silently changing the tool contract.
         throw failure('DSH 插件参数 Schema 含有私密资料，未发送给模型', 'DSH_PLUGIN_SCHEMA_PRIVATE');

@@ -116,6 +116,17 @@ function capabilities(input) {
     return item;
   });
 }
+function declaresWorkbench(review) {
+  return Array.isArray(review.workbench?.panels) && review.workbench.panels.length > 0;
+}
+function selectReviewedToolSchemas(toolSchemas, reviewedCapabilities) {
+  const names = new Set(reviewedCapabilities.flatMap(capability => capability.tools));
+  const selected = toolSchemas.filter(tool => names.has(tool.name));
+  if (!names.size || selected.length !== names.size) {
+    fail('已检查工具与工作台的能力声明不匹配。', 'PLUGIN_TOOL_SCHEMA_INVALID');
+  }
+  return selected;
+}
 function publicEntry(record) {
   return { id: record.entry.id, version: record.entry.version, capabilities: clone(record.entry.capabilities),
     source: { indexUrl: record.receipt.indexUrl, indexSha256: record.receipt.indexSha256,
@@ -134,15 +145,20 @@ function validateState(value) {
     const review = object(record.review, ['id', 'capabilities', 'workbench'], ['id', 'capabilities']);
     if (!ID.test(review.id) || ids.has(review.id) || !record.receipt || !record.entry || record.entry.id !== review.id) fail('插件目录身份无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
     capabilities(review.capabilities); ids.add(review.id);
-    if (Object.hasOwn(record, 'indexSnapshotSha256') !== Object.hasOwn(record, 'toolSchemas')) fail('插件解析回执不完整。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
-    if (record.indexSnapshotSha256) {
-      if (!HASH.test(record.indexSnapshotSha256) || record.indexSnapshotSha256 !== record.receipt.indexSha256 ||
+    const hasSchemas = Object.hasOwn(record, 'toolSchemas');
+    if (Object.hasOwn(record, 'indexSnapshotSha256')) {
+      if (!hasSchemas || !HASH.test(record.indexSnapshotSha256) || record.indexSnapshotSha256 !== record.receipt.indexSha256 ||
           resolvedUrl(record.receipt.indexUrl) !== record.receipt.indexUrl || review.capabilities.length !== 1 ||
           review.capabilities[0].id !== resolvedCapabilityId(review.id) ||
           JSON.stringify(validateToolSchemas(record.toolSchemas).map(tool => tool.name)) !== JSON.stringify(review.capabilities[0].tools)) {
         fail('插件解析回执与工具清单不一致。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
       }
-    } else if (Object.hasOwn(record, 'indexSnapshotSha256')) fail('插件解析回执无效。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+    } else if (hasSchemas) {
+      const schemas = validateToolSchemas(record.toolSchemas);
+      if (!declaresWorkbench(review) || selectReviewedToolSchemas(schemas, review.capabilities).length !== schemas.length) {
+        fail('工作台工具清单与已审核能力不一致。', 'PLUGIN_CATALOG_RECOVERY_REQUIRED');
+      }
+    }
   }
   return input;
 }
@@ -297,7 +313,7 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
   }
   function runtimeCatalog() {
     const entries = trustedCatalog();
-    const reviewed = new Map(state.records.filter(record => record.indexSnapshotSha256)
+    const reviewed = new Map(state.records.filter(record => Object.hasOwn(record, 'toolSchemas'))
       .map(record => [record.entry.id, record.toolSchemas]));
     return entries.map(entry => reviewed.has(entry.id) ? { ...entry, toolSchemas: clone(reviewed.get(entry.id)) } : entry);
   }
@@ -351,7 +367,8 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
   async function install(input, signal, options, resolved) {
     const callback = options.authorize || authorize;
     const inspect = options.inspect === undefined ? inspectDshBundle : options.inspect;
-    if (resolved && typeof inspect !== 'function') fail('插件检查入口无效。');
+    const inspectTools = resolved || declaresWorkbench(input);
+    if (inspectTools && typeof inspect !== 'function') fail('插件检查入口无效。');
     return serialize(async () => {
       check(signal);
       const indexUrl = resolved ? resolvedUrl(input.indexUrl) : https(input.indexUrl);
@@ -392,33 +409,38 @@ async function openAgentPluginManager({ home, profileRoots = [], authorize, runt
           selected.source.type === 'git' && (receipt.sourceType !== 'git' || JSON.stringify(receipt.source) !== JSON.stringify(selected.source)) ||
           selected.source.type === 'npm' && receipt.sourceType === 'git') fail('插件索引在下载期间发生变化，未启用。', 'PLUGIN_SOURCE_CHANGED');
       const prepared = { ...description, phase: 'admit', bundleSha256: receipt.bundleSha256, integrity: receipt.integrity,
-        ...(resolved ? { inspectRunsPluginCode: true } : {}) };
+        ...(inspectTools ? { inspectRunsPluginCode: true } : {}) };
       if (await callback(clone(prepared)) !== true) fail('安装后的插件未获最终授权，仍保持未启用。', 'PLUGIN_APPROVAL_REQUIRED');
       check(signal); ready(); unchanged();
       let toolSchemas;
-      if (resolved) {
+      if (inspectTools) {
         verifySnapshot(snapshotSha);
         await verifyReceipt(receipt, snapshotSha);
-        toolSchemas = validateToolSchemas(data(await inspect({ home: root, receipt: clone(receipt), signal,
+        const observedSchemas = validateToolSchemas(data(await inspect({ home: root, receipt: clone(receipt), signal,
           node: resolveDshNodeExecutable() || discoverNode(), runtimeModule: resolveDshRuntimeModule('@openbot/bot-agent-runtime'), timeoutMs: Math.min(timeoutMs, 25000) })));
         check(signal); ready(); unchanged(); verifySnapshot(snapshotSha);
-        review.capabilities = capabilities([{ id: resolvedCapabilityId(input.id), title: input.packageName, tools: toolSchemas.map(tool => tool.name) }]);
+        if (resolved) {
+          toolSchemas = observedSchemas;
+          review.capabilities = capabilities([{ id: resolvedCapabilityId(input.id), title: input.packageName, tools: toolSchemas.map(tool => tool.name) }]);
+        } else {
+          toolSchemas = selectReviewedToolSchemas(observedSchemas, review.capabilities);
+        }
       }
       const entry = await admit(receipt, review, snapshotSha), entries = [...trustedCatalog(), entry];
       new rt.BotProfileStore({ rootDir: path.join(root, 'validation'), pluginCatalog: entries });
       const final = { ...prepared, phase: 'commit',
-        ...(resolved ? { capabilities: review.capabilities, toolSchemas, inspectRunsPluginCode: false } : {}) };
+        ...(inspectTools ? { capabilities: review.capabilities, toolSchemas, inspectRunsPluginCode: false } : {}) };
       if (await callback(clone(final)) !== true) fail('宿主授权已变化，插件未写入可用目录。', 'PLUGIN_APPROVAL_REQUIRED');
       check(signal); ready(); unchanged();
-      if (resolved) {
+      if (inspectTools) {
         verifySnapshot(snapshotSha);
         await verifyReceipt(receipt, snapshotSha);
         check(signal); ready(); unchanged();
       }
       if (state.revision === Number.MAX_SAFE_INTEGER) fail('插件目录版本已用尽。');
       const next = { schema: SCHEMA, revision: state.revision + 1, records: [...state.records, { receipt, review, entry,
-        ...(resolved ? { indexSnapshotSha256: snapshotSha, toolSchemas } : {}) }] };
-      if (resolved && Buffer.byteLength(JSON.stringify(next, null, 2)) + 1 > LIMIT) fail('插件目录已达大小上限。');
+        ...(resolved ? { indexSnapshotSha256: snapshotSha } : {}), ...(inspectTools ? { toolSchemas } : {}) }] };
+      if (inspectTools && Buffer.byteLength(JSON.stringify(next, null, 2)) + 1 > LIMIT) fail('插件目录已达大小上限。');
       commit(next, entries);
       return { ok: true, admitted: true, enabled: false, catalogRevision: state.revision, ...publicEntry(state.records.at(-1)) };
     });

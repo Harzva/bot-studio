@@ -36,15 +36,33 @@ const PREPARE_FIXTURE = String.raw`
 })().catch(error => { console.error(error); process.exitCode = 1; });
 `;
 
-async function fixture(t) {
+const WORKBENCH_PARAMETERS = { type: 'object', properties: { key: { type: 'string' } },
+  required: ['key'], additionalProperties: false };
+
+async function fixture(t, { workbenchTools = false } = {}) {
   const runtime = await import(resolveDshRuntimeModule('@openbot/bot-agent-runtime'));
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-agent-plugin-manager-')));
   const bundle = path.join(dir, 'package'); fs.mkdirSync(bundle, { mode: 0o700 });
   const packageName = '@openbot-test/agent-settings', version = '1.0.0';
   fs.writeFileSync(path.join(bundle, 'package.json'), JSON.stringify({ name: packageName, version, type: 'module', dsh: { bundle: { patch: './cordis.patch.yml' } },
+    ...(workbenchTools ? { main: './fixture.js', exports: { '.': './fixture.js', './package.json': './package.json' } } : {}),
     scripts: { postinstall: 'node -e "require(\'fs\').writeFileSync(\'UNSAFE_LIFECYCLE\',\'bad\')"' } }));
-  fs.writeFileSync(path.join(bundle, 'fixture.js'), "export const name='controlled'; export function apply() {}\n");
-  fs.writeFileSync(path.join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'controlled', name: './fixture.js' }] }]));
+  const plugin = workbenchTools ? `
+export const name = 'controlled';
+export const inject = ['tools'];
+export function apply(ctx) {
+  for (const name of ['controlled_read', 'controlled_unreviewed']) {
+    ctx.tools.register({ name, description: 'Controlled read',
+      parameters: ${JSON.stringify(WORKBENCH_PARAMETERS)},
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      async execute() { throw new Error('The inspector must never execute a tool'); }
+    });
+  }
+}
+` : "export const name='controlled'; export function apply() {}\n";
+  fs.writeFileSync(path.join(bundle, 'fixture.js'), plugin);
+  fs.writeFileSync(path.join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'controlled',
+    name: workbenchTools ? packageName : './fixture.js' }] }]));
   const archive = path.join(dir, 'fixture.tgz'); await exec('/usr/bin/tar', ['-czf', archive, '-C', dir, 'package']);
   const tarball = fs.readFileSync(archive), integrity = 'sha512-' + createHash('sha512').update(tarball).digest('base64');
   const indexUrl = 'https://market.example.test/index.json', tarballUrl = 'https://registry.npmjs.org/controlled.tgz';
@@ -93,10 +111,60 @@ test('remote installation requires concrete host approval before preparation and
   assert.equal(admitted.admitted, true); assert.equal(admitted.enabled, false); assert.equal(admitted.catalogRevision, 1);
   assert(!JSON.stringify(admitted).includes(f.dir));
   const entry = f.manager.getCatalog()[0]; assert.equal(entry.id, f.selection.id);
+  assert.equal(Object.hasOwn(entry, 'toolSchemas'), false);
   assert.equal(fs.existsSync(path.join(entry.bundlePath, 'UNSAFE_LIFECYCLE')), false);
   assert.equal(fs.statSync(path.join(f.options.home, 'catalog.json')).mode & 0o777, 0o600);
   await assert.rejects(f.manager.install(f.selection, { authorize: async () => true }), { code: 'PLUGIN_ALREADY_ADMITTED' });
   await f.reopen(); assert.equal(f.manager.getCatalog()[0].sha256, entry.sha256);
+});
+test('a manual workbench install inspects only after approval and retains exact reviewed schemas across restart', { timeout: 45000 }, async t => {
+  const f = await fixture(t, { workbenchTools: true });
+  const panel = { id: 'reader', title: 'Reader', capabilityId: 'controlled.read',
+    actions: [{ id: 'read', title: 'Read', tool: 'controlled_read' }] };
+  const selection = { ...f.selection, workbench: { panels: [panel] } };
+  const refusedPhases = [];
+  await assert.rejects(f.manager.install(selection, {
+    authorize(detail) { refusedPhases.push(detail); return detail.phase === 'prepare'; },
+    inspect() { assert.fail('The inspector ran without approval to load plugin code'); },
+  }), { code: 'PLUGIN_APPROVAL_REQUIRED' });
+  assert.deepEqual(refusedPhases.map(detail => detail.phase), ['prepare', 'admit']);
+  assert.equal(refusedPhases[1].inspectRunsPluginCode, true);
+  assert.match(refusedPhases[1].bundleSha256, /^[a-f0-9]{64}$/);
+
+  await assert.rejects(f.manager.install(selection, {
+    authorize: () => true,
+    inspect: () => [{ name: 'controlled_unreviewed', description: 'Unreviewed', parameters: WORKBENCH_PARAMETERS }],
+  }), { code: 'PLUGIN_TOOL_SCHEMA_INVALID' });
+  assert.deepEqual(f.manager.getCatalog(), []);
+
+  const phases = [];
+  await f.manager.install(selection, { authorize(detail) { phases.push(detail); return true; } });
+  assert.deepEqual(phases.map(detail => detail.phase), ['prepare', 'admit', 'commit']);
+  assert.equal(phases[1].inspectRunsPluginCode, true);
+  assert.equal(phases[2].inspectRunsPluginCode, false);
+  const schemas = [{ name: 'controlled_read', description: 'Controlled read', parameters: WORKBENCH_PARAMETERS }];
+  assert.deepEqual(phases[2].toolSchemas, schemas);
+  assert.deepEqual(f.manager.getCatalog()[0].toolSchemas, schemas);
+  const ownerCatalogFile = path.join(f.options.home, 'catalog.json');
+  const saved = JSON.parse(fs.readFileSync(ownerCatalogFile, 'utf8'));
+  assert.deepEqual(saved.records[0].toolSchemas, schemas);
+  assert.equal(Object.hasOwn(saved.records[0], 'indexSnapshotSha256'), false);
+
+  await f.reopen();
+  const runtimeCatalog = f.manager.getCatalog();
+  assert.deepEqual(runtimeCatalog[0].toolSchemas, schemas);
+  await f.manager.configure({ rootDir: f.rootDir, botId: 'workbench_bot', expectedRevision: null,
+    plugins: [{ id: selection.id }] });
+  const profiles = new f.options.runtime.BotProfileStore({ rootDir: f.rootDir, pluginCatalog: runtimeCatalog });
+  const profile = await profiles.get('workbench_bot');
+  assert.deepEqual(profile.allowedTools, ['controlled_read']);
+  assert.deepEqual(profile.workbench.panels.map(({ id, actions }) => ({ id, actions })),
+    [{ id: selection.id + '/reader', actions: panel.actions }]);
+
+  await f.manager.close();
+  saved.records[0].toolSchemas.push({ ...schemas[0], name: 'controlled_unreviewed' });
+  fs.writeFileSync(ownerCatalogFile, JSON.stringify(saved));
+  await assert.rejects(openAgentPluginManager(f.options), { code: 'PLUGIN_CATALOG_RECOVERY_REQUIRED' });
 });
 test('independent roots configure the official profiles with serialized compare-and-swap', { timeout: 30000 }, async t => {
   const f = await fixture(t); await f.manager.install(f.selection, { authorize: async () => true });

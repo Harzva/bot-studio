@@ -20,6 +20,7 @@ const ACTIVE = new Set(['queued', 'running']);
 const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+const WORKBENCH_INPUT = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
 
 function privateDirectory(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -60,6 +61,7 @@ class CliBridge {
     this.nativeAdapter = options.nativeAdapter || null;
     this.publicationAdmin = options.publicationAdmin;
     this.benchmarkAction = options.benchmarkAction || null;
+    this.workbench = options.workbench || null;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
     this.tokenFile = path.join(this.home, 'token');
@@ -332,6 +334,9 @@ class CliBridge {
     if (!principal) return this.respond(res, 401, { ok: false, code: 'UNAUTHENTICATED', message: 'CLI token 缺失或不匹配。' });
     const url = new URL(req.url, 'http://127.0.0.1');
     const route = `${req.method} ${url.pathname}`;
+    if (url.pathname.startsWith('/v1/workbench/')) {
+      return this.routeWorkbench(req, res, principal, url, route);
+    }
     this.requireScope(principal, 'bot:read');
     if (route === 'POST /v1/publication-admin') {
       if (principal.kind !== 'owner' || typeof this.publicationAdmin !== 'function') {
@@ -388,18 +393,54 @@ class CliBridge {
     fail('INVALID_ROUTE', '无效 CLI 桥操作。');
   }
 
+  async routeWorkbench(req, res, principal, url, route) {
+    if (principal.kind !== 'owner') {
+      return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: '工作台仅允许本机 owner 访问。' });
+    }
+    try {
+      this.ready();
+      if (!this.workbench) fail('DSH_WORKBENCH_UNAVAILABLE', '宿主未接入工作台。');
+      if (url.search) fail('INVALID_ARGUMENT', '工作台路由不接收查询参数。');
+      const view = /^GET \/v1\/workbench\/bots\/([A-Za-z0-9_-]+)$/.exec(route);
+      if (view) return this.respond(res, 200, { ok: true, workbench: await this.workbench.list(view[1]) });
+      const status = /^GET \/v1\/workbench\/actions\/([a-fA-F0-9-]+)$/.exec(route);
+      if (status) return this.respond(res, 200, { ok: true, receipt: await this.workbench.status(status[1]) });
+      if (route === 'POST /v1/workbench/actions') {
+        const input = await this.readBody(req);
+        if (!plain(input) || Object.keys(input).length !== WORKBENCH_INPUT.length ||
+            WORKBENCH_INPUT.some(key => !Object.hasOwn(input, key))) {
+          fail('INVALID_ARGUMENT', '工作台请求字段无效。');
+        }
+        this.ready();
+        this.beforeMutation();
+        const receipt = await this.workbench.invoke(input);
+        return this.respond(res, receipt.status === 'accepted' ? 202 : 200, { ok: true, receipt });
+      }
+      fail('INVALID_ROUTE', '无效工作台路由。');
+    } catch (error) {
+      const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code)
+        ? error.code : 'DSH_WORKBENCH_FAILED';
+      return this.respond(res, code === 'INVALID_ARGUMENT' ? 400 : 409,
+        { ok: false, code, message: `工作台请求失败（${code}）。` });
+    }
+  }
+
   isBusy() {
-    return this.status().active > 0;
+    return this.status().active > 0 || this.workbench?.isBusy?.() === true;
   }
 
   async close() {
     this.closing = true;
     const server = this.server;
     this.server = null;
+    const workbenchClose = Promise.resolve().then(() => this.workbench?.close());
+    // Retain the workbench outcome while the existing CLI jobs drain.
+    workbenchClose.catch(() => {});
     await new Promise(resolve => server ? server.close(resolve) : resolve());
     for (const job of this.jobs.values()) if (ACTIVE.has(job.status)) job.controller.abort();
     await this.executor?.close();
     try { fs.rmSync(this.endpointFile, { force: true }); } catch (_) {}
+    await workbenchClose;
   }
 }
 

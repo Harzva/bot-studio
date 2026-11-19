@@ -39,3 +39,31 @@ openbot --json ...                     # 机器可读输出
 - 命令面验收 12 项（run 目录 `cli-acceptance-output.json`）：桥 HTTP 全命令面 + 真子进程 CLI 参数面。
 - **两进程 CLI↔桥 实测在本工具 shell 内被环境阻断**（子进程无法连接他进程回环监听，证据 `cli-two-process-block.json`）；正式安装后在真实桌面复验，此前不计为已验证。
 - `check:ui-baseline` 通过（无 renderer 改动）。
+
+## DSH2Agent 工作台接入
+
+源代码候选提供独立的本机 MCP 模式。启动包含该功能的 Bot Studio 后，用桌面 owner 账号启动 MCP 子进程。Codex CLI 可这样注册：
+
+```sh
+codex mcp add dsh2agent -- node /absolute/path/to/bin/openbot-mcp --dsh2agent
+```
+
+其他 MCP 客户端可用 `node` 作为命令，以 `["/absolute/path/to/bin/openbot-mcp", "--dsh2agent"]` 作为参数。若 Bot Studio 使用隔离资料目录，给 MCP 子进程设置同一路径的 `OPENBOT_USER_DATA`。
+
+1. 用 `dsh_workbench_list` 和本地 DSH Bot ID 读取面板、动作、参数 schema 与 revision。动作需要已审核的 schema 和当前 Bot 的工作台绑定。手动审核安装带工作台声明的插件时，宿主会单独确认隔离参数检查。
+2. 用 `dsh_workbench_invoke` 提交同一 Bot ID、面板 ID、动作 ID、`workbenchRevision` 和参数对象。客户端生成并保存小写 UUID v4 `requestId`。在桌面确认精确的动作和参数。
+3. 用 `dsh_workbench_status` 查询原请求 ID。`accepted` 表示动作已受理。`completed` 表示原生动作确认完成，并附可公开的结果。`unknown` 表示结果尚无法确认，用原 ID 核对后再决定下一步。
+
+发布 Bot 的 grant 只用于既有发布能力。DSH2Agent 本机模式使用桌面 owner 凭据和逐次审批。历史工作台动作在缺少审核 schema 时仍可从原入口使用。DSH2Agent 会从目录隐藏这些动作。既有文字派单 MCP 使用原启动命令。
+
+### 本机 HTTP API
+
+本机程序可用 owner 凭据直接访问回环 CLI 桥。MCP 的三个工具转发以下同一组路由，复用审批和回执。
+
+| 请求 | 返回 |
+|---|---|
+| `GET /v1/workbench/bots/{botId}` | 当前面板、动作、参数 schema 与 revision |
+| `POST /v1/workbench/actions` | 动作回执。请求体包含 `requestId`、`botId`、`workbenchRevision`、`panelId`、`actionId` 和 `arguments` |
+| `GET /v1/workbench/actions/{requestId}` | 原回执、当前状态及可公开的结果 |
+
+HTTP 首次受理返回 `202`。同 ID 同请求返回已有回执，异参复用返回冲突。App 重启时端口可能变化，客户端重新读取本机端点文件查询原 ID。

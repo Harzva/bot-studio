@@ -11,6 +11,19 @@ const { resolveClient } = require('./cli-bridge-client');
 
 const WAIT_DEFAULT_SECONDS = 600;
 const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const HEX64_RE = /^[a-f0-9]{64}$/;
+const BOT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+const ACTION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const PANEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function uuidV4Schema(description) {
+  return z.string().regex(UUID_V4_RE, '必须是 UUID v4').describe(description);
+}
+
+function textPayload(value) {
+  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+}
 
 async function waitForTerminal(client, id, timeoutSeconds) {
   const deadline = Date.now() + timeoutSeconds * 1000;
@@ -24,7 +37,8 @@ async function waitForTerminal(client, id, timeoutSeconds) {
   }
 }
 
-function createOpenBotMcpServer({ client } = {}) {
+function createOpenBotMcpServer({ client, dsh2agent = false } = {}) {
+  if (dsh2agent) return createDshWorkbenchMcpServer(client);
   const resolved = client || resolveClient();
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
     '通过本机 OpenBot CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
@@ -35,7 +49,7 @@ function createOpenBotMcpServer({ client } = {}) {
     inputSchema: {},
   }, async () => {
     const { bots } = await resolved.call('GET', '/v1/bots');
-    return { content: [{ type: 'text', text: JSON.stringify({ bots }, null, 2) }] };
+    return textPayload({ bots });
   });
   server.registerTool('openbot_dispatch', {
     title: 'OpenBot 派发任务',
@@ -48,7 +62,7 @@ function createOpenBotMcpServer({ client } = {}) {
   }, async ({ bot, text, waitSeconds }) => {
     const { task } = await resolved.call('POST', '/v1/tasks', { bot, text });
     const final = await waitForTerminal(resolved, task.id, waitSeconds ?? WAIT_DEFAULT_SECONDS);
-    return { content: [{ type: 'text', text: JSON.stringify({ task: final }, null, 2) }] };
+    return textPayload({ task: final });
   });
   server.registerTool('openbot_task', {
     title: 'OpenBot 查询任务',
@@ -56,7 +70,7 @@ function createOpenBotMcpServer({ client } = {}) {
     inputSchema: { id: z.string().min(1).describe('任务 ID（clitask_…）') },
   }, async ({ id }) => {
     const { task } = await resolved.call('GET', `/v1/tasks/${encodeURIComponent(id)}`);
-    return { content: [{ type: 'text', text: JSON.stringify({ task }, null, 2) }] };
+    return textPayload({ task });
   });
   server.registerTool('openbot_cancel', {
     title: 'OpenBot 取消任务',
@@ -64,7 +78,59 @@ function createOpenBotMcpServer({ client } = {}) {
     inputSchema: { id: z.string().min(1).describe('任务 ID（clitask_…）') },
   }, async ({ id }) => {
     const { task } = await resolved.call('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
-    return { content: [{ type: 'text', text: JSON.stringify({ task }, null, 2) }] };
+    return textPayload({ task });
+  });
+  return server;
+}
+
+function createDshWorkbenchMcpServer(client) {
+  // Each call resolves the latest local endpoint. A restarted host can have a
+  // different port, and checking the original receipt must never resubmit it.
+  const call = (...args) => (client || resolveClient()).call(...args);
+  const server = new McpServer({ name: 'dsh2agent', version: '0.1.0' }, { instructions:
+    '先用 dsh_workbench_list 读取动作和修订，再提交动作并保存 requestId。'
+    + '执行结果请用 dsh_workbench_status 查询原请求 ID。结果未知时请继续使用原 ID 核对。' });
+  server.registerTool('dsh_workbench_list', {
+    title: 'DSH 工作台列表',
+    description: '列出指定桌面 Bot 的 DSH 工作台面板与动作（只读，不改任何状态）。',
+    inputSchema: z.object({
+      botId: z.string().regex(BOT_ID_RE).describe('目标 Bot 的 ID'),
+    }).strict(),
+  }, async ({ botId }) => {
+    const { workbench } = await call('GET', `/v1/workbench/bots/${encodeURIComponent(botId)}`);
+    return textPayload({ workbench });
+  });
+  server.registerTool('dsh_workbench_invoke', {
+    title: 'DSH 工作台调用',
+    description: '以调用方提供的 requestId 原样提交一个 DSH 工作台动作；立即返回，不等待、不轮询、不重试。调用方必须保存 requestId，之后用 dsh_workbench_status 查询原请求 ID。',
+    inputSchema: z.object({
+      requestId: uuidV4Schema('调用方生成的 UUID v4 请求 ID'),
+      botId: z.string().regex(BOT_ID_RE).describe('目标 Bot 的 ID'),
+      workbenchRevision: z.string().regex(HEX64_RE, '必须是 64 位小写十六进制').describe('dsh_workbench_list 返回的工作台 revision'),
+      panelId: z.string().regex(PANEL_ID_RE).describe('发现结果中的原生面板 ID'),
+      actionId: z.string().regex(ACTION_ID_RE).describe('发现结果中的动作 ID'),
+      arguments: z.record(z.string(), z.unknown()).describe('动作参数，必须是 JSON object'),
+    }).strict(),
+  }, async (request) => {
+    const { receipt } = await call('POST', '/v1/workbench/actions', {
+      requestId: request.requestId,
+      botId: request.botId,
+      workbenchRevision: request.workbenchRevision,
+      panelId: request.panelId,
+      actionId: request.actionId,
+      arguments: request.arguments,
+    });
+    return textPayload({ receipt });
+  });
+  server.registerTool('dsh_workbench_status', {
+    title: 'DSH 工作台状态',
+    description: '按原始 requestId 查询 DSH 工作台动作状态与结果（不改任何状态，不触发重试）。',
+    inputSchema: z.object({
+      requestId: uuidV4Schema('dsh_workbench_invoke 使用的原始 UUID v4 请求 ID'),
+    }).strict(),
+  }, async ({ requestId }) => {
+    const { receipt } = await call('GET', `/v1/workbench/actions/${encodeURIComponent(requestId)}`);
+    return textPayload({ receipt });
   });
   return server;
 }
@@ -78,10 +144,11 @@ MCP 客户端配置示例（Kimi/codex/ZCode 等通用）：
   {"command": "${process.execPath}", "args": ["${require('node:path').resolve(__dirname, '..', 'bin', 'openbot-mcp')}"]}
 
 环境变量 OPENBOT_USER_DATA 可覆盖 OpenBot 数据目录（默认 ~/Library/Application Support/openbot）。
-工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel。\n`);
+默认工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel。
+工作台模式：--dsh2agent 提供 dsh_workbench_list / dsh_workbench_invoke / dsh_workbench_status。\n`);
     process.exit(0);
   }
-  const server = createOpenBotMcpServer();
+  const server = createOpenBotMcpServer({ dsh2agent: args.includes('--dsh2agent') });
   await server.connect(new StdioServerTransport());
   // Keep the process alive until the client closes stdio; errors surface on stderr.
 }

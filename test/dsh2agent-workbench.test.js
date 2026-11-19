@@ -1,0 +1,201 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { setTimeout: wait } = require('node:timers/promises');
+const { promisify } = require('node:util');
+const { createDsh2AgentWorkbench } = require('../src/dsh2agent-workbench');
+
+const bot = { id: 'bot_a', harness: 'dsh' };
+const revision = 'a'.repeat(64);
+const inputSchema = { type: 'object', required: ['value'], additionalProperties: false, properties: {
+  value: { type: 'string' }, extra: { type: 'integer' },
+} };
+const panelId = 'fixture/notes';
+const actionId = 'append';
+const action = { id: actionId, title: 'Append note', tool: 'append_note', inputSchema };
+
+function request(fields = {}) {
+  return { requestId: randomUUID(), botId: bot.id, workbenchRevision: revision, panelId, actionId, arguments: { value: 'v', extra: 2 }, ...fields };
+}
+
+function directory(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh2agent-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return path.join(root, 'receipts');
+}
+
+function fixture(t, overrides = {}) {
+  let effects = 0;
+  const deps = {
+    directory: directory(t),
+    getBot: id => id === bot.id ? bot : null,
+    inspect: async () => ({ botId: bot.id, revision, panels: [
+      { id: panelId, title: 'Notes', actions: [action, { ...action, id: 'unreviewed', inputSchema: undefined }] },
+    ] }),
+    approve: async () => true,
+    execute: async options => {
+      options.onExecutionBoundary({ kind: 'harness-start' });
+      assert.equal(await options.approve({ name: action.tool, args: options.arguments }), true);
+      options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+      effects++;
+      return { ok: true, botId: options.botId, workbenchRevision: options.workbenchRevision,
+        panelId: options.panelId, actionId: options.actionId, data: { saved: options.arguments.value } };
+    },
+    ...overrides,
+  };
+  const service = createDsh2AgentWorkbench(deps);
+  t.after(() => service.close());
+  return { service, deps, effects: () => effects };
+}
+
+async function terminal(service, id) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const result = service.status(id);
+    if (result.status !== 'accepted') return result;
+    await wait(10);
+  }
+  throw new Error('Expected a terminal receipt');
+}
+
+test('discovery shows only reviewed action schemas of a local DSH Bot', async t => {
+  const { service, effects } = fixture(t, { getBot: id => id === bot.id ? bot : { ...bot, id, executionLocation: 'remote' } });
+  const view = await service.list(bot.id);
+  assert.equal(view.revision, revision);
+  assert.deepEqual(view.panels, [{ id: panelId, title: 'Notes', actions: [action] }]);
+  await assert.rejects(service.list('bot_remote'), { code: 'DSH_PLUGIN_FLOW_UNAVAILABLE' });
+  assert.equal(effects(), 0);
+});
+
+test('same request with reordered arguments executes once; conflicting replay is rejected', async t => {
+  let confirm;
+  let approvals = 0;
+  const approval = new Promise(resolve => { confirm = resolve; });
+  const { service, deps, effects } = fixture(t, { approve: () => { approvals++; return approval; } });
+  const input = request();
+  const earlier = await service.invoke(input);
+  assert.equal(earlier.status, 'accepted');
+  const replay = await service.invoke({ ...input, arguments: { extra: 2, value: 'v' } });
+  assert.deepEqual(replay, earlier);
+  assert.deepEqual(service.status(input.requestId), earlier);
+  await assert.rejects(service.invoke({ ...input, arguments: { value: 'diff' } }), { code: 'DSH2AGENT_REQUEST_CONFLICT' });
+  confirm(true);
+  const done = await terminal(service, input.requestId);
+  assert.equal(done.status, 'completed');
+  assert.deepEqual(done.result, { saved: 'v' });
+  assert.equal(effects(), 1);
+  assert.equal(approvals, 1);
+  const reopened = createDsh2AgentWorkbench(deps);
+  t.after(() => reopened.close());
+  assert.deepEqual(await reopened.invoke(input), done);
+  assert.equal(effects(), 1);
+});
+
+test('fake approval fields, invalid schema arguments, and stale actions cannot reach the runtime', async t => {
+  let approvals = 0;
+  const { service, effects } = fixture(t, { approve: async () => { approvals++; return true; } });
+  await assert.rejects(service.invoke(request({ approved: true })), { code: 'INVALID_ARGUMENT' });
+  for (const [fields, code] of [
+    [{ arguments: { value: 123 } }, 'BAD_ARGS'],
+    [{ workbenchRevision: 'b'.repeat(64) }, 'DSH_WORKBENCH_STALE'],
+    [{ actionId: 'unreviewed' }, 'DSH_WORKBENCH_ACTION_UNAVAILABLE'],
+  ]) {
+    const initial = await service.invoke(request(fields));
+    const final = await terminal(service, initial.requestId);
+    assert.equal(final.status, 'failed');
+    assert.equal(final.code, code);
+  }
+  assert.equal(approvals, 0);
+  assert.equal(effects(), 0);
+});
+
+test('a change during approval is checked before runtime and a decline settles canceled', async t => {
+  let currentRevision = revision;
+  let allow = true;
+  const { service, effects } = fixture(t, {
+    inspect: async () => ({ botId: bot.id, revision: currentRevision, panels: [{ id: panelId, title: 'Notes', actions: [action] }] }),
+    approve: async () => { currentRevision = 'b'.repeat(64); return allow; },
+  });
+  const first = await service.invoke(request());
+  assert.equal((await terminal(service, first.requestId)).code, 'DSH_WORKBENCH_STALE');
+  allow = false;
+  const second = await service.invoke(request({ workbenchRevision: currentRevision }));
+  assert.equal((await terminal(service, second.requestId)).status, 'canceled');
+  assert.equal(effects(), 0);
+});
+
+test('approval cannot transfer to a new generation of the same executor', async t => {
+  let generation = 1;
+  const { service, effects } = fixture(t, {
+    getBot: () => ({ ...bot, executorBinding: { schema: 1, executorId: 'dsh', model: '', transport: null, revision: 1, generation } }),
+    approve: async () => { generation++; return true; },
+  });
+  const initial = await service.invoke(request());
+  assert.equal((await terminal(service, initial.requestId)).code, 'EXECUTOR_FIXED_BINDING');
+  assert.equal(effects(), 0);
+});
+
+test('an unresolved receipt survives process exit and the original action is never replayed', async t => {
+  const input = request();
+  const { service, deps, effects } = fixture(t);
+  const child = await promisify(execFile)(process.execPath, ['-e', `
+    const { createDsh2AgentWorkbench } = require(process.argv[1]);
+    const input = JSON.parse(process.argv[2]);
+    const directory = process.argv[3];
+    const bot = { id: input.botId, harness: 'dsh' };
+    const service = createDsh2AgentWorkbench({
+      directory, getBot: () => bot,
+      inspect: () => new Promise(() => {}),
+      execute: () => { process.exitCode = 8; }, approve: () => { process.exitCode = 9; },
+    });
+    service.invoke(input).then(receipt => process.stdout.write(JSON.stringify(receipt)));
+  `, require.resolve('../src/dsh2agent-workbench'), JSON.stringify(input), deps.directory]);
+  assert.equal(JSON.parse(child.stdout).status, 'accepted');
+  const recovered = service.status(input.requestId);
+  assert.equal(recovered.status, 'unknown');
+  assert.deepEqual(await service.invoke(input), recovered);
+  assert.equal(effects(), 0);
+});
+
+test('a raw private result is omitted from transport and disk; uncertain effects stay unknown', async t => {
+  let finishNormally = true;
+  const { service, deps } = fixture(t, { execute: async options => {
+    assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+    options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+    if (!finishNormally) throw Error('connection dropped after tool start');
+    return { ...options, ok: true, data: { modulePath: '/private/runtime/internal' } };
+  } });
+  const input = await service.invoke(request());
+  const done = await terminal(service, input.requestId);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.resultOmitted, true);
+  assert.equal(Object.hasOwn(done, 'result'), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(deps.directory, input.requestId + '.json'), 'utf8'), /private\/runtime/);
+  finishNormally = false;
+  const other = await service.invoke(request());
+  assert.equal((await terminal(service, other.requestId)).status, 'unknown');
+});
+
+test('formatted output remains queryable and missing native results are unknown', async t => {
+  let data = Array.from({ length: 800 }, () => ({ a: 1 }));
+  for (let level = 0; level < 40; level++) data = { a: data };
+  const { service } = fixture(t, { execute: async options => {
+    assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+    options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+    return data ? { ...options, ok: true, data } : { ok: false, code: 'DSH_PLUGIN_RESULT_INVALID' };
+  } });
+  const first = await service.invoke(request());
+  const done = await terminal(service, first.requestId);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.resultOmitted, true);
+  data = null;
+  const second = await service.invoke(request());
+  const unresolved = await terminal(service, second.requestId);
+  assert.equal(unresolved.status, 'unknown');
+  assert.equal(unresolved.code, 'DSH_PLUGIN_RESULT_INVALID');
+});

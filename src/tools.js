@@ -2326,6 +2326,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
 module.exports = {
   LIMITS, RISK, RISK_TEXT, TOOLS, getTool, toolSchemas, needsApproval, toolPermissionCatalog, summarizeCall,
   runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact, redactDemoApprovalArgs,
+  validateExtraSchema, invalidExtraValue,
   // Internal driver seam: shared policy prevents alternate runtimes bypassing
   // approvals, audit events, deadlines, redaction or screen observation rules.
   createToolPolicy, createNativeMacComputerToolPolicy, bounded, checkAbort, failure, compactBrowserSnapshot

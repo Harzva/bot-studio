@@ -28,7 +28,9 @@ async function fixture(t, overrides = {}) {
     async inspect(args) { pluginCalls.push(['inspect', args]); return { revision: null, plugins: [] }; },
     async configure(args, options) { pluginCalls.push(['configure', args]); await options.assertCurrent(); return { ok: true, committed: true, revision: 'a'.repeat(64), allowedTools: ['reviewed_tool'] }; },
     async install(args, options) { pluginCalls.push(['install', args]); for (const phase of ['prepare', 'admit', 'commit']) {
-      if (!await options.authorize({ phase, packageName: args.packageName, version: args.version, indexSha256: 'b'.repeat(64) })) throw Object.assign(new Error('denied'), { code: 'PLUGIN_APPROVAL_REQUIRED' });
+      if (!await options.authorize({ phase, packageName: args.packageName, version: args.version, indexSha256: 'b'.repeat(64),
+        ...(args.workbench && phase === 'admit' ? { inspectRunsPluginCode: true, bundleSha256: 'c'.repeat(64) } : {}),
+      })) throw Object.assign(new Error('denied'), { code: 'PLUGIN_APPROVAL_REQUIRED' });
     } return { ok: true, admitted: true, enabled: false }; },
     async getConfiguration(args) { pluginCalls.push(['getConfiguration', args]); return { plugins: [{ id: 'reviewed', enabled: true }], capabilityIds: null }; },
     async ensureConfiguration(args) { pluginCalls.push(['ensureConfiguration', args]); return { ok: true, allowedTools: ['reviewed_tool'] }; }
@@ -123,11 +125,16 @@ test('plugin adapter selects fixed canonical roots, strips target fields and rev
   await f.deps().settingsPlugins({ action: 'inspect', target: 'class', botId: 'worker' });
   assert.equal(f.pluginCalls.at(-1)[1].rootDir, path.join(f.home, 'dsh'));
   const result = await lead.settingsPlugins({ action: 'install', botId: 'worker', expectedRevision: null,
-    indexUrl: 'https://example.test/index.json', packageName: 'reviewed', version: '1.2.3', id: 'reviewed', capabilities: [{ id: 'review', title: 'Review', tools: ['reviewed_tool'] }] });
+    indexUrl: 'https://example.test/index.json', packageName: 'reviewed', version: '1.2.3', id: 'reviewed',
+    capabilities: [{ id: 'review', title: 'Review', tools: ['reviewed_tool'] }],
+    workbench: { panels: [{ id: 'panel', title: 'Review', capabilityId: 'review',
+      actions: [{ id: 'review', title: 'Review', tool: 'reviewed_tool' }] }] },
+  });
   assert.equal(result.admitted, true); assert.equal(result.enabled, false);
   const install = f.pluginCalls.find(call => call[0] === 'install')[1];
   assert.equal(install.rootDir, undefined); assert.equal(install.expectedRevision, undefined);
   assert(f.approvals.some(detail => detail.action === 'plugins.install.prepare' && detail.indexSha256 === 'b'.repeat(64)));
+  assert(f.approvals.some(detail => detail.action === 'plugins.install.inspect' && detail.bundleSha256 === 'c'.repeat(64)));
   const publicCatalog = await lead.settingsPlugins({ action: 'catalog' });
   assert(!JSON.stringify(publicCatalog).includes('HOST_ONLY_MODULE'));
 });

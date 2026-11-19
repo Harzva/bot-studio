@@ -58,7 +58,7 @@ class FakeExecutor {
   async close() { this.closed += 1; }
 }
 
-async function fixture(t, { behavior, executorFactory, realExecutor } = {}) {
+async function fixture(t, { behavior, executorFactory, realExecutor, bridgeOptions } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cli-bridge-'));
   const f = { home, state: stateSeed(), executor: null };
   if (realExecutor) {
@@ -95,7 +95,7 @@ async function fixture(t, { behavior, executorFactory, realExecutor } = {}) {
     };
   f.newBridge = (overrides = {}) => new CliBridge({ home, getState: () => f.state, config: f.config,
     availabilityForBot: availability, loadExecutor, appVersion: () => 'test-1.0', ...overrides });
-  f.bridge = f.newBridge();
+  f.bridge = f.newBridge(bridgeOptions);
   f.status = await f.bridge.start();
   f.token = fs.readFileSync(path.join(home, 'cli-bridge', 'token'), 'utf8').trim();
   f.call = async (method, route, body, token = f.token) => {
@@ -310,6 +310,68 @@ test('setAutoStart is exposed only to the owner and never starts the service', o
   assert.deepEqual(calls, [{ action: 'setAutoStart', args: { publicationId: null } }]);
   assert.equal((await f.call('POST', route, { action: 'start', args: {} })).status, 400);
   assert.equal(calls.length, 1, 'CLI exposes only setAutoStart, never start');
+});
+
+test('DSH workbench routes require the owner before parsing inputs or looking up receipts', options, async t => {
+  const reached = [];
+  const workbench = {
+    async list() { reached.push('list'); },
+    async invoke() { reached.push('invoke'); },
+    status() { reached.push('status'); },
+    async close() {},
+  };
+  const f = await fixture(t, { bridgeOptions: { workbench } });
+  const token = 'obsvc_' + 'w'.repeat(40);
+  f.bridge.grantAuthorizations = () => [{ grantId: 'published-workbench-fixture', botId: 'support',
+    scopes: ['bot:read', 'bot:invoke', 'bot:cancel'], tokenHash: createHash('sha256').update(token).digest('hex') }];
+  const readBody = f.bridge.readBody.bind(f.bridge);
+  f.bridge.readBody = req => { reached.push('body'); return readBody(req); };
+  const routes = [
+    ['GET', '/v1/workbench/bots/support'],
+    ['POST', '/v1/workbench/actions', { botId: 'support', approved: true }],
+    ['GET', '/v1/workbench/actions/41fa6f98-1d53-4135-9196-7a00c417fe3f'],
+  ];
+  for (const [method, route, body] of routes) {
+    assert.equal((await f.call(method, route, body, '')).status, 401);
+    const denied = await f.call(method, route, body, token);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.code, 'CLI_SCOPE_DENIED');
+  }
+  assert.deepEqual(reached, []);
+  assert.deepEqual((await f.call('GET', '/v1/bots', undefined, token)).body.bots.map(bot => bot.id), ['support']);
+});
+
+test('DSH workbench routes hand off exact owner requests and drain on bridge close', options, async t => {
+  const calls = [];
+  const requestId = '41fa6f98-1d53-4135-9196-7a00c417fe3f';
+  const workbench = {
+    async list(botId) {
+      calls.push(['list', botId]);
+      if (botId === 'missing') throw Object.assign(new Error('/home/fixture-private/raw-details'), { code: 'PROFILE_NOT_FOUND' });
+      return { botId, panels: [] };
+    },
+    async invoke(input) { calls.push(['invoke', input]); return { requestId, status: 'accepted' }; },
+    status(id) { calls.push(['status', id]); return { requestId, status: 'completed', result: { saved: true } }; },
+    isBusy() { return true; },
+    async close() { calls.push(['close']); },
+  };
+  const f = await fixture(t, { bridgeOptions: { workbench, beforeMutation: () => calls.push(['mutation']) } });
+  const request = { requestId, botId: 'support', workbenchRevision: 'a'.repeat(64),
+    panelId: 'fixture/panel', actionId: 'write', arguments: { text: 'exact text' } };
+  assert.deepEqual(await f.call('GET', '/v1/workbench/bots/support'),
+    { status: 200, body: { ok: true, workbench: { botId: 'support', panels: [] } } });
+  const notFound = await f.call('GET', '/v1/workbench/bots/missing');
+  assert.equal(notFound.body.code, 'PROFILE_NOT_FOUND');
+  assert.equal(JSON.stringify(notFound).includes('fixture-private'), false);
+  assert.equal((await f.call('POST', '/v1/workbench/actions', { ...request, approved: true })).status, 400);
+  assert.deepEqual(await f.call('POST', '/v1/workbench/actions', request),
+    { status: 202, body: { ok: true, receipt: { requestId, status: 'accepted' } } });
+  assert.deepEqual(await f.call('GET', `/v1/workbench/actions/${requestId}`),
+    { status: 200, body: { ok: true, receipt: { requestId, status: 'completed', result: { saved: true } } } });
+  assert.equal(f.bridge.isBusy(), true);
+  await f.bridge.close();
+  assert.deepEqual(calls, [['list', 'support'], ['list', 'missing'], ['mutation'], ['invoke', request],
+    ['status', requestId], ['close']]);
 });
 
 test('benchmark control refuses every grant before dispatch, scoring or global reads', options, async t => {

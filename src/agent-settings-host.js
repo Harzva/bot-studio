@@ -230,9 +230,9 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
         { authorize: async detail => {
           currentPluginTarget(target, ctx); await beforeCommit(ctx); currentPluginTarget(target, ctx);
           if (typeof approve !== 'function') return false;
-          // The service approval occurs before remote inspection. This second
-          // review includes the exact index/package/artifact information.
-          const approved = detail.phase === 'prepare' ? await approve({ action: 'plugins.install.prepare', ...detail,
+          const action = detail.phase === 'prepare' ? 'plugins.install.prepare'
+            : detail.phase === 'admit' && detail.inspectRunsPluginCode === true ? 'plugins.install.inspect' : null;
+          const approved = action ? await approve({ ...detail, action,
             target: args.target, botId: args.botId, ...(args.spaceId ? { spaceId: args.spaceId } : {}) }, ctx) : true;
           currentPluginTarget(target, ctx); await beforeCommit(ctx); currentPluginTarget(target, ctx);
           return approved === true || approved?.approved === true;
