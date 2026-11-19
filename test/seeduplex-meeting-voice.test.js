@@ -367,7 +367,7 @@ test('Seeduplex IPC starts and stops a real host, streams 24kHz audio, and prese
   }
 });
 
-test('Voice web client handles hangup mic release and IPC event flow without direct network', async () => {
+test('Voice web client isolates IPC events across calls and releases the microphone on hangup', async t => {
   const code = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'voice-web-client.js'), 'utf8');
   const elements = new Map();
   const makeEl = id => {
@@ -403,6 +403,11 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
   let stopCalled = false;
   let cancelSent = false;
   let ipcListener = null;
+  let startCount = 0;
+  let retryRequested;
+  let acknowledgeRetry;
+  const retryRequest = new Promise(resolve => { retryRequested = resolve; });
+  const retryAcknowledgement = new Promise(resolve => { acknowledgeRetry = resolve; });
   const stoppedTracks = [];
   const fakeWindow = {
     location: { href: 'file:///app/index.html', origin: 'file://' },
@@ -428,7 +433,12 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
           return { ok: true, upstreamMode: 'mock_seeduplex', upstreamNotice: '当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）' };
         }
         if (req.action === 'start') {
-          return { ok: true, sessionId: 's1', upstreamMode: 'mock_seeduplex', upstreamNotice: '当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）' };
+          const sessionId = 's' + (++startCount);
+          if (sessionId === 's2') {
+            retryRequested();
+            await retryAcknowledgement;
+          }
+          return { ok: true, sessionId, upstreamMode: 'mock_seeduplex' };
         }
         if (req.action === 'event' && req.event?.type === 'response.cancel') cancelSent = true;
         if (req.action === 'stop') stopCalled = true;
@@ -467,13 +477,14 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
 
   vm.runInNewContext(code, fakeWindow);
   const client = new fakeWindow.BotStudioRealtimeVoice({ workletPath: 'seeduplex-voice-audio.js' });
+  t.after(() => client.finish());
   await client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
   assert.equal(client.transportMode, 'ipc');
   assert.equal(makeEl('voice-upstream-badge').textContent, '模拟语音');
 
   // Simulate connected & speaking delta
-  ipcListener({ type: 'local.connected', upstreamMode: 'mock_seeduplex' });
-  ipcListener({ type: 'response.output_audio.delta', delta: Buffer.alloc(1600).toString('base64') });
+  ipcListener({ type: 'local.connected', sessionId: 's1', upstreamMode: 'mock_seeduplex' });
+  ipcListener({ type: 'response.output_audio.delta', sessionId: 's1', delta: Buffer.alloc(1600).toString('base64') });
   assert.equal(client.nodes.size, 1);
 
   // Trigger barge-in
@@ -490,6 +501,7 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
 
   ipcListener({
     type: 'local.finished',
+    sessionId: 's1',
     summary: {
       summary: '已完成产品需求演示与问答。',
       verbatimQuotes: ['记忆不要混在一起'],
@@ -498,6 +510,31 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
   });
   assert.equal(makeEl('voice-summary-box').hidden, false);
   assert.match(makeEl('voice-summary-box').children.map(c => c.textContent || '').join(' '), /已完成产品需求演示与问答/);
+
+  const staleFinish = { type: 'local.finished', sessionId: 's1', summary: { summary: '上一通的迟到纪要' } };
+  const retry = client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
+  await retryRequest;
+  try {
+    ipcListener(staleFinish);
+    assert.equal(client.active, true);
+    ipcListener({ type: 'local.connected', sessionId: 's2', upstreamMode: 'mock_seeduplex' });
+    assert.equal(client.connected, false, 'wait for the session ID before accepting an early connection event');
+  } finally {
+    acknowledgeRetry();
+    await retry;
+  }
+
+  assert.equal(client.connected, true, 'replay the matching connection event after the start acknowledgement');
+  assert.equal(makeEl('voice-summary-box').hidden, true);
+  ipcListener(staleFinish);
+  assert.equal(client.active, true);
+  assert.equal(client.connected, true);
+  assert.equal(stoppedTracks.length, 1);
+  assert.equal(makeEl('voice-summary-box').hidden, true);
+  client.hangup();
+  ipcListener({ type: 'local.finished', sessionId: 's2' });
+  assert.equal(client.isMicReleased(), true);
+  assert.equal(stoppedTracks.length, 2);
 });
 
 test('joinOrAttachTencentMeeting skips rejoin when already in meeting, runs setup & interruptible playbook demo with Ark recap', async () => {

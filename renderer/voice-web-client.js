@@ -255,9 +255,16 @@
 
         this.status(tr('正在连接实时语音', 'Connecting to realtime voice'), 'connecting');
         if (useIpc) {
+          const pendingEvents = [];
+          let sessionId;
+          const handleSessionEvent = ev => {
+            if (run === this.run && this.active && ev.sessionId === sessionId) this.handle(ev);
+          };
           if (typeof window.grokbot.onSeeduplexVoiceEvent === 'function') {
             this._offIpc = window.grokbot.onSeeduplexVoiceEvent(ev => {
-              if (run === this.run && this.active && ev) this.handle(ev);
+              if (run !== this.run || !this.active || !ev?.sessionId) return;
+              if (sessionId) handleSessionEvent(ev);
+              else pendingEvents.push(ev);
             });
           }
           const started = await window.grokbot.seeduplexVoiceAction({ action: 'start', scene, sceneTitle, botId, instructions, greeting });
@@ -267,7 +274,11 @@
           }
           if (!started?.ok) throw Object.assign(Error(started?.message), { code: started?.code });
           this.transportMode = 'ipc';
+          sessionId = started.sessionId;
           this.updateUpstreamBadge(started.upstreamMode);
+          // The first events can arrive before the IPC reply. Only replay this session's events.
+          for (const event of pendingEvents) handleSessionEvent(event);
+          pendingEvents.length = 0;
         } else {
           const resp = await fetch('/api/voice/session', {
             method: 'POST',
@@ -293,7 +304,7 @@
           };
         }
 
-        if ($('voice-hangup-label')) $('voice-hangup-label').textContent = '结束通话';
+        if (this.active && $('voice-hangup-label')) $('voice-hangup-label').textContent = '结束通话';
       } catch (e) {
         if (run !== this.run || !this.active) return;
         this.error(startFailure(e));
