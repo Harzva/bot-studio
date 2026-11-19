@@ -236,6 +236,16 @@ async function verify() {
   await guest.screenshot({ path: path.join(evidence, 'transcript-guest-mobile-simulation.png'), fullPage: true });
   record('Anonymous simulated mobile Chromium renders exactly ten allowed messages with both speaker roles');
 
+  await guest.evaluate(() => { location.hash = 'token=' + 'A'.repeat(42) + 'B'; });
+  await guest.getByText('分享链接不完整', { exact:true }).waitFor();
+  assert.equal(await rows.count(), 0);
+  assert.equal(await guest.getByRole('button', { name:'重新读取' }).isVisible(), false);
+  await guest.evaluate(hash => { location.hash = hash; }, new URL(link).hash);
+  await guest.getByRole('heading', { name:fixtureBotName }).waitFor();
+  await rows.last().waitFor();
+  assert.equal(await rows.count(), owned.expected.length);
+  record('Same-tab links replace the previous transcript and treat invalid tokens as incomplete links');
+
   await page.locator('#transcript-share-manage').click();
   await page.locator('[data-transcript-share-revoke]').first().click();
   await page.locator('#transcript-share-revoke-confirm').click();

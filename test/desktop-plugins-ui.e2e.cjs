@@ -79,6 +79,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
         superbotStatus: async () => ({ enabled: false }),
         isDesktop: true, uiLanguage: new URLSearchParams(location.search).get('uiLanguage') || 'zh-CN',
         info: async () => ({ version: '0.14.4' }), loadState: async () => state,
+        listBotShortcuts: async ({ botId }) => ({ ok: true, botId, revision: 0, items: [], features: [] }),
         saveState: async next => { Object.assign(state, next); return { ok: true }; },
         getConfig: async () => ({ hasKey: false, profiles: [], model: 'fixture' }), channelStatus: async () => ({}),
         listTasks: async () => ({ ok: true, tasks: [] }), listAgents: async () => ({ ok: true, agents: [] }),
@@ -99,6 +100,11 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
           const action = request && request.action;
           const input = request && request.input || {};
           fixture.requests.push({ action, input: copy(input) });
+          if (fixture.deferDesktopAction === action) {
+            fixture.deferDesktopAction = '';
+            await new Promise(resolve => { fixture.resumeDesktopAction = resolve; });
+            fixture.resumeDesktopAction = null;
+          }
           if (action === 'list' || action === 'refresh') return { ok: true, ...list() };
           if (action === 'prepare') {
             if (fixture.failNextPrepare) {
@@ -252,11 +258,11 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await page.goto(url);
     await page.locator('#btn-settings').waitFor();
     await page.locator('#btn-settings').click();
-    await page.locator('#set-tab-apps').click();
+    await page.locator('#set-tab-plugins').click();
     const manager = page.locator('#desktop-plugin-manager-section');
     await manager.locator('.desktop-plugin-row').first().waitFor();
     await manager.scrollIntoViewIfNeeded();
-    check('统一插件区挂载到应用连接设置', await manager.isVisible());
+    check('统一插件区挂载到插件与组件设置', await manager.isVisible());
     const terminalRow = manager.locator('.desktop-plugin-row[data-plugin-id="superterminal"]');
     const captureRow = manager.locator('.desktop-plugin-row[data-plugin-id="desktop-capture"]');
     check('已安装插件显示当前、可更新和回退版本', (await terminalRow.innerText()).includes('1.0.0') && (await terminalRow.innerText()).includes('2.0.0'));
@@ -413,11 +419,18 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await dialog.getByRole('button', { name: '取消', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     check('取消 staged 操作只 discard，未 commit', await page.evaluate(() => window.__fixture.requests.filter(item => item.action === 'commit').length === 0 && window.__fixture.requests.filter(item => item.action === 'discard').length === 1));
+    check('关闭审阅后焦点回到原插件操作', await terminalRow.locator('[data-desktop-plugin-operation="update"]').evaluate(button => document.activeElement === button));
 
-    await page.evaluate(() => { window.__fixture.failNextCommit = true; });
+    await page.evaluate(() => {
+      window.__fixture.failNextCommit = true;
+      window.__fixture.deferDesktopAction = 'commit';
+    });
     await terminalRow.locator('button').filter({ hasText: '更新到 2.0.0' }).click();
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button', { name: '确认并更新', exact: true }).click();
+    await page.waitForFunction(() => typeof window.__fixture.resumeDesktopAction === 'function');
+    check('提交期间在审阅框内展示状态并停用关闭按钮', (await dialog.locator('.desktop-plugin-review-status').innerText()).includes('正在应用') && await dialog.locator('.desktop-plugin-review-close').isDisabled());
+    await page.evaluate(() => window.__fixture.resumeDesktopAction());
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.getElementById('desktop-plugins-message').textContent.includes('模拟提交失败'));
     const afterFailure = await page.evaluate(() => ({ version: window.__fixture.plugins[0].version, commits: window.__fixture.requests.filter(item => item.action === 'commit').length }));
@@ -478,6 +491,20 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await featureSelect.selectOption('terminal.rerun');
     check('managedBy 功能仅提示专用入口且不显示运行按钮', await featurePanel.innerText().then(text => text.includes('DSH SuperTerminal 区域')) && await featurePanel.locator('[data-plugin-contribution-operation="invoke-contribution"]').count() === 0 && (await page.evaluate(() => window.__fixture.contributionRequests.filter(item => item.action === 'invoke').length)) === 2);
 
+    const discardCount = await page.evaluate(() => {
+      window.__fixture.deferDesktopAction = 'prepare';
+      return window.__fixture.requests.filter(item => item.action === 'discard').length;
+    });
+    await captureRow.locator('[data-desktop-plugin-operation="install"]').click();
+    await page.waitForFunction(() => typeof window.__fixture.resumeDesktopAction === 'function');
+    await page.locator('#set-close').click();
+    await page.evaluate(() => window.__fixture.resumeDesktopAction());
+    await page.waitForFunction(count => window.__fixture.requests.filter(item => item.action === 'discard').length === count + 1, discardCount);
+    check('退出设置后释放迟到的确认，设置可重新打开', await dialog.evaluate(element => !element.matches(':modal')) && await page.locator('#btn-settings').isEnabled());
+    await page.locator('#btn-settings').click();
+    await page.locator('#set-tab-plugins').click();
+    await captureRow.waitFor();
+
     await page.emulateMedia({ colorScheme: 'dark' });
     const darkBackground = await page.locator('#desktop-plugin-manager-section').evaluate(el => getComputedStyle(el).backgroundColor);
     check('深色配色使用现有设置背景令牌', darkBackground !== 'rgba(0, 0, 0, 0)' && darkBackground !== 'rgb(255, 255, 255)');
@@ -486,7 +513,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await english.goto(pathToFileURL(path.join(root, 'renderer/index.html')).href + '?uiLanguage=en');
     await english.locator('#btn-settings').waitFor();
     await english.locator('#btn-settings').click();
-    await english.locator('#set-tab-apps').click();
+    await english.locator('#set-tab-plugins').click();
     await english.locator('#desktop-plugin-manager-section .desktop-plugin-row').first().waitFor();
     await english.locator('.desktop-openscreen-video').scrollIntoViewIfNeeded();
     check('英文界面显示桌面插件和检查更新操作', (await english.locator('#desktop-plugin-manager-section').innerText()).includes('Desktop plugins') && (await english.locator('#desktop-plugin-manager-section').innerText()).includes('Check for updates'));
@@ -495,7 +522,7 @@ function plugin(id, name, installed, version, availableVersion, previousVersion,
     await english.goto(pathToFileURL(path.join(root, 'renderer/index.html')).href + '?uiLanguage=en&openscreenUnavailable=1');
     await english.locator('#btn-settings').waitFor();
     await english.locator('#btn-settings').click();
-    await english.locator('#set-tab-apps').click();
+    await english.locator('#set-tab-plugins').click();
     await english.waitForFunction(() => document.querySelector('#openscreen-engine-status')?.textContent === 'Unavailable' && document.querySelector('.desktop-openscreen-video')?.textContent.includes('does not provide recording processing'));
     const unavailableVideoText = await english.locator('.desktop-openscreen-video').innerText();
     check('缺少 bridge 时只显示一份不可用提示且不提供伪造安装或重试入口', unavailableVideoText.split('does not provide recording processing').length === 2 && await english.locator('.desktop-openscreen-engine #openscreen-engine-install').count() === 0 && await english.locator('.desktop-openscreen-video #openscreen-video-process').isDisabled() && await english.locator('#openscreen-video-retry-bots').count() === 0);

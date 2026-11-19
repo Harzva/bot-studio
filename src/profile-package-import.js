@@ -116,12 +116,18 @@ function installPackageWorkspaces({
 }) {
   const prior = new Map(completed.map(entry => [entry.sourceId, entry]));
   return workspaces.map(workspace => {
+    const receipt = prior.get(workspace.id);
+    if (receipt) {
+      if (!organization.organizationSnapshot().spaces.some(space => space.id === receipt.id)) {
+        fail(RECOVERY, '已还原的工作空间已被移除，停止重复创建。');
+      }
+      return receipt;
+    }
     const desired = resolveWorkspace(workspace, botIdMap, providerIdMap, requestId);
     const memberBotIds = desired.members.map(member => member.botId);
     const locate = () => organization.organizationSnapshot().spaces.find(space => space.id.startsWith(desired.prefix));
     let space = locate();
     if (!space) {
-      if (prior.has(workspace.id)) fail(RECOVERY, '已还原的工作空间已被移除，停止重复创建。');
       organization.createSpace({ name: workspace.name, leaderBotId: desired.leaderBotId, memberBotIds, requestId: desired.request });
       space = locate();
     }
@@ -145,9 +151,9 @@ function installPackageWorkspaces({
       if (instance.revision !== 1) fail(RECOVERY, '空间 Bot 设置已修改，停止恢复以保留本地设置。');
       organization.saveInstance({ spaceId, botId, expectedRevision: instance.revision, patch });
     }
-    const receipt = { sourceId: workspace.id, id: spaceId, name: space.name };
-    onWorkspaceInstalled(receipt);
-    return receipt;
+    const installed = { sourceId: workspace.id, id: spaceId, name: space.name };
+    onWorkspaceInstalled(installed);
+    return installed;
   });
 }
 
@@ -218,12 +224,21 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
   const readBatch = digest => guardPath(home, dir) ? loadBatch(fileFor(digest), digest) : null;
   let pending, applying = false;
 
+  function assertNoPendingBatch() {
+    if (!guardPath(home, dir)) return;
+    const files = fs.readdirSync(dir).filter(name => BATCH_FILE.test(name));
+    if (files.some(name => loadBatch(path.join(dir, name), name.slice(0, -5))?.status === 'pending')) {
+      fail(RECOVERY, '另一个 Profile 尚未完成导入，请用原 Profile 完成恢复。');
+    }
+  }
+
   function preview(content, { profileSource: inputSource } = {}) {
     if (applying) fail('PROFILE_PACKAGE_IMPORT_BUSY', '已有 Profile 正在导入。');
     const profileSource = normalizeProfileSource(inputSource);
     const digest = importDigest(content, profileSource), prior = readBatch(digest);
     let report = prior?.report;
     if (!report) {
+      assertNoPendingBatch();
       const planned = planImport(content.profile, getState(), getConfig(), {
         useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds()
       });
@@ -256,13 +271,8 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
 
       const resuming = batch !== null;
       if (!batch) {
+        assertNoPendingBatch();
         if (!guardPath(home, dir)) fs.mkdirSync(dir, { mode: 0o700 });
-        // Finish an interrupted import before reserving another set of local
-        // identifiers. The earlier confirmed file is sufficient to resume it.
-        const existingFiles = fs.readdirSync(dir).filter(name => BATCH_FILE.test(name));
-        if (existingFiles.some(name => loadBatch(path.join(dir, name), name.slice(0, -5))?.status === 'pending')) {
-          fail(RECOVERY, '另一个 Profile 尚未完成导入，请用原 Profile 完成恢复。');
-        }
         const planned = planImport(token.content.profile, getState(), getConfig(),
           { useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds() });
         if (!planned.ok) fail(planned.code, planned.message);

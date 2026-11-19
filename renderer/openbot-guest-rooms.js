@@ -64,7 +64,12 @@
   }
 
   async function call(s, command, value = {}) {
-    const result = await s.bridge.guestRoom(command, value);
+    let result;
+    try {
+      result = await s.bridge.guestRoom(command, value);
+    } catch {
+      throw new Error(s.t('暂时无法连接房间服务，请重试。', 'The room service is temporarily unreachable. Try again.'));
+    }
     if (!result?.ok) {
       const message = text(result?.error);
       throw Object.assign(new Error(message), { code:result?.code });
@@ -139,6 +144,7 @@
         s.rooms = [result.room, ...s.rooms.filter(room => room.id !== result.room.id)];
         title.value = '';
         s.create.open = false;
+        renderRooms(s);
         await openRoom(s, result.room.id, true, true);
       });
     });
@@ -196,7 +202,6 @@
   async function openRoom(s, roomId, focus = false, afterCreate = false) {
     if (!live(s) || s.pending && !afterCreate) return;
     const sequence = ++s.selection;
-    clearTimeout(s.pollTimer);
     try {
       const details = await call(s, 'details', { roomId });
       if (!live(s) || sequence !== s.selection) return;
@@ -208,7 +213,10 @@
       status(s, '');
       poll(s, s.view);
     } catch (error) {
-      if (live(s) && sequence === s.selection) showError(s, error);
+      if (live(s) && sequence === s.selection) {
+        showError(s, error);
+        if (afterCreate) Array.from(s.roomList.children).find(button => button.dataset.roomId === roomId)?.focus();
+      }
     }
   }
 

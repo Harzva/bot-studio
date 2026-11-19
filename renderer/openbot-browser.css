@@ -294,9 +294,9 @@
   gap: 10px;
   justify-content: space-between;
   padding: 10px 11px;
-  border: 1px solid rgba(255,255,255,.16);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(17,17,19,.96);
+  background: var(--bg-panel);
   box-shadow: 0 2px 8px rgba(0,0,0,.22);
 }
 .ob-browser-dialog-copy { min-width: 0; color: var(--text-2); }
@@ -340,7 +340,7 @@
 .ob-browser-file-kind { color: var(--text-3); font-size: 10px; }
 .ob-browser-file-row button { padding: 2px 4px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; font: inherit; font-size: 10.5px; }
 .ob-browser-file-row button:hover { color: var(--text); }
-.ob-browser-error { min-width: 0; flex: 1 1 220px; color: #f2b8b4; font-size: 11.5px; line-height: 1.5; }
+.ob-browser-error { min-width: 0; flex: 1 1 220px; color: var(--danger, #b42318); font-size: 11.5px; line-height: 1.5; }
 .ob-browser-error[hidden] { display: none; }
 .ob-browser-fallback { color: var(--text-3); }
 .ob-browser-fallback[hidden] { display: none; }

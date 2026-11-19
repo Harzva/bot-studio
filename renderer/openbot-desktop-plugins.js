@@ -66,6 +66,9 @@
 
   function safeError(error, fallback) {
     var value = error && typeof error.message === 'string' ? error.message : fallback;
+    if (/^(?:Error invoking remote method\b|No handler registered\b)/i.test(value || '')) {
+      return tr('与 Bot Studio 桌面服务的连接中断。请重开设置并核对当前状态。', 'The connection to Bot Studio was interrupted. Reopen Settings and check the current status.');
+    }
     return String(value || fallback).slice(0, 500);
   }
 
@@ -154,8 +157,7 @@
   }
 
   function actionDisabled(plugin, operation) {
-    if (state.proposal || state.committing || state.loading || plugin.changing) return true;
-    if (state.action && state.action.pluginId !== plugin.id) return true;
+    if (state.proposal || state.committing || state.loading || state.action || plugin.changing) return true;
     var panel = state.contributionPanels[String(plugin.id || '')];
     if (panel && (panel.loading || panel.invoking)) return true;
     if ((operation === 'update' || operation === 'rollback') && plugin.busy) return true;
@@ -1257,9 +1259,31 @@
     return row;
   }
 
+  function pluginPanelVisible() {
+    return !!(els.root && els.root.isConnected && els.root.getClientRects().length);
+  }
+
+  function focusPluginAction(pluginId, operation) {
+    if (!pluginPanelVisible()) return;
+    var row = Array.from(els.list.children).find(function (item) { return item.dataset.pluginId === pluginId; });
+    if (!row) return;
+    var action = Array.from(row.querySelectorAll('[data-desktop-plugin-operation]')).find(function (item) {
+      return item.dataset.desktopPluginOperation === operation && !item.disabled;
+    });
+    if (action) action.focus({ preventScroll: true });
+    else {
+      var heading = row.querySelector('h4');
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }
+
   function render() {
     if (!els.list || !state.ready) return;
-    var focusId = !state.proposal && els.root.contains(doc.activeElement) ? doc.activeElement.id : '';
+    var focused = !state.proposal && els.root.contains(doc.activeElement) ? doc.activeElement : null;
+    var focusId = focused ? focused.id : '';
     els.list.replaceChildren();
     if (!state.plugins.length) {
       els.list.appendChild(node('p', 'desktop-plugins-empty', tr('暂无可管理的桌面插件。', 'No desktop plugins are available.')));
@@ -1273,7 +1297,9 @@
     if (els.refresh) els.refresh.disabled = state.loading || state.committing || !!state.action;
     if (els.importFile) els.importFile.disabled = state.loading || state.committing || !!state.action || !!state.proposal;
     if (state.proposal) renderProposal();
-    if (focusId) {
+    if (focused && focused.dataset.pluginId && focused.dataset.desktopPluginOperation) {
+      focusPluginAction(focused.dataset.pluginId, focused.dataset.desktopPluginOperation);
+    } else if (focusId) {
       var restoreId = focusId;
       if (focusId === 'openscreen-video-process' && state.openScreen.video.processing) restoreId = 'openscreen-video-cancel';
       else if (focusId === 'openscreen-video-cancel' && !state.openScreen.video.processing) restoreId = 'openscreen-video-process';
@@ -1316,6 +1342,11 @@
     });
     state.ready = true;
     state.refreshError = typeof result.refreshError === 'string' ? result.refreshError : '';
+    if (state.cancelRequestedFor && (!state.action || state.action.pluginId !== state.cancelRequestedFor) &&
+        !state.plugins.some(function (plugin) { return plugin.id === state.cancelRequestedFor && plugin.state === 'downloading'; })) {
+      state.cancelRequestedFor = '';
+      showPreparationCancelled();
+    }
     render();
   }
 
@@ -1403,6 +1434,9 @@
     els.reviewPrevious.hidden = !previous;
     els.reviewConfirm.disabled = !!state.committing;
     els.reviewCancel.disabled = !!state.committing;
+    els.reviewClose.disabled = !!state.committing;
+    var status = state.committing ? tr('正在应用已确认的插件操作…', 'Applying the confirmed plugin action…') : '';
+    if (els.reviewStatus.textContent !== status) els.reviewStatus.textContent = status;
   }
 
   function openProposal(proposal, operation, plugin) {
@@ -1410,16 +1444,19 @@
         proposal.pluginId !== plugin.id || proposal.action !== operation) {
       throw new Error(tr('无法核对待确认的插件操作。', 'Could not verify the prepared plugin action.'));
     }
+    if (typeof els.dialog.showModal !== 'function') throw new Error(tr('此窗口不支持操作确认。', 'This window cannot display the confirmation dialog.'));
     state.proposal = {
       proposal: proposal,
       operation: operation,
       pluginId: plugin.id,
-      pluginName: pluginName(plugin),
-      returnFocus: doc.activeElement
+      pluginName: pluginName(plugin)
     };
     renderProposal();
-    if (typeof els.dialog.showModal === 'function') els.dialog.showModal();
-    else throw new Error(tr('此窗口不支持操作确认。', 'This window cannot display the confirmation dialog.'));
+    els.dialog.showModal();
+  }
+
+  function showPreparationCancelled() {
+    setMessage(tr('已取消准备，未应用此插件更改。', 'Preparation cancelled. No plugin change was applied.'), 'idle');
   }
 
   function prepareOperation(pluginId, operation) {
@@ -1436,14 +1473,13 @@
     if ((operation === 'install' || operation === 'update') && typeof plugin.availableVersion === 'string') input.version = plugin.availableVersion;
     return call('prepare', input).then(function (result) {
       var proposal = result && result.proposal;
-      if (state.cancelRequestedFor === pluginId) {
+      if (state.cancelRequestedFor === pluginId || !pluginPanelVisible()) {
         state.cancelRequestedFor = '';
-        if (proposal && typeof proposal.token === 'string') return call('discard', { token: proposal.token }).then(function () {
-          setMessage(tr('已取消准备，未应用此插件更改。', 'Preparation cancelled. No plugin change was applied.'), 'idle');
-          return readList();
+        var discard = proposal && typeof proposal.token === 'string' ? call('discard', { token: proposal.token }) : Promise.resolve();
+        return discard.then(function () {
+          showPreparationCancelled();
+          return readList().catch(function () { return null; });
         });
-        setMessage(tr('已取消准备，未应用此插件更改。', 'Preparation cancelled. No plugin change was applied.'), 'idle');
-        return readList();
       }
       openProposal(proposal, operation, plugin);
       setMessage(tr('操作已准备好。请核对版本和所需功能后再确认。', 'The action is ready. Review its version and requested features before confirming.'), 'pending');
@@ -1451,8 +1487,10 @@
     }).catch(function (error) {
       if (state.cancelRequestedFor === pluginId) {
         state.cancelRequestedFor = '';
-        setMessage(tr('已取消准备，未应用此插件更改。', 'Preparation cancelled. No plugin change was applied.'), 'idle');
-        return readList().catch(function () { return null; });
+        if (error && error.code === 'DESKTOP_PLUGIN_CANCELLED') {
+          showPreparationCancelled();
+          return readList().catch(function () { return null; });
+        }
       }
       setMessage(safeError(error, tr('无法准备插件操作。', 'Could not prepare the plugin action.')), 'error');
       return false;
@@ -1492,27 +1530,27 @@
     render();
     return call('cancel-download', { pluginId: pluginId }).then(function (result) {
       if (result && Array.isArray(result.plugins)) acceptList(result);
-      setMessage(tr('已取消准备，未应用此插件更改。', 'Preparation cancelled. No plugin change was applied.'), 'idle');
       return true;
     }).catch(function (error) {
-      state.cancelRequestedFor = '';
-      setMessage(safeError(error, tr('无法取消插件准备。', 'Could not cancel plugin preparation.')), 'error');
+      if (state.cancelRequestedFor === pluginId) {
+        state.cancelRequestedFor = '';
+        setMessage(safeError(error, tr('无法取消插件准备。', 'Could not cancel plugin preparation.')), 'error');
+      }
       return false;
     }).then(function (result) { render(); return result; });
   }
 
   function closeReview() {
-    var current = state.proposal;
     if (els.dialog && els.dialog.open) els.dialog.close();
     state.proposal = null;
-    if (current && current.returnFocus && current.returnFocus.isConnected) current.returnFocus.focus({ preventScroll: true });
-    render();
   }
 
   function discardProposal() {
     if (!state.proposal || state.committing) return Promise.resolve(false);
     var current = state.proposal;
     closeReview();
+    render();
+    focusPluginAction(current.pluginId, current.operation);
     setMessage(tr('已取消，未应用插件更改。', 'Cancelled. No plugin change was applied.'), 'idle');
     return call('discard', { token: current.proposal.token }).then(function () {
       return readList().catch(function () { return null; });
@@ -1528,9 +1566,9 @@
     if (!state.proposal || state.committing) return Promise.resolve(false);
     var current = state.proposal;
     state.committing = true;
-    renderProposal();
-    setMessage(tr('正在应用已确认的插件操作…', 'Applying the confirmed plugin action…'), 'pending');
+    setMessage('');
     render();
+    els.reviewStatus.focus({ preventScroll: true });
     return call('commit', { token: current.proposal.token }).then(function (result) {
       closeReview();
       state.request++;
@@ -1552,6 +1590,9 @@
     }).then(function (result) {
       state.committing = false;
       render();
+      if (doc.activeElement === doc.body || doc.activeElement.closest('.desktop-plugin-row')?.dataset.pluginId === current.pluginId) {
+        focusPluginAction(current.pluginId, current.operation);
+      }
       return result;
     });
   }
@@ -1674,11 +1715,11 @@
     var header = node('header', 'desktop-plugin-review-header');
     els.reviewTitle = node('h2', '', tr('核对插件操作', 'Review plugin action'));
     els.reviewTitle.id = 'desktop-plugin-review-title';
-    var close = node('button', 'desktop-plugin-review-close', '×');
-    close.type = 'button';
-    close.setAttribute('aria-label', tr('取消操作', 'Cancel action'));
-    close.dataset.desktopPluginOperation = 'cancel-review';
-    append(header, els.reviewTitle, close);
+    els.reviewClose = node('button', 'desktop-plugin-review-close', '×');
+    els.reviewClose.type = 'button';
+    els.reviewClose.setAttribute('aria-label', tr('取消操作', 'Cancel action'));
+    els.reviewClose.dataset.desktopPluginOperation = 'cancel-review';
+    append(header, els.reviewTitle, els.reviewClose);
 
     var details = node('dl', 'desktop-plugin-review-details');
     details.appendChild(node('dt', '', tr('操作', 'Action')));
@@ -1693,11 +1734,14 @@
     els.reviewCapabilities = node('ul', 'desktop-plugin-capabilities');
     els.reviewEffect = node('p', 'desktop-plugin-review-effect');
     els.reviewEffect.id = 'desktop-plugin-review-effect';
+    els.reviewStatus = node('p', 'desktop-plugin-review-status');
+    els.reviewStatus.setAttribute('role', 'status');
+    els.reviewStatus.tabIndex = -1;
     var actions = node('footer', 'desktop-plugin-review-actions');
     els.reviewCancel = button(tr('取消', 'Cancel'), 'cancel-review', '');
     els.reviewConfirm = button(tr('确认', 'Confirm'), 'confirm-review', '', 'primary');
     append(actions, els.reviewCancel, els.reviewConfirm);
-    append(dialog, header, details, els.reviewPrevious, capabilityHeading, els.reviewCapabilities, els.reviewEffect, actions);
+    append(dialog, header, details, els.reviewPrevious, capabilityHeading, els.reviewCapabilities, els.reviewEffect, els.reviewStatus, actions);
     dialog.addEventListener('cancel', function (event) {
       event.preventDefault();
       discardProposal();
@@ -1774,7 +1818,7 @@
     if (subscribe) {
       try {
         state.unsubscribe = subscribe.call(root.grokbot, function () {
-          if (!panel || !panel.hidden) readList().catch(function () {});
+          if ((!panel || !panel.hidden) && !state.loading) readList().catch(function () {});
         });
       } catch (_) { state.unsubscribe = null; }
     }

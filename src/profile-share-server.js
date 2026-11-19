@@ -66,6 +66,7 @@ const landingCss = `
   button{font:inherit;font-size:.92rem;font-weight:650;min-height:2.75rem;margin-top:.75rem;padding:.4rem .9rem;color:var(--on-accent);background:var(--bs-public-accent);border:0;border-radius:.45rem;cursor:pointer}
   @media(hover:hover){button:hover{filter:brightness(.93)}}
   button:focus-visible,input:focus-visible{outline:2px solid var(--bs-public-accent);outline-offset:3px}
+  button[aria-disabled=true]{cursor:progress}
   output{display:block;font-size:.88rem;color:var(--bs-public-accent);overflow-wrap:anywhere}
   output:not(:empty){margin-top:.8rem}
   output[data-state=problem]{color:var(--warning)}
@@ -76,25 +77,44 @@ const landingScript = String.raw`
   const guide = document.getElementById('profile-import-guide');
   const link = document.getElementById('share-link');
   const button = document.getElementById('copy-link');
-  if (/^#token=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
-    link.value = location.href;
-    document.getElementById('share-actions').hidden = false;
-  } else {
-    title.textContent = '分享链接不完整';
-    guide.textContent = '请向分享者索取原始链接，再打开一次。';
+  const actions = document.getElementById('share-actions');
+  const initialTitle = title.textContent;
+  const initialGuide = guide.textContent;
+  let copying = false;
+  function updateLink() {
+    const valid = /^#token=[A-Za-z0-9_-]{43}$/.test(location.hash);
+    link.value = valid ? location.origin + location.pathname + location.hash : '';
+    actions.hidden = !valid;
+    title.textContent = valid ? initialTitle : '分享链接不完整';
+    guide.textContent = valid ? initialGuide : '请向分享者索取原始链接，再打开一次。';
+    status.textContent = '';
+    delete status.dataset.state;
   }
   async function copy() {
+    if (copying || !link.value) return;
+    const value = link.value;
+    copying = true;
+    button.setAttribute('aria-disabled', 'true');
+    status.textContent = '正在复制链接…';
+    delete status.dataset.state;
     try {
-      await navigator.clipboard.writeText(link.value);
+      await navigator.clipboard.writeText(value);
+      if (link.value !== value) return;
       status.dataset.state = 'success';
       status.textContent = '链接已复制。打开 Bot Studio 后即可粘贴。';
     } catch {
+      if (link.value !== value) return;
       link.focus();
       link.select();
       status.dataset.state = 'problem';
       status.textContent = '链接已选中，请手动复制。';
+    } finally {
+      copying = false;
+      button.removeAttribute('aria-disabled');
     }
   }
+  updateLink();
+  addEventListener('hashchange', updateLink);
   if ('CommandEvent' in window) {
     document.addEventListener('command', event => {
       if (event.source === button && event.command === '--copy') copy();

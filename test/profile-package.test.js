@@ -83,6 +83,27 @@ test('Vault preserves profile preferences while one Bot has only its referenced 
   assert.equal(isPackageDocument(single.profile), false);
 });
 
+test('omitted scope selectors are optional, while malformed selectors stop export', () => {
+  const input = fixture();
+  assert.equal(project({ ...input, selection: { scope: 'vault' } }).scope, 'vault');
+  assert.throws(() => project({ ...input, selection: { scope: 'vault', spaceIds: null } }),
+    { code: 'INVALID_PROFILE_PACKAGE' });
+  const selection = { scope: 'custom', spaceIds: ['articles'] };
+  for (const malformed of [false, 0, '']) {
+    assert.throws(() => project({ ...input, selection: { ...selection, excludedBotIds: malformed } }),
+      { code: 'INVALID_PROFILE_PACKAGE' });
+  }
+});
+
+test('export preview explains model setup even for a standalone Bot with no other requirements', () => {
+  const output = project({ ...fixture(), selection: { scope: 'custom', botIds: ['other'] } });
+  const preview = previewPackage(output);
+  assert.equal(preview.summary.models, 1);
+  assert.equal(preview.summary.requirements, 0);
+  assert.equal(output.profile.profiles[0].baseUrl, '');
+  assert.match(preview.warnings.join('\n'), /模型.*接收端.*连接/);
+});
+
 test('preview digest tracks configuration changes while ignoring only the export timestamp', () => {
   const value = fixture();
   const selection = { scope: 'custom', botIds: ['reviewer'] };

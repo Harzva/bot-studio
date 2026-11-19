@@ -78,9 +78,10 @@ function cleanWorkspaceProfile(value) {
 function normalizeSelection(input) {
   checkObject(input, ['scope', 'spaceIds', 'botIds', 'excludedBotIds']);
   if (input.scope !== 'vault' && input.scope !== 'custom') invalid('请选择全库或自定义范围。');
+  const { spaceIds = [], botIds = [], excludedBotIds = [] } = input;
   const selection = { scope: input.scope,
-    spaceIds: ids(input.spaceIds || [], MAX_SPACES), botIds: ids(input.botIds || [], meta.MAX_BOTS),
-    excludedBotIds: ids(input.excludedBotIds || [], meta.MAX_BOTS) };
+    spaceIds: ids(spaceIds, MAX_SPACES), botIds: ids(botIds, meta.MAX_BOTS),
+    excludedBotIds: ids(excludedBotIds, meta.MAX_BOTS) };
   if (selection.scope === 'vault' && Object.values(selection).slice(1).some(value => value.length)) {
     invalid('整库范围不能附带单独的选择。');
   }
@@ -269,6 +270,7 @@ function previewPackage(packageValue) {
   if (unboundRoles) warnings.push(`${unboundRoles} 个空间角色需要在接收端选择成员。`);
   if (packageValue.workspaces.some(space => space.leaderBotId === null)) warnings.push('未选择原负责人时，导入会使用该空间的首位成员。');
   if (packageValue.requirements.length) warnings.push('模型、执行器和插件需在接收端连接或安装。');
+  else if (packageValue.profile.profiles.length) warnings.push('模型需要在接收端重新连接。');
   return {
     digest: hash({ ...packageValue, profile: { ...packageValue.profile, exportedAt: 0 } }),
     summary: { bots: packageValue.profile.bots.length, workspaces: packageValue.workspaces.length,

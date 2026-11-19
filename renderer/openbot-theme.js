@@ -93,15 +93,15 @@
       syncSidebarAvatarSize(size);
       appearanceFeedback(sidebarAvatarSizeStatus, tr('正在保存…', 'Saving…'));
       bridge.setSidebarAvatarSize(size).then(function (result) {
-        if (!result || !result.ok || !validSidebarAvatarSize(result.sidebarAvatarSize)) {
-          throw new Error(result && result.message || tr('头像大小保存失败，请重试。', 'Could not save the avatar size. Try again.'));
+        if (result?.ok !== true || !validSidebarAvatarSize(result.sidebarAvatarSize)) {
+          throw new Error();
         }
         syncSidebarAvatarSize(result.sidebarAvatarSize);
         appearanceFeedback(sidebarAvatarSizeStatus, tr('已保存在本机。', 'Saved on this device.'));
-      }).catch(function (error) {
+      }).catch(function () {
         savedSidebarAvatarSize = previousSize;
         syncSidebarAvatarSize(savedSidebarAvatarSize);
-        appearanceFeedback(sidebarAvatarSizeStatus, error.message);
+        appearanceFeedback(sidebarAvatarSizeStatus, tr('无法保存头像大小，请重试。', 'Could not save the avatar size. Try again.'));
       }).finally(function () {
         setSidebarAvatarSizeBusy(false);
         if (wasFocused) {
@@ -135,11 +135,11 @@
       themeBusy = true; theme.disabled = true;
       appearanceFeedback(themeStatus, tr('正在保存主题…', 'Saving theme…'));
       bridge.setAppearance(theme.value).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('主题保存失败，请重试。', 'Could not save the theme. Try again.'));
+        if (result?.ok !== true) throw new Error();
         savedTheme = result.theme; theme.value = savedTheme;
         appearanceFeedback(themeStatus, tr('已保存主题。', 'Theme saved.'));
         syncLanguageStatus(result);
-      }).catch(function (error) { theme.value = savedTheme; appearanceFeedback(themeStatus, error.message); })
+      }).catch(function () { theme.value = savedTheme; appearanceFeedback(themeStatus, tr('无法保存主题，请重试。', 'Could not save the theme. Try again.')); })
         .finally(function () { themeBusy = false; theme.disabled = false; });
     });
     if (language && bridge.setLanguage) language.addEventListener('change', function () {
@@ -147,9 +147,9 @@
       languageBusy = true; language.disabled = true;
       appearanceFeedback(languageStatus, tr('正在保存语言…', 'Saving language…'));
       bridge.setLanguage(language.value).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('语言保存失败，请重试。', 'Could not save the language. Try again.'));
+        if (result?.ok !== true) throw new Error();
         savedLanguage = result.language; language.value = savedLanguage; syncLanguageStatus(result);
-      }).catch(function (error) { language.value = savedLanguage; appearanceFeedback(languageStatus, error.message); })
+      }).catch(function () { language.value = savedLanguage; appearanceFeedback(languageStatus, tr('无法保存语言，请重试。', 'Could not save the language. Try again.')); })
         .finally(function () { languageBusy = false; language.disabled = false; });
     });
     function saveTypography() {
@@ -157,12 +157,12 @@
       typographyBusy = true; chatFont.disabled = chatFontSize.disabled = true;
       appearanceFeedback(typographyStatus, tr('正在保存聊天文字…', 'Saving chat typography…'));
       bridge.setChatTypography({ chatFont: chatFont.value, chatFontSize: Number(chatFontSize.value) }).then(function (result) {
-        if (!result || !result.ok) throw new Error(result && result.message || tr('聊天文字保存失败，请重试。', 'Could not save chat typography. Try again.'));
+        if (result?.ok !== true) throw new Error();
         syncTypography(result);
         appearanceFeedback(typographyStatus, tr('已保存，立即应用于对话和输入框。', 'Saved. Applies immediately to messages and the composer.'));
-      }).catch(function (error) {
+      }).catch(function () {
         chatFont.value = savedFont; chatFontSize.value = String(savedFontSize);
-        appearanceFeedback(typographyStatus, error.message);
+        appearanceFeedback(typographyStatus, tr('无法保存聊天文字，请重试。', 'Could not save chat text preferences. Try again.'));
       }).finally(function () { typographyBusy = false; chatFont.disabled = chatFontSize.disabled = false; });
     }
     if (chatFont && chatFontSize && typographyStatus && bridge.setChatTypography) {

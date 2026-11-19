@@ -13094,11 +13094,14 @@ function registerIpc() {
     shell.showItemInFolder(entry.filePath);
     return { ok: true };
   });
-  viewerHandle('viewer:system-open', () => {
+  viewerHandle('viewer:system-open', async () => {
     const entry = viewerFileByToken();
     if (!entry) return { ok: false, message: '没有正在查看的文件' };
-    shell.openPath(entry.filePath).then(() => {});
-    return { ok: true };
+    try {
+      if (await shell.openPath(entry.filePath) === '') return { ok: true };
+    } catch (_) {}
+    return { ok: false, code: 'VIEWER_SYSTEM_OPEN_FAILED',
+      message: uiText('无法用系统应用打开这个文件。请检查文件与默认应用后重试。', 'Could not open this file. Check the file and its default app, then try again.') };
   });
 
   handle('space:reveal', (_e, botId) => {

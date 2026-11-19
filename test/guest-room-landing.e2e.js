@@ -128,6 +128,14 @@ test('guest page joins, sends, resumes after disconnect, observes and loses revo
 
   await owner('bots/bind', { roomId:room.id, operationId:randomUUID(), deviceBotId:'fixture-owner-bot', displayName:'校对 Bot' });
   await page.getByRole('button', { name:'Bot', exact:true }).click();
+  const listPattern = '**/v1/rooms/bots/list';
+  const botRows = page.locator('.bot-rows');
+  await botRows.getByText('校对 Bot', { exact:true }).waitFor();
+  await page.getByRole('button', { name:'消息', exact:true }).click();
+  await page.route(listPattern, route => route.fulfill({ status:503, json:{ error:'fixture_unavailable' } }), { times:1 });
+  await page.getByRole('button', { name:'Bot', exact:true }).click();
+  await page.getByText('暂时无法读取 Bot。').waitFor();
+  await botRows.getByText('校对 Bot', { exact:true }).waitFor();
   await page.getByRole('button', { name:'生成 Bot 连接链接' }).click();
   const field = page.getByRole('textbox', { name:'Bot 连接链接' });
   await field.waitFor();
@@ -142,7 +150,19 @@ test('guest page joins, sends, resumes after disconnect, observes and loses revo
   await page.getByText('文献 Bot · 你的 Bot', { exact:true }).waitFor();
   assert.equal(await field.isVisible(), false);
   await page.getByLabel('发给').selectOption(ownBot.id);
-  await page.getByLabel('问题').fill('核对第二节来源。');
+  const question = page.getByLabel('问题');
+  await question.fill('核对第二节来源。');
+  await question.evaluate(field => field.setSelectionRange(2, 5));
+  await page.route(listPattern, async route => {
+    const response = await route.fetch();
+    const result = await response.json();
+    result.bindings.push({ id:'fixture-extra-bot', memberId:'fixture-extra-member', displayName:'合成更新 Bot' });
+    await route.fulfill({ response, json:result });
+  }, { times:1 });
+  await botRows.getByText('合成更新 Bot', { exact:true }).waitFor();
+  assert.deepEqual(await question.evaluate(field => ({
+    focused:document.activeElement === field, selection:[field.selectionStart, field.selectionEnd], value:field.value
+  })), { focused:true, selection:[2, 5], value:'核对第二节来源。' });
   await page.getByRole('button', { name:'发送给 Bot' }).click();
   await page.getByText('核对第二节来源。', { exact:true }).waitFor();
   const job = (await owner('bots/claim', { roomId:room.id, bindingId:ownBot.id, operationId:randomUUID() }, guestDevice)).job;
@@ -182,6 +202,7 @@ test('guest page joins, sends, resumes after disconnect, observes and loses revo
     checks:['anonymous join', 'durable retry after dropped acceptance', 'HTTP-only scoped cookie',
       'no pre-join chat history', 'literal message content', 'IME confirmation does not send',
       'both owner and guest send', 'offline poll recovers without duplicates', 'refresh restores only authorized session',
+      'Bot roster recovers from transient failure with the same bindings', 'Bot roster updates preserve the focused draft and selection',
       'guest pairs a distinct account device and requests a Bot with an attributed response',
       'spectator reads with no composer', 'revocation clears open chat and focuses notice',
       'new invite can rejoin a revoked guest in the same tab without exposing earlier history'] }, null, 2), { mode:0o600 });

@@ -5,7 +5,8 @@
   --fv-text: #1d2430;
   --fv-dim: #68738a;
   --fv-line: #e3e6ee;
-  --fv-accent: #5b8cff;
+  --fv-accent: #3464ba;
+  --fv-error: #9d3f38;
   --fv-code-bg: #f0f2f7;
 }
 @media (prefers-color-scheme: dark) {
@@ -16,6 +17,7 @@
     --fv-dim: #98a1b6;
     --fv-line: #2c3140;
     --fv-accent: #7ba3ff;
+    --fv-error: #ffaaa2;
     --fv-code-bg: #262b38;
   }
 }
@@ -52,6 +54,10 @@ body {
 .fv-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fv-meta { color: var(--fv-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fv-actions { display: flex; gap: 8px; flex: none; }
+@media (max-width: 500px) {
+  #fv-head { flex-wrap: wrap; }
+  .fv-actions { flex-basis: 100%; flex-wrap: wrap; }
+}
 .fv-btn {
   border: 1px solid var(--fv-line);
   background: var(--fv-panel);
@@ -61,21 +67,31 @@ body {
   font-size: 12px;
   cursor: pointer;
 }
-.fv-btn:hover:not(:disabled) { border-color: var(--fv-accent); color: var(--fv-accent); }
+.fv-btn:hover:not(:disabled, [aria-busy="true"]) { border-color: var(--fv-accent); color: var(--fv-accent); }
 .fv-btn:disabled { opacity: 0.45; cursor: default; }
+.fv-btn[aria-busy="true"] { cursor: progress; }
 
 #fv-body { flex: 1; overflow: auto; }
+#fv-body:focus-visible { outline-offset: -2px; }
+.fv-feedback:not(:empty) {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--fv-line);
+  background: var(--fv-panel);
+  color: var(--fv-error);
+  font-size: 12px;
+}
 .fv-placeholder, .fv-note {
   margin: 40px auto;
   max-width: 520px;
+  padding-inline: 14px;
   text-align: center;
   color: var(--fv-dim);
 }
 .fv-error {
-  margin: 40px auto;
-  max-width: 520px;
-  text-align: center;
-  color: #c2554f;
+  color: var(--fv-error);
+}
+.fv-error .fv-btn {
+  margin-top: 12px;
 }
 .fv-media-wrap, .fv-frame-wrap { display: flex; flex-direction: column; min-height: 100%; }
 video, img.fv-media, audio {
@@ -86,7 +102,8 @@ video, img.fv-media, audio {
 img.fv-media { padding: 24px; }
 video { outline: none; background: #000; max-height: calc(100vh - 130px); }
 audio { width: min(560px, calc(100% - 48px)); margin-top: 32px; }
-iframe.fv-frame { flex: 1; width: 100%; border: 0; background: #fff; min-height: calc(100vh - 130px); }
+.fv-frame-wrap { height: 100%; }
+iframe.fv-frame { flex: 1; width: 100%; border: 0; background: #fff; min-height: 0; }
 
 pre.fv-text, pre.fv-source {
   margin: 18px;

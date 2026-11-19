@@ -258,7 +258,8 @@
   display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;margin:-4px -4px 0 0;padding:0;
   border:0;border-radius:6px;background:transparent;color:var(--settings-muted,var(--text-3));font:inherit;font-size:20px;cursor:pointer;
 }
-.desktop-plugin-review-close:hover{background:var(--settings-selected,var(--bg-hover));color:var(--text)}
+.desktop-plugin-review-close:hover:not(:disabled){background:var(--settings-selected,var(--bg-hover));color:var(--text)}
+.desktop-plugin-review-close:disabled{opacity:.5;cursor:default}
 .desktop-plugin-review-details{display:grid;grid-template-columns:100px minmax(0,1fr);gap:7px 12px;margin:16px 0 0;font-size:12.5px;line-height:1.5}
 .desktop-plugin-review-details dt{color:var(--settings-muted,var(--text-3))}
 .desktop-plugin-review-details dd{min-width:0;margin:0;color:var(--text);overflow-wrap:anywhere}
@@ -267,6 +268,8 @@
 .desktop-plugin-review h3{margin:16px 0 6px;font-size:12.5px;font-weight:600;line-height:1.45}
 .desktop-plugin-capabilities{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;margin:0;padding-left:18px;color:var(--text-2);font-size:12px;line-height:1.5}
 .desktop-plugin-review-effect{margin:14px 0 0;padding-top:11px;border-top:1px solid var(--settings-line,var(--border-soft));color:var(--settings-muted,var(--text-3));font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.desktop-plugin-review-status{margin:0;color:var(--text-2);font-size:12px;line-height:1.5}
+.desktop-plugin-review-status:not(:empty){margin-top:12px}
 .desktop-plugin-review-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .desktop-plugin-review-actions .btn{min-height:32px;padding:6px 11px;border-radius:7px;font-size:12px}
 .desktop-plugin-review :is(button):focus-visible{outline:2px solid var(--accent);outline-offset:2px}

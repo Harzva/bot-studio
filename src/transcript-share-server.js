@@ -180,7 +180,6 @@ const landingScript = String.raw`
   const count = document.getElementById('transcript-count');
   const date = document.getElementById('transcript-date');
   const route = /^(.*)\/t\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(location.pathname);
-  const fragment = /^#token=([A-Za-z0-9_-]{43})$/.exec(location.hash);
   let currentRequest;
 
   function showStatus(phase, heading, help = '') {
@@ -192,16 +191,18 @@ const landingScript = String.raw`
   }
 
   async function load() {
+    currentRequest?.abort();
+    currentRequest = undefined;
     list.replaceChildren();
     list.hidden = true;
     meta.hidden = true;
     title.textContent = '分享的对话';
+    const fragment = /^#token=([A-Za-z0-9_-]{43})$/.exec(location.hash);
     if (!route || !fragment) {
       showStatus('incomplete', '分享链接不完整', '请从分享者发来的消息中重新打开完整链接。');
       return;
     }
     showStatus('loading', '正在读取对话…');
-    currentRequest?.abort();
     const controller = new AbortController();
     currentRequest = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
@@ -210,6 +211,10 @@ const landingScript = String.raw`
         mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: route[2], token: fragment[1] }) });
       if (currentRequest !== controller) return;
+      if (response.status === 400) {
+        showStatus('incomplete', '分享链接不完整', '请从分享者发来的消息中重新打开完整链接。');
+        return;
+      }
       if (response.status === 404) {
         showStatus('unavailable', '对话链接已失效', '链接可能已过期或被撤销。你可以请分享者发一条新链接。');
         return;
@@ -255,6 +260,7 @@ const landingScript = String.raw`
       }
     } finally {
       clearTimeout(timeout);
+      if (currentRequest === controller) currentRequest = undefined;
     }
   }
 
@@ -263,6 +269,7 @@ const landingScript = String.raw`
     load();
   });
   addEventListener('pageshow', event => { if (event.persisted) load(); });
+  addEventListener('hashchange', load);
   load();
 `;
 

@@ -1902,7 +1902,7 @@
       listMount.querySelectorAll('button, input, select, summary, [tabindex]').forEach(function (node) {
         var owner = node.closest('[data-ouw-row-ref], [data-ouw-root-id], [data-ouw-project-id]');
         var identity = owner && (owner.dataset.ouwRowRef || owner.dataset.ouwRootId || owner.dataset.ouwProjectId) || '';
-        var key = identity + ':' + (node.id || node.getAttribute('aria-label') || node.getAttribute('title') || node.className + ':' + node.textContent);
+        var key = identity + ':' + (node.dataset.ouwFocusIdentity || node.id || node.getAttribute('aria-label') || node.getAttribute('title') || node.className + ':' + node.textContent);
         counts[key] = (counts[key] || 0) + 1;
         node.dataset.ouwFocusKey = key + ':' + counts[key];
       });
@@ -1928,7 +1928,13 @@
         try { onViewChange(view, { experiment: experimentEnabled(), perspectiveOnly: true }); } catch (error) {}
       }
       if (viewChanged && snapshot && !focusedNavigation() && !experimentEnabled()) savePreferences({ navigationView: view }, { render: false });
-      listMount.replaceChildren();
+      if (previousView === view) {
+        // Keep the live form mounted so a background refresh preserves its draft,
+        // caret and any text composition. A perspective or scope change clears it.
+        Array.from(listMount.children).forEach(function (child) {
+          if (!child.classList.contains('ouw-inline-form')) child.remove();
+        });
+      } else listMount.replaceChildren();
       listMount.classList.remove('ouw-files-list');
       renderContext();
       var statusNode = el('div', 'ouw-list-status');
@@ -2392,16 +2398,26 @@
       if (visible) renderVaultHistorySearch(vaultSearchMount);
     }
 
+    function closeVaultHistorySearch() {
+      var state = importedHistorySearch;
+      state.open = false;
+      state.epoch += 1;
+      clearTimeout(state.timer);
+      state.timer = 0;
+      state.composing = false;
+      if (state.status === 'loading') {
+        state.status = 'idle';
+        state.message = tr('搜索已停止。按回车重新搜索。', 'Search stopped. Press Enter to search again.');
+      }
+    }
+
     function renderVaultHistorySearch(host) {
       var currentScope = getCurrentScope();
       syncVaultHistorySearchScope(currentScope);
       var personal = !!currentScope && String(currentScope.spaceId) === 'personal';
       var state = importedHistorySearch;
       var toggle = button(tr('搜索历史消息', 'Search message history'), 'ouw-small-action ouw-vault-history-search-toggle', function () {
-        state.open = !state.open;
-        state.epoch += 1;
-        clearTimeout(state.timer);
-        state.timer = 0;
+        if (state.open) closeVaultHistorySearch(); else state.open = true;
         renderSidebar();
         if (state.open) requestAnimationFrame(function () {
           var input = vaultSearchMount && vaultSearchMount.querySelector('[data-ouw-vault-history-search-input]');
@@ -2499,10 +2515,7 @@
       panel.appendChild(pager);
       updateVaultResultPager(panel);
       var close = button(tr('关闭搜索', 'Close search'), 'ouw-link-button ouw-vault-history-search-close', function () {
-        state.open = false;
-        state.epoch += 1;
-        clearTimeout(state.timer);
-        state.timer = 0;
+        closeVaultHistorySearch();
         renderSidebar();
         requestAnimationFrame(function () {
           var replacement = vaultSearchMount && vaultSearchMount.querySelector('[data-ouw-vault-history-search-toggle]');
@@ -2554,6 +2567,7 @@
           savePreferences({ expanded: { projects: Object.assign({}, localExpanded.projects) } });
           renderSidebar();
         });
+        disclosure.dataset.ouwFocusIdentity = 'project-disclosure';
         disclosure.setAttribute('aria-expanded', String(expanded));
         disclosure.setAttribute('aria-label', expanded ? tr('折叠项目', 'Collapse project') : tr('展开项目', 'Expand project'));
         titleRow.appendChild(disclosure);
@@ -4183,6 +4197,7 @@
         group.dataset.ouwRootId = rootId;
         var row = el('div', 'ouw-root-row');
         var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () { toggleRoot(rootId); });
+        disclosure.dataset.ouwFocusIdentity = 'root-disclosure';
         disclosure.setAttribute('aria-expanded', String(expanded));
         disclosure.setAttribute('aria-label', expanded ? tr('折叠目录', 'Collapse folder') : tr('展开目录', 'Expand folder'));
         row.appendChild(disclosure);
@@ -4471,7 +4486,14 @@
         : searchCoverageText(searchCoverage, searchComplete));
       showStatus(status, copy, searchError ? 'error' : 'muted');
       box.appendChild(status);
-      if (activeSearch) box.appendChild(button(tr('停止搜索', 'Stop search'), 'ouw-inline-action', cancelSearch));
+      if (activeSearch) box.appendChild(button(tr('停止搜索', 'Stop search'), 'ouw-inline-action', function (event) {
+        var restoreFocus = document.activeElement === event.currentTarget;
+        cancelSearch();
+        if (!searchCursor) searchQueryId = '';
+        searchNotice = tr('搜索已停止。', 'Search stopped.');
+        renderSidebar();
+        if (restoreFocus) listMount.querySelector('.ouw-search-input')?.focus({ preventScroll: true });
+      }));
       if (!activeSearch && searchComplete && !scanInProgress && searchResults.length === 0 && !searchError) {
         box.appendChild(el('div', 'ouw-subtle-empty', tr('已检索当前完整范围，没有匹配项。', 'No matches in the fully searched scope.')));
       } else if (!activeSearch && searchQueryId && !searchCursor && !searchComplete && searchResults.length === 0 && !searchError && !scanInProgress) {
@@ -4951,6 +4973,10 @@
       });
     }
 
+    function currentFileSearch(currentScope, queryId, epoch) {
+      return activeSearch && activeSearch.queryId === queryId && epoch === searchEpoch && sameScope(currentScope, getCurrentScope());
+    }
+
     function runSearch(reset, options) {
       options = options || {};
       if (!bridge || typeof bridge.unifiedWorkspaceSearch !== 'function') {
@@ -4983,8 +5009,8 @@
         scopeRevision: currentScope.scopeRevision, query: query,
         kind: searchKind, caseSensitive: caseSensitive, limit: 50
       };
-      return Promise.resolve(bridge.unifiedWorkspaceSearch(request)).then(function (result) {
-        if (!activeSearch || activeSearch.queryId !== queryId || epoch !== searchEpoch || !sameScope(currentScope, getCurrentScope())) return;
+      return Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
+        if (!currentFileSearch(currentScope, queryId, epoch)) return;
         if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) {
           throw new Error(messageForError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.')));
         }
@@ -5002,10 +5028,11 @@
         searchCoverage = result.coverage || null;
         searchComplete = result.complete === true;
       }).catch(function (error) {
-        if (activeSearch && activeSearch.queryId === queryId && sameScope(currentScope, getCurrentScope())) searchError = messageForError(error, tr('搜索失败。', 'Search failed.'));
+        if (currentFileSearch(currentScope, queryId, epoch)) searchError = messageForError(error, tr('搜索失败。', 'Search failed.'));
       }).finally(function () {
-        if (activeSearch && activeSearch.epoch === epoch) activeSearch = null;
-        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+        if (!currentFileSearch(currentScope, queryId, epoch)) return;
+        activeSearch = null;
+        renderSidebar();
       });
     }
 
@@ -5021,17 +5048,22 @@
       var epoch = ++searchEpoch;
       activeSearch = { queryId: queryId, scope: currentScope, epoch: epoch };
       var request = { spaceId: currentScope.spaceId, rootIds: rootIds, queryId: queryId, scopeRevision: currentScope.scopeRevision, query: query, kind: searchKind, caseSensitive: caseSensitive, cursor: cursor, limit: 50 };
+      searchError = '';
+      searchNotice = '';
       renderSidebar();
-      Promise.resolve(bridge.unifiedWorkspaceSearch(request)).then(function (result) {
-        if (!activeSearch || activeSearch.queryId !== queryId || epoch !== searchEpoch || !sameScope(currentScope, getCurrentScope())) return;
+      Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
+        if (!currentFileSearch(currentScope, queryId, epoch)) return;
         if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result));
         searchResults = previous.concat(Array.isArray(result.items) ? result.items : []);
         searchCursor = result.cursor || null;
         searchCoverage = result.coverage || searchCoverage;
         searchComplete = result.complete === true;
-      }).catch(function (error) { if (sameScope(currentScope, getCurrentScope())) searchError = messageForError(error); }).finally(function () {
-        if (activeSearch && activeSearch.epoch === epoch) activeSearch = null;
-        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+      }).catch(function (error) {
+        if (currentFileSearch(currentScope, queryId, epoch)) searchError = messageForError(error);
+      }).finally(function () {
+        if (!currentFileSearch(currentScope, queryId, epoch)) return;
+        activeSearch = null;
+        renderSidebar();
       });
     }
 

@@ -234,6 +234,51 @@ test('recovery preserves a workspace member configuration changed since the inte
   assert.equal(f.writes(), 1);
 });
 
+test('recovery keeps edits to an already receipted workspace and completes the remaining workspace', async t => {
+  const f = await fixture(t), content = makePackage();
+  const crashing = f.importer(async () => {
+    const service = await f.getOrganization();
+    return { ...service, createSpace(input) {
+      if (input.name === content.workspaces[1].name) throw new Error('fixture interruption before second workspace');
+      return service.createSpace(input);
+    } };
+  });
+  const first = crashing.preview(content);
+  await assert.rejects(crashing.apply({ previewToken: first.previewToken }), /fixture interruption/);
+  const owner = await f.getOrganization(), spaceId = owner.organizationSnapshot().spaces[0].id;
+  const botId = first.report.botIdMap.writer;
+  owner.saveInstance({ spaceId, botId, expectedRevision: 2, patch: { persona: '已导入空间中的本地编辑' } });
+  await f.close();
+
+  const resumed = f.importer(), second = resumed.preview(content);
+  assert.equal(second.resuming, true);
+  const outcome = await resumed.apply({ previewToken: second.previewToken });
+  const reopened = await f.getOrganization();
+  assert.equal(outcome.spaces[0].id, spaceId);
+  assert.equal(reopened.instance({ spaceId, botId }).profile.persona, '已导入空间中的本地编辑');
+  assert.equal(reopened.organizationSnapshot().spaces.length, 2);
+  assert.equal(f.writes(), 1);
+});
+
+test('another package cannot advertise an available import while a confirmed import is pending', async t => {
+  const f = await fixture(t), content = makePackage();
+  const crashing = f.importer(async () => {
+    const service = await f.getOrganization();
+    return { ...service, createSpace() { throw new Error('fixture interruption before workspace creation'); } };
+  });
+  const first = crashing.preview(content);
+  await assert.rejects(crashing.apply({ previewToken: first.previewToken }), /fixture interruption/);
+  const another = structuredClone(content);
+  another.profile.bots[0].persona = '另一份独立配置';
+  const importer = f.importer();
+  assert.throws(() => importer.preview(another), { code: 'PROFILE_PACKAGE_RECOVERY_REQUIRED' });
+  assert.equal(f.writes(), 1);
+  const resume = importer.preview(content);
+  assert.equal(resume.resuming, true);
+  assert.equal((await importer.apply({ previewToken: resume.previewToken })).ok, true);
+  assert.equal(f.writes(), 1);
+});
+
 test('fresh Vault publishes only after its mapped space configuration is initialized', async t => {
   const root = testDirectory(t);
   const source = path.join(root, 'source'), dataDir = path.join(source, 'data');

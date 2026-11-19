@@ -321,6 +321,10 @@ const script = String.raw`
   }
 
   function renderBots(bindings) {
+    const focused = document.activeElement;
+    const focusTag = botsPane.contains(focused) && focused.closest('.bot-form') ? focused.tagName.toLowerCase() : null;
+    const draftSelection = focusTag === 'textarea'
+      ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
     const heading = make('h2', '房间里的 Bot');
     const list = make('ul', '', 'bot-rows');
     const own = bindings.find(binding => binding.memberId === member.id);
@@ -400,6 +404,11 @@ const script = String.raw`
       content.push(make('h2', '请 Bot 回复'), form);
     }
     botsPane.replaceChildren(...content);
+    if (focusTag) {
+      const replacement = botsPane.querySelector('.bot-form')?.querySelector(focusTag);
+      replacement?.focus({ preventScroll:true });
+      if (draftSelection) replacement?.setSelectionRange(...draftSelection);
+    }
   }
 
   async function refreshBots(force = false) {
@@ -417,7 +426,12 @@ const script = String.raw`
     } catch (error) {
       if (member !== context) return;
       if (error.status === 401 || error.code === 'room_unavailable') revokeAccess();
-      else if (pane === 'bots') botsPane.replaceChildren(make('p', '暂时无法读取 Bot。', 'bot-pair-text'));
+      else if (pane === 'bots') {
+        botFingerprint = undefined;
+        const failure = make('p', '暂时无法读取 Bot。', 'bot-pair-text');
+        failure.setAttribute('role', 'status');
+        botsPane.replaceChildren(failure);
+      }
     } finally {
       botLoading = false;
     }

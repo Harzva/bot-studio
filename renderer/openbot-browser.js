@@ -142,11 +142,13 @@
     var location = firstString(source.executionLocation, source.location, source.target, base.executionLocation);
     var remote = source.remote === true || raw && raw.remote === true || base.remote === true || location === 'node' || location === 'cloud' || location === 'remote';
     var running = source.running !== undefined ? !!source.running : (base.running !== undefined ? !!base.running : true);
-    var owner = source.owner === 'human' || source.owner === 'agent' ? source.owner : (base.owner === 'human' ? 'human' : 'agent');
+    var stopped = source.running === false;
+    var owner = stopped ? 'agent' : (source.owner === 'human' || source.owner === 'agent' ? source.owner : (base.owner === 'human' ? 'human' : 'agent'));
     var url = firstString(source.url, source.href, source.address, base.url);
     var title = firstString(source.title, source.pageTitle, base.title);
-    var tabList = normalizeTabs(tabs);
+    var tabList = normalizeTabs(Array.isArray(tabs) ? tabs : base.tabs);
     var activeTabId = firstString(source.activeTabId, source.activeTab, base.activeTabId);
+    if (Array.isArray(tabs) && !tabList.some(function (tab) { return tab.id === activeTabId; })) activeTabId = '';
     if (!activeTabId && tabList.length) {
       var active = tabList.filter(function (tab) { return tab.active; })[0];
       activeTabId = active ? active.id : tabList[0].id;
@@ -161,16 +163,16 @@
       owner: owner,
       remote: remote,
       location: location,
-      url: url,
-      title: title,
-      tabs: tabList.length ? tabList : normalizeTabs(base.tabs),
-      activeTabId: activeTabId || base.activeTabId || '',
-      files: normalizeFiles(files).length ? normalizeFiles(files) : normalizeFiles(base.files),
-      dialog: dialog || null,
-      previewDataUrl: previewFrom(raw) || base.previewDataUrl || '',
+      url: stopped ? '' : url,
+      title: stopped ? '' : title,
+      tabs: stopped ? [] : tabList,
+      activeTabId: stopped ? '' : activeTabId,
+      files: stopped ? [] : normalizeFiles(Array.isArray(files) ? files : base.files),
+      dialog: stopped ? null : (dialog === undefined ? base.dialog : dialog) || null,
+      previewDataUrl: stopped ? '' : (previewFrom(raw) || base.previewDataUrl || ''),
       embedded: raw && raw.embedded !== undefined ? !!raw.embedded : !!base.embedded,
       error: firstString(raw && raw.error, raw && raw.message && raw.ok === false ? raw.message : '', source.error, source.lastError, base.error),
-      notice: firstString(source.notice, raw && raw.notice, base.notice),
+      notice: stopped ? '' : firstString(source.notice, raw && raw.notice, base.notice),
       hostId: firstString(source.hostId, raw && raw.hostId, base.hostId),
       screenDriverId: firstString(source.screenDriverId, raw && raw.screenDriverId, base.screenDriverId),
       screenId: firstString(source.screenId, raw && raw.screenId, base.screenId),
@@ -267,7 +269,7 @@
     var epoch = 0;
     var destroyed = false;
     var pollTimer = 0;
-    var pollBusy = false;
+    var refreshEpoch = 0;
     var embedBusy = false;
     var embedQueued = false;
     var embedRequest = 0;
@@ -320,6 +322,7 @@
     var pluginStatusFailed = false;
     var pluginCheckBusy = false;
     var recordStartBusy = false;
+    var tabsSignature = '';
 
     function isHuman() { return state.owner === 'human'; }
     function hasSession() { return !!(state.running || state.url || state.tabs.length || state.previewDataUrl); }
@@ -436,10 +439,6 @@
       if (result.ok === false) throw new Error(errorMessage(result, tr('浏览器操作失败',"Browser operation failed")));
       var next = normalizeState(result, state);
       Object.keys(next).forEach(function (key) { state[key] = next[key]; });
-      if (result.status && typeof result.status === 'object') {
-        var status = normalizeState(result.status, state);
-        Object.keys(status).forEach(function (key) { state[key] = status[key]; });
-      }
       render();
       return state;
     }
@@ -455,6 +454,7 @@
       state.loading = !!value;
       host.setAttribute('aria-busy', state.loading ? 'true' : 'false');
       render();
+      if (!state.loading) schedulePoll();
     }
     function visibleElement(selector) {
       var element = root.document.querySelector(selector);
@@ -540,13 +540,22 @@
     }
     function renderTabs() {
       if (!refs.tabs) return;
+      var signature = JSON.stringify([state.tabs, state.activeTabId, state.recordingActive, state.loading, isHuman()]);
+      if (signature === tabsSignature) return;
+      tabsSignature = signature;
+      var currentFocus = root.document.activeElement;
+      var focusInTabs = refs.tabs.contains(currentFocus);
+      var focusedTab = focusInTabs && currentFocus.closest('[data-browser-tab]');
+      var focusedClose = focusedTab && currentFocus.classList.contains('ob-browser-tab-close');
+      var focusTarget;
+      var selected;
       refs.tabs.replaceChildren();
       state.tabs.forEach(function (tab) {
         var button = root.document.createElement('div');
         button.className = 'ob-browser-tab';
         button.setAttribute('role', 'tab');
         button.setAttribute('tabindex', state.recordingActive ? '-1' : '0');
-        button.setAttribute('aria-disabled', String(state.recordingActive));
+        button.setAttribute('aria-disabled', String(state.recordingActive || state.loading));
         button.setAttribute('aria-selected', tab.id === state.activeTabId ? 'true' : 'false');
         button.dataset.browserTab = tab.id;
         button.title = tab.url || tab.title;
@@ -557,12 +566,14 @@
         close.className = 'ob-browser-tab-close';
         close.setAttribute('role', 'button');
         close.setAttribute('tabindex', state.recordingActive ? '-1' : '0');
-        close.setAttribute('aria-disabled', String(state.recordingActive));
+        close.setAttribute('aria-disabled', String(state.recordingActive || state.loading));
         close.setAttribute('aria-label', tr('关闭 ',"Close ") + (tab.title || tr('此标签页',"this tab")));
         close.innerHTML = icon('close');
         close.addEventListener('click', function (event) { event.stopPropagation(); if(!state.recordingActive)runCommand('close-tab', { tabId:tab.id }); });
         close.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); if(!state.recordingActive)runCommand('close-tab', { tabId:tab.id }); } });
         button.append(label, close);
+        if (tab.id === state.activeTabId) selected = button;
+        if (focusedTab && focusedTab.dataset.browserTab === tab.id) focusTarget = focusedClose ? close : button;
         button.addEventListener('click', function () { if(!state.recordingActive)runCommand('tab', { tabId:tab.id }); });
         button.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if(!state.recordingActive)runCommand('tab', { tabId:tab.id }); } });
         refs.tabs.append(button);
@@ -573,17 +584,24 @@
       add.disabled = !isHuman() || state.loading || state.recordingActive;
       add.addEventListener('click', function () { runCommand('new-tab', {}); });
       refs.tabs.append(add);
+      if (focusInTabs) {
+        if (!focusTarget && currentFocus.hasAttribute('data-browser-new-tab') && !add.disabled) focusTarget = add;
+        focusTarget = focusTarget || selected || refs.tabs.querySelector('[data-browser-tab]') || (!add.disabled ? add : refs.address);
+        if (focusTarget && !focusTarget.disabled) focusTarget.focus({ preventScroll:true });
+      }
     }
     function saveDownload(artifactId) {
+      if (destroyed || state.loading) return Promise.resolve(state);
       if (!bridge || typeof bridge.browserSaveDownload !== 'function') { setError(tr('当前桌面版还没有下载文件接口',"This desktop version does not provide file downloads")); return Promise.resolve(state); }
       setError(''); setBusy(true);
       var pending;
       try { pending = Promise.resolve(bridge.browserSaveDownload(botId, artifactId, targetOptions())); }
       catch (e) { pending = Promise.reject(e); }
       return pending.then(function (result) {
-        if (result && result.ok === false) throw new Error(errorMessage(result, tr('下载文件失败',"Failed to download file")));
+        if (destroyed || result && result.canceled === true) return result;
+        if (!result || result.ok !== true) throw new Error(errorMessage(result, tr('下载文件失败',"Failed to download file")));
         state.notice = tr('文件已保存',"File saved"); render(); return result;
-      }).catch(function (error) { setError(errorMessage(error, tr('下载文件失败',"Failed to download file"))); return state; })
+      }).catch(function (error) { if (!destroyed) setError(errorMessage(error, tr('下载文件失败',"Failed to download file"))); return state; })
         .then(function (result) { setBusy(false); return result || state; });
     }
     function renderFiles() {
@@ -655,33 +673,57 @@
       }
       renderRecordMenu();
     }
-    function capturePreview() {
-      if (state.recordingActive) return Promise.resolve();
+    function capturePreview(expectedEpoch) {
+      if (!bridge || destroyed || state.recordingActive) return Promise.resolve();
       var name = typeof bridge.captureScreen === 'function' ? 'captureScreen' : (typeof bridge.screenCapture === 'function' ? 'screenCapture' : '');
       if (!name) return Promise.resolve();
       return callLegacy(name, [botId]).then(function (result) {
+        if (destroyed || expectedEpoch !== undefined && expectedEpoch !== epoch) return;
         if (!result || result.ok === false) throw new Error(errorMessage(result, tr('预览暂时不可用',"Preview unavailable")));
         applyResult(result);
       });
     }
-    function remoteAct(action) {
-      if (!isHuman() || !state.remote) { setError(tr('远程浏览器需要先接管',"Take over the remote browser first")); return Promise.resolve(state); }
-      var name = typeof bridge.actScreen === 'function' ? 'actScreen' : (typeof bridge.screenAct === 'function' ? 'screenAct' : '');
-      if (!name) { setError(tr('当前桌面版还没有远程输入接口',"This desktop version does not provide remote input")); return Promise.resolve(state); }
-      return callLegacy(name, [botId, action, targetOptions()]).then(function (result) {
-        if (result && result.ok === false) throw new Error(errorMessage(result, tr('远程输入没有生效',"Remote input did not take effect")));
-        return capturePreview();
-      }).catch(function (error) { setError(errorMessage(error, tr('远程输入没有生效',"Remote input did not take effect"))); return state; });
+    async function remoteAct(action) {
+      if (!isHuman() || !state.remote) throw new Error(tr('远程浏览器需要先接管',"Take over the remote browser first"));
+      var name = bridge && (typeof bridge.actScreen === 'function' ? 'actScreen' : (typeof bridge.screenAct === 'function' ? 'screenAct' : ''));
+      if (!name) throw new Error(tr('当前桌面版还没有远程输入接口',"This desktop version does not provide remote input"));
+      var result = await callLegacy(name, [botId, action, targetOptions()]);
+      if (!result || result.ok !== true) throw new Error(errorMessage(result, tr('远程输入没有生效',"Remote input did not take effect")));
+      if (!destroyed) applyResult(result);
     }
-    function remoteSend() {
+    async function remoteSend() {
       var text = refs.remoteField ? refs.remoteField.value.trim() : '';
-      if (!text) return;
-      remoteAct({ type:'type', text:text }).then(function () {
-        return remoteAct({ type:'key', key:'Enter' });
-      }).then(function () { if (refs.remoteField) refs.remoteField.value = ''; });
+      if (!text || destroyed || state.loading) return;
+      var wasFocused = root.document.activeElement === refs.remoteField;
+      var typed = false, submitted = false;
+      setError(''); setBusy(true);
+      var current = ++epoch;
+      try {
+        await remoteAct({ type:'type', text:text });
+        if (destroyed) return;
+        typed = true;
+        refs.remoteField.value = '';
+        await capturePreview(current);
+        if (destroyed) return;
+        await remoteAct({ type:'key', key:'Enter' });
+        submitted = true;
+        await capturePreview(current);
+      } catch (error) {
+        if (!destroyed) {
+          var fallback = tr('远程输入没有生效',"Remote input did not take effect");
+          if (submitted) setError(tr('文字已发送，预览暂未刷新。','Text was sent, but the preview has not refreshed.'));
+          else if (typed) setError(tr('文字已输入，但尚未确认提交。请检查远程页面后再继续。','Text was entered, but submission was not confirmed. Check the remote page before continuing.'));
+          else setError(errorMessage(error, fallback));
+        }
+      } finally {
+        if (!destroyed) {
+          setBusy(false);
+          if (wasFocused && root.document.activeElement === root.document.body && !refs.remoteField.disabled) refs.remoteField.focus();
+        }
+      }
     }
     function remoteClick(event) {
-      if (!isHuman() || !state.remote || !state.previewDataUrl || !refs.image) return;
+      if (!isHuman() || !state.remote || state.loading || !state.previewDataUrl || !refs.image) return;
       var box = refs.image.getBoundingClientRect();
       if (!box.width || !box.height) return;
       var width = state.previewWidth || box.width;
@@ -692,12 +734,14 @@
       var x = Math.round((event.clientX - left) / scale);
       var y = Math.round((event.clientY - top) / scale);
       if (x < 0 || y < 0 || x > width || y > height) return;
-      remoteAct({ type:'click', x:x, y:y });
+      remoteAct({ type:'click', x:x, y:y }).then(function () { return capturePreview(); }).catch(function (error) {
+        if (!destroyed) setError(errorMessage(error, tr('远程输入没有生效',"Remote input did not take effect")));
+      });
     }
-    function refresh(forceCapture) {
+    function refresh(forceCapture, afterCommand) {
+      if (destroyed || (!afterCommand && (refreshEpoch || state.loading))) return Promise.resolve(state);
       var current = ++epoch;
-      if (pollBusy) return Promise.resolve(state);
-      pollBusy = true;
+      refreshEpoch = current;
       var pending;
       if (getCommandApi()) pending = callCommand(commandPayload('state'));
       else if (bridge && typeof bridge.screenStatus === 'function') pending = callLegacy('screenStatus', [botId]);
@@ -712,17 +756,19 @@
         if (!hasSession()) return null;
         if (state.owner === 'human' && !state.remote && !state.recordingActive && !state.embedded && bridge && typeof bridge.browserEmbed === 'function' && canEmbed()) {
           embedWanted = true; state.embedded = true; render();
-          return embed(true).then(function () { return forceCapture || !state.previewDataUrl ? capturePreview() : null; });
+          return embed(true).then(function () { return forceCapture || !state.previewDataUrl ? capturePreview(current) : null; });
         }
         if (state.recordingActive) return null;
-        if (forceCapture || !state.previewDataUrl) return capturePreview();
+        if (forceCapture || !state.previewDataUrl) return capturePreview(current);
         return null;
       }).catch(function (error) {
         if (!destroyed && current === epoch) setError(errorMessage(error, tr('读取浏览器状态失败',"Failed to load browser status")));
         return null;
       }).then(function () {
-        pollBusy = false;
-        if (!destroyed) schedulePoll();
+        if (refreshEpoch === current) {
+          refreshEpoch = 0;
+          if (!destroyed) schedulePoll();
+        }
         return state;
       });
     }
@@ -732,6 +778,7 @@
       pollTimer = setTimeout(function () { refresh(false); }, 2200);
     }
     function commandWithResult(command) {
+      if (destroyed || state.loading) return Promise.resolve(state);
       if (state.recordingActive) { setError(tr('录制期间不能切换标签或网页。','Tabs and navigation are unavailable while recording.')); return Promise.resolve(state); }
       if (!isHuman()) { setError(tr('先接管浏览器后才能修改网页',"Take over the browser before changing the page")); return Promise.resolve(state); }
       setError(''); setBusy(true);
@@ -739,24 +786,25 @@
       return callCommand(command).then(function (result) {
         if (destroyed || current !== epoch) return state;
         applyResult(result || {});
-        return refresh(true);
+        return refresh(true, true);
       }).catch(function (error) {
         if (!destroyed && current === epoch) setError(errorMessage(error, tr('浏览器操作失败',"Browser operation failed")));
         return state;
       }).then(function (result) { setBusy(false); return result || state; });
     }
     function openAddress(value) {
+      if (destroyed || state.loading) return Promise.resolve(state);
       var parsed = normalizeAddress(value);
       if (!parsed.ok) { if (refs.address) refs.address.setAttribute('aria-invalid', 'true'); setError(parsed.message); return Promise.resolve(state); }
       if (refs.address) refs.address.removeAttribute('aria-invalid');
       if (!hasSession() || (bridge && !getCommandApi() && (bridge.openScreen || bridge.screenOpen))) {
-        var openName = typeof bridge.openScreen === 'function' ? 'openScreen' : (typeof bridge.screenOpen === 'function' ? 'screenOpen' : '');
+        var openName = bridge && (typeof bridge.openScreen === 'function' ? 'openScreen' : (typeof bridge.screenOpen === 'function' ? 'screenOpen' : ''));
         if (!openName) { setError(tr('当前桌面版还没有打开网页接口',"This desktop version does not provide page navigation")); return Promise.resolve(state); }
         setError(''); setBusy(true); var current = ++epoch;
         return callLegacy(openName, [botId, parsed.url]).then(function (result) {
           if (destroyed || current !== epoch) return state;
           applyResult(result || { url:parsed.url, running:true });
-          return refresh(true);
+          return refresh(true, true);
         }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('网页没有打开',"The page did not open"))); return state; }).then(function (result) { setBusy(false); return result || state; });
       }
       var tabCommand = state.activeTabId
@@ -770,6 +818,7 @@
       return commandWithResult(commandPayload(type, values));
     }
     function takeover() {
+      if (destroyed || state.loading) return Promise.resolve(state);
       if (state.recordingActive) { setError(tr('请先停止录制，再接管浏览器。','Stop recording before taking over the browser.')); return Promise.resolve(state); }
       if (!hasSession()) { setError(tr('还没有打开的浏览器会话',"No browser session is open")); return Promise.resolve(state); }
       setError(''); setBusy(true); var current = ++epoch;
@@ -778,10 +827,11 @@
         if (destroyed || current !== epoch) return state;
         applyResult(result || { owner:'human' });
         state.owner = 'human'; state.embedded = true; embedWanted = true; render();
-        return embed(true).then(function () { return refresh(false); });
+        return embed(true).then(function () { return refresh(false, true); });
       }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('接管浏览器失败',"Failed to take over browser"))); return state; }).then(function (result) { setBusy(false); return result || state; });
     }
     function returnToBot() {
+      if (destroyed || state.loading) return Promise.resolve(state);
       if (state.recordingActive) { setError(tr('请先停止录制，再交还浏览器。','Stop recording before returning the browser to the Bot.')); return Promise.resolve(state); }
       setError(''); setBusy(true); var current = ++epoch;
       embedWanted = false;
@@ -790,10 +840,11 @@
         if (destroyed || current !== epoch) return state;
         applyResult(result || { owner:'agent', embedded:false });
         state.owner = 'agent'; state.embedded = false; render();
-        return refresh(false);
+        return refresh(false, true);
       }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('交还浏览器失败',"Failed to return browser to Bot"))); return state; }).then(function (result) { setBusy(false); return result || state; });
     }
     function upload() {
+      if (destroyed || state.loading) return Promise.resolve(state);
       if (!isHuman()) { setError(tr('上传文件前请先接管浏览器',"Take over the browser before uploading files")); return Promise.resolve(state); }
       if (!bridge || typeof bridge.browserSelectUpload !== 'function') { setError(tr('当前桌面版还没有上传文件接口',"This desktop version does not provide file uploads")); return Promise.resolve(state); }
       setError(''); setBusy(true);
@@ -808,7 +859,7 @@
         if (!exists) state.files = [{ artifactId:artifactId, name:firstString(picked.name, picked.filename) || tr('浏览器上传附件',"Browser upload attachment"), kind:tr('附件',"Attachment"), direction:'upload', status:tr('已登记',"Registered"), downloadable:false }].concat(state.files || []);
         if (picked.files || picked.tabs || picked.status) applyResult(picked);
         state.notice = tr('已添加附件，交还 Bot 后可用于网页上传',"Attachment added. Return the browser to the Bot to use it for web uploads."); render();
-        return refresh(false);
+        return refresh(false, true);
       }).then(function (result) { if (result) return result; return state; })
         .catch(function (error) { if (!destroyed) setError(errorMessage(error, tr('上传文件失败',"Failed to upload file"))); return state; })
         .then(function (result) { setBusy(false); return result || state; });
@@ -846,7 +897,7 @@
         root.document.addEventListener('pointerdown', onMoreOutsidePointer);
       }
       if (refs.remoteSend) refs.remoteSend.addEventListener('click', remoteSend);
-      if (refs.remoteField) refs.remoteField.addEventListener('keydown', function (event) { if (event.key === 'Enter') { event.preventDefault(); remoteSend(); } });
+      if (refs.remoteField) refs.remoteField.addEventListener('keydown', function (event) { if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); remoteSend(); } });
       if (refs.preview) refs.preview.addEventListener('click', remoteClick);
       var accept = host.querySelector('[data-browser-dialog-accept]');
       var reject = host.querySelector('[data-browser-dialog-reject]');

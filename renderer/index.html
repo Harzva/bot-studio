@@ -1982,6 +1982,7 @@ node integrations/channels/weixin.mjs login</code></pre>
       <p class="cfg-note" id="task-acceptance-help" data-i18n-zh="用于本机文字任务。没有标准时会显示无法验证。" data-i18n-en="For local text tasks. Without a check, acceptance is unverified.">用于本机文字任务。没有标准时会显示无法验证。</p>
     </div></details>
     <div class="cfg-note" id="task-note" role="status" aria-live="polite" data-i18n-zh="跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。" data-i18n-en="Runs in this Bot&#x27;s own working directory. Results return to chat and conclusions go into memory.">跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。</div>
+    <button type="button" class="btn" id="task-agent-retry" hidden data-i18n-zh="重新检测执行者" data-i18n-en="Check executors again">重新检测执行者</button>
     <div class="modal-actions">
       <button class="btn" id="task-cancel" data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
       <button class="btn primary" id="task-start" data-i18n-zh="派出去" data-i18n-en="Delegate">派出去</button>
@@ -10547,6 +10548,9 @@ function openTaskModal(){
   $('#task-note').textContent = tr("跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。", "Runs in this Bot's own working directory. Results return to chat and conclusions go into memory.");
 
   var sel = $('#task-agent');
+  var retryAgentLookup = $('#task-agent-retry');
+  retryAgentLookup.hidden = true;
+  retryAgentLookup.onclick = null;
   var filesBox = $('#task-files');
   var mine = (b.files || []);
   var savedAttach = Array.isArray(savedDraft.attach) ? savedDraft.attach : [];
@@ -10586,41 +10590,66 @@ function openTaskModal(){
 
   var isApiBot = !botHasAgent(b) && !/^agui:/.test((b.executorBinding && b.executorBinding.executorId) || b.harness || '');
   var defaultId = savedDraft.agentId || (botHasAgent(b) ? b.agent.id : (isApiBot ? 'bound:api' : ''));
-  sel.innerHTML = ("<option value=\"\">" + tr("正在探测 PATH…", "Checking PATH…") + "</option>");
-  if (bridge.listAgents){
-    bridge.listAgents().then(function(r){
-      if (modalEpoch !== taskModalEpoch || taskModalBotId !== b.id) return;
-      var installed = (r && r.ok ? r.agents : []).filter(function(a){ return a.installed; });
-      var opts = [];
-      if (isApiBot){
-        var apiPick = (defaultId === 'bound:api' || !defaultId) ? ' selected' : '';
-        opts.push('<option value="bound:api"'+apiPick+'>'+esc(tr("当前绑定 API 模型 · ", "Bound API model · ") + (b.model || providerModelForBot(b) || 'API'))+'</option>');
-      } else if (botHasAgent(b) && !installed.some(function(a){ return a.id === b.agent.id; })){
-        opts.push('<option value="" selected disabled>'+esc(tr("当前绑定执行器不可用：", "Bound executor unavailable: ") + (b.agent.name || b.agent.id))+'</option>');
-      }
-      installed.forEach(function(a){
-        var pick = (a.id === defaultId) ? ' selected' : '';
-        opts.push('<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>');
-      });
-      if (!opts.length){
-        sel.innerHTML = ("<option value=\"\">" + tr("没检测到本机智能体", "No local agents detected") + "</option>");
-        $('#task-start').disabled = true;
-        $('#task-note').textContent = tr("PATH 里没找到可用的智能体。先打开「智能体工作空间」看看本机装了什么。", "No available agents found in PATH. Open Local agents to see what's installed.");
-        return;
-      }
-      sel.innerHTML = opts.join('');
-      var hasValidSelection = !!sel.value;
-      $('#task-start').disabled = !hasValidSelection;
-      $('#task-note').textContent = hasValidSelection
-        ? tr("在这个 Bot 的独立工作区执行，结果回到对话，结论存入记忆。", "Runs in this Bot's separate working directory. Results return to chat and conclusions go into memory.")
-        : tr("当前绑定的本机智能体未安装或不可用，请先修复或切换其他可用执行器。", "The bound local agent is not installed or unavailable. Repair it or select another available executor.");
-    }).catch(function(e){
-      if (modalEpoch !== taskModalEpoch || taskModalBotId !== b.id) return;
-      sel.innerHTML = ("<option value=\"\">" + tr("探测失败", "Detection failed") + "</option>");
+  function isCurrentTaskDialog(){
+    return modalEpoch === taskModalEpoch && taskModalBotId === b.id;
+  }
+  function renderTaskExecutors(installed, discoveryFailed){
+    if (!isCurrentTaskDialog()) return;
+    var opts = [];
+    if (isApiBot){
+      var apiPick = (defaultId === 'bound:api' || !defaultId) ? ' selected' : '';
+      opts.push('<option value="bound:api"'+apiPick+'>'+esc(tr("当前绑定 API 模型 · ", "Bound API model · ") + (b.model || providerModelForBot(b) || 'API'))+'</option>');
+    } else if (botHasAgent(b) && !installed.some(function(a){ return a.id === b.agent.id; })){
+      opts.push('<option value="" selected disabled>'+esc(tr("当前绑定执行器不可用：", "Bound executor unavailable: ") + (b.agent.name || b.agent.id))+'</option>');
+    }
+    installed.forEach(function(a){
+      var pick = (a.id === defaultId) ? ' selected' : '';
+      opts.push('<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>');
+    });
+    sel.disabled = false;
+    if (document.activeElement === retryAgentLookup && !discoveryFailed) sel.focus();
+    retryAgentLookup.hidden = !discoveryFailed || typeof bridge.listAgents !== 'function';
+    if (discoveryFailed){
+      sel.innerHTML = opts.join('') || ('<option value="">' + tr('无法读取执行者', 'Executors unavailable') + '</option>');
+      $('#task-start').disabled = !sel.value;
+      $('#task-note').textContent = sel.value
+        ? tr('本机执行者暂时无法读取。仍可使用当前 Bot 绑定的 API 模型。', 'Local executors are temporarily unavailable. The Bot’s bound API model is still available.')
+        : tr('暂时无法读取本机执行者。请重新检测。', 'Could not read local executors. Check again.');
+      return;
+    }
+    if (!opts.length){
+      sel.innerHTML = ("<option value=\"\">" + tr("没检测到本机智能体", "No local agents detected") + "</option>");
       $('#task-start').disabled = true;
-      $('#task-note').textContent = tr("探测失败：", "Detection failed: ") + ((e && e.message) || e);
+      $('#task-note').textContent = tr("PATH 里没找到可用的智能体。先打开「智能体工作空间」看看本机装了什么。", "No available agents found in PATH. Open Local agents to see what's installed.");
+      return;
+    }
+    sel.innerHTML = opts.join('');
+    var hasValidSelection = !!sel.value;
+    $('#task-start').disabled = !hasValidSelection;
+    $('#task-note').textContent = hasValidSelection
+      ? tr("在这个 Bot 的独立工作区执行，结果回到对话，结论存入记忆。", "Runs in this Bot's separate working directory. Results return to chat and conclusions go into memory.")
+      : tr("当前绑定的本机智能体未安装或不可用，请先修复或切换其他可用执行器。", "The bound local agent is not installed or unavailable. Repair it or select another available executor.");
+  }
+  function loadTaskExecutors(){
+    if (!isCurrentTaskDialog() || retryAgentLookup.getAttribute('aria-disabled') === 'true') return;
+    retryAgentLookup.setAttribute('aria-disabled', 'true');
+    sel.disabled = true;
+    $('#task-start').disabled = true;
+    sel.innerHTML = '<option value="">' + tr('正在探测 PATH…', 'Checking PATH…') + '</option>';
+    return Promise.resolve().then(function(){
+      return bridge.listAgents?.();
+    }).then(function(receipt){
+      if (receipt?.ok !== true || !Array.isArray(receipt.agents)) throw new Error();
+      renderTaskExecutors(receipt.agents.filter(function(agent){return agent?.installed;}), false);
+    }).catch(function(){
+      renderTaskExecutors([], true);
+    }).finally(function(){
+      if (isCurrentTaskDialog()) retryAgentLookup.removeAttribute('aria-disabled');
     });
   }
+  retryAgentLookup.removeAttribute('aria-disabled');
+  retryAgentLookup.onclick = loadTaskExecutors;
+  loadTaskExecutors();
   $('#task-instruction').focus();
 }
 
@@ -10633,11 +10662,14 @@ function closeTaskModal(clearDraft){
 }
 
 function submitTask(){
-  if (submitTaskBusy) return;
-  var b = activeBot();
-  if (!b || !bridge || !bridge.dispatchTask) return;
+  if (submitTaskBusy || !bridge?.dispatchTask || !taskModalBotId) return;
   var submitEpoch = taskModalEpoch;
-  var targetBotId = taskModalBotId || b.id;
+  var targetBotId = taskModalBotId;
+  var b = botById(targetBotId);
+  if (!b){
+    $('#task-note').textContent = tr('原 Bot 已不可用。请关闭窗口并从新的 Bot 发起任务。','The original Bot is unavailable. Close this window and delegate from another Bot.');
+    return;
+  }
   var reqId = taskModalRequestId || ('treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
   var agentId = $('#task-agent').value;
   var remoteLocation = b.executionLocation === 'node';
@@ -10658,8 +10690,7 @@ function submitTask(){
     toast(tr("单次派单最多附加 20 个文件", "You can attach at most 20 files per task"));
     return;
   }
-  var currentBot = botById(targetBotId) || b;
-  var currentFiles = Array.isArray(currentBot && currentBot.files) ? currentBot.files : [];
+  var currentFiles = Array.isArray(b.files) ? b.files : [];
   for (var ai = 0; ai < attach.length; ai++){
     var fname = attach[ai];
     if (!currentFiles.some(function(f){ return f && f.name === fname; })){
@@ -18779,7 +18810,8 @@ function init(){
   });
 
   document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape' && $('#profile-package-dialog').open) return;
+    // A native modal handles Escape before the overlays behind it.
+    if (e.key === 'Escape' && $('dialog:modal')) return;
     if (e.key === 'Escape' && moreMenuOpen){
       e.preventDefault();
       var wrap = $('#header-more');
