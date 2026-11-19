@@ -105,8 +105,6 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-produce-characters.js",
   "renderer/openbot-quiet-ui.css",
   "renderer/openbot-settings.css",
-  "renderer/openbot-guest-rooms.js",
-  "renderer/openbot-guest-rooms.css",
   "renderer/openbot-app-catalog.js",
   "renderer/openbot-history-media.js",
   "renderer/openbot-interactions.js",
@@ -299,6 +297,8 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-app-accounts.js",
   "renderer/openbot-app-observation.css",
   "renderer/openbot-app-observation.js",
+  "renderer/openbot-guest-rooms.js",
+  "renderer/openbot-guest-rooms.css",
   "renderer/openbot-app-recording.css",
   "renderer/openbot-app-recording.js",
   "renderer/openbot-game-art.js",
@@ -691,7 +691,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
- assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,388);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.equal(EXPECTED_LEGACY.length,152);assert.equal(EXPECTED_ADDITIONS.length,390);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {

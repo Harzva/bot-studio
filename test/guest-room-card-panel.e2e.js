@@ -2,12 +2,16 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const test = require('node:test');
 const { chromium } = require('playwright-core');
 const { createPlatformAccountServer } = require('../src/platform-account-server');
+const { createGuestRoomDesktop } = require('../src/guest-room-desktop');
+const { createHumanTeamModel } = require('../src/human-team-model');
+const { until } = require('./org-chart-fixtures');
 
 const evidence = process.env.OPENBOT_GUEST_CARD_WEB_EVIDENCE;
 const chrome = process.env.OPENBOT_TEST_CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -135,11 +139,53 @@ test('mobile guest card panel seats both guests, takes back AI, plays, observes,
   await returning.getByRole('list', { name:'你的手牌' }).waitFor();
   assert.equal(await returning.getByRole('button', { name:'AI 托管', exact:true }).count(), 1);
 
+  const modelRequests = [];
+  const replies = [];
+  const modelServer = http.createServer((req, res) => {
+    req.setEncoding('utf8');
+    let raw = '';
+    req.on('data', value => { raw += value; });
+    req.on('end', () => {
+      try {
+        assert.equal(req.headers.authorization, 'Bearer owned-card-model-fixture');
+        const body = JSON.parse(raw);
+        const input = JSON.parse(body.messages.at(-1).content);
+        assert.deepEqual(input.table.players.filter(player => player.hand).map(player => player.botId), [first.member.id]);
+        assert.ok(!body.tools?.length);
+        const action = input.actions.find(row => row.type === 'pass') || input.actions[0];
+        modelRequests.push(action.id);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices:[{ message:{ content:action.id }, finish_reason:'stop' }] }));
+      } catch (error) { res.writeHead(400); res.end(); }
+    });
+  });
+  await new Promise((resolve, reject) => modelServer.listen(0, '127.0.0.1', resolve).once('error', reject));
+  const modelUrl = 'http://127.0.0.1:' + modelServer.address().port + '/v1';
+  t.after(() => new Promise(resolve => { modelServer.close(resolve); modelServer.closeAllConnections(); }));
+  const accountClient = { url:origin, async guestRoom(action, payload) {
+    if (action === 'capability') return { available:true, signedIn:true, games:true };
+    const result = await visitor(action, payload);
+    if (action === 'game/complete') replies.push(result.event);
+    return result;
+  } };
+  const bot = { id:'guest-card-bot', name:'林青的牌友 Bot', harness:'dsh' };
+  const runner = createGuestRoomDesktop({ getClient:() => accountClient, getBots:() => [bot], assertOpen() {}, pollMs:45,
+    model:createHumanTeamModel({ getBot:() => bot, getApi:() => ({ apiKey:'owned-card-model-fixture', baseUrl:modelUrl, model:'guest-card-model' }) }) });
+  t.after(() => runner.close());
+  assert.equal((await runner.action('resume')).active, 1);
+  await returning.getByRole('button', { name:'AI 托管', exact:true }).click();
+  await returning.getByRole('button', { name:'接回控制', exact:true }).waitFor();
+
   const ownerCall = (action, body) => owner(action, { roomId, ...body });
   const players = new Map([[ownerMember.id,ownerCall],[first.member.id,first.call],[second.member.id,second.call]]);
   for (let i = 0; i < 170; i++) {
     const { game } = await ownerCall('game/view', { gameId });
     if (game.status === 'finished') break;
+    if (game.observation.currentBotId === first.member.id) {
+      await until(async () => (await ownerCall('game/view', { gameId })).game.observation.turn > game.observation.turn,
+        'paired desktop model completes the guest seat turn', 10000);
+      continue;
+    }
     const who = players.get(game.observation.currentBotId);
     const own = (await who('game/view', { gameId })).game;
     const action = own.actions.find(row => row.type === 'pass') || own.actions[0];
@@ -153,6 +199,7 @@ test('mobile guest card panel seats both guests, takes back AI, plays, observes,
   const replay = await watcher.call('game/replay', { gameId });
   assert.equal(await watcherPanel.locator('.card-replay-list li').count(), replay.events.length);
   assert(replay.events.length > 3);
+  assert.ok(modelRequests.length > 0 && replies.length > 0, 'The guest-owned model completed legal moves in the same finished round');
   assert(replay.result.winnerBotIds.length);
   assert(!JSON.stringify(replay).match(/"(?:hand|seed|leaseId|actionId)"/));
   assert.equal(await watcher.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -165,8 +212,8 @@ test('mobile guest card panel seats both guests, takes back AI, plays, observes,
   assert.deepEqual(pageErrors, []);
 
   fs.writeFileSync(path.join(evidence, 'acceptance.json'), JSON.stringify({ ok:true,
-    environment:'loopback platform authority and actual Chromium with three isolated mobile-width guest contexts',
+    environment:'loopback platform authority, actual Chromium with three isolated mobile-width guest contexts, and the real desktop runner using a separate model HTTP fixture',
     checks:['guest seats, spectator permission', 'AI takeover uses guest bound device', 'human take-back rejects late bot response',
-      'human bid through browser', 'reload restores guest seat', 'spectator reads complete replay without hand or lease',
-      'member revocation clears table'] }, null, 2), { mode:0o600 });
+      'human bid through browser', 'reload restores guest seat', 'same finished round includes accepted moves from the paired desktop model', 'spectator reads complete replay without hand or lease',
+      'member revocation clears table'], hostModelRequests:modelRequests.length, acceptedModelMoves:replies.length }, null, 2), { mode:0o600 });
 });
