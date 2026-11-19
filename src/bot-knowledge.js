@@ -30,6 +30,10 @@ const CONTEXT_LIMIT = 12;
 const CONTEXT_BODY_LIMIT = 8_000;
 const MAX_IMPORT_FILES = 80;
 const MAX_IMPORT_DOCUMENTS = 240;
+const WIKI_LINK = /\[([^\[\]\r\n]*)\]\(botstudio:\/\/wiki\/(page|task)\/([\w.:-]{1,128})\)/g;
+const WIKI_ID = /^[\w.:-]{1,128}$/;
+const WIKI_PREFIX = 'botstudio://wiki/';
+const WIKI_LINK_LIMIT = 24;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS knowledge_entries (
@@ -50,6 +54,7 @@ const SCHEMA = `
     import_key TEXT NOT NULL DEFAULT '',
     import_source_id TEXT NOT NULL DEFAULT '',
     import_replaced INTEGER NOT NULL DEFAULT 0,
+    wiki_tasks TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (space_id, owner_bot_id, id)
   );
   CREATE UNIQUE INDEX IF NOT EXISTS knowledge_entries_space_id ON knowledge_entries(space_id, id);
@@ -175,7 +180,7 @@ function contextView(row) {
   return view;
 }
 
-function createBotKnowledge({ file, now = Date.now } = {}) {
+function createBotKnowledge({ file, now = Date.now, resolveTask = () => null, listTasks = () => [] } = {}) {
   if (typeof file !== 'string' || !file.trim() || file.includes('\0')) fail('INVALID_ARGUMENT', 'Invalid file.');
   if (typeof now !== 'function') fail('INVALID_ARGUMENT', 'Invalid now.');
 
@@ -194,6 +199,9 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     }
     if (!columns.has('import_replaced')) {
       db.exec('ALTER TABLE knowledge_entries ADD COLUMN import_replaced INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (!columns.has('wiki_tasks')) {
+      db.exec("ALTER TABLE knowledge_entries ADD COLUMN wiki_tasks TEXT NOT NULL DEFAULT '[]';");
     }
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS knowledge_import_active
       ON knowledge_entries(space_id, owner_bot_id, import_key)
@@ -324,7 +332,18 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     const library = input.library === undefined ? null : oneOf(input.library, LIBRARIES, 'library');
     const kind = input.kind === undefined ? null : oneOf(input.kind, KINDS, 'kind');
     const rows = searchRows(scope, { query, library, kind, limit: LIST_LIMIT });
-    return { entries: rows.map(entryView), style: readStyle(scope) };
+    const terms = splitTerms(query);
+    const entries = rows.flatMap(row => {
+      const readable = wikiView(scope, row, { editor: true });
+      if (readable) {
+        if (query && readable.wikiReferences?.some(ref => ref.needsReview)) return [];
+        return matchesWikiTerms(readable, terms) ? [editView(readable)] : [];
+      }
+      if (query) return [];
+      return [{ id: row.id, library: row.library, kind: row.kind, revision: row.revision,
+        status: row.status, wikiBlocked: true }];
+    });
+    return { entries, style: readStyle(scope) };
   }
 
   function findOwned(scope, library, id) {
@@ -337,15 +356,144 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       .get(scope.spaceId, scope.botId, id);
   }
 
-  function insert(scope, { library, kind, title, body, source, external, status, ts, importKey = '', importSourceId = '' }) {
+  function lookup(scope, id, options) {
+    const base = scopeClause(scope, options);
+    return db.prepare(`SELECT e.* FROM knowledge_entries e WHERE ${base.sql} AND e.id = ?`).get(...base.params, id);
+  }
+
+  function wikiLinks(body) {
+    const links = [...body.matchAll(WIKI_LINK)];
+    if (links.length > WIKI_LINK_LIMIT ||
+        body.replace(WIKI_LINK, '').toLowerCase().includes(WIKI_PREFIX)) return null;
+    return links;
+  }
+
+  function taskProof(scope, row, links, editor) {
+    const ids = [...new Set(links.filter(link => link[2] === 'task').map(link => link[3]))];
+    if (!ids.length) return [];
+    try {
+      const evidence = JSON.parse(row.wiki_tasks);
+      if (!Array.isArray(evidence) || evidence.length !== ids.length) return null;
+      return ids.map(id => {
+        const proof = evidence.find(item => item?.id === id);
+        const task = proof && resolveTask(scope, id, { library: row.library, proof, editor });
+        if (!task || proof.identity !== task.identity) throw new Error('Wiki receipt unavailable.');
+        const changed = proof.version !== task.version;
+        if (changed && !(editor && task.canReview))
+          throw new Error('Wiki receipt unavailable.');
+        return changed ? { ...task.reference, needsReview: true } : task.reference;
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  function wikiView(scope, row, { editor = false, external = false, sharedOnly = false } = {}) {
+    if (!row) return null;
+    const links = wikiLinks(row.body);
+    if (!links || (external && links.length)) return null;
+    if (!links.length) return row;
+    const references = taskProof(scope, row, links, editor);
+    if (!references) return null;
+    const related = new Set();
+    const body = row.body.replace(WIKI_LINK, (match, _label, type, id) => {
+      if (type === 'task') return match;
+      const library = sharedOnly || row.library === 'shared' ? 'shared' : null;
+      const page = lookup(scope, id, { publishedOnly: !editor, library });
+      const targetLinks = page && wikiLinks(page.body);
+      if (!targetLinks || !taskProof(scope, page, targetLinks, editor)) return '[关联页不可用 / Related page unavailable]';
+      if (!related.has(id)) references.push({ type, id, title: page.title, revision: page.revision });
+      related.add(id);
+      return match;
+    });
+    return { ...row, body, wikiReferences: references };
+  }
+
+  function editView(row) {
+    return { ...entryView(row), ...(row.wikiReferences ? { wikiReferences: row.wikiReferences } : {}) };
+  }
+
+  function evidenceForSave(scope, { body, external, id, library, status }) {
+    const links = wikiLinks(body);
+    if (!links || (external && links.length)) fail('WIKI_REFERENCE_INVALID', 'Wiki references must stay local.');
+    const tasks = new Map();
+    for (const [, , type, targetId] of links) {
+      if (type === 'page') {
+        const page = lookup(scope, targetId, { library: library === 'shared' ? 'shared' : null,
+          publishedOnly: status === 'published' });
+        if (!page || targetId === id) fail('WIKI_REFERENCE_INVALID', 'Related page is unavailable.');
+      } else if (!tasks.has(targetId)) {
+        const task = resolveTask(scope, targetId, { library, bind: true });
+        if (!task) fail('WIKI_REFERENCE_INVALID', 'Original receipt is unavailable.');
+        tasks.set(targetId, { id: targetId, identity: task.identity, version: task.version });
+      }
+    }
+    return JSON.stringify([...tasks.values()]);
+  }
+
+  function wikiTargets(scope, input) {
+    const library = oneOf(input.library, LIBRARIES, 'library');
+    const pages = searchRows(scope, { library: library === 'shared' ? 'shared' : null, publishedOnly: true, limit: LIST_LIMIT })
+      .filter(row => row.id !== input.id && wikiView(scope, row))
+      .map(({ id, title }) => ({ id, title }));
+    const tasks = listTasks(scope).map(id => resolveTask(scope, id, { library, bind: true })?.reference).filter(Boolean);
+    return { pages, tasks };
+  }
+
+  function wikiOpen(scope, input) {
+    const pageId = text(input.id, 'id', MAX_ID);
+    const row = wikiView(scope, lookup(scope, pageId, {}), { editor: true });
+    if (!row) fail('NOT_FOUND', 'Entry not found.');
+    if (input.taskId === undefined) return { entry: editView(row) };
+    const id = text(input.taskId, 'taskId', MAX_ID);
+    const task = row.wikiReferences?.find(link => link.type === 'task' && link.id === id);
+    if (!task) fail('NOT_FOUND', 'Receipt not found.');
+    return { task };
+  }
+
+  function wikiRead(scope, input) {
+    assertOpen();
+    const resolved = scopeOf(scope);
+    const filters = { library: input.sharedOnly ? 'shared' : null, publishedOnly: true };
+    const projection = { sharedOnly: input.sharedOnly === true };
+    if (input.id !== undefined) {
+      if (!WIKI_ID.test(text(input.id, 'id', MAX_ID))) fail('INVALID_ARGUMENT', 'Invalid page ID.');
+      const row = wikiView(resolved, lookup(resolved, input.id, filters), projection);
+      return { page: row ? { ...entryView(row), wikiReferences: row.wikiReferences || [] } : null };
+    }
+    const query = text(input.query, 'query', MAX_QUERY);
+    const rows = searchRows(resolved, { ...filters, query, limit: CANDIDATE_LIMIT });
+    const pages = readableRows(resolved, rows, query, projection)
+      .map(({ id, title, revision }) => ({ id, title, revision }));
+    return { pages };
+  }
+
+  function matchesWikiTerms(row, terms) {
+    if (!row.wikiReferences) return true;
+    const haystack = (row.title + '\n' + row.body).toLowerCase();
+    return terms.every(term => haystack.includes(term.toLowerCase()));
+  }
+
+  function readableRows(scope, rows, query, projection) {
+    const terms = splitTerms(query);
+    const readable = [];
+    for (const row of rows) {
+      const view = wikiView(scope, row, projection);
+      if (view && matchesWikiTerms(view, terms)) readable.push(view);
+      if (readable.length === CONTEXT_LIMIT) break;
+    }
+    return readable;
+  }
+
+  function insert(scope, { library, kind, title, body, source, external, status, ts, importKey = '', importSourceId = '', wikiTasks = '[]' }) {
     const id = randomUUID();
     const ownerBotId = library === 'shared' ? '' : scope.botId;
     const info = db.prepare(`INSERT INTO knowledge_entries
       (space_id, owner_bot_id, id, library, kind, title, body, source, external, status, withdrawn, revision,
-        created_at, updated_at, import_key, import_source_id)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?)`)
+        created_at, updated_at, import_key, import_source_id, wiki_tasks)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?)`)
       .run(scope.spaceId, ownerBotId, id, library, kind, title, body, source, external ? 1 : 0, status, ts, ts,
-        importKey, importSourceId);
+        importKey, importSourceId, wikiTasks);
     syncFts(Number(info.lastInsertRowid), title, body);
     return id;
   }
@@ -363,33 +511,25 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     guardSecrets(title, body, source);
     const ts = timestamp();
 
-    if (id) {
+    return runImmediateTransaction(db, () => {
+      const wikiTasks = () => evidenceForSave(scope, { body, external, id, library, status });
+      if (!id) {
+        if (expectedRevision !== 0) conflict(0);
+        const newId = insert(scope, { library, kind, title, body, source, external, status, ts, wikiTasks: wikiTasks() });
+        return { entry: entryView(lookup(scope, newId, {})) };
+      }
       const existing = findOwned(scope, library, id);
       if (!existing) fail('NOT_FOUND', 'Entry not found.');
       if (existing.import_key && external) fail('INVALID_ARGUMENT', 'Imported documents are private to this Bot.');
       if (existing.revision !== expectedRevision) conflict(existing.revision);
       const next = existing.revision + 1;
-      runImmediateTransaction(db, () => {
-        db.prepare(`UPDATE knowledge_entries
-          SET kind = ?, title = ?, body = ?, source = ?, external = ?, status = ?, revision = ?, updated_at = ?
+      db.prepare(`UPDATE knowledge_entries
+          SET kind = ?, title = ?, body = ?, source = ?, external = ?, status = ?, revision = ?, updated_at = ?, wiki_tasks = ?
           WHERE rowid = ?`)
-          .run(kind, title, body, source, external ? 1 : 0, status, next, ts, existing.rowid);
-        syncFts(existing.rowid, title, body);
-      });
-      return {
-        entry: entryView({
-          id, library, kind, title, body, source, external: external ? 1 : 0, status, revision: next, import_key: existing.import_key,
-        }),
-      };
-    }
-
-    if (expectedRevision !== 0) conflict(0);
-    const newId = runImmediateTransaction(db, () => insert(scope, { library, kind, title, body, source, external, status, ts }));
-    return {
-      entry: entryView({
-        id: newId, library, kind, title, body, source, external: external ? 1 : 0, status, revision: 1,
-      }),
-    };
+        .run(kind, title, body, source, external ? 1 : 0, status, next, ts, wikiTasks(), existing.rowid);
+      syncFts(existing.rowid, title, body);
+      return { entry: entryView(lookup(scope, id, {})) };
+    });
   }
 
   function importDocuments(scope, documents) {
@@ -540,19 +680,9 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       db.prepare(`UPDATE knowledge_entries SET withdrawn = 1, status = 'draft', revision = ?, updated_at = ?
         WHERE rowid = ?`).run(next, ts, row.rowid);
     });
-    return {
-      entry: entryView({
-        id: row.id,
-        library: row.library,
-        kind: row.kind,
-        title: row.title,
-        body: row.body,
-        source: row.source,
-        external: row.external,
-        status: 'draft',
-        revision: next,
-      }),
-    };
+    const updated = { ...row, status: 'draft', revision: next };
+    const readable = wikiView(scope, updated, { editor: true });
+    return { entry: readable ? entryView(readable) : { id, status: 'draft', revision: next, wikiBlocked: true } };
   }
 
   function styleSave(scope, input) {
@@ -578,6 +708,8 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     const payload = object(input, 'input');
     switch (payload.action) {
       case 'list': return list(resolved, payload);
+      case 'wiki-targets': return wikiTargets(resolved, payload);
+      case 'wiki-open': return wikiOpen(resolved, payload);
       case 'save': return save(resolved, payload);
       case 'withdraw': return withdraw(resolved, payload);
       case 'style-save': return styleSave(resolved, payload);
@@ -597,10 +729,12 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       externalOnly: external,
       importedOnly: input.importedOnly === true,
       excludeImported: input.excludeImported === true,
-      limit: CONTEXT_LIMIT,
+      limit: CANDIDATE_LIMIT,
       preferScripts: true,
     });
-    return rows.map(contextView);
+    return readableRows(resolved, rows, query, { external }).map(row => ({
+      ...contextView(row), ...(row.wikiReferences ? { wikiReferences: row.wikiReferences } : {}),
+    }));
   }
   function isCurrentContext(scope, references, { external = false, styleRevision } = {}) {
     assertOpen();
@@ -608,8 +742,13 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     if (styleRevision !== undefined && readStyle(resolved).revision !== styleRevision) return false;
     if (!Array.isArray(references) || references.length > CONTEXT_LIMIT) return false;
     const base = scopeClause(resolved, { publishedOnly: true, externalOnly: external });
-    const current = db.prepare(`SELECT e.revision FROM knowledge_entries e WHERE ${base.sql} AND e.id=?`);
-    return references.every(ref => typeof ref?.id === 'string' && current.get(...base.params, ref.id)?.revision === ref.revision);
+    const current = db.prepare(`SELECT e.* FROM knowledge_entries e WHERE ${base.sql} AND e.id=?`);
+    return references.every(ref => {
+      if (typeof ref?.id !== 'string') return false;
+      const row = wikiView(resolved, current.get(...base.params, ref.id), { external });
+      return Boolean(row && row.revision === ref.revision && (!ref.wikiReferences ||
+        JSON.stringify(ref.wikiReferences) === JSON.stringify(row.wikiReferences)));
+    });
   }
 
   function close() {
@@ -618,7 +757,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     db.close();
   }
 
-  return { command, context, importDocuments, importSources, importRevision, isCurrentContext, close };
+  return { command, context, wikiRead, importDocuments, importSources, importRevision, isCurrentContext, close };
 }
 
 module.exports = { createBotKnowledge };

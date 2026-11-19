@@ -367,7 +367,7 @@
           const row = el('li');
           const open = button('', event => edit(scope, entry, event.currentTarget), 'knowledgeEntry', entry.id);
           open.className = 'ob-knowledge-entry-row';
-          open.append(el('span', entry.title, 'ob-knowledge-entry-title'));
+          open.append(el('span', entry.wikiBlocked ? tr('出处待核对', 'References need review') : entry.title, 'ob-knowledge-entry-title'));
           const badges = el('span', undefined, 'ob-knowledge-entry-badges');
           const statePill = el('span', entry.status === 'published' ? tr('已发布', 'Published') : tr('草稿', 'Draft'), 'ob-knowledge-pill');
           statePill.dataset.state = entry.status === 'published' ? 'published' : 'draft';
@@ -383,8 +383,96 @@
         }
       } catch (error) { if (ticket === view && loadTicket === searchTicket && current(scope)) setError(messages, error); }
     }
+    function wikiReferences(form, modal, scope, entry, library, body, opener) {
+      const disclosure = el('details', undefined, 'ob-knowledge-import-details');
+      disclosure.append(el('summary', tr('关联页面与任务', 'Related pages and tasks')));
+      const references = el('ul');
+      const messages = status(disclosure);
+      const receipt = el('section', undefined, 'ob-knowledge-import-details');
+      const receiptLabel = 'ob-wiki-receipt-' + (++serial);
+      receipt.hidden = true;
+      receipt.setAttribute('aria-labelledby', receiptLabel);
+      receipt.tabIndex = -1;
+      disclosure.append(references, receipt);
+      let changed = false;
+      form.addEventListener('input', event => { if (event.target.name !== 'wiki-reference') changed = true; });
+      for (const ref of entry?.wikiReferences || []) {
+        const row = el('li');
+        const label = ref.title || ref.id;
+        const control = button(label, async () => {
+          try {
+            if (ref.type === 'page' && changed) {
+              messages.textContent = tr('请先保存当前更改，再打开关联页。', 'Save your changes before opening the related page.');
+              return;
+            }
+            const request = ref.type === 'page' ? { id: ref.id } : { id: entry.id, taskId: ref.id };
+            receipt.hidden = true;
+            receipt.replaceChildren();
+            messages.textContent = '';
+            const result = await call(scope, 'botKnowledge', 'wiki-open', request);
+            if (!modal.open || !current(scope)) return;
+            if (result.entry) {
+              edit(scope, result.entry, opener);
+              return;
+            }
+            const heading = el('h3', tr('原任务回执', 'Original task receipt'));
+            heading.id = receiptLabel;
+            receipt.append(heading, el('p', result.task.title
+              ? result.task.title + ' · ' + (result.task.statusText || result.task.status)
+              : result.task.statusText || result.task.status), el('code', result.task.id));
+            if (result.task.preview) receipt.append(el('blockquote', result.task.preview));
+            receipt.append(button(tr('收起回执', 'Hide receipt'), () => {
+              receipt.hidden = true;
+              receipt.replaceChildren();
+              control.focus();
+            }, 'wikiAction', 'close-receipt'));
+            receipt.hidden = false;
+            receipt.focus();
+          } catch (error) { if (modal.open && current(scope)) setError(messages, error); }
+        }, 'wikiOpen', ref.id);
+        row.append(control);
+        if (ref.needsReview) row.append(el('span', tr(' 回执已更新，请核对后重新保存。', ' The receipt changed. Review it before saving again.')));
+        references.append(row);
+      }
+      const choices = new Map();
+      const select = field(disclosure, tr('插入引用', 'Insert reference'), 'wiki-reference', 'select', '', {
+        options: [['', tr('选择页面或原任务…', 'Choose a page or original task…')]]
+      });
+      const insert = button(tr('插入链接', 'Insert link'), () => {
+        const target = choices.get(select.value);
+        if (!target) return;
+        const label = (target.title || target.id).replaceAll('[', '［').replaceAll(']', '］').replace(/[\r\n]+/g, ' ');
+        const markdown = '[' + label + '](botstudio://wiki/' + target.type + '/' + target.id + ')';
+        body.setRangeText(markdown, body.selectionStart, body.selectionEnd, 'end');
+        changed = true;
+        body.focus();
+      }, 'wikiAction', 'insert');
+      insert.disabled = true;
+      select.addEventListener('change', () => { insert.disabled = !choices.has(select.value); });
+      disclosure.append(insert);
+      disclosure.addEventListener('toggle', async () => {
+        if (!disclosure.open || choices.size) return;
+        try {
+          const { pages, tasks } = await call(scope, 'botKnowledge', 'wiki-targets', { library, id: entry?.id });
+          if (!modal.open || !current(scope) || choices.size) return;
+          for (const [type, targets, name] of [['page', pages, tr('页面', 'Pages')], ['task', tasks, tr('原任务', 'Original tasks')]]) {
+            if (!targets.length) continue;
+            const group = el('optgroup'); group.label = name;
+            for (const target of targets) {
+              const value = type + '/' + target.id;
+              choices.set(value, { ...target, type });
+              const option = el('option', type === 'task' ? (target.title || target.id) + ' · ' + target.id : target.title);
+              option.value = value; group.append(option);
+            }
+            select.append(group);
+          }
+        } catch (error) { if (modal.open && current(scope)) setError(messages, error); }
+      });
+      form.append(disclosure);
+      if (entry?.wikiReferences?.some(ref => ref.needsReview)) disclosure.open = true;
+    }
     function edit(scope, entry, opener) {
-      const itemKind = kind, itemLibrary = library;
+      const itemKind = entry?.kind || kind, itemLibrary = entry?.library || library;
       const modal = shell('ob-knowledge-edit', entry ? tr('编辑条目', 'Edit entry') : tr('新增条目', 'New entry'), opener, scope);
       const form = el('form'); modal.append(form);
       const title = field(form, tr('标题', 'Title'), 'title', 'text', entry?.title, {required: true, max: 200});
@@ -402,6 +490,8 @@
           'external', 'checkbox', entry?.external);
       }
       const msg = status(form);
+      if (!entry?.wikiBlocked && itemKind === 'knowledge') wikiReferences(form, modal, scope, entry, itemLibrary, body, opener);
+      if (entry?.wikiBlocked) msg.textContent = tr('任务出处当前不可用。核对原任务后可重写或撤回此页。', 'The original receipt is unavailable. Review the original task before rewriting or withdrawing this page.');
       let pending = false;
       modal.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
       async function mutate(action, fields) {

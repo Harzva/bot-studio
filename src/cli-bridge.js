@@ -62,6 +62,7 @@ class CliBridge {
     this.publicationAdmin = options.publicationAdmin;
     this.benchmarkAction = options.benchmarkAction || null;
     this.workbench = options.workbench || null;
+    this.knowledge = options.knowledge;
     this.grantAuthorizations = options.grantAuthorizations || (() => []);
     this.maxConcurrent = Number.isInteger(options.maxConcurrent) && options.maxConcurrent > 0 ? Math.min(options.maxConcurrent, 8) : 2;
     this.tokenFile = path.join(this.home, 'token');
@@ -336,6 +337,21 @@ class CliBridge {
     const route = `${req.method} ${url.pathname}`;
     if (url.pathname.startsWith('/v1/workbench/')) {
       return this.routeWorkbench(req, res, principal, url, route);
+    }
+    if (url.pathname.startsWith('/v1/knowledge/')) {
+      if (principal.kind !== 'owner') {
+        return this.respond(res, 403, { ok: false, code: 'CLI_SCOPE_DENIED', message: '仅本机有权调用方可以查询知识库。' });
+      }
+      if (typeof this.knowledge !== 'function') {
+        return this.respond(res, 404, { ok: false, code: 'KNOWLEDGE_UNAVAILABLE', message: '知识入口不可用。' });
+      }
+      this.ready();
+      if (route === 'GET /v1/knowledge/search' && [...url.searchParams.keys()].join(',') === 'q') {
+        return this.respond(res, 200, { ok: true, ...await this.knowledge({ query: url.searchParams.get('q') }) });
+      }
+      const page = /^GET \/v1\/knowledge\/pages\/([\w.:-]{1,128})$/.exec(route);
+      if (page && !url.search) return this.respond(res, 200, { ok: true, ...await this.knowledge({ id: page[1] }) });
+      fail('INVALID_ARGUMENT', '知识查询参数无效。');
     }
     this.requireScope(principal, 'bot:read');
     if (route === 'POST /v1/publication-admin') {

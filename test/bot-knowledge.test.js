@@ -43,6 +43,75 @@ function codeIs(code) {
   };
 }
 
+test('Wiki links preserve page IDs, verify exact receipt revisions and enforce the published partitions', t => {
+  const otherBot = { ...SPACE_A, botId: 'bot-a2' };
+  const records = new Map([
+    ['original', { status: 'queued', version: '1' }],
+    ['same-title', { status: 'failed', version: '2' }],
+    ['uncertain', { status: 'unknown', version: '3' }],
+  ]);
+  let authorized = true;
+  const { service } = fixture(t, {
+    listTasks: () => [...records.keys()],
+    resolveTask(scope, id, { bind }) {
+      const record = records.get(id);
+      if (!authorized || !record || scope.spaceId !== SPACE_A.spaceId || (bind && scope.botId !== SPACE_A.botId)) return null;
+      return { identity: id, version: record.version, canReview: scope.botId === SPACE_A.botId,
+        reference: { type: 'task', id, title: 'Same task title', status: record.status } };
+    },
+  });
+  const link = (type, id, label) => '[' + label + '](botstudio://wiki/' + type + '/' + id + ')';
+  const published = (title, body, overrides) => save(service, SPACE_A, { library: 'shared', title, body, ...overrides });
+  const decision = published('Decision', 'Original decision');
+  const receiptLinks = [
+    link('task', 'original', 'Original'),
+    link('task', 'same-title', 'Same title'),
+    link('task', 'uncertain', 'Unknown status'),
+  ];
+  const workflowBody = ['Workflow proof', link('page', decision.id, 'Decision'), ...receiptLinks].join('\n');
+  const workflow = published('Shared process', workflowBody);
+  const draft = published('Draft process', 'Workflow proof draft', { status: 'draft' });
+  const privatePage = save(service, SPACE_A, { title: 'Private process', body: 'Workflow proof private' });
+  const withdrawn = published('Withdrawn process', 'Workflow proof withdrawn');
+  service.command(SPACE_A, { action: 'withdraw', id: withdrawn.id, expectedRevision: 1 });
+  const read = (scope, id) => service.wikiRead(scope, { id, sharedOnly: true }).page;
+  assert.deepEqual(service.wikiRead(otherBot, { query: 'Workflow proof', sharedOnly: true }).pages,
+    [{ id: workflow.id, revision: 1, title: workflow.title }]);
+  assert.deepEqual(read(otherBot, workflow.id).wikiReferences.filter(ref => ref.type === 'task').map(ref => [ref.id, ref.status]),
+    [['original', 'queued'], ['same-title', 'failed'], ['uncertain', 'unknown']]);
+  assert.equal(service.command(SPACE_A, { action: 'wiki-open', id: workflow.id, taskId: 'original' }).task.id, 'original');
+  assert.throws(() => service.command(SPACE_A, { action: 'wiki-open', id: workflow.id, taskId: privatePage.id }), codeIs('NOT_FOUND'));
+  assert.deepEqual(service.context(otherBot, { query: 'Workflow proof' })[0].wikiReferences, read(otherBot, workflow.id).wikiReferences);
+  for (const page of [privatePage, draft, withdrawn]) assert.equal(read(otherBot, page.id), null);
+  assert.equal(read(SPACE_B, workflow.id), null);
+  assert.throws(() => published('Wrong task', link('task', 'does-not-exist', 'Unknown')), codeIs('WIKI_REFERENCE_INVALID'));
+  assert.throws(() => published('Private link', link('page', privatePage.id, 'Private')), codeIs('WIKI_REFERENCE_INVALID'));
+  assert.throws(() => published('Invalid link', '[Other](botstudio://wiki/page/../../etc)'), codeIs('WIKI_REFERENCE_INVALID'));
+  assert.throws(() => published('External', workflowBody, { external: true }), codeIs('WIKI_REFERENCE_INVALID'));
+  published('Renamed decision', decision.body, { id: decision.id, expectedRevision: 1 });
+  assert.equal(read(otherBot, workflow.id).wikiReferences.find(ref => ref.type === 'page').title, 'Renamed decision');
+  assert.throws(() => published('Lost update', decision.body, { id: decision.id, expectedRevision: 1 }), codeIs('REVISION_CONFLICT'));
+  assert.equal(service.command(SPACE_A, { action: 'wiki-open', id: decision.id }).entry.title, 'Renamed decision');
+
+  records.set('original', { status: 'done', version: '4' });
+  assert.equal(read(otherBot, workflow.id), null);
+  assert.deepEqual(service.context(otherBot, { query: 'Workflow proof' }), []);
+  assert.deepEqual(service.wikiRead(otherBot, { query: 'Workflow proof' }).pages, []);
+  assert.equal(service.isCurrentContext(otherBot, [workflow]), false);
+  assert.equal(service.command(SPACE_A, { action: 'wiki-open', id: workflow.id, taskId: 'original' }).task.needsReview, true);
+  assert.deepEqual(service.command(SPACE_A, { action: 'list', query: 'Shared process' }).entries, []);
+  assert.throws(() => service.command(otherBot, { action: 'wiki-open', id: workflow.id, taskId: 'original' }), codeIs('NOT_FOUND'));
+  published(workflow.title, workflowBody, { id: workflow.id, expectedRevision: 1 });
+  assert.equal(read(otherBot, workflow.id).wikiReferences[0].status, 'done');
+  authorized = false;
+  assert.equal(read(otherBot, workflow.id), null);
+  assert.equal(service.command(SPACE_A, { action: 'list' }).entries.find(item => item.id === workflow.id).wikiBlocked, true);
+  authorized = true;
+  records.delete('original');
+  assert.throws(() => service.command(SPACE_A, { action: 'wiki-open', id: workflow.id, taskId: 'original' }), codeIs('NOT_FOUND'));
+  assert.deepEqual(service.wikiRead(otherBot, { query: 'Shared process' }).pages, []);
+});
+
 function ids(entries) {
   return entries.map(entry => entry.id);
 }

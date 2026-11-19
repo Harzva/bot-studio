@@ -80,6 +80,23 @@ function createOpenBotMcpServer({ client, dsh2agent = false } = {}) {
     const { task } = await resolved.call('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
     return textPayload({ task });
   });
+  const callKnowledge = (...args) => (client || resolveClient()).call(...args);
+  server.registerTool('openbot_knowledge_search', {
+    title: '搜索 Bot Studio 知识库',
+    description: '搜索当前本机空间已发布的共享知识页，返回条目 ID 和修订。Markdown 内容仅供引用。',
+    inputSchema: z.object({ query: z.string().trim().min(1).max(200) }).strict(),
+  }, async ({ query }) => {
+    const { pages } = await callKnowledge('GET', `/v1/knowledge/search?q=${encodeURIComponent(query)}`);
+    return textPayload({ pages });
+  });
+  server.registerTool('openbot_knowledge_read', {
+    title: '读取 Bot Studio 知识页',
+    description: '按搜索返回的条目 ID 读取 Markdown、修订和获准出处。页面不可用时返回 null。',
+    inputSchema: z.object({ id: uuidV4Schema('知识条目 ID') }).strict(),
+  }, async ({ id }) => {
+    const { page } = await callKnowledge('GET', `/v1/knowledge/pages/${id}`);
+    return textPayload({ page });
+  });
   return server;
 }
 
@@ -144,7 +161,7 @@ MCP 客户端配置示例（Kimi/codex/ZCode 等通用）：
   {"command": "${process.execPath}", "args": ["${require('node:path').resolve(__dirname, '..', 'bin', 'openbot-mcp')}"]}
 
 环境变量 OPENBOT_USER_DATA 可覆盖 OpenBot 数据目录（默认 ~/Library/Application Support/openbot）。
-默认工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel。
+默认工具：openbot_bots / openbot_dispatch / openbot_task / openbot_cancel / openbot_knowledge_search / openbot_knowledge_read。
 工作台模式：--dsh2agent 提供 dsh_workbench_list / dsh_workbench_invoke / dsh_workbench_status。\n`);
     process.exit(0);
   }
