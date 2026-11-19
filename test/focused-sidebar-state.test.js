@@ -49,7 +49,7 @@ function associationFixture() {
   const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, scope: { ...control.scope }, snapshot,
     getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
     bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
-  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
+  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'sessionOriginIdentity', 'installLogoFallback', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
   return { document, mount, control, context, sync: force => context.syncBotAssociations(force), clear: () => context.clearBotAssociations(), reply(index, extra = {}) { const call = control.calls[index]; return { ok: true, spaceId: call.input.spaceId, scopeRevision: call.input.scopeRevision, entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: call.input.ref.id }, threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }], files: [], roots: [], relations: [], ...extra }; } };
 }
 test('production associations reject A→B→A delayed successes and errors', async () => {
@@ -195,6 +195,34 @@ test('sessions/files are exclusive projections of one authorized cached DTO', as
   assert.equal(f.mount.querySelectorAll('[data-bot-related-root-binding]').length,1);assert(!f.mount.textContent.includes('Alpha project'));
   f.mount.dataset.mode='sessions';await f.sync();assert.equal(f.mount.querySelectorAll('[data-bot-related-file]').length,0);
   assert.equal(f.control.calls.length,1);
+});
+test('association rows use recorded history provenance for logos and retain navigation', async () => {
+  const f = associationFixture();
+  const work = f.sync();
+  await turn();
+  f.control.calls[0].resolve(f.reply(0, { threads: [
+    { id: 'index', title: 'Claude review', importedSession: { sourceRuntime: ' codex ' } },
+    { id: 'handoff', title: 'Continued task', historyHandoff: { sourceRuntime: 'kimi' } },
+    { id: 'workbuddy', title: 'Imported WorkBuddy', importedSession: { sourceRuntime: 'workbuddy' } },
+    { id: 'unknown', title: 'Unknown history', importedSession: { sourceRuntime: '../remote.svg' } },
+    { id: 'daily', title: 'Talk about Codex', kind: 'daily' }
+  ] }));
+  await work;
+
+  const rows = f.mount.querySelectorAll('[data-bot-related-thread]');
+  assert.deepEqual(rows.map(row => row.querySelector('img')?.src), [
+    'assets/agent-logos/codex.svg', 'assets/agent-logos/kimi.svg', 'assets/agent-hud/workbuddy-light.png',
+    'assets/agent-logos/generic.svg', undefined
+  ]);
+  assert.equal(rows[0].getAttribute('aria-label'), 'Claude review · Codex');
+  assert.equal(rows[0].querySelector('img').getAttribute('aria-hidden'), 'true');
+  assert.equal(rows[0].getAttribute('data-bot-related-thread'), 'index');
+  assert.equal(rows[2].title, 'Imported WorkBuddy · WorkBuddy');
+  assert.equal(rows[3].getAttribute('aria-label'), 'Unknown history · Unknown source');
+  assert.equal(rows[4].textContent, 'Talk about Codex');
+
+  rows[0].events.click[0]();
+  assert.deepEqual(f.control.opened, [{ type: 'Thread', id: 'index' }]);
 });
 test('mode change during a detail request paints only the latest projection without a second request',async()=>{
   const f=associationFixture(),work=f.sync();await turn();f.mount.dataset.mode='files';await f.sync();

@@ -340,6 +340,19 @@ body[data-chat-focus='true'] #bot-right-pane { display:none!important; }
 #bot-associations-panel [data-bot-related-thread]:focus-visible,
 #bot-associations-panel [data-bot-related-project]:focus-visible,
 #bot-associations-panel [data-bot-related-file]:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:1px; }
+.bot-associations-origin-icon,
+.bot-associations-origin-artwork {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.bot-associations-origin-icon {
+  display: block;
+  object-fit: contain;
+}
+.bot-associations-origin-copy { display: grid; min-inline-size: 0; gap: 2px; }
+.bot-associations-origin-title { overflow-wrap: anywhere; }
+.bot-associations-origin-name { color: var(--text-2, #666a72); font-size: 10px; }
 #bot-right-pane #config-panel {
   display:block;
   flex:1 1 auto;

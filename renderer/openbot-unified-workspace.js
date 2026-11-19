@@ -1507,6 +1507,42 @@
       var mode=associationsMount.dataset.mode;
       return mode==='projects'||mode==='files'?mode:'sessions';
     }
+    function sessionOriginIdentity(thread) {
+      var imported = thread.importedSession;
+      var handoff = thread.historyHandoff;
+      if (!imported && !handoff) return null;
+
+      var runtime = String(imported && imported.sourceRuntime || handoff && handoff.sourceRuntime || '').trim().toLowerCase();
+      var identities = {
+        codex: ['Codex', 'agent-logos/codex.svg'],
+        claude: ['Claude Code', 'agent-logos/claude.svg'],
+        kimi: ['Kimi', 'agent-logos/kimi.svg'],
+        pi: ['Pi', 'agent-logos/pi.svg'],
+        opencode: ['OpenCode', 'agent-logos/opencode.svg'],
+        codebuddy: ['CodeBuddy', 'agent-logos/codebuddy.svg'],
+        workbuddy: ['WorkBuddy', 'agent-hud/workbuddy-light.png'],
+        hermes: ['Hermes', 'agent-hud/hermes-light.png'],
+        zcode: ['ZCode', 'agent-hud/zcode-light.png'],
+        dsh: ['DeepSeek Harness', 'agent-logos/dsh.svg'],
+        gemini: ['Gemini CLI', 'agent-logos/gemini.svg'],
+        agy: ['Antigravity', 'agent-logos/agy.svg'],
+        'cursor-agent': ['Cursor Agent', 'agent-logos/cursor-agent.svg'],
+        'grok-bot': ['Grok Bot', 'agent-hud/grok-bot-light.png'],
+        grok: ['Grok', 'agent-logos/grok.svg'],
+        qwen: ['Qwen', 'agent-logos/qwen.svg'],
+        goose: ['Goose', 'agent-logos/goose.svg'],
+        copilot: ['Copilot', 'agent-logos/copilot.svg'],
+        amp: ['Amp', 'agent-logos/amp.svg'],
+        aider: ['Aider', 'agent-logos/aider.png'],
+        cline: ['Cline', 'agent-logos/cline.svg'],
+        harvis: ['Harvis', 'agent-logos/generic.svg'],
+        hermespet: ['HermesPet', 'agent-logos/generic.svg']
+      };
+      var entry = Object.hasOwn(identities, runtime) ? identities[runtime] : null;
+      return entry ? { label: entry[0], icon: entry[1] } : {
+        label: tr('来源未知', 'Unknown source'), icon: 'agent-logos/generic.svg'
+      };
+    }
     function renderBotAssociations(detail,key){
       if(!associationsMount||key!==currentAssociationKey())return;
       var mode=botAssociationMode();
@@ -1527,7 +1563,33 @@
         function fill(limit){
           list.replaceChildren();
           items.slice(0,limit).forEach(function(item){
-            var control=button(item.label,'bot-associations-link',function(){openRelated(item.ref,control);},item.label);
+            var origin = item.thread ? sessionOriginIdentity(item.thread) : null;
+            var control=button(origin ? '' : item.label,'bot-associations-link',function(){openRelated(item.ref,control);},item.label);
+            if (origin) {
+              var title = item.label + ' · ' + origin.label;
+              var icon = el('img', 'bot-associations-origin-icon');
+              icon.alt = '';
+              icon.setAttribute('aria-hidden', 'true');
+              installLogoFallback(icon);
+              icon.src = 'assets/' + origin.icon;
+              if (origin.icon.endsWith('-light.png')) {
+                var artwork = el('picture', 'bot-associations-origin-artwork');
+                var dark = el('source');
+                dark.media = '(prefers-color-scheme: dark)';
+                dark.srcset = icon.src.replace(/-light\.png$/, '-dark.png');
+                artwork.appendChild(dark);
+                artwork.appendChild(icon);
+                control.appendChild(artwork);
+              } else {
+                control.appendChild(icon);
+              }
+              var copy = el('span', 'bot-associations-origin-copy');
+              copy.appendChild(el('span', 'bot-associations-origin-title', item.label));
+              copy.appendChild(el('span', 'bot-associations-origin-name', origin.label));
+              control.appendChild(copy);
+              control.setAttribute('aria-label', title);
+              control.title = title;
+            }
             control.dataset.botRelatedRef=refKey(item.ref);control.dataset.botRelatedType=item.ref.type;
             control.setAttribute(item.ref.type==='Thread'?'data-bot-related-thread':item.ref.type==='Project'?'data-bot-related-project':'data-bot-related-file',item.ref.id);
             if(item.ref.type==='RootBinding')control.setAttribute('data-bot-related-root-binding',item.ref.id);
@@ -1549,7 +1611,9 @@
         }
         associationsMount.appendChild(section);return section;
       }
-      var sessions=(detail.threads||[]).map(function(thread){return {ref:{type:'Thread',id:String(thread.id)},label:safeName(thread)};});
+      var sessions = (detail.threads || []).map(function (thread) {
+        return { ref: { type: 'Thread', id: String(thread.id) }, label: safeName(thread), thread: thread };
+      });
       var projects=[],seenProjects=new Set();
       (detail.relations||[]).forEach(function(relation){
         if(relation.endedAt||['bot_owns_project','bot_participates_project'].indexOf(relation.predicate)<0||!relation.subjectRef||String(relation.subjectRef.id)!==String(detail.entity.id)||!relation.objectRef||relation.objectRef.type!=='Project')return;
