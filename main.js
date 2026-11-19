@@ -11004,6 +11004,7 @@ function registerIpc() {
   }));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:imported-history', (_event, input) => unifiedReply(input, service => service.readImportedHistory(input)));
+  handle('unified-workspace:search-imported-history', (_event, input) => unifiedReply(input, service => service.searchImportedHistory(input)));
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);

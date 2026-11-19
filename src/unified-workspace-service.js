@@ -9,7 +9,7 @@ const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { tunedThreadBinding } = require('./thread-execution-profiles');
 const { UnifiedFileService } = require('./unified-file-service');
 const { CodexHistoryService } = require('./codex-history-service');
-const { readVaultHistoryProjection } = require('./vault-history-projection');
+const { readVaultHistoryProjection, searchVaultHistoryProjection } = require('./vault-history-projection');
 const { publicTask } = require('./tasks');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
@@ -59,6 +59,13 @@ const text = (value, max = 8192) => {
   return value.trim();
 };
 const stableId = (type, ...parts) => type + '_' + sha(parts).slice(0, 40);
+function vaultHistorySourceId(thread) {
+  const imported = thread.importedSession;
+  const id = imported?.sourceConversationId;
+  if (imported?.schema === 'botstudio.local-vault-session/1' &&
+      typeof id === 'string' && id.trim() && id.length <= 8192 && !id.includes('\0')) return id;
+  return null;
+}
 function contextRecoveryMessage(recovery, transport) {
   if (!recovery) return null;
   if (recovery.terminal !== true) {
@@ -783,10 +790,12 @@ class UnifiedWorkspaceService {
   }
   readImportedHistory(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'threadId', 'cursor'].includes(key)) ||
+        Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'threadId', 'cursor', 'anchor'].includes(key)) ||
         !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0 ||
         typeof input.threadId !== 'string' || !input.threadId.trim() || input.threadId.length > 1024 || input.threadId.includes('\0') ||
-        (input.cursor != null && (typeof input.cursor !== 'string' || input.cursor.length > 64))) {
+        (input.cursor != null && (typeof input.cursor !== 'string' || input.cursor.length > 64)) ||
+        (input.anchor != null && (input.cursor != null || typeof input.anchor !== 'string' || !input.anchor ||
+          input.anchor.length > 128 || input.anchor.includes('\0')))) {
       fail('UW_INVALID_INPUT', '导入历史读取参数无效');
     }
     const { spaceId, scopeRevision, threadId } = input;
@@ -794,13 +803,43 @@ class UnifiedWorkspaceService {
     if (spaceId !== 'personal') fail('UW_IMPORTED_HISTORY_SCOPE_DENIED', '导入历史仅在个人空间可见');
     if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
     const thread = this.thread(spaceId, threadId);
-    const imported = thread.importedSession;
-    if (imported?.schema !== 'botstudio.local-vault-session/1' ||
-        typeof imported.sourceConversationId !== 'string' || !imported.sourceConversationId.trim() ||
-        imported.sourceConversationId.length > 8192 || imported.sourceConversationId.includes('\0')) {
+    if (!vaultHistorySourceId(thread)) {
       fail('UW_IMPORTED_HISTORY_THREAD_REQUIRED', '该会话没有可读取的导入历史来源');
     }
     return { ok: true, spaceId, scopeRevision, threadId, ...readVaultHistoryProjection(this.dir, thread, input) };
+  }
+  searchImportedHistory(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'query', 'limit'].includes(key)) ||
+        !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0 ||
+        typeof input.query !== 'string' || !input.query.trim() || input.query.length > 400 ||
+        Array.from(input.query.trim()).length > 200 || input.query.includes('\0') ||
+        (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 50))) {
+      fail('UW_INVALID_INPUT', '导入历史搜索参数无效');
+    }
+    const { spaceId, scopeRevision, limit } = input;
+    const selected = this.selection(spaceId);
+    if (spaceId !== 'personal') fail('UW_IMPORTED_HISTORY_SCOPE_DENIED', '导入历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    const bots = new Map(selected.bots.map(bot => [this.botReference(spaceId, bot.id).id, bot]));
+    const visible = new Map();
+    const threads = Object.create(null);
+    for (const thread of this.repository.listEntities({ spaceId, type: 'Thread' })) {
+      const sourceId = vaultHistorySourceId(thread);
+      if (!sourceId || thread.botRef?.type !== 'BotInstanceRef') continue;
+      const bot = bots.get(thread.botRef.id);
+      if (!bot) continue;
+      if (thread.executionBinding) {
+        try { this.validateThreadProject(spaceId, thread); } catch (_) { continue; }
+      }
+      threads[thread.id] = sourceId;
+      visible.set(thread.id, { title: thread.title, botRef: thread.botRef, botName: bot.name });
+    }
+    const found = searchVaultHistoryProjection(this.dir, { spaceId, scopeRevision, query: input.query.trim(), limit, threads });
+    return { ok: true, spaceId, scopeRevision, available: found.available, hasMore: found.hasMore,
+      results: found.results.filter(hit => threads[hit.threadId] === hit.sourceConversationId).map(({ sourceConversationId, ...hit }) => ({
+        ...hit, ...visible.get(hit.threadId)
+      })) };
   }
   publicRoot(root) {
     let status = root.revokedAt ? 'revoked' : root.online === false || root.hostId !== 'local' ? 'offline' : 'online';
