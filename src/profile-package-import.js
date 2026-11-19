@@ -7,6 +7,8 @@ const { planImport } = require('./meta-profile');
 const { normalizeBotSettings } = require('./workspace-bot-instance');
 const { validBotId } = require('./persistence');
 const { clone, fail, hash, read, safe, write } = require('./workspace-plan-files');
+const { serviceUrl } = require('./platform-account-client');
+const { redactSecrets } = require('./agent-memory-migration');
 
 const IMPORT_SCHEMA = 'botstudio.profile-package-import/1';
 const IMPORT_DIRECTORY = 'profile-package-imports';
@@ -14,10 +16,33 @@ const BATCH_FILE = /^[a-f0-9]{64}\.json$/;
 const REQUEST_ID = /^profile_import_[a-f0-9]{32}$/;
 const RECOVERY = 'PROFILE_PACKAGE_RECOVERY_REQUIRED';
 const STALE = 'PROFILE_PACKAGE_IMPORT_STALE';
+const SHARE_ID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
-function importDigest(content) {
+function normalizeProfileSource(value) {
+  if (value === undefined) return null;
+  const invalid = () => fail('PROFILE_SHARE_SOURCE_INVALID', '配置分享的来源信息无法核验。');
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype || Object.keys(value).length !== 3 ||
+      !['shareId', 'publisherName', 'authority'].every(key => Object.hasOwn(value, key))) invalid();
+  const { shareId, publisherName, authority } = value;
+  if (typeof shareId !== 'string' || !SHARE_ID.test(shareId) || typeof publisherName !== 'string' || !publisherName.trim() ||
+      [...publisherName].length > 80 || /[\p{Cc}\p{Cf}\p{Cs}]|\S+@\S+\.\S+|\/(?:Users|Volumes|home|private\/var)\//iu.test(publisherName) ||
+      redactSecrets(publisherName).text !== publisherName || typeof authority !== 'string' || authority.length > 2048) invalid();
+  let normalizedAuthority;
+  try { normalizedAuthority = serviceUrl(authority); }
+  catch { invalid(); }
+  return { shareId, publisherName: publisherName.normalize('NFC').trim(), authority: normalizedAuthority };
+}
+
+function tagProfileSource(bots, profileSource) {
+  if (!profileSource) return bots;
+  const importedAt = Date.now();
+  return bots.map(bot => ({ ...bot, profileSource: { ...profileSource, importedAt } }));
+}
+
+function importDigest(content, profileSource) {
   const { source, appVersion, exportedAt, ...profile } = content.profile;
-  return hash({ ...content, profile });
+  const digest = hash({ ...content, profile });
+  return profileSource ? hash([profileSource.authority, profileSource.shareId, digest]) : digest;
 }
 
 function guardPath(home, dir) {
@@ -41,6 +66,22 @@ function loadBatch(file, digest) {
 
 function saveBatch(file, batch) {
   write(file, { schema: IMPORT_SCHEMA, checksum: hash(batch), batch });
+}
+
+function seedProfileShareImport({ home, content, profileSource, report, spaces }) {
+  const expected = new Map(content.workspaces.map(space => [space.id, space.name.trim()]));
+  if (!Array.isArray(spaces) || spaces.length !== expected.size || spaces.some(space =>
+    !space || !validBotId(space.id) || !expected.has(space.sourceId) || expected.get(space.sourceId) !== space.name) ||
+    new Set(spaces.map(space => space.sourceId)).size !== expected.size) {
+    fail(RECOVERY, '无法核对新资料库中的工作空间导入记录。');
+  }
+  const dir = path.join(home, IMPORT_DIRECTORY);
+  if (guardPath(home, dir)) fail(RECOVERY, '新资料库已有 Profile 导入记录。');
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const digest = importDigest(content, profileSource);
+  saveBatch(path.join(dir, digest + '.json'), { digest, requestId: 'profile_import_' + randomUUID().replaceAll('-', ''),
+    status: 'complete', report: { ...report, counts: { ...report.counts, workspaces: expected.size } },
+    spaces: spaces.map(({ sourceId, id, name }) => ({ sourceId, id, name })) });
 }
 
 function selectMapped(map, key) {
@@ -177,9 +218,10 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
   const readBatch = digest => guardPath(home, dir) ? loadBatch(fileFor(digest), digest) : null;
   let pending, applying = false;
 
-  function preview(content) {
+  function preview(content, { profileSource: inputSource } = {}) {
     if (applying) fail('PROFILE_PACKAGE_IMPORT_BUSY', '已有 Profile 正在导入。');
-    const digest = importDigest(content), prior = readBatch(digest);
+    const profileSource = normalizeProfileSource(inputSource);
+    const digest = importDigest(content, profileSource), prior = readBatch(digest);
     let report = prior?.report;
     if (!report) {
       const planned = planImport(content.profile, getState(), getConfig(), {
@@ -189,20 +231,20 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
       report = { ...planned.report, counts: { ...planned.report.counts, workspaces: content.workspaces.length } };
     }
     const previewToken = randomUUID();
-    pending = { content: clone(content), digest, revision: stateRevision(), priorHash: prior ? hash(prior) : null, previewToken };
+    pending = { content: clone(content), profileSource, digest, revision: stateRevision(), priorHash: prior ? hash(prior) : null, previewToken };
     return { ok: true, previewToken, report: clone(report), duplicate: prior?.status === 'complete', resuming: prior?.status === 'pending' };
   }
 
   async function apply({ previewToken } = {}) {
     if (applying || !isIdle()) fail('PROFILE_PACKAGE_IMPORT_BUSY', '请先停止运行中的任务和对话，再导入 Profile。');
-    if (!pending || pending.previewToken !== previewToken) fail(STALE, '导入预览已过期，请重新选择文件。');
+    if (!pending || pending.previewToken !== previewToken) fail(STALE, '导入预览已过期，请重新预览 Profile。');
     const token = pending;
     applying = true;
     try {
       let batch = readBatch(token.digest);
       const assertCurrent = () => {
         if (!isIdle() || stateRevision() !== token.revision ||
-            (batch ? hash(batch) : null) !== token.priorHash) fail(STALE, '预览期间配置已变化，请重新选择文件。');
+            (batch ? hash(batch) : null) !== token.priorHash) fail(STALE, '预览期间配置已变化，请重新预览 Profile。');
       };
       assertCurrent();
       const result = duplicate => ({ ok: true, state: getState(), report: clone(batch.report),
@@ -219,7 +261,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
         // identifiers. The earlier confirmed file is sufficient to resume it.
         const existingFiles = fs.readdirSync(dir).filter(name => BATCH_FILE.test(name));
         if (existingFiles.some(name => loadBatch(path.join(dir, name), name.slice(0, -5))?.status === 'pending')) {
-          fail(RECOVERY, '另一个 Profile 尚未完成导入，请重新选择原文件完成恢复。');
+          fail(RECOVERY, '另一个 Profile 尚未完成导入，请用原 Profile 完成恢复。');
         }
         const planned = planImport(token.content.profile, getState(), getConfig(),
           { useImportedPrimary: false, applyPreferences: false, reservedBotIds: reservedBotIds() });
@@ -227,7 +269,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
         const report = { ...planned.report, counts: { ...planned.report.counts, workspaces: token.content.workspaces.length } };
         batch = { digest: token.digest, requestId: 'profile_import_' + randomUUID().replaceAll('-', ''),
           status: 'pending', configurationCommitted: false, primaryBotId: getState().primaryBotId, report, spaces: [],
-          bots: createdRows(planned.state.bots, report.botIdMap),
+          bots: tagProfileSource(createdRows(planned.state.bots, report.botIdMap), token.profileSource),
           profiles: createdRows(planned.configData.profiles, report.providerIdMap),
           skills: createdRows(planned.state.shared.skills, report.sharedSkillIdMap) };
         saveBatch(fileFor(token.digest), batch);
@@ -242,7 +284,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
         }
         const committed = await commit(next.state, next.configData);
         if (committed?.ok === false) fail(RECOVERY, committed.message || 'Bot 配置写入未确认。');
-        if (pendingCommit(batch, getState(), getConfig(), reservedBotIds)) fail(RECOVERY, '无法核对已导入的 Bot 配置，请重新选择同一文件恢复。');
+        if (pendingCommit(batch, getState(), getConfig(), reservedBotIds)) fail(RECOVERY, '无法核对已导入的 Bot 配置，请用原 Profile 恢复。');
       }
       if (!batch.configurationCommitted) {
         batch.configurationCommitted = true;
@@ -259,7 +301,7 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
             } });
         }
       } catch (error) {
-        error.message += ' 可重新选择同一份 Profile 文件继续。';
+        error.message += ' 可用原 Profile 继续。';
         throw error;
       }
       const { digest, requestId, report, spaces } = batch;
@@ -274,4 +316,5 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
   return { preview, apply };
 }
 
-module.exports = { createProfilePackageImporter, initializePackageOrganization, installPackageWorkspaces };
+module.exports = { createProfilePackageImporter, initializePackageOrganization, installPackageWorkspaces,
+  normalizeProfileSource, tagProfileSource, seedProfileShareImport };

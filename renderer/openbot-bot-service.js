@@ -17,7 +17,7 @@
 
   var panel, settingsMask, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, openAIChatEnabledInput, autoStartStatusEl, autoStartClearBtn, botSelect, publishButton;
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
-  var returnFocusPublicationId = '';
+  var returnFocusPublicationId = '', requestedBotId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
   var drafts = Object.create(null), confirmation = null, oneTimeBanner = null;
 
@@ -675,6 +675,37 @@
     syncActions();
     if (snapshot && snapshot.error) showMessage(formatStatusError(snapshot.error), 'error');
   }
+
+  function focusRequestedPublication() {
+    if (!requestedBotId || !isAppsVisible()) return;
+    var bot = findBot(requestedBotId);
+    var publication = snapshot?.publications?.find(function (item) { return item.botId === requestedBotId; });
+    requestedBotId = '';
+    var target = publication && Array.from(publicationsHost.children).find(function (item) {
+      return item.dataset.publicationId === publication.id;
+    });
+    if (!target && bot?.available) {
+      botSelect.value = bot.id;
+      renderBots(); syncActions();
+      target = botSelect;
+    }
+    if (!target) {
+      target = byId('bot-service-settings');
+      if (bot) showMessage(bot.name + ' · ' + reasonText(bot.reason), 'error');
+    }
+    if (publication && target !== botSelect) target.tabIndex = -1;
+    target.scrollIntoView({ block:'start' });
+    target.focus({ preventScroll:true });
+  }
+
+  function focusPublication(botId) {
+    if (!botSelect || !isAppsVisible()) return;
+    requestedBotId = String(botId || '');
+    if (pending) return;
+    if (loaded) focusRequestedPublication();
+    else refreshStatus();
+  }
+
   async function refreshStatus() {
     if (pending) return;
     pending = true;
@@ -692,6 +723,7 @@
     } finally {
       pending = false;
       syncActions(); syncPort();
+      focusRequestedPublication();
     }
   }
   async function runMutation(method, args, options) {
@@ -1078,6 +1110,7 @@
       var observer = new root.MutationObserver(function () {
         var visible = isAppsVisible();
         if (wasVisible && !visible) {
+          requestedBotId = '';
           oneTimeBanner = null;
           if (tokenDialog.open) closeToken();
         }
@@ -1094,6 +1127,7 @@
   function start() {
     Promise.resolve(root.OpenBotI18n && root.OpenBotI18n.ready).then(init);
   }
+  root.OpenBotBotService = Object.freeze({ focusPublication });
   if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 })(window);

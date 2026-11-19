@@ -58,12 +58,13 @@ function readFrame(socket, consume) {
   socket.on('data', onData);
 }
 
-function launchVault(target, {executable, appPath, defaultApp}) {
+function launchVault(target, {executable, appPath, defaultApp, profileShareUrl}) {
   const home = target.homeDir;
   const user = os.userInfo();
   const config = {HOME:home, CFFIXED_USER_HOME:home, PATH:process.env.PATH, LANG:process.env.LANG || 'zh_CN.UTF-8',
     USER:user.username, LOGNAME:user.username, SHELL:'/bin/zsh',
     OPENBOT_USERDATA:target.dataDir, OPENBOT_USER_DATA:target.dataDir};
+  if (typeof profileShareUrl === 'string') config.OPENBOT_PROFILE_SHARE_URL = profileShareUrl;
   if (target.defaultProfile) {
     const {canonicalDesktopVaultPaths, defaultVaultLocation} = require('./vault-history-library');
     const checked = defaultVaultLocation(canonicalDesktopVaultPaths().depot);

@@ -852,7 +852,9 @@ function nasContext() {
 }
 let multiCodexHomeManager, codexHomeRuntime;
 let platformAccountClient;
-const officialAccountUrl = process.env.OPENBOT_ACCOUNT_URL ?? 'https://wave.sh.cn/openbot-account';
+const defaultAccountUrl = 'https://wave.sh.cn/openbot-account';
+const officialAccountUrl = process.env.OPENBOT_ACCOUNT_URL ?? defaultAccountUrl;
+const profileShareUrl = process.env.OPENBOT_PROFILE_SHARE_URL ?? (officialAccountUrl || defaultAccountUrl);
 function platformAccount() {
   if (!platformAccountClient) {
     const project = require('./src/platform-sync-projection').createPlatformSyncProjection({
@@ -860,7 +862,7 @@ function platformAccount() {
       getUnifiedService: () => getUnifiedWorkspaceService(), isLocalBot: bot => !isNodeBot(bot.id)
     });
     platformAccountClient = new (require('./src/platform-account-client').PlatformAccountClient)({
-      directory: app.getPath('userData') + '.platform-account', url: officialAccountUrl,
+      directory: app.getPath('userData') + '.platform-account', url: officialAccountUrl, profileShareUrl,
       safeStorage, assertOpen: assertExecutionOpen,
       projectLocal: input => project(input),
       applyPreference: async ({ key, value }) => {
@@ -5227,9 +5229,11 @@ function saveRendererState(incoming) {
       const old = currentState.bots.find(row => row.id === bot.id);
       const next = { ...bot };
       delete next.activeAcceptance;
+      delete next.profileSource;
       delete next.knowledgePacksBySpace;
       delete next.knowledgePackRevisionsBySpace;
       if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
+      if (old?.profileSource) next.profileSource = old.profileSource;
       if (old?.knowledgePacksBySpace) next.knowledgePacksBySpace = old.knowledgePacksBySpace;
       if (old?.knowledgePackRevisionsBySpace) next.knowledgePackRevisionsBySpace = old.knowledgePackRevisionsBySpace;
       return next;
@@ -9159,7 +9163,7 @@ function getStudioVaults() {
     studioVaults = new StudioVaults({
       dataDir: app.getPath('userData'),
       focusCurrent: focusStudioWindow,
-      launch: target => launchVault(target, { executable: process.execPath, appPath: app.getAppPath(), defaultApp: process.defaultApp === true })
+      launch: target => launchVault(target, { executable: process.execPath, appPath: app.getAppPath(), defaultApp: process.defaultApp === true, profileShareUrl })
     });
   }
   return studioVaults;
@@ -9292,6 +9296,11 @@ function profilePackageImporter() {
     commit: async (state, configData) => {
       assertExecutionOpen();
       settingsCommitContext.assertCurrent();
+      const ownerRevision = currentState.ownerSettingsRevision || 0;
+      if (!Number.isSafeInteger(ownerRevision) || ownerRevision < 0 || ownerRevision >= Number.MAX_SAFE_INTEGER) {
+        throw Object.assign(new Error('配置版本无法更新。'), { code: 'PROFILE_PACKAGE_RECOVERY_REQUIRED' });
+      }
+      state.ownerSettingsRevision = ownerRevision + 1;
       assertOrgWorkspaceCompatibility(home, state);
       try {
         const preflight = preflightUnifiedProfile({ home });
@@ -9317,32 +9326,35 @@ function packageImportSummary(packageValue) {
     packageValue.workspaces.length + uiText(' 个工作空间。', ' workspaces.');
 }
 
-async function importScopedProfile(packageValue) {
+async function importScopedProfile(packageValue, { confirmed = false, profileSource } = {}) {
   try {
     const importer = profilePackageImporter();
-    const preview = importer.preview(packageValue);
+    const preview = importer.preview(packageValue, { profileSource });
     if (!preview.ok) return preview;
-    const { warnings } = require('./src/profile-package').previewPackage(packageValue);
-    const action = preview.resuming ? uiText('继续导入', 'Continue import') : uiText('导入', 'Import');
-    const answer = await dialog.showMessageBox(win, {
-      type: 'question',
-      title: uiText('导入 Profile', 'Import profile'),
-      message: preview.duplicate ? uiText('核对此前导入的配置？', 'Review the previous import?') :
-        uiText('将这份配置导入当前资料库？', 'Import this profile into the current Vault?'),
-      detail: [packageImportSummary(packageValue), ...warnings,
-        uiText('请核对人设、技能和空间规则。模型与执行器需在本机连接。', 'Review personas, skills, and workspace instructions. Connect local models and executors here.')].join('\n'),
-      buttons: [uiText('取消', 'Cancel'), action], defaultId: 0, cancelId: 0, noLink: true
-    });
-    if (answer.response !== 1) return { ok: false, canceled: true };
+    if (!confirmed) {
+      const { warnings } = require('./src/profile-package').previewPackage(packageValue);
+      const action = preview.resuming ? uiText('继续导入', 'Continue import') : uiText('导入', 'Import');
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: uiText('导入 Profile', 'Import profile'),
+        message: preview.duplicate ? uiText('核对此前导入的配置？', 'Review the previous import?') :
+          uiText('将这份配置导入当前资料库？', 'Import this profile into the current Vault?'),
+        detail: [packageImportSummary(packageValue), ...warnings,
+          uiText('请核对人设、技能和空间规则。模型与执行器需在本机连接。', 'Review personas, skills, and workspace instructions. Connect local models and executors here.')].join('\n'),
+        buttons: [uiText('取消', 'Cancel'), action], defaultId: 0, cancelId: 0, noLink: true
+      });
+      if (answer.response !== 1) return { ok: false, canceled: true };
+    }
     assertExecutionOpen();
     const result = await importer.apply({ previewToken: preview.previewToken });
-    return { ...result, ...(result.ok ? { profilePackage: true } : {}) };
+    return { ...result, ...(result.ok ? { profilePackage: true,
+      botIds: Object.values(result.report.botIdMap).filter(id => result.state.bots.some(bot => bot.id === id)) } : {}) };
   } catch (error) {
     return { ok: false, code: error.code, message: error.message };
   }
 }
 
-async function importProfileIntoNewVault(name, bundle, packageValue) {
+async function importProfileIntoNewVault(name, bundle, packageValue, { profileSource, verifySource } = {}) {
   const validated = metaProfile.validateProfile(bundle);
   if (!validated.ok) return { ok: false, code: validated.code,
     message: uiText('新资料库需要 Bot Studio Meta Profile JSON。旧版配置包和空间方案可导入当前资料库。',
@@ -9361,13 +9373,14 @@ async function importProfileIntoNewVault(name, bundle, packageValue) {
     buttons: [uiText('取消', 'Cancel'), uiText('创建并打开', 'Create and open')], defaultId: 0, cancelId: 0, noLink: true
   });
   if (answer.response !== 1) return { ok: false, canceled: true };
+  if (verifySource) await verifySource();
   assertExecutionOpen();
   let created;
   try {
     const initializeOrganization = packageValue?.workspaces.length
       ? options => require('./src/profile-package-import').initializePackageOrganization({ ...options, workspaces: packageValue.workspaces })
       : undefined;
-    created = await getStudioVaults().create(name, bundle, { initializeOrganization });
+    created = await getStudioVaults().create(name, bundle, { initializeOrganization, profileSource, profilePackage: packageValue });
   }
   catch (error) { return { ok: false, code: error.code,
     message: error.message || uiText('无法创建资料库。', 'Could not create the Vault.') }; }
@@ -9375,6 +9388,44 @@ async function importProfileIntoNewVault(name, bundle, packageValue) {
   try { assertExecutionOpen(); await getStudioVaults().open(created.vaultId); }
   catch (_) { activation = 'failed'; }
   return { ok: true, vaultCreated: true, vaultId: created.vaultId, vaultName: created.vaultName, bots: created.bots, activation };
+}
+
+let shareProfile;
+async function profileShareAction(action, input) {
+  try {
+    shareProfile ||= require('./src/profile-share-desktop').createProfileShareDesktop({
+      getClient: platformAccount, project: scopedProfileProjection,
+      importCurrent: (value, profileSource) => importScopedProfile(value, { confirmed: true, profileSource }),
+      importNew: (name, value, profileSource, verifySource) => importProfileIntoNewVault(name, value.profile, value, {profileSource, verifySource}),
+      readVaults: () => getStudioVaults().list(),
+      validateVaultName: require('./src/studio-vaults').validateVaultName, assertOpen: assertExecutionOpen
+    });
+    const result = await shareProfile(action, input);
+    return { ok: true, ...result };
+  } catch (error) {
+    const cloudCode = error.response?.error;
+    const code = error.status === 413 ? 'PROFILE_SHARE_TOO_LARGE' :
+      cloudCode === 'profile_share_unavailable' ? 'PROFILE_SHARE_UNAVAILABLE' :
+        cloudCode === 'profile_share_conflict' ? 'PROFILE_SHARE_CONFLICT' : error.code;
+    const messages = {
+      PROFILE_SHARE_INVALID: ['请输入完整的 Bot Studio 分享链接。', 'Enter the complete Bot Studio share link.'],
+      PROFILE_SHARE_ORIGIN: ['此链接不属于已配置的 Bot Studio 分享服务。', 'This link is from a different Bot Studio sharing service.'],
+      PROFILE_SHARE_UNAVAILABLE: ['链接已过期、撤销或无法使用。请向分享者索取新链接。', 'This link has expired or is unavailable. Ask the sender for a new link.'],
+      PROFILE_SHARE_PREVIEW_EXPIRED: ['预览已过期，请重新预览链接。', 'This preview expired. Preview the link again.'],
+      PROFILE_SHARE_TOO_LARGE: ['分享链接最多支持 1.5 MB，请缩小范围或保存为文件。', 'Share links support up to 1.5 MB. Select less content or save a file.'],
+      PROFILE_SHARE_VAULT_UNAVAILABLE: ['当前无法创建新资料库，可以导入现有资料库。', 'A new Vault is unavailable. Choose the current Vault.'],
+      PROFILE_SHARE_BUSY: ['正在处理此导入，请稍等。', 'This import is in progress.'],
+      PROFILE_SHARE_CONFLICT: ['此分享请求已变化，请返回并重新生成链接。', 'This share request changed. Go back and create a new link.'],
+      PROFILE_PREVIEW_STALE: ['配置已更新，请刷新预览。', 'The configuration changed. Refresh the preview.'],
+      PLATFORM_SIGN_IN_REQUIRED: ['登录 Bot Studio 账号后即可生成或管理分享链接。', 'Sign in to Bot Studio to create or manage links.'],
+      PLATFORM_NOT_CONFIGURED: ['分享服务尚未配置。', 'A sharing service is not configured.'],
+      PLATFORM_OFFLINE: ['无法连接分享服务。请检查网络后重试。', 'Could not reach the sharing service. Check your connection and retry.']
+    };
+    const message = Object.hasOwn(messages, code) ? messages[code] : cloudCode === 'not_found' ?
+      ['分享服务尚未开放，可以保存 Profile 文件。', 'Sharing is unavailable. You can save a Profile file.'] :
+      ['分享请求未完成。请稍后重试。', 'Sharing could not be completed. Try again.'];
+    return { ok: false, code: code || 'PROFILE_SHARE_FAILED', message: uiText(...message) };
+  }
 }
 
 async function importMetaProfile(req) {
@@ -10152,7 +10203,7 @@ function getHistoryNavigation() {
   const library = new VaultHistoryLibrary({dataDir});
   historyNavigation = new VaultHistoryNavigation({
     dataDir, library, launch: target => launchVault(target, {
-      executable:process.execPath, appPath:app.getAppPath(), defaultApp:process.defaultApp === true
+      executable:process.execPath, appPath:app.getAppPath(), defaultApp:process.defaultApp === true, profileShareUrl
     }),
     verify: async (ids, target) => {
       assertExecutionOpen();
@@ -13035,6 +13086,10 @@ function registerIpc() {
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
   handle('profile-package:action', (_e, action, req) => profilePackageAction(action, req));
+  handle('profile-share:action', (event, action, req) => {
+    if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame) return { ok: false, code: 'PROFILE_SHARE_DENIED' };
+    return profileShareAction(action, req);
+  });
   handle('studio-vaults:list', () => getStudioVaults().list());
   handle('studio-vaults:open', async (_e, req) => {
     try { return await getStudioVaults().open(req?.vaultId); }

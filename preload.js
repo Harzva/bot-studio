@@ -461,6 +461,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
   importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
   profilePackage: (action, input) => ipcRenderer.invoke('profile-package:action', action, input),
+  profileShare: (action, input) => ipcRenderer.invoke('profile-share:action', action, input),
   listStudioVaults: () => ipcRenderer.invoke('studio-vaults:list'),
   openStudioVault: input => ipcRenderer.invoke('studio-vaults:open', input),
   // 记忆迁移：只读导入 Grok Bot 与本机其他智能体的会话。

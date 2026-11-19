@@ -2120,6 +2120,20 @@ node integrations/channels/weixin.mjs login</code></pre>
     </div>
   </section>
   <form id="studio-vault-import-form" hidden>
+    <div class="profile-share-link-entry" id="studio-vault-share-source" hidden>
+      <label class="profile-share-field" for="studio-vault-share-link">
+        <span data-i18n-zh="分享链接" data-i18n-en="Share link">分享链接</span>
+        <input id="studio-vault-share-link" type="url" maxlength="2048" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="studio-vault-status" placeholder="https://…">
+      </label>
+    </div>
+    <section class="profile-share-review" id="studio-vault-share-review" aria-labelledby="studio-vault-share-summary" hidden>
+      <p id="studio-vault-share-summary" class="profile-share-summary" tabindex="-1"></p>
+      <p id="studio-vault-share-contents" class="profile-share-source"></p>
+      <p id="studio-vault-share-publisher" class="profile-share-source"></p>
+      <p id="studio-vault-share-expiry" class="studio-vault-note"></p>
+      <ul id="studio-vault-share-warnings" class="profile-package-warnings" hidden></ul>
+      <button type="button" class="profile-share-action" id="studio-vault-share-edit" data-i18n-zh="更换链接" data-i18n-en="Change link">更换链接</button>
+    </section>
     <fieldset id="studio-vault-destinations">
       <legend data-i18n-zh="导入到" data-i18n-en="Import to">导入到</legend>
       <label class="studio-vault-destination"><input type="radio" name="studio-vault-destination" value="current" checked><span id="studio-vault-current-label">当前资料库</span></label>
@@ -2127,17 +2141,28 @@ node integrations/channels/weixin.mjs login</code></pre>
       <label class="studio-vault-name" id="studio-vault-name-field" hidden><span data-i18n-zh="资料库名称" data-i18n-en="Vault name">资料库名称</span><input type="text" id="studio-vault-name" maxlength="96" autocomplete="off" spellcheck="false"></label>
     </fieldset>
     <p class="studio-vault-note" id="studio-vault-create-note" hidden data-i18n-zh="暂时无法新建资料库。你仍可导入到当前资料库。" data-i18n-en="Creating a vault is temporarily unavailable. You can import into the current vault.">暂时无法新建资料库。你仍可导入到当前资料库。</p>
-    <div class="studio-vault-actions">
+    <div class="studio-vault-actions profile-share-footer">
+      <button type="button" class="profile-share-action profile-share-leading" id="studio-vault-import-link" data-i18n-zh="从链接导入…" data-i18n-en="Import from link…" hidden>从链接导入…</button>
+      <button type="button" class="profile-share-action profile-share-leading" id="studio-vault-import-file" data-i18n-zh="改用本地文件" data-i18n-en="Use a local file" hidden>改用本地文件</button>
       <button type="button" class="btn" id="studio-vault-back" data-i18n-zh="返回资料库列表" data-i18n-en="Back to vaults" hidden>返回资料库列表</button>
+      <button type="submit" class="btn primary" id="studio-vault-share-preview" data-i18n-zh="预览链接" data-i18n-en="Preview link" hidden>预览链接</button>
       <button type="submit" class="btn primary" id="studio-vault-import-submit" data-i18n-zh="选择配置文件…" data-i18n-en="Choose profile file…">选择配置文件…</button>
     </div>
   </form>
+  <section id="studio-vault-share-result" hidden>
+    <p class="profile-share-summary" id="studio-vault-share-result-text"></p>
+    <p class="studio-vault-note" data-i18n-zh="可以在 Bot 设置里连接自己的模型与执行器。" data-i18n-en="Connect your own model and runtime in the Bot’s settings.">可以在 Bot 设置里连接自己的模型与执行器。</p>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="studio-vault-share-done" data-i18n-zh="完成" data-i18n-en="Done">完成</button>
+      <button type="button" class="btn primary" id="studio-vault-share-open-bot" data-i18n-zh="打开 Bot" data-i18n-en="Open Bot" hidden>打开 Bot</button>
+    </div>
+  </section>
   <p class="studio-vault-note" id="studio-vault-status" role="status"></p>
 </dialog>
 
 <dialog id="profile-package-dialog" class="studio-vault-dialog profile-package-dialog" aria-labelledby="profile-package-title">
   <header class="studio-vault-heading">
-    <h2 id="profile-package-title" data-i18n-zh="导出 Profile" data-i18n-en="Export Profile">导出 Profile</h2>
+    <h2 id="profile-package-title" tabindex="-1">导出 Profile</h2>
     <form method="dialog">
       <button type="submit" id="profile-package-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     </form>
@@ -2167,11 +2192,59 @@ node integrations/channels/weixin.mjs login</code></pre>
       <button type="button" class="btn" id="profile-package-retry" data-i18n-zh="刷新预览" data-i18n-en="Refresh preview" hidden>刷新预览</button>
       <p class="studio-vault-note" data-i18n-zh="聊天、记忆、文件和连接密钥留在当前 Vault。" data-i18n-en="Chats, memory, files, and connection keys stay in this Vault.">聊天、记忆、文件和连接密钥留在当前 Vault。</p>
     </div>
-    <div class="studio-vault-actions">
-      <button type="button" class="btn" id="profile-package-market" data-i18n-zh="生成市场草稿…" data-i18n-en="Create market draft…" disabled>生成市场草稿…</button>
+    <div class="studio-vault-actions profile-share-footer">
+      <button type="button" class="profile-share-action profile-share-leading" id="profile-package-api" data-i18n-zh="发布 API…" data-i18n-en="Publish API…" hidden>发布 API…</button>
+      <button type="button" class="profile-share-action" id="profile-package-market" data-i18n-zh="生成市场草稿…" data-i18n-en="Create market draft…" disabled>生成市场草稿…</button>
+      <button type="button" class="btn" id="profile-package-share" data-i18n-zh="分享链接…" data-i18n-en="Share link…" hidden disabled>分享链接…</button>
       <button type="submit" class="btn primary" id="profile-package-save" data-i18n-zh="保存 Profile…" data-i18n-en="Save Profile…" disabled>保存 Profile…</button>
     </div>
   </form>
+  <form id="profile-share-form" hidden>
+    <div class="profile-share-review">
+      <p class="profile-share-summary" id="profile-share-summary"></p>
+      <p class="studio-vault-note" id="profile-share-terms" data-i18n-zh="配置将上传到分享服务，持有链接的人可以导入。会话、记忆、文件和密钥留在你的 Vault。" data-i18n-en="The configuration is uploaded to the share service. Anyone with the link can import it. Chats, memory, files, and keys stay in your Vault.">配置将上传到分享服务，持有链接的人可以导入。会话、记忆、文件和密钥留在你的 Vault。</p>
+      <label class="profile-share-duration" id="profile-share-duration-field" for="profile-share-days">
+        <span data-i18n-zh="链接有效期" data-i18n-en="Link expires in">链接有效期</span>
+        <select id="profile-share-days">
+          <option value="1" data-i18n-zh="1 天" data-i18n-en="1 day">1 天</option>
+          <option value="7" selected data-i18n-zh="7 天" data-i18n-en="7 days">7 天</option>
+          <option value="30" data-i18n-zh="30 天" data-i18n-en="30 days">30 天</option>
+        </select>
+      </label>
+      <div id="profile-share-result" hidden>
+        <label class="profile-share-field" for="profile-share-url">
+          <span data-i18n-zh="分享链接" data-i18n-en="Share link">分享链接</span>
+          <input id="profile-share-url" type="text" readonly spellcheck="false" autocomplete="off">
+        </label>
+        <p class="studio-vault-note" id="profile-share-expiry"></p>
+      </div>
+      <p class="studio-vault-note" id="profile-share-status" role="status"></p>
+    </div>
+    <div class="studio-vault-actions profile-share-footer">
+      <button type="button" class="profile-share-action profile-share-leading" id="profile-share-manage" data-i18n-zh="管理链接" data-i18n-en="Manage links" disabled>管理链接</button>
+      <button type="button" class="btn" id="profile-share-back" data-i18n-zh="返回" data-i18n-en="Back">返回</button>
+      <button type="button" class="btn" id="profile-share-retry" data-i18n-zh="重试连接" data-i18n-en="Retry connection" hidden>重试连接</button>
+      <button type="button" class="btn primary" id="profile-share-signin" data-i18n-zh="打开平台账号" data-i18n-en="Open platform account" hidden>打开平台账号</button>
+      <button type="submit" class="btn primary" id="profile-share-create" data-i18n-zh="生成链接" data-i18n-en="Create link" disabled>生成链接</button>
+      <button type="button" class="btn primary" id="profile-share-copy" data-i18n-zh="复制链接" data-i18n-en="Copy link" hidden>复制链接</button>
+    </div>
+  </form>
+  <section id="profile-share-management" aria-labelledby="profile-package-title" hidden>
+    <ul id="profile-share-list" class="profile-share-list"></ul>
+    <p class="studio-vault-note" id="profile-share-list-status" role="status"></p>
+    <section id="profile-share-revoke-step" class="profile-share-revoke-step" aria-labelledby="profile-share-revoke-heading" hidden>
+      <p class="profile-share-summary" id="profile-share-revoke-heading" data-i18n-zh="撤销这个分享链接？" data-i18n-en="Revoke this share link?">撤销这个分享链接？</p>
+      <p class="studio-vault-note" data-i18n-zh="撤销后无法再从链接下载。好友已导入的副本仍可继续使用。" data-i18n-en="Downloads stop after revocation. Friends can keep using copies they already imported.">撤销后无法再从链接下载。好友已导入的副本仍可继续使用。</p>
+      <div class="studio-vault-actions">
+        <button type="button" class="btn" id="profile-share-revoke-cancel" data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+        <button type="button" class="btn profile-share-danger" id="profile-share-revoke-confirm" data-i18n-zh="撤销链接" data-i18n-en="Revoke link">撤销链接</button>
+      </div>
+    </section>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="profile-share-list-retry" data-i18n-zh="重试" data-i18n-en="Retry" hidden>重试</button>
+      <button type="button" class="btn" id="profile-share-list-back" data-i18n-zh="返回分享" data-i18n-en="Back to sharing">返回分享</button>
+    </div>
+  </section>
 </dialog>
 
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
@@ -5028,7 +5101,7 @@ function renderSidebar(){
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
       + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
-      + (supportsProfilePackageExport() ? '<button type="button" class="bot-relations-menu-item" role="menuitem" aria-haspopup="dialog" tabindex="-1" data-sidebar-action="export-profile">'+tr('导出 Profile…','Export Profile…')+'</button>' : '')
+      + (supportsProfilePackageExport() ? '<button type="button" class="bot-relations-menu-item" role="menuitem" aria-haspopup="dialog" tabindex="-1" data-sidebar-action="export-profile">'+tr('分享 Bot…','Share Bot…')+'</button>' : '')
       + '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="companion-pin">'+(isBotPinnedToCompanion(b.id)?tr('收起桌面宠物','Unpin desktop pet'):tr('Pin 宠物到桌面','Pin pet to desktop'))+'</button>'
       + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):pinned===true?tr('移到组内置顶','Move to group pins'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
@@ -8702,6 +8775,16 @@ function openBlueprintDiffDialog(bot, update){
   dlg.showModal();
 }
 
+function botProfileSourceHtml(source){
+  if (!source?.publisherName) return '';
+  var date = formatProfileShareDate(source.importedAt);
+  return '<details class="bot-profile-source"><summary id="cfg-profile-source" class="profile-share-source">'
+    + esc(tr('Profile 来源', 'Profile source') + ' · ' + source.publisherName) + '</summary><dl>'
+    + (source.shareId ? '<div><dt>' + tr('分享编号', 'Share ID') + '</dt><dd><code>' + esc(source.shareId) + '</code></dd></div>' : '')
+    + (date ? '<div><dt>' + tr('导入时间', 'Imported') + '</dt><dd>' + esc(date) + '</dd></div>' : '')
+    + '</dl></details>';
+}
+
 function renderConfig(){
   if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
@@ -8727,6 +8810,7 @@ function renderConfig(){
   var inspectorView=window.OpenBotInspector.capture(p);
   p.innerHTML = (aguiBot ? '' : screenWorkspaceHtml(b))
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("基本信息", "Basic information") + "</div>")
+    + botProfileSourceHtml(b.profileSource)
     + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-name\">" + tr("名称", "Name") + "</label><input class=\"t\" id=\"cfg-name\" value=\"")+esc(b.name)+'" maxlength="20"></div>'
     + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-color-label\">" + tr("头像颜色", "Avatar color") + "</label><div class=\"swatches\" role=\"group\" aria-labelledby=\"cfg-color-label\">")+swatches+'</div></div>'
     + ("<div class=\"cfg-row\"><label class=\"f\" id=\"cfg-avatar-label\">" + tr("头像角色", "Avatar character") + "</label><div class=\"avatar-picker\" role=\"group\" aria-labelledby=\"cfg-avatar-label\">")+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : tr("Bot Studio 角色", "Bot Studio character"))+'</div></div></div>'
@@ -11004,6 +11088,10 @@ function supportsProfilePackageExport(){
   return typeof bridge?.profilePackage === 'function' && typeof $('#profile-package-dialog').showModal === 'function';
 }
 
+function supportsProfileShare(){
+  return typeof bridge?.profileShare === 'function';
+}
+
 function activeProfilePackageView(view){
   return !!view && view === profilePackageView && $('#profile-package-dialog').open;
 }
@@ -11071,12 +11159,11 @@ function populateProfilePackageCatalog(view){
   syncProfilePackageChoices(view);
 }
 
-function profilePackageSummary(summary){
-  var parts = [
-    summary.workspaces + tr(' 个工作空间', summary.workspaces === 1 ? ' workspace' : ' workspaces'),
-    summary.bots + tr(' 个 Bot', summary.bots === 1 ? ' Bot' : ' Bots'),
-    summary.models + tr(' 个模型配置', summary.models === 1 ? ' model profile' : ' model profiles')
-  ];
+function profilePackageSummary(summary, compact){
+  var parts = [];
+  if (summary.workspaces || !compact) parts.push(summary.workspaces + tr(' 个工作空间', summary.workspaces === 1 ? ' workspace' : ' workspaces'));
+  parts.push(summary.bots + tr(' 个 Bot', summary.bots === 1 ? ' Bot' : ' Bots'));
+  if (summary.models || !compact) parts.push(summary.models + tr(' 个模型配置', summary.models === 1 ? ' model profile' : ' model profiles'));
   if (summary.requirements) parts.push(summary.requirements + tr(' 项依赖', summary.requirements === 1 ? ' requirement' : ' requirements'));
   if (summary.unboundRoles) parts.push(summary.unboundRoles + tr(' 个角色待分配', summary.unboundRoles === 1 ? ' role to assign' : ' roles to assign'));
   return parts.join(' · ');
@@ -11086,6 +11173,10 @@ function syncProfilePackageActions(view){
   var disabled = view.saving || !view.preview;
   $('#profile-package-save').disabled = disabled;
   $('#profile-package-market').disabled = disabled;
+  $('#profile-package-share').disabled = view.saving || !view.catalog;
+  var singleBot = view.scope === 'custom' && !view.spaces.size && view.bots.size === 1 && view.bots.has(view.botId);
+  $('#profile-package-api').hidden = !singleBot || typeof bridge?.botServiceStatus !== 'function';
+  $('#profile-package-api').disabled = disabled;
   $('#profile-package-range').disabled = view.saving || !view.catalog;
   $('#profile-package-retry').disabled = view.saving;
 }
@@ -11118,7 +11209,8 @@ async function previewProfilePackage(view){
     var result = await bridge.profilePackage('preview', { selection });
     if (!activeProfilePackageView(view) || ticket !== view.ticket) return;
     if (!result?.ok) throw new Error(result?.message || tr('无法预览选中的配置。', 'Could not preview selected settings.'));
-    view.preview = { digest:result.digest, selection };
+    view.preview = { digest:result.digest, selection, summary:result.summary };
+    if (view.shareResultDigest !== result.digest) view.shareResult = null;
     summary.textContent = profilePackageSummary(result.summary);
     for (var warning of result.warnings || []){
       var item = document.createElement('li');
@@ -11171,9 +11263,13 @@ function openProfilePackageExport(context, opener){
     scope:context.spaceId || context.botId ? 'custom' : 'vault',
     spaces:new Set(context.spaceId ? [context.spaceId] : []),
     bots:new Set(context.botId ? [context.botId] : []),
-    inherited:new Set(), excluded:new Set(), catalog:null, preview:null, ticket:0, saving:false
+    inherited:new Set(), excluded:new Set(), catalog:null, preview:null, ticket:0, saving:false,
+    botId:context.botId, page:'profile', shareAttempts:new Map(), shareResult:null
   };
   profilePackageView = view;
+  showProfileSharePage(view, 'profile');
+  $('#profile-package-share').hidden = !supportsProfileShare();
+  $('#profile-share-days').value = '7';
   $('#profile-package-dialog input[value="' + view.scope + '"]').checked = true;
   $('#profile-package-choices').hidden = view.scope === 'vault';
   $('#profile-package-space-list').replaceChildren();
@@ -11193,7 +11289,8 @@ async function saveProfilePackage(destination){
   syncProfilePackageActions(view);
   setProfilePackageStatus(market ? tr('正在生成草稿…', 'Creating draft…') : tr('正在保存…', 'Saving…'));
   try {
-    var result = await bridge.profilePackage('export', Object.assign({ destination }, view.preview));
+    var { selection, digest } = view.preview;
+    var result = await bridge.profilePackage('export', { destination, selection, digest });
     if (!activeProfilePackageView(view)) return;
     if (result?.canceled) {
       setProfilePackageStatus(tr('已取消保存。', 'Save canceled.'));
@@ -11215,6 +11312,223 @@ async function saveProfilePackage(destination){
   }
 }
 
+function formatProfileShareDate(date){
+  if (date == null) return '';
+  var time = new Date(date);
+  if (!Number.isFinite(time.getTime())) return '';
+  return new Intl.DateTimeFormat(window.OpenBotI18n?.locale, { dateStyle:'medium', timeStyle:'short' }).format(time);
+}
+
+function setProfileShareStatus(selector, message, error){
+  var status = $(selector);
+  status.textContent = message;
+  status.dataset.state = error ? 'error' : '';
+}
+
+function showProfileSharePage(view, page){
+  view.page = page;
+  $('#profile-package-title').textContent = page === 'manage' ? tr('已分享的链接', 'Shared links')
+    : page === 'share' ? tr('分享 Profile 链接', 'Share Profile link')
+      : view.botId ? tr('分享 Bot', 'Share Bot') : tr('导出 Profile', 'Export Profile');
+  $('#profile-package-form').hidden = page !== 'profile';
+  $('#profile-share-form').hidden = page !== 'share';
+  $('#profile-share-management').hidden = page !== 'manage';
+  if (page !== 'share') $('#profile-share-url').value = '';
+  if (page === 'share') $('#profile-share-revoke-step').hidden = true;
+}
+
+function renderProfileShareStep(view){
+  var result = view.shareResult;
+  var capability = view.shareCapability;
+  var pending = view.sharePending;
+  var signedOut = capability?.available && !capability?.signedIn;
+  $('#profile-share-terms').hidden = Boolean(result || !view.preview);
+  $('#profile-share-duration-field').hidden = Boolean(result || !view.preview);
+  $('#profile-share-days').disabled = pending || !capability?.signedIn;
+  $('#profile-share-create').hidden = Boolean(result || !view.preview || signedOut || capability?.available === false);
+  $('#profile-share-create').disabled = pending || !view.preview || !capability?.available || !capability?.signedIn;
+  $('#profile-share-copy').hidden = !result;
+  $('#profile-share-manage').disabled = pending || !capability?.available || !capability?.signedIn;
+  $('#profile-share-signin').hidden = !signedOut || !window.OpenBotPlatformAccount;
+  $('#profile-share-retry').hidden = !view.shareRetry;
+  $('#profile-share-retry').disabled = pending;
+  $('#profile-share-back').disabled = pending;
+  $('#profile-share-result').hidden = !result;
+  $('#profile-share-url').value = result?.link || '';
+  $('#profile-share-expiry').textContent = result ? tr('到期时间', 'Expires') + ' · ' + formatProfileShareDate(result.share.expiresAt) : '';
+}
+
+async function checkProfileShareCapability(view){
+  var ticket = view.shareCapabilityTicket = (view.shareCapabilityTicket || 0) + 1;
+  var active = () => activeProfilePackageView(view) && view.page === 'share' && view.shareCapabilityTicket === ticket;
+  view.shareCapability = null;
+  view.shareRetry = false;
+  renderProfileShareStep(view);
+  var status = '#profile-share-status';
+  setProfileShareStatus(status, tr('正在连接分享服务…', 'Connecting to the share service…'));
+  var message = '';
+  var error = false;
+  try {
+    var capability = await bridge.profileShare('capability', {});
+    if (!active()) return;
+    if (!capability?.ok) throw new Error(capability?.message || tr('暂时无法连接分享服务。', 'The share service is unavailable.'));
+    view.shareCapability = capability;
+    if (!capability.available) message = tr('当前分享服务尚未启用。可返回保存 Profile 文件。', 'The share service is not enabled. You can go back and save a Profile file.');
+    else if (!capability.signedIn) message = tr('登录平台账号后即可生成和管理链接。', 'Sign in to create and manage links.');
+  } catch (cause) {
+    if (!active()) return;
+    view.shareRetry = true;
+    message = cause.message;
+    error = true;
+  }
+  setProfileShareStatus(status, message, error);
+  renderProfileShareStep(view);
+  if (document.activeElement === $('#profile-package-title')) {
+    var next = $('#profile-share-days');
+    if (next.disabled || $('#profile-share-duration-field').hidden) next = $('#profile-share-signin');
+    (next.hidden ? $('#profile-share-back') : next).focus();
+  }
+}
+
+function openProfileShareStep(view){
+  if (!activeProfilePackageView(view) || view.saving || !view.catalog || !supportsProfileShare()) return;
+  var selectedBot = view.bots.size === 1 && !view.spaces.size && view.preview?.summary.bots === 1
+    ? view.catalog.bots.find(bot => view.bots.has(bot.id)) : null;
+  var selectedSpace = view.spaces.size === 1 && !view.bots.size
+    ? view.catalog.workspaces.find(space => view.spaces.has(space.id)) : null;
+  $('#profile-share-summary').textContent = selectedBot?.name || selectedSpace?.name || (view.preview
+    ? profilePackageSummary(view.preview.summary, true)
+    : tr('请先选择要分享的配置。', 'Choose what to share first.'));
+  showProfileSharePage(view, 'share');
+  renderProfileShareStep(view);
+  $('#profile-package-title').focus();
+  if (!view.shareCapability) checkProfileShareCapability(view);
+  else if (!$('#profile-share-days').disabled && !$('#profile-share-duration-field').hidden) $('#profile-share-days').focus();
+}
+
+async function createProfileShare(view){
+  if (!activeProfilePackageView(view) || view.page !== 'share' || view.sharePending || view.shareResult || !view.preview || !view.shareCapability?.signedIn) return;
+  var { selection, digest } = view.preview;
+  var days = Number($('#profile-share-days').value);
+  var key = days + ':' + digest;
+  if (!view.shareAttempts.has(key)) view.shareAttempts.set(key, crypto.randomUUID());
+  var attemptId = view.shareAttempts.get(key);
+  var status = '#profile-share-status';
+  view.sharePending = true;
+  renderProfileShareStep(view);
+  setProfileShareStatus(status, tr('正在生成分享链接…', 'Creating the share link…'));
+  try {
+    var result = await bridge.profileShare('create', { selection, digest, days, attemptId });
+    if (!activeProfilePackageView(view)) return;
+    if (!result?.ok) {
+      if (result?.code === 'PROFILE_PREVIEW_STALE') {
+        showProfileSharePage(view, 'profile');
+        await previewProfilePackage(view);
+        if (activeProfilePackageView(view)) {
+          setProfilePackageStatus(result.message || tr('配置已更新，请核对后再分享。', 'Settings changed. Review them before sharing.'), true);
+          $('#profile-package-share').focus();
+        }
+        return;
+      }
+      if (result?.code === 'PROFILE_SHARE_CONFLICT') view.shareAttempts.delete(key);
+      if (result?.code === 'PLATFORM_SIGN_IN_REQUIRED') view.shareCapability = { available:true, signedIn:false };
+      throw new Error(result?.message || tr('无法生成分享链接。', 'Could not create the share link.'));
+    }
+    view.shareResult = result;
+    view.shareResultDigest = digest;
+    setProfileShareStatus(status, tr('链接已生成。', 'Share link created.'));
+  } catch (error) {
+    if (activeProfilePackageView(view)) setProfileShareStatus(status, error.message, true);
+  } finally {
+    view.sharePending = false;
+    if (activeProfilePackageView(view) && view.page === 'share') {
+      renderProfileShareStep(view);
+      var target = view.shareResult ? $('#profile-share-copy') : $('#profile-share-create');
+      if (target.hidden) target = $('#profile-share-signin');
+      (target.hidden ? $('#profile-share-back') : target).focus();
+    }
+  }
+}
+
+async function loadProfileShareList(view){
+  var ticket = view.shareListTicket = (view.shareListTicket || 0) + 1;
+  var active = () => activeProfilePackageView(view) && view.page === 'manage' && view.shareListTicket === ticket;
+  var list = $('#profile-share-list');
+  var status = '#profile-share-list-status';
+  var retry = $('#profile-share-list-retry');
+  retry.hidden = true;
+  list.replaceChildren();
+  list.setAttribute('aria-busy', 'true');
+  setProfileShareStatus(status, tr('正在读取链接…', 'Loading links…'));
+  try {
+    var result = await bridge.profileShare('list', {});
+    if (!active()) return;
+    if (!result?.ok || !Array.isArray(result.shares)) throw new Error(result?.message || tr('无法读取链接。', 'Could not load links.'));
+    for (var share of result.shares){
+      var row = document.createElement('li');
+      var copy = document.createElement('div');
+      var text = document.createElement('strong');
+      var names = [...(share.workspaceNames || []), ...(share.botNames || [])];
+      text.textContent = names.length ? names.join('、') : profilePackageSummary(share.summary, true);
+      var when = document.createElement('span');
+      when.textContent = tr('到期', 'Expires') + ' · ' + formatProfileShareDate(share.expiresAt);
+      copy.append(text, when);
+      var action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'profile-share-action';
+      action.dataset.profileShareRevoke = share.id;
+      action.textContent = tr('撤销…', 'Revoke…');
+      row.append(copy, action);
+      list.append(row);
+    }
+    setProfileShareStatus(status, result.shares.length ? '' : tr('暂无有效的分享链接。', 'No active share links.'));
+  } catch (error) {
+    if (!active()) return;
+    setProfileShareStatus(status, error.message, true);
+    retry.hidden = false;
+  } finally {
+    if (active()) list.setAttribute('aria-busy', 'false');
+  }
+}
+
+function closeProfileShareRevoke(view){
+  var opener = view.revokeOpener;
+  view.revokeOpener = null;
+  $('#profile-share-revoke-step').hidden = true;
+  if (opener?.isConnected) opener.focus();
+}
+
+async function revokeProfileShare(view){
+  if (!activeProfilePackageView(view) || view.page !== 'manage' || !view.revokeOpener || view.sharePending) return;
+  var id = view.revokeOpener.dataset.profileShareRevoke;
+  var status = '#profile-share-list-status';
+  var controls = $('#profile-share-management').querySelectorAll('button');
+  view.sharePending = true;
+  controls.forEach(button => button.disabled = true);
+  setProfileShareStatus(status, tr('正在撤销链接…', 'Revoking the share link…'));
+  try {
+    var result = await bridge.profileShare('revoke', { id });
+    if (!activeProfilePackageView(view)) return;
+    if (!result?.ok) throw new Error(result?.message || tr('无法撤销链接。', 'Could not revoke the share link.'));
+    if (view.shareResult?.share.id === id) {
+      view.shareResult = null;
+    }
+    for (var [key, attempt] of view.shareAttempts) if (attempt === id) view.shareAttempts.delete(key);
+    closeProfileShareRevoke(view);
+    await loadProfileShareList(view);
+    if (!activeProfilePackageView(view)) return;
+    if ($('#profile-share-list-retry').hidden) setProfileShareStatus(status, tr('链接已撤销。', 'Share link revoked.'));
+  } catch (error) {
+    if (activeProfilePackageView(view)) setProfileShareStatus(status, error.message, true);
+  } finally {
+    view.sharePending = false;
+    if (activeProfilePackageView(view)) {
+      controls.forEach(button => button.disabled = false);
+      (view.revokeOpener ? $('#profile-share-revoke-confirm') : $('#profile-share-list-back')).focus();
+    }
+  }
+}
+
 function bindProfilePackageExport(){
   if (!supportsProfilePackageExport()) return;
   window.OpenBotProfilePackageExport = openProfilePackageExport;
@@ -11227,8 +11541,16 @@ function bindProfilePackageExport(){
     openProfilePackageExport({}, $('#btn-studio-vault'));
   });
   dialog.querySelector('[method="dialog"] button').autofocus = true;
+  dialog.querySelector('[method="dialog"]').addEventListener('submit', function(event){
+    if (profilePackageView?.sharePending) event.preventDefault();
+  });
+  dialog.addEventListener('cancel', function(event){
+    if (profilePackageView?.sharePending) event.preventDefault();
+  });
   dialog.addEventListener('close', function(){
-    if (!dialog.open) profilePackageView = null;
+    if (dialog.open) return;
+    profilePackageView = null;
+    $('#profile-share-url').value = '';
   });
   $('#profile-package-form').addEventListener('change', function(event){
     var view = profilePackageView;
@@ -11261,6 +11583,68 @@ function bindProfilePackageExport(){
   $('#profile-package-retry').addEventListener('click', function(){
     if (profilePackageView) loadProfilePackageCatalog(profilePackageView);
   });
+  $('#profile-package-share').addEventListener('click', function(){ openProfileShareStep(profilePackageView); });
+  $('#profile-package-api').addEventListener('click', function(){
+    var bot = botById(profilePackageView?.botId);
+    if (!bot) return;
+    dialog.close();
+    openSettings('apps');
+    requestAnimationFrame(function(){ window.OpenBotBotService?.focusPublication(bot.id); });
+  });
+  $('#profile-share-form').addEventListener('submit', function(event){
+    event.preventDefault();
+    createProfileShare(profilePackageView);
+  });
+  $('#profile-share-back').addEventListener('click', function(){
+    showProfileSharePage(profilePackageView, 'profile');
+    $('#profile-package-share').focus();
+  });
+  $('#profile-share-retry').addEventListener('click', function(){ checkProfileShareCapability(profilePackageView); });
+  $('#profile-share-signin').addEventListener('click', function(){
+    window.OpenBotPlatformAccount?.open({ bridge, returnFocus:this });
+  });
+  document.addEventListener('openbot:platform-account-closed', function(){
+    var view = profilePackageView;
+    if (activeProfilePackageView(view) && view.page === 'share') checkProfileShareCapability(view);
+  });
+  $('#profile-share-copy').addEventListener('click', async function(){
+    var view = profilePackageView;
+    if (!view?.shareResult) return;
+    var copied = false;
+    try { await navigator.clipboard.writeText(view.shareResult.link); copied = true; } catch (_) {}
+    if (!activeProfilePackageView(view) || view.page !== 'share') return;
+    setProfileShareStatus('#profile-share-status', copied ? tr('已复制，可以发给好友。', 'Copied. The link is ready to share.')
+      : tr('请手动复制选中的链接。', 'Copy the selected link manually.'), !copied);
+    if (!copied) {
+      $('#profile-share-url').focus();
+      $('#profile-share-url').select();
+    }
+  });
+  $('#profile-share-manage').addEventListener('click', function(){
+    var view = profilePackageView;
+    showProfileSharePage(view, 'manage');
+    $('#profile-share-list-back').focus();
+    loadProfileShareList(view);
+  });
+  $('#profile-share-list-back').addEventListener('click', function(){
+    var view = profilePackageView;
+    view.revokeOpener = null;
+    showProfileSharePage(view, 'share');
+    renderProfileShareStep(view);
+    $('#profile-share-manage').focus();
+  });
+  $('#profile-share-list-retry').addEventListener('click', function(){ loadProfileShareList(profilePackageView); });
+  $('#profile-share-list').addEventListener('click', function(event){
+    var opener = event.target.closest('[data-profile-share-revoke]');
+    if (!opener || profilePackageView?.sharePending) return;
+    profilePackageView.revokeOpener = opener;
+    var name = opener.closest('li').querySelector('strong').textContent;
+    $('#profile-share-revoke-heading').textContent = tr('撤销「{name}」的链接？', 'Revoke the link for “{name}”?', { name });
+    $('#profile-share-revoke-step').hidden = false;
+    $('#profile-share-revoke-cancel').focus();
+  });
+  $('#profile-share-revoke-cancel').addEventListener('click', function(){ closeProfileShareRevoke(profilePackageView); });
+  $('#profile-share-revoke-confirm').addEventListener('click', function(){ revokeProfileShare(profilePackageView); });
 }
 
 function workspacePlanOptions(){
@@ -11307,16 +11691,32 @@ function updateStudioVaultForm(state){
   var destination = $('#studio-vault-destinations');
   var current = destination.querySelector('[value="current"]');
   var fresh = destination.querySelector('[value="new"]');
-  fresh.disabled = !state.canCreate;
+  var linkMode = state.importSource === 'link';
+  var waitingLink = linkMode && !state.sharePreview;
+  var canCreate = state.canCreate && state.sharePreview?.canCreateVault !== false;
+  var linkInput = $('#studio-vault-share-link');
+  fresh.disabled = !canCreate;
   if (fresh.disabled && fresh.checked) current.checked = true;
   var name = $('#studio-vault-name');
-  name.disabled = !fresh.checked;
-  name.required = fresh.checked;
+  name.disabled = waitingLink || !fresh.checked;
+  name.required = !waitingLink && fresh.checked;
   $('#studio-vault-name-field').hidden = !fresh.checked;
-  $('#studio-vault-create-note').hidden = state.loading || state.canCreate;
+  $('#studio-vault-create-note').hidden = waitingLink || state.loading || canCreate;
   $('#studio-vault-current-label').textContent = tr('当前资料库', 'Current vault') +
     (state.currentName ? ' · ' + state.currentName : '');
-  destination.disabled = state.pending;
+  destination.hidden = waitingLink;
+  destination.disabled = state.pending || waitingLink;
+  linkInput.disabled = state.pending || !waitingLink;
+  linkInput.required = waitingLink;
+  $('#studio-vault-import-link').hidden = linkMode || !supportsProfileShare();
+  $('#studio-vault-import-file').hidden = !linkMode;
+  $('#studio-vault-share-source').hidden = !waitingLink;
+  $('#studio-vault-share-preview').hidden = !waitingLink;
+  $('#studio-vault-share-preview').disabled = state.pending;
+  $('#studio-vault-share-review').hidden = !linkMode || !state.sharePreview;
+  var submit = $('#studio-vault-import-submit');
+  submit.hidden = waitingLink;
+  submit.textContent = linkMode ? tr('导入 Profile', 'Import Profile') : tr('选择配置文件…', 'Choose profile file…');
   $('#studio-vault-import-submit').disabled = state.pending;
 }
 
@@ -11327,15 +11727,82 @@ function setStudioVaultBusy(state, pending){
 }
 
 function showStudioVaultPage(state, page){
-  $('#studio-vault-title').textContent = page === 'import' ? tr('导入配置', 'Import profile') : tr('工作资料库', 'Vaults');
+  state.page = page;
+  $('#studio-vault-title').textContent = page === 'result' ? tr('已导入配置', 'Profile imported')
+    : page === 'import' ? tr('导入配置', 'Import profile') : tr('工作资料库', 'Vaults');
   $('#studio-vault-picker').hidden = page !== 'list';
   $('#studio-vault-import-form').hidden = page !== 'import';
+  $('#studio-vault-share-result').hidden = page !== 'result';
   $('#studio-vault-back').hidden = !state.fromPicker;
-  $('#studio-vault-status').textContent = '';
+  setProfileShareStatus('#studio-vault-status', '');
   updateStudioVaultForm(state);
   if ($('#studio-vault-dialog').open) {
-    (page === 'import' ? $('#studio-vault-destinations [value="current"]') : $('#studio-vault-import')).focus();
+    if (page === 'list') $('#studio-vault-import').focus();
+    if (page === 'import') (state.importSource === 'link' && !state.sharePreview
+      ? $('#studio-vault-share-link') : $('#studio-vault-destinations [value="current"]')).focus();
   }
+}
+
+function setStudioVaultImportSource(state, source){
+  state.importSource = source;
+  state.sharePreview = null;
+  if (source === 'file') $('#studio-vault-share-link').value = '';
+  $('#studio-vault-share-link').removeAttribute('aria-invalid');
+  showStudioVaultPage(state, 'import');
+}
+
+async function previewStudioVaultShare(state){
+  var input = $('#studio-vault-share-link');
+  var status = '#studio-vault-status';
+  var link = input.value.trim();
+  if (!link) { input.reportValidity(); return; }
+  input.removeAttribute('aria-invalid');
+  setStudioVaultBusy(state, true);
+  setProfileShareStatus(status, tr('正在读取分享配置…', 'Reading the shared profile…'));
+  try {
+    var result = await bridge.profileShare('preview', { link });
+    if (!result?.ok) {
+      if (['PROFILE_SHARE_INVALID', 'PROFILE_SHARE_ORIGIN', 'PROFILE_SHARE_UNAVAILABLE'].includes(result?.code)) input.setAttribute('aria-invalid', 'true');
+      throw new Error(result?.message || tr('无法读取链接。', 'Could not read the link.'));
+    }
+    populateStudioVaultSharePreview(state, result);
+    setProfileShareStatus(status, '');
+  } catch (error) {
+    setProfileShareStatus(status, error.message, true);
+  } finally {
+    setStudioVaultBusy(state, false);
+    (state.sharePreview ? $('#studio-vault-share-summary') : input).focus();
+  }
+}
+
+function populateStudioVaultSharePreview(state, result){
+  state.sharePreview = result;
+  var summary = profilePackageSummary(result.summary, true);
+  var names = [...(result.botNames || []), ...(result.workspaceNames || [])];
+  var namesLabel = names.slice(0, 5).join('、') + (names.length > 5 ? '…' : '');
+  $('#studio-vault-share-summary').textContent = namesLabel || summary;
+  $('#studio-vault-share-contents').textContent = namesLabel ? summary : '';
+  $('#studio-vault-share-publisher').textContent = result.publisherName
+    ? tr('分享者', 'Shared by') + ' · ' + result.publisherName : '';
+  $('#studio-vault-share-expiry').textContent = tr('到期时间', 'Expires') + ' · ' + formatProfileShareDate(result.expiresAt);
+  var warnings = $('#studio-vault-share-warnings');
+  warnings.replaceChildren(...(result.warnings || []).map(function(warning){
+    var item = document.createElement('li');
+    item.textContent = warning;
+    return item;
+  }));
+  warnings.hidden = !warnings.children.length;
+}
+
+function showStudioVaultShareResult(state, response, message){
+  var botIds = response.botIds || Object.values(response.report?.botIdMap || {});
+  state.importedBotId = botIds.length === 1 && botById(botIds[0]) ? botIds[0] : null;
+  var open = $('#studio-vault-share-open-bot');
+  open.hidden = !state.importedBotId;
+  $('#studio-vault-share-result-text').textContent = message;
+  $('#studio-vault-share-link').value = '';
+  showStudioVaultPage(state, 'result');
+  (open.hidden ? $('#studio-vault-share-done') : open).focus();
 }
 
 async function reloadStudioVaults(state){
@@ -11391,10 +11858,11 @@ async function reloadStudioVaults(state){
 function openStudioVaultDialog(page, opener){
   var dialog = $('#studio-vault-dialog');
   if (dialog.open || profileBusy) return;
-  var state = { fromPicker: page === 'list', canCreate: false, pending: false, loading: true, currentName: '' };
+  var state = { fromPicker: page === 'list', canCreate: false, pending: false, loading: true, currentName: '', importSource:'file', sharePreview:null };
   studioVaultDialogState = state;
   $('#studio-vault-destinations [value="current"]').checked = true;
   $('#studio-vault-name').value = '';
+  $('#studio-vault-share-link').value = '';
   setStudioVaultBusy(state, false);
   showStudioVaultPage(state, page);
   if (opener?.isConnected) opener.focus({ preventScroll: true });
@@ -11410,16 +11878,37 @@ function bindStudioVaultDialog(){
   opener.hidden = false;
   opener.addEventListener('click', function(){ openStudioVaultDialog('list', opener); });
   $('#studio-vault-dialog-close').addEventListener('click', function(){ dialog.close(); });
-  $('#studio-vault-import').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'import'); });
+  $('#studio-vault-import').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'file'); });
   $('#studio-vault-back').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'list'); });
   $('#studio-vault-retry').addEventListener('click', function(){ reloadStudioVaults(studioVaultDialogState); });
   $('#studio-vault-destinations').addEventListener('change', function(){
     updateStudioVaultForm(studioVaultDialogState);
   });
+  $('#studio-vault-import-link').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'link'); });
+  $('#studio-vault-import-file').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'file'); });
+  $('#studio-vault-share-edit').addEventListener('click', function(){ setStudioVaultImportSource(studioVaultDialogState, 'link'); });
+  $('#studio-vault-share-link').addEventListener('input', function(){
+    this.removeAttribute('aria-invalid');
+    setProfileShareStatus('#studio-vault-status', '');
+  });
+  $('#studio-vault-share-done').addEventListener('click', function(){ dialog.close(); });
+  $('#studio-vault-share-open-bot').addEventListener('click', function(){
+    var id = studioVaultDialogState?.importedBotId;
+    if (!id || !botById(id)) return;
+    dialog.close();
+    if ($('#set-mask') && !$('#set-mask').classList.contains('hidden')) closeSettings();
+    if (state.botMode !== 'all') setBotMode('all', { restore:false });
+    state.view = 'chat';
+    if (selectVisibleBot(id)) $('#chat-input')?.focus();
+  });
   $('#studio-vault-import-form').addEventListener('submit', function(event){
     event.preventDefault();
     var state = studioVaultDialogState;
     if (!state || state.pending || profileBusy) return;
+    if (state.importSource === 'link' && !state.sharePreview) {
+      previewStudioVaultShare(state);
+      return;
+    }
     var fresh = $('#studio-vault-destinations [value="new"]').checked;
     var vaultName = $('#studio-vault-name').value.trim();
     if (fresh && (!vaultName || !state.canCreate)) {
@@ -11427,13 +11916,15 @@ function bindStudioVaultDialog(){
       $('#studio-vault-name').focus();
       return;
     }
-    runProfileImport(fresh ? { vaultName: vaultName } : {}, state);
+    runProfileImport(fresh ? { vaultName: vaultName } : {}, state, state.sharePreview?.receiptId);
   });
   dialog.addEventListener('cancel', function(event){
     if (studioVaultDialogState?.pending) event.preventDefault();
   });
   dialog.addEventListener('close', function(){
-    if (!dialog.open) studioVaultDialogState = null;
+    if (dialog.open) return;
+    studioVaultDialogState = null;
+    $('#studio-vault-share-link').value = '';
   });
   $('#studio-vault-list').addEventListener('click', async function(event){
     var target = event.target.closest('button[data-studio-vault-id]');
@@ -11464,25 +11955,31 @@ function importFleet(event){
   else runProfileImport({});
 }
 
-async function runProfileImport(request, state){
+async function runProfileImport(request, state, receiptId){
   var dialog = $('#studio-vault-dialog');
   var status = $('#studio-vault-status');
-  var instruction = tr('请选择配置文件，并核对导入摘要。', 'Choose a configuration file and review the import summary.');
+  var instruction = receiptId ? tr('正在导入分享配置…', 'Importing the shared profile…')
+    : tr('请选择配置文件，并核对导入摘要。', 'Choose a configuration file and review the import summary.');
   profileBusyState(true);
   profileStatus(instruction);
   if (state) {
     setStudioVaultBusy(state, true);
-    status.textContent = instruction;
+    setProfileShareStatus('#studio-vault-status', instruction);
   }
   try {
-    var r = await bridge.importMetaProfile(request);
+    var r = receiptId ? await bridge.profileShare('import', { ...request, receiptId }) : await bridge.importMetaProfile(request);
     if (!r || r.canceled) {
       var canceled = tr('已取消导入，配置未改变。', 'Import canceled. Configuration unchanged.');
       profileStatus(canceled);
-      if (state) status.textContent = canceled;
+      if (state) setProfileShareStatus('#studio-vault-status', canceled);
       return;
     }
-    if (r.ok === false) throw new Error(r.message || tr('导入失败', 'Import failed'));
+    if (r.ok === false) {
+      if (receiptId && ['PROFILE_SHARE_UNAVAILABLE', 'PROFILE_SHARE_PREVIEW_EXPIRED'].includes(r.code)) {
+        setStudioVaultImportSource(state, 'link');
+      }
+      throw new Error(r.message || tr('导入失败', 'Import failed'));
+    }
     if (r.vaultCreated) {
       var imported = tr('已创建资料库「', 'Created vault “') + r.vaultName + tr('」。', '”.');
       if (r.activation === 'requested') {
@@ -11502,7 +11999,7 @@ async function runProfileImport(request, state){
       }
       return;
     }
-    if (state) dialog.close();
+    if (state && !receiptId) dialog.close();
     if (r.workspacePlan) {
       closeSettings();
       window.OpenBotWorkspacePlan.open(Object.assign(workspacePlanOptions(), { preview: r.workspacePlan }));
@@ -11512,15 +12009,20 @@ async function runProfileImport(request, state){
     if (r.state) applySnapshot(r.state);
     renderAll();
     if (r.profilePackage) {
+      var workspaceCount = r.spaces?.length || 0;
+      var botCount = r.report?.counts?.bots || 0;
+      var parts = [];
+      if (workspaceCount) parts.push(workspaceCount + tr(' 个工作空间', workspaceCount === 1 ? ' workspace' : ' workspaces'));
+      parts.push(botCount + tr(' 个 Bot', botCount === 1 ? ' Bot' : ' Bots'));
       var importedCounts = r.duplicate
         ? tr('这个 Profile 已导入。', 'This Profile has already been imported.')
-        : tr('已导入 ', 'Imported ') + (r.spaces?.length || 0) + tr(' 个工作空间和 ', ' workspaces and ') +
-          (r.report?.counts?.bots || 0) + tr(' 个 Bot。', ' Bots.');
+        : tr('已导入 ', 'Imported ') + parts.join(tr('和 ', ' and ')) + tr('。', '.');
       profileStatus(importedCounts);
-      toast(importedCounts);
-      var packagedConfig = await bridge.getConfig();
-      applyConfigView(packagedConfig);
-      syncSettingsProfile(false);
+      if (receiptId) showStudioVaultShareResult(state, r, importedCounts);
+      else toast(importedCounts);
+      // The receipt is already committed. A later settings refresh is independent.
+      try { applyConfigView(await bridge.getConfig()); syncSettingsProfile(false); }
+      catch (_) { profileStatus(importedCounts); }
       return;
     }
     if (r.metaProfile) {
@@ -11537,12 +12039,18 @@ async function runProfileImport(request, state){
   } catch (error) {
     var failed = tr('导入失败：', 'Import failed: ') + error.message;
     profileStatus(failed);
-    if (state) status.textContent = failed;
+    if (state) setProfileShareStatus('#studio-vault-status', failed, true);
   } finally {
     profileBusyState(false);
     if (state) {
       setStudioVaultBusy(state, false);
-      if (dialog.open) ($('#studio-vault-picker').hidden ? $('#studio-vault-import-submit') : $('#studio-vault-import')).focus();
+      if (dialog.open && state.page !== 'result') {
+        var target = state.page === 'list' ? $('#studio-vault-import')
+          : receiptId && !state.sharePreview ? $('#studio-vault-share-link') : $('#studio-vault-import-submit');
+        target.focus();
+      } else if (dialog.open) {
+        (state.importedBotId ? $('#studio-vault-share-open-bot') : $('#studio-vault-share-done')).focus();
+      }
     }
   }
 }

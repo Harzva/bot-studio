@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { exportProfile } = require('../src/meta-profile');
 const { openOrgWorkspaceService } = require('../src/org-workspace-service');
 const { defaultProfile } = require('../src/workspace-meta-profile');
@@ -127,6 +128,45 @@ test('two spaces share one imported Bot and keep workspace-specific settings and
   assert.equal(f.writes(), 1);
 });
 
+test('same link reuses its local copy and distinct links or authorities create independent copies', async t => {
+  const f = await fixture(t), content = makePackage();
+  content.profile.primaryBotId = null;
+  const profileSource = { shareId: randomUUID(), publisherName: '测试发布者', authority: 'https://accounts.example.test/' };
+  const apply = async source => {
+    const importer = f.importer();
+    const preview = importer.preview(content, { profileSource: source });
+    return importer.apply({ previewToken: preview.previewToken });
+  };
+  const before = structuredClone(content);
+  const first = await apply(profileSource);
+  const firstBot = f.state.bots.find(bot => bot.id === first.report.botIdMap.writer);
+  assert.deepEqual(firstBot.profileSource, { ...profileSource, authority: 'https://accounts.example.test', importedAt: firstBot.profileSource.importedAt });
+  assert.ok(Number.isSafeInteger(firstBot.profileSource.importedAt) && firstBot.profileSource.importedAt > 0);
+  assert.ok(f.state.bots.filter(bot => ['local', 'writer'].includes(bot.id)).every(bot => !bot.profileSource));
+  assert.deepEqual(content, before);
+  firstBot.name = '本地自定义名称';
+  firstBot.persona = '接收者已修改';
+  const originalSource = structuredClone(firstBot.profileSource);
+  const repeated = await apply({ ...profileSource, authority: 'https://accounts.example.test', publisherName: '发布者已改显示名' });
+  assert.equal(repeated.duplicate, true);
+  assert.equal(repeated.report.botIdMap.writer, firstBot.id);
+  assert.equal(f.writes(), 1);
+  const second = await apply({ ...profileSource, shareId: randomUUID() });
+  const third = await apply({ ...profileSource, authority: 'https://different.example.test/account' });
+  const file = await apply(undefined);
+  assert.equal(new Set([first, second, third, file].map(result => result.report.botIdMap.writer)).size, 4);
+  assert.equal(f.writes(), 4);
+  const edited = f.state.bots.find(bot => bot.id === firstBot.id);
+  assert.equal(edited.name, '本地自定义名称');
+  assert.equal(edited.persona, '接收者已修改');
+  assert.deepEqual(edited.profileSource, originalSource);
+  assert.equal(f.state.bots.find(bot => bot.id === file.report.botIdMap.writer).profileSource, undefined);
+  assert.throws(() => f.importer().preview(content, { profileSource: { ...profileSource, token: 'test' } }),
+    { code: 'PROFILE_SHARE_SOURCE_INVALID' });
+  assert.throws(() => f.importer().preview(content, { profileSource: { ...profileSource, authority: profileSource.authority + '#token=test' } }),
+    { code: 'PROFILE_SHARE_SOURCE_INVALID' });
+});
+
 test('stale or cancelled preview does not open an organization or write a ledger', async t => {
   const f = await fixture(t), importer = f.importer();
   const preview = importer.preview(makePackage());
@@ -228,4 +268,33 @@ test('fresh Vault publishes only after its mapped space configuration is initial
     await owner.close();
   }
   assert.ok(vaults.list().items.some(item => item.vaultId === created.vaultId));
+});
+
+test('fresh Vault preserves shared Bot provenance and its completed receipt before publishing', async t => {
+  const root = testDirectory(t);
+  const source = path.join(root, 'source');
+  const dataDir = path.join(source, 'data');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(source, 'home'), { mode: 0o700 });
+  fs.writeFileSync(path.join(source, 'vault.json'), JSON.stringify({ schema: 'botstudio.vault/1', vaultId: 'source', name: '源库' }), { mode: 0o600 });
+  const vaults = new StudioVaults({ dataDir });
+  const content = makePackage();
+  content.profile.primaryBotId = null;
+  const profileSource = { shareId: randomUUID(), publisherName: '示例发布者', authority: 'https://accounts.example.test/account' };
+  const created = await vaults.create('共享配置库', content.profile, { profilePackage: content, profileSource,
+    initializeOrganization: input => initializePackageOrganization({ ...input, workspaces: content.workspaces }) });
+  const newDir = path.join(root, created.vaultId, 'data');
+  const state = JSON.parse(fs.readFileSync(path.join(newDir, 'bots.json'), 'utf8'));
+  const config = JSON.parse(fs.readFileSync(path.join(newDir, 'config.json'), 'utf8'));
+  assert.equal(state.bots.length, 2);
+  assert.ok(state.bots.every(bot => bot.profileSource.shareId === profileSource.shareId &&
+    bot.profileSource.publisherName === profileSource.publisherName && Number.isSafeInteger(bot.profileSource.importedAt)));
+  const importer = createProfilePackageImporter({ home: newDir, getState: () => state, getConfig: () => config, isIdle: () => true,
+    commit: () => assert.fail('an already imported share must not write again'), getOrganization: () => assert.fail('duplicate') });
+  const preview = importer.preview(content, { profileSource });
+  assert.equal(preview.duplicate, true);
+  const duplicate = await importer.apply({ previewToken: preview.previewToken });
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.spaces.length, 2);
+  assert.equal(duplicate.report.botIdMap.writer, 'writer');
 });

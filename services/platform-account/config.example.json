@@ -1,5 +1,6 @@
 {
   "enabled": false,
+  "profile_sharing": false,
   "public_origin": "https://wave.sh.cn/openbot-account",
   "trusted_proxy": true,
   "port": 14860,

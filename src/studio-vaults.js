@@ -2,12 +2,15 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const crypto = require('node:crypto');
 const { VaultHistoryLibrary, defaultVaultLocation, directoryId, readDocument } = require('./vault-history-library');
 const { planImport, validateProfile } = require('./meta-profile');
 const { commitProfile } = require('./meta-profile-transaction');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { preflightUnifiedProfileWhenReady, prepareUnifiedProfile } = require('./unified-workspace-profile');
+const { normalizeProfileSource, tagProfileSource, seedProfileShareImport } = require('./profile-package-import');
+const { SCHEMA: PROFILE_PACKAGE_SCHEMA, readPackageDocument } = require('./profile-package');
+const { hash } = require('./workspace-plan-files');
 
 const DEFAULT_VAULT = '@default';
 const CURRENT_VAULT = '@current';
@@ -85,6 +88,42 @@ function publishMarker(vaultDir, document) {
   syncDirectory(vaultDir);
 }
 
+async function reserveVault(root, slug, checkRoot) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    checkRoot();
+    const vaultId = slug + '-' + crypto.randomBytes(8).toString('hex');
+    const vaultDir = path.join(root, vaultId), dataDir = path.join(vaultDir, 'data'), homeDir = path.join(vaultDir, 'home');
+    // Owner migration receipts bind to this permanent path. Publish it only
+    // after the lock, configuration readback and initialization all succeed.
+    fs.mkdirSync(vaultDir, { mode: 0o700 });
+    const vaultIdentity = directoryId(vaultDir);
+    fs.mkdirSync(dataDir, { mode: 0o700 });
+    fs.mkdirSync(homeDir, { mode: 0o700 });
+    const dataIdentity = directoryId(dataDir), homeIdentity = directoryId(homeDir);
+    const checkLocation = () => {
+      checkRoot();
+      if (directoryId(vaultDir) !== vaultIdentity || directoryId(dataDir) !== dataIdentity || directoryId(homeDir) !== homeIdentity) {
+        throw failure('VAULT_NOT_AVAILABLE', '资料库位置已改变。');
+      }
+    };
+    try {
+      const lock = await acquireNodeInstanceLock(dataDir);
+      return { vaultId, vaultDir, dataDir, lock, checkLocation };
+    } catch (error) {
+      if (error.code !== 'NODE_HOME_LOCKED' || error.cause?.code !== 'EADDRINUSE') throw error;
+      checkLocation();
+      // A fixed gate can collide with another home's gate. Retry only by
+      // replacing our empty, unpublished reservation with a fresh path.
+      if (fs.readdirSync(dataDir).length || fs.readdirSync(homeDir).length ||
+          fs.readdirSync(vaultDir).some(entry => entry !== 'data' && entry !== 'home')) throw error;
+      fs.rmdirSync(homeDir);
+      fs.rmdirSync(dataDir);
+      fs.rmdirSync(vaultDir);
+    }
+  }
+  throw failure('NODE_HOME_LOCKED', '暂时无法为新资料库保留位置。请稍后重试。');
+}
+
 class StudioVaults {
   constructor({ dataDir, launch, focusCurrent }) {
     this.dataDir = path.resolve(dataDir);
@@ -116,41 +155,41 @@ class StudioVaults {
     return { ok: true, requested: true };
   }
 
-  async create(name, bundle, { initializeOrganization } = {}) {
+  async create(name, bundle, { initializeOrganization, profileSource: inputSource, profilePackage } = {}) {
     const vaultName = validateVaultName(name);
+    const profileSource = normalizeProfileSource(inputSource);
+    let sharePackage;
+    if (profileSource) {
+      if (profilePackage?.schema !== PROFILE_PACKAGE_SCHEMA) throw failure('PROFILE_SHARE_SOURCE_INVALID', '新资料库需要完整的分享配置。');
+      sharePackage = readPackageDocument(profilePackage);
+      if (hash(sharePackage.profile) !== hash(bundle) || (sharePackage.workspaces.length && typeof initializeOrganization !== 'function')) {
+        throw failure('PROFILE_SHARE_SOURCE_INVALID', '新资料库配置与分享内容无法对应。');
+      }
+    }
     const { profile, primaryDefaulted } = portableProfile(bundle);
     const planned = planImport(profile, { bots: [], shared: { files: [], skills: [] } }, {},
       { useImportedPrimary: true, applyPreferences: true });
     if (!planned.ok) throw failure(planned.code, planned.message);
+    planned.state.bots = tagProfileSource(planned.state.bots, profileSource);
     const root = this.catalog.catalogRoot();
     if (!root) throw failure('VAULT_CREATE_UNAVAILABLE', '当前资料目录不支持新建资料库。');
     try { fs.mkdirSync(root, { mode: 0o700 }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     const rootIdentity = directoryId(root);
     const slug = vaultName.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'profile';
-    const vaultId = slug + '-' + randomBytes(8).toString('hex');
-    const vaultDir = path.join(root, vaultId), dataDir = path.join(vaultDir, 'data'), homeDir = path.join(vaultDir, 'home');
-    // Reserve a fresh, permanent path. Owner migration receipts bind to this
-    // location, so this directory is only published by writing its marker.
-    fs.mkdirSync(vaultDir, { mode: 0o700 });
-    const vaultIdentity = directoryId(vaultDir);
-    fs.mkdirSync(dataDir, { mode: 0o700 });
-    fs.mkdirSync(homeDir, { mode: 0o700 });
-    const dataIdentity = directoryId(dataDir), homeIdentity = directoryId(homeDir);
-    const checkLocation = () => {
-      if (this.catalog.catalogRoot() !== root || directoryId(root) !== rootIdentity ||
-          directoryId(vaultDir) !== vaultIdentity || directoryId(dataDir) !== dataIdentity || directoryId(homeDir) !== homeIdentity) {
+    const { vaultId, vaultDir, dataDir, lock, checkLocation } = await reserveVault(root, slug, () => {
+      if (this.catalog.catalogRoot() !== root || directoryId(root) !== rootIdentity) {
         throw failure('VAULT_NOT_AVAILABLE', '资料库位置已改变。');
       }
-    };
-    const lock = await acquireNodeInstanceLock(dataDir);
+    });
     let locked = true;
     try {
       checkLocation();
       if (lock.home !== dataDir) throw failure('VAULT_NOT_AVAILABLE', '资料库位置已改变。');
       commitProfile(lock.home, { state: planned.state, configData: planned.configData });
+      let spaces = [];
       if (initializeOrganization) {
-        await initializeOrganization({ dataDir, state: structuredClone(planned.state),
+        spaces = await initializeOrganization({ dataDir, state: structuredClone(planned.state),
           configData: structuredClone(planned.configData), report: structuredClone(planned.report) });
         checkLocation();
       }
@@ -163,6 +202,7 @@ class StudioVaults {
       if (JSON.stringify(saved) !== JSON.stringify(planned.state) || JSON.stringify(configuration) !== JSON.stringify(planned.configData)) {
         throw failure('VAULT_IMPORT_READBACK_FAILED', '新资料库的配置无法核验。');
       }
+      if (profileSource) seedProfileShareImport({ home: lock.home, content: sharePackage, profileSource, report: planned.report, spaces });
     } finally {
       locked = false;
       await lock.release();

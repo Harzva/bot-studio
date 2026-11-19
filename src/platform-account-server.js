@@ -10,6 +10,7 @@ const { createGithubProvider } = require('./platform-account-github-provider');
 const { createOidcPlatformAuth } = require('./platform-account-oidc');
 const { validateRecordId, validateRecord } = require('./platform-sync-schema');
 const { createWechatPlatformAuth, createWechatExchange } = require('./wechat-platform-auth');
+const { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLanding, shareId } = require('./profile-share-server');
 
 const GITHUB_CLIENT_ID = 'Ov23likG0WBnfeG1dDT9'; // Public Device Flow client ID.
 const GITHUB_DEVICE_URL = 'https://github.com/login/device';
@@ -154,11 +155,11 @@ function asUInt(value, min, max) {
   return number;
 }
 
-function readJson(req) {
+function readJson(req, maxBytes = MAX_BODY) {
   if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') ||
       req.headers['content-encoding'] !== undefined) fail(415, 'invalid_content_type');
   const length = req.headers['content-length'];
-  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > MAX_BODY)) fail(413, 'body_too_large');
+  if (length !== undefined && (!/^\d+$/.test(length) || Number(length) > maxBytes)) fail(413, 'body_too_large');
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -178,7 +179,7 @@ function readJson(req) {
     }, BODY_MS);
     const onData = chunk => {
       size += chunk.length;
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         req.pause();
         done(new HttpError(413, 'body_too_large'));
       } else chunks.push(chunk);
@@ -196,6 +197,11 @@ function readJson(req) {
     req.on('error', onClose);
     req.on('close', onClose);
   });
+}
+
+function requireNoBody(req) {
+  if (req.headers['transfer-encoding'] !== undefined ||
+      (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) fail(400, 'invalid_body');
 }
 
 function respond(res, status, value) {
@@ -225,11 +231,12 @@ async function withAbort(signal, run) {
 
 async function createPlatformAccountServer({ directory, dataDir = directory, host = '127.0.0.1', port = 0, tls,
   githubClientId = GITHUB_CLIENT_ID, provider: injectedProvider, githubProvider = injectedProvider, githubFetch, now = Date.now,
-  wechat, casdoor, trustedProxy = false, rateLimits = {} } = {}) {
+  wechat, casdoor, trustedProxy = false, rateLimits = {}, profileSharing = false } = {}) {
   if (typeof host !== 'string' || !Number.isInteger(port) || port < 0 || port > 65535 ||
       (!LOOPBACKS.has(host) && !tls?.key) || (tls && (!tls.key || !tls.cert))) {
     throw new Error('Platform account must bind to loopback or have an explicit TLS certificate and key');
   }
+  if (typeof profileSharing !== 'boolean') throw new Error('Invalid profile sharing switch');
   // These are process-wide guardrails when a reverse proxy connects via loopback.
   // Per-visitor throttling must happen at a separately configured trusted proxy.
   // HTTP inputs and forwarded client headers never configure these values.
@@ -249,6 +256,17 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   db.exec('CREATE TABLE IF NOT EXISTS oidc_recovery (flow_id TEXT PRIMARY KEY, proof_digest TEXT NOT NULL, payload BLOB NOT NULL, expires_at INTEGER NOT NULL) STRICT');
   db.prepare('DELETE FROM wechat_recovery WHERE expires_at <= ?').run(now());
   db.prepare('DELETE FROM oidc_recovery WHERE expires_at <= ?').run(now());
+  let profileShares;
+  try {
+    if (profileSharing || db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'profile_shares' AND type = 'table'").get()) {
+      profileShares = createProfileShareStore(db, { now, fail });
+      transaction(db, () => profileShares.sweep());
+    }
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+  let profileUploads = 0;
   const flows = new Map();
   const rates = new Map();
   let closed = false;
@@ -687,6 +705,51 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     }
   }
 
+  async function handleProfileShare(req, res, pathname, address) {
+    if (pathname === '/v1/profile/shares/capability') {
+      if (req.method !== 'GET') fail(405, 'method_not_allowed');
+      requireNoBody(req);
+      return respond(res, 200, { enabled: profileSharing });
+    }
+    if (!profileSharing) fail(404, 'not_found');
+    if (pathname === '/v1/profile/shares') {
+      if (req.method !== 'GET') fail(405, 'method_not_allowed');
+      requireNoBody(req);
+      return respond(res, 200, transaction(db, () => profileShares.list(requireSession(req).owner), 'DEFERRED'));
+    }
+    if (!['/v1/profile/shares/read', '/v1/profile/shares/create', '/v1/profile/shares/revoke'].includes(pathname)) fail(404, 'not_found');
+    if (req.method !== 'POST') fail(405, 'method_not_allowed');
+    if (pathname === '/v1/profile/shares/read') {
+      charge('profile-share-read:' + address, 240);
+      const body = await readJson(req, 1024);
+      if (closed) fail(503, 'unavailable');
+      fields(body, ['id', 'token']);
+      return respond(res, 200, transaction(db, () => profileShares.read(body), 'DEFERRED'));
+    }
+    const { owner } = requireSession(req);
+    if (pathname === '/v1/profile/shares/revoke') {
+      const body = await readJson(req, 1024);
+      if (closed) fail(503, 'unavailable');
+      fields(body, ['id']);
+      return respond(res, 200, transaction(db, () => profileShares.revoke(requireSession(req).owner, body)));
+    }
+    if (profileUploads >= 8) fail(429, 'rate_limited', { retryAfterMs: 1000 });
+    charge('profile-share-create:' + owner, 40);
+    profileUploads++;
+    try {
+      const body = await readJson(req, PROFILE_SHARE_MAX_BYTES + 4096);
+      if (closed) fail(503, 'unavailable');
+      fields(body, ['id', 'token', 'days', 'profilePackage']);
+      const result = transaction(db, () => {
+        const account = requireSession(req);
+        return profileShares.create(account.owner, body, { displayName: account.display_name, login: account.login });
+      });
+      return respond(res, 200, result);
+    } finally {
+      profileUploads--;
+    }
+  }
+
   async function handle(req, res) {
     try {
       if (closed) fail(503, 'unavailable');
@@ -696,18 +759,27 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (trustedProxy && !proxyAccepted) fail(403, 'host_not_allowed');
       if (wechatAuth && requestUrl.startsWith('/v1/auth/wechat/') && !['/v1/auth/wechat/start','/v1/auth/wechat/poll','/v1/auth/wechat/cancel'].includes(requestUrl.split('?')[0])) return await wechatHttp(req, res, requestUrl);
       if (casdoorAuth && requestUrl.startsWith('/v1/auth/casdoor/') && !['/v1/auth/casdoor/start','/v1/auth/casdoor/poll','/v1/auth/casdoor/cancel'].includes(requestUrl.split('?')[0])) return await casdoorHttp(req, res, requestUrl);
-      if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) fail(403, 'origin_not_allowed');
+      const profileLanding = profileSharing && requestUrl.startsWith('/s/') && shareId(requestUrl.slice(3));
+      if (!profileLanding && (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined)) fail(403, 'origin_not_allowed');
       if (!tls && !/^(127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(req.headers.host || '') && !proxyAccepted) fail(403, 'host_not_allowed');
       const address = req.socket.remoteAddress || 'unknown';
       charge('requests:' + address, limits.httpRequests);
+      if (profileLanding) {
+        if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'method_not_allowed');
+        requireNoBody(req);
+        return serveProfileShareLanding(req, res);
+      }
       if (!/^\/v1\/[a-z/]+(?:\?|$)/.test(requestUrl) || requestUrl.length > 2048 ||
           /[#\\\u0000-\u0020\u007f]/.test(requestUrl)) fail(404, 'not_found');
       const url = new URL(requestUrl, 'https://openbot.invalid');
       const { pathname } = url;
       if (pathname !== '/v1/sync/changes' && url.search) fail(400, 'invalid_query');
+      if (pathname === '/v1/profile/shares' || pathname.startsWith('/v1/profile/shares/')) {
+        if (requestUrl !== pathname) fail(400, 'invalid_query');
+        return await handleProfileShare(req, res, pathname, address);
+      }
       if (req.method === 'GET') {
-        if (req.headers['transfer-encoding'] !== undefined ||
-            (req.headers['content-length'] !== undefined && req.headers['content-length'] !== '0')) fail(400, 'invalid_body');
+        requireNoBody(req);
         if (pathname === '/v1/auth/providers') {
           if (url.search) fail(400, 'invalid_query');
           return respond(res, 200, {
@@ -808,7 +880,13 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     db.close();
     throw error;
   }
-  const sweeping = setInterval(sweep, 15000);
+  const sweeping = setInterval(() => {
+    sweep();
+    if (profileShares) {
+      try { transaction(db, () => profileShares.sweep()); }
+      catch { process.emitWarning('Platform account profile share retention sweep failed'); }
+    }
+  }, 15000);
   sweeping.unref();
   const { port: actualPort } = server.address();
   const url = `${tls ? 'https' : 'http'}://${host.includes(':') ? `[${host}]` : host}:${actualPort}`;

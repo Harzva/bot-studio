@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const net = require('node:net');
+const crypto = require('node:crypto');
+const { once } = require('node:events');
 const { StudioVaults, validateVaultName } = require('../src/studio-vaults');
 const { VaultHistoryLibrary } = require('../src/vault-history-library');
 const { exportProfile } = require('../src/meta-profile');
@@ -96,6 +99,30 @@ test('creating a new Vault reuses Meta Profile porting and publishes a ready own
   assert.equal(activeConfig.profiles[0].apiKey, '');
   assert.equal(fs.readFileSync(source, 'utf8'), '{"bots":[{"id":"prior"}]}\n');
   assert(studio.list().items.some(item => item.vaultId === created.vaultId));
+});
+
+test('a fresh Vault retries a different directory when its fixed gate belongs to another listener', async t => {
+  const root = isolatedDirectory(t);
+  const active = addVault(root, 'research', '研究内容');
+  const studio = new StudioVaults({ dataDir: active.dataDir });
+  const randomBytes = crypto.randomBytes;
+  const first = randomBytes(8), next = randomBytes(8);
+  const occupiedId = 'new-vault-' + first.toString('hex');
+  const occupiedDir = path.join(root, occupiedId);
+  const port = 20000 + crypto.createHash('sha256').update(path.join(occupiedDir, 'data')).digest().readUInt32BE(0) % 25000;
+  const gate = net.createServer(socket => socket.end());
+  t.after(() => new Promise(resolve => gate.close(() => resolve())));
+  const listening = once(gate, 'listening');
+  gate.listen({ port, host: '127.0.0.1', exclusive: true });
+  await listening;
+  const suffixes = [first, next];
+  t.mock.method(crypto, 'randomBytes', (size, ...args) => size === 8 && suffixes.length ? suffixes.shift() : randomBytes(size, ...args));
+  const created = await studio.create('New Vault', profile());
+  assert.equal(created.vaultId, 'new-vault-' + next.toString('hex'));
+  assert.equal(fs.existsSync(occupiedDir), false);
+  assert.equal(gate.listening, true);
+  assert.equal(gate.address().port, port);
+  assert.deepEqual(fs.readdirSync(root).sort(), [created.vaultId, 'research'].sort());
 });
 
 test('invalid imports and unregistered data directories do not create any files', async t => {

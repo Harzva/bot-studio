@@ -46,8 +46,9 @@ function record(value) {
 // Main-process only. Neither authority tokens nor flow proofs cross the preload.
 // All account data is encrypted locally; replicas never enter an execution store.
 class PlatformAccountClient {
-  constructor({ directory, url, safeStorage, fetchImpl = fetch, assertOpen = () => {}, projectLocal = async () => [], applyPreference = async () => {}, now = Date.now } = {}) {
+  constructor({ directory, url, profileShareUrl = url, safeStorage, fetchImpl = fetch, assertOpen = () => {}, projectLocal = async () => [], applyPreference = async () => {}, now = Date.now } = {}) {
     this.url = url ? serviceUrl(url) : null;
+    this.profileShareUrl = profileShareUrl ? serviceUrl(profileShareUrl) : null;
     Object.assign(this, { safeStorage, fetchImpl, assertOpen, projectLocal, applyPreference, now });
     this.epoch = 0; this.queue = Promise.resolve(); this.controllers = new Set(); this.syncState = 'idle'; this.closed = false;
     this.store = new ChatGPTPlanStore({ directory, maxBytes: 64 * 1024 * 1024,
@@ -112,14 +113,26 @@ class PlatformAccountClient {
       devices: clone(this.devicesCache || []), logoutRemotePending: !!this.logoutRemotePending };
   }
   snapshot() { if (!this.url) return Promise.resolve({ configured: false, connected: false, account: null, flow: null, sync: { state: 'unconfigured', counts: {}, pending: 0, conflicts: [] }, devices: [] }); return this._run(() => this._view()); }
-  async _http(route, { body, auth = true, epoch = this.epoch } = {}) {
-    this._check(epoch); if (!this.url) fail('PLATFORM_NOT_CONFIGURED');
+  async profileShare(action, body) {
+    const base = '/v1/profile/shares';
+    if (action === 'capability') {
+      if (!this.url) return { enabled: false, signedIn: false };
+      const result = await this._http(base + '/capability', { auth: false });
+      const state = await this.snapshot().catch(() => null);
+      return { enabled: result.enabled === true, signedIn: state?.connected === true };
+    }
+    if (action === 'read') return this._http(base + '/read', { body, auth: false, service: this.profileShareUrl });
+    if (!['create', 'list', 'revoke'].includes(action)) fail('PLATFORM_INVALID_ACTION');
+    return this._run(epoch => this._http(action === 'list' ? base : base + '/' + action, { body, epoch }));
+  }
+  async _http(route, { body, auth = true, epoch = this.epoch, service = this.url } = {}) {
+    this._check(epoch); if (!service) fail('PLATFORM_NOT_CONFIGURED');
     const token = auth ? this.data.auth?.token : null;
     if (auth && !token) fail('PLATFORM_SIGN_IN_REQUIRED');
     const controller = new AbortController(); this.controllers.add(controller);
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
-      const response = await this.fetchImpl(this.url + route, { method: body === undefined ? 'GET' : 'POST', redirect: 'error', credentials: 'omit',
+      const response = await this.fetchImpl(service + route, { method: body === undefined ? 'GET' : 'POST', redirect: 'error', credentials: 'omit',
         headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body), signal: controller.signal });
       this._check(epoch);
