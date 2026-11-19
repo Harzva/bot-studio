@@ -280,12 +280,19 @@ function assertImportedPrivateEmpty(bot) {
   seed(); await launch(sourceHome, 'source');
   const initial = await current(); const initialConfig = fs.readFileSync(path.join(sourceHome, 'config.json'));
   await settingsData();
-  assert.match(await page.locator('#set-panel-data').innerText(), /不含聊天、文件及连接密钥字段/);
-  assert.equal(await page.locator('#set-fleet-export').getAttribute('aria-label'), '导出 Meta Profile');
+  const scopedExport = await page.evaluate(() => typeof window.grokbot.profilePackage === 'function');
+  assert.match(await page.locator('#set-panel-data').innerText(),
+    scopedExport ? /选择当前 Vault、工作空间或 Bot/ : /不含聊天、文件及连接密钥字段/);
+  assert.equal(await page.locator('#set-fleet-export').getAttribute('aria-label'), scopedExport ? '导出 Profile' : '导出 Meta Profile');
   assert.equal(await page.locator('#set-fleet-import').getAttribute('aria-label'), '导入配置');
   await capture('01-source-settings-idle'); record('Existing Settings → Data exposes the concise configuration migration controls');
-  await page.locator('#set-fleet-export').click();
-  await until(async () => /已导出 3 个 Bot、2 个模型连接/.test(await page.locator('#meta-profile-status').innerText()), 'actual export status');
+  if (scopedExport) {
+    const legacy = await page.evaluate(() => window.grokbot.exportMetaProfile());
+    assert.equal(legacy.ok, true, legacy.message);
+  } else {
+    await page.locator('#set-fleet-export').click();
+    await until(async () => /已导出 3 个 Bot、2 个模型连接/.test(await page.locator('#meta-profile-status').innerText()), 'actual export status');
+  }
   const exports = fs.readdirSync(path.join(sourceHome, 'exports')).filter(name => name.endsWith('.json'));
   assert.equal(exports.length, 1); exportPath = path.join(sourceHome, 'exports', exports[0]);
   const profileBytes = fs.readFileSync(exportPath), profile = JSON.parse(profileBytes);
@@ -300,7 +307,7 @@ function assertImportedPrivateEmpty(bot) {
   assert.equal(await page.locator('#meta-profile-status').getAttribute('aria-live'), 'polite');
   fs.copyFileSync(exportPath, path.join(output, 'exported-meta-profile.json'));
   await capture('02-source-settings-exported');
-  record('The actual settings button writes a mode-0600 keyless profile without history, learned memory or file metadata, preserving source data', { bots: 3, profiles: 2, bytes: profileBytes.length, sha256: digest(profileBytes) });
+  record('The legacy export writes a mode-0600 keyless profile without history, learned memory or file metadata, preserving source data', { bots: 3, profiles: 2, bytes: profileBytes.length, sha256: digest(profileBytes) });
   await captureDialogs('source'); await close();
 
   await launch(targetHome, 'target'); const baseline = await current(); const original = baseline.bots.find(bot => bot.id === ids.brain);

@@ -1810,7 +1810,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         <div class="setting-row" data-setting="同步技能到各 CLI" data-setting-control="set-sync-cli-skills" data-setting-keywords="技能 skills cli codex claude dsh agents 同步"><div class="setting-copy"><span class="setting-label" data-i18n-zh="同步技能到各 CLI" data-i18n-en="Sync skills to CLIs">同步技能到各 CLI</span><p data-i18n-zh="将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。" data-i18n-en="Project workspace skills/*/SKILL.md into .agents, .codex, .claude, and .dsh (refusing symlinks and never reading auth slots).">将工作区 skills/ 下的 SKILL.md 投影到 .agents、.codex、.claude、.dsh 目录（自动拒绝符号链接且不触碰登录凭据）。</p></div><button class="btn" id="set-sync-cli-skills" data-i18n-zh="选择目录并同步" data-i18n-en="Sync folder">选择目录并同步</button></div>
       </div></section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 aria-level="3" id="set-migrate-heading" data-i18n-zh="配置迁移" data-i18n-en="Configuration migration">配置迁移</h4><div class="settings-group">
-        <div class="setting-row" data-setting="导出 Meta Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导出 Meta Profile" data-i18n-en="Export Meta Profile">导出 Meta Profile</span><p data-i18n-zh="保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。" data-i18n-en="Save all Bots, personas, models, Harness settings, permissions and display preferences. Excludes chats, files and connection secrets.">保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Meta Profile" data-i18n-aria-label-zh="导出 Meta Profile" data-i18n-aria-label-en="Export Meta Profile" data-i18n-zh="导出" data-i18n-en="Export">导出</button></div>
+        <div class="setting-row" data-setting="导出 Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份 分享 工作空间 BOT"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导出 Profile" data-i18n-en="Export Profile">导出 Profile</span><p data-i18n-zh="选择当前 Vault、工作空间或 Bot 的配置，用于分享或生成市场草稿。" data-i18n-en="Choose vault, workspace, or Bot settings to share or prepare a market draft.">选择当前 Vault、工作空间或 Bot 的配置，用于分享或生成市场草稿。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Profile" data-i18n-aria-label-zh="导出 Profile" data-i18n-aria-label-en="Export Profile" data-i18n-zh="导出…" data-i18n-en="Export…">导出…</button></div>
         <div class="setting-row" data-setting="导入配置" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移 profile fleet"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入配置" data-i18n-en="Import configuration">导入配置</span><p data-i18n-zh="换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。" data-i18n-en="Restore Bot configuration on a new device. Reconnect model keys and local runtimes separately. Older configuration packages are supported.">换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置" data-i18n-aria-label-zh="导入配置" data-i18n-aria-label-en="Import configuration" data-i18n-zh="导入" data-i18n-en="Import">导入</button></div>
         <div class="setting-row" data-setting="导入空间管理" data-setting-control="set-workspace-plans" data-setting-keywords="空间 preview 初始化 重置 reset 备份"><div class="setting-copy"><span class="setting-label" data-i18n-zh="导入空间" data-i18n-en="Imported workspaces">导入空间</span><p data-i18n-zh="查看导入的 BOT 设置；重置前核对范围并备份。" data-i18n-en="Review imported BOT settings. Review scope and back up before resetting.">查看导入的 BOT 设置；重置前核对范围并备份。</p></div><button class="btn" id="set-workspace-plans" data-i18n-zh="管理" data-i18n-en="Manage">管理</button></div>
       </div><p class="m-sub" id="meta-profile-status" role="status" aria-live="polite"></p></section>
@@ -2108,13 +2108,14 @@ node integrations/channels/weixin.mjs login</code></pre>
 <dialog id="studio-vault-dialog" class="studio-vault-dialog" aria-labelledby="studio-vault-title">
   <header class="studio-vault-heading">
     <h2 id="studio-vault-title">工作资料库</h2>
-    <button type="button" id="studio-vault-dialog-close" class="btn" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close" autofocus><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <button type="button" id="studio-vault-dialog-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close" autofocus><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   </header>
   <section id="studio-vault-picker" aria-labelledby="studio-vault-title">
     <p class="studio-vault-note" id="studio-vault-list-status" role="status"></p>
     <ul id="studio-vault-list" class="studio-vault-list"></ul>
     <div class="studio-vault-actions">
       <button type="button" class="btn" id="studio-vault-retry" data-i18n-zh="重试" data-i18n-en="Retry" hidden>重试</button>
+      <button type="button" class="btn" id="studio-vault-export" aria-haspopup="dialog" data-i18n-zh="导出 Profile…" data-i18n-en="Export Profile…" hidden>导出 Profile…</button>
       <button type="button" class="btn" id="studio-vault-import" data-i18n-zh="导入配置…" data-i18n-en="Import profile…">导入配置…</button>
     </div>
   </section>
@@ -2132,6 +2133,45 @@ node integrations/channels/weixin.mjs login</code></pre>
     </div>
   </form>
   <p class="studio-vault-note" id="studio-vault-status" role="status"></p>
+</dialog>
+
+<dialog id="profile-package-dialog" class="studio-vault-dialog profile-package-dialog" aria-labelledby="profile-package-title">
+  <header class="studio-vault-heading">
+    <h2 id="profile-package-title" data-i18n-zh="导出 Profile" data-i18n-en="Export Profile">导出 Profile</h2>
+    <form method="dialog">
+      <button type="submit" id="profile-package-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </form>
+  </header>
+  <form id="profile-package-form">
+    <fieldset id="profile-package-range">
+      <legend data-i18n-zh="导出范围" data-i18n-en="Export scope">导出范围</legend>
+      <div class="profile-package-scopes">
+        <label class="studio-vault-destination"><input type="radio" name="profile-package-scope" value="vault" checked><span data-i18n-zh="整个当前 Vault" data-i18n-en="Entire current Vault">整个当前 Vault</span></label>
+        <label class="studio-vault-destination"><input type="radio" name="profile-package-scope" value="custom"><span data-i18n-zh="自定义范围" data-i18n-en="Custom selection">自定义范围</span></label>
+      </div>
+      <div class="profile-package-choices" id="profile-package-choices" hidden>
+        <fieldset>
+          <legend data-i18n-zh="工作空间" data-i18n-en="Workspaces">工作空间</legend>
+          <div id="profile-package-space-list" class="profile-package-list"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Bots</legend>
+          <div id="profile-package-bot-list" class="profile-package-list"></div>
+        </fieldset>
+      </div>
+    </fieldset>
+    <div class="profile-package-preview">
+      <p class="profile-package-summary" id="profile-package-summary" role="status"></p>
+      <ul id="profile-package-warnings" class="profile-package-warnings" hidden></ul>
+      <p class="studio-vault-note" id="profile-package-status" role="status"></p>
+      <button type="button" class="btn" id="profile-package-retry" data-i18n-zh="刷新预览" data-i18n-en="Refresh preview" hidden>刷新预览</button>
+      <p class="studio-vault-note" data-i18n-zh="聊天、记忆、文件和连接密钥留在当前 Vault。" data-i18n-en="Chats, memory, files, and connection keys stay in this Vault.">聊天、记忆、文件和连接密钥留在当前 Vault。</p>
+    </div>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="profile-package-market" data-i18n-zh="生成市场草稿…" data-i18n-en="Create market draft…" disabled>生成市场草稿…</button>
+      <button type="submit" class="btn primary" id="profile-package-save" data-i18n-zh="保存 Profile…" data-i18n-en="Save Profile…" disabled>保存 Profile…</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
@@ -4868,7 +4908,13 @@ function bindSidebarOrganization(){
       return;
     }
     var act=e.target.closest('[data-sidebar-action]');if(!act)return;
-    var id=act.closest('.bot-item').dataset.id; closeBotRelationsMenus(false);
+    var id=act.closest('.bot-item').dataset.id;
+    if (act.dataset.sidebarAction === 'export-profile'){
+      closeBotRelationsMenus(true);
+      openProfilePackageExport({ botId:id });
+      return;
+    }
+    closeBotRelationsMenus(false);
     if(act.dataset.sidebarAction==='companion-pin'){
       var targetBot=botById(id);
       var isPinnedHere=isBotPinnedToCompanion(id);
@@ -4982,6 +5028,7 @@ function renderSidebar(){
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
       + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden>'+['sessions','files'].map(function(mode){return '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'" data-bot-pane-mode="'+mode+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('')
+      + (supportsProfilePackageExport() ? '<button type="button" class="bot-relations-menu-item" role="menuitem" aria-haspopup="dialog" tabindex="-1" data-sidebar-action="export-profile">'+tr('导出 Profile…','Export Profile…')+'</button>' : '')
       + '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="companion-pin">'+(isBotPinnedToCompanion(b.id)?tr('收起桌面宠物','Unpin desktop pet'):tr('Pin 宠物到桌面','Pin pet to desktop'))+'</button>'
       + (projection.mode==='jarvis' || listView==='hidden' ? '' : '<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="pin">'+(pinned===true?tr('取消置顶','Unpin'):group?tr('置顶到侧栏','Pin to sidebar'):tr('置顶','Pin'))+'</button>'+(group?'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group-pin">'+(pinned==='group'?tr('取消组内置顶','Unpin from group'):pinned===true?tr('移到组内置顶','Move to group pins'):tr('组内置顶','Pin in group'))+'</button>':'')+'<button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-sidebar-action="group">'+tr('移入分组…','Move to group…')+'</button>')+'</div>'
       + '</div>';
@@ -10931,6 +10978,7 @@ function fleetReportText(rep){
 }
 
 var profileBusy = false;
+var profilePackageView = null;
 function profileStatus(text){
   ['fleet-status','meta-profile-status'].forEach(function(id){ var el=document.getElementById(id);if(el)el.textContent=text; });
 }
@@ -10938,8 +10986,10 @@ function profileBusyState(value){
   profileBusy=value;
   ['set-fleet-export','set-fleet-import','fleet-export','fleet-import'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=value;});
 }
-function exportFleet(){
-  if (desktopOnly(tr("导出 Meta Profile", "Export Meta Profile")) || profileBusy) return;
+function exportFleet(event){
+  if (profileBusy) return;
+  if (openProfilePackageExport({}, event?.currentTarget)) return;
+  if (desktopOnly(tr("导出 Meta Profile", "Export Meta Profile"))) return;
   profileBusyState(true);profileStatus(tr("正在导出…", "Exporting…"));
   bridge.exportMetaProfile().then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || tr("导出失败", "Export failed"));
@@ -10948,6 +10998,269 @@ function exportFleet(){
   }).catch(function(e){
     profileStatus(tr("导出失败：", "Export failed: ") + ((e && e.message) || e));
   }).finally(function(){profileBusyState(false);});
+}
+
+function supportsProfilePackageExport(){
+  return typeof bridge?.profilePackage === 'function' && typeof $('#profile-package-dialog').showModal === 'function';
+}
+
+function activeProfilePackageView(view){
+  return !!view && view === profilePackageView && $('#profile-package-dialog').open;
+}
+
+function syncProfilePackageChoices(view){
+  if (!view.catalog) return;
+  var inherited = new Set();
+  view.catalog.workspaces.forEach(function(space){
+    if (view.spaces.has(space.id)) space.memberBotIds.forEach(id => inherited.add(id));
+  });
+  view.inherited = inherited;
+  view.excluded.forEach(id => { if (!inherited.has(id)) view.excluded.delete(id); });
+  $('#profile-package-space-list').querySelectorAll('input').forEach(input => {
+    input.checked = view.spaces.has(input.dataset.profilePackageSpace);
+  });
+  $('#profile-package-bot-list').querySelectorAll('input').forEach(input => {
+    var id = input.dataset.profilePackageBot;
+    input.checked = view.bots.has(id) || (inherited.has(id) && !view.excluded.has(id));
+    var context = input.parentElement.querySelector('.profile-package-choice-context');
+    context.hidden = !inherited.has(id);
+    if (context.hidden) input.removeAttribute('aria-describedby');
+    else {
+      context.textContent = input.checked ? tr('随所选工作空间', 'Included by selected workspaces') : tr('已排除', 'Excluded');
+      input.setAttribute('aria-describedby', context.id);
+    }
+  });
+}
+
+function populateProfilePackageCatalog(view){
+  function fill(target, entries, kind, empty){
+    var container = $(target);
+    container.replaceChildren();
+    entries.forEach(function(entry, index){
+      var row = document.createElement('label');
+      row.className = 'profile-package-choice';
+      var input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset[kind] = entry.id;
+      var text = document.createElement('span');
+      var name = document.createElement('span');
+      name.id = kind + '-name-' + index;
+      name.className = 'profile-package-choice-name';
+      name.textContent = entry.name;
+      name.title = entry.name;
+      input.setAttribute('aria-labelledby', name.id);
+      text.append(name);
+      if (kind === 'profilePackageBot'){
+        var context = document.createElement('span');
+        context.id = kind + '-context-' + index;
+        context.className = 'profile-package-choice-context';
+        text.append(context);
+      }
+      row.append(input, text);
+      container.append(row);
+    });
+    if (!entries.length){
+      var note = document.createElement('p');
+      note.className = 'studio-vault-note';
+      note.textContent = empty;
+      container.append(note);
+    }
+  }
+  fill('#profile-package-space-list', view.catalog.workspaces, 'profilePackageSpace', view.catalog.workspaceError || tr('没有工作空间。', 'No workspaces.'));
+  fill('#profile-package-bot-list', view.catalog.bots, 'profilePackageBot', tr('没有 Bot。', 'No Bots.'));
+  syncProfilePackageChoices(view);
+}
+
+function profilePackageSummary(summary){
+  var parts = [
+    summary.workspaces + tr(' 个工作空间', summary.workspaces === 1 ? ' workspace' : ' workspaces'),
+    summary.bots + tr(' 个 Bot', summary.bots === 1 ? ' Bot' : ' Bots'),
+    summary.models + tr(' 个模型配置', summary.models === 1 ? ' model profile' : ' model profiles')
+  ];
+  if (summary.requirements) parts.push(summary.requirements + tr(' 项依赖', summary.requirements === 1 ? ' requirement' : ' requirements'));
+  if (summary.unboundRoles) parts.push(summary.unboundRoles + tr(' 个角色待分配', summary.unboundRoles === 1 ? ' role to assign' : ' roles to assign'));
+  return parts.join(' · ');
+}
+
+function syncProfilePackageActions(view){
+  var disabled = view.saving || !view.preview;
+  $('#profile-package-save').disabled = disabled;
+  $('#profile-package-market').disabled = disabled;
+  $('#profile-package-range').disabled = view.saving || !view.catalog;
+  $('#profile-package-retry').disabled = view.saving;
+}
+
+function setProfilePackageStatus(message, error){
+  var status = $('#profile-package-status');
+  status.textContent = message;
+  status.dataset.state = error ? 'error' : '';
+}
+
+async function previewProfilePackage(view){
+  var summary = $('#profile-package-summary');
+  var warnings = $('#profile-package-warnings');
+  var retry = $('#profile-package-retry');
+  var ticket = ++view.ticket;
+  view.preview = null;
+  syncProfilePackageActions(view);
+  warnings.replaceChildren();
+  warnings.hidden = retry.hidden = true;
+  setProfilePackageStatus('');
+  if (view.scope === 'custom' && !view.spaces.size && !view.bots.size){
+    summary.textContent = tr('请选择至少一个工作空间或 Bot。', 'Select at least one workspace or Bot.');
+    return;
+  }
+  summary.textContent = tr('正在核对导出内容…', 'Checking what will be exported…');
+  var selection = view.scope === 'vault'
+    ? { scope:'vault', spaceIds:[], botIds:[], excludedBotIds:[] }
+    : { scope:'custom', spaceIds:Array.from(view.spaces), botIds:Array.from(view.bots), excludedBotIds:Array.from(view.excluded) };
+  try {
+    var result = await bridge.profilePackage('preview', { selection });
+    if (!activeProfilePackageView(view) || ticket !== view.ticket) return;
+    if (!result?.ok) throw new Error(result?.message || tr('无法预览选中的配置。', 'Could not preview selected settings.'));
+    view.preview = { digest:result.digest, selection };
+    summary.textContent = profilePackageSummary(result.summary);
+    for (var warning of result.warnings || []){
+      var item = document.createElement('li');
+      item.textContent = warning;
+      warnings.append(item);
+    }
+    warnings.hidden = !warnings.children.length;
+  } catch (error) {
+    if (!activeProfilePackageView(view) || ticket !== view.ticket) return;
+    summary.textContent = '';
+    setProfilePackageStatus(error.message, true);
+    retry.hidden = false;
+  } finally {
+    if (activeProfilePackageView(view) && ticket === view.ticket) syncProfilePackageActions(view);
+  }
+}
+
+async function loadProfilePackageCatalog(view){
+  var summary = $('#profile-package-summary');
+  var retry = $('#profile-package-retry');
+  view.catalog = view.preview = null;
+  syncProfilePackageActions(view);
+  summary.textContent = tr('正在读取配置…', 'Loading settings…');
+  $('#profile-package-warnings').hidden = retry.hidden = true;
+  setProfilePackageStatus('');
+  try {
+    var result = await bridge.profilePackage('catalog', {});
+    if (!activeProfilePackageView(view)) return;
+    if (!result?.ok) throw new Error(result?.message || tr('无法读取配置。', 'Could not load settings.'));
+    view.catalog = result;
+    var spaceIds = new Set(result.workspaces.map(space => space.id));
+    var botIds = new Set(result.bots.map(bot => bot.id));
+    view.spaces.forEach(id => { if (!spaceIds.has(id)) view.spaces.delete(id); });
+    view.bots.forEach(id => { if (!botIds.has(id)) view.bots.delete(id); });
+    populateProfilePackageCatalog(view);
+    await previewProfilePackage(view);
+  } catch (error) {
+    if (!activeProfilePackageView(view)) return;
+    summary.textContent = '';
+    setProfilePackageStatus(error.message, true);
+    retry.hidden = false;
+  }
+}
+
+function openProfilePackageExport(context, opener){
+  if (!supportsProfilePackageExport()) return false;
+  var dialog = $('#profile-package-dialog');
+  if (dialog.open || profileBusy) return true;
+  var view = {
+    scope:context.spaceId || context.botId ? 'custom' : 'vault',
+    spaces:new Set(context.spaceId ? [context.spaceId] : []),
+    bots:new Set(context.botId ? [context.botId] : []),
+    inherited:new Set(), excluded:new Set(), catalog:null, preview:null, ticket:0, saving:false
+  };
+  profilePackageView = view;
+  $('#profile-package-dialog input[value="' + view.scope + '"]').checked = true;
+  $('#profile-package-choices').hidden = view.scope === 'vault';
+  $('#profile-package-space-list').replaceChildren();
+  $('#profile-package-bot-list').replaceChildren();
+  if (opener?.isConnected) opener.focus({ preventScroll:true });
+  dialog.showModal();
+  loadProfilePackageCatalog(view);
+  return true;
+}
+
+async function saveProfilePackage(destination){
+  var view = profilePackageView;
+  if (!activeProfilePackageView(view) || !view.preview || view.saving || profileBusy) return;
+  var market = destination === 'market';
+  view.saving = true;
+  profileBusyState(true);
+  syncProfilePackageActions(view);
+  setProfilePackageStatus(market ? tr('正在生成草稿…', 'Creating draft…') : tr('正在保存…', 'Saving…'));
+  try {
+    var result = await bridge.profilePackage('export', Object.assign({ destination }, view.preview));
+    if (!activeProfilePackageView(view)) return;
+    if (result?.canceled) {
+      setProfilePackageStatus(tr('已取消保存。', 'Save canceled.'));
+      return;
+    }
+    if (!result?.ok) throw new Error(result?.message || tr('无法保存配置。', 'Could not save profile.'));
+    var message = market ? tr('市场草稿已保存在本机。', 'Market draft saved locally.') : tr('Profile 已保存。', 'Profile saved.');
+    setProfilePackageStatus(message);
+    profileStatus(message);
+  } catch (error) {
+    if (!activeProfilePackageView(view)) return;
+    view.preview = null;
+    setProfilePackageStatus(error.message, true);
+    $('#profile-package-retry').hidden = false;
+  } finally {
+    profileBusyState(false);
+    view.saving = false;
+    if (activeProfilePackageView(view)) syncProfilePackageActions(view);
+  }
+}
+
+function bindProfilePackageExport(){
+  if (!supportsProfilePackageExport()) return;
+  window.OpenBotProfilePackageExport = openProfilePackageExport;
+  var dialog = $('#profile-package-dialog');
+  var vaultExport = $('#studio-vault-export');
+  $('#set-fleet-export').setAttribute('aria-haspopup', 'dialog');
+  vaultExport.hidden = false;
+  vaultExport.addEventListener('click', function(){
+    $('#studio-vault-dialog').close();
+    openProfilePackageExport({}, $('#btn-studio-vault'));
+  });
+  dialog.querySelector('[method="dialog"] button').autofocus = true;
+  dialog.addEventListener('close', function(){
+    if (!dialog.open) profilePackageView = null;
+  });
+  $('#profile-package-form').addEventListener('change', function(event){
+    var view = profilePackageView;
+    if (!activeProfilePackageView(view) || !view.catalog || view.saving) return;
+    var input = event.target;
+    if (input.name === 'profile-package-scope') {
+      view.scope = input.value;
+      $('#profile-package-choices').hidden = view.scope === 'vault';
+    } else if (input.dataset.profilePackageSpace) {
+      if (input.checked) view.spaces.add(input.dataset.profilePackageSpace);
+      else view.spaces.delete(input.dataset.profilePackageSpace);
+    } else if (input.dataset.profilePackageBot) {
+      var id = input.dataset.profilePackageBot;
+      if (input.checked) {
+        view.excluded.delete(id);
+        if (!view.inherited.has(id)) view.bots.add(id);
+      } else {
+        view.bots.delete(id);
+        if (view.inherited.has(id)) view.excluded.add(id);
+      }
+    } else return;
+    syncProfilePackageChoices(view);
+    previewProfilePackage(view);
+  });
+  $('#profile-package-form').addEventListener('submit', function(event){
+    event.preventDefault();
+    saveProfilePackage('file');
+  });
+  $('#profile-package-market').addEventListener('click', () => saveProfilePackage('market'));
+  $('#profile-package-retry').addEventListener('click', function(){
+    if (profilePackageView) loadProfilePackageCatalog(profilePackageView);
+  });
 }
 
 function workspacePlanOptions(){
@@ -11198,6 +11511,18 @@ async function runProfileImport(request, state){
     }
     if (r.state) applySnapshot(r.state);
     renderAll();
+    if (r.profilePackage) {
+      var importedCounts = r.duplicate
+        ? tr('这个 Profile 已导入。', 'This Profile has already been imported.')
+        : tr('已导入 ', 'Imported ') + (r.spaces?.length || 0) + tr(' 个工作空间和 ', ' workspaces and ') +
+          (r.report?.counts?.bots || 0) + tr(' 个 Bot。', ' Bots.');
+      profileStatus(importedCounts);
+      toast(importedCounts);
+      var packagedConfig = await bridge.getConfig();
+      applyConfigView(packagedConfig);
+      syncSettingsProfile(false);
+      return;
+    }
     if (r.metaProfile) {
       profileStatus(tr('已导入 ', 'Imported ') + r.report.counts.bots + tr(' 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。', ' Bots. Next: add keys in model settings, then reconnect local agents and channels.'));
       settingsBotId = activeBot()?.id || null;
@@ -17209,6 +17534,7 @@ function init(){
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
   bindStudioVaultDialog();
+  bindProfilePackageExport();
   $('#set-fleet-import').addEventListener('click', importFleet);
   $('#set-workspace-plans').addEventListener('click', function(){
     if(desktopOnly(tr('导入空间管理','Imported workspace management')))return;
@@ -17341,6 +17667,7 @@ function init(){
   });
 
   document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && $('#profile-package-dialog').open) return;
     if (e.key === 'Escape' && moreMenuOpen){
       e.preventDefault();
       var wrap = $('#header-more');

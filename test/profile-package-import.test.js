@@ -1,0 +1,231 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { exportProfile } = require('../src/meta-profile');
+const { openOrgWorkspaceService } = require('../src/org-workspace-service');
+const { defaultProfile } = require('../src/workspace-meta-profile');
+const { createProfilePackageImporter, initializePackageOrganization, installPackageWorkspaces } = require('../src/profile-package-import');
+const { StudioVaults } = require('../src/studio-vaults');
+
+function makePackage() {
+  const profile = exportProfile({
+    primaryBotId: 'writer',
+    bots: [
+      { id: 'writer', name: '编辑', persona: '基础编辑', providerId: 'model', color: '#546c98' },
+      { id: 'reviewer', name: '审阅', persona: '基础审阅', providerId: 'model', color: '#7aa2f7' }
+    ],
+    shared: { skills: [{ id: 'edit', name: '编辑规范', desc: '先核对事实' }] }
+  }, { profiles: [
+    { id: 'model', name: '主模型', baseUrl: '', model: 'example-model' },
+    { id: 'second', name: '空间模型', baseUrl: '', model: 'example-alternative' }
+  ] });
+  const spaceProfile = name => ({ ...defaultProfile(name), roles: [
+    { id: 'lead', name: '主持', instructions: '整理稿件' },
+    { id: 'review', name: '审核', instructions: '审校稿件' }
+  ] });
+  return { schema: 'botstudio.profile-package/1', scope: 'custom', profile,
+    workspaces: [
+      { id: 'drafts', name: '初稿空间', leaderBotId: 'writer', profile: spaceProfile('初稿空间'),
+        members: [{ botId: 'writer', patch: { persona: '只写初稿', providerId: 'second' } }, { botId: 'reviewer' }],
+        bindings: { lead: 'writer', review: 'reviewer' } },
+      { id: 'polish', name: '润色空间', leaderBotId: null, profile: spaceProfile('润色空间'),
+        members: [{ botId: 'writer', patch: { persona: '只做润色' } }],
+        bindings: { lead: 'writer' } }
+    ], requirements: [] };
+}
+
+function testDirectory(t, cleanup) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'studio-profile-import-'));
+  t.after(async () => {
+    try { await cleanup?.(); }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+  return root;
+}
+
+async function fixture(t) {
+  const root = testDirectory(t, close);
+  const state = {
+    bots: [{ id: 'local', name: '我的主 Bot', providerId: 'second' }, { id: 'writer', name: '编辑', providerId: 'model' }],
+    primaryBotId: 'local', activeId: 'local', shared: { files: ['kept-file'], skills: [{ id: 'edit', name: '既有技能', desc: '' }] }
+  };
+  const configData = { activeProfileId: 'model', profiles: [
+    { id: 'model', name: '已有模型', baseUrl: '', apiKey: 'private-test-key' },
+    { id: 'second', name: '已有空间模型', baseUrl: '', apiKey: '' }
+  ] };
+  let organization, writes = 0, organizationOpens = 0;
+  const getOrganization = async () => {
+    if (!organization) {
+      organizationOpens++;
+      organization = await openOrgWorkspaceService({
+        home: path.join(root, 'org-workspaces'), getBots: () => state.bots, getPrimaryBotId: () => state.primaryBotId,
+        runText: async () => assert.fail('unexpected model execution')
+      });
+    }
+    return organization;
+  };
+  async function close() {
+    await organization?.close();
+    organization = null;
+  }
+  function importer(withOrganization = getOrganization) {
+    return createProfilePackageImporter({
+      home: root, commit: (nextState, nextConfig) => {
+        writes++;
+        Object.assign(state, nextState);
+        Object.assign(configData, nextConfig);
+      },
+      getState: () => state, getConfig: () => configData, getOrganization: withOrganization, isIdle: () => true
+    });
+  }
+  return { root, state, configData, importer, getOrganization, close, writes: () => writes, opens: () => organizationOpens };
+}
+
+test('two spaces share one imported Bot and keep workspace-specific settings and role bindings', async t => {
+  const f = await fixture(t), importer = f.importer(), content = makePackage();
+  const preview = importer.preview(content);
+  assert.equal(preview.report.counts.workspaces, 2);
+  assert.equal(f.opens(), 0);
+  assert.deepEqual(fs.readdirSync(f.root), []);
+  const outcome = await importer.apply({ previewToken: preview.previewToken });
+  assert.equal(outcome.duplicate, false);
+  assert.equal(f.writes(), 1);
+  assert.equal(f.state.primaryBotId, 'local');
+  assert.deepEqual(f.state.shared.files, ['kept-file']);
+  assert.equal(f.configData.profiles.find(row => row.id === 'model').apiKey, 'private-test-key');
+  const { botIdMap, providerIdMap, sharedSkillIdMap } = outcome.report;
+  assert.notEqual(botIdMap.writer, 'writer');
+  assert.notEqual(providerIdMap.second, 'second');
+  assert.notEqual(sharedSkillIdMap.edit, 'edit');
+  const owner = await f.getOrganization(), snapshot = owner.organizationSnapshot();
+  for (const outcomeSpace of outcome.spaces) {
+    const target = snapshot.spaces.find(space => space.id === outcomeSpace.id);
+    assert.equal(target.leaderBotId, botIdMap.writer);
+    assert.equal(owner.profile({ spaceId: target.id }).bindings.lead, botIdMap.writer);
+    const instance = owner.instance({ spaceId: target.id, botId: botIdMap.writer });
+    assert.equal(instance.profile.persona, target.name === '初稿空间' ? '只写初稿' : '只做润色');
+    assert.equal(instance.profile.providerId, target.name === '初稿空间' ? providerIdMap.second : providerIdMap.model);
+    assert.equal(instance.profile.toolsEnabled, false);
+    assert.equal(instance.profile.containerEnabled, false);
+  }
+  assert.equal(f.state.bots.filter(bot => bot.id === botIdMap.writer).length, 1);
+  assert.equal(f.state.bots.filter(bot => bot.id === botIdMap.reviewer).length, 1);
+  const ledger = fs.readdirSync(path.join(f.root, 'profile-package-imports'));
+  assert.equal(ledger.length, 1);
+  assert.ok(!fs.readFileSync(path.join(f.root, 'profile-package-imports', ledger[0]), 'utf8').includes('private-test-key'));
+  const anotherExport = makePackage();
+  anotherExport.profile.exportedAt++;
+  const repeatedImport = f.importer(), repeatedPreview = repeatedImport.preview(anotherExport);
+  assert.equal(repeatedPreview.duplicate, true);
+  const repeated = await repeatedImport.apply({ previewToken: repeatedPreview.previewToken });
+  assert.equal(repeated.duplicate, true);
+  assert.deepEqual(repeated.spaces, outcome.spaces);
+  assert.equal(f.writes(), 1);
+});
+
+test('stale or cancelled preview does not open an organization or write a ledger', async t => {
+  const f = await fixture(t), importer = f.importer();
+  const preview = importer.preview(makePackage());
+  assert.deepEqual(fs.readdirSync(f.root), []);
+  f.state.activeId = 'writer';
+  await assert.rejects(importer.apply({ previewToken: preview.previewToken }), { code: 'PROFILE_PACKAGE_IMPORT_STALE' });
+  assert.equal(f.writes(), 0);
+  assert.equal(f.opens(), 0);
+  assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
+test('an imported workspace patch cannot fall back to the receiving model connection', () => {
+  const [space] = makePackage().workspaces;
+  space.members[0].patch.providerId = '';
+  assert.throws(() => installPackageWorkspaces({
+    organization: {}, workspaces: [space], botIdMap: { writer: 'writer', reviewer: 'reviewer' },
+    providerIdMap: { model: 'model' }, requestId: 'fixture'
+  }), { code: 'PROFILE_PACKAGE_RECOVERY_REQUIRED' });
+});
+
+test('rerunning a confirmed package after an interrupted workspace write resumes exact mappings', async t => {
+  const f = await fixture(t), content = makePackage();
+  const crashingImporter = f.importer(async () => {
+    const service = await f.getOrganization();
+    return { ...service, saveInstance(input) {
+      service.saveInstance(input);
+      throw new Error('fixture interruption after confirmed instance write');
+    } };
+  });
+  const first = crashingImporter.preview(content);
+  await assert.rejects(crashingImporter.apply({ previewToken: first.previewToken }), /fixture interruption/);
+  assert.equal(f.writes(), 1);
+  assert.equal((await f.getOrganization()).organizationSnapshot().spaces.length, 1);
+  await f.close();
+  f.state.activeId = 'writer';
+  const resumed = f.importer(), second = resumed.preview(content);
+  assert.equal(second.resuming, true);
+  const outcome = await resumed.apply({ previewToken: second.previewToken });
+  assert.equal(f.writes(), 1);
+  assert.equal(f.state.activeId, 'writer');
+  assert.equal(outcome.spaces.length, 2);
+  const owner = await f.getOrganization();
+  assert.equal(owner.instance({ spaceId: outcome.spaces[0].id, botId: outcome.report.botIdMap.writer }).revision, 2);
+  assert.equal(owner.organizationSnapshot().spaces.length, 2);
+});
+
+test('recovery preserves a workspace member configuration changed since the interruption', async t => {
+  const f = await fixture(t), content = makePackage();
+  const crashing = f.importer(async () => {
+    const service = await f.getOrganization();
+    return { ...service, saveInstance(input) {
+      service.saveInstance(input);
+      throw new Error('fixture interruption after confirmed instance write');
+    } };
+  });
+  const first = crashing.preview(content);
+  await assert.rejects(crashing.apply({ previewToken: first.previewToken }), /fixture interruption/);
+  const owner = await f.getOrganization(), spaceId = owner.organizationSnapshot().spaces[0].id;
+  const botId = first.report.botIdMap.writer;
+  owner.saveInstance({ spaceId, botId, expectedRevision: 2, patch: { persona: '接收方的新设置' } });
+  const resumed = f.importer(), second = resumed.preview(content);
+  await assert.rejects(resumed.apply({ previewToken: second.previewToken }), { code: 'PROFILE_PACKAGE_RECOVERY_REQUIRED' });
+  assert.equal(owner.instance({ spaceId, botId }).profile.persona, '接收方的新设置');
+  assert.equal(owner.organizationSnapshot().spaces.length, 1);
+  assert.equal(f.writes(), 1);
+});
+
+test('fresh Vault publishes only after its mapped space configuration is initialized', async t => {
+  const root = testDirectory(t);
+  const source = path.join(root, 'source'), dataDir = path.join(source, 'data');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(source, 'home'), { mode: 0o700 });
+  fs.writeFileSync(path.join(source, 'vault.json'), JSON.stringify({ schema: 'botstudio.vault/1', vaultId: 'source', name: '源库' }), { mode: 0o600 });
+  const vaults = new StudioVaults({ dataDir });
+  const content = makePackage();
+  const before = vaults.list().items.map(item => item.vaultId);
+  await assert.rejects(vaults.create('不完整库', content.profile, { initializeOrganization(input) {
+    assert.equal(fs.existsSync(path.join(path.dirname(input.dataDir), 'vault.json')), false);
+    throw new Error('fixture organization initialization failure');
+  } }), /fixture organization/);
+  assert.deepEqual(vaults.list().items.map(item => item.vaultId), before);
+  const created = await vaults.create('完整库', content.profile, { async initializeOrganization(input) {
+    assert.equal(fs.existsSync(path.join(path.dirname(input.dataDir), 'vault.json')), false);
+    const spaces = await initializePackageOrganization({ ...input, workspaces: content.workspaces });
+    assert.equal(spaces.length, 2);
+  } });
+  const newDir = path.join(root, created.vaultId, 'data');
+  const state = JSON.parse(fs.readFileSync(path.join(newDir, 'bots.json'), 'utf8'));
+  const owner = await openOrgWorkspaceService({
+    home: path.join(newDir, 'org-workspaces'), getBots: () => state.bots, getPrimaryBotId: () => state.primaryBotId,
+    runText: async () => assert.fail('unexpected model execution')
+  });
+  try {
+    const installed = owner.organizationSnapshot().spaces;
+    assert.equal(installed.length, 2);
+    assert.equal(state.primaryBotId, 'writer');
+    assert.equal(owner.profile({ spaceId: installed[0].id }).bindings.review, 'reviewer');
+  } finally {
+    await owner.close();
+  }
+  assert.ok(vaults.list().items.some(item => item.vaultId === created.vaultId));
+});

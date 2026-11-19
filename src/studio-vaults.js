@@ -116,7 +116,7 @@ class StudioVaults {
     return { ok: true, requested: true };
   }
 
-  async create(name, bundle) {
+  async create(name, bundle, { initializeOrganization } = {}) {
     const vaultName = validateVaultName(name);
     const { profile, primaryDefaulted } = portableProfile(bundle);
     const planned = planImport(profile, { bots: [], shared: { files: [], skills: [] } }, {},
@@ -149,6 +149,11 @@ class StudioVaults {
       checkLocation();
       if (lock.home !== dataDir) throw failure('VAULT_NOT_AVAILABLE', '资料库位置已改变。');
       commitProfile(lock.home, { state: planned.state, configData: planned.configData });
+      if (initializeOrganization) {
+        await initializeOrganization({ dataDir, state: structuredClone(planned.state),
+          configData: structuredClone(planned.configData), report: structuredClone(planned.report) });
+        checkLocation();
+      }
       const boundary = { home: lock.home, isBoundaryHeld: () => locked };
       await preflightUnifiedProfileWhenReady(boundary);
       const prepared = await prepareUnifiedProfile({ ...boundary, upgradeOwnerStores: true });

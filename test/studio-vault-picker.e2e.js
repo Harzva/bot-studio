@@ -10,6 +10,9 @@ const { exportProfile } = require('../src/meta-profile');
 const { preflightUnifiedProfileWhenReady, prepareUnifiedProfile } = require('../src/unified-workspace-profile');
 const { gracefulClose, until } = require('./org-chart-fixtures');
 const { fingerprint } = require('../src/build-fingerprint');
+const { openOrgWorkspaceService } = require('../src/org-workspace-service');
+const { defaultProfile } = require('../src/workspace-meta-profile');
+const { previewPackage } = require('../src/profile-package');
 
 const checkout = path.resolve(__dirname, '..');
 const evidence = process.env.OPENBOT_STUDIO_VAULT_E2E;
@@ -23,7 +26,7 @@ const profilePath = path.join(evidence, 'test-profile.json');
 
 function bot(id, name) {
   return { id, name, avatar: 'orbit', color: '#075bff', model: 'owned-fixture', providerId: '',
-    harness: 'dsh', toolsEnabled: false, containerEnabled: false, agent: null, channels: {},
+    persona: 'This synthetic Bot checks fixture documents.', harness: 'dsh', toolsEnabled: false, containerEnabled: false, agent: null, channels: {},
     messages: [], files: [], skills: [], memory: { profile: '', journal: [] } };
 }
 function state(entry) {
@@ -33,18 +36,33 @@ function state(entry) {
 function write(file, value) {
   fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
 }
-async function seed(id, name, entry) {
+async function seed(id, name, entry, others = []) {
   const vault = path.join(depot, id);
   for (const dir of [vault, path.join(vault, 'home'), path.join(vault, 'data')]) fs.mkdirSync(dir, { mode: 0o700 });
   const data = path.join(vault, 'data');
-  assert.equal(new Store(data).save(state(entry)).ok, true);
+  assert.equal(new Store(data).save({ ...state(entry), bots: [entry, ...others] }).ok, true);
   write(path.join(data, 'config.json'), {});
   write(path.join(data, 'ui-appearance.json'), { schema: 1, theme: 'light', language: 'zh-CN' });
   const boundary = { home: data, isBoundaryHeld: () => true };
   await prepareUnifiedProfile({ ...boundary, upgradeOwnerStores: true });
   await preflightUnifiedProfileWhenReady(boundary);
-  write(path.join(vault, 'vault.json'), { schema: 'botstudio.vault/1', vaultId: id, name, bots: 1 });
+  write(path.join(vault, 'vault.json'), { schema: 'botstudio.vault/1', vaultId: id, name, bots: others.length + 1 });
   return { vault, data, home: path.join(vault, 'home') };
+}
+
+async function seedSpaces(data, entries) {
+  const organization = await openOrgWorkspaceService({ home: path.join(data, 'org-workspaces'), getBots: () => entries,
+    getPrimaryBotId: () => entries[0].id, runText: async () => assert.fail('No execution in profile acceptance') });
+  try {
+    const [main, reviewer] = entries;
+    const first = organization.createSpace({ name: '编辑组', leaderBotId: main.id, memberBotIds: [main.id, reviewer.id] }).spaces[0];
+    const second = organization.createSpace({ name: '审阅组', leaderBotId: reviewer.id,
+      memberBotIds: [reviewer.id, main.id] }).spaces.find(space => space.name === '审阅组');
+    const firstProfile = { ...defaultProfile('编辑规则'), roles: [{ id: 'reviewer', name: '审稿人', instructions: 'Check the evidence' }] };
+    organization.saveProfile({ spaceId: first.id, expectedRevision: 0, profile: firstProfile, bindings: { reviewer: reviewer.id } });
+    organization.saveInstance({ spaceId: second.id, botId: reviewer.id, expectedRevision: 1, patch: { persona: 'Scoped review' } });
+    return [first.id, second.id];
+  } finally { await organization.close(); }
 }
 
 const report = { ok: false, checks: [], pageErrors: [], launches: [], sourceStart: start };
@@ -91,7 +109,7 @@ async function quitLaunched() {
   report.childExits = await Promise.all(children.map(async child => {
     const exit = await until(() => app.evaluate((_electron, pid) =>
       globalThis.__studioVaultTest.launches.find(entry => entry.pid === pid)?.exit, child.pid),
-    'test-owned Vault exit', 30000);
+    'test-owned Vault exit for ' + child.pid, 60000);
     assert.deepEqual(exit, { code: 0, signal: null });
     return { ...exit, pid: child.pid };
   }));
@@ -99,7 +117,10 @@ async function quitLaunched() {
 
 (async () => {
   try {
-    const alpha = await seed('alpha', '验收主库', bot('alpha_bot', '主库 Bot'));
+    const alphaBot = bot('alpha_bot', '主库 Bot'), reviewer = bot('reviewer', '审稿 Bot'), solo = bot('solo', '独立 Bot');
+    alphaBot.messages = [{ role: 'user', text: 'OWNED_PRIVATE_MESSAGE', ts: 1 }];
+    const alpha = await seed('alpha', '验收主库', alphaBot, [reviewer, solo]);
+    const sourceSpaces = await seedSpaces(alpha.data, [alphaBot, reviewer, solo]);
     await seed('research', '研究库', bot('research_bot', '研究 Bot'));
     write(profilePath, exportProfile(state(bot('imported_bot', '导入 Bot')), {}, {
       platform: process.platform, arch: process.arch, appVersion: '1.0.33', device: 'Local test', defaultHarness: 'dsh'
@@ -121,8 +142,10 @@ async function quitLaunched() {
     page.on('pageerror', error => report.pageErrors.push(error.message));
     await app.evaluate(({ app: electron, dialog, BrowserWindow }, fixture) => {
       if (electron.getPath('userData') !== fixture.alpha) throw new Error('Wrong initial Vault');
-      const port = globalThis.__studioVaultTest = { launches: [], response: 0, confirmations: [] };
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fixture.file] });
+      const port = globalThis.__studioVaultTest = { launches: [], response: 0, confirmations: [],
+        openFile: fixture.file, saveFile: '' };
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [port.openFile] });
+      dialog.showSaveDialog = async () => ({ canceled: !port.saveFile, filePath: port.saveFile });
       dialog.showMessageBox = async (_window, settings) => {
         port.confirmations.push(settings.buttons);
         return { response: port.response, checkboxChecked: false };
@@ -210,6 +233,129 @@ async function quitLaunched() {
     assert.ok(!(await newPage.evaluate(() => window.grokbot.loadState())).bots.some(entry => entry.id === 'alpha_bot'));
     assert.deepEqual(report.pageErrors, []);
     record('Current Vault import keeps its original Bot and preserves the other Vault');
+
+    async function openProfileExport() {
+      const panel = page.locator('#profile-package-dialog');
+      if (!await panel.isVisible()) {
+        if (!await modal.isVisible()) await opener.click();
+        await page.locator('#studio-vault-export').click();
+      }
+      await panel.waitFor({ state: 'visible' });
+      return panel;
+    }
+    const profileDialog = await openProfileExport();
+    await modal.waitFor({ state: 'hidden' });
+    const centered = await profileDialog.evaluate(node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return Math.abs(x + width / 2 - innerWidth / 2) < 2 && Math.abs(y + height / 2 - innerHeight / 2) < 2;
+    });
+    assert.equal(centered, true, 'the vault hands off to one centered export dialog');
+    assert.equal(await profileDialog.locator('[name="profile-package-scope"][value="vault"]').isChecked(), true);
+    await page.locator('#profile-package-save').waitFor();
+    await page.waitForFunction(() => !document.querySelector('#profile-package-save').disabled);
+    await page.screenshot({ path: path.join(evidence, 'profile-export-vault.png') });
+    record('Vault starts from the complete Profile selection');
+    await page.locator('#profile-package-close').click();
+    if (await modal.isVisible()) await page.locator('#studio-vault-dialog-close').click();
+
+    const botRow = page.locator('#bot-list .bot-item[data-id="solo"]').first();
+    await botRow.hover();
+    await botRow.locator('.bot-association-menu-trigger').click();
+    await botRow.locator('[data-sidebar-action="export-profile"]').click();
+    await profileDialog.waitFor({ state: 'visible' });
+    await profileDialog.locator('[data-profile-package-bot="solo"]').waitFor();
+    assert.equal(await profileDialog.locator('[name="profile-package-scope"][value="custom"]').isChecked(), true);
+    assert.equal(await profileDialog.locator('[data-profile-package-bot="solo"]').isChecked(), true);
+    await page.locator('#profile-package-close').click();
+
+    await page.evaluate(() => window.OpenBotOrgWorkspaces.open());
+    await page.evaluate(spaceId => window.OpenBotOrgWorkspaces.select({ spaceId }), sourceSpaces[0]);
+    await page.locator('#org-workspaces-profile-open').click();
+    await page.locator('#org-workspaces-profile-export').click();
+    await profileDialog.waitFor({ state: 'visible' });
+    const spaceChoice = profileDialog.locator('[data-profile-package-space="' + sourceSpaces[0] + '"]');
+    await spaceChoice.waitFor();
+    assert.equal(await spaceChoice.isChecked(), true);
+    await page.keyboard.press('Escape');
+    await profileDialog.waitFor({ state: 'hidden' });
+    await page.locator('#org-workspaces-profile-export').waitFor({ state: 'visible' });
+    await page.evaluate(() => window.OpenBotOrgWorkspaces.close());
+    record('Bot and Space actions preselect their scope in one dialog');
+
+    async function selectMixedScope() {
+      const panel = await openProfileExport();
+      await panel.locator('[name="profile-package-scope"][value="custom"]').check();
+      for (const id of sourceSpaces) await panel.locator('[data-profile-package-space="' + id + '"]').check();
+      await panel.locator('[data-profile-package-bot="solo"]').check();
+      await page.waitForFunction(() => !document.querySelector('#profile-package-save').disabled);
+    }
+    await selectMixedScope();
+    await page.screenshot({ path: path.join(evidence, 'profile-export-scope.png') });
+    const stale = await page.evaluate(spaceIds => window.grokbot.profilePackage('export', {
+      selection: { scope: 'custom', spaceIds, botIds: ['solo'] }, digest: 'obsolete', destination: 'file'
+    }), sourceSpaces);
+    assert.equal(stale.code, 'PROFILE_PREVIEW_STALE');
+    const sharePath = path.join(evidence, 'scoped-profile-share.json');
+    await app.evaluate((_electron, file) => { globalThis.__studioVaultTest.saveFile = file; }, sharePath);
+    await page.locator('#profile-package-save').click();
+    await until(() => fs.existsSync(sharePath), 'scoped file saved');
+    const share = JSON.parse(fs.readFileSync(sharePath, 'utf8'));
+    assert.deepEqual(share.profile.bots.map(entry => entry.id).sort(), ['alpha_bot', 'reviewer', 'solo']);
+    assert.equal(share.workspaces.length, 2);
+    assert.equal(share.workspaces.find(space => space.id === sourceSpaces[1]).members.find(member => member.botId === 'reviewer').patch.persona, 'Scoped review');
+    assert.doesNotMatch(JSON.stringify(share), /OWNED_PRIVATE_MESSAGE/);
+    record('Custom export keeps selected standalone and shared members once without private history');
+
+    if (await profileDialog.isVisible()) await page.keyboard.press('Escape');
+    await selectMixedScope();
+    const draftPath = path.join(evidence, 'scoped-profile-market-draft.json');
+    await app.evaluate((_electron, file) => { globalThis.__studioVaultTest.saveFile = file; }, draftPath);
+    await page.locator('#profile-package-market').click();
+    await until(() => fs.existsSync(draftPath), 'market draft saved');
+    const draft = JSON.parse(fs.readFileSync(draftPath, 'utf8'));
+    assert.equal(previewPackage(draft.profilePackage).digest, previewPackage(share).digest);
+    assert.equal(draft.templates.length, 3);
+    record('Market draft and share file use the same selected configuration');
+
+    if (await profileDialog.isVisible()) await page.keyboard.press('Escape');
+    await app.evaluate((_electron, file) => { globalThis.__studioVaultTest.openFile = file; }, draftPath);
+    const organization = () => page.evaluate(() => window.grokbot.orgWorkspaceState());
+    if (!await modal.isVisible()) await opener.click();
+    await page.locator('#studio-vault-import').click();
+    await page.locator('#studio-vault-import-submit').click();
+    await until(async () => (await organization()).spaces.length === 4, 'two imported workspaces');
+    const importedSpaces = (await organization()).spaces.filter(space => !sourceSpaces.includes(space.id));
+    assert.equal(importedSpaces.length, 2);
+    const importedReview = importedSpaces.find(space => space.name === '审阅组');
+    const importedEdit = importedSpaces.find(space => space.name === '编辑组');
+    assert.ok(importedEdit.memberBotIds.includes(importedReview.leaderBotId));
+    const importedInstance = await page.evaluate(input => window.grokbot.orgWorkspaceInstanceRead(input),
+      { spaceId: importedReview.id, botId: importedReview.leaderBotId });
+    assert.equal(importedInstance.instance?.profile?.persona || importedInstance.profile?.persona, 'Scoped review');
+    assert.equal((await page.evaluate(() => window.grokbot.loadState())).primaryBotId, 'alpha_bot');
+    assert.deepEqual(report.pageErrors, []);
+    record('Current Vault restores the workspace roles and instance settings through the common import');
+
+    await modal.waitFor({ state: 'hidden' });
+    await opener.click();
+    await page.locator('#studio-vault-import').click();
+    await page.locator('#studio-vault-import-submit').click();
+    await modal.waitFor({ state: 'hidden' });
+    assert.deepEqual((await organization()).spaces.map(space => space.id).sort(),
+      [...sourceSpaces, ...importedSpaces.map(space => space.id)].sort());
+    record('Repeating the same Profile import does not duplicate a committed workspace');
+
+    await chooseNew('独立空间资料库');
+    await page.locator('#studio-vault-import-submit').click();
+    const scopedVault = await until(() => fs.readdirSync(depot).find(id => {
+      const marker = path.join(depot, id, 'vault.json');
+      return fs.existsSync(marker) && JSON.parse(fs.readFileSync(marker, 'utf8')).name === '独立空间资料库';
+    }), 'new Vault with scoped Profile');
+    const scopedWindow = await getLaunched(scopedVault);
+    const scopedOrganization = await scopedWindow.evaluate(() => window.grokbot.orgWorkspaceState());
+    assert.deepEqual(scopedOrganization.spaces.map(space => space.name).sort(), ['审阅组', '编辑组'].sort());
+    assert.equal(scopedOrganization.spaces[0].memberBotIds.filter(id => scopedOrganization.spaces[1].memberBotIds.includes(id)).length, 2);
+    record('New Vault opens its own window with both restored workspaces');
     report.ok = true;
   } catch (error) {
     report.error = error.stack || error.message;

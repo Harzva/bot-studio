@@ -290,8 +290,11 @@ test('reset respects the live organization lock and does not archive runtime lea
   const r = await prepareWorkspacePlanReset({ home: f.home, isBoundaryHeld: () => true });
   const manifest = read(path.join(r.backupPath, 'manifest.json'), null);
   assert(!manifest.files.some(file => file.path.endsWith('/.node-instance.lock')));
-  fs.writeFileSync(path.join(f.home, 'bots.json'), 'CORRUPT', { mode: 0o600 });
-  assert.deepEqual(new Store(f.home).load().bots.map(b => b.id), ['owner'], 'fallback cannot resurrect reset BOTs');
+  assert.deepEqual(new Store(f.home).load().bots.map(bot => bot.id), ['owner']);
+  const file = path.join(f.home, 'bots.json');
+  fs.writeFileSync(file, 'CORRUPT', { mode: 0o600 });
+  assert.throws(() => new Store(f.home).load(), { code: 'MEMORY_RECOVERY_REQUIRED' }, 'a backup cannot resurrect reset Bots');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'CORRUPT');
 });
 test('legacy root organization references prevent reset', async t => {
   const f = await fixture(t), batch = await f.apply();

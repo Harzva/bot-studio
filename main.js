@@ -151,7 +151,7 @@ const metaProfile = require('./src/meta-profile');
 const agentMemoryMigration = require('./src/agent-memory-migration');
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./src/workspace-meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
-const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
+const { readBoundedJson, readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
@@ -9165,7 +9165,184 @@ function getStudioVaults() {
   return studioVaults;
 }
 
-async function importProfileIntoNewVault(name, bundle) {
+function profileWorkspaceTopology() {
+  if (orgWorkspaceService) return { spaces: orgWorkspaceService.organizationSnapshot().spaces };
+  const read = readExistingDashboardOrganization(app.getPath('userData'), currentState);
+  return { spaces: read.organization?.spaces || [], ...(read.status === 'unavailable' ? { workspaceError: read.message } : {}) };
+}
+
+function profilePluginRequirements(botId) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(botId)) throw new Error('Bot 配置标识无效。');
+  const file = path.join(app.getPath('userData'), 'dsh', botId, 'profile.json');
+  try {
+    fs.lstatSync(file);
+    if (fs.realpathSync(file) !== file) throw new Error('invalid profile path');
+    const profile = readBoundedJson(file, 1024 * 1024);
+    const plugins = profile.configuration?.plugins;
+    if (profile.botId !== botId || !Array.isArray(plugins)) throw new Error('invalid plugin configuration');
+    return plugins.map(plugin => ({
+      kind: 'plugin', id: typeof plugin === 'string' ? plugin : plugin?.id, version: plugin?.version
+    }));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw Object.assign(new Error(uiText('无法核对所选 Bot 的插件依赖。', 'Could not verify the selected Bot’s plugin dependencies.')),
+      { code: 'PROFILE_PLUGIN_CONFIGURATION_UNAVAILABLE' });
+  }
+}
+
+async function scopedProfileProjection(input, now) {
+  const { project, normalizeSelection } = require('./src/profile-package');
+  const selection = normalizeSelection(input);
+  const topology = profileWorkspaceTopology();
+  const wantsSpaces = selection.scope === 'vault' || selection.spaceIds.length > 0;
+  if (wantsSpaces && topology.workspaceError) throw Object.assign(new Error(topology.workspaceError), { code: 'PROFILE_SCOPE_UNAVAILABLE' });
+  const organization = wantsSpaces && topology.spaces.length ? await getOrgWorkspaceService() : null;
+  assertExecutionOpen();
+  return project({
+    selection, state: currentState, config: config.data, appVersion: app.getVersion(),
+    spaces: organization?.organizationSnapshot().spaces || topology.spaces,
+    readWorkspace: spaceId => organization.profile({ spaceId }),
+    readInstance: (spaceId, botId) => organization.instance({ spaceId, botId }),
+    readRequirements: profilePluginRequirements,
+    defaultProvider: { model: config.view().model }, now
+  });
+}
+
+function writePortableProfile(file, document) {
+  const body = JSON.stringify(document, null, 2) + '\n';
+  if (Buffer.byteLength(body) > MAX_PROFILE_BYTES) throw Object.assign(new Error(
+    uiText('配置包超过 16 MB，请缩小导出范围。', 'This profile exceeds 16 MB. Select a smaller scope.')), { code: 'PROFILE_PACKAGE_TOO_LARGE' });
+  const staging = path.join(path.dirname(file), '.botstudio-profile-' + crypto.randomUUID());
+  let fd;
+  try {
+    fd = fs.openSync(staging, 'wx', 0o600);
+    fs.writeFileSync(fd, body);
+    fs.fsyncSync(fd);
+    try { fs.linkSync(staging, file); }
+    catch (error) {
+      if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM'].includes(error.code)) throw error;
+      fs.copyFileSync(staging, file, fs.constants.COPYFILE_EXCL);
+    }
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+      fs.unlinkSync(staging);
+    }
+  }
+}
+
+async function profilePackageAction(action, request) {
+  const { catalog, previewPackage } = require('./src/profile-package');
+  try {
+    if (action === 'catalog') {
+      const { spaces, workspaceError } = profileWorkspaceTopology();
+      return { ok: true, ...catalog(currentState, spaces), ...(workspaceError ? { workspaceError } : {}) };
+    }
+    if (action !== 'preview' && action !== 'export') return { ok: false,
+      message: uiText('无法识别的配置操作。', 'Unknown profile action.') };
+    const now = Date.now();
+    let packageValue = await scopedProfileProjection(request?.selection, now);
+    const preview = previewPackage(packageValue);
+    if (action === 'preview') return { ok: true, ...preview };
+
+    const destination = request?.destination;
+    if (!['file', 'market'].includes(destination)) return { ok: false,
+      message: uiText('请选择导出文件或市场草稿。', 'Choose a profile file or a market draft.') };
+    const stale = () => ({ ok: false, code: 'PROFILE_PREVIEW_STALE',
+      message: uiText('配置已更新，请刷新预览后导出。', 'The configuration has changed. Refresh the preview and try again.') });
+    if (request.digest !== preview.digest) return stale();
+    const draft = destination === 'market';
+    const picked = await dialog.showSaveDialog(win, {
+      title: draft ? uiText('保存市场草稿', 'Save market draft') : uiText('导出 Profile', 'Export profile'),
+      defaultPath: draft ? 'Bot-Studio-Market-Draft.json' : 'Bot-Studio-Profile.json',
+      filters: [{ name: 'Bot Studio Profile', extensions: ['json'] }]
+    });
+    if (picked.canceled || !picked.filePath) return { ok: true, canceled: true };
+    packageValue = await scopedProfileProjection(request.selection, now);
+    if (previewPackage(packageValue).digest !== preview.digest) return stale();
+    const document = draft ? await require('./src/profile-package-market').createMarketDraft(packageValue) : packageValue;
+    if (draft && previewPackage(await scopedProfileProjection(request.selection, now)).digest !== preview.digest) return stale();
+    assertExecutionOpen();
+    writePortableProfile(picked.filePath, document);
+    return { ok: true, path: picked.filePath, summary: preview.summary };
+  } catch (error) {
+    if (error.code === 'EEXIST') return { ok: false, code: error.code,
+      message: uiText('文件名已存在，请另存为新文件。', 'A file with that name exists. Choose a new name.') };
+    return { ok: false, code: error.code, message: error.code && !error.code.startsWith('E') ? error.message :
+      uiText('无法保存 Profile，请检查所选配置或保存位置。', 'Could not save the profile. Check the selected configuration or destination.') };
+  }
+}
+
+let scopedProfileImporter;
+
+function profilePackageImporter() {
+  if (scopedProfileImporter) return scopedProfileImporter;
+  const { createProfilePackageImporter } = require('./src/profile-package-import');
+  const home = app.getPath('userData');
+  scopedProfileImporter = createProfilePackageImporter({
+    home,
+    getState: () => currentState,
+    getConfig: () => config.data,
+    getOrganization: getOrgWorkspaceService,
+    isIdle: profileIdle,
+    reservedBotIds: () => [
+      ...reservedBotIds(home, secrets.data, board.list()),
+      ...retainedRecords(home, { taskOwner: taskOwnerStore }).botIds
+    ],
+    commit: async (state, configData) => {
+      assertExecutionOpen();
+      settingsCommitContext.assertCurrent();
+      assertOrgWorkspaceCompatibility(home, state);
+      try {
+        const preflight = preflightUnifiedProfile({ home });
+        if (!preflight.recoveryAllowed) throw Object.assign(new Error('配置事务尚未就绪。'), { code: 'META_PROFILE_RECOVERY_REQUIRED' });
+        recoverProfileTransaction(home);
+        commitProfile(home, { state, configData });
+      } catch (error) {
+        if (error.code === 'META_PROFILE_RECOVERY_REQUIRED' || fs.existsSync(path.join(home, '.meta-profile-transaction.json'))) {
+          await blockProfileWrites();
+        }
+        throw error;
+      }
+      config.data = configData;
+      replaceCurrentState(state);
+      sendWorkbench('state:changed', currentState);
+    }
+  });
+  return scopedProfileImporter;
+}
+
+function packageImportSummary(packageValue) {
+  return uiText('包含 ', 'Contains ') + packageValue.profile.bots.length + uiText(' 个 Bot 和 ', ' Bots and ') +
+    packageValue.workspaces.length + uiText(' 个工作空间。', ' workspaces.');
+}
+
+async function importScopedProfile(packageValue) {
+  try {
+    const importer = profilePackageImporter();
+    const preview = importer.preview(packageValue);
+    if (!preview.ok) return preview;
+    const { warnings } = require('./src/profile-package').previewPackage(packageValue);
+    const action = preview.resuming ? uiText('继续导入', 'Continue import') : uiText('导入', 'Import');
+    const answer = await dialog.showMessageBox(win, {
+      type: 'question',
+      title: uiText('导入 Profile', 'Import profile'),
+      message: preview.duplicate ? uiText('核对此前导入的配置？', 'Review the previous import?') :
+        uiText('将这份配置导入当前资料库？', 'Import this profile into the current Vault?'),
+      detail: [packageImportSummary(packageValue), ...warnings,
+        uiText('请核对人设、技能和空间规则。模型与执行器需在本机连接。', 'Review personas, skills, and workspace instructions. Connect local models and executors here.')].join('\n'),
+      buttons: [uiText('取消', 'Cancel'), action], defaultId: 0, cancelId: 0, noLink: true
+    });
+    if (answer.response !== 1) return { ok: false, canceled: true };
+    assertExecutionOpen();
+    const result = await importer.apply({ previewToken: preview.previewToken });
+    return { ...result, ...(result.ok ? { profilePackage: true } : {}) };
+  } catch (error) {
+    return { ok: false, code: error.code, message: error.message };
+  }
+}
+
+async function importProfileIntoNewVault(name, bundle, packageValue) {
   const validated = metaProfile.validateProfile(bundle);
   if (!validated.ok) return { ok: false, code: validated.code,
     message: uiText('新资料库需要 Bot Studio Meta Profile JSON。旧版配置包和空间方案可导入当前资料库。',
@@ -9174,7 +9351,9 @@ async function importProfileIntoNewVault(name, bundle) {
   const primary = bundle.bots.find(bot => bot.id === bundle.primaryBotId) || bundle.bots[0];
   const primaryNotice = uiText('\n主 Bot「', '\nMain Bot “') + primary.name +
     uiText('」拥有组织管理、屏幕和容器权限。', '” has organization management, screen, and container access.');
-  const summary = uiText('将导入 ', 'Import ') + bundle.bots.length + uiText(' 个 Bot 到新资料库。模型密钥、渠道与本机执行器需要重新连接。', ' Bots into the new Vault. Reconnect model keys, channels, and local agents.');
+  const summary = packageValue ? packageImportSummary(packageValue) + ' ' +
+    uiText('模型、渠道与本机执行器需重新连接。', 'Reconnect models, channels, and local agents.') :
+    uiText('将导入 ', 'Import ') + bundle.bots.length + uiText(' 个 Bot 到新资料库。模型密钥、渠道与本机执行器需要重新连接。', ' Bots into the new Vault. Reconnect model keys, channels, and local agents.');
   const answer = await dialog.showMessageBox(win, {
     type: 'question', title: uiText('新建工作资料库', 'Create a workspace Vault'),
     message: uiText('创建「', 'Create “') + name + uiText('」并打开？', '” and open it?'),
@@ -9184,7 +9363,12 @@ async function importProfileIntoNewVault(name, bundle) {
   if (answer.response !== 1) return { ok: false, canceled: true };
   assertExecutionOpen();
   let created;
-  try { created = await getStudioVaults().create(name, bundle); }
+  try {
+    const initializeOrganization = packageValue?.workspaces.length
+      ? options => require('./src/profile-package-import').initializePackageOrganization({ ...options, workspaces: packageValue.workspaces })
+      : undefined;
+    created = await getStudioVaults().create(name, bundle, { initializeOrganization });
+  }
   catch (error) { return { ok: false, code: error.code,
     message: error.message || uiText('无法创建资料库。', 'Could not create the Vault.') }; }
   let activation = 'requested';
@@ -9220,6 +9404,13 @@ async function importMetaProfile(req) {
     }
     try { bundle = readProfileFile(file); }
     catch (error) { return { ok: false, message: error.message }; }
+  }
+  const scoped = require('./src/profile-package');
+  if (scoped.isPackageDocument(bundle)) {
+    let packageValue;
+    try { packageValue = scoped.readPackageDocument(bundle); }
+    catch (error) { return { ok: false, code: error.code, message: error.message }; }
+    return createVault ? importProfileIntoNewVault(vaultName, packageValue.profile, packageValue) : importScopedProfile(packageValue);
   }
   if (createVault) return importProfileIntoNewVault(vaultName, bundle);
   // Space recommendations use an editable, inert preview through this entry.
@@ -12843,6 +13034,7 @@ function registerIpc() {
     }
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
+  handle('profile-package:action', (_e, action, req) => profilePackageAction(action, req));
   handle('studio-vaults:list', () => getStudioVaults().list());
   handle('studio-vaults:open', async (_e, req) => {
     try { return await getStudioVaults().open(req?.vaultId); }

@@ -1031,7 +1031,11 @@
     var panel=el('section','org-workspaces-profile-panel');panel.id='org-workspaces-profile-panel';panel.dataset.profileSpaceId=space.id;panel.setAttribute('aria-labelledby','org-workspaces-profile-title');
     var top=el('div','org-workspaces-profile-top');var heading=el('div','org-workspaces-profile-heading');heading.appendChild(el('h3','org-workspaces-profile-title','Workspace Profile'));heading.appendChild(el('p','org-workspaces-profile-subtitle',space.name+tr(' · 这个空间自己的目标、角色和验收标准'," · Goals, roles, and acceptance criteria for this space")));var actions=el('div','org-workspaces-profile-actions');
     var back=button('org-workspaces-profile-back','', tr('返回对话',"Back to chat"));back.addEventListener('click',closeProfileEditor);var template=button('org-workspaces-profile-template','', tr('数据分析模板',"Data analysis template"));template.title=tr('加载通用数据分析 AutoResearch 草稿',"Load a general data analysis AutoResearch draft");template.addEventListener('click',function(){captureProfileForm();var base=Number.isSafeInteger(draft.baseRevision)?draft.baseRevision:(profileUi.record&&Number.isSafeInteger(profileUi.record.revision)?profileUi.record.revision:0);profileUi.draft=profileTemplate(space.name);profileUi.draft.baseRevision=base;profileDrafts[space.id]=profileUi.draft;renderProfilePanel();setStatus(tr('模板已加载到草稿，保存后才会写入空间。',"Template loaded into the draft. Save to apply it to this space."),'ok');});
-    var importButton=button('org-workspaces-profile-import','', tr('导入 JSON',"Import JSON"));importButton.addEventListener('click',importProfileDraft);var exportButton=button('org-workspaces-profile-export','', tr('导出已保存',"Export saved Profile"));exportButton.addEventListener('click',exportSavedProfile);actions.append(back,template,importButton,exportButton);top.append(heading,actions);panel.appendChild(top);
+    var importButton=button('org-workspaces-profile-import','', tr('导入 JSON',"Import JSON"));importButton.addEventListener('click',importProfileDraft);
+    var scopedExport = typeof root.OpenBotProfilePackageExport === 'function';
+    var exportButton=button('org-workspaces-profile-export','', scopedExport ? tr('导出 Profile…',"Export Profile…") : tr('导出已保存',"Export saved Profile"));
+    if (scopedExport) exportButton.setAttribute('aria-haspopup', 'dialog');
+    exportButton.addEventListener('click',exportSavedProfile);actions.append(back,template,importButton,exportButton);top.append(heading,actions);panel.appendChild(top);
     var note=el('p','org-workspaces-profile-note',tr('仅保存空间配置；不会携带聊天、文件、密钥、运行历史或实际权限。GPU 与预算字段只是需求声明，当前聊天仍是一轮一 Bot，不会自动申请设备或启动并行调度。',"Only space configuration is saved. Chats, files, secrets, run history, and actual permissions are excluded. GPU and budget fields declare requirements only. Chat still uses one Bot per turn and does not request hardware or schedule parallel work automatically."));panel.appendChild(note);
     panel.appendChild(profileField(tr('名称',"Name"),'name',draft.name,'input',tr('例如：数据分析 AutoResearch',"e.g. Data analysis AutoResearch")));
     panel.appendChild(profileField(tr('目标',"Goal"),'goal',draft.goal,'textarea',tr('这个空间要解决什么问题？',"What should this space accomplish?")));
@@ -1064,7 +1068,10 @@
   function importProfileDraft(){
     var space=currentSpace();if(!space)return;captureProfileForm();var targetSpaceId=space.id,ticket=++profileTicket,life=lifeEpoch;setStatus(tr('正在选择 Profile 文件…',"Choosing a Profile file…"));apiCall('orgWorkspaceProfileImport',{spaceId:targetSpaceId}).then(function(result){if(!open||life!==lifeEpoch||ticket!==profileTicket||!profileUi.open||profileUi.spaceId!==targetSpaceId||!currentSpace()||currentSpace().id!==targetSpaceId)return;if(result&&result.canceled){setStatus(tr('已取消导入。',"Import canceled."));return;}applyImportedProfile(result);}).catch(function(error){if(open&&life===lifeEpoch&&ticket===profileTicket&&profileUi.spaceId===targetSpaceId)setStatus(tr('导入失败：',"Import failed: ")+safeText(error&&error.message,error),'error');});
   }
-  function exportSavedProfile(){
+  function exportSavedProfile(event){
+    var selected = currentSpace();
+    if (selected && typeof root.OpenBotProfilePackageExport === 'function' &&
+        root.OpenBotProfilePackageExport({ spaceId:selected.id }, event.currentTarget)) return;
     var space=currentSpace();if(!space)return;var ticket=lifeEpoch;setStatus(tr('正在导出已保存的 Profile…',"Exporting saved Profile…"));apiCall('orgWorkspaceProfileExport',{spaceId:space.id}).then(function(result){if(!open||ticket!==lifeEpoch)return;setStatus(result&&result.path?tr('已导出：',"Exported: ")+result.path:tr('Profile 已导出。',"Profile exported."),'ok');}).catch(function(error){if(open&&ticket===lifeEpoch)setStatus(tr('导出失败：',"Export failed: ")+safeText(error&&error.message,error),'error');});
   }
   function assetRelease(version){
@@ -2270,7 +2277,7 @@
     onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
     onStateChange=config&&typeof config.onStateChange==='function'?config.onStateChange:onStateChange;
     onSelectionChange=config&&typeof config.onSelectionChange==='function'?config.onSelectionChange:onSelectionChange;
-    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||event.target.closest('.ob-bot-drag__dialog')||(document.getElementById('ob-health-dialog')&&!document.getElementById('ob-health-dialog').hidden))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted||document.getElementById('profile-package-dialog')?.open||event.target.closest('.ob-bot-drag__dialog')||(document.getElementById('ob-health-dialog')&&!document.getElementById('ob-health-dialog').hidden))return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }
