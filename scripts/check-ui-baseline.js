@@ -62,10 +62,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-shared-dsh-workbench-20261119",
-  "uiSourceCommit": "fba3086358b96a926ac2178187e0bf43ee4371be",
-  "kernelSourceCommit": "fba3086358b96a926ac2178187e0bf43ee4371be",
-  "installedSourceSha256": "1009f0dc307e3e2446e6c42f43f58e130fce8359010b837f765f589548e3bd72"
+  "id": "bot-studio-1.0.33-vault-history-timeline-20261119",
+  "uiSourceCommit": "9d3ff3245c892034b46f00f0f14c5b87d6f03e79",
+  "kernelSourceCommit": "9d3ff3245c892034b46f00f0f14c5b87d6f03e79",
+  "installedSourceSha256": "acbdcc88095d8380ca9d01c7a458490490523db34bd0b295b727fc1bc6031ae5"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
