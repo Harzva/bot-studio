@@ -64,9 +64,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-voice-call-controls-20261119",
-  "uiSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
-  "kernelSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
-  "installedSourceSha256": "e179a1175264dfdc48c21d9ac169e2464c442823b394d19a2f9f64fac78b3aed"
+  "uiSourceCommit": "401706f8f3a145ca85c7b8333918bd629fe9bb23",
+  "kernelSourceCommit": "401706f8f3a145ca85c7b8333918bd629fe9bb23",
+  "installedSourceSha256": "b4f8d52ddc6b5e2b1d6b84750284d2bb714dc21e266de1eb09e2dcb21c93c951"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

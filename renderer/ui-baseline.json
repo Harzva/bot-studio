@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-voice-call-controls-20261119",
-  "uiSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
-  "kernelSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
-  "installedSourceSha256": "e179a1175264dfdc48c21d9ac169e2464c442823b394d19a2f9f64fac78b3aed",
+  "uiSourceCommit": "401706f8f3a145ca85c7b8333918bd629fe9bb23",
+  "kernelSourceCommit": "401706f8f3a145ca85c7b8333918bd629fe9bb23",
+  "installedSourceSha256": "b4f8d52ddc6b5e2b1d6b84750284d2bb714dc21e266de1eb09e2dcb21c93c951",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "dcdc182f8e2b535cb22415a1dbe4d46c77e55dfa733ae008c4887e0c9d2f1cb7",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -556,7 +556,7 @@
     "renderer/assets/bot-studio/role-knowledge.svg": "63ed09699cb0a7054e87506358f721d868c558a8f2dc34f9b903f3044ebd4c48",
     "renderer/assets/bot-studio/role-support.svg": "febcb7f9279ff8a27f61a010fa1944134ffb089a42e2bbdd5570b5ac97df1d67",
     "renderer/seeduplex-voice-audio.js": "72eb80b4c6a95e893040b541f58d76b87e5abf932b741cf97bcebb721eddc05d",
-    "renderer/voice-web-client.js": "794ba8a869d6fccdad1e8ee1f131d38ed82face93b5ce5d5e7eb589dfae8ae62",
+    "renderer/voice-web-client.js": "958723b4c51568e053206af69a35d9d778c1e4a958a3f3141542b7c9190977f1",
     "renderer/openbot-app-rpa.css": "a9524243fd94ddc73725fe20bb2ee2cf0569b278a57250d0de25ea0a6177c584",
     "renderer/openbot-app-rpa.js": "c53a965c45716f33c810b20ca07289a0c2408361fc8460b7e3931ed07f75ce8f",
     "renderer/openbot-guest-rooms.js": "78e0236b7c9523e9d79bb848a3fb2850c367f8135a6482c4b4e13fc4659c88d1",
