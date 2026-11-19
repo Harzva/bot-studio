@@ -13,6 +13,9 @@ const { fingerprint } = require('../src/build-fingerprint');
 const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const checkout = path.resolve(__dirname, '..');
+const releaseApp = process.env.OPENBOT_TEST_RELEASE_APP;
+if (releaseApp) assert(releaseApp.startsWith('/Volumes/SanDisk/OpenBot/build-runs/') &&
+  releaseApp.endsWith('/Bot Studio.app') && fs.realpathSync(releaseApp) === releaseApp);
 const evidence = process.env.OPENBOT_TRANSCRIPT_SHARE_EVIDENCE;
 assert(evidence && path.isAbsolute(evidence) && fs.realpathSync(evidence) === evidence);
 assert.equal(fs.readdirSync(evidence).length, 0, 'Use a fresh owned evidence directory');
@@ -150,10 +153,15 @@ async function assertUnavailable(guest, context, link, file) {
 async function verify() {
   const owned = await seed();
   authority = await startAuthority();
-  app = await _electron.launch({ executablePath: require('electron'), args: [checkout,
+  app = await _electron.launch({ executablePath: releaseApp ? path.join(releaseApp, 'Contents/MacOS/Bot Studio') : require('electron'),
+    args: [...(releaseApp ? [] : [checkout]),
     '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'], cwd: checkout,
     env: ownedEnv(owned), timeout: 45000 });
   page = await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'owned Electron renderer');
+  if (releaseApp) {
+    report.packagedPath = await app.evaluate(({ app }) => app.isPackaged && app.getAppPath());
+    assert.equal(report.packagedPath, path.join(releaseApp, 'Contents/Resources/app.asar'));
+  }
   page.setDefaultTimeout(15000);
   observe(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });

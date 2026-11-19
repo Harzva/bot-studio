@@ -12,6 +12,9 @@ const { fingerprint } = require('../src/build-fingerprint');
 const { gracefulClose, until } = require('./org-chart-fixtures');
 
 const checkout = path.resolve(__dirname, '..');
+const releaseApp = process.env.OPENBOT_TEST_RELEASE_APP;
+if (releaseApp) assert(releaseApp.startsWith('/Volumes/SanDisk/OpenBot/build-runs/') &&
+  releaseApp.endsWith('/Bot Studio.app') && fs.realpathSync(releaseApp) === releaseApp);
 const evidence = process.env.OPENBOT_GUEST_ROOM_EVIDENCE;
 const clean = error => String(error.stack || error).replace(/([#&](?:token|pair|invite)=)[a-zA-Z0-9_-]+/g, '$1[redacted]');
 const write = (filename, data) => fs.writeFileSync(path.join(evidence, filename), JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
@@ -82,9 +85,14 @@ async function verify() {
       async pollDevice() { return { status:'authorized', accessToken:'fixture-account-response', scopes:['read:user'], tokenType:'bearer', expiresIn:null }; },
       async identify() { return { id:'987654321', login:'native-room-owner', displayName:'房主' }; }
     } });
-  app = await _electron.launch({ executablePath:require('electron'), args:[checkout,'--use-mock-keychain','--disable-features=DeclarativePerformanceObserver'],
+  app = await _electron.launch({ executablePath:releaseApp ? path.join(releaseApp, 'Contents/MacOS/Bot Studio') : require('electron'),
+    args:[...(releaseApp ? [] : [checkout]),'--use-mock-keychain','--disable-features=DeclarativePerformanceObserver'],
     cwd:checkout, env:env(home,data,temp), timeout:45000 });
   const page = await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'owned Electron renderer');
+  if (releaseApp) {
+    report.packagedPath = await app.evaluate(({ app }) => app.isPackaged && app.getAppPath());
+    assert.equal(report.packagedPath, path.join(releaseApp, 'Contents/Resources/app.asar'));
+  }
   page.setDefaultTimeout(18000);
   page.on('pageerror', error => report.rendererErrors.push(clean(error)));
   await page.emulateMedia({ reducedMotion:'reduce' });
