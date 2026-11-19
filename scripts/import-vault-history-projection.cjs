@@ -14,6 +14,7 @@ const { sha } = require('../src/unified-provenance');
 const SIDECAR = 'imported-history-v1.sqlite';
 const MAX_SOURCE_BYTES = 256 * 1024 * 1024;
 const MAX_BODY_BYTES = 16 * 1024;
+const SCHEMA_VERSION = 2;
 const owned = stat => typeof process.getuid !== 'function' || Number(stat.uid) === process.getuid();
 const digest = data => createHash('sha256').update(data).digest('hex');
 const isDigest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -101,6 +102,10 @@ function timestamp(value) {
   return Number.isFinite(millis) && Math.abs(millis) <= 8640000000000000 ? new Date(millis).toISOString() : null;
 }
 
+function nativeIdentity(value) {
+  return typeof value === 'string' && value.trim() && value.length <= 1024 && !/[\0\r\n]/.test(value) ? value : null;
+}
+
 function project(source, threads, snapshot, accept) {
   const seen = new Set();
   const stats = {
@@ -125,6 +130,7 @@ function project(source, threads, snapshot, accept) {
 
     let coverage = row.coverage;
     const items = [];
+    const occurrences = new Map();
     for (const item of row.messages) {
       if (!['user', 'assistant'].includes(item?.role) || typeof item.text !== 'string' || !item.text.trim()) {
         stats.skippedItemCount++;
@@ -145,7 +151,14 @@ function project(source, threads, snapshot, accept) {
       const body = clipped
         ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.subarray(0, MAX_BODY_BYTES), { stream: true })
         : text;
-      items.push([item.role, body, timestamp(item.time), Number(truncated)]);
+      const time = timestamp(item.time);
+      const nativeMessage = nativeIdentity(item.nativeMessageId) || nativeIdentity(item.sourceMessageId);
+      const nativeTurn = nativeIdentity(item.nativeTurnId) || nativeIdentity(item.sourceTurnId);
+      const identity = nativeMessage ? sha(['native', nativeTurn, nativeMessage]) : sha(['content', item.role, time, text]);
+      const occurrence = (occurrences.get(identity) || 0) + 1;
+      occurrences.set(identity, occurrence);
+      const messageId = 'vault-history-' + sha(['vault-history-message/1', threadId, identity, occurrence]).slice(0, 40);
+      items.push([item.role, body, time, Number(truncated), messageId]);
     }
     if (!items.length) continue;
     stats.indexOnlyThreadCount--;
@@ -157,24 +170,30 @@ function project(source, threads, snapshot, accept) {
   return stats;
 }
 
-function compareSidecar(db, projectRows) {
+function compareSidecar(db, projectRows, version) {
   if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') fail('HISTORY_EXISTING_CONFLICT');
   const thread = db.prepare('SELECT source_conversation_id, snapshot, coverage, item_count FROM history_threads WHERE thread_id=?');
-  const items = db.prepare('SELECT position, role, body, timestamp, truncated FROM history_items WHERE thread_id=? ORDER BY position');
+  const durable = version === SCHEMA_VERSION;
+  const items = db.prepare(`SELECT position, role, body, timestamp, truncated, ${durable ? 'message_id' : 'NULL AS message_id'}
+    FROM history_items WHERE thread_id=? ORDER BY position`);
   const stats = projectRows((id, sourceId, snapshot, coverage, expectedItems) => {
     const existing = thread.get(id);
     if (existing?.source_conversation_id !== sourceId || existing.snapshot !== snapshot ||
         existing.coverage !== coverage || existing.item_count !== expectedItems.length) fail('HISTORY_EXISTING_CONFLICT');
     const actual = items.all(id);
     if (actual.length !== expectedItems.length) fail('HISTORY_EXISTING_CONFLICT');
-    for (const [index, { position, role, body, timestamp, truncated }] of actual.entries()) {
-      const [expectedRole, expectedBody, expectedTime, expectedTruncated] = expectedItems[index];
+    for (const [index, { position, role, body, timestamp, truncated, message_id }] of actual.entries()) {
+      const [expectedRole, expectedBody, expectedTime, expectedTruncated, expectedMessageId] = expectedItems[index];
       if (position !== index || role !== expectedRole || body !== expectedBody ||
-          timestamp !== expectedTime || truncated !== expectedTruncated) fail('HISTORY_EXISTING_CONFLICT');
+          timestamp !== expectedTime || truncated !== expectedTruncated ||
+          (durable && message_id !== expectedMessageId)) fail('HISTORY_EXISTING_CONFLICT');
     }
   });
   if (db.prepare('SELECT count(*) AS n FROM history_threads').get().n !== stats.projectedThreadCount + stats.partialThreadCount ||
       db.prepare('SELECT count(*) AS n FROM history_items').get().n !== stats.itemCount) fail('HISTORY_EXISTING_CONFLICT');
+  if (durable && db.prepare('SELECT count(*) AS n FROM history_fts_docsize').get().n !== stats.itemCount) {
+    fail('HISTORY_EXISTING_CONFLICT');
+  }
   return stats;
 }
 
@@ -184,7 +203,7 @@ function writeStage(file, projectRows) {
   try {
     db.exec(`PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
       BEGIN IMMEDIATE;
-      PRAGMA user_version=1;
+      PRAGMA user_version=${SCHEMA_VERSION};
       CREATE TABLE history_threads (
         thread_id TEXT PRIMARY KEY,
         source_conversation_id TEXT NOT NULL,
@@ -199,15 +218,19 @@ function writeStage(file, projectRows) {
         body TEXT NOT NULL,
         timestamp TEXT,
         truncated INTEGER NOT NULL,
+        message_id TEXT NOT NULL UNIQUE,
         PRIMARY KEY (thread_id, position)
-      );`);
+      );
+      CREATE VIRTUAL TABLE history_fts USING fts5(body, content='history_items', tokenize='trigram case_sensitive 1');`);
     const thread = db.prepare('INSERT INTO history_threads VALUES (?,?,?,?,?)');
-    const item = db.prepare('INSERT INTO history_items VALUES (?,?,?,?,?,?)');
+    const item = db.prepare('INSERT INTO history_items VALUES (?,?,?,?,?,?,?)');
     const stats = projectRows((id, sourceId, snapshot, coverage, items) => {
       thread.run(id, sourceId, snapshot, coverage, items.length);
       for (const [position, fields] of items.entries()) item.run(id, position, ...fields);
     });
-    db.exec('COMMIT;');
+    db.exec(`INSERT INTO history_fts(history_fts) VALUES ('rebuild');
+      INSERT INTO history_fts(history_fts, rank) VALUES ('integrity-check', 1);
+      COMMIT;`);
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') fail('HISTORY_STAGE_INVALID');
     return stats;
   } finally { db.close(); }
@@ -273,8 +296,9 @@ function migrate({ profile, projection, sha256, apply = false }) {
   const workspace = path.join(dir, 'workspace.db');
   const base = checkOfflineDatabase(workspace);
   const threads = matchingThreads(workspace, receipt.vaultId);
-  const snapshot = sha([SIDECAR, MAX_BODY_BYTES, sha256]);
-  const projectRows = accept => project(source, threads, snapshot, accept);
+  const legacySnapshot = sha([SIDECAR, MAX_BODY_BYTES, sha256]);
+  const snapshot = sha([SIDECAR, SCHEMA_VERSION, MAX_BODY_BYTES, sha256]);
+  const projectRows = (accept, version = SCHEMA_VERSION) => project(source, threads, version === 1 ? legacySnapshot : snapshot, accept);
   const output = path.join(dir, SIDECAR);
   const ensureWorkspaceUnchanged = () => {
     if (checkOfflineDatabase(workspace) !== base) fail('HISTORY_WORKSPACE_CHANGED');
@@ -286,13 +310,16 @@ function migrate({ profile, projection, sha256, apply = false }) {
     checkStandalone(output);
     const db = openOfflineDatabase(output);
     try {
-      const stats = compareSidecar(db, projectRows);
+      const version = db.prepare('PRAGMA user_version').get().user_version;
+      if (![1, SCHEMA_VERSION].includes(version)) fail('HISTORY_EXISTING_CONFLICT');
+      const stats = compareSidecar(db, accept => projectRows(accept, version), version);
       ensureWorkspaceUnchanged();
-      return receiptFor(stats, completePublication(dir, output, apply));
+      const published = completePublication(dir, output, apply);
+      return { version, stats, published, signature: checkOfflineDatabase(output, { allowPublishingLink: true }) };
     } finally { db.close(); }
   }
   const existing = checkExisting();
-  if (existing) return existing;
+  if (existing?.version === SCHEMA_VERSION) return receiptFor(existing.stats, existing.published);
   if (!apply) {
     const stats = projectRows(() => {});
     ensureWorkspaceUnchanged();
@@ -306,14 +333,25 @@ function migrate({ profile, projection, sha256, apply = false }) {
     if (stats.itemCount) syncPath(file);
     ensureWorkspaceUnchanged();
     if (!stats.itemCount) return receiptFor(stats, true);
-    try {
-      // Publish a complete database atomically, with no overwrite even if another import races.
-      fs.linkSync(file, output);
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      return checkExisting() || fail('HISTORY_WORKSPACE_CHANGED');
+    if (existing) {
+      if (checkOfflineDatabase(output) !== existing.signature) {
+        const current = checkExisting();
+        if (current?.version === SCHEMA_VERSION) return receiptFor(current.stats, current.published);
+        fail('HISTORY_EXISTING_CONFLICT');
+      }
+      // Rebuild a verified legacy snapshot from the same receipt, then replace
+      // the sidecar atomically. Either schema is readable across interruption.
+      fs.renameSync(file, output);
+    } else {
+      try { fs.linkSync(file, output); }
+      catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        const current = checkExisting();
+        if (current?.version === SCHEMA_VERSION) return receiptFor(current.stats, current.published);
+        fail('HISTORY_EXISTING_CONFLICT');
+      }
+      unlinkIfPresent(file);
     }
-    unlinkIfPresent(file);
     syncPath(dir);
     return receiptFor(stats, false);
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }

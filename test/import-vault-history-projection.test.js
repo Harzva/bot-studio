@@ -9,7 +9,7 @@ const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { sha } = require('../src/unified-provenance');
-const { readVaultHistoryProjection } = require('../src/vault-history-projection');
+const { readVaultHistoryProjection, searchVaultHistoryProjection } = require('../src/vault-history-projection');
 
 const runScript = path.resolve(__dirname, '../scripts/import-vault-history-projection.cjs');
 const vaultId = 'synthetic-vault';
@@ -19,6 +19,8 @@ const item = (role, text, time = null) => ({ role, text, time });
 const projectionRow = (sessionId, messages, coverage = 'projected') => ({
   sessionId, messages, coverage, source: 'synthetic-visible-messages'
 });
+const scope = { spaceId: 'personal', scopeRevision: 0 };
+const importedThread = id => ({ id: threadId(id), importedSession: { schema: legacySchema, sourceConversationId: id } });
 
 function fixture(t, rows) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'vault-history-migration-'));
@@ -76,7 +78,7 @@ function fixture(t, rows) {
     assert.deepEqual(fs.readdirSync(dir).sort(),
       (fs.existsSync(output) ? [path.basename(output)] : []).concat('transcripts.json', 'workspace.db'));
   }
-  return { dir, output, source, workspace, run, assertOriginal };
+  return { dir, output, source, workspace, digest, run, assertOriginal };
 }
 
 test('publishes ordered, redacted display history for exact imported thread IDs and repeats idempotently', t => {
@@ -161,5 +163,103 @@ test('finishes a verified publication interrupted between linking and stage clea
   assert.equal(fs.statSync(output).nlink, 2);
   assert.equal(run(['--apply'])[0], 0);
   assert.equal(fs.statSync(output).nlink, 1);
+  assertOriginal();
+});
+
+test('finds literal projected body matches, groups by approved Thread, and jumps to the exact durable message', t => {
+  const needle = '工程复盘';
+  const body = '😀'.repeat(50) + ' a"b %_ ' + needle + ' 🧭';
+  const timeline = Array.from({ length: 80 }, (_, index) => item('assistant', index === 36 ? body : 'synthetic message ' + index));
+  timeline[22] = item('user', '这是工程复盘的题目');
+  const { dir, output, run, assertOriginal } = fixture(t, [
+    projectionRow('matched', timeline), projectionRow('partial', [item('assistant', needle)]),
+    projectionRow('deleted', [item('user', needle)])
+  ]);
+  assert.equal(run(['--apply'])[0], 0);
+  const originalDb = fs.readFileSync(output);
+  const matched = importedThread('matched');
+  const partial = importedThread('partial');
+  const threads = { [matched.id]: 'matched', [partial.id]: 'partial' };
+  const search = (query, options = {}) => searchVaultHistoryProjection(dir, { ...scope, query, threads, ...options });
+  const results = search(needle);
+  assert.equal(results.available, true);
+  assert.deepEqual(Object.fromEntries(results.results.map(result => [result.threadId, result.matchCount])),
+    { [matched.id]: 2, [partial.id]: 1 });
+  assert.equal(search(needle, { limit: 1 }).hasMore, true);
+  assert.deepEqual(search(needle, { threads: { [matched.id]: 'matched', [partial.id]: 'different source' }, limit: 1 }).hasMore, false);
+  assert.deepEqual(search(needle, { threads: { [partial.id]: 'different source' } }).results, []);
+  assert.deepEqual(search('bad" OR x*').results, []);
+  assert.equal(search('工').results.find(result => result.threadId === matched.id).matchCount, 2);
+  assert.equal(search('工程').results.find(result => result.threadId === matched.id).matchCount, 2);
+  assert.deepEqual(search('synthetic MESSAGE').results, []);
+
+  let messageId;
+  for (const query of ['a"b', '%_', '🧭', '😀😀']) {
+    const [result] = search(query).results;
+    assert.equal(result.threadId, matched.id);
+    assert.equal(result.sourceConversationId, 'matched');
+    assert.equal(result.snippet.slice(result.matchStart, result.matchEnd), query);
+    assert.match(result.messageId, /^vault-history-[a-f0-9]{40}$/);
+    if (messageId) assert.equal(result.messageId, messageId);
+    messageId = result.messageId;
+  }
+  const anchored = readVaultHistoryProjection(dir, matched, { ...scope, anchor: messageId });
+  assert.equal(anchored.anchorMessageId, messageId);
+  assert.equal(anchored.items[12].id, messageId);
+  assert.equal(anchored.items[12].text, body);
+  const older = readVaultHistoryProjection(dir, matched, { ...scope, cursor: anchored.nextCursor });
+  const newer = readVaultHistoryProjection(dir, matched, { ...scope, cursor: anchored.newerCursor });
+  assert.equal(older.items.at(-1).text, 'synthetic message 23');
+  assert.equal(newer.items[0].text, 'synthetic message 48');
+  assert.equal(new Set([...older.items, ...anchored.items, ...newer.items].map(value => value.id)).size, 72);
+  assert.throws(() => readVaultHistoryProjection(dir, partial, { ...scope, anchor: messageId }), { code: 'UW_IMPORTED_HISTORY_ANCHOR_MISSING' });
+  assert.throws(() => readVaultHistoryProjection(dir, matched, { ...scope, anchor: 'vault-history-' + '0'.repeat(40) }),
+    { code: 'UW_IMPORTED_HISTORY_ANCHOR_MISSING' });
+  assert.throws(() => readVaultHistoryProjection(dir, matched, { ...scope, scopeRevision: 1, cursor: anchored.newerCursor }),
+    { code: 'UW_IMPORTED_HISTORY_STALE_CURSOR' });
+  assert.deepEqual(fs.readFileSync(output), originalDb);
+  assertOriginal();
+});
+
+test('retains identical message occurrences and stable opaque IDs across a rebuilt projection', t => {
+  const duplicate = item('user', 'same body', '2026-01-01T00:00:00Z');
+  const native = { ...item('assistant', 'native body'), nativeTurnId: 'turn-one', nativeMessageId: 'same-native-id' };
+  const nextTurn = { ...native, nativeTurnId: 'turn-two' };
+  const importIds = messages => {
+    const { dir, run } = fixture(t, [projectionRow('matched', messages)]);
+    assert.equal(run(['--apply'])[0], 0);
+    return readVaultHistoryProjection(dir, importedThread('matched'), scope).items.map(message => message.id);
+  };
+  const original = importIds([duplicate, native, duplicate, nextTurn]);
+  const rebuilt = importIds([item('user', 'unrelated older row'), duplicate, { ...native, text: 'updated native body' }, duplicate, nextTurn]);
+  assert.deepEqual(rebuilt.slice(1), original);
+  assert.equal(new Set(original).size, 4);
+});
+
+test('reads a verified v1 sidecar and upgrades only its own legacy projection atomically', t => {
+  const { dir, output, digest, run, assertOriginal } = fixture(t, [projectionRow('matched', [item('user', 'legacy 工程回顾')])]);
+  fs.closeSync(fs.openSync(output, 'wx', 0o600));
+  const db = new DatabaseSync(output);
+  const thread = importedThread('matched');
+  try {
+    db.exec(`PRAGMA user_version=1;
+      CREATE TABLE history_threads(thread_id TEXT PRIMARY KEY, source_conversation_id TEXT NOT NULL,
+        snapshot TEXT NOT NULL, coverage TEXT NOT NULL, item_count INTEGER NOT NULL);
+      CREATE TABLE history_items(thread_id TEXT NOT NULL, position INTEGER NOT NULL, role TEXT NOT NULL,
+        body TEXT NOT NULL, timestamp TEXT, truncated INTEGER NOT NULL, PRIMARY KEY(thread_id, position));`);
+    db.prepare("INSERT INTO history_threads VALUES (?,'matched',?,'projected',1)")
+      .run(thread.id, sha([path.basename(output), 16384, digest]));
+    db.prepare("INSERT INTO history_items VALUES (?,0,'user','legacy 工程回顾',NULL,0)").run(thread.id);
+  } finally { db.close(); }
+
+  const search = () => searchVaultHistoryProjection(dir, { ...scope, query: '工程回顾', threads: { [thread.id]: 'matched' } });
+  assert.equal(readVaultHistoryProjection(dir, thread, scope).items[0].text, 'legacy 工程回顾');
+  assert.deepEqual(search(), { available: false, results: [], hasMore: false });
+  const oldBytes = fs.readFileSync(output);
+  assert.equal(run()[1].unchanged, false);
+  assert.deepEqual(fs.readFileSync(output), oldBytes);
+  assert.equal(run(['--apply'])[1].unchanged, false);
+  assert.equal(search().results[0].matchCount, 1);
+  assert.equal(run(['--apply'])[1].unchanged, true);
   assertOriginal();
 });
