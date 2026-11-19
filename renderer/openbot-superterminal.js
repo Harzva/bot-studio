@@ -16,6 +16,9 @@
     botRequest: 0,
     botId: '',
     bots: [],
+    profileError: '',
+    profileLoading: false,
+    dialogMessageOwner: '',
     contexts: Object.create(null),
     activeContext: null,
     activeTerminalId: '',
@@ -277,10 +280,16 @@
     els.dialogMessage.id = 'superterminal-dialog-message';
     els.dialogMessage.setAttribute('role', 'status');
     els.dialogMessage.setAttribute('aria-live', 'polite');
+    els.dialogRetry = button('superterminal-dialog-retry', tr('重试读取', 'Retry loading'), 'retry-dialog-read');
+    els.dialogRetry.hidden = true;
+    var dialogFeedback = node('div', 'superterminal-dialog-feedback');
+    append(dialogFeedback, els.dialogMessage, els.dialogRetry);
     els.empty = node('p', 'superterminal-empty', tr('此 Bot 尚无终端。选择启动器后新建一个终端。', 'This Bot has no terminals yet. Choose a launcher to open one.'));
     els.empty.id = 'superterminal-empty';
     var outputFrame = node('section', 'superterminal-output-frame');
     outputFrame.setAttribute('aria-label', tr('终端输出', 'Terminal output'));
+    outputFrame.id = 'superterminal-terminal-panel';
+    els.outputFrame = outputFrame;
     var outputHeader = node('div', 'superterminal-output-header');
     els.terminalState = node('span', 'superterminal-terminal-state', tr('未连接', 'Not connected'));
     els.terminalState.id = 'superterminal-terminal-state';
@@ -362,7 +371,7 @@
     ));
     els.commandNote.id = 'superterminal-command-note';
 
-    append(els.dialog, dialogHeader, toolbar, els.cwd, els.tabs, els.dialogMessage, els.empty,
+    append(els.dialog, dialogHeader, toolbar, els.cwd, els.tabs, dialogFeedback, els.empty,
       outputFrame, els.historyDetails, controlRow, els.commandNote);
     host.appendChild(els.dialog);
     if (typeof root.ResizeObserver === 'function') {
@@ -390,6 +399,10 @@
       stopPoll();
     });
     els.dialog.addEventListener('close', onDialogClose);
+    els.dialogRetry.addEventListener('click', function () {
+      if (state.profileError) refreshProfileBots(state.dialogRequest);
+      else if (state.activeContext && state.activeContext.listError) refreshTerminals(state.activeContext, state.botRequest, true);
+    });
     els.historyDetails.addEventListener('toggle', onHistoryToggle);
     els.historyRefresh.addEventListener('click', function () { loadCommandHistory(currentSession(), true); });
     els.historySearch.addEventListener('input', function () { renderCommandHistory(currentSession()); });
@@ -553,7 +566,7 @@
       resultOrThrow(result, tr('无法读取插件状态。', 'Could not read plugin status.'));
       if (!result.status || typeof result.status !== 'object') throw new Error(tr('插件返回的状态无效。', 'The plugin returned an invalid status.'));
       applyStatus(result.status);
-      if (!state.busy || state.busy === 'status') setMessage(tr('插件状态已刷新。', 'Plugin status refreshed.'), 'ok');
+      if (!result.status.error && (!state.busy || state.busy === 'status')) setMessage(tr('插件状态已刷新。', 'Plugin status refreshed.'), 'ok');
     }).catch(function (error) {
       if (request !== state.statusRequest) return;
       setMessage(error.message || tr('无法读取插件状态。', 'Could not read plugin status.'), 'error');
@@ -707,14 +720,22 @@
     state.activeTerminalId = '';
     state.currentSessionId = '';
     state.bots = [];
-    els.dialogMessage.textContent = '';
+    state.profileError = '';
+    setDialogMessage('', 'idle');
     renderBots();
     renderSessions(null);
     updateDialogControls();
     try { els.dialog.showModal(); } catch (_) { els.dialog.setAttribute('open', 'open'); }
-    var generation = state.dialogRequest;
+    refreshProfileBots(state.dialogRequest);
+  }
+
+  function refreshProfileBots(generation) {
+    if (!isTerminalVisible() || state.profileLoading) return;
+    state.profileError = '';
+    state.profileLoading = true;
     setDialogMessage(tr('正在读取本机 Bot…', 'Loading local Bots…'), 'pending');
-    loadProfileBots(generation).then(function (bots) {
+    updateDialogControls();
+    loadProfileBots().then(function (bots) {
       if (!isTerminalVisible() || generation !== state.dialogRequest) return;
       state.bots = bots;
       renderBots();
@@ -726,13 +747,19 @@
       }
       updateDialogControls();
     }).catch(function (error) {
+      if (generation !== state.dialogRequest || !isTerminalVisible()) return;
+      state.profileError = error.message || tr('无法读取本机 Bot。', 'Could not load local Bots.');
+      setDialogMessage(state.profileError, 'error');
+    }).finally(function () {
       if (generation !== state.dialogRequest) return;
-      setDialogMessage(error.message || tr('无法读取本机 Bot。', 'Could not load local Bots.'), 'error');
+      state.profileLoading = false;
+      updateDialogControls();
     });
   }
 
-  function loadProfileBots(generation) {
+  function loadProfileBots() {
     return callApi('loadState').then(function (snapshot) {
+      resultOrThrow(snapshot, tr('无法读取 Bot 档案。', 'Could not read the Bot profile.'));
       if (!snapshot || !Array.isArray(snapshot.bots)) throw new Error(tr('无法读取 Bot 档案。', 'Could not read the Bot profile.'));
       return snapshot.bots.filter(isLocalPersonalBot).map(function (bot) {
         return { id: String(bot.id), name: String(bot.name || bot.id) };
@@ -772,11 +799,14 @@
     state.activeTerminalId = '';
     state.currentSessionId = '';
     state.activeContext = state.botId ? contextFor(state.botId) : null;
+    setDialogMessage('', 'idle');
     if (state.activeContext) {
       state.activeContext.launcherExplicit = false;
       state.activeContext.settingsLoading = true;
       state.activeContext.settingsLoaded = false;
       state.activeContext.settingsError = '';
+      state.activeContext.listLoaded = false;
+      state.activeContext.listError = '';
       els.launcherSelect.value = '';
     }
     renderSessions(state.activeContext);
@@ -792,7 +822,7 @@
 
   function contextFor(botId) {
     if (!state.contexts[botId]) state.contexts[botId] = {
-      botId: botId, sessions: [], selectedId: '', cwd: '', generation: 0, listBusy: false, listError: '',
+      botId: botId, sessions: [], selectedId: '', cwd: '', generation: 0, listBusy: false, listLoaded: false, listError: '',
       terminalSettings: null, settingsLoading: false, settingsLoaded: false, settingsError: '', settingsRequest: 0,
       launcherExplicit: false
     };
@@ -814,6 +844,7 @@
       context.settingsLoaded = true;
       context.settingsLoading = false;
       applyBotLauncherDefault(context);
+      renderLookupFeedback(context);
     }).catch(function (error) {
       if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest || request !== context.settingsRequest) return;
       context.terminalSettings = null;
@@ -821,7 +852,7 @@
       context.settingsLoaded = true;
       context.settingsLoading = false;
       applyBotLauncherDefault(context);
-      setDialogMessage(tr('未能读取 Bot 专属启动器默认值，暂用全局默认值。', 'Could not read this Bot’s launcher default; using the global default.'), 'error');
+      renderLookupFeedback(context);
     }).then(function () {
       if (isTerminalVisible() && state.activeContext === context && generation === state.botRequest && request === context.settingsRequest) {
         updateDialogControls();
@@ -842,27 +873,40 @@
     if (!context || !state.dialogOpen) return Promise.resolve();
     var token = ++context.generation;
     context.listBusy = true;
-    if (announce) setDialogMessage(tr('正在读取终端…', 'Loading terminals…'), 'pending');
+    if (announce) setDialogMessage(tr('正在读取终端…', 'Loading terminals…'), 'pending', 'list');
+    updateDialogControls();
+    function isCurrent() {
+      return isTerminalVisible() && state.activeContext === context && generation === state.botRequest && token === context.generation;
+    }
     return invoke(context.botId, 'list', {}).then(function (result) {
       resultOrThrow(result, tr('无法读取终端列表。', 'Could not read terminal list.'));
-      if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest || token !== context.generation) return;
+      if (!isCurrent()) return;
+      if (!Array.isArray(result?.terminals)) throw new Error(tr('终端列表返回格式无效。', 'The terminal list response is invalid.'));
       context.cwd = typeof result.cwd === 'string' ? result.cwd : '';
       mergeSessions(context, result.terminals);
+      context.listBusy = false;
+      context.listLoaded = true;
       context.listError = '';
       updateLauncherChoices(result.launchers);
       renderSessions(context);
-      updateDialogControls();
-      setDialogMessage('', 'idle');
-      if (context.selectedId) startPoll();
+      renderLookupFeedback(context);
     }).catch(function (error) {
-      if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest || token !== context.generation) return;
+      if (!isCurrent()) return;
+      context.listBusy = false;
+      context.listLoaded = false;
       context.listError = error.message || tr('无法读取终端列表。', 'Could not read terminal list.');
-      setDialogMessage(context.listError, 'error');
-      renderSessions(context);
-    }).then(function () {
+      renderLookupFeedback(context);
+    }).finally(function () {
       if (token === context.generation) context.listBusy = false;
-      updateDialogControls();
+      if (isCurrent()) updateDialogControls();
     });
+  }
+
+  function renderLookupFeedback(context) {
+    if (context.listError) setDialogMessage(context.listError, 'error', 'list');
+    else if (context.settingsError) setDialogMessage(tr('未能读取 Bot 专属启动器默认值，暂用全局默认值。',
+      'Could not read this Bot’s launcher default; using the global default.'), 'error', 'settings');
+    else if (!context.listBusy && ['list', 'settings'].includes(state.dialogMessageOwner)) setDialogMessage('', 'idle');
   }
 
   function mergeSessions(context, incoming) {
@@ -940,7 +984,8 @@
   function openTerminal() {
     var context = state.activeContext;
     var launcher = els.launcherSelect.value;
-    if (!context || !context.botId || !launcher || state.busy || !state.status || !state.status.enabled) return;
+    if (!context || !context.botId || !launcher || state.busy || !state.status || !state.status.enabled ||
+        context.listBusy || !context.listLoaded) return;
     var found = state.status.launchers && state.status.launchers.some(function (item) { return item && item.id === launcher && item.available === true; });
     if (!found) {
       setDialogMessage(tr('此启动器当前不可用。', 'This launcher is not currently available.'), 'error');
@@ -964,7 +1009,6 @@
       renderSessions(context);
       setDialogMessage(tr('终端已打开。接管输入后即可发送命令。', 'Terminal opened. Take control before sending commands.'), 'ok');
       updateDialogControls();
-      startPoll();
     }).catch(function (error) {
       if (generation !== state.botRequest) return;
       setDialogMessage(error.message || tr('无法打开终端。', 'Could not open the terminal.'), 'error');
@@ -979,11 +1023,12 @@
     var focusedId = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.terminalId : '';
     els.tabs.replaceChildren();
     if (!context || !context.sessions.length) {
-      els.empty.hidden = !(context && context.sessions.length === 0);
+      els.empty.hidden = !context || !context.listLoaded || context.listBusy;
       els.tabs.hidden = true;
       els.cwd.textContent = context && context.cwd ? tr('工作目录：{cwd}', 'Working directory: {cwd}', { cwd: context.cwd }) : '';
       resetOutput(null);
       renderHistoryForSession(null);
+      els.command.value = '';
       state.activeTerminalId = '';
       state.currentSessionId = '';
       updateDialogControls();
@@ -1001,7 +1046,7 @@
       tab.dataset.terminalId = session.id;
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(session.id === context.selectedId));
-      tab.setAttribute('aria-controls', 'superterminal-terminal-output');
+      tab.setAttribute('aria-controls', els.outputFrame.id);
       tab.title = (bot ? bot.name + ' · ' : '') + launcher + ' · ' + terminalStateLabel(session.state);
       if (session.id === context.selectedId) tab.classList.add('selected');
       els.tabs.appendChild(tab);
@@ -1031,12 +1076,14 @@
   }
 
   function onTabKeydown(event) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.altKey || event.ctrlKey || event.metaKey ||
+        !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     var tabs = Array.prototype.slice.call(els.tabs.querySelectorAll('[role="tab"]'));
     var index = tabs.indexOf(document.activeElement);
     if (index < 0 || !tabs.length) return;
     event.preventDefault();
-    var next = (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+    var next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
     tabs[next].focus();
     tabs[next].click();
   }
@@ -1054,10 +1101,15 @@
     Object.keys(state.contexts).forEach(function (botId) {
       state.contexts[botId].sessions.forEach(updateTerminalInput);
     });
-    Array.prototype.forEach.call(els.tabs.querySelectorAll('[role="tab"]'), function (tab) {
+    Array.prototype.forEach.call(els.tabs.querySelectorAll('[role="tab"]'), function (tab, index) {
       var selected = tab.dataset.terminalId === state.activeTerminalId;
       tab.setAttribute('aria-selected', String(selected));
       tab.classList.toggle('selected', selected);
+      tab.tabIndex = selected || (!session && index === 0) ? 0 : -1;
+      if (selected) {
+        els.outputFrame.setAttribute('role', 'tabpanel');
+        els.outputFrame.setAttribute('aria-labelledby', tab.id);
+      }
     });
     if (!session) {
       els.command.value = '';
@@ -1077,6 +1129,8 @@
   }
 
   function resetOutput(session) {
+    els.outputFrame.removeAttribute('role');
+    els.outputFrame.removeAttribute('aria-labelledby');
     Array.prototype.forEach.call(els.output.children, function (child) { child.hidden = true; });
     els.output.hidden = true;
     els.outputBlank.hidden = false;
@@ -1288,7 +1342,7 @@
     els.takeControl.hidden = !hasSession || !!session.lease || !running;
     els.takeControl.disabled = busy || !!state.busy;
     els.stop.hidden = !hasSession;
-    els.stop.disabled = busy || !!state.busy || (!session.lease && !settled);
+    els.stop.disabled = !hasSession || busy || !!state.busy || (!session.lease && !settled);
     els.stop.textContent = settled ? tr('关闭终端', 'Close terminal') : tr('停止终端', 'Stop terminal');
     els.command.disabled = !hasSession || !session.lease || session.writeUnknown || session.state !== 'running' || busy || !!state.busy;
     els.send.disabled = !hasSession || !session.lease || session.writeUnknown || session.state !== 'running' || busy || !!state.busy || !els.command.value.trim();
@@ -1302,11 +1356,14 @@
     if (session) updateTerminalInput(session);
     var launchers = state.status && state.status.launchers || [];
     var available = launchers.some(function (item) { return item && item.id === els.launcherSelect.value && item.available === true; });
+    els.dialogRetry.hidden = !state.profileError && !(context && context.listError);
+    els.dialogRetry.disabled = !!state.busy || state.profileLoading || !!(context && context.listBusy);
     els.botSelect.disabled = !state.bots.length || !!state.busy;
     els.dialogClose.disabled = !!state.busy;
     els.launcherSelect.disabled = !state.status || !state.status.enabled || !!state.busy || !context || !!(context && context.settingsLoading);
     els.newTerminal.disabled = !context || !state.status || !state.status.enabled || !available || !!state.busy ||
-      !!context.settingsLoading || !context.settingsLoaded || (context.sessions.length >= 12);
+      context.listBusy || !context.listLoaded || !!context.settingsLoading || !context.settingsLoaded || (context.sessions.length >= 12);
+    els.empty.hidden = !context || context.listBusy || !context.listLoaded || context.sessions.length > 0;
     els.newTerminal.title = context && context.settingsLoading
       ? tr('正在读取此 Bot 的终端默认设置。', 'Reading this Bot’s terminal defaults.') : '';
     els.takeControl.hidden = !session || !!session.lease || ['running', 'cleanup-error', 'disconnected'].indexOf(session.state) < 0;
@@ -1827,12 +1884,15 @@
     });
   }
 
-  function setDialogMessage(value, tone) {
+  function setDialogMessage(value, tone, owner) {
+    state.dialogMessageOwner = owner || '';
     showMessage(value, tone, els.dialogMessage);
   }
 
   function onDialogClose() {
     state.dialogOpen = false;
+    state.profileLoading = false;
+    state.profileError = '';
     state.dialogRequest++;
     state.botRequest++;
     state.pollRequest++;
@@ -1902,12 +1962,13 @@
   function takeControl() {
     var session = currentSession();
     if (!session || session.busy || state.busy || ['running', 'cleanup-error', 'disconnected'].indexOf(session.state) < 0) return;
+    var generation = state.botRequest;
     session.busy = 'claim';
     updateDialogControls();
     setDialogMessage(tr('正在接管终端输入…', 'Taking control of terminal input…'), 'pending');
     invoke(session.botId, 'claim', { terminalId: session.id, viewerId: state.viewerId }).then(function (result) {
       resultOrThrow(result, tr('无法接管终端输入。', 'Could not take control of terminal input.'));
-      if (currentSession() !== session) return;
+      if (!sessionIsCurrent(session, generation)) return;
       if (typeof result.lease !== 'string' || !Number.isSafeInteger(result.nextSequence)) throw new Error(tr('终端未返回有效的输入租约。', 'The terminal did not return a valid input lease.'));
       session.lease = result.lease;
       session.nextSequence = result.nextSequence;
@@ -1916,13 +1977,13 @@
       session.busy = '';
       updateTerminalInput(session);
       return resizeTerminal(session).then(function () {
-        if (session.lease && currentSession() === session) {
+        if (session.lease && sessionIsCurrent(session, generation)) {
           setDialogMessage(tr('已接管此终端。可在终端中使用键盘、方向键、粘贴和 Ctrl-C。', 'You now control this terminal. Keyboard input, arrows, paste and Ctrl-C are available in the terminal.'), 'ok');
           if (session.terminal) session.terminal.focus();
         }
       });
     }).catch(function (error) {
-      setDialogMessage(error.message || tr('无法接管终端输入。', 'Could not take control of terminal input.'), 'error');
+      if (sessionIsCurrent(session, generation)) setDialogMessage(error.message || tr('无法接管终端输入。', 'Could not take control of terminal input.'), 'error');
     }).then(function () {
       session.busy = '';
       updateDialogControls();
@@ -1947,27 +2008,30 @@
     invoke(session.botId, 'close', { terminalId: session.id, lease: session.lease || undefined }).then(function (result) {
       resultOrThrow(result, tr('无法停止终端。', 'Could not stop the terminal.'));
       if (!isTerminalVisible() || state.activeContext !== context || generation !== state.botRequest) return;
+      var removedCurrent = context.selectedId === session.id;
       context.sessions = context.sessions.filter(function (item) { return item.id !== session.id; });
       disposeSessionTerminal(session);
-      context.selectedId = context.sessions.length ? context.sessions[0].id : '';
-      state.activeTerminalId = context.selectedId;
-      state.currentSessionId = context.selectedId;
+      if (removedCurrent) context.selectedId = context.sessions.length ? context.sessions[0].id : '';
       renderSessions(context);
-      setDialogMessage(tr('终端已停止。', 'Terminal stopped.'), 'ok');
-      if (context.selectedId) startPoll();
+      if (removedCurrent) setDialogMessage(tr('终端已停止。', 'Terminal stopped.'), 'ok');
       refreshStatus();
     }).catch(function (error) {
-      setDialogMessage(error.message || tr('无法停止终端。', 'Could not stop the terminal.'), 'error');
       if (error.code && /LEASE|CONTROL/i.test(error.code)) {
         session.lease = null;
         session.nextSequence = null;
-        renderControlState(session);
       }
-      if (session.state === 'cleanup-error') renderControlState(session);
+      if (sessionIsCurrent(session, generation)) {
+        setDialogMessage(error.message || tr('无法停止终端。', 'Could not stop the terminal.'), 'error');
+        startPoll();
+      }
     }).then(function () {
       session.busy = '';
       updateDialogControls();
     });
+  }
+
+  function sessionIsCurrent(session, generation) {
+    return isTerminalVisible() && generation === state.botRequest && currentSession() === session;
   }
 
   function startPoll() {
@@ -1995,6 +2059,10 @@
     invoke(session.botId, 'read', { terminalId: session.id, offset: session.readOffset }).then(function (result) {
       resultOrThrow(result, tr('无法读取终端输出。', 'Could not read terminal output.'));
       if (!pollCurrent(request, botRequest, context, session, contextGeneration)) return;
+      if (state.dialogMessageOwner === 'read') {
+        setDialogMessage('', 'idle');
+        renderLookupFeedback(context);
+      }
       if (result.gap) {
         if (session.terminal) session.terminal.reset();
         session.readOffset = Number.isSafeInteger(result.baseOffset) ? result.baseOffset : 0;
@@ -2034,7 +2102,7 @@
     }).catch(function (error) {
       session.readPending = false;
       if (!pollCurrent(request, botRequest, context, session, contextGeneration)) return;
-      setDialogMessage(error.message || tr('无法读取终端输出。', 'Could not read terminal output.'), 'error');
+      setDialogMessage(error.message || tr('无法读取终端输出。', 'Could not read terminal output.'), 'error', 'read');
       if (error.code === 'NOT_FOUND' || error.code === 'TERMINAL_SCOPE') {
         refreshTerminals(context, state.botRequest, false);
       }

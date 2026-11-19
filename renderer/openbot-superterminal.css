@@ -83,6 +83,7 @@
 }
 .superterminal-dialog::backdrop{background:var(--mac-scrim,rgb(22 25 31 / 38%))}
 .superterminal-dialog[open]{display:flex;flex-direction:column;gap:9px}
+.superterminal-dialog [hidden]{display:none!important}
 .superterminal-dialog-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;min-width:0}
 .superterminal-dialog-heading{min-width:0}
 .superterminal-dialog-heading h2{margin:0;color:var(--text);font-size:16px;font-weight:650;line-height:1.35}
@@ -95,6 +96,8 @@
 .superterminal-tab{flex:0 0 auto;max-width:220px;min-height:27px;padding:4px 9px;border:1px solid var(--settings-line,var(--border-soft));border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:10.5px;line-height:1.35;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;cursor:pointer}
 .superterminal-tab:hover{background:var(--bg-hover);color:var(--text)}
 .superterminal-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--accent) 48%,var(--settings-line,var(--border-soft)));background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--text)}
+.superterminal-dialog-feedback{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.superterminal-dialog-feedback>.btn{flex:none;padding:4px 8px;font-size:11px}
 .superterminal-dialog-message{min-height:17px;margin:0;color:var(--text-3);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 .superterminal-dialog-message[data-state="ok"]{color:var(--ok)}
 .superterminal-dialog-message[data-state="error"]{color:var(--danger)}
