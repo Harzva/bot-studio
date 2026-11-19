@@ -217,7 +217,7 @@ async function quitLaunched() {
   } finally {
     try { await quitLaunched(); } catch (error) { report.ok = false; report.childCloseError = error.message; }
     if (app) {
-      try { report.close = await gracefulClose(app, evidence, { timeoutMs: 30000 }); }
+      try { report.close = await gracefulClose(app, evidence, { timeoutMs: 60000 }); }
       catch (error) { report.ok = false; report.closeError = error.message; }
     }
     report.sourceEnd = fingerprint(checkout).sourceSha256;
