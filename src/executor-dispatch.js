@@ -54,6 +54,7 @@ class ExecutorDispatch {
       } } : {}),
       ...(typeof options.callModel === 'function' ? { callModel: (...args) => {
         lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
+        options.beforeModelDispatch?.();
         boundary({ kind: 'model-request' });
         const sequence = ++modelSequence;
         const acknowledge = value => {

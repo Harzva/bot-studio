@@ -27,10 +27,14 @@ function safeName(name) {
 }
 
 class Store {
-  constructor(dir) {
+  constructor(dir, { onRemovedBots } = {}) {
+    if (onRemovedBots !== undefined && typeof onRemovedBots !== 'function') {
+      throw new TypeError('onRemovedBots must be a synchronous function.');
+    }
     this.dir = dir;
     this.file = path.join(dir, 'bots.json');
     this.spacesDir = path.join(dir, 'spaces');
+    this.onRemovedBots = onRemovedBots;
   }
 
   _readCurrentDocument() {
@@ -115,7 +119,18 @@ class Store {
         shared: state.shared || { files: [], skills: [] }
       };
       if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');
-      if (new Set(state.bots.map((b) => b.id)).size !== state.bots.length) throw new Error('机器人 ID 重复');
+      const nextIds = new Set(state.bots.map((b) => b.id));
+      if (nextIds.size !== state.bots.length) throw new Error('机器人 ID 重复');
+      if (this.onRemovedBots) {
+        const removed = (disk?.bots || []).filter(bot => !nextIds.has(bot.id));
+        if (removed.length) {
+          const result = this.onRemovedBots(removed);
+          if (typeof result?.then === 'function') {
+            Promise.resolve(result).catch(() => {});
+            throw new TypeError('onRemovedBots must complete before saving.');
+          }
+        }
+      }
       writeAttempted = true;
       writeJson(this.file, payload);
       state.bots.forEach((bot, index) => { if (Object.hasOwn(payload.bots[index], 'memory')) { acknowledgePersonalMemoryCommit(payload.bots[index].memory); bot.memory = payload.bots[index].memory; } });

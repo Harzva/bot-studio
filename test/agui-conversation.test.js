@@ -6,7 +6,7 @@ const { prepareAguiTurn, projectAguiCompletion, projectionSummary } = require('.
 const bot = () => ({ id: 'bot_agui', messages: [{ role: 'user', text: 'private old chat' }], memory: { profile: 'private profile' },
   executorBinding: { executorId: 'agui:1234567890abcdef', connectionId: '1234567890abcdef', connectionRevision: 1, transport: 'agui', generation: 0 } });
 function completed(current, turn, text = 'Reply') {
-  const result = { text, aguiTurn: turn, agui: { threadId: turn.scope.threadId, runId: turn.runId, outcome: 'success' } };
+  const result = { text, aguiTurn: turn, agui: { threadId: turn.scope?.threadId, runId: turn.runId, outcome: 'success' } };
   const receipt = { runId: turn.runId, executorId: current.executorBinding.executorId, generation: current.executorBinding.generation,
     outcome: 'completed', output: { bytes: Buffer.byteLength(text), sha256: crypto.createHash('sha256').update(text).digest('hex') } };
   return { result, receipt };
@@ -50,6 +50,44 @@ test('TaskBoard runs use isolated threads and do not replace chat history', () =
   const task = prepareAguiTurn({ bot: current, runId: 'task-1', taskId: 'task-1', text: 'Task' });
   assert.equal(task.messages.length, 1); assert.notEqual(task.scope.threadId, first.scope.threadId);
   const out = completed(current, task); assert.equal(projectAguiCompletion(current, out.result, out.receipt), current);
+});
+test('host-isolated turns use a thread per scoped run and leave replay history intact', () => {
+  let current = bot();
+  const chat = prepareAguiTurn({ bot: current, runId: 'chat-1', text: 'Chat history' });
+  const chatDone = completed(current, chat);
+  current = projectAguiCompletion(current, chatDone.result, chatDone.receipt);
+  const prepare = (runId, target = current) => prepareAguiTurn({ bot: target, runId, text: 'Adoption text', isolated: true });
+  const turn = prepare('adopt-1');
+  assert.equal(turn.kind, 'isolated');
+  assert.deepEqual(turn.messages.map(row => [row.role, row.content]), [['user', 'Adoption text']]);
+  assert.match(turn.scope.threadId, /^agui-isolated-[a-f0-9]{40}$/);
+  assert.equal(prepare('adopt-1').scope.threadId, turn.scope.threadId);
+  assert.notEqual(prepare('adopt-2').scope.threadId, turn.scope.threadId);
+  assert.notEqual(prepare('adopt-1', { ...current, id: 'bot_other' }).scope.threadId, turn.scope.threadId);
+  const done = completed(current, turn, 'Adopted result');
+  assert.equal(projectAguiCompletion(current, done.result, done.receipt), current);
+  assert.deepEqual(prepareAguiTurn({ bot: current, runId: 'chat-2', text: 'Continue chat' }).messages.map(row => row.content),
+    ['Chat history', 'Reply', 'Continue chat']);
+});
+test('isolated completion validates exact thread and one user input before discarding it', () => {
+  const current = bot();
+  const turn = prepareAguiTurn({ bot: current, runId: 'adopt-1', text: 'Adoption', isolated: true });
+  const input = turn.messages[0];
+  for (const bad of [
+    { ...turn, scope: undefined },
+    { ...turn, scope: { ...turn.scope, threadId: 'agui-elsewhere' } },
+    { ...turn, runId: 'other-run' },
+    { ...turn, baseHash: 'forged-history' },
+    { ...turn, messages: [input, input] },
+    { ...turn, messages: [{ ...input, role: 'assistant' }] },
+    { ...turn, messages: [{ ...input, leakedContext: 'private' }] },
+  ]) {
+    const invalid = completed(current, bad);
+    assert.throws(() => projectAguiCompletion(current, invalid.result, invalid.receipt), { code: 'AGUI_HISTORY_COMMIT_INVALID' });
+  }
+  for (const options of [{ isolated: 'true' }, { isolated: true, taskId: 'task-1' }]) {
+    assert.throws(() => prepareAguiTurn({ bot: current, runId: 'adopt-1', text: 'Adoption', ...options }), { code: 'AGUI_INPUT_INVALID' });
+  }
 });
 test('mismatched or non-success receipts cannot add outbound history', () => {
   const current = bot(), turn = prepareAguiTurn({ bot: current, runId: 'run-1', text: 'Hello' });

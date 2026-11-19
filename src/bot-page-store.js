@@ -119,6 +119,13 @@ function createBotPageStore({ home, assertBot, loadService = () => import('a2pag
     return page;
   }
 
+  function assertRevision(botId, id, revision) {
+    if (!validRevision(revision)) invalid();
+    if (readPage(botId, id)?.revision !== revision) {
+      fail('PAGE_CONFLICT', '页面版本已更新，请打开最新版重新核对。');
+    }
+  }
+
   async function commit(botId, replyMessageId, request, draft, assertCommit) {
     if (!validId(replyMessageId) || !record(request) ||
         (assertCommit !== undefined && typeof assertCommit !== 'function')) invalid();
@@ -170,7 +177,7 @@ function createBotPageStore({ home, assertBot, loadService = () => import('a2pag
     }
   }
 
-  return { list, get, commit };
+  return { list, get, commit, assertRevision };
 }
 
 module.exports = { createBotPageStore };

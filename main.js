@@ -6315,6 +6315,72 @@ function assertPageOutput(botId, value) {
   return value;
 }
 
+let botPageReview, deletedPageReviewerGuard;
+function localBotPageReview() {
+  if (botPageReview) return botPageReview;
+  const { createPageReviewerHost } = require('./src/bot-page-review-host');
+  const reviewerHost = createPageReviewerHost({
+    getBots: () => currentState.bots,
+    assertOwner: assertPersonalPageBot,
+    getBinding: botId => executorService?.binding(botId),
+    getApi: bot => {
+      const api = config.effective(bot.providerId);
+      return { apiKey: api.apiKey, baseUrl: api.baseUrl, model: botApiModel(bot, api), providerId: api.profileId };
+    },
+    hasWorkspaceBinding,
+    chatOnce: options => trackExecution(llm.chatOnce(options)),
+  });
+  botPageReview = require('./src/bot-page-review-service').createBotPageReview({
+    home: app.getPath('userData'),
+    readPage: async (owner, id) => assertPageOutput(owner, await localBotPages().get(owner, id)),
+    assertOwner: assertPersonalPageBot,
+    ...reviewerHost,
+    guard: assertPageOutput,
+    assertReviewerOutput: (reviewerId, value, committing) => {
+      if (botById(reviewerId)) return assertPageOutput(reviewerId, value);
+      if (committing) throw Object.assign(new Error('审阅 Bot 已移除。'), { code: 'PAGE_REVIEW_SCOPE' });
+      return deletedPageReviewerGuard.assert(reviewerId, value);
+    },
+  });
+  return botPageReview;
+}
+
+async function prepareBotPageReviewAdoption(owner, id, revision, ids) {
+  const { reviewCommentIds, formatPageReviewAdoption } = require('./src/bot-page-review-host');
+  const { page, comments } = await localBotPageReview().adoption(owner, id, revision, reviewCommentIds(ids));
+  const text = formatPageReviewAdoption(page, comments);
+  return assertPageOutput(owner, text);
+}
+
+async function checkBotPageReviewAdoption(owner, request, ids, expectedPrompt) {
+  const text = await prepareBotPageReviewAdoption(owner, request.id, request.revision, ids);
+  if (text !== expectedPrompt) throw Object.assign(new Error('已选批注与当前请求不一致。'), { code: 'PAGE_REVIEW_COMMENTS' });
+}
+
+function assertBotPageReviewRevision(owner, request) {
+  localBotPages().assertRevision(owner, request.id, request.revision);
+}
+
+function pageReviewModelGuard(owner, request) {
+  const lease = executorDispatch.current(owner);
+  let entered = false;
+  return () => {
+    try { assertBotPageReviewRevision(owner, request); }
+    catch (error) {
+      if (!entered && error.code === 'PAGE_CONFLICT' && lease?.dispatch) {
+        lease.dispatch.markNotSent({
+          adapterId: lease.binding.executorId, evidenceRef: 'page-review:' + lease.dispatch.attemptId,
+          boundary: 'before-business-write', businessBytesWritten: false, partialWrite: false,
+          backpressure: false, writeThrew: false, firstAck: 'not-started',
+          modelRequestCount: 0, toolEffectCount: 0, pluginEffectCount: 0, sideEffectHooksEntered: false,
+        });
+      }
+      throw error;
+    }
+    entered = true;
+  };
+}
+
 async function publishBotPage(botId, controller, terminal) {
   const request = controller?.botPageRequest;
   const { messageId, text, outputGuard, settledOutcome } = terminal.payload;
@@ -7070,6 +7136,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
         maxImages: req.appRecordingHistory?.length ? 6 : undefined,
         appRecordingTimeoutMs: 180000,
         ...(turn ? { trackDependency: turn.trackDependency } : {}),
+        ...(req.botPageAdoption ? { beforeModelDispatch: pageReviewModelGuard(bot.id, req.botPageRequest) } : {}),
         callModel: ({ messages, tools, signal }) => {
           guard();
           const hardware = hardwareRuntime?.chat?.runs.has(streamId);
@@ -7359,7 +7426,9 @@ async function runAgentChat(event, streamId, r, turn) {
         ? require('./src/app-observation-tools').createAppObservationAuthority({ bot: botById(botId), mcpServers: observationBridge.mcpServers, signal: observationBridge.authoritySignal, guard }) : undefined;
       guard();
       const out = await executionHost.runNativeTask({
-        sessionKey: typeof desktopNativeSessionKey === 'function' ? desktopNativeSessionKey(botId, undefined, liveForSession) : ('desktop:' + botId), botId,
+        ...(r.botPageAdoption ? { isolated: true } :
+          { sessionKey: typeof desktopNativeSessionKey === 'function' ? desktopNativeSessionKey(botId, undefined, liveForSession) : ('desktop:' + botId) }),
+        botId,
         spec,
         transport,
         model: r.agent.model,
@@ -7376,7 +7445,10 @@ async function runAgentChat(event, streamId, r, turn) {
         ...(computerBridge ? { macComputerSessionIdentity: computerBridge.sessionIdentity } : {}),
         cwd,
         signal: controller.signal,
-        beforeExecute: guard,
+        beforeExecute: () => {
+          guard();
+          if (r.botPageAdoption && !controller.desktopTextStreaming) assertBotPageReviewRevision(botId, r.botPageRequest);
+        },
         timeoutMs: Number(r.timeoutMs) || 180000,
         onPermission: (params, operation) => { guard(); return requestAgentPermission(params, run, operation && operation.signal || controller.signal); },
         onDelta: (text) => {
@@ -7422,7 +7494,7 @@ async function runAgentChat(event, streamId, r, turn) {
           taskText
         });
         diag = decision.diag;
-        if (decision.eligible) {
+        if (!r.botPageAdoption && decision.eligible) {
           try {
             guard();
             if (desktopTurnCanPublish(controller) && !sender.isDestroyed()) {
@@ -7799,6 +7871,7 @@ function launchAguiDesktopChat(event, r, bot, turn) {
   controller.execution = trackExecution((async () => {
       const result = await executeAguiTurn({ bot, lease, connections: aguiConnections, dispatch: executorDispatch,
         text: r.aguiText, signal: controller.signal, guard: () => { assertDesktopTurn(controller); assertHardwareAdmission(r); },
+        ...(r.botPageAdoption ? { isolated: true, beforeDispatch: () => assertBotPageReviewRevision(bot.id, r.botPageRequest) } : {}),
         onDelta: text => publishHardwareDelta(event, controller, streamId, text) });
       assertDesktopTurn(controller); assertHardwareAdmission(r); lease.guard();
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: result.text, model: 'AG-UI' }, 'completed');
@@ -7892,7 +7965,7 @@ function launchDesktopChat(event, r, bot, turn) {
     const botPolicy = typeof smartRouteEngine !== 'undefined'
       ? smartRouteEngine.normalizeRoutingPolicy(null, bot)
       : { fallbackEnabled: false };
-    const smartApiPool = typeof smartRouteEngine !== 'undefined' && botPolicy.fallbackEnabled !== false
+    const smartApiPool = !r.botPageAdoption && typeof smartRouteEngine !== 'undefined' && botPolicy.fallbackEnabled !== false
       ? smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') })
       : [];
     let actualUsedModel = api.model;
@@ -7938,6 +8011,7 @@ function launchDesktopChat(event, r, bot, turn) {
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
+          ...(r.botPageAdoption ? { beforeModelDispatch: pageReviewModelGuard(bot.id, r.botPageRequest) } : {}),
           messages: organization.isOrganizationTurn(currentState, bot)
             ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...r.messages] : r.messages,
           signal: controller.signal,
@@ -8053,6 +8127,11 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   r.includeLocalKnowledge = !steering && !inbox;
   const source = desktopChatSource(bot, r, inbox);
   let botPageRequest;
+  let botPageAdoptionPrompt;
+  let botPageSourceRequest;
+  if (r.botPageAdoption !== undefined && r.botPageRequest?.type !== 'update') {
+    throw Object.assign(new Error('采纳批注需要绑定已有页面与版本。'), { code: 'PAGE_REVIEW_COMMENTS' });
+  }
   if (r.botPageRequest !== undefined) {
     if (steering || inbox || r.taskRoute !== 'conversation' || r.selectedTaskId !== undefined ||
         r.selectedRunId !== undefined || r.hardwareTicketId || r.computerUse) {
@@ -8063,6 +8142,11 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
     if (botPageRequest.type === 'update') {
       const page = assertPageOutput(bot.id, await localBotPages().get(bot.id, botPageRequest.id));
       if (page.revision !== botPageRequest.revision) throw Object.assign(new Error('页面已有新版本，请打开最新版后再修改。'), { code: 'PAGE_CONFLICT' });
+      if (r.botPageAdoption !== undefined) {
+        botPageAdoptionPrompt = await prepareBotPageReviewAdoption(bot.id, botPageRequest.id, botPageRequest.revision, r.botPageAdoption);
+        botPageSourceRequest = { sourceMessageId: source.id, messages: [{ role: 'user', content: source.text }] };
+        r.includeLocalKnowledge = false;
+      }
       authorize();
       assertPersonalPageBot(bot.id);
       desktopChatSource(botById(bot.id), r);
@@ -8122,9 +8206,14 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         (Array.isArray(r.attach) && r.attach.length) || (Array.isArray(r.attachments) && r.attachments.length)) {
       throw Object.assign(new Error('外部 Agent 首版仅支持纯文字，暂不支持附件、截图、录屏或电脑操作。'), { code: 'AGUI_TEXT_ONLY' });
     }
-    r.aguiText = source.text;
-    r.messages = [{ role: 'user', content: source.text }];
+    r.aguiText = botPageAdoptionPrompt || source.text;
+    r.messages = [{ role: 'user', content: r.aguiText }];
     r.agent = null;
+    delete r.appObservationId; delete r.appRecordingId;
+    delete r.appObservationHistory; delete r.appRecordingHistory;
+  } else if (botPageAdoptionPrompt) {
+    r.messages = [{ role: 'user', content: botPageAdoptionPrompt }];
+    r.agent = bot.agent || null;
     delete r.appObservationId; delete r.appRecordingId;
     delete r.appObservationHistory; delete r.appRecordingHistory;
   } else {
@@ -8213,6 +8302,11 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
           authorize();
           assertHardwareAdmission(r);
           // Native preflight/checkpoint may also await before this callback.
+          if (r.botPageAdoption !== undefined) {
+            await checkBotPageReviewAdoption(bot.id, botPageRequest, r.botPageAdoption, botPageAdoptionPrompt);
+            authorize();
+            lease.guard();
+          }
           if (!steering) assertAcceptedPlan();
           await launchDesktopChat(event, r, botById(bot.id), turn);
           if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
@@ -8262,7 +8356,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         // accepted plan before the new lease can capture a newer snapshot.
         assertDesktopTurn(controller);
         if (!steering) assertAcceptedPlan();
-        const nativeKey = typeof desktopNativeSessionKey === 'function'
+        const nativeKey = r.botPageAdoption ? undefined : typeof desktopNativeSessionKey === 'function'
           ? desktopNativeSessionKey(bot.id, r.computerUse, botById(bot.id))
           : (['browser', 'mac', 'cua'].includes(r.computerUse) ? r.computerUse : 'desktop') + ':' + bot.id;
         return executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal, nativeSessionKey: nativeKey, ...(budget ? { budget } : {}) }, executeWithLease);
@@ -8293,7 +8387,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         taskText: source?.text || ''
       });
       const diag = decision.diag;
-      if (decision.eligible) {
+      if (!r.botPageAdoption && decision.eligible) {
         try {
           const rescued = await runSmartApiChatFailover({
             bot: latestBot,
@@ -8404,7 +8498,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       getSnapshot: () => {
         const live = botById(bot.id);
         if (!live) throw Object.assign(new Error('Bot 已删除'), { code: 'BOT_REMOVED' });
-        const savedSource = desktopChatSource(live, r, inbox);
+        const savedSource = desktopChatSource(live, botPageSourceRequest || r, inbox);
         const binding = executorService.binding(bot.id);
         const configuration = [live.agent, live.harness, live.model, live.providerId, live.temperature,
           live.settingsRevision, live.permissionRevision, live.permissions, live.toolsEnabled, live.containerEnabled, live.desktopEnabled,
@@ -12789,6 +12883,9 @@ function registerIpc() {
   handle('llm:chat', (event, req) => acceptDesktopChat(event, req));
   handle('bot-pages:list', async (_event, botId) => assertPageOutput(botId, await localBotPages().list(botId)));
   handle('bot-pages:get', async (_event, botId, id) => assertPageOutput(botId, await localBotPages().get(botId, id)));
+  handle('bot-pages:review', (_event, input) => input?.action === 'adopt'
+    ? prepareBotPageReviewAdoption(input.ownerBotId, input.pageId, input.revision, input.commentIds).then(() => ({ ok: true }))
+    : localBotPageReview().handle(input));
   handle('llm:steer', (event, req) => acceptDesktopChat(event, req, true));
   handle('llm:primary-inbox', (event, input) => receivePrimaryInbox(event, input));
   handle('llm:primary-inbox-open', event => { openPrimaryInbox(event); return { ok: true }; });
@@ -14536,7 +14633,8 @@ app.whenReady().then(async () => {
     const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
     if (fs.existsSync(icon)) app.dock.setIcon(icon);
   }
-  store = new Store(app.getPath('userData'));
+  deletedPageReviewerGuard = require('./src/bot-page-review-memory').createDeletedPageReviewerGuard(app.getPath('userData'));
+  store = new Store(app.getPath('userData'), { onRemovedBots: deletedPageReviewerGuard.preserve });
   const saveBotState = store.save.bind(store);
   // All normal UI, model-tool and Fleet writers share this pre-commit gate.
   // Explicit organization identity migration is not supported yet.
@@ -14921,7 +15019,7 @@ app.whenReady().then(async () => {
               env: effectiveEnv,
               ...(effort ? { effort } : {}),
               bin: lease.prepared.executableIdentity?.path || guarded.bin,
-              sessionKey: guarded.sessionKey || ('bot-appserver:' + options.botId)
+              sessionKey: guarded.isolated ? undefined : guarded.sessionKey || ('bot-appserver:' + options.botId)
             }), homeId, homeLabel);
           }));
         }
@@ -14964,7 +15062,8 @@ app.whenReady().then(async () => {
       assertWorkspaceDispatch(bot);
       return true;
     },
-    executeNative: options => options.sessionKey ? agentRuntime.run(options) : agents.runAgent(options),
+    executeNative: options => options.isolated ? agentRuntime.runOnce({ ...options, sessionKey: 'oneshot:' + options.botId })
+      : options.sessionKey ? agentRuntime.run(options) : agents.runAgent(options),
     isBusy: hostBotId => Array.from(streams.values()).some(stream => stream.botId === hostBotId) ||
       toolRuns.has(hostBotId) || healthChecks.has(hostBotId) || !!board?.list().some(task => task.botId === hostBotId && task.status === 'running')
   });
@@ -15456,6 +15555,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  botPageReview?.close();
   historyNavigation?.close();
   if (historySearchWorker) void historySearchWorker.terminate();
   clearInterval(executorVersionTimer);

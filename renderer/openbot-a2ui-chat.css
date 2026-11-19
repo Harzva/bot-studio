@@ -34,6 +34,7 @@ openbot-inline-a2ui,
 }
 
 .ob-page-header,
+.ob-page-meta,
 .ob-page-chat-card {
   display: flex;
   gap: 8px;
@@ -120,6 +121,122 @@ openbot-inline-a2ui,
 }
 
 .ob-page-card-title { overflow-wrap: anywhere; }
+
+.ob-page-meta { margin-top: 4px; }
+.ob-page-meta .ob-page-status { margin: 0; }
+
+.ob-page-review {
+  margin-block: 12px;
+  padding-block: 12px;
+  border-block: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.ob-page-review h3,
+.ob-page-review h4,
+.ob-review-block-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.ob-page-review h3 { font-size: 14px; }
+.ob-page-review [role="status"]:empty { margin: 0; }
+
+.ob-review-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 8px;
+  margin-top: 8px;
+}
+
+.ob-review-content .ob-page-button { justify-self: start; }
+.ob-review-content .ob-page-form { margin: 0; }
+.ob-review-content .ob-review-form + .ob-review-form { margin-top: 4px; }
+.ob-review-content :is(select, textarea, summary, button, input):focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+}
+
+.ob-review-content button[aria-disabled="true"] { opacity: .55; cursor: default; }
+
+.ob-review-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg);
+  font: inherit;
+}
+
+.ob-review-confirm {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  padding: 6px 8px;
+  border-inline-start: 2px solid var(--border);
+  background: var(--bg-hover);
+}
+
+.ob-review-meta { margin: 0; color: var(--text-2); font-size: 12px; }
+
+.ob-review-actor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.ob-review-name { font-weight: 650; min-width: 0; }
+.ob-review-disambiguator { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.ob-review-avatar {
+  display: inline-grid;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  overflow: hidden;
+}
+
+.ob-review-avatar :is(span, img, svg) { width: 100%; height: 100%; }
+
+.ob-review-avatar-fallback {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ob-review-adoption { display: grid; gap: 6px; }
+.ob-review-block-title { font-size: 12px; color: var(--text-2); }
+
+.ob-review-list { list-style: none; margin: 0; padding: 0; }
+.ob-review-details .ob-review-list { margin-top: 6px; }
+.ob-review-list li + li { margin-top: 8px; }
+.ob-review-entry {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ob-review-comment,
+.ob-review-quote { margin: 0; white-space: pre-wrap; }
+.ob-review-quote { padding-inline-start: 8px; border-inline-start: 2px solid var(--border); color: var(--text-2); }
+.ob-review-details summary { cursor: pointer; }
+.ob-review-check { display: inline-flex; align-items: baseline; gap: 4px; font-size: 12px; }
+.ob-review-check:has(input:disabled) { color: var(--text-2); }
 
 .msg-body > openbot-inline-a2ui[data-ready] {
   border-inline-start: 1px solid var(--border);

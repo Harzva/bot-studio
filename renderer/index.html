@@ -7429,7 +7429,7 @@ function showNoEngineNotice(bot){
   toast(bridge ? tr("请先接入模型或本机智能体", "Connect a model or local agent first") : tr("浏览器演示仅展示界面", "Browser demo is for preview only"));
 }
 
-function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest){
+function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest, pageAdoption){
   try { window.__openbotUserDismissedDrawerForTurn = false; } catch (_) {}
   if (typeof steerOutcomeNotices !== 'undefined' && bot?.id) delete steerOutcomeNotices[bot.id];
   var computerUse = !pageRequest && nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
@@ -7463,6 +7463,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest){
       streamId: streamId,
       ...(taskRoute || {}),
       ...(pageRequest ? { botPageRequest: pageRequest } : {}),
+      ...(pageAdoption ? { botPageAdoption: pageAdoption } : {}),
       ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
       sourceMessageId: sourceMessageId,
       messages: ctx.messages,
@@ -7636,7 +7637,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId,pa
   }
   if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
-  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation);
+  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation, page?.adoption);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -14083,6 +14084,24 @@ function syncBotRightPane(){
           return false;
         }
         return sendBotMessage(botId,text,null,null,null,{operation:operation,instruction:instruction});
+      },
+      reviewAvatar:function(actor){
+        if(!window.OpenBotAvatars)return null;
+        var avatar=window.OpenBotAvatars.ids.includes(actor.avatar) ? actor.avatar :
+          window.OpenBotAvatars.defaultForId(actor.botId||actor.id||actor.name);
+        var node=document.createElement('span');
+        node.setAttribute('aria-hidden','true');
+        node.innerHTML=window.OpenBotAvatars.markup(avatar,'',{size:'mini',pose:'idle'});
+        return node;
+      },
+      submitReview:async function(botId,page,commentIds){
+        if(botId!==personalPageBotId()||pendingFor(botId))return false;
+        var context=botPaneContextKey();
+        await bridge.reviewBotPage({action:'adopt',ownerBotId:botId,pageId:page.id,revision:page.revision,commentIds:commentIds});
+        if(context!==botPaneContextKey()||botId!==personalPageBotId()||pendingFor(botId))return false;
+        var text=tr('请按选中的批注更新此页面。','Update this page using the selected comments.');
+        return sendBotMessage(botId,text,null,null,null,{operation:{type:'update',id:page.id,revision:page.revision},
+          adoption:commentIds,instruction:text});
       },
       onReferences:function(){if(personalPageBotId())renderChat();}
     });

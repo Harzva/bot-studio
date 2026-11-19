@@ -101,7 +101,8 @@ class AgentWorkspaceService {
         // Preserve its lane while keeping the workspace/session identity distinct.
         const binding = this._bound(link.hostBotId).host.workspaceBinding;
         return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), ...(original.openCodeEnvironment ? { env: { ...options.env, ...original.openCodeEnvironment } } : {}), cwd: original.cwd,
-          sessionKey: workspaceNativeSessionKey(binding, link.hostBotId, original.sessionKey),
+          ...(original.isolated ? { isolated: true, sessionKey: undefined, botId: link.hostBotId }
+            : { sessionKey: workspaceNativeSessionKey(binding, link.hostBotId, original.sessionKey) }),
           onPermission: original.onPermission,
           onSession: original.onSession,
           onProtocolEvidence: original.onProtocolEvidence,

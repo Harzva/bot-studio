@@ -35,7 +35,10 @@ async function fixture(t) {
   await connections.open();
   const row = connections.save({ action: 'save', name: 'local test', endpoint: 'http://127.0.0.1:' + server.address().port + '/agui',
     enabled: true, credential: { operation: 'clear' } }).connection;
-  let state = { bots: ['a', 'b'].map(id => ({ id, name: id, harness: 'dsh', model: 'old', agent: null,
+  const executorId = 'agui:' + row.id;
+  let state = { bots: ['a', 'b'].map(id => ({ id, name: id, harness: executorId, model: '', agent: null,
+    executorBinding: { schema: 1, executorId, transport: 'agui', model: '', connectionId: row.id,
+      connectionRevision: row.revision, generation: 0, revision: 0 },
     permissionRevision: 0, settingsRevision: 0, toolsEnabled: false, executionLocation: 'local',
     messages: [{ role: 'user', text: 'PRIVATE UI HISTORY ' + id }], memory: { profile: 'PRIVATE MEMORY' } })) };
   let failCompletion = false;
@@ -49,12 +52,15 @@ async function fixture(t) {
   const service = new ExecutorService(config), dispatch = new ExecutorDispatch();
   t.after(async () => { for (const socket of sockets) socket.destroy(); await new Promise(resolve => server.close(resolve));
     await connections.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  const bind = botId => service.switch({ botId, executorId: 'agui:' + row.id, expectedRevision: service.binding(botId).revision,
-    requestId: 'bind-' + botId + '-' + service.binding(botId).revision });
-  await bind('a'); await bind('b');
+  const rebindFixture = botId => config.commitState({ ...state, bots: state.bots.map(bot => {
+    if (bot.id !== botId) return bot;
+    const binding = bot.executorBinding;
+    return { ...bot, executorBinding: { ...binding, connectionRevision: connections.describe(row.id).revision,
+      generation: binding.generation + 1, revision: binding.revision + 1 } };
+  }) });
   const run = (botId, runId, text, extra = {}) => service.run({ botId, runId }, lease => dispatch.withLease(lease,
     () => executeAguiTurn({ bot: lease.bot, lease, connections, dispatch, text, ...extra })));
-  return { row, connections, catalog, config, service, dispatch, requests, commits, bind, run,
+  return { row, connections, catalog, config, service, dispatch, requests, commits, rebindFixture, run,
     bot: id => state.bots.find(bot => bot.id === id), state: () => state,
     handler: value => { handler = value; }, failCompletion: () => { failCompletion = true; },
     reload: () => { state = JSON.parse(fs.readFileSync(file)); } };
@@ -82,10 +88,84 @@ test('real HTTP host execution commits two turns atomically and isolates Bot, re
     enabled: true, credential: { operation: 'keep' } });
   await assert.rejects(x.run('a', 'stale', 'must not send'), { code: 'AGUI_CONNECTION_CHANGED' });
   assert.equal(x.requests.length, 4);
-  await x.bind('a'); await x.run('a', 'new-scope', 'fresh');
+  x.rebindFixture('a'); await x.run('a', 'new-scope', 'fresh');
   assert.equal(x.requests[4].messages.length, 1); assert.notEqual(x.requests[4].threadId, x.requests[0].threadId);
   assert.equal(JSON.stringify(x.requests).includes('PRIVATE'), false);
   assert.equal(JSON.stringify(x.state()).includes(x.row.endpoint), false);
+});
+
+test('isolated HTTP runs wait for preflight, omit replay context, and leave normal history unchanged after reload', async t => {
+  const x = await fixture(t);
+  await x.run('a', 'chat-1', 'Existing chat');
+  const saved = structuredClone(x.bot('a').aguiConversation);
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  let checks = 0;
+  const running = x.run('a', 'adopt-1', 'Selected adoption prompt', {
+    isolated: true,
+    beforeDispatch: async () => { checks++; entered.resolve(); await release.promise; },
+  });
+  await entered.promise;
+  assert.equal(x.requests.length, 1);
+  release.resolve();
+  const result = await running;
+  assert.equal(checks, 1);
+  assert.equal(result.aguiTurn.kind, 'isolated');
+  assert.equal(result.executorReceipt.outcome, 'completed');
+  assert.equal(result.text, 'reply:Selected adoption prompt');
+  await x.run('a', 'adopt-2', 'Another adoption prompt', { isolated: true });
+  for (const [index, input] of ['Selected adoption prompt', 'Another adoption prompt'].entries()) {
+    const request = x.requests[index + 1];
+    assert.match(request.threadId, /^agui-isolated-/);
+    assert.deepEqual(request.messages.map(row => [row.role, row.content]), [['user', input]]);
+    assert.deepEqual(request.tools, []);
+    assert.equal(Object.hasOwn(request, 'isolated'), false);
+    assert.equal(Object.hasOwn(request, 'beforeDispatch'), false);
+  }
+  assert.notEqual(x.requests[1].threadId, x.requests[2].threadId);
+  x.reload();
+  assert.deepEqual(x.bot('a').aguiConversation, saved);
+  await x.run('a', 'chat-2', 'Continue chat');
+  assert.equal(x.requests[3].threadId, x.requests[0].threadId);
+  assert.deepEqual(x.requests[3].messages.map(row => row.content), ['Existing chat', 'reply:Existing chat', 'Continue chat']);
+});
+
+test('page conflict or guard revocation at the HTTP boundary leaves the isolated run unsent', async t => {
+  const x = await fixture(t);
+  await assert.rejects(x.run('a', 'stale-page', 'Never sent', {
+    isolated: true,
+    beforeDispatch: async () => { throw Object.assign(new Error('Page changed'), { code: 'PAGE_CONFLICT' }); },
+  }), { code: 'PAGE_CONFLICT', outcomeUnknown: false });
+  assert.equal(x.bot('a').executorState.status, 'idle');
+  assert.equal(x.bot('a').executorState.dispatch.state, 'not-sent');
+  assert.equal(x.bot('a').aguiConversation, undefined);
+
+  let allowed = true;
+  await assert.rejects(x.run('a', 'revoked', 'Never sent either', {
+    isolated: true,
+    beforeDispatch: async () => { allowed = false; },
+    guard: () => allowed,
+  }), { code: 'AGUI_GUARD_INVALIDATED', outcomeUnknown: false });
+  assert.equal(x.requests.length, 0);
+  assert.equal(x.bot('a').executorState.dispatch.state, 'not-sent');
+});
+
+test('a synchronous page revision check reaches fetch before queued work', async t => {
+  const x = await fixture(t);
+  const events = [];
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', (...args) => {
+    events.push('fetch');
+    return fetch(...args);
+  });
+  await x.run('a', 'adopt-sync', 'Selected suggestion', {
+    isolated: true,
+    beforeDispatch: () => {
+      events.push('revision');
+      queueMicrotask(() => events.push('queued revision write'));
+    },
+  });
+  assert.deepEqual(events, ['revision', 'fetch', 'queued revision write']);
+  assert.equal(x.requests.length, 1);
 });
 
 test('EOF leaves unknown, no committed turn, and restart cannot automatically replay', async t => {
