@@ -105,6 +105,8 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-produce-characters.js",
   "renderer/openbot-quiet-ui.css",
   "renderer/openbot-settings.css",
+  "renderer/openbot-guest-rooms.js",
+  "renderer/openbot-guest-rooms.css",
   "renderer/openbot-app-catalog.js",
   "renderer/openbot-history-media.js",
   "renderer/openbot-interactions.js",
@@ -590,11 +592,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-transcript-sharing-20261119");
-  assert.equal(result.uiSourceCommit, "aa58443f6baaa826907649ef20a17fbdf51b2cf3");
+  assert.equal(result.id, "bot-studio-1.0.33-guest-rooms-20261119");
+  assert.equal(result.uiSourceCommit, "f8efd79082eeed98269b17a6759349d5b4c2e34a");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "9fddfd02f6a956f40e43e9b1416e06743e1157f221270d1f01e96bf9fa2dfcb9");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 554); assert.equal(result.externalResourceTags, 202);
+  assert.equal(result.installedSourceSha256, "11a2d0498653bcc1b392e0a1284fd964369011cc0edbef6e9bfeeeed8692433f");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 556); assert.equal(result.externalResourceTags, 204);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));

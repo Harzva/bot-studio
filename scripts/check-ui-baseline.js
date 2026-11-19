@@ -62,10 +62,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-transcript-sharing-20261119",
-  "uiSourceCommit": "aa58443f6baaa826907649ef20a17fbdf51b2cf3",
-  "kernelSourceCommit": "aa58443f6baaa826907649ef20a17fbdf51b2cf3",
-  "installedSourceSha256": "9fddfd02f6a956f40e43e9b1416e06743e1157f221270d1f01e96bf9fa2dfcb9"
+  "id": "bot-studio-1.0.33-guest-rooms-20261119",
+  "uiSourceCommit": "f8efd79082eeed98269b17a6759349d5b4c2e34a",
+  "kernelSourceCommit": "f8efd79082eeed98269b17a6759349d5b4c2e34a",
+  "installedSourceSha256": "11a2d0498653bcc1b392e0a1284fd964369011cc0edbef6e9bfeeeed8692433f"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -178,6 +178,8 @@ const FILES = Object.freeze([
   "renderer/openbot-produce-characters.js",
   "renderer/openbot-quiet-ui.css",
   "renderer/openbot-settings.css",
+  "renderer/openbot-guest-rooms.js",
+  "renderer/openbot-guest-rooms.css",
   "renderer/openbot-app-catalog.js",
   "renderer/openbot-history-media.js",
   "renderer/openbot-interactions.js",

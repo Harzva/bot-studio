@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-transcript-sharing-20261119",
-  "uiSourceCommit": "aa58443f6baaa826907649ef20a17fbdf51b2cf3",
-  "kernelSourceCommit": "aa58443f6baaa826907649ef20a17fbdf51b2cf3",
-  "installedSourceSha256": "9fddfd02f6a956f40e43e9b1416e06743e1157f221270d1f01e96bf9fa2dfcb9",
+  "id": "bot-studio-1.0.33-guest-rooms-20261119",
+  "uiSourceCommit": "f8efd79082eeed98269b17a6759349d5b4c2e34a",
+  "kernelSourceCommit": "f8efd79082eeed98269b17a6759349d5b4c2e34a",
+  "installedSourceSha256": "11a2d0498653bcc1b392e0a1284fd964369011cc0edbef6e9bfeeeed8692433f",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "8082ea7e7873b1583994f5457fce971a6944451a1eda63fed42b77acd79e590c",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -558,7 +558,9 @@
     "renderer/seeduplex-voice-audio.js": "72eb80b4c6a95e893040b541f58d76b87e5abf932b741cf97bcebb721eddc05d",
     "renderer/voice-web-client.js": "6b62277a059222b6328e5eb37546c29c7f24549ff6ddcdb9f42e5d1f1424c1e3",
     "renderer/openbot-app-rpa.css": "a9524243fd94ddc73725fe20bb2ee2cf0569b278a57250d0de25ea0a6177c584",
-    "renderer/openbot-app-rpa.js": "c53a965c45716f33c810b20ca07289a0c2408361fc8460b7e3931ed07f75ce8f"
+    "renderer/openbot-app-rpa.js": "c53a965c45716f33c810b20ca07289a0c2408361fc8460b7e3931ed07f75ce8f",
+    "renderer/openbot-guest-rooms.js": "78e0236b7c9523e9d79bb848a3fb2850c367f8135a6482c4b4e13fc4659c88d1",
+    "renderer/openbot-guest-rooms.css": "675ba1e91dda6c49c0b2fb4c7575f927a35ccce5ba9badab460c7963bca7a90a"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -567,7 +569,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 202,
-    "sha256": "4b454bca4ed7db053e614c9a69f8ba712daaf1e25870920a3f7304ee83e633a8"
+    "tags": 204,
+    "sha256": "6e9cf23cdc74e192a6b7813433962c5e8f37f516984451609d6bf2205ccbb997"
   }
 }
