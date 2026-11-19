@@ -39,14 +39,71 @@
   var panel=$('pet-panel'),details=$('pet-details'),more=$('pet-more'),moreToggle=$('pet-more-toggle');
   var meetingEl=$('pet-meeting'),meetingToggle=$('pet-meeting-toggle'),meetingMsgTimer=null;
   var meetingTargetsData=null,meetingTargetsSig='',meetingModeChoice='copilot',meetingBusy=false;
+  var meetingTargetsRequest=null,lastMeetingError=null;
   function isMeetingOpen(){return Boolean(view&&view.meeting&&view.meeting.panelOpen===true);}
   function isMeetingBusyPanel(){return Boolean(view&&view.meeting&&(view.meeting.panelOpen||view.meeting.active));}
-  function showMeetingMsg(msg,isError){
-    var el=$('pet-meeting-msg');if(!el)return;
+  function setMeetingFeedback(el,msg,isError){
+    if(!el)return;
+    if(el.textContent!==msg)el.textContent=msg;
+    if(msg&&isError)el.dataset.tone='error';
+    else delete el.dataset.tone;
+  }
+  function showMeetingMsg(msg,isError,working){
+    var el=$('pet-meeting-msg');
     clearTimeout(meetingMsgTimer);
-    if(!msg){el.textContent='';el.hidden=true;delete el.dataset.tone;return;}
-    el.textContent=msg;el.hidden=false;el.dataset.tone=isError?'error':'info';
-    if(!isError)meetingMsgTimer=setTimeout(function(){el.hidden=true;},4500);
+    meetingEl?.querySelectorAll('[aria-invalid="true"]').forEach(function(field){
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    });
+    setMeetingFeedback(el,msg||'',isError);
+    if(msg&&!isError&&!working)meetingMsgTimer=setTimeout(function(){setMeetingFeedback(el,'');},4500);
+  }
+  function requestMeeting(method,...args){
+    return Promise.resolve().then(function(){
+      if(typeof api?.[method]!=='function')throw new Error();
+      return api[method](...args);
+    });
+  }
+  function meetingReceipt(result,valid){
+    if(valid?valid(result):result?.ok===true)return result;
+    throw Object.assign(new Error(),{code:result?.code});
+  }
+  function runMeetingAction(control,request,complete,failed){
+    if(control?.disabled)return;
+    if(control){
+      control.disabled=true;
+      control.setAttribute('aria-busy','true');
+    }
+    return Promise.resolve().then(request).then(complete).catch(failed).finally(function(){
+      if(control){
+        control.disabled=false;
+        control.removeAttribute('aria-busy');
+      }
+    });
+  }
+  function meetingRecovery(error,fallback){
+    switch(error?.code){
+      case 'VOICE_WINDOW_NOT_READY':return tr('通话窗口还没准备好。打开 Bot Studio 主窗口后再试。','Open the Bot Studio main window, then try calling again.');
+      case 'VOICE_BOT_UNAVAILABLE':
+      case 'MEETING_BOT_NOT_FOUND':
+      case 'MEETING_BOT_UNAVAILABLE':return tr('这个伙伴暂时不可用。请刷新并重新选择。','This partner is unavailable. Refresh and select a partner again.');
+      case 'MEETING_TARGET_INVALID':
+      case 'MEETING_TM_NOT_RUNNING':return tr('请先打开会议窗口，然后刷新列表。','Open the meeting window, then refresh the list.');
+      case 'MEETING_OUTPUT_DEVICE_REQUIRED':return tr('请先连接并选择一个虚拟麦克风。','Connect and select a virtual microphone first.');
+      case 'MEETING_SESSION_BUSY':return tr('已有参会会话。请结束当前会话后再试。','End the current meeting session before joining another.');
+      case 'MEETING_NO_SESSION':return tr('当前没有参会会话。请先开始参会。','Join a meeting to use this action.');
+      case 'MEETING_PLAYBOOK_NOT_FOUND':return tr('找不到会议讲稿。准备好讲稿后再试。','The meeting script is missing. Prepare a script and try again.');
+      case 'TMEET_AUTH_FAILED':
+      case 'TMEET_NOT_CONFIGURED':
+      case 'TMEET_CLI_NOT_LOGGED_IN':return tr('请在设置的「应用连接」中完成腾讯会议授权。','Authorize Tencent Meeting in Settings → App connections.');
+      default:return fallback;
+    }
+  }
+  function showMeetingFailure(error,fallback){
+    showMeetingMsg(meetingRecovery(error,fallback),true);
+  }
+  function refreshMeetingState(){
+    return requestMeeting('state').then(function(next){if(next?.meeting)render(next);}).catch(function(){});
   }
   function populateSelect(selectEl,items,getVal,getLabel,preferredVal){
     if(!selectEl)return;
@@ -54,7 +111,7 @@
     selectEl.textContent='';
     if(!items.length){
       var emptyOpt=document.createElement('option');
-      emptyOpt.value='';emptyOpt.textContent=tr('（暂无可用项）','(None available)');
+      emptyOpt.value='';emptyOpt.textContent=tr('暂无可用选项','None available');
       selectEl.appendChild(emptyOpt);return;
     }
     var chosen='';
@@ -82,8 +139,7 @@
     if(sig!==meetingTargetsSig){
       meetingTargetsSig=sig;
       var bots=Array.isArray(data.bots)?data.bots:[];
-      var presenterBot=bots.find(function(b){return b.id==='bot_meeting_presenter_anxiaoxin';});
-      var prefBotId=(presenterBot&&presenterBot.id)||(view&&view.bot&&view.bot.id);
+      var prefBotId=view?.bot?.id;
       populateSelect($('pet-meeting-bot'),bots,function(b){return b.id;},function(b){return b.name;},prefBotId);
       populateSelect($('pet-meeting-live-bot'),bots,function(b){return b.id;},function(b){return b.name;},(view&&view.meeting&&view.meeting.botId)||prefBotId);
       var apps=Array.isArray(data.apps)?data.apps:[];
@@ -95,20 +151,29 @@
     }
     var noteEl=$('pet-meeting-note');
     if(noteEl){
-      if(data.screenPermission===false){
-        noteEl.textContent=tr('请在“系统设置 → 隐私与安全性 → 录屏与系统录音”中允许 Bot Studio。','Enable Screen & System Audio Recording for Bot Studio in System Settings.');
-        noteEl.hidden=false;
-      }else{
-        noteEl.textContent='';noteEl.hidden=true;
-      }
+      var note=data.screenPermission===false
+        ? tr('请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 Bot Studio。','Enable Screen & System Audio Recording for Bot Studio in System Settings.')
+        : '';
+      if(noteEl.textContent!==note)noteEl.textContent=note;
     }
   }
   function refreshMeetingTargets(){
-    if(!api||typeof api.meetingTargets!=='function')return Promise.resolve(null);
-    return Promise.resolve(api.meetingTargets()).then(function(res){renderMeetingTargets(res);return res;}).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('获取会议窗口和音频设备失败','Failed to list meeting windows and audio devices'),true);
+    if(meetingTargetsRequest)return meetingTargetsRequest;
+    var status=tr('正在查找会议窗口…','Looking for meeting windows…');
+    if(isMeetingOpen())showMeetingMsg(status,false,true);
+    meetingTargetsRequest=runMeetingAction($('pet-meeting-refresh'),function(){
+      return requestMeeting('meetingTargets').then(meetingReceipt);
+    },function(res){
+      renderMeetingTargets(res);
+      if(isMeetingOpen()&&$('pet-meeting-msg')?.textContent===status)showMeetingMsg('');
+      return res;
+    },function(error){
+      if(isMeetingOpen())showMeetingFailure(error,tr('无法刷新会议窗口。确认会议软件已打开后重试。','Could not refresh meeting windows. Make sure the meeting app is open and retry.'));
       return null;
+    }).finally(function(){
+      meetingTargetsRequest=null;
     });
+    return meetingTargetsRequest;
   }
   function syncMeetingSetupMode(){
     var copBtn=$('pet-meeting-mode-copilot'),parBtn=$('pet-meeting-mode-participant'),micRow=$('pet-meeting-mic-row');
@@ -122,11 +187,14 @@
     var m=isPrimary&&next.meeting&&typeof next.meeting==='object'?next.meeting:null;
     var open=Boolean(m&&m.panelOpen===true);
     var active=Boolean(m&&m.active===true);
+    var wasOpen=document.body.dataset.meetingOpen==='true';
     document.body.dataset.meetingOpen=open?'true':'false';
     document.body.dataset.meetingActive=active?'true':'false';
     if(meetingToggle){
       meetingToggle.hidden=!isPrimary;
       meetingToggle.setAttribute('aria-expanded',open?'true':'false');
+      meetingToggle.textContent=open?tr('收起','Close'):tr('参会','Meet');
+      meetingToggle.setAttribute('aria-label',open?tr('收起会议助手','Close meeting assistant'):tr('打开会议助手','Open meeting assistant'));
     }
     if($('pet-menu-meeting'))$('pet-menu-meeting').hidden=!isPrimary;
     if(!meetingEl)return;
@@ -134,7 +202,14 @@
     if(!open)return;
     if($('pet-meeting-setup'))$('pet-meeting-setup').hidden=active;
     if($('pet-meeting-live'))$('pet-meeting-live').hidden=!active;
-    if(!meetingTargetsData)refreshMeetingTargets();
+    if(!wasOpen){
+      setMeetingFeedback($('pet-meeting-panel-feedback'),'');
+      refreshMeetingTargets();
+    }
+    if(m.lastError!==lastMeetingError){
+      lastMeetingError=m.lastError||null;
+      if(lastMeetingError)showMeetingFailure({code:lastMeetingError},tr('参会遇到问题。请检查会议窗口与权限，再试一次。','Check the meeting window and permissions, then try again.'));
+    }
     if(!active){
       syncMeetingSetupMode();
       return;
@@ -151,7 +226,8 @@
     var phaseEl=$('pet-meeting-phase');
     if(phaseEl){
       var labelFn=phaseLabels[m.phase];
-      phaseEl.textContent=(m.botName?m.botName+' · ':'')+(labelFn?labelFn():tr('参会中','In Meeting'));
+      var phaseText=(m.botName?m.botName+' · ':'')+(labelFn?labelFn():tr('参会中','In Meeting'));
+      if(phaseEl.textContent!==phaseText)phaseEl.textContent=phaseText;
     }
     var switchBtn=$('pet-meeting-switch-mode');
     if(switchBtn){
@@ -175,11 +251,13 @@
         chip.type='button';chip.className='pet-meeting-link-chip';
         chip.title=u;chip.textContent=tr('复制：','Copy: ')+u.replace(/^https?:\/\//,'');
         chip.addEventListener('click',function(){
-          if(api&&typeof api.meetingShareLink==='function'){
-            Promise.resolve(api.meetingShareLink({url:u,channel:'clipboard'})).then(function(){
-              showMeetingMsg(tr('已复制链接到剪贴板','Link copied to clipboard'));
-            }).catch(function(err){showMeetingMsg((err&&err.message)||tr('复制失败','Copy failed'),true);});
-          }
+          runMeetingAction(chip,function(){
+            return requestMeeting('meetingShareLink',{url:u,channel:'clipboard'}).then(meetingReceipt);
+          },function(){
+            showMeetingMsg(tr('已复制链接','Link copied'));
+          },function(error){
+            showMeetingFailure(error,tr('无法复制链接。请重试。','Could not copy the link. Try again.'));
+          });
         });
         linksEl.appendChild(chip);
       });
@@ -192,11 +270,10 @@
         var div=document.createElement('div');
         div.className='pet-meeting-transcript-row';
         div.dataset.addressed=row.addressed?'true':'false';
-        div.textContent=(row.addressed?'📣 ':'· ')+String(row.text||'');
+        div.textContent=String(row.text||'');
         transEl.appendChild(div);
       });
     }
-    if(m.lastError)showMeetingMsg(String(m.lastError),true);
   }
   var validEdges=['free','top','bottom','left','right'];
   var statusText={
@@ -1237,211 +1314,253 @@
     });
   }
   function toggleMeetingPanel(explicitOpen){
-    if(!api||typeof api.meetingPanel!=='function')return;
     var nextOpen=typeof explicitOpen==='boolean'?explicitOpen:!isMeetingOpen();
-    showMeetingMsg('');
-    Promise.resolve(api.meetingPanel(nextOpen)).then(function(next){
-      if(next)render(next);
-      if(nextOpen)refreshMeetingTargets();
-    }).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('无法打开参会面板','Could not open meeting copilot'),true);
+    var panelFeedback=$('pet-meeting-panel-feedback');
+    setMeetingFeedback(panelFeedback,'');
+    var action=runMeetingAction(meetingToggle,function(){
+      return requestMeeting('meetingPanel',nextOpen).then(function(next){
+        return meetingReceipt(next,function(v){return v?.ok!==false&&v?.meeting?.panelOpen===nextOpen;});
+      });
+    },function(next){
+      showMeetingMsg('');
+      render(next);
+    },function(){
+      var fallback=nextOpen
+        ? tr('会议助手未打开。请再次点击「参会」重试。','Could not open the meeting assistant. Select Meet again to retry.')
+        : tr('会议助手未关闭。请重试。','Could not close the meeting assistant. Try again.');
+      if(isMeetingOpen())showMeetingMsg(fallback,true);
+      else setMeetingFeedback(panelFeedback,fallback,true);
+    });
+    return action?.then(function(){
+      (isMeetingOpen()?$('pet-meeting-title'):meetingToggle)?.focus({preventScroll:true});
     });
   }
-  if(meetingToggle){
-    meetingToggle.addEventListener('click',function(){toggleMeetingPanel();});
-  }
-  if($('pet-menu-meeting')){
-    $('pet-menu-meeting').addEventListener('click',function(){
-      more.open=false;
-      toggleMeetingPanel(true);
-    });
-  }
-  if($('pet-meeting-refresh'))$('pet-meeting-refresh').addEventListener('click',refreshMeetingTargets);
-  if($('pet-meeting-mode-copilot'))$('pet-meeting-mode-copilot').addEventListener('click',function(){
+  meetingToggle?.addEventListener('click',function(){toggleMeetingPanel();});
+  $('pet-menu-meeting')?.addEventListener('click',function(){
+    more.open=false;
+    toggleMeetingPanel(true);
+  });
+  $('pet-meeting-refresh')?.addEventListener('click',refreshMeetingTargets);
+  $('pet-meeting-mode-copilot')?.addEventListener('click',function(){
     meetingModeChoice='copilot';syncMeetingSetupMode();showMeetingMsg('');
   });
-  if($('pet-meeting-mode-participant'))$('pet-meeting-mode-participant').addEventListener('click',function(){
+  $('pet-meeting-mode-participant')?.addEventListener('click',function(){
     meetingModeChoice='participant';syncMeetingSetupMode();showMeetingMsg('');
   });
-  if($('pet-meeting-start')){
-    $('pet-meeting-start').addEventListener('click',function(){
-      if(meetingBusy||!api||typeof api.meetingStart!=='function')return;
-      var botId=$('pet-meeting-bot')&&$('pet-meeting-bot').value;
-      var pidNum=Number($('pet-meeting-app')&&$('pet-meeting-app').value);
-      var appObj=(meetingTargetsData&&Array.isArray(meetingTargetsData.apps)?meetingTargetsData.apps:[]).find(function(a){return a.pid===pidNum;});
-      var outputDeviceUid=$('pet-meeting-mic')&&$('pet-meeting-mic').value?String($('pet-meeting-mic').value):null;
-      var agenda=$('pet-meeting-agenda')?$('pet-meeting-agenda').value.trim():'';
-      if(!botId){showMeetingMsg(tr('请先选择参会伙伴','Select a partner first'),true);return;}
-      if(!appObj){showMeetingMsg(tr('请先选择运行中的会议窗口','Select a running meeting app'),true);return;}
-      if(meetingModeChoice==='participant'&&!outputDeviceUid){
-        showMeetingMsg(tr('点名开麦需要选择虚拟麦克风设备','Select a virtual microphone device for spoken replies'),true);
-        return;
+  function readMeetingSetup(){
+    return {
+      botId:$('pet-meeting-bot')?.value,
+      outputDeviceUid:$('pet-meeting-mic')?.value||null,
+      agenda:$('pet-meeting-agenda')?.value.trim()||''
+    };
+  }
+  function missingMeetingSelection(controlId,message){
+    var field=$(controlId);
+    showMeetingMsg(message,true);
+    field?.setAttribute('aria-invalid','true');
+    field?.setAttribute('aria-describedby','pet-meeting-msg');
+    field?.focus();
+  }
+  ['pet-meeting-bot','pet-meeting-app','pet-meeting-mic'].forEach(function(id){
+    $(id)?.addEventListener('change',function(){
+      if(this.hasAttribute('aria-invalid'))showMeetingMsg('');
+      this.removeAttribute('aria-invalid');
+      this.removeAttribute('aria-describedby');
+    });
+  });
+  function joinMeeting(control,setup,method,valid,pending,failure,success){
+    if(meetingBusy||control.disabled)return;
+    meetingBusy=true;
+    $('pet-meeting-setup').setAttribute('aria-busy','true');
+    showMeetingMsg(pending,false,true);
+    runMeetingAction(control,function(){
+      return requestMeeting(method,setup).then(function(result){
+        return meetingReceipt(result,valid);
+      });
+    },function(){
+      showMeetingMsg(success||'');
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,failure);
+    }).finally(function(){
+      meetingBusy=false;
+      $('pet-meeting-setup').removeAttribute('aria-busy');
+    });
+  }
+  $('pet-meeting-start')?.addEventListener('click',function(){
+    var setup=readMeetingSetup();
+    var pid=Number($('pet-meeting-app')?.value);
+    var appObj=(meetingTargetsData?.apps||[]).find(function(a){return a.pid===pid;});
+    if(!appObj){
+      missingMeetingSelection('pet-meeting-app',tr('请先打开会议窗口，并刷新后选择。','Open the meeting window, refresh, then select it.'));
+      return;
+    }
+    if(!setup.botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择参会伙伴。','Select a partner first.'));
+      return;
+    }
+    if(meetingModeChoice==='participant'&&!setup.outputDeviceUid){
+      missingMeetingSelection('pet-meeting-mic',tr('点名开麦需要选择虚拟麦克风。','Select a virtual microphone for spoken replies.'));
+      return;
+    }
+    joinMeeting(this,{...setup,target:appObj,mode:meetingModeChoice},'meetingStart',function(res){
+      return res?.active===true&&res.ok!==false;
+    },tr('正在接入会议…','Joining the meeting…'),tr('暂时无法接入会议。请检查会议窗口与系统录音权限。','Check the meeting window and system recording permission, then try again.'));
+  });
+  $('pet-meeting-switch-mode')?.addEventListener('click',function(){
+    if(!view?.meeting?.active)return;
+    var nextMode=view.meeting.mode==='participant'?'copilot':'participant';
+    runMeetingAction(this,async function(){
+      var uid=null;
+      if(nextMode==='participant'){
+        uid=view.meeting.outputDeviceUid||$('pet-meeting-mic')?.value;
+        if(!uid){
+          var data=await refreshMeetingTargets();
+          var devs=Array.isArray(data?.outputDevices)?data.outputDevices:[];
+          var preferred=devs.find(function(x){return x.isVirtual&&/wemeet|腾讯/i.test(x.name||'');})||devs.find(function(x){return x.isVirtual;})||devs[0];
+          uid=preferred?.uid||null;
+        }
       }
-      meetingBusy=true;$('pet-meeting-start').disabled=true;showMeetingMsg('');
-      Promise.resolve(api.meetingStart({
-        botId:botId,target:appObj,mode:meetingModeChoice,outputDeviceUid:outputDeviceUid,agenda:agenda
-      })).then(function(){
-        return api.state();
-      }).then(function(next){
-        if(next)render(next);
-      }).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('启动参会失败','Could not start meeting session'),true);
-      }).finally(function(){
-        meetingBusy=false;
-        if($('pet-meeting-start'))$('pet-meeting-start').disabled=false;
-      });
+      var result=await requestMeeting('meetingMode',nextMode,uid);
+      return meetingReceipt(result,function(res){return res?.active===true&&res.mode===nextMode&&res.ok!==false;});
+    },refreshMeetingState,function(error){
+      showMeetingFailure(error,tr('无法切换参会方式。请检查虚拟麦克风并重试。','Check the virtual microphone and try switching the meeting mode again.'));
     });
-  }
-  if($('pet-meeting-switch-mode')){
-    $('pet-meeting-switch-mode').addEventListener('click',function(){
-      if(!api||typeof api.meetingMode!=='function'||!view||!view.meeting)return;
-      var nextMode=view.meeting.mode==='participant'?'copilot':'participant';
-      var pickDev=function(){
-        if(nextMode!=='participant')return Promise.resolve(null);
-        var uid=view.meeting.outputDeviceUid||($('pet-meeting-mic')&&$('pet-meeting-mic').value);
-        if(uid)return Promise.resolve(uid);
-        return refreshMeetingTargets().then(function(data){
-          var devs=data&&Array.isArray(data.outputDevices)?data.outputDevices:[];
-          var d=devs.find(function(x){return x.isVirtual&&/wemeet|腾讯/i.test(x.name||'');})||devs.find(function(x){return x.isVirtual;})||devs[0];
-          return d?d.uid:null;
-        });
-      };
-      pickDev().then(function(uid){
-        return api.meetingMode(nextMode,uid);
-      }).then(function(){
-        return api.state();
-      }).then(function(next){if(next)render(next);}).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('切换模式失败','Could not switch mode'),true);
-      });
+  });
+  $('pet-meeting-stop-takeover')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      return requestMeeting('meetingStopTakeover').then(meetingReceipt);
+    },function(res){
+      showMeetingMsg(res.interrupted?tr('已停止接管','Takeover stopped'):tr('当前没有需要停止的接管','There is no active takeover'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('无法停止接管。请重试。','Could not stop the takeover. Try again.'));
     });
-  }
-  if($('pet-meeting-stop-takeover')){
-    $('pet-meeting-stop-takeover').addEventListener('click',function(){
-      if(!api||typeof api.meetingStopTakeover!=='function')return;
-      Promise.resolve(api.meetingStopTakeover()).then(function(){
-        showMeetingMsg(tr('已停止语音/演示接管','Takeover stopped'));
-        return api.state();
-      }).then(function(next){if(next)render(next);}).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('停止失败','Stop failed'),true);
-      });
-    });
-  }
+  });
   function triggerAskCue(){
-    if(!api||typeof api.meetingAskCue!=='function')return;
     var input=$('pet-meeting-prompt');
-    var q=input?input.value.trim():'';
-    showMeetingMsg('');
-    Promise.resolve(api.meetingAskCue(q)).then(function(){
-      if(input&&q)input.value='';
-      return api.state();
-    }).then(function(next){if(next)render(next);}).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('生成提词失败','Cue request failed'),true);
+    var q=input?.value.trim()||'';
+    runMeetingAction($('pet-meeting-ask'),function(){
+      showMeetingMsg(tr('正在生成提词…','Preparing a cue…'),false,true);
+      return requestMeeting('meetingAskCue',q).then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&Boolean(result.cue?.answer);});
+      });
+    },function(){
+      showMeetingMsg('');
+      if(input&&input.value.trim()===q)input.value='';
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('没有收到提词。请确认伙伴已连接模型，再试一次。','No cue was returned. Check the partner’s model connection and try again.'));
     });
   }
-  if($('pet-meeting-ask'))$('pet-meeting-ask').addEventListener('click',triggerAskCue);
-  if($('pet-meeting-prompt'))$('pet-meeting-prompt').addEventListener('keydown',function(e){
+  $('pet-meeting-ask')?.addEventListener('click',triggerAskCue);
+  $('pet-meeting-prompt')?.addEventListener('keydown',function(e){
     if(e.key==='Enter'&&!e.isComposing){
       e.preventDefault();
       triggerAskCue();
     }
   });
-  function triggerShareLink(channel){
-    if(!api||typeof api.meetingShareLink!=='function')return;
-    var input=$('pet-meeting-prompt');
-    var raw=input?input.value.trim():'';
-    var urlMatch=raw.match(/https?:\/\/[^\s)\]>'"`]+/);
-    var url=urlMatch?urlMatch[0]:((view&&view.meeting&&view.meeting.latestCue&&view.meeting.latestCue.links&&view.meeting.latestCue.links[0])||(view&&view.meeting&&view.meeting.sharedLinks&&view.meeting.sharedLinks.length&&view.meeting.sharedLinks[view.meeting.sharedLinks.length-1].url)||'');
+  function triggerShareLink(channel,control){
+    var raw=$('pet-meeting-prompt')?.value.trim()||'';
+    var urlMatch=raw.match(/https?:\/\/[^\s)\]>'"\x60]+/);
+    var url=urlMatch?.[0]||view?.meeting?.latestCue?.links?.[0]||view?.meeting?.sharedLinks?.at(-1)?.url;
     if(!url){
-      showMeetingMsg(tr('请先输入 http/https 链接，或先生成带链接的提词','Enter an http/https link or generate a cue with a link first'),true);
+      showMeetingMsg(tr('请先输入链接，或生成一条带链接的提词。','Enter a link or generate a cue with a link first.'),true);
+      $('pet-meeting-prompt')?.focus();
       return;
     }
-    var title=raw&&urlMatch?raw.replace(urlMatch[0],'').trim():(view&&view.bot&&view.bot.name)||'';
-    Promise.resolve(api.meetingShareLink({url:url,title:title,channel:channel})).then(function(res){
-      if(res&&res.ok===false){
-        showMeetingMsg(res.message||tr('链接已复制到剪贴板，未发送到飞书','Copied to clipboard; Feishu unavailable'),true);
+    var title=urlMatch?raw.replace(urlMatch[0],'').trim():view?.bot?.name||'';
+    runMeetingAction(control,function(){
+      return requestMeeting('meetingShareLink',{url:url,title:title,channel:channel}).then(meetingReceipt);
+    },function(res){
+      if(channel==='feishu'&&res.channel!=='feishu'){
+        showMeetingMsg(tr('链接已复制。请检查飞书连接后再发送。','Link copied. Check the Feishu connection before sending.'),true);
       }else{
-        showMeetingMsg(channel==='feishu'?tr('已发送到飞书并复制链接','Sent via Feishu and copied to clipboard'):tr('链接已复制到剪贴板，请直接粘贴发送','Link copied to clipboard'));
+        showMeetingMsg(channel==='feishu'?tr('已发送到飞书','Sent to Feishu'):tr('已复制链接','Link copied'));
       }
-      return api.state();
-    }).then(function(next){if(next)render(next);}).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('分享链接失败','Share link failed'),true);
+      return refreshMeetingState();
+    },function(error){
+      var fallback=channel==='feishu'
+        ? tr('无法发送到飞书。请检查伙伴的飞书连接，或复制链接手动发送。','Check the Feishu connection, or copy the link to send it manually.')
+        : tr('无法复制链接。请重试。','Could not copy the link. Try again.');
+      showMeetingFailure(error,fallback);
     });
   }
-  if($('pet-meeting-share-clip'))$('pet-meeting-share-clip').addEventListener('click',function(){triggerShareLink('clipboard');});
-  if($('pet-meeting-share-feishu'))$('pet-meeting-share-feishu').addEventListener('click',function(){triggerShareLink('feishu');});
-  if($('pet-meeting-quick-attach')){
-    $('pet-meeting-quick-attach').addEventListener('click',function(){
-      if(!api||typeof api.meetingQuickAttach!=='function'||meetingBusy)return;
-      var botId=($('pet-meeting-bot')&&$('pet-meeting-bot').value)||'bot_meeting_presenter_anxiaoxin';
-      var outputDeviceUid=$('pet-meeting-mic')&&$('pet-meeting-mic').value?String($('pet-meeting-mic').value):null;
-      var agenda=$('pet-meeting-agenda')?$('pet-meeting-agenda').value.trim():'';
-      meetingBusy=true;$('pet-meeting-quick-attach').disabled=true;
-      showMeetingMsg(tr('正在直接附着腾讯会议并开启字幕与元宝笔记…','Attaching to Tencent Meeting and enabling subtitles/Yuanbao…'));
-      Promise.resolve(api.meetingQuickAttach({
-        botId:botId,mode:'participant',outputDeviceUid:outputDeviceUid,agenda:agenda,wantSubtitles:true,wantYuanbao:true
-      })).then(function(){
-        return api.state();
-      }).then(function(next){
-        if(next)render(next);
-        showMeetingMsg(tr('已附着腾讯会议，随时可切伙伴、实演或开口打断','Attached to Tencent Meeting'));
-      }).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('附着腾讯会议失败','Quick attach failed'),true);
-      }).finally(function(){
-        meetingBusy=false;
-        if($('pet-meeting-quick-attach'))$('pet-meeting-quick-attach').disabled=false;
-      });
-    });
-  }
-  if($('pet-meeting-voice-call')){
-    $('pet-meeting-voice-call').addEventListener('click',function(){
-      if(!api||typeof api.meetingVoiceCall!=='function')return;
-      var botId=($('pet-meeting-bot')&&$('pet-meeting-bot').value)||'bot_meeting_presenter_anxiaoxin';
-      Promise.resolve(api.meetingVoiceCall(botId)).catch(function(){});
-    });
-  }
-  if($('pet-meeting-live-bot')){
-    $('pet-meeting-live-bot').addEventListener('change',function(e){
-      var nextId=e.target&&e.target.value;
-      if(!nextId||!api||typeof api.meetingSwitchBot!=='function')return;
-      Promise.resolve(api.meetingSwitchBot(nextId)).then(function(){
-        return api.state();
-      }).then(function(next){if(next)render(next);}).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('切换执勤伙伴失败','Switch partner failed'),true);
-      });
-    });
-  }
-  if($('pet-meeting-playbook-demo')){
-    $('pet-meeting-playbook-demo').addEventListener('click',function(){
-      if(!api||typeof api.meetingPlaybookDemo!=='function')return;
-      showMeetingMsg(tr('正在播放安晓心紧凑演示（随时开口可打断回答）…','Running Anxiaoxin playbook demo…'));
-      Promise.resolve(api.meetingPlaybookDemo({})).then(function(){
-        showMeetingMsg(tr('安晓心演示已完成，随时提问接续','Playbook demo finished'));
-        return api.state();
-      }).then(function(next){if(next)render(next);}).catch(function(err){
-        showMeetingMsg((err&&err.message)||tr('演示执行失败','Playbook demo failed'),true);
-      });
-    });
-  }
-  if($('pet-meeting-demo'))$('pet-meeting-demo').addEventListener('click',function(){
-    if(!api||typeof api.meetingLiveDemo!=='function')return;
-    var input=$('pet-meeting-prompt');
-    var text=(input&&input.value.trim())||(view&&view.meeting&&view.meeting.latestCue&&view.meeting.latestCue.question)||tr('请现场演示当前目标应用的使用方式','Demonstrate the target app live');
-    showMeetingMsg(tr('正在启动现场演示…','Starting live demo…'));
-    Promise.resolve(api.meetingLiveDemo({instruction:text})).then(function(res){
-      if(res&&res.ok===false)showMeetingMsg(res.message||tr('现场演示未能完成','Live demo did not complete'),true);
-      else showMeetingMsg(tr('现场演示已完成','Live demo finished'));
-      return api.state();
-    }).then(function(next){if(next)render(next);}).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('现场演示无法启动','Live demo unavailable'),true);
+  $('pet-meeting-share-clip')?.addEventListener('click',function(){triggerShareLink('clipboard',this);});
+  $('pet-meeting-share-feishu')?.addEventListener('click',function(){triggerShareLink('feishu',this);});
+  $('pet-meeting-quick-attach')?.addEventListener('click',function(){
+    var setup=readMeetingSetup();
+    if(!setup.botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择参会伙伴。','Select a partner first.'));
+      return;
+    }
+    joinMeeting(this,{...setup,mode:'participant',wantSubtitles:true,wantYuanbao:true},'meetingQuickAttach',function(res){
+      return res?.ok===true&&res.attached===true&&res.session?.active===true;
+    },tr('正在接入腾讯会议…','Connecting to Tencent Meeting…'),tr('未能接入腾讯会议。请确认已进入会议，再重试。','Join the meeting in Tencent Meeting before trying again.'),tr('已接入腾讯会议','Connected to Tencent Meeting'));
+  });
+  $('pet-meeting-voice-call')?.addEventListener('click',function(){
+    var botId=$('pet-meeting-bot')?.value;
+    if(!botId){
+      missingMeetingSelection('pet-meeting-bot',tr('请先选择通话伙伴。','Select a partner to call.'));
+      return;
+    }
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在打开通话窗口…','Opening the call window…'),false,true);
+      return requestMeeting('meetingVoiceCall',botId).then(meetingReceipt);
+    },function(){
+      showMeetingMsg(tr('通话请求已交给 Bot Studio 主窗口','Call request sent to the Bot Studio main window'));
+    },function(error){
+      showMeetingFailure(error,tr('未能发起语音通话。请打开 Bot Studio 主窗口后重试。','Could not start the call. Open the Bot Studio main window and retry.'));
     });
   });
-  if($('pet-meeting-stop'))$('pet-meeting-stop').addEventListener('click',function(){
-    if(!api||typeof api.meetingStop!=='function')return;
-    Promise.resolve(api.meetingStop()).then(function(res){
-      showMeetingMsg(res&&res.recapSaved?tr('参会已结束，纪要已写入伙伴对话','Meeting ended and recap saved'):tr('参会已结束','Meeting ended'));
-      return api.state();
-    }).then(function(next){if(next)render(next);}).catch(function(err){
-      showMeetingMsg((err&&err.message)||tr('结束参会失败','Failed to stop meeting'),true);
+  $('pet-meeting-live-bot')?.addEventListener('change',function(e){
+    var nextId=e.target?.value;
+    var currentId=view?.meeting?.botId;
+    if(!nextId||nextId===currentId)return;
+    var select=this;
+    runMeetingAction(select,function(){
+      return requestMeeting('meetingSwitchBot',nextId).then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&result.botId===nextId;});
+      });
+    },refreshMeetingState,function(error){
+      select.value=view?.meeting?.botId||currentId||'';
+      showMeetingFailure(error,tr('未能切换参会伙伴。请重新选择后再试。','Could not switch meeting partners. Select a partner and try again.'));
+    });
+  });
+  $('pet-meeting-playbook-demo')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在按讲稿演示…','Presenting from the script…'),false,true);
+      return requestMeeting('meetingPlaybookDemo',{}).then(meetingReceipt);
+    },function(res){
+      showMeetingMsg(res.aborted?tr('演示已停止','Presentation stopped'):tr('讲稿演示已完成','Scripted presentation finished'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('讲稿演示未完成。请检查讲稿与音频设备后重试。','Check the script and audio device, then retry the presentation.'));
+    });
+  });
+  $('pet-meeting-demo')?.addEventListener('click',function(){
+    var text=$('pet-meeting-prompt')?.value.trim()||view?.meeting?.latestCue?.question||tr('请现场演示当前目标应用的使用方式','Demonstrate the target app live');
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在启动现场演示…','Starting live presentation…'),false,true);
+      return requestMeeting('meetingLiveDemo',{instruction:text}).then(meetingReceipt);
+    },function(){
+      showMeetingMsg(tr('现场演示已完成','Live presentation finished'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('现场演示未完成。请确认目标应用和操作权限后重试。','Check the target app and permissions, then retry the presentation.'));
+    });
+  });
+  $('pet-meeting-stop')?.addEventListener('click',function(){
+    runMeetingAction(this,function(){
+      showMeetingMsg(tr('正在结束参会…','Ending the meeting session…'),false,true);
+      return requestMeeting('meetingStop').then(function(res){
+        return meetingReceipt(res,function(result){return result?.ok===true&&result.session?.active===false;});
+      });
+    },function(res){
+      showMeetingMsg(res.recapSaved?tr('参会已结束，纪要已写入伙伴对话','Meeting ended and recap saved'):tr('参会已结束，未保存纪要','Meeting ended without a saved recap'));
+      return refreshMeetingState();
+    },function(error){
+      showMeetingFailure(error,tr('未能结束参会。请重试。','Could not end the meeting session. Try again.'));
     });
   });
   function formatIsoWithLocalOffset(ms){
@@ -1449,118 +1568,119 @@
     var off=-d.getTimezoneOffset(),sign=off>=0?'+':'-',abs=Math.abs(off);
     return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+sign+pad(Math.floor(abs/60))+':'+pad(abs%60);
   }
+  var cloudBusy=false,cloudFeedbackRev=0;
   function setCloudStatus(text,isError){
-    var el=$('pet-cloud-status');
-    if(!el)return;
-    el.textContent=text||'';
-    el.hidden=!text;
-    el.style.color=isError?'var(--danger)':'';
+    setMeetingFeedback($('pet-cloud-status'),text||'',isError);
+  }
+  function meetingCloud(action,args){
+    return requestMeeting('meetingCloud',{action:action,...args}).then(meetingReceipt);
   }
   function syncCloudAuthVisibility(){
-    if(!api||typeof api.meetingCloud!=='function')return Promise.resolve();
-    return Promise.resolve(api.meetingCloud({action:'status'})).then(function(st){
-      var authBtn=$('pet-cloud-auth-btn');
-      if(authBtn)authBtn.hidden=Boolean(st&&st.ready);
-      if(st&&!st.ready){
-        setCloudStatus(tr('配置官方令牌或完成 tmeet 登录后即可直接查询日程与建会','Configure an official token or sign in via tmeet to use cloud schedule'));
-      }else{
-        setCloudStatus('');
+    var revision=cloudFeedbackRev;
+    return meetingCloud('status').then(function(st){
+      $('pet-cloud-auth-btn').hidden=st.ready===true;
+      if(revision!==cloudFeedbackRev)return;
+      setCloudStatus(st.ready===true?'':tr('授权后可查询日程与创建会议。','Authorize Tencent Meeting to view the schedule and create meetings.'));
+    }).catch(function(){
+      $('pet-cloud-auth-btn').hidden=false;
+      if(revision===cloudFeedbackRev)setCloudStatus(tr('未能确认腾讯会议的授权状态。请重试或打开授权页。','Could not check authorization. Try again or open the authorization page.'),true);
+    });
+  }
+  function runCloudAction(control,request,complete,fallback){
+    if(cloudBusy||control.disabled)return;
+    cloudBusy=true;
+    cloudFeedbackRev+=1;
+    $('pet-meeting-cloud').setAttribute('aria-busy','true');
+    runMeetingAction(control,request,complete,function(error){
+      if(['TMEET_AUTH_FAILED','TMEET_NOT_CONFIGURED','TMEET_CLI_NOT_LOGGED_IN'].includes(error?.code)){
+        $('pet-cloud-auth-btn').hidden=false;
       }
-    }).catch(function(){});
-  }
-  if($('pet-meeting-cloud')){
-    $('pet-meeting-cloud').addEventListener('toggle',function(){
-      if(this.open)syncCloudAuthVisibility();
+      setCloudStatus(meetingRecovery(error,fallback),true);
+    }).finally(function(){
+      cloudBusy=false;
+      $('pet-meeting-cloud').removeAttribute('aria-busy');
     });
   }
-  if($('pet-cloud-auth-btn')){
-    $('pet-cloud-auth-btn').addEventListener('click',function(){
-      if(!api||typeof api.meetingCloud!=='function')return;
-      Promise.resolve(api.meetingCloud({action:'open-auth-page'})).then(function(){
-        setCloudStatus(tr('已打开腾讯会议授权页，请在主界面「设置 → 应用连接」粘贴令牌','Opened Tencent Meeting auth page; paste token in Settings → App connections'));
-      }).catch(function(){});
-    });
-  }
-  if($('pet-cloud-list-btn')){
-    $('pet-cloud-list-btn').addEventListener('click',function(){
-      if(!api||typeof api.meetingCloud!=='function')return;
-      setCloudStatus(tr('正在读取近期腾讯会议…','Loading upcoming meetings…'));
-      Promise.resolve(api.meetingCloud({action:'list-meetings'})).then(function(res){
-        if(!res||res.ok===false){
-          setCloudStatus((res&&res.message)||tr('读取失败，请先授权','Could not load meetings'),true);
-          var authBtn=$('pet-cloud-auth-btn');if(authBtn)authBtn.hidden=false;
+  $('pet-meeting-cloud')?.addEventListener('toggle',function(){
+    if(this.open)syncCloudAuthVisibility();
+  });
+  $('pet-cloud-auth-btn')?.addEventListener('click',function(){
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在打开授权页…','Opening the authorization page…'));
+      return meetingCloud('open-auth-page');
+    },function(){
+      setCloudStatus(tr('授权页已打开。完成后在「设置 → 应用连接」中保存令牌。','Authorization page opened. Save the token in Settings → App connections.'));
+    },tr('无法打开授权页。请检查网络，或在「设置 → 应用连接」中重试。','Check the connection, or open the authorization page in Settings → App connections.'));
+  });
+  function renderCloudMeetings(res){
+    var items=Array.isArray(res.meetings)?res.meetings:[];
+    var listEl=$('pet-cloud-list');
+    listEl.textContent='';
+    listEl.hidden=items.length===0;
+    if(!items.length){
+      setCloudStatus(tr('近期没有已预约的会议','No upcoming meetings'));
+      return;
+    }
+    setCloudStatus(tr('选择会议以填入议程。有入会链接时也会复制。','Select a meeting to load its agenda and copy its link, if available.'));
+    items.slice(0,8).forEach(function(item){
+      if(!item||typeof item!=='object')return;
+      var btn=document.createElement('button');
+      btn.type='button';btn.className='pet-cloud-item';
+      var title=document.createElement('span');
+      title.textContent=item.subject||tr('腾讯会议','Tencent Meeting');
+      btn.append(title);
+      if(item.meetingCode){
+        var code=document.createElement('small');
+        code.textContent=tr('会议号 ','Code ')+item.meetingCode;
+        btn.append(code);
+      }
+      btn.addEventListener('click',function(){
+        var agendaInput=$('pet-meeting-agenda');
+        if(agendaInput&&item.subject)agendaInput.value=item.subject;
+        if(!item.joinUrl){
+          setCloudStatus(tr('已填入议程','Agenda loaded'));
           return;
         }
-        var items=Array.isArray(res.meetings)?res.meetings:[];
-        var listEl=$('pet-cloud-list');
-        if(!listEl)return;
-        listEl.textContent='';
-        if(!items.length){
-          listEl.hidden=true;
-          setCloudStatus(tr('近期暂无已预约会议','No upcoming meetings'));
-          return;
-        }
-        setCloudStatus(tr('点击会议可填入议程并复制入会链接','Click a meeting to load agenda and copy link'));
-        items.slice(0,8).forEach(function(item){
-          var btn=document.createElement('button');
-          btn.type='button';btn.className='pet-cloud-item';
-          var title=document.createElement('span');
-          title.textContent=(item.subject||'腾讯会议')+(item.meetingCode?' · '+item.meetingCode:'');
-          var sub=document.createElement('small');
-          sub.textContent=[item.startTime,item.status].filter(Boolean).join(' · ')||item.joinUrl||'';
-          btn.append(title,sub);
-          btn.addEventListener('click',function(){
-            var agendaInput=$('pet-meeting-agenda');
-            if(agendaInput&&item.subject)agendaInput.value=item.subject;
-            if(item.joinUrl&&typeof api.meetingShareLink==='function'){
-              Promise.resolve(api.meetingShareLink({url:item.joinUrl,title:item.subject||'',channel:'clipboard'})).catch(function(){});
-            }
-            showMeetingMsg(tr('已载入会议议程','Loaded meeting agenda')+(item.joinUrl?tr('并复制入会链接',' and copied join link'):''));
-          });
-          listEl.appendChild(btn);
-        });
-        listEl.hidden=false;
-      }).catch(function(err){
-        setCloudStatus((err&&err.message)||tr('读取失败','Load failed'),true);
+        runCloudAction(btn,function(){
+          setCloudStatus(tr('已填入议程，正在复制入会链接…','Agenda loaded. Copying the join link…'));
+          return requestMeeting('meetingShareLink',{url:item.joinUrl,title:item.subject||'',channel:'clipboard'}).then(meetingReceipt);
+        },function(){
+          setCloudStatus(tr('已填入议程并复制入会链接','Agenda loaded and join link copied'));
+        },tr('已填入议程，入会链接未复制。再次选择该会议可重试。','Agenda loaded, but the link could not be copied. Select the meeting again to retry.'));
       });
+      listEl.append(btn);
     });
   }
-  if($('pet-cloud-create-btn')){
-    $('pet-cloud-create-btn').addEventListener('click',function(){
-      if(!api||typeof api.meetingCloud!=='function')return;
-      var subjEl=$('pet-cloud-subject');
-      var subject=(subjEl&&subjEl.value.trim())||($('pet-meeting-agenda')&&$('pet-meeting-agenda').value.trim())||tr('临时讨论会议','Quick Meeting');
-      var startMs=Date.now()+60000;
-      var endMs=startMs+30*60000;
-      setCloudStatus(tr('正在创建腾讯会议…','Creating meeting…'));
-      Promise.resolve(api.meetingCloud({
-        action:'create-meeting',
+  $('pet-cloud-list-btn')?.addEventListener('click',function(){
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在读取腾讯会议日程…','Loading the Tencent Meeting schedule…'));
+      return meetingCloud('list-meetings');
+    },renderCloudMeetings,tr('未能读取会议日程。请检查网络和腾讯会议授权，再重试。','Check the network and Tencent Meeting authorization, then try loading the schedule again.'));
+  });
+  $('pet-cloud-create-btn')?.addEventListener('click',function(){
+    var subject=$('pet-cloud-subject')?.value.trim()||$('pet-meeting-agenda')?.value.trim()||tr('临时讨论会议','Quick Meeting');
+    var startMs=Date.now()+60000;
+    runCloudAction(this,function(){
+      setCloudStatus(tr('正在创建腾讯会议…','Creating a Tencent Meeting…'));
+      return meetingCloud('create-meeting',{
         subject:subject,
         startTime:formatIsoWithLocalOffset(startMs),
-        endTime:formatIsoWithLocalOffset(endMs)
-      })).then(function(res){
-        if(!res||res.ok===false){
-          setCloudStatus((res&&res.message)||tr('创建失败，请先完成授权','Create failed'),true);
-          var authBtn=$('pet-cloud-auth-btn');if(authBtn)authBtn.hidden=false;
-          return;
-        }
-        var agendaInput=$('pet-meeting-agenda');
-        if(agendaInput)agendaInput.value=res.subject||subject;
-        var summary=[res.meetingCode?tr('会议号 ','Code ')+res.meetingCode:'',res.joinUrl?tr('已复制链接','Link copied'):''].filter(Boolean).join(' · ');
-        setCloudStatus(summary||tr('会议已创建并复制到剪贴板','Meeting created and copied'));
-        showMeetingMsg(tr('已创建腾讯会议','Meeting created')+(res.meetingCode?' · '+res.meetingCode:''));
-      }).catch(function(err){
-        setCloudStatus((err&&err.message)||tr('创建失败','Create failed'),true);
+        endTime:formatIsoWithLocalOffset(startMs+30*60000)
       });
-    });
-  }
+    },function(res){
+      var agendaInput=$('pet-meeting-agenda');
+      if(agendaInput)agendaInput.value=res.subject||subject;
+      var note=tr('会议已创建','Meeting created');
+      if(res.meetingCode)note+=' · '+tr('会议号 ','Code ')+res.meetingCode;
+      setCloudStatus(note);
+    },tr('未能确认会议已创建。请先查看日程，再决定是否重试。','Could not confirm creation. Check your schedule before trying again.'));
+  });
   document.addEventListener('keydown',function(e){
     markUserActivity();
     if(e.key!=='Escape')return;
     if(more.open){more.open=false;moreToggle.focus();e.preventDefault();return;}
-    if(isMeetingOpen()&&api&&typeof api.meetingPanel==='function'){
-      api.meetingPanel(false).then(function(next){if(next)render(next);}).catch(function(){});
-      if(meetingToggle)meetingToggle.focus();
+    if(isMeetingOpen()){
+      toggleMeetingPanel(false);
       e.preventDefault();
       return;
     }

@@ -2938,13 +2938,17 @@ async function handleTencentMeetingAction(request = {}, { allowCopilotOpen = tru
   if (action === 'cli-login') {
     assertExecutionOpen();
     const res = await connector.startCliLogin();
+    let browserOpened = false;
     if (res?.loginUrl && r.openBrowser !== false) {
       try {
         const parsed = new URL(res.loginUrl);
-        if (parsed.protocol === 'https:') await shell.openExternal(parsed.toString());
+        if (parsed.protocol === 'https:') {
+          await shell.openExternal(parsed.toString());
+          browserOpened = true;
+        }
       } catch (_) {}
     }
-    return res;
+    return { ...res, browserOpened };
   }
   if (action === 'list-meetings') {
     return connector.listMeetings({
@@ -15382,12 +15386,17 @@ app.whenReady().then(async () => {
     getView: currentCompanionView,
     openMain: openCompanionBot,
     openVoiceCall: botId => {
-      if (win && !win.isDestroyed()) {
-        if (win.isMinimized()) win.restore();
-        win.show();
-        win.focus();
-        sendWorkbench('companion:open-voice-call', { botId: botId || currentState?.activeBotId || 'bot_meeting_presenter_anxiaoxin' });
+      if (!win || win.isDestroyed() || win.webContents.isDestroyed() || win.webContents.isLoadingMainFrame()) {
+        return { ok: false, code: 'VOICE_WINDOW_NOT_READY' };
       }
+      const target = botById(botId || currentState?.activeId);
+      if (!target || ['node', 'remote'].includes(target.executionLocation) || target.nodeHostId) {
+        return { ok: false, code: 'VOICE_BOT_UNAVAILABLE' };
+      }
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      sendWorkbench('companion:open-voice-call', { botId: target.id });
       return { ok: true };
     },
     onFeedFile: (slot, data) => feedCompanionBot(data && data.botId, data),

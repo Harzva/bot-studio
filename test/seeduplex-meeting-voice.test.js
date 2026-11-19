@@ -333,6 +333,11 @@ test('Seeduplex IPC starts and stops a real host, streams 24kHz audio, and prese
     assert.ok(cancelLatency < 500, `barge-in latency ${cancelLatency}ms should stay crisp`);
 
     // Switch partner mid-session before utterance completes
+    const missingBot = await invoke({ action: 'switch-bot', botId: 'bot_removed' });
+    assert.equal(missingBot.ok, false);
+    assert.equal((await invoke({ action: 'status' })).botId, PRESENTER_BOT_ID);
+    assert.ok(!events.some(e => e.type === 'local.bot_switched'));
+
     const sw = await invoke({ action: 'switch-bot', botId: 'bot_alt' });
     assert.equal(sw.ok, true);
     assert.equal(sw.botId, 'bot_alt');
@@ -351,6 +356,7 @@ test('Seeduplex IPC starts and stops a real host, streams 24kHz audio, and prese
     // Close & verify structured recap writeback to active switched bot ('bot_alt')
     const finished = await invoke({ action: 'stop', waitForSummary: true });
     assert.equal(finished.ok, true);
+    assert.equal(finished.recapStored, true);
     assert.equal((await invoke({ action: 'status' })).active, false);
     assert.ok(finished.recapMessage.includes('用户关键原话（逐字保留）'));
     assert.ok(finished.recapMessage.includes('客户原话'));
@@ -397,13 +403,16 @@ test('Voice web client isolates IPC events across calls and releases the microph
     'voice-dialog', 'voice-hangup', 'voice-hangup-label', 'voice-mute', 'voice-mute-label',
     'voice-interrupt', 'voice-bot-select', 'voice-scene-select', 'voice-status', 'voice-title',
     'voice-upstream-badge', 'voice-user-text', 'voice-assistant-text', 'voice-error',
-    'voice-duration', 'voice-summary-box'
+    'voice-duration', 'voice-summary-box', 'voice-transcript', 'voice-user-line',
+    'voice-assistant-line', 'voice-retry', 'voice-switch-error'
   ]) makeEl(id);
 
   let stopCalled = false;
   let cancelSent = false;
   let ipcListener = null;
   let startCount = 0;
+  let rejectMicrophone = false;
+  let switchShouldFail = true;
   let retryRequested;
   let acknowledgeRetry;
   const retryRequest = new Promise(resolve => { retryRequested = resolve; });
@@ -442,6 +451,10 @@ test('Voice web client isolates IPC events across calls and releases the microph
         }
         if (req.action === 'event' && req.event?.type === 'response.cancel') cancelSent = true;
         if (req.action === 'stop') stopCalled = true;
+        if (req.action === 'switch-bot') {
+          if (switchShouldFail) throw Error('Native handler error payload');
+          return { ok: true, botId: req.botId, botName: '新伙伴' };
+        }
         return { ok: true };
       },
       onSeeduplexVoiceEvent(cb) {
@@ -452,6 +465,7 @@ test('Voice web client isolates IPC events across calls and releases the microph
     navigator: {
       mediaDevices: {
         async getUserMedia() {
+          if (rejectMicrophone) throw Object.assign(Error('Platform detail'), { name: 'NotAllowedError' });
           const track = {
             readyState: 'live',
             enabled: true,
@@ -476,7 +490,11 @@ test('Voice web client isolates IPC events across calls and releases the microph
   fakeWindow.window = fakeWindow;
 
   vm.runInNewContext(code, fakeWindow);
-  const client = new fakeWindow.BotStudioRealtimeVoice({ workletPath: 'seeduplex-voice-audio.js' });
+  const identities = [];
+  const client = new fakeWindow.BotStudioRealtimeVoice({
+    workletPath: 'seeduplex-voice-audio.js',
+    onIdentity: id => { identities.push(id); }
+  });
   t.after(() => client.finish());
   await client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
   assert.equal(client.transportMode, 'ipc');
@@ -484,6 +502,21 @@ test('Voice web client isolates IPC events across calls and releases the microph
 
   // Simulate connected & speaking delta
   ipcListener({ type: 'local.connected', sessionId: 's1', upstreamMode: 'mock_seeduplex' });
+  assert.equal(makeEl('voice-transcript').hidden, true);
+  assert.equal((await client.switchBot('bot_alt')).ok, false);
+  assert.equal(makeEl('voice-bot-select').value, PRESENTER_BOT_ID);
+  assert.equal(identities.at(-1), PRESENTER_BOT_ID);
+  assert.equal(client.connected, true);
+  assert.match(makeEl('voice-switch-error').textContent, /当前通话仍在继续/);
+  assert.doesNotMatch(makeEl('voice-switch-error').textContent, /Native handler/);
+  switchShouldFail = false;
+  assert.equal((await client.switchBot('bot_alt')).ok, true);
+  assert.equal(makeEl('voice-bot-select').value, 'bot_alt');
+  assert.equal(identities.at(-1), 'bot_alt');
+  ipcListener({ type: 'local.transcript', sessionId: 's1', role: 'assistant', text: '你好' });
+  assert.equal(makeEl('voice-transcript').hidden, false);
+  assert.equal(makeEl('voice-user-line').hidden, true);
+  assert.equal(makeEl('voice-assistant-line').hidden, false);
   ipcListener({ type: 'response.output_audio.delta', sessionId: 's1', delta: Buffer.alloc(1600).toString('base64') });
   assert.equal(client.nodes.size, 1);
 
@@ -502,6 +535,8 @@ test('Voice web client isolates IPC events across calls and releases the microph
   ipcListener({
     type: 'local.finished',
     sessionId: 's1',
+    recapMessage: '已生成纪要但写入失败',
+    recapStored: false,
     summary: {
       summary: '已完成产品需求演示与问答。',
       verbatimQuotes: ['记忆不要混在一起'],
@@ -510,6 +545,7 @@ test('Voice web client isolates IPC events across calls and releases the microph
   });
   assert.equal(makeEl('voice-summary-box').hidden, false);
   assert.match(makeEl('voice-summary-box').children.map(c => c.textContent || '').join(' '), /已完成产品需求演示与问答/);
+  assert.match(makeEl('voice-status').textContent, /纪要未能保存/);
 
   const staleFinish = { type: 'local.finished', sessionId: 's1', summary: { summary: '上一通的迟到纪要' } };
   const retry = client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
@@ -535,6 +571,23 @@ test('Voice web client isolates IPC events across calls and releases the microph
   ipcListener({ type: 'local.finished', sessionId: 's2' });
   assert.equal(client.isMicReleased(), true);
   assert.equal(stoppedTracks.length, 2);
+
+  rejectMicrophone = true;
+  await client.start({ botId: PRESENTER_BOT_ID });
+  assert.equal(client.scene, 'general_chat');
+  assert.equal(client.active, false);
+  assert.equal(makeEl('voice-retry').hidden, false);
+  assert.equal(makeEl('voice-transcript').hidden, true);
+  assert.match(makeEl('voice-error').textContent, /系统设置/);
+  assert.doesNotMatch(makeEl('voice-error').textContent, /Platform detail/);
+  rejectMicrophone = false;
+  makeEl('voice-scene-select').value = 'customer_followup';
+  await makeEl('voice-retry').onclick();
+  assert.equal(client.scene, 'customer_followup');
+  assert.equal(makeEl('voice-error').hidden, true);
+  client.hangup();
+  ipcListener({ type: 'local.finished', sessionId: 's3' });
+  assert.equal(client.isMicReleased(), true);
 });
 
 test('joinOrAttachTencentMeeting skips rejoin when already in meeting, runs setup & interruptible playbook demo with Ark recap', async () => {

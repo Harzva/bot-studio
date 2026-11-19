@@ -130,7 +130,7 @@ async function openFixture(browser, { language = 'zh-CN', width = 1280, kind = '
       listCreationExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors: [] }),
       listBotShortcuts: async ({ botId }) => ({ ok: true, botId, revision: 0, items: [], features: [] }),
       superbotStatus: async () => ({ enabled: false }), superbotSetEnabled: async () => ({ ok: true, enabled: false }),
-      computerCapabilities: async () => structuredClone(fixture.snapshot),
+      computerCapabilities: async botId => fixture.probe ? fixture.probe(botId) : structuredClone(fixture.snapshot),
       toolPermissions: async () => ({ ok: true, alwaysAsk: [], delegated: [], autoRun: [] }),
       chat: async request => { fixture.requests.push(request); return { ok: true }; },
       llmStop: async () => ({ ok: true }),
@@ -229,6 +229,38 @@ async function sendAndComplete(page, expectedMode, text) {
       }
     }
     record('More opens computer controls in the Bot tools pane in zh/en at 1280/980 widths');
+
+    for (const language of ['zh-CN', 'en']) {
+      const recovery = await openFixture(browser, { language, width: 980, kind: 'local' });
+      const { page } = recovery;
+      await page.evaluate(() => {
+        const fixture = window.__cuaFixture;
+        fixture.probeCount = 0;
+        fixture.probe = () => {
+          if (++fixture.probeCount === 1) return { ok: false, message: 'Internal probe failure fixture' };
+          return new Promise(resolve => { fixture.resumeProbe = () => resolve(structuredClone(fixture.snapshot)); });
+        };
+      });
+      await more(page, '#menu-native-computer');
+      const retry = page.locator('#computer-probe-retry');
+      await retry.waitFor({ state: 'visible' });
+      assert.equal(await retry.textContent(), language === 'en' ? 'Retry' : '重试');
+      assert.doesNotMatch(await page.locator('#computer-probe-status').textContent(), /Internal probe/);
+      assert.equal(await page.locator('#native-computer-mode').isDisabled(), true);
+      await capture(page, 'browser-retry-' + language + '-980');
+      await retry.click();
+      await page.waitForFunction(() => typeof window.__cuaFixture.resumeProbe === 'function');
+      assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+      assert.equal(await page.locator('#computer-capabilities').getAttribute('aria-busy'), 'true');
+      await page.evaluate(() => window.__cuaFixture.resumeProbe());
+      await retry.waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => document.activeElement?.id === 'native-computer-mode');
+      assert.equal(await page.locator('#native-browser-toggle').getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.evaluate(() => window.__cuaFixture.probeCount), 2);
+      assert.deepEqual(recovery.errors, [], recovery.errors.join('\n'));
+      await recovery.context.close();
+    }
+    record('failed capability checks show an in-place retry in zh/en and do not authorize turns');
 
     // An explicitly unsupported remote target keeps CUA disabled and explains why.
     for (const language of ['zh-CN', 'en']) {

@@ -174,7 +174,7 @@ test('pinned desktop pet overrides activeId and persists pinned botId and avatar
   }finally{pet?.dispose();restored?.dispose();fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('dual pinned desktop pets persist up to two pets, expose secondaryBot, and unpin individually',()=>{
+test('dual pinned desktop pets persist companion identity, handle voice receipts and unpin individually',async ()=>{
   const state={activeId:'a',primaryBotId:'a',bots:[
     {id:'a',name:'HarvisBrain',avatar:'pal-tuantuan'},
     {id:'b',name:'长期任务 Codex',avatar:'pal-ghost'},
@@ -208,6 +208,12 @@ test('dual pinned desktop pets persist up to two pets, expose secondaryBot, and 
     assert.equal(pet.viewForSlot('secondary').attention?.slot,'primary');
     handles.get('companion:pet-open')({sender:pet.window.webContents,senderFrame:pet.window.webContents.mainFrame},'b');
     assert.equal(openedBot,'b');
+    const openVoice = handles.get('companion:meeting-voice-call');
+    const sender = {sender:pet.window.webContents,senderFrame:pet.window.webContents.mainFrame};
+    assert.deepEqual(await openVoice(sender,'a'), {ok:false,code:'VOICE_WINDOW_NOT_READY'});
+    assert.equal(openedBot,'b');
+    pet.openVoiceCall = botId => ({ok:true,botId});
+    assert.deepEqual(await openVoice(sender,'a'), {ok:true,botId:'a'});
     const s3=pet.setEnabled(true,{botId:'a',action:'unpin'});
     assert.equal(s3.enabled,true);
     assert.deepEqual(s3.pinnedBotIds,['b']);

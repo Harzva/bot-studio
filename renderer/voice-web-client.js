@@ -33,12 +33,15 @@
   }
 
   class BotStudioRealtimeVoice {
-    constructor({ workletPath = 'seeduplex-voice-audio.js', onEnd } = {}) {
+    constructor({ workletPath = 'seeduplex-voice-audio.js', onIdentity, onEnd } = {}) {
       this.workletPath = workletPath;
+      this.onIdentity = onIdentity || (() => {});
       this.onEnd = onEnd || (() => {});
       this.nodes = new Set();
       this.active = false;
       this.starting = false;
+      this.switching = false;
+      this.retryAllowed = false;
       this.muted = false;
       this.run = 0;
       this.bargeFrames = 0;
@@ -57,15 +60,13 @@
       if ($('voice-hangup')) $('voice-hangup').onclick = () => { if (this.active) this.hangup(); else dialog.close?.(); };
       if ($('voice-mute')) $('voice-mute').onclick = () => this.toggleMute();
       if ($('voice-interrupt')) $('voice-interrupt').onclick = () => this.simulateBargeIn();
+      if ($('voice-retry')) $('voice-retry').onclick = () => this.retry();
       if ($('voice-bot-select')) {
-        $('voice-bot-select').onchange = async e => {
+        $('voice-bot-select').onchange = e => {
           const nextBotId = e.target?.value || '';
           if (!nextBotId) return;
-          if (this.active && this.connected) {
-            await this.switchBot(nextBotId);
-          } else {
-            this.botId = nextBotId;
-          }
+          if (this.active) this.switchBot(nextBotId);
+          else this.setIdentity(nextBotId);
         };
       }
       dialog.addEventListener?.('cancel', e => { e.preventDefault?.(); this.hangup(); });
@@ -73,24 +74,59 @@
     }
 
     status(text, state) {
-      if ($('voice-status')) $('voice-status').textContent = text;
+      const status = $('voice-status');
+      if (status && status.textContent !== text) status.textContent = text;
       if (state) {
         this.state = state;
         $('voice-dialog')?.setAttribute?.('data-state', state);
-        const interrupt = $('voice-interrupt');
-        if (interrupt) interrupt.disabled = !this.connected || state === 'saving' || state === 'error' || state === 'ended';
       }
-      const titles = {
-        connecting: '正在接通',
-        listening: '我在听',
-        thinking: '想一想',
-        speaking: '说给你听',
-        muted: '已静音',
-        saving: '正在整理纪要',
-        ended: '通话已结束',
-        error: this.connected ? '通话已中断' : '暂时没接通'
-      };
-      if (titles[state] && $('voice-title')) $('voice-title').textContent = titles[state];
+      this.updateControls();
+    }
+
+    updateControls() {
+      const canTalk = this.connected && !this.closing && !this.failed;
+      for (const id of ['voice-mute', 'voice-interrupt']) {
+        const button = $(id);
+        if (!button) continue;
+        button.disabled = !canTalk;
+        button.hidden = !canTalk;
+      }
+      if ($('voice-level')) $('voice-level').hidden = !canTalk;
+      if ($('voice-bot-select')) $('voice-bot-select').disabled = this.switching
+        || (this.active && (!canTalk || this.transportMode !== 'ipc'));
+      const retry = $('voice-retry');
+      if (retry) {
+        retry.hidden = this.active || this.starting || !this.retryAllowed;
+        retry.textContent = this.failed ? tr('重试通话', 'Try again') : tr('再次通话', 'Call again');
+      }
+    }
+
+    setIdentity(botId, name) {
+      this.botId = botId;
+      const select = $('voice-bot-select');
+      if (select && botId) select.value = botId;
+      this.onIdentity(botId, name);
+    }
+
+    setTranscript(role, text) {
+      const line = $(`voice-${role}-line`);
+      const content = $(`voice-${role}-text`);
+      const transcript = $('voice-transcript');
+      if (content) content.textContent = text || '';
+      if (line) line.hidden = !text?.trim();
+      if (transcript) transcript.hidden = !['user', 'assistant'].some(key => $(`voice-${key}-text`)?.textContent?.trim());
+    }
+
+    retry() {
+      if (this.active || this.starting || !this.launchOptions || !this.retryAllowed) return;
+      const select = $('voice-scene-select');
+      $('voice-hangup')?.focus?.();
+      return this.start({
+        ...this.launchOptions,
+        botId: this.botId,
+        scene: select?.value || this.launchOptions.scene,
+        sceneTitle: select?.selectedOptions?.[0]?.textContent || this.launchOptions.sceneTitle
+      });
     }
 
     updateUpstreamBadge(upstreamMode) {
@@ -110,9 +146,7 @@
     async refreshCapabilities() {
       if (window.grokbot?.seeduplexVoiceAction) {
         try {
-          const caps = await window.grokbot.seeduplexVoiceAction({ action: 'capabilities' });
-          if (caps?.ok) this.updateUpstreamBadge(caps.upstreamMode);
-          return caps;
+          return await window.grokbot.seeduplexVoiceAction({ action: 'capabilities' });
         } catch (_) {
           return null;
         }
@@ -177,29 +211,35 @@
       });
     }
 
-    async start({ scene = 'product_interview', sceneTitle = '产品需求访谈', botId = 'bot_meeting_presenter_anxiaoxin', instructions = '', greeting = '', preview = false } = {}) {
+    async start({ scene = 'general_chat', sceneTitle = '', botId = 'bot_meeting_presenter_anxiaoxin', instructions = '', greeting = '', preview = false } = {}) {
       if (this.active || this.starting) return;
       const dialog = $('voice-dialog');
       const run = ++this.run;
       this.starting = true;
       this.active = !preview;
       this.preview = preview;
-      this.botId = botId;
       this.scene = scene;
+      this.launchOptions = { scene, sceneTitle, instructions, greeting };
+      this.retryAllowed = false;
+      this.switching = false;
+      this.setIdentity(botId);
       this.transcripts = [];
+      this.userText = '';
+      this.assistantText = '';
+      this.setTranscript('user', '');
+      this.setTranscript('assistant', '');
       if (dialog && !dialog.open) dialog.showModal();
-      if ($('voice-user-text')) $('voice-user-text').textContent = '';
-      if ($('voice-assistant-text')) $('voice-assistant-text').textContent = '';
       if ($('voice-mute')) { $('voice-mute').disabled = true; $('voice-mute').setAttribute('aria-pressed', 'false'); }
-      if ($('voice-mute-label')) $('voice-mute-label').textContent = '静音';
+      if ($('voice-mute-label')) $('voice-mute-label').textContent = tr('静音', 'Mute');
       if ($('voice-error')) $('voice-error').hidden = true;
-      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = '关闭';
-      if ($('voice-duration')) $('voice-duration').textContent = '00:00';
+      if ($('voice-switch-error')) $('voice-switch-error').hidden = true;
+      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = tr('取消', 'Cancel');
+      const duration = $('voice-duration');
+      if (duration) { duration.textContent = '00:00'; duration.hidden = true; }
       if ($('voice-summary-box')) {
         $('voice-summary-box').hidden = true;
         $('voice-summary-box').innerHTML = '';
       }
-      if ($('voice-bot-select') && botId) $('voice-bot-select').value = botId;
       if ($('voice-scene-select') && scene) $('voice-scene-select').value = scene;
 
       this.failed = false;
@@ -275,6 +315,7 @@
           if (!started?.ok) throw Object.assign(Error(started?.message), { code: started?.code });
           this.transportMode = 'ipc';
           sessionId = started.sessionId;
+          if (started.botId) this.setIdentity(started.botId, started.botName);
           this.updateUpstreamBadge(started.upstreamMode);
           // The first events can arrive before the IPC reply. Only replay this session's events.
           for (const event of pendingEvents) handleSessionEvent(event);
@@ -304,25 +345,43 @@
           };
         }
 
-        if (this.active && $('voice-hangup-label')) $('voice-hangup-label').textContent = '结束通话';
+        if (this.active && $('voice-hangup-label')) $('voice-hangup-label').textContent = tr('结束通话', 'End call');
       } catch (e) {
         if (run !== this.run || !this.active) return;
-        this.error(startFailure(e));
+        this.error(startFailure(e), e?.code !== 'VOICE_NOT_CONFIGURED' && e?.message !== 'VOICE_NOT_CONFIGURED');
         if (this.transportMode === 'ipc') this.send({ type: 'session.close' });
         await this.finish();
       } finally {
         this.starting = false;
+        this.updateControls();
       }
     }
 
     async switchBot(botId) {
-      if (!botId) return { ok: false };
-      this.botId = botId;
-      if ($('voice-bot-select')) $('voice-bot-select').value = botId;
-      if (this.transportMode === 'ipc' && window.grokbot?.seeduplexVoiceAction) {
-        return window.grokbot.seeduplexVoiceAction({ action: 'switch-bot', botId });
+      if ($('voice-bot-select')) $('voice-bot-select').value = this.botId;
+      if (!botId || this.switching || !this.connected || this.closing || this.transportMode !== 'ipc') return { ok: false };
+      const run = this.run;
+      const error = $('voice-switch-error');
+      if (error) error.hidden = true;
+      this.switching = true;
+      this.updateControls();
+      try {
+        const result = await window.grokbot.seeduplexVoiceAction({ action: 'switch-bot', botId });
+        if (!result?.ok || result.botId !== botId) throw Error();
+        if (run === this.run && this.connected && !this.closing) this.setIdentity(result.botId, result.botName);
+        return result;
+      } catch (_) {
+        if (error && run === this.run && this.connected && !this.closing) {
+          error.textContent = tr('无法切换，当前通话仍在继续。请重试。', 'Could not switch. The current call continues. Try again.');
+          error.hidden = false;
+        }
+        return { ok: false };
+      } finally {
+        if (run === this.run) {
+          this.switching = false;
+          this.updateControls();
+        }
       }
-      return { ok: true, botId };
     }
 
     injectTestAudioPcm16(base64Audio) {
@@ -338,7 +397,7 @@
       this.localInterrupt = true;
       this.stopPlayback();
       this.send({ type: 'response.cancel' });
-      this.status('你接着说，我在听', 'listening');
+      this.status(tr('正在聆听', 'Listening'), 'listening');
       return true;
     }
 
@@ -362,13 +421,14 @@
       this.localInterrupt = true;
       this.stopPlayback();
       this.send({ type: 'response.cancel' });
-      this.status('你接着说，我在听', 'listening');
+      this.status(tr('正在聆听', 'Listening'), 'listening');
     }
 
-    error(text) {
+    error(text, retry = true) {
       this.failed = true;
+      this.retryAllowed = retry;
       if ($('voice-error')) { $('voice-error').textContent = text; $('voice-error').hidden = false; }
-      this.status('可以关闭后重试', 'error');
+      this.status(this.connected ? tr('连接中断', 'Disconnected') : tr('未能接通', 'Could not connect'), 'error');
     }
 
     send(event) {
@@ -410,8 +470,8 @@
         p.textContent = String(summary.summary);
         box.appendChild(p);
       }
-      appendList('用户关键原话（逐字保留）', summary.verbatimQuotes);
-      appendList('待确认问题', summary.openQuestions);
+      appendList(tr('关键原话', 'Key quotes'), summary.verbatimQuotes);
+      appendList(tr('待确认问题', 'Open questions'), summary.openQuestions);
     }
 
     handle(event) {
@@ -419,9 +479,9 @@
       if (t === 'local.connected') {
         this.connected = true;
         this.started = Date.now();
-        this.updateUpstreamBadge(event.upstreamMode);
-        if ($('voice-mute')) $('voice-mute').disabled = false;
-        this.status('已接通，可以直接开口聊（支持随时打断）', 'listening');
+        if (event.upstreamMode) this.updateUpstreamBadge(event.upstreamMode);
+        if ($('voice-duration')) $('voice-duration').hidden = false;
+        this.status(tr('正在聆听', 'Listening'), 'listening');
         clearInterval(this.clock);
         this.clock = setInterval(() => {
           if ($('voice-duration')) $('voice-duration').textContent = new Date(Date.now() - this.started).toISOString().slice(14, 19);
@@ -429,9 +489,7 @@
         return;
       }
       if (t === 'local.bot_switched') {
-        this.botId = event.botId || this.botId;
-        if ($('voice-bot-select') && event.botId) $('voice-bot-select').value = event.botId;
-        this.status(`已切换为「${event.botName || '新伙伴'}」继续对话`, this.state || 'listening');
+        if (!this.closing && event.botId) this.setIdentity(event.botId, event.botName);
         return;
       }
       if (t === 'local.transcript') {
@@ -439,15 +497,20 @@
         if (!this.transcripts.some(x => x.key === key)) {
           this.transcripts.push({ key, role: event.role, text: event.text, itemId: event.itemId });
         }
-        if (event.role === 'user' && $('voice-user-text')) $('voice-user-text').textContent = event.text || '';
-        if (event.role === 'assistant' && $('voice-assistant-text')) $('voice-assistant-text').textContent = event.text || '';
+        if (event.role === 'user' || event.role === 'assistant') this.setTranscript(event.role, event.text || '');
         return;
       }
       if (t === 'local.error') { this.error(tr('语音连接已中断。', 'The voice connection was interrupted.')); this.finish(); return; }
       if (t === 'local.finished') {
         this.result = event;
         this.receivedFinish = true;
-        if (!this.failed) this.status(event.summary_pending ? '转写已保存，纪要整理中' : '通话已保存，纪要已写入会话', 'ended');
+        if (!this.failed) {
+          const message = event.summary_pending ? tr('通话已结束，正在整理纪要', 'Call ended. Preparing notes.')
+            : event.recapStored ? tr('通话纪要已保存', 'Call notes saved')
+              : event.recapMessage ? tr('通话已结束，纪要未能保存', 'Call ended. Notes could not be saved.')
+              : tr('通话已结束', 'Call ended');
+          this.status(message, 'ended');
+        }
         const summary = event.summary || event.interviewSummary;
         if (summary) this.renderSummary(summary);
         this.finish();
@@ -456,29 +519,30 @@
       if (this.closing || this.failed) return;
       if (t === 'conversation.item.input_audio_transcription.started') {
         this.stopPlayback(); this.localInterrupt = true; this.userText = ''; this.assistantText = '';
-        if ($('voice-user-text')) $('voice-user-text').textContent = '';
-        this.status('不着急，我在听', 'listening');
+        this.setTranscript('user', '');
+        this.setTranscript('assistant', '');
+        this.status(tr('正在聆听', 'Listening'), 'listening');
       }
       if (t === 'conversation.item.input_audio_transcription.delta') {
         this.userText = event.delta || this.userText || '';
-        if ($('voice-user-text')) $('voice-user-text').textContent = this.userText;
+        this.setTranscript('user', this.userText);
       }
       if (t === 'conversation.item.input_audio_transcription.completed') {
         this.localInterrupt = false; this.bargeFrames = 0;
         this.userText = event.transcript || event.text || this.userText;
-        if ($('voice-user-text')) $('voice-user-text').textContent = this.userText;
-        if (!this.nodes.size) this.status('正在想怎么回复你', 'thinking');
+        this.setTranscript('user', this.userText);
+        if (!this.nodes.size) this.status(tr('正在思考', 'Thinking'), 'thinking');
       }
       if (t === 'response.output_text.delta') {
         this.assistantText = (this.assistantText || '') + (event.delta || '');
-        if ($('voice-assistant-text')) $('voice-assistant-text').textContent = this.assistantText;
+        this.setTranscript('assistant', this.assistantText);
       }
       if (t === 'response.output_text.done') {
-        if ($('voice-assistant-text')) $('voice-assistant-text').textContent = event.text || event.transcript || this.assistantText || '';
+        this.setTranscript('assistant', event.text || event.transcript || this.assistantText || '');
       }
       if (t === 'response.output_audio.started') { this.localInterrupt = false; this.stopPlayback(); }
       if (t === 'response.output_audio.delta' && !this.localInterrupt) this.play(event.delta || event.audio);
-      if (t === 'response.canceled') { this.stopPlayback(); this.status('你接着说，我在听', 'listening'); }
+      if (t === 'response.canceled') { this.stopPlayback(); this.status(tr('正在聆听', 'Listening'), 'listening'); }
     }
 
     play(base64) {
@@ -496,12 +560,12 @@
       const when = Math.max(this.audio.currentTime + 0.12, this.nextAt || 0);
       this.nextAt = when + buffer.duration;
       this.nodes.add(node);
-      this.status('正在说给你听，可随时打断我', 'speaking');
+      this.status(tr('正在回复', 'Speaking'), 'speaking');
       node.onended = () => {
         this.nodes.delete(node);
         if (!this.nodes.size && this.active && !this.closing && !this.failed) {
           this.send({ type: 'playback.idle' });
-          this.status(this.muted ? '已静音，打开麦克风继续' : '我在听，你可以继续说', this.muted ? 'muted' : 'listening');
+          this.status(this.muted ? tr('已静音', 'Muted') : tr('正在聆听', 'Listening'), this.muted ? 'muted' : 'listening');
         }
       };
       node.start(when);
@@ -518,9 +582,9 @@
       this.muted = !this.muted;
       this.stream?.getAudioTracks().forEach(t => { t.enabled = !this.muted; });
       this.send({ type: this.muted ? 'input_audio_mute.commit' : 'input_audio_unmute.commit' });
-      if ($('voice-mute-label')) $('voice-mute-label').textContent = this.muted ? '取消静音' : '静音';
+      if ($('voice-mute-label')) $('voice-mute-label').textContent = this.muted ? tr('取消静音', 'Unmute') : tr('静音', 'Mute');
       if ($('voice-mute')) $('voice-mute').setAttribute('aria-pressed', String(this.muted));
-      if (!this.nodes.size) this.status(this.muted ? '已静音' : '我在听，你可以继续说', this.muted ? 'muted' : 'listening');
+      if (!this.nodes.size) this.status(this.muted ? tr('已静音', 'Muted') : tr('正在聆听', 'Listening'), this.muted ? 'muted' : 'listening');
     }
 
     stopMic() {
@@ -540,8 +604,7 @@
       this.stopPlayback();
       this.audio?.close().catch(() => {});
       this.audio = null;
-      if ($('voice-mute')) $('voice-mute').disabled = true;
-      if ($('voice-interrupt')) $('voice-interrupt').disabled = true;
+      this.updateControls();
       $('voice-dialog')?.style?.setProperty?.('--level', '0');
     }
 
@@ -552,28 +615,26 @@
     hangup() {
       if (!this.active) { this.stopMic(); $('voice-dialog')?.close?.(); return; }
       if (!this.socket && this.transportMode !== 'ipc') { this.finish(); $('voice-dialog')?.close?.(); return; }
-      this.stopMic();
-      this.send({ type: 'session.close' });
-      if (!this.failed) this.status('麦克风已关闭，正在整理纪要', 'saving');
-      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = '关闭';
-      if (this.closing) {
-        if (this.socket) this.socket.close();
-        else this.finish();
-        return;
-      }
+      if (this.closing) { $('voice-dialog')?.close?.(); return; }
       this.closing = true;
+      this.stopMic();
+      if (!this.failed) this.status(tr('正在整理纪要', 'Preparing call notes'), 'saving');
+      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = tr('关闭', 'Close');
       this.closeTimer = setTimeout(() => { this.socket?.close(); this.finish(); }, 25000);
+      this.send({ type: 'session.close' });
     }
 
     async finish() {
       const wasActive = this.active;
       this.active = false;
+      if (!this.failed && this.receivedFinish) this.retryAllowed = true;
       this.stopMic();
       if (this._offIpc) { try { this._offIpc(); } catch (_) {} this._offIpc = null; }
       clearTimeout(this.closeTimer);
       this.closing = false;
       if ($('voice-hangup-label')) $('voice-hangup-label').textContent = tr('返回对话', 'Back to chat');
-      if (!this.failed && !this.receivedFinish) this.status('麦克风已关闭，通话已结束', 'ended');
+      if (!this.failed && !this.receivedFinish) this.status(tr('通话已结束', 'Call ended'), 'ended');
+      this.updateControls();
       if (wasActive) await this.onEnd({ ...this.result, botId: this.botId });
     }
   }

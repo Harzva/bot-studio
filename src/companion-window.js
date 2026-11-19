@@ -332,8 +332,7 @@ class DesktopCompanion {
     });
     handle('companion:meeting-voice-call',async (_slot,botId)=>{
       if(typeof this.openVoiceCall==='function')return this.openVoiceCall(botId);
-      if(typeof this.openMain==='function')this.openMain(botId);
-      return {ok:true};
+      return {ok:false,code:'VOICE_WINDOW_NOT_READY'};
     });
     handle('companion:meeting-cloud',async (_slot,input)=>{
       if(typeof this.meetingCloud!=='function')return {ok:false,code:'TMEET_UNAVAILABLE',message:'腾讯会议云端服务暂未就绪'};

@@ -27,6 +27,12 @@ const SPARRING_DIMENSIONS = [
 ];
 
 const SCENE_PRESETS = {
+  general_chat: {
+    id: 'general_chat',
+    label: '自由对话',
+    greeting: '你好，我在。今天想聊些什么？',
+    instructions: '请根据当前伙伴人设和用户刚说的话自然交流。用简短、清楚的口语直接回应，不主动发起访谈或产品介绍。用户打断时先停下来听，不猜测用户没有说过的事实。'
+  },
   product_interview: {
     id: 'product_interview',
     label: '产品需求访谈',
@@ -1019,7 +1025,7 @@ function buildVoiceInstructions({
   if (bot?.name) parts.push(`当前执勤伙伴：${String(bot.name).trim()}`);
   if (bot?.persona) parts.push(`伙伴人设参考：\n${String(bot.persona).trim().slice(0, 800)}`);
   parts.push(base);
-  const evolved = getEvolvedVoiceGuidance({ userDataDir });
+  const evolved = scene === 'general_chat' ? '' : getEvolvedVoiceGuidance({ userDataDir });
   if (evolved) parts.push(evolved);
   const ctxParts = [];
   const msgs = Array.isArray(bot?.messages) ? bot.messages.filter(m => m && typeof m.text === 'string' && m.text.trim()).slice(-6) : [];
@@ -1384,9 +1390,10 @@ function createVoice({
       }
 
       function updateInstructions(text) {
-        if (typeof text !== 'string' || text.length > 60000 || finished || closing) return;
+        if (typeof text !== 'string' || text.length > 60000 || finished || closing) return false;
         queuedInstructions = text;
         flushGuidance();
+        return true;
       }
 
       function commitSpeechText(text) {
@@ -1910,6 +1917,7 @@ function createSeeduplexVoiceHost({
         let summaryResult = null;
         let recapMessage = '';
         let recapMessageId = '';
+        let recapStored = false;
         try {
           summaryResult = await summarizeVoiceSessionWithArk({
             transcripts,
@@ -1927,17 +1935,14 @@ function createSeeduplexVoiceHost({
           });
           const latest = getState();
           if (latest && Array.isArray(latest.bots)) {
-            const targetBot = latest.bots.find(b => b && b.id === sessionState.botId)
-              || latest.bots.find(b => b && b.id === PRESENTER_BOT_ID)
-              || latest.bots[0];
+            const targetBot = latest.bots.find(b => b && b.id === sessionState.botId);
             if (targetBot) {
-              recapMessageId = 'voice_recap_' + sessionId.slice(0, 8);
               const now = new Date();
               const hh = String(now.getHours()).padStart(2, '0');
               const mm = String(now.getMinutes()).padStart(2, '0');
               const tsNow = Date.now();
               const msg = {
-                id: recapMessageId,
+                id: 'voice_recap_' + sessionId.slice(0, 8),
                 role: 'bot',
                 text: recapMessage,
                 time: `${hh}:${mm}`,
@@ -1952,7 +1957,8 @@ function createSeeduplexVoiceHost({
                   ? { ...b, messages: [...(Array.isArray(b.messages) ? b.messages : []), msg] }
                   : b)
               };
-              await saveState(nextState, 'seeduplex-voice-recap');
+              recapStored = (await saveState(nextState, 'seeduplex-voice-recap'))?.ok === true;
+              if (recapStored) recapMessageId = msg.id;
             }
           }
         } catch (_) {}
@@ -1966,6 +1972,7 @@ function createSeeduplexVoiceHost({
           interviewSummary: summaryResult,
           recapMessage,
           recapMessageId,
+          recapStored,
           transcriptCount: Array.isArray(transcripts) ? transcripts.length : 0,
           botId: sessionState.botId,
           botName: sessionState.botName
@@ -2007,13 +2014,14 @@ function createSeeduplexVoiceHost({
       return { ok: false, error: 'NO_ACTIVE_VOICE_SESSION' };
     }
     const { bot } = resolveBotFromState(botId);
-    activeSession.botId = bot.id;
-    activeSession.botName = bot.name;
+    if (!botId || bot.id !== botId) return { ok: false, error: 'VOICE_BOT_NOT_FOUND' };
     const nextInstructions = buildVoiceInstructions({
       scene: activeSession.scene,
       bot
     });
-    activeSession.controller.updateInstructions(nextInstructions);
+    if (!activeSession.controller.updateInstructions(nextInstructions)) return { ok: false, error: 'NO_ACTIVE_VOICE_SESSION' };
+    activeSession.botId = bot.id;
+    activeSession.botName = bot.name;
     try {
       onEvent({
         type: 'local.bot_switched',

@@ -16,9 +16,10 @@
   <main class="desktop-pet" id="pet-panel">
     <header class="pet-drag">
       <span id="pet-name" title="拖动这里移动伙伴">Bot Studio</span>
+      <h1 id="pet-meeting-title" tabindex="-1" data-i18n-zh="腾讯会议助手" data-i18n-en="Tencent Meeting Assistant">腾讯会议助手</h1>
       <div class="pet-header-actions">
         <button id="pet-meeting-toggle" type="button" aria-controls="pet-meeting" aria-expanded="false"
-          data-i18n-zh="🎧 参会" data-i18n-en="🎧 Meet">🎧 参会</button>
+          data-i18n-zh="参会" data-i18n-en="Meet">参会</button>
         <button id="pet-details-toggle" type="button" aria-controls="pet-details" aria-expanded="false"
           data-i18n-zh="详情" data-i18n-en="Details">详情</button>
         <details class="pet-more" id="pet-more">
@@ -26,7 +27,7 @@
             data-i18n-aria-label-zh="更多桌宠操作" data-i18n-aria-label-en="More companion actions"
             data-i18n-title-zh="更多" data-i18n-title-en="More">···</summary>
           <nav class="pet-menu" aria-label="桌宠操作" data-i18n-aria-label-zh="桌宠操作" data-i18n-aria-label-en="Companion actions">
-            <button id="pet-menu-meeting" type="button" data-i18n-zh="🎧 参会助手" data-i18n-en="🎧 Meeting Copilot">🎧 参会助手</button>
+            <button id="pet-menu-meeting" type="button" data-i18n-zh="参会助手" data-i18n-en="Meeting assistant">参会助手</button>
             <button type="button" data-dock-edge="top" data-i18n-zh="停靠顶部" data-i18n-en="Dock top">停靠顶部</button>
             <button type="button" data-dock-edge="bottom" data-i18n-zh="停靠底部" data-i18n-en="Dock bottom">停靠底部</button>
             <button type="button" data-dock-edge="left" data-i18n-zh="停靠左侧" data-i18n-en="Dock left">停靠左侧</button>
@@ -82,20 +83,21 @@
         data-i18n-zh="正在认识你的伙伴…" data-i18n-en="Meeting your companion…">正在认识你的伙伴…</p>
     </section>
 
-    <section id="pet-meeting" class="pet-meeting" aria-label="参会助手" hidden
-      data-i18n-aria-label-zh="参会助手" data-i18n-aria-label-en="Meeting Copilot">
+    <section id="pet-meeting" class="pet-meeting" aria-labelledby="pet-meeting-title" hidden>
+      <p id="pet-meeting-msg" class="pet-meeting-msg" role="status" aria-live="polite" aria-atomic="true"></p>
       <div id="pet-meeting-setup" class="pet-meeting-setup">
         <div class="pet-meeting-row">
-          <label for="pet-meeting-bot" data-i18n-zh="参会伙伴" data-i18n-en="Partner">参会伙伴</label>
-          <div class="pet-meeting-inline">
-            <select id="pet-meeting-bot" name="botId"></select>
-            <button id="pet-meeting-refresh" type="button" title="刷新会议窗口与音频设备"
-              data-i18n-title-zh="刷新会议窗口与音频设备" data-i18n-title-en="Refresh windows and audio devices">↻</button>
+          <div class="pet-meeting-field-head">
+            <label for="pet-meeting-app" data-i18n-zh="会议窗口" data-i18n-en="Meeting window">会议窗口</label>
+            <button id="pet-meeting-refresh" type="button"
+              aria-label="刷新会议窗口与音频设备" data-i18n-aria-label-zh="刷新会议窗口与音频设备" data-i18n-aria-label-en="Refresh meeting windows and audio devices"
+              data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button>
           </div>
+          <select id="pet-meeting-app" name="targetApp"></select>
         </div>
         <div class="pet-meeting-row">
-          <label for="pet-meeting-app" data-i18n-zh="会议窗口" data-i18n-en="Meeting app">会议窗口</label>
-          <select id="pet-meeting-app" name="targetApp"></select>
+          <label for="pet-meeting-bot" data-i18n-zh="参会伙伴" data-i18n-en="Partner">参会伙伴</label>
+          <select id="pet-meeting-bot" name="botId"></select>
         </div>
         <div class="pet-meeting-modes" role="group" aria-label="参会方式" data-i18n-aria-label-zh="参会方式" data-i18n-aria-label-en="Attendance mode">
           <button id="pet-meeting-mode-copilot" type="button" aria-pressed="true"
@@ -110,15 +112,29 @@
             data-i18n-zh="请在会议软件中将麦克风设为同一虚拟设备"
             data-i18n-en="Select the same virtual device as your mic inside the meeting app">请在会议软件中将麦克风设为同一虚拟设备</p>
         </div>
-        <div class="pet-meeting-row">
-          <label for="pet-meeting-agenda" data-i18n-zh="会议议题" data-i18n-en="Agenda">会议议题</label>
-          <input id="pet-meeting-agenda" name="agenda" type="text" maxlength="240"
-            placeholder="可选：本场议题或重点关注问题"
-            data-i18n-placeholder-zh="可选：本场议题或重点关注问题"
-            data-i18n-placeholder-en="Optional: agenda or key questions">
-        </div>
-        <details id="pet-meeting-cloud" class="pet-meeting-cloud">
-          <summary data-i18n-zh="☁️ 云端建会 / 近期日程" data-i18n-en="☁️ Cloud Schedule &amp; Create">☁️ 云端建会 / 近期日程</summary>
+        <p id="pet-meeting-note" class="pet-meeting-note" role="status" aria-live="polite"></p>
+        <button id="pet-meeting-start" class="pet-meeting-primary" type="button"
+          data-i18n-zh="开始参会" data-i18n-en="Join meeting">开始参会</button>
+        <details class="pet-meeting-disclosure">
+          <summary data-i18n-zh="更多参会选项" data-i18n-en="More meeting options">更多参会选项</summary>
+          <div class="pet-meeting-disclosure-body">
+            <div class="pet-meeting-row">
+              <label for="pet-meeting-agenda" data-i18n-zh="会议议题" data-i18n-en="Agenda">会议议题</label>
+              <input id="pet-meeting-agenda" name="agenda" type="text" maxlength="240"
+                placeholder="选填议题或关注的问题"
+                data-i18n-placeholder-zh="选填议题或关注的问题"
+                data-i18n-placeholder-en="Optional agenda or key questions">
+            </div>
+            <div class="pet-meeting-action-row">
+              <button id="pet-meeting-quick-attach" type="button"
+                data-i18n-zh="接入并开启字幕与元宝" data-i18n-en="Attach with captions and Yuanbao">接入并开启字幕与元宝</button>
+              <button id="pet-meeting-voice-call" type="button"
+                data-i18n-zh="与伙伴通话" data-i18n-en="Call partner">与伙伴通话</button>
+            </div>
+          </div>
+        </details>
+        <details id="pet-meeting-cloud" class="pet-meeting-disclosure">
+          <summary data-i18n-zh="腾讯会议日程" data-i18n-en="Tencent Meeting schedule">腾讯会议日程</summary>
           <div class="pet-cloud-body">
             <div class="pet-cloud-row">
               <button id="pet-cloud-list-btn" type="button" data-i18n-zh="查近期会议" data-i18n-en="Upcoming">查近期会议</button>
@@ -131,28 +147,16 @@
                 data-i18n-placeholder-en="Topic for a quick 30-min meeting">
               <button id="pet-cloud-create-btn" type="button" data-i18n-zh="快速建会" data-i18n-en="Create">快速建会</button>
             </div>
-            <p id="pet-cloud-status" class="pet-meeting-tip" hidden></p>
+            <p id="pet-cloud-status" class="pet-meeting-msg" role="status" aria-live="polite" aria-atomic="true"></p>
             <div id="pet-cloud-list" class="pet-cloud-list" hidden></div>
           </div>
         </details>
-        <p id="pet-meeting-note" class="pet-meeting-note" hidden></p>
-        <p id="pet-meeting-upstream-tip" class="pet-meeting-tip"
-          data-i18n-zh="当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）"
-          data-i18n-en="Built-in simulated Seeduplex upstream (pending dedicated real key)">当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）</p>
-        <div class="pet-meeting-action-row">
-          <button id="pet-meeting-quick-attach" class="pet-meeting-primary" type="button"
-            data-i18n-zh="⚡ 一键附着腾讯会议（开字幕/元宝）" data-i18n-en="⚡ Quick Attach (Subtitles/Yuanbao)">⚡ 一键附着腾讯会议（开字幕/元宝）</button>
-          <button id="pet-meeting-voice-call" type="button"
-            data-i18n-zh="🎙️ 实时语音对话" data-i18n-en="🎙️ Voice Call">🎙️ 实时语音对话</button>
-        </div>
-        <button id="pet-meeting-start" class="pet-meeting-primary" type="button"
-          data-i18n-zh="开始参会" data-i18n-en="Join Meeting">开始参会</button>
       </div>
 
       <div id="pet-meeting-live" class="pet-meeting-live" hidden>
         <div class="pet-meeting-live-bar">
-          <span id="pet-meeting-phase" class="pet-meeting-phase" data-i18n-zh="正在旁听" data-i18n-en="Listening">正在旁听</span>
-          <select id="pet-meeting-live-bot" aria-label="切换执勤伙伴"></select>
+          <span id="pet-meeting-phase" class="pet-meeting-phase" role="status" aria-live="polite" aria-atomic="true"></span>
+          <select id="pet-meeting-live-bot" aria-label="切换参会伙伴" data-i18n-aria-label-zh="切换参会伙伴" data-i18n-aria-label-en="Switch meeting partner"></select>
           <button id="pet-meeting-switch-mode" type="button" data-i18n-zh="切到点名开麦" data-i18n-en="Switch to Spoken">切到点名开麦</button>
           <button id="pet-meeting-stop-takeover" type="button" data-i18n-zh="停止接管" data-i18n-en="Stop Now">停止接管</button>
         </div>
@@ -165,26 +169,28 @@
         </div>
         <div id="pet-meeting-transcript" class="pet-meeting-transcript" aria-label="最近发言记录"
           data-i18n-aria-label-zh="最近发言记录" data-i18n-aria-label-en="Recent speech"></div>
-        <div class="pet-meeting-actions-box">
+        <div class="pet-meeting-input">
           <label for="pet-meeting-prompt" class="pet-sr-only" data-i18n-zh="输入问题提词、粘贴链接或要演示的操作"
             data-i18n-en="Ask for a cue, paste a link, or enter a live demo step">输入问题提词、粘贴链接或要演示的操作</label>
           <input id="pet-meeting-prompt" name="prompt" type="text" maxlength="300"
             placeholder="输入问题提词、粘贴链接或输入要演示的操作"
             data-i18n-placeholder-zh="输入问题提词、粘贴链接或输入要演示的操作"
             data-i18n-placeholder-en="Ask for a cue, paste link, or live demo task">
-          <div class="pet-meeting-action-row">
-            <button id="pet-meeting-ask" type="button" data-i18n-zh="给我提词" data-i18n-en="Cue">给我提词</button>
+          <button id="pet-meeting-ask" class="pet-meeting-primary" type="button" data-i18n-zh="获取提词" data-i18n-en="Get cue">获取提词</button>
+        </div>
+        <details class="pet-meeting-disclosure">
+          <summary data-i18n-zh="分享与演示" data-i18n-en="Sharing and presentation">分享与演示</summary>
+          <div class="pet-meeting-action-row pet-meeting-disclosure-body">
             <button id="pet-meeting-share-clip" type="button" data-i18n-zh="复制链接" data-i18n-en="Copy Link">复制链接</button>
             <button id="pet-meeting-share-feishu" type="button" data-i18n-zh="发飞书" data-i18n-en="Feishu">发飞书</button>
-            <button id="pet-meeting-playbook-demo" type="button" data-i18n-zh="🎬 安晓心实演" data-i18n-en="🎬 Playbook Demo">🎬 安晓心实演</button>
+            <button id="pet-meeting-playbook-demo" type="button" data-i18n-zh="按讲稿演示" data-i18n-en="Present from script">按讲稿演示</button>
             <button id="pet-meeting-demo" type="button" data-i18n-zh="现场演示" data-i18n-en="Live Demo">现场演示</button>
-            <button id="pet-meeting-stop" type="button" data-i18n-zh="结束并存纪要" data-i18n-en="End & Save">结束并存纪要</button>
           </div>
-        </div>
+        </details>
+        <button id="pet-meeting-stop" class="pet-meeting-quiet" type="button" data-i18n-zh="结束并存纪要" data-i18n-en="End and save recap">结束并存纪要</button>
       </div>
-
-      <p id="pet-meeting-msg" class="pet-meeting-msg" role="status" aria-live="polite" hidden></p>
     </section>
+    <p id="pet-meeting-panel-feedback" class="pet-meeting-panel-feedback pet-meeting-msg" role="status" aria-live="polite" aria-atomic="true"></p>
 
     <footer class="pet-footer">
       <button id="pet-open" type="button" data-i18n-zh="回到聊天" data-i18n-en="Back to chat">回到聊天</button>

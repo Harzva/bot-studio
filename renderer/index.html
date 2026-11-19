@@ -923,39 +923,55 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .ob-perm-policy-desc{font-size:11.5px;line-height:1.55;color:var(--text-3)}
 .ob-perm-policy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 #native-computer-section{margin-bottom:12px;scroll-margin-block:8px}
+.native-computer-probe{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;row-gap:4px;margin-block:4px 8px}
+.native-computer-probe:not(:has(> :not([hidden]))){display:none}
+.native-computer-probe [role="status"]{margin:0;overflow-wrap:anywhere}
+.native-computer-probe #computer-probe-retry{padding:2px 6px;font-size:12px}
+.native-computer-probe #computer-probe-retry[aria-disabled="true"]{opacity:.55;cursor:default}
 .native-computer-controls{display:grid;gap:6px;justify-items:start}
 .native-computer-controls[hidden],.native-computer-controls:not(:has(> :not([hidden]))){display:none}
 #native-browser-choice{width:100%}
 #native-browser-toggle{max-width:100%;text-align:left;white-space:normal}
 #native-browser-toggle[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,var(--border))}
-#voice-dialog{width:min(440px,calc(100% - 28px));max-height:calc(100% - 28px);margin:auto;padding:0;overflow:auto;border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--text);box-shadow:0 18px 48px rgb(0 0 0 / 24%);--level:0;--voice-inset:var(--bg-inset,var(--mac-inset));}
+#voice-dialog{width:min(432px,calc(100% - 28px));max-height:calc(100% - 28px);margin:auto;padding:0;overflow:auto;border:1px solid var(--border);border-radius:14px;background:var(--bg);color:var(--text);box-shadow:0 16px 44px rgb(0 0 0 / 22%);--level:0}
 #voice-dialog::backdrop{background:var(--mac-scrim,rgb(0 0 0 / 27%))}
-.voice-dialog-shell{display:flex;flex-direction:column;gap:12px;padding:18px 20px}
-.voice-dialog-head{display:flex;align-items:center;gap:10px}
-.voice-dialog-head h2{margin:0 auto 0 0;font-size:16px;font-weight:650}
-#voice-duration{font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-2)}
-.voice-status-row{display:grid;gap:3px}
-#voice-status{font-size:13px;font-weight:500;color:var(--text)}
-#voice-upstream-badge{font-size:12px;line-height:1.4;color:var(--text-2)}
-.voice-controls-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.voice-controls-grid label{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--text-2)}
-.voice-controls-grid select{width:100%;min-height:32px;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--voice-inset);color:var(--text);font:inherit}
-.voice-orb-bar{height:3px;border-radius:999px;background:var(--border-soft);overflow:hidden}
-.voice-orb-bar>span{display:block;height:100%;width:calc(var(--level,0)*100%);background:var(--accent);transition:width .08s linear}
-.voice-transcript-card{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:var(--voice-inset);font-size:13px;line-height:1.5;max-height:160px;overflow-y:auto;overflow-wrap:anywhere}
-.voice-transcript-line{display:flex;flex-direction:column;gap:2px}
-.voice-transcript-line small{font-size:11px;color:var(--text-2)}
-#voice-summary-box{padding:10px 12px;border-radius:8px;background:var(--accent-soft);font-size:12px;line-height:1.55;max-height:160px;overflow-y:auto;overflow-wrap:anywhere}
-#voice-error{margin:0;padding:8px 10px;border-radius:7px;background:color-mix(in srgb,var(--danger) 11%,var(--bg));color:var(--danger);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
-.voice-actions-bar{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
-.voice-actions-bar button{min-height:32px;padding:5px 10px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}
-.voice-actions-bar button:enabled{border-color:var(--border)}
-.voice-actions-bar button:enabled:hover{background:var(--bg-hover)}
-.voice-actions-bar button:disabled{cursor:default}
-.voice-actions-bar #voice-hangup{border-color:var(--border);font-weight:600}
-#voice-dialog:is([data-state="connecting"],[data-state="listening"],[data-state="thinking"],[data-state="speaking"],[data-state="muted"]) #voice-hangup{color:var(--danger)}
-@media(max-width:360px){.voice-dialog-shell{padding:14px}.voice-controls-grid{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.voice-orb-bar>span{transition:none}}
+.voice-dialog-shell{display:flex;flex-direction:column;gap:14px;padding:20px 22px 16px}
+.voice-dialog-head{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:12px}
+#voice-avatar{display:grid;place-items:center;inline-size:46px;block-size:46px;border-radius:12px;background:var(--bg-inset,var(--mac-inset))}
+#voice-avatar .ob-avatar{width:34px;height:34px}
+.voice-identity{min-width:0}
+#voice-heading{margin:0 0 3px;color:var(--text-2);font-size:11px;line-height:1.4}
+#voice-title{margin:0;font-size:17px;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+#voice-duration{align-self:start;margin-top:2px;min-width:4ch;font-variant-numeric:tabular-nums;font-size:12px;color:var(--text-2)}
+.voice-status-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:6px;color:var(--text-2);font-size:12px;line-height:1.45}
+.voice-state-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--text-2)}
+#voice-dialog:is([data-state="listening"],[data-state="thinking"],[data-state="speaking"]) .voice-state-dot{background:var(--ok)}
+#voice-dialog[data-state="error"] .voice-state-dot{background:var(--danger)}
+#voice-upstream-badge{font-size:11px;border-inline-start:1px solid var(--border);padding-inline-start:7px}
+.voice-level{height:2px;border-radius:2px;background:var(--border-soft,var(--border));overflow:hidden}
+.voice-level>span{display:block;height:100%;width:100%;transform:scaleX(var(--level));transform-origin:left center;background:var(--accent)}
+.voice-content{display:grid;gap:12px}
+.voice-transcript-card,#voice-summary-box{padding:12px 0;border-block-start:1px solid var(--border-soft,var(--border));font-size:13px;line-height:1.55;max-height:160px;overflow-y:auto;overflow-wrap:anywhere}
+.voice-transcript-card{display:grid;gap:10px}
+.voice-transcript-line small{display:block;margin-bottom:2px;font-size:11px;color:var(--text-2)}
+.voice-transcript-line[hidden],.voice-transcript-card[hidden],.voice-level[hidden]{display:none}
+#voice-error,#voice-switch-error{margin:0;color:var(--text);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#voice-error:not([hidden]){border-inline-start:2px solid var(--danger);padding:7px 10px;background:color-mix(in srgb,var(--danger) 6%,var(--bg));border-radius:3px}
+.voice-options{font-size:12px;color:var(--text-2)}
+.voice-options>summary{width:fit-content;cursor:pointer;padding-block:4px}
+.voice-controls-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.voice-controls-grid label{display:grid;gap:4px;min-width:0}
+.voice-controls-grid select{width:100%;min-height:30px;padding:4px 7px;border-radius:6px;border:1px solid var(--border);background:var(--bg-inset,var(--mac-inset));color:var(--text);font:inherit}
+.voice-options-note{margin:7px 0 0;line-height:1.45}
+.voice-actions-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border-soft,var(--border))}
+.voice-actions-bar button{min-height:32px;padding:4px 9px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text);font:inherit;font-size:12.5px}
+.voice-actions-bar button:enabled{cursor:pointer}
+.voice-actions-bar button:enabled:hover,.voice-actions-bar button[aria-pressed="true"]{background:var(--bg-hover)}
+.voice-actions-bar button:disabled{color:var(--text-2);opacity:.65}
+#voice-hangup{margin-inline-start:auto}
+#voice-retry,#voice-dialog:is([data-state="listening"],[data-state="thinking"],[data-state="speaking"],[data-state="muted"]) #voice-hangup{border-color:var(--border);font-weight:600}
+#voice-dialog:is([data-state="listening"],[data-state="thinking"],[data-state="speaking"],[data-state="muted"]) #voice-hangup{color:var(--danger)}
+@media(max-width:360px){.voice-dialog-shell{padding:16px}.voice-dialog-head{gap:9px}.voice-controls-grid{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="openbot-avatars.css">
 <link rel="stylesheet" href="openbot-macos.css">
@@ -2359,40 +2375,53 @@ node integrations/channels/weixin.mjs login</code></pre>
   <video id="app-recording-video" controls playsinline preload="metadata"></video>
   <footer><button type="button" class="app-recording-send" id="app-recording-preview-send" hidden></button></footer>
 </dialog>
-<dialog id="voice-dialog" aria-labelledby="voice-title" data-state="ended">
+<dialog id="voice-dialog" aria-labelledby="voice-heading voice-title" data-state="ended">
   <div class="voice-dialog-shell">
     <div class="voice-dialog-head">
-      <h2 id="voice-title" data-i18n-zh="实时通话" data-i18n-en="Live voice call">实时通话</h2>
-      <span id="voice-duration">00:00</span>
+      <div id="voice-avatar" aria-hidden="true"></div>
+      <div class="voice-identity">
+        <p id="voice-heading" data-i18n-zh="实时通话" data-i18n-en="Live voice call">实时通话</p>
+        <h2 id="voice-title"></h2>
+        <div class="voice-status-row">
+          <span class="voice-state-dot" aria-hidden="true"></span>
+          <span id="voice-status" role="status"></span>
+          <span id="voice-upstream-badge" hidden></span>
+        </div>
+      </div>
+      <span id="voice-duration" hidden>00:00</span>
     </div>
-    <div class="voice-status-row">
-      <div id="voice-status" role="status">准备连接…</div>
-      <div id="voice-upstream-badge" hidden></div>
+    <div id="voice-level" class="voice-level" aria-hidden="true" hidden><span></span></div>
+    <div class="voice-content">
+      <p id="voice-error" role="alert" hidden></p>
+      <div id="voice-transcript" class="voice-transcript-card" hidden>
+        <div id="voice-user-line" class="voice-transcript-line" hidden><small data-i18n-zh="你" data-i18n-en="You">你</small><div id="voice-user-text"></div></div>
+        <div id="voice-assistant-line" class="voice-transcript-line" hidden><small id="voice-assistant-label"></small><div id="voice-assistant-text"></div></div>
+      </div>
+      <div id="voice-summary-box" hidden></div>
+      <details id="voice-options" class="voice-options">
+        <summary data-i18n-zh="通话选项" data-i18n-en="Call options">通话选项</summary>
+        <div class="voice-controls-grid">
+          <label for="voice-bot-select">
+            <span data-i18n-zh="通话对象" data-i18n-en="Call with">通话对象</span>
+            <select id="voice-bot-select"></select>
+          </label>
+          <label for="voice-scene-select">
+            <span data-i18n-zh="下次通话场景" data-i18n-en="Next call scenario">下次通话场景</span>
+            <select id="voice-scene-select">
+              <option value="general_chat" data-i18n-zh="自由对话" data-i18n-en="Open conversation">自由对话</option>
+              <option value="product_interview" data-i18n-zh="产品需求访谈" data-i18n-en="Product interview">产品需求访谈</option>
+              <option value="customer_followup" data-i18n-zh="客户回访" data-i18n-en="Customer follow-up">客户回访</option>
+              <option value="botstudio_demo" data-i18n-zh="Bot Studio 产品介绍" data-i18n-en="Bot Studio walkthrough">Bot Studio 产品介绍</option>
+            </select>
+          </label>
+        </div>
+        <p id="voice-switch-error" class="voice-options-note" role="status" hidden></p>
+      </details>
     </div>
-    <div class="voice-orb-bar" aria-hidden="true"><span></span></div>
-    <div class="voice-controls-grid">
-      <label for="voice-bot-select">
-        <span data-i18n-zh="通话对象" data-i18n-en="Call with">通话对象</span>
-        <select id="voice-bot-select"></select>
-      </label>
-      <label for="voice-scene-select">
-        <span data-i18n-zh="通话场景" data-i18n-en="Call scenario">通话场景</span>
-        <select id="voice-scene-select">
-          <option value="botstudio_demo">Bot Studio 会议讲解与演示</option>
-          <option value="product_interview">产品需求访谈</option>
-          <option value="customer_followup">客户回访与需求跟进</option>
-        </select>
-      </label>
-    </div>
-    <div class="voice-transcript-card">
-      <div class="voice-transcript-line"><small data-i18n-zh="你" data-i18n-en="You">你</small><div id="voice-user-text"></div></div>
-      <div class="voice-transcript-line"><small>Bot</small><div id="voice-assistant-text"></div></div>
-    </div>
-    <p id="voice-error" role="alert" hidden></p>
-    <div id="voice-summary-box" hidden></div>
     <div class="voice-actions-bar">
-      <button type="button" id="voice-mute" aria-pressed="false" disabled><span id="voice-mute-label">静音</span></button>
-      <button type="button" id="voice-interrupt" disabled>打断回复</button>
+      <button type="button" id="voice-mute" aria-pressed="false" hidden disabled><span id="voice-mute-label">静音</span></button>
+      <button type="button" id="voice-interrupt" hidden disabled data-i18n-zh="打断回复" data-i18n-en="Interrupt">打断回复</button>
+      <button type="button" id="voice-retry" hidden></button>
       <button type="button" id="voice-hangup" autofocus><span id="voice-hangup-label">关闭</span></button>
     </div>
   </div>
@@ -9014,10 +9043,12 @@ function renderConfig(){
       + '<option value="browser">'+tr('浏览器','Browser')+'</option><option value="mac" disabled>Mac</option>'
       + '<option value="cua" disabled>'+tr('本机应用（CUA）','Local apps (CUA)')+'</option></select></label>'
       + '<button type="button" class="btn hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>'
-    + '<div id="computer-capabilities" class="cfg-note"><p role="status">'
+    + '<div class="native-computer-probe"><p class="cfg-note" id="computer-probe-status" role="status">'
       + (bridge?.computerCapabilities
-        ? tr('正在检查可用的电脑操作…','Checking available computer controls…')
-        : tr('当前窗口无法使用电脑操作。','Computer control is unavailable in this window.'))+'</p></div></div>'
+        ? tr('正在检查电脑操作…','Checking computer controls…')
+        : tr('当前窗口无法使用电脑操作。','Computer control is unavailable in this window.'))+'</p>'
+    + '<button type="button" class="btn" id="computer-probe-retry" hidden>'+tr('重试','Retry')+'</button></div>'
+    + '<div id="computer-capabilities" class="cfg-note"></div></div>'
     + (aguiBot ? '' : (function(){
         var curOverride = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.botModes && botPermissionPolicySnapshot.botModes[b.id]) || 'inherit';
         var defMode = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'ask';
@@ -9272,6 +9303,8 @@ function renderConfig(){
     if (inject) inject.addEventListener('change', savePersonality);
   })();
   var capabilityBox = $('#computer-capabilities');
+  var probeStatus = $('#computer-probe-status');
+  var probeRetry = $('#computer-probe-retry');
   var browserChoice = $('#native-browser-choice');
   var computerMode = $('#native-computer-mode');
   var composerBrowser = $('#native-browser-toggle');
@@ -9293,6 +9326,11 @@ function renderConfig(){
   function refreshComputerCapabilities(){
     if (!bridge || !bridge.computerCapabilities || !capabilityBox.isConnected || !activeBot() || activeBot().id!==b.id) return Promise.resolve();
     var request=++capabilityRequest;
+    var isCurrent=function(){return capabilityBox.isConnected && activeBot()?.id===b.id && request===capabilityRequest;};
+    probeStatus.hidden=false;
+    probeStatus.textContent=tr('正在检查电脑操作…','Checking computer controls…');
+    probeRetry.setAttribute('aria-disabled','true');
+    capabilityBox.setAttribute('aria-busy','true');
     clearNativeComputerChoice();
     nativeComputerSnapshotKey=null;
     composerBrowser.setAttribute('data-browser-ready', 'false');
@@ -9303,8 +9341,9 @@ function renderConfig(){
     composerBrowser.hidden=true;
     composerBrowser.classList.add('hidden');
     syncBrowserChoice();
-    return bridge.computerCapabilities(b.id).then(function(snapshot){
-    if (!capabilityBox.isConnected || !activeBot() || activeBot().id !== b.id || request!==capabilityRequest) return;
+    return Promise.resolve().then(function(){return bridge.computerCapabilities(b.id);}).then(function(snapshot){
+    if (!isCurrent()) return;
+    if (!snapshot || typeof snapshot!=='object' || snapshot.ok===false) throw new Error('Computer controls unavailable');
     var priorDetails = capabilityBox.querySelector('details');
     var keepOpen = priorDetails && priorDetails.open;
     var keepFocus = priorDetails && priorDetails.querySelector('summary') === document.activeElement;
@@ -9345,8 +9384,28 @@ function renderConfig(){
       if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
     }
     syncBrowserChoice();
-  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('暂时无法检查电脑操作。请重新打开“浏览器与电脑操作”重试。','Could not check available computer controls. Reopen Browser and computer control to retry.');clearNativeComputerChoice();composerBrowser.setAttribute('data-browser-ready','false');composerBrowser.setAttribute('data-mac-ready','false');composerBrowser.setAttribute('data-cua-ready','false');computerMode.querySelector('[value="cua"]').disabled=true;computerMode.disabled=true;browserChoice.hidden=true;composerBrowser.hidden=true;composerBrowser.classList.add('hidden');syncBrowserChoice();} });
+    if (document.activeElement===probeRetry) {
+      var retryTarget=modeSupported?computerMode:probeStatus.closest('#native-computer-section');
+      retryTarget?.focus();
+    }
+    probeRetry.hidden=true;
+    probeStatus.hidden=modeSupported;
+    if (modeSupported) probeStatus.textContent='';
+    else probeStatus.textContent=tr('当前 Bot 的执行器暂不支持电脑操作。','This Bot’s executor does not support computer control.');
+  }).catch(function(){
+    if (!isCurrent()) return;
+    capabilityBox.replaceChildren();
+    probeStatus.textContent=tr('暂时无法检查电脑操作。','Could not check computer controls.');
+    probeRetry.hidden=false;
+  }).finally(function(){
+    if (!isCurrent()) return;
+    capabilityBox.removeAttribute('aria-busy');
+    probeRetry.removeAttribute('aria-disabled');
+  });
   }
+  probeRetry.addEventListener('click',function(){
+    if (probeRetry.getAttribute('aria-disabled')!=='true') refreshComputerCapabilities();
+  });
   refreshActiveComputerCapabilities = function(){
     if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
   };
@@ -13544,56 +13603,65 @@ function initTencentMeetingSection(){
     var saveBtn = $('#tm-token-save'), clearBtn = $('#tm-token-clear'), probeBtn = $('#tm-probe'),
         authBtn = $('#tm-open-auth'), loginBtn = $('#tm-cli-login'),
         tokenInput = $('#tm-token-input');
-    if (authBtn) authBtn.onclick = function(){
-      bridge.tencentMeetingAction({ action: 'open-auth-page' }).catch(function(err){ setTencentMeetingMsg(err && err.message || '无法打开页面', true); });
+    async function confirmMeetingAction(request){
+      var receipt = await bridge.tencentMeetingAction(request);
+      if (receipt?.ok !== true) throw new Error('Tencent Meeting action was not confirmed');
+      return receipt;
+    }
+    if (authBtn) authBtn.onclick = async function(){
+      try {
+        await confirmMeetingAction({ action: 'open-auth-page' });
+        setTencentMeetingMsg(tr('已打开腾讯会议授权页','Tencent Meeting authorization opened'));
+      } catch (_) {
+        setTencentMeetingMsg(tr('无法打开授权页，请重试。','Could not open authorization. Try again.'), true);
+      }
     };
     if (probeBtn) probeBtn.onclick = function(){
       setTencentMeetingMsg(tr('正在检测腾讯会议连接…', 'Checking Tencent Meeting…'));
-      bridge.tencentMeetingAction({ action: 'probe' }).then(function(res){
+      confirmMeetingAction({ action: 'probe' }).then(function(res){
         applyTencentMeetingStatus(res);
-        if (res && res.ok === false) setTencentMeetingMsg(res.message || tr('连接检测未通过', 'Check failed'), true);
-        else {
-          var count = Array.isArray(res && res.discoveredTools) ? res.discoveredTools.length : 0;
-          setTencentMeetingMsg(res && res.ready
-            ? tr('连接正常', 'Connected') + (count ? tr('（已发现 ' + count + ' 个官方工具）', ' (' + count + ' tools ready)') : '')
-            : tr('当前尚未授权，请粘贴官方令牌或用 tmeet 扫码登录', 'Not authorized yet. Save an official token or sign in via tmeet.'));
-        }
-      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('检测失败', 'Check failed'), true); });
+        setTencentMeetingMsg(res.ready
+          ? tr('连接正常','Connected')
+          : tr('请保存官方令牌，或扫码登录后再检测。','Save an official token or sign in, then check again.'));
+      }).catch(function(){ setTencentMeetingMsg(tr('无法确认连接。请检查网络或授权后重试。','Could not verify the connection. Check your network or authorization and try again.'), true); });
     };
-    if (saveBtn) saveBtn.onclick = function(){
+    if (saveBtn) saveBtn.onclick = async function(){
       var tok = tokenInput ? tokenInput.value.trim() : '';
       if (!tok) { setTencentMeetingMsg(tr('请先粘贴腾讯会议个人令牌', 'Paste a token first'), true); return; }
       setTencentMeetingMsg(tr('正在保存并验证令牌…', 'Saving and verifying token…'));
-      bridge.tencentMeetingAction({ action: 'save-token', token: tok }).then(function(saved){
-        if (saved && saved.ok === false) { setTencentMeetingMsg(saved.message || tr('保存失败', 'Save failed'), true); return null; }
-        if (tokenInput) tokenInput.value = '';
+      try {
+        var saved = await confirmMeetingAction({ action: 'save-token', token: tok });
+        if (tokenInput?.value.trim() === tok) tokenInput.value = '';
         applyTencentMeetingStatus(saved);
-        return bridge.tencentMeetingAction({ action: 'probe' });
-      }).then(function(probed){
-        if (!probed) return;
+      } catch (_) {
+        setTencentMeetingMsg(tr('令牌未能保存。请核对令牌后重试。','Could not save the token. Check it and try again.'), true);
+        return;
+      }
+      try {
+        var probed = await confirmMeetingAction({ action: 'probe' });
+        if (!probed.ready) throw new Error('Connection not ready');
         applyTencentMeetingStatus(probed);
-        if (probed.ok === false) setTencentMeetingMsg((probed.message || tr('验证失败', 'Verification failed')) + tr('（令牌已保存，可核对后重测）', ' (token saved)'), true);
-        else {
-          var count = Array.isArray(probed.discoveredTools) ? probed.discoveredTools.length : 0;
-          setTencentMeetingMsg(tr('官方令牌已保存并验证通过', 'Token saved and verified') + (count ? tr(' · 已发现 ' + count + ' 个官方工具', ' · ' + count + ' tools discovered') : ''));
-        }
-      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('验证失败', 'Verification failed'), true); });
+        setTencentMeetingMsg(tr('令牌已保存并通过验证','Token saved and verified'));
+      } catch (_) {
+        setTencentMeetingMsg(tr('令牌已保存，连接尚未验证。请点击「检测连接」重试。','The token was saved. Use Check connection to verify it.'), true);
+      }
     };
     if (clearBtn) clearBtn.onclick = function(){
-      bridge.tencentMeetingAction({ action: 'clear-token' }).then(function(res){
+      confirmMeetingAction({ action: 'clear-token' }).then(function(res){
         applyTencentMeetingStatus(res);
         if (tokenInput) tokenInput.value = '';
         setTencentMeetingMsg(tr('已清除已保存令牌', 'Saved token cleared'));
-      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('清除失败', 'Clear failed'), true); });
+      }).catch(function(){ setTencentMeetingMsg(tr('无法清除令牌，请重试。','Could not clear the token. Try again.'), true); });
     };
     if (loginBtn) loginBtn.onclick = function(){
       setTencentMeetingMsg(tr('正在发起 tmeet 扫码登录…', 'Starting tmeet QR sign-in…'));
-      bridge.tencentMeetingAction({ action: 'cli-login' }).then(function(res){
-        if (res && res.ok === false) { setTencentMeetingMsg(res.message || tr('登录启动失败', 'Sign-in failed'), true); return; }
-        setTencentMeetingMsg(res && res.loginUrl
-          ? tr('已在浏览器打开授权页，扫码完成后点击「检测连接」', 'Authorization opened in browser; click Check connection after scanning.')
-          : tr('请在弹出的终端或浏览器完成扫码登录，完成后点击「检测连接」', 'Complete sign-in and click Check connection.'));
-      }).catch(function(err){ setTencentMeetingMsg(err && err.message || tr('登录启动失败', 'Sign-in failed'), true); });
+      confirmMeetingAction({ action: 'cli-login' }).then(function(res){
+        setTencentMeetingMsg(res.browserOpened
+          ? tr('已打开扫码页，登录后点击「检测连接」。','The sign-in page opened. Click Check connection after signing in.')
+          : res.loginUrl
+          ? tr('扫码页未能自动打开。请重试，或使用官方令牌。','The sign-in page did not open. Try again or use an official token.')
+          : tr('未收到扫码页。请检测连接，若仍未登录可重试。','Check the connection. If you’re still signed out, try sign-in again.'), !res.browserOpened);
+      }).catch(function(){ setTencentMeetingMsg(tr('无法开始扫码登录，请重试。','Could not start sign-in. Try again.'), true); });
     };
     if (typeof bridge.onTencentMeetingChanged === 'function') {
       bridge.onTencentMeetingChanged(applyTencentMeetingStatus);
@@ -16803,7 +16871,7 @@ function wireBridge(){
 
   function populateVoiceBotSelect(preferredBotId){
     var sel = $('#voice-bot-select');
-    if (!sel) return;
+    if (!sel) return '';
     var bots = (state.bots || []).filter(function(b){
       return b && b.id && !['node', 'remote'].includes(b.executionLocation) && !b.nodeHostId;
     });
@@ -16814,22 +16882,28 @@ function wireBridge(){
       opt.textContent = b.name || b.id;
       sel.appendChild(opt);
     });
-    var chosen = preferredBotId && bots.some(function(b){ return b.id === preferredBotId; })
-      ? preferredBotId
-      : (botById('bot_meeting_presenter_anxiaoxin') ? 'bot_meeting_presenter_anxiaoxin' : (activeBot() && activeBot().id) || (bots[0] && bots[0].id) || '');
-    if (chosen) sel.value = chosen;
+    sel.value = preferredBotId || (bots[0] && bots[0].id) || '';
+    return sel.value;
   }
 
   var realtimeVoiceClient = window.BotStudioRealtimeVoice ? new window.BotStudioRealtimeVoice({
     workletPath: 'seeduplex-voice-audio.js',
+    onIdentity: function(botId, name){
+      var bot = botById(botId);
+      $('#voice-avatar').innerHTML = bot && window.OpenBotAvatars
+        ? window.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), avatarOptsForBot(bot, {size:'header',pose:'idle'}))
+        : '';
+      $('#voice-title').textContent = bot?.name || name || tr('通话对象','Call partner');
+      $('#voice-assistant-label').textContent = $('#voice-title').textContent;
+    },
     onEnd: function(res){
-      if (bridge && typeof bridge.loadState === 'function') {
+      if (res?.recapStored && bridge && typeof bridge.loadState === 'function') {
         bridge.loadState().then(function(remote){
           if (remote && Array.isArray(remote.bots)) applyRemoteState(remote);
         }).catch(function(){});
       }
-      if (res && res.recapMessage) {
-        toast('通话纪要已整理并写入伙伴会话');
+      if (res?.recapStored && !$('#voice-dialog').open) {
+        toast(tr('通话纪要已保存','Call notes saved'));
       }
     }
   }) : null;
@@ -16841,15 +16915,19 @@ function wireBridge(){
       toast(launchError);
       return;
     }
+    if (realtimeVoiceClient.active || realtimeVoiceClient.starting) {
+      if (!$('#voice-dialog').open) $('#voice-dialog').showModal();
+      return;
+    }
     var options = opts && typeof opts === 'object' ? opts : {};
-    var targetBotId = options.botId || (activeBot() && activeBot().id) || 'bot_meeting_presenter_anxiaoxin';
-    populateVoiceBotSelect(targetBotId);
-    var selBot = ($('#voice-bot-select') && $('#voice-bot-select').value) || targetBotId;
+    var selBot = populateVoiceBotSelect(options.botId || activeBot()?.id);
+    if (!selBot) {
+      toast(tr('请选择本机 Bot 进行实时通话。','Choose a local Bot to start a voice call.'));
+      return;
+    }
     var sceneSel = $('#voice-scene-select');
-    var scene = options.scene || (sceneSel && sceneSel.value) || 'botstudio_demo';
-    var sceneTitle = sceneSel && sceneSel.selectedOptions && sceneSel.selectedOptions[0]
-      ? sceneSel.selectedOptions[0].textContent
-      : '实时语音对话';
+    var scene = options.scene || sceneSel?.value || 'general_chat';
+    var sceneTitle = Array.from(sceneSel?.options || []).find(function(option){ return option.value === scene; })?.textContent;
     try {
       await realtimeVoiceClient.start({
         botId: selBot,
@@ -16867,25 +16945,13 @@ function wireBridge(){
       openRealtimeVoiceModal({});
     });
   }
-  if ($('#voice-scene-select')) {
-    $('#voice-scene-select').addEventListener('change', function(){
-      if (!realtimeVoiceClient || !realtimeVoiceClient.active) return;
-      var nextScene = $('#voice-scene-select').value || 'botstudio_demo';
-      var nextTitle = ($('#voice-scene-select').selectedOptions && $('#voice-scene-select').selectedOptions[0]?.textContent) || '实时语音对话';
-      var curBot = ($('#voice-bot-select') && $('#voice-bot-select').value) || realtimeVoiceClient.botId;
-      realtimeVoiceClient.hangup();
-      setTimeout(function(){
-        openRealtimeVoiceModal({ botId: curBot, scene: nextScene, sceneTitle: nextTitle });
-      }, 250);
-    });
-  }
-  if (bridge.onCompanionOpenVoiceCall) bridge.onCompanionOpenVoiceCall(function(value){
-    if (value && value.botId && botById(value.botId)) {
+  if (bridge?.onCompanionOpenVoiceCall) bridge.onCompanionOpenVoiceCall(function(value){
+    if (!realtimeVoiceClient?.active && value?.botId && botById(value.botId)) {
       state.activeId = value.botId;
       save();
       renderAll();
     }
-    openRealtimeVoiceModal({ botId: (value && value.botId) || 'bot_meeting_presenter_anxiaoxin', scene: 'botstudio_demo' });
+    openRealtimeVoiceModal({ botId: value?.botId, scene: 'general_chat' });
   });
   if (bridge.onMeetingDemoUiAction) bridge.onMeetingDemoUiAction(function(payload){
     var action = payload && payload.action;
