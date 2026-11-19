@@ -215,6 +215,10 @@
 .ouw-codex-thread-meta { display:flex; flex-wrap:wrap; gap:3px 9px; min-width:0; color:var(--text-3,#858991); font-size:10px; line-height:1.4; overflow-wrap:anywhere; }
 .ouw-codex-membership-heading { align-self:stretch; margin:9px 0 2px; color:var(--text-2,#686c74); font-size:11px; font-weight:600; }
 .ouw-codex-model-evidence,.ouw-codex-coverage-status { color:var(--text-2,#686c74); font-size:11px; line-height:1.45; overflow-wrap:anywhere; }
+.ouw-native-session-meta { display:flex; gap:4px; min-width:0; }
+.ouw-native-session-project { flex:0 0 auto; max-width:48%; }
+.ouw-session-source-avatar { display:grid; flex:0 0 28px; width:28px; height:28px; place-items:center; border-radius:8px; background:var(--bg-panel,#fff); }
+.ouw-session-source-avatar > :is(img,svg) { display:block; width:20px; height:20px; object-fit:contain; }
 .ouw-codex-message-list { width:100%; }
 .ouw-codex-message { max-width:min(840px,94%); min-width:0; }
 .ouw-codex-message-text { box-sizing:border-box; width:100%; max-width:100%; margin:0; color:inherit; font:inherit; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -236,8 +240,10 @@ body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-context { display:non
 body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar-list { display:none!important; }
 /* The linked-perspectives experiment replaces the focused single-Bot rail with
    a real single-view list, so the focused layout must not hide that list. */
-#sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true'] .ouw-sidebar-list,
-body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar .ouw-sidebar-list { display:block!important; }
+#sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true']:not([data-compact='true']) .ouw-sidebar-list,
+body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar:not([data-compact='true']) .ouw-sidebar-list { display:block!important; }
+body[data-workspace-perspective-experiment='true'][data-ouw-view='projects'] #sidebar { min-width:var(--ob-sidebar-width); }
+body[data-workspace-perspective-experiment='true'][data-ouw-view='projects'] #sidebar-bot-tools > #btn-toggle-sidebar { display:none; }
 .ouw-files-list .ouw-section-heading { white-space:nowrap; }
 .ouw-files-list .ouw-root-group { min-inline-size:0; }
 .ouw-files-list .ouw-search-options { gap:4px; }
@@ -648,6 +654,9 @@ body[data-theme="dark"] .ouw-receipt-strip,body.dark .ouw-receipt-strip {
 [data-ouw-message-author] .ouw-message-meta { align-items:center; flex-wrap:wrap; }
 .ouw-message-avatar { display:grid; place-items:center; flex:0 0 20px; width:20px; height:20px; overflow:hidden; border-radius:50%; color:var(--text-2,#51515a); background:var(--bg-hover,#e9e9ed); font-size:11px; font-weight:600; }
 .ouw-message-avatar > :is(img,svg) { display:block; width:100%; height:100%; object-fit:cover; }
+.ouw-history-message-avatar { background:var(--bg-panel,#fff); }
+.ouw-history-message-avatar > :is(img,svg) { width:15px; height:15px; object-fit:contain; }
+.ouw-codex-message .ouw-message-meta,.ouw-imported-turn .ouw-message-meta { align-items:center; flex-wrap:wrap; }
 .ouw-project-session-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .ouw-project-session-actions .ouw-inline-action { min-height:24px; }
 .ouw-message-text { margin:0; color:inherit; font:inherit; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -663,7 +672,6 @@ body[data-theme="dark"] .ouw-receipt-strip,body.dark .ouw-receipt-strip {
 .ouw-imported-history-more { justify-self:start; }
 .ouw-imported-history-more[hidden] { display:none; }
 .ouw-imported-history-list { margin:0; padding:0; list-style:none; }
-.ouw-imported-turn .ouw-message-meta { flex-wrap:wrap; }
 .ouw-imported-turn.is-user { color:var(--text,#25272b); background:var(--bg-hover,#ececef); border-color:var(--border-soft,var(--border,#e4e5e8)); }
 .ouw-imported-turn.is-user .ouw-message-meta { color:var(--text-2,#666a72); }
 .ouw-imported-turn[data-ouw-imported-history-anchor-active] { border-color:var(--accent,#0b66d6); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#0b66d6) 22%,transparent); scroll-margin-block:40vh; }

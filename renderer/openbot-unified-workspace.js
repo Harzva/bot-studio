@@ -731,8 +731,8 @@
         state.loading ? '…' : state.loaded ? String(state.items.length) : ''));
       section.appendChild(summary);
       section.appendChild(el('p', 'ouw-list-status is-muted', tr(
-        '按各来源原有身份只读展示。没有核实接续映射时，右栏关联标记为不可用；查看与显式建立续作绑定仍使用原入口。',
-        'Shown read-only under each source identity. Without a verified continuation mapping, linked information is unavailable; viewing and explicitly creating a continuation binding stay on the original entry.'
+        '可只读查看原始会话。建立接续绑定后可查看关联。',
+        'Browse original sessions in read-only mode. Link a continuation to view related items.'
       )));
       if (!state.loaded && !state.loading && !state.error) {
         loadExperimentNativeTaskSessions(current, false);
@@ -753,17 +753,23 @@
       }
       unmapped.forEach(function (item) {
         var thread = item.thread;
-        var row = button('', 'ouw-related-row ouw-experiment-native-task-row', function () {
+        var title = String(thread.title || thread.nativeId || tr('未命名会话', 'Untitled session'));
+        var sourceLabel = codexSidebarSourceLabel(item.source);
+        var rowTitle = [title, sourceLabel, item.streamLabel].filter(Boolean).join(' · ');
+        var row = button('', 'ouw-row ouw-experiment-native-task-row', function () {
           openCodexThread(item.source, thread);
-        });
+        }, rowTitle);
+        row.setAttribute('aria-label', rowTitle);
         row.dataset.ouwExperimentNativeTask = String(thread.id);
         row.dataset.ouwNativeSource = String(item.source.id);
-        row.appendChild(el('span', 'ouw-exp-assoc-icon', 'T'));
-        var copy = el('span', 'ouw-exp-assoc-copy');
-        copy.appendChild(el('span', 'ouw-exp-assoc-name', String(thread.title || thread.nativeId || tr('未命名会话', 'Untitled session'))));
-        copy.appendChild(el('span', 'ouw-exp-assoc-role',
-          tr('原生来源 · ', 'Native source · ') + String(item.streamLabel || item.source.label || item.source.id) +
-          tr(' · 只读查看，可显式建立续作绑定', ' · read-only view; explicit continuation binding available')));
+        row.dataset.ouwRowRef = refKey({ type: 'CodexThread', id: codexCompositeId(item.source.id, thread.id) });
+        row.appendChild(historySpeakerAvatar(false, historySourceIdentity(item.source), 'ouw-session-source-avatar'));
+        var copy = el('span', 'ouw-row-labels');
+        copy.appendChild(el('span', 'ouw-row-title', title));
+        var meta = el('span', 'ouw-native-session-meta');
+        meta.appendChild(el('span', 'ouw-row-meta', sourceLabel));
+        if (item.streamLabel) meta.appendChild(el('span', 'ouw-row-meta ouw-native-session-project', '· ' + item.streamLabel));
+        copy.appendChild(meta);
         row.appendChild(copy);
         section.appendChild(row);
       });
@@ -1520,7 +1526,10 @@
       var handoff = thread.historyHandoff;
       if (!imported && !handoff) return null;
 
-      var runtime = String(imported && imported.sourceRuntime || handoff && handoff.sourceRuntime || '').trim().toLowerCase();
+      return runtimeIdentity(imported && imported.sourceRuntime || handoff && handoff.sourceRuntime);
+    }
+    function runtimeIdentity(sourceRuntime) {
+      var runtime = String(sourceRuntime || '').trim().toLowerCase();
       var identities = {
         codex: ['Codex', 'agent-logos/codex.svg'],
         claude: ['Claude Code', 'agent-logos/claude.svg'],
@@ -2613,18 +2622,24 @@
       }
     }
 
+    function experimentThreadExecutor(thread) {
+      var summary = sessionSummaryFor(thread);
+      var executor = normalizeRef(summary && summary.latestRunId && summary.botRef);
+      // A legacy Run without an executor falls back to the thread owner in the summary.
+      return executor && refKey(executor) !== refKey(thread.botRef) ? executor : null;
+    }
+
     function experimentThreadRoleText(thread) {
       var parts = [];
-      var participant = normalizeRef(thread && thread.participatingBotRef);
-      var owner = normalizeRef(thread && thread.botRef);
-      var summary = thread && snapshot && snapshot.sessionSummaries && snapshot.sessionSummaries[thread.id];
-      var executor = normalizeRef(summary && summary.botRef);
+      var participant = normalizeRef(thread.participatingBotRef);
+      var owner = normalizeRef(thread.botRef);
+      var executor = experimentThreadExecutor(thread);
       var botName = function (ref) {
         var bot = ref && (snapshot.bots || []).find(function (item) { return String(item.id) === String(ref.id); });
         return bot ? safeName(bot) : ref && ref.id;
       };
       if (participant && !/^threadexec_/.test(participant.id)) parts.push(tr('会话参与 · ', 'Thread participant · ') + botName(participant));
-      if (summary && summary.latestRunId && executor && !/^threadexec_/.test(executor.id)) {
+      if (executor && !/^threadexec_/.test(executor.id)) {
         parts.push(tr('实际执行器 · ', 'Actual executor · ') + botName(executor));
       } else if (owner && !/^threadexec_/.test(owner.id) && (!participant || participant.id !== owner.id)) {
         parts.push(tr('归属 · ', 'Owner · ') + botName(owner));
@@ -2632,16 +2647,49 @@
       return parts.join(tr('；', '; '));
     }
 
+    function experimentTaskSessionAvatar(thread, nativeMapping) {
+      var creator = thread.creator;
+      if (creator && ['bot', 'human'].includes(creator.kind)) {
+        if (creator.kind !== 'human' || (creator.name && creator.name !== 'Human')) return creatorAvatar(creator);
+        var humanAvatar = historySpeakerAvatar(true, null, 'ouw-session-source-avatar');
+        humanAvatar.setAttribute('aria-label', tr('创建者：用户', 'Creator: User'));
+        return humanAvatar;
+      }
+      var source = nativeMapping ? historySourceIdentity(nativeMapping.source) : thread.importedSession && sessionOriginIdentity(thread);
+      if (source) {
+        var sourceAvatar = historySpeakerAvatar(false, source, 'ouw-session-source-avatar');
+        sourceAvatar.setAttribute('aria-label', tr('原生来源：', 'Native source: ') +
+          (nativeMapping ? codexSidebarSourceLabel(nativeMapping.source) : source.label));
+        return sourceAvatar;
+      }
+      var botRoles = [
+        [experimentThreadExecutor(thread), tr('实际执行器：', 'Actual executor: ')],
+        [thread.botRef, tr('归属：', 'Owner: ')],
+        [thread.participatingBotRef, tr('会话参与：', 'Thread participant: ')]
+      ];
+      for (var entry of botRoles) {
+        var ref = normalizeRef(entry[0]);
+        if (!ref || /^threadexec_/.test(ref.id)) continue;
+        var bot = (snapshot.bots || []).find(function (item) { return String(item.id) === ref.id; });
+        if (bot) {
+          var botAvatar = botSpeakerAvatar(bot, 'ouw-session-source-avatar');
+          botAvatar.setAttribute('aria-label', entry[1] + safeName(bot));
+          return botAvatar;
+        }
+      }
+      return creatorAvatar(creator);
+    }
+
     function experimentTaskThreadRow(thread, depth) {
-      var row = threadRow(thread, depth);
+      var nativeMapping = experimentNativeMappingForThread(thread);
+      var row = threadRow(thread, depth, experimentTaskSessionAvatar(thread, nativeMapping));
       row.dataset.ouwExperimentTaskThread = String(thread.id);
       var labels = row.querySelector('.ouw-row-labels');
       var roleText = experimentThreadRoleText(thread);
       if (labels && roleText) labels.appendChild(el('span', 'ouw-row-meta', roleText));
-      var nativeMapping = experimentNativeMappingForThread(thread);
       if (labels && nativeMapping) {
-        var nativeMeta = el('span', 'ouw-row-meta',
-          tr('原生来源已归并 · ', 'Native source merged · ') + String(nativeMapping.streamLabel || nativeMapping.source.label || ''));
+        var nativeMeta = el('span', 'ouw-row-meta', tr('原生来源已归并 · ', 'Native source merged · ') +
+          [codexSidebarSourceLabel(nativeMapping.source), nativeMapping.streamLabel].filter(Boolean).join(' · '));
         nativeMeta.dataset.ouwNativeSourceMerged = String(nativeMapping.source.id);
         labels.appendChild(nativeMeta);
       }
@@ -3238,22 +3286,52 @@
       return entry ? tr(entry[0], entry[1]) : String(status || '');
     }
 
-    function codexLogo(className, source) {
-      var runtime = source && source.sourceType || 'codex';
-      if (!['codex','kimi','codebuddy','pi','claude','opencode'].includes(runtime)) return el('span', className || 'ouw-codex-logo', '◷');
-      var image = el('img', className || 'ouw-codex-logo');
-      image.src = 'assets/agent-logos/' + runtime + '.svg';
+    function historySourceIdentity(source) {
+      return runtimeIdentity(source && (source.sourceType || source.sourceRuntime));
+    }
+
+    function historySourceIcon(identity, className) {
+      var image = el('img', className);
       image.alt = '';
       image.setAttribute('aria-hidden', 'true');
+      installLogoFallback(image);
+      image.src = 'assets/' + identity.icon;
       return image;
     }
 
+    function codexLogo(className, source) {
+      return historySourceIcon(historySourceIdentity(source), className || 'ouw-codex-logo');
+    }
+
+    function historySpeakerAvatar(fromUser, identity, className) {
+      var avatar = el('span', className || 'ouw-message-avatar ouw-history-message-avatar');
+      avatar.setAttribute('aria-hidden', 'true');
+      if (fromUser) {
+        var account = root.OpenBotAccountSidebar;
+        if (account && account.paintMessageAvatar) account.paintMessageAvatar(avatar, null);
+        else renderNeutralIdentity(avatar, '');
+      } else {
+        avatar.appendChild(historySourceIcon(identity || runtimeIdentity(null)));
+      }
+      return avatar;
+    }
+
+    function botSpeakerAvatar(bot, className) {
+      var avatar = el('span', className || 'ouw-message-avatar');
+      avatar.setAttribute('aria-hidden', 'true');
+      if (bot && root.OpenBotAvatars) {
+        avatar.innerHTML = root.OpenBotAvatars.markup(bot.avatar, bot.color, { size: 'mini' }) || '';
+      }
+      return avatar.firstChild ? avatar : historySpeakerAvatar(false, null, className);
+    }
+
     function codexSidebarSourceLabel(source) {
-      var full = String(source && source.label || tr('Codex 来源', 'Codex source'));
+      var identity = historySourceIdentity(source);
+      var full = String(source && source.label || identity.label);
       var separator = full.lastIndexOf('·');
-      var runtime = String(source && source.sourceType || 'codex').toLowerCase();
-      var runtimeName = ({ codex: 'Codex', workbuddy: 'WorkBuddy', kimi: 'Kimi', codebuddy: 'CodeBuddy', pi: 'Pi', claude: 'Claude Code', opencode: 'OpenCode', hermes: 'Hermes', zcode: 'ZCode' })[runtime];
-      if (separator < 0) return runtimeName || full;
+      var runtime = source && (source.sourceType || source.sourceRuntime);
+      var runtimeName = runtime && identity.icon !== 'agent-logos/generic.svg' ? identity.label : '';
+      if (separator < 0) return full;
       var sourceName = full.slice(0, separator).trim();
       var sourcePath = full.slice(separator + 1).trim();
       var parts = sourcePath.split(/[\\/]+/).filter(Boolean);
@@ -3819,12 +3897,12 @@
       return kindLabels[thread && thread.kind] || '';
     }
 
-    function threadRow(thread, depth) {
+    function threadRow(thread, depth, avatar) {
       var entry = el('div', 'ouw-thread-entry');
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
       row.dataset.ouwThreadId = String(thread && thread.id || '');
       row.style.setProperty('--ouw-depth', String(depth || 0));
-      var avatar = creatorAvatar(thread && thread.creator);
+      avatar = avatar || creatorAvatar(thread && thread.creator);
       row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
@@ -5688,6 +5766,8 @@
       var history = page.codex.history || { items: [], coverage: null, loading: false, error: '', thread: page.codex.item };
       var thread = history.thread || page.codex.item || {};
       var source = page.codex.source || {};
+      var speakerIdentity = historySourceIdentity(source);
+      var sourceLabel = codexSidebarSourceLabel(source);
       var meta = el('div', 'ouw-entity-meta ouw-codex-meta');
       var sourceBadge = el('span', 'ouw-entity-type ouw-codex-source-badge');
       sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo', source));
@@ -5738,8 +5818,9 @@
         var knownRole = kind === 'user' || kind === 'assistant';
         var message = el('article', 'ouw-message ouw-codex-message' + (kind === 'user' ? ' is-user' : ''));
         var metaLine = el('div', 'ouw-message-meta');
-        var roleLabel = kind === 'user' ? tr('用户', 'User') : kind === 'assistant' ? tr('助手', 'Assistant') : kind === 'event' ? tr('事件', 'Event') : tr('不支持的记录', 'Unsupported record');
-        metaLine.appendChild(el('span', '', roleLabel));
+        var roleLabel = kind === 'user' ? tr('用户', 'User') : kind === 'assistant' ? sourceLabel : kind === 'event' ? tr('事件', 'Event') : tr('不支持的记录', 'Unsupported record');
+        if (knownRole) metaLine.appendChild(historySpeakerAvatar(kind === 'user', speakerIdentity));
+        metaLine.appendChild(el('span', 'ouw-message-role', roleLabel));
         if (item.eventType) metaLine.appendChild(el('span', '', codexEventLabel(item.eventType)));
         if (item.timestamp) metaLine.appendChild(el('span', '', formatCodexTime(item.timestamp)));
         if (item.model || item.modelEvidence) metaLine.appendChild(el('span', '', codexModelEvidence(item.model, item.modelEvidence)));
@@ -7928,6 +8009,7 @@
         var pendingForThread = threadPendingMemoryProposals(thread);
         page.body.appendChild(el('div', 'ouw-source-note', tr('该会话的 BOT 有 ' + pendingForThread.length + ' 条记忆提案待审：' + pendingForThread.map(function (proposal) { return String(proposal.text || '').slice(0, 40); }).join(' / ').slice(0, 200), 'The BOT of this thread has ' + pendingForThread.length + ' memory proposals awaiting review.')));
       }
+      var showSpeakerAvatars = projectId || (experimentEnabled() && view === 'projects' && thread.kind === 'task');
       var importedHistory = thread.importedSession && thread.importedSession.schema === 'botstudio.local-vault-session/1';
       if (importedHistory) renderImportedHistoryTimeline(page, thread, messages);
       else if (page.pendingImportedHistoryAnchorMessageId) renderMissingImportedHistoryAnchor(page);
@@ -7960,7 +8042,7 @@
             return;
           }
           if (message.kind === 'bot-message' || message.kind === 'memory-change' ||
-              (projectId && (message.kind === 'continuation' || message.kind === 'task-brief'))) {
+              (showSpeakerAvatars && (message.kind === 'continuation' || message.kind === 'task-brief'))) {
             // M10/M13：跨 BOT 消息与记忆更新通知渲染为协作提示，不占用对话气泡。
             var relayNote = el('div', 'ouw-source-note');
             relayNote.setAttribute('data-ouw-relay-message', String(message.kind || ''));
@@ -7971,20 +8053,20 @@
             return;
           }
           if (typeof message.text !== 'string') return;
-          var inputAuthor = projectId && message.role === 'user' ? message.author : null;
+          var inputAuthor = showSpeakerAvatars && message.role === 'user' ? message.author : null;
           var human = inputAuthor && inputAuthor.kind === 'human';
           var botInput = inputAuthor && inputAuthor.kind === 'bot';
-          var result = projectId && message.resultRef && message.resultAvailable === true ? message.resultRef : null;
+          var result = showSpeakerAvatars && message.resultRef && message.resultAvailable === true ? message.resultRef : null;
           var botMessage = message.role === 'bot' || botInput || result;
           var item = el('article', 'ouw-message ' + (message.role === 'user' && !botInput ? 'is-user' : 'is-agent'));
           if (message.id) item.dataset.ouwSessionMessageId = String(message.id);
           var head = el('div', 'ouw-message-meta');
           var authorRef = result ? result.executorBotRef : botInput ? inputAuthor.botRef : thread.botRef;
           var executor = authorRef && visibleBots.find(function (bot) { return String(bot.id) === String(authorRef.id); });
-          var roleLabel = botMessage ? (executor && safeName(executor) || (projectId && !botInput && !result && thread.executionBinding && thread.executionBinding.label) || 'Bot') :
-            message.role === 'user' ? (projectId && !human ? tr('历史输入', 'Historical input') : tr('你', 'You')) :
+          var roleLabel = botMessage ? (executor && safeName(executor) || (showSpeakerAvatars && !botInput && !result && thread.executionBinding && thread.executionBinding.label) || 'Bot') :
+            message.role === 'user' ? (showSpeakerAvatars && !human ? tr('历史输入', 'Historical input') : tr('你', 'You')) :
               message.role === 'system' ? tr('系统', 'System') : message.role || tr('消息', 'Message');
-          if (projectId) {
+          if (showSpeakerAvatars) {
             item.dataset.ouwMessageAuthor = human ? 'human' : botMessage ? 'bot' : message.role === 'user' ? 'unverified' : 'system';
             if (human) {
               var avatar = el('span', 'ouw-message-avatar');
@@ -7992,11 +8074,10 @@
               avatar.setAttribute('aria-hidden', 'true');
               head.appendChild(avatar);
               projectMessageAuthors.set(head, inputAuthor);
-            } else if (botMessage && executor && root.OpenBotAvatars) {
-              var botAvatar = el('span', 'ouw-message-avatar');
-              botAvatar.setAttribute('aria-hidden', 'true');
-              botAvatar.innerHTML = root.OpenBotAvatars.markup(executor.avatar, executor.color, { size: 'mini' }) || '';
-              if (botAvatar.firstChild) head.appendChild(botAvatar);
+            } else if (botMessage) {
+              head.appendChild(botSpeakerAvatar(executor));
+            } else if (message.role === 'user') {
+              head.appendChild(historySpeakerAvatar(true, null));
             }
           }
           head.appendChild(el('span', 'ouw-message-role', roleLabel));
@@ -8032,12 +8113,13 @@
       else { switchComposerThread(''); composerHost.hidden = true; }
     }
 
-    function importedMessageItem(message, sourceLabel) {
+    function importedMessageItem(message, identity) {
       var fromUser = message.role === 'user';
       var item = el('li', 'ouw-message ouw-imported-turn ' + (fromUser ? 'is-user' : 'is-agent'));
       item.dataset.ouwImportedHistoryItem = String(message.id || message.sourceMessageRef && message.sourceMessageRef.messageId || '');
       var head = el('div', 'ouw-message-meta');
-      head.appendChild(el('span', 'ouw-message-role', fromUser ? tr('用户', 'User') : sourceLabel));
+      head.appendChild(historySpeakerAvatar(fromUser, identity));
+      head.appendChild(el('span', 'ouw-message-role', fromUser ? tr('用户', 'User') : identity.label));
       if (message.timestamp) {
         var time = el('time', '', formatCodexTime(message.timestamp));
         time.dateTime = message.timestamp;
@@ -8113,20 +8195,13 @@
       var state = page.importedHistoryTimeline;
       if (!state || state.key !== key) {
         var identity = sessionOriginIdentity(thread);
-        var label = identity && identity.label || tr('助手', 'Assistant');
         var section = el('section', 'ouw-imported-history');
         section.dataset.ouwImportedHistory = '';
         var header = el('header', 'ouw-imported-history-header');
         header.appendChild(el('h3', '', tr('历史对话', 'Conversation history')));
         var sourceName = el('span', 'ouw-imported-history-source');
-        if (identity) {
-          var icon = el('img', 'bot-associations-origin-icon');
-          icon.alt = '';
-          installLogoFallback(icon);
-          icon.src = 'assets/' + identity.icon;
-          sourceName.appendChild(icon);
-        }
-        sourceName.appendChild(el('span', '', [label, source.device].filter(Boolean).join(' · ')));
+        sourceName.appendChild(historySourceIcon(identity, 'bot-associations-origin-icon'));
+        sourceName.appendChild(el('span', '', [identity.label, source.device].filter(Boolean).join(' · ')));
         header.appendChild(sourceName);
         var status = el('p', 'ouw-imported-history-status');
         status.dataset.ouwImportedHistoryStatus = '';
@@ -8149,11 +8224,11 @@
         var excerpts = !anchorMessageId && handoff && Array.isArray(handoff.sourceMessages) ? handoff.sourceMessages.filter(function (message) {
           return message && (message.role === 'user' || message.role === 'assistant') && typeof message.text === 'string';
         }) : [];
-        excerpts.forEach(function (message) { list.appendChild(importedMessageItem(message, label)); });
+        excerpts.forEach(function (message) { list.appendChild(importedMessageItem(message, identity)); });
         var boundary = el('p', 'ouw-imported-history-boundary', handoff
           ? tr('以上为只读历史。续聊由当前 Bot 使用已保存的接续摘录。', 'The history above is read-only. The current Bot continues using the saved excerpt.')
           : tr('以上为只读历史。接下来的消息属于当前 Bot。', 'The history above is read-only. New messages belong to the current Bot.'));
-        state = { key: key, node: section, status: status, list: list, more: more, newer: newer, boundary: boundary, label: label, loading: false,
+        state = { key: key, node: section, status: status, list: list, more: more, newer: newer, boundary: boundary, identity: identity, loading: false,
           requested: false, initialScroll: !anchorMessageId, lastScrollTop: 0, nextCursor: null, newerCursor: null,
           anchorMessageId: anchorMessageId, anchorMissing: false, anchorLocated: false, fallbackCount: excerpts.length,
           pages: [], legacyFollowing: new Map(), total: excerpts.length, coverage: null, error: false, errorDirection: '', errorCursor: null, unavailable: false, ids: new Set() };
@@ -8265,7 +8340,7 @@
         result.items.forEach(function (message) {
           if (!message || !message.id || state.ids.has(String(message.id)) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.text !== 'string') return;
           state.ids.add(String(message.id));
-          var row = importedMessageItem(message, state.label);
+          var row = importedMessageItem(message, state.identity);
           if (state.anchorMessageId === String(message.id)) row.dataset.ouwImportedHistoryAnchorActive = '';
           fragment.appendChild(row);
           chunk.nodes.push(row);

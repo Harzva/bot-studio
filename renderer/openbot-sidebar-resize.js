@@ -29,9 +29,13 @@
     initialized = true;
 
     var toggle = root.document.getElementById('btn-toggle-sidebar');
+    var body = root.document.body;
     var mac = /mac/i.test(root.navigator.platform);
     var shortcut = mac ? '⇧⌘S' : 'Ctrl+Shift+S';
+    var preferredWidth = savedWidth();
     var expandedWidth = null;
+    var linkedSessions;
+    var drag = null;
     try {
       var saved = Number(root.localStorage.getItem(EXPANDED_KEY));
       if (saved > COMPACT_WIDTH && saved <= MAX_WIDTH) expandedWidth = saved;
@@ -41,6 +45,14 @@
       if (width <= COMPACT_WIDTH || width > MAX_WIDTH) return;
       expandedWidth = Math.round(width);
       try { root.localStorage.setItem(EXPANDED_KEY,String(expandedWidth)); } catch (_) {}
+    }
+    function storePreferredWidth(width) {
+      preferredWidth = width;
+      if (width > COMPACT_WIDTH) rememberExpanded(width);
+      try {
+        if (width === null) root.localStorage.removeItem(DEFAULT_KEY);
+        else root.localStorage.setItem(DEFAULT_KEY, String(width));
+      } catch (_) { /* Width remains usable for this window when storage is unavailable. */ }
     }
     function updateToggle(compact) {
       toggle.setAttribute('aria-expanded', String(!compact));
@@ -55,7 +67,9 @@
       toggle.title=label+' ('+shortcut+')';
     }
     function apply(width, manual, persist) {
-      width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)));
+      var minimum = linkedSessions ? defaultWidth() : MIN_WIDTH;
+      width = Math.max(minimum, Math.min(MAX_WIDTH, Math.round(width)));
+      var save = persist && (!linkedSessions || !manual || width !== Math.round(sidebar.getBoundingClientRect().width));
       if (manual) {
         sidebar.style.width = width + 'px';
         sidebar.style.flexBasis = width + 'px';
@@ -66,24 +80,39 @@
         sidebar.style.removeProperty('flex-basis');
         delete sidebar.dataset.manualWidth;
         delete sidebar.dataset.compact;
+        width = Math.round(sidebar.getBoundingClientRect().width || width);
       }
+      handle.setAttribute('aria-valuemin', String(minimum));
       handle.setAttribute('aria-valuenow', String(width));
       updateToggle(manual && width <= COMPACT_WIDTH);
-      if (persist) {
-        if (width > COMPACT_WIDTH) rememberExpanded(width);
-        try {
-          if (manual) root.localStorage.setItem(DEFAULT_KEY, String(width));
-          else root.localStorage.removeItem(DEFAULT_KEY);
-        } catch (_) { /* Width remains usable for this window when storage is unavailable. */ }
+      if (save) {
+        if (!manual) rememberExpanded(width);
+        storePreferredWidth(manual ? width : null);
       }
     }
 
-    var stored = savedWidth();
-    if (stored !== null) apply(stored, true, false);
-    else apply(sidebar.getBoundingClientRect().width || defaultWidth(), false, false);
+    function syncLayout() {
+      var linked = body.dataset.workspacePerspectiveExperiment === 'true' && body.dataset.ouwView === 'projects';
+      if (linked === linkedSessions) return;
+      linkedSessions = linked;
+      if (drag) {
+        var pointerId = drag.pointerId;
+        drag = null;
+        delete body.dataset.sidebarResizing;
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      }
+      var width = preferredWidth;
+      if (linkedSessions && width !== null && width <= COMPACT_WIDTH) width = expandedWidth || defaultWidth();
+      apply(width ?? defaultWidth(), width !== null, false);
+    }
+    syncLayout();
+    new root.MutationObserver(syncLayout).observe(body, {
+      attributes: true,
+      attributeFilter: ['data-workspace-perspective-experiment', 'data-ouw-view']
+    });
 
     function toggleWidth() {
-      if (drag) return;
+      if (drag || linkedSessions) return;
       var width = sidebar.getBoundingClientRect().width;
       if (sidebar.dataset.compact === 'true') {
         apply(expandedWidth || defaultWidth(), true, true);
@@ -94,7 +123,7 @@
     }
     toggle.addEventListener('click', toggleWidth);
     root.document.addEventListener('keydown', function(event) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || !event.shiftKey ||
+      if (linkedSessions || event.defaultPrevented || event.repeat || event.isComposing || event.altKey || !event.shiftKey ||
           event.key.toLowerCase() !== 's' || (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey)) return;
       var editor = event.target.closest?.('input,textarea,[contenteditable="true"]');
       if (editor && editor.id !== 'chat-input') return;
@@ -102,13 +131,12 @@
       event.preventDefault(); toggleWidth();
     });
 
-    var drag = null;
     handle.addEventListener('pointerdown', function (event) {
       if (event.button !== undefined && event.button !== 0) return;
       event.preventDefault();
       drag = { pointerId: event.pointerId, startWidth:sidebar.getBoundingClientRect().width };
       handle.setPointerCapture(event.pointerId);
-      root.document.body.dataset.sidebarResizing = 'true';
+      body.dataset.sidebarResizing = 'true';
       apply(event.clientX - app.getBoundingClientRect().left, true, false);
     });
     handle.addEventListener('pointermove', function (event) {
@@ -117,11 +145,13 @@
     });
     function endDrag(event) {
       if (!drag || (event && event.pointerId !== undefined && event.pointerId !== drag.pointerId)) return;
-      var width = sidebar.getBoundingClientRect().width || defaultWidth();
-      rememberExpanded(width > COMPACT_WIDTH ? width : drag.startWidth);
+      var width = Math.round(sidebar.getBoundingClientRect().width || defaultWidth());
+      var startWidth = Math.round(drag.startWidth);
       drag = null;
-      delete root.document.body.dataset.sidebarResizing;
-      try { root.localStorage.setItem(DEFAULT_KEY, String(Math.round(width))); } catch (_) { /* Keep the width in this window. */ }
+      delete body.dataset.sidebarResizing;
+      if (linkedSessions && width === startWidth) return;
+      if (width <= COMPACT_WIDTH) rememberExpanded(startWidth);
+      storePreferredWidth(width);
     }
     handle.addEventListener('pointerup', endDrag);
     handle.addEventListener('pointercancel', endDrag);

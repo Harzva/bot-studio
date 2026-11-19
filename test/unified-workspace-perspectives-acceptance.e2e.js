@@ -106,11 +106,12 @@ function createCodexHome() {
       now - 300 + index, now + index, 'fixture-model', 'fixture-provider', fs.realpathSync(fixtureRoot),
       'cli', 'paginated', 0);
   });
-  const first = threads[0];
-  insertItem.run(first.id, 'fixture-turn', 'fixture-user', 1, Date.now(),
-    JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: '原生任务会话的只读问题。' }] }), 'userMessage', 1);
-  insertItem.run(first.id, 'fixture-turn', 'fixture-assistant', 2, Date.now() + 1,
-    JSON.stringify({ type: 'agentMessage', text: '原生任务会话的只读答复。' }), 'agentMessage', 2);
+  for (const thread of threads.slice(0, 2)) {
+    insertItem.run(thread.id, 'fixture-turn', 'fixture-user', 1, Date.now(),
+      JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: thread === threads[0] ? '原生任务会话的只读问题。' : '请核对这条会话的来源。' }] }), 'userMessage', 1);
+    insertItem.run(thread.id, 'fixture-turn', 'fixture-assistant', 2, Date.now() + 1,
+      JSON.stringify({ type: 'agentMessage', text: thread === threads[0] ? '原生任务会话的只读答复。' : '已按原生历史记录核对。' }), 'agentMessage', 2);
+  }
   state.close(); history.close();
   return 'codex-source-' + crypto.createHash('sha256').update(fs.realpathSync(codexHome)).digest('hex').slice(0, 32);
 }
@@ -339,7 +340,28 @@ try {
   await prepareUnifiedProfile({ home: profile, archiveRoot: recovery, upgradeOwnerStores: true, isBoundaryHeld: () => !app });
   await launchOwnedApp();
   assert.equal(await page.evaluate(() => document.body.dataset.workspacePerspectiveExperiment), 'true');
+  const sidebar = page.locator('#sidebar');
+  const sidebarWidth = () => sidebar.evaluate(node => Math.round(node.getBoundingClientRect().width));
+  const sidebarToggle = page.locator('#btn-toggle-sidebar');
+  const resizeHandle = page.locator('#sidebar-resize-handle');
+  const collapseShortcut = process.platform === 'darwin' ? 'Shift+Meta+s' : 'Control+Shift+s';
+  await goTo('bots');
+  await page.keyboard.press(collapseShortcut);
+  assert.equal(await sidebarWidth(), 60);
   await goTo('projects');
+  assert.ok(await sidebarWidth() >= 248, 'linked Session expands a saved 60px sidebar');
+  assert.equal(await sidebarToggle.isVisible(), false);
+  const linkedWidth = await sidebarWidth();
+  await page.keyboard.press(collapseShortcut);
+  await resizeHandle.press('Shift+ArrowLeft');
+  assert.ok(await sidebarWidth() >= 248, 'keyboard resizing cannot make linked Session compact');
+  assert.equal(await page.evaluate(() => localStorage.getItem('openbot.sidebar.width.v1')), '60');
+  await goTo('files');
+  assert.equal(await sidebarWidth(), 60, 'leaving Session restores the saved sidebar preference');
+  assert.equal(await page.locator('#ouw-list-panel').isVisible(), false);
+  await goTo('projects');
+  assert.equal(await sidebarWidth(), linkedWidth);
+  pass('Linked Session keeps a readable sidebar and restores the other views', { linkedWidth, otherViewWidth: 60 });
   await waitNativeRows(2);
   await settle();
 
@@ -355,9 +377,17 @@ try {
     'daily chats must never enter the task-session list');
   assert.match(byId.get(fixture.firstThreadId).text, /原生来源已归并/);
   assert.match(byId.get(fixture.firstThreadId).text, /会话参与 · 协作 BOT B/);
-  assert.match(byId.get(fixture.firstThreadId).text, /实际执行器 · 执行 BOT C/);
+  assert.match(byId.get(fixture.firstThreadId).text, /归属 · 执行 BOT C/);
   assert.match(byId.get(fixture.secondThreadId).text, /会话参与 · 协作 BOT B/);
   assert.doesNotMatch(byId.get(fixture.secondThreadId).text, /threadexec_/);
+  const mergedSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.firstThreadId + '"]');
+  const botSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.secondThreadId + '"]');
+  const unknownSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.emptyThreadId + '"]');
+  assert.equal(await mergedSession.locator('.ouw-session-source-avatar img[src$="agent-logos/codex.svg"]').count(), 1);
+  assert.match(await mergedSession.locator('.ouw-thread-row').getAttribute('aria-label'), /原生来源：Codex · /);
+  assert.equal(await botSession.locator('.ouw-session-source-avatar .ob-avatar').count(), 1);
+  assert.match(await botSession.locator('.ouw-thread-row').getAttribute('aria-label'), /会话参与：协作 BOT B/);
+  assert.equal(await unknownSession.locator('.ouw-creator-avatar[data-creator-kind="unknown"]').count(), 1);
   const historyText = await page.locator('.ouw-experiment-history').evaluate(node => String(node.textContent || ''));
   assert.match(historyText, /历史任务记录/);
   assert.match(historyText, /不等同于可续作任务会话/);
@@ -395,7 +425,9 @@ try {
   pass('EX13 verified native identity merge and daily non-promotion', { nativeRows, sourceId: nativeSourceId });
 
   const threadCountBefore = stateBeforeNative.threads.length;
-  await page.locator('[data-ouw-experiment-native-task="' + nativeThreadId('native-thread-2') + '"]').click();
+  const nativeSession = page.locator('[data-ouw-experiment-native-task="' + nativeThreadId('native-thread-2') + '"]');
+  const sameTitleSession = page.locator('[data-ouw-experiment-native-task="' + nativeThreadId('native-thread-3') + '"]');
+  await nativeSession.click();
   await page.locator('.ouw-codex-continuation').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.body.dataset.ouwPageKind === 'codex' ||
     !!document.querySelector('.ouw-codex-message-list') || !!document.querySelector('.ouw-codex-readonly-note'));
@@ -411,9 +443,52 @@ try {
   assert.ok(unavailable);
   assert.ok(await page.locator('[data-ouw-codex-continuation-mode]').count());
   assert.ok(await page.locator('[data-ouw-codex-continuation-project]').count());
-  await screenshot('native-task-unavailable-associations');
-  pass('EX12/EX13 native read-only identity and unavailable associations', { threadCountBefore, threadCountAfter });
+  const nativeTranscript = page.locator('.ouw-page:not([hidden]) .ouw-codex-message-list');
+  const humanTurn = nativeTranscript.locator('.ouw-codex-message.is-user');
+  const agentTurn = nativeTranscript.locator('.ouw-codex-message:not(.is-user)');
+  await humanTurn.locator('[data-local-account-avatar]').waitFor({ state: 'visible' });
+  assert.match(await humanTurn.innerText(), /用户.*[\s\S]*请核对这条会话的来源。/);
+  const sourceIcon = 'img[src$="agent-logos/codex.svg"]';
+  for (const row of [nativeSession, sameTitleSession, agentTurn]) {
+    await row.locator(sourceIcon).waitFor({ state: 'visible' });
+    assert.ok(await row.locator(sourceIcon).evaluate(img => img.complete && img.naturalWidth > 0));
+    assert.match(await row.innerText(), /Codex · /);
+  }
+  assert.match(await nativeSession.getAttribute('title'), /原生工程甲/);
+  assert.match(await sameTitleSession.getAttribute('title'), /原生工程乙/);
+  assert.equal(await nativeSession.getAttribute('aria-current'), 'true');
+  assert.equal(await sameTitleSession.getAttribute('aria-current'), null);
+  assert.match(await agentTurn.innerText(), /已按原生历史记录核对。/);
+  await screenshot('session-native-light-1440');
+  assert.equal((await page.evaluate(() => window.grokbot.setAppearance('dark'))).effective, 'dark');
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 760));
+  await page.waitForFunction(() => innerWidth <= 980 && matchMedia('(prefers-color-scheme: dark)').matches);
+  const narrowWidth = await sidebarWidth();
+  assert.ok(narrowWidth >= 248);
+  assert.ok(await nativeSession.locator('.ouw-row-title').evaluate(node => node.clientWidth > 120 && getComputedStyle(node).whiteSpace === 'nowrap'));
+  const handleBox = await resizeHandle.boundingBox();
+  const handleY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleY);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x - narrowWidth + 60, handleY);
+  await page.mouse.up();
+  assert.ok(await sidebarWidth() >= 248, 'dragging cannot narrow the sidebar into compact mode');
+  assert.ok(await nativeSession.locator('.ouw-native-session-project').evaluate(node => node.scrollWidth <= node.clientWidth));
+  await page.mouse.move(10, 20);
+  await agentTurn.scrollIntoViewIfNeeded();
+  await screenshot('session-native-dark-980');
+  assert.equal((await page.evaluate(() => window.grokbot.setAppearance('light'))).effective, 'light');
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  await sameTitleSession.press('Enter');
+  assert.equal(await sameTitleSession.getAttribute('aria-current'), 'true');
+  assert.equal(await nativeSession.getAttribute('aria-current'), null);
+  pass('EX12/EX13 native read-only identity and unavailable associations', {
+    threadCountBefore, threadCountAfter, narrowWidth, nativeAgentAndHumanAvatars: true, sameTitleIdentity: true
+  });
 
+  await resizeHandle.press('Home');
   await page.locator('[data-ouw-experiment-task-thread="' + fixture.firstThreadId + '"]').click();
   await page.waitForFunction(() => /同名会话/.test(String(document.querySelector('[data-ouw-title]')?.textContent || '')));
   await page.waitForTimeout(200);
