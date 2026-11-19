@@ -64,9 +64,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-refined-control-surfaces-20261119",
-  "uiSourceCommit": "39ea0b13d8f11a5af9154ce89f6f7ea63180ba91",
-  "kernelSourceCommit": "39ea0b13d8f11a5af9154ce89f6f7ea63180ba91",
-  "installedSourceSha256": "ea6605670a189b0bf49c14be30a8dabd0151da0dbdb0d82ddec10e011526e963"
+  "uiSourceCommit": "41cd34b2c1e9af454e08b940d2ec22b0285af08e",
+  "kernelSourceCommit": "41cd34b2c1e9af454e08b940d2ec22b0285af08e",
+  "installedSourceSha256": "dbe55754ab52bd04cb6f9645132933995a9ce749e8c3bfa295851bde2ed27b57"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
