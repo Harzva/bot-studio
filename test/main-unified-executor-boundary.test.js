@@ -32,6 +32,13 @@ async function fixture(t, status = 'idle', engine = 'dsh', harness = 'dsh') {
     executorService:service,executorDispatch:dispatch,sendWorkbench(){} };
   vm.createContext(context); const start=source.indexOf('async function getUnifiedWorkspaceService()'), end=source.indexOf('// Meetings have their own transcript',start);
   const observerStart = source.indexOf('function withBotActivity('), observerEnd = source.indexOf('\nfunction settleTaskActivity(',observerStart);
+  const hostDeclaration = 'let botKnowledgeHost;';
+  const hostStart = source.indexOf(hostDeclaration);
+  const currentStart = source.indexOf('function isLocalKnowledgeCurrent(');
+  const currentEnd = source.indexOf('function localKnowledgeImportRevision(', currentStart);
+  assert(hostStart >= 0 && currentStart >= 0 && currentEnd > currentStart, 'Local knowledge bindings must exist in main.js');
+  vm.runInContext(source.slice(hostStart, hostStart + hostDeclaration.length) + '\n' +
+    source.slice(currentStart, currentEnd), context);
   vm.runInContext(source.slice(observerStart,observerEnd)+'\n'+source.slice(start,end),context); const unified=await context.getUnifiedWorkspaceService();
   assert.equal(ledger.snapshot().status,'not-started');
   const activity = expected => {
