@@ -112,7 +112,16 @@
       if (!trigger || !menu) return;
       menu.hidden = false;
       trigger.setAttribute('aria-expanded', 'true');
+      menu.style.removeProperty('max-height');
+      var pane = container.getBoundingClientRect();
+      var anchor = trigger.getBoundingClientRect();
+      var above = anchor.top - pane.top - 4;
+      var below = pane.bottom - anchor.bottom - 4;
+      var aboveAnchor = menu.offsetHeight > below && above > below;
+      menu.dataset.side = aboveAnchor ? 'above' : 'below';
+      menu.style.maxHeight = Math.max(0, aboveAnchor ? above : below) + 'px';
       var items = menu.querySelectorAll('[role="menuitem"]');
+      items.forEach(function(item){ item.tabIndex = -1; });
       if (items.length) items[focusLast ? items.length - 1 : 0].focus();
     }
 
@@ -121,6 +130,7 @@
       if (!control || !container.contains(control)) return;
       var action = control.dataset.chatAction;
       var actions = control.closest('.chat-message-actions');
+      var fromMenu = control.getAttribute('role') === 'menuitem';
       if (action === 'speak') {
         event.preventDefault();
         var speakNode = control.closest('.msg[data-chat-index]');
@@ -143,45 +153,45 @@
       var message = messageNode && typeof options.resolveMessage === 'function' ? options.resolveMessage(messageNode) : null;
       if (action === 'retry') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (message && typeof options.onRetry === 'function') options.onRetry(message, messageNode);
         return;
       }
       if (action === 'add-to-context' || action === 'menu-add-context') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (message && typeof options.onAddContext === 'function') options.onAddContext(message, messageNode);
         return;
       }
       if (action === 'share-to-bot' || action === 'menu-share-bot') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (message && typeof options.onShareBot === 'function') options.onShareBot(message, messageNode, 'message');
         return;
       }
       if (action === 'share-thread-bot') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (typeof options.onShareBot === 'function') options.onShareBot(message, messageNode, 'thread');
         return;
       }
       if (action === 'copy-turn') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (message && typeof options.onCopyTurn === 'function') options.onCopyTurn(message, messageNode);
         return;
       }
       if (action === 'copy-thread') {
         event.preventDefault();
-        closeActions(actions, false);
+        closeActions(actions, fromMenu);
         if (typeof options.onCopyThread === 'function') options.onCopyThread(message, messageNode);
         return;
       }
       if (action !== 'copy' && action !== 'quick-copy' && action !== 'copy-request-id') return;
-      if (!message) { closeActions(actions, false); return; }
+      closeActions(actions, fromMenu);
+      if (!message) return;
       var text = action === 'copy-request-id' ? requestIdFor(message) : String(message.text == null ? '' : message.text);
-      if (action === 'copy-request-id' && !text) { closeActions(actions, false); return; }
-      closeActions(actions, false);
+      if (action === 'copy-request-id' && !text) return;
       if (typeof options.onCopy === 'function') options.onCopy(text, action === 'copy-request-id' ? 'requestId' : 'text', message);
     });
 
@@ -196,12 +206,17 @@
       if (!menu || menu.hidden) return;
       var items = Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]'));
       var index = items.indexOf(control);
-      if (event.key === 'Escape') { event.preventDefault(); closeActions(actions, true); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeActions(actions, true); }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         if (items.length) items[(index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
       } else if (event.key === 'Home' && items.length) { event.preventDefault(); items[0].focus(); }
       else if (event.key === 'End' && items.length) { event.preventDefault(); items[items.length - 1].focus(); }
+    });
+
+    container.addEventListener('focusout', function (event) {
+      var actions = event.target.closest('.chat-message-actions');
+      if (actions && !actions.contains(event.relatedTarget)) closeActions(actions, false);
     });
 
     root.document.addEventListener('pointerdown', function (event) {

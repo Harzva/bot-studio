@@ -11,6 +11,8 @@
 .chat-message-speak-icon{width:16px;height:16px}
 .chat-message-menu{position:absolute;top:31px;right:0;z-index:10;display:flex;min-width:176px;flex-direction:column;gap:2px;padding:5px;border:1px solid var(--border);border-radius:9px;background:var(--bg-panel);box-shadow:0 8px 24px rgb(0 0 0 / 14%)}
 .chat-message-menu[hidden]{display:none}
+.chat-message-menu{box-sizing:border-box;overflow-y:auto}
+.chat-message-menu[data-side="above"]{top:auto;bottom:31px}
 .chat-message-menu [role="menuitem"]{display:flex;align-items:center;width:100%;min-height:32px;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--text);font:inherit;font-size:12px;text-align:left;white-space:nowrap;cursor:pointer}
 .chat-message-menu [role="menuitem"]:hover,.chat-message-menu [role="menuitem"]:focus-visible{background:var(--bg-hover);outline:none}
 .chat-message-more:focus-visible,.chat-message-speak:focus-visible,.chat-message-quick:focus-visible,.chat-message-retry:focus-visible,.chat-message-menu [role="menuitem"]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}

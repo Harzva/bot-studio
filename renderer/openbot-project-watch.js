@@ -8,6 +8,7 @@
     return (root.document.documentElement.lang || '').toLowerCase().indexOf('en') === 0 ? en : zh;
   }
   function str(value, fallback) { return value === undefined || value === null ? (fallback === undefined ? '' : String(fallback)) : String(value); }
+  function numericField(value) { return str(value).trim() ? Number(value) : NaN; }
   function idOf(value) { return typeof value === 'string' ? value : value && (value.id || value.botId || value.instanceId) ? String(value.id || value.botId || value.instanceId) : ''; }
   function el(tag, className, value) {
     var node = root.document.createElement(tag);
@@ -150,26 +151,30 @@
     function validBudget() {
       var defaults = context && context.rootBudget;
       if (!defaults || !Number.isSafeInteger(Number(defaults.modelRequests)) || !Number.isSafeInteger(Number(defaults.toolCalls))) return false;
-      var requests = Number(draft && draft.modelRequests), tools = Number(draft && draft.toolCalls);
+      var requests = numericField(draft && draft.modelRequests), tools = numericField(draft && draft.toolCalls);
       return Number.isSafeInteger(requests) && requests >= 0 && requests <= Number(defaults.modelRequests) &&
         Number.isSafeInteger(tools) && tools >= 0 && tools <= Number(defaults.toolCalls);
     }
     function formValid() {
-      if (!hasCommandApi() || !draft || !draft.objective.trim() || !draft.supervisorBotId || state.busy) return false;
+      if (!hasCommandApi() || !draft || !draft.objective.trim() || state.busy || state.loading || state.readFailed) return false;
+      if (!eligibleSupervisors().some(function (bot) { return String(bot.botId) === draft.supervisorBotId; })) return false;
       if (draft.mode === 'advance') {
-        if (!selectedTasks().length || !draft.memberBotIds.length || !validBudget()) return false;
+        if (!draft.taskIds.length || selectedTasks().length !== draft.taskIds.length || !draft.memberBotIds.length || !validBudget()) return false;
         if (!draft.memberBotIds.every(function (id) { return eligibleMembers().some(function (bot) { return String(bot.botId) === String(id); }); })) return false;
       }
       if (!Number.isSafeInteger(Number(draft.expiresDays)) || Number(draft.expiresDays) < 1 ||
           !Number.isSafeInteger(Number(draft.intervalMinutes)) || Number(draft.intervalMinutes) < 1 ||
           !Number.isSafeInteger(Number(draft.stalledMinutes)) || Number(draft.stalledMinutes) < 1) return false;
-      if (draft.quietEnabled && (!Number.isInteger(Number(draft.quietStart)) || !Number.isInteger(Number(draft.quietEnd)) || Number(draft.quietStart) < 0 || Number(draft.quietStart) > 23 || Number(draft.quietEnd) < 0 || Number(draft.quietEnd) > 23 || Number(draft.quietStart) === Number(draft.quietEnd))) return false;
+      if (draft.quietEnabled) {
+        var quietStart = numericField(draft.quietStart), quietEnd = numericField(draft.quietEnd);
+        if (!Number.isInteger(quietStart) || !Number.isInteger(quietEnd) || quietStart < 0 || quietStart > 23 || quietEnd < 0 || quietEnd > 23 || quietStart === quietEnd) return false;
+      }
       return true;
     }
     function syncSubmitAvailability() {
       if (!mountNode) return;
       var submit = mountNode.querySelector('[data-pw-focus="start-project-watch"]');
-      if (submit) submit.disabled = !formValid() || state.loading || !eligibleSupervisors().length;
+      if (submit) submit.disabled = !formValid();
     }
     function stateReply(value, key) {
       if (!value || typeof value !== 'object') throw new Error(tr('宿主没有返回工程关注状态。', 'The host returned no project watch state.'));
@@ -186,6 +191,12 @@
       if (value.allowedScope !== undefined) hostOptions.allowedScope = value.allowedScope;
       Object.assign(context, hostOptions);
       if (draft) {
+        var taskIds = new Set(availableTasks().map(function (task) { return String(task.id); }));
+        var stillSelected = draft.taskIds.filter(function (id) { return taskIds.has(id); });
+        if (stillSelected.length !== draft.taskIds.length) {
+          draft.taskIds = stillSelected;
+          draft.tasksChanged = true;
+        }
         var supervisor = eligibleSupervisors()[0];
         if (!draft.supervisorBotId && supervisor) draft.supervisorBotId = String(supervisor.botId);
         if (context.rootBudget) {
@@ -311,6 +322,8 @@
     function replaceContent(next) {
       if (!mountNode) return;
       var focus = focusRecord(mountNode);
+      var advanced = next.querySelector('.pw-advanced');
+      if (advanced && mountNode.querySelector('.pw-advanced[open]')) advanced.open = true;
       mountNode.replaceChildren(next);
       restoreFocus(mountNode, focus);
     }
@@ -354,11 +367,13 @@
     function renderTaskPicker(form) {
       var section = el('fieldset', 'pw-choice-group'); section.append(el('legend', '', tr('选择已有可执行任务', 'Choose existing executable tasks')));
       var tasks = availableTasks();
+      if (draft.tasksChanged) section.append(el('p', 'pw-hint', tr('部分所选任务已不可用，已从计划移除。请核对剩余步骤。', 'Some selected tasks are no longer eligible and were removed. Review the remaining steps.')));
       if (!tasks.length) section.append(el('p', 'pw-muted', tr('当前没有可按计划推进的已有任务。', 'No existing tasks are currently eligible for plan advancement.')));
       tasks.forEach(function (task) {
         var label = el('label', 'pw-choice-row'); var input = el('input'); input.type = 'checkbox'; input.checked = draft.taskIds.indexOf(String(task.id)) >= 0; input.dataset.pwFocus = 'task-' + task.id;
         input.addEventListener('change', function () {
           addSelection(input, draft.taskIds, String(task.id));
+          draft.tasksChanged = false;
           draft.memberBotIds = draft.memberBotIds.filter(function (id) { return eligibleMembers().some(function (bot) { return String(bot.botId) === String(id); }); });
           saveDraft(); render();
         });
@@ -397,6 +412,7 @@
     function renderAdvanced(form) {
       var details = el('details', 'pw-advanced');
       var summary = el('summary', '', tr('周期、重启与提醒', 'Schedule, restart and notifications'));
+      summary.dataset.pwFocus = 'watch-advanced';
       details.append(summary);
       details.append(el('p', 'pw-hint', tr('仅在 Bot Studio 运行时持续检查；重新打开后，按重启授权恢复自动推进。', 'Checks run only while Bot Studio is open. After reopening, automatic advancement resumes according to its restart authorization.')));
       var schedule = el('div', 'pw-inline-fields');
@@ -438,9 +454,12 @@
       var supervisor = el('select', 'pw-control'); supervisor.id = 'project-watch-supervisor'; supervisor.dataset.pwFocus = 'supervisorBotId';
       var placeholder = el('option', '', tr('选择工程内可用的 Supervisor BOT', 'Choose an available Supervisor BOT')); placeholder.value = ''; supervisor.append(placeholder);
       supervisors.forEach(function (bot) { var option = el('option', '', bot.name || bot.botId); option.value = String(bot.botId); supervisor.append(option); });
-      supervisor.value = draft.supervisorBotId; supervisor.addEventListener('change', function () { setDraft('supervisorBotId', supervisor.value); draft.memberBotIds = []; saveDraft(); render(); });
+      var supervisorEligible = supervisors.some(function (bot) { return String(bot.botId) === draft.supervisorBotId; });
+      supervisor.value = supervisorEligible ? draft.supervisorBotId : '';
+      supervisor.addEventListener('change', function () { setDraft('supervisorBotId', supervisor.value); draft.memberBotIds = []; saveDraft(); render(); });
       form.append(fieldLabel(tr('Supervisor BOT', 'Supervisor BOT'), supervisor));
       if (!supervisors.length) form.append(el('p', 'pw-error-copy', tr('当前工程没有满足 Supervisor 条件的 BOT。', 'No BOT in this project currently meets the Supervisor requirements.')));
+      else if (!supervisorEligible && draft.supervisorBotId) form.append(el('p', 'pw-error-copy', tr('原先选择的 Supervisor 暂不可用，请重新选择。', 'The selected Supervisor is no longer available. Choose another.')));
       form.append(fieldLabel(tr('关注目标', 'Watch objective'), textControl('objective', draft.objective, { multiline: true, placeholder: tr('描述希望 Supervisor 持续关注的工程结果', 'Describe the project outcome for the Supervisor to watch'), maxLength: 8000 })));
       var modes = el('fieldset', 'pw-mode-group'); modes.append(el('legend', '', tr('授权方式', 'Permission mode')));
       modes.append(makeRadio(tr('关注并提醒', 'Watch and notify'), tr('读取已授权的工程状态并提醒；不启动执行 BOT。', 'Read authorized project state and notify you; no execution BOT is started.'), 'observe'));
@@ -462,7 +481,7 @@
       renderAdvanced(form);
       var actions = el('div', 'pw-form-actions');
       var submit = makeButton(draft.mode === 'advance' ? tr('开启并授权按计划推进', 'Start and authorize approved plan advancement') : tr('开启关注并提醒', 'Start watching and notifying'), 'pw-button pw-primary', null, 'start-project-watch');
-      submit.disabled = !formValid() || state.loading || !supervisors.length;
+      submit.disabled = !formValid();
       submit.addEventListener('click', function () { if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true })); });
       actions.append(submit); form.append(actions);
       form.addEventListener('submit', function (event) {
@@ -492,7 +511,7 @@
         return wrap;
       }
       var watch = state.watch;
-      if (state.loading && !watch) { wrap.append(el('p', 'pw-muted', tr('正在读取关注状态…', 'Loading watch state…'))); return wrap; }
+      if (state.loading && !watch && !state.showForm) { wrap.append(el('p', 'pw-muted', tr('正在读取关注状态…', 'Loading watch state…'))); return wrap; }
       if (!watch) {
         var empty = el('div', 'pw-summary-row');
         var copy = el('div', 'pw-summary-copy'); copy.append(el('strong', '', state.readFailed ? tr('关注状态暂不可用', 'Watch state unavailable') : tr('Supervisor 持续关注', 'Supervisor project watch')), el('span', '', state.readFailed ? tr('读取失败前不会假定关注已关闭。', 'The watch is not assumed off when its state cannot be read.') : state.loading ? tr('正在核对工程状态…', 'Checking project state…') : tr('当前工程尚未开启关注。', 'This project is not being watched.')));
@@ -515,6 +534,11 @@
           Array.prototype.forEach.call(buttons.querySelectorAll('button'), function (button) { button.disabled = state.busy; });
         }
         buttons.append(makeButton(state.expanded ? tr('收起详情', 'Hide details') : tr('关注详情', 'Watch details'), 'pw-text-button', function () { state.expanded = !state.expanded; render(); }, 'toggle-watch-details'));
+        if (state.readFailed) {
+          var retry = makeButton(tr('重试读取', 'Retry'), 'pw-button', refresh, 'retry-watch-state');
+          retry.disabled = state.loading;
+          buttons.append(retry);
+        }
         summary.append(identity, buttons); wrap.append(summary);
         var metadata = el('div', 'pw-meta');
         metadata.append(el('span', '', tr('最近检查：', 'Last check: ') + showDate(watch.lastObservedAt)));
@@ -532,7 +556,7 @@
           wrap.append(restartRow);
         }
       }
-      if (state.showForm && (!watch || isTerminal(watch)) && !state.readFailed) wrap.append(renderForm());
+      if (state.showForm && (!watch || isTerminal(watch))) wrap.append(renderForm());
       if (state.error) { var error = el('p', 'pw-error', state.error); error.setAttribute('role', 'alert'); wrap.append(error); }
       if (state.notice) { var notice = el('p', 'pw-notice' + (state.noticeTone === 'warning' ? ' is-warning' : ''), state.notice); notice.setAttribute('role', 'status'); wrap.append(notice); }
       return wrap;
