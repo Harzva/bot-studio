@@ -248,6 +248,10 @@
     var searchKind = 'name';
     var caseSensitive = false;
     var searchRange = 'root';
+    var importedHistorySearch = {
+      open: false, query: '', results: [], status: 'idle', message: '', hasMore: false,
+      timer: 0, epoch: 0, composing: false, scopeKey: '', available: null, location: 'sidebar'
+    };
     var composerState = { threadId: '', composing: false, pendingThreadId: null, drafts: new Map() };
     // Fire-and-forget native warm-up. A short completed-result window avoids
     // duplicate open events; switching visibility always supersedes it.
@@ -848,7 +852,13 @@
       toggle.appendChild(el('span', 'ouw-exp-assoc-count', meta.loading ? '…' : String(entries.length)));
       toggle.dataset.ouwAssocToggle = category;
       heading.appendChild(toggle);
+      var historyActions = null;
+      if (category === 'tasks' && anchor && anchor.kind === 'bots') {
+        historyActions = el('div', 'ouw-exp-assoc-history-actions');
+        heading.appendChild(historyActions);
+      }
       section.appendChild(heading);
+      if (historyActions) renderVaultHistorySearch(section, historyActions, 'association', function () { syncExperimentAssociations(false); });
       var body = el('div', 'ouw-exp-assoc-body');
       body.id = 'ouw-exp-assoc-body-' + category;
       body.hidden = collapsed;
@@ -949,6 +959,8 @@
 
     function renderExperimentAssociations(anchor, data) {
       if (!associationsMount) return;
+      var activeSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwVaultHistorySearchInput !== undefined && associationsMount.contains(document.activeElement);
+      var activeSearchSelection = activeSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       associationsMount.replaceChildren();
       associationsMount.dataset.mode = 'experiment';
       associationsMount.dataset.state = data && data.loading ? 'loading' : 'ready';
@@ -992,6 +1004,13 @@
       if (!data || !data.loading) {
         var readyFilePage = currentPage();
         if (isVisibleFilePage(readyFilePage)) updateFileParticipationView(readyFilePage);
+      }
+      if (activeSearch) {
+        var nextSearch = associationsMount.querySelector('[data-ouw-vault-history-search-input]');
+        if (nextSearch && !nextSearch.disabled) {
+          nextSearch.focus({ preventScroll: true });
+          try { nextSearch.setSelectionRange(activeSearchSelection[0], activeSearchSelection[1]); } catch (_) {}
+        }
       }
     }
 
@@ -1548,6 +1567,8 @@
       if(!associationsMount||key!==currentAssociationKey())return;
       var mode=botAssociationMode();
       var sameProjection=associationsMount.dataset.renderedMode===mode&&associationsMount.dataset.renderedKey===key;
+      var activeSearch=sameProjection&&document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.ouwVaultHistorySearchInput!==undefined&&associationsMount.contains(document.activeElement);
+      var activeSearchSelection=activeSearch?[document.activeElement.selectionStart,document.activeElement.selectionEnd]:null;
       var focus=sameProjection&&document.activeElement&&associationsMount.contains(document.activeElement)?document.activeElement.dataset.botRelatedRef:'';
       var scroll=sameProjection?associationsMount.scrollTop:0;
       associationsMount.dataset.renderedMode=mode;associationsMount.dataset.renderedKey=key;
@@ -1559,7 +1580,13 @@
       }
       function group(name,label,items,emptyLabel){
         var section=el('section','bot-associations-section');section.dataset.botRelatedKind=name;section.dataset.botRelatedSection=name;
-        var header=el('h3','bot-associations-heading',label);section.appendChild(header);
+        if(name==='sessions'&&mode==='sessions'){
+          var header=el('div','bot-associations-heading-row');
+          header.appendChild(el('h3','bot-associations-heading',label));
+          var headerActions=el('div','bot-associations-heading-actions');
+          header.appendChild(headerActions);section.appendChild(header);
+          renderVaultHistorySearch(section,headerActions,'association',function(){renderBotAssociations(detail,key);});
+        }else section.appendChild(el('h3','bot-associations-heading',label));
         var list=el('div','bot-associations-list');
         function fill(limit){
           list.replaceChildren();
@@ -1636,6 +1663,7 @@
       }
       if(associationsMount.querySelector('button'))associationsMount.removeAttribute('tabindex');
       else associationsMount.tabIndex=0;
+      if(activeSearch){var nextSearch=associationsMount.querySelector('[data-ouw-vault-history-search-input]');if(nextSearch&&!nextSearch.disabled){nextSearch.focus({preventScroll:true});try{nextSearch.setSelectionRange(activeSearchSelection[0],activeSearchSelection[1]);}catch(_){}}}
       if(focus){var replacement=Array.from(associationsMount.querySelectorAll('[data-bot-related-ref]')).find(function(item){return item.dataset.botRelatedRef===focus;});if(replacement)replacement.focus({preventScroll:true});}
       associationsMount.scrollTop=scroll;
     }
@@ -1835,7 +1863,9 @@
       var focusKey = previousView === view && listMount.contains(activeElement) && activeElement.dataset.ouwFocusKey;
       sidebarRenderedView = view;
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
+      var restoreVaultHistoryFocus = !!(activeElement && activeElement.dataset && activeElement.dataset.ouwVaultHistorySearchInput !== undefined && listMount.contains(activeElement));
       var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
+      var vaultSearchSelection = restoreVaultHistoryFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
       setSwitcherState();
       if (lastNotifiedView !== view) {
         lastNotifiedView = view;
@@ -1883,6 +1913,13 @@
         if (nextSearch) {
           nextSearch.focus();
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
+        }
+      }
+      if (restoreVaultHistoryFocus) {
+        var nextVaultSearch = listMount.querySelector('[data-ouw-vault-history-search-input]');
+        if (nextVaultSearch && !nextVaultSearch.disabled) {
+          nextVaultSearch.focus();
+          try { nextVaultSearch.setSelectionRange(vaultSearchSelection[0], vaultSearchSelection[1]); } catch (error) {}
         }
       }
       markSidebarFocusTargets();
@@ -1935,6 +1972,337 @@
       return true;
     }
 
+    function vaultHistorySearchScopeKey(currentScope) {
+      return currentScope ? String(currentScope.spaceId) + ':' + String(currentScope.scopeRevision) : '';
+    }
+
+    function syncVaultHistorySearchScope(currentScope) {
+      var key = vaultHistorySearchScopeKey(currentScope);
+      if (key === importedHistorySearch.scopeKey) return;
+      clearTimeout(importedHistorySearch.timer);
+      importedHistorySearch.timer = 0;
+      importedHistorySearch.epoch += 1;
+      importedHistorySearch.scopeKey = key;
+      importedHistorySearch.query = '';
+      importedHistorySearch.results = [];
+      importedHistorySearch.hasMore = false;
+      importedHistorySearch.available = null;
+      importedHistorySearch.status = 'idle';
+      importedHistorySearch.message = '';
+    }
+
+    function paintVaultHistorySearchStatus(node, message, status) {
+      if (!node) return;
+      node.dataset.state = status || 'idle';
+      node.textContent = message || '';
+      node.setAttribute('aria-live', status === 'error' ? 'assertive' : 'polite');
+    }
+
+    function appendVaultHistorySnippet(target, result) {
+      var snippet = typeof result.snippet === 'string' ? result.snippet : '';
+      var start = result.matchStart, end = result.matchEnd;
+      if (typeof start !== 'number' || !Number.isInteger(start) || typeof end !== 'number' || !Number.isInteger(end) ||
+          start < 0 || end <= start || end > snippet.length) {
+        target.appendChild(document.createTextNode(snippet));
+        return;
+      }
+      target.appendChild(document.createTextNode(snippet.slice(0, start)));
+      var match = el('mark', 'ouw-vault-history-match', snippet.slice(start, end));
+      target.appendChild(match);
+      target.appendChild(document.createTextNode(snippet.slice(end)));
+    }
+
+    function renderVaultHistorySearchResults(host, results) {
+      host.replaceChildren();
+      var groups = new Map();
+      (Array.isArray(results) ? results : []).slice(0, 40).forEach(function (result) {
+        if (!result || !result.threadId || !result.messageId || typeof result.snippet !== 'string') return;
+        var threadId = String(result.threadId);
+        if (!groups.has(threadId)) groups.set(threadId, []);
+        groups.get(threadId).push(result);
+      });
+      groups.forEach(function (groupResults, threadId) {
+        var first = groupResults[0];
+        var group = el('li', 'ouw-vault-history-thread-group');
+        group.dataset.ouwVaultHistoryThreadGroup = threadId;
+        var heading = el('div', 'ouw-vault-history-thread-heading');
+        heading.appendChild(el('strong', '', String(first.title || tr('未命名历史会话', 'Untitled history thread'))));
+        var context = [first.botName, first.origin].filter(function (value) { return typeof value === 'string' && value.trim(); });
+        if (context.length) heading.appendChild(el('span', 'ouw-vault-history-thread-context', context.join(' · ')));
+        group.appendChild(heading);
+        var hits = el('ol', 'ouw-vault-history-hits');
+        groupResults.slice(0, 40).forEach(function (result) {
+          var item = el('li', 'ouw-vault-history-hit-item');
+          var hit = button('', 'ouw-vault-history-hit', function () { openImportedHistorySearchHit(result); });
+          hit.dataset.ouwVaultHistorySearchHit = '';
+          hit.dataset.threadId = String(result.threadId);
+          hit.dataset.messageId = String(result.messageId);
+          var roleLabel = result.role === 'user' ? tr('用户', 'User') : result.role === 'assistant' ? tr('助手', 'Assistant') : String(result.role || '');
+          var metadata = [roleLabel, result.timestamp && formatCodexTime(result.timestamp),
+            Number.isFinite(result.matchCount) && result.matchCount > 1 ? tr('匹配 ' + result.matchCount + ' 处', result.matchCount + ' matches') : ''].filter(Boolean);
+          if (metadata.length) hit.appendChild(el('span', 'ouw-vault-history-hit-meta', metadata.join(' · ')));
+          var snippet = el('span', 'ouw-vault-history-hit-snippet');
+          appendVaultHistorySnippet(snippet, result);
+          hit.appendChild(snippet);
+          if (result.truncated === true) hit.appendChild(el('span', 'ouw-vault-history-hit-truncated', tr('片段已截短', 'Snippet shortened')));
+          item.appendChild(hit);
+          hits.appendChild(item);
+        });
+        group.appendChild(hits);
+        host.appendChild(group);
+      });
+    }
+
+    function vaultHistorySearchRoot(location) {
+      return location === 'association' ? associationsMount : listMount;
+    }
+
+    function liveVaultHistorySearchNodes(panel, statusNode, resultsNode) {
+      var root = vaultHistorySearchRoot(importedHistorySearch.location);
+      var currentPanel = root && root.querySelector('[data-ouw-vault-history-search]');
+      if (currentPanel) return {
+        panel: currentPanel,
+        status: currentPanel.querySelector('[data-ouw-vault-history-search-status]'),
+        results: currentPanel.querySelector('[data-ouw-vault-history-search-results]')
+      };
+      if (panel && panel.isConnected) return { panel: panel, status: statusNode, results: resultsNode };
+      return null;
+    }
+
+    function executeVaultHistorySearch(query, expectedScope, epoch, panel, statusNode, resultsNode) {
+      var state = importedHistorySearch;
+      var nodes = liveVaultHistorySearchNodes(panel, statusNode, resultsNode);
+      if (stopped || !state.open || epoch !== state.epoch || !sameScope(expectedScope, getCurrentScope()) || !nodes) return;
+      panel = nodes.panel; statusNode = nodes.status; resultsNode = nodes.results;
+      if (String(expectedScope.spaceId) !== 'personal') {
+        state.status = 'unavailable';
+        state.message = tr('Vault 历史搜索仅适用于个人空间。', 'Vault history search is available only in personal space.');
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+        return;
+      }
+      if (!bridge || typeof bridge.unifiedWorkspaceSearchImportedHistory !== 'function') {
+        state.status = 'unavailable';
+        state.message = tr('本机 Vault 历史搜索服务暂不可用。', 'Local Vault history search is unavailable.');
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+        return;
+      }
+      state.status = 'loading';
+      state.message = tr('正在搜索本机导入历史…', 'Searching locally imported history…');
+      state.results = [];
+      state.hasMore = false;
+      renderVaultHistorySearchResults(resultsNode, []);
+      paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+      var input = Object.assign({}, expectedScope, { query: query, limit: 40 });
+      Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearchImportedHistory(input); }).then(function (result) {
+        var liveNodes = liveVaultHistorySearchNodes(panel, statusNode, resultsNode);
+        if (stopped || !state.open || epoch !== state.epoch || !liveNodes || !sameScope(expectedScope, getCurrentScope())) return;
+        panel = liveNodes.panel; statusNode = liveNodes.status; resultsNode = liveNodes.results;
+        if (!validResponse(result, expectedScope) || !Array.isArray(result.results)) {
+          throw new Error(messageForError(result, tr('本机历史搜索未能完成。', 'Local history search could not be completed.')));
+        }
+        if (!result.available) {
+          state.available = false;
+          state.status = 'unavailable';
+          state.results = [];
+          state.hasMore = false;
+          state.message = tr('当前空间没有可搜索的 Vault 导入历史。', 'No searchable Vault-imported history is available in this space.');
+          renderVaultHistorySearchResults(resultsNode, []);
+          paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+          return;
+        }
+        state.available = true;
+        state.results = result.results.slice(0, 40);
+        state.hasMore = result.hasMore === true;
+        renderVaultHistorySearchResults(resultsNode, state.results);
+        if (!state.results.length) {
+          state.status = 'empty';
+          state.message = tr('没有找到匹配的本机历史消息。', 'No matching local history messages found.');
+        } else {
+          state.status = 'ready';
+          state.message = tr('找到 ' + state.results.length + ' 个会话', state.results.length + ' matching conversations') +
+            (state.hasMore ? tr(' · 已显示前 40 条，请缩小搜索范围。', ' · Showing the first 40; narrow the search to see more.') : '');
+        }
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+      }).catch(function (error) {
+        var liveNodes = liveVaultHistorySearchNodes(panel, statusNode, resultsNode);
+        if (stopped || !state.open || epoch !== state.epoch || !liveNodes || !sameScope(expectedScope, getCurrentScope())) return;
+        panel = liveNodes.panel; statusNode = liveNodes.status; resultsNode = liveNodes.results;
+        state.status = 'error';
+        state.results = [];
+        state.hasMore = false;
+        state.message = messageForError(error, tr('本机历史搜索失败。', 'Local history search failed.'));
+        renderVaultHistorySearchResults(resultsNode, []);
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+      });
+    }
+
+    function scheduleVaultHistorySearch(query, panel, statusNode, resultsNode, immediate) {
+      var state = importedHistorySearch;
+      clearTimeout(state.timer);
+      state.timer = 0;
+      state.query = String(query || '');
+      var epoch = ++state.epoch;
+      state.results = [];
+      state.hasMore = false;
+      renderVaultHistorySearchResults(resultsNode, []);
+      var normalized = state.query.trim();
+      if (!normalized) {
+        state.status = 'idle';
+        state.message = tr('输入关键词，搜索个人空间中导入的只读历史。', 'Enter a phrase to search read-only history imported into your personal space.');
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+        return;
+      }
+      var expectedScope = getCurrentScope();
+      if (!expectedScope) {
+        state.status = 'unavailable';
+        state.message = tr('当前空间尚未就绪。', 'The current space is not ready.');
+        paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+        return;
+      }
+      state.status = 'loading';
+      state.message = tr('等待搜索…', 'Search queued…');
+      paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+      var run = function () {
+        state.timer = 0;
+        executeVaultHistorySearch(normalized, expectedScope, epoch, panel, statusNode, resultsNode);
+      };
+      if (immediate) run();
+      else state.timer = setTimeout(run, 250);
+    }
+
+    function openImportedHistorySearchHit(result) {
+      if (!result || !result.threadId || !result.messageId) return;
+      var ref = { type: 'Thread', id: String(result.threadId) };
+      var page = getPage(ref);
+      page.pendingImportedHistoryAnchorMessageId = String(result.messageId);
+      page.importedHistoryTimeline = null;
+      page.threadSubview = 'conversation';
+      page.threadSubviewScrollTransition = true;
+      page.executionLocationNotice = '';
+      openEntity(ref);
+    }
+
+    function renderVaultHistorySearch(host, actions, location, rerender) {
+      location = location || 'sidebar';
+      var currentScope = getCurrentScope();
+      syncVaultHistorySearchScope(currentScope);
+      var personal = !!currentScope && String(currentScope.spaceId) === 'personal';
+      var state = importedHistorySearch;
+      var toggle = button(tr('搜索历史', 'Search history'), 'ouw-small-action ouw-vault-history-search-toggle', function () {
+        var sameLocation = state.location === location;
+        state.open = !(state.open && sameLocation);
+        state.location = location;
+        state.epoch += 1;
+        clearTimeout(state.timer);
+        state.timer = 0;
+        if (typeof rerender === 'function') rerender(); else renderSidebar();
+        if (state.open) requestAnimationFrame(function () {
+          var root = vaultHistorySearchRoot(location);
+          var input = root && root.querySelector('[data-ouw-vault-history-search-input]');
+          if (input && !input.disabled) input.focus();
+        });
+        else requestAnimationFrame(function () {
+          var root = vaultHistorySearchRoot(location);
+          var replacement = root && root.querySelector('[data-ouw-vault-history-search-toggle]');
+          if (replacement) replacement.focus({ preventScroll: true });
+        });
+      });
+      toggle.dataset.ouwVaultHistorySearchToggle = '';
+      toggle.setAttribute('aria-expanded', String(state.open && state.location === location));
+      toggle.setAttribute('aria-controls', 'ouw-vault-history-search');
+      toggle.title = tr('搜索当前个人资料库中 Vault 导入的只读历史', 'Search read-only history imported into the current personal library');
+      if (actions) actions.insertBefore(toggle, actions.firstChild);
+      if (!state.open || state.location !== location) return;
+
+      var panel = el('section', 'ouw-vault-history-search');
+      panel.id = 'ouw-vault-history-search';
+      panel.dataset.ouwVaultHistorySearch = '';
+      panel.setAttribute('aria-label', tr('Vault 本地历史搜索', 'Local Vault history search'));
+      var scopeNote = el('p', 'ouw-vault-history-search-scope', personal
+        ? tr('范围：当前资料库 · Vault 导入历史（只读）', 'Scope: Current library · Vault-imported history (read-only)')
+        : tr('范围：当前资料库。Vault 历史搜索仅在个人资料库中可用。', 'Scope: Current library. Vault history search is available only in the personal library.'));
+      scopeNote.dataset.ouwVaultHistoryScope = '';
+      panel.appendChild(scopeNote);
+      var form = el('form', 'ouw-vault-history-search-form');
+      form.setAttribute('role', 'search');
+      form.setAttribute('aria-label', tr('搜索本机导入的 Vault 历史', 'Search locally imported Vault history'));
+      var label = el('label', 'ouw-vault-history-search-label', tr('查找消息', 'Find messages'));
+      label.htmlFor = 'ouw-vault-history-search-input';
+      var input = el('input', 'ouw-vault-history-search-input');
+      input.id = 'ouw-vault-history-search-input';
+      input.type = 'search';
+      input.name = 'query';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.placeholder = tr('搜索导入的历史消息', 'Search imported history messages');
+      input.value = state.query;
+      input.disabled = !personal;
+      input.setAttribute('aria-controls', 'ouw-vault-history-search-results');
+      input.dataset.ouwVaultHistorySearchInput = '';
+      label.appendChild(input);
+      form.appendChild(label);
+      var submit = button(tr('搜索', 'Search'), 'ouw-inline-action ouw-vault-history-search-submit');
+      submit.type = 'submit';
+      submit.disabled = !personal;
+      form.appendChild(submit);
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (state.composing || event.isComposing || event.keyCode === 229 || !personal) return;
+        scheduleVaultHistorySearch(input.value, panel, statusNode, resultsNode, true);
+      });
+      input.addEventListener('compositionstart', function () {
+        state.composing = true;
+        state.epoch += 1;
+        clearTimeout(state.timer);
+        state.timer = 0;
+      });
+      input.addEventListener('compositionend', function () {
+        state.composing = false;
+        scheduleVaultHistorySearch(input.value, panel, statusNode, resultsNode, false);
+      });
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' && (event.isComposing || event.keyCode === 229 || state.composing)) event.preventDefault();
+      });
+      input.addEventListener('input', function (event) {
+        if (event.isComposing || state.composing) {
+          state.epoch += 1;
+          clearTimeout(state.timer);
+          state.timer = 0;
+          return;
+        }
+        scheduleVaultHistorySearch(input.value, panel, statusNode, resultsNode, false);
+      });
+      panel.appendChild(form);
+      var statusNode = el('p', 'ouw-vault-history-search-status');
+      statusNode.dataset.ouwVaultHistorySearchStatus = '';
+      statusNode.setAttribute('role', 'status');
+      var resultsNode = el('ol', 'ouw-vault-history-search-results');
+      resultsNode.id = 'ouw-vault-history-search-results';
+      resultsNode.dataset.ouwVaultHistorySearchResults = '';
+      resultsNode.setAttribute('aria-label', tr('搜索结果', 'Search results'));
+      panel.append(statusNode, resultsNode);
+      var close = button(tr('关闭搜索', 'Close search'), 'ouw-link-button ouw-vault-history-search-close', function () {
+        state.open = false;
+        state.epoch += 1;
+        clearTimeout(state.timer);
+        state.timer = 0;
+        if (typeof rerender === 'function') rerender(); else renderSidebar();
+        requestAnimationFrame(function () {
+          var root = vaultHistorySearchRoot(location);
+          var replacement = root && root.querySelector('[data-ouw-vault-history-search-toggle]');
+          if (replacement) replacement.focus({ preventScroll: true });
+        });
+      });
+      close.dataset.ouwVaultHistorySearchClose = '';
+      panel.appendChild(close);
+      host.appendChild(panel);
+      renderVaultHistorySearchResults(resultsNode, state.results);
+      if (!personal) paintVaultHistorySearchStatus(statusNode, scopeNote.textContent, 'unavailable');
+      else if (state.status === 'idle') paintVaultHistorySearchStatus(statusNode,
+        state.message || tr('输入关键词，搜索个人空间中导入的只读历史。', 'Enter a phrase to search read-only history imported into your personal space.'), 'idle');
+      else paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+    }
+
     function renderProjectsList(host) {
       var projects = Array.isArray(snapshot.projects) ? snapshot.projects : [];
       var tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
@@ -1956,6 +2324,7 @@
       actions.appendChild(newThreadAction);
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
+      renderVaultHistorySearch(host, actions, 'sidebar');
       if (!projects.length && !tasks.length && !threads.length) {
         host.appendChild(emptyState(tr('这里还没有 Bot Studio 工程或任务。', 'No Bot Studio projects or tasks yet.')));
       }
@@ -2160,6 +2529,7 @@
       actions.appendChild(newThreadAction);
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
+      renderVaultHistorySearch(host, actions, 'sidebar');
       if (!taskThreads.length) host.appendChild(emptyState(tr('还没有独立任务会话。BOT 日常聊天仍在 BOT 视角。', 'No standalone task sessions yet. BOT daily chats remain under BOTs.')));
       var rendered = new Set();
       projects.forEach(function (project) {
@@ -7409,6 +7779,7 @@
       }
       var importedHistory = thread.importedSession && thread.importedSession.schema === 'botstudio.local-vault-session/1';
       if (importedHistory) renderImportedHistoryTimeline(page, thread, messages);
+      else if (page.pendingImportedHistoryAnchorMessageId) renderMissingImportedHistoryAnchor(page);
       if (!isWritable) {
         var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
         page.body.appendChild(note);
@@ -7526,6 +7897,53 @@
       return item;
     }
 
+    function renderMissingImportedHistoryAnchor(page) {
+      var notice = el('section', 'ouw-imported-history ouw-imported-history-anchor-missing');
+      notice.dataset.ouwImportedHistoryAnchorMissing = '';
+      notice.setAttribute('role', 'alert');
+      notice.appendChild(el('strong', '', tr('未找到精确的 Vault 历史消息', 'Exact Vault history message not found')));
+      notice.appendChild(el('p', 'ouw-imported-history-status', tr('此会话当前没有可读取的导入历史。未跳转到其他消息。', 'This thread has no readable imported history. No other message was opened.')));
+      page.body.appendChild(notice);
+    }
+
+    function markImportedHistoryAnchorMissing(state) {
+      state.anchorMissing = true;
+      state.anchorLocated = false;
+      state.list.replaceChildren();
+      state.ids.clear();
+      state.nextCursor = null;
+      state.newerCursor = null;
+      state.coverage = null;
+      state.total = 0;
+      state.fallbackCount = 0;
+      state.error = false;
+      state.unavailable = false;
+      if (state.status) {
+        state.status.dataset.ouwImportedHistoryAnchorMissing = '';
+        state.status.setAttribute('role', 'alert');
+      }
+      paintImportedHistoryStatus(state);
+    }
+
+    function focusImportedHistoryAnchor(page, state) {
+      if (!state.anchorMessageId || !state.anchorLocated || !state.node.isConnected || page.importedHistoryTimeline !== state || currentPageKey !== page.key) return;
+      var target = Array.from(state.list.querySelectorAll('[data-ouw-imported-history-item]')).find(function (node) {
+        return String(node.dataset.ouwImportedHistoryItem || '') === String(state.anchorMessageId);
+      });
+      if (!target) {
+        markImportedHistoryAnchorMissing(state);
+        return;
+      }
+      state.anchorMissing = false;
+      state.anchorLocated = true;
+      target.dataset.ouwImportedHistoryAnchorActive = '';
+      target.setAttribute('aria-current', 'location');
+      if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+      target.scrollIntoView({ block: 'center', behavior: 'auto' });
+      target.focus({ preventScroll: true });
+      state.lastScrollTop = pageHost.scrollTop;
+    }
+
     function renderImportedHistoryTimeline(page, thread, messages) {
       var source = thread.importedSession;
       var key = JSON.stringify([source.sourceStoreRef, source.sourceConversationId]);
@@ -7554,32 +7972,42 @@
         list.dataset.ouwImportedHistoryList = '';
         list.setAttribute('role', 'list');
         var more = button('', 'ouw-inline-action ouw-imported-history-more', function () {
-          loadImportedHistoryPage(page, state, state.nextCursor);
+          var direction = state.error ? state.errorDirection || 'older' : 'older';
+          loadImportedHistoryPage(page, state, state.error ? state.errorCursor || state.nextCursor : state.nextCursor, direction);
         });
         more.dataset.ouwImportedHistoryMore = '';
+        var newer = button('', 'ouw-inline-action ouw-imported-history-newer', function () {
+          var direction = state.error ? state.errorDirection || 'newer' : 'newer';
+          loadImportedHistoryPage(page, state, state.error ? state.errorCursor || state.newerCursor : state.newerCursor, direction);
+        });
+        newer.dataset.ouwImportedHistoryNewer = '';
+        var anchorMessageId = String(page.pendingImportedHistoryAnchorMessageId || '');
         var handoff = messages.find(function (message) { return message && message.kind === 'history-handoff'; });
-        var excerpts = handoff && Array.isArray(handoff.sourceMessages) ? handoff.sourceMessages.filter(function (message) {
+        var excerpts = !anchorMessageId && handoff && Array.isArray(handoff.sourceMessages) ? handoff.sourceMessages.filter(function (message) {
           return message && (message.role === 'user' || message.role === 'assistant') && typeof message.text === 'string';
         }) : [];
         excerpts.forEach(function (message) { list.appendChild(importedMessageItem(message, label)); });
         var boundary = el('p', 'ouw-imported-history-boundary', handoff
           ? tr('以上为只读历史。续聊由当前 Bot 使用已保存的接续摘录。', 'The history above is read-only. The current Bot continues using the saved excerpt.')
           : tr('以上为只读历史。接下来的消息属于当前 Bot。', 'The history above is read-only. New messages belong to the current Bot.'));
-        state = { key: key, node: section, status: status, list: list, more: more, boundary: boundary, label: label, loading: false,
-          requested: false, initialScroll: true, lastScrollTop: 0, nextCursor: null, fallbackCount: excerpts.length,
-          total: excerpts.length, coverage: null, error: false, ids: new Set() };
-        section.append(header, status, more, list, boundary);
+        state = { key: key, node: section, status: status, list: list, more: more, newer: newer, boundary: boundary, label: label, loading: false,
+          requested: false, initialScroll: !anchorMessageId, lastScrollTop: 0, nextCursor: null, newerCursor: null,
+          anchorMessageId: anchorMessageId, anchorMissing: false, anchorLocated: false, fallbackCount: excerpts.length,
+          total: excerpts.length, coverage: null, error: false, errorDirection: '', errorCursor: null, unavailable: false, ids: new Set() };
+        section.append(header, status, more, list, newer, boundary);
         page.importedHistoryTimeline = state;
+        page.pendingImportedHistoryAnchorMessageId = '';
       }
       page.body.appendChild(state.node);
       paintImportedHistoryStatus(state);
       if (!state.requested && currentPageKey === page.key && !state.node.closest('[hidden]')) {
-        loadImportedHistoryPage(page, state, null);
+        loadImportedHistoryPage(page, state, null, 'initial');
       }
       if (state.initialScroll && currentPageKey === page.key) {
         state.initialScroll = false;
         requestAnimationFrame(function () {
           if (currentPageKey !== page.key || page.importedHistoryTimeline !== state || state.node.closest('[hidden]')) return;
+          if (state.anchorMessageId) return;
           pageHost.scrollTop = pageHost.scrollHeight;
           state.lastScrollTop = pageHost.scrollTop;
         });
@@ -7588,67 +8016,117 @@
 
     function paintImportedHistoryStatus(state) {
       var text;
-      if (state.coverage) {
+      if (state.anchorMissing) {
+        text = tr('未找到这条精确的 Vault 历史消息。未跳转到其他消息。', 'This exact Vault history message was not found. No other message was opened.');
+      } else if (state.unavailable) {
+        text = tr('本机 Vault 历史暂不可读取。', 'Local Vault history is not currently available.');
+      } else if (state.coverage) {
         text = tr('已显示 ' + state.ids.size + ' / ' + state.total + ' 条历史消息', state.ids.size + ' of ' + state.total + ' historical messages');
         text += tr(' · 只读', ' · Read-only');
         if (state.coverage === 'partial') text += tr(' · 来源记录不完整', ' · Partial source history');
       } else if (state.fallbackCount) text = tr('已保存 ' + state.fallbackCount + ' 条历史摘录', state.fallbackCount + ' saved excerpts');
       else if (state.loading) text = tr('正在读取本地历史…', 'Reading local history…');
       else text = tr('仅保存会话索引，暂无历史正文。你可以在当前 Bot 开始新的对话。', 'Only the session index is available. You can start a new conversation with this Bot.');
+      if (state.anchorLocated) text += tr(' · 已定位精确消息', ' · Exact message located');
       if (state.error) text += tr(' · 历史加载失败，可重试。', ' · History could not be loaded. You can retry.');
       if (state.status.textContent !== text) state.status.textContent = text;
-      state.more.hidden = !state.nextCursor && !state.error;
+      if (state.anchorMissing) {
+        state.status.dataset.ouwImportedHistoryAnchorMissing = '';
+        state.status.setAttribute('role', 'alert');
+      } else {
+        delete state.status.dataset.ouwImportedHistoryAnchorMissing;
+        state.status.setAttribute('role', 'status');
+      }
+      state.more.hidden = state.anchorMissing || (!state.nextCursor && !(state.error && state.errorDirection !== 'newer'));
+      state.newer.hidden = state.anchorMissing || (!state.newerCursor && !(state.error && state.errorDirection === 'newer'));
       state.more.setAttribute('aria-disabled', state.loading ? 'true' : 'false');
-      state.more.textContent = state.loading ? tr('正在加载…', 'Loading…') : state.error ? tr('重试', 'Retry') : tr('加载更早消息', 'Load earlier messages');
+      state.newer.setAttribute('aria-disabled', state.loading ? 'true' : 'false');
+      state.more.textContent = state.loading && state.loadingDirection === 'older' ? tr('正在加载…', 'Loading…') : state.error && state.errorDirection !== 'newer' ? tr('重试', 'Retry') : tr('加载更早消息', 'Load earlier messages');
+      state.newer.textContent = state.loading && state.loadingDirection === 'newer' ? tr('正在加载…', 'Loading…') : state.error && state.errorDirection === 'newer' ? tr('重试较新消息', 'Retry newer messages') : tr('加载较新消息', 'Load newer messages');
       state.boundary.hidden = !state.coverage && !state.fallbackCount;
     }
 
-    function loadImportedHistoryPage(page, state, cursor) {
+    function loadImportedHistoryPage(page, state, cursor, direction) {
+      direction = direction || (cursor ? (cursor === state.newerCursor ? 'newer' : 'older') : 'initial');
       var expectedScope = getCurrentScope();
       if (state.loading || !expectedScope || !bridge || typeof bridge.unifiedWorkspaceImportedHistory !== 'function') return;
       state.requested = true;
       state.loading = true;
+      state.loadingDirection = direction;
       state.error = false;
+      state.errorDirection = '';
+      state.errorCursor = null;
+      state.unavailable = false;
       paintImportedHistoryStatus(state);
       function current() {
         return !stopped && pageCache.get(page.key) === page && page.importedHistoryTimeline === state && sameScope(expectedScope, getCurrentScope());
       }
       var input = Object.assign({}, expectedScope, { threadId: page.ref.id }, cursor ? { cursor: cursor } : {});
+      if (!cursor && direction === 'initial' && state.anchorMessageId) input.anchor = state.anchorMessageId;
       Promise.resolve().then(function () { return bridge.unifiedWorkspaceImportedHistory(input); }).then(function (result) {
         if (!current()) return;
+        if (result && result.code === 'UW_IMPORTED_HISTORY_ANCHOR_MISSING' && state.anchorMessageId && direction === 'initial') {
+          markImportedHistoryAnchorMissing(state);
+          return;
+        }
         if (!validResponse(result, expectedScope) || result.threadId !== page.ref.id || !Array.isArray(result.items)) {
           if (result && ['UW_IMPORTED_HISTORY_STALE_CURSOR', 'UW_IMPORTED_HISTORY_CHANGED'].includes(result.code)) state.nextCursor = null;
           throw new Error('History response mismatch');
         }
         if (!result.available) {
           state.nextCursor = null;
-          if (state.ids.size) state.error = true;
+          state.newerCursor = null;
+          state.unavailable = !!state.anchorMessageId || state.ids.size > 0 || state.fallbackCount > 0;
           return;
+        }
+        if (direction === 'initial' && state.anchorMessageId) {
+          var anchorFound = String(result.anchorMessageId || '') === String(state.anchorMessageId) && result.items.some(function (item) {
+            return item && String(item.id || item.sourceMessageRef && item.sourceMessageRef.messageId || '') === String(state.anchorMessageId);
+          });
+          if (!anchorFound) {
+            markImportedHistoryAnchorMissing(state);
+            return;
+          }
+          state.anchorMissing = false;
+          state.anchorLocated = true;
         }
         var active = currentPageKey === page.key && !state.node.closest('[hidden]');
         var atTail = active && pageHost.scrollHeight - pageHost.clientHeight - pageHost.scrollTop < 80;
-        var anchor = cursor && active && state.list.firstElementChild;
-        var previousTop = anchor ? anchor.getBoundingClientRect().top : 0;
-        if (!cursor) { state.list.replaceChildren(); state.ids.clear(); }
+        var scrollAnchor = direction === 'older' && active ? state.list.firstElementChild : null;
+        var previousTop = scrollAnchor ? scrollAnchor.getBoundingClientRect().top : 0;
+        if (direction === 'initial') { state.list.replaceChildren(); state.ids.clear(); }
         var fragment = document.createDocumentFragment();
         result.items.forEach(function (message) {
-          if (!message || state.ids.has(message.id) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.text !== 'string') return;
-          state.ids.add(message.id);
+          if (!message || !message.id || state.ids.has(String(message.id)) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.text !== 'string') return;
+          state.ids.add(String(message.id));
           fragment.appendChild(importedMessageItem(message, state.label));
         });
-        state.list.prepend(fragment);
-        if (anchor) pageHost.scrollTop += anchor.getBoundingClientRect().top - previousTop;
-        else if (!cursor && atTail) pageHost.scrollTop = pageHost.scrollHeight;
+        if (direction === 'newer') state.list.appendChild(fragment);
+        else state.list.prepend(fragment);
+        if (scrollAnchor) pageHost.scrollTop += scrollAnchor.getBoundingClientRect().top - previousTop;
+        else if ((direction === 'newer' || direction === 'initial' && !state.anchorMessageId) && atTail) pageHost.scrollTop = pageHost.scrollHeight;
         if (active) state.lastScrollTop = pageHost.scrollTop;
         state.coverage = result.coverage;
         state.total = result.totalItems;
-        state.nextCursor = result.nextCursor || null;
-        if (!state.nextCursor && document.activeElement === state.more) {
+        if (direction === 'initial') {
+          state.nextCursor = result.nextCursor || null;
+          state.newerCursor = result.newerCursor || null;
+        } else if (direction === 'older') {
+          state.nextCursor = result.nextCursor || null;
+        } else if (direction === 'newer') {
+          state.newerCursor = result.newerCursor || null;
+        }
+        if (state.anchorMessageId && state.anchorLocated && direction === 'initial') requestAnimationFrame(function () { focusImportedHistoryAnchor(page, state); });
+        if (!state.nextCursor && document.activeElement === state.more || !state.newerCursor && document.activeElement === state.newer) {
           state.status.tabIndex = -1;
           state.status.focus({ preventScroll: true });
         }
       }).catch(function () {
-        if (current()) state.error = true;
+        if (current()) {
+          state.error = true;
+          state.errorDirection = direction;
+          state.errorCursor = cursor || null;
+        }
       }).finally(function () {
         if (current()) { state.loading = false; paintImportedHistoryStatus(state); }
       });
@@ -7659,10 +8137,14 @@
       var state = page && page.importedHistoryTimeline;
       if (!state || !state.node.isConnected || state.node.closest('[hidden]')) return;
       var upward = pageHost.scrollTop < state.lastScrollTop;
+      var downward = pageHost.scrollTop > state.lastScrollTop;
       state.lastScrollTop = pageHost.scrollTop;
       if (upward && state.nextCursor && !state.loading && !state.error &&
           state.more.getBoundingClientRect().bottom >= pageHost.getBoundingClientRect().top - 100) {
-        loadImportedHistoryPage(page, state, state.nextCursor);
+        loadImportedHistoryPage(page, state, state.nextCursor, 'older');
+      } else if (downward && state.newerCursor && !state.loading && !state.error &&
+          state.newer.getBoundingClientRect().top <= pageHost.getBoundingClientRect().bottom + 100) {
+        loadImportedHistoryPage(page, state, state.newerCursor, 'newer');
       }
     }
 
