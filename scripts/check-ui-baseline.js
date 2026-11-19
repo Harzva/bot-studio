@@ -61,11 +61,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Standardized Codex AppServer Workbench, wedding vertical preset, One-Click Creator Mode & DSH2Codex market integration (d194fa1).
 // Knowledge market and local import refresh on the Tencent Meeting baseline.
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
+// Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-unified-desktop-20261119",
-  "uiSourceCommit": "be3116e1532874ab8059bf65eedc02b37fd83925",
-  "kernelSourceCommit": "be3116e1532874ab8059bf65eedc02b37fd83925",
-  "installedSourceSha256": "ecc56a3eb435d7ea45906cee91c2f22c861e303ca2362ec582ed55fa46c3e0bb"
+  "id": "bot-studio-1.0.33-public-share-settings-20261119",
+  "uiSourceCommit": "4050898505a18f20ad53754aa8fc9101a6f16aba",
+  "kernelSourceCommit": "4050898505a18f20ad53754aa8fc9101a6f16aba",
+  "installedSourceSha256": "6d4239c0ac687c9110cb0658c0f9bbb00945a9cb36e25246e876d104198774f4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
