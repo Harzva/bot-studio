@@ -292,9 +292,8 @@ body[data-chat-focus='true'] #bot-right-pane { display:none!important; }
   padding:6px 8px;
   border-bottom:1px solid var(--border-soft,var(--border,#e1e2e5));
 }
-#bot-right-pane .bot-pane-header > [role='tablist'] { display:flex; flex:1 1 auto; flex-wrap:nowrap; align-items:center; min-width:0; gap:2px; overflow-x:auto; scrollbar-width:none; white-space:nowrap; }
+#bot-right-pane .bot-pane-header > [role='tablist'] { display:flex; flex:1 1 auto; flex-wrap:wrap; align-items:center; min-width:0; gap:2px; }
 #bot-right-pane [data-bot-pane-tab][hidden] { display:none!important; }
-#bot-right-pane .bot-pane-header > [role='tablist']::-webkit-scrollbar { display:none; }
 #bot-right-pane #bot-pane-close {
   display:grid;
   flex:0 0 26px;

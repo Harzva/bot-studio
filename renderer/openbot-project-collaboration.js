@@ -110,10 +110,9 @@
     var state = {
       space: null, project: null, selectedProjectId: '', selectedBotId: '', selectedTaskId: '',
       tab: 'tasks', conversation: null, context: null, result: null, pendingSubmission: null,
-      busy: Object.create(null), status: '', statusTone: '', error: '', loading: false, showCreate: false
+      busy: Object.create(null), status: '', statusTone: '', error: '', loading: false, taskCollapsed: false
     };
-    var drafts = { createGoal: '', createCriteria: '', createOwner: '', delegateGoal: '', delegateBot: '', message: '' };
-    var teamSelection = Object.create(null);
+    var projectDrafts = new Map();
     var watchController = null;
     var onOpenProjectWatch = typeof options.onOpenProjectWatch === 'function' ? options.onOpenProjectWatch : function () {};
     var onOpenWatchEvent = function (event) {
@@ -201,6 +200,21 @@
       for (var i = 0; i < all.length; i++) if (String(all[i].id) === String(id)) return all[i];
       return null;
     }
+    function projectDraft() {
+      var id = state.selectedProjectId;
+      if (!projectDrafts.has(id)) {
+        projectDrafts.set(id, { goal: '', criteria: '', owner: '', showCreate: false, tasks: new Map() });
+      }
+      return projectDrafts.get(id);
+    }
+    function taskDraft(taskId) {
+      var entries = projectDraft().tasks;
+      var id = String(taskId);
+      if (!entries.has(id)) {
+        entries.set(id, { message: '', delegateGoal: '', delegateBot: '', showDelegate: false, runId: '', teamMembers: null });
+      }
+      return entries.get(id);
+    }
     function clearPrivate() {
       state.project = null;
       state.conversation = null;
@@ -268,6 +282,7 @@
       var enable = button(tr('开启工程协作', 'Enable project collaboration'), 'opc-button opc-primary', enableFeature, 'enable-collaboration');
       enable.disabled = !hasApi();
       wrapper.append(enable);
+      var notice = statusBox(); if (notice) wrapper.append(notice);
       return wrapper;
     }
     function renderUnavailable() {
@@ -287,8 +302,8 @@
         renderAll();
         await refreshAll();
       } catch (error) {
-        state.error = errorOf(error);
         clearAllData();
+        state.error = errorOf(error);
         renderAll();
       }
     }
@@ -296,6 +311,8 @@
       generation++; securityEpoch++;
       enabled = false;
       unsubscribeChanges();
+      projectDrafts.clear();
+      state.taskCollapsed = false;
       clearAllData();
       state.status = tr('工程协作已关闭。', 'Project collaboration is off.');
       state.statusTone = 'muted';
@@ -321,6 +338,7 @@
       var type = String(event && (event.type || event.reason) || 'changed');
       if (type === 'revoked' || type === 'disconnected' || type === 'invalidate') {
         securityEpoch++;
+        projectDrafts.clear();
         // Keep only the opaque selection identity. All private content and
         // in-flight replies are discarded; refreshProject reauthorizes the ID
         // against the new task list before displaying any details.
@@ -403,7 +421,7 @@
           await refreshProject();
           return;
         }
-        if (!taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
+        if (!state.taskCollapsed && !taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
         renderAll();
         if (state.selectedTaskId) await loadConversation(state.selectedTaskId);
       } catch (error) {
@@ -425,28 +443,27 @@
       var task = taskFor(taskId);
       if (!task) return;
       var ticket = newTicket('conversation');
+      var draft = taskDraft(task.id);
       state.conversation = { taskId: String(task.id), loading: true, messages: [] };
       renderAll();
       try {
         var value = await call('conversation', selection(), { taskId: String(task.id) }, ticket);
         if (!value || !live(ticket) || String(state.selectedTaskId) !== String(task.id)) return;
         if (String(value.spaceId) !== currentScope().spaceId || String(value.projectId) !== String(state.selectedProjectId) || String(value.taskId) !== String(task.id)) throw new Error(tr('宿主会话与当前任务不匹配。', 'The host conversation does not match the selected task.'));
-        state.conversation = value;
-        state.error = '';
+        state.conversation = Object.assign({}, value, { taskId: String(task.id) });
         if (state.pendingSubmission && String(state.pendingSubmission.taskId) === String(task.id)) {
           var persisted = (Array.isArray(value.messages) ? value.messages : []).some(function (message) {
             return (message.role === 'user' || message.role === 'human') && String(message.text || '') === String(state.pendingSubmission.text || '');
           });
           if (persisted) {
             state.pendingSubmission = null;
-            drafts.message = '';
+            draft.message = '';
           }
         }
         renderAll();
       } catch (error) {
         if (!live(ticket)) return;
-        state.conversation = null;
-        state.error = errorOf(error);
+        state.conversation = { taskId: String(task.id), error: errorOf(error) };
         renderAll();
       }
     }
@@ -500,6 +517,7 @@
     function invalidateForSelection() {
       generation++;
       securityEpoch++;
+      state.taskCollapsed = false;
       clearAllData();
       state.status = '';
       state.error = '';
@@ -541,6 +559,7 @@
       taskId = String(taskId || '');
       if (taskId === state.selectedTaskId) return;
       state.selectedTaskId = taskId;
+      state.taskCollapsed = !taskId;
       state.conversation = null;
       state.context = null;
       state.result = null;
@@ -593,6 +612,7 @@
       }
     }
     async function createTask(form) {
+      var draft = projectDraft();
       var goal = String(form.goal || '').trim();
       var criteria = String(form.criteria || '').trim();
       var ownerBotRef = String(form.owner || '').trim();
@@ -600,7 +620,7 @@
       var response = await submitCommand({ action: 'createTask', goal: goal, acceptanceCriteria: criteria, ownerBotRef: ownerBotRef }, {
         key: 'createTask', success: tr('新任务已交给宿主保存。', 'The host saved the new task.'),
         onDone: async function (receipt) {
-          drafts.createGoal = ''; drafts.createCriteria = ''; state.showCreate = false;
+          draft.goal = ''; draft.criteria = ''; draft.showCreate = false;
           await refreshAll();
           var created = receipt && (receipt.entity && receipt.entity.id || receipt.taskId || receipt.id);
           if (created && taskFor(created)) await selectTask(created);
@@ -612,19 +632,29 @@
       var assigneeBotRef = String(form.bot || '').trim();
       var goal = String(form.goal || '').trim();
       if (!task || !assigneeBotRef || !goal) { state.error = tr('请选择成员并说明委派目标。', 'Choose a member and describe the delegated work.'); renderAll(); return; }
+      var draft = taskDraft(task.id);
       await submitCommand({ action: 'delegateTask', taskId: task.id, assigneeBotRef: assigneeBotRef, goal: goal }, {
-        key: 'delegateTask', success: tr('委派请求已提交。', 'Delegation submitted.'), onDone: async function () { drafts.delegateGoal = ''; await refreshAll(); }
+        key: 'delegateTask', success: tr('委派请求已提交。', 'Delegation submitted.'), onDone: async function () {
+          draft.delegateGoal = '';
+          draft.showDelegate = false;
+          await refreshAll();
+        }
       });
     }
-    async function sendMessage(task) {
-      var text = String(drafts.message || '').trim();
+    function readableConversation(task) {
       var conversation = state.conversation;
-      if (!task || !text || state.pendingSubmission) return;
+      return conversation && conversation.taskId === String(task.id) && !conversation.loading && !conversation.error ? conversation : null;
+    }
+    async function sendMessage(task) {
+      if (!task || state.pendingSubmission || state.busy.sendMessage) return;
+      var conversation = readableConversation(task);
+      var text = taskDraft(task.id).message.trim();
+      if (!conversation || !text) return;
       if (task.asyncTeam && task.asyncTeam.schema) {
         state.error = tr('此任务使用团队协作入口，请通过“启动团队协作”发送。', 'This task uses team dispatch. Use “Start team collaboration” to send it.');
         renderAll(); return;
       }
-      var threadId = conversation && conversation.taskId === task.id && conversation.threadId ? String(conversation.threadId) : '';
+      var threadId = conversation.threadId ? String(conversation.threadId) : '';
       var action = threadId ? 'sendThread' : 'startTask';
       state.pendingSubmission = { taskId: String(task.id), text: text, operationId: opId(), receipt: null, uncertain: false };
       renderAll();
@@ -648,7 +678,7 @@
     async function startTeam(task) {
       if (!task) return;
       var allowed = bots().filter(function (bot) { return refId(bot) !== refId(task.ownerBotRef); }).map(function (bot) { return String(bot.nativeBotId || ''); }).filter(Boolean);
-      var chosen = (teamSelection[String(task.id)] || allowed).filter(function (id) { return allowed.indexOf(id) >= 0; });
+      var chosen = (taskDraft(task.id).teamMembers || allowed).filter(function (id) { return allowed.indexOf(id) >= 0; });
       if (!chosen.length) { state.error = tr('当前工程没有可加入的其他成员。', 'No other authorized project members are available.'); renderAll(); return; }
       await submitCommand({ action: 'startTeamTask', taskId: task.id, expectedRevision: task.revision, memberBotIds: chosen.slice() }, {
         key: 'startTeamTask', success: tr('团队协作已提交给宿主。', 'Team collaboration was submitted to the host.'),
@@ -667,12 +697,6 @@
         key: 'cancelRun-' + runId, success: tr('停止请求已提交给宿主。', 'The stop request was submitted to the host.'), onDone: async function () { await refreshAll(); }
       });
     }
-    async function refreshConversationAction(task) {
-      state.status = tr('重新读取宿主原始会话…', 'Reloading the original host conversation…');
-      state.statusTone = 'muted'; renderAll();
-      await refreshConversation(task.id);
-    }
-
     function titleBar() {
       var header = el('header', 'opc-header');
       var titleBlock = el('div', 'opc-title-block');
@@ -797,10 +821,11 @@
       section.append(note);
       var candidates = bots().filter(function (bot) { return refId(bot) !== refId(task.ownerBotRef); });
       var allowed = candidates.map(function (bot) { return String(bot.nativeBotId || ''); }).filter(Boolean);
-      var chosen = teamSelection[String(task.id)];
-      if (!chosen) chosen = allowed.slice();
-      else chosen = chosen.filter(function (id) { return allowed.indexOf(id) >= 0; });
-      teamSelection[String(task.id)] = chosen;
+      var draft = taskDraft(task.id);
+      var chosen = (draft.teamMembers || allowed).filter(function (id) { return allowed.indexOf(id) >= 0; });
+      draft.teamMembers = chosen;
+      var unavailable = !!(team && team.hasUnknown) || !candidates.every(function (bot) { return !!bot.nativeBotId; }) || !!state.busy.startTeamTask;
+      var start;
       var list = el('div', 'opc-team-member-list');
       candidates.forEach(function (bot) {
         var nativeId = String(bot.nativeBotId || '');
@@ -809,8 +834,9 @@
         check.type = 'checkbox'; check.checked = !!nativeId && chosen.indexOf(nativeId) >= 0;
         check.disabled = !nativeId || !!(team && team.hasUnknown) || !!state.busy.startTeamTask;
         check.addEventListener('change', function () {
-          var next = teamSelection[String(task.id)] || [];
-          teamSelection[String(task.id)] = check.checked ? next.concat([nativeId]) : next.filter(function (id) { return id !== nativeId; });
+          var next = draft.teamMembers;
+          draft.teamMembers = check.checked ? next.concat([nativeId]) : next.filter(function (id) { return id !== nativeId; });
+          if (start) start.disabled = unavailable || !draft.teamMembers.length;
         });
         line.append(check, el('span', '', bot.name || refId(bot)));
         if (!nativeId) line.append(el('span', 'opc-hint', tr('无原生 BOT 标识', 'Missing native BOT ID')));
@@ -822,8 +848,8 @@
       if (team && ['planning', 'waiting', 'summarizing'].indexOf(team.phase) >= 0) {
         actions.append(button(tr('停止团队协作', 'Stop team collaboration'), 'opc-button opc-danger', function () { stopTeam(task); }, 'stop-team-' + task.id));
       } else {
-        var start = button(tr('启动团队协作', 'Start team collaboration'), 'opc-button opc-primary', function () { startTeam(task); }, 'start-team-' + task.id);
-        start.disabled = !!(team && team.hasUnknown) || !candidates.length || !candidates.every(function (bot) { return !!bot.nativeBotId; }) || !!state.busy.startTeamTask;
+        start = button(tr('启动团队协作', 'Start team collaboration'), 'opc-button opc-primary', function () { startTeam(task); }, 'start-team-' + task.id);
+        start.disabled = unavailable || !chosen.length;
         actions.append(start);
       }
       section.append(actions);
@@ -832,10 +858,14 @@
     function renderTaskDetail() {
       var task = taskFor(state.selectedTaskId);
       if (!task) return el('p', 'opc-empty', tr('选择一项任务查看详情。', 'Select a task to view its details.'));
+      var draft = taskDraft(task.id);
       var detail = el('section', 'opc-task-detail');
       var title = el('div', 'opc-section-heading-row');
       title.append(el('h3', '', task.goal || task.id));
-      title.append(button(tr('收起', 'Collapse'), 'opc-link-button', function () { selectTask(''); }, 'collapse-task'));
+      title.append(button(tr('收起', 'Collapse'), 'opc-link-button', function () {
+        selectTask('');
+        restoreFocus(engineeringMount, { key: 'task-row-' + task.id, start: null, end: null });
+      }, 'collapse-task'));
       detail.append(title);
       detail.append(el('p', 'opc-entity-id', 'task ' + str(task.id) + ' · ' + tr('版本 ', 'revision ') + str(task.revision)));
       var fields = el('dl', 'opc-detail-grid');
@@ -848,41 +878,53 @@
       detail.append(resultRow);
       var actionRow = el('div', 'opc-actions opc-task-actions');
       actionRow.append(button(tr('查看成果', 'View result'), 'opc-button', function () { loadResult(task.id); }, 'load-result-' + task.id));
-      actionRow.append(button(tr('委派给成员', 'Delegate to member'), 'opc-button', function () { var form = detail.querySelector('.opc-delegate-form'); if (form) form.hidden = !form.hidden; }, 'toggle-delegate-' + task.id));
+      var delegate = makeDelegateForm(task, draft);
+      var toggle = button(tr('委派给成员', 'Delegate to member'), 'opc-button', function () {
+        draft.showDelegate = !draft.showDelegate;
+        delegate.hidden = !draft.showDelegate;
+        toggle.setAttribute('aria-expanded', String(draft.showDelegate));
+      }, 'toggle-delegate-' + task.id);
+      toggle.setAttribute('aria-expanded', String(draft.showDelegate));
+      toggle.setAttribute('aria-controls', delegate.id);
+      actionRow.append(toggle);
       detail.append(actionRow);
-      var delegate = makeDelegateForm(task);
       detail.append(delegate);
       var team = renderTeamMembers(task); if (team) detail.append(team);
       var runs = Array.isArray(task.runIds) ? task.runIds : [];
+      if (!runs.some(function (runId) { return String(runId) === draft.runId; })) draft.runId = '';
       if (runs.length) {
         var runSection = el('section', 'opc-run-section');
         var runLabel = el('h4', '', tr('运行记录', 'Runs'));
         var select = field('select', 'cancel-run-' + task.id, 'opc-control opc-run-select');
         select.setAttribute('aria-label', tr('选择运行记录', 'Choose a run'));
         var runOptions = [{ value: '', label: tr('选择运行记录…', 'Choose a run…') }];
-        runs.forEach(function (runId, index) { runOptions.push({ value: runId, label: 'run ' + str(runId) }); });
-        appendSelectOptions(select, runOptions, '');
+        runs.forEach(function (runId) { runOptions.push({ value: runId, label: 'run ' + str(runId) }); });
+        appendSelectOptions(select, runOptions, draft.runId);
         var cancel = button(tr('请求停止', 'Request stop'), 'opc-button opc-danger', function () { cancelRun(task, select.value); }, 'cancel-run-action-' + task.id);
         cancel.disabled = !select.value || !!state.busy['cancelRun-' + select.value];
-        select.addEventListener('change', function () { cancel.disabled = !select.value || !!state.busy['cancelRun-' + select.value]; });
+        select.addEventListener('change', function () {
+          draft.runId = select.value;
+          cancel.disabled = !select.value || !!state.busy['cancelRun-' + select.value];
+        });
         runSection.append(runLabel, select, cancel); detail.append(runSection);
       }
       if (state.result && String(state.result.taskId || state.result.ref && state.result.ref.taskId) === String(task.id)) detail.append(renderResult(task, state.result));
       return detail;
     }
-    function makeDelegateForm(task) {
-      var form = el('form', 'opc-delegate-form'); form.hidden = true;
+    function makeDelegateForm(task, draft) {
+      var form = el('form', 'opc-delegate-form');
+      form.id = 'opc-delegate-form';
+      form.hidden = !draft.showDelegate;
       var heading = el('h4', '', tr('委派现有任务', 'Delegate this task'));
       var select = field('select', 'delegate-bot-' + task.id, 'opc-control');
       select.setAttribute('aria-label', tr('委派给成员 BOT', 'Delegate to member BOT'));
       var candidates = bots().filter(function (bot) { return refId(bot) !== refId(task.ownerBotRef); });
       var opts = candidates.map(function (bot) { return { value: refId(bot), label: bot.name || refId(bot) }; });
-      appendSelectOptions(select, opts, drafts.delegateBot || opts[0] && opts[0].value || '');
-      select.value = drafts.delegateBot && opts.some(function (o) { return o.value === drafts.delegateBot; }) ? drafts.delegateBot : select.value;
-      select.addEventListener('change', function () { drafts.delegateBot = select.value; });
+      appendSelectOptions(select, opts, draft.delegateBot);
+      select.addEventListener('change', function () { draft.delegateBot = select.value; });
       var goal = field('textarea', 'delegate-goal', 'opc-control opc-textarea');
-      goal.value = drafts.delegateGoal; goal.placeholder = tr('说明交给成员的具体工作', 'Describe the work for the member');
-      goal.addEventListener('input', function () { drafts.delegateGoal = goal.value; });
+      goal.value = draft.delegateGoal; goal.placeholder = tr('说明交给成员的具体工作', 'Describe the work for the member');
+      goal.addEventListener('input', function () { draft.delegateGoal = goal.value; });
       var submit = button(tr('提交委派', 'Submit delegation'), 'opc-button opc-primary'); submit.type = 'submit'; submit.disabled = !candidates.length;
       form.append(heading, label(tr('成员 BOT', 'Member BOT'), select), label(tr('委派目标', 'Delegation goal'), goal), submit);
       form.addEventListener('submit', function (event) { event.preventDefault(); delegateTask(task, { bot: select.value, goal: goal.value }); });
@@ -934,27 +976,28 @@
       if (!bots().length) section.append(el('p', 'opc-empty', tr('没有可显示的工程成员。', 'No project members to show.')));
       return section;
     }
-    function createTaskForm() {
+    function createTaskForm(draft) {
       var form = el('form', 'opc-create-form');
       var heading = el('div', 'opc-section-heading-row');
       heading.append(el('h3', '', tr('新建任务', 'Create a task')));
       heading.append(button(tr('取消', 'Cancel'), 'opc-link-button', function () {
-        state.showCreate = false;
+        draft.showCreate = false;
         renderAll();
         restoreFocus(engineeringMount, { key: 'open-create-task', start: null, end: null });
       }, 'cancel-new-task'));
       var owner = field('select', 'create-task-owner', 'opc-control');
       owner.setAttribute('aria-label', tr('任务负责人 BOT', 'Task owner BOT'));
       var ownerOptions = bots().map(function (bot) { return { value: refId(bot), label: bot.name || refId(bot) }; });
-      appendSelectOptions(owner, ownerOptions, drafts.createOwner || (state.project && state.project.projectId ? refId(projectFor(state.project.projectId).ownerBotRef) : ''));
-      if (drafts.createOwner && ownerOptions.some(function (o) { return o.value === drafts.createOwner; })) owner.value = drafts.createOwner;
-      owner.addEventListener('change', function () { drafts.createOwner = owner.value; });
+      var project = projectFor(state.selectedProjectId);
+      var defaultOwner = project && refId(project.ownerBotRef);
+      appendSelectOptions(owner, ownerOptions, ownerOptions.some(function (o) { return o.value === draft.owner; }) ? draft.owner : defaultOwner);
+      owner.addEventListener('change', function () { draft.owner = owner.value; });
       var goal = field('textarea', 'create-task-goal', 'opc-control opc-textarea');
-      goal.value = drafts.createGoal; goal.placeholder = tr('描述需要完成的工作', 'Describe the work to be done');
-      goal.addEventListener('input', function () { drafts.createGoal = goal.value; });
+      goal.value = draft.goal; goal.placeholder = tr('描述需要完成的工作', 'Describe the work to be done');
+      goal.addEventListener('input', function () { draft.goal = goal.value; });
       var criteria = field('textarea', 'create-task-criteria', 'opc-control opc-textarea');
-      criteria.value = drafts.createCriteria; criteria.placeholder = tr('写明可核对的验收标准', 'State verifiable acceptance criteria');
-      criteria.addEventListener('input', function () { drafts.createCriteria = criteria.value; });
+      criteria.value = draft.criteria; criteria.placeholder = tr('写明可核对的验收标准', 'State verifiable acceptance criteria');
+      criteria.addEventListener('input', function () { draft.criteria = criteria.value; });
       var submit = button(tr('创建任务', 'Create task'), 'opc-button opc-primary'); submit.type = 'submit'; submit.disabled = !ownerOptions.length;
       form.append(heading, label(tr('目标', 'Goal'), goal), label(tr('验收标准', 'Acceptance criteria'), criteria), label(tr('负责人 BOT', 'Owner BOT'), owner), submit);
       form.addEventListener('submit', function (event) { event.preventDefault(); createTask({ goal: goal.value, criteria: criteria.value, owner: owner.value }); });
@@ -976,18 +1019,19 @@
       var tabs = taskTabs(); section.append(tabs);
       if (state.tab === 'members') section.append(memberList());
       else {
+        var draft = projectDraft();
         var taskHeading = el('div', 'opc-section-heading-row opc-task-heading');
         taskHeading.append(el('h3', '', tr('任务', 'Tasks')));
         var newTask = button(tr('新建任务', 'New task'), 'opc-button opc-primary', function () {
           var form = section.querySelector('.opc-create-form');
           if (!form) return;
-          state.showCreate = true;
+          draft.showCreate = true;
           form.hidden = false;
           alignInScrollContainer(section, form.querySelector('.opc-section-heading-row'), 8);
           restoreFocus(section, { key: 'create-task-goal', start: null, end: null });
         }, 'open-create-task');
         taskHeading.append(newTask); section.append(taskHeading);
-        var createForm = createTaskForm(); createForm.hidden = !state.showCreate; section.append(createForm);
+        var createForm = createTaskForm(draft); createForm.hidden = !draft.showCreate; section.append(createForm);
         section.append(taskTable());
         section.append(renderTaskDetail());
       }
@@ -1050,6 +1094,7 @@
       current.append(el('span', 'opc-subtitle', tr('由 ', 'Executed by ') + botName(task.ownerBotRef)));
       panel.append(current);
       var messageList = el('div', 'opc-message-list');
+      var conversation = readableConversation(task);
       if (state.conversation && state.conversation.taskId === String(task.id)) {
         (Array.isArray(state.conversation.messages) ? state.conversation.messages : []).forEach(function (message) {
           if (message.unavailable || !message.text) return;
@@ -1061,10 +1106,13 @@
           item.append(header, el('p', 'opc-message-text', message.text));
           messageList.append(item);
         });
-        if (state.conversation.loading) messageList.append(el('p', 'opc-empty', tr('读取原始会话…', 'Loading original conversation…')));
-        if (!state.conversation.loading && !state.conversation.messages?.length) messageList.append(el('p', 'opc-empty', tr('宿主尚未提供可恢复的对话消息。', 'The host has no recoverable conversation messages yet.')));
-      } else {
-        messageList.append(el('p', 'opc-empty', tr('读取原始任务会话中…', 'Reading the original task conversation…')));
+        if (conversation && !messageList.children.length) messageList.append(el('p', 'opc-empty', tr('宿主尚未提供可恢复的对话消息。', 'The host has no recoverable conversation messages yet.')));
+      }
+      if (!conversation) {
+        var readError = state.conversation && state.conversation.error;
+        var messageStatus = el('p', readError ? 'opc-notice is-error' : 'opc-empty', readError || tr('读取原始会话…', 'Loading original conversation…'));
+        messageStatus.setAttribute('role', readError ? 'alert' : 'status');
+        messageList.append(messageStatus);
       }
       if (state.pendingSubmission && String(state.pendingSubmission.taskId) === String(task.id)) {
         var pendingCopy = state.pendingSubmission.uncertain
@@ -1074,13 +1122,21 @@
       }
       panel.append(messageList);
       if (!task.asyncTeam || !task.asyncTeam.schema) {
+        var draft = taskDraft(task.id);
         var composer = el('form', 'opc-chat-composer');
         var textarea = field('textarea', 'task-message', 'opc-control opc-chat-input');
-        textarea.value = drafts.message; textarea.placeholder = state.conversation && state.conversation.threadId ? tr('补充当前任务…', 'Follow up on this task…') : tr('首次发送会启动当前任务。', 'The first message starts this task.');
+        textarea.value = draft.message;
+        textarea.setAttribute('aria-label', tr('任务消息', 'Task message'));
+        textarea.placeholder = !conversation ? tr('可先起草消息，读取会话后才能发送。', 'Draft a message while the conversation is unavailable.')
+          : conversation.threadId ? tr('补充当前任务…', 'Follow up on this task…') : tr('首次发送会启动当前任务。', 'The first message starts this task.');
         textarea.disabled = !!state.pendingSubmission || !!state.busy.sendMessage;
-        textarea.addEventListener('input', function () { drafts.message = textarea.value; });
-        var send = button(state.conversation && state.conversation.threadId ? tr('补充现任务', 'Follow up') : tr('启动任务并发送', 'Start task and send'), 'opc-button opc-primary'); send.type = 'submit'; send.disabled = !drafts.message.trim() || !!state.pendingSubmission || !!state.busy.sendMessage;
-        textarea.addEventListener('input', function () { send.disabled = !textarea.value.trim() || !!state.pendingSubmission || !!state.busy.sendMessage; });
+        var sendLabel = !conversation ? tr('发送消息', 'Send message') : conversation.threadId ? tr('补充现任务', 'Follow up') : tr('启动任务并发送', 'Start task and send');
+        var send = button(sendLabel, 'opc-button opc-primary'); send.type = 'submit';
+        send.disabled = !conversation || !draft.message.trim() || textarea.disabled;
+        textarea.addEventListener('input', function () {
+          draft.message = textarea.value;
+          send.disabled = !conversation || !draft.message.trim() || textarea.disabled;
+        });
         composer.append(textarea, send);
         composer.addEventListener('submit', function (event) { event.preventDefault(); sendMessage(task); });
         panel.append(composer);
@@ -1088,7 +1144,7 @@
         panel.append(el('p', 'opc-chat-note', tr('团队任务只能通过宿主团队协作入口执行。', 'Team tasks run only through the host team collaboration entry.')));
       }
       var controls = el('div', 'opc-chat-actions');
-      controls.append(button(tr('重新读取会话', 'Reload conversation'), 'opc-link-button', function () { refreshConversationAction(task); }, 'reload-conversation'));
+      controls.append(button(tr('重新读取会话', 'Reload conversation'), 'opc-link-button', function () { refreshConversation(task.id); }, 'reload-conversation'));
       panel.append(controls);
       if (state.context) {
         var contextView = el('section', 'opc-context');
@@ -1154,6 +1210,7 @@
         var projectId = mountOptions.projectId ? String(mountOptions.projectId) : '';
         if (projectId !== state.selectedProjectId) {
           state.selectedProjectId = projectId;
+          state.taskCollapsed = false;
           clearPrivate();
           changed = true;
         }
@@ -1185,6 +1242,8 @@
       scopeKey = currentKey();
       state.selectedProjectId = '';
       state.selectedBotId = '';
+      state.taskCollapsed = false;
+      projectDrafts.clear();
       clearAllData();
       state.status = ''; state.statusTone = ''; state.error = '';
       if (watchController) watchController.handleScopeChange();
