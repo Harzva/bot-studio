@@ -271,12 +271,12 @@
     trends: Object.create(null),
     suggestions: Object.create(null), suggestionLoading: Object.create(null),
     suggestionActions: Object.create(null),
-    scheduler: null, schedulerLoading: false, schedulerError: '',
+    scheduler: null, schedulerLoading: false, schedulerSaving: false, schedulerRequest: 0, schedulerError: '',
     quickDiag: Object.create(null), quickDiagSummary: null, quickDiagRunning: false, repairRunning: false, failedHarnessBotIds: [],
     magpieHub: null, magpieSyncing: false, magpieStatusText: '', magpieStatusKind: 'idle',
     subScans: Object.create(null), subScanning: false, subBusy: Object.create(null), subStatus: Object.create(null),
     apiDrawerOpen: Object.create(null), apiSaving: Object.create(null), apiDrafts: Object.create(null),
-    historySource: Object.create(null), requestSequence: 0, batchSequence: 0,
+    historySource: Object.create(null), requestSequence: 0, receiptSequence: 0, batchSequence: 0,
   };
   var dom = {};
   var office = { availability: null, readAt: 0 };
@@ -284,6 +284,7 @@
   var keyHandler = null;
   var onCloseCallback = null;
   var schedulerFocusId = '';
+  var progressGeneration = 0;
 
   function detailText(code, meta) {
     var status = meta && Number(meta.httpStatus);
@@ -2057,13 +2058,26 @@
     return row;
   }
 
+  function renderLoadError(message, retry) {
+    var panel = el('div', 'ob-health-load-error');
+    panel.appendChild(el('p', 'ob-health-error', message));
+    var control = button(tr('重试', 'Retry'), 'ob-health-btn');
+    control.addEventListener('click', function () {
+      var activeTab = dom.tabs.querySelector('[aria-selected="true"]');
+      if (activeTab) activeTab.focus();
+      retry({ force: true });
+    });
+    panel.appendChild(control);
+    dom.body.appendChild(panel);
+  }
+
   function renderProvidersTab() {
     if (state.providersLoading && !state.providers) {
       dom.body.appendChild(el('p', 'ob-health-empty', tr('正在读取供应商与模型…', 'Loading providers and models…')));
       return;
     }
     if (state.providersError) {
-      dom.body.appendChild(el('p', 'ob-health-error', state.providersError));
+      renderLoadError(state.providersError, loadProviders);
       return;
     }
     var providers = state.providers || [];
@@ -2151,7 +2165,7 @@
       return;
     }
     if (state.harnessesError) {
-      dom.body.appendChild(el('p', 'ob-health-error', state.harnessesError));
+      renderLoadError(state.harnessesError, loadHarnesses);
       return;
     }
     var harnesses = state.harnesses || [];
@@ -2442,10 +2456,13 @@
 
   function renderScheduler() {
     if (!dom.scheduler) return;
-    var activeId = document.activeElement && document.activeElement.id;
+    var active = document.activeElement;
+    var activeId = active && active.id;
     if (activeId && activeId.indexOf('ob-health-scheduler') === 0) schedulerFocusId = activeId;
+    else if (active && active !== document.body && !dom.scheduler.contains(active)) schedulerFocusId = '';
     dom.scheduler.textContent = '';
     var s = state.scheduler;
+    var locked = state.schedulerLoading || state.schedulerSaving || !s;
     var head = el('div', 'ob-health-scheduler-head');
     var label = el('label', 'ob-health-scheduler-switch');
     label.title = tr('默认关闭；开启后由 Bot Studio 后台按间隔发起小规模真实模型检测，可能产生费用。',
@@ -2454,7 +2471,7 @@
     toggle.type = 'checkbox';
     toggle.id = 'ob-health-scheduler-toggle';
     toggle.checked = Boolean(s && s.enabled);
-    toggle.disabled = state.schedulerLoading || !s;
+    toggle.disabled = locked;
     toggle.addEventListener('change', function () {
       var patch = { enabled: toggle.checked };
       // Only a fresh, explicit enable action reconfirms a prior unclean or
@@ -2468,7 +2485,7 @@
     var select = document.createElement('select');
     select.id = 'ob-health-scheduler-interval';
     select.className = 'ob-health-scheduler-interval';
-    select.disabled = state.schedulerLoading || !s;
+    select.disabled = locked;
     select.setAttribute('aria-label', tr('自动检测间隔', 'Auto-check interval'));
     select.title = tr('每天预算与每轮上限保持不变；改间隔会重新排下一次检测。',
       'The daily budget and per-cycle cap stay fixed; changing the interval reschedules the next run.');
@@ -2486,8 +2503,9 @@
       configureScheduler({ intervalMinutes: Number(select.value) });
     });
     head.appendChild(select);
-    var status = el('span', 'ob-health-scheduler-status ' + (s && s.enabled ? 'is-on' : 'is-off'),
-      state.schedulerLoading ? tr('正在保存…', 'Saving…') : schedulerStatusText());
+    var statusText = state.schedulerSaving ? tr('正在保存…', 'Saving…')
+      : state.schedulerLoading ? tr('正在读取自动检测设置…', 'Loading auto-check settings…') : schedulerStatusText();
+    var status = el('span', 'ob-health-scheduler-status ' + (s && s.enabled ? 'is-on' : 'is-off'), statusText);
     status.setAttribute('role', 'status');
     head.appendChild(status);
     dom.scheduler.appendChild(head);
@@ -2512,9 +2530,12 @@
   }
 
   function loadScheduler() {
-    if (!root.grokbot || typeof root.grokbot.botHealthSchedulerState !== 'function') return Promise.resolve();
+    if (state.schedulerSaving || !root.grokbot || typeof root.grokbot.botHealthSchedulerState !== 'function') return Promise.resolve();
+    var request = ++state.schedulerRequest;
     state.schedulerLoading = true;
+    renderScheduler();
     return root.grokbot.botHealthSchedulerState().then(function (next) {
+      if (request !== state.schedulerRequest) return;
       state.schedulerLoading = false;
       if (next && next.ok === false) {
         state.scheduler = null;
@@ -2525,6 +2546,7 @@
       }
       renderScheduler();
     }).catch(function () {
+      if (request !== state.schedulerRequest) return;
       state.schedulerLoading = false;
       state.schedulerError = tr('无法读取自动检测状态', 'Unable to read auto-check state');
       renderScheduler();
@@ -2532,11 +2554,12 @@
   }
 
   function configureScheduler(patch) {
-    if (!root.grokbot || typeof root.grokbot.botHealthSchedulerConfigure !== 'function') return Promise.resolve();
-    state.schedulerLoading = true;
+    if (state.schedulerSaving || state.schedulerLoading || !root.grokbot || typeof root.grokbot.botHealthSchedulerConfigure !== 'function') return Promise.resolve();
+    ++state.schedulerRequest;
+    state.schedulerSaving = true;
     renderScheduler();
     return root.grokbot.botHealthSchedulerConfigure(patch).then(function (next) {
-      state.schedulerLoading = false;
+      state.schedulerSaving = false;
       if (next && next.ok === false) {
         if (next.requiresReconfirmation !== undefined) state.scheduler = next;
         state.schedulerError = next.message || tr('无法保存自动检测设置', 'Unable to save auto-check settings');
@@ -2546,7 +2569,7 @@
       }
       renderScheduler();
     }).catch(function () {
-      state.schedulerLoading = false;
+      state.schedulerSaving = false;
       state.schedulerError = tr('无法保存自动检测设置', 'Unable to save auto-check settings');
       renderScheduler();
     });
@@ -2554,6 +2577,9 @@
 
   function render() {
     if (!dom.body) return;
+    var focused = document.activeElement;
+    var focusAttribute = focused && dom.controls && dom.controls.contains(focused)
+      ? ['view', 'filter', 'sort'].find(function (key) { return focused.dataset[key]; }) : '';
     renderTabs();
     renderSummary();
     renderViews();
@@ -2563,7 +2589,20 @@
     if (dom.toolbar) dom.toolbar.hidden = !showBotTools;
     if (dom.note) dom.note.hidden = !showBotTools;
     if (dom.controls) dom.controls.hidden = !showBotTools;
-    if (dom.progress) dom.progress.hidden = !showBotTools;
+    if (dom.progress) dom.progress.hidden = !showBotTools && state.tab !== 'harness';
+    if (showBotTools && focusAttribute && !focused.isConnected) {
+      var peers = dom.controls.querySelectorAll('[data-' + focusAttribute + ']');
+      var replacement = Array.from(peers).find(function (control) {
+        return control.dataset[focusAttribute] === focused.dataset[focusAttribute];
+      });
+      if (replacement) replacement.focus({ preventScroll: true });
+    }
+    var scope = showBotTools ? botScopeRows() : [];
+    var checksUnavailable = state.loading || Boolean(state.error) || state.running > 0;
+    dom.runAll.disabled = checksUnavailable || !scope.some(canCheck);
+    dom.runIssues.disabled = checksUnavailable || !scope.some(function (row) {
+      return canCheck(row) && needsAttention(row);
+    });
     dom.body.textContent = '';
     if (state.tab === 'providers') {
       renderProvidersTab();
@@ -2585,7 +2624,7 @@
       dom.body.appendChild(el('p', 'ob-health-empty', tr('还没有 Bot。', 'No Bots yet.')));
       return;
     }
-    var rows = sortedRows(botScopeRows());
+    var rows = sortedRows(scope);
     if (!rows.length) {
       dom.body.appendChild(el('p', 'ob-health-empty', tr('没有符合当前筛选的 Bot。', 'No Bots match this filter.')));
     } else {
@@ -2600,10 +2639,6 @@
         dom.body.appendChild(grid);
       }
     }
-    dom.runAll.disabled = state.running > 0 || !botScopeRows().some(canCheck);
-    dom.runIssues.disabled = state.running > 0 || !botScopeRows().some(function (row) {
-      return canCheck(row) && needsAttention(row);
-    });
     if (dom.quickDiagnose) dom.quickDiagnose.disabled = state.quickDiagRunning || state.repairRunning || state.running > 0;
     if (dom.oneClickFix) dom.oneClickFix.disabled = state.repairRunning || state.quickDiagRunning || state.running > 0;
     if (dom.hideFailed) dom.hideFailed.disabled = state.quickDiagRunning || state.repairRunning;
@@ -2993,11 +3028,13 @@
 
   function setProgress(text) {
     if (dom.progress) dom.progress.textContent = text || '';
+    return ++progressGeneration;
   }
 
   function applyResult(botId, health) {
     var row = state.rows.find(function (item) { return item.id === botId; });
     if (!row) return;
+    state.receiptSequence++;
     row.status = health.status;
     row.overall = health.overall || health.status;
     row.stale = Boolean(health.stale);
@@ -3059,11 +3096,15 @@
       ended = true;
       var finalMessage = tr('本轮检测结束：' + done + ' 个 Bot' + (failures ? '，' + failures + ' 项未取得回执。' : '。'),
         'Checks finished: ' + done + ' Bots' + (failures ? '; ' + failures + ' receipts unavailable.' : '.'));
-      setProgress(finalMessage);
+      var progress = setProgress(finalMessage);
       if (root.grokbot && typeof root.grokbot.botHealthCheckBatchEnd === 'function') {
         Promise.resolve().then(function () { return root.grokbot.botHealthCheckBatchEnd({ batchId: batchId }); }).then(function (result) {
-          if (result && result.ok === false) setProgress(finalMessage + ' ' + (result.message || tr('批次收尾未确认。', 'Batch finalization unconfirmed.')));
-        }).catch(function () { setProgress(finalMessage + tr(' 批次收尾未确认。', ' Batch finalization unconfirmed.')); });
+          if (progress === progressGeneration && result && result.ok === false) {
+            setProgress(finalMessage + ' ' + (result.message || tr('批次收尾未确认。', 'Batch finalization unconfirmed.')));
+          }
+        }).catch(function () {
+          if (progress === progressGeneration) setProgress(finalMessage + tr(' 批次收尾未确认。', ' Batch finalization unconfirmed.'));
+        });
       }
       loadScheduler();
     }
@@ -3120,11 +3161,15 @@
 
   function load() {
     var requestSequence = ++state.requestSequence;
+    var receiptSequence = state.receiptSequence;
     state.loading = true;
     state.error = '';
     render();
     return root.grokbot.botHealthSnapshot().then(function (snapshot) {
       if (requestSequence !== state.requestSequence) return;
+      // This snapshot began before a newer observed check. Read again rather
+      // than replacing that receipt with earlier health or mixing snapshots.
+      if (receiptSequence !== state.receiptSequence) return load();
       state.loading = false;
       if (!snapshot || snapshot.ok === false) {
         state.error = (snapshot && snapshot.message) || tr('无法读取健康状态', 'Unable to read health state');
@@ -3332,10 +3377,24 @@
     }
     if (!keyHandler) {
       keyHandler = function (event) {
-        if (event.key === 'Escape' && dom.overlay && !dom.overlay.hidden) {
+        if (!dom.overlay || dom.overlay.hidden) return;
+        if (event.key === 'Escape') {
           event.preventDefault();
           event.stopImmediatePropagation();
           closeDialog();
+        } else if (event.key === 'Tab') {
+          var focusable = Array.from(dom.win.querySelectorAll('a[href],button,input,select,textarea,[tabindex]')).filter(function (control) {
+            return !control.disabled && control.tabIndex >= 0 && control.getClientRects().length;
+          });
+          var first = focusable[0];
+          var last = focusable[focusable.length - 1];
+          var focused = document.activeElement;
+          var outside = !dom.win.contains(focused);
+          if (outside || (event.shiftKey ? focused === first : focused === last)) {
+            event.preventDefault();
+            var target = event.shiftKey ? last : first;
+            if (target) target.focus();
+          }
         }
       };
       document.addEventListener('keydown', keyHandler);

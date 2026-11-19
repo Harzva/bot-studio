@@ -1161,7 +1161,10 @@
   }
   function renderMain() {
     if (secureStorageBlocked) return renderSecureStorageBlocked();
-    if (!model.status) return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    if (!model.status) {
+      if (statusTone === 'error') return '<div class="ht-loading"><button type="button" class="ht-button ht-quiet" data-action="retry-status" data-focus-key="retry-status">' + esc(tr('重试连接', 'Retry connection')) + '</button></div>';
+      return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
+    }
     var main = '';
     if (!model.status.signedIn) {
       main = authMarkup();
@@ -1575,10 +1578,32 @@
       if (!live(ticket) || request !== statusEpoch) return status;
       var previousStatus = JSON.stringify(model.status);
       var wasSignedIn = !!(model.status && model.status.signedIn);
-      var previousAccountId = model.status && model.status.user && model.status.user.id;
+      var previousAccountId = model.status?.user?.id || model.state?.account?.id;
       var nextAccountId = status && status.user && status.user.id;
       var personalIdentityChanged = wasSignedIn !== !!(status && status.signedIn) || previousAccountId !== nextAccountId;
+      var replacedAccount = !!(status.signedIn && previousAccountId && nextAccountId && previousAccountId !== nextAccountId);
       model.status = status;
+      if (replacedAccount) {
+        stateEpoch++;
+        messageEpoch++;
+        employeeListEpoch++;
+        stateLoading = messageLoading = employeesLoading = false;
+        model.state = model.messages = null;
+        messagesRoomId = '';
+        selectedRoomId = '';
+        mentionMemberId = '';
+        botbarMention = null;
+        invitePreview = createdInvite = null;
+        draft = Object.create(null);
+        selectTeam('');
+        activePane = 'team';
+        if (!personalMode) accountPanel = '';
+        employees = [];
+        employeesLoaded = employeesTruncated = false;
+        employeesError = employeeResetTarget = employeeBindingPendingEmail = '';
+        employeeAssignmentOperationId = employeeAssignmentSignature = '';
+        setStatus('', '');
+      }
       if (!personalMode) syncSSOProviders(ticket, status);
       syncAuthCapabilities(ticket, status);
       if (!status.signedIn) {
@@ -1612,7 +1637,7 @@
         model.messages = null;
         messagesRoomId = '';
       } else if (personalMode) {
-        if (personalIdentityChanged) {
+        if (personalIdentityChanged && !replacedAccount) {
           stateEpoch++;
           messageEpoch++;
           stateLoading = false;
@@ -1628,7 +1653,7 @@
         employeesLoading = false;
       }
       updateHeader();
-      if ((!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
+      if (replacedAccount || (!status.signedIn && wasSignedIn !== !!status.signedIn) || (model.state && previousStatus !== JSON.stringify(status)) || (personalMode && previousStatus !== JSON.stringify(status))) render();
       return status;
     });
   }
@@ -2422,7 +2447,18 @@
     }
     if (target.dataset.personalSection) { selectPersonalSection(target.dataset.personalSection); return; }
     if (target.dataset.action === 'back-account') { backAccountPanel(); return; }
-    if (target.dataset.action === 'refresh-devices') { refreshStatus(lifeEpoch); return; }
+    if (target.dataset.action === 'refresh-devices') {
+      var deviceTicket = lifeEpoch;
+      setStatus('', '');
+      var deviceRefresh = refreshStatus(deviceTicket);
+      var deviceStatusEpoch = statusEpoch;
+      deviceRefresh.catch(function (error) {
+        if (live(deviceTicket) && deviceStatusEpoch === statusEpoch && accountPanel === 'devices') {
+          setStatus(tr('无法刷新设备：', 'Could not refresh devices: ') + safeError(error), 'error');
+        }
+      });
+      return;
+    }
     if (target.dataset.action === 'connect-device') {
       // The pool connection completes before this receipt returns, so the
       // readiness projection can be fetched right away instead of waiting for
@@ -2495,6 +2531,10 @@
     }
     if (target.dataset.pane) {
       if (activePane !== target.dataset.pane) setStatus('', '');
+      if (activePane === 'chat' && target.dataset.pane !== 'chat') {
+        messageEpoch++;
+        messageLoading = false;
+      }
       activePane = target.dataset.pane;
       render();
       if (activePane === 'chat' && selectedRoomId) refreshMessages(selectedRoomId, lifeEpoch, { force: true }).catch(function () {});
@@ -2523,6 +2563,13 @@
       return;
     }
     if (target.dataset.action === 'resend-code') { sendCode(); return; }
+    if (target.dataset.action === 'retry-status') {
+      setStatus('', '');
+      render();
+      dom.close.focus();
+      refreshAll(lifeEpoch, true);
+      return;
+    }
     if (target.dataset.action === 'retry-state') { refreshState(lifeEpoch, { force: true }).catch(function () {}); return; }
     if (target.dataset.action === 'open-local-bot-binding') {
       activePane = 'team';
@@ -2606,15 +2653,18 @@
       cancel.type = 'button'; cancel.className = 'ht-button ht-quiet'; cancel.dataset.cancelRemoveMember = memberId; cancel.dataset.focusKey = 'cancel-remove-' + memberId;
       cancel.textContent = tr('取消', 'Cancel');
       target.parentNode.insertBefore(cancel, confirm.nextSibling);
+      cancel.focus();
       return;
     }
     if (target.dataset.cancelRemoveMember) {
-      var removalId = target.dataset.cancelRemoveMember;
       var row = target.closest('.ht-list-end');
       if (row) {
-        var original = row.querySelector('[data-remove-member="' + removalId + '"]');
-        var confirmation = row.querySelector('[data-confirm-remove-member="' + removalId + '"]');
-        if (original) original.hidden = false;
+        var original = row.querySelector('[data-remove-member]');
+        var confirmation = row.querySelector('[data-confirm-remove-member]');
+        if (original) {
+          original.hidden = false;
+          original.focus();
+        }
         if (confirmation) confirmation.remove();
       }
       target.remove();

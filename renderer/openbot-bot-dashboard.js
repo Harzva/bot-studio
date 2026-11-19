@@ -15,14 +15,18 @@
     host: null,
     options: {},
     snapshot: null,
+    lastReadySnapshot: null,
     query: {},
     root: null,
     scrollTop: 0,
+    tableScroll: {},
+    disclosures: {},
     pendingFocus: '',
     pendingBotId: '',
     requireActivityEcho: false,
     activityQueryError: '',
     activityRequestVersion: 0,
+    activitySnapshotVersion: -1,
     fleetMetric: 'invocations',
     fleetBotId: '',
     fleetRelation: '',
@@ -313,9 +317,18 @@
     panel.setAttribute('role', 'alert');
     panel.appendChild(el('strong', '', tr('Bot 数据暂不可用',"Bot data unavailable")));
     panel.appendChild(el('p', '', text(snapshot && snapshot.message, tr('读取数据失败，请稍后重试。',"Failed to load data. Try again later."))));
-    var retry = button('org-bot-dashboard-retry', '', tr('重试',"Retry"));
+    var previous = state.lastReadySnapshot;
+    if (previous && snapshot.code === 'BOT_NOT_FOUND') {
+      var picker = renderSubjectPicker(previous, id(state.pendingBotId || state.query.botId));
+      if (picker) panel.appendChild(picker);
+    }
+    if (previous && snapshot.code === 'INVALID_ACTIVITY_REQUEST' && hasActivity(previous)) {
+      panel.appendChild(renderActivityControls(previous.activity, previous));
+    }
+    var retry = button('org-bot-dashboard-retry', 'org-bot-dashboard-retry', tr('重试',"Retry"));
     retry.addEventListener('click', function () {
-      if (typeof state.options.onRefresh === 'function') state.options.onRefresh(state.query);
+      requestFocus('refresh');
+      if (typeof state.options.onRefresh === 'function') state.options.onRefresh(copyQuery(state.query));
     });
     panel.appendChild(retry);
     rootView.appendChild(panel);
@@ -326,22 +339,43 @@
     state.pendingFocus = kind || '';
   }
 
-  function captureScroll() {
+  function captureInteraction() {
     if (!state.root) return;
     var scroll = state.root.querySelector('#org-bot-dashboard-scroll');
     if (scroll) state.scrollTop = scroll.scrollTop;
+    state.root.querySelectorAll('details[id]').forEach(function (detail) {
+      state.disclosures[detail.id] = detail.open;
+    });
+    state.root.querySelectorAll('[data-dashboard-scroll]').forEach(function (table) {
+      if (table.clientWidth) state.tableScroll[table.dataset.dashboardScroll] = table.scrollLeft;
+    });
+    var active = document.activeElement;
+    if (!state.pendingFocus && active?.id && state.root.contains(active)) requestFocus('keep:' + active.id);
   }
 
   function restoreInteraction() {
     if (!state.root) return;
     var scroll = state.root.querySelector('#org-bot-dashboard-scroll');
     if (scroll) scroll.scrollTop = state.scrollTop;
+    state.root.querySelectorAll('details[id]').forEach(function (detail) {
+      detail.open = state.disclosures[detail.id] === true;
+    });
+    state.root.querySelectorAll('[data-dashboard-scroll]').forEach(function (table) {
+      table.scrollLeft = state.tableScroll[table.dataset.dashboardScroll] || 0;
+    });
     if (!state.pendingFocus) return;
+    if (state.pendingFocus.indexOf('keep:') === 0) {
+      var previous = document.getElementById(state.pendingFocus.slice('keep:'.length));
+      if (previous && state.root.contains(previous)) previous.focus({ preventScroll:true });
+      state.pendingFocus = '';
+      return;
+    }
     var target = null;
     if (state.pendingFocus === 'refresh') target = state.root.querySelector('#org-bot-dashboard-refresh');
     if (state.pendingFocus === 'profile') {
       target = state.root.querySelector('#org-bot-dashboard-subject');
       if (target && state.pendingBotId && id(target.dataset.dashboardSubject) !== state.pendingBotId) return;
+      if (!target && state.root.querySelector('#org-bot-dashboard-error')) target = state.root.querySelector('#org-bot-dashboard-subject-select');
     }
     if (state.pendingFocus === 'activity-range') target = state.root.querySelector('#org-bot-dashboard-activity-range');
     if (state.pendingFocus === 'activity-scope') target = state.root.querySelector('#org-bot-dashboard-activity-scope');
@@ -377,26 +411,8 @@
     meta.appendChild(el('span', 'org-bot-dashboard-view-label', viewLabel(snapshot)));
     if (snapshot && snapshot.at) meta.appendChild(el('span', 'org-bot-dashboard-at', tr('更新于 ',"Updated ") + date(snapshot.at)));
     toolbar.appendChild(meta);
-    var subjects = Array.isArray(snapshot && snapshot.subjects) ? snapshot.subjects : publicBots(snapshot);
-    if (subjects.length) {
-      var select = document.createElement('select');
-      select.id = 'org-bot-dashboard-subject-select';
-      select.className = 'org-bot-dashboard-subject-select';
-      select.setAttribute('aria-label', tr('查看 Bot',"View Bot"));
-      select.title = tr('查看 Bot',"View Bot");
-      subjects.forEach(function (subject) {
-        if (!subject || !subject.id) return;
-        var option = el('option', '', text(subject.name, subject.id));
-        option.value = id(subject.id);
-        select.appendChild(option);
-      });
-      var selected = id(state.pendingBotId || snapshot && snapshot.selectedBotId || snapshot && snapshot.profile && snapshot.profile.id);
-      if (selected) select.value = selected;
-      select.addEventListener('change', function () {
-        selectBot(select.value);
-      });
-      toolbar.appendChild(select);
-    }
+    var select = renderSubjectPicker(snapshot);
+    if (select) toolbar.appendChild(select);
     var refresh = button('org-bot-dashboard-refresh', 'org-bot-dashboard-refresh', tr('刷新',"Refresh"));
     refresh.setAttribute('aria-label', tr('刷新 Bot 数据',"Refresh Bot data"));
     refresh.addEventListener('click', function () {
@@ -405,6 +421,31 @@
     });
     toolbar.appendChild(refresh);
     return toolbar;
+  }
+
+  function renderSubjectPicker(snapshot, excludedBotId) {
+    var subjects = Array.isArray(snapshot && snapshot.subjects) ? snapshot.subjects : publicBots(snapshot);
+    subjects = subjects.filter(function (subject) { return subject?.id && id(subject.id) !== excludedBotId; });
+    if (!subjects.length) return null;
+    var select = el('select', 'org-bot-dashboard-subject-select');
+    select.id = 'org-bot-dashboard-subject-select';
+    select.setAttribute('aria-label', tr('查看 Bot', 'View Bot'));
+    select.title = tr('查看 Bot', 'View Bot');
+    if (excludedBotId) {
+      var placeholder = el('option', '', tr('选择其他 Bot', 'Choose another Bot'));
+      placeholder.value = '';
+      placeholder.disabled = true;
+      select.appendChild(placeholder);
+    }
+    subjects.forEach(function (subject) {
+      var option = el('option', '', text(subject.name, subject.id));
+      option.value = id(subject.id);
+      select.appendChild(option);
+    });
+    var selected = excludedBotId ? '' : id(state.pendingBotId || snapshot?.selectedBotId || snapshot?.profile?.id);
+    if (excludedBotId || selected) select.value = selected;
+    select.addEventListener('change', function () { if (select.value) selectBot(select.value); });
+    return select;
   }
 
   function renderProfile(snapshot) {
@@ -607,20 +648,15 @@
   }
 
   function setCustomDate(key, value) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) {
-      state.query[key] = value || '';
-      state.requireActivityEcho = true;
-      state.activityQueryError = tr('请选择有效的起止日期。', 'Choose valid start and end dates.');
-      requestFocus('activity-' + key);
-      render();
-      return;
-    }
     var next = copyQuery(state.query);
-    next[key] = value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(next.from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(next.to || '') || next.from > next.to) {
+    next[key] = value || '';
+    var complete = /^\d{4}-\d{2}-\d{2}$/.test(next.from || '') && /^\d{4}-\d{2}-\d{2}$/.test(next.to || '');
+    if (!complete || next.from > next.to) {
       state.query = next;
       state.requireActivityEcho = true;
-      state.activityQueryError = tr('起始日期不能晚于结束日期。', 'The start date must be on or before the end date.');
+      state.activityQueryError = complete
+        ? tr('起始日期不能晚于结束日期。', 'The start date must be on or before the end date.')
+        : tr('请选择有效的起止日期。', 'Choose valid start and end dates.');
       requestFocus('activity-' + key);
       render();
       return;
@@ -925,7 +961,9 @@
       invalidInstance.setAttribute('role', 'alert'); section.appendChild(invalidInstance);
       return section;
     }
-    if (!activityMatchesCurrentQuery(snapshot)) {
+    var unavailableWithoutRange = activity.status === 'unavailable' && !activity.range &&
+      state.activitySnapshotVersion === state.activityRequestVersion;
+    if (!unavailableWithoutRange && !activityMatchesCurrentQuery(snapshot)) {
       var pending = el('p', 'org-bot-dashboard-activity-pending', tr('正在读取所选范围…', 'Loading the selected range…'));
       pending.setAttribute('role', 'status'); pending.setAttribute('aria-live', 'polite'); section.appendChild(pending);
       return section;
@@ -1358,6 +1396,7 @@
       return section;
     }
     var wrap = el('div', 'org-bot-dashboard-fleet-table-wrap');
+    wrap.dataset.dashboardScroll = 'leaderboard';
     var table = document.createElement('table');
     table.className = 'org-bot-dashboard-fleet-table';
     var caption = el('caption', '', tr('整个可见 Bot 舰队的排行榜。', 'Leaderboard across the visible Bot fleet.'));
@@ -1419,7 +1458,7 @@
     wrap.appendChild(table);
     section.appendChild(wrap);
     if (rows.length > 15) {
-      var toggle = button('', 'org-bot-dashboard-fleet-toggle',
+      var toggle = button('org-bot-dashboard-fleet-toggle', 'org-bot-dashboard-fleet-toggle',
         state.fleetShowAll ? tr('只显示前 15 个', 'Show top 15') : tr('显示全部 ', 'Show all ') + rows.length);
       toggle.addEventListener('click', function () {
         state.fleetShowAll = !state.fleetShowAll;
@@ -1464,6 +1503,7 @@
     var close = button('', 'org-bot-dashboard-fleet-close', tr('收起', 'Close'));
     close.setAttribute('aria-label', tr('收起 Bot 详情', 'Close Bot details'));
     close.addEventListener('click', function () {
+      fleetFocus('fleet-bot', state.fleetBotId);
       state.fleetBotId = '';
       render();
     });
@@ -1542,6 +1582,7 @@
       if (cell.taskCount > max) max = cell.taskCount;
     });
     var wrap = el('div', 'org-bot-dashboard-fleet-matrix-wrap');
+    wrap.dataset.dashboardScroll = 'matrix';
     var table = document.createElement('table');
     table.className = 'org-bot-dashboard-fleet-matrix-table';
     var caption = el('caption', '', tr('Bot 之间的任务委托矩阵。', 'Task delegation matrix between Bots.'));
@@ -1644,6 +1685,7 @@
     var close = button('', 'org-bot-dashboard-fleet-close', tr('收起', 'Close'));
     close.setAttribute('aria-label', tr('收起关系详情', 'Close relationship details'));
     close.addEventListener('click', function () {
+      fleetFocus('fleet-cell', state.fleetRelation);
       state.fleetRelation = '';
       render();
     });
@@ -1745,6 +1787,7 @@
       return details;
     }
     var wrap = el('div', 'org-bot-dashboard-fleet-table-wrap');
+    wrap.dataset.dashboardScroll = 'usage';
     var table = document.createElement('table');
     table.className = 'org-bot-dashboard-fleet-table org-bot-dashboard-fleet-usage-table';
     var head = document.createElement('thead'), headRow = document.createElement('tr');
@@ -1959,7 +2002,7 @@
 
   function render() {
     if (!state.host) return;
-    captureScroll();
+    captureInteraction();
     var snapshot = state.snapshot;
     state.host.replaceChildren();
     var view;
@@ -1973,12 +2016,16 @@
 
   function update(snapshot) {
     state.snapshot = snapshot && typeof snapshot === 'object' ? snapshot : { ok: false, message: tr('Bot 数据返回无效。',"Invalid Bot data returned.") };
+    state.activitySnapshotVersion = state.activityRequestVersion;
+    if (!state.snapshot.loading && state.snapshot.ok !== false && requestedBotMatches(state.snapshot)) {
+      state.lastReadySnapshot = state.snapshot;
+      state.pendingBotId = '';
+    }
     if (hasActivity(state.snapshot)) {
       state.query = initializeQuery(state.snapshot);
-      if (state.pendingBotId && requestedBotMatches(state.snapshot)) state.pendingBotId = '';
-      if (state.requireActivityEcho && requestedBotMatches(state.snapshot) &&
-          activityRangeMatches(state.snapshot.activity, state.query) && activityRequestMatches(state.snapshot.activity, state.query)) {
+      if (activityMatchesCurrentQuery(state.snapshot)) {
         state.requireActivityEcho = false;
+        state.activityQueryError = '';
       }
     }
     render();
@@ -1994,10 +2041,14 @@
     state.host = host;
     state.options = options || {};
     state.query = copyQuery(state.options.query || {});
+    state.lastReadySnapshot = null;
+    state.tableScroll = {};
+    state.disclosures = {};
     state.pendingBotId = '';
     state.requireActivityEcho = false;
     state.activityQueryError = '';
     state.activityRequestVersion = 0;
+    state.activitySnapshotVersion = -1;
     state.fleetMetric = 'invocations';
     state.fleetBotId = '';
     state.fleetRelation = '';
@@ -2013,14 +2064,18 @@
         state.host = null;
         state.root = null;
         state.snapshot = null;
+        state.lastReadySnapshot = null;
         state.options = {};
         state.query = {};
         state.scrollTop = 0;
+        state.tableScroll = {};
+        state.disclosures = {};
         state.pendingFocus = '';
         state.pendingBotId = '';
         state.requireActivityEcho = false;
         state.activityQueryError = '';
         state.activityRequestVersion = 0;
+        state.activitySnapshotVersion = -1;
         state.fleetMetric = 'invocations';
         state.fleetBotId = '';
         state.fleetRelation = '';
