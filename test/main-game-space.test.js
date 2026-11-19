@@ -16,7 +16,7 @@ test('desktop game service initializes the real synchronous factory once and exp
   assert.equal(lookups,1);assert.equal(service.isBusy(),false);await service.close();
 });
 test('game bridge rechecks shutdown after async lookup before mutation',async()=>{
-  const start=source.indexOf('  // Dedicated game bridge;'),end=source.indexOf('  // Game IDs are catalog keys',start),handlers=new Map();let release,allowed=true,mutations=0;
+  const start=source.indexOf('  // Dedicated game bridge;'),end=source.indexOf('  const ownsPluginMarketWindow',start),handlers=new Map();let release,allowed=true,mutations=0;
   assert(start>0&&end>start);
   const pending=new Promise(resolve=>{release=resolve;});
   vm.runInNewContext(source.slice(start,end),{handle:(channel,fn)=>handlers.set(channel,fn),getGameSpaceService:()=>pending,assertExecutionOpen(){if(!allowed)throw new Error('shutdown');}});
