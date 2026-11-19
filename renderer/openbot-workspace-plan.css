@@ -39,6 +39,7 @@
 .ob-wp-list li+li{margin-top:4px}
 .ob-wp-field{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--text-2);font-size:13px}
 .ob-wp-field-label{font-weight:600;color:var(--text)}
+.ob-wp-field-error{color:var(--danger);font-size:12px;line-height:1.4}
 .ob-wp-control{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--border-soft);border-radius:6px;background:var(--mac-control,var(--bg-panel));color:var(--text);font:inherit;font-size:14px;line-height:1.45}
 .ob-wp-control:disabled{opacity:.6}
 .ob-wp-control:focus-visible{border-color:var(--accent)}
@@ -195,7 +196,12 @@ textarea.ob-wp-control{min-height:88px;resize:vertical}
   .ob-wp-actions button{flex:1 1 0}
 }
 @media(max-width:360px){
-  .ob-wp-role-head{grid-template-columns:minmax(74px,auto) 30px minmax(0,1fr) auto auto}
+  .ob-wp-role-head{grid-template-columns:34px minmax(0,1fr) auto;grid-template-areas:"avatar title settings" "include include leader";column-gap:8px}
+  .ob-wp-role-head .ob-wp-role-avatar{grid-area:avatar}
+  .ob-wp-role-head .ob-wp-role-heading{grid-area:title}
+  .ob-wp-role-head .ob-wp-role-toggle{grid-area:settings}
+  .ob-wp-role-head .ob-wp-include{grid-area:include}
+  .ob-wp-role-head .ob-wp-leader{grid-area:leader;white-space:nowrap}
   .ob-wp-include{font-size:12px}
   .ob-wp-reason,.ob-wp-todo{grid-template-columns:minmax(0,1fr);gap:3px}
   .ob-wp-brief-fact{grid-template-columns:minmax(0,1fr);gap:2px}
