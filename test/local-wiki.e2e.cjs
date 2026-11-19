@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const readline = require('node:readline');
 const { _electron } = require('playwright-core');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
@@ -17,6 +19,7 @@ const { until } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const output = fs.realpathSync(process.env.OPENBOT_WIKI_EVIDENCE);
+const codex = process.env.OPENBOT_WIKI_CODEX_BIN;
 const owned = fs.mkdtempSync(path.join(output, 'owned-wiki-'));
 const photos = [];
 const author = 'wiki-author';
@@ -102,10 +105,72 @@ async function launch(dir) {
   await (await main.app.browserWindow(page)).evaluate(window => window.setSize(1300, 940));
   assert.equal(await main.app.evaluate(({ app }) => app.getPath('userData')), dir);
   await until(() => fs.existsSync(path.join(dir, 'cli-bridge', 'endpoint.json')), 'loopback MCP bridge', 20000);
-  main.mcp = new Client({ name: 'codex-local-wiki-acceptance', version: '1.0.0' });
-  await main.mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'bin/openbot-mcp')],
-    env: { ...env, OPENBOT_USER_DATA: dir } }));
+  if (codex) {
+    main.mcp = await connectCodex(dir, env);
+  } else {
+    main.mcp = new Client({ name: 'local-wiki-acceptance', version: '1.0.0' });
+    await main.mcp.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'bin/openbot-mcp')],
+      env: { ...env, OPENBOT_USER_DATA: dir } }));
+  }
   return page;
+}
+
+async function connectCodex(dir, env) {
+  const codexHome = dir + '-codex-test';
+  fs.mkdirSync(codexHome, { mode: 0o700 });
+  fs.writeFileSync(path.join(codexHome, 'config.toml'), [
+    'model_provider = "wiki_fixture"',
+    '[model_providers.wiki_fixture]', 'name = "Local fixture"', 'base_url = "http://127.0.0.1:1/v1"', 'wire_api = "responses"',
+    '[analytics]', 'enabled = false', '[mcp_servers.bot_studio]',
+    'command = ' + JSON.stringify(process.execPath),
+    'args = ' + JSON.stringify([path.join(root, 'bin/openbot-mcp')]),
+    '[mcp_servers.bot_studio.env]', 'OPENBOT_USER_DATA = ' + JSON.stringify(dir),
+  ].join('\n') + '\n', { mode: 0o600 });
+  // The native app-server calls the MCP tool directly using an ephemeral
+  // session; no model turn, account login or real Codex data is involved.
+  const child = spawn(codex, ['app-server'], { cwd: dir, env: { ...env, CODEX_HOME: codexHome },
+    stdio: ['pipe', 'pipe', 'pipe'] });
+  child.stderr.pipe(fs.createWriteStream(path.join(codexHome, 'stderr.log')));
+  const pending = new Map();
+  let sequence = 0;
+  const rejectOutstanding = error => { for (const settle of pending.values()) settle(error); };
+  child.on('error', rejectOutstanding);
+  child.on('exit', code => rejectOutstanding(new Error('Isolated Codex exited: ' + code)));
+  readline.createInterface({ input: child.stdout }).on('line', line => {
+    const message = JSON.parse(line);
+    if (message.id !== undefined && !message.method) pending.get(message.id)?.(message.error, message.result);
+  });
+  const send = value => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\n');
+  const call = (method, params) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timer = setTimeout(() => pending.get(id)?.(new Error('Codex app-server timed out: ' + method)), 25000);
+    pending.set(id, (error, result) => {
+      clearTimeout(timer);
+      pending.delete(id);
+      if (error) reject(new Error(method + ' failed: ' + (error.message || JSON.stringify(error))));
+      else resolve(result);
+    });
+    send({ id, method, params });
+  });
+  const close = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise(resolve => child.once('close', resolve));
+    const timeout = setTimeout(() => child.kill(), 5000);
+    child.stdin.end();
+    try { await exited; } finally { clearTimeout(timeout); }
+  };
+  try {
+    await call('initialize', { clientInfo: { name: 'bot-studio-wiki-mcp-verification', version: '1.0.0' },
+      capabilities: { experimentalApi: true } });
+    send({ method: 'initialized' });
+    const { thread } = await call('thread/start', { cwd: dir, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only' });
+    report.mcpClient = 'Native Codex app-server → local stdio MCP; no model turn';
+    return { close, callTool: ({ name, arguments: args }) => call('mcpServer/tool/call',
+      { threadId: thread.id, server: 'bot_studio', tool: name, arguments: args }) };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
 
 async function stop() {
@@ -257,7 +322,8 @@ async function command(page, action, args) {
     }
     throw error;
   } finally {
-    fs.writeFileSync(path.join(output, 'wiki-acceptance.json'), JSON.stringify(report, null, 2) + '\n');
+    const reportFile = codex ? 'wiki-codex-acceptance.json' : 'wiki-acceptance.json';
+    fs.writeFileSync(path.join(output, reportFile), JSON.stringify(report, null, 2) + '\n');
     await stop();
     server.close();
   }
