@@ -190,6 +190,7 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
       return { ok: true };
     },
     userDataDir: tmpDir,
+    keyFile: path.join(tmpDir, 'unconfigured-seeduplex.key'),
     allowMock: true,
     onEvent: ev => events.push(ev)
   });
@@ -509,6 +510,10 @@ test('joinOrAttachTencentMeeting skips rejoin when already in meeting, runs setu
 });
 
 test('summarizeVoiceSessionWithArk calls live Ark endpoint cleanly when real ark-seed.key is present', async t => {
+  if (process.env.BOT_STUDIO_TEST_LIVE_ARK !== '1') {
+    t.skip('Set BOT_STUDIO_TEST_LIVE_ARK=1 for the live Ark integration check');
+    return;
+  }
   const realKeyPath = path.join('/Users/mac/Library/Application Support/openbot', 'ark-seed.key');
   if (!fs.existsSync(realKeyPath)) {
     t.skip('ark-seed.key not present in test environment');

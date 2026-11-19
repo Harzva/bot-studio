@@ -87,7 +87,7 @@ function bot(id, name, model, avatar) {
 }
 
 async function main() {
-  assert(taskRoot.startsWith('/Volumes/SanDisk/OpenBot/a2page-cross-bot-review-'));
+  assert(/^\/Volumes\/SanDisk\/OpenBot\/(?:a2page-cross-bot-review|formal-unified)-/.test(taskRoot));
   assert(out?.startsWith(taskRoot + '/') && process.env.TMPDIR?.startsWith(taskRoot + '/'));
   if (!sourceRun) {
     assert(appPath?.startsWith('/Volumes/SanDisk/OpenBot/build-runs/') && appPath.endsWith('/Bot Studio.app'));
