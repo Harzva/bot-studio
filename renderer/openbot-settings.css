@@ -508,3 +508,96 @@
 #set-panel-apps .tencent-meeting-settings .tm-message{margin:8px 0 0;font-size:11.5px;line-height:1.45;color:var(--settings-muted,var(--text-3))}
 #set-panel-apps .tencent-meeting-settings .tm-message[data-state="error"]{color:var(--danger)}
 #set-panel-apps .tencent-meeting-settings .tm-message[data-state="ok"]{color:var(--ok)}
+
+.studio-vault-dialog {
+  box-sizing:border-box;
+  width:min(440px, calc(100vw - 32px));
+  max-height:min(680px, calc(100vh - 32px));
+  padding:16px;
+  border:1px solid var(--border-soft,#d4d4d8);
+  border-radius:12px;
+  background:var(--bg-panel,var(--bg,#fff));
+  color:var(--text,#222226);
+  box-shadow:0 16px 40px rgba(0,0,0,.18);
+  overflow:auto;
+}
+.studio-vault-dialog:modal { overscroll-behavior:contain; }
+.studio-vault-dialog::backdrop {
+  background:var(--mac-scrim,rgba(0,0,0,.32));
+  overflow:hidden;
+  overscroll-behavior:contain;
+}
+.studio-vault-dialog [hidden], #btn-studio-vault[hidden] { display:none!important; }
+.studio-vault-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.studio-vault-heading h2 { margin:0; font-size:16px; line-height:1.35; font-weight:650; }
+.studio-vault-heading #studio-vault-dialog-close {
+  display:grid;
+  place-items:center;
+  flex:0 0 30px;
+  width:30px;
+  min-height:30px;
+  padding:0;
+  border-color:transparent;
+  background:transparent;
+  color:var(--text-2,#62666e);
+}
+.studio-vault-heading #studio-vault-dialog-close:hover { background:var(--bg-hover,#ececef); }
+.studio-vault-list { list-style:none; margin:0; padding:0; }
+.studio-vault-list:not(:empty) { border-bottom:1px solid var(--border-soft,#dddde1); margin-bottom:10px; }
+.studio-vault-row {
+  box-sizing:border-box;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  min-height:38px;
+  width:100%;
+  padding:8px 9px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  color:inherit;
+  font:inherit;
+  font-size:13px;
+  text-align:start;
+}
+.studio-vault-row > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+button.studio-vault-row { cursor:pointer; }
+button.studio-vault-row:not(:disabled):hover { background:var(--bg-hover,#ececef); }
+button.studio-vault-row:disabled { cursor:default; opacity:.65; }
+.studio-vault-row-action { font-size:12px; text-align:end; color:var(--text-2,#62666e); white-space:nowrap; }
+.studio-vault-row[aria-current="true"] .studio-vault-row-action { color:var(--accent,#0b66d6); font-weight:550; }
+.studio-vault-dialog :is(button, input):focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:1px; }
+.studio-vault-note { margin:8px 0; color:var(--text-2,#62666e); font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.studio-vault-note:empty { display:none; }
+.studio-vault-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+#studio-vault-destinations { display:grid; gap:3px; min-width:0; margin:0 0 12px; padding:0; border:0; }
+#studio-vault-destinations legend { margin:0 0 4px; padding:0; font-size:12px; color:var(--text-2,#62666e); }
+.studio-vault-destination {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  align-items:center;
+  gap:8px;
+  min-height:32px;
+  border-radius:6px;
+  padding:4px 7px;
+  font-size:13px;
+}
+.studio-vault-destination > span { overflow-wrap:anywhere; }
+.studio-vault-destination input { margin:0; accent-color:var(--accent,#0b66d6); }
+.studio-vault-destination:has(input:checked) { background:var(--bg-side,#f5f5f7); }
+.studio-vault-destination:has(input:disabled) { color:var(--text-2,#62666e); }
+.studio-vault-name { display:grid; gap:5px; margin:4px 7px 0 28px; font-size:12px; color:var(--text-2,#62666e); }
+.studio-vault-name input {
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:32px;
+  padding:6px 8px;
+  border:1px solid var(--border-soft,#d4d4d8);
+  border-radius:6px;
+  background:var(--bg,var(--bg-panel,#fff));
+  color:var(--text,#222226);
+  font:inherit;
+  font-size:13px;
+}

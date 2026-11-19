@@ -460,6 +460,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
   exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
   importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  listStudioVaults: () => ipcRenderer.invoke('studio-vaults:list'),
+  openStudioVault: input => ipcRenderer.invoke('studio-vaults:open', input),
   // 记忆迁移：只读导入 Grok Bot 与本机其他智能体的会话。
   memoryMigrationSources: () => ipcRenderer.invoke('memory-migration:sources'),
   memoryMigrationSessions: (req) => ipcRenderer.invoke('memory-migration:sessions', req),

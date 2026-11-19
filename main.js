@@ -3433,11 +3433,16 @@ if (!ownsInstanceLock) {
   process.argv.find(acceptHistoryLink);
   app.on('second-instance', (_event, argv) => {
     if (Array.isArray(argv) && argv.some(acceptHistoryLink)) return;
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
-    }
+    if (win && !win.isDestroyed()) focusStudioWindow();
+    else if (historyLinkHostReady && !executionClosing) focusStudioWindow();
   });
+}
+
+function focusStudioWindow() {
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 function stateFile() {
@@ -9110,7 +9115,7 @@ function workspacePlans() {
     home: app.getPath('userData'), getState: () => currentState, getConfig: () => config.data,
     getOrganization: getOrgWorkspaceService, isIdle: profileIdle,
     getOpenedWorkspace: async () => unifiedWorkspaceServicePromise ? await unifiedWorkspaceServicePromise : null,
-    reservedBotIds: () => [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...retainedRecords(app.getPath('userData')).botIds],
+    reservedBotIds: () => [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...retainedRecords(app.getPath('userData'), { taskOwner: taskOwnerStore }).botIds],
     commit: (state, configData) => {
       assertExecutionOpen(); settingsCommitContext.assertCurrent();
       assertOrgWorkspaceCompatibility(app.getPath('userData'), state);
@@ -9124,7 +9129,7 @@ function workspacePlans() {
 }
 
 function profileImportPlan(bundle, useImportedPrimary) {
-  const records = retainedRecords(app.getPath('userData'));
+  const records = retainedRecords(app.getPath('userData'), { taskOwner: taskOwnerStore });
   return metaProfile.planImport(bundle, currentState, config.data, { useImportedPrimary, applyPreferences: true,
     reservedBotIds: [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...records.botIds] });
 }
@@ -9145,9 +9150,62 @@ async function blockProfileWrites() {
   await hardwareCleanup;
 }
 
+let studioVaults = null;
+
+function getStudioVaults() {
+  if (!studioVaults) {
+    const { StudioVaults } = require('./src/studio-vaults');
+    const { launchVault } = require('./src/vault-history-navigation');
+    studioVaults = new StudioVaults({
+      dataDir: app.getPath('userData'),
+      focusCurrent: focusStudioWindow,
+      launch: target => launchVault(target, { executable: process.execPath, appPath: app.getAppPath(), defaultApp: process.defaultApp === true })
+    });
+  }
+  return studioVaults;
+}
+
+async function importProfileIntoNewVault(name, bundle) {
+  const validated = metaProfile.validateProfile(bundle);
+  if (!validated.ok) return { ok: false, code: validated.code,
+    message: uiText('新资料库需要 Bot Studio Meta Profile JSON。旧版配置包和空间方案可导入当前资料库。',
+      'A new Vault requires a Bot Studio Meta Profile JSON. Older packages and workspace plans can be imported into the current Vault.') };
+  if (!bundle.bots.length) return { ok: false, message: uiText('这份 Profile 没有 Bot。', 'This profile contains no Bots.') };
+  const primary = bundle.bots.find(bot => bot.id === bundle.primaryBotId) || bundle.bots[0];
+  const primaryNotice = uiText('\n主 Bot「', '\nMain Bot “') + primary.name +
+    uiText('」拥有组织管理、屏幕和容器权限。', '” has organization management, screen, and container access.');
+  const summary = uiText('将导入 ', 'Import ') + bundle.bots.length + uiText(' 个 Bot 到新资料库。模型密钥、渠道与本机执行器需要重新连接。', ' Bots into the new Vault. Reconnect model keys, channels, and local agents.');
+  const answer = await dialog.showMessageBox(win, {
+    type: 'question', title: uiText('新建工作资料库', 'Create a workspace Vault'),
+    message: uiText('创建「', 'Create “') + name + uiText('」并打开？', '” and open it?'),
+    detail: summary + primaryNotice,
+    buttons: [uiText('取消', 'Cancel'), uiText('创建并打开', 'Create and open')], defaultId: 0, cancelId: 0, noLink: true
+  });
+  if (answer.response !== 1) return { ok: false, canceled: true };
+  assertExecutionOpen();
+  let created;
+  try { created = await getStudioVaults().create(name, bundle); }
+  catch (error) { return { ok: false, code: error.code,
+    message: error.message || uiText('无法创建资料库。', 'Could not create the Vault.') }; }
+  let activation = 'requested';
+  try { assertExecutionOpen(); await getStudioVaults().open(created.vaultId); }
+  catch (_) { activation = 'failed'; }
+  return { ok: true, vaultCreated: true, vaultId: created.vaultId, vaultName: created.vaultName, bots: created.bots, activation };
+}
+
 async function importMetaProfile(req) {
-  if (!profileIdle()) return { ok: false, message: '请先停止任务、对话和健康检测，再导入配置。' };
-  const revision = profileRevision();
+  const createVault = req?.vaultName !== undefined;
+  let vaultName;
+  if (createVault) {
+    try {
+      const { validateVaultName } = require('./src/studio-vaults');
+      vaultName = validateVaultName(req.vaultName);
+      if (req.path !== undefined || req.json !== undefined || !getStudioVaults().list().canCreate) {
+        return { ok: false, message: uiText('请通过本窗口选择要导入的配置文件。', 'Choose the profile file through this window.') };
+      }
+    } catch (error) { return { ok: false, code: error.code, message: error.message }; }
+  } else if (!profileIdle()) return { ok: false, message: '请先停止任务、对话和健康检测，再导入配置。' };
+  const revision = createVault ? null : profileRevision();
   let bundle = req && req.json;
   if (bundle) {
     try { if (Buffer.byteLength(JSON.stringify(bundle)) > MAX_PROFILE_BYTES) throw new Error(); }
@@ -9163,6 +9221,7 @@ async function importMetaProfile(req) {
     try { bundle = readProfileFile(file); }
     catch (error) { return { ok: false, message: error.message }; }
   }
+  if (createVault) return importProfileIntoNewVault(vaultName, bundle);
   // Space recommendations use an editable, inert preview through this entry.
   if (bundle?.schemaVersion === 'mate.workflow-plan/0.4') {
     try { return { ok: true, workspacePlan: workspacePlans().importer.preview(bundle) }; }
@@ -12784,6 +12843,13 @@ function registerIpc() {
     }
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
+  handle('studio-vaults:list', () => getStudioVaults().list());
+  handle('studio-vaults:open', async (_e, req) => {
+    try { return await getStudioVaults().open(req?.vaultId); }
+    catch (error) {
+      return { ok: false, code: error.code, message: uiText('资料库暂时无法打开。请刷新列表后重试。', 'Could not open the Vault. Refresh the list and try again.') };
+    }
+  });
 
   /* ---------- 记忆迁移：Grok Bot 与本机其他智能体 ---------- */
   let agentMemoryMigrator = null;

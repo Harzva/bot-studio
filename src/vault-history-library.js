@@ -43,6 +43,24 @@ function readDocument(file, maxBytes) {
     return { value, stamp: stamp(before) };
   } finally { fs.closeSync(fd); }
 }
+function canonicalDesktopVaultPaths() {
+  const osHome = os.userInfo().homedir;
+  const support = path.join(osHome, 'Library', 'Application Support');
+  return { osHome, defaultData: path.join(support, 'openbot'), depot: path.join(support, 'Bot Studio Vaults') };
+}
+
+function defaultVaultLocation(root) {
+  if (process.platform !== 'darwin') return null;
+  const { osHome, defaultData, depot } = canonicalDesktopVaultPaths();
+  if (root !== depot) return null;
+  try {
+    const stat = fs.lstatSync(defaultData);
+    if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o022) ||
+        fs.realpathSync(defaultData) !== defaultData) return null;
+    return { dataDir: defaultData, homeDir: osHome, vaultDir: defaultData, defaultProfile: true };
+  } catch { return null; }
+}
+
 function marker(root, vaultId) {
   if (!validId(VAULT, vaultId)) throw failure('UW_INVALID_INPUT');
   const rootId = directoryId(root), vaultDir = path.join(root, vaultId), vaultIdentity = directoryId(vaultDir);
@@ -140,15 +158,19 @@ class VaultHistoryLibrary {
     // Explicit QA profiles and unrelated custom homes must stay isolated. Only
     // the desktop's canonical default profile can enter the system user's depot.
     if (path.basename(this.dataDir) !== 'openbot') return null;
-    const appData = path.join(os.userInfo().homedir, 'Library', 'Application Support');
-    if (this.dataDir !== path.join(appData, 'openbot')) return null;
-    try {
-      const stat = fs.lstatSync(this.dataDir);
-      return stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o022) && fs.realpathSync(this.dataDir) === this.dataDir
-        ? path.join(appData, 'Bot Studio Vaults') : null;
-    } catch { return null; }
+    const { defaultData, depot } = canonicalDesktopVaultPaths();
+    return this.dataDir === defaultData && defaultVaultLocation(depot) ? depot : null;
   }
-  list() {
+  vaultLocation(vaultId) {
+    const root = this.catalogRoot();
+    if (!root) throw failure();
+    const m = marker(root, vaultId);
+    directoryId(m.dataDir);
+    directoryId(m.homeDir);
+    const { identity, ...location } = m;
+    return location;
+  }
+  list({ requireLocation = false } = {}) {
     const root = this.catalogRoot();
     if (!root) return [];
     try { directoryId(root); } catch (error) { if (error.code === 'ENOENT') return []; throw failure(); }
@@ -157,6 +179,10 @@ class VaultHistoryLibrary {
       if (!entry.isDirectory() || !validId(VAULT, entry.name)) continue;
       try {
         const m = marker(root, entry.name);
+        if (requireLocation) {
+          directoryId(m.dataDir);
+          directoryId(m.homeDir);
+        }
         result.push({ vaultId: m.vaultId, vaultName: m.vaultName, current: m.dataDir === this.dataDir });
       } catch { /* Unpublished, replaced, or invalid marker. */ }
     }
@@ -275,4 +301,4 @@ class VaultHistoryLibrary {
   }
 }
 
-module.exports = { VaultHistoryLibrary };
+module.exports = { VaultHistoryLibrary, canonicalDesktopVaultPaths, defaultVaultLocation, directoryId, readDocument };

@@ -60,16 +60,24 @@ function readFrame(socket, consume) {
 
 function launchVault(target, {executable, appPath, defaultApp}) {
   const home = target.homeDir;
+  const user = os.userInfo();
   const config = {HOME:home, CFFIXED_USER_HOME:home, PATH:process.env.PATH, LANG:process.env.LANG || 'zh_CN.UTF-8',
-    USER:os.userInfo().username, LOGNAME:os.userInfo().username, SHELL:'/bin/zsh',
-    OPENBOT_USERDATA:target.dataDir, OPENBOT_USER_DATA:target.dataDir, OPENBOT_ACCOUNT_URL:'',
-    OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]', OPENBOT_CODEX_HISTORY_SOURCES:'[]', OPENBOT_AGENT_HISTORY_SOURCES:'[]'};
-  for (const [key, part] of Object.entries({TMPDIR:'tmp',XDG_CONFIG_HOME:'config',XDG_CACHE_HOME:'cache',XDG_DATA_HOME:'share',CODEX_HOME:'codex'})) {
-    const dir = path.join(home, part);
-    fs.mkdirSync(dir, {recursive:true, mode:0o700});
-    const stat = fs.lstatSync(dir);
-    if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077) || fs.realpathSync(dir) !== dir) throw unavailable();
-    config[key] = dir;
+    USER:user.username, LOGNAME:user.username, SHELL:'/bin/zsh',
+    OPENBOT_USERDATA:target.dataDir, OPENBOT_USER_DATA:target.dataDir};
+  if (target.defaultProfile) {
+    const {canonicalDesktopVaultPaths, defaultVaultLocation} = require('./vault-history-library');
+    const checked = defaultVaultLocation(canonicalDesktopVaultPaths().depot);
+    if (!checked || checked.dataDir !== target.dataDir || checked.homeDir !== home || checked.vaultDir !== target.vaultDir) throw unavailable();
+  } else {
+    Object.assign(config, {OPENBOT_ACCOUNT_URL:'', OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]',
+      OPENBOT_CODEX_HISTORY_SOURCES:'[]', OPENBOT_AGENT_HISTORY_SOURCES:'[]'});
+    for (const [key, part] of Object.entries({TMPDIR:'tmp',XDG_CONFIG_HOME:'config',XDG_CACHE_HOME:'cache',XDG_DATA_HOME:'share',CODEX_HOME:'codex'})) {
+      const dir = path.join(home, part);
+      fs.mkdirSync(dir, {recursive:true, mode:0o700});
+      const stat = fs.lstatSync(dir);
+      if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077) || fs.realpathSync(dir) !== dir) throw unavailable();
+      config[key] = dir;
+    }
   }
   return new Promise((resolve, reject) => {
     const child = spawn(executable, defaultApp ? [appPath] : [], {cwd:target.vaultDir, env:config, detached:true, stdio:'ignore'});

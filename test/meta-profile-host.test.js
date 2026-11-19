@@ -44,6 +44,20 @@ test('unreadable or symlinked retained records fail closed without disclosing co
   fs.unlinkSync(file); fs.symlinkSync(path.join(home, 'missing'), file);
   assert.throws(() => retainedRecords(home), /执行记录/);
 });
+test('retained records read sealed task ownership and reject a damaged envelope', async t => {
+  const { prepareUnifiedProfile } = require('../src/unified-workspace-profile');
+  const home = path.join(fs.realpathSync(fixture(t)), 'profile');
+  fs.mkdirSync(home, { mode: 0o700 });
+  const file = path.join(home, 'tasks.json');
+  const task = { id: 'previous-task', botId: 'previous_bot', status: 'done' };
+  fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: [task] }), { mode: 0o600 });
+  await prepareUnifiedProfile({ home, isBoundaryHeld: () => true, upgradeOwnerStores: true });
+  assert.deepEqual(retainedRecords(home), { botIds: ['previous_bot'], tasks: [task] });
+  const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+  envelope.payload.tasks[0].botId = 'changed_bot';
+  fs.writeFileSync(file, JSON.stringify(envelope));
+  assert.throws(() => retainedRecords(home), /无法安全检查现有执行记录/);
+});
 
 test('all valid direct DSH entries reserve identities without reading private data or following links', t => {
   const home = fixture(t), root = path.join(home, 'dsh'), outside = path.join(home, 'outside');

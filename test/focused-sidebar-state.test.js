@@ -390,6 +390,31 @@ test('experiment anchor stays on the centre object while the main perspective ch
   assert.equal(f.context.experimentAnchor().ref.id, 'file-a', 'view rotation cannot replace the anchor');
 });
 
+test('a cached linked projection draws once and still fences late results', async () => {
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const old = deferred();
+  const draws = [];
+  let anchor = { key: 'old' };
+  const ready = { detail: { label: 'current' } };
+  const context = vm.createContext({
+    associationsMount: {}, stopped: false, experimentAssociationEpoch: 0, experimentAssociationKey: '',
+    experimentAssociationCache: new Map([['current', ready]]), getCurrentScope: () => scope,
+    sameScope: (left, right) => left === right, experimentAnchor: () => anchor,
+    experimentAnchorKey: value => value.key,
+    experimentFetchAssociations(value) { assert.equal(value.key, 'old'); return old.promise; },
+    renderExperimentAssociations: (item, data) => draws.push({ key: item.key, data })
+  });
+  vm.runInContext(productionFunction(unified, 'syncExperimentAssociations'), context);
+  const pending = context.syncExperimentAssociations();
+  anchor = { key: 'current' };
+  assert.equal(await context.syncExperimentAssociations(), true);
+  old.resolve({ detail: { label: 'stale' } });
+  assert.equal(await pending, false);
+  assert.equal(draws.length, 2);
+  assert.equal(draws[1].key, 'current');
+  assert.equal(draws[1].data, ready);
+});
+
 test('complementary categories are a fixed two-of-three complement', () => {
   const f = experimentAnchorFixture();
   f.context.view = 'bots'; assert.deepEqual(Array.from(f.context.experimentCategories()), ['tasks', 'files']);

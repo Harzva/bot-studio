@@ -110,8 +110,12 @@ function assertDshProfilesExportable(home, botIds) {
   } catch (_) { throw unsupported(); }
 }
 
-function retainedRecords(home) {
+function retainedRecords(home, { taskOwner } = {}) {
   const ids = new Set(), tasks = [];
+  if (!taskOwner) {
+    const { createProfileOwnerStore, PROFILE_SCHEMA, readProfileMarker } = require('./profile-owner-integrity');
+    if (readProfileMarker(home)?.schema === PROFILE_SCHEMA) taskOwner = createProfileOwnerStore({ home, owner: 'taskboard' });
+  }
   // Fixed, existing host records only. Nothing here is copied into a profile.
   const names = ['tasks.json', 'node-execution.json', 'external/gateway.json', 'channels.json',
     'agent-sessions.json', 'agent-health.json', 'action-tasks.json', 'tool-history.json'];
@@ -119,10 +123,14 @@ function retainedRecords(home) {
     const file = path.join(home, name);
     let value;
     try {
-      // Reject a symlink directory as well as a symlink file.
-      if (name.includes('/') && fs.lstatSync(path.dirname(file)).isSymbolicLink()) throw new Error('link');
-      fs.lstatSync(file);
-      value = readProfileFile(file);
+      if (name === 'tasks.json' && taskOwner) {
+        value = taskOwner.read();
+      } else {
+        // Reject a symlink directory as well as a symlink file.
+        if (name.includes('/') && fs.lstatSync(path.dirname(file)).isSymbolicLink()) throw new Error('link');
+        fs.lstatSync(file);
+        value = readProfileFile(file);
+      }
     } catch (error) {
       if (error.code === 'ENOENT') continue;
       throw new Error('无法安全检查现有执行记录，请先修复数据目录。');

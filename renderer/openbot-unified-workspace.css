@@ -1238,8 +1238,8 @@ body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .
   text-overflow:ellipsis;
   white-space:nowrap;
 }
-#bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-item .bsub,
-#bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-item .bot-type-tags { display:none!important; }
+#bot-list [data-sidebar-pin-rail] .bot-item .bsub,
+#bot-list [data-sidebar-pin-rail] .bot-item .bot-type-tags { display:none; }
 #bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) .bot-item > .unread {
   position:absolute;
   z-index:2;
@@ -2404,6 +2404,42 @@ dialog#sidebar-room-dissolve-dialog button:focus-visible { outline:2px solid var
   --sidebar-bot-avatar-offset:16px;
 }
 
+#sidebar:not([data-compact='true']) #sidebar-pinned-bots {
+  --sidebar-bot-pinned-avatar-size:calc(var(--sidebar-bot-avatar-size) + 12px);
+}
+
+@container sidebar-controls (min-width:168px) {
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots:not([hidden]) {
+    grid-template-columns:repeat(auto-fill,minmax(calc(var(--sidebar-bot-pinned-avatar-size) + 12px),1fr));
+  }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item.sidebar-pinned-bot:only-child {
+    grid-column:1 / -1;
+    flex-direction:row;
+    align-items:center;
+    justify-content:flex-start;
+    gap:8px;
+    min-height:calc(var(--sidebar-bot-pinned-avatar-size) + 12px);
+    padding:6px 8px;
+  }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item:only-child .bot-avatar-stack { margin:0; }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item:only-child :is(.meta,.bname) { text-align:start; }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item:only-child .bsub {
+    display:block;
+    font-size:11px;
+  }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item:only-child > .unread { position:static; }
+  #sidebar:not([data-compact='true']) #bot-list #sidebar-pinned-bots > .bot-item:only-child > .bot-association-menu-trigger {
+    position:relative;
+    top:auto;
+    right:auto;
+    flex-basis:24px;
+    width:24px;
+    min-width:24px;
+    height:24px;
+    min-height:24px;
+  }
+}
+
 #sidebar #bot-list .bot-item .bot-avatar-stack {
   --bot-peer-flow-left:calc(31px + var(--sidebar-bot-avatar-offset));
   --bot-peer-flow-out-top:calc(20px + var(--sidebar-bot-avatar-offset));
@@ -2588,9 +2624,9 @@ body.settings-open #app-rail {
   pointer-events: none;
 }
 #app-rail .ob-rail-window-space {
-  flex: 0 0 38px;
+  flex: 0 0 42px;
   width: 100%;
-  height: 38px;
+  height: 42px;
   -webkit-app-region: drag;
 }
 #app-rail #sidebar-bot-tools {
@@ -2625,7 +2661,8 @@ body.settings-open #app-rail {
   -webkit-app-region: no-drag;
 }
 #app-rail #sidebar-bot-tools > button:hover,
-#app-rail #sidebar-bot-tools > button[aria-expanded='true'] {
+#app-rail #sidebar-bot-tools > button[aria-expanded='true']:not(#btn-toggle-sidebar),
+#app-rail #btn-toggle-sidebar[aria-expanded='false'] {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -2646,6 +2683,7 @@ body.settings-open #app-rail {
   margin: 5px 0;
   background: var(--border-soft);
 }
+#app-rail .ob-rail-view-divider { margin:2px 0; }
 #app-rail #sidebar-bot-tools > button[aria-pressed='true'],
 #app-rail #sidebar-bot-tools > button.is-pressed {
   background: var(--bg-active);
@@ -2714,20 +2752,7 @@ body.settings-open #app-rail {
 /* Linked workspace perspectives (experiment).
    One quiet, always-visible switch; the left rail stays single-purpose and the
    right rail shows the two complementary relation sections in one scroll. */
-#sidebar-bot-tools:has(#btn-workspace-perspective:not([hidden])) {
-  margin-left: 0;
-  margin-right: auto;
-}
-#sidebar-bot-tools > #btn-workspace-perspective {
-  order: -1;
-  flex: 0 0 32px;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-}
 #sidebar-bot-tools > #btn-workspace-perspective[hidden] { display: none !important; }
-#sidebar-bot-tools > #btn-workspace-perspective svg[data-perspective-icon] { width: 16px; height: 16px; }
 #sidebar-bot-tools > #btn-workspace-perspective svg[data-perspective-icon][hidden] { display: none; }
 body[data-workspace-perspective-experiment='true'] #btn-bot-sessions,
 body[data-workspace-perspective-experiment='true'] #btn-bot-files {
@@ -2950,7 +2975,18 @@ body[data-workspace-perspective-experiment='true'] #btn-workspace-associations[a
 
 .ouw-vault-search-mount { flex:0 1 auto; min-height:0; overflow:auto; max-height:55vh; padding:3px 0; }
 .ouw-vault-search-mount[hidden],.ouw-vault-history-return[hidden],.ouw-imported-history-newer[hidden] { display:none; }
-.ouw-vault-search-mount .ouw-vault-history-search-toggle { width:100%; min-height:30px; text-align:start; }
+.ouw-vault-search-mount .ouw-vault-history-search-toggle {
+  width:100%;
+  min-height:30px;
+  padding-inline:7px;
+  text-align:start;
+}
+.ouw-vault-search-mount .ouw-vault-history-search-toggle:focus-visible { outline-offset:-2px; }
+body[data-ouw-view='bots'] .ouw-vault-search-mount {
+  margin-bottom:4px;
+  padding-bottom:7px;
+  border-bottom:1px solid var(--border-soft,#dedfe3);
+}
 .ouw-vault-search-mount .ouw-vault-history-hit-snippet,.ouw-vault-search-mount .ouw-vault-history-thread-heading { font-size:12px; }
 .ouw-vault-search-mount .ouw-vault-history-thread-context,.ouw-vault-search-mount .ouw-vault-history-hit-meta { font-size:11px; }
 .ouw-vault-history-return { margin-inline-start:auto; }

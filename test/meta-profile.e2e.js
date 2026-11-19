@@ -359,6 +359,8 @@ function assertImportedPrivateEmpty(bot) {
   record('Unchecked primary preserves the local role; collisions and reserved file/secret identities create fresh Bots and explicit keyless model mappings', { botIdMap: unchecked.report.botIdMap, providerIdMap: unchecked.report.providerIdMap });
 
   await native({ file: exportPath, checkboxChecked: true }); await settingsData(); await page.locator('#set-fleet-import').click();
+  const destination = page.locator('#studio-vault-import-submit');
+  if (await destination.isVisible()) await destination.click();
   await until(async () => /已导入 3 个 Bot/.test(await page.locator('#meta-profile-status').innerText()), 'visible import success');
   await settle(); finalSnapshot = await current(); expectedPrimary = ids.brain + '-3';
   assert.equal(finalSnapshot.bots.length, 8); assert.equal(finalSnapshot.primaryBotId, expectedPrimary); assert.equal(finalSnapshot.activeId, expectedPrimary);

@@ -998,12 +998,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   <nav id="app-rail" aria-label="Bot Studio 工具" data-i18n-aria-label-zh="Bot Studio 工具" data-i18n-aria-label-en="Bot Studio tools">
     <div class="ob-rail-window-space" aria-hidden="true"></div>
     <div id="sidebar-bot-tools">
-      <button type="button" id="btn-toggle-sidebar" aria-controls="bot-list" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9 5v14"/></svg></button>
       <button type="button" id="btn-workspace-perspective" hidden aria-label="切换工作空间视角" title="切换工作空间视角">
         <svg data-perspective-icon="bots" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19c.7-4 3-6 6.5-6s5.8 2 6.5 6"/></svg>
-        <svg data-perspective-icon="projects" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3v-14a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9M7.5 12.5h6" stroke-linecap="round"/></svg>
-        <svg data-perspective-icon="files" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4" stroke-linecap="round"/></svg>
+        <svg data-perspective-icon="projects" hidden width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3v-14a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9M7.5 12.5h6" stroke-linecap="round"/></svg>
+        <svg data-perspective-icon="files" hidden width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3.5h7l5 5v12H6z"/><path d="M13 3.5v5h5M9 13h6M9 16.5h4" stroke-linecap="round"/></svg>
       </button>
+      <button type="button" id="btn-toggle-sidebar" aria-controls="bot-list" aria-expanded="true" aria-label="收起侧栏" title="收起侧栏"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M9 5v14"/></svg></button>
+      <div class="ob-rail-divider ob-rail-view-divider" aria-hidden="true"></div>
       <button type="button" id="btn-search-bots" aria-controls="sidebar-bot-searchbar" aria-expanded="false" aria-label="搜索 Bot" title="搜索 Bot" data-i18n-aria-label-zh="搜索 Bot" data-i18n-aria-label-en="Search Bots" data-i18n-title-zh="搜索 Bot" data-i18n-title-en="Search Bots"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
       <button type="button" id="btn-sidebar-filter" aria-expanded="false" aria-controls="sidebar-group-filter" aria-label="列表显示" title="列表显示" data-i18n-aria-label-zh="列表显示" data-i18n-aria-label-en="Visible groups" data-i18n-title-zh="列表显示" data-i18n-title-en="Visible groups"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h11M4 18h6"/></svg></button>
       <button type="button" id="btn-sidebar-suggest" aria-haspopup="dialog" aria-controls="sidebar-group-preview" aria-label="智能分组" title="智能分组" data-i18n-aria-label-zh="智能分组" data-i18n-aria-label-en="Suggest Bot groups" data-i18n-title-zh="智能分组" data-i18n-title-en="Suggest Bot groups"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 11-11 2 2L6 22zm13-18 .9 3.1L21 6l-3.1.9L17 10l-.9-3.1L13 6l3.1-.9zM7 3l.6 2.4L10 6l-2.4.6L7 9l-.6-2.4L4 6l2.4-.6z"/></svg></button>
@@ -1035,6 +1036,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <button type="button" id="btn-rail-skin" class="ob-rail-action" data-rail-shortcut="skin-market" title="主题皮肤与桌宠" aria-label="主题皮肤与桌宠" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="主题皮肤与桌宠" data-i18n-title-en="Themes & desktop pets" data-i18n-aria-label-zh="主题皮肤与桌宠" data-i18n-aria-label-en="Themes & desktop pets"><svg class="ob-icon" data-ob-icon="skin-market" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0 0 18h1.3a2.2 2.2 0 0 0 1.6-3.7 1.8 1.8 0 0 1 1.3-3h1.3A3.5 3.5 0 0 0 21 10.8C21 6.4 16.9 3 12 3Z"/><circle cx="7.8" cy="10.5" r=".9" fill="currentColor"/><circle cx="10.6" cy="7.5" r=".9" fill="currentColor"/><circle cx="14.6" cy="7.8" r=".9" fill="currentColor"/></svg></button>
     </div>
     <button type="button" id="btn-rail-customize" class="ob-rail-action ob-rail-customize-btn" title="管理侧边栏快捷显示" aria-label="管理侧边栏快捷显示" aria-haspopup="dialog" aria-expanded="false" data-i18n-title-zh="管理侧边栏快捷显示" data-i18n-title-en="Customize left rail shortcuts" data-i18n-aria-label-zh="管理侧边栏快捷显示" data-i18n-aria-label-en="Customize left rail shortcuts"><svg class="ob-icon" data-ob-icon="rail-customize" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.6"/><path d="M8.5 4v16"/><path d="M14.75 9.5v5M12.25 12h5"/></svg></button>
+    <button type="button" id="btn-studio-vault" class="ob-rail-action" aria-controls="studio-vault-dialog" title="工作资料库" aria-label="工作资料库" aria-haspopup="dialog" data-i18n-title-zh="工作资料库" data-i18n-title-en="Vaults" data-i18n-aria-label-zh="工作资料库" data-i18n-aria-label-en="Vaults" hidden><svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="m11 13 2-2 2 2m-2-2v5"/></svg></button>
     <button type="button" id="btn-settings" class="ob-rail-settings" title="设置" aria-label="设置" aria-haspopup="dialog" data-i18n-title-zh="设置" data-i18n-title-en="Settings" data-i18n-aria-label-zh="设置" data-i18n-aria-label-en="Settings"><svg class="ob-icon" data-ob-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m10 3-.6 2.4-2 .9L5.2 5 3 8.8l1.7 1.6v2.4L3 14.4l2.2 3.8 2.2-1.3 2 .9.6 2.4h4l.6-2.4 2-.9 2.2 1.3 2.2-3.8-1.7-1.6v-2.4L21 8.8 18.8 5l-2.2 1.3-2-.9L14 3h-4Z"/><circle cx="12" cy="11.6" r="3.1"/></svg></button>
     <div class="ob-sidebar-account-footer">
       <div id="ob-sidebar-account"></div>
@@ -2103,6 +2105,35 @@ node integrations/channels/weixin.mjs login</code></pre>
     </div>
   </form>
 </dialog>
+<dialog id="studio-vault-dialog" class="studio-vault-dialog" aria-labelledby="studio-vault-title">
+  <header class="studio-vault-heading">
+    <h2 id="studio-vault-title">工作资料库</h2>
+    <button type="button" id="studio-vault-dialog-close" class="btn" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close" autofocus><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </header>
+  <section id="studio-vault-picker" aria-labelledby="studio-vault-title">
+    <p class="studio-vault-note" id="studio-vault-list-status" role="status"></p>
+    <ul id="studio-vault-list" class="studio-vault-list"></ul>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="studio-vault-retry" data-i18n-zh="重试" data-i18n-en="Retry" hidden>重试</button>
+      <button type="button" class="btn" id="studio-vault-import" data-i18n-zh="导入配置…" data-i18n-en="Import profile…">导入配置…</button>
+    </div>
+  </section>
+  <form id="studio-vault-import-form" hidden>
+    <fieldset id="studio-vault-destinations">
+      <legend data-i18n-zh="导入到" data-i18n-en="Import to">导入到</legend>
+      <label class="studio-vault-destination"><input type="radio" name="studio-vault-destination" value="current" checked><span id="studio-vault-current-label">当前资料库</span></label>
+      <label class="studio-vault-destination"><input type="radio" name="studio-vault-destination" value="new"><span data-i18n-zh="新建资料库并打开" data-i18n-en="Create and open a new vault">新建资料库并打开</span></label>
+      <label class="studio-vault-name" id="studio-vault-name-field" hidden><span data-i18n-zh="资料库名称" data-i18n-en="Vault name">资料库名称</span><input type="text" id="studio-vault-name" maxlength="96" autocomplete="off" spellcheck="false"></label>
+    </fieldset>
+    <p class="studio-vault-note" id="studio-vault-create-note" hidden data-i18n-zh="暂时无法新建资料库。你仍可导入到当前资料库。" data-i18n-en="Creating a vault is temporarily unavailable. You can import into the current vault.">暂时无法新建资料库。你仍可导入到当前资料库。</p>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="studio-vault-back" data-i18n-zh="返回资料库列表" data-i18n-en="Back to vaults" hidden>返回资料库列表</button>
+      <button type="submit" class="btn primary" id="studio-vault-import-submit" data-i18n-zh="选择配置文件…" data-i18n-en="Choose profile file…">选择配置文件…</button>
+    </div>
+  </form>
+  <p class="studio-vault-note" id="studio-vault-status" role="status"></p>
+</dialog>
+
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
   <form>
     <h2 id="sidebar-group-title"></h2>
@@ -10952,30 +10983,243 @@ function workspacePlanOptions(){
     }
   };
 }
-function importFleet(){
-  if (desktopOnly(tr("导入配置", "Import configuration")) || profileBusy) return;
-  profileBusyState(true);profileStatus(tr("请选择配置文件，并核对导入摘要。", "Choose a configuration file and review the import summary."));
-  bridge.importMetaProfile({}).then(function(r){
-    if (!r || r.canceled) {profileStatus(tr("已取消导入，配置未改变。", "Import canceled. Configuration unchanged."));return;}
-    if (r.ok === false) throw new Error((r && r.message) || tr("导入失败", "Import failed"));
-    if(r.workspacePlan){
+var studioVaultDialogState = null;
+
+function supportsStudioVaults(){
+  return typeof $('#studio-vault-dialog').showModal === 'function' &&
+    typeof bridge?.listStudioVaults === 'function' && typeof bridge?.openStudioVault === 'function';
+}
+
+function updateStudioVaultForm(state){
+  var destination = $('#studio-vault-destinations');
+  var current = destination.querySelector('[value="current"]');
+  var fresh = destination.querySelector('[value="new"]');
+  fresh.disabled = !state.canCreate;
+  if (fresh.disabled && fresh.checked) current.checked = true;
+  var name = $('#studio-vault-name');
+  name.disabled = !fresh.checked;
+  name.required = fresh.checked;
+  $('#studio-vault-name-field').hidden = !fresh.checked;
+  $('#studio-vault-create-note').hidden = state.loading || state.canCreate;
+  $('#studio-vault-current-label').textContent = tr('当前资料库', 'Current vault') +
+    (state.currentName ? ' · ' + state.currentName : '');
+  destination.disabled = state.pending;
+  $('#studio-vault-import-submit').disabled = state.pending;
+}
+
+function setStudioVaultBusy(state, pending){
+  state.pending = pending;
+  $('#studio-vault-dialog').querySelectorAll('button').forEach(function(button){ button.disabled = pending; });
+  updateStudioVaultForm(state);
+}
+
+function showStudioVaultPage(state, page){
+  $('#studio-vault-title').textContent = page === 'import' ? tr('导入配置', 'Import profile') : tr('工作资料库', 'Vaults');
+  $('#studio-vault-picker').hidden = page !== 'list';
+  $('#studio-vault-import-form').hidden = page !== 'import';
+  $('#studio-vault-back').hidden = !state.fromPicker;
+  $('#studio-vault-status').textContent = '';
+  updateStudioVaultForm(state);
+  if ($('#studio-vault-dialog').open) {
+    (page === 'import' ? $('#studio-vault-destinations [value="current"]') : $('#studio-vault-import')).focus();
+  }
+}
+
+async function reloadStudioVaults(state){
+  var list = $('#studio-vault-list');
+  var listStatus = $('#studio-vault-list-status');
+  var retry = $('#studio-vault-retry');
+  state.loading = true;
+  list.replaceChildren();
+  list.setAttribute('aria-busy', 'true');
+  retry.hidden = true;
+  listStatus.textContent = tr('正在读取资料库…', 'Loading vaults…');
+  updateStudioVaultForm(state);
+  try {
+    var result = await bridge.listStudioVaults();
+    if (state !== studioVaultDialogState || !$('#studio-vault-dialog').open) return;
+    if (!result?.ok || !Array.isArray(result.items)) {
+      throw new Error(result?.message || tr('无法读取资料库。', 'Could not load vaults.'));
+    }
+    state.canCreate = result.canCreate === true;
+    state.currentName = result.items.find(function(vault){ return vault.current; })?.vaultName;
+    result.items.forEach(function(vault){
+      var item = document.createElement('li');
+      var row = document.createElement(vault.current ? 'div' : 'button');
+      row.className = 'studio-vault-row';
+      row.dataset.studioVaultId = vault.vaultId;
+      if (vault.current) row.setAttribute('aria-current', 'true');
+      else row.type = 'button';
+      var name = document.createElement('span');
+      name.textContent = vault.vaultName;
+      name.title = vault.vaultName;
+      var action = document.createElement('span');
+      action.className = 'studio-vault-row-action';
+      action.textContent = vault.current ? tr('当前', 'Current') : tr('打开', 'Open');
+      row.append(name, action);
+      item.appendChild(row);
+      list.appendChild(item);
+    });
+    listStatus.textContent = result.items.length ? '' : tr('暂无可打开的资料库。', 'No vaults are available.');
+  } catch (error) {
+    if (state !== studioVaultDialogState || !$('#studio-vault-dialog').open) return;
+    state.canCreate = false;
+    listStatus.textContent = error.message;
+    retry.hidden = false;
+  } finally {
+    if (state === studioVaultDialogState && $('#studio-vault-dialog').open) {
+      state.loading = false;
+      list.setAttribute('aria-busy', 'false');
+      updateStudioVaultForm(state);
+    }
+  }
+}
+
+function openStudioVaultDialog(page, opener){
+  var dialog = $('#studio-vault-dialog');
+  if (dialog.open || profileBusy) return;
+  var state = { fromPicker: page === 'list', canCreate: false, pending: false, loading: true, currentName: '' };
+  studioVaultDialogState = state;
+  $('#studio-vault-destinations [value="current"]').checked = true;
+  $('#studio-vault-name').value = '';
+  setStudioVaultBusy(state, false);
+  showStudioVaultPage(state, page);
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  dialog.showModal();
+  if (page === 'import') $('#studio-vault-destinations [value="current"]').focus();
+  reloadStudioVaults(state);
+}
+
+function bindStudioVaultDialog(){
+  if (!supportsStudioVaults()) return;
+  var opener = $('#btn-studio-vault');
+  var dialog = $('#studio-vault-dialog');
+  opener.hidden = false;
+  opener.addEventListener('click', function(){ openStudioVaultDialog('list', opener); });
+  $('#studio-vault-dialog-close').addEventListener('click', function(){ dialog.close(); });
+  $('#studio-vault-import').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'import'); });
+  $('#studio-vault-back').addEventListener('click', function(){ showStudioVaultPage(studioVaultDialogState, 'list'); });
+  $('#studio-vault-retry').addEventListener('click', function(){ reloadStudioVaults(studioVaultDialogState); });
+  $('#studio-vault-destinations').addEventListener('change', function(){
+    updateStudioVaultForm(studioVaultDialogState);
+  });
+  $('#studio-vault-import-form').addEventListener('submit', function(event){
+    event.preventDefault();
+    var state = studioVaultDialogState;
+    if (!state || state.pending || profileBusy) return;
+    var fresh = $('#studio-vault-destinations [value="new"]').checked;
+    var vaultName = $('#studio-vault-name').value.trim();
+    if (fresh && (!vaultName || !state.canCreate)) {
+      $('#studio-vault-status').textContent = tr('请填写资料库名称。', 'Enter a vault name.');
+      $('#studio-vault-name').focus();
+      return;
+    }
+    runProfileImport(fresh ? { vaultName: vaultName } : {}, state);
+  });
+  dialog.addEventListener('cancel', function(event){
+    if (studioVaultDialogState?.pending) event.preventDefault();
+  });
+  dialog.addEventListener('close', function(){
+    if (!dialog.open) studioVaultDialogState = null;
+  });
+  $('#studio-vault-list').addEventListener('click', async function(event){
+    var target = event.target.closest('button[data-studio-vault-id]');
+    var state = studioVaultDialogState;
+    if (!target || !state || state.pending) return;
+    var status = $('#studio-vault-status');
+    setStudioVaultBusy(state, true);
+    status.textContent = tr('正在请求打开资料库…', 'Requesting to open vault…');
+    try {
+      var result = await bridge.openStudioVault({ vaultId: target.dataset.studioVaultId });
+      if (!result?.ok || result.requested !== true) {
+        throw new Error(result?.message || tr('未能打开资料库。', 'Could not open the vault.'));
+      }
+      toast(tr('已请求打开资料库。', 'Vault window requested.'));
+      dialog.close();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      setStudioVaultBusy(state, false);
+      if (dialog.open) target.focus();
+    }
+  });
+}
+
+function importFleet(event){
+  if (desktopOnly(tr('导入配置', 'Import configuration')) || profileBusy) return;
+  if (supportsStudioVaults()) openStudioVaultDialog('import', event?.currentTarget);
+  else runProfileImport({});
+}
+
+async function runProfileImport(request, state){
+  var dialog = $('#studio-vault-dialog');
+  var status = $('#studio-vault-status');
+  var instruction = tr('请选择配置文件，并核对导入摘要。', 'Choose a configuration file and review the import summary.');
+  profileBusyState(true);
+  profileStatus(instruction);
+  if (state) {
+    setStudioVaultBusy(state, true);
+    status.textContent = instruction;
+  }
+  try {
+    var r = await bridge.importMetaProfile(request);
+    if (!r || r.canceled) {
+      var canceled = tr('已取消导入，配置未改变。', 'Import canceled. Configuration unchanged.');
+      profileStatus(canceled);
+      if (state) status.textContent = canceled;
+      return;
+    }
+    if (r.ok === false) throw new Error(r.message || tr('导入失败', 'Import failed'));
+    if (r.vaultCreated) {
+      var imported = tr('已创建资料库「', 'Created vault “') + r.vaultName + tr('」。', '”.');
+      if (r.activation === 'requested') {
+        var opened = imported + tr('已请求打开窗口。', ' A request to open its window was sent.');
+        profileStatus(opened);
+        toast(opened);
+        if (state) dialog.close();
+      } else {
+        var saved = imported + tr('请在列表中打开。', ' Open it from the list.');
+        profileStatus(saved);
+        if (state) {
+          state.fromPicker = true;
+          showStudioVaultPage(state, 'list');
+          status.textContent = saved;
+          await reloadStudioVaults(state);
+        }
+      }
+      return;
+    }
+    if (state) dialog.close();
+    if (r.workspacePlan) {
       closeSettings();
-      window.OpenBotWorkspacePlan.open(Object.assign(workspacePlanOptions(),{preview:r.workspacePlan}));
-      profileStatus(tr("空间方案已载入预览，尚未初始化。", "Workspace plan loaded for preview; not initialized yet."));
+      window.OpenBotWorkspacePlan.open(Object.assign(workspacePlanOptions(), { preview: r.workspacePlan }));
+      profileStatus(tr('空间方案已载入预览，尚未初始化。', 'Workspace plan loaded for preview; not initialized yet.'));
       return;
     }
     if (r.state) applySnapshot(r.state);
     renderAll();
-    if(r.metaProfile){
-      profileStatus(tr("已导入 ", "Imported ") + r.report.counts.bots + tr(" 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。", " Bots. Next: add keys in model settings, then reconnect local agents and channels."));
-      settingsBotId=activeBot()?activeBot().id:null;
-      return bridge.getConfig().then(function(c){applyConfigView(c);syncSettingsProfile(false);toast(tr("Meta Profile 已导入", "Meta Profile imported"));});
+    if (r.metaProfile) {
+      profileStatus(tr('已导入 ', 'Imported ') + r.report.counts.bots + tr(' 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。', ' Bots. Next: add keys in model settings, then reconnect local agents and channels.'));
+      settingsBotId = activeBot()?.id || null;
+      var configView = await bridge.getConfig();
+      applyConfigView(configView);
+      syncSettingsProfile(false);
+      toast(tr('Meta Profile 已导入', 'Meta Profile imported'));
+      return;
     }
-    profileStatus(tr("导入完成：", "Import completed: ") + fleetReportText(r.report));
-    toast(tr("配置包已导入", "Configuration package imported"));
-  }).catch(function(e){
-    profileStatus(tr("导入失败：", "Import failed: ") + ((e && e.message) || e));
-  }).finally(function(){profileBusyState(false);});
+    profileStatus(tr('导入完成：', 'Import completed: ') + fleetReportText(r.report));
+    toast(tr('配置包已导入', 'Configuration package imported'));
+  } catch (error) {
+    var failed = tr('导入失败：', 'Import failed: ') + error.message;
+    profileStatus(failed);
+    if (state) status.textContent = failed;
+  } finally {
+    profileBusyState(false);
+    if (state) {
+      setStudioVaultBusy(state, false);
+      if (dialog.open) ($('#studio-vault-picker').hidden ? $('#studio-vault-import-submit') : $('#studio-vault-import')).focus();
+    }
+  }
 }
 
 function pushFleet(){
@@ -16964,6 +17208,7 @@ function init(){
   $('#set-my-devices').addEventListener('click', function(){ closeSettings(); leaveSidebarChat(); window.OpenBotHumanTeam.open({opener:$('#btn-settings')}); });
   $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
+  bindStudioVaultDialog();
   $('#set-fleet-import').addEventListener('click', importFleet);
   $('#set-workspace-plans').addEventListener('click', function(){
     if(desktopOnly(tr('导入空间管理','Imported workspace management')))return;

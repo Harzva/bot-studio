@@ -313,6 +313,11 @@ async function goTo(view) {
   }
   throw new Error('Unable to reach perspective ' + view);
 }
+async function assertPerspectiveIcon(expected) {
+  const visible = await page.locator('#btn-workspace-perspective [data-perspective-icon]').evaluateAll(nodes =>
+    nodes.filter(node => node.getClientRects().length > 0).map(node => node.dataset.perspectiveIcon));
+  assert.deepEqual(visible, [expected], 'only the current perspective glyph occupies the rail');
+}
 async function workspaceState() {
   for (let revision = 0; revision < 16; revision += 1) {
     const state = await page.evaluate(async ({ spaceId, scopeRevision }) =>
@@ -360,9 +365,11 @@ try {
   const resizeHandle = page.locator('#sidebar-resize-handle');
   const collapseShortcut = process.platform === 'darwin' ? 'Shift+Meta+s' : 'Control+Shift+s';
   await goTo('bots');
+  await assertPerspectiveIcon('bots');
   await page.keyboard.press(collapseShortcut);
   assert.equal(await sidebarWidth(), 60);
   await goTo('projects');
+  await assertPerspectiveIcon('projects');
   assert.ok(await sidebarWidth() >= 248, 'linked Session expands a saved 60px sidebar');
   assert.equal(await sidebarToggle.isVisible(), false);
   const linkedWidth = await sidebarWidth();
@@ -371,11 +378,13 @@ try {
   assert.ok(await sidebarWidth() >= 248, 'keyboard resizing cannot make linked Session compact');
   assert.equal(await page.evaluate(() => localStorage.getItem('openbot.sidebar.width.v1')), '60');
   await goTo('files');
+  await assertPerspectiveIcon('files');
   assert.equal(await sidebarWidth(), 60, 'leaving Session restores the saved sidebar preference');
   assert.equal(await page.locator('#ouw-list-panel').isVisible(), false);
   await goTo('projects');
   assert.equal(await sidebarWidth(), linkedWidth);
   pass('Linked Session keeps a readable sidebar and restores the other views', { linkedWidth, otherViewWidth: 60 });
+  pass('Perspective rail shows one glyph for each active view');
   await waitNativeRows(2);
   await settle();
 

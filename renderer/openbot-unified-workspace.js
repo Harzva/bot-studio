@@ -396,7 +396,6 @@
     }
 
     function experimentFetchAssociations(anchor, current, key) {
-      if (experimentAssociationCache.has(key)) return Promise.resolve(experimentAssociationCache.get(key));
       if (experimentAssociationInflight.has(key)) return experimentAssociationInflight.get(key);
       if (!anchor || !anchor.ref) {
         var nativeUnavailable = { key: key, loading: false, detail: null,
@@ -870,7 +869,7 @@
         var next = Object.assign({}, experimentCollapsedSections);
         next[category] = !collapsed;
         saveExperimentCollapsedSections(next);
-        syncExperimentAssociations(false);
+        syncExperimentAssociations();
       });
       toggle.setAttribute('aria-expanded', String(!collapsed));
       toggle.setAttribute('aria-controls', 'ouw-exp-assoc-body-' + category);
@@ -899,7 +898,7 @@
         var retry = button(tr('重试', 'Retry'), 'ouw-exp-assoc-retry', function () {
           if (!currentControl(retry)) return;
           experimentAssociationCache.delete(experimentAnchorKey(anchor, getCurrentScope()));
-          syncExperimentAssociations(true);
+          syncExperimentAssociations();
         });
         retry.dataset.ouwAssocRetry = category;
         retry.dataset.ouwAssociationFocus = 'retry:' + category;
@@ -924,7 +923,7 @@
           if (!currentControl(control)) return;
           if (currentPageKey === refKey(entry.ref)) return;
           openEntity(ref);
-          syncExperimentAssociations(false);
+          syncExperimentAssociations();
         });
         open.dataset.ouwAssocRef = refKey(entry.ref);
         open.dataset.ouwAssocType = entry.ref.type;
@@ -965,7 +964,7 @@
           'ouw-exp-assoc-more', function () {
             if (!currentControl(more)) return;
             experimentSectionExpanded[category] = !expanded;
-            syncExperimentAssociations(false);
+            syncExperimentAssociations();
           });
         more.dataset.ouwAssocMore = category;
         more.dataset.ouwAssociationFocus = 'more:' + category;
@@ -1015,7 +1014,7 @@
         notice.appendChild(status);
         var retry = button(tr('重试关联', 'Retry links'), 'ouw-exp-assoc-retry', function () {
           experimentAssociationCache.delete(experimentAnchorKey(anchor, getCurrentScope()));
-          syncExperimentAssociations(true);
+          syncExperimentAssociations();
           var activePage = currentPage();
           if (isVisibleFilePage(activePage)) requestFileParticipation(activePage, true);
         });
@@ -1038,7 +1037,7 @@
       restoreAssociationFocus(associationsMount, focus);
     }
 
-    function syncExperimentAssociations(force) {
+    function syncExperimentAssociations() {
       if (!associationsMount || stopped) return Promise.resolve(false);
       var current = getCurrentScope();
       var anchor = current ? experimentAnchor() : null;
@@ -1054,8 +1053,14 @@
         experimentAssociationEpoch += 1;
       }
       var epoch = ++experimentAssociationEpoch;
-      var data = force ? null : experimentAssociationCache.get(key);
-      renderExperimentAssociations(anchor, data || { loading: true });
+      // Retry controls evict this key. Ordinary view changes reuse the projection
+      // while the new epoch prevents older asynchronous draws from taking over.
+      var cached = experimentAssociationCache.get(key);
+      if (cached) {
+        renderExperimentAssociations(anchor, cached);
+        return Promise.resolve(true);
+      }
+      renderExperimentAssociations(anchor, { loading: true });
       return experimentFetchAssociations(anchor, current, key).then(function (entry) {
         if (stopped || epoch !== experimentAssociationEpoch || key !== experimentAssociationKey ||
             !sameScope(current, getCurrentScope())) return false;
@@ -1354,7 +1359,7 @@
       buttonNode.dataset.perspective = view;
       buttonNode.dataset.nextPerspective = experimentNextView();
       Array.prototype.forEach.call(buttonNode.querySelectorAll('[data-perspective-icon]'), function (icon) {
-        icon.hidden = icon.dataset.perspectiveIcon !== view;
+        icon.toggleAttribute('hidden', icon.dataset.perspectiveIcon !== view);
       });
       if (!experimentButtonBound) {
         experimentButtonBound = true;
@@ -1778,7 +1783,7 @@
     }
     function syncBotAssociations(force){
       if(!associationsMount||stopped)return Promise.resolve(false);
-      if(experimentEnabled())return syncExperimentAssociations(force);
+      if(experimentEnabled())return syncExperimentAssociations();
       var current=getCurrentScope(),key=currentAssociationKey();
       var snapshotValid=!!snapshot&&sameScope(scope,current)&&String(snapshot.spaceId)===String(current&&current.spaceId)&&String(snapshot.scopeRevision)===String(current&&current.scopeRevision);
       var bot=snapshotValid?legacyContextBot():null;
@@ -2038,7 +2043,7 @@
       // 单行化 #5：隐藏详情路径同样清当前页标识并同步行高亮。
       currentPageKey = '';
       updateSidebarCurrent();
-      if (experimentEnabled()) syncExperimentAssociations(false);
+      if (experimentEnabled()) syncExperimentAssociations();
       try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error'); }
     }
 
@@ -5709,7 +5714,7 @@
       syncComposerForPage(page);
       restoreThreadSubviewScroll(page);
       renderPage(page);
-      if (experimentEnabled()) syncExperimentAssociations(false);
+      if (experimentEnabled()) syncExperimentAssociations();
     }
 
     function pageTitle(page) {
@@ -5741,7 +5746,7 @@
       backStack = [];
       updateSidebarCurrent();
       setSwitcherState();
-      if (experimentEnabled()) syncExperimentAssociations(false);
+      if (experimentEnabled()) syncExperimentAssociations();
     }
 
     function rememberLegacyReturn(key) {
@@ -5908,7 +5913,7 @@
             if (titleNode) titleNode.textContent = pageTitle(page);
           }
           renderPage(page);
-          if (currentPageKey === page.key && experimentEnabled()) syncExperimentAssociations(false);
+          if (currentPageKey === page.key && experimentEnabled()) syncExperimentAssociations();
         }
       });
     }
