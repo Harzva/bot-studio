@@ -115,13 +115,19 @@ class PlatformAccountClient {
   snapshot() { if (!this.url) return Promise.resolve({ configured: false, connected: false, account: null, flow: null, sync: { state: 'unconfigured', counts: {}, pending: 0, conflicts: [] }, devices: [] }); return this._run(() => this._view()); }
   async profileShare(action, body) {
     const base = '/v1/profile/shares';
+    if (action === 'read') return this._http(base + '/read', { body, auth: false, service: this.profileShareUrl });
+    return this._hostedShare(base, action, body);
+  }
+  transcriptShare(action, body) {
+    return this._hostedShare('/v1/transcript/shares', action, body);
+  }
+  async _hostedShare(base, action, body) {
     if (action === 'capability') {
       if (!this.url) return { enabled: false, signedIn: false };
       const result = await this._http(base + '/capability', { auth: false });
       const state = await this.snapshot().catch(() => null);
       return { enabled: result.enabled === true, signedIn: state?.connected === true };
     }
-    if (action === 'read') return this._http(base + '/read', { body, auth: false, service: this.profileShareUrl });
     if (!['create', 'list', 'revoke'].includes(action)) fail('PLATFORM_INVALID_ACTION');
     return this._run(epoch => this._http(action === 'list' ? base : base + '/' + action, { body, epoch }));
   }

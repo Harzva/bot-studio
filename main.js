@@ -9428,6 +9428,53 @@ async function profileShareAction(action, input) {
   }
 }
 
+function readTranscriptShareBot(botId) {
+  const bot = validBotId(botId) && botById(botId);
+  if (!bot || currentState.activeId !== botId || currentState.botMode === 'space' || currentState.view !== 'chat') {
+    throw Object.assign(new Error('TRANSCRIPT_SHARE_SCOPE'), { code: 'TRANSCRIPT_SHARE_SCOPE' });
+  }
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(store.file, 'utf8')); } catch (_) {}
+  const diskBot = saved?.bots?.find(value => value.id === botId);
+  if (saved?.activeId !== botId || saved.botMode === 'space' || saved.view !== 'chat' ||
+      diskBot?.name !== bot.name || JSON.stringify(diskBot?.messages) !== JSON.stringify(bot.messages)) {
+    throw Object.assign(new Error('TRANSCRIPT_SHARE_PREVIEW_STALE'), { code: 'TRANSCRIPT_SHARE_PREVIEW_STALE' });
+  }
+  return diskBot;
+}
+
+let shareTranscript;
+async function transcriptShareAction(action, input) {
+  try {
+    shareTranscript ||= require('./src/transcript-share').createTranscriptShareDesktop({
+      getClient: platformAccount, readBot: readTranscriptShareBot, assertOpen: assertExecutionOpen
+    });
+    return { ok: true, ...await shareTranscript(action, input) };
+  } catch (failure) {
+    const code = {
+      transcript_share_unavailable: 'TRANSCRIPT_SHARE_UNAVAILABLE',
+      transcript_share_conflict: 'TRANSCRIPT_SHARE_CONFLICT',
+      not_found: 'TRANSCRIPT_SHARE_UNAVAILABLE'
+    }[failure.response?.error] || {
+      PLATFORM_SIGN_IN_REQUIRED: 'TRANSCRIPT_SHARE_SIGN_IN',
+      PLATFORM_NOT_CONFIGURED: 'TRANSCRIPT_SHARE_UNAVAILABLE',
+      PLATFORM_OFFLINE: 'TRANSCRIPT_SHARE_NETWORK'
+    }[failure.code] || (failure.status === 413 ? 'TRANSCRIPT_SHARE_TOO_LARGE' : failure.code);
+    const messages = {
+      TRANSCRIPT_SHARE_SCOPE: ['请在当前个人 Bot 的对话里打开分享。', 'Open sharing in the current personal Bot chat.'],
+      TRANSCRIPT_SHARE_EMPTY: ['这段对话还没有可分享的文字消息。', 'This conversation has no shareable messages yet.'],
+      TRANSCRIPT_SHARE_PREVIEW_STALE: ['对话已变化或预览已到期，请重新预览。', 'The chat changed or the preview expired. Preview it again.'],
+      TRANSCRIPT_SHARE_SIGN_IN: ['请登录 Bot Studio 账号后分享。', 'Sign in to Bot Studio to share.'],
+      TRANSCRIPT_SHARE_TOO_LARGE: ['这段对话超过分享上限，请缩小范围。', 'Select fewer messages to stay within the share limit.'],
+      TRANSCRIPT_SHARE_UNAVAILABLE: ['当前分享服务尚未启用。', 'Conversation sharing is unavailable.'],
+      TRANSCRIPT_SHARE_CONFLICT: ['本次分享请求已变化，请重新预览。', 'This share request changed. Preview it again.'],
+      TRANSCRIPT_SHARE_NETWORK: ['无法连接分享服务，请重试。', 'Could not reach the sharing service. Try again.']
+    };
+    const message = Object.hasOwn(messages, code) ? messages[code] : ['分享请求未完成，请重试。', 'Sharing could not be completed. Try again.'];
+    return { ok: false, code: typeof code === 'string' ? code : 'TRANSCRIPT_SHARE_FAILED', error: uiText(...message) };
+  }
+}
+
 async function importMetaProfile(req) {
   const createVault = req?.vaultName !== undefined;
   let vaultName;
@@ -13089,6 +13136,10 @@ function registerIpc() {
   handle('profile-share:action', (event, action, req) => {
     if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame) return { ok: false, code: 'PROFILE_SHARE_DENIED' };
     return profileShareAction(action, req);
+  });
+  handle('transcript-share:action', (event, action, req) => {
+    if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame) return { ok: false, code: 'TRANSCRIPT_SHARE_SCOPE' };
+    return transcriptShareAction(action, req);
   });
   handle('studio-vaults:list', () => getStudioVaults().list());
   handle('studio-vaults:open', async (_e, req) => {

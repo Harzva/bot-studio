@@ -2247,6 +2247,68 @@ node integrations/channels/weixin.mjs login</code></pre>
   </section>
 </dialog>
 
+<dialog class="studio-vault-dialog transcript-share-dialog" id="transcript-share-dialog" aria-labelledby="transcript-share-title">
+  <header class="studio-vault-heading">
+    <h2 id="transcript-share-title" tabindex="-1">分享对话链接</h2>
+    <form method="dialog">
+      <button type="submit" id="transcript-share-close" class="btn studio-vault-close" aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </form>
+  </header>
+  <section id="transcript-share-compose" aria-labelledby="transcript-share-title">
+    <div id="transcript-share-review" hidden>
+      <div class="transcript-share-options">
+        <label class="profile-share-duration" for="transcript-share-range"><span data-i18n-zh="分享范围" data-i18n-en="Messages">分享范围</span>
+          <select id="transcript-share-range">
+            <option value="10" data-i18n-zh="最近 10 条" data-i18n-en="Latest 10">最近 10 条</option>
+            <option value="20" data-i18n-zh="最近 20 条" data-i18n-en="Latest 20" selected>最近 20 条</option>
+            <option value="40" data-i18n-zh="最近 40 条" data-i18n-en="Latest 40">最近 40 条</option>
+          </select>
+        </label>
+        <label class="profile-share-duration" for="transcript-share-days"><span data-i18n-zh="有效期" data-i18n-en="Valid for">有效期</span>
+          <select id="transcript-share-days">
+            <option value="1" data-i18n-zh="1 天" data-i18n-en="1 day">1 天</option>
+            <option value="7" data-i18n-zh="7 天" data-i18n-en="7 days" selected>7 天</option>
+            <option value="30" data-i18n-zh="30 天" data-i18n-en="30 days">30 天</option>
+          </select>
+        </label>
+      </div>
+      <p id="transcript-share-summary" class="profile-share-summary"></p>
+      <div id="transcript-share-preview-pane" class="transcript-share-preview" role="region" aria-labelledby="transcript-share-summary" tabindex="0" hidden>
+        <ol id="transcript-share-preview"></ol>
+      </div>
+      <p class="studio-vault-note transcript-share-note" id="transcript-share-audience" data-i18n-zh="生成链接会上传预览中的消息。持有链接的人可免登录查看。" data-i18n-en="Creating the link uploads the selected messages shown in the preview. Anyone with the link can read them without signing in.">生成链接会上传预览中的消息。持有链接的人可免登录查看。</p>
+    </div>
+    <div id="transcript-share-result" hidden>
+      <label class="profile-share-field" for="transcript-share-url"><span data-i18n-zh="分享链接" data-i18n-en="Share link">分享链接</span>
+        <input id="transcript-share-url" type="text" readonly spellcheck="false" autocomplete="off">
+      </label>
+      <p class="studio-vault-note transcript-share-note" id="transcript-share-expiry"></p>
+    </div>
+    <div class="studio-vault-actions profile-share-footer">
+      <button type="button" class="profile-share-action profile-share-leading" id="transcript-share-manage" data-i18n-zh="管理链接" data-i18n-en="Manage links" hidden>管理链接</button>
+      <button type="button" class="btn" id="transcript-share-retry" hidden data-i18n-zh="重试" data-i18n-en="Retry">重试</button>
+      <button type="button" class="btn" id="transcript-share-signin" hidden data-i18n-zh="登录平台账号" data-i18n-en="Sign in">登录平台账号</button>
+      <button type="button" class="btn primary" id="transcript-share-submit" hidden>生成链接</button>
+    </div>
+  </section>
+  <section id="transcript-share-management" aria-labelledby="transcript-share-title" hidden>
+    <ul id="transcript-share-list" class="profile-share-list"></ul>
+    <section id="transcript-share-revoke-step" class="transcript-share-revoke-step" aria-labelledby="transcript-share-revoke-title" hidden>
+      <p class="profile-share-summary" id="transcript-share-revoke-title"></p>
+      <p class="studio-vault-note transcript-share-note" data-i18n-zh="撤销后，持有链接的人将无法查看这段对话。" data-i18n-en="After revocation, people with the link can no longer read this conversation.">撤销后，持有链接的人将无法查看这段对话。</p>
+      <div class="studio-vault-actions">
+        <button type="button" class="btn" id="transcript-share-revoke-cancel" data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+        <button type="button" class="btn profile-share-danger" id="transcript-share-revoke-confirm" data-i18n-zh="撤销链接" data-i18n-en="Revoke link">撤销链接</button>
+      </div>
+    </section>
+    <div class="studio-vault-actions">
+      <button type="button" class="btn" id="transcript-share-list-retry" hidden data-i18n-zh="重试" data-i18n-en="Retry">重试</button>
+      <button type="button" class="btn" id="transcript-share-list-back" data-i18n-zh="返回分享" data-i18n-en="Back to sharing">返回分享</button>
+    </div>
+  </section>
+  <p class="studio-vault-note transcript-share-status" id="transcript-share-status" role="status" aria-atomic="true"></p>
+</dialog>
+
 <dialog id="sidebar-bot-group-editor" aria-labelledby="sidebar-group-title">
   <form>
     <h2 id="sidebar-group-title"></h2>
@@ -5557,6 +5619,7 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-clone-role" role="menuitem" title="'+esc(tr("复制当前 Bot 的人设、技能与职责，换用 DSH 或其他身体执行器", "Clone this Bot's persona & skills onto DSH or another Harness"))+'">'+esc(tr("复制角色（换身体）", "Clone role (new body)"))+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-copy-thread" role="menuitem" title="'+esc(tr("一键复制当前会话全部对话内容", "Copy the entire current conversation"))+'">'+esc(tr("复制整段对话", "Copy conversation"))+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-share-thread" role="menuitem" title="'+esc(tr("将当前会话内容分享或导入给其他 Bot", "Share or import this conversation into another Bot"))+'">'+esc(tr("分享对话给 Bot…", "Share to Bot…"))+'</button>')
+    + (canOpenTranscriptShare(b.id) ? '<button type="button" class="more-item" id="btn-transcript-share" role="menuitem">'+tr('分享对话链接…', 'Share conversation link…')+'</button>' : '')
     + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
@@ -5725,6 +5788,10 @@ function renderHeader(){
   if (shareThreadMenu) shareThreadMenu.addEventListener('click', function(){
     setMoreMenu(false, false);
     openShareToBotModal({ text: formatThreadTranscript(b), title: (b.name || 'Bot') + ' 对话记录', sourceBotId: b.id });
+  });
+  $('#btn-transcript-share')?.addEventListener('click', function(){
+    setMoreMenu(false, false);
+    openTranscriptShare(b.id, $('#btn-more'));
   });
   var hideBotMenu=$('#menu-hide-bot');
   if (hideBotMenu) hideBotMenu.addEventListener('click', function(){
@@ -11645,6 +11712,403 @@ function bindProfilePackageExport(){
   });
   $('#profile-share-revoke-cancel').addEventListener('click', function(){ closeProfileShareRevoke(profilePackageView); });
   $('#profile-share-revoke-confirm').addEventListener('click', function(){ revokeProfileShare(profilePackageView); });
+}
+
+var transcriptShareView = null;
+
+function canOpenTranscriptShare(botId){
+  return typeof bridge?.transcriptShare === 'function' && state.view === 'chat'
+    && state.botMode !== 'space' && activeBot()?.id === botId;
+}
+
+function activeTranscriptShare(view){
+  return !!view && view === transcriptShareView && $('#transcript-share-dialog').open;
+}
+
+function transcriptShareStatus(message, error){
+  setProfileShareStatus('#transcript-share-status', message, error);
+}
+
+function resetTranscriptShareAccount(view){
+  view.capability = { available:true, signedIn:false };
+  view.page = 'compose';
+  view.preview = null;
+  view.result = null;
+  view.revoke = null;
+  renderTranscriptPreview(view);
+  renderTranscriptShare(view);
+  transcriptShareStatus(tr('请重新登录平台账号。', 'Sign in to your platform account again.'), true);
+  var signIn = $('#transcript-share-signin');
+  (signIn.hidden ? $('#transcript-share-close') : signIn).focus();
+}
+
+function renderTranscriptShare(view){
+  var connected = view.capability?.available && view.capability.signedIn;
+  var signedOut = view.capability?.available && !view.capability.signedIn;
+  var managing = view.page === 'manage';
+  var result = view.result;
+  $('#transcript-share-title').textContent = managing ? tr('对话分享链接', 'Shared conversations') : tr('分享对话链接', 'Share conversation link');
+  $('#transcript-share-compose').hidden = managing;
+  $('#transcript-share-management').hidden = !managing;
+  $('#transcript-share-review').hidden = !connected || !!result;
+  $('#transcript-share-preview-pane').hidden = !view.preview;
+  $('#transcript-share-audience').hidden = !view.preview;
+  $('#transcript-share-range').disabled = view.pending === 'create';
+  $('#transcript-share-days').disabled = view.pending === 'create';
+  $('#transcript-share-result').hidden = !result;
+  $('#transcript-share-url').value = result && !managing ? result.link : '';
+  $('#transcript-share-expiry').textContent = result ? tr('到期', 'Expires') + ' · ' + formatProfileShareDate(result.share.expiresAt) : '';
+  var submit = $('#transcript-share-submit');
+  submit.hidden = !result && !view.preview;
+  submit.disabled = !!view.pending || (!result && !connected);
+  submit.textContent = result ? tr('复制链接', 'Copy link') : tr('生成链接', 'Create link');
+  $('#transcript-share-signin').hidden = !signedOut || !window.OpenBotPlatformAccount;
+  $('#transcript-share-manage').hidden = !connected;
+  $('#transcript-share-manage').disabled = !!view.pending;
+  $('#transcript-share-retry').hidden = !view.retry || !!view.pending;
+  $('#transcript-share-list-retry').hidden = !view.listRetry || !!view.pending;
+  $('#transcript-share-revoke-step').hidden = !view.revoke;
+  $('#transcript-share-list').inert = !!view.revoke;
+  $('#transcript-share-revoke-confirm').disabled = !!view.pending;
+  $('#transcript-share-revoke-cancel').disabled = !!view.pending;
+  $('#transcript-share-list-back').disabled = view.pending === 'revoke';
+}
+
+function transcriptShareSummary(summary){
+  return (summary?.botName || 'Bot') + ' · ' + tr('{count} 条消息', '{count} messages', { count:summary?.messageCount || 0 });
+}
+
+function renderTranscriptPreview(view){
+  var list = $('#transcript-share-preview');
+  list.replaceChildren();
+  $('#transcript-share-summary').textContent = view.preview ? transcriptShareSummary(view.preview.summary) : '';
+  if (!view.preview) return;
+  for (var message of view.preview.transcript.messages){
+    var row = document.createElement('li');
+    var role = document.createElement('strong');
+    role.textContent = message.role === 'user' ? tr('用户', 'User') : 'Bot · ' + view.preview.transcript.botName;
+    var body = document.createElement('p');
+    body.textContent = message.text;
+    row.append(role, body);
+    list.append(row);
+  }
+}
+
+async function flushTranscriptShareSource(view){
+  if (!activeTranscriptShare(view) || !canOpenTranscriptShare(view.botId)) return false;
+  var saved = await flush();
+  return activeTranscriptShare(view) && canOpenTranscriptShare(view.botId) && saved?.ok !== false && !saved?.skipped;
+}
+
+async function previewTranscriptShare(view, checkCapability){
+  if (!activeTranscriptShare(view) || view.pending) return;
+  var limit = Number($('#transcript-share-range').value);
+  var message = '';
+  var error = false;
+  view.preview = null;
+  view.retry = false;
+  view.pending = 'preview';
+  renderTranscriptPreview(view);
+  renderTranscriptShare(view);
+  transcriptShareStatus(tr('正在准备预览…', 'Preparing the preview…'));
+  try {
+    if (checkCapability) {
+      var capability = await bridge.transcriptShare('capability', {});
+      if (!activeTranscriptShare(view)) return;
+      if (!capability?.ok) throw new Error();
+      view.capability = capability;
+      if (!capability.available) {
+        error = !!capability.code;
+        view.retry = error;
+        message = error ? tr('暂时无法连接分享服务。请重试。', 'Could not reach the share service. Try again.')
+          : tr('当前分享服务未启用。', 'Conversation sharing is unavailable.');
+        return;
+      }
+      if (!capability.signedIn) {
+        message = tr('登录平台账号后即可生成和管理链接。', 'Sign in to create and manage links.');
+        return;
+      }
+    }
+    if (!(await flushTranscriptShareSource(view))) {
+      if (!activeTranscriptShare(view)) return;
+      message = tr('请返回当前 Bot 的聊天后重试。', 'Return to this Bot’s chat and try again.');
+      error = true;
+      return;
+    }
+    var result = await bridge.transcriptShare('preview', { botId:view.botId, limit });
+    if (!activeTranscriptShare(view)) return;
+    if (result?.code === 'TRANSCRIPT_SHARE_SIGN_IN') {
+      view.capability = { available:true, signedIn:false };
+      message = tr('请重新登录平台账号。', 'Sign in to your platform account again.');
+      error = true;
+      return;
+    }
+    if (result?.code === 'TRANSCRIPT_SHARE_TOO_LARGE') {
+      message = tr('对话内容太长，请缩小分享范围。', 'This conversation is too long. Choose fewer messages.');
+      error = true;
+      return;
+    }
+    if (result?.code === 'TRANSCRIPT_SHARE_EMPTY' || (result?.ok && !result.transcript?.messages?.length)) {
+      message = tr('这段对话还没有可分享的文字消息。', 'This conversation has no shareable text messages yet.');
+      return;
+    }
+    if (!result?.ok || !result.receiptId || !Array.isArray(result.transcript?.messages)) throw new Error();
+    view.preview = result;
+    view.attempts.clear();
+  } catch (_) {
+    view.retry = true;
+    message = tr('暂时无法准备预览。请重试。', 'The preview is temporarily unavailable. Try again.');
+    error = true;
+  } finally {
+    view.pending = null;
+    if (activeTranscriptShare(view)) {
+      if (view.capability?.available && view.capability.signedIn && limit !== Number($('#transcript-share-range').value)) {
+        previewTranscriptShare(view, false);
+      } else {
+        renderTranscriptPreview(view);
+        renderTranscriptShare(view);
+        transcriptShareStatus(message, error);
+      }
+    }
+  }
+}
+
+function openTranscriptShare(botId, opener){
+  var dialog = $('#transcript-share-dialog');
+  if (!canOpenTranscriptShare(botId) || dialog.open) return;
+  var view = transcriptShareView = { botId, opener, page:'compose', attempts:new Map() };
+  $('#transcript-share-range').value = '20';
+  $('#transcript-share-days').value = '7';
+  $('#transcript-share-list').replaceChildren();
+  renderTranscriptPreview(view);
+  renderTranscriptShare(view);
+  dialog.showModal();
+  $('#transcript-share-title').focus();
+  previewTranscriptShare(view, true);
+}
+
+async function copyTranscriptShareLink(view){
+  var result = view.result;
+  var copied = false;
+  try { await navigator.clipboard.writeText(result.link); copied = true; } catch (_) {}
+  if (!activeTranscriptShare(view) || view.page !== 'compose' || view.result !== result) return;
+  transcriptShareStatus(copied ? tr('链接已复制。', 'Link copied.') : tr('请选择并手动复制链接。', 'Copy the selected link manually.'), !copied);
+  if (!copied) {
+    $('#transcript-share-url').focus();
+    $('#transcript-share-url').select();
+  }
+}
+
+async function submitTranscriptShare(view){
+  if (!activeTranscriptShare(view) || view.pending || view.page !== 'compose') return;
+  if (view.result) return copyTranscriptShareLink(view);
+  if (!view.preview || !view.capability?.available || !view.capability.signedIn) return;
+  var days = Number($('#transcript-share-days').value);
+  var receiptId = view.preview.receiptId;
+  var key = receiptId + ':' + days;
+  if (!view.attempts.has(key)) view.attempts.set(key, crypto.randomUUID());
+  var attemptId = view.attempts.get(key);
+  var message = tr('链接已生成。', 'Link created.');
+  var error = false;
+  var stale = false;
+  view.pending = 'create';
+  renderTranscriptShare(view);
+  transcriptShareStatus(tr('正在生成链接…', 'Creating the link…'));
+  try {
+    if (!(await flushTranscriptShareSource(view))) {
+      stale = true;
+    } else {
+      var result = await bridge.transcriptShare('create', { receiptId, days, attemptId });
+      if (['TRANSCRIPT_SHARE_PREVIEW_STALE', 'TRANSCRIPT_SHARE_SCOPE', 'TRANSCRIPT_SHARE_CONFLICT'].includes(result?.code)) stale = true;
+      else if (result?.code === 'TRANSCRIPT_SHARE_SIGN_IN') {
+        view.capability = { available:true, signedIn:false };
+        view.preview = null;
+        message = tr('请重新登录平台账号后再分享。', 'Sign in again to share this conversation.');
+        error = true;
+      } else if (result?.code === 'TRANSCRIPT_SHARE_UNAVAILABLE') {
+        view.capability = null;
+        view.preview = null;
+        view.retry = true;
+        message = tr('暂时无法连接分享服务。请重试。', 'Could not reach the share service. Try again.');
+        error = true;
+      } else if (result?.ok && result.share && result.link) view.result = result;
+      else throw new Error();
+    }
+    if (stale) {
+      view.preview = null;
+      view.retry = true;
+      message = tr('对话或分享范围已更新，请重新预览后再分享。', 'The conversation or range changed. Review a new preview before sharing.');
+      error = true;
+    }
+  } catch (_) {
+    message = tr('暂时无法生成链接。请重试。', 'The link could not be created. Try again.');
+    error = true;
+  } finally {
+    view.pending = null;
+    if (activeTranscriptShare(view)) {
+      renderTranscriptPreview(view);
+      renderTranscriptShare(view);
+      transcriptShareStatus(message, error);
+      var next = view.retry ? $('#transcript-share-retry') : $('#transcript-share-submit');
+      if (next.hidden) next = $('#transcript-share-signin');
+      (next.hidden ? $('#transcript-share-close') : next).focus();
+    }
+  }
+}
+
+async function loadTranscriptShares(view){
+  if (!activeTranscriptShare(view) || view.page !== 'manage' || view.pending) return;
+  var ticket = view.listTicket = (view.listTicket || 0) + 1;
+  var current = () => activeTranscriptShare(view) && view.page === 'manage' && view.listTicket === ticket;
+  var list = $('#transcript-share-list');
+  view.listRetry = false;
+  renderTranscriptShare(view);
+  list.replaceChildren();
+  list.setAttribute('aria-busy', 'true');
+  transcriptShareStatus(tr('正在读取链接…', 'Loading links…'));
+  try {
+    var result = await bridge.transcriptShare('list', {});
+    if (!current()) return;
+    if (result?.code === 'TRANSCRIPT_SHARE_SIGN_IN') return resetTranscriptShareAccount(view);
+    if (!result?.ok || !Array.isArray(result.shares)) throw new Error();
+    for (var share of result.shares){
+      var row = document.createElement('li');
+      var info = document.createElement('div');
+      var name = document.createElement('strong');
+      name.textContent = transcriptShareSummary(share.summary);
+      var dates = document.createElement('span');
+      dates.textContent = tr('创建于', 'Created') + ' ' + formatProfileShareDate(share.createdAt) + ' · '
+        + tr('到期', 'Expires') + ' ' + formatProfileShareDate(share.expiresAt);
+      info.append(name, dates);
+      var action = document.createElement('button');
+      action.type = 'button';
+      action.className = 'profile-share-action';
+      action.dataset.transcriptShareRevoke = share.id;
+      action.textContent = tr('撤销…', 'Revoke…');
+      action.setAttribute('aria-label', tr('撤销「{name}」的链接', 'Revoke the link for “{name}”', { name:name.textContent }));
+      row.append(info, action);
+      list.append(row);
+    }
+    transcriptShareStatus(result.shares.length ? '' : tr('暂无有效的对话分享链接。', 'No active conversation links.'));
+  } catch (_) {
+    if (!current()) return;
+    view.listRetry = true;
+    transcriptShareStatus(tr('暂时无法读取链接。请重试。', 'Could not load links. Try again.'), true);
+    renderTranscriptShare(view);
+  } finally {
+    if (current()) list.setAttribute('aria-busy', 'false');
+  }
+}
+
+async function revokeTranscriptShare(view){
+  if (!activeTranscriptShare(view) || !view.revoke || view.pending) return;
+  var opener = view.revoke;
+  var id = opener.dataset.transcriptShareRevoke;
+  view.pending = 'revoke';
+  renderTranscriptShare(view);
+  transcriptShareStatus(tr('正在撤销链接…', 'Revoking the link…'));
+  try {
+    var result = await bridge.transcriptShare('revoke', { id });
+    if (!activeTranscriptShare(view)) return;
+    if (result?.code === 'TRANSCRIPT_SHARE_SIGN_IN') return resetTranscriptShareAccount(view);
+    if (!result?.ok) throw new Error();
+    opener.closest('li').remove();
+    view.revoke = null;
+    if (view.result?.share.id === id) {
+      view.result = null;
+      view.preview = null;
+      renderTranscriptPreview(view);
+    }
+    transcriptShareStatus(tr('链接已撤销。', 'Link revoked.'));
+  } catch (_) {
+    if (activeTranscriptShare(view)) transcriptShareStatus(tr('暂时无法撤销链接。请重试。', 'Could not revoke the link. Try again.'), true);
+  } finally {
+    view.pending = null;
+    if (activeTranscriptShare(view) && view.page === 'manage') {
+      renderTranscriptShare(view);
+      (view.revoke ? $('#transcript-share-revoke-confirm') : $('#transcript-share-list-back')).focus();
+    }
+  }
+}
+
+function bindTranscriptShare(){
+  var dialog = $('#transcript-share-dialog');
+  var mutating = () => ['create', 'revoke'].includes(transcriptShareView?.pending);
+  dialog.addEventListener('cancel', function(event){
+    if (mutating()) event.preventDefault();
+    else if (transcriptShareView?.revoke) {
+      event.preventDefault();
+      $('#transcript-share-revoke-cancel').click();
+    }
+  });
+  dialog.querySelector('[method="dialog"]').addEventListener('submit', event => { if (mutating()) event.preventDefault(); });
+  dialog.addEventListener('close', function(){
+    if (dialog.open) return;
+    var opener = transcriptShareView?.opener;
+    transcriptShareView = null;
+    $('#transcript-share-url').value = '';
+    $('#transcript-share-preview').replaceChildren();
+    $('#transcript-share-list').replaceChildren();
+    (opener?.isConnected ? opener : $('#btn-more'))?.focus();
+  });
+  $('#transcript-share-range').addEventListener('change', () => previewTranscriptShare(transcriptShareView, false));
+  $('#transcript-share-retry').addEventListener('click', () => {
+    $('#transcript-share-title').focus();
+    previewTranscriptShare(transcriptShareView, true);
+  });
+  $('#transcript-share-signin').addEventListener('click', function(){
+    window.OpenBotPlatformAccount?.open({ bridge, returnFocus:this });
+  });
+  document.addEventListener('openbot:platform-account-closed', () => {
+    if (!activeTranscriptShare(transcriptShareView)) return;
+    $('#transcript-share-title').focus();
+    previewTranscriptShare(transcriptShareView, true);
+  });
+  $('#transcript-share-submit').addEventListener('click', () => submitTranscriptShare(transcriptShareView));
+  $('#transcript-share-manage').addEventListener('click', function(){
+    var view = transcriptShareView;
+    if (!activeTranscriptShare(view) || view.pending) return;
+    view.page = 'manage';
+    renderTranscriptShare(view);
+    $('#transcript-share-title').focus();
+    loadTranscriptShares(view);
+  });
+  $('#transcript-share-list-retry').addEventListener('click', () => {
+    $('#transcript-share-title').focus();
+    loadTranscriptShares(transcriptShareView);
+  });
+  $('#transcript-share-list-back').addEventListener('click', function(){
+    var view = transcriptShareView;
+    if (!activeTranscriptShare(view) || view.pending) return;
+    view.revoke = null;
+    view.page = 'compose';
+    renderTranscriptShare(view);
+    transcriptShareStatus('');
+    if (!view.preview && !view.result) {
+      $('#transcript-share-title').focus();
+      previewTranscriptShare(view, false);
+    } else $('#transcript-share-manage').focus();
+  });
+  $('#transcript-share-list').addEventListener('click', function(event){
+    var view = transcriptShareView;
+    var opener = event.target.closest('[data-transcript-share-revoke]');
+    if (!activeTranscriptShare(view) || !opener || view.pending) return;
+    view.revoke = opener;
+    var name = opener.closest('li').querySelector('strong').textContent;
+    $('#transcript-share-revoke-title').textContent = tr('撤销「{name}」的链接？', 'Revoke the link for “{name}”?', { name });
+    renderTranscriptShare(view);
+    $('#transcript-share-revoke-cancel').focus();
+  });
+  $('#transcript-share-revoke-cancel').addEventListener('click', function(){
+    var view = transcriptShareView;
+    if (!activeTranscriptShare(view) || view.pending) return;
+    var opener = view.revoke;
+    view.revoke = null;
+    renderTranscriptShare(view);
+    transcriptShareStatus('');
+    opener?.focus();
+  });
+  $('#transcript-share-revoke-confirm').addEventListener('click', () => revokeTranscriptShare(transcriptShareView));
 }
 
 function workspacePlanOptions(){
@@ -18043,6 +18507,7 @@ function init(){
   $('#set-fleet-export').addEventListener('click', exportFleet);
   bindStudioVaultDialog();
   bindProfilePackageExport();
+  bindTranscriptShare();
   $('#set-fleet-import').addEventListener('click', importFleet);
   $('#set-workspace-plans').addEventListener('click', function(){
     if(desktopOnly(tr('导入空间管理','Imported workspace management')))return;

@@ -10,7 +10,9 @@ const { createGithubProvider } = require('./platform-account-github-provider');
 const { createOidcPlatformAuth } = require('./platform-account-oidc');
 const { validateRecordId, validateRecord } = require('./platform-sync-schema');
 const { createWechatPlatformAuth, createWechatExchange } = require('./wechat-platform-auth');
-const { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLanding, shareId } = require('./profile-share-server');
+const { shareId } = require('./hosted-share-store');
+const { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLanding } = require('./profile-share-server');
+const { TRANSCRIPT_SHARE_MAX_BYTES, createTranscriptShareStore, serveTranscriptShareLanding } = require('./transcript-share-server');
 
 const GITHUB_CLIENT_ID = 'Ov23likG0WBnfeG1dDT9'; // Public Device Flow client ID.
 const GITHUB_DEVICE_URL = 'https://github.com/login/device';
@@ -231,12 +233,13 @@ async function withAbort(signal, run) {
 
 async function createPlatformAccountServer({ directory, dataDir = directory, host = '127.0.0.1', port = 0, tls,
   githubClientId = GITHUB_CLIENT_ID, provider: injectedProvider, githubProvider = injectedProvider, githubFetch, now = Date.now,
-  wechat, casdoor, trustedProxy = false, rateLimits = {}, profileSharing = false } = {}) {
+  wechat, casdoor, trustedProxy = false, rateLimits = {}, profileSharing = false, transcriptSharing = false } = {}) {
   if (typeof host !== 'string' || !Number.isInteger(port) || port < 0 || port > 65535 ||
       (!LOOPBACKS.has(host) && !tls?.key) || (tls && (!tls.key || !tls.cert))) {
     throw new Error('Platform account must bind to loopback or have an explicit TLS certificate and key');
   }
   if (typeof profileSharing !== 'boolean') throw new Error('Invalid profile sharing switch');
+  if (typeof transcriptSharing !== 'boolean') throw new Error('Invalid transcript sharing switch');
   // These are process-wide guardrails when a reverse proxy connects via loopback.
   // Per-visitor throttling must happen at a separately configured trusted proxy.
   // HTTP inputs and forwarded client headers never configure these values.
@@ -256,17 +259,23 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   db.exec('CREATE TABLE IF NOT EXISTS oidc_recovery (flow_id TEXT PRIMARY KEY, proof_digest TEXT NOT NULL, payload BLOB NOT NULL, expires_at INTEGER NOT NULL) STRICT');
   db.prepare('DELETE FROM wechat_recovery WHERE expires_at <= ?').run(now());
   db.prepare('DELETE FROM oidc_recovery WHERE expires_at <= ?').run(now());
-  let profileShares;
+  const hostedShares = [
+    { kind: 'profile', enabled: profileSharing, base: '/v1/profile/shares', documentKey: 'profilePackage', bytes: PROFILE_SHARE_MAX_BYTES, open: createProfileShareStore },
+    { kind: 'transcript', enabled: transcriptSharing, base: '/v1/transcript/shares', documentKey: 'transcript', bytes: TRANSCRIPT_SHARE_MAX_BYTES, open: createTranscriptShareStore },
+  ];
   try {
-    if (profileSharing || db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'profile_shares' AND type = 'table'").get()) {
-      profileShares = createProfileShareStore(db, { now, fail });
-      transaction(db, () => profileShares.sweep());
+    const hasShareTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? AND type = 'table'");
+    for (const share of hostedShares) {
+      if (share.enabled || hasShareTable.get(share.kind + '_shares')) {
+        share.store = share.open(db, { now, fail });
+        transaction(db, () => share.store.sweep());
+      }
     }
   } catch (error) {
     db.close();
     throw error;
   }
-  let profileUploads = 0;
+  let shareUploads = 0;
   const flows = new Map();
   const rates = new Map();
   let closed = false;
@@ -705,48 +714,49 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     }
   }
 
-  async function handleProfileShare(req, res, pathname, address) {
-    if (pathname === '/v1/profile/shares/capability') {
+  async function handleHostedShare(req, res, pathname, address, { enabled, base, store, documentKey, bytes, kind }) {
+    const action = pathname.slice(base.length);
+    if (action === '/capability') {
       if (req.method !== 'GET') fail(405, 'method_not_allowed');
       requireNoBody(req);
-      return respond(res, 200, { enabled: profileSharing });
+      return respond(res, 200, { enabled });
     }
-    if (!profileSharing) fail(404, 'not_found');
-    if (pathname === '/v1/profile/shares') {
+    if (!enabled) fail(404, 'not_found');
+    if (action === '') {
       if (req.method !== 'GET') fail(405, 'method_not_allowed');
       requireNoBody(req);
-      return respond(res, 200, transaction(db, () => profileShares.list(requireSession(req).owner), 'DEFERRED'));
+      return respond(res, 200, transaction(db, () => store.list(requireSession(req).owner), 'DEFERRED'));
     }
-    if (!['/v1/profile/shares/read', '/v1/profile/shares/create', '/v1/profile/shares/revoke'].includes(pathname)) fail(404, 'not_found');
+    if (!['/read', '/create', '/revoke'].includes(action)) fail(404, 'not_found');
     if (req.method !== 'POST') fail(405, 'method_not_allowed');
-    if (pathname === '/v1/profile/shares/read') {
-      charge('profile-share-read:' + address, 240);
+    if (action === '/read') {
+      charge(kind + '-share-read:' + address, 240);
       const body = await readJson(req, 1024);
       if (closed) fail(503, 'unavailable');
       fields(body, ['id', 'token']);
-      return respond(res, 200, transaction(db, () => profileShares.read(body), 'DEFERRED'));
+      return respond(res, 200, transaction(db, () => store.read(body), 'DEFERRED'));
     }
     const { owner } = requireSession(req);
-    if (pathname === '/v1/profile/shares/revoke') {
+    if (action === '/revoke') {
       const body = await readJson(req, 1024);
       if (closed) fail(503, 'unavailable');
       fields(body, ['id']);
-      return respond(res, 200, transaction(db, () => profileShares.revoke(requireSession(req).owner, body)));
+      return respond(res, 200, transaction(db, () => store.revoke(requireSession(req).owner, body)));
     }
-    if (profileUploads >= 8) fail(429, 'rate_limited', { retryAfterMs: 1000 });
-    charge('profile-share-create:' + owner, 40);
-    profileUploads++;
+    if (shareUploads >= 8) fail(429, 'rate_limited', { retryAfterMs: 1000 });
+    charge(kind + '-share-create:' + owner, 40);
+    shareUploads++;
     try {
-      const body = await readJson(req, PROFILE_SHARE_MAX_BYTES + 4096);
+      const body = await readJson(req, bytes + 4096);
       if (closed) fail(503, 'unavailable');
-      fields(body, ['id', 'token', 'days', 'profilePackage']);
+      fields(body, ['id', 'token', 'days', documentKey]);
       const result = transaction(db, () => {
         const account = requireSession(req);
-        return profileShares.create(account.owner, body, { displayName: account.display_name, login: account.login });
+        return store.create(account.owner, body, { displayName: account.display_name, login: account.login });
       });
       return respond(res, 200, result);
     } finally {
-      profileUploads--;
+      shareUploads--;
     }
   }
 
@@ -760,23 +770,32 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (wechatAuth && requestUrl.startsWith('/v1/auth/wechat/') && !['/v1/auth/wechat/start','/v1/auth/wechat/poll','/v1/auth/wechat/cancel'].includes(requestUrl.split('?')[0])) return await wechatHttp(req, res, requestUrl);
       if (casdoorAuth && requestUrl.startsWith('/v1/auth/casdoor/') && !['/v1/auth/casdoor/start','/v1/auth/casdoor/poll','/v1/auth/casdoor/cancel'].includes(requestUrl.split('?')[0])) return await casdoorHttp(req, res, requestUrl);
       const profileLanding = profileSharing && requestUrl.startsWith('/s/') && shareId(requestUrl.slice(3));
-      if (!profileLanding && (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined)) fail(403, 'origin_not_allowed');
+      const transcriptLanding = transcriptSharing && requestUrl.startsWith('/t/') && shareId(requestUrl.slice(3));
+      const samePublicHost = req.headers.host === new URL(publicOrigin).host;
+      const fetchSite = req.headers['sec-fetch-site'];
+      const transcriptBrowserRead = transcriptSharing && samePublicHost && req.method === 'POST' &&
+        requestUrl === '/v1/transcript/shares/read' && req.headers.origin === publicOrigin &&
+        (fetchSite === undefined || fetchSite === 'same-origin');
+      if (!profileLanding && !transcriptLanding && !transcriptBrowserRead &&
+          (req.headers.origin !== undefined || fetchSite !== undefined)) fail(403, 'origin_not_allowed');
       if (!tls && !/^(127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(req.headers.host || '') && !proxyAccepted) fail(403, 'host_not_allowed');
       const address = req.socket.remoteAddress || 'unknown';
       charge('requests:' + address, limits.httpRequests);
-      if (profileLanding) {
+      if (profileLanding || transcriptLanding) {
+        if (transcriptLanding && !samePublicHost) fail(403, 'host_not_allowed');
         if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'method_not_allowed');
         requireNoBody(req);
-        return serveProfileShareLanding(req, res);
+        return (profileLanding ? serveProfileShareLanding : serveTranscriptShareLanding)(req, res);
       }
       if (!/^\/v1\/[a-z/]+(?:\?|$)/.test(requestUrl) || requestUrl.length > 2048 ||
           /[#\\\u0000-\u0020\u007f]/.test(requestUrl)) fail(404, 'not_found');
       const url = new URL(requestUrl, 'https://openbot.invalid');
       const { pathname } = url;
       if (pathname !== '/v1/sync/changes' && url.search) fail(400, 'invalid_query');
-      if (pathname === '/v1/profile/shares' || pathname.startsWith('/v1/profile/shares/')) {
+      const hostedShare = hostedShares.find(({ base }) => pathname === base || pathname.startsWith(base + '/'));
+      if (hostedShare) {
         if (requestUrl !== pathname) fail(400, 'invalid_query');
-        return await handleProfileShare(req, res, pathname, address);
+        return await handleHostedShare(req, res, pathname, address, hostedShare);
       }
       if (req.method === 'GET') {
         requireNoBody(req);
@@ -882,9 +901,10 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   }
   const sweeping = setInterval(() => {
     sweep();
-    if (profileShares) {
-      try { transaction(db, () => profileShares.sweep()); }
-      catch { process.emitWarning('Platform account profile share retention sweep failed'); }
+    for (const share of hostedShares) {
+      if (!share.store) continue;
+      try { transaction(db, () => share.store.sweep()); }
+      catch { process.emitWarning('Platform account ' + share.kind + ' share retention sweep failed'); }
     }
   }, 15000);
   sweeping.unref();
