@@ -237,7 +237,8 @@
   flex-direction: column;
   width: min(560px, calc(100vw - 32px));
   max-height: min(700px, calc(100vh - 32px));
-  overflow: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 11px;
   background: var(--bg-panel);

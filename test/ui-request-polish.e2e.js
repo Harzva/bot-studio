@@ -231,9 +231,11 @@ async function runtimeDiagnostics() {
 
   const handle = page.locator('#sidebar-resize-handle');
   const bounds = await handle.boundingBox();
-  await page.mouse.move(bounds.x + bounds.width / 2, Math.min(260, bounds.y + 180));
+  const startX = bounds.x + bounds.width / 2;
+  const startWidth = await page.locator('#sidebar').evaluate(node => node.getBoundingClientRect().width);
+  await page.mouse.move(startX, Math.min(260, bounds.y + 180));
   await page.mouse.down();
-  await page.mouse.move(68, Math.min(260, bounds.y + 180), { steps: 8 });
+  await page.mouse.move(startX + 68 - startWidth, Math.min(260, bounds.y + 180), { steps: 8 });
   await page.mouse.up();
   await until(async () => await page.locator('#sidebar').getAttribute('data-compact') === 'true', 'manual narrow rail active');
   assert.equal(await page.locator('#sidebar').evaluate(node => Math.round(node.getBoundingClientRect().width)), 68);

@@ -68,6 +68,8 @@
   var loading = false;
   var reloadPending = false;
   var actionBusy = false;
+  var bindingSavePending = false;
+  var bindingSaveNeedsRefresh = false;
   var actionError = '';
   var actionNotice = '';
   var acpConfiguration = null;
@@ -723,7 +725,7 @@
     if (!homeId) return null;
     if (!bridge || typeof bridge.multiCodexHomeAction !== 'function') return null;
     var info = planHomeInfo && planHomeInfo.homeId === homeId ? planHomeInfo : null;
-    if (!info) return { homeId: homeId, loading: true, authKind: 'checking' };
+    if (!info || planIndicatorPending === botId + '|' + homeId) return { homeId: homeId, loading: true, authKind: 'checking' };
     if (info.planLogin && ['awaiting-browser', 'finishing'].includes(info.planLogin.status)) {
       return { homeId: homeId, authKind: 'pending', loading: false, planLogin: info.planLogin };
     }
@@ -757,6 +759,11 @@
     return planModelCache[planContextKey(context.homeId, context.accountId)] || null;
   }
 
+  function planModelIsAvailable(cache, model) {
+    return !!cache && !cache.loading && !cache.error && Array.isArray(cache.models) &&
+      cache.models.some(function (item) { return item.id === model; });
+  }
+
   function planModelDraftKey(context) {
     return context ? planContextKey(context.homeId, context.accountId) : '';
   }
@@ -774,6 +781,7 @@
     var request = (record.request || 0) + 1;
     record.request = request;
     renderSettings();
+    if (els.submit) els.submit.disabled = !canSwitchCurrent();
     Promise.resolve().then(function () {
       return bridge.multiCodexHomeAction({ action: 'planModels', input: { homeId: context.homeId } });
     }).then(function (result) {
@@ -861,10 +869,12 @@
     planIndicatorPending = key;
     var request = ++planIndicatorRequest;
     setPlanIndicator(t('正在读取 ChatGPT 订阅状态…', 'Checking ChatGPT subscription status…'), 'idle', false, false);
+    if (opened) render();
     Promise.resolve().then(function () {
       return bridge.multiCodexHomeAction({ action: 'status', input: {} });
     }).then(function (result) {
       if (request !== planIndicatorRequest || planIndicatorKey !== key) return;
+      planIndicatorPending = '';
       if (!result || result.ok !== true || !result.status) {
         planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
         setPlanIndicator(t('无法读取此 Home 的认证状态。', 'Could not read this Home’s authentication status.'), 'error', false, false);
@@ -947,6 +957,7 @@
       if (opened) render();
     }).catch(function () {
       if (request !== planIndicatorRequest || planIndicatorKey !== key) return;
+      planIndicatorPending = '';
       planHomeInfo = { homeId: homeId, authKind: 'unavailable' };
       setPlanIndicator(t('无法读取此 Home 的认证状态。', 'Could not read this Home’s authentication status.'), 'error', false, false);
       if (opened) render();
@@ -994,7 +1005,7 @@
     var current = activeBot();
     if (expectedOwner && (!current || String(current.id) !== expectedOwner.botId ||
         String(current.executorBinding && current.executorBinding.revision) !== expectedOwner.bindingRevision)) {
-      closeDialog(true);
+      closeDialog(true, true);
       return false;
     }
     return current && current.id === requestedBotId;
@@ -1025,6 +1036,7 @@
     close.setAttribute('aria-label', t('关闭', 'Close'));
     close.dataset.executorSwitchClose = 'true';
     close.addEventListener('click', function () { closeDialog(true); });
+    els.close = close;
     top.appendChild(heading);
     top.appendChild(close);
     dialog.appendChild(top);
@@ -1042,6 +1054,9 @@
     search.type = 'search';
     search.id = 'ob-executor-switch-search';
     search.autocomplete = 'off';
+    search.setAttribute('role', 'combobox');
+    search.setAttribute('aria-controls', 'ob-executor-switch-options');
+    search.setAttribute('aria-autocomplete', 'list');
     search.placeholder = t('搜索名称或 ID', 'Search by name or ID');
     search.dataset.executorSwitchSearch = 'true';
     search.addEventListener('input', function () { renderOptions(); });
@@ -1502,6 +1517,7 @@
     });
     els.options.replaceChildren(fragment);
     els.options.hidden = rows.length === 0 || catalog.length === 0;
+    els.search.setAttribute('aria-expanded', String(!els.options.hidden));
     els.empty.hidden = rows.length !== 0 || catalog.length === 0 || loading;
     if (activeOptionId) {
       var active = Array.prototype.find.call(els.options.querySelectorAll('[data-executor-id]'), function (option) {
@@ -1721,6 +1737,10 @@
     if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
     var reqId = ++codexHomesRequest;
     var token = epoch;
+    var startedWithModelRequest = codexModelsRequest;
+    function syncModelsFromScan() {
+      if (!codexModelsLoading && startedWithModelRequest === codexModelsRequest) syncCodexModelsFromHome();
+    }
     codexHomesLoading = true;
     codexHomesError = '';
     if (opened) renderCodexHomePanel();
@@ -1741,7 +1761,7 @@
         var byId = idMatch && codexHomesList.find(function (item) { return item && item.homeId === idMatch; });
         if (!byId && !codexHomeDirty) codexHomeSelectionKey = currentCodexHomeBindingKey();
       }
-      syncCodexModelsFromHome();
+      syncModelsFromScan();
       var hasPending = !forceProbe && codexHomesList.some(function (item) {
         return item && item.available && (item.hasAuth || item.mode === 'default') && item.probeStatus === 'pending';
       });
@@ -1752,7 +1772,7 @@
           if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
           codexHomesLoading = false;
           if (probed && probed.ok === true && Array.isArray(probed.homes)) codexHomesList = probed.homes;
-          syncCodexModelsFromHome();
+          syncModelsFromScan();
           render();
         }).catch(function () {
           if (opened && token === epoch && reqId === codexHomesRequest) { codexHomesLoading = false; render(); }
@@ -1870,7 +1890,10 @@
     });
   }
 
-  function modelKey(id, transport) { return id + '|' + (transport || ''); }
+  function modelKey(id, transport) {
+    var home = id === 'agent:codex' && transport === 'appserver' ? '|' + codexHomeSelectionKey : '';
+    return id + '|' + (transport || '') + home;
+  }
 
   function apiBotSettingsIdentity(bot) {
     if (!bot || typeof bot.id !== 'string' || !bot.id) return '';
@@ -1981,7 +2004,7 @@
   function expireApiModels() {
     Object.keys(apiModelCache).forEach(function (key) {
       var record = apiModelCache[key];
-      if (record.status !== 'ready' || record.fallback || Date.now() - record.readAt >= apiModelsMaxAge) delete apiModelCache[key];
+      if (record.status !== 'ready' || Date.now() - record.readAt >= apiModelsMaxAge) delete apiModelCache[key];
     });
   }
 
@@ -2054,20 +2077,17 @@
         seen[item.id] = true;
         return true;
       }).map(function (item) {
-        return { id: item.id, name: typeof item.name === 'string' && item.name ? item.name : item.id };
+        return {
+          id: item.id,
+          name: typeof item.name === 'string' && item.name ? item.name : item.id,
+          contextWindowTokens: item.contextWindowTokens,
+          maxOutputTokens: item.maxOutputTokens,
+          capabilitySource: item.capabilitySource
+        };
       });
       record.preferredModel = typeof result.preferredModel === 'string' ? result.preferredModel : '';
       record.providerId = typeof result.providerId === 'string' ? result.providerId : '';
       record.providerName = typeof result.providerName === 'string' ? result.providerName : '';
-      if (!record.models.length && !context.providerId) {
-        var emptyBot = activeBot();
-        var emptyFallback = String((emptyBot && emptyBot.model) || result.preferredModel || 'deepseek-flash').trim();
-        if (emptyFallback) {
-          record.models = [{ id: emptyFallback, name: emptyFallback }];
-          record.preferredModel = emptyFallback;
-          record.fallback = true;
-        }
-      }
       record.status = record.models.length ? 'ready' : 'empty';
       record.readAt = Date.now();
       var draftKey = apiModelDraftKey(context.executorId, context.providerId);
@@ -2078,18 +2098,6 @@
       if (!apiModelRequestIsCurrent(context, record)) return;
       record.error = String(error && error.code || 'MODEL_LIST_FAILED');
       var changed = ['EXECUTOR_STALE_REVISION', 'EXECUTOR_MODELS_CHANGED', 'EXECUTOR_SOURCE_UNAVAILABLE'].includes(record.error);
-      if (!context.providerId && record.error !== 'NO_KEY' && !changed) {
-        var curBot = activeBot();
-        var fallbackModel = String((curBot && curBot.model) || 'deepseek-flash').trim();
-        if (fallbackModel) {
-          record.models = [{ id: fallbackModel, name: fallbackModel }];
-          record.preferredModel = fallbackModel;
-          record.status = 'ready';
-          record.fallback = true;
-          render();
-          return;
-        }
-      }
       record.status = changed ? 'stale' : 'error';
       render();
     });
@@ -2117,6 +2125,8 @@
     if (!row) return '';
     var key = modelKey(row.id, transport);
     if (Object.prototype.hasOwnProperty.call(modelDrafts, key)) return modelDrafts[key];
+    if (row.id === 'agent:codex' && transport === 'appserver' &&
+        codexHomeSelectionKey !== currentCodexHomeBindingKey()) return '';
     var binding = snapshot && snapshot.binding;
     if (binding && binding.executorId === row.id && (!transport || binding.transport === transport)) {
       return String(binding.model || '');
@@ -2135,7 +2145,7 @@
       if (oldRecord && oldRecord.status === 'ready' && oldRecord.models.some(function (item) { return item.id === oldValue; })) {
         modelDrafts[apiModelDraftKey(oldRow.id, alternateApiSource())] = oldValue;
       }
-    } else if (oldRow && els.model && modelSupports(oldRow, oldTransport)) {
+    } else if (oldRow && els.model && !els.model.hidden && modelSupports(oldRow, oldTransport)) {
       modelDrafts[modelKey(oldRow.id, oldTransport)] = els.model.value;
     }
     invalidateApiModelRequests(false);
@@ -2177,23 +2187,19 @@
     if (option && option.getAttribute('aria-disabled') !== 'true') setActiveOption(option.dataset.executorId);
   }
 
-  function moveOption(direction, toEnd) {
+  function moveOption(direction) {
     var rows = listMatches().filter(function (row) { return row.available === true; });
     if (!rows.length) { activeOptionId = ''; renderOptions(); return; }
     var index = rows.findIndex(function (row) { return row.id === activeOptionId; });
-    if (toEnd === 'start') index = 0;
-    else if (toEnd === 'end') index = rows.length - 1;
-    else index = index < 0 ? (direction < 0 ? rows.length - 1 : 0) : (index + direction + rows.length) % rows.length;
+    index = index < 0 ? (direction < 0 ? rows.length - 1 : 0) : (index + direction + rows.length) % rows.length;
     setActiveOption(rows[index].id);
   }
 
   function onSearchKeydown(event) {
+    if (event.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       moveOption(event.key === 'ArrowDown' ? 1 : -1);
-    } else if (event.key === 'Home' || event.key === 'End') {
-      event.preventDefault();
-      moveOption(0, event.key === 'Home' ? 'start' : 'end');
     } else if (event.key === 'Enter') {
       var row = catalog.find(function (candidate) { return candidate.id === activeOptionId; });
       if (!row && listMatches().filter(function (candidate) { return candidate.available === true; }).length === 1) {
@@ -2438,12 +2444,12 @@
         });
       }
       els.apiModelSelect.replaceChildren(options);
-      var draft = String(modelDrafts[apiModelDraftKey(row.id, context?.providerId)] || '');
-      var selectedValue = hasModel(draft) ? draft : (hasModel(savedModel) ? savedModel :
-        (savedUnavailable ? savedModel : (!context?.providerId && hasModel(record && record.preferredModel) ? record.preferredModel : '')));
-      els.apiModelSelect.value = selectedValue;
       els.apiModelSelect.dataset.renderKey = signature;
     }
+    var draft = modelDrafts[apiModelDraftKey(row.id, context?.providerId)];
+    var selectedValue = draft === '' || hasModel(draft) ? draft : (hasModel(savedModel) ? savedModel :
+      (savedUnavailable ? savedModel : (!context?.providerId && hasModel(record && record.preferredModel) ? record.preferredModel : '')));
+    if (els.apiModelSelect.value !== selectedValue) els.apiModelSelect.value = selectedValue;
 
     var state = 'loading';
     var stateText = t('正在读取 API 配置中的模型…', 'Reading models from the API configuration…');
@@ -2476,7 +2482,7 @@
       if (selectedModel) stateText += ' · ' + modelCapabilitySummary(selectedModel);
     }
     if (savedUnavailable) {
-      state = 'unavailable';
+      if (state === 'ready') state = 'unavailable';
       stateText += (stateText ? ' ' : '') + t('已保存模型 {model} 不在当前列表中。',
         'Saved model {model} is not in this list.', { model: savedModel });
     }
@@ -2550,6 +2556,8 @@
         var cache = planModelCacheFor(planContext);
         var modelOptions = cache && Array.isArray(cache.models) ? cache.models : null;
         var contextKey = planContextKey(planContext.homeId, planContext.accountId || '');
+        var draftKey = planModelDraftKey(planContext);
+        var draft = draftKey ? planModelDrafts[draftKey] : undefined;
         var binding = snapshot && snapshot.binding;
         var savedPlanModel = binding && binding.model != null ? String(binding.model) : '';
         var optionSignature = JSON.stringify({ context: contextKey, authKind: planContext.authKind,
@@ -2587,17 +2595,12 @@
             });
           }
           els.planModelSelect.replaceChildren(options);
-          var draftKey = planModelDraftKey(planContext);
-          var draft = draftKey && Object.prototype.hasOwnProperty.call(planModelDrafts, draftKey)
-            ? planModelDrafts[draftKey] : '';
-          var selectedValue = modelOptions && draft && modelOptions.some(function (item) { return item.id === draft; })
-            ? draft : (modelOptions && savedPlanModel && modelOptions.some(function (item) { return item.id === savedPlanModel; })
-              ? savedPlanModel : (savedPlanModel && modelOptions && !modelOptions.some(function (item) { return item.id === savedPlanModel; })
-                ? savedPlanModel : ''));
-          els.planModelSelect.value = selectedValue;
           els.planModelSelect.dataset.renderKey = optionSignature;
         }
-        els.planModelSelect.disabled = actionBusy || loading || !planContext.enabled ||
+        var selectedValue = draft === '' || (modelOptions && modelOptions.some(function (item) { return item.id === draft; }))
+          ? draft : (modelOptions ? savedPlanModel : '');
+        if (els.planModelSelect.value !== selectedValue) els.planModelSelect.value = selectedValue;
+        els.planModelSelect.disabled = actionBusy || loading || !planContext.enabled || !!(cache && (cache.loading || cache.error)) ||
           !Array.isArray(modelOptions) || modelOptions.length === 0;
         els.planModelRefresh.disabled = actionBusy || loading || !planContext.enabled || !!(cache && cache.loading);
         els.planModelRefresh.textContent = cache && cache.loading
@@ -2905,7 +2908,8 @@
       currentName += ' · ' + transportLabel(binding.transport);
     }
     var summary = '';
-    if (loading && !snapshot) summary = t('{name} · 正在核对状态…', '{name} · Checking status…', { name: executorName(selectedId, activeBot()) });
+    if (bindingSavePending) summary = t('{name} · 正在保存设置…', '{name} · Saving settings…', { name: currentName });
+    else if (loading && !snapshot) summary = t('{name} · 正在核对状态…', '{name} · Checking status…', { name: executorName(selectedId, activeBot()) });
     else if (!snapshot) summary = t('当前执行器状态无法读取。重试后再继续。', 'The current executor state could not be read. Retry before continuing.');
     else if (status === 'running') summary = t('{name} 正在执行。', '{name} is running.', { name: currentName });
     else if (status === 'unknown') summary = t('{name} 上一轮的结果待核对。', 'The last turn on {name} needs review.', { name: currentName });
@@ -2939,7 +2943,8 @@
   }
 
   function renderError() {
-    var message = actionError || (loading && !catalog.length ? '' : '');
+    var message = actionError || (bindingSaveNeedsRefresh
+      ? t('请刷新执行器状态后再保存。', 'Refresh executor status before saving again.') : '');
     els.error.hidden = !message;
     els.errorText.textContent = message;
     els.retry.hidden = loading;
@@ -3148,7 +3153,8 @@
     els.submit.disabled = !canSwitch;
     els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…')
       : codexHomeChanged ? t('保存 Home 与模型设置', 'Save Home & model settings') : t('保存模型设置', 'Save model settings');
-    els.cancel.disabled = false;
+    els.close.disabled = bindingSavePending;
+    els.cancel.disabled = bindingSavePending;
     var footerNote = '';
     if (status === 'running') footerNote = t('停止后仍需单独保存模型设置。', 'Stop first, then save model settings separately.');
     else if (status === 'unknown') footerNote = t('先记录人工核对结果。', 'Record a human review before changing model settings.');
@@ -3163,6 +3169,7 @@
     if (needsCodexHome(row, selectedTransport) && status === 'idle') {
       var openHomesBtn = make('button', 'ob-executor-switch-inline-link', t('前往 Codex 多账号绑定 Home', 'Open Codex Accounts to bind a Home'));
       openHomesBtn.type = 'button';
+      openHomesBtn.disabled = bindingSavePending;
       openHomesBtn.dataset.executorOpenCodexHomes = 'true';
       openHomesBtn.style.marginLeft = '8px';
       openHomesBtn.addEventListener('click', function () {
@@ -3246,6 +3253,7 @@
       catalog = Array.isArray(inventory.executors) ? inventory.executors.filter(function(row){return row.id === inspection.binding.executorId;}) : [];
       defaultExecutorId = inventory.defaultExecutorId || '';
       snapshot = inspection;
+      bindingSaveNeedsRefresh = false;
       renderInitialSelection(preserveDraft);
       var current = activeBot();
       if (current && executorIdForBot(current) === inspection.binding.executorId && !selectedId) selectedId = inspection.binding.executorId;
@@ -3312,6 +3320,7 @@
     codexModelsMessage = '';
     codexModelsRequest += 1;
     modelDrafts = Object.create(null);
+    planModelDrafts = Object.create(null);
     effortDraft = currentSavedEffort(bot);
     effortDirty = false;
     if (els.effortSelect) els.effortSelect.value = effortDraft;
@@ -3329,6 +3338,8 @@
     loading = true;
     reloadPending = false;
     actionBusy = false;
+    bindingSavePending = false;
+    bindingSaveNeedsRefresh = false;
     actionError = '';
     actionNotice = '';
     reviewRunId = null;
@@ -3350,8 +3361,8 @@
     return true;
   }
 
-  function closeDialog(restoreFocus) {
-    if (!opened) return;
+  function closeDialog(restoreFocus, force) {
+    if (!opened || (bindingSavePending && restoreFocus && !force)) return;
     opened = false;
     expectedOwner = null;
     epoch += 1;
@@ -3361,6 +3372,7 @@
     loading = false;
     reloadPending = false;
     actionBusy = false;
+    bindingSavePending = false;
     acpInitializationBusy = false;
     acpOperationKind = '';
     acpOperationContext = null;
@@ -3368,16 +3380,13 @@
     invalidateAcpConfiguration();
     overlay.hidden = true;
     if (composerTrigger) composerTrigger.setAttribute('aria-expanded', 'false');
+    var focusTarget = openerTrigger && openerTrigger.isConnected ? openerTrigger : composerTrigger;
+    openerTrigger = null;
     if (restoreFocus) {
+      var closedEpoch = epoch;
       root.requestAnimationFrame(function () {
-        var currentTrigger = openerTrigger && openerTrigger.isConnected
-          ? openerTrigger
-          : composerTrigger;
-        openerTrigger = null;
-        if (currentTrigger && currentTrigger.isConnected) currentTrigger.focus({ preventScroll: true });
+        if (epoch === closedEpoch && focusTarget && focusTarget.isConnected) focusTarget.focus({ preventScroll: true });
       });
-    } else {
-      openerTrigger = null;
     }
   }
 
@@ -3390,14 +3399,25 @@
     var token = epoch;
     var requestedBotId = botId;
     actionBusy = true;
+    var savesBinding = method === 'switchExecutor';
+    if (savesBinding) bindingSavePending = true;
     actionError = '';
     actionNotice = '';
     render();
-    callResult(bridge[method](request)).then(function (result) {
+    Promise.resolve().then(function () { return callResult(bridge[method](request)); }).then(function (result) {
       if (!activeSession(token, requestedBotId)) return;
       var priorBinding = snapshot && snapshot.binding;
+      if (savesBinding && (result.botId !== request.botId || !result.binding || !result.state ||
+          result.binding.executorId !== request.executorId ||
+          String(result.binding.transport || '') !== String(request.transport || '') ||
+          result.binding.revision !== request.expectedRevision + 1)) {
+        var invalid = new Error(t('无法核实保存结果。请刷新执行器状态。', 'Could not verify the save result. Refresh executor status.'));
+        invalid.code = 'EXECUTOR_RECEIPT_UNVERIFIED';
+        throw invalid;
+      }
       snapshot = { ...result, apiSources: result.apiSources || snapshot?.apiSources };
       actionBusy = false;
+      bindingSavePending = false;
       actionNotice = successMessage;
       var bindingChanged = method === 'switchExecutor' && priorBinding && result.binding &&
         (priorBinding.executorId !== result.binding.executorId || priorBinding.transport !== result.binding.transport ||
@@ -3417,9 +3437,16 @@
     }).catch(function (error) {
       if (!activeSession(token, requestedBotId)) return;
       actionBusy = false;
-      invalidateApiModelRequests(true);
-      clearApiModelDrafts();
-      if (!request.providerId) snapshot = null;
+      bindingSavePending = false;
+      if (savesBinding) {
+        bindingSaveNeedsRefresh = ['EXECUTOR_STALE_REVISION', 'EXECUTOR_MODELS_CHANGED',
+          'EXECUTOR_SOURCE_UNAVAILABLE', 'EXECUTOR_CATALOG_CHANGED', 'EXECUTOR_FIXED_BINDING',
+          'EXECUTOR_RECEIPT_UNVERIFIED'].includes(error && error.code);
+      } else {
+        invalidateApiModelRequests(true);
+        clearApiModelDrafts();
+        snapshot = null;
+      }
       actionError = apiFailureMessage(error);
       actionNotice = '';
       render();
@@ -3651,7 +3678,8 @@
   function switchExecutor() {
     var row = selectedRow();
     var binding = snapshot && snapshot.binding;
-    if (!row || !binding || row.available !== true || currentStatus() !== 'idle' || snapshot.busy === true) return;
+    if (!row || !binding || row.available !== true || loading || actionBusy || bindingSaveNeedsRefresh ||
+        currentStatus() !== 'idle' || snapshot.busy === true) return;
     if (aguiRequiresLocalExecutor(row)) {
       actionError = aguiNodeLocationMessage();
       render();
@@ -3665,8 +3693,7 @@
     var planCache = planModelCacheFor(planContext);
     var planModelValue = String(els.planModelSelect && els.planModelSelect.value || '');
     if (planContext && (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled ||
-        !planCache || !Array.isArray(planCache.models) ||
-        !planCache.models.some(function (item) { return item.id === planModelValue; }))) {
+        !planModelIsAvailable(planCache, planModelValue))) {
       actionError = t('请先确认此 Home 的订阅许可并刷新可用模型。', 'Confirm this Home’s plan access and refresh its available models first.');
       render();
       return;
@@ -3696,7 +3723,7 @@
       requestId: requestId
     };
     if (transport) request.transport = transport;
-    if (model) request.model = model;
+    if (model || (row.kind === 'native' && !isAcpSelection(row, transport) && modelSupports(row, transport))) request.model = model;
     if (isCodexAppServer && els.effortSelect) {
       request.reasoningEffort = String(els.effortSelect.value || '');
     }
@@ -3708,27 +3735,31 @@
           apiSourceDraft = '';
           selectedId = result.binding.executorId;
           selectedTransport = result.binding.transport || '';
-          modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
           activeOptionId = selectedId;
           codexHomeDirty = false;
           codexHomeSelectionKey = result.binding.codexHomeId ? ('id:' + result.binding.codexHomeId) : 'default';
+          modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
           if (isCodexAppServer) {
             effortDraft = String(finalRequest.reasoningEffort || '');
             effortDirty = false;
           }
           var current = activeBot();
           if (current) {
-            if (result.binding) current.executorBinding = result.binding;
-            if (!current.agent && result.binding) {
-              current.agent = { id: String(result.binding.executorId || '').replace(/^agent:/, ''), transport: result.binding.transport || '' };
-            }
-            if (current.agent) {
+            current.executorBinding = result.binding;
+            if (row.kind === 'api') {
+              current.model = String(result.binding.model || '');
+              if (finalRequest.providerId) current.providerId = finalRequest.providerId;
+            } else if (row.kind === 'native') {
+              current.agent = current.agent || { id: result.binding.executorId.slice(6), transport: result.binding.transport || '' };
               current.agent.model = String(result.binding.model || '');
               if (isCodexAppServer) {
                 if (finalRequest.reasoningEffort) current.agent.reasoningEffort = finalRequest.reasoningEffort;
                 else delete current.agent.reasoningEffort;
+                if (result.binding.codexHomeId) current.agent.codexHomeId = result.binding.codexHomeId;
+                else delete current.agent.codexHomeId;
               }
             }
+            if (isCodexAppServer) updatePlanIndicator(current, false);
           }
           if (result.binding.executorId === 'agent:codex' && result.binding.transport === 'appserver') {
             loadCodexHomes(false);
@@ -3759,14 +3790,17 @@
         var token = epoch;
         var requestedBotId = botId;
         actionBusy = true;
+        bindingSavePending = true;
         actionError = '';
         actionNotice = '';
         render();
-        bridge.codexBotHomeAction({
-          action: 'ensure-registered',
-          path: scannedItem.path,
-          label: scannedItem.label,
-          alias: scannedItem.alias
+        Promise.resolve().then(function () {
+          return bridge.codexBotHomeAction({
+            action: 'ensure-registered',
+            path: scannedItem.path,
+            label: scannedItem.label,
+            alias: scannedItem.alias
+          });
         }).then(function (reg) {
           if (!activeSession(token, requestedBotId)) return;
           actionBusy = false;
@@ -3784,6 +3818,7 @@
         }).catch(function (error) {
           if (!activeSession(token, requestedBotId)) return;
           actionBusy = false;
+          bindingSavePending = false;
           actionError = apiFailureMessage(error);
           render();
         });
@@ -3821,8 +3856,7 @@
     if (!row || !record || record.status !== 'ready' || !Array.isArray(record.models) ||
         (value && !record.models.some(function (item) { return item.id === value; }))) return;
     var key = apiModelDraftKey(row.id, context?.providerId);
-    if (value) modelDrafts[key] = value;
-    else delete modelDrafts[key];
+    modelDrafts[key] = value;
     actionError = '';
     render();
   }
@@ -3832,7 +3866,7 @@
     var binding = snapshot && snapshot.binding;
     var status = currentStatus();
     if (!row || row.available !== true || !binding || status !== 'idle' || snapshot.busy === true ||
-        loading || actionBusy || !Number.isSafeInteger(binding.revision)) return false;
+        loading || actionBusy || bindingSaveNeedsRefresh || !Number.isSafeInteger(binding.revision)) return false;
     if (aguiRequiresLocalExecutor(row)) return false;
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
     if (row.id !== binding.executorId || targetTransport !== String(binding.transport || '')) return false;
@@ -3844,8 +3878,7 @@
     if (planContext) {
       var planCache = planModelCacheFor(planContext);
       var planModel = String(els.planModelSelect && els.planModelSelect.value || '');
-      if (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled || !planCache ||
-          !Array.isArray(planCache.models) || !planCache.models.some(function (item) { return item.id === planModel; })) return false;
+      if (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled || !planModelIsAvailable(planCache, planModel)) return false;
       return !(sameBinding && String(binding.model || '') === planModel && !effortChanged);
     }
     if (isAcpSelection(row, targetTransport)) {

@@ -203,9 +203,11 @@ async function scenario(browser, language) {
     const handle = page.locator('#sidebar-resize-handle');
     async function dragTo(width) {
       const bounds = await handle.boundingBox();
-      await page.mouse.move(bounds.x + 4, bounds.y + bounds.height / 2);
+      const startX = bounds.x + bounds.width / 2;
+      const startWidth = await sidebar.evaluate(node => node.getBoundingClientRect().width);
+      await page.mouse.move(startX, bounds.y + bounds.height / 2);
       await page.mouse.down();
-      await page.mouse.move(width, bounds.y + bounds.height / 2);
+      await page.mouse.move(startX + width - startWidth, bounds.y + bounds.height / 2);
       await page.mouse.up();
     }
     await dragTo(232);
