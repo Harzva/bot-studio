@@ -161,6 +161,8 @@ async function seedWorkspace() {
       botRef: botRef(bots[2].id), participatingBotRef: botRef(bots[1].id),
       primaryTaskId: firstTask.id, primaryProjectId: project.id,
       messageSourceRef: { sourceType: 'unified-thread', storeId: 'personal', nativeId: 'fixture-task-thread-alpha' },
+      creator: { kind: 'human', id: 'human:fixture-owner', name: '验收用户', avatar: '', color: '',
+        actorRef, evidence: { kind: 'fixture-recorded-creator' } },
       nativeContinuation: continuation('native-thread-1')
     });
     const virtualExecutorId = stableId('threadexec', 'personal', 'fixture-task-thread-beta');
@@ -344,14 +346,13 @@ async function screenshot(name) {
 
 async function waitNativeRows(minimum) {
   await page.waitForFunction(count => {
-    const section = document.querySelector('.ouw-experiment-native-tasks');
+    const section = document.querySelector('[data-ouw-task-session-list]');
     if (!section) return false;
     return section.querySelectorAll('[data-ouw-experiment-native-task]').length >= count;
   }, minimum, { timeout: 20000 });
 }
 async function taskRows() {
   return page.evaluate(() => Array.from(document.querySelectorAll('[data-ouw-experiment-task-thread]'))
-    .filter(node => !node.closest('.ouw-experiment-history'))
     .map(node => ({ id: node.dataset.ouwExperimentTaskThread, text: String(node.innerText || '') })));
 }
 
@@ -394,64 +395,66 @@ try {
   assert.ok(byId.has(fixture.secondThreadId));
   assert.ok(byId.has(fixture.emptyThreadId));
   assert.equal(rows.filter(row => row.text.includes('同名会话')).length >= 2, true, 'same-title task identities stay separate');
-  assert.equal(rows.some(row => row.id === fixture.legacyThreadId), false, 'historical records stay outside the task-session list');
+  assert.ok(byId.has(fixture.legacyThreadId), 'historical task sessions remain accessible in the flat list');
   const stateBeforeNative = await workspaceState();
   assert.equal(stateBeforeNative.threads.some(thread => thread.kind === 'daily' && rows.some(row => row.id === thread.id)), false,
     'daily chats must never enter the task-session list');
-  assert.match(byId.get(fixture.firstThreadId).text, /原生来源已归并/);
-
-  assert.match(byId.get(fixture.secondThreadId).text, /会话参与 · 协作 BOT B/);
+  assert.match(byId.get(fixture.firstThreadId).text, /Codex/);
+  assert.match(byId.get(fixture.secondThreadId).text, /协作 BOT B/);
   assert.doesNotMatch(byId.get(fixture.secondThreadId).text, /threadexec_/);
   const mergedSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.firstThreadId + '"]');
   const botSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.secondThreadId + '"]');
   const unknownSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.emptyThreadId + '"]');
   assert.equal(await mergedSession.locator('.ouw-session-source-avatar img[src$="agent-logos/codex.svg"]').count(), 1);
   const mergedLabel = await mergedSession.locator('.ouw-thread-row').getAttribute('aria-label');
-  assert.match(mergedLabel, /原生来源：Codex · /);
+  assert.match(mergedLabel, /Codex/);
   assert.match(mergedLabel, /会话参与 · 协作 BOT B/);
   assert.match(mergedLabel, /归属 · 执行 BOT C/);
-  assert.equal(await botSession.locator('.ouw-session-source-avatar .ob-avatar').count(), 1);
-  assert.match(await botSession.locator('.ouw-thread-row').getAttribute('aria-label'), /会话参与：协作 BOT B/);
+  assert.equal(await botSession.locator('.ouw-session-source-avatar [data-avatar="sprout"]').count(), 1,
+    'the session uses its participating Bot’s configured avatar');
+  assert.match(await botSession.locator('.ouw-thread-row').getAttribute('aria-label'), /协作 BOT B/);
   assert.equal(await unknownSession.locator('.ouw-creator-avatar[data-creator-kind="unknown"]').count(), 1);
-  const historyText = await page.locator('.ouw-experiment-history').evaluate(node => String(node.textContent || ''));
-  assert.match(historyText, /历史任务记录/);
-  assert.match(historyText, /不等同于可续作任务会话/);
+  const flatSessions = page.locator('[data-ouw-task-session-list]');
+  const legacySession = flatSessions.locator('[data-ouw-experiment-task-thread="' + fixture.legacyThreadId + '"] .ouw-thread-row');
+  assert.match(await legacySession.getAttribute('aria-label'), /, 历史记录(?:,|$)/);
+  assert.equal(await page.locator('.ouw-experiment-project-group,.ouw-experiment-history,.ouw-experiment-native-tasks').count(), 0);
+  assert.equal(await flatSessions.locator(':scope > .ouw-task-session-item').count(), rows.length + 2);
+  const sortControl = page.locator('select[data-ouw-session-sort]');
+  assert.equal(await sortControl.inputValue(), 'agent');
+  const flatItems = flatSessions.locator(':scope > .ouw-task-session-item');
+  const agentKeys = await flatItems.evaluateAll(items => items.map(row => row.dataset.ouwSessionAgent));
+  assert.ok(new Set(agentKeys.filter(Boolean)).size >= 2, 'the list recognizes different originating identities');
+  const bands = agentKeys.filter((key, index) => !index || agentKeys[index - 1] !== key);
+  assert.equal(new Set(bands).size, bands.length, 'matching Agent rows appear contiguously');
+  await mergedSession.evaluate(node => { window.__ownedSessionRow = node; });
+  await sortControl.focus();
+  await sortControl.selectOption('project');
+  assert.equal(await sortControl.evaluate(node => node === document.activeElement), true);
+  assert.equal(await mergedSession.evaluate(node => node === window.__ownedSessionRow), true, 'sorting reuses existing rows');
+  const projectKeys = await flatItems.evaluateAll(items => items.map(row => row.dataset.ouwSessionProject || ''));
+  const firstUnassigned = projectKeys.indexOf('');
+  assert.ok(firstUnassigned > 0 && projectKeys.slice(firstUnassigned).every(key => key === ''), 'projectless sessions stay at the end');
+  assert.match(await unknownSession.innerText(), /未归工程/);
+  await screenshot('task-sessions-by-project-1440');
+  await sortControl.selectOption('agent');
+  await sortControl.blur();
+  await screenshot('task-sessions-by-agent-1440');
   pass('EX12 task/daily/native classification', { rows: rows.map(row => ({ id: row.id, text: row.text })) });
+  pass('Flat task sessions keep Agent and Project order with the same rows and keyboard focus');
 
   const nativeRows = await page.evaluate(() => Array.from(document.querySelectorAll('[data-ouw-experiment-native-task]'))
     .map(node => ({ id: node.dataset.ouwExperimentNativeTask, source: node.dataset.ouwNativeSource, text: String(node.innerText || '') })));
   assert.deepEqual(nativeRows.map(row => row.id).sort(), [nativeThreadId('native-thread-2'), nativeThreadId('native-thread-3')].sort());
   assert.equal(nativeRows.every(row => row.source === nativeSourceId), true);
-  const roleDisclosure = page.locator('.ouw-experiment-project-group[data-ouw-project-id="' + fixture.projectId + '"] .ouw-project-role-disclosure');
-  assert.equal(await roleDisclosure.evaluate(node => node.open), false);
-  await roleDisclosure.locator('summary').press('Enter');
-  try {
-    await page.waitForFunction(projectId => {
-      const roles = Array.from(document.querySelectorAll('[data-ouw-experiment-project-roles]'))
-        .find(node => node.dataset.ouwExperimentProjectRoles === projectId);
-      const text = String(roles?.innerText || '');
-      return /工程管理/.test(text) && /工程协作/.test(text) && /实际执行器/.test(text);
-    }, fixture.projectId, { timeout: 15000 });
-  } catch (error) {
-    const diagnostics = await page.evaluate(() => ({
-      owuView: document.body.dataset.ouwView || null,
-      bodyExperiment: document.body.dataset.workspacePerspectiveExperiment || null,
-      sidebarExperiment: document.getElementById('sidebar')?.dataset.workspacePerspectiveExperiment || null,
-      perspectiveButtonHidden: document.getElementById('btn-workspace-perspective')?.hidden ?? null,
-      roles: Array.from(document.querySelectorAll('.ouw-experiment-project-roles'))
-        .map(node => ({ id: node.dataset.ouwExperimentProjectRoles || null, text: String(node.innerText || '') })),
-      listText: String(document.getElementById('ouw-list-panel')?.innerText || '').slice(0, 1200),
-      nativeSections: document.querySelectorAll('.ouw-experiment-native-tasks').length,
-      taskRows: document.querySelectorAll('[data-ouw-experiment-task-thread]').length
-    }));
-    console.error('ROLE DIAGNOSTICS ' + JSON.stringify(diagnostics, null, 2));
-    throw error;
-  }
-  const roleText = await roleDisclosure.locator('.ouw-experiment-project-roles').innerText();
-  assert.match(roleText, /工程管理/);
-  assert.match(roleText, /工程协作/);
-  assert.match(roleText, /实际执行器/);
-  await roleDisclosure.locator('summary').press('Enter');
+  const projectJump = page.locator('[data-ouw-session-project-jump]');
+  await projectJump.selectOption(fixture.projectId);
+  const projectMembers = page.locator('.ouw-page:not([hidden]) .ouw-project-members .ouw-project-member-avatar');
+  const projectRuns = page.locator('.ouw-page:not([hidden]) .ouw-project-runs .ouw-project-run-chip');
+  await projectMembers.first().waitFor({ state: 'visible' });
+  assert.ok((await projectMembers.evaluateAll(items => items.map(item => item.title))).some(title => /负责 BOT.*工程负责人 A/.test(title)));
+  assert.ok((await projectMembers.evaluateAll(items => items.map(item => item.title))).some(title => /参与 BOT.*协作 BOT B/.test(title)));
+  assert.ok((await projectRuns.evaluateAll(items => items.map(item => item.title))).some(title => title.includes('fixture-run-alpha-1')));
+  pass('Project navigation reuses the existing collaboration and run evidence');
   pass('EX13 verified native identity merge and daily non-promotion', { nativeRows, sourceId: nativeSourceId });
 
   const threadCountBefore = stateBeforeNative.threads.length;
@@ -482,12 +485,17 @@ try {
   for (const row of [nativeSession, sameTitleSession, agentTurn]) {
     await row.locator(sourceIcon).waitFor({ state: 'visible' });
     assert.ok(await row.locator(sourceIcon).evaluate(img => img.complete && img.naturalWidth > 0));
-    assert.match(await row.innerText(), /Codex · /);
+    assert.match(await row.innerText(), /Codex/);
   }
+  assert.match(await nativeSession.getAttribute('title'), /Codex · owned-codex-home/);
+  assert.doesNotMatch(await nativeSession.innerText(), /owned-codex-home/, 'the sidebar keeps the account name in the details');
   assert.match(await nativeSession.getAttribute('title'), /原生工程甲/);
   assert.match(await sameTitleSession.getAttribute('title'), /原生工程乙/);
   assert.equal(await nativeSession.getAttribute('aria-current'), 'true');
   assert.equal(await sameTitleSession.getAttribute('aria-current'), null);
+  await sortControl.selectOption('project');
+  assert.equal(await nativeSession.getAttribute('aria-current'), 'true', 'sorting preserves the open native session');
+  await sortControl.selectOption('agent');
   assert.match(await agentTurn.innerText(), /已按原生历史记录核对。/);
   const provenance = page.locator('.ouw-page:not([hidden]) .ouw-history-disclosure').filter({ hasText:'来源详情' });
   const continuation = page.locator('.ouw-page:not([hidden]) .ouw-codex-continuation');
@@ -525,6 +533,11 @@ try {
   await page.mouse.up();
   assert.ok(await sidebarWidth() >= 248, 'dragging cannot narrow the sidebar into compact mode');
   assert.ok(await nativeSession.locator('.ouw-native-session-project').evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.ok(await unknownSession.locator('.ouw-native-session-project').evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.ok(await sortControl.evaluate(node => {
+    const toolbar = node.closest('.ouw-list-heading-row');
+    return toolbar.scrollWidth <= toolbar.clientWidth;
+  }), 'the complete session toolbar fits within the minimum sidebar width');
   await page.mouse.move(10, 20);
   await agentTurn.scrollIntoViewIfNeeded();
   const rightPane = page.locator('#bot-right-pane');
