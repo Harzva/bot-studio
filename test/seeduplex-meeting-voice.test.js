@@ -411,6 +411,10 @@ test('Voice web client isolates IPC events across calls and releases the microph
   let cancelSent = false;
   let ipcListener = null;
   let startCount = 0;
+  let resumeAudio;
+  let captureResumeDeadline = false;
+  let fireResumeDeadline;
+  const closedAudioContexts = [];
   let rejectMicrophone = false;
   let switchShouldFail = true;
   let retryRequested;
@@ -422,8 +426,8 @@ test('Voice web client isolates IPC events across calls and releases the microph
     location: { href: 'file:///app/index.html', origin: 'file://' },
     AudioContext: class FakeAudioContext {
       constructor() { this.sampleRate = 48000; this.currentTime = 0; }
-      async resume() {}
-      async close() {}
+      async resume() { await resumeAudio?.(); }
+      async close() { closedAudioContexts.push(this); }
       createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
       createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} }; }
       createAnalyser() { return { fftSize: 256, connect() {}, disconnect() {}, getFloatTimeDomainData() {} }; }
@@ -482,7 +486,12 @@ test('Voice web client isolates IPC events across calls and releases the microph
     addEventListener() {},
     setInterval,
     clearInterval,
-    setTimeout,
+    setTimeout(callback, delay) {
+      if (!captureResumeDeadline) return setTimeout(callback, delay);
+      captureResumeDeadline = false;
+      fireResumeDeadline = callback;
+      return {};
+    },
     clearTimeout,
     atob: s => Buffer.from(s, 'base64').toString('binary'),
     btoa: s => Buffer.from(s, 'binary').toString('base64')
@@ -588,6 +597,46 @@ test('Voice web client isolates IPC events across calls and releases the microph
   client.hangup();
   ipcListener({ type: 'local.finished', sessionId: 's3' });
   assert.equal(client.isMicReleased(), true);
+
+  let releaseOldResume;
+  const oldResumeEntered = new Promise(entered => {
+    resumeAudio = () => new Promise(resolve => { releaseOldResume = resolve; entered(); });
+  });
+  const cancelled = client.start({ botId: PRESENTER_BOT_ID });
+  await oldResumeEntered;
+  const cancelledAudio = client.audio;
+  assert.equal(startCount, 3);
+  makeEl('voice-hangup').onclick();
+  assert.equal(makeEl('voice-dialog').open, false);
+  assert.equal(client.starting, false);
+  assert.ok(closedAudioContexts.includes(cancelledAudio));
+
+  resumeAudio = undefined;
+  const reopened = client.start({ botId: PRESENTER_BOT_ID });
+  releaseOldResume();
+  await Promise.all([cancelled, reopened]);
+  assert.notEqual(client.audio, cancelledAudio);
+  assert.equal(startCount, 4, 'only the fresh call reached IPC');
+  ipcListener({ type: 'local.connected', sessionId: 's4', upstreamMode: 'mock_seeduplex' });
+  assert.equal(client.connected, true);
+  client.hangup();
+  ipcListener({ type: 'local.finished', sessionId: 's4' });
+
+  const stalledResumeEntered = new Promise(entered => {
+    resumeAudio = () => new Promise(() => { entered(); });
+  });
+  captureResumeDeadline = true;
+  const timedOut = client.start({ botId: PRESENTER_BOT_ID });
+  await stalledResumeEntered;
+  const timedOutAudio = client.audio;
+  fireResumeDeadline();
+  await timedOut;
+  assert.equal(client.starting, false);
+  assert.equal(client.active, false);
+  assert.equal(startCount, 4);
+  assert.ok(closedAudioContexts.includes(timedOutAudio));
+  assert.match(makeEl('voice-error').textContent, /音频启动超时/);
+  assert.equal(makeEl('voice-retry').hidden, false);
 });
 
 test('joinOrAttachTencentMeeting skips rejoin when already in meeting, runs setup & interruptible playbook demo with Ark recap', async () => {

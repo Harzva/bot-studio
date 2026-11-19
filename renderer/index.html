@@ -1346,12 +1346,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="settings-main">
     <div class="settings-panels">
     <div class="settings-page-head">
-      <h2 id="set-page-title" data-i18n-zh="常规" data-i18n-en="General">常规</h2>
+      <h2 id="set-page-title" tabindex="-1" data-i18n-zh="常规" data-i18n-en="General">常规</h2>
       <div class="settings-page-options">
-        <button type="button" class="settings-detail-button" id="set-display-detail">
-          <span data-settings-detail-target="detailed" data-i18n-zh="详尽显示" data-i18n-en="Show details">详尽显示</span>
-          <span data-settings-detail-target="compact" data-i18n-zh="简洁显示" data-i18n-en="Hide details">简洁显示</span>
-        </button>
+        <div class="settings-detail-mode">
+          <span class="settings-detail-compact" data-i18n-zh="简洁模式" data-i18n-en="Compact mode">简洁模式</span>
+          <button type="button" class="settings-detail-button" id="set-display-detail" role="switch" aria-checked="false" aria-labelledby="set-display-detail-label"></button>
+          <span class="settings-detail-detailed" id="set-display-detail-label" data-i18n-zh="详尽模式" data-i18n-en="Detailed mode">详尽模式</span>
+        </div>
         <div class="settings-page-head-actions" id="set-page-rail-actions"><button type="button" class="ob-settings-pin-rail-btn" id="set-pin-to-rail" aria-pressed="false" data-i18n-zh="+ 添加到左侧栏" data-i18n-en="+ Pin to left rail">+ 添加到左侧栏</button><button type="button" class="ob-settings-manage-rail-btn" id="set-manage-rail" data-i18n-zh="管理侧边栏…" data-i18n-en="Manage rail…">管理侧边栏…</button></div>
       </div>
     </div>
@@ -1618,9 +1619,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </section>
       <article class="apps-card" id="mobile-web-section" data-apps-group="channels" data-app="mobile-web" data-setting="手机网页" data-setting-keywords="手机 网页 扫码 连接 局域网 mobile web phone QR"><div id="mobile-web-root"></div></article>
       <article class="apps-card" id="native-voice-section" data-apps-group="channels" data-app="native-voice" data-setting="Android 原生语音" data-setting-keywords="Android 手机 原生 语音 按住说话 配对 证书 voice native phone pairing" data-setting-control="nvv-start"><div id="native-voice-root"></div></article>
-      <article class="apps-card" id="hardware-section" data-apps-group="channels" data-app="hardware" data-setting="USB 串口设备" data-setting-control="hardware-usb-refresh" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
+      <article class="apps-card" id="hardware-section" data-apps-group="channels" data-app="hardware" data-setting="USB 串口设备" data-setting-keywords="硬件 ESP32 USB 串口 设备 连接 状态 固件 PSRAM Flash Wi-Fi BLE probe hardware firmware"><div id="hardware-root"></div></article>
       <p class="apps-empty" id="apps-empty" data-apps-group="channels" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
-      <section class="bot-service" id="bot-service-settings" data-apps-group="apps" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
+      <section class="bot-service" id="bot-service-settings" data-apps-group="apps" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-keywords="BOT API MCP AG-UI 观察 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port observe">
         <header class="bot-service-heading">
           <div>
             <h3 id="bot-service-title" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</h3>

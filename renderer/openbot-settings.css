@@ -42,11 +42,15 @@
 .settings-page-head{margin-bottom:32px;-webkit-app-region:drag}
 .settings-page-head h2{margin:0;font-size:24px;font-weight:600;line-height:1.4;letter-spacing:0}
 .settings-page-options{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;min-width:0}
-#set-mask .settings-detail-button{min-height:30px;padding:4px 8px;border:1px solid var(--settings-line);border-radius:6px;background:transparent;color:var(--text-2);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;-webkit-app-region:no-drag}
-#set-mask .settings-detail-button:hover{background:var(--settings-selected);color:var(--text)}
+#set-mask .settings-detail-mode{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;color:var(--settings-muted);font-size:12px;-webkit-app-region:no-drag}
+#set-mask .settings-detail-button{position:relative;inline-size:32px;block-size:28px;padding:0;border:0;border-radius:6px;background:transparent;cursor:pointer}
+#set-mask .settings-detail-button::before{content:"";position:absolute;inset:5px 0;border:1px solid var(--settings-line);border-radius:9px;background:var(--settings-selected)}
+#set-mask .settings-detail-button::after{content:"";position:absolute;inset-block-start:8px;inset-inline-start:3px;width:12px;height:12px;border-radius:50%;background:var(--text-2)}
+#set-mask .settings-detail-button[aria-checked="true"]::before{background:var(--accent);border-color:var(--accent)}
+#set-mask .settings-detail-button[aria-checked="true"]::after{inset-inline-start:17px;background:#fff}
 #set-mask .settings-detail-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#set-mask[data-settings-detail="compact"] [data-settings-detail-target="compact"],
-#set-mask[data-settings-detail="detailed"] [data-settings-detail-target="detailed"]{display:none}
+#set-mask[data-settings-detail="compact"] .settings-detail-compact,
+#set-mask[data-settings-detail="detailed"] .settings-detail-detailed{color:var(--text);font-weight:600}
 .settings-panel[hidden],.settings-search-results[hidden],.settings-model-actions[hidden],.settings-auto-note[hidden],#set-footer[hidden],#set-search-list[hidden]{display:none}
 #set-panel-apps>[hidden],#set-panel-apps .apps-grid>[hidden]{display:none!important}
 .settings-section{margin:0 0 28px}
@@ -60,12 +64,33 @@
 #set-mask[data-settings-detail="compact"] :is(
   .setting-copy > p,
   .settings-panel .preference-switch-note:not(#set-perm-auto-tools-note),
+  .settings-panel .sidebar-views-intro:not(#set-bot-permission-section .sidebar-views-intro),
   .sidebar-navigation-note,
+  .sidebar-switch-option-copy > small,
+  .role-label-intro,
+  .role-label-block-heading p,
   .role-label-target-note,
   .settings-auto-note,
+  .settings-intro,
   .apps-intro,
-  .apps-description
+  .apps-description,
+  #set-panel-apps > .apps-section > p,
+  .tencent-meeting-settings .tm-heading p,
+  .multi-home-description,
+  .magpie-field-note:not(.magpie-dependency-note),
+  .desktop-plugins-description,
+  .superterminal-description,
+  .skin-market-desc,
+  .skin-card-motto,
+  .mwb-description,
+  .nvv-description,
+  .nvv-footnote,
+  .nas-app-description,
+  .mem-migrate-intro,
+  .feishu-field-note:not(#feishu-last-event,#feishu-recent-empty),
+  .bot-service-field-note:not(#bot-service-autostart-status,#bot-service-bot-note)
 ):not([role],[aria-live]){display:none}
+#set-mask[data-settings-detail="compact"] [data-setting-note]:not([data-setting-feedback]){display:none}
 #set-mask[data-settings-detail="compact"] .settings-panel .setting-row{min-height:56px}
 #set-mask .setting-row>.t{flex:0 1 288px;width:288px;min-width:0;max-width:48%;min-height:32px;padding:6px 10px;background-color:var(--settings-control);border:1px solid var(--settings-line);border-radius:8px;box-shadow:none;font-size:12px}
 #set-mask .setting-row>select.t{padding-right:30px}

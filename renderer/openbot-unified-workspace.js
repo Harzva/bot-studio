@@ -4640,36 +4640,34 @@
         var expanded = localExpanded.dirs[rootId + ':' + itemKey] === true;
         var row = el('div', 'ouw-tree-row');
         row.style.setProperty('--ouw-depth', String(depth || 1));
-        if (isDir) {
-          var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () {
-            if (!available()) return;
-            var key2 = rootId + ':' + itemKey;
-            localExpanded.dirs[key2] = !expanded;
-            var centralTree = host.closest && host.closest('[data-ouw-central-root-tree]');
-            savePreferences({ expanded: { dirs: Object.assign({}, localExpanded.dirs) } }, centralTree || inlineTree ? { render: false } : undefined);
-            if (!expanded && !treeCache.has(treeKey(rootId, item.fileId))) loadTree(rootId, item.fileId);
-            if (inlineTree) refreshProjectFolderTrees(rootId);
-            else if (centralTree) refreshCentralRootTree(rootId);
-            else renderSidebar();
-          });
-          disclosure.setAttribute('aria-expanded', String(expanded));
-          disclosure.setAttribute('aria-label', expanded ? tr('折叠子目录', 'Collapse subfolder') : tr('展开子目录', 'Expand subfolder'));
-          disclosure.dataset.ouwTreeFocusKey = String(rootId) + '::directory::' + String(itemKey);
-          row.appendChild(disclosure);
-        } else {
-          row.appendChild(el('span', 'ouw-tree-indent'));
-        }
-        var select = button('', 'ouw-tree-item', function () { if (!isDir && !isUnsupported && available()) openFileItem(item); });
+        if (!isDir) row.appendChild(el('span', 'ouw-tree-indent'));
+        var select = button('', isDir ? 'ouw-tree-item ouw-disclosure ouw-tree-directory' : 'ouw-tree-item', function () {
+          if (!available() || isUnsupported) return;
+          if (!isDir) { openFileItem(item); return; }
+          localExpanded.dirs[rootId + ':' + itemKey] = !expanded;
+          var centralTree = host.closest && host.closest('[data-ouw-central-root-tree]');
+          savePreferences({ expanded: { dirs: Object.assign({}, localExpanded.dirs) } }, centralTree || inlineTree ? { render: false } : undefined);
+          if (!expanded && !treeCache.has(treeKey(rootId, item.fileId))) loadTree(rootId, item.fileId);
+          if (inlineTree) refreshProjectFolderTrees(rootId);
+          else if (centralTree) refreshCentralRootTree(rootId);
+          else renderSidebar();
+        });
         select.dataset.ouwTreeItemRoot = String(rootId);
         select.dataset.ouwTreeItemId = String(item.fileId || item.relativePath || '');
         select.dataset.ouwTreeItemKind = isDir ? 'directory' : isUnsupported ? 'unsupported' : 'file';
-        select.dataset.ouwTreeFocusKey = String(rootId) + '::item::' + String(item.fileId || item.relativePath || itemKey);
+        select.dataset.ouwTreeFocusKey = isDir ? String(rootId) + '::directory::' + String(itemKey)
+          : String(rootId) + '::item::' + String(item.fileId || item.relativePath || itemKey);
         if (!isDir && !isUnsupported && item.ref) {
           select.dataset.ouwRowRef = refKey(item.ref);
           if (select.dataset.ouwRowRef === currentPageKey) select.setAttribute('aria-current', 'true');
         }
-        select.disabled = isDir || isUnsupported;
-        select.appendChild(el('span', 'ouw-tree-glyph', isDir ? '▸' : isUnsupported ? '◌' : '·'));
+        select.disabled = isUnsupported;
+        if (isDir) {
+          select.setAttribute('aria-expanded', String(expanded));
+          var chevron = el('span', 'ouw-tree-directory-chevron', expanded ? '⌄' : '›');
+          chevron.setAttribute('aria-hidden', 'true');
+          select.appendChild(chevron);
+        } else select.appendChild(el('span', 'ouw-tree-glyph', isUnsupported ? '◌' : '·'));
         select.appendChild(el('span', 'ouw-row-title', item.name || item.relativePath || tr('未命名文件', 'Unnamed file')));
         if (isUnsupported) select.appendChild(el('span', 'ouw-row-meta', item.kind === 'symlink' ? tr('符号链接未跟随', 'Symlink not followed') : tr('不支持的条目', 'Unsupported entry')));
         select.title = item.relativePath || item.name || '';

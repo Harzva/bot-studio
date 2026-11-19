@@ -1,6 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const tr = (zh, en) => window.OpenBotI18n?.t(zh, en) || zh;
+  const AUDIO_RESUME_TIMEOUT_MS = 8000;
 
   function startFailure(error) {
     if (error?.name === 'NotAllowedError') {
@@ -8,6 +9,9 @@
     }
     if (error?.name === 'NotFoundError' || error?.name === 'NotReadableError' || error?.code === 'VOICE_MIC_UNAVAILABLE') {
       return tr('无法使用麦克风。请检查连接和占用状态。', 'The microphone is unavailable. Check that it is connected and free to use.');
+    }
+    if (error?.code === 'VOICE_AUDIO_RESUME_TIMEOUT') {
+      return tr('音频启动超时。请检查系统音频设备后重试。', 'Audio startup timed out. Check your system audio devices and try again.');
     }
     if (error?.code === 'VOICE_NOT_CONFIGURED' || error?.message === 'VOICE_NOT_CONFIGURED') {
       return tr('实时语音尚未配置。完成实时语音配置后再试。', 'Set up realtime voice before starting a call.');
@@ -154,6 +158,22 @@
       return null;
     }
 
+    async resumeAudio(audio) {
+      let cancel;
+      let timer;
+      const interrupted = new Promise((resolve, reject) => {
+        cancel = () => resolve(false);
+        timer = setTimeout(() => reject(Object.assign(Error(), { code: 'VOICE_AUDIO_RESUME_TIMEOUT' })), AUDIO_RESUME_TIMEOUT_MS);
+      });
+      this.cancelAudioResume = cancel;
+      try {
+        return await Promise.race([audio.resume().then(() => true), interrupted]);
+      } finally {
+        clearTimeout(timer);
+        if (this.cancelAudioResume === cancel) this.cancelAudioResume = null;
+      }
+    }
+
     setupAudioPipeline(audio, stream, onPcm16Frame) {
       this.source = audio.createMediaStreamSource(stream);
       this.silent = audio.createGain();
@@ -269,8 +289,7 @@
         }
         const audio = this.audio = new AudioCtor();
         this.status(tr('正在检查麦克风权限', 'Checking microphone access'), 'connecting');
-        await audio.resume();
-        if (run !== this.run || !this.active) return;
+        if (!(await this.resumeAudio(audio)) || run !== this.run || !this.active) return;
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
@@ -352,8 +371,10 @@
         if (this.transportMode === 'ipc') this.send({ type: 'session.close' });
         await this.finish();
       } finally {
-        this.starting = false;
-        this.updateControls();
+        if (run === this.run) {
+          this.starting = false;
+          this.updateControls();
+        }
       }
     }
 
@@ -627,6 +648,12 @@
     async finish() {
       const wasActive = this.active;
       this.active = false;
+      if (this.cancelAudioResume) {
+        // No start request has crossed IPC during audio resume.
+        this.cancelAudioResume();
+        this.cancelAudioResume = null;
+        this.starting = false;
+      }
       if (!this.failed && this.receivedFinish) this.retryAllowed = true;
       this.stopMic();
       if (this._offIpc) { try { this._offIpc(); } catch (_) {} this._offIpc = null; }

@@ -202,6 +202,8 @@
     if(!open)return;
     if($('pet-meeting-setup'))$('pet-meeting-setup').hidden=active;
     if($('pet-meeting-live'))$('pet-meeting-live').hidden=!active;
+    var needsCheck=Boolean(active&&m.lastError&&m.phase!=='stopping');
+    $('pet-meeting-check').hidden=!needsCheck;
     if(!wasOpen){
       setMeetingFeedback($('pet-meeting-panel-feedback'),'');
       refreshMeetingTargets();
@@ -226,7 +228,9 @@
     var phaseEl=$('pet-meeting-phase');
     if(phaseEl){
       var labelFn=phaseLabels[m.phase];
-      var phaseText=(m.botName?m.botName+' · ':'')+(labelFn?labelFn():tr('参会中','In Meeting'));
+      var status=needsCheck?tr('需要检查','Needs attention'):(labelFn?labelFn():tr('参会中','In Meeting'));
+      var phaseText=(m.botName?m.botName+' · ':'')+status;
+      phaseEl.dataset.needsCheck=String(needsCheck);
       if(phaseEl.textContent!==phaseText)phaseEl.textContent=phaseText;
     }
     var switchBtn=$('pet-meeting-switch-mode');
@@ -1425,6 +1429,21 @@
       return meetingReceipt(result,function(res){return res?.active===true&&res.mode===nextMode&&res.ok!==false;});
     },refreshMeetingState,function(error){
       showMeetingFailure(error,tr('无法切换参会方式。请检查虚拟麦克风并重试。','Check the virtual microphone and try switching the meeting mode again.'));
+    });
+  });
+  $('pet-meeting-check')?.addEventListener('click',function(){
+    runMeetingAction(this,refreshMeetingTargets,function(info){
+      if(!info||!view?.meeting?.active)return;
+      var targetPid=view.meeting.target?.pid;
+      if(info.screenPermission===false){
+        showMeetingMsg(tr('请先在系统设置中允许录屏与系统录音，再检查会议窗口。','Allow Screen & System Audio Recording in System Settings, then check again.'),true);
+      }else if(targetPid&&!info.apps?.some(function(app){return app.pid===targetPid;})){
+        showMeetingMsg(tr('找不到当前会议窗口。请打开原会议窗口，然后再次检查。','Reopen the meeting window and check again.'),true);
+      }else{
+        showMeetingMsg(tr('会议窗口与权限已检查。若语音仍中断，可先结束并保存纪要，再重新参会。','Window and permissions checked. If audio is still interrupted, end the session and save the recap, then join again.'));
+      }
+    },function(){
+      showMeetingFailure(null,tr('暂时无法检查会议窗口。请稍后重试。','Could not check the meeting window. Try again.'));
     });
   });
   $('pet-meeting-stop-takeover')?.addEventListener('click',function(){

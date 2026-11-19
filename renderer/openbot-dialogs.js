@@ -116,7 +116,13 @@
     results.hidden=false;list.replaceChildren();
     ensureAppsGroupTags();
     document.querySelectorAll('[data-setting]').forEach(function(row){
-      var section=row.closest('.settings-panel').id.replace('set-panel-','');
+      var panel=row.closest('.settings-panel');
+      if(!panel)return;
+      for(var branch=row;branch!==panel;branch=branch.parentElement){
+        if(branch.dataset.appsUnavailable==='true'||branch.classList.contains('hidden')||
+          (branch.hidden&&!branch.hasAttribute('data-apps-group')&&!branch.classList.contains('apps-grid')))return;
+      }
+      var section=panel.id.replace('set-panel-','');
       if(section==='apps'){
         var grpEl=row.closest('[data-apps-group]');
         if(grpEl&&grpEl.dataset.appsGroup&&settingsTitles[grpEl.dataset.appsGroup])section=grpEl.dataset.appsGroup;
@@ -133,10 +139,17 @@
       button.append(label,category);
       button.addEventListener('click',function(){
         settings(section);
-        row.scrollIntoView({block:'center'});
+        for(var group=row.parentElement;group&&group!==panel;group=group.parentElement){
+          if(group.tagName==='DETAILS')group.open=true;
+        }
+        if (!visible(row)) {document.getElementById('set-page-title').focus();return;}
+        var actions='button,input:not([type=hidden]),select,textarea,summary,a[href],[tabindex="0"]';
         var control=document.getElementById(row.dataset.settingControl);
-        if(control && !control.disabled)control.focus({preventScroll:true});
-        else {row.tabIndex=-1;row.focus({preventScroll:true});}
+        var candidates=control?[control,control.querySelector('[aria-checked="true"]')].concat(Array.from(control.querySelectorAll(actions))):[];
+        var target=candidates.find(function(entry){return visible(entry)&&entry.matches(actions)&&!entry.disabled;})||row;
+        if(target===row)row.tabIndex=-1;
+        row.scrollIntoView({block:'center'});
+        target.focus({preventScroll:true});
       });
       list.appendChild(button);
     });
@@ -156,9 +169,11 @@
     try {
       if(root.localStorage.getItem(key)==='detailed')mask.dataset.settingsDetail='detailed';
     } catch (_) { /* Use the compact default when storage is unavailable. */ }
+    button.setAttribute('aria-checked',String(mask.dataset.settingsDetail==='detailed'));
     button.addEventListener('click',function(){
       var next=mask.dataset.settingsDetail==='detailed'?'compact':'detailed';
       mask.dataset.settingsDetail=next;
+      button.setAttribute('aria-checked',String(next==='detailed'));
       try { root.localStorage.setItem(key,next); } catch (_) { /* Keep the current window usable. */ }
     });
   }
