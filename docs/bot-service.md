@@ -73,3 +73,31 @@ printf '%s\n' '{"action":"setWebPolicy","args":{"publicationId":"<发布ID>","ex
 HTTP：`POST /v1/bots/<发布ID>/tools/web_search`，参数 `{"query":"HTTP semantics RFC"}`；`web_read` 参数为 `{"url":"https://www.rfc-editor.org/rfc/rfc9110"}`。MCP 在原发布地址按授权显示 `web_search` 和 `web_read`。两者返回同样的结构化数据、都不调用模型。独立 Search/Fetch 有供应商用量；超时没有自动重试。
 
 撤销时以最新 `expectedRevision` 更新名单，或使用原「撤销调用者」。撤销会中止受影响的旧运行；撤掉直调工具后，旧凭据失去相应 scope，重新开放发布也不会恢复它。首次给旧配置加权限前保留可核回退；若回退到不识别工具策略的旧版，应先完整退出并使用原版本配置，不要手改运行中的资料。
+
+## 在 OpenAI Agent 中调用审稿 Bot
+
+先将审稿 Bot 发布为固定服务，给每个好友发独立的可调用凭据。为这个发布选择可用的网页搜索和读取权限，核对审稿所需材料已通过该发布的输入路径提供。外部请求使用发布的 Bot 人设和模型。桌面私人记忆、附件及工具维持现有访问边界。
+
+- **有出处的审稿**可以把发布的 Streamable HTTP MCP 地址配置到好友的 Agent。主 Agent 用 `openbot_submit` 交办，再用 `openbot_result` 按返回的 `request.id` 取结果。可在主 Agent 中包装成名为 `review_manuscript` 的函数工具。返回正文、同一 Run 句柄和 `request.sources`。没有已核实的来源时，保留待核实状态。
+- **纯文字审稿**可以使用 OpenAI SDK 的 Chat Completions。启用发布端的 OpenAI Chat 兼容入口，`baseURL` 使用服务根地址加 `/v1`，`apiKey` 填独立调用令牌，`model` 填发布 ID。Chat 返回正文和 `X-OpenBot-Run-Id`；结构化来源可凭同一个句柄从原生结果端点读取。提交结果不明时，先查询回执，或保持原 `Idempotency-Key` 与请求内容重试。
+- **使用 OpenAI Responses 的好友**可在 OpenAI 请求中配置本发布的远程 MCP。Bot Studio 自身的 `/v1/responses` 兼容服务属于另一个接口目标。外网使用前，发布者要提供好友可达的 HTTPS 服务和在线运行端。
+
+```js
+import OpenAI from 'openai';
+
+const client = new OpenAI({
+  baseURL: process.env.BOT_STUDIO_OPENAI_BASE_URL,
+  apiKey: process.env.BOT_STUDIO_REVIEW_TOKEN,
+  maxRetries: 0,
+});
+
+export async function reviewManuscript(text, operationId) {
+  const { data, response } = await client.chat.completions.create({
+    model: process.env.BOT_STUDIO_REVIEW_PUBLICATION,
+    messages: [{ role: 'user', content: text }],
+  }, { headers: { 'Idempotency-Key': operationId } }).withResponse();
+  return { text: data.choices[0].message.content, runId: response.headers.get('X-OpenBot-Run-Id') };
+}
+```
+
+评审结果应区分参考文献核实、行文修改建议和模拟审稿意见。逐条提供可核对的 DOI 或出版方页面，并标明核实状态。指出可定位的模板化措辞、衔接或证据问题。将模拟审稿意见标为模拟，保留作者自己的判断和修改选择。
