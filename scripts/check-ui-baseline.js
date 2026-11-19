@@ -63,10 +63,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-quality-cohort-14-20261119",
-  "uiSourceCommit": "92bde350f65bf5daeebe517f92d346bec6029ae0",
-  "kernelSourceCommit": "92bde350f65bf5daeebe517f92d346bec6029ae0",
-  "installedSourceSha256": "98ac2ab5a1b9ba6a1e20160f056173b93d972df69879d4f6ad7ee2e1c93228f8"
+  "id": "bot-studio-1.0.33-optional-plugin-core-20261120",
+  "uiSourceCommit": "495f39671f765b11d572a8095fde5aeb979f96bb",
+  "kernelSourceCommit": "495f39671f765b11d572a8095fde5aeb979f96bb",
+  "installedSourceSha256": "fb0555cf30e6b0ec609c7065574495a7643292e79ef8df1391a28313eef5d84e"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -250,6 +250,8 @@ const FILES = Object.freeze([
   "renderer/openbot-sidebar-room-layout.js",
   "renderer/openbot-sidebar-sort.js",
   "renderer/openbot-sidebar-group-preview.js",
+  "renderer/openbot-node-execution-state.js",
+  "renderer/openbot-session-execution-view.js",
   "renderer/openbot-unified-workspace.js",
   "src/bot-role-labels.js",
   "renderer/openbot-role-label-settings.css",
@@ -437,14 +439,6 @@ const FILES = Object.freeze([
   "vendor/game-market/icons/rails.svg",
   "vendor/game-market/icons/sealed-bid.svg",
   "vendor/game-market/icons/zuma.svg",
-  "vendor/game-market/packages/caravan-0.1.0.tgz",
-  "vendor/game-market/packages/doudizhu-0.1.0.tgz",
-  "vendor/game-market/packages/lantern-watch-0.1.0.tgz",
-  "vendor/game-market/packages/magictower-0.1.0.tgz",
-  "vendor/game-market/packages/mahjong-0.1.0.tgz",
-  "vendor/game-market/packages/rails-0.1.0.tgz",
-  "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
-  "vendor/game-market/packages/zuma-0.1.0.tgz",
   "renderer/openbot-company-data.js",
   "renderer/openbot-company-data.css",
   "renderer/openbot-superterminal.js",

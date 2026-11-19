@@ -171,6 +171,8 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/openbot-sidebar-chat-shortcuts.js",
   "renderer/openbot-sidebar-sort.js",
   "renderer/openbot-sidebar-group-preview.js",
+  "renderer/openbot-node-execution-state.js",
+  "renderer/openbot-session-execution-view.js",
   "renderer/openbot-unified-workspace.js",
   "src/bot-role-labels.js",
   "renderer/openbot-role-label-settings.css",
@@ -366,14 +368,6 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "vendor/game-market/icons/rails.svg",
   "vendor/game-market/icons/sealed-bid.svg",
   "vendor/game-market/icons/zuma.svg",
-  "vendor/game-market/packages/caravan-0.1.0.tgz",
-  "vendor/game-market/packages/doudizhu-0.1.0.tgz",
-  "vendor/game-market/packages/lantern-watch-0.1.0.tgz",
-  "vendor/game-market/packages/magictower-0.1.0.tgz",
-  "vendor/game-market/packages/mahjong-0.1.0.tgz",
-  "vendor/game-market/packages/rails-0.1.0.tgz",
-  "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
-  "vendor/game-market/packages/zuma-0.1.0.tgz",
   "renderer/openbot-company-data.js",
   "renderer/openbot-company-data.css",
   "renderer/openbot-superterminal.js",
@@ -592,11 +586,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-quality-cohort-14-20261119");
-  assert.equal(result.uiSourceCommit, "92bde350f65bf5daeebe517f92d346bec6029ae0");
+  assert.equal(result.id, "bot-studio-1.0.33-optional-plugin-core-20261120");
+  assert.equal(result.uiSourceCommit, "495f39671f765b11d572a8095fde5aeb979f96bb");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "98ac2ab5a1b9ba6a1e20160f056173b93d972df69879d4f6ad7ee2e1c93228f8");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 556); assert.equal(result.externalResourceTags, 204);
+  assert.equal(result.installedSourceSha256, "fb0555cf30e6b0ec609c7065574495a7643292e79ef8df1391a28313eef5d84e");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 550); assert.equal(result.externalResourceTags, 206);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
