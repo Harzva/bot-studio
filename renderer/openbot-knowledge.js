@@ -145,6 +145,11 @@
         await load(scope, ticket, items, messages);
       }, 'knowledgeAction', 'search', messages);
       const items = el('ul', undefined, 'ob-knowledge-list'); root.append(items);
+      term.addEventListener('input', () => {
+        if (term.value || !query) return;
+        query = '';
+        void load(scope, ticket, items, messages);
+      });
       if (renderImport) refreshImportedEntries = () => load(scope, ticket, items, messages);
       void load(scope, ticket, items, messages);
     }
@@ -270,11 +275,13 @@
           if (!still()) return;
           await action();
           if (refreshOnSuccess && still()) await loadPacks();
-          if (refreshOnSuccess && still() && !focus.isConnected) browse.focus();
         } catch (error) { if (still()) setError(messages, error); }
         finally {
           busy = false;
           for (const control of controls) control.disabled = false;
+          if (still() && document.activeElement === document.body) {
+            (section.contains(focus) ? focus : browse).focus();
+          }
         }
       }
 
@@ -387,24 +394,46 @@
       const state = field(form, tr('状态', 'Status'), 'status', 'select', entry?.status || 'draft', {options: [
         ['draft',tr('草稿','Draft')],['published',tr('发布','Publish')]
       ]});
-      const external = field(form, tr('允许客服引用（发布后生效）', 'Allow customer support use after publishing'), 'external', 'checkbox', entry?.external);
+      let external = null;
+      if (entry?.imported) {
+        form.append(el('p', tr('导入资料仅供此 Bot 使用。', 'Imported documents stay private to this Bot.'), 'ob-knowledge-hint'));
+      } else {
+        external = field(form, tr('允许客服引用（发布后生效）', 'Allow customer support use after publishing'),
+          'external', 'checkbox', entry?.external);
+      }
       const msg = status(form);
-      submit(form, tr('保存条目', 'Save entry'), async () => {
-        await call(scope,'botKnowledge','save',{
-          ...(entry ? {id: entry.id} : {}), expectedRevision: entry?.revision || 0,
-          library: itemLibrary, kind: itemKind, title: title.value.trim(), body: body.value.trim(), source: source.value.trim(),
-          status: state.value, external: external.checked
-        });
-        modal.close(); if (visible && current(scope)) { query = ''; draw(scope); root.querySelector('[data-knowledge-action="new"]')?.focus(); }
-      },'knowledgeAction','save',msg);
-      if (entry) form.append(button(tr('撤回', 'Withdraw'), async e => {
-        const control = e.currentTarget;
-        control.disabled = true;
+      let pending = false;
+      modal.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
+      async function mutate(action, fields) {
+        if (pending || !modal.open) return;
+        pending = true;
+        const controls = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)')];
+        controls.forEach(control => { control.disabled = true; });
+        msg.textContent = action === 'save' ? tr('正在保存条目…', 'Saving entry…') : tr('正在撤回条目…', 'Withdrawing entry…');
         try {
-          await call(scope,'botKnowledge','withdraw',{id:entry.id,expectedRevision:entry.revision});
-          modal.close(); if (visible && current(scope)) draw(scope);
-        } catch (error) { setError(msg,error); control.disabled = false; }
-      },'knowledgeAction','withdraw'));
+          await call(scope, 'botKnowledge', action, fields);
+          if (!modal.open) return;
+          modal.close();
+          if (visible && current(scope)) {
+            if (!entry) query = '';
+            draw(scope);
+            root.querySelector(entry ? '[name="query"]' : '[data-knowledge-action="new"]')?.focus();
+          }
+        } catch (error) {
+          if (modal.open) setError(msg, error);
+        } finally {
+          pending = false;
+          controls.forEach(control => { control.disabled = false; });
+        }
+      }
+      submit(form, tr('保存条目', 'Save entry'), () => mutate('save', {
+        ...(entry ? {id: entry.id} : {}), expectedRevision: entry?.revision || 0,
+        library: itemLibrary, kind: itemKind, title: title.value.trim(), body: body.value.trim(), source: source.value.trim(),
+        status: state.value, external: external?.checked === true
+      }), 'knowledgeAction', 'save', msg);
+      if (entry) form.append(button(tr('撤回', 'Withdraw'), () => void mutate('withdraw', {
+        id: entry.id, expectedRevision: entry.revision
+      }), 'knowledgeAction', 'withdraw'));
       modal.showModal(); title.focus();
     }
     async function openStyle(opener) {

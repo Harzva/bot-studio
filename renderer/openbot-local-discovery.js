@@ -69,9 +69,12 @@
     if (!api || typeof api.localDiscovery !== 'function') {
       return Promise.reject(new Error(tr('本机发现服务暂不可用。', 'Local discovery is not available yet.')));
     }
-    return Promise.resolve(api.localDiscovery(action, Object.assign({ scope: {
+    var request = Object.assign({ scope: {
       spaceId: String(scope.spaceId), scopeRevision: scope.scopeRevision
-    } }, input || {}))).then(function (result) {
+    } }, input || {});
+    return Promise.resolve().then(function () {
+      return api.localDiscovery(action, request);
+    }).then(function (result) {
       return validateResponse(result, scope, action !== 'state');
     });
   }
@@ -202,9 +205,15 @@
     this.lastAction = '';
     this.operationIds = Object.create(null);
     this.actionError = '';
+    this.stateError = '';
+    this.stateLoaded = false;
+    this.stateLoading = true;
+    this.stateRequest = 0;
+    this.pendingFocusKey = '';
     this.exportReceipt = null;
     this.localAction = '';
     this.stopPending = false;
+    this.stopRequest = false;
     this.pollTimer = 0;
     this.polling = false;
     this.closed = false;
@@ -237,17 +246,29 @@
     this.content = el('div', 'owld-content');
     this.dialog.appendChild(this.content);
     this.footer = el('footer', 'owld-footer');
+    this.status = el('div', 'owld-status');
+    this.statusText = el('span', 'owld-status-label');
+    this.statusText.setAttribute('role', 'status');
+    this.progress = el('div', 'owld-progress-detail');
+    this.status.append(this.statusText, this.progress);
+    this.footerLeft = el('div', 'owld-footer-left');
+    this.footerRight = el('div', 'owld-footer-right');
+    this.footer.append(this.status, this.footerLeft, this.footerRight);
     this.dialog.appendChild(this.footer);
     this.overlay.appendChild(this.dialog);
     root.document.body.appendChild(this.overlay);
     root.document.addEventListener('keydown', this._onKeyDown, true);
     this.render();
     this.dialog.focus();
-    this.loadState().then(function () { self.startPollingIfNeeded(); });
+    this.loadState();
   };
 
   DiscoveryDialog.prototype.isBusy = function () {
-    return !!this.localAction || !!this.stopPending || busyStatuses.indexOf(String(this.state.status || '')) >= 0;
+    return this.stateLoading || !!this.localAction || this.stopPending || this.isRunning();
+  };
+
+  DiscoveryDialog.prototype.isRunning = function () {
+    return busyStatuses.indexOf(String(this.state.status || '')) >= 0;
   };
 
   DiscoveryDialog.prototype.applicationComplete = function () {
@@ -259,11 +280,14 @@
   };
 
   DiscoveryDialog.prototype.canStartDiscovery = function () {
-    return this.state.applyStarted !== true || this.applicationComplete();
+    return this.stateLoaded && (this.state.applyStarted !== true || this.applicationComplete());
   };
 
   DiscoveryDialog.prototype.syncState = function (result, action) {
     this.state = stateObject(result);
+    this.stateLoaded = true;
+    this.stateError = '';
+    if (!this.isRunning()) this.stopPending = false;
     if (this.state.proposal) {
       if (!this.draftProposal || this.state.applyStarted === true || action === 'analyze' || action === 'import') {
         this.draftProposal = clone(this.state.proposal);
@@ -278,19 +302,35 @@
     if (!currentWorkspaceMatches(this.options)) throw new Error(tr('工作空间已切换，请关闭并重新打开扫描面板。', 'The workspace changed. Close and reopen the scan panel.'));
   };
 
-  DiscoveryDialog.prototype.loadState = function () {
+  DiscoveryDialog.prototype.loadState = function (poll) {
     var self = this;
-    try { this.ensureScope(); } catch (error) { this.actionError = error.message; this.render(); return Promise.resolve(false); }
-    return invoke('state', {}, this.scope).then(function (result) {
-      if (self.closed) return false;
+    var ticket = ++this.stateRequest;
+    if (!poll) {
+      this.stateLoading = true;
+      this.stateError = '';
+      this.render();
+    }
+    function isCurrent() { return !self.closed && ticket === self.stateRequest; }
+    return Promise.resolve().then(function () {
+      self.ensureScope();
+      return invoke('state', {}, self.scope);
+    }).then(function (result) {
+      if (!isCurrent()) return false;
+      self.ensureScope();
       self.syncState(result, 'state');
-      self.actionError = '';
+      if (!poll) self.actionError = '';
       self.releaseCompletedOperation();
-      self.render();
       return true;
     }).catch(function (error) {
-      if (!self.closed) { self.actionError = errorText(error, tr('无法读取扫描状态。', 'Unable to read discovery state.')); self.render(); }
+      if (isCurrent()) self.stateError = errorText(error, poll
+        ? tr('无法更新扫描进度。', 'Unable to refresh discovery progress.')
+        : tr('无法读取扫描状态。', 'Unable to read discovery state.'));
       return false;
+    }).finally(function () {
+      if (!isCurrent()) return;
+      if (!poll) self.stateLoading = false;
+      self.render();
+      if (!poll) self.startPollingIfNeeded();
     });
   };
 
@@ -302,20 +342,15 @@
 
   DiscoveryDialog.prototype.startPollingIfNeeded = function () {
     var self = this;
-    if (this.closed || this.pollTimer || !this.isBusy()) return;
+    if (this.closed || this.pollTimer || this.polling || this.stopRequest || !this.isRunning()) return;
+    if (!currentWorkspaceMatches(this.options)) return;
     this.pollTimer = root.setTimeout(function () {
       self.pollTimer = 0;
-      if (self.closed || self.polling || !self.isBusy()) return;
-      self.polling = true;
-      invoke('state', {}, self.scope).then(function (result) {
-        if (self.closed) return;
-        self.syncState(result, 'state');
-        self.releaseCompletedOperation();
-        self.render();
-      }).catch(function (error) {
-        if (!self.closed) { self.actionError = errorText(error, tr('无法更新扫描进度。', 'Unable to refresh discovery progress.')); self.render(); }
-      }).finally(function () {
-        self.polling = false;
+      if (self.closed || self.polling || self.stopRequest || !self.isRunning()) return;
+      var ticket = {};
+      self.polling = ticket;
+      self.loadState(true).finally(function () {
+        if (self.polling === ticket) self.polling = false;
         self.startPollingIfNeeded();
       });
     }, 850);
@@ -325,17 +360,16 @@
     var self = this;
     options = options || {};
     try { this.ensureScope(); } catch (error) { this.actionError = error.message; this.render(); return Promise.resolve(false); }
-    if (this.localAction && !options.allowConcurrent) return Promise.resolve(false);
+    if (this.isBusy()) return Promise.resolve(false);
     if (!this.operationIds[action] || options.newOperation) this.operationIds[action] = operationId();
     this.localAction = action;
     this.lastAction = action;
-    if (action === 'scan' || action === 'analyze' || action === 'selectAgents') this.draftProposal = null;
     this.actionError = '';
     this.exportReceipt = null;
     this.render();
-    this.startPollingIfNeeded();
     return invoke(action, Object.assign({ operationId: this.operationIds[action] }, input || {}), this.scope).then(function (result) {
       if (self.closed) return false;
+      self.ensureScope();
       if (result.roots || result.inventory || result.proposal || result.status) {
         self.syncState(result, action);
       } else if (action !== 'export') {
@@ -356,19 +390,16 @@
         self.operationIds[action] = '';
       }
       self.actionError = '';
-      self.render();
       return true;
     }).catch(function (error) {
       if (!self.closed) {
         self.actionError = errorText(error, tr('操作失败，请检查状态后重试。', 'The operation failed. Check the status, then retry.'));
         if (self.state.status === 'failed' && self.state.error) self.actionError = errorText(self.state.error, self.actionError);
-        self.render();
       }
       return false;
     }).finally(function () {
       if (self.closed) return;
       self.localAction = '';
-      self.stopPending = false;
       self.render();
       self.startPollingIfNeeded();
     });
@@ -396,21 +427,28 @@
 
   DiscoveryDialog.prototype.cancel = function () {
     var self = this;
-    if (this.stopPending) return Promise.resolve(false);
+    if (this.stopPending || !this.isRunning()) return Promise.resolve(false);
+    try { this.ensureScope(); } catch (error) { this.actionError = error.message; this.render(); return Promise.resolve(false); }
     this.stopPending = true;
+    this.stopRequest = true;
+    this.stateRequest++;
+    this.polling = false;
     this.actionError = '';
     this.render();
     return invoke('cancel', { operationId: this.operationIds[this.localAction || this.lastAction] || '' }, this.scope).then(function (result) {
       if (self.closed) return false;
+      self.ensureScope();
       if (result.status || result.roots || result.inventory || result.proposal) self.syncState(result, 'cancel');
-      self.stopPending = false;
       self.actionError = '';
       self.render();
       return true;
     }).catch(function (error) {
       if (!self.closed) { self.stopPending = false; self.actionError = errorText(error, tr('停止请求未确认；操作仍可能在运行。', 'Stop was not confirmed; the operation may still be running.')); self.render(); }
       return false;
-    }).finally(function () { self.startPollingIfNeeded(); });
+    }).finally(function () {
+      self.stopRequest = false;
+      self.startPollingIfNeeded();
+    });
   };
 
   DiscoveryDialog.prototype.retry = function () {
@@ -435,8 +473,14 @@
       .filter(function (node) { return !node.hidden && node.getAttribute('aria-hidden') !== 'true'; });
     if (!focusable.length) { event.preventDefault(); this.dialog.focus(); return; }
     var first = focusable[0], last = focusable[focusable.length - 1];
-    if (event.shiftKey && (root.document.activeElement === first || !this.dialog.contains(root.document.activeElement))) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && root.document.activeElement === last) { event.preventDefault(); first.focus(); }
+    var active = root.document.activeElement;
+    if (event.shiftKey && (active === first || active === this.dialog || !this.dialog.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
   DiscoveryDialog.prototype.requestClose = function () {
@@ -458,10 +502,15 @@
     var self = this;
     var active = root.document.activeElement;
     var hadDialogFocus = this.overlay.contains(active);
-    var focusKey = active && active.dataset && active.dataset.owldFocusKey;
-    var selection = focusKey && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
+    if (active !== this.dialog) {
+      this.pendingFocusKey = hadDialogFocus && (active.dataset.owldFocusKey || active.dataset.owldAction) || '';
+    }
+    var focusKey = this.pendingFocusKey;
+    var selection = focusKey && active && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
+    var scrollTop = this.content.scrollTop;
     this.content.replaceChildren();
-    this.footer.replaceChildren();
+    this.footerLeft.replaceChildren();
+    this.footerRight.replaceChildren();
     var busy = this.isBusy();
     this.closeButton.disabled = false;
 
@@ -469,8 +518,14 @@
     rootSection.appendChild(el('h3', '', tr('已选目录', 'Selected folders')));
     rootSection.appendChild(el('p', 'owld-help', tr('只扫描所选目录和勾选的智能体来源；本轮仅读取入口元数据，不读取对话正文或凭据，也不会运行项目。', 'Scan selected folders and checked agent sources only. This scan reads entry metadata, without conversation bodies or credentials, and does not run projects.')));
     var roots = this.state.roots.filter(function (item) { return typeof item === 'string' || !item || item.selected !== false; });
-    if (!roots.length) rootSection.appendChild(el('div', 'owld-empty', tr('尚未选择目录。', 'No folders selected yet.')));
-    else {
+    if (!roots.length) {
+      var foldersStatus = this.stateLoading
+        ? tr('正在读取已选目录…', 'Loading selected folders…')
+        : !this.stateLoaded
+          ? tr('未能读取已选目录。请重新检测。', 'Could not read selected folders. Select Detect again to retry.')
+          : tr('尚未选择目录。', 'No folders selected yet.');
+      rootSection.appendChild(el('div', 'owld-empty', foldersStatus));
+    } else {
       var rootList = el('ul', 'owld-root-list');
       roots.forEach(function (item) {
         var row = el('li', 'owld-root-row');
@@ -516,7 +571,14 @@
       row.appendChild(copy); agentList.appendChild(row);
     });
     agents.appendChild(agentList);
-    if (!(this.state.agentOptions || []).length) agents.appendChild(el('p', 'owld-help', tr('正在检测本机智能体…', 'Detecting local agents…')));
+    if (!(this.state.agentOptions || []).length) {
+      var detectionText = this.stateLoading
+        ? tr('正在检测本机智能体…', 'Detecting local agents…')
+        : this.stateError
+          ? tr('无法读取本机智能体来源。可以重新检测。', 'Could not read local agent sources. Select Detect again to retry.')
+          : tr('目前没有可用的智能体来源。', 'No local agent sources are available.');
+      agents.appendChild(el('p', 'owld-help', detectionText));
+    }
     else agents.appendChild(el('p', 'owld-help', selectedIds.length ? tr('已选择 ' + selectedIds.length + ' 个智能体来源。', selectedIds.length + ' agent source(s) selected.') : tr('未选择智能体来源，本轮只扫描项目目录。', 'No agent sources selected. This scan will include project folders only.')));
     var refreshAgents = button(tr('重新检测', 'Detect again'), 'owld-link', function () { self.loadState(); });
     refreshAgents.disabled = busy; refreshAgents.dataset.owldAction = 'refresh-agents';
@@ -526,22 +588,19 @@
     if (this.state.inventory) this.renderInventory(this.content);
     if (this.draftProposal) this.renderProposal(this.content);
 
-    var status = el('div', 'owld-status' + (this.actionError || this.state.status === 'failed' ? ' is-error' : ''));
-    status.setAttribute('role', this.actionError || this.state.status === 'failed' ? 'alert' : 'status');
-    status.setAttribute('aria-live', this.actionError || this.state.status === 'failed' ? 'assertive' : 'polite');
-    var statusText = this.actionError || (this.state.error ? errorText(this.state.error) : statusLabel(this.state.status));
-    status.appendChild(el('span', 'owld-status-label', statusText));
-    if (busyStatuses.indexOf(String(this.state.status || '')) >= 0 && this.state.progress && typeof this.state.progress === 'object') {
-      this.appendProgress(status, this.state.progress, this.state.status);
+    var statusText = this.statusMessage();
+    this.status.classList.toggle('is-error', !!(this.actionError || this.stateError || !busy && this.state.status === 'failed'));
+    if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
+    this.progress.replaceChildren();
+    if (this.isRunning() && this.state.progress && typeof this.state.progress === 'object') {
+      this.appendProgress(this.progress, this.state.progress, this.state.status);
     }
-    this.footer.appendChild(status);
 
-    var footerLeft = el('div', 'owld-footer-left');
+    var footerLeft = this.footerLeft;
     var retryAction = String(this.state.retryAction || this.lastAction || '');
     var canRetry = (!this.planLocked() || retryAction === 'import' && this.applicationComplete()) && (this.state.status === 'failed' || this.actionError) && retryableActions.indexOf(retryAction) >= 0;
     if (busy) {
-      var canStop = busyStatuses.indexOf(String(this.state.status || '')) >= 0 || ['scan', 'analyze', 'apply'].indexOf(String(this.localAction || '')) >= 0;
-      if (canStop) {
+      if (this.isRunning()) {
         var stop = button(this.stopPending ? tr('正在停止…', 'Stopping…') : tr('停止', 'Stop'), 'owld-stop', function () { self.cancel(); });
         stop.dataset.owldStop = 'true';
         stop.dataset.owldAction = 'stop';
@@ -554,7 +613,8 @@
         scan.dataset.owldAction = 'scan';
         footerLeft.appendChild(scan);
       }
-      if (this.canStartDiscovery() && this.state.inventory && this.state.inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
+      var inventory = this.state.inventory;
+      if (this.canStartDiscovery() && inventory?.projects?.length && inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
         var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), this.draftProposal ? 'owld-secondary' : 'owld-primary', function () { self.analyze(); });
         analyze.dataset.owldAction = 'analyze';
         footerLeft.appendChild(analyze);
@@ -566,29 +626,48 @@
       }
       if (this.state.status === 'failed') footerLeft.appendChild(button(tr('刷新状态', 'Refresh status'), 'owld-link', function () { self.loadState(); }));
     }
-    this.footer.appendChild(footerLeft);
-    var footerRight = el('div', 'owld-footer-right');
+    var footerRight = this.footerRight;
     var canResumeApply = this.state.applyStarted === true && (this.state.status === 'failed' || this.state.status === 'cancelled');
     var canApply = this.draftProposal && (this.state.status === 'ready' || this.state.status === 'failed' || this.state.status === 'cancelled');
     if (this.draftProposal && (canApply || this.state.status === 'applied')) {
       var exportButton = button(tr('导出 JSON', 'Export JSON'), 'owld-secondary', function () { self.export(); });
       exportButton.dataset.owldAction = 'export';
+      exportButton.disabled = busy;
       if (!(canRetry && retryAction === 'export')) footerRight.appendChild(exportButton);
       if (canApply && !(canRetry && retryAction === 'apply')) {
         var applyButton = button(canResumeApply ? tr('继续初始化', 'Resume initialization') : tr('应用初始化', 'Apply initialization'), 'owld-primary', function () { self.apply(); });
         applyButton.dataset.owldAction = 'apply';
+        applyButton.disabled = busy;
         footerRight.appendChild(applyButton);
       }
     }
-    this.footer.appendChild(footerRight);
     if (this.state.status === 'applied' && this.state.application) this.renderApplicationReceipt(this.content);
     if (this.exportReceipt) this.renderExportReceipt(this.content);
 
-    if (focusKey) {
-      var next = Array.from(this.dialog.querySelectorAll('[data-owld-focus-key]')).find(function (node) { return node.dataset.owldFocusKey === focusKey; });
-      if (next) { next.focus(); if (selection) try { next.setSelectionRange(selection[0], selection[1]); } catch (error) {} }
+    this.content.scrollTop = scrollTop;
+    if (focusKey && hadDialogFocus) {
+      var next = Array.from(this.dialog.querySelectorAll('[data-owld-focus-key], [data-owld-action]')).find(function (node) {
+        return !node.disabled && (node.dataset.owldFocusKey || node.dataset.owldAction) === focusKey;
+      });
+      if (next) {
+        next.focus({ preventScroll: true });
+        if (selection) try { next.setSelectionRange(selection[0], selection[1]); } catch (error) {}
+      }
     }
-    if (hadDialogFocus && !this.dialog.contains(root.document.activeElement)) this.dialog.focus();
+    if (hadDialogFocus && !this.dialog.contains(root.document.activeElement)) this.dialog.focus({ preventScroll: true });
+  };
+
+  DiscoveryDialog.prototype.statusMessage = function () {
+    if (this.actionError || this.stateError) return this.actionError || this.stateError;
+    if (this.stateLoading) return tr('正在读取扫描状态…', 'Loading discovery state…');
+    if (this.stopPending) return tr('正在等待操作停止…', 'Waiting for the operation to stop…');
+    if (!this.isRunning()) {
+      if (this.localAction === 'scan') return tr('正在发起扫描…', 'Starting scan…');
+      if (this.localAction === 'analyze') return tr('正在发起分析…', 'Starting analysis…');
+      if (this.localAction === 'apply') return tr('正在发起初始化…', 'Starting initialization…');
+    }
+    if (this.state.status === 'cancelled') return statusLabel(this.state.status);
+    return this.state.error ? errorText(this.state.error) : statusLabel(this.state.status);
   };
 
   DiscoveryDialog.prototype.appendProgress = function (host, progress, status) {
@@ -637,8 +716,12 @@
       summary.appendChild(metric);
     });
     if (summary.childNodes.length) section.appendChild(summary);
+    var projectCount = formatCount(inventory.projects);
+    if (projectCount === 0 && inventory.status !== 'aborted') {
+      section.appendChild(el('p', 'owld-coverage-note', tr('没有找到项目。请选择包含项目的目录后重新扫描。', 'No projects found. Choose a folder containing a project, then scan again.')));
+    }
     if (coverage && coverage.complete === false) {
-      var partial = tr('本轮扫描覆盖不完整；仍可基于已发现项目生成建议。', 'This scan has partial coverage. Recommendations can still use the projects that were found.');
+      var partial = tr('本轮扫描覆盖不完整。', 'This scan has partial coverage.');
       if (coverage.limitsReached) partial += ' ' + tr('已触及扫描限制。', 'A scan limit was reached.');
       section.appendChild(el('div', 'owld-coverage-note', partial));
     }
