@@ -143,9 +143,18 @@ async function seed(page){
   const sent=await page.evaluate(()=>window.__fixture.dispatches[0]);
   check('Delegation preserves the full instruction and attachment and derives an optional title',sent.instruction==='请根据附件整理本周待办，并标明负责人。' && sent.attach.length===1 && sent.title.length>0);
   await page.evaluate(()=>{window.__fixture.agentMode='failure';});
-  await page.click('#btn-more');await page.click('#btn-task');await page.waitForFunction(()=>document.querySelector('#task-note').textContent.includes('探测失败'));
-  check('Executor discovery failure keeps delegation disabled and explains recovery',await page.locator('#task-start').isDisabled() && /重试/.test(await page.locator('#task-note').innerText()));
-  await capture(page,'09-task-error');await page.keyboard.press('Escape');
+  await page.click('#btn-more');await page.click('#btn-task');await page.locator('#task-agent-retry').waitFor({state:'visible'});
+  check('Executor discovery failure preserves the bound API and provides a retry', await page.locator('#task-start').isEnabled()
+    && await page.locator('#task-agent').inputValue()==='bound:api' && /暂时无法读取/.test(await page.locator('#task-note').innerText()));
+  await capture(page,'09-task-error');
+  await page.fill('#task-instruction','重试时保留这份草稿。');
+  await page.evaluate(()=>{window.__fixture.agentMode='ready';});
+  await page.click('#task-agent-retry');
+  await page.locator('#task-agent option[value="fixture"]').waitFor({state:'attached'});
+  check('Retry discovers local executors without losing the draft or the bound API choice',
+    await page.locator('#task-instruction').inputValue()==='重试时保留这份草稿。'
+    && await page.locator('#task-agent').inputValue()==='bound:api' && await page.locator('#task-agent-retry').isHidden());
+  await page.keyboard.press('Escape');
   check('Delegation Escape returns to the visible More trigger',await page.locator('#btn-more').evaluate(e=>e===document.activeElement));
 
   await page.click('#btn-settings');await page.click('#set-tab-data');await page.click('#set-node');
@@ -159,7 +168,7 @@ async function seed(page){
   await page.keyboard.press('Escape');
   await page.click('#btn-more');await page.click('#btn-ctx');await capture(page,'12-context');await page.keyboard.press('Escape');
   check('Context inspection exits to More without moving focus into a closed menu',await page.locator('#btn-more').evaluate(e=>e===document.activeElement));
-  await page.evaluate(()=>window.__fixture.approval({id:'fixture_approval',botId:'ui_bot',title:'删除临时机器人',summary:'这会移除它的配置和工作区。',risk:'高风险',args:{botId:'temporary'}}));
+  await page.evaluate(()=>window.__fixture.approval({id:'fixture_approval',botId:window.__fixture.state.activeId,title:'删除临时机器人',summary:'这会移除它的配置和工作区。',risk:'高风险',args:{botId:'temporary'}}));
   await page.waitForSelector('[data-approval-deny]');await capture(page,'13-approval');
   check('Approval purpose and risk remain visible with progress and tool details disabled',/移除它的配置/.test(await page.locator('#messages').innerText()) && /高风险/.test(await page.locator('#messages').innerText()));
   await page.click('[data-approval-deny]');check('Refusing an approval completes the interaction with a deny decision',(await page.evaluate(()=>window.__fixture.approvals[0])).allow===false);

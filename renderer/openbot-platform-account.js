@@ -164,6 +164,8 @@
   async function run(s, action, input = {}, options = {}) {
     if (!live(s) || s.busy) return;
     const previousFocus = doc.activeElement.dataset.paKey;
+    const provider = s.status?.flow?.provider;
+    const startKey = provider === 'wechat' ? 'start-wechat' : provider === 'casdoor' ? 'start-casdoor' : 'start';
     const generation = ++s.generation;
     s.poll = null;
     clearTimer(s);
@@ -192,7 +194,7 @@
         const after = action === 'start' && validFlow(s.status && s.status.flow) ? 'github'
           : action === 'startCasdoor' && validFlow(s.status && s.status.flow) ? 'casdoor'
           : action === 'logout' && !accountId(s) ? 'start'
-          : action === 'cancel' && !validFlow(s.status && s.status.flow) ? 'start'
+          : action === 'cancel' && !validFlow(s.status && s.status.flow) ? startKey
           : options.closeConfirm && !s.confirm ? 'nav-overview' : previousFocus;
         render(s, after); schedulePoll(s);
         if (action === 'syncNow' && accountId(s)) void loadDevices(s);
@@ -227,6 +229,7 @@
     catch (error) { if (live(s, generation)) s.error = errorText(error); }
     if (live(s, generation)) {
       s.loading = false; render(s);
+      if (!s.status) return;
       const initialAction = s.initialAction; s.initialAction = '';
       if (accountId(s) && s.expectedAccountId === accountId(s) && (initialAction === 'logout' || initialAction === 'switch')) confirm(s, initialAction);
       else if (!accountId(s) && initialAction === 'github' && s.status?.configured && (!validFlow(s.status.flow) || epoch(s.status.flow.expiresAt) <= Date.now())) { void run(s, 'start'); return; }
@@ -262,10 +265,13 @@
     if (!live(s) || !accountId(s) || s.busy || s.checking) return;
     const generation = s.generation;
     const before = accountId(s);
+    const previousStatus = s.status;
     s.checking = true;
     try {
       await refresh(s, generation);
-      if (live(s, generation) && before !== accountId(s)) render(s, accountId(s) ? 'nav-overview' : 'start');
+      if (!live(s, generation)) return;
+      if (before !== accountId(s)) render(s, accountId(s) ? 'nav-overview' : 'start');
+      else if (s.view === 'overview' && !s.confirm && JSON.stringify(previousStatus) !== JSON.stringify(s.status)) render(s);
     } catch (_) { /* The current view still reflects the last confirmed account status. */ }
     finally { s.checking = false; }
   }
@@ -377,8 +383,14 @@
     code.setAttribute('aria-label', tr('验证码', 'Verification code'));
     codeRow.append(code);
     if (root.navigator.clipboard && root.navigator.clipboard.writeText) codeRow.append(button('copy', tr('复制验证码', 'Copy code'), async () => {
-      try { await root.navigator.clipboard.writeText(code.textContent); if (live(s)) { s.notice = tr('已复制验证码。', 'Code copied.'); render(s); } }
-      catch (_) { if (live(s)) { s.error = tr('无法复制，请手动选择验证码。', 'Could not copy. Select the code manually.'); render(s); } }
+      const generation = s.generation;
+      let copied = false;
+      try { await root.navigator.clipboard.writeText(code.textContent); copied = true; }
+      catch (_) { /* Keep manual selection available. */ }
+      if (!live(s, generation) || flowId(s) !== flow.id || accountId(s)) return;
+      if (copied) s.notice = tr('已复制验证码。', 'Code copied.');
+      else s.error = tr('无法复制，请手动选择验证码。', 'Could not copy. Select the code manually.');
+      render(s);
     }));
     steps.append(codeRow);
     const actions = node('div', 'pa-actions');
@@ -574,7 +586,10 @@
     if (kind === 'setting') container.append(note(tr('此账户已同步的外观和 Bot 设置。', 'Appearance and Bot settings synced to this account.')));
     if (kind === 'chat' || kind === 'message') container.append(note(tr('这里显示同步的聊天记录。', 'This view shows synced conversation history.')));
     if (!items || items.loading) return container.append(note(tr('正在读取记录…', 'Loading records…')));
-    if (items.error) return container.append(note(items.error), button('retry-records', tr('重试', 'Retry'), () => void loadRecords(s)));
+    if (items.error) return container.append(note(items.error), button('retry-records', tr('重试', 'Retry'), () => {
+      focusKey(s, s.detail ? 'back-chats' : 'nav-' + s.view);
+      void loadRecords(s);
+    }));
     if (kind === 'setting') renderPreferences(s, container, items.records);
     if (!items.records.length) {
       if (kind !== 'setting') container.append(note(tr('此账户还没有这类同步记录。', 'No synced records of this kind in this account yet.')));
