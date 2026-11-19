@@ -9,6 +9,7 @@ const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { tunedThreadBinding } = require('./thread-execution-profiles');
 const { UnifiedFileService } = require('./unified-file-service');
 const { CodexHistoryService } = require('./codex-history-service');
+const { readVaultHistoryProjection } = require('./vault-history-projection');
 const { publicTask } = require('./tasks');
 const { projectSessionExecution, projectSessionSummary } = require('./session-execution-projection');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
@@ -779,6 +780,27 @@ class UnifiedWorkspaceService {
       if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
     } });
     return this.codexHistory.read(input);
+  }
+  readImportedHistory(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'threadId', 'cursor'].includes(key)) ||
+        !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0 ||
+        typeof input.threadId !== 'string' || !input.threadId.trim() || input.threadId.length > 1024 || input.threadId.includes('\0') ||
+        (input.cursor != null && (typeof input.cursor !== 'string' || input.cursor.length > 64))) {
+      fail('UW_INVALID_INPUT', '导入历史读取参数无效');
+    }
+    const { spaceId, scopeRevision, threadId } = input;
+    this.selection(spaceId);
+    if (spaceId !== 'personal') fail('UW_IMPORTED_HISTORY_SCOPE_DENIED', '导入历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    const thread = this.thread(spaceId, threadId);
+    const imported = thread.importedSession;
+    if (imported?.schema !== 'botstudio.local-vault-session/1' ||
+        typeof imported.sourceConversationId !== 'string' || !imported.sourceConversationId.trim() ||
+        imported.sourceConversationId.length > 8192 || imported.sourceConversationId.includes('\0')) {
+      fail('UW_IMPORTED_HISTORY_THREAD_REQUIRED', '该会话没有可读取的导入历史来源');
+    }
+    return { ok: true, spaceId, scopeRevision, threadId, ...readVaultHistoryProjection(this.dir, thread, input) };
   }
   publicRoot(root) {
     let status = root.revokedAt ? 'revoked' : root.online === false || root.hostId !== 'local' ? 'offline' : 'online';

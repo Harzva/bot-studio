@@ -1191,6 +1191,7 @@
       header.appendChild(commandStatusNode);
       contentRoot.appendChild(header);
       pageHost = el('div', 'ouw-page-host');
+      pageHost.addEventListener('scroll', maybeLoadEarlierImportedHistory, { passive: true });
       pageHost.setAttribute('aria-live', 'polite');
       contentRoot.appendChild(pageHost);
       composerHost = el('div', 'ouw-composer-host');
@@ -7406,19 +7407,22 @@
         var pendingForThread = threadPendingMemoryProposals(thread);
         page.body.appendChild(el('div', 'ouw-source-note', tr('该会话的 BOT 有 ' + pendingForThread.length + ' 条记忆提案待审：' + pendingForThread.map(function (proposal) { return String(proposal.text || '').slice(0, 40); }).join(' / ').slice(0, 200), 'The BOT of this thread has ' + pendingForThread.length + ' memory proposals awaiting review.')));
       }
+      var importedHistory = thread.importedSession && thread.importedSession.schema === 'botstudio.local-vault-session/1';
+      if (importedHistory) renderImportedHistoryTimeline(page, thread, messages);
       if (!isWritable) {
         var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
         page.body.appendChild(note);
         var botRef = normalizeRef(thread.botRef);
         var bot = botRef && (snapshot.bots || []).find(function (item) { return String(item.id) === botRef.id || String(item.botId) === botRef.id; });
         if (bot) page.body.appendChild(button(tr('打开 ' + safeName(bot) + ' 对话', 'Open ' + safeName(bot) + ' chat'), 'ouw-inline-action', function () { openLegacyFromPage(String(bot.botId || bot.id), page.key); }));
-      } else if (!messages.length) {
+      } else if (!messages.length && !importedHistory) {
         page.body.appendChild(el('div', 'ouw-subtle-empty', tr('此会话还没有消息。', 'This thread has no messages yet.')));
       } else {
         var messageList = el('div', 'ouw-message-list');
         messages.forEach(function (message) {
           if (!message) return;
           if (message.kind === 'history-handoff') {
+            if (importedHistory) return;
             var handoffMessage = renderHistoryHandoffMessage(message, thread);
             if (message.id) handoffMessage.dataset.ouwSessionMessageId = String(message.id);
             messageList.appendChild(handoffMessage);
@@ -7504,6 +7508,162 @@
       if (layered) renderSessionExecutionTimeline(page, detail, execution);
       if (isWritable) attachComposer(page, String(thread.id));
       else { switchComposerThread(''); composerHost.hidden = true; }
+    }
+
+    function importedMessageItem(message, sourceLabel) {
+      var fromUser = message.role === 'user';
+      var item = el('li', 'ouw-message ouw-imported-turn ' + (fromUser ? 'is-user' : 'is-agent'));
+      item.dataset.ouwImportedHistoryItem = String(message.id || message.sourceMessageRef && message.sourceMessageRef.messageId || '');
+      var head = el('div', 'ouw-message-meta');
+      head.appendChild(el('span', 'ouw-message-role', fromUser ? tr('用户', 'User') : sourceLabel));
+      if (message.timestamp) {
+        var time = el('time', '', formatCodexTime(message.timestamp));
+        time.dateTime = message.timestamp;
+        head.appendChild(time);
+      }
+      if (message.truncated) head.appendChild(el('span', '', tr('已截断', 'Truncated')));
+      item.append(head, el('pre', 'ouw-message-text', message.text));
+      return item;
+    }
+
+    function renderImportedHistoryTimeline(page, thread, messages) {
+      var source = thread.importedSession;
+      var key = JSON.stringify([source.sourceStoreRef, source.sourceConversationId]);
+      var state = page.importedHistoryTimeline;
+      if (!state || state.key !== key) {
+        var identity = sessionOriginIdentity(thread);
+        var label = identity && identity.label || tr('助手', 'Assistant');
+        var section = el('section', 'ouw-imported-history');
+        section.dataset.ouwImportedHistory = '';
+        var header = el('header', 'ouw-imported-history-header');
+        header.appendChild(el('h3', '', tr('历史对话', 'Conversation history')));
+        var sourceName = el('span', 'ouw-imported-history-source');
+        if (identity) {
+          var icon = el('img', 'bot-associations-origin-icon');
+          icon.alt = '';
+          installLogoFallback(icon);
+          icon.src = 'assets/' + identity.icon;
+          sourceName.appendChild(icon);
+        }
+        sourceName.appendChild(el('span', '', [label, source.device].filter(Boolean).join(' · ')));
+        header.appendChild(sourceName);
+        var status = el('p', 'ouw-imported-history-status');
+        status.dataset.ouwImportedHistoryStatus = '';
+        status.setAttribute('role', 'status');
+        var list = el('ol', 'ouw-message-list ouw-imported-history-list');
+        list.dataset.ouwImportedHistoryList = '';
+        list.setAttribute('role', 'list');
+        var more = button('', 'ouw-inline-action ouw-imported-history-more', function () {
+          loadImportedHistoryPage(page, state, state.nextCursor);
+        });
+        more.dataset.ouwImportedHistoryMore = '';
+        var handoff = messages.find(function (message) { return message && message.kind === 'history-handoff'; });
+        var excerpts = handoff && Array.isArray(handoff.sourceMessages) ? handoff.sourceMessages.filter(function (message) {
+          return message && (message.role === 'user' || message.role === 'assistant') && typeof message.text === 'string';
+        }) : [];
+        excerpts.forEach(function (message) { list.appendChild(importedMessageItem(message, label)); });
+        var boundary = el('p', 'ouw-imported-history-boundary', handoff
+          ? tr('以上为只读历史。续聊由当前 Bot 使用已保存的接续摘录。', 'The history above is read-only. The current Bot continues using the saved excerpt.')
+          : tr('以上为只读历史。接下来的消息属于当前 Bot。', 'The history above is read-only. New messages belong to the current Bot.'));
+        state = { key: key, node: section, status: status, list: list, more: more, boundary: boundary, label: label, loading: false,
+          requested: false, initialScroll: true, lastScrollTop: 0, nextCursor: null, fallbackCount: excerpts.length,
+          total: excerpts.length, coverage: null, error: false, ids: new Set() };
+        section.append(header, status, more, list, boundary);
+        page.importedHistoryTimeline = state;
+      }
+      page.body.appendChild(state.node);
+      paintImportedHistoryStatus(state);
+      if (!state.requested && currentPageKey === page.key && !state.node.closest('[hidden]')) {
+        loadImportedHistoryPage(page, state, null);
+      }
+      if (state.initialScroll && currentPageKey === page.key) {
+        state.initialScroll = false;
+        requestAnimationFrame(function () {
+          if (currentPageKey !== page.key || page.importedHistoryTimeline !== state || state.node.closest('[hidden]')) return;
+          pageHost.scrollTop = pageHost.scrollHeight;
+          state.lastScrollTop = pageHost.scrollTop;
+        });
+      }
+    }
+
+    function paintImportedHistoryStatus(state) {
+      var text;
+      if (state.coverage) {
+        text = tr('已显示 ' + state.ids.size + ' / ' + state.total + ' 条历史消息', state.ids.size + ' of ' + state.total + ' historical messages');
+        text += tr(' · 只读', ' · Read-only');
+        if (state.coverage === 'partial') text += tr(' · 来源记录不完整', ' · Partial source history');
+      } else if (state.fallbackCount) text = tr('已保存 ' + state.fallbackCount + ' 条历史摘录', state.fallbackCount + ' saved excerpts');
+      else if (state.loading) text = tr('正在读取本地历史…', 'Reading local history…');
+      else text = tr('仅保存会话索引，暂无历史正文。你可以在当前 Bot 开始新的对话。', 'Only the session index is available. You can start a new conversation with this Bot.');
+      if (state.error) text += tr(' · 历史加载失败，可重试。', ' · History could not be loaded. You can retry.');
+      if (state.status.textContent !== text) state.status.textContent = text;
+      state.more.hidden = !state.nextCursor && !state.error;
+      state.more.setAttribute('aria-disabled', state.loading ? 'true' : 'false');
+      state.more.textContent = state.loading ? tr('正在加载…', 'Loading…') : state.error ? tr('重试', 'Retry') : tr('加载更早消息', 'Load earlier messages');
+      state.boundary.hidden = !state.coverage && !state.fallbackCount;
+    }
+
+    function loadImportedHistoryPage(page, state, cursor) {
+      var expectedScope = getCurrentScope();
+      if (state.loading || !expectedScope || !bridge || typeof bridge.unifiedWorkspaceImportedHistory !== 'function') return;
+      state.requested = true;
+      state.loading = true;
+      state.error = false;
+      paintImportedHistoryStatus(state);
+      function current() {
+        return !stopped && pageCache.get(page.key) === page && page.importedHistoryTimeline === state && sameScope(expectedScope, getCurrentScope());
+      }
+      var input = Object.assign({}, expectedScope, { threadId: page.ref.id }, cursor ? { cursor: cursor } : {});
+      Promise.resolve().then(function () { return bridge.unifiedWorkspaceImportedHistory(input); }).then(function (result) {
+        if (!current()) return;
+        if (!validResponse(result, expectedScope) || result.threadId !== page.ref.id || !Array.isArray(result.items)) {
+          if (result && ['UW_IMPORTED_HISTORY_STALE_CURSOR', 'UW_IMPORTED_HISTORY_CHANGED'].includes(result.code)) state.nextCursor = null;
+          throw new Error('History response mismatch');
+        }
+        if (!result.available) {
+          state.nextCursor = null;
+          if (state.ids.size) state.error = true;
+          return;
+        }
+        var active = currentPageKey === page.key && !state.node.closest('[hidden]');
+        var atTail = active && pageHost.scrollHeight - pageHost.clientHeight - pageHost.scrollTop < 80;
+        var anchor = cursor && active && state.list.firstElementChild;
+        var previousTop = anchor ? anchor.getBoundingClientRect().top : 0;
+        if (!cursor) { state.list.replaceChildren(); state.ids.clear(); }
+        var fragment = document.createDocumentFragment();
+        result.items.forEach(function (message) {
+          if (!message || state.ids.has(message.id) || (message.role !== 'user' && message.role !== 'assistant') || typeof message.text !== 'string') return;
+          state.ids.add(message.id);
+          fragment.appendChild(importedMessageItem(message, state.label));
+        });
+        state.list.prepend(fragment);
+        if (anchor) pageHost.scrollTop += anchor.getBoundingClientRect().top - previousTop;
+        else if (!cursor && atTail) pageHost.scrollTop = pageHost.scrollHeight;
+        if (active) state.lastScrollTop = pageHost.scrollTop;
+        state.coverage = result.coverage;
+        state.total = result.totalItems;
+        state.nextCursor = result.nextCursor || null;
+        if (!state.nextCursor && document.activeElement === state.more) {
+          state.status.tabIndex = -1;
+          state.status.focus({ preventScroll: true });
+        }
+      }).catch(function () {
+        if (current()) state.error = true;
+      }).finally(function () {
+        if (current()) { state.loading = false; paintImportedHistoryStatus(state); }
+      });
+    }
+
+    function maybeLoadEarlierImportedHistory() {
+      var page = currentPage();
+      var state = page && page.importedHistoryTimeline;
+      if (!state || !state.node.isConnected || state.node.closest('[hidden]')) return;
+      var upward = pageHost.scrollTop < state.lastScrollTop;
+      state.lastScrollTop = pageHost.scrollTop;
+      if (upward && state.nextCursor && !state.loading && !state.error &&
+          state.more.getBoundingClientRect().bottom >= pageHost.getBoundingClientRect().top - 100) {
+        loadImportedHistoryPage(page, state, state.nextCursor);
+      }
     }
 
     function renderHistoryHandoffMessage(message, thread) {
