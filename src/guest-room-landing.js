@@ -2,34 +2,42 @@
 
 const { createHash } = require('node:crypto');
 const { cardPanelScript, cardPanelCss } = require('./guest-room-card-panel');
+const { publicBrand, publicBrandCss } = require('./bot-studio-public-brand');
 
 const css = `
   :root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--canvas:#f6f7f9;--surface:#fff;--text:#242733;--muted:#596170;--line:#e1e4ea;--focus:#285dc0;--button:#2456ae;--button-text:#fff;--message:#edf0f4;--own:#e8effb;--agent:#eef6f0;--avatar:#e8ecf1;--error:#a93236}
   @media(prefers-color-scheme:dark){:root{--canvas:#191c22;--surface:#22262e;--text:#f2f4f7;--muted:#b5bdcb;--line:#3b424f;--focus:#adc7ff;--button:#a8c3ff;--button-text:#151b28;--message:#2e343f;--own:#283a58;--agent:#273c32;--avatar:#394252;--error:#ffb2b8}}
+  ${publicBrandCss}
   *{box-sizing:border-box}
   body{margin:0;background:var(--canvas);color:var(--text)}
   main{display:flex;flex-direction:column;width:min(100%,46rem);height:100vh;height:100dvh;margin:auto;border-inline:1px solid var(--line);background:var(--surface)}
   header,.content,.composer,.notice{padding-inline:clamp(1rem,4vw,1.8rem)}
   header{flex:none;padding-block:1rem .95rem;border-bottom:1px solid var(--line)}
   h1,h2,p{margin:0}
-  h1{font-size:1.35rem;line-height:1.25;overflow-wrap:anywhere}
+  h1{font-size:1.35rem;line-height:1.25;margin-top:.55rem;overflow-wrap:anywhere}
   h2{font-size:1.18rem}
-  .brand,.member,.label,.notice,.speaker,.message-time{font-size:.84rem;color:var(--muted)}
-  .brand{margin-bottom:.2rem}
+  .member,.label,.notice,.speaker,.message-time{font-size:.84rem;color:var(--muted)}
   .member{margin-top:.25rem;overflow-wrap:anywhere}
   .tabs{display:flex;gap:.15rem;padding-inline:clamp(1rem,4vw,1.8rem);border-bottom:1px solid var(--line)}
   .tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding-inline:.65rem;background:transparent;color:var(--muted)}
   .tabs button[aria-pressed=true]{border-bottom-color:var(--focus);color:var(--text);font-weight:650}
   .content{flex:1;min-height:0;overflow:auto;padding-block:1.15rem;overscroll-behavior:contain}
-  .join{max-width:24rem;margin:clamp(.5rem,6vh,3rem) auto}
-  .join label{display:block;margin:1rem 0 .35rem}
-  .join button{margin-top:.7rem}
+  .room-entry{max-width:25rem;margin:clamp(.35rem,5vh,2.75rem) auto}
+  .join{padding:clamp(1rem,4vw,1.4rem);border:1px solid var(--line);border-radius:.65rem}
+  .join p{margin-top:.35rem;font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
+  .join label{display:block;margin:1rem 0 .35rem;font-weight:550;color:var(--text)}
+  .join button{margin-top:.8rem;background:var(--bs-public-accent);border-color:var(--bs-public-accent)}
+  .room-entry .notice{min-height:0;padding:.7rem .85rem;border-inline-start:2px solid var(--line);background:var(--canvas)}
+  .room-entry .notice[data-error=true]{border-inline-start-color:var(--error)}
+  .room-entry .join:not([hidden]) + .notice{margin-top:.75rem}
+  .room-entry #retry-button{margin-top:.75rem}
+  #room-notices:empty{display:none}
   input,textarea,button{font:inherit;border-radius:7px}
   input,textarea{width:100%;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--text);padding:.58rem .7rem}
   textarea{resize:vertical;max-height:10rem;min-height:2.65rem}
   button{min-height:2.65rem;padding:.42rem .95rem;border:1px solid var(--button);background:var(--button);color:var(--button-text);cursor:pointer;white-space:nowrap}
   button[aria-disabled=true]{background:var(--message);border-color:var(--line);color:var(--muted);cursor:default}
-  :where(input,textarea,button,.content):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  :where(input,textarea,button,.content,.notice):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .chat-log{list-style:none;padding:0;margin:0;display:grid;gap:.95rem}
   .message{display:flex;align-items:flex-end;gap:.55rem;min-width:0;max-width:min(93%,38rem)}
   .message[data-own=true]{justify-self:end;flex-direction:row-reverse}
@@ -68,6 +76,8 @@ const script = String.raw`
   const title = element('room-title');
   const status = element('room-status');
   const label = element('member-label');
+  const entry = element('room-entry');
+  const notices = element('room-notices');
   const joinForm = element('join-form');
   const nameInput = element('join-name');
   const joinButton = element('join-button');
@@ -198,6 +208,8 @@ const script = String.raw`
     resetMessages();
     pendingMessage = undefined;
     draft.value = '';
+    entry.hidden = false;
+    entry.insertBefore(status, retryButton);
     joinForm.hidden = true;
     chat.hidden = true;
     sendForm.hidden = true;
@@ -231,6 +243,8 @@ const script = String.raw`
     document.title = result.room.title + ' · Bot Studio';
     label.textContent = member.displayName + (member.permissions.send ? ' · 游客' : ' · 只读观众');
     label.hidden = false;
+    notices.append(status);
+    entry.hidden = true;
     joinForm.hidden = true;
     retryButton.hidden = true;
     tabs.hidden = false;
@@ -504,6 +518,7 @@ const script = String.raw`
     if (checking) return;
     checking = true;
     retryButton.hidden = true;
+    if (!member) announce('正在打开房间…');
     try {
       enterRoom(await request('details'), false);
     } catch (error) {
@@ -638,16 +653,20 @@ const markup = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>聊天室 · Bot Studio</title><style>${styles}</style></head>
 <body><main>
-<header><p class="brand">Bot Studio</p><h1 id="room-title">聊天室</h1><p class="member" id="member-label" hidden></p></header>
+<header>${publicBrand}<h1 id="room-title">聊天室</h1><p class="member" id="member-label" hidden></p></header>
 <nav id="room-tabs" class="tabs" aria-label="房间面板" hidden><button type="button" data-pane="chat">消息</button><button type="button" data-pane="bots">Bot</button><button type="button" data-pane="cards" hidden>牌桌</button></nav>
 <div class="content" id="room-content" tabindex="0" aria-label="房间内容">
+<div class="room-entry" id="room-entry">
 <form class="join" id="join-form" hidden>
 <h2>以游客身份加入</h2>
+<p id="join-guide">填一个名称，房间里的其他成员会用它认出你。</p>
 <label class="label" for="join-name">显示名称</label>
-<input id="join-name" type="text" autocomplete="nickname" maxlength="80" required>
+<input id="join-name" type="text" autocomplete="nickname" maxlength="80" aria-describedby="join-guide" required>
 <button type="submit" id="join-button">加入房间</button>
 </form>
+<p class="notice" id="room-status" role="status" aria-atomic="true" tabindex="-1"></p>
 <button type="button" id="retry-button" hidden>重新载入</button>
+</div>
 <div id="room-chat" hidden>
 <div role="log" aria-label="聊天消息" aria-live="off"><ol class="chat-log" id="room-messages"></ol></div>
 <p id="room-empty" class="label" hidden>还没有消息</p>
@@ -656,7 +675,7 @@ const markup = `<!doctype html>
 <section id="room-card-pane" hidden></section>
 <noscript>开启 JavaScript 后可以加入房间。</noscript>
 </div>
-<p class="notice" id="room-status" role="status" aria-atomic="true" tabindex="-1"></p>
+<div id="room-notices"></div>
 <form class="composer" id="send-form" hidden><div class="field"><label class="sr-only" for="message-draft">消息</label>
 <textarea id="message-draft" placeholder="输入消息" rows="1" maxlength="16384" required></textarea></div>
 <button type="submit" id="send-button">发送</button>

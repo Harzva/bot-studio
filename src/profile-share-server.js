@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { createHostedShareStore, shareId } = require('./hosted-share-store');
 const { SCHEMA, readPackageDocument, previewPackage } = require('./profile-package');
 const { redactSecrets } = require('./agent-memory-migration');
+const { publicBrand, publicBrandCss } = require('./bot-studio-public-brand');
 
 const PROFILE_SHARE_MAX_BYTES = 1536 * 1024;
 const DEFAULT_PUBLISHER = 'Bot Studio 用户';
@@ -51,36 +52,47 @@ function createProfileShareStore(db, { now, fail }) {
 }
 
 const landingCss = `
-  :root{color-scheme:light dark;font:15px/1.55 system-ui,sans-serif;--surface:#f7f8fa;--text:#222630;--muted:#535c6b;--line:#d5d9e1;--field:#fff;--accent:#225ac8;--on-accent:#fff}
-  @media(prefers-color-scheme:dark){:root{--surface:#17191d;--text:#edf0f5;--muted:#b2bac7;--line:#434a56;--field:#20242b;--accent:#a9c5ff;--on-accent:#132449}}
+  :root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif;--surface:#f7f8f5;--text:#242c26;--muted:#506056;--line:#c7d1c8;--field:#fff;--on-accent:#fff;--warning:#8e3f19}
+  @media(prefers-color-scheme:dark){:root{--surface:#1a201c;--text:#edf3ee;--muted:#b6c6bb;--line:#495a50;--field:#222c25;--on-accent:#193124;--warning:#ffc39e}}
+  ${publicBrandCss}
   body{margin:0;background:var(--surface);color:var(--text)}
-  main{max-width:30rem;margin:clamp(2rem,12vh,8rem) auto;padding:1.5rem}
-  h1{font-size:1.65rem;line-height:1.25;margin:0 0 .65rem}
-  p{margin:0 0 1.45rem;color:var(--muted)}
-  label{display:block;font-size:.85rem;font-weight:550;margin-bottom:.35rem}
-  input{box-sizing:border-box;width:100%;color:var(--text);background:var(--field);font:inherit;padding:.55rem .65rem;border:1px solid var(--line);border-radius:6px}
-  button{font:inherit;font-size:.93rem;font-weight:600;min-block-size:2.3rem;margin:.85rem 0 .45rem;padding:.35rem .85rem;color:var(--on-accent);background:var(--accent);border:0;border-radius:6px;cursor:pointer}
-  button:hover{filter:brightness(.92)}
-  button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-  output{display:block;min-height:1.5em;font-size:.85rem;color:var(--muted)}
+  main{box-sizing:border-box;max-width:35rem;margin:auto;padding:clamp(1.5rem,7vw,4rem) clamp(1rem,5vw,2rem) max(2rem,env(safe-area-inset-bottom))}
+  header{padding-bottom:1rem;border-bottom:1px solid var(--line)}
+  h1{font-size:clamp(1.55rem,5vw,2rem);line-height:1.24;margin:1.3rem 0 .55rem;overflow-wrap:anywhere}
+  p{margin:0;color:var(--muted)}
+  #share-actions{margin-top:1.35rem}
+  label{display:block;font-size:.86rem;font-weight:600;margin-bottom:.38rem}
+  input{box-sizing:border-box;width:100%;min-height:2.75rem;color:var(--text);background:var(--field);font:inherit;padding:.52rem .72rem;border:1px solid var(--line);border-radius:.45rem}
+  button{font:inherit;font-size:.92rem;font-weight:650;min-height:2.75rem;margin-top:.75rem;padding:.4rem .9rem;color:var(--on-accent);background:var(--bs-public-accent);border:0;border-radius:.45rem;cursor:pointer}
+  @media(hover:hover){button:hover{filter:brightness(.93)}}
+  button:focus-visible,input:focus-visible{outline:2px solid var(--bs-public-accent);outline-offset:3px}
+  output{display:block;font-size:.88rem;color:var(--bs-public-accent);overflow-wrap:anywhere}
+  output:not(:empty){margin-top:.8rem}
+  output[data-state=problem]{color:var(--warning)}
 `;
 const landingScript = String.raw`
   const status = document.getElementById('copy-status');
+  const title = document.getElementById('profile-share-title');
+  const guide = document.getElementById('profile-import-guide');
   const link = document.getElementById('share-link');
   const button = document.getElementById('copy-link');
   if (/^#token=[A-Za-z0-9_-]{43}$/.test(location.hash)) {
     link.value = location.href;
     document.getElementById('share-actions').hidden = false;
   } else {
-    status.textContent = '请使用分享者发给你的完整链接。';
+    title.textContent = '分享链接不完整';
+    guide.textContent = '请向分享者索取原始链接，再打开一次。';
   }
   async function copy() {
     try {
       await navigator.clipboard.writeText(link.value);
-      status.textContent = '已复制链接';
+      status.dataset.state = 'success';
+      status.textContent = '链接已复制。打开 Bot Studio 后即可粘贴。';
     } catch {
+      link.focus();
       link.select();
-      status.textContent = '无法自动复制，请复制已选中的链接。';
+      status.dataset.state = 'problem';
+      status.textContent = '链接已选中，请手动复制。';
     }
   }
   if ('CommandEvent' in window) {
@@ -94,12 +106,15 @@ const landingScript = String.raw`
 const cspHash = value => `'sha256-${createHash('sha256').update(value).digest('base64')}'`;
 const landingMarkup = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bot Studio Profile</title><style>${landingCss}</style></head>
-<body><main><h1>Bot Studio 配置分享</h1><p>复制完整链接，在 Bot Studio 的「导入 Profile」中粘贴并预览。</p>
-<div id="share-actions" hidden><label for="share-link">分享链接</label>
-<input id="share-link" type="text" readonly spellcheck="false" autocomplete="off">
+<title>分享的 Profile · Bot Studio</title><style>${landingCss}</style></head>
+<body><main><header>${publicBrand}</header>
+<h1 id="profile-share-title">分享的 Profile</h1>
+<p id="profile-import-guide">复制链接，在 Bot Studio 的「导入 Profile」中粘贴，即可预览并选择要导入的内容。</p>
+<div id="share-actions" hidden><label for="share-link">完整分享链接</label>
+<input id="share-link" type="text" readonly spellcheck="false" autocomplete="off" aria-describedby="profile-import-guide">
 <button id="copy-link" type="button" command="--copy" commandfor="share-link">复制链接</button></div>
-<output id="copy-status" role="status"></output></main><script>${landingScript}</script></body></html>`;
+<output id="copy-status" role="status" aria-atomic="true"></output>
+<noscript><p>开启 JavaScript 后即可复制分享链接。</p></noscript></main><script>${landingScript}</script></body></html>`;
 
 function serveProfileShareLanding(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(landingMarkup),

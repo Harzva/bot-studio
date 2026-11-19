@@ -15,6 +15,7 @@ const { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLandi
 const { TRANSCRIPT_SHARE_MAX_BYTES, createTranscriptShareStore, serveTranscriptShareLanding } = require('./transcript-share-server');
 const { createGuestRoomStore } = require('./guest-room-store');
 const { createGuestRoomHttp, hasGuestRoomRoute } = require('./guest-room-http');
+const { publicBrand, publicBrandCss } = require('./bot-studio-public-brand');
 
 const GITHUB_CLIENT_ID = 'Ov23likG0WBnfeG1dDT9'; // Public Device Flow client ID.
 const GITHUB_DEVICE_URL = 'https://github.com/login/device';
@@ -214,6 +215,77 @@ function respond(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", Connection: 'close' });
+  res.end(body);
+}
+
+const accountPageCss = `
+  ${publicBrandCss}
+  :root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif;
+    --account-canvas:#f7f8f4;--account-text:#1e2923;--account-muted:#4d5d53;
+    --account-rule:#dce4db;--account-button:#28573c;--account-button-text:#fff}
+  @media(prefers-color-scheme:dark){
+    :root{--account-canvas:#181f1a;--account-text:#edf3eb;--account-muted:#b8c7bb;
+      --account-rule:#38443b;--account-button:#c4dfa9;--account-button-text:#193f2a}
+  }
+  body{margin:0;background:var(--account-canvas);color:var(--account-text)}
+  .account-page{box-sizing:border-box;max-width:31rem;margin:auto;padding:1.2rem clamp(1.1rem,5.5vw,2rem) 2.5rem}
+  .account-page-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+    gap:.5rem 1rem;padding-bottom:1rem;border-bottom:1px solid var(--account-rule)}
+  .account-channel{color:var(--account-muted);font-size:.8125rem}
+  .account-content{padding-top:clamp(1.55rem,8vw,3rem)}
+  .account-result{display:grid;place-items:center;width:2rem;height:2rem;margin-bottom:.75rem;
+    border-radius:.55rem;background:var(--bs-public-stamp);color:var(--bs-public-ink);
+    font-weight:750;font-size:1.05rem;line-height:1}
+  .account-result[data-result="attention"]{background:transparent;color:var(--account-muted);
+    box-shadow:inset 0 0 0 1px var(--account-rule)}
+  h1{margin:0 0 .55rem;font-size:clamp(1.6rem,6vw,2.2rem);line-height:1.22;overflow-wrap:anywhere}
+  p{margin:0}
+  .account-intro,.account-help{color:var(--account-muted);overflow-wrap:anywhere}
+  .account-pair{display:grid;gap:.15rem;margin:1.45rem 0 0;padding:.9rem 1rem;border-inline-start:3px solid var(--bs-public-accent);
+    border-radius:0 .5rem .5rem 0;background:var(--bs-public-stamp);color:var(--bs-public-ink)}
+  .account-pair span{font-size:.8125rem}
+  .account-pair strong{font-size:1.55rem;font-variant-numeric:tabular-nums;letter-spacing:.17em;line-height:1.45;overflow-wrap:anywhere}
+  .account-actions{margin-top:1.5rem}
+  .account-actions button{box-sizing:border-box;min-height:2.75rem;max-width:100%;
+    padding:.55rem .95rem;border:0;border-radius:.45rem;background:var(--account-button);
+    color:var(--account-button-text);font:600 .9375rem/1.45 system-ui,sans-serif;cursor:pointer}
+  .account-actions button:hover{filter:brightness(.93)}
+  .account-actions button:focus-visible{outline:2px solid var(--bs-public-accent);outline-offset:3px}
+  .account-help{margin-top:1.2rem;font-size:.875rem}
+`;
+const accountBrowserHeaders = Object.freeze({
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+});
+const wechatBrowserHeaders = Object.freeze({
+  ...accountBrowserHeaders,
+  'Content-Security-Policy': accountBrowserHeaders['Content-Security-Policy'] + "; form-action 'self'",
+});
+const escapeAccountHtml = text => String(text).replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[character]);
+const acceptsAccountPage = req => /(?:^|,)\s*text\/html\s*(?:[;,]|$)/i.test(req.headers.accept || '');
+
+function sendAccountPage(res, status, headers, { channel, title, intro, label, form = '', help, outcome,
+  referrerPolicy = 'no-referrer' }) {
+  if (res.destroyed || res.writableEnded) return;
+  const sign = outcome === 'success' ? '<span class="account-result" aria-hidden="true">✓</span>'
+    : outcome === 'attention' ? '<span class="account-result" data-result="attention" aria-hidden="true">!</span>' : '';
+  const pair = label ? `<p class="account-pair"><span>配对标记</span><strong>${escapeAccountHtml(label)}</strong></p>` : '';
+  const note = help ? `<p class="account-help">${escapeAccountHtml(help)}</p>` : '';
+  const body = `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeAccountHtml(title)} · Bot Studio</title><style>${accountPageCss}</style></head>
+<body><main class="account-page" aria-labelledby="account-title">
+<header class="account-page-header">${publicBrand}<span class="account-channel">${escapeAccountHtml(channel)}</span></header>
+<section class="account-content">${sign}<h1 id="account-title">${escapeAccountHtml(title)}</h1>
+<p class="account-intro">${escapeAccountHtml(intro)}</p>${pair}${form}${note}</section>
+</main></body></html>`;
+  res.writeHead(status, { ...headers, 'Referrer-Policy': referrerPolicy,
+    'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
   res.end(body);
 }
 
@@ -668,28 +740,49 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     const u = new URL(requestUrl, publicOrigin), pathname = u.pathname;
     const entries = [...u.searchParams.keys()];
     const cookie = String(req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('ob_wx_phone='))?.slice(12);
-    const headers = { 'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer', 'X-Frame-Options':'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-    const html = (status, body, referrerPolicy = 'no-referrer') => { res.writeHead(status, { ...headers, 'Referrer-Policy':referrerPolicy, 'Content-Type':'text/html; charset=utf-8' }); res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Studio 微信登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">'+body+'</main></html>'); };
-    if (req.method === 'GET' && pathname === '/v1/auth/wechat/scan') {
-      if (entries.length !== 1 || entries[0] !== 'state') fail(400, 'invalid_query');
-      const result = wechatAuth.scan(u.searchParams.get('state'));
-      res.writeHead(302, { ...headers, Location: result.url, 'Set-Cookie': `ob_wx_phone=${result.phoneCookie}; Path=${publicPrefix}/v1/auth/wechat/; HttpOnly; SameSite=Lax; Max-Age=300${configured.protocol === 'https:' ? '; Secure' : ''}` }); return res.end();
-    }
-    if (req.method === 'GET' && pathname === '/v1/auth/wechat/callback') {
-      if (entries.length !== 2 || !entries.includes('state') || !entries.includes('code')) fail(400, 'invalid_query');
-      const state = u.searchParams.get('state'); await wechatAuth.callback({state,code:u.searchParams.get('code'),phoneCookie:cookie});
-      const info = wechatAuth.confirmation({state,phoneCookie:cookie});
-      return html(200, `<h1>确认登录 Bot Studio</h1><p>请核对电脑上的配对标记：</p><strong>${info.label}</strong><form method="post" action="${publicPrefix}/v1/auth/wechat/confirm"><input type="hidden" name="state" value="${state}"><input type="hidden" name="csrf" value="${info.csrf}"><button type="submit">确认是我，登录这台设备</button></form>`, 'origin');
-    }
-    if (req.method === 'POST' && pathname === '/v1/auth/wechat/confirm') {
+    const scan = req.method === 'GET' && pathname === '/v1/auth/wechat/scan';
+    const callback = req.method === 'GET' && pathname === '/v1/auth/wechat/callback';
+    const confirm = req.method === 'POST' && pathname === '/v1/auth/wechat/confirm';
+    if (!scan && !callback && !confirm) fail(404, 'not_found');
+    const page = (status, content) => sendAccountPage(res, status, wechatBrowserHeaders, { ...content, channel: '微信登录' });
+    try {
+      if (scan) {
+        if (entries.length !== 1 || entries[0] !== 'state') fail(400, 'invalid_query');
+        const result = wechatAuth.scan(u.searchParams.get('state'));
+        res.writeHead(302, { ...wechatBrowserHeaders, Location: result.url, 'Set-Cookie': `ob_wx_phone=${result.phoneCookie}; Path=${publicPrefix}/v1/auth/wechat/; HttpOnly; SameSite=Lax; Max-Age=300${configured.protocol === 'https:' ? '; Secure' : ''}` });
+        return res.end();
+      }
+      if (callback) {
+        if (entries.length !== 2 || !entries.includes('state') || !entries.includes('code')) fail(400, 'invalid_query');
+        const state = u.searchParams.get('state');
+        await wechatAuth.callback({ state, code: u.searchParams.get('code'), phoneCookie: cookie });
+        const info = wechatAuth.confirmation({ state, phoneCookie: cookie });
+        const form = `<form class="account-actions" method="post" action="${publicPrefix}/v1/auth/wechat/confirm">
+<input type="hidden" name="state" value="${escapeAccountHtml(state)}"><input type="hidden" name="csrf" value="${escapeAccountHtml(info.csrf)}">
+<button type="submit">确认登录这台设备</button></form>`;
+        return page(200, {
+          title: '确认这次登录', intro: '核对电脑上 Bot Studio 显示的配对标记。一致后，再确认登录。',
+          label: info.label, form, help: '标记不同或你没有发起登录时，请关闭本页。',
+          referrerPolicy: 'origin',
+        });
+      }
       if (u.search || req.headers.origin !== publicOrigin || !/^application\/x-www-form-urlencoded(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '') || req.headers['content-encoding']) fail(403, 'origin_not_allowed');
       let raw = ''; for await (const chunk of req) { raw += chunk.toString('utf8'); if (raw.length > 1024) fail(413, 'body_too_large'); }
       const form = new URLSearchParams(raw), keys = [...form.keys()];
       if (keys.length !== 2 || !keys.includes('state') || !keys.includes('csrf')) fail(400, 'invalid_body');
-      wechatAuth.confirm({state:form.get('state'),phoneCookie:cookie,csrf:form.get('csrf')});
-      return html(200, '<h1>已确认</h1><p>请返回 Bot Studio 继续。</p>');
+      wechatAuth.confirm({ state: form.get('state'), phoneCookie: cookie, csrf: form.get('csrf') });
+      return page(200, { title: '微信登录已确认', intro: '回到电脑上的 Bot Studio 完成登录。', outcome: 'success' });
+    } catch (error) {
+      if (!acceptsAccountPage(req) || error.body?.error === 'origin_not_allowed') throw error;
+      const status = error instanceof HttpError ? error.status : 500;
+      return page(status, {
+        title: '无法完成微信登录', outcome: 'attention',
+        intro: error.code === 'WECHAT_FLOW_INVALID'
+          ? '这次登录请求可能已过期、已使用或无法核验。'
+          : '暂时无法处理这次登录请求。',
+        help: '返回电脑上的 Bot Studio，重新获取二维码后再扫码。',
+      });
     }
-    fail(404, 'not_found');
   }
 
   async function casdoorHttp(req, res, requestUrl) {
@@ -700,21 +793,18 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     if (req.headers.host !== configured.host) fail(403, 'host_not_allowed');
     const url = new URL(requestUrl, publicOrigin);
     const entries = [...url.searchParams.keys()];
-    const headers = {
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-    };
-    const html = (status, body) => {
-      res.writeHead(status, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Studio 智拓巨浪登录</title><main style="font:16px system-ui;max-width:30rem;margin:12vh auto;padding:1.5rem;line-height:1.6">' + body + '</main></html>');
+    const page = (status, content) => sendAccountPage(res, status, accountBrowserHeaders, { ...content, channel: '智拓巨浪账号' });
+    const recovery = {
+      title: '无法完成登录', intro: '这次授权可能已过期、已使用或无法核验。', outcome: 'attention',
+      help: '返回 Bot Studio，重新发起登录。',
     };
     if (req.method !== 'GET' || url.pathname !== '/v1/auth/casdoor/callback') fail(404, 'not_found');
     if (entries.length < 2 || entries.length > 3 || !entries.includes('state') ||
         entries.some(key => !['state', 'code', 'error'].includes(key)) ||
-        entries.includes('code') && entries.includes('error')) fail(400, 'invalid_query');
+        entries.includes('code') && entries.includes('error')) {
+      if (acceptsAccountPage(req)) return page(400, recovery);
+      fail(400, 'invalid_query');
+    }
     const state = url.searchParams.get('state');
     try {
       const result = await casdoorAuth.callback({
@@ -722,11 +812,11 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
         ...(entries.includes('error') ? { error: url.searchParams.get('error') } : { code: url.searchParams.get('code') }),
       });
       if (result.status === 'denied') {
-        return html(200, '<h1>登录未完成</h1><p>智拓巨浪账号没有授权本次登录。请返回 Bot Studio 重试。</p>');
+        return page(200, { title: '登录未完成', intro: '本次登录未获授权。', help: '如需登录，请返回 Bot Studio 重试。', outcome: 'attention' });
       }
-      return html(200, '<h1>登录已确认</h1><p>请返回 Bot Studio 继续。</p><p>配对标记：<strong>' + result.label + '</strong></p>');
+      return page(200, { title: '登录已确认', intro: '回到 Bot Studio 完成登录。', label: result.label, outcome: 'success' });
     } catch {
-      return html(400, '<h1>无法完成登录</h1><p>授权已过期、已使用或无法验证。请返回 Bot Studio 重新发起登录。</p>');
+      return page(400, recovery);
     }
   }
 

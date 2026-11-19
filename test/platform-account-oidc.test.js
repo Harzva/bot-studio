@@ -133,7 +133,12 @@ test('real loopback OIDC validates PKCE and JWT, persists encrypted desktop stat
 
   const authorization = await fetch(authorizeURL, { redirect: 'manual' });
   const callback = new URL(authorization.headers.get('location'));
-  assert.match(await (await fetch(callback)).text(), /登录已确认/);
+  const callbackResponse = await fetch(callback);
+  const feedback = await callbackResponse.text();
+  assert.equal(callbackResponse.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(feedback, /登录已确认/);
+  assert.match(feedback, /class="bs-public-brand"/);
+  assert.match(feedback, /配对标记/);
   timestamp += 1001;
   const connected = await client.poll({ flowId: started.flow.id });
   assert.equal(connected.connected, true);

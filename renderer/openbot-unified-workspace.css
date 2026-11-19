@@ -2399,13 +2399,20 @@ dialog#sidebar-room-dissolve-dialog button:focus-visible { outline:2px solid var
   --sidebar-bot-avatar-offset:0px;
 }
 #sidebar[data-avatar-size='large'] {
-  --sidebar-bot-avatar-size:48px;
-  --sidebar-bot-pinned-avatar-size:70px;
-  --sidebar-bot-avatar-offset:16px;
+  --sidebar-bot-avatar-size:60px;
+  --sidebar-bot-pinned-avatar-size:80px;
+  --sidebar-bot-avatar-offset:calc(var(--sidebar-bot-avatar-size) - 32px);
+}
+#sidebar[data-compact='true'][data-avatar-size='large'] {
+  --sidebar-bot-avatar-size:clamp(54px,calc(100cqi - 5px),60px);
+  --sidebar-bot-peer-stack-size:min(calc(var(--sidebar-bot-avatar-size) + 10px),calc(100cqi - 1px));
 }
 
 #sidebar:not([data-compact='true']) #sidebar-pinned-bots {
   --sidebar-bot-pinned-avatar-size:calc(var(--sidebar-bot-avatar-size) + 12px);
+}
+#sidebar:not([data-compact='true'])[data-avatar-size='large'] #sidebar-pinned-bots {
+  --sidebar-bot-pinned-avatar-size:clamp(72px,calc(100cqi - 118px),80px);
 }
 
 @container sidebar-controls (min-width:168px) {
@@ -2438,6 +2445,14 @@ dialog#sidebar-room-dissolve-dialog button:focus-visible { outline:2px solid var
     height:24px;
     min-height:24px;
   }
+}
+
+/* Give large avatar cards enough room for the face, peer overlay and padding. */
+#sidebar:not([data-compact='true'])[data-avatar-size='large'] #bot-list > .bot-list-group[data-group-layout='grid'] {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--sidebar-bot-avatar-size) + 30px)),1fr));
+}
+#sidebar:not([data-compact='true'])[data-avatar-size='large'] #bot-list :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]):not([hidden]) {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--sidebar-bot-pinned-avatar-size) + 12px)),1fr));
 }
 
 #sidebar #bot-list .bot-item .bot-avatar-stack {
@@ -2563,29 +2578,29 @@ dialog#sidebar-room-dissolve-dialog button:focus-visible { outline:2px solid var
   --bot-peer-flow-dot-left:calc(var(--sidebar-bot-avatar-size) - 18.2px);
   --bot-peer-flow-dot-out-top:calc(var(--sidebar-bot-avatar-size) - 14.2px);
 }
-/* Leave room inside the compact rail for both the 48px face and its active peer.
+/* Leave room inside the compact rail for both the face and its active peer.
    Keep the primary and remote badges just inside the peer's right-hand lane. */
 #sidebar[data-compact='true'][data-avatar-size='large'] #bot-list :is(.bot-item:not(.sidebar-pinned-bot), :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) > .bot-item.sidebar-pinned-bot) .bot-avatar-stack:has(> .bot-peer-overlay:not([hidden])) {
-  --bot-stack-size:58px;
+  --bot-stack-size:var(--sidebar-bot-peer-stack-size);
   flex-basis:var(--bot-stack-size);
   width:var(--bot-stack-size);
   min-width:var(--bot-stack-size);
-  --bot-peer-flow-left:40px;
-  --bot-peer-flow-out-top:36px;
-  --bot-peer-flow-dot-left:43.8px;
-  --bot-peer-flow-dot-out-top:37.8px;
+  --bot-peer-flow-left:calc(var(--bot-stack-size) - 18px);
+  --bot-peer-flow-out-top:calc(var(--sidebar-bot-avatar-size) - 12px);
+  --bot-peer-flow-dot-left:calc(var(--bot-stack-size) - 14.2px);
+  --bot-peer-flow-dot-out-top:calc(var(--sidebar-bot-avatar-size) - 10.2px);
 }
 #sidebar[data-compact='true'][data-avatar-size='large'] #bot-list :is(.bot-item:not(.sidebar-pinned-bot), :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) > .bot-item.sidebar-pinned-bot):has(.bot-avatar-stack > .bot-peer-overlay:not([hidden])) {
-  width:58px;
-  min-width:58px;
+  width:var(--sidebar-bot-peer-stack-size);
+  min-width:var(--sidebar-bot-peer-stack-size);
   padding-inline:0;
 }
 #sidebar[data-compact='true'][data-avatar-size='large'] #bot-list :is(.bot-item:not(.sidebar-pinned-bot), :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) > .bot-item.sidebar-pinned-bot) .bot-avatar-stack:has(> .bot-peer-overlay:not([hidden])) > .bot-node-signal {
-  left:28px;
+  left:calc(var(--bot-stack-size) - 30px);
   right:auto;
 }
 #sidebar[data-compact='true'][data-avatar-size='large'] #bot-list :is(.bot-item:not(.sidebar-pinned-bot), :is(#sidebar-pinned-bots,[data-sidebar-pin-rail]) > .bot-item.sidebar-pinned-bot) .bot-avatar-stack:has(> .bot-peer-overlay:not([hidden])) > .bot-primary-corner {
-  left:31px;
+  left:calc(var(--bot-stack-size) - 27px);
   right:auto;
 }
 @keyframes bot-peer-flow-outgoing {

@@ -149,6 +149,19 @@
     var named=!!document.getElementById('task-title').value.trim();
     document.getElementById('task-options-summary').textContent=[named?tr('已命名',"Named"):'',count?count+tr(' 个附件',count===1?' attachment':' attachments'):''].filter(Boolean).join(' · ')||tr('可选',"Optional");
   }
+  function initSettingsDetail(mask){
+    var button=document.getElementById('set-display-detail');
+    if(!button)return;
+    var key='openbot.settings.detail.v1';
+    try {
+      if(root.localStorage.getItem(key)==='detailed')mask.dataset.settingsDetail='detailed';
+    } catch (_) { /* Use the compact default when storage is unavailable. */ }
+    button.addEventListener('click',function(){
+      var next=mask.dataset.settingsDetail==='detailed'?'compact':'detailed';
+      mask.dataset.settingsDetail=next;
+      try { root.localStorage.setItem(key,next); } catch (_) { /* Keep the current window usable. */ }
+    });
+  }
   function init(){
     document.querySelectorAll('[data-settings-icon]').forEach(function(el){el.innerHTML=root.OpenBotIcons.svg(el.dataset.settingsIcon);});
     var compact=root.matchMedia('(max-width:680px)');
@@ -157,6 +170,7 @@
     var search=document.getElementById('set-search');
     search.addEventListener('input',searchSettings);
     var composing=false,mask=document.getElementById('set-mask');
+    initSettingsDetail(mask);
     search.addEventListener('compositionstart',function(){composing=true;});
     search.addEventListener('compositionend',function(){composing=false;});
     search.addEventListener('blur',function(){composing=false;});

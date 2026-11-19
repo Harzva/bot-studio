@@ -1299,7 +1299,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   </div>
 </div>
 
-<div id="set-mask" class="hidden">
+<div id="set-mask" class="hidden" data-settings-detail="compact">
   <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="set-title">
     <aside class="settings-sidebar">
     <div class="settings-sidebar-heading"><button type="button" class="settings-back" id="set-back" aria-label="返回上一页" title="返回聊天" data-i18n-aria-label-zh="返回上一页" data-i18n-aria-label-en="Go back" data-i18n-title-zh="返回聊天" data-i18n-title-en="Back to chat"><span data-settings-icon="arrowLeft"></span></button><h3 id="set-title" data-i18n-zh="设置" data-i18n-en="Settings">设置</h3></div>
@@ -1317,7 +1317,16 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </aside>
     <div class="settings-main">
     <div class="settings-panels">
-    <div class="settings-page-head"><h2 id="set-page-title" data-i18n-zh="常规" data-i18n-en="General">常规</h2><div class="settings-page-head-actions" id="set-page-rail-actions"><button type="button" class="ob-settings-pin-rail-btn" id="set-pin-to-rail" aria-pressed="false" data-i18n-zh="+ 添加到左侧栏" data-i18n-en="+ Pin to left rail">+ 添加到左侧栏</button><button type="button" class="ob-settings-manage-rail-btn" id="set-manage-rail" data-i18n-zh="管理侧边栏…" data-i18n-en="Manage rail…">管理侧边栏…</button></div></div>
+    <div class="settings-page-head">
+      <h2 id="set-page-title" data-i18n-zh="常规" data-i18n-en="General">常规</h2>
+      <div class="settings-page-options">
+        <button type="button" class="settings-detail-button" id="set-display-detail">
+          <span data-settings-detail-target="detailed" data-i18n-zh="详尽显示" data-i18n-en="Show details">详尽显示</span>
+          <span data-settings-detail-target="compact" data-i18n-zh="简洁显示" data-i18n-en="Hide details">简洁显示</span>
+        </button>
+        <div class="settings-page-head-actions" id="set-page-rail-actions"><button type="button" class="ob-settings-pin-rail-btn" id="set-pin-to-rail" aria-pressed="false" data-i18n-zh="+ 添加到左侧栏" data-i18n-en="+ Pin to left rail">+ 添加到左侧栏</button><button type="button" class="ob-settings-manage-rail-btn" id="set-manage-rail" data-i18n-zh="管理侧边栏…" data-i18n-en="Manage rail…">管理侧边栏…</button></div>
+      </div>
+    </div>
     <div class="settings-search-results" id="set-search-results" hidden><p id="set-search-status" role="status" aria-live="polite"></p><div id="set-search-list" class="settings-group"></div></div>
     <div class="settings-panel" id="set-panel-model" role="tabpanel" aria-labelledby="set-tab-model" hidden>
     <div class="cfg-note settings-intro" id="set-sub" data-i18n-zh="支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。" data-i18n-en="Supports OpenAI-compatible endpoints and local models. Keys are stored and used only by the desktop app.">支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。</div>

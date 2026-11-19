@@ -183,7 +183,7 @@ async function measureGeneralSettings(page, scheme, out) {
   return { theme, controls, keyboard, avatars, screenshots };
 }
 
-async function measureCompactPeers(page, out, { ordinary, pinned, notify }) {
+async function measureCompactPeers(page, out, { ordinary, pinned, notify, filename = 'sidebar-active-peers-compact-large.png' }) {
   const tasks = [[ordinary, pinned], [pinned, ordinary]].map(([botId, delegatorBotId], index) => ({
     id: `qa-compact-peer-${index}`, botId, delegatorBotId, dispatchSource: 'bot', status: 'running',
     title: 'Compact delegation fixture'
@@ -222,20 +222,20 @@ async function measureCompactPeers(page, out, { ordinary, pinned, notify }) {
       }));
       return { clip, overflowX: getComputedStyle(list).overflowX, rows };
     }, ids);
-    const file = 'sidebar-active-peers-compact-large.png';
-    const png = await page.locator('#sidebar').screenshot({ path: path.join(out, file), animations: 'disabled' });
-    return { ...geometry, shot: { file, sha256: crypto.createHash('sha256').update(png).digest('hex') } };
+    const png = await page.locator('#sidebar').screenshot({ path: path.join(out, filename), animations: 'disabled' });
+    return { ...geometry, shot: { file: filename, sha256: crypto.createHash('sha256').update(png).digest('hex') } };
   } finally {
     await notify(tasks.map(task => ({ ...task, status: 'done' })));
   }
 }
 
-function assertCompactPeers(proof) {
+function assertCompactPeers(proof, portraitSize = 54) {
   const { clip, rows } = proof;
   assert.equal(rows.ordinary.pinned, false);
   assert.equal(rows.pinned.pinned, true);
   for (const [role, row] of Object.entries(rows)) {
-    assert.ok(Math.abs(row.portrait.width - 48) < .6 && Math.abs(row.portrait.height - 48) < .6, `${role} large compact portrait is 48px`);
+    assert.ok(Math.abs(row.portrait.width - portraitSize) < .6 && Math.abs(row.portrait.height - portraitSize) < .6,
+      `${role} large compact portrait is ${portraitSize}px`);
     for (const part of ['portrait', 'incoming', 'outgoing', 'signal', ...(role === 'pinned' ? ['star'] : [])]) {
       const box = row[part];
       assert.ok(box && box.width > 0 && box.height > 0 && box.left >= clip.left - .6 && box.right <= clip.right + .6 &&
@@ -291,7 +291,7 @@ const state = {
 const executors = [{ id: 'dsh', name: 'DeepSeek Harness', authentication: 'api-config' }, { id: 'agent:codex', name: 'Codex' }, { id: 'agent:kimi', name: 'Kimi' }].map(item => ({ ...item, available: true }));
 const checks = [], screenshots = [], measurements = [], errors = [];
 const generalSettings = {};
-let compactPeers;
+let compactPeers, resizedCompactPeers;
 let browser;
 const check = (name, condition) => { assert.ok(condition, name); checks.push(name); console.log('PASS ' + name); };
 const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verification.json'), JSON.stringify({
@@ -302,6 +302,7 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
   measurements,
   generalSettings,
   compactPeers,
+  resizedCompactPeers,
   screenshots,
   errors
 }, null, 2) + '\n');
@@ -321,6 +322,8 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
     window.__avatarSizeExecutors = structuredClone(executorsList);
     const botState = window.__avatarSizeState;
     const emit = () => {};
+    const taskListeners = new Set();
+    window.__avatarSizeTaskUpdate = event => taskListeners.forEach(callback => callback(event));
     window.grokbot = {
       isDesktop: true,
       uiLanguage: 'zh-CN',
@@ -332,6 +335,7 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
       superbotSetEnabled: async enabled => ({ ok: true, enabled: enabled === true }),
       channelStatus: async () => ({}),
       listTasks: async () => ({ ok: true, tasks: [] }),
+      listBotShortcuts: async ({ botId }) => ({ ok: true, botId, revision: 0, items: [], features: [] }),
       listAgents: async () => ({ ok: true, agents: [] }),
       listCreationExecutors: async () => ({ ok: true, defaultExecutorId: 'dsh', executors: window.__avatarSizeExecutors }),
       getAppearance: async () => window.__appearanceGet(),
@@ -341,7 +345,10 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
       setSidebarAvatarSize: async size => window.__appearanceSetSidebarAvatarSize(size),
       onAppearanceChanged: callback => { window.__appearanceChanged = callback; return emit; },
       onDelta: emit, onDone: emit, onError: emit, onStatus: emit, onChannelStatus: emit, onChannelMessage: emit,
-      onTaskUpdate: callback => { window.__avatarSizeTaskUpdate = callback; return emit; }
+      onTaskUpdate: callback => {
+        taskListeners.add(callback);
+        return () => taskListeners.delete(callback);
+      }
     };
   }, { bots: state, executorsList: executors });
   await page.exposeFunction('__appearanceGet', () => getAppearance().view());
@@ -402,6 +409,52 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
   };
   await openSettings();
   await setGeneralSettingsTheme(page, 'light', true);
+  const detail = page.locator('#set-display-detail');
+  const settings = page.locator('#set-mask');
+  const avatarNote = page.locator('#set-sidebar-avatar-size-note');
+  const avatarStatus = page.locator('#set-sidebar-avatar-size-status');
+  await detail.waitFor({ state: 'visible' });
+  check('Settings start with the compact display and keep their controls visible',
+    await settings.getAttribute('data-settings-detail') === 'compact' &&
+    (await detail.innerText()).trim() === '详尽显示' && !await avatarNote.isVisible() &&
+    await group.isVisible() && await avatarStatus.isVisible());
+  const compactSettings = 'settings-explanations-compact-light.png';
+  await page.screenshot({ path: path.join(out, compactSettings), animations: 'disabled' });
+  screenshots.push(compactSettings);
+
+  await detail.press('Space');
+  await avatarNote.waitFor({ state: 'visible' });
+  check('Space shows explanations and preserves focus on the header button',
+    await settings.getAttribute('data-settings-detail') === 'detailed' &&
+    (await detail.innerText()).trim() === '简洁显示' && await detail.evaluate(el => el === document.activeElement));
+  const detailedSettings = 'settings-explanations-detailed-light.png';
+  await page.screenshot({ path: path.join(out, detailedSettings), animations: 'disabled' });
+  screenshots.push(detailedSettings);
+  await page.reload();
+  await page.locator('#bot-list .bot-item').first().waitFor({ state: 'visible' });
+  await openSettings();
+  check('Settings retain the detailed preference after renderer reload',
+    await settings.getAttribute('data-settings-detail') === 'detailed' && await avatarNote.isVisible());
+  await detail.press('Enter');
+  await avatarNote.waitFor({ state: 'hidden' });
+  const search = page.locator('#set-search');
+  await search.fill('置顶和紧凑模式');
+  const found = page.locator('#set-search-list .settings-search-result').filter({ hasText: '侧栏 Bot 头像大小' });
+  await found.waitFor({ state: 'visible' });
+  check('Compact mode keeps hidden explanations searchable and the display control reachable', await detail.isVisible());
+  await found.click();
+  await group.waitFor({ state: 'visible' });
+  check('Opening a search match retains compact mode and its live status',
+    await settings.getAttribute('data-settings-detail') === 'compact' && !await avatarNote.isVisible() && await avatarStatus.isVisible());
+  await page.locator('#set-general-health-summary').scrollIntoViewIfNeeded();
+  check('Lower settings remain reachable by scrolling in compact mode', await page.evaluate(() => {
+    const panel = document.querySelector('.settings-panels');
+    const item = document.querySelector('#set-general-health-summary').getBoundingClientRect();
+    const clip = panel.getBoundingClientRect();
+    return panel.scrollTop > 0 && item.top >= clip.top && item.bottom <= clip.bottom;
+  }));
+  await page.locator('.settings-panels').evaluate(el => el.scrollTo(0, 0));
+
   check('All three size choices are visible radios with roving focus', await group.locator('[role="radio"]').count() === 3 &&
     await group.locator('[role="radio"][tabindex="0"]').count() === 1);
   const scopeNote = await page.locator('#set-sidebar-avatar-size-note').innerText();
@@ -431,8 +484,10 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
     normalMeasurements[0].ordinary.height === listAvatarBaseline.height);
   check('Normal avatar choices increase monotonically from small through large', normalMeasurements[0].ordinary.width < normalMeasurements[1].ordinary.width &&
     normalMeasurements[1].ordinary.width < normalMeasurements[2].ordinary.width);
-  check('Normal pinned avatars grow with ordinary avatars while keeping a consistent margin',
-    normalMeasurements.every(item => item.pinned.width - item.ordinary.width === normalMeasurements[0].pinned.width - normalMeasurements[0].ordinary.width));
+  check('Normal small and medium pinned avatars retain their 12px margin over list avatars',
+    normalMeasurements.slice(0, 2).every(item => item.pinned.width - item.ordinary.width === 12));
+  check('Normal large avatars are 60px in the list and 80px when pinned',
+    normalMeasurements[2].ordinary.width === 60 && normalMeasurements[2].pinned.width === 80);
   check('Normal row heights do not shrink as avatar size increases', normalMeasurements[0].ordinaryRow <= normalMeasurements[1].ordinaryRow &&
     normalMeasurements[1].ordinaryRow <= normalMeasurements[2].ordinaryRow &&
     normalMeasurements[0].pinnedTile <= normalMeasurements[1].pinnedTile && normalMeasurements[1].pinnedTile <= normalMeasurements[2].pinnedTile);
@@ -531,11 +586,24 @@ const report = () => fs.writeFileSync(path.join(out, 'sidebar-avatar-size-verifi
   await page.locator('#set-close').click();
   await page.locator('#btn-toggle-sidebar').click();
   await page.waitForFunction(() => document.querySelector('#sidebar')?.dataset.compact === 'true');
-  compactPeers = await measureCompactPeers(page, out, { ordinary: 'ordinary-one', pinned: 'primary',
-    notify: tasks => page.evaluate(items => items.forEach(task => window.__avatarSizeTaskUpdate({ task })), tasks) });
+  const peersFixture = { ordinary: 'ordinary-one', pinned: 'primary',
+    notify: tasks => page.evaluate(items => items.forEach(task => window.__avatarSizeTaskUpdate({ task })), tasks) };
+  compactPeers = await measureCompactPeers(page, out, peersFixture);
   screenshots.push(compactPeers.shot.file);
   assertCompactPeers(compactPeers);
-  check('Large compact portraits, active delegation badges, remote signals and the primary star stay visible', true);
+  check('Large portraits and peer badges fit the fully collapsed sidebar', true);
+  const resizer = page.locator('#sidebar-resize-handle');
+  await resizer.press('ArrowRight');
+  await resizer.press('ArrowRight');
+  const resized = await measure();
+  check('Widening the compact sidebar grows the avatars to 60px',
+    resized.compact && resized.ordinary.width === 60 && resized.pinned.width === 60);
+  resizedCompactPeers = await measureCompactPeers(page, out, {
+    ...peersFixture, filename: 'sidebar-active-peers-resized-compact-large.png'
+  });
+  screenshots.push(resizedCompactPeers.shot.file);
+  assertCompactPeers(resizedCompactPeers, 60);
+  check('Peer badges stay visible in the wider compact sidebar', true);
   assert.deepEqual(errors, []);
   report();
 })().catch(error => {
