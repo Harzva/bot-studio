@@ -158,6 +158,7 @@ async function setupPage(lang, width, dark) {
     if (fs.existsSync(stylesheet)) await page.addStyleTag({ path: stylesheet });
   }
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-markdown.js') });
+  await page.addScriptTag({ path: path.join(W, 'renderer/openbot-session-execution-view.js') });
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-unified-workspace.js') });
   await page.evaluate(({ lang, dark, scope }) => {
     document.documentElement.lang = lang;
@@ -615,7 +616,7 @@ async function runInteractionChecks() {
   const tree = page.locator('.uw-session-task-group');
   assert.equal(await tree.count(), 6, 'primary and five delegated task groups');
   const result = { scope: 'production renderer with full index DOM/styles, real isolated UnifiedWorkspaceService/store/transcripts, controlled in-process executor; never starts Electron, formal App, live provider, real Home or GUI', runIds: Object.fromEntries(Object.entries(runRecords).map(([key, run]) => [key, run.id])),
-    childTaskIds: childTasks.map(item => item.task.id), screenshots, geometry: E, source: ['renderer/openbot-unified-workspace.js','renderer/openbot-unified-workspace.css','renderer/openbot-session-execution.css','renderer/index.html','src/session-execution-projection.js','src/unified-workspace-service.js'].map(file => ({ file, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(W, file))).digest('hex') })),
+    childTaskIds: childTasks.map(item => item.task.id), screenshots, geometry: E, source: ['renderer/openbot-unified-workspace.js', 'renderer/openbot-session-execution-view.js','renderer/openbot-unified-workspace.css','renderer/openbot-session-execution.css','renderer/index.html','src/session-execution-projection.js','src/unified-workspace-service.js'].map(file => ({ file, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(W, file))).digest('hex') })),
     harnessSha256: crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
     shellSimulation: { configPanel: 'collapsed to match native renderConfig() with default configOpen=false', projectCollaboration: 'onViewChange shell effects mirrored from renderer/index.html; the module is not loaded, so syncProjectCollaboration() follows its native early return', organizationDrawer: 'closed to match the native first render' },
     expandedRun, browserErrors, externalRequests, reports, passed: reports.filter(item => item.ok).length, failed: reports.filter(item => !item.ok).length,

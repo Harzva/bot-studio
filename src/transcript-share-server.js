@@ -2,6 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { publicBrand, publicBrandCss } = require('./bot-studio-public-brand');
+const { createShareLandingHandler } = require('./share-landing-response');
 const { createHostedShareStore } = require('./hosted-share-store');
 const { SCHEMA, TRANSCRIPT_SHARE_MAX_BYTES, readTranscriptShareDocument, summarizeTranscript } = require('./transcript-share');
 
@@ -273,7 +274,6 @@ const landingScript = String.raw`
   load();
 `;
 
-const cspHash = value => `'sha256-${createHash('sha256').update(value).digest('base64')}'`;
 const landingMarkup = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>分享的对话 · Bot Studio</title><style>${landingCss}</style></head>
@@ -288,14 +288,6 @@ const landingMarkup = `<!doctype html>
 <button type="button" id="transcript-retry" class="transcript-retry" hidden>重新读取</button>
 <noscript><p class="transcript-notice-help">请启用 JavaScript 后重新打开对话。</p></noscript></div>
 <ol id="transcript-messages" aria-label="对话发言" hidden></ol></main><script>${landingScript}</script></body></html>`;
-const landingPolicy = `default-src 'none'; script-src ${cspHash(landingScript)}; style-src ${cspHash(landingCss)}; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
-
-function serveTranscriptShareLanding(req, res) {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(landingMarkup),
-    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-    'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': landingPolicy, Connection: 'close' });
-  res.end(req.method === 'HEAD' ? undefined : landingMarkup);
-}
+const serveTranscriptShareLanding = createShareLandingHandler({ markup: landingMarkup, script: landingScript, css: landingCss, connectSameOrigin: true });
 
 module.exports = { TRANSCRIPT_SHARE_MAX_BYTES, createTranscriptShareStore, serveTranscriptShareLanding };

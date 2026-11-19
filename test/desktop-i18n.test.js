@@ -223,11 +223,9 @@ test('node status caches and performs one initial read without settings DOM', as
       bots: [{ id: 'owned', available: true, toolsEnabled: true }] }] };
   let reads = 0;
   const context = vm.createContext({
-    document: { querySelector: () => null }, window: {}, nodeInfo,
+    document: { querySelector: () => null }, window: { OpenBotNodeExecutionState: require('../renderer/openbot-node-execution-state') }, nodeInfo,
     bridge: { nodeExecutionStatus() { reads += 1; return Promise.resolve(initial); } },
     $: () => null, tr: zh => zh, renderHeader() {}, activeBot: () => null, rerenderScreenWorkspace() {},
-    newestNodeExecutionStatus: (_previous, next) => next,
-    nodeExecutionWithRows: (result, rows) => Object.assign({}, result, { nodes: rows }),
     renderNodeHostSelector() { throw new Error('settings DOM must not be required for caching'); },
     renderNodeRuntimeInfo() { throw new Error('settings DOM must not be required for caching'); }
   });

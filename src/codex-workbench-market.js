@@ -204,31 +204,10 @@ function createCodexWorkbenchMarket(deps = {}) {
   }
 
   function buildBuiltinEntries() {
-    const items = [];
-    for (const preset of Object.values(CODEX_DOMAIN_PRESETS)) {
-      const pkg = buildCodexWorkbenchPluginPackage(preset, {
-        pluginId: `codex.${preset.id}`,
-        packageName: `@codex-market/${preset.pageSlug}`,
-        origin: 'zero-to-one',
-        sourceOrigin: 'builtin',
-        version: '1.1.0',
-      });
-      items.push(pkg);
-    }
-    for (const sample of DSH_MARKETPLACE_SAMPLES) {
-      const { preset, report } = convertDshToCodexPreset(sample, { strategy: 'auto' });
-      const pkg = buildCodexWorkbenchPluginPackage(preset, {
-        pluginId: sample.id,
-        packageName: sample.packageName,
-        origin: 'dsh2codex-adapter',
-        sourceOrigin: 'dsh-marketplace-sample',
-        sourcePlugin: sample.packageName,
-        strategy: report.strategy,
-        version: '1.1.0',
-      });
-      items.push(pkg);
-    }
-    return items;
+    return [
+      ...Object.values(CODEX_DOMAIN_PRESETS).map(buildBuiltinPluginPackage),
+      ...DSH_MARKETPLACE_SAMPLES.map(sample => resolveMarketplaceSample(sample).plugin),
+    ];
   }
 
   function buildLiveDshEntries(existingIds) {
@@ -243,18 +222,7 @@ function createCodexWorkbenchMarket(deps = {}) {
       if (!rec || typeof rec.id !== 'string') continue;
       if (existingIds.has(rec.id)) continue;
       try {
-        const manifest = adaptCatalogRecordToDshManifest(rec);
-        const { preset, report } = convertDshToCodexPreset(manifest, { strategy: 'auto' });
-        const pkg = buildCodexWorkbenchPluginPackage(preset, {
-          pluginId: `dsh-live:${rec.id}`,
-          packageName: manifest.packageName,
-          origin: 'dsh2codex-adapter',
-          sourceOrigin: 'dsh-live-catalog',
-          sourcePlugin: rec.id,
-          strategy: report.strategy,
-          version: String(rec.version || '1.0.0'),
-        });
-        items.push(pkg);
+        items.push(resolveLiveDshRecord(rec).plugin);
       } catch (_) {}
     }
     return items;
@@ -322,6 +290,53 @@ function createCodexWorkbenchMarket(deps = {}) {
     });
   }
 
+  function buildBuiltinPluginPackage(preset) {
+    return buildCodexWorkbenchPluginPackage(preset, {
+      pluginId: `codex.${preset.id}`,
+      packageName: `@codex-market/${preset.pageSlug}`,
+      origin: 'zero-to-one',
+      sourceOrigin: 'builtin',
+      version: '1.1.0',
+    });
+  }
+
+  function resolveMarketplaceSample(sample, request = {}) {
+    const { preset, report } = convertDshToCodexPreset(sample, {
+      strategy: request.strategy || 'auto',
+      targetBotId: request.targetBotId,
+      domain: request.domain,
+    });
+    const plugin = buildCodexWorkbenchPluginPackage(preset, {
+      pluginId: sample.id,
+      packageName: sample.packageName,
+      origin: 'dsh2codex-adapter',
+      sourceOrigin: 'dsh-marketplace-sample',
+      sourcePlugin: sample.packageName,
+      strategy: report.strategy,
+      version: '1.1.0',
+    });
+    return { plugin, preset, conversionReport: report };
+  }
+
+  function resolveLiveDshRecord(record, request = {}) {
+    const manifest = adaptCatalogRecordToDshManifest(record);
+    const { preset, report } = convertDshToCodexPreset(manifest, {
+      strategy: request.strategy || 'auto',
+      targetBotId: request.targetBotId,
+      domain: request.domain,
+    });
+    const plugin = buildCodexWorkbenchPluginPackage(preset, {
+      pluginId: `dsh-live:${record.id}`,
+      packageName: manifest.packageName,
+      origin: 'dsh2codex-adapter',
+      sourceOrigin: 'dsh-live-catalog',
+      sourcePlugin: record.id,
+      strategy: report.strategy,
+      version: String(record.version || '1.0.0'),
+    });
+    return { plugin, preset, conversionReport: report };
+  }
+
   function resolvePluginPackage(request = {}) {
     assertNoSecretLiterals(request, 'codex-workbench-market:install');
     if (request.plugin && typeof request.plugin === 'object') {
@@ -366,59 +381,19 @@ function createCodexWorkbenchMarket(deps = {}) {
 
     const query = normalizePluginId(request.pluginId || request.packageName || request.sampleId || request.presetId);
     const sample = getDshMarketplaceSample(query);
-    if (sample) {
-      const { preset, report } = convertDshToCodexPreset(sample, {
-        strategy: request.strategy || 'auto',
-        targetBotId: request.targetBotId,
-        domain: request.domain,
-      });
-      const pkg = buildCodexWorkbenchPluginPackage(preset, {
-        pluginId: sample.id,
-        packageName: sample.packageName,
-        origin: 'dsh2codex-adapter',
-        sourceOrigin: 'dsh-marketplace-sample',
-        sourcePlugin: sample.packageName,
-        strategy: report.strategy,
-        version: '1.1.0',
-      });
-      return { plugin: pkg, preset, conversionReport: report };
-    }
+    if (sample) return resolveMarketplaceSample(sample, request);
 
     const builtinPreset = Object.values(CODEX_DOMAIN_PRESETS).find(
       p => p.id === query || `codex.${p.id}` === query || `@codex-market/${p.pageSlug}` === query,
     );
     if (builtinPreset) {
-      const pkg = buildCodexWorkbenchPluginPackage(builtinPreset, {
-        pluginId: `codex.${builtinPreset.id}`,
-        packageName: `@codex-market/${builtinPreset.pageSlug}`,
-        origin: 'zero-to-one',
-        sourceOrigin: 'builtin',
-        version: '1.1.0',
-      });
-      return { plugin: pkg, preset: builtinPreset, conversionReport: null };
+      return { plugin: buildBuiltinPluginPackage(builtinPreset), preset: builtinPreset, conversionReport: null };
     }
 
     let rawDsh = [];
     try { rawDsh = getInstalledDshPlugins() || []; } catch (_) { rawDsh = []; }
     const liveRec = rawDsh.find(rec => rec && (rec.id === query || `dsh-live:${rec.id}` === query || rec.source?.packageName === query));
-    if (liveRec) {
-      const manifest = adaptCatalogRecordToDshManifest(liveRec);
-      const { preset, report } = convertDshToCodexPreset(manifest, {
-        strategy: request.strategy || 'auto',
-        targetBotId: request.targetBotId,
-        domain: request.domain,
-      });
-      const pkg = buildCodexWorkbenchPluginPackage(preset, {
-        pluginId: `dsh-live:${liveRec.id}`,
-        packageName: manifest.packageName,
-        origin: 'dsh2codex-adapter',
-        sourceOrigin: 'dsh-live-catalog',
-        sourcePlugin: liveRec.id,
-        strategy: report.strategy,
-        version: String(liveRec.version || '1.0.0'),
-      });
-      return { plugin: pkg, preset, conversionReport: report };
-    }
+    if (liveRec) return resolveLiveDshRecord(liveRec, request);
 
     throw makeCodeError('CODEX_MARKET_PLUGIN_NOT_FOUND', `Workbench plugin "${query}" not found in codex-workbench-market`);
   }

@@ -5,8 +5,12 @@ import gzip, hashlib, io, json, subprocess, tarfile, os
 
 ROOT = Path(os.environ['OPENBOT_GAME_SOURCE_WORKSPACE']).resolve()
 if not ROOT.is_dir(): raise RuntimeError('Set OPENBOT_GAME_SOURCE_WORKSPACE to the source workspace')
-DEST = Path(__file__).resolve().parents[1] / 'vendor' / 'game-market'
-DEST.mkdir(exist_ok=True)
+DEST = Path(os.environ['OPENBOT_LEGACY_GAME_OUTPUT'])
+if not DEST.is_absolute() or not DEST.is_dir() or DEST.resolve() != DEST:
+    raise RuntimeError('Set OPENBOT_LEGACY_GAME_OUTPUT to an existing physical scratch directory')
+REPO = Path(__file__).resolve().parents[1]
+if DEST == REPO or REPO in DEST.parents:
+    raise RuntimeError('Historical collectors may not overwrite the application source or release catalog')
 for name in ('packages', 'icons', 'sources'):
     (DEST / name).mkdir(exist_ok=True)
 

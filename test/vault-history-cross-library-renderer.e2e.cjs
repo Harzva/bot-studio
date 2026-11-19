@@ -14,6 +14,7 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     await page.setContent('<style>body{display:flex;height:100vh;margin:0}#sidebar,#chat-panel{display:flex;min-height:0}#sidebar{width:280px}#chat-panel{flex:1}</style><aside id="sidebar"><div data-openbot-unified-workspace-sidebar></div></aside><main id="chat-panel"><div data-openbot-unified-workspace-content></div></main>');
     await page.addStyleTag({ path: path.resolve(__dirname, '../renderer/openbot-unified-workspace.css') });
+    await page.addScriptTag({ path: path.resolve(__dirname, '../renderer/openbot-session-execution-view.js') });
     await page.addScriptTag({ path: path.resolve(__dirname, '../renderer/openbot-unified-workspace.js') });
     await page.evaluate(() => {
       const scope = { spaceId: 'personal', scopeRevision: 1 };

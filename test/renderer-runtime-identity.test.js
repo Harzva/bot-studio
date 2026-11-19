@@ -24,6 +24,8 @@ function fixture() {
   });
   const nodeInfo = { local: { appVersion: '0.9.2' }, execution: null };
   const api = vm.runInNewContext(source.slice(start, end) + '\n({ renderNodeExecutionStatus });', {
+    window: { OpenBotNodeExecutionState: require('../renderer/openbot-node-execution-state') },
+    acceptSidebarSignalSnapshot() {}, renderHeader() {},
     tr, nodeInfo, renderNodeHostSelector() {}, $: selector => nodes[selector.slice(1)], document: { createElement: element }
   });
   const render = value => api.renderNodeExecutionStatus(value);

@@ -1279,33 +1279,7 @@
     if (runError) section.appendChild(el('p', 'ob-meetings-run-error', runError));
     if (mainError && mainError !== runError) section.appendChild(el('p', 'ob-meetings-inline-error', mainError));
     section.appendChild(renderMessages());
-    var composer = el('form', 'ob-meetings-composer');
-    var input = el('textarea');
-    input.id = 'ob-meetings-composer-input';
-    input.rows = 1;
-    input.maxLength = 8000;
-    input.placeholder = summary.status === 'closed' ? tr('会议已归档，不能继续发言',"This meeting is archived. New messages are disabled.") : tr('输入要讨论的问题…',"Enter a topic to discuss…");
-    input.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
-    var draft = meetingDrafts[summary.id];
-    input.value = draft === undefined ? '' : draft;
-    input.addEventListener('input', function () { meetingDrafts[summary.id] = input.value; });
-    input.addEventListener('keydown', function (event) {
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        composer.requestSubmit ? composer.requestSubmit() : sendMessage(input.value);
-      }
-    });
-    wireComposition(input);
-    var send = button('ob-meetings-send', 'ob-meetings-primary', tr('发送',"Send"));
-    send.type = 'submit';
-    send.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
-    composer.addEventListener('submit', function (event) {
-      event.preventDefault();
-      sendMessage(input.value);
-    });
-    composer.append(input, send);
-    section.appendChild(composer);
+    section.appendChild(renderMeetingComposer(summary));
     return section;
   }
 
@@ -1349,15 +1323,21 @@
     return banner;
   }
 
-  function renderGroupChatComposer(summary) {
-    var composer = el('form', 'ob-meetings-composer ob-group-chat-composer');
+  function renderMeetingComposer(summary, groupChat = false) {
+    var composer = el('form', groupChat ? 'ob-meetings-composer ob-group-chat-composer' : 'ob-meetings-composer');
+    var prefix = groupChat ? 'ob-group-chat-' : 'ob-meetings-';
+    var disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
     var input = el('textarea');
-    input.id = 'ob-group-chat-composer-input';
+    input.id = prefix + 'composer-input';
     input.rows = 1;
     input.maxLength = 8000;
-    input.setAttribute('aria-label', tr('给群聊发消息',"Message this chat"));
-    input.placeholder = summary.status === 'open' ? tr('给群聊发消息…',"Message this chat…") : tr('群聊已关闭',"This chat is closed");
-    input.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    if (groupChat) {
+      input.setAttribute('aria-label', tr('给群聊发消息',"Message this chat"));
+      input.placeholder = summary.status === 'open' ? tr('给群聊发消息…',"Message this chat…") : tr('群聊已关闭',"This chat is closed");
+    } else {
+      input.placeholder = summary.status === 'closed' ? tr('会议已归档，不能继续发言',"This meeting is archived. New messages are disabled.") : tr('输入要讨论的问题…',"Enter a topic to discuss…");
+    }
+    input.disabled = disabled;
     var draft = meetingDrafts[summary.id];
     input.value = draft === undefined ? '' : draft;
     input.addEventListener('input', function () { meetingDrafts[summary.id] = input.value; });
@@ -1369,9 +1349,9 @@
       }
     });
     wireComposition(input);
-    var send = button('ob-group-chat-send', 'ob-meetings-primary', tr('发送',"Send"));
+    var send = button(prefix + 'send', 'ob-meetings-primary', tr('发送',"Send"));
     send.type = 'submit';
-    send.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    send.disabled = disabled;
     composer.addEventListener('submit', function (event) {
       event.preventDefault();
       sendMessage(input.value);
@@ -1439,7 +1419,7 @@
       messages.appendChild(note);
     }
     panel.appendChild(messages);
-    panel.appendChild(renderGroupChatComposer(summary));
+    panel.appendChild(renderMeetingComposer(summary, true));
     dom.main.appendChild(panel);
   }
 

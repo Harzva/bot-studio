@@ -34,14 +34,14 @@ function estimateTextTokens(text) {
   return Math.max(1, Math.ceil(ascii / 4 + wide + other / 2));
 }
 
-function textSlots(message) {
+function textSlots(message, includeMedia = true) {
   const slots = [];
   if (typeof message.text === 'string') slots.push(['text', -1, message.text]);
   if (typeof message.content === 'string') slots.push(['content', -1, message.content]);
   if (Array.isArray(message.content)) message.content.forEach((part, index) => {
     if (part && typeof part.text === 'string') slots.push(['content', index, part.text]);
-    if (part && ['image_url', 'image', 'input_image'].includes(part.type)) slots.push(['media', index, '']);
-    if (part && ['audio', 'input_audio'].includes(part.type)) slots.push(['audio', index, '']);
+    if (includeMedia && part && ['image_url', 'image', 'input_image'].includes(part.type)) slots.push(['media', index, '']);
+    if (includeMedia && part && ['audio', 'input_audio'].includes(part.type)) slots.push(['audio', index, '']);
   });
   return slots;
 }
@@ -69,7 +69,7 @@ function fixedTokens(message) {
 
 function estimateMessageTokens(message) {
   const fixed = fixedTokens(message);
-  const text = textSlots(message).filter(slot => slot[2]).reduce((sum, slot) => sum + estimateTextTokens(slot[2]), 0);
+  const text = textSlots(message, false).filter(slot => slot[2]).reduce((sum, slot) => sum + estimateTextTokens(slot[2]), 0);
   return fixed + text;
 }
 

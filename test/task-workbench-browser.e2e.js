@@ -27,7 +27,7 @@ const scope = { spaceId: 'personal', scopeRevision: 1 };
 const reports = [], screenshots = [], errors = [], requests = [], executorCalls = [], pending = new Map();
 const browserErrors = [], externalRequests = [];
 const snapshot = { bots: [{ id: 'workbench-worker', name: 'Research partner · 可验收的长任务名称', persona: '', memory: { profile: '', journal: [] }, skills: [], files: [] }], spaces: [{ id: 'other-space', name: 'Other isolated space', memberBotIds: ['workbench-worker'] }], instances: [], legacyTasks: [] };
-const sourceFiles = ['renderer/openbot-unified-workspace.js', 'renderer/openbot-thread-workbench.css', 'renderer/index.html', 'src/unified-workspace-service.js'];
+const sourceFiles = ['renderer/openbot-unified-workspace.js', 'renderer/openbot-session-execution-view.js', 'renderer/openbot-thread-workbench.css', 'renderer/index.html', 'src/unified-workspace-service.js'];
 const sourceDigest = () => sourceFiles.filter(file => fs.existsSync(path.join(W, file))).map(file => ({ file, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(W, file))).digest('hex') }));
 const sourceStart = sourceDigest();
 let page, browser, service, op = 0, commandFault = null, detailGate = null, detailFailure = null, artifactRoot = null, artifactFile = null;
@@ -95,6 +95,7 @@ async function setupPage(lang = 'en', width = 1440, dark = false) {
   await page.setContent('<base href="http://openbot.test/">' + html.match(/<style\b[^>]*>[\s\S]*?<\/style>/i)[0] + nativeBody);
   for (const m of html.matchAll(/<link[^>]+href="([^"]+\.css)"/g)) { const file = path.join(W, 'renderer', m[1]); if (fs.existsSync(file)) await page.addStyleTag({ path: file }); }
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-markdown.js') });
+  await page.addScriptTag({ path: path.join(W, 'renderer/openbot-session-execution-view.js') });
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-unified-workspace.js') });
   await page.evaluate(({ lang, scope, version }) => {
     document.documentElement.lang = lang;

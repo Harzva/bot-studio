@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { runImmediateTransaction } = require('./persistence');
 
 const ACTIONS = new Set(['list', 'detail', 'sync', 'draft', 'send', 'takeover', 'resolve-send']);
 const ACTORS = new Set(['customer', 'human', 'bot', 'system']);
@@ -311,18 +312,6 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     if (sealed) fail('STORE_UNCERTAIN', 'A previous write could not be confirmed; reopen before continuing.');
   }
 
-  function tx(fn) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already settled */ }
-      throw error;
-    }
-  }
-
   function threadByConfig(scope, configuration) {
     return db.prepare('SELECT * FROM threads WHERE space_id=? AND bot_id=? AND connection_id=? AND chat_id=?')
       .get(scope.spaceId, scope.botId, configuration.connectionId, configuration.chatId);
@@ -333,7 +322,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
   }
 
   function ensureThread(scope, configuration) {
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       let row = threadByConfig(scope, configuration);
       if (row) return row;
       const ts = timestamp();
@@ -369,7 +358,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
   // become sendable through the new configuration, so stale drafts are
   // invalidated and pending sends are recorded as unknown without dispatch.
   function reconcile(scope, configuration) {
-    tx(() => {
+    runImmediateTransaction(db, () => {
       const ts = timestamp();
       db.prepare(`UPDATE messages SET state='unknown', updated_at=?
         WHERE direction='out' AND state='sending' AND thread_id IN (
@@ -454,7 +443,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     if (!Array.isArray(raw) || raw.length > MAX_MESSAGES) fail('INVALID_TRANSPORT', 'Invalid transport list.');
     const messages = raw.map(item => normalizeTransportMessage(item, configuration));
 
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       const ts = timestamp();
@@ -550,7 +539,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
       fail('INVALID_DRAFT', 'Draft reply is invalid.');
     }
 
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       if (current.status === 'taken_over') fail('TAKEN_OVER', 'Bot drafting is stopped for this conversation.');
@@ -576,7 +565,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
     const thread = assertThread(scope, configuration, input.threadId);
     if (thread.status === 'taken_over') fail('TAKEN_OVER', 'Bot sending is stopped for this conversation.');
 
-    const prepared = tx(() => {
+    const prepared = runImmediateTransaction(db, () => {
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       if (current.status === 'taken_over') fail('TAKEN_OVER', 'Bot sending is stopped for this conversation.');
@@ -660,7 +649,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
 
     if (closed) return { thread: prepared.thread, message: prepared.message };
     try {
-      return tx(() => {
+      return runImmediateTransaction(db, () => {
         const ts = timestamp();
         const outgoing = db.prepare('SELECT id,actor,text,state,at,author FROM messages WHERE id=?').get(prepared.message.id);
         if (outgoing?.state !== 'sending') return { thread:threadView(threadById(thread.id)),message:messageView(outgoing) };
@@ -688,7 +677,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
 
   function resolveSend(scope, configuration, input) {
     const thread = assertThread(scope, configuration, input.threadId);
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const current = threadById(thread.id);
       if (current.revision !== input.expectedRevision)
         fail('REVISION_CONFLICT', 'Conversation changed before confirmation.', { currentRevision:current.revision });
@@ -705,7 +694,7 @@ function createFeishuCustomerPilot({ file, transport, draftReply, isCurrentDraft
 
   function takeover(scope, configuration, input) {
     const thread = assertThread(scope, configuration, input.threadId);
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const current = threadById(thread.id);
       if (!current) fail('UNKNOWN_THREAD', 'Unknown conversation.');
       if (current.revision !== input.expectedRevision) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: openbot-skin:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
 <title>Bot Studio</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
@@ -2443,6 +2443,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-account-sidebar.js"></script>
 <script src="openbot-owner-services.js"></script>
 <script src="openbot-node-routes.js"></script>
+<script src="openbot-node-execution-state.js"></script>
 <script src="openbot-interconnect.js"></script>
 <script src="openbot-jev.js"></script>
 <script src="openbot-feishu.js"></script>
@@ -2534,6 +2535,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-sidebar-group-preview.js"></script>
 <script src="openbot-sidebar-sort.js"></script>
 <script src="openbot-preference-save-queue.js"></script>
+<script src="openbot-session-execution-view.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-dsh-capabilities.js"></script>
 <script src="openbot-dsh-hub.js"></script>
@@ -3425,6 +3427,23 @@ function refreshCodexBotHomesUi(){
   } catch(_){}
 }
 
+function applyCodexBotHomes(homes){
+  var byId = {};
+  var def = null;
+  for (var i = 0; i < homes.length; i++){
+    var h = homes[i];
+    if (!h) continue;
+    if (h.mode === 'default' || h.key === 'default') def = h;
+    if (h.homeId) byId[String(h.homeId)] = h;
+  }
+  codexBotHomesCache.loaded = true;
+  codexBotHomesCache.homes = homes;
+  codexBotHomesCache.byId = byId;
+  codexBotHomesCache.defaultHome = def;
+  codexBotHomesCache.lastUpdatedAt = Date.now();
+  refreshCodexBotHomesUi();
+}
+
 function refreshCodexBotHomes(opts){
   opts = opts || {};
   if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return Promise.resolve(null);
@@ -3439,20 +3458,7 @@ function refreshCodexBotHomes(opts){
   var pending = Promise.resolve(bridge.codexBotHomeAction(req)).then(function(res){
     if (codexBotHomesInFlight === pending) codexBotHomesInFlight = null;
     if (res && res.ok && Array.isArray(res.homes)){
-      var byId = {};
-      var def = null;
-      for (var i = 0; i < res.homes.length; i++){
-        var h = res.homes[i];
-        if (!h) continue;
-        if (h.mode === 'default' || h.key === 'default') def = h;
-        if (h.homeId) byId[String(h.homeId)] = h;
-      }
-      codexBotHomesCache.loaded = true;
-      codexBotHomesCache.homes = res.homes;
-      codexBotHomesCache.byId = byId;
-      codexBotHomesCache.defaultHome = def;
-      codexBotHomesCache.lastUpdatedAt = Date.now();
-      refreshCodexBotHomesUi();
+      applyCodexBotHomes(res.homes);
     }
     return res;
   }).catch(function(){
@@ -5905,6 +5911,14 @@ function renderHeader(){
 }
 
 /* One shared character picker, available from the avatar without leaving a chat. */
+window.addEventListener('openbot-skin-materials-changed', function(){
+  renderSidebar();
+  if (activeBot()){
+    renderHeader();
+    if (state.botMode !== 'space') renderChat();
+  }
+});
+
 function openBotAppearance(id, anchor){
   var b=botById(id);
   if(!b || !window.OpenBotAvatars)return;
@@ -5952,19 +5966,20 @@ function openBotAppearance(id, anchor){
     }
   }
   pop.querySelector('.appearance-close').addEventListener('click',close);
+  function openSkinMarket(){
+    close();
+    window.OpenBotSkinMarket?.open({opener:anchor});
+  }
   pop.addEventListener('click',function(e){
-    var marketBtn=e.target.closest('[data-app-open-market]');
-    if(marketBtn){
-      close();
-      if(window.OpenBotSkinMarket&&typeof window.OpenBotSkinMarket.open==='function'){
-        window.OpenBotSkinMarket.open({opener:anchor});
-      }
-      return;
-    }
+    if(e.target.closest('[data-app-open-market]')){openSkinMarket();return;}
     var matBtn=e.target.closest('[data-app-skin]');
     if(matBtn){
       var tMat=botById(id);if(!tMat){close();return;}
       var nextSkin=matBtn.dataset.appSkin;
+      if(registry?.isMaterialInstalled?.(nextSkin)===false&&!registry.resolveMaterialAsset(tMat.avatar,nextSkin,'small')){
+        openSkinMarket();
+        return;
+      }
       if(nextSkin&&nextSkin!=='vector')tMat.avatarSkin=nextSkin;else delete tMat.avatarSkin;
       commitBotSkin(tMat);refreshPop();return;
     }
@@ -10979,80 +10994,22 @@ function loadLocalRuntimeInfo(){
 }
 
 function selectedNodeExecutionStatus(){
-  var execution=nodeInfo&&nodeInfo.execution;if(!execution)return null;
-  var selectedId=String(nodeInfo.selectedNodeId||execution.defaultNodeId||'');
-  if(execution.selectedNodeId===selectedId&&execution.selectedStatus)return execution.selectedStatus;
-  var rows=Array.isArray(execution.nodes)?execution.nodes:[];
-  var selected=rows.filter(function(row){return String(row.nodeId||row.id||'')===selectedId;})[0];
-  if(selected)return selected;
-  return rows.length?null:execution;
+  return window.OpenBotNodeExecutionState.selected(nodeInfo.execution, nodeInfo.selectedNodeId);
 }
 
 function nodeExecutionForBot(bot,result){
-  result=result||nodeInfo.execution||{};
-  if(!bot)return result;
-  var hostId=String(bot.nodeHostId||result.defaultHostId||'');
-  var rows=Array.isArray(result.nodes)?result.nodes:[];
-  var matched=rows.filter(function(row){return hostId&&String(row.hostId||(row.host&&row.host.id)||'')===hostId;})[0];
-  if(matched)return matched;
-  if(hostId)return {id:'',nodeId:'',hostId:hostId,available:false,connected:false,message:tr("找不到此 Bot 固定的主机执行状态。", "No execution status was found for this Bot's pinned host.")};
-  return result;
-}
-
-function newestNodeExecutionStatus(previous,next){
-  if(previous&&next&&Number.isSafeInteger(previous.epoch)&&Number.isSafeInteger(next.epoch)&&
-    (next.epoch<previous.epoch||next.epoch===previous.epoch&&(next.identityRevision||0)<(previous.identityRevision||0)))return previous;
-  return next;
-}
-
-function nodeExecutionWithRows(result,rows){
-  var defaultRow=rows.filter(function(row){return String(row.nodeId||row.id||'')===String(result.defaultNodeId||'');})[0];
-  var merged=Object.assign({},result,defaultRow||{},{nodes:rows,anyConnected:rows.some(function(row){return row.connected===true;})});
-  if(result.selectedNodeId)merged.selectedStatus=rows.filter(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);})[0];
-  return merged;
+  return window.OpenBotNodeExecutionState.forBot(bot, result || nodeInfo.execution || {},
+    tr("找不到此 Bot 固定的主机执行状态。", "No execution status was found for this Bot's pinned host."));
 }
 
 function renderNodeExecutionStatus(result){
   acceptSidebarSignalSnapshot(result);
+  nodeInfo.execution = window.OpenBotNodeExecutionState.merge(nodeInfo.execution, result);
+  renderHeader();
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
-  if(result&&Array.isArray(result.nodes)){
-    var previous=nodeInfo.execution;
-    // Host membership and the default are one pool snapshot, separate from
-    // each host's connection epoch. A late action reply cannot undo either.
-    if(previous&&Number.isSafeInteger(previous.statusRevision)&&Number.isSafeInteger(result.statusRevision)&&result.statusRevision<previous.statusRevision)result=previous;
-    var olderRows=previous&&Array.isArray(previous.nodes)?previous.nodes:[];
-    var mergedRows=result.nodes.map(function(row){var id=String(row.nodeId||row.id||'');var before=olderRows.filter(function(old){return String(old.nodeId||old.id||'')===id;})[0];return newestNodeExecutionStatus(before,row);});
-    nodeInfo.execution=nodeExecutionWithRows(result,mergedRows);
-  }
-  else if(result&&result.selectedNodeId&&result.selectedStatus){
-    var previous=nodeInfo.execution||{},rows=Array.isArray(previous.nodes)?previous.nodes.slice():[];
-    var selectedIndex=rows.findIndex(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);});
-    if(selectedIndex>=0)rows[selectedIndex]=newestNodeExecutionStatus(rows[selectedIndex],Object.assign({},rows[selectedIndex],result.selectedStatus));
-    else rows.push(Object.assign({nodeId:result.selectedNodeId,id:result.selectedNodeId},result.selectedStatus));
-    nodeInfo.execution=nodeExecutionWithRows(Object.assign({},previous,result),rows);
-  }else if(result)nodeInfo.execution=newestNodeExecutionStatus(nodeInfo.execution,result);
-  else nodeInfo.execution=null;
-  renderHeader();
   if (!status || !connect || !disconnect) return;
-  if(result&&Array.isArray(result.nodes)){
-    var previous=nodeInfo.execution;
-    // Host membership and the default are one pool snapshot, separate from
-    // each host's connection epoch. A late action reply cannot undo either.
-    if(previous&&Number.isSafeInteger(previous.statusRevision)&&Number.isSafeInteger(result.statusRevision)&&result.statusRevision<previous.statusRevision)result=previous;
-    var olderRows=previous&&Array.isArray(previous.nodes)?previous.nodes:[];
-    var mergedRows=result.nodes.map(function(row){var id=String(row.nodeId||row.id||'');var before=olderRows.filter(function(old){return String(old.nodeId||old.id||'')===id;})[0];return newestNodeExecutionStatus(before,row);});
-    nodeInfo.execution=nodeExecutionWithRows(result,mergedRows);
-  }
-  else if(result&&result.selectedNodeId&&result.selectedStatus){
-    var previous=nodeInfo.execution||{},rows=Array.isArray(previous.nodes)?previous.nodes.slice():[];
-    var selectedIndex=rows.findIndex(function(row){return String(row.nodeId||row.id||'')===String(result.selectedNodeId);});
-    if(selectedIndex>=0)rows[selectedIndex]=newestNodeExecutionStatus(rows[selectedIndex],Object.assign({},rows[selectedIndex],result.selectedStatus));
-    else rows.push(Object.assign({nodeId:result.selectedNodeId,id:result.selectedNodeId},result.selectedStatus));
-    nodeInfo.execution=nodeExecutionWithRows(Object.assign({},previous,result),rows);
-  }else if(result)nodeInfo.execution=newestNodeExecutionStatus(nodeInfo.execution,result);
-  else nodeInfo.execution=null;
   renderNodeHostSelector();
   var selected=selectedNodeExecutionStatus();
   renderNodeRuntimeInfo();
@@ -15537,20 +15494,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           if (res && res.canceled) return;
           if (!res || !res.ok){ toast((res && res.message) || tr('复用 auth.json 登录态失败', 'Failed to link auth.json')); return; }
           if (Array.isArray(res.homes)){
-            var byId = {};
-            var def = null;
-            for (var i = 0; i < res.homes.length; i++){
-              var h = res.homes[i];
-              if (!h) continue;
-              if (h.mode === 'default' || h.key === 'default') def = h;
-              if (h.homeId) byId[String(h.homeId)] = h;
-            }
-            codexBotHomesCache.loaded = true;
-            codexBotHomesCache.homes = res.homes;
-            codexBotHomesCache.byId = byId;
-            codexBotHomesCache.defaultHome = def;
-            codexBotHomesCache.lastUpdatedAt = Date.now();
-            refreshCodexBotHomesUi();
+            applyCodexBotHomes(res.homes);
           } else {
             refreshCodexBotHomes({ probe: false });
           }

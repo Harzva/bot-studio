@@ -5,10 +5,10 @@
  * Node: require('./openbot-skin-registry.js')
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OpenBotSkinRegistry = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
   const tr = (zh, en, params) => {
@@ -37,8 +37,8 @@
   ]);
   const PALETTE_BY_ID = new Map(PALETTES.map(p => [p.id, p]));
 
-  const BUILTIN_CLAY_FELT = ['clay', 'felt'];
-  const BUILTIN_ROLE_MATS = ['clay', 'felt', 'pixel'];
+  const OPTIONAL_MATERIALS = Object.freeze(['clay', 'felt']);
+  const STUDIO_ROLE_MATERIALS = Object.freeze([...OPTIONAL_MATERIALS, 'pixel']);
   const STUDIO_ROLES = new Set(['studio-kb', 'studio-support', 'studio-acceptance']);
   const STUDIO_LETTERS = new Set(['studio-b', 'studio-o1', 'studio-t1', 'studio-s', 'studio-t2', 'studio-u', 'studio-d', 'studio-i', 'studio-o2']);
   const COMPANION_MATERIAL_IDS = new Set([
@@ -180,6 +180,50 @@
   ];
 
   let customPacks = [];
+  let materialPacks = new Map();
+  let materialPackRevision = 0;
+
+  function updateMaterialPackStatus(status) {
+    if (!Array.isArray(status)) return;
+    materialPackRevision++;
+    const next = new Map(status.filter(pack =>
+      pack && OPTIONAL_MATERIALS.includes(pack.id) && /^[a-f0-9]{64}$/.test(pack.sha256) &&
+      Number.isSafeInteger(pack.bytes) && pack.bytes > 0
+    ).map(({ id, sha256, bytes, installed }) => [id, { id, sha256, bytes, installed: installed === true }]));
+    const changed = OPTIONAL_MATERIALS.some(id => {
+      const prev = materialPacks.get(id), current = next.get(id);
+      return prev?.installed !== current?.installed || prev?.sha256 !== current?.sha256;
+    });
+    materialPacks = next;
+    if (changed && root.document) root.dispatchEvent(new root.Event('openbot-skin-materials-changed'));
+  }
+
+  function materialPackStatus() {
+    return OPTIONAL_MATERIALS.map(id => ({ id, installed: false, ...materialPacks.get(id) }));
+  }
+
+  function isMaterialInstalled(id) {
+    return !OPTIONAL_MATERIALS.includes(id) || materialPacks.get(id)?.installed === true;
+  }
+
+  const materialBridge = root.openbotSkinMaterials;
+  if (materialBridge) {
+    materialBridge.onChanged?.(updateMaterialPackStatus);
+    async function refreshMaterialPacks() {
+      const revision = materialPackRevision;
+      try {
+        const current = await materialBridge.status();
+        if (materialPackRevision === revision) updateMaterialPackStatus(current);
+      } catch (_) {
+        // The vector portrait remains available while the host is unavailable.
+      }
+    }
+    if (root.document?.readyState === 'loading') {
+      root.addEventListener('DOMContentLoaded', refreshMaterialPacks, { once: true });
+    } else {
+      refreshMaterialPacks();
+    }
+  }
 
   function listSkinPacks() {
     return BUILTIN_PACKS.concat(customPacks);
@@ -220,11 +264,11 @@
     return 'auto';
   }
 
-  function getBuiltinMaterialsFor(charId) {
+  function getOfficialMaterialsFor(charId) {
     const key = normalizeCharKey(charId);
-    if (STUDIO_ROLES.has(key)) return BUILTIN_ROLE_MATS;
+    if (STUDIO_ROLES.has(key)) return STUDIO_ROLE_MATERIALS;
     if (STUDIO_LETTERS.has(key) || COMPANION_MATERIAL_IDS.has(key) || AGENT_MATERIAL_IDS.has(key)) {
-      return BUILTIN_CLAY_FELT;
+      return OPTIONAL_MATERIALS;
     }
     return [];
   }
@@ -239,7 +283,7 @@
       list.push(MATERIAL_BY_ID.get(id) || { id, name: id, icon: '🎨', desc: '' });
     };
 
-    for (const m of getBuiltinMaterialsFor(key)) addMat(m);
+    for (const m of getOfficialMaterialsFor(key)) addMat(m);
 
     const packsToScan = pack ? [pack].concat(customPacks) : customPacks;
     for (const p of packsToScan) {
@@ -280,9 +324,10 @@
     const fromPack = resolveFromPack(pack, key, charId, mat, tier);
     if (fromPack) return fromPack;
 
-    const builtins = getBuiltinMaterialsFor(key);
-    if (builtins.includes(mat) && /^[a-z0-9_.-]+$/i.test(key)) {
-      return `assets/skin-materials/${mat}/${key}-${tier}.webp`;
+    if (getOfficialMaterialsFor(key).includes(mat)) {
+      if (mat === 'pixel') return `assets/skin-materials/pixel/${key}-${tier}.webp`;
+      const material = materialPacks.get(mat);
+      if (material?.installed) return `openbot-skin://materials/${mat}/${material.sha256}/${key}-${tier}.webp`;
     }
 
     for (const p of customPacks) {
@@ -561,6 +606,9 @@
     normalizeMaterial,
     normalizePalette,
     getAvailableMaterials,
+    isMaterialInstalled,
+    materialPackStatus,
+    updateMaterialPackStatus,
     resolveMaterialAsset,
     resolvePaletteColors,
     computePaletteFilter,

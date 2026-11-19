@@ -908,11 +908,10 @@ test('Playwright Chromium E2E: Codex Preset switching (wedding), Creator Mode ge
     await page.click('[data-codex-page-export="html"]');
     await page.waitForFunction(() => document.querySelector('.bot-workbench-codex-output')?.textContent?.includes('<!doctype html>'));
 
-    await page.click('#workbench-codex-market-toggle');
-    await page.waitForSelector('[data-market-uninstall="dsh-plugin-digital-wedding"]');
-    await page.click('[data-market-uninstall="dsh-plugin-digital-wedding"]');
-    await page.waitForTimeout(100);
-    assert.equal(await page.$('[data-market-uninstall="dsh-plugin-digital-wedding"]'), null);
+    // Page switches leave the market drawer open. Uninstall from that drawer.
+    const uninstall = page.locator('[data-market-uninstall="dsh-plugin-digital-wedding"]');
+    await uninstall.click();
+    await uninstall.waitFor({ state: 'detached' });
 
     assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join('; ')}`);

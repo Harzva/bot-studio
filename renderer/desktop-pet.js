@@ -2457,6 +2457,12 @@
     }
   }, 95);
 
+  window.addEventListener('openbot-skin-materials-changed', function () {
+    delete $('pet-avatar').dataset.key;
+    var secondary = $('pet-avatar-secondary');
+    if (secondary) delete secondary.dataset.key;
+    render();
+  });
   if(api&&typeof api.onUpdate==='function')api.onUpdate(render);
   if(api&&typeof api.state==='function'){
     Promise.resolve().then(function(){return api.state();}).then(render).catch(function(){

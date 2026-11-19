@@ -5,45 +5,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
 const { writeJson } = require('./persistence');
+const { V1_REQUIRED_SWITCH_KEYS, SWITCH_KEYS } = require('./algorithm-lab-switches');
 
 const SCHEMA_VERSION = 1;
-const V1_REQUIRED_SWITCH_KEYS = Object.freeze([
-  'habblaudIndex',
-  'taskMinSelect',
-  'taskDependencyGraph',
-  'historyTimeBisect',
-  'contextKnapsack'
-]);
-
-const SWITCH_KEYS = Object.freeze([
-  'habblaudIndex',
-  'taskMinSelect',
-  'taskDependencyGraph',
-  'historyTimeBisect',
-  'contextKnapsack',
-  'taskTopKPrune',
-  'memoryTrieTopK',
-  'slidingWindowRate',
-  'intervalScheduleSweep',
-  'unionFindCommunities',
-  'ahoCorasickMatch',
-  'lruResourceCache'
-]);
-
-const DEFAULT_SWITCHES = Object.freeze({
-  habblaudIndex: false,
-  taskMinSelect: false,
-  taskDependencyGraph: false,
-  historyTimeBisect: false,
-  contextKnapsack: false,
-  taskTopKPrune: false,
-  memoryTrieTopK: false,
-  slidingWindowRate: false,
-  intervalScheduleSweep: false,
-  unionFindCommunities: false,
-  ahoCorasickMatch: false,
-  lruResourceCache: false
-});
+const DEFAULT_SWITCHES = Object.freeze(Object.fromEntries(SWITCH_KEYS.map(key => [key, false])));
 
 const SWITCH_DESCRIPTIONS = Object.freeze({
   habblaudIndex: {

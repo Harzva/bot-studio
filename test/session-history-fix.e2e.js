@@ -14,6 +14,7 @@ fs.mkdirSync(out,{recursive:true});
    const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
    await page.setContent('<base href="http://openbot.test/">'+html.match(/<style\b[^>]*>[\s\S]*?<\/style>/i)[0]+'<div id="sidebar" style="width:212px;height:800px"><div id="mount"></div></div><main id="content"></main>');
    for(const m of html.matchAll(/<link[^>]+href="([^"]+\.css)"/g)){const f=path.join(root,'renderer',m[1]);if(fs.existsSync(f))await page.addStyleTag({path:f});}
+   await page.addScriptTag({path:path.join(root,'renderer/openbot-session-execution-view.js')});
    await page.addScriptTag({path:path.join(root,'renderer/openbot-unified-workspace.js')});
    await page.evaluate(({lang})=>{
     window.OpenBotI18n={t:(zh,en)=>lang==='zh'?zh:en};window.reads=0;

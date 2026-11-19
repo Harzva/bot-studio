@@ -4,6 +4,9 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const materialCatalog=require('../src/skin-material-packs-catalog.json');
+const materialUri=(id,file)=>'openbot-skin://materials/'+id+'/'+materialCatalog.find(pack=>pack.id===id).sha256+'/'+file;
+const installedMaterials=()=>materialCatalog.map(pack=>({...pack,installed:true}));
 
 const sourcePath=path.join(__dirname,'../renderer/openbot-skin-market.js');
 const source=fs.readFileSync(sourcePath,'utf8');
@@ -249,7 +252,7 @@ test('skin market renders bot-studio SVG cards, supports studio-* pin/avatar, an
   assert.match(builtinContainer.innerHTML,/data-current-avatar="true"/);
 });
 
-test('skin registry resolves multi-resolution material assets, 5-palette transforms, and openbot.skin-pack/1.1 manifests',()=>{
+test('skin registry resolves installed material assets, 5-palette transforms, and openbot.skin-pack/1.1 manifests',t=>{
   const registry=require('../renderer/openbot-skin-registry');
   const studioAvatars=require('../renderer/openbot-studio-avatars');
 
@@ -260,22 +263,16 @@ test('skin registry resolves multi-resolution material assets, 5-palette transfo
   assert.deepEqual(registry.getAvailableMaterials('agent-claude').map(m=>m.id),['vector','clay','felt']);
 
   // Multi-resolution @1x/@3x WebP resolution + graceful fallback
-  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','small'),'assets/skin-materials/clay/studio-kb-64.webp');
-  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','large'),'assets/skin-materials/clay/studio-kb-192.webp');
-  assert.equal(registry.resolveMaterialAsset('pal-opcat','felt','small'),'assets/skin-materials/felt/opcat-64.webp');
-  assert.equal(registry.resolveMaterialAsset('agent-claude','clay','large'),'assets/skin-materials/clay/agent-claude-192.webp');
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','small'),null);
+  assert.equal(registry.resolveMaterialAsset('studio-kb','pixel','small'),'assets/skin-materials/pixel/studio-kb-64.webp');
+  registry.updateMaterialPackStatus(installedMaterials());
+  t.after(()=>registry.updateMaterialPackStatus([]));
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','small'),materialUri('clay','studio-kb-64.webp'));
+  assert.equal(registry.resolveMaterialAsset('studio-kb','clay','large'),materialUri('clay','studio-kb-192.webp'));
+  assert.equal(registry.resolveMaterialAsset('pal-opcat','felt','small'),materialUri('felt','opcat-64.webp'));
+  assert.equal(registry.resolveMaterialAsset('agent-claude','clay','large'),materialUri('clay','agent-claude-192.webp'));
   assert.equal(registry.resolveMaterialAsset('unknown-char','clay','small'),null);
   assert.equal(registry.resolveMaterialAsset('studio-kb','vector','large'),null);
-
-  // Check every generated WebP exists physically on disk
-  for(const charId of ['studio-kb','studio-support','studio-acceptance','studio-b','opcat','clawd','agent-claude']){
-    for(const mat of ['clay','felt']){
-      for(const tier of ['small','large']){
-        const rel=registry.resolveMaterialAsset(charId,mat,tier);
-        assert.ok(rel&&fs.existsSync(path.join(__dirname,'../renderer',rel)),'Missing WebP asset: '+rel);
-      }
-    }
-  }
 
   // Palette color resolution & bitmap filter calibration
   const indigo=registry.resolvePaletteColors('indigo','#8FBA4B');
@@ -313,8 +310,10 @@ test('skin registry resolves multi-resolution material assets, 5-palette transfo
   }));
 });
 
-test('skin market renders material switchers, 6 palette dots, and pins/applies skin+palette metadata',async()=>{
+test('skin market renders material switchers, 6 palette dots, and pins/applies skin+palette metadata',async t=>{
   const registry=require('../renderer/openbot-skin-registry');
+  registry.updateMaterialPackStatus(installedMaterials());
+  t.after(()=>registry.updateMaterialPackStatus([]));
   const studioAvatars=require('../renderer/openbot-studio-avatars');
   const pinned=[];
   const {api,container}=load({
@@ -346,7 +345,7 @@ test('skin market renders material switchers, 6 palette dots, and pins/applies s
   assert.match(sContainer.innerHTML,/data-skin-material="clay"/);
   assert.match(sContainer.innerHTML,/data-skin-material="felt"/);
   assert.match(sContainer.innerHTML,/data-skin-palette="indigo"/);
-  assert.match(sContainer.innerHTML,/src="assets\/skin-materials\/clay\/studio-kb-192\.webp"/);
+  assert.ok(sContainer.innerHTML.includes('src="'+materialUri('clay','studio-kb-192.webp')+'"'));
   assert.match(sContainer.innerHTML,/hue-rotate\(/);
   assert.match(sContainer.innerHTML,/data-current-avatar="true"/);
 

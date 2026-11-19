@@ -1,5 +1,7 @@
 'use strict';
 
+const { SWITCH_KEYS } = require('./algorithm-lab-switches');
+
 const object = (properties, required) => ({
   type: 'object',
   properties,
@@ -12,20 +14,7 @@ const text = (maxLength = 160, minLength = 0) => ({
   maxLength
 });
 
-const SWITCH_NAMES = [
-  'habblaudIndex',
-  'taskMinSelect',
-  'taskDependencyGraph',
-  'historyTimeBisect',
-  'contextKnapsack',
-  'taskTopKPrune',
-  'memoryTrieTopK',
-  'slidingWindowRate',
-  'intervalScheduleSweep',
-  'unionFindCommunities',
-  'ahoCorasickMatch',
-  'lruResourceCache'
-];
+const SWITCH_NAMES = [...SWITCH_KEYS];
 
 const switchesSchema = object(
   Object.fromEntries(SWITCH_NAMES.map(k => [k, { type: 'boolean' }])),

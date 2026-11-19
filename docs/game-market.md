@@ -44,9 +44,9 @@
 
 ## 独立开源与在线发布
 
-当前为本地候选目录，包来源是随候选交付的 vendor/game-market/packages，不声称已经进行公网下载。公开发行时，每款游戏可单独建立仓库与 Release；目录条目再填写真实 repository、downloadUrl、精确版本、字节数和 SHA-256。服务已支持受控 HTTPS 下载入口，拒绝重定向、超时/超量及摘要不符；renderer 只提交 gameId，不能传任意下载 URL 或文件路径。
+主程序携带目录、图标和安装器。八款 `0.1.1` 发行包位于 `plugins/game-market/packages`，独立进入 GitHub Release。包内保留规则、图像、许可和源文件摘要，发行元数据已移除工作目录。线上按钮使用固定 Release 标签，允许 GitHub 的发行资产域名重定向，流式校验字节数和 SHA-256。线上资产尚未发布，候选可从文件安装这八款固定发行包。
 
-未来发行版可只内置目录、图标及安装器，让游戏包从已发布的 HTTPS Release 按需获取；当前为了无公开发布也能验收，将冻结包放入本地目录。公开发布前需移除本地构建路径信息、核对许可证/独立运行依赖及原生专用 UI，并对真实发布地址重新验证。创建仓库、上传代码和开启公开下载属于之后的显式发布任务。
+「从文件安装」打开主进程的文件选择器。下载和所选文件走同一固定目录和 DSH 准入。桌面更新后，已经安装的 `0.1.0` 游戏按原回执继续试玩和写入原规则版本。卸载保留已有试玩记录。
 
 ## 验证和启动
 
@@ -55,6 +55,7 @@
 ```sh
 NODE_PATH=<正式源码>/node_modules GAME_MARKET_EVIDENCE=<本轮证据绝对目录> node --test test/game-market.test.js test/game-market-dsh.test.js
 GAME_MARKET_EVIDENCE=<本轮UI证据绝对目录> node test/game-market-ui.e2e.cjs
+GAME_MARKET_LEGACY_CATALOG=<隔离的0.1.0目录及packages绝对路径> node --test test/game-market-legacy-migration.check.cjs
 ```
 
 独立市场组件预览（真实游戏市场服务，其他市场分类使用空夹具）：
@@ -63,4 +64,4 @@ GAME_MARKET_EVIDENCE=<本轮UI证据绝对目录> node test/game-market-ui.e2e.c
 OPENBOT_REFERENCE_ROOT=<现有OpenBot源码绝对路径> OPENBOT_GAME_LAB_HOME=<独立资料绝对路径> <Electron可执行文件> scripts/game-market-lab.cjs
 ```
 
-实际 UI 测试覆盖七款点击安装与规则完整局、安装记录重启保留、卸载减少文件字节/保留历史及 980px 无文档溢出；截图仅是本次组件运行证据。侧对话禁止使用子 Agent，因此没有独立 CXLuna 视觉评审；实际源码/App全量验收与正式安装另行完成，不以组件结果代替。
+独立 UI 测试覆盖取消文件选择、八款安装与规则试玩、重启保留、卸载后历史持久化及窄窗。独立组件使用受控下载夹具，完整应用模式走本机文件选择器。真实公网分发与正式包分别验收。

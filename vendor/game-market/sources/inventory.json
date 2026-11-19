@@ -4,8 +4,8 @@
     "name": "斗地主",
     "source": "workspace:work/native-game-space/src/game-plugin/games/doudizhu/game.json",
     "sourceDirty": true,
-    "package": "doudizhu-0.1.0.tgz",
-    "sha256": "8e87640024656f3a809078cee9c0502a6bb3821a0fc785762bfc0e27d8c8b80b",
+    "package": "doudizhu-0.1.1.tgz",
+    "sha256": "dd9da9f1da25c95a4366d6267e5c10d267f6759efe62ae53b5980bdaedf6a837",
     "files": 71
   },
   {
@@ -13,8 +13,8 @@
     "name": "麻将",
     "source": "workspace:work/native-game-space/src/game-plugin/games/mahjong/game.json",
     "sourceDirty": true,
-    "package": "mahjong-0.1.0.tgz",
-    "sha256": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
+    "package": "mahjong-0.1.1.tgz",
+    "sha256": "cbe447eabf7a951c3daa39434fd2ddc3dc92dad8c11a6681f24208078fc7e83b",
     "files": 51
   },
   {
@@ -22,8 +22,8 @@
     "name": "暗标拍卖会",
     "source": "workspace:work/native-game-space/src/game-plugin/games/sealed-bid/game.json",
     "sourceDirty": true,
-    "package": "sealed-bid-0.1.0.tgz",
-    "sha256": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
+    "package": "sealed-bid-0.1.1.tgz",
+    "sha256": "19a9a4bb5a678049ce6e9d570987c1b923e19c1fda7df9b34b4c070d2b4b5a46",
     "files": 21
   },
   {
@@ -31,8 +31,8 @@
     "name": "驿路通商",
     "source": "workspace:work/native-caravan-space/src/game-plugin/games/caravan/game.json",
     "sourceDirty": true,
-    "package": "caravan-0.1.0.tgz",
-    "sha256": "876201e7c6835534e83b21dc9b70ddf2b20212f696822043edcece779256a16d",
+    "package": "caravan-0.1.1.tgz",
+    "sha256": "44bf84f3f5561539f5967ae95402a2ab0a75d74b01144b7cf3da05de94e69469",
     "files": 22
   },
   {
@@ -40,8 +40,8 @@
     "name": "灯塔守夜",
     "source": "workspace:work/native-game-quire/src/game-plugin/games/lantern-watch/game.json",
     "sourceDirty": true,
-    "package": "lantern-watch-0.1.0.tgz",
-    "sha256": "73c8c04049d0eb6c9859c18efec73739c39a865a7200fdf8f2820e0b64b6f6c1",
+    "package": "lantern-watch-0.1.1.tgz",
+    "sha256": "5b5c73aa60a95bd79d259319e7ddcfba0dd0469c77b7e6524f98913174994b3f",
     "files": 21
   },
   {
@@ -49,8 +49,8 @@
     "name": "铁道计划",
     "source": "workspace:work/native-game-rails/src/game-rails/game.json",
     "sourceDirty": true,
-    "package": "rails-0.1.0.tgz",
-    "sha256": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
+    "package": "rails-0.1.1.tgz",
+    "sha256": "d1fb6d8b8cb584f22b42730fea1fe2f95dd983709ff0a00f15544a7337e196bb",
     "files": 29
   },
   {
@@ -58,17 +58,17 @@
     "name": "魔塔·救公主",
     "source": "workspace:work/native-game-space/plugins/magic-tower/game.json",
     "sourceDirty": true,
-    "package": "magictower-0.1.0.tgz",
-    "sha256": "730030f72c4c6c938b0037a12271f33d3fc57c043484375410c6d2140e4f4181",
+    "package": "magictower-0.1.1.tgz",
+    "sha256": "db2e5294ed0dd2f6890a53bcea4db596ad3c274eb2b5fb853c176aeb450a398c",
     "files": 18
   },
   {
     "id": "zuma",
     "name": "祖玛·遗迹弹珠",
-    "source": "/Volumes/酷狼/构建产物/OpenBot-Games/20261022T153633Z-5da98336215d49cda6c4a4b3c856d405/zuma/0.1.0/openbot-dsh-game-zuma-0.1.0.tgz",
+    "source": "frozen-zuma-0.1.0-delivery",
     "sourceArchiveSha256": "342301c3c26919310eed6ad84e78b6ff765f9dfd25b99da54a0df0cf05082d89",
-    "package": "zuma-0.1.0.tgz",
-    "sha256": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+    "package": "zuma-0.1.1.tgz",
+    "sha256": "418c55b9852641c9cd285648b2c991ce9a3e6d185ae03dff0bf51c59d126856a",
     "files": 28
   }
 ]

@@ -16,6 +16,13 @@ function subscribe(channel, cb) {
 let windowVisible = true;
 ipcRenderer.on('app:window-visibility', (_event, visible) => { windowVisible = visible === true; });
 
+contextBridge.exposeInMainWorld('openbotSkinMaterials', {
+  status: () => ipcRenderer.invoke('skin-materials:status'),
+  install: request => ipcRenderer.invoke('skin-materials:install', request),
+  uninstall: request => ipcRenderer.invoke('skin-materials:uninstall', request),
+  onChanged: cb => subscribe('skin-materials:changed', cb),
+});
+
 contextBridge.exposeInMainWorld('grokbot', {
   isDesktop: true,
   platform: process.platform,
@@ -476,6 +483,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   // 市场：来源管理与 Bot 模板安装。
   gameMarketList: () => ipcRenderer.invoke('game-market:list'),
   gameMarketInstall: (req) => ipcRenderer.invoke('game-market:install', req),
+  gameMarketImport: (req) => ipcRenderer.invoke('game-market:import', req),
   gameMarketUninstall: (req) => ipcRenderer.invoke('game-market:uninstall', req),
   gameMarketStart: (req) => ipcRenderer.invoke('game-market:start', req),
   gameMarketStep: (req) => ipcRenderer.invoke('game-market:step', req),

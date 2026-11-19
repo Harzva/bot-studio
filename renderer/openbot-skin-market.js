@@ -31,6 +31,8 @@
 
   let activeSeriesId = 'cats';
   const cardSelection = new Map();
+  const materialOperations = new Set();
+  const materialMessages = new Map();
 
   function playSoundFor(charId, material) {
     if (typeof window === 'undefined') return;
@@ -123,6 +125,13 @@
   }
 
   const mountedContainers = new Set();
+
+  function renderMountedMarkets() {
+    mountedContainers.forEach(target => {
+      if (!doc.contains || doc.contains(target)) renderMarket(target);
+      else mountedContainers.delete(target);
+    });
+  }
   let dialogDom = null;
   let dialogOpener = null;
   let dialogOnClose = null;
@@ -323,11 +332,16 @@
     const showMaterials = materials.length > 1;
     const matHtml = showMaterials ? `
       <div class="skin-card-materials" role="group" aria-label="${tr('材质皮肤', 'Material Skin')}">
-        ${materials.map(m => `
-          <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id}" title="${escapeHtml(m.desc || m.name)}">
+        ${materials.map(m => {
+          const missing = registry.isMaterialInstalled?.(m.id) === false &&
+            !registry.resolveMaterialAsset(c.id, m.id, 'small', pack);
+          const label = missing ? tr('请先安装此材质包', 'Install this material pack first') : m.desc || m.name;
+          return `
+          <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id && !missing}" title="${escapeHtml(label)}"${missing ? ' disabled' : ''}>
             <span>${escapeHtml(m.icon || '')}</span><span>${escapeHtml(m.name)}</span>
           </button>
-        `).join('')}
+        `;
+        }).join('')}
       </div>` : '';
 
     const palHtml = palettes.length ? `
@@ -338,6 +352,62 @@
       </div>` : '';
 
     return matHtml + palHtml;
+  }
+
+  function materialPackControls(registry) {
+    if (!root.openbotSkinMaterials?.install || !registry.materialPackStatus) return '';
+    return `<section class="skin-material-packs" aria-label="${tr('可选材质包', 'Optional material packs')}">
+      ${registry.materialPackStatus().map(pack => {
+        const name = registry.MATERIALS.find(material => material.id === pack.id)?.name || pack.id;
+        const busy = materialOperations.has(pack.id);
+        const status = materialMessages.get(pack.id) || (pack.installed
+          ? tr('已安装', 'Installed')
+          : pack.bytes ? Math.ceil(pack.bytes / 1024) + ' KB' : '');
+        return `<div class="skin-material-pack" data-material-pack-row="${pack.id}">
+          <div><strong>${escapeHtml(name)}</strong><span role="status">${escapeHtml(status)}</span></div>
+          ${pack.installed
+            ? `<button type="button" class="skin-market-dev-upload-btn" data-material-pack-action="remove" ${busy ? 'disabled' : ''}>${tr('移除', 'Remove')}</button>`
+            : `<button type="button" class="skin-market-dev-upload-btn" data-material-pack-action="download" ${busy ? 'disabled' : ''}>${tr('下载', 'Download')}</button>
+               <button type="button" class="skin-market-dev-upload-btn" data-material-pack-action="import" ${busy ? 'disabled' : ''}>${tr('从文件安装', 'Install from file')}</button>`}
+        </div>`;
+      }).join('')}
+    </section>`;
+  }
+
+  function bindMaterialPackControls(container, registry) {
+    container.querySelectorAll('[data-material-pack-action]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const row = button.closest('[data-material-pack-row]');
+        const id = row.dataset.materialPackRow;
+        const action = button.dataset.materialPackAction;
+        if (materialOperations.has(id)) return;
+        materialOperations.add(id);
+        materialMessages.set(id, action === 'remove' ? tr('正在移除…', 'Removing…') : tr('正在安装…', 'Installing…'));
+        row.querySelector('[role="status"]').textContent = materialMessages.get(id);
+        // Keep the focused control mounted while the native file chooser or download is active.
+        row.querySelectorAll('button').forEach(control => control.setAttribute('aria-disabled', 'true'));
+        const bridge = root.openbotSkinMaterials;
+        try {
+          const result = action === 'remove'
+            ? await bridge.uninstall({ id })
+            : await bridge.install({ id, local: action === 'import' });
+          if (!result?.canceled) {
+            if (!result?.ok || !Array.isArray(result.packs)) throw new Error('Missing material pack receipt');
+            registry.updateMaterialPackStatus(result.packs);
+          }
+          materialMessages.delete(id);
+        } catch (_) {
+          materialMessages.set(id, action === 'remove'
+            ? tr('移除失败，请重试', 'Could not remove. Try again.')
+            : action === 'download'
+              ? tr('下载失败，可从发行文件安装', 'Download failed. You can install from the release file.')
+              : tr('安装失败，请检查所选发行文件', 'Install failed. Check the selected release file.'));
+        } finally {
+          materialOperations.delete(id);
+          renderMountedMarkets();
+        }
+      });
+    });
   }
 
   function renderMarket(container, opts) {
@@ -352,6 +422,8 @@
     if (inDialog) container._skinInDialog = true;
     mountedContainers.add(container);
     const idAttr = name => inDialog ? '' : ` id="${name}"`;
+    const actionFocus = doc.activeElement?.closest?.('[data-material-pack-action]');
+    const focusedPack = actionFocus && container.contains?.(actionFocus) ? actionFocus.closest('[data-material-pack-row]')?.dataset.materialPackRow : null;
 
     const packs = registry.listSkinPacks();
     const currentPack = registry.getSkinPack(activeSeriesId) || packs[0];
@@ -401,6 +473,8 @@
       </button>
     </div>
   </div>
+
+  ${materialPackControls(registry)}
 
   <div class="skin-market-tabs" role="tablist">
     ${packs.map(p => `
@@ -454,10 +528,10 @@
 
   <div class="skin-market-dev-box">
     <div class="skin-market-dev-info">
-      <strong>🛠️ ${tr('开发者扩展生态 (DSH Plugin)', 'Developer Ecosystem (DSH Plugin)')}</strong> · ${tr('已内置全家族 77 角色软陶/羊毛毡轻量皮肤包，并支持继续导入自定义 openbot.skin-pack/1(.1) 离线扩展包', 'Built-in 77-character Clay & Felt skins + custom openbot.skin-pack/1(.1) bundle import')}
+      ${tr('支持导入自定义 DSH 皮肤清单', 'Import custom DSH skins from a manifest')}
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
-      <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json,.tgz" style="display:none;" />
+      <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json" style="display:none;" />
       <button type="button" class="skin-market-dev-upload-btn" data-skin-el="dev-upload-btn"${idAttr('skin-dev-upload-btn')}>
         📦 ${tr('导入本地皮肤包', 'Import Skin Bundle')}
       </button>
@@ -466,6 +540,12 @@
 </div>`;
 
     container.innerHTML = html;
+    bindMaterialPackControls(container, registry);
+    if (focusedPack) {
+      const row = container.querySelector(`[data-material-pack-row="${focusedPack}"]`);
+      const sameAction = row?.querySelector(`[data-material-pack-action="${actionFocus.dataset.materialPackAction}"]`);
+      (sameAction || row?.querySelector('[data-material-pack-action]'))?.focus({ preventScroll: true });
+    }
 
     // Fetch and bind companion state through the desktop bridge.
     const bridge = companionBridge();
@@ -521,9 +601,7 @@
       btn.addEventListener('click', () => {
         activeSeriesId = btn.dataset.series;
         registry.setActiveSeries(activeSeriesId);
-        mountedContainers.forEach(target => {
-          if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
-        });
+        renderMountedMarkets();
       });
     });
 
@@ -548,7 +626,7 @@
       const dotEl = card.querySelector('.skin-card-dot');
       if (dotEl) dotEl.style.background = (activePalObj && activePalObj.hex) ? activePalObj.hex : safeColor(cObj.color);
       card.querySelectorAll('.skin-card-mat-btn').forEach(b => {
-        b.dataset.active = String(b.dataset.skinMaterial === sel.skin);
+        b.dataset.active = String(b.dataset.skinMaterial === sel.skin && !b.disabled);
       });
       card.querySelectorAll('.skin-card-pal-dot').forEach(b => {
         b.dataset.active = String(b.dataset.skinPalette === sel.palette);
@@ -632,9 +710,7 @@
                 showToast(tr('请先在侧栏选择一个 Bot 后再更换头像', 'Select a Bot first before changing its avatar'));
                 return;
               }
-              mountedContainers.forEach(target => {
-                if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
-              });
+              renderMountedMarkets();
               showToast(tr('已应用为当前 Bot 头像：', 'Applied as Bot Avatar: ') + petName);
               return;
             }
@@ -695,9 +771,7 @@
               registry.setActiveSeries(activeSeriesId);
             }
             showToast(tr('🎉 成功载入自定义 DSH 皮肤包：', '🎉 Loaded custom DSH skin pack: ') + (json.name || json.id));
-            mountedContainers.forEach(target => {
-              if (target && (!doc.contains || doc.contains(target))) renderMarket(target);
-            });
+            renderMountedMarkets();
           } catch (err) {
             alert(tr('皮肤包解析失败：', 'Failed to parse skin pack: ') + (err.message || String(err)));
           }
@@ -827,6 +901,9 @@
   }
 
   if (typeof document !== 'undefined') {
+    root.addEventListener?.('openbot-skin-materials-changed', () => {
+      if (!materialOperations.size) renderMountedMarkets();
+    });
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', autoMount);
     } else {

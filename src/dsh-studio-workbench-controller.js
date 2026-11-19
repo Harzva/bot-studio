@@ -2,6 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { executorBindingFromBot, assertFixedExecutorSelection } = require('./executor-catalog');
+const { createWorkbenchActionState, workbenchNonceKey } = require('./workbench-action-state');
 const { projectBotCapabilityManifest, makeCodeError } = require('./dsh-concept-manifest');
 const { DEEPSEEK_L2_ENDPOINTS, redactSecrets } = require('./deepseek-l2-tools');
 const { inspectDshWorkbench, runDshWorkbenchAction } = require('./dsh-workbench');
@@ -54,29 +55,7 @@ function createDshStudioWorkbenchController(deps = {}) {
   const checkApproval = typeof deps.checkApproval === 'function' ? deps.checkApproval : null;
   const resolveCallModel = typeof deps.resolveCallModel === 'function' ? deps.resolveCallModel : null;
 
-  const botLocks = new Map();
-  const nonceCache = new Map();
-  const maxNonceEntries = 256;
-
-  function withBotLock(botId, task) {
-    const key = String(botId || '__default__');
-    const prev = botLocks.get(key) || Promise.resolve();
-    const next = prev.then(task, task);
-    const cleanup = next.then(
-      () => { if (botLocks.get(key) === cleanup) botLocks.delete(key); },
-      () => { if (botLocks.get(key) === cleanup) botLocks.delete(key); },
-    );
-    botLocks.set(key, cleanup);
-    return next;
-  }
-
-  function rememberNonce(nonceKey, result) {
-    if (nonceCache.size >= maxNonceEntries) {
-      const oldest = nonceCache.keys().next().value;
-      nonceCache.delete(oldest);
-    }
-    nonceCache.set(nonceKey, result);
-  }
+  const { withBotLock, nonceCache, rememberNonce } = createWorkbenchActionState('__default__');
 
   async function getStudioWorkbenchView(options = {}) {
     assertDshPluginExecutor(options.bot, { instanceId: options.instanceId });
@@ -124,9 +103,7 @@ function createDshStudioWorkbenchController(deps = {}) {
       throw makeCodeError('DSH_REQUEST_INVALID', 'panelId and actionId are required');
     }
 
-    const nonceKey = typeof options.actionNonce === 'string' && options.actionNonce.trim()
-      ? `${botId}:${options.workbenchRevision}:${options.panelId}:${options.actionId}:${options.actionNonce.trim()}`
-      : null;
+    const nonceKey = workbenchNonceKey(botId, options);
 
     return withBotLock(botId, async () => {
       if (nonceKey && nonceCache.has(nonceKey)) {

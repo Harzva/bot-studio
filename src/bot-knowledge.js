@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { runImmediateTransaction } = require('./persistence');
 
 const LIBRARIES = new Set(['shared', 'bot']);
 const KINDS = new Set(['knowledge', 'script']);
@@ -183,7 +184,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
   const db = new DatabaseSync(location);
   db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
-  tx(() => {
+  runImmediateTransaction(db, () => {
     const columns = new Set(db.prepare('PRAGMA table_info(knowledge_entries)').all().map(column => column.name));
     if (!columns.has('import_key')) {
       db.exec("ALTER TABLE knowledge_entries ADD COLUMN import_key TEXT NOT NULL DEFAULT '';");
@@ -220,18 +221,6 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       spaceId: text(scope.spaceId, 'scope.spaceId', MAX_ID),
       botId: text(scope.botId, 'scope.botId', MAX_ID),
     };
-  }
-
-  function tx(fn) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      try { db.exec('ROLLBACK'); } catch { /* transaction already settled */ }
-      throw error;
-    }
   }
 
   function syncFts(rowid, title, body) {
@@ -380,7 +369,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       if (existing.import_key && external) fail('INVALID_ARGUMENT', 'Imported documents are private to this Bot.');
       if (existing.revision !== expectedRevision) conflict(existing.revision);
       const next = existing.revision + 1;
-      tx(() => {
+      runImmediateTransaction(db, () => {
         db.prepare(`UPDATE knowledge_entries
           SET kind = ?, title = ?, body = ?, source = ?, external = ?, status = ?, revision = ?, updated_at = ?
           WHERE rowid = ?`)
@@ -395,7 +384,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     }
 
     if (expectedRevision !== 0) conflict(0);
-    const newId = tx(() => insert(scope, { library, kind, title, body, source, external, status, ts }));
+    const newId = runImmediateTransaction(db, () => insert(scope, { library, kind, title, body, source, external, status, ts }));
     return {
       entry: entryView({
         id: newId, library, kind, title, body, source, external: external ? 1 : 0, status, revision: 1,
@@ -415,7 +404,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
       guardSecrets(title, body, source);
       return { title, body, source, importKey: importKey(source, body) };
     });
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const existing = db.prepare(`SELECT 1 FROM knowledge_entries
         WHERE space_id = ? AND owner_bot_id = ? AND import_key = ? AND withdrawn = 0`);
       let entries = 0;
@@ -463,7 +452,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     });
     const ts = timestamp();
 
-    return tx(() => {
+    return runImmediateTransaction(db, () => {
       const owner = [resolved.spaceId, resolved.botId];
       const foundSource = db.prepare(`SELECT 1 FROM knowledge_entries
         WHERE space_id = ? AND owner_bot_id = ? AND import_source_id <> '' AND import_source_id = ? LIMIT 1`);
@@ -547,7 +536,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     if (row.revision !== expectedRevision) conflict(row.revision);
     const next = row.revision + 1;
     const ts = timestamp();
-    tx(() => {
+    runImmediateTransaction(db, () => {
       db.prepare(`UPDATE knowledge_entries SET withdrawn = 1, status = 'draft', revision = ?, updated_at = ?
         WHERE rowid = ?`).run(next, ts, row.rowid);
     });
@@ -574,7 +563,7 @@ function createBotKnowledge({ file, now = Date.now } = {}) {
     if (current.revision !== expectedRevision) conflict(current.revision);
     const next = current.revision + 1;
     const ts = timestamp();
-    tx(() => {
+    runImmediateTransaction(db, () => {
       db.prepare(`INSERT INTO knowledge_styles(space_id, bot_id, value, revision, updated_at)
         VALUES(?, ?, ?, ?, ?)
         ON CONFLICT(space_id, bot_id) DO UPDATE SET value = excluded.value, revision = excluded.revision,

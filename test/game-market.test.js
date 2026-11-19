@@ -5,10 +5,20 @@ const {GameMarketService}=require('../src/game-market');
 const requireRuntime=createRequire(path.join(process.env.OPENBOT_REFERENCE_ROOT||path.resolve(__dirname,'..'),'package.json'));
 const runtimeModule=requireRuntime('@openbot/bot-agent-runtime');
 const evidence=fs.realpathSync(process.env.GAME_MARKET_EVIDENCE||os.tmpdir());
-function setup(t,options={}){const dir=fs.mkdtempSync(path.join(evidence,'game-market-'));const market=new GameMarketService({home:path.join(dir,'home'),runtimeModule,...options});t.after(()=>market.close());return {dir,market};}
+const catalogRoot=path.join(__dirname,'../vendor/game-market');
+const releaseRoot=path.join(__dirname,'../plugins/game-market');
+const {BASE_URL}=require('../src/bot-studio-plugin-release');
+const catalog=require('../vendor/game-market/catalog.json').entries.map(entry=>({...entry,downloadUrl:BASE_URL+path.basename(entry.packageFile)}));
+function releaseFetch(url,options){
+ const entry=catalog.find(game=>game.downloadUrl===url);
+ assert(entry,'Unexpected release URL');assert.equal(options.redirect,'manual');
+ return new Response(fs.readFileSync(path.join(releaseRoot,entry.packageFile)));
+}
+function setup(t,options={}){const dir=fs.mkdtempSync(path.join(evidence,'game-market-'));const market=new GameMarketService({home:path.join(dir,'home'),runtimeModule,fetchImpl:releaseFetch,...options});t.after(()=>market.close());return {dir,market};}
 
-test('all discovered games download, admit, load, finish and replay from the installed bytes',{timeout:120000},async t=>{
+test('all discovered games download from release assets outside core, finish and replay from the installed bytes',{timeout:120000},async t=>{
  const {dir,market}=setup(t);assert.equal(market.list().games.length,8);assert.equal(market.list().totalInstalledBytes,0);
+ assert.equal(fs.existsSync(path.join(catalogRoot,'packages')),false);
  const results=[];
  for(const g of market.list().games){
   await assert.rejects(async()=>market.load(g.id),{code:'GAME_MARKET_NOT_INSTALLED'});
@@ -30,21 +40,45 @@ test('all discovered games download, admit, load, finish and replay from the ins
 });
 
 test('download pins reject corrupt archives without executing or admitting them',async t=>{
- const catalogRoot=path.join(fs.mkdtempSync(path.join(evidence,'game-market-catalog-')),'catalog');
- fs.cpSync(path.join(__dirname,'../vendor/game-market'),catalogRoot,{recursive:true});
- const doc=JSON.parse(fs.readFileSync(path.join(catalogRoot,'catalog.json'))),first=doc.entries[0];
- const archive=path.join(catalogRoot,first.packageFile),b=fs.readFileSync(archive);b[20]^=1;fs.writeFileSync(archive,b);
- const {market}=setup(t,{catalogRoot});await assert.rejects(market.install({gameId:first.id}),{code:'GAME_MARKET_HASH_MISMATCH'});
+ const first=catalog[0],b=fs.readFileSync(path.join(releaseRoot,first.packageFile));b[20]^=1;
+ const {market}=setup(t,{fetchImpl:async()=>new Response(b)});
+ await assert.rejects(market.install({gameId:first.id}),{code:'GAME_MARKET_HASH_MISMATCH'});
  assert.equal(market.list().totalInstalledBytes,0);assert.equal(fs.readdirSync(market.artifacts).length,0);
 });
 
-test('bounded fetch fixture checks pinned content before admission',async t=>{
- const catalogRoot=path.join(fs.mkdtempSync(path.join(evidence,'game-market-online-')),'catalog');
- fs.cpSync(path.join(__dirname,'../vendor/game-market'),catalogRoot,{recursive:true});
- const doc=JSON.parse(fs.readFileSync(path.join(catalogRoot,'catalog.json')));doc.entries=[doc.entries.find(g=>g.id==='sealed-bid')];doc.entries[0].downloadUrl='https://example.invalid/sealed-bid.tgz';
- const archive=fs.readFileSync(path.join(catalogRoot,doc.entries[0].packageFile));fs.writeFileSync(path.join(catalogRoot,'catalog.json'),JSON.stringify(doc));let calls=0;
- const {market}=setup(t,{catalogRoot,fetchImpl:async(url,opts)=>{calls++;assert.equal(opts.redirect,'error');return new Response(archive);}});
- await market.install({gameId:'sealed-bid'});assert.equal(calls,1);assert.equal(market.list().games[0].state,'installed');
+test('bounded GitHub redirect checks pinned content before admission',async t=>{
+ const entry=catalog.find(g=>g.id==='sealed-bid');
+ const cdn='https://release-assets.githubusercontent.com/example?signature=test';
+ const seen=[];
+ const {market}=setup(t,{fetchImpl:async(url,opts)=>{
+  seen.push(url);assert.equal(opts.redirect,'manual');
+  if(url===entry.downloadUrl)return new Response(null,{status:302,headers:{location:cdn}});
+  assert.equal(url,cdn);return new Response(fs.readFileSync(path.join(releaseRoot,entry.packageFile)));
+ }});
+ await market.install({gameId:entry.id});
+ assert.deepEqual(seen,[entry.downloadUrl,cdn]);
+ assert.equal(market.list().games.find(g=>g.id===entry.id).state,'installed');
+});
+
+test('unavailable publications and untrusted redirects never admit an archive, and offline import can recover',async t=>{
+ const entry=catalog.find(g=>g.id==='sealed-bid'),calls=[];
+ const {dir,market}=setup(t,{fetchImpl:async url=>{
+  calls.push(url);
+  return calls.length===1?new Response(null,{status:404}):new Response(null,{status:302,headers:{location:'https://example.invalid/redirected.tgz'}});
+ }});
+ for(let i=0;i<2;i++)await assert.rejects(market.install({gameId:entry.id}),{code:'GAME_MARKET_DOWNLOAD'});
+ assert.deepEqual(calls,[entry.downloadUrl,entry.downloadUrl]);
+ assert.equal(market.list().totalInstalledBytes,0);
+ assert.equal(fs.readdirSync(market.cache).length,0);
+ assert.equal(fs.readdirSync(market.artifacts).length,0);
+ const archive=path.join(releaseRoot,entry.packageFile),wrong=path.join(dir,'wrong.tgz');
+ const bytes=fs.readFileSync(archive);bytes[20]^=1;fs.writeFileSync(wrong,bytes);
+ await assert.rejects(market.import({gameId:entry.id,sourcePath:wrong}),{code:'GAME_MARKET_HASH_MISMATCH'});
+ await assert.rejects(market.import({gameId:entry.id,sourcePath:'relative.tgz'}),{code:'GAME_MARKET_INVALID'});
+ const link=path.join(dir,'link.tgz');fs.symlinkSync(archive,link);
+ await assert.rejects(market.import({gameId:entry.id,sourcePath:link}),{code:'GAME_MARKET_INVALID'});
+ assert.equal((await market.import({gameId:entry.id,sourcePath:archive})).game.state,'installed');
+ assert.equal(calls.length,2);
 });
 
 test('modified installed code is rejected before launch; stop preserves replay data',async t=>{
@@ -60,12 +94,9 @@ test('invalid identifiers, seat counts, and data-directory links fail closed',as
 });
 
 test('close fences new admission and drains delayed and queued installs before returning',async t=>{
- const catalogRoot=path.join(fs.mkdtempSync(path.join(evidence,'game-market-drain-')),'catalog');
- fs.cpSync(path.join(__dirname,'../vendor/game-market'),catalogRoot,{recursive:true});
- const doc=JSON.parse(fs.readFileSync(path.join(catalogRoot,'catalog.json')));doc.entries=[doc.entries.find(g=>g.id==='sealed-bid')];doc.entries[0].downloadUrl='https://example.invalid/sealed-bid.tgz';
- const archive=fs.readFileSync(path.join(catalogRoot,doc.entries[0].packageFile));fs.writeFileSync(path.join(catalogRoot,'catalog.json'),JSON.stringify(doc));
+ const entry=catalog.find(g=>g.id==='sealed-bid'),archive=fs.readFileSync(path.join(releaseRoot,entry.packageFile));
  let release,entered;const started=new Promise(resolve=>entered=resolve),gate=new Promise(resolve=>release=resolve);
- const {market}=setup(t,{catalogRoot,fetchImpl:async()=>{entered();await gate;return new Response(archive);}});
+ const {market}=setup(t,{fetchImpl:async()=>{entered();await gate;return new Response(archive);}});
  assert.equal(market.isBusy(),false);
  const install=market.install({gameId:'sealed-bid'}),queued=market.install({gameId:'sealed-bid'});
  assert.equal(market.isBusy(),true);await started;
@@ -98,7 +129,7 @@ test('close waits for existing play finally to persist and rejects new previews'
 
 test('close propagates a play final-save failure instead of confirming a clean drain',async t=>{
  const dir=fs.mkdtempSync(path.join(evidence,'game-market-save-failure-'));
- const market=new GameMarketService({home:path.join(dir,'home'),runtimeModule});
+ const market=new GameMarketService({home:path.join(dir,'home'),runtimeModule,fetchImpl:releaseFetch});
  await market.install({gameId:'sealed-bid'});const run=market.start({gameId:'sealed-bid'});
  const save=market.saveRun.bind(market);let saves=0;
  market.saveRun=id=>{if(++saves>1)throw Error('owned history write failure');return save(id);};
@@ -124,4 +155,36 @@ test('Zuma preserves the pinned engine, single-player tick semantics and origina
  assert.deepEqual(state.result.winnerBotIds,raw.status==='won'?['solo']:[]);
  let lost=engine.start(['solo'],1);while(!lost.result)lost=engine.apply(lost,'wait').state;
  assert.equal(lost.result.details.status,'lost');assert.deepEqual(lost.result.winnerBotIds,[]);assert.equal(lost.result.scores.solo,0);assert.deepEqual(engine.legalActions(lost),[]);
+});
+
+test('the release catalog binds an installed record to known package and bundle digests', async t => {
+ const {market}=setup(t);const entry=catalog[0];await market.install({gameId:entry.id});
+ const index=JSON.parse(fs.readFileSync(market.receiptsFile,'utf8'));
+ index.installs[0].bundleSha256='0'.repeat(64);
+ fs.writeFileSync(market.receiptsFile,JSON.stringify(index));
+ assert.throws(()=>market.load(entry.id),{code:'GAME_MARKET_TAMPERED'});
+ assert.equal(market.list().games.find(game=>game.id===entry.id).state,'damaged');
+});
+
+test('picking an intact release replaces invalid cached bytes and preserves prior game history', async t => {
+ const {market}=setup(t);const entry=catalog[0];
+ const file=path.join(releaseRoot,entry.packageFile);
+ await market.install({gameId:entry.id});
+ const run=market.start({gameId:entry.id,seed:8});
+ market.stop({runId:run.id});
+ const history=fs.readFileSync(market.historyFile);
+ const original=JSON.parse(fs.readFileSync(market.receiptsFile,'utf8')).installs[0];
+ const cache=path.join(market.cache,entry.packageSha256+'.tgz');
+ fs.chmodSync(cache,0o600);fs.writeFileSync(cache,'Incomplete download');
+ const adapter=path.join(original.bundlePath,'adapter.cjs');
+ fs.chmodSync(adapter,0o600);fs.appendFileSync(adapter,'\n// simulated local corruption');
+ assert.equal(market.list().games.find(game=>game.id===entry.id).state,'damaged');
+ await assert.rejects(market.import({gameId:entry.id,sourcePath:cache}),{code:'GAME_MARKET_HASH_MISMATCH'});
+ assert.equal(market.list().games.find(game=>game.id===entry.id).state,'damaged');
+ assert.equal((await market.import({gameId:entry.id,sourcePath:file})).game.state,'installed');
+ const installed=market.load(entry.id).record;
+ assert.notEqual(installed.bundlePath,original.bundlePath);
+ assert.equal(installed.bundleSha256,entry.bundleSha256);
+ assert.equal(fs.readFileSync(cache).length,entry.downloadBytes);
+ assert.deepEqual(fs.readFileSync(market.historyFile),history);
 });

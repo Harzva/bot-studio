@@ -1,5 +1,14 @@
 'use strict';
 const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('openbotSkinMaterials', {
+  status: () => ipcRenderer.invoke('skin-materials:status'),
+  onChanged(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, value) => callback(value);
+    ipcRenderer.on('skin-materials:changed', listener);
+    return () => ipcRenderer.removeListener('skin-materials:changed', listener);
+  }
+});
 contextBridge.exposeInMainWorld('openbotPet',{
   state:()=>ipcRenderer.invoke('companion:pet-state'),
   open:botId=>ipcRenderer.invoke('companion:pet-open',typeof botId==='string'?botId:undefined),

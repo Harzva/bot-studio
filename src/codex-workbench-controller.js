@@ -1,6 +1,7 @@
 'use strict';
 
 const { executorBindingFromBot, assertFixedExecutorSelection } = require('./executor-catalog');
+const { createWorkbenchActionState, workbenchNonceKey } = require('./workbench-action-state');
 const { makeCodeError } = require('./dsh-concept-manifest');
 const { assertNoSecretLiterals, redactSecrets } = require('./deepseek-l2-tools');
 const { canonical, sha256Hex, verifyDelegationTaskReceipt } = require('./task-receipt');
@@ -41,6 +42,13 @@ function assertCodexWorkbenchExecutor(bot, { instanceId = null, selection = null
     );
   }
   return binding;
+}
+
+function resolveWorkbenchBot(options) {
+  const binding = assertCodexWorkbenchExecutor(options.bot, options);
+  const botId = String(options.botId || options.bot?.id || '').trim();
+  if (!botId) throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
+  return { binding, botId };
 }
 
 function sanitizeActionArguments(rawArgs, panel) {
@@ -144,9 +152,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
   const memoryPresets = new Map();
   const botCustomPresets = new Map();
   const lastConversionReports = new Map();
-  const botLocks = new Map();
-  const nonceCache = new Map();
-  const maxNonceEntries = 256;
+  const { withBotLock, nonceCache, rememberNonce } = createWorkbenchActionState('__codex_default__');
 
   function rememberCustomPreset(botId, preset) {
     let map = botCustomPresets.get(botId);
@@ -160,59 +166,35 @@ function createCodexStudioWorkbenchController(deps = {}) {
   function listAvailablePresetsForBot(botId) {
     const base = listBuiltinCodexPresets().map(p => ({ ...p, origin: '0-to-1' }));
     const seen = new Set(base.map(p => p.id));
-    for (const preset of market.getInstalledPresets()) {
-      if (seen.has(preset.id)) continue;
-      seen.add(preset.id);
-      base.push({
-        id: preset.id,
-        domain: preset.domain,
-        title: preset.title,
-        description: preset.description,
-        panelCount: preset.panels.length,
-        pageSlug: preset.pageSlug,
-        pageUrl: preset.pageUrl,
-        pageCount: preset.pages?.length || 4,
-        origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
-      });
-    }
+    const append = presets => {
+      for (const preset of presets) {
+        if (seen.has(preset.id)) continue;
+        seen.add(preset.id);
+        base.push({
+          id: preset.id,
+          domain: preset.domain,
+          title: preset.title,
+          description: preset.description,
+          panelCount: preset.panels.length,
+          pageSlug: preset.pageSlug,
+          pageUrl: preset.pageUrl,
+          pageCount: preset.pages?.length || 4,
+          origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
+        });
+      }
+    };
+    append(market.getInstalledPresets());
     const custom = botCustomPresets.get(botId);
-    if (!custom || custom.size === 0) return Object.freeze(base);
-    for (const preset of custom.values()) {
-      if (seen.has(preset.id)) continue;
-      seen.add(preset.id);
-      base.push({
-        id: preset.id,
-        domain: preset.domain,
-        title: preset.title,
-        description: preset.description,
-        panelCount: preset.panels.length,
-        pageSlug: preset.pageSlug,
-        pageUrl: preset.pageUrl,
-        pageCount: preset.pages?.length || 4,
-        origin: preset.source === 'imported' ? 'dsh2codex' : '0-to-1',
-      });
-    }
+    if (custom) append(custom.values());
     return Object.freeze(base);
   }
 
-  function withBotLock(botId, task) {
-    const key = String(botId || '__codex_default__');
-    const prev = botLocks.get(key) || Promise.resolve();
-    const next = prev.then(task, task);
-    const cleanup = next.then(
-      () => { if (botLocks.get(key) === cleanup) botLocks.delete(key); },
-      () => { if (botLocks.get(key) === cleanup) botLocks.delete(key); },
-    );
-    botLocks.set(key, cleanup);
-    return next;
-  }
-
-  function rememberNonce(nonceKey, result) {
-    if (nonceCache.size >= maxNonceEntries) {
-      const oldest = nonceCache.keys().next().value;
-      nonceCache.delete(oldest);
-    }
-    nonceCache.set(nonceKey, result);
+  function findAvailablePreset(botId, presetId) {
+    const builtin = getBuiltinCodexPreset(presetId);
+    if (builtin) return builtin;
+    const key = String(presetId || '').trim();
+    return botCustomPresets.get(botId)?.get(key)
+      || market.getInstalledPresets().find(preset => preset.id === key);
   }
 
   async function resolveActivePreset(bot, botId) {
@@ -281,27 +263,13 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function getCodexWorkbenchView(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     const activePreset = await resolveActivePreset(options.bot, botId);
     return buildViewObject(botId, binding, activePreset);
   }
 
   async function applyCodexWorkbenchPreset(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     return withBotLock(botId, async () => {
       let nextPreset;
       if (options.preset && typeof options.preset === 'object') {
@@ -311,9 +279,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
         });
         rememberCustomPreset(botId, nextPreset);
       } else {
-        const builtinPreset = getBuiltinCodexPreset(options.presetId)
-          || botCustomPresets.get(botId)?.get(String(options.presetId || '').trim())
-          || market.getInstalledPresets().find(p => p.id === String(options.presetId || '').trim());
+        const builtinPreset = findAvailablePreset(botId, options.presetId);
         if (!builtinPreset) {
           throw makeCodeError('CODEX_WORKBENCH_PRESET_NOT_FOUND', `Unknown Codex workbench preset "${String(options.presetId || '')}"`);
         }
@@ -325,14 +291,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function generateCodexWorkbenchFromCreator(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     return withBotLock(botId, async () => {
       const generatedPreset = generateCodexWorkbenchPreset({
         id: options.id,
@@ -353,14 +312,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function convertAndApplyDshWorkbench(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     if (options.ipcUntrusted === true && options.callModel !== undefined) {
       throw makeCodeError('CODEX_IPC_FUNCTION_FORBIDDEN', 'Renderer IPC payload must not supply callModel functions');
     }
@@ -408,9 +360,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
       throw makeCodeError('CODEX_REQUEST_INVALID', 'panelId and actionId are required');
     }
 
-    const nonceKey = typeof options.actionNonce === 'string' && options.actionNonce.trim()
-      ? `${botId}:${options.workbenchRevision}:${options.panelId}:${options.actionId}:${options.actionNonce.trim()}`
-      : null;
+    const nonceKey = workbenchNonceKey(botId, options);
 
     return withBotLock(botId, async () => {
       if (nonceKey && nonceCache.has(nonceKey)) {
@@ -551,14 +501,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function installCodexWorkbenchPlugin(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     if (options.ipcUntrusted === true && options.callModel !== undefined) {
       throw makeCodeError('CODEX_IPC_FUNCTION_FORBIDDEN', 'Renderer IPC payload must not supply callModel functions');
     }
@@ -592,14 +535,7 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function uninstallCodexWorkbenchPlugin(options = {}) {
-    const binding = assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { binding, botId } = resolveWorkbenchBot(options);
     return withBotLock(botId, async () => {
       const removed = market.uninstallPlugin(options.pluginId);
       const activePreset = await resolveActivePreset(options.bot, botId);
@@ -613,19 +549,9 @@ function createCodexStudioWorkbenchController(deps = {}) {
   }
 
   async function getCodexWorkbenchPageArtifact(options = {}) {
-    assertCodexWorkbenchExecutor(options.bot, {
-      instanceId: options.instanceId,
-      selection: options.selection,
-    });
-    const botId = String(options.botId || options.bot?.id || '').trim();
-    if (!botId) {
-      throw makeCodeError('CODEX_REQUEST_INVALID', 'botId is required');
-    }
+    const { botId } = resolveWorkbenchBot(options);
     const targetPreset = options.presetId
-      ? (getBuiltinCodexPreset(options.presetId)
-        || botCustomPresets.get(botId)?.get(String(options.presetId).trim())
-        || market.getInstalledPresets().find(p => p.id === String(options.presetId).trim())
-        || options.presetId)
+      ? (findAvailablePreset(botId, options.presetId) || options.presetId)
       : await resolveActivePreset(options.bot, botId);
     return market.getPageArtifact(targetPreset, options.format || 'html');
   }

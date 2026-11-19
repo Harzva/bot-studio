@@ -55,4 +55,16 @@ function validBotId(value) {
     !['__proto__', 'constructor', 'prototype'].includes(value);
 }
 
-module.exports = { readJson, writeJson, validBotId };
+function runImmediateTransaction(db, run) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = run();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* transaction already settled */ }
+    throw error;
+  }
+}
+
+module.exports = { readJson, writeJson, validBotId, runImmediateTransaction };

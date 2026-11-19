@@ -55,6 +55,8 @@ let supervisionAuthority;
 const { MarketSourceService } = require('./src/market-source');
 const { MarketFleetService } = require('./src/market-fleet-service');
 const { MarketDesktopHost } = require('./src/market-desktop-host');
+const { registerGameMarketIpc, registerMarketSourceIpc, registerSkinMaterialsIpc } = require('./src/optional-market-desktop');
+const { createSkinMaterialPacks, SKIN_MATERIAL_SCHEME } = require('./src/skin-material-packs');
 const { pruneMarketInstalled } = require('./src/market-installed');
 const { GameMarketService } = require('./src/game-market');
 const { taskInstanceDirectory } = require('./src/task-instance');
@@ -2567,6 +2569,7 @@ let supervisionTaskIntegrity = { reliable: false, missing: true };
 let marketSources = null;
 let marketFleetService = null, marketDesktopHost = null;
 let gameMarket = null;
+let skinMaterialPacks = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
 let agentRuntime = null, managedOpenCodeRuntime = null, executorVersionTimer = null;
@@ -3415,7 +3418,8 @@ try {
 protocol.registerSchemesAsPrivileged([
   { scheme: require('./src/app-recording').SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
-  { scheme: DSH_HUB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+  { scheme: DSH_HUB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: SKIN_MATERIAL_SCHEME, privileges: { standard: true, secure: true } }
 ]);
 
 // 单实例：再次打开时聚焦已有窗口
@@ -13532,26 +13536,7 @@ function registerIpc() {
 
   handle('market:open', () => openFleetMarket());
 
-  /* ---------- 市场：来源管理与模板安装（Bot 模板走 openbot.market.registry/1 协议） ---------- */
-  const marketSourceHandlers = {
-    sources: () => marketSources.status(),
-    addSource: r => marketSources.addAndVerify({ url: String(r && r.url || ''), label: r && r.label }),
-    removeSource: r => marketSources.remove(String(r && r.id || '')),
-    setSourceEnabled: r => marketSources.setEnabled(String(r && r.id || ''), (r && r.enabled) === true),
-    refreshSource: r => marketSources.refresh(String(r && r.id || '')),
-    templates: () => marketSources.catalog(),
-    templateDetail: r => marketSources.entryManifest({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
-    planTemplate: r => marketSources.planTemplate({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
-    installTemplate: r => marketSources.installTemplate({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
-    installStatus: () => marketSources.installStatus(),
-    uninstallTemplate: r => marketSources.uninstall({ entryId: String(r && r.entryId || '') })
-  };
-  for (const [method, fn] of Object.entries(marketSourceHandlers)) {
-    handle('market-source:' + method, async (_event, request) => {
-      try { assertExecutionOpen(); return { ok: true, data: await fn(request) }; }
-      catch (error) { return { ok: false, code: error.code || 'MARKET_SOURCE_ERROR', message: error.message }; }
-    });
-  }
+  registerMarketSourceIpc({ handle, assertOpen: assertExecutionOpen, market: marketSources });
 
   handle('game-room-recording:request', async (_event,input) => {
     try {
@@ -13579,23 +13564,32 @@ function registerIpc() {
     } catch (error) { return { ok: false, code: error.code || 'GAME_FAILED', message: error.message }; }
   });
 
-  // Game IDs are catalog keys; the renderer cannot supply package URLs or paths.
-  const gameMarketHandlers = {
-    list: () => gameMarket.list(),
-    install: r => gameMarket.install(r),
-    uninstall: r => gameMarket.uninstall(r),
-    start: r => gameMarket.start(r),
-    step: r => gameMarket.step(r),
-    play: r => gameMarket.play(r),
-    stop: r => gameMarket.stop(r),
-    view: r => gameMarket.view(r)
-  };
-  for (const [method, fn] of Object.entries(gameMarketHandlers)) {
-    handle('game-market:' + method, async (_event, request) => {
-      try { assertExecutionOpen(); return { ok: true, data: await fn(request) }; }
-      catch (error) { return { ok: false, code: error.code || 'GAME_MARKET_ERROR', message: error.message }; }
-    });
+  const ownsPluginMarketWindow = event => win && !win.isDestroyed() && event.sender === win.webContents &&
+    event.senderFrame === win.webContents.mainFrame;
+  async function choosePluginMarketFile(event, kind) {
+    if (!ownsPluginMarketWindow(event)) throw new Error('拒绝非工作台窗口的请求');
+    const filter = kind === 'game'
+      ? { name: uiText('游戏发行包', 'Game release package'), extensions: ['tgz'] }
+      : { name: uiText('头像材质发行包', 'Avatar material release package'), extensions: ['gz'] };
+    const picked = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [filter] });
+    assertExecutionOpen();
+    if (!ownsPluginMarketWindow(event)) return null;
+    return picked.canceled ? null : picked.filePaths[0];
   }
+  registerGameMarketIpc({
+    handle, assertOpen: assertExecutionOpen, market: gameMarket, chooseFile: choosePluginMarketFile,
+  });
+  registerSkinMaterialsIpc({
+    handle, ipcMain, assertOpen: assertExecutionOpen, materials: skinMaterialPacks,
+    ownsRead: event => ownsPluginMarketWindow(event) || desktopCompanion?.slotForSender(event),
+    chooseFile: choosePluginMarketFile,
+    publish: packs => {
+      sendWorkbench('skin-materials:changed', packs);
+      for (const pet of desktopCompanion?.petWindows.values() || []) {
+        if (!pet.isDestroyed() && !pet.webContents.isDestroyed()) pet.webContents.send('skin-materials:changed', packs);
+      }
+    },
+  });
 
   /* ---------- 监督任务：界面只读视图与用户主动停止 ---------- */
   handle('supervision-permission:get',(_e,req)=>{try{assertExecutionOpen();return{ok:true,data:supervisionAuthority.get(req)};}catch(e){return{ok:false,code:e.code||'SUPERVISION_PERMISSION_INVALID',message:e.message};}});
@@ -14701,6 +14695,10 @@ app.whenReady().then(async () => {
     onRevoke:id=>{let failure;try{supervisor?.revokeOwner(id);}catch(e){failure=e;}finally{for(const controller of streams.values())if(controller.botId===id)controller.abort();}if(failure)throw failure;},
     changed:()=>sendWorkbench('state:changed',currentState)});
   gameMarket = new GameMarketService({home:path.join(app.getPath('userData'),'game-market')});
+  skinMaterialPacks = createSkinMaterialPacks({ home: path.join(app.getPath('userData'), 'skin-material-packs') });
+  const skinMaterialResponse = request => skinMaterialPacks.response(request);
+  protocol.handle(SKIN_MATERIAL_SCHEME, skinMaterialResponse);
+  session.fromPartition('openbot-desktop-companion').protocol.handle(SKIN_MATERIAL_SCHEME, skinMaterialResponse);
   marketSources = new MarketSourceService({ dir: app.getPath('userData'),
     engineRoot: path.join(__dirname, 'vendor', 'awesome-bot-engine'),
     getBots: () => currentState.bots, getSupervisionPermission:id=>supervisionAuthority.get({botId:id}), appVersion: app.getVersion(),

@@ -8,11 +8,12 @@ const {runAgentTools}=require('../src/agent-driver');
 test('every installed plugin really loads and executes game_play in DSH',{timeout:120000},async t=>{
  const evidenceRoot=fs.realpathSync(process.env.GAME_MARKET_EVIDENCE||require('node:os').tmpdir());
  const dir=fs.mkdtempSync(path.join(evidenceRoot,'dsh-eight-'));
- const market=new GameMarketService({home:path.join(dir,'market'),runtimeModule:runtime});t.after(()=>market.close());
+ const market=new GameMarketService({home:path.join(dir,'market'),runtimeModule:runtime,fetchImpl:async()=>assert.fail('Offline package import must not fetch')});t.after(()=>market.close());
  const evidence=[];
  assert.deepEqual(market.list().games.map(game=>game.id),['doudizhu','mahjong','sealed-bid','caravan','lantern-watch','rails','magictower','zuma']);
  for(const entry of market.list().games){
-  await market.install({gameId:entry.id});const {record,engine}=market.load(entry.id);
+  await market.import({gameId:entry.id,sourcePath:path.join(__dirname,'../plugins/game-market',entry.packageFile)});
+  const {record,engine}=market.load(entry.id);
   const ids=Array.from({length:entry.seats.min},(_,i)=>'test_bot_'+i),state=engine.start(ids,1),botId=ids[state.current],actions=engine.legalActions(state),turnRef=entry.id+'-turn-1';
   const rootDir=path.join(dir,entry.id),catalog=[{id:'openbot.game-'+entry.id,version:'0.1.0',modulePath:path.join(record.bundlePath,'plugin.mjs'),capabilities:[{id:'game.turn',title:'Game turn',tools:['game_play']}]}];
   await new runtime.BotProfileStore({rootDir,pluginCatalog:catalog}).configure({botId,plugins:[{id:catalog[0].id,config:{botId,turnRef,actionIds:actions.map(a=>a.id)}}]});

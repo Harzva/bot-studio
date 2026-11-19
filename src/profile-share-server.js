@@ -1,10 +1,10 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
 const { createHostedShareStore, shareId } = require('./hosted-share-store');
 const { SCHEMA, readPackageDocument, previewPackage } = require('./profile-package');
 const { redactSecrets } = require('./agent-memory-migration');
 const { publicBrand, publicBrandCss } = require('./bot-studio-public-brand');
+const { createShareLandingHandler } = require('./share-landing-response');
 
 const PROFILE_SHARE_MAX_BYTES = 1536 * 1024;
 const DEFAULT_PUBLISHER = 'Bot Studio 用户';
@@ -123,7 +123,6 @@ const landingScript = String.raw`
     button.addEventListener('click', copy);
   }
 `;
-const cspHash = value => `'sha256-${createHash('sha256').update(value).digest('base64')}'`;
 const landingMarkup = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>分享的 Profile · Bot Studio</title><style>${landingCss}</style></head>
@@ -136,12 +135,6 @@ const landingMarkup = `<!doctype html>
 <output id="copy-status" role="status" aria-atomic="true"></output>
 <noscript><p>开启 JavaScript 后即可复制分享链接。</p></noscript></main><script>${landingScript}</script></body></html>`;
 
-function serveProfileShareLanding(req, res) {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(landingMarkup),
-    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-    'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin',
-    'Content-Security-Policy': `default-src 'none'; script-src ${cspHash(landingScript)}; style-src ${cspHash(landingCss)}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, Connection: 'close' });
-  res.end(req.method === 'HEAD' ? undefined : landingMarkup);
-}
+const serveProfileShareLanding = createShareLandingHandler({ markup: landingMarkup, script: landingScript, css: landingCss });
 
 module.exports = { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLanding, shareId };
