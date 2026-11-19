@@ -13,6 +13,7 @@
     const pickerStatus = picker.querySelector('[role=status]');
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
     let accountKey = null, accountRevision = 0, navigationRevision = 0;
+    let pickerSave = null;
     let groupMemberReasons = new Map();
     let renderedHost = null, renderedLinks = null;
     let participantLimit = 8;
@@ -47,12 +48,12 @@
       } catch (_) { return []; }
     }
 
-    function saveSpaces(ids) {
+    function saveSpaces(ids, reportFailure = true) {
       if (!accountKey || !personal()) return false;
       try {
         root.localStorage.setItem('openbot.sidebar.workspace-links.v1.' + accountKey, JSON.stringify([...new Set(ids)]));
       } catch (_) {
-        notify(tr('工作空间快捷方式未保存', 'Could not save workspace shortcuts'));
+        if (reportFailure) notify(tr('工作空间快捷方式未保存', 'Could not save workspace shortcuts'));
         return false;
       }
       render();
@@ -281,10 +282,11 @@
       try {
         const result = await bridge.meetingState();
         if (ticket !== roomRequest) return;
+        if (!result || result.ok === false || !Array.isArray(result.groupChats)) throw new Error();
         groupMemberReasons = new Map((result?.bots || []).map(bot => [bot.id, bot.groupChatUnsupportedReason ?? bot.unsupportedReason ?? '']));
         participantLimit = result?.limits?.groupParticipants || result?.limits?.participants || 8;
         const next = new Map();
-        for (const item of Array.isArray(result?.groupChats) ? result.groupChats : []) {
+        for (const item of result.groupChats) {
           if (!item || typeof item.id !== 'string' || !item.id || typeof item.title !== 'string' ||
               item.hidden === true || item.accessible === false) continue;
           next.set(item.id,{id:item.id,name:item.title,members:Array.isArray(item.participantBotIds) ? item.participantBotIds : [],busy:!!item.activeRun});
@@ -454,15 +456,15 @@
       } finally { dropInFlight = false; }
     }
 
-    function showOptions() {
-      if (!picker.open) return;
+    function showOptions(message = '') {
+      if (!picker.open || pickerSave) return;
       const current = select.value;
       const pinned = storedSpaces();
       const available = spaces.filter(space => !pinned.includes(space.id));
       select.replaceChildren(...available.map(space => new Option(label(space, spaces), space.id)));
       if (available.some(space => space.id === current)) select.value = current;
       submit.disabled = select.disabled = !available.length;
-      pickerStatus.textContent = available.length ? '' : tr('没有可添加的工作空间', 'No workspaces to add');
+      pickerStatus.textContent = message || (available.length ? '' : tr('没有可添加的工作空间', 'No workspaces to add'));
     }
 
     async function refreshSpaces() {
@@ -478,10 +480,7 @@
         return result;
       } catch (_) {
         if (ticket !== spaceRequest) return false;
-        spaces = [];
-        render();
-        showOptions();
-        if (picker.open) pickerStatus.textContent = tr('无法读取工作空间', 'Could not load workspaces');
+        showOptions(tr('无法读取工作空间，请重试。', 'Could not load workspaces. Try again.'));
         return false;
       }
     }
@@ -522,14 +521,15 @@
 
     async function pinSpace(account, id, intent, fromPicker) {
       const snapshot = await authorizedSpace(account, id, intent);
-      if (!snapshot || (fromPicker && !picker.open)) return false;
+      if (!snapshot || (fromPicker && !picker.open)) return 'unavailable';
       const saved = storedSpaces();
-      return saved.includes(id) || saveSpaces(saved.concat(id));
+      if (saved.includes(id) || saveSpaces(saved.concat(id), !fromPicker)) return 'saved';
+      return 'unsaved';
     }
 
     async function openPicker() {
-      const intent = ++navigationRevision;
       if (!personal() || picker.open) return;
+      const intent = ++navigationRevision;
       await inspectAccount();
       if (!personal() || picker.open || intent !== navigationRevision) return;
       if (!accountKey) {
@@ -539,6 +539,7 @@
       select.replaceChildren();
       submit.disabled = select.disabled = true;
       pickerStatus.textContent = tr('正在读取工作空间…', 'Loading workspaces…');
+      pickerSave = null;
       picker.showModal();
       refreshSpaces();
     }
@@ -588,9 +589,25 @@
     picker.querySelector('form').addEventListener('submit', async event => {
       event.preventDefault();
       const account = accountKey, id = select.value;
-      if (!id || !account || !personal()) return;
-      submit.disabled = true;
-      if (await pinSpace(account, id, ++navigationRevision, true)) picker.close();
+      if (!picker.open || pickerSave || !id || !account || !personal()) return;
+      const save = {};
+      pickerSave = save;
+      submit.disabled = select.disabled = true;
+      pickerStatus.textContent = tr('正在添加工作空间…', 'Adding workspace…');
+      const outcome = await pinSpace(account, id, ++navigationRevision, true).catch(() => 'unavailable');
+      if (pickerSave !== save) return;
+      pickerSave = null;
+      if (!picker.open) return;
+      if (outcome === 'saved') {
+        picker.close();
+        return;
+      }
+      showOptions(outcome === 'unsaved'
+        ? tr('工作空间快捷方式未保存。请重试。', 'Could not save the workspace shortcut. Try again.')
+        : tr('无法添加此工作空间。请检查是否仍可访问，然后重试。', 'Could not add this workspace. Check that it is still available and try again.'));
+      if (!picker.contains(doc.activeElement) || doc.activeElement === picker) {
+        (submit.disabled ? picker.querySelector('[data-dismiss]') : submit).focus();
+      }
     });
     // Other applications and files can supply text and even the MIME type.
     // Require a drag that started from our live, visible native space switcher.
@@ -621,12 +638,16 @@
       workspaceDrag = null;
       const intent = ++navigationRevision;
       closeSpaceMenu();
-      if (!await pinSpace(drag.account, drag.id, intent, false) && personal() && intent === navigationRevision) {
+      if (await pinSpace(drag.account, drag.id, intent, false) === 'unavailable' && personal() && intent === navigationRevision) {
         notify(tr('无法添加这个工作空间', 'Could not add this workspace'));
       }
     });
     picker.querySelector('[data-dismiss]').addEventListener('click', () => picker.close());
-    picker.addEventListener('close', () => { if (personal()) createButton.focus(); });
+    picker.addEventListener('close', () => {
+      if (picker.open) return;
+      pickerSave = null;
+      if (personal()) createButton.focus();
+    });
     function identityChanged(detail) { accountRevision++; setAccount(detail); }
     doc.addEventListener('openbot:platform-account-status', event => identityChanged(event.detail));
     doc.addEventListener('openbot:platform-account-closed', inspectAccount);

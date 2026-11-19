@@ -194,24 +194,25 @@
   }
 
   function createStore(storage) {
-    function read() {
-      if (!storage || typeof storage.getItem !== 'function') return normalizeConfig(null);
+    function read(fallback) {
+      if (!storage || typeof storage.getItem !== 'function') return normalizeConfig(fallback);
       try {
         var text = storage.getItem(STORAGE_KEY);
         if (!text) return normalizeConfig(null);
         return normalizeConfig(JSON.parse(text));
       } catch (_) {
-        return normalizeConfig(null);
+        return normalizeConfig(fallback);
       }
     }
     function write(cfg) {
       var normalized = normalizeConfig(cfg);
-      if (storage && typeof storage.setItem === 'function') {
-        try {
-          storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-        } catch (_) {}
+      if (!storage || typeof storage.setItem !== 'function') return null;
+      try {
+        storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        return normalized;
+      } catch (_) {
+        return null;
       }
-      return normalized;
     }
     return { read: read, write: write };
   }
@@ -224,6 +225,7 @@
     rawStorage = null;
   }
   var store = createStore(rawStorage);
+  var observedStorage = rawStorage;
   var buttonPool = Object.create(null);
   var dialogBackdrop = null;
   var dialogOpener = null;
@@ -282,8 +284,9 @@
           el.dataset.railShortcut = k;
           buttonPool[k] = el;
         }
-        if (el.parentNode === slot) slot.removeChild(el);
+        if (!state.shortcuts.includes(k) && el.parentNode === slot) slot.removeChild(el);
       });
+      var position = slot.firstElementChild;
       state.shortcuts.forEach(function (key) {
         var item = CATALOG_BY_KEY[key];
         if (!item) return;
@@ -292,7 +295,8 @@
           var label = tr(item.zh, item.en);
           btn.title = label;
           btn.setAttribute('aria-label', label);
-          slot.appendChild(btn);
+          placeBefore(slot, btn, position);
+          position = btn.nextElementSibling;
         }
       });
       slot.hidden = state.shortcuts.length === 0;
@@ -321,11 +325,27 @@
     syncGeneralSettingsSummary();
   }
 
+  function placeBefore(container, node, position) {
+    if (node === position) return;
+    if (node.parentNode === container && typeof container.moveBefore === 'function') {
+      container.moveBefore(node, position);
+    } else {
+      container.insertBefore(node, position);
+    }
+  }
+
   function syncSettingsHeaderPin() {
     if (typeof document === 'undefined') return;
     var wrap = document.getElementById('set-page-rail-actions');
     var pinBtn = document.getElementById('set-pin-to-rail');
     if (!wrap || !pinBtn) return;
+    if (!document.getElementById('ob-rail-settings-save-status')) {
+      var status = document.createElement('p');
+      status.id = 'ob-rail-settings-save-status';
+      status.className = 'ob-rail-save-status';
+      status.setAttribute('role', 'status');
+      wrap.appendChild(status);
+    }
     var section = currentSettingsSection();
     var shortcutKey = SECTION_TO_KEY[section];
     if (currentSettingsSearching || !shortcutKey) {
@@ -358,11 +378,36 @@
     summary.textContent = tr('当前已显示：', 'Currently shown: ') + names.join('、');
   }
 
-  function commit(next) {
-    state = store.write(next);
+  function applyConfig(next) {
+    if (JSON.stringify(next) === JSON.stringify(state)) return;
+    state = next;
     applyRailDOM();
-    if (dialogBackdrop && !dialogBackdrop.hidden) {
-      renderDialog();
+    if (isOpen()) renderDialog();
+  }
+
+  function setSaveStatus(message) {
+    if (typeof document === 'undefined') return;
+    var settingsStatus = document.getElementById('ob-rail-settings-save-status');
+    if (settingsStatus) settingsStatus.textContent = isOpen() ? '' : message;
+    var customizerStatus = dialogBackdrop && dialogBackdrop.querySelector('#ob-rail-customizer-save-status');
+    if (customizerStatus) customizerStatus.textContent = isOpen() ? message : '';
+  }
+
+  function commit(update, movedKey) {
+    var latest = store.read(state);
+    var next = update(latest);
+    if (!next) {
+      applyConfig(latest);
+      return getState();
+    }
+    var saved = store.write(next);
+    applyConfig(saved || latest);
+    setSaveStatus(saved ? '' : tr('未能保存快捷入口。请重试。', 'Could not save shortcuts. Try again.'));
+    if (saved && movedKey && isOpen()) {
+      var position = saved.shortcuts.indexOf(movedKey) + 1;
+      var item = CATALOG_BY_KEY[movedKey];
+      dialogBackdrop.querySelector('#ob-rail-reorder-status').textContent =
+        tr(item.zh + '已移到第 ' + position + ' 项', item.en + ' moved to position ' + position);
     }
     return getState();
   }
@@ -381,56 +426,57 @@
 
   function addShortcut(key) {
     if (!CATALOG_BY_KEY[key]) return getState();
-    if (hasShortcut(key)) return getState();
-    return commit({
-      shortcuts: state.shortcuts.concat([key]),
-      hiddenTopTools: state.hiddenTopTools
+    return commit(function (latest) {
+      if (latest.shortcuts.includes(key)) return null;
+      return { shortcuts: latest.shortcuts.concat(key), hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
   function removeShortcut(key) {
-    if (!hasShortcut(key)) return getState();
-    return commit({
-      shortcuts: state.shortcuts.filter(function (k) { return k !== key; }),
-      hiddenTopTools: state.hiddenTopTools
+    return commit(function (latest) {
+      if (!latest.shortcuts.includes(key)) return null;
+      return { shortcuts: latest.shortcuts.filter(function (k) { return k !== key; }), hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
   function toggleShortcut(key) {
-    return hasShortcut(key) ? removeShortcut(key) : addShortcut(key);
-  }
-
-  function moveShortcut(key, delta) {
-    var idx = state.shortcuts.indexOf(key);
-    if (idx < 0) return getState();
-    var targetIdx = idx + (delta < 0 ? -1 : 1);
-    if (targetIdx < 0 || targetIdx >= state.shortcuts.length) return getState();
-    var next = state.shortcuts.slice();
-    var item = next[idx];
-    next.splice(idx, 1);
-    next.splice(targetIdx, 0, item);
-    return commit({
-      shortcuts: next,
-      hiddenTopTools: state.hiddenTopTools
+    if (!CATALOG_BY_KEY[key]) return getState();
+    return commit(function (latest) {
+      var shortcuts = latest.shortcuts.includes(key)
+        ? latest.shortcuts.filter(function (k) { return k !== key; })
+        : latest.shortcuts.concat(key);
+      return { shortcuts: shortcuts, hiddenTopTools: latest.hiddenTopTools };
     });
   }
 
-  function toggleTopTool(toolId) {
+  function moveShortcut(key, delta) {
+    return commit(function (latest) {
+      var idx = latest.shortcuts.indexOf(key);
+      var targetIdx = idx + (delta < 0 ? -1 : 1);
+      if (idx < 0 || targetIdx < 0 || targetIdx >= latest.shortcuts.length) return null;
+      var shortcuts = latest.shortcuts.slice();
+      shortcuts.splice(idx, 1);
+      shortcuts.splice(targetIdx, 0, key);
+      return { shortcuts: shortcuts, hiddenTopTools: latest.hiddenTopTools };
+    }, key);
+  }
+
+  function toggleTopTool(toolId, show) {
     if (!TOP_TOOL_BY_ID[toolId]) return getState();
-    var idx = state.hiddenTopTools.indexOf(toolId);
-    var nextHidden = idx >= 0
-      ? state.hiddenTopTools.filter(function (id) { return id !== toolId; })
-      : state.hiddenTopTools.concat([toolId]);
-    return commit({
-      shortcuts: state.shortcuts,
-      hiddenTopTools: nextHidden
+    return commit(function (latest) {
+      var wasHidden = latest.hiddenTopTools.includes(toolId);
+      var showTool = typeof show === 'boolean' ? show : wasHidden;
+      if (showTool === !wasHidden) return null;
+      var hiddenTopTools = showTool
+        ? latest.hiddenTopTools.filter(function (id) { return id !== toolId; })
+        : latest.hiddenTopTools.concat(toolId);
+      return { shortcuts: latest.shortcuts, hiddenTopTools: hiddenTopTools };
     });
   }
 
   function resetDefaults() {
-    return commit({
-      shortcuts: DEFAULT_SHORTCUTS.slice(),
-      hiddenTopTools: []
+    return commit(function () {
+      return { shortcuts: DEFAULT_SHORTCUTS.slice(), hiddenTopTools: [] };
     });
   }
 
@@ -438,12 +484,12 @@
     if (dialogBackdrop) return dialogBackdrop;
     if (typeof document === 'undefined') return null;
 
-    var backdrop = document.createElement('div');
+    var backdrop = document.createElement('dialog');
     backdrop.id = 'ob-rail-customizer-dialog';
     backdrop.className = 'ob-rail-customizer-backdrop';
-    backdrop.hidden = true;
+    backdrop.setAttribute('aria-labelledby', 'ob-rail-customizer-title');
     backdrop.innerHTML =
-      '<div class="ob-rail-customizer-surface" role="dialog" aria-modal="true" aria-labelledby="ob-rail-customizer-title">' +
+      '<div class="ob-rail-customizer-surface">' +
         '<header class="ob-rail-customizer-head">' +
           '<div class="ob-rail-customizer-title-wrap">' +
             '<div class="ob-rail-customizer-title-row">' +
@@ -457,6 +503,8 @@
             '<button type="button" class="ob-rail-customizer-close" id="ob-rail-customizer-close" aria-label="关闭">×</button>' +
           '</div>' +
         '</header>' +
+        '<p class="ob-rail-save-status" id="ob-rail-customizer-save-status" role="status"></p>' +
+        '<p id="ob-rail-reorder-status" role="status"></p>' +
         '<div class="ob-rail-customizer-body">' +
           '<section class="ob-rail-customizer-section" aria-labelledby="ob-rail-sec-active">' +
             '<div class="ob-rail-customizer-section-head"><h4 id="ob-rail-sec-active"></h4><span id="ob-rail-sec-active-hint"></span></div>' +
@@ -486,11 +534,13 @@
       if (!btn) return;
       var action = btn.dataset.railCustomizerAction;
       var key = btn.dataset.railKey || '';
-      if (action === 'toggle' && key) toggleShortcut(key);
-      else if (action === 'remove' && key) removeShortcut(key);
+      if (action === 'toggle' && key) {
+        if (btn.getAttribute('aria-pressed') === 'true') removeShortcut(key);
+        else addShortcut(key);
+      } else if (action === 'remove' && key) removeShortcut(key);
       else if (action === 'up' && key) moveShortcut(key, -1);
       else if (action === 'down' && key) moveShortcut(key, 1);
-      else if (action === 'toptool' && key) toggleTopTool(key);
+      else if (action === 'toptool' && key) toggleTopTool(key, btn.getAttribute('aria-pressed') !== 'true');
     });
 
     backdrop.querySelector('#ob-rail-customizer-close').addEventListener('click', function () {
@@ -500,14 +550,10 @@
       resetDefaults();
     });
 
-    document.addEventListener('keydown', function (e) {
-      if (!dialogBackdrop || dialogBackdrop.hidden) return;
-      if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        close();
-      }
-    }, true);
+    backdrop.addEventListener('cancel', function (e) {
+      e.preventDefault();
+      close();
+    });
 
     document.body.appendChild(backdrop);
     dialogBackdrop = backdrop;
@@ -557,6 +603,7 @@
   function renderDialog() {
     var backdrop = ensureDialog();
     if (!backdrop) return;
+    var focused = backdrop.contains(document.activeElement) ? document.activeElement : null;
 
     backdrop.querySelector('#ob-rail-customizer-title').textContent = tr('管理侧边栏快捷显示', 'Customize left rail shortcuts');
     backdrop.querySelector('#ob-rail-customizer-count').textContent = tr(
@@ -575,16 +622,35 @@
     backdrop.querySelector('#ob-rail-sec-active-hint').textContent = tr('自上而下排列，可调整顺序或移除', 'Ordered top to bottom');
 
     var activeList = backdrop.querySelector('#ob-rail-active-list');
-    activeList.replaceChildren();
+    var language = tr('zh', 'en');
+    if (activeList.dataset.language !== language) {
+      activeList.replaceChildren();
+      activeList.dataset.language = language;
+    }
+    var rows = new Map();
+    Array.from(activeList.children).forEach(function (row) {
+      var key = row.dataset.railActiveKey;
+      if (state.shortcuts.includes(key)) rows.set(key, row);
+      else row.remove();
+    });
     if (!state.shortcuts.length) {
       var empty = document.createElement('p');
       empty.className = 'ob-rail-active-empty';
       empty.textContent = tr('当前未固定快捷入口，可从下方列表点击「+ 添加」放入左侧栏。', 'No shortcuts pinned. Click "+ Add" below to pin items.');
       activeList.appendChild(empty);
     } else {
+      var position = activeList.firstElementChild;
       state.shortcuts.forEach(function (key, idx) {
         var item = CATALOG_BY_KEY[key];
         if (!item) return;
+        var existing = rows.get(key);
+        if (existing) {
+          placeBefore(activeList, existing, position);
+          position = existing.nextElementSibling;
+          existing.querySelector('[data-rail-customizer-action="up"]').disabled = idx === 0;
+          existing.querySelector('[data-rail-customizer-action="down"]').disabled = idx === state.shortcuts.length - 1;
+          return;
+        }
         var row = document.createElement('div');
         row.className = 'ob-rail-active-row';
         row.dataset.railActiveKey = key;
@@ -636,7 +702,8 @@
 
         actions.append(upBtn, downBtn, removeBtn);
         row.append(icon, main, actions);
-        activeList.appendChild(row);
+        placeBefore(activeList, row, position);
+        position = row.nextElementSibling;
       });
     }
 
@@ -668,6 +735,17 @@
       chip.append(label, st);
       topGrid.appendChild(chip);
     });
+    if (focused && focused.dataset.railKey && (focused.disabled || document.activeElement !== focused)) {
+      var controls = Array.from(backdrop.querySelectorAll('button[data-rail-key]:enabled')).filter(function (button) {
+        return button.dataset.railKey === focused.dataset.railKey;
+      });
+      var original = focused.dataset.railCustomizerAction;
+      var alternate = { up: 'down', down: 'up', remove: 'toggle' }[original];
+      var replacement = controls.find(function (button) { return button.dataset.railCustomizerAction === original; }) ||
+        controls.find(function (button) { return button.dataset.railCustomizerAction === alternate; }) ||
+        backdrop.querySelector('#ob-rail-customizer-close');
+      replacement.focus();
+    }
   }
 
   function syncCustomizeButtonExpanded(expanded) {
@@ -681,10 +759,12 @@
   function open(options) {
     var opts = options || {};
     var backdrop = ensureDialog();
-    if (!backdrop) return;
+    if (!backdrop || backdrop.open) return;
     dialogOpener = opts.opener || (typeof document !== 'undefined' ? document.activeElement : null);
     renderDialog();
-    backdrop.hidden = false;
+    backdrop.showModal();
+    setSaveStatus('');
+    backdrop.querySelector('#ob-rail-reorder-status').textContent = '';
     syncCustomizeButtonExpanded(true);
     var closeBtn = backdrop.querySelector('#ob-rail-customizer-close');
     if (closeBtn && typeof closeBtn.focus === 'function') {
@@ -694,8 +774,8 @@
 
   function close(options) {
     var opts = options || {};
-    if (!dialogBackdrop || dialogBackdrop.hidden) return;
-    dialogBackdrop.hidden = true;
+    if (!isOpen()) return;
+    dialogBackdrop.close();
     syncCustomizeButtonExpanded(false);
     var target = dialogOpener;
     dialogOpener = null;
@@ -706,18 +786,26 @@
   }
 
   function isOpen() {
-    return Boolean(dialogBackdrop && !dialogBackdrop.hidden);
+    return Boolean(dialogBackdrop && dialogBackdrop.open);
   }
 
   function init(options) {
     var opts = options || {};
-    if (opts.storage) store = createStore(opts.storage);
+    if (opts.storage) {
+      observedStorage = opts.storage;
+      store = createStore(opts.storage);
+    }
     if (typeof opts.onOpenTarget === 'function') onOpenTargetCallback = opts.onOpenTarget;
     state = store.read();
     applyRailDOM();
 
     if (initialized || typeof document === 'undefined') return;
     initialized = true;
+    root.addEventListener('storage', function (event) {
+      if (event.storageArea === observedStorage && (event.key === STORAGE_KEY || event.key === null)) {
+        applyConfig(store.read(state));
+      }
+    });
 
     var customizeBtn = document.getElementById('btn-rail-customize');
     if (customizeBtn) {
@@ -740,7 +828,9 @@
     if (pinBtn) {
       pinBtn.addEventListener('click', function () {
         var key = pinBtn.dataset.railShortcutKey || SECTION_TO_KEY[currentSettingsSection()];
-        if (key) toggleShortcut(key);
+        if (!key) return;
+        if (pinBtn.getAttribute('aria-pressed') === 'true') removeShortcut(key);
+        else addShortcut(key);
       });
     }
 

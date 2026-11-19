@@ -251,23 +251,25 @@ function createProfilePackageImporter({ home, getState, getConfig, commit, getOr
   }
 
   async function apply({ previewToken } = {}) {
-    if (applying || !isIdle()) fail('PROFILE_PACKAGE_IMPORT_BUSY', '请先停止运行中的任务和对话，再导入 Profile。');
+    if (applying) fail('PROFILE_PACKAGE_IMPORT_BUSY', '已有 Profile 正在导入。');
     if (!pending || pending.previewToken !== previewToken) fail(STALE, '导入预览已过期，请重新预览 Profile。');
     const token = pending;
+    let batch = readBatch(token.digest);
+    const duplicate = batch?.status === 'complete';
+    if (!duplicate && !isIdle()) fail('PROFILE_PACKAGE_IMPORT_BUSY', '请先停止运行中的任务和对话，再导入 Profile。');
     applying = true;
     try {
-      let batch = readBatch(token.digest);
-      const assertCurrent = () => {
-        if (!isIdle() || stateRevision() !== token.revision ||
+      const assertCurrent = requireIdle => {
+        if ((requireIdle && !isIdle()) || stateRevision() !== token.revision ||
             (batch ? hash(batch) : null) !== token.priorHash) fail(STALE, '预览期间配置已变化，请重新预览 Profile。');
       };
-      assertCurrent();
+      assertCurrent(!duplicate);
       const result = duplicate => ({ ok: true, state: getState(), report: clone(batch.report),
         spaces: batch.spaces.map(({ id, name }) => ({ id, name })), duplicate });
-      if (batch?.status === 'complete') return result(true);
+      if (duplicate) return result(true);
       const organization = token.content.workspaces.length ? await getOrganization() : null;
       batch = readBatch(token.digest);
-      assertCurrent();
+      assertCurrent(true);
 
       const resuming = batch !== null;
       if (!batch) {

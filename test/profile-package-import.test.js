@@ -73,14 +73,14 @@ async function fixture(t) {
     await organization?.close();
     organization = null;
   }
-  function importer(withOrganization = getOrganization) {
+  function importer(withOrganization = getOrganization, isIdle = () => true) {
     return createProfilePackageImporter({
       home: root, commit: (nextState, nextConfig) => {
         writes++;
         Object.assign(state, nextState);
         Object.assign(configData, nextConfig);
       },
-      getState: () => state, getConfig: () => configData, getOrganization: withOrganization, isIdle: () => true
+      getState: () => state, getConfig: () => configData, getOrganization: withOrganization, isIdle
     });
   }
   return { root, state, configData, importer, getOrganization, close, writes: () => writes, opens: () => organizationOpens };
@@ -176,6 +176,47 @@ test('stale or cancelled preview does not open an organization or write a ledger
   assert.equal(f.writes(), 0);
   assert.equal(f.opens(), 0);
   assert.deepEqual(fs.readdirSync(f.root), []);
+});
+
+test('reviewing a completed import receipt does not require an idle Vault', async t => {
+  const f = await fixture(t), content = makePackage();
+  const original = f.importer();
+  const first = await original.apply({ previewToken: original.preview(content).previewToken });
+  const ledgerDir = path.join(f.root, 'profile-package-imports');
+  const [receipt] = fs.readdirSync(ledgerDir);
+  const before = fs.readFileSync(path.join(ledgerDir, receipt), 'utf8');
+  const busy = f.importer(() => assert.fail('receipt review must not open organization'), () => false);
+  const preview = busy.preview(content);
+  assert.equal(preview.duplicate, true);
+  const repeated = await busy.apply({ previewToken: preview.previewToken });
+  assert.equal(repeated.duplicate, true);
+  assert.deepEqual(repeated.report.botIdMap, first.report.botIdMap);
+  assert.deepEqual(repeated.spaces, first.spaces);
+  assert.equal(f.writes(), 1);
+  assert.equal(fs.readFileSync(path.join(ledgerDir, receipt), 'utf8'), before);
+});
+
+test('new and interrupted imports still require an idle Vault', async t => {
+  const f = await fixture(t), content = makePackage();
+  const busy = f.importer(() => assert.fail('busy import must not open organization'), () => false);
+  const next = busy.preview(content);
+  await assert.rejects(busy.apply({ previewToken: next.previewToken }), { code: 'PROFILE_PACKAGE_IMPORT_BUSY' });
+  assert.equal(f.writes(), 0);
+  assert.deepEqual(fs.readdirSync(f.root), []);
+
+  const interrupted = f.importer(async () => ({
+    ...await f.getOrganization(),
+    createSpace() { throw new Error('fixture workspace write interrupted'); }
+  }));
+  await assert.rejects(interrupted.apply({ previewToken: interrupted.preview(content).previewToken }), /fixture workspace write interrupted/);
+  const resume = busy.preview(content);
+  assert.equal(resume.resuming, true);
+  const ledgerDir = path.join(f.root, 'profile-package-imports');
+  const [receipt] = fs.readdirSync(ledgerDir);
+  const before = fs.readFileSync(path.join(ledgerDir, receipt), 'utf8');
+  await assert.rejects(busy.apply({ previewToken: resume.previewToken }), { code: 'PROFILE_PACKAGE_IMPORT_BUSY' });
+  assert.equal(f.writes(), 1);
+  assert.equal(fs.readFileSync(path.join(ledgerDir, receipt), 'utf8'), before);
 });
 
 test('an imported workspace patch cannot fall back to the receiving model connection', () => {
