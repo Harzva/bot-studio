@@ -10495,10 +10495,10 @@ function refreshTaskStrip(){
 
 var taskModalEpoch = 0;
 var taskModalBotId = '';
-var taskModalRequestId = '';
 var submitTaskBusy = false;
 var taskExecutorReady = false;
 var taskDraftsByBot = Object.create(null);
+var taskRequestsByBot = Object.create(null);
 
 function currentTaskModalDraft(){
   var titleEl = $('#task-title'), instEl = $('#task-instruction'), filesBox = $('#task-files'), sel = $('#task-agent');
@@ -10543,7 +10543,6 @@ function openTaskModal(){
   }
   var modalEpoch = ++taskModalEpoch;
   taskModalBotId = b.id;
-  taskModalRequestId = 'treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   var savedDraft = taskDraftsByBot[b.id] || { title: '', instruction: '', attach: [], agentId: '' };
   rememberFocus();
   if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
@@ -10685,7 +10684,6 @@ function submitTask(){
     $('#task-note').textContent = tr('原 Bot 已不可用。请关闭窗口并从新的 Bot 发起任务。','The original Bot is unavailable. Close this window and delegate from another Bot.');
     return;
   }
-  var reqId = taskModalRequestId || ('treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
   var agentId = $('#task-agent').value;
   var remoteLocation = b.executionLocation === 'node';
   var title = $('#task-title').value.trim();
@@ -10718,7 +10716,6 @@ function submitTask(){
   setTaskExecutorReady();
   var request = {
     botId: targetBotId,
-    requestId: reqId,
     executionLocation: remoteLocation ? 'node' : 'local',
     agentId: remoteLocation ? '' : agentId,
     title: title || truncate(instruction, 20),
@@ -10728,12 +10725,21 @@ function submitTask(){
       acceptance:{mode:$('#task-acceptance-mode').value||undefined,contains:$('#task-acceptance-contains').value.trim()||undefined}
     }:{})
   };
+  // A retry after an uncertain receipt must reconcile the same command.
+  var requestBody = JSON.stringify(request);
+  var priorAttempt = taskRequestsByBot[targetBotId];
+  if (!priorAttempt || priorAttempt.body !== requestBody){
+    priorAttempt = {body:requestBody, id:'treq_' + now().toString(36) + '_' + Math.random().toString(36).slice(2, 8)};
+    taskRequestsByBot[targetBotId] = priorAttempt;
+  }
+  request.requestId = priorAttempt.id;
   Promise.resolve().then(function(){
     return bridge.dispatchTask(request);
   }).then(function(r){
     submitTaskBusy = false;
     setTaskExecutorReady();
     if (!r || !r.ok){ toast((r && r.message) || tr("派单失败", "Delegation failed")); return; }
+    delete taskRequestsByBot[targetBotId];
     if (JSON.stringify(taskDraftsByBot[targetBotId]) === submittedDraft) delete taskDraftsByBot[targetBotId];
     if (submitEpoch === taskModalEpoch && JSON.stringify(currentTaskModalDraft()) === submittedDraft && !$('#task-mask').classList.contains('hidden')){
       closeTaskModal(true);

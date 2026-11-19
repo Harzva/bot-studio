@@ -6,7 +6,8 @@
   }
   function byId(id) { return root.document.getElementById(id); }
   function isAppsVisible() {
-    return !!(panel && !panel.hidden && settingsMask && !settingsMask.classList.contains('hidden'));
+    return !!(serviceSection && !serviceSection.hidden && panel && !panel.hidden &&
+      settingsMask && !settingsMask.classList.contains('hidden'));
   }
   function element(tag, className, text) {
     var node = root.document.createElement(tag);
@@ -15,11 +16,12 @@
     return node;
   }
 
-  var panel, settingsMask, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, openAIChatEnabledInput, autoStartStatusEl, autoStartClearBtn, botSelect, publishButton;
+  var panel, settingsMask, serviceSection, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, openAIChatEnabledInput, autoStartStatusEl, autoStartClearBtn, botSelect, publishButton;
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
   var returnFocusPublicationId = '', requestedBotId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
   var drafts = Object.create(null), confirmation = null, oneTimeBanner = null;
+  var webPolicyDrafts = Object.create(null), sectionVersion = 0, undeliveredGrant = '';
 
   var unavailableReasons = {
     CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
@@ -415,17 +417,25 @@
     var wp = publication && publication.webPolicy && typeof publication.webPolicy === 'object'
       ? publication.webPolicy
       : { revision: 0, modelTools: [], directTools: [], profileId: null };
+    var publicationId = String(publication.id || '');
+    var revision = Number.isInteger(wp.revision) ? wp.revision : 0;
+    var draft = webPolicyDrafts[publicationId];
+    if (draft && draft.revision !== String(revision)) {
+      delete webPolicyDrafts[publicationId];
+      draft = null;
+    }
     var modelTools = new Set(Array.isArray(wp.modelTools) ? wp.modelTools : []);
     var directTools = new Set(Array.isArray(wp.directTools) ? wp.directTools : []);
     var form = element('form', 'bot-service-web-policy-form');
     form.setAttribute('data-action', 'web-policy');
-    form.setAttribute('data-publication-id', String(publication.id || ''));
+    form.dataset.publicationId = publicationId;
+    form.dataset.policyRevision = String(revision);
 
     form.appendChild(element('span', 'bot-service-web-policy-title', tr('网页工具策略', 'Web tools policy')));
     function addPolicyToggle(name, labelText, checked) {
       var label = element('label', 'bot-service-readonly');
       var cb = element('input');
-      cb.type = 'checkbox'; cb.name = name; cb.checked = !!checked;
+      cb.type = 'checkbox'; cb.name = name; cb.checked = draft ? draft[name] : checked;
       label.appendChild(cb);
       label.appendChild(element('span', '', labelText));
       form.appendChild(label);
@@ -441,7 +451,7 @@
     profileInput.type = 'text'; profileInput.name = 'profileId'; profileInput.maxLength = 80;
     profileInput.setAttribute('aria-invalid', 'false');
     profileInput.autocomplete = 'off'; profileInput.placeholder = 'deepseek';
-    profileInput.value = typeof wp.profileId === 'string' && wp.profileId ? wp.profileId : 'deepseek';
+    profileInput.value = draft ? draft.profileId : (typeof wp.profileId === 'string' && wp.profileId ? wp.profileId : 'deepseek');
     profileLabel.appendChild(profileInput);
     form.appendChild(profileLabel);
 
@@ -656,10 +666,25 @@
   }
   function renderPublications() {
     saveAllDrafts();
+    publicationsHost.querySelectorAll('.bot-service-web-policy-form').forEach(function (form) {
+      var controls = form.elements;
+      webPolicyDrafts[form.dataset.publicationId] = {
+        revision: form.dataset.policyRevision,
+        modelSearch: controls.namedItem('modelSearch').checked,
+        modelRead: controls.namedItem('modelRead').checked,
+        directSearch: controls.namedItem('directSearch').checked,
+        directRead: controls.namedItem('directRead').checked,
+        profileId: controls.namedItem('profileId').value
+      };
+    });
     var publications = snapshot && Array.isArray(snapshot.publications) ? snapshot.publications : [];
+    Object.keys(webPolicyDrafts).forEach(function (id) {
+      if (!publications.some(function (publication) { return publication.id === id; })) delete webPolicyDrafts[id];
+    });
     publicationsHost.replaceChildren();
     emptyPublications.hidden = publications.length > 0;
     publications.forEach(function (publication) { publicationsHost.appendChild(renderPublication(publication)); });
+    syncActions();
   }
   function render() {
     renderServiceState();
@@ -670,13 +695,11 @@
     if (loaded && snapshot && !portDirty) portInput.value = String(snapshot.port || 4818);
     renderMetrics();
     renderBots();
-    renderPublications();
     renderAgUiSetting();
     renderOpenAIChatSetting();
     renderAutoStartSetting();
     syncPort();
-    syncActions();
-    if (snapshot && snapshot.error) showMessage(formatStatusError(snapshot.error), 'error');
+    renderPublications();
   }
 
   function focusRequestedPublication() {
@@ -712,7 +735,7 @@
   async function refreshStatus() {
     if (pending) return;
     pending = true;
-    oneTimeBanner = null;
+    clearTokenReceipt();
     showMessage(tr('正在读取服务状态…', 'Reading service status…'), 'pending');
     syncActions(); syncPort();
     try {
@@ -720,7 +743,10 @@
       if (!result || result.ok !== true) failFromResult(result || { code: 'BOT_SERVICE_STATUS_FAILED', message: '读取服务状态失败。' });
       takeSnapshot(result);
       if (snapshot.error) showMessage(formatStatusError(snapshot.error), 'error');
-      else showMessage('', 'idle');
+      else if (undeliveredGrant) {
+        showUndeliveredGrant(undeliveredGrant);
+        undeliveredGrant = '';
+      } else showMessage('', 'idle');
     } catch (error) {
       showMessage(formatError(error), 'error');
     } finally {
@@ -729,13 +755,20 @@
       focusRequestedPublication();
     }
   }
+  function showUndeliveredGrant(name) {
+    showMessage(tr('调用者「{name}」已创建。令牌只在创建时显示，请撤销该调用者并重新创建。', 'Caller “{name}” was created. Its token is only shown when issued. Revoke the caller and create it again.', { name }), 'error');
+  }
+
   async function runMutation(method, args, options) {
     options = options || {};
     if (pending) return;
+    var originVersion = sectionVersion;
+    var origin = root.document.activeElement;
     pending = true;
     showMessage(tr('正在保存…', 'Saving…'), 'pending');
     syncActions(); syncPort();
     var grantResult = null;
+    var tokenToShow = '';
     try {
       var result = await readBridgeMethod(method)(args);
       if (!result || result.ok !== true) failFromResult(result || { code: 'BOT_SERVICE_ACTION_FAILED', message: '服务操作失败。' });
@@ -753,7 +786,8 @@
       if (options.clearDraft) resetDraft(options.clearDraft);
       if (options.clearConfirmation) confirmation = null;
       if (method === 'botServiceRevoke' || method === 'botServiceRemove' || method === 'botServiceStop') oneTimeBanner = null;
-      if (method === 'botServiceGrant' && typeof result.token === 'string' && result.token) {
+      var presentToken = originVersion === sectionVersion && isAppsVisible();
+      if (method === 'botServiceGrant' && typeof result.token === 'string' && result.token && presentToken) {
         oneTimeBanner = {
           publicationId: args && args.publicationId ? String(args.publicationId) : '',
           grantId: result.grantId ? String(result.grantId) : '',
@@ -766,13 +800,14 @@
       if (method === 'botServiceGrant') {
         if (typeof result.token !== 'string' || !result.token) {
           showMessage(tr('调用者已创建，但未收到一次性令牌。请刷新并撤销该调用者后重试。', 'The caller was created, but its one-time token was not returned. Refresh and revoke that caller before retrying.'), 'error');
+        } else if (!presentToken) {
+          undeliveredGrant = args.name;
+          showUndeliveredGrant(undeliveredGrant);
         } else {
           showMessage(tr('调用者已创建。请复制并安全保存令牌。', 'Caller created. Copy the token and store it securely.'), 'ok');
-          showToken(result.token, args && args.publicationId);
-          result.token = '';
+          tokenToShow = result.token;
         }
-      } else if (snapshot.error) {
-        showMessage(formatStatusError(snapshot.error), 'error');
+        result.token = '';
       } else if (method === 'botServiceRemove') {
         showMessage(tr('BOT 发布与相关调用者已移除。', 'The BOT publication and its callers were removed.'), 'ok');
       } else if (method === 'botServiceRevoke') {
@@ -802,7 +837,11 @@
     } finally {
       pending = false;
       render();
-      syncActions(); syncPort();
+      if (tokenToShow) showToken(tokenToShow, args.publicationId);
+      else if ((origin?.id === 'bot-service-start' || origin?.id === 'bot-service-stop') &&
+          isAppsVisible() && root.document.activeElement === root.document.body) {
+        byId(snapshot?.running ? 'bot-service-stop' : 'bot-service-start').focus({ preventScroll:true });
+      }
     }
   }
   async function copyText(value, message, targetStatus) {
@@ -853,12 +892,19 @@
     if (tokenInput) tokenInput.value = '';
     if (tokenStatus) tokenStatus.textContent = '';
   }
-  function closeToken() {
+  function clearTokenReceipt() {
+    var hadToken = !!(oneTimeBanner || tokenInput?.value);
     clearToken();
+    oneTimeBanner = null;
+    publicationsHost.querySelector('.bot-service-token-banner')?.remove();
+    if (hadToken && statusMessage.dataset.state === 'ok') showMessage(tr('调用者已创建。', 'Caller created.'), 'ok');
+  }
+  function closeToken() {
+    clearTokenReceipt();
     if (tokenDialog && tokenDialog.open) tokenDialog.close();
   }
   function afterTokenDialogClose() {
-    clearToken();
+    clearTokenReceipt();
     var focus = returnFocus;
     var publicationId = returnFocusPublicationId;
     returnFocus = null;
@@ -884,6 +930,15 @@
   function armConfirmation(action, publicationId, grantId) {
     confirmation = { action: action, publicationId: publicationId, grantId: grantId || '' };
     renderPublications();
+    focusConfirmationAction('cancel-confirm', confirmation);
+  }
+  function focusConfirmationAction(action, selection) {
+    if (!selection) return;
+    var button = Array.from(publicationsHost.querySelectorAll('button[data-action]')).find(function (item) {
+      return item.dataset.action === action && item.dataset.publicationId === selection.publicationId &&
+        (item.dataset.grantId || '') === selection.grantId && !item.disabled;
+    });
+    if (button) button.focus({ preventScroll:true });
   }
   function onPublicationClick(event) {
     var button = event.target.closest('button[data-action]');
@@ -893,7 +948,13 @@
     var grantId = button.getAttribute('data-grant-id') || '';
     if (action === 'arm-remove') { armConfirmation('remove', publicationId); return; }
     if (action === 'arm-revoke') { armConfirmation('revoke', publicationId, grantId); return; }
-    if (action === 'cancel-confirm') { confirmation = null; renderPublications(); return; }
+    if (action === 'cancel-confirm') {
+      var selected = confirmation;
+      confirmation = null;
+      renderPublications();
+      if (selected) focusConfirmationAction('arm-' + selected.action, selected);
+      return;
+    }
     if (action === 'copy-token-banner') {
       if (oneTimeBanner && oneTimeBanner.token) {
         copyText(oneTimeBanner.token, tr('密钥已复制。', 'Key copied.')).then(function (ok) {
@@ -1018,7 +1079,8 @@
   function init() {
     panel = byId('set-panel-apps');
     settingsMask = byId('set-mask');
-    if (!panel || !byId('bot-service-settings')) return;
+    serviceSection = byId('bot-service-settings');
+    if (!panel || !serviceSection) return;
     statusMessage = byId('bot-service-message');
     serviceStateLabel = byId('bot-service-state');
     portInput = byId('bot-service-port');
@@ -1105,7 +1167,7 @@
     });
     byId('bot-service-token-close').addEventListener('click', closeToken);
     tokenDialog.addEventListener('close', onTokenDialogClose);
-    tokenDialog.addEventListener('cancel', clearToken);
+    tokenDialog.addEventListener('cancel', clearTokenReceipt);
     syncStaticButtons();
 
     var wasVisible = isAppsVisible();
@@ -1113,14 +1175,15 @@
       var observer = new root.MutationObserver(function () {
         var visible = isAppsVisible();
         if (wasVisible && !visible) {
+          sectionVersion++;
           requestedBotId = '';
-          oneTimeBanner = null;
-          if (tokenDialog.open) closeToken();
+          closeToken();
         }
         if (!wasVisible && visible) refreshStatus();
         wasVisible = visible;
       });
       observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+      observer.observe(serviceSection, { attributes: true, attributeFilter: ['hidden'] });
       if (settingsMask) observer.observe(settingsMask, { attributes: true, attributeFilter: ['class', 'hidden'] });
     }
     if (wasVisible) refreshStatus();

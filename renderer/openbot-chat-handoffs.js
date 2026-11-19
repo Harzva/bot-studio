@@ -362,6 +362,7 @@
         direct.dataset.handoffDirectExchangePeer = directPeerId;
         direct.dataset.handoffDirectExchangeTask = directTaskId;
         direct.dataset.handoffAction = 'open-exchange';
+        direct.hidden = expanded;
         direct.setAttribute('aria-haspopup', 'dialog');
         summary.appendChild(direct);
       }
@@ -430,9 +431,13 @@
         var task = candidate.closest('[data-handoff-task]');
         if (saved.taskId && candidate.dataset.handoffOpenTask !== saved.taskId && candidate.dataset.handoffCopyId !== saved.taskId && candidate.dataset.handoffOpenExchangeTask !== saved.taskId && candidate.dataset.handoffDirectExchangeTask !== saved.taskId && candidate.dataset.handoffMenuTask !== saved.taskId && (!task || task.dataset.handoffTask !== saved.taskId)) continue;
         if (saved.peerId && candidate.dataset.handoffOpenBot !== saved.peerId && candidate.dataset.handoffOpenExchangePeer !== saved.peerId && candidate.dataset.handoffDirectExchangePeer !== saved.peerId) continue;
-        if (!candidate.disabled) candidate.focus({ preventScroll: true });
-        return;
+        if (!candidate.disabled && candidate.getClientRects().length) {
+          candidate.focus({ preventScroll: true });
+          return;
+        }
       }
+      row.querySelector('[data-handoff-toggle]')?.focus({ preventScroll: true });
+      return;
     }
   }
 
@@ -441,6 +446,8 @@
     var details = row.querySelector('[data-handoff-details]');
     if (!toggle || !details) return;
     details.hidden = !expanded;
+    var direct = row.querySelector('[data-handoff-direct-exchange]');
+    if (direct) direct.hidden = expanded;
     toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   }
 
@@ -470,7 +477,6 @@
               control: control,
               groupId: ownerRow ? ownerRow.dataset.chatHandoff : '',
               action: control.dataset.handoffAction || '',
-              direct: control.hasAttribute('data-handoff-direct-exchange'),
               peerId: peerId,
               taskId: taskId
             };
@@ -642,6 +648,7 @@
       var openTask = iconControl('button', 'external', tr('打开任务：', 'Open task: ') + taskId);
       openTask.classList.add('chat-handoff-exchange-open-task');
       openTask.dataset.handoffExchangeTask = taskId;
+      openTask.dataset.handoffExchangeOrigin = face.dataset.handoffExchangeOrigin;
       openTask.setAttribute('aria-label', tr('打开任务：', 'Open task: ') + taskId);
       body.appendChild(openTask);
     }
@@ -713,7 +720,8 @@
     if (!state) { pendingExchangeTrigger = null; return false; }
     exchangeState = null;
     if (state.overlay.parentNode) state.overlay.parentNode.removeChild(state.overlay);
-    var opener = state.opener && state.opener.isConnected ? state.opener : findEquivalentExchangeOpener(state.openerRef);
+    var opener = state.opener && !state.opener.disabled && state.opener.getClientRects().length
+      ? state.opener : findEquivalentExchangeOpener(state.openerRef);
     if (opener && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
     if (notify && typeof state.options.onClose === 'function') state.options.onClose();
     return true;
@@ -728,17 +736,18 @@
       var candidates = row.querySelectorAll('[data-handoff-action]');
       for (var j = 0; j < candidates.length; j++) {
         var candidate = candidates[j];
-        if (candidate.disabled || candidate.dataset.handoffAction !== reference.action) continue;
+        if (candidate.disabled || candidate.hidden || candidate.dataset.handoffAction !== reference.action) continue;
         var taskId = candidate.dataset.handoffDirectExchangeTask || candidate.dataset.handoffOpenExchangeTask || '';
         var peerId = candidate.dataset.handoffDirectExchangePeer || candidate.dataset.handoffOpenExchangePeer || '';
         if (taskId === reference.taskId && peerId === reference.peerId) {
-          if (!reference.direct) {
+          if (candidate.closest('[data-handoff-details][hidden]')) {
             setExpanded(row, true);
             rememberExpanded(reference.container, row.dataset.chatHandoff, true);
           }
           return candidate;
         }
       }
+      return row.querySelector('[data-handoff-toggle]');
     }
     return null;
   }
@@ -859,7 +868,12 @@
         var buttons = state.dialog.querySelectorAll('[data-handoff-exchange-task]');
         var restored = false;
         for (var i = 0; i < buttons.length; i++) {
-          if (buttons[i].dataset.handoffExchangeTask === oldFocusTask) { buttons[i].focus({ preventScroll: true }); restored = true; break; }
+          if (buttons[i].dataset.handoffExchangeTask === oldFocusTask &&
+              buttons[i].dataset.handoffExchangeOrigin === oldFocusOrigin) {
+            buttons[i].focus({ preventScroll: true });
+            restored = true;
+            break;
+          }
         }
         if (!restored && !state.dialog.contains(root.document.activeElement)) state.close.focus({ preventScroll: true });
       }

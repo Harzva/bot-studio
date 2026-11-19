@@ -41,6 +41,63 @@ async function render(page, variant='current') {
   await page.locator('[data-handoff-toggle]').click();
 }
 async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1').click();await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});screenshots.push(name+'.png');}
+
+async function verifyRefreshRecovery(page) {
+  const failures = [];
+  async function verify(name, image, operation) {
+    try {
+      check(name, await operation());
+    } catch (error) {
+      failures.push(name + ': ' + error.message);
+      console.error('FAIL ' + name);
+    }
+    await page.screenshot({ path: path.join(output, image + '.png'), fullPage: true });
+    screenshots.push(image + '.png');
+  }
+  await render(page);
+  const firstTask = page.locator('[data-handoff-task="task_1"]');
+  await firstTask.locator('[data-handoff-open-bot="analysis"]').focus();
+  await verify('A disabled focused avatar returns focus to its task group', '08-unavailable-avatar-focus', async () => {
+    await page.evaluate(() => { opts.groups[0].items[0].deleted = true; remount(); });
+    return page.evaluate(() => document.activeElement.matches('[data-handoff-toggle]'));
+  });
+
+  await firstTask.locator('[data-handoff-open-exchange]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('[data-kind="result"] [data-handoff-exchange-task]').focus();
+  await verify('Exchange refresh preserves focus on the same result record', '09-exchange-result-focus', async () => {
+    await page.evaluate(() => OpenBotChatHandoffs.openExchange(exchangeOptions));
+    return page.evaluate(() => document.activeElement.closest('[data-kind]')?.dataset.kind === 'result');
+  });
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    const [item] = opts.groups[0].items;
+    opts.groups = [{ id: 'sent:single', direction: 'sent', at: 100, peerIds: [item.peerId],
+      taskIds: [item.taskId], items: [{ ...item, deleted: false }] }];
+    remount();
+  });
+  await page.locator('[data-handoff-toggle]').click();
+  await verify('Expanding a single task shows only one exchange action', '10-single-exchange-action', async () =>
+    page.locator('[data-handoff-direct-exchange]:visible, [data-handoff-open-exchange]:visible').count().then(count => count === 1));
+  await page.locator('[data-handoff-toggle]').click();
+
+  await page.locator('[data-handoff-direct-exchange]').focus();
+  await page.keyboard.press('Enter');
+  await verify('Closing exchange restores the corresponding task action after a direct opener changes', '11-replaced-exchange-opener', async () => {
+    await page.evaluate(() => {
+      const group = opts.groups[0];
+      group.items.push({ ...group.items[0], taskId: 'task_added', title: '追加任务' });
+      group.taskIds.push('task_added');
+      remount();
+    });
+    await page.keyboard.press('Escape');
+    return page.evaluate(() => document.activeElement.dataset.handoffOpenExchangeTask === 'task_1' &&
+      document.activeElement.closest('[data-handoff-details]').hidden === false);
+  });
+  assert.deepEqual(failures, [], 'Handoff recovery regressions');
+}
+
 (async()=>{
   const executablePath=process.env.OPENBOT_TEST_CHROMIUM || '/Users/mac/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
   const browser = await chromium.launch({executablePath,headless:true});
@@ -130,6 +187,7 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     check('Touch More menu performs the exact action',JSON.stringify(await touch.evaluate(()=>calls.at(-1)))==='["copy","task_1"]');
     await touch.evaluate(()=>{getSelection().removeAllRanges();document.activeElement.blur()});
     await touch.screenshot({path:path.join(output,'07-component-touch-390.png'),fullPage:true});screenshots.push('07-component-touch-390.png');await touch.close();
+    await verifyRefreshRecovery(page);
     check('No renderer exceptions',errors.length===0);
     fs.writeFileSync(path.join(output,'component-results.json'),JSON.stringify({status:'passed',scope:'isolated production renderer component; not packaged App acceptance',checks,screenshots,errors,files:Object.fromEntries(['renderer/openbot-chat-handoffs.js','renderer/openbot-chat-handoffs.css'].map(f=>[f,crypto.createHash('sha256').update(read(f)).digest('hex')])),generatedAt:new Date().toISOString()},null,2)+'\n');
   }catch(error){if(page)await page.screenshot({path:path.join(output,'failure.png'),fullPage:true}).catch(()=>{});fs.writeFileSync(path.join(output,'component-failure.json'),JSON.stringify({error:String(error),checks,errors},null,2));throw error;}

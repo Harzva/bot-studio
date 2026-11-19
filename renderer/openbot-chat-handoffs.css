@@ -18,6 +18,7 @@
 .chat-handoff-peer-avatar{display:grid;place-items:center;width:26px;height:26px}
 .chat-handoff-details{box-sizing:border-box;width:min(500px,100%);max-width:100%;padding:3px 0 7px;border:0;border-radius:0;background:transparent;color:var(--text);box-shadow:none;font-size:12px;line-height:1.45}
 .chat-handoff-details[hidden]{display:none!important}
+.chat-handoff-summary > [data-handoff-direct-exchange][hidden]{display:none}
 .chat-handoff-task-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
 .chat-handoff-task{display:flex;align-items:center;gap:10px;min-width:0;padding:7px 0}
 .chat-handoff-pair{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto}
