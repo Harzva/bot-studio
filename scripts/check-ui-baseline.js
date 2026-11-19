@@ -63,10 +63,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-public-share-settings-20261119",
-  "uiSourceCommit": "4050898505a18f20ad53754aa8fc9101a6f16aba",
-  "kernelSourceCommit": "4050898505a18f20ad53754aa8fc9101a6f16aba",
-  "installedSourceSha256": "6d4239c0ac687c9110cb0658c0f9bbb00945a9cb36e25246e876d104198774f4"
+  "id": "bot-studio-1.0.33-voice-call-controls-20261119",
+  "uiSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
+  "kernelSourceCommit": "8b85d1586d48684903a5f48ab99d854e11ea55b7",
+  "installedSourceSha256": "e179a1175264dfdc48c21d9ac169e2464c442823b394d19a2f9f64fac78b3aed"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
