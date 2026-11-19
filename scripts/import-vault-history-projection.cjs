@@ -83,7 +83,7 @@ function matchingThreads(file, vaultId) {
     for (const row of db.prepare("SELECT id, body FROM entities WHERE space_id='personal' AND type='Thread'").iterate()) {
       const thread = parseJson(row.body, 'HISTORY_WORKSPACE_INVALID');
       const imported = thread?.importedSession;
-      if (thread?.deletedAt || imported?.schema !== 'botstudio.local-vault-session/1') continue;
+      if (thread?.deletedAt || thread?.archivedAt || thread?.revokedAt || imported?.schema !== 'botstudio.local-vault-session/1') continue;
       const sourceId = imported.sourceConversationId;
       if (!isId(sourceId)) fail('HISTORY_WORKSPACE_INVALID');
       const expectedId = 'thread_' + sha(['owner-vault-import-v1', vaultId, sourceId]).slice(0, 40);
@@ -170,8 +170,8 @@ function project(source, threads, snapshot, accept) {
   return stats;
 }
 
-function compareSidecar(db, projectRows, version) {
-  if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') fail('HISTORY_EXISTING_CONFLICT');
+function compareSidecar(db, projectRows, version, checkIndex = true) {
+  if (checkIndex && db.prepare('PRAGMA quick_check').get().quick_check !== 'ok') fail('HISTORY_EXISTING_CONFLICT');
   const thread = db.prepare('SELECT source_conversation_id, snapshot, coverage, item_count FROM history_threads WHERE thread_id=?');
   const durable = version === SCHEMA_VERSION;
   const items = db.prepare(`SELECT position, role, body, timestamp, truncated, ${durable ? 'message_id' : 'NULL AS message_id'}
@@ -191,13 +191,13 @@ function compareSidecar(db, projectRows, version) {
   });
   if (db.prepare('SELECT count(*) AS n FROM history_threads').get().n !== stats.projectedThreadCount + stats.partialThreadCount ||
       db.prepare('SELECT count(*) AS n FROM history_items').get().n !== stats.itemCount) fail('HISTORY_EXISTING_CONFLICT');
-  if (durable && db.prepare('SELECT count(*) AS n FROM history_fts_docsize').get().n !== stats.itemCount) {
+  if (durable && checkIndex && db.prepare('SELECT count(*) AS n FROM history_fts_docsize').get().n !== stats.itemCount) {
     fail('HISTORY_EXISTING_CONFLICT');
   }
   return stats;
 }
 
-function writeStage(file, projectRows) {
+function writeStage(file, projectRows, publication = null, repair = null) {
   fs.closeSync(fs.openSync(file, 'wx', 0o600));
   const db = new DatabaseSync(file);
   try {
@@ -222,6 +222,14 @@ function writeStage(file, projectRows) {
         PRIMARY KEY (thread_id, position)
       );
       CREATE VIRTUAL TABLE history_fts USING fts5(body, content='history_items', tokenize='trigram case_sensitive 1');`);
+    if (repair) {
+      db.exec('CREATE TABLE history_index_rebuild (previous_sha TEXT NOT NULL, readable_sha TEXT NOT NULL)');
+      db.prepare('INSERT INTO history_index_rebuild VALUES (?,?)').run(repair.previous, repair.readable);
+    }
+    if (publication) {
+      db.exec('CREATE TABLE history_publication (vault_id TEXT NOT NULL, source_sha TEXT NOT NULL, authorization_sha TEXT NOT NULL)');
+      db.prepare('INSERT INTO history_publication VALUES (?,?,?)').run(publication.vaultId, publication.sourceSha256, publication.authorizationSha256);
+    }
     const thread = db.prepare('INSERT INTO history_threads VALUES (?,?,?,?,?)');
     const item = db.prepare('INSERT INTO history_items VALUES (?,?,?,?,?,?,?)');
     const stats = projectRows((id, sourceId, snapshot, coverage, items) => {
@@ -312,6 +320,7 @@ function migrate({ profile, projection, sha256, apply = false }) {
     try {
       const version = db.prepare('PRAGMA user_version').get().user_version;
       if (![1, SCHEMA_VERSION].includes(version)) fail('HISTORY_EXISTING_CONFLICT');
+      inspectReadable(db, receipt);
       const stats = compareSidecar(db, accept => projectRows(accept, version), version);
       ensureWorkspaceUnchanged();
       const published = completePublication(dir, output, apply);
@@ -357,14 +366,217 @@ function migrate({ profile, projection, sha256, apply = false }) {
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
+// The gate is a zero-byte, owner-only lock inode. SQLite holds a kernel lock
+// while the process is alive, including during the final compare and rename.
+// It is never unlinked (a second inode would split competing writers).
+function withWriter(profile, run) {
+  requireDirectory(profile);
+  const lock = path.join(profile, '.vault-history-writer.lock');
+  try { fs.closeSync(fs.openSync(lock, 'wx', 0o600)); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  checkOfflineDatabase(lock);
+  if (fs.lstatSync(lock).size) fail('HISTORY_UNSAFE_DATABASE');
+  const db = new DatabaseSync(lock);
+  try {
+    try { db.exec('PRAGMA busy_timeout=0; PRAGMA journal_mode=MEMORY; BEGIN IMMEDIATE'); }
+    catch { fail('HISTORY_MAINTENANCE_BUSY'); }
+    return run();
+  } finally { db.close(); }
+}
+
+function fileDigest(file) {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const hash = createHash('sha256'), block = Buffer.alloc(128 * 1024);
+    for (let count; (count = fs.readSync(fd, block, 0, block.length, null)) > 0;) hash.update(block.subarray(0, count));
+    return hash.digest('hex');
+  } finally { fs.closeSync(fd); }
+}
+
+const knownTables = new Set(['history_threads', 'history_items', 'history_publication', 'history_index_rebuild', 'history_fts', 'history_fts_data',
+  'history_fts_idx', 'history_fts_docsize', 'history_fts_config']);
+
+// Bind the whole readable corpus independently of FTS pages or file layout.
+// Legacy empty sidecars lack a global publisher identity and cannot be adopted.
+function inspectReadable(db, receipt, accept = () => {}) {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (![1, SCHEMA_VERSION].includes(version)) fail('HISTORY_EXISTING_CONFLICT');
+  const objects = db.prepare("SELECT type,name,sql,tbl_name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").all();
+  if (objects.some(row => row.type !== 'table' || !knownTables.has(row.name))) fail('HISTORY_EXISTING_CONFLICT');
+  const tables = new Set(objects.filter(row => row.sql && /^CREATE TABLE\s/i.test(row.sql)).map(row => row.name));
+  if (!tables.has('history_threads') || !tables.has('history_items') || (objects.some(row => row.name === 'history_publication') &&
+      !tables.has('history_publication'))) fail('HISTORY_EXISTING_CONFLICT');
+  const requiredColumns = {
+    history_threads: 'thread_id source_conversation_id snapshot coverage item_count',
+    history_items: 'thread_id position role body timestamp truncated' + (version === 2 ? ' message_id' : ''),
+    history_publication: 'vault_id source_sha authorization_sha', history_index_rebuild: 'previous_sha readable_sha',
+    history_fts_data: 'id block', history_fts_idx: 'segid term pgno', history_fts_docsize: 'id sz', history_fts_config: 'k v'
+  };
+  for (const t of tables) {
+    if (!requiredColumns[t] || db.prepare('SELECT name FROM pragma_table_xinfo(?) ORDER BY cid').all(t).map(row => row.name).join(' ') !== requiredColumns[t]) fail('HISTORY_EXISTING_CONFLICT');
+  }
+  const repair = tables.has('history_index_rebuild') ? db.prepare('SELECT * FROM history_index_rebuild LIMIT 2').all() : [];
+  if (tables.has('history_index_rebuild') && (repair.length !== 1 || !isDigest(repair[0].previous_sha) || !isDigest(repair[0].readable_sha))) fail('HISTORY_EXISTING_CONFLICT');
+  const fts = objects.find(row => row.name === 'history_fts');
+  if (objects.some(row => row.name !== 'history_fts' && !tables.has(row.name)) ||
+      (fts && !/^CREATE VIRTUAL TABLE history_fts USING fts5\(body,\s*content='history_items',\s*tokenize='trigram case_sensitive 1'\)$/i.test(fts.sql))) fail('HISTORY_EXISTING_CONFLICT');
+  const publication = tables.has('history_publication') ? db.prepare('SELECT * FROM history_publication LIMIT 2').all() : [];
+  if (tables.has('history_publication') && (publication.length !== 1 || publication[0].vault_id !== receipt.vaultId ||
+      !isDigest(publication[0].source_sha) || !isDigest(publication[0].authorization_sha))) fail('HISTORY_EXISTING_CONFLICT');
+  const sourceSha256 = publication[0]?.source_sha ?? receipt.transcriptSha256;
+  const snapshot = sha(version === 1 ? [SIDECAR, MAX_BODY_BYTES, sourceSha256] : [SIDECAR, version, MAX_BODY_BYTES, sourceSha256]);
+  const hash = createHash('sha256'), record = value => hash.update(JSON.stringify(value) + '\n');
+  record(['vault-readable/1', receipt.vaultId, sourceSha256, version]);
+  let threadCount = 0, itemCount = 0;
+  const rows = db.prepare(`SELECT position,role,body,timestamp,truncated,${version === 2 ? 'message_id' : 'NULL AS message_id'}
+    FROM history_items WHERE thread_id=? ORDER BY position`);
+  for (const h of db.prepare('SELECT thread_id,source_conversation_id,snapshot,coverage,item_count FROM history_threads ORDER BY thread_id').iterate()) {
+    const id = h.thread_id, sourceId = h.source_conversation_id;
+    if (!isId(sourceId) || id !== 'thread_' + sha(['owner-vault-import-v1', receipt.vaultId, sourceId]).slice(0, 40) ||
+        h.snapshot !== snapshot || !['projected', 'partial'].includes(h.coverage) || !Number.isSafeInteger(h.item_count) || h.item_count < 1) fail('HISTORY_EXISTING_CONFLICT');
+    record([id, sourceId, snapshot, h.coverage, h.item_count]);
+    const items = [];
+    for (const row of rows.iterate(id)) {
+      if (row.position !== items.length || !['user', 'assistant'].includes(row.role) || typeof row.body !== 'string' ||
+          Buffer.byteLength(row.body) > MAX_BODY_BYTES || (row.timestamp !== null && timestamp(row.timestamp) !== row.timestamp) ||
+          ![0, 1].includes(row.truncated) || (version === 2 && !/^vault-history-[a-f0-9]{40}$/.test(row.message_id))) fail('HISTORY_EXISTING_CONFLICT');
+      const item = [row.role, row.body, row.timestamp, row.truncated, row.message_id];
+      items.push(item); record(item);
+    }
+    if (items.length !== h.item_count) fail('HISTORY_EXISTING_CONFLICT');
+    accept(id, sourceId, snapshot, h.coverage, items);
+    itemCount += items.length; threadCount++;
+  }
+  if ((!threadCount && !publication.length) || db.prepare('SELECT count(*) AS n FROM history_items').get().n !== itemCount) fail('HISTORY_EXISTING_CONFLICT');
+  return { version, vaultId: receipt.vaultId, sourceSha256, snapshot, readableSha256: hash.digest('hex'),
+    authorizationSha256: publication[0]?.authorization_sha || null, repair: repair[0] ? { previous: repair[0].previous_sha, readable: repair[0].readable_sha } : null,
+    threadCount, itemCount };
+}
+
+function maintain(values) {
+  const { profile, projection, sha256, apply = false, inspect, 'refresh-receipt': manifestFile,
+    'receipt-sha256': manifestSha, 'rebuild-index': rebuild, 'expected-sidecar-sha256': expectedFile,
+    'expected-readable-sha256': expectedReadable } = values;
+  const normalized = file => typeof file === 'string' && path.isAbsolute(file) && path.normalize(file) === file;
+  if (!normalized(profile) || [!!inspect, !!manifestFile, !!rebuild].filter(Boolean).length !== 1 ||
+      (inspect && (apply || projection || sha256 || manifestSha || expectedFile || expectedReadable)) ||
+      (rebuild && (!isDigest(expectedFile) || !isDigest(expectedReadable) || projection || sha256 || manifestSha)) ||
+      (manifestFile && (!normalized(manifestFile) || !normalized(projection) || !isDigest(sha256) || !isDigest(manifestSha) ||
+        expectedFile || expectedReadable))) fail('HISTORY_ARGUMENTS');
+  const dir = path.join(profile, 'unified-workspace'), output = path.join(dir, SIDECAR);
+  requireDirectory(profile); requireDirectory(dir);
+  const receiptFile = path.join(profile, 'vault-import-receipt.json'), receiptBytes = readOwned(receiptFile, 64 * 1024);
+  const receipt = parseJson(receiptBytes, 'HISTORY_RECEIPT_INVALID'), importReceiptSha256 = digest(receiptBytes);
+  if (receipt?.schema !== 'botstudio.local-vault-import/1' || receipt.productReadback !== true || !isId(receipt.vaultId) ||
+      !isDigest(receipt.transcriptSha256)) fail('HISTORY_RECEIPT_MISMATCH');
+  const workspace = path.join(dir, 'workspace.db'), workspaceBefore = checkOfflineDatabase(workspace);
+  const before = checkOfflineDatabase(output);
+  checkStandalone(output);
+  const sidecarSha256 = fileDigest(output);
+  const db = openOfflineDatabase(output);
+  let stage;
+  try {
+    const info = inspectReadable(db, receipt);
+    const checkCurrent = () => {
+      if (before !== checkOfflineDatabase(output) || workspaceBefore !== checkOfflineDatabase(workspace) ||
+          digest(readOwned(receiptFile, 64 * 1024)) !== importReceiptSha256) fail('HISTORY_SNAPSHOT_CHANGED');
+    };
+    checkCurrent();
+    if (inspect) return { ok: true, importReceiptSha256, sidecarSha256, ...info };
+    const threads = matchingThreads(workspace, receipt.vaultId);
+    let projectRows, publication, replay = false, repairReplay = false;
+    if (manifestFile) {
+      const stat = fs.lstatSync(manifestFile);
+      if ((stat.mode & 0o077) || !stat.isFile() || !owned(stat)) fail('HISTORY_UNSAFE_INPUT');
+      const manifestBytes = readOwned(manifestFile, 64 * 1024);
+      if (digest(manifestBytes) !== manifestSha) fail('HISTORY_RECEIPT_MISMATCH');
+      const m = parseJson(manifestBytes, 'HISTORY_RECEIPT_INVALID');
+      if (m.schema !== 'botstudio.vault-history-refresh/1' || m.complete !== true || m.vaultId !== receipt.vaultId ||
+          m.importReceiptSha256 !== importReceiptSha256 || m.projectionSha256 !== sha256 ||
+          !isDigest(m.previousSidecarSha256) || !isDigest(m.previousReadableSha256)) fail('HISTORY_RECEIPT_MISMATCH');
+      replay = info.authorizationSha256 === manifestSha && info.sourceSha256 === sha256;
+      if (!replay && (sidecarSha256 !== m.previousSidecarSha256 || info.readableSha256 !== m.previousReadableSha256)) fail('HISTORY_SNAPSHOT_CHANGED');
+      const source = readOwned(projection, MAX_SOURCE_BYTES);
+      if (digest(source) !== sha256) fail('HISTORY_PROJECTION_DIGEST_MISMATCH');
+      const snapshot = sha([SIDECAR, SCHEMA_VERSION, MAX_BODY_BYTES, sha256]);
+      projectRows = accept => project(source, threads, snapshot, accept);
+      if (replay) compareSidecar(db, projectRows, SCHEMA_VERSION, false);
+      publication = { vaultId: receipt.vaultId, sourceSha256: sha256, authorizationSha256: manifestSha };
+    } else {
+      repairReplay = info.repair?.previous === expectedFile && info.repair?.readable === expectedReadable;
+      if (info.version !== 2 || info.readableSha256 !== expectedReadable || (sidecarSha256 !== expectedFile && !repairReplay)) fail('HISTORY_SNAPSHOT_CHANGED');
+      if (info.authorizationSha256) publication = { vaultId: info.vaultId, sourceSha256: info.sourceSha256, authorizationSha256: info.authorizationSha256 };
+      projectRows = accept => {
+        const readback = inspectReadable(db, receipt, (id, sourceId, snapshot, coverage, items) => {
+          if (threads.get(sourceId) !== id) fail('HISTORY_WORKSPACE_CHANGED');
+          accept(id, sourceId, snapshot, coverage, items);
+        });
+        return { threadCount: readback.threadCount, itemCount: readback.itemCount };
+      };
+    }
+    // The FTS5 full integrity command requires a writable connection even when
+    // healthy. Check a private copy. Never issue it in the published database.
+    if (rebuild || replay) {
+      stage = fs.mkdtempSync(path.join(dir, '.imported-history-'));
+      const copy = path.join(stage, 'check.sqlite');
+      fs.copyFileSync(output, copy, fs.constants.COPYFILE_EXCL); fs.chmodSync(copy, 0o600);
+      const probe = new DatabaseSync(copy);
+      let healthy = false;
+      try {
+        probe.exec("PRAGMA trusted_schema=OFF; INSERT INTO history_fts(history_fts,rank) VALUES ('integrity-check',1)");
+        healthy = probe.prepare('PRAGMA quick_check').get().quick_check === 'ok';
+      } catch { /* A damaged derived index can be rebuilt from the verified rows. */ }
+      finally { probe.close(); }
+      if (healthy) {
+        const stats = replay ? compareSidecar(db, projectRows, 2) : projectRows(() => {});
+        checkCurrent();
+        return { ok: true, dryRun: !apply, unchanged: true, ...stats };
+      }
+    }
+    if (repairReplay && sidecarSha256 !== expectedFile) fail('HISTORY_SNAPSHOT_CHANGED');
+    if (!apply) {
+      const stats = projectRows(() => {}); checkCurrent();
+      return { ok: true, dryRun: true, unchanged: false, ...stats };
+    }
+    stage ??= fs.mkdtempSync(path.join(dir, '.imported-history-'));
+    const file = path.join(stage, SIDECAR), stats = writeStage(file, projectRows, publication, rebuild ? { previous: sidecarSha256, readable: expectedReadable } : null);
+    syncPath(file); checkCurrent();
+    fs.renameSync(file, output); syncPath(dir);
+    return { ok: true, dryRun: false, unchanged: false, ...stats };
+  } finally { db.close(); if (stage) fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
+const usage = `Offline imported Vault history maintenance
+
+  --profile DIR --projection FILE --sha256 HASH [--apply]
+    Import or upgrade using the original vault-import-receipt.json.
+  --profile DIR --inspect
+    Freeze the original import receipt hash, exact sidecar file hash and readable-row hash.
+  --profile DIR --projection FILE --sha256 HASH --refresh-receipt OWNER_JSON --receipt-sha256 HASH [--apply]
+    Publish a complete replacement. Missing messages/threads and an empty input remove old search results.
+    The private (0600) receipt is owner-authored JSON with schema botstudio.vault-history-refresh/1,
+    complete:true, vaultId, importReceiptSha256, previousSidecarSha256, previousReadableSha256, projectionSha256.
+    Freeze the previous hashes before authorizing the replacement; hashes are lowercase SHA-256 hex.
+  --profile DIR --rebuild-index --expected-sidecar-sha256 HASH --expected-readable-sha256 HASH [--apply]
+    Supply the current damaged file hash and the independently frozen healthy readable-row hash.
+    Restore the derived v2 search terms from the verified local readable rows; no source JSONL is required.
+
+Use absolute paths. Close the vault before maintenance. Without --apply the published sidecar is preserved.
+`;
+
 if (require.main === module) {
   try {
     const { values } = parseArgs({ options: {
-      profile: { type: 'string' }, projection: { type: 'string' }, sha256: { type: 'string' },
+      help: { type: 'boolean' }, profile: { type: 'string' }, projection: { type: 'string' }, sha256: { type: 'string' },
+      inspect: { type: 'boolean' }, 'refresh-receipt': { type: 'string' }, 'receipt-sha256': { type: 'string' },
+      'rebuild-index': { type: 'boolean' }, 'expected-sidecar-sha256': { type: 'string' }, 'expected-readable-sha256': { type: 'string' },
       apply: { type: 'boolean' }, 'dry-run': { type: 'boolean' }
     } });
-    if (values.apply && values['dry-run']) fail('HISTORY_ARGUMENTS');
-    console.log(JSON.stringify(migrate(values)));
+    if (values.help && Object.keys(values).length === 1) { process.stdout.write(usage); process.exit(0); }
+    if (values.help || (values.apply && values['dry-run'])) fail('HISTORY_ARGUMENTS');
+    if (typeof values.profile !== 'string' || !path.isAbsolute(values.profile) || path.normalize(values.profile) !== values.profile) fail('HISTORY_ARGUMENTS');
+    const maintenance = Object.keys(values).some(key => !['profile','projection','sha256','apply','dry-run'].includes(key));
+    const run = () => maintenance ? maintain(values) : migrate(values);
+    console.log(JSON.stringify(values.apply ? withWriter(values.profile, run) : run()));
   } catch (error) {
     const code = /^HISTORY_[A-Z_]+$/.test(error.code) ? error.code : 'HISTORY_IMPORT_FAILED';
     console.error(JSON.stringify({ ok: false, code }));

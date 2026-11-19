@@ -69,6 +69,7 @@ cat > "$BUILD_ROOT/recording-info.plist" <<'PLIST'
 <key>NSMicrophoneUsageDescription</key><string>Bot Studio uses the microphone when you record an app or screen with sound.</string>
 <key>NSScreenCaptureUsageDescription</key><string>Bot Studio records the app window or display you choose for your Bot conversation.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Bot Studio includes system audio in the app or screen recording you start.</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Bot Studio History</string><key>CFBundleURLSchemes</key><array><string>botstudio</string></array></dict></array>
 </dict></plist>
 PLIST
 # build-info.json 同时留在工作区，便于对照「这份产物对应哪次构建」

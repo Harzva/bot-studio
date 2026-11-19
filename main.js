@@ -3412,10 +3412,27 @@ protocol.registerSchemesAsPrivileged([
 
 // 单实例：再次打开时聚焦已有窗口
 const ownsInstanceLock = app.requestSingleInstanceLock();
+let pendingHistoryLink = null;
+let historyLinkHostReady = false;
+function acceptHistoryLink(value) {
+  const ids = require('./src/vault-history-navigation').parseVaultLink(value);
+  if (!ids) return false;
+  if (!historyLinkHostReady) pendingHistoryLink = ids;
+  else openExternalHistory(ids);
+  return true;
+}
+function openExternalHistory(ids) {
+  getHistoryNavigation().open(ids, {fromSearch:false}).catch(() => {
+    if (!executionClosing) void dialog.showMessageBox({message:'无法打开这条历史记录',detail:'资料库、会话或原消息已不可用。可在历史搜索中重新查找。'});
+  });
+}
 if (!ownsInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('open-url', (event, url) => { if (acceptHistoryLink(url)) event.preventDefault(); });
+  process.argv.find(acceptHistoryLink);
+  app.on('second-instance', (_event, argv) => {
+    if (Array.isArray(argv) && argv.some(acceptHistoryLink)) return;
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
@@ -9874,6 +9891,83 @@ function workflowTrialStatus(source, row) {
   return { taskId:row.id, status:'unknown' };
 }
 
+let historyNavigation = null;
+let historySearchWorker = null;
+
+function getHistoryNavigation() {
+  if (historyNavigation) return historyNavigation;
+  const {VaultHistoryLibrary} = require('./src/vault-history-library');
+  const {VaultHistoryNavigation, launchVault} = require('./src/vault-history-navigation');
+  const dataDir = app.getPath('userData');
+  const library = new VaultHistoryLibrary({dataDir});
+  historyNavigation = new VaultHistoryNavigation({
+    dataDir, library, launch: target => launchVault(target, {
+      executable:process.execPath, appPath:app.getAppPath(), defaultApp:process.defaultApp === true
+    }),
+    verify: async (ids, target) => {
+      assertExecutionOpen();
+      const service = await getUnifiedWorkspaceService();
+      const thread = service.thread('personal', ids.threadId);
+      if (thread.botRef?.id !== target.botRef.id || service.botId('personal', thread.botRef) !== target.botId) {
+        throw Object.assign(new Error('所属 Bot 已变更，请重新搜索'), {code:'VAULT_BOT_CHANGED'});
+      }
+      if (ids.messageId !== null) {
+        const page = service.readImportedHistory({spaceId:'personal',scopeRevision:0,threadId:ids.threadId,anchor:ids.messageId});
+        const item = page.items.find(row => row.id === ids.messageId);
+        if (!item || (ids.snapshot && ids.snapshot !== page.snapshot) || (ids.query && !item.text.includes(ids.query))) {
+          throw Object.assign(new Error('原消息已变更，请重新搜索'), {code:'VAULT_MESSAGE_CHANGED'});
+        }
+      }
+      if (!win || win.isDestroyed()) createWindow();
+    },
+    cancelDisplay: payload => {
+      if (win && !win.isDestroyed()) sendWorkbench('vault-history:target-cancelled', payload);
+    },
+    focusSearch: () => {
+      if (!win || win.isDestroyed()) throw new Error('搜索窗口已关闭');
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      sendWorkbench('vault-history:return', {});
+    },
+    show: payload => {
+      if (!win || win.isDestroyed()) throw new Error('目标窗口已关闭');
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      sendWorkbench('vault-history:target', payload);
+    }
+  });
+  return historyNavigation;
+}
+
+function searchLocalVaults(input) {
+  const {Worker} = require('node:worker_threads');
+  if (typeof input.query !== 'string' || !input.query.trim() || [...input.query].length > 200 ||
+      input.query.includes('\0') || (input.cursor != null && (typeof input.cursor !== 'string' || input.cursor.length > 32768)) ||
+      (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 50))) {
+    throw Object.assign(new Error('搜索词无效'), {code:'UW_INVALID_INPUT'});
+  }
+  if (historySearchWorker) void historySearchWorker.terminate();
+  const job = new Worker(path.join(__dirname, 'src', 'vault-history-search-worker.js'), {
+    workerData:{dataDir:app.getPath('userData'), search:{query:input.query.trim(), limit:input.limit ?? 20, cursor:input.cursor}}
+  });
+  historySearchWorker = job;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { void job.terminate(); }, 20000);
+    job.once('message', reply => {
+      if (historySearchWorker === job) resolve(reply);
+      else reject(Object.assign(new Error('已更新搜索词'), {code:'CANCELLED'}));
+    });
+    job.once('error', reject);
+    job.once('exit', () => {
+      clearTimeout(timer);
+      if (historySearchWorker === job) historySearchWorker = null;
+      reject(Object.assign(new Error('搜索已中止'), {code:'CANCELLED'}));
+    });
+  });
+}
+
 function registerIpc() {
   const handle = (channel, handler) => {
     if (OWNER_SETTING_CHANNELS.has(channel)) ownerSettingHandlers.set(channel, handler);
@@ -11005,6 +11099,24 @@ function registerIpc() {
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
   handle('unified-workspace:imported-history', (_event, input) => unifiedReply(input, service => service.readImportedHistory(input)));
   handle('unified-workspace:search-imported-history', (_event, input) => unifiedReply(input, service => service.searchImportedHistory(input)));
+  const requirePersonalHistory = input => {
+    if (input.spaceId !== 'personal') throw Object.assign(new Error('历史原句仅在个人资料库中搜索'), {code:'UW_IMPORTED_HISTORY_SCOPE_DENIED'});
+  };
+  handle('vault-history:search', (_event, input) => unifiedReply(input, service => {
+    requirePersonalHistory(input);
+    service.selection(input.spaceId);
+    return searchLocalVaults(input);
+  }));
+  handle('vault-history:open', (_event, input) => unifiedReply(input, service => {
+    requirePersonalHistory(input);
+    if (!input.messageId) throw Object.assign(new Error('搜索结果缺少原消息'), {code:'UW_INVALID_INPUT'});
+    service.selection(input.spaceId);
+    return getHistoryNavigation().open(input);
+  }));
+  handle('vault-history:ready', () => getHistoryNavigation().rendererReady());
+  handle('vault-history:finish', (_event, input) => getHistoryNavigation().finish(input));
+  handle('vault-history:return', (_event, input) => getHistoryNavigation().returnToSearch(input?.requestId)
+    .catch(() => ({ok:false, message:'原搜索窗口已关闭'})));
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);
@@ -13850,6 +13962,10 @@ function createWindow() {
   // macOS can hide a BrowserWindow without changing document.visibilityState.
   // Forward native visibility for display-only motion; it grants no actions.
   const workbenchWindow = win;
+  workbenchWindow.webContents.on('did-start-navigation', (_event, _url, inPage, mainFrame) => {
+    if (mainFrame && !inPage) historyNavigation?.rendererGone();
+  });
+  workbenchWindow.once('closed', () => historyNavigation?.rendererGone());
   const dshHubContents = workbenchWindow.webContents;
   const dshHubOwnerId = dshHubContents.id;
   const revokeDshHubViews = () => invalidateDshHubOwner(dshHubContents, dshHubOwnerId);
@@ -14846,6 +14962,9 @@ app.whenReady().then(async () => {
   hardwareInputModes.start().catch(error => { hardwareInputModes.notify(error.code || 'HARDWARE_MODE_START_FAILED'); });
   await initializeDesktopPlugins();
   registerIpc();
+  historyLinkHostReady = true;
+  if (pendingHistoryLink) { openExternalHistory(pendingHistoryLink); pendingHistoryLink = null; }
+  getHistoryNavigation().start().catch(error => console.warn('本机历史定位入口不可用', error.code || 'VAULT_UNAVAILABLE'));
   if (managedOpenCodeRuntime.status().supported && !profileWriteBlocked) {
     const check = () => trackExecution(checkOpenCodeRelease()).catch(() => {});
     executorVersionTimer = setInterval(check, 60 * 60 * 1000);
@@ -14938,6 +15057,8 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  historyNavigation?.close();
+  if (historySearchWorker) void historySearchWorker.terminate();
   clearInterval(executorVersionTimer);
   const openCodeCleanup = Promise.resolve(managedOpenCodeRuntime?.close()).catch(() => {});
   botHealthScheduler?.stopManual();

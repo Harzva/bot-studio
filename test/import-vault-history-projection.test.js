@@ -263,3 +263,111 @@ test('reads a verified v1 sidecar and upgrades only its own legacy projection at
   assert.equal(run(['--apply'])[1].unchanged, true);
   assertOriginal();
 });
+
+function maintenance(f, args) {
+  const child = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', runScript, '--profile', path.dirname(f.dir), ...args], { encoding: 'utf8' });
+  assert.ifError(child.error);
+  return [child.status, JSON.parse(child.status ? child.stderr : child.stdout)];
+}
+const hashBytes = value => createHash('sha256').update(value).digest('hex');
+function freeze(f) {
+  const [status, info] = maintenance(f, ['--inspect']);
+  assert.equal(status, 0, JSON.stringify(info));
+  return info;
+}
+function refreshArgs(f, prior, rows, label) {
+  const folder = path.dirname(f.source);
+  const projection = path.join(folder, label + '.jsonl'), manifest = path.join(folder, label + '.receipt.json');
+  const bytes = rows.map(row => JSON.stringify(row) + '\n').join('');
+  const body = JSON.stringify({ schema: 'botstudio.vault-history-refresh/1', complete: true, vaultId,
+    importReceiptSha256: prior.importReceiptSha256, previousSidecarSha256: prior.sidecarSha256,
+    previousReadableSha256: prior.readableSha256, projectionSha256: hashBytes(bytes) });
+  fs.writeFileSync(projection, bytes, { mode: 0o600 }); fs.writeFileSync(manifest, body, { mode: 0o600 });
+  return ['--projection', projection, '--sha256', hashBytes(bytes), '--refresh-receipt', manifest, '--receipt-sha256', hashBytes(body)];
+}
+const searchFixture = (f, needle) => searchVaultHistoryProjection(f.dir, { query: needle, threads: {
+  [threadId('matched')]: 'matched', [threadId('partial')]: 'partial'
+} }).results;
+
+test('pinned complete refresh drops deleted messages and threads, supports empty replacement, and retries idempotently', t => {
+  const f = fixture(t, [projectionRow('matched', [item('user', 'oldphrase'), item('assistant', 'kept')]),
+    projectionRow('partial', [item('user', 'oldthread')])]);
+  assert.equal(f.run(['--apply'])[0], 0);
+  const old = freeze(f), args = refreshArgs(f, old, [projectionRow('matched', [item('user', 'newphrase')])], 'replacement');
+  const loser = refreshArgs(f, old, [projectionRow('matched', [item('user', 'lost')])], 'competing');
+  assert.equal(maintenance(f, args)[1].unchanged, false);
+  assert.equal(searchFixture(f, 'oldphrase').length, 1);
+  assert.equal(maintenance(f, [...args, '--apply'])[0], 0);
+  assert.equal(searchFixture(f, 'newphrase').length, 1);
+  for (const stale of ['oldphrase','oldthread','kept']) assert.equal(searchFixture(f, stale).length, 0);
+  const next = freeze(f);
+  assert.deepEqual([old.vaultId, old.importReceiptSha256], [next.vaultId, next.importReceiptSha256]);
+  assert.equal(maintenance(f, [...args, '--apply'])[1].unchanged, true);
+  assert.equal(freeze(f).sidecarSha256, next.sidecarSha256);
+  assert.deepEqual(maintenance(f, [...loser,'--apply']), [1, { ok:false, code:'HISTORY_SNAPSHOT_CHANGED' }]);
+  const empty = refreshArgs(f, next, [], 'empty');
+  assert.equal(maintenance(f, [...empty, '--apply'])[1].itemCount, 0);
+  assert.equal(searchFixture(f, 'newphrase').length, 0);
+  assert.equal(freeze(f).threadCount, 0);
+  assert.equal(maintenance(f, [...empty, '--apply'])[1].unchanged, true);
+  f.assertOriginal();
+});
+
+test('rebuild verifies frozen readable rows and reconstructs lost FTS without the source JSONL', t => {
+  const f = fixture(t, [projectionRow('matched', [item('user','preserved needle')])]);
+  assert.equal(f.run(['--apply'])[0], 0); const good = freeze(f);
+  const db = new DatabaseSync(f.output);
+  db.exec("INSERT INTO history_fts(history_fts) VALUES ('delete-all')"); db.close();
+  assert.equal(searchFixture(f, 'needle').length, 0);
+  const damaged = freeze(f);
+  assert.equal(good.readableSha256, damaged.readableSha256);
+  const args = ['--rebuild-index', '--expected-sidecar-sha256', damaged.sidecarSha256, '--expected-readable-sha256', good.readableSha256];
+  fs.unlinkSync(f.source);
+  assert.equal(maintenance(f, args)[1].unchanged, false);
+  assert.equal(searchFixture(f, 'needle').length, 0);
+  assert.equal(maintenance(f, [...args, '--apply'])[1].unchanged, false);
+  assert.equal(searchFixture(f, 'needle').length, 1);
+  assert.equal(freeze(f).readableSha256, good.readableSha256);
+  assert.equal(maintenance(f, [...args, '--apply'])[1].unchanged, true);
+  const foreign = new DatabaseSync(f.output); foreign.exec("ALTER TABLE history_items ADD COLUMN private_note TEXT DEFAULT 'other application'"); foreign.close();
+  const changed = hashBytes(fs.readFileSync(f.output));
+  assert.deepEqual(maintenance(f, ['--rebuild-index','--expected-sidecar-sha256',changed,'--expected-readable-sha256',good.readableSha256,'--apply']),
+    [1,{ ok:false, code:'HISTORY_EXISTING_CONFLICT' }]);
+  assert.equal(hashBytes(fs.readFileSync(f.output)), changed);
+});
+
+test('live maintenance lock and changed readable corpus abort publication before atomic replacement', t => {
+  const f = fixture(t, [projectionRow('matched', [item('user','old corpus')])]);
+  assert.equal(f.run(['--apply'])[0], 0);
+  const prior = freeze(f), args = refreshArgs(f, prior, [], 'empty');
+  const lock = new DatabaseSync(path.join(path.dirname(f.dir), '.vault-history-writer.lock'));
+  try {
+    lock.exec('PRAGMA journal_mode=MEMORY; BEGIN IMMEDIATE');
+    assert.deepEqual(maintenance(f, [...args,'--apply']), [1,{ ok:false, code:'HISTORY_MAINTENANCE_BUSY' }]);
+    assert.equal(searchFixture(f,'old corpus').length, 1);
+  } finally { lock.close(); }
+  const broken = new DatabaseSync(f.output);
+  broken.exec("UPDATE history_items SET body='changed owner material'"); broken.close();
+  const changed = hashBytes(fs.readFileSync(f.output));
+  assert.deepEqual(maintenance(f, ['--rebuild-index','--expected-sidecar-sha256',changed,
+    '--expected-readable-sha256',prior.readableSha256,'--apply']), [1,{ ok:false,code:'HISTORY_SNAPSHOT_CHANGED' }]);
+  assert.deepEqual(maintenance(f, [...args,'--apply']), [1,{ ok:false,code:'HISTORY_SNAPSHOT_CHANGED' }]);
+  assert.equal(hashBytes(fs.readFileSync(f.output)), changed);
+});
+
+test('writer process death releases the gate and an authorized refresh can then commit', async t => {
+  const { spawn } = require('node:child_process'), { once } = require('node:events');
+  const f = fixture(t, [projectionRow('matched', [item('user', 'original')])]); assert.equal(f.run(['--apply'])[0], 0);
+  const args = refreshArgs(f, freeze(f), [projectionRow('matched', [item('user', 'recovered')])], 'after-interruption');
+  const lock = path.join(path.dirname(f.dir), '.vault-history-writer.lock');
+  const holder = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '-e',
+    "const db=new (require('node:sqlite').DatabaseSync)(process.argv[1]); db.exec('PRAGMA journal_mode=MEMORY; BEGIN IMMEDIATE'); process.stdout.write('ready'); setInterval(()=>{},60000)", lock],
+    { stdio:['ignore','pipe','ignore'] });
+  t.after(() => { if (holder.exitCode === null && holder.signalCode === null) holder.kill('SIGKILL'); });
+  assert.equal(String((await once(holder.stdout, 'data'))[0]), 'ready');
+  assert.equal(maintenance(f, [...args, '--apply'])[1].code, 'HISTORY_MAINTENANCE_BUSY');
+  const done = once(holder, 'exit'); holder.kill('SIGKILL'); await done;
+  assert.equal(maintenance(f, [...args, '--apply'])[0], 0);
+  assert.equal(searchFixture(f, 'recovered').length, 1);
+  f.assertOriginal();
+});

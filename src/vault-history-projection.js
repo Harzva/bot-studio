@@ -135,7 +135,7 @@ function projectionPage(db, file, version, thread, input) {
   });
   return { available: true, items, totalItems, coverage: row.coverage,
     nextCursor: start > 0 ? pageCursor(identity, start) : null,
-    ...(durable ? { anchorMessageId: anchor ?? null, newerCursor: end < totalItems ? pageCursor(identity, end, 'n') : null } : {}) };
+    ...(durable ? { snapshot:row.snapshot, anchorMessageId: anchor ?? null, newerCursor: end < totalItems ? pageCursor(identity, end, 'n') : null } : {}) };
 }
 
 function withProjection(dir, missing, read) {
@@ -170,9 +170,9 @@ function readVaultHistoryProjection(dir, thread, input) {
   }, (db, file, version) => projectionPage(db, file, version, thread, input));
 }
 
-function searchVaultHistoryProjection(dir, { query, limit = 20, threads }) {
+function searchVaultHistoryProjection(dir, { query, limit = 20, threads, occurrences = false, includeCoverage = false, offset = 0 }) {
   if (typeof query !== 'string' || !query.trim() || query.length > 400 || query.includes('\0') ||
-      !query.isWellFormed() || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+      !query.isWellFormed() || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
     fail('UW_INVALID_INPUT', '导入历史搜索参数无效');
   }
   const queryLength = [...query].length;
@@ -180,21 +180,30 @@ function searchVaultHistoryProjection(dir, { query, limit = 20, threads }) {
   if (!threads || typeof threads !== 'object' || Array.isArray(threads)) {
     fail('UW_IMPORTED_HISTORY_SCOPE_DENIED', '缺少导入历史的会话可见范围');
   }
-  const noIndex = () => ({ ...noSearchIndex, results: [] });
+  const coverage = (indexStatus, counts = {}) => {
+    if (!includeCoverage) return {};
+    const visible = Object.keys(threads).length, { projected = 0, partial = 0 } = counts;
+    return { coverage: { indexStatus, visible, projected, partial, indexOnly: visible - projected - partial } };
+  };
+  const noIndex = () => ({ ...noSearchIndex, results: [], ...coverage('missing') });
   return withProjection(dir, noIndex, (db, _file, version) => {
-    if (version < 2) return noIndex();
+    const counts = includeCoverage ? db.prepare(`SELECT count(*) FILTER (WHERE h.coverage = 'projected') AS projected,
+      count(*) FILTER (WHERE h.coverage = 'partial') AS partial
+      FROM json_each(?) AS permit JOIN history_threads h ON h.thread_id = permit.key AND h.source_conversation_id = permit.value
+      WHERE h.item_count > 0`).get(JSON.stringify(threads)) : undefined;
+    if (version < 2) return { ...noSearchIndex, results: [], ...coverage('legacy', counts) };
     const fts = queryLength >= 3;
     const source = fts
       ? 'history_fts JOIN history_items i ON i.rowid = history_fts.rowid'
       : 'allowed JOIN history_items i ON i.thread_id = allowed.thread_id';
     const join = fts ? 'JOIN allowed ON allowed.thread_id = i.thread_id' : '';
-    const args = { $needle: query, $allowed: JSON.stringify(threads), $limit: limit + 1 };
+    const args = { $needle: query, $allowed: JSON.stringify(threads), $limit: limit + 1, $offset: offset };
     if (fts) args.$fts = '"' + query.replaceAll('"', '""') + '"';
     const rows = db.prepare(`WITH allowed AS MATERIALIZED (
-      SELECT h.thread_id, h.source_conversation_id FROM json_each($allowed) AS permit JOIN history_threads h
+      SELECT h.thread_id, h.source_conversation_id, substr(h.snapshot, 1, 129) AS snapshot FROM json_each($allowed) AS permit JOIN history_threads h
         ON h.thread_id = permit.key AND h.source_conversation_id = permit.value
     ), candidates AS MATERIALIZED (
-      SELECT i.rowid AS row_id, i.thread_id, i.position, allowed.source_conversation_id,
+      SELECT i.rowid AS row_id, i.thread_id, i.position, allowed.source_conversation_id, allowed.snapshot,
         CASE WHEN typeof(i.timestamp) = 'text' AND length(CAST(i.timestamp AS BLOB)) <= 64 THEN i.timestamp END AS timestamp,
         instr(i.body, $needle) AS match_at, ${fts ? 'history_fts.rank' : '0'} AS score
       FROM ${source} ${join}
@@ -204,8 +213,8 @@ function searchVaultHistoryProjection(dir, { query, limit = 20, threads }) {
         row_number() OVER (PARTITION BY thread_id ORDER BY score, position DESC) AS ordinal
       FROM candidates
     ), best AS MATERIALIZED (
-      SELECT * FROM ranked WHERE ordinal = 1
-      ORDER BY score, match_count DESC, timestamp DESC, thread_id LIMIT $limit
+      SELECT * FROM ranked ${occurrences === true ? '' : 'WHERE ordinal = 1'}
+      ORDER BY ordinal, score, match_count DESC, timestamp DESC, thread_id, position DESC LIMIT $limit OFFSET $offset
     )
     SELECT b.*, substr(i.message_id, 1, 55) AS message_id, substr(i.role, 1, 10) AS role, i.truncated,
       substr(i.body, max(1, b.match_at - 40), length($needle) + 80) AS snippet,
@@ -213,17 +222,17 @@ function searchVaultHistoryProjection(dir, { query, limit = 20, threads }) {
       b.match_at > 41 AS has_prefix,
       length(i.body) >= max(1, b.match_at - 40) + length($needle) + 80 AS has_suffix
     FROM best b JOIN history_items i ON i.rowid = b.row_id
-    ORDER BY b.score, b.match_count DESC, b.timestamp DESC, b.thread_id`).all(args);
+    ORDER BY b.ordinal, b.score, b.match_count DESC, b.timestamp DESC, b.thread_id, b.position DESC`).all(args);
     const results = rows.slice(0, limit).map(row => {
-      if (!isMessageId(row.message_id) || !['user', 'assistant'].includes(row.role) || ![0, 1].includes(row.truncated)) invalid();
+      if (typeof row.snapshot !== 'string' || !row.snapshot || row.snapshot.length > 128 || !isMessageId(row.message_id) || !['user', 'assistant'].includes(row.role) || ![0, 1].includes(row.truncated)) invalid();
       const prefix = row.has_prefix ? '…' : '';
       const snippet = prefix + row.snippet + (row.has_suffix ? '…' : '');
       const matchStart = prefix.length + [...row.snippet].slice(0, row.snippet_match_start).join('').length;
       return { threadId: row.thread_id, sourceConversationId: row.source_conversation_id, messageId: row.message_id,
-        role: row.role, timestamp: row.timestamp, truncated: Boolean(row.truncated), matchCount: row.match_count, snippet,
+        snapshot: row.snapshot, role: row.role, timestamp: row.timestamp, truncated: Boolean(row.truncated), matchCount: row.match_count, snippet,
         matchStart, matchEnd: matchStart + query.length };
     });
-    return { available: true, results, hasMore: rows.length > limit };
+    return { available: true, results, hasMore: rows.length > limit, ...coverage('ready', counts) };
   });
 }
 
