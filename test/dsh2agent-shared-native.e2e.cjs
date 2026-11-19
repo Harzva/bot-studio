@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -158,6 +158,11 @@ async function main() {
     assert.equal(doctor.home, profile);
     assert.deepEqual(doctor.providers, [{ botId: provider, name: names[provider] }]);
     assert.deepEqual(JSON.parse(await command(cli, ['workbench', 'list', provider, '--json'])).workbench, firstView);
+    const unsubmittedId = randomUUID();
+    await assert.rejects(command(cli, ['workbench', 'status', unsubmittedId, '--json']), error => {
+      assert.match(error.stderr, /DSH2AGENT_REQUEST_NOT_FOUND/);
+      return true;
+    });
     assert.match(await command(mcp, ['--help']), /--dsh2agent/);
     const mcpClient = new Client({ name: 'packaged-dsh2agent-smoke', version: '1' });
     const transport = new StdioClientTransport({ command: process.execPath, args: [mcp, '--dsh2agent'], cwd: root,
@@ -170,6 +175,9 @@ async function main() {
       const listed = await mcpClient.callTool({ name: 'dsh_workbench_list', arguments: { botId: provider } }, undefined, { timeout: 15000 });
       assert.equal(listed.isError || false, false, JSON.stringify(listed));
       assert.deepEqual(JSON.parse(listed.content[0].text).workbench, firstView);
+      const missing = await mcpClient.callTool({ name: 'dsh_workbench_status', arguments: { requestId: unsubmittedId } }, undefined, { timeout: 15000 });
+      assert.equal(missing.isError, true, JSON.stringify(missing));
+      assert.match(missing.content[0].text, /DSH2AGENT_REQUEST_NOT_FOUND/);
     } finally {
       await mcpClient.close();
       await transport.close();
@@ -188,7 +196,8 @@ async function main() {
     await stop();
     await fs.writeFile(path.join(output, 'receipt.json'), JSON.stringify({ candidate, asarSha256, identity, shutdown,
       bindingsPersistAcrossRestart: true, consumerIsolation: true, provider, workbenchRevision: firstView.revision,
-      packagedCli: { doctor: doctor.ok, list: true }, packagedStdioMcpTools: mcpTools, rendererErrors: errors,
+      packagedCli: { doctor: doctor.ok, list: true, missingStatusRejected: true },
+      packagedStdioMcpTools: mcpTools, packagedMcpMissingStatusRejected: true, rendererErrors: errors,
       fixture: { modelCallsRequested: 0, pluginActions: 0 },
     }, null, 2) + '\n');
     passed = true;
