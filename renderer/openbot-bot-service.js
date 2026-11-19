@@ -64,6 +64,9 @@
   function formatError(error) {
     var code = error && String(error.code || '');
     var message = error && String(error.message || '');
+    if (code === 'BOT_SERVICE_BRIDGE_UNAVAILABLE') {
+      return tr('暂时无法读取 BOT 服务状态。请在 Bot Studio 桌面版中刷新。', 'BOT service status is unavailable. Refresh it in the Bot Studio desktop app.');
+    }
     if (code && errorTranslations[code]) {
       var pair = errorTranslations[code];
       return (isEnglish() ? pair[1] : (message || pair[0])) + ' [' + code + ']';

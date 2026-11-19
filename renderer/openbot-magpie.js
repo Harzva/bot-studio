@@ -618,6 +618,7 @@
         version: installed.version ? ' · ' + safeName(installed.version) : ''
       })
       : tr('尚未安装本地插件。', 'No local plugin is installed.');
+    els.installed.toggleAttribute('data-setting-note', !hasInstalled);
     els.installed.dataset.unsupported = state.unsupported ? 'true' : 'false';
 
     var services = state.status && Array.isArray(state.status.services) && state.status.services.length ? state.status.services
