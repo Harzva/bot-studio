@@ -18,7 +18,7 @@ const { prepareUnifiedProfile } = require('../src/unified-workspace-profile');
 
 const task = '/Volumes/SanDisk/OpenBot/dsh2agent-20261119';
 const root = path.resolve(__dirname, '..');
-const evidence = path.join(task, 'evidence/share-upgrade');
+const evidence = path.resolve(process.env.OPENBOT_UI_EVIDENCE || path.join(task, 'evidence/share-upgrade'));
 const provider = 'dsh_smoke_provider';
 const codex = 'dsh_smoke_codex';
 const opencode = 'dsh_smoke_opencode';
@@ -97,33 +97,40 @@ async function bindFromUi(win, id) {
 async function main() {
   assert.equal(root, path.join(task, 'source'));
   const [candidate, expectedAsar] = process.argv.slice(2);
-  assert.match(candidate || '', /^\/Volumes\/SanDisk\/OpenBot\/build-runs\/build\.[^/]+\/output(?:\.noindex)?\/(?:[^/]+\/)*Bot Studio\.app$/,
-    'Pass the absolute managed candidate App as the first argument');
-  assert.equal(await fs.realpath(candidate), candidate, 'candidate must identify its real managed path');
+  const fromSource = candidate === '--source';
+  if (!fromSource) {
+    assert.match(candidate || '', /^\/Volumes\/SanDisk\/OpenBot\/build-runs\/build\.[^/]+\/output(?:\.noindex)?\/(?:[^/]+\/)*Bot Studio\.app$/,
+      'Pass the absolute managed candidate App or --source');
+    assert.equal(await fs.realpath(candidate), candidate, 'candidate must identify its real managed path');
+  } else assert.equal(expectedAsar, undefined);
   const temp = process.env.TMPDIR;
   assert((temp === path.join(task, 'tmp') || temp?.startsWith(path.join(task, 'tmp') + '/')) && path.resolve(temp) === temp,
     'TMPDIR must be owned SanDisk scratch');
   assert.equal(await fs.realpath(temp), temp);
   const resources = path.join(candidate, 'Contents/Resources');
-  const executablePath = path.join(candidate, 'Contents/MacOS/Bot Studio');
-  const archive = path.join(resources, 'app.asar');
-  const cli = path.join(resources, 'app.asar.unpacked/bin/openbot');
-  const mcp = path.join(resources, 'app.asar.unpacked/bin/openbot-mcp');
-  for (const file of [executablePath, archive, cli, mcp]) assert((await fs.lstat(file)).isFile(), file);
-  const asarSha256 = await asarDigest(archive);
+  const executablePath = fromSource ? require('electron') : path.join(candidate, 'Contents/MacOS/Bot Studio');
+  const appPath = fromSource ? root : path.join(resources, 'app.asar');
+  const bin = fromSource ? path.join(root, 'bin') : path.join(resources, 'app.asar.unpacked/bin');
+  const cli = path.join(bin, 'openbot'), mcp = path.join(bin, 'openbot-mcp');
+  const files = [executablePath, cli, mcp];
+  if (!fromSource) files.push(appPath);
+  for (const file of files) assert((await fs.lstat(file)).isFile(), file);
+  const asarSha256 = fromSource ? null : await asarDigest(appPath);
   if (expectedAsar) assert.equal(asarSha256, expectedAsar, 'candidate ASAR hash');
+  assert(evidence.startsWith(path.join(task, 'evidence') + '/'));
   await fs.mkdir(evidence, { recursive: true });
   assert.equal(await fs.realpath(evidence), evidence, 'evidence directory must not resolve through a link');
-  const output = await fs.mkdtemp(path.join(evidence, 'packaged-smoke-'));
+  const output = await fs.mkdtemp(path.join(evidence, fromSource ? 'source-smoke-' : 'packaged-smoke-'));
   const { owned, profile, env } = createIsolatedUiHome('dsh2agent-shared-native-');
   assert(profile.startsWith(temp + '/'));
   const errors = [], shutdown = [];
   let app, win, passed = false;
 
   async function start() {
-    app = await _electron.launch({ executablePath, args: ['--use-mock-keychain', '--disable-background-networking'], cwd: root, env, timeout: 45000 });
+    const args = [...(fromSource ? [root] : []), '--use-mock-keychain', '--disable-background-networking'];
+    app = await _electron.launch({ executablePath, args, cwd: root, env, timeout: 45000 });
     const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), profile: app.getPath('userData'), packaged: app.isPackaged }));
-    assert.deepEqual(identity, { path: archive, profile, packaged: true });
+    assert.deepEqual(identity, { path: appPath, profile, packaged: !fromSource });
     win = await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'workspace window', 30000);
     win.on('pageerror', error => errors.push(error.message));
     await win.locator('#chat-input').waitFor({ timeout: 20000 });
@@ -164,7 +171,7 @@ async function main() {
       return true;
     });
     assert.match(await command(mcp, ['--help']), /--dsh2agent/);
-    const mcpClient = new Client({ name: 'packaged-dsh2agent-smoke', version: '1' });
+    const mcpClient = new Client({ name: 'dsh2agent-native-smoke', version: '1' });
     const transport = new StdioClientTransport({ command: process.execPath, args: [mcp, '--dsh2agent'], cwd: root,
       env: { ...env, OPENBOT_USER_DATA: profile } });
     let mcpTools;
@@ -196,12 +203,12 @@ async function main() {
     await stop();
     await fs.writeFile(path.join(output, 'receipt.json'), JSON.stringify({ candidate, asarSha256, identity, shutdown,
       bindingsPersistAcrossRestart: true, consumerIsolation: true, provider, workbenchRevision: firstView.revision,
-      packagedCli: { doctor: doctor.ok, list: true, missingStatusRejected: true },
-      packagedStdioMcpTools: mcpTools, packagedMcpMissingStatusRejected: true, rendererErrors: errors,
+      cli: { doctor: doctor.ok, list: true, missingStatusRejected: true },
+      mcp: { toolNames: mcpTools, missingStatusRejected: true }, rendererErrors: errors,
       fixture: { modelCallsRequested: 0, pluginActions: 0 },
     }, null, 2) + '\n');
     passed = true;
-    console.log(`Packaged DSH2Agent UI, HTTP CLI and stdio MCP smoke passed: ${output}`);
+    console.log(`DSH2Agent UI, HTTP CLI and stdio MCP smoke passed: ${output}`);
   } catch (error) {
     if (app && win) await win.screenshot({ path: path.join(output, 'failure.png'), timeout: 5000 }).catch(() => {});
     await fs.writeFile(path.join(output, 'failure.json'), JSON.stringify({ candidate, profile, message: error.message, rendererErrors: errors }, null, 2) + '\n');

@@ -14,9 +14,14 @@
     args.rows = 3;
     args.maxLength = 2400;
     args.spellcheck = false;
+    args.setAttribute('aria-invalid', 'false');
     const providerLabel = element('label', tr('提供工作台的 Bot', 'Workbench provider'));
     const actionLabel = element('label', tr('动作', 'Action'));
     const argsLabel = element('label', tr('参数（JSON）', 'Arguments (JSON)'));
+    const argsError = element('p');
+    argsError.id = 'workbench-shared-dsh-arguments-error';
+    argsError.className = 'cfg-note';
+    argsError.hidden = true;
     providerLabel.htmlFor = provider.id;
     actionLabel.htmlFor = action.id;
     argsLabel.htmlFor = args.id;
@@ -26,7 +31,6 @@
       region.className = 'cfg-note';
       region.setAttribute('role', 'status');
     }
-    args.setAttribute('aria-describedby', 'workbench-shared-dsh-run-status');
     runStatus.id = 'workbench-shared-dsh-run-status';
     const actions = element('div');
     const bindingButtons = element('div');
@@ -47,23 +51,31 @@
     const unbind = button(tr('解除授权', 'Revoke access'), 'workbench-shared-dsh-unbind', () => bind(null));
     const run = button(tr('请求执行', 'Request run'), 'workbench-shared-dsh-run', invoke);
     const read = button(tr('查询回执', 'Check receipt'), 'workbench-shared-dsh-read', () => {
-      const request = attempts.get(scope());
+      const request = displayedRequest();
       if (request) void checkReceipt(epoch, request, 0);
     });
     bindingButtons.append(save, unbind);
     runButtons.append(run);
     receiptButtons.append(read);
-    actions.append(actionLabel, action, argsLabel, args, schema, runButtons);
+    actions.append(actionLabel, action, argsLabel, args, argsError, schema, runButtons);
     section.append(element('h3', tr('共享 DSH 工作台', 'Shared DSH workbench')),
       providerLabel, provider, bindingButtons, accessStatus, actions, runStatus, receiptRow, receiptButtons, result);
 
     const attempts = new Map();
+    const actionAttempts = new Map();
     let botId = null, bound = null, catalog = null, revision = '', choices = [], timer, epoch = 0, reading = 0, busy = false;
     const available = ['Catalog', 'Bind', 'View', 'Invoke', 'Status']
       .every(suffix => typeof bridge?.['sharedDshWorkbench' + suffix] === 'function');
     function scope() { return `${botId}:${bound}`; }
     function active(token) { return token === epoch && !section.hidden; }
     function currentChoice() { return choices[Number(action.value)]; }
+    function actionKey(panelId, actionId) { return JSON.stringify([scope(), panelId, actionId]); }
+    function displayedRequest() {
+      const latest = attempts.get(scope());
+      const selected = currentChoice();
+      if (!selected || latest?.status === 'accepted') return latest;
+      return actionAttempts.get(actionKey(selected.panel.id, selected.action.id));
+    }
     function invalidate() { clearTimeout(timer); reading++; return ++epoch; }
     function isBound() { return !!bound && provider.value === bound; }
     function option(value, text) {
@@ -73,13 +85,13 @@
     }
 
     function showRequest() {
-      const request = !busy && isBound() ? attempts.get(scope()) : null;
+      const request = !busy && isBound() ? displayedRequest() : null;
       const selected = currentChoice();
       const uncertain = request?.status === 'unknown' && request.panelId === selected?.panel.id && request.actionId === selected?.action.id;
       run.disabled = !selected || request?.status === 'accepted' || uncertain;
       read.hidden = !request || !['accepted', 'unknown'].includes(request.status);
       receiptButtons.hidden = read.hidden;
-      receiptRow.hidden = !request;
+      receiptRow.hidden = !request || request.status === 'rejected';
       receiptId.textContent = request?.id || '';
       result.hidden = request?.result === undefined;
       result.textContent = result.hidden ? '' : JSON.stringify(request.result, null, 2);
@@ -89,6 +101,7 @@
         canceled: tr('已取消。', 'Canceled.'),
         failed: tr('动作未完成。', 'Action did not complete.'),
         unknown: tr('结果待确认，请查询原回执。', 'Result uncertain. Check the original receipt.'),
+        rejected: tr('工作台正忙，未受理这次请求。请稍后重试。', 'Workbench busy. This request was not accepted. Try again shortly.'),
       };
       runStatus.textContent = request?.code === 'DSH_WORKBENCH_STALE'
         ? tr('工作台已更新，请重新选择动作。', 'Workbench updated. Choose the action again.')
@@ -99,9 +112,18 @@
       runStatus.hidden = !runStatus.textContent;
     }
 
+    function showArgumentsError(message = '') {
+      argsError.textContent = message;
+      argsError.hidden = !message;
+      args.setAttribute('aria-invalid', message ? 'true' : 'false');
+      if (message) args.setAttribute('aria-describedby', argsError.id);
+      else args.removeAttribute('aria-describedby');
+    }
+
     function showChoice() {
       const selected = currentChoice();
       args.value = '{}';
+      showArgumentsError();
       args.disabled = !selected;
       schema.open = false;
       schema.hidden = !selected?.action.inputSchema;
@@ -109,7 +131,7 @@
       showRequest();
     }
 
-    async function loadView(token) {
+    async function loadView(token, notice = '') {
       revision = '';
       choices = [];
       action.replaceChildren();
@@ -118,37 +140,38 @@
       if (!isBound()) return;
       const result = await bridge.sharedDshWorkbenchView(botId).catch(() => null);
       if (!active(token) || !isBound()) return;
+      const showAccess = message => { accessStatus.textContent = notice ? `${notice} ${message}` : message; };
       const view = result?.workbench;
       if (!result?.ok || view?.botId !== bound || !/^[a-f0-9]{64}$/.test(view.revision || '') || !Array.isArray(view.panels)) {
-        accessStatus.textContent = tr('无法读取已授权的工作台。', 'Could not load the authorized workbench.');
+        showAccess(tr('无法读取已授权的工作台。', 'Could not load the authorized workbench.'));
         return;
       }
       revision = view.revision;
       choices = view.panels.flatMap(panel => Array.isArray(panel?.actions)
         ? panel.actions.filter(item => typeof item?.id === 'string').map(action => ({ panel, action })) : []);
       if (!choices.length) {
-        accessStatus.textContent = tr('这个工作台暂无可调用的动作。', 'No callable actions on this workbench.');
+        showAccess(tr('这个工作台暂无可调用的动作。', 'No callable actions on this workbench.'));
         return;
       }
-      accessStatus.textContent = catalog?.agentTools
+      showAccess(catalog?.agentTools
         ? tr('可在此操作，也可请当前 Bot 在对话中使用。', 'Run an action here or ask this Bot to use it in chat.')
-        : tr('可从此处操作共享工作台。', 'Run shared workbench actions here.');
+        : tr('可从此处操作共享工作台。', 'Run shared workbench actions here.'));
       choices.forEach(({ panel, action: item }, index) => action.append(option(String(index), `${panel.title || panel.id} / ${item.title || item.id}`)));
       action.value = '0';
       actions.hidden = false;
       showChoice();
-      const request = attempts.get(scope());
+      const request = displayedRequest();
       if (request && ['accepted', 'unknown'].includes(request.status)) void checkReceipt(token, request, 0);
     }
 
     function formState() {
       provider.disabled = busy || !catalog;
-      save.disabled = busy || !provider.value || provider.value === bound;
+      save.disabled = provider.disabled || !provider.value || provider.value === bound;
       unbind.hidden = !bound;
-      unbind.disabled = busy;
+      unbind.disabled = provider.disabled;
     }
 
-    function showCatalog(next, token) {
+    function showCatalog(next, token, notice = '') {
       catalog = next;
       bound = typeof next.providerBotId === 'string' ? next.providerBotId : null;
       provider.replaceChildren(option('', tr('选择提供方', 'Choose a provider')));
@@ -162,8 +185,8 @@
       provider.value = bound || '';
       formState();
       if (!providers.length && !bound) accessStatus.textContent = tr('暂无提供工作台的本机 DSH Bot。', 'No local DSH Bots are providing a workbench.');
-      else accessStatus.textContent = bound ? tr('正在读取共享工作台。', 'Loading shared workbench.') : '';
-      void loadView(token);
+      else accessStatus.textContent = bound ? tr('正在读取共享工作台。', 'Loading shared workbench.') : notice;
+      void loadView(token, notice);
     }
 
     async function bind(next) {
@@ -176,14 +199,25 @@
       accessStatus.textContent = tr('正在更新授权。', 'Updating access.');
       const response = await bridge.sharedDshWorkbenchBind(botId, next).catch(() => null);
       if (!active(token)) return;
-      busy = false;
       if (response?.ok && response.providerBotId === next) {
-        showCatalog(response, token);
-        if (!next) accessStatus.textContent = tr('已解除授权。', 'Access revoked.');
-      } else {
+        busy = false;
+        showCatalog(response, token, next ? '' : tr('已解除授权。', 'Access revoked.'));
+        return;
+      }
+      accessStatus.textContent = tr('正在核对当前授权。', 'Checking current access.');
+      const confirmed = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
+      if (!active(token)) return;
+      busy = false;
+      if (!confirmed?.ok) {
+        catalog = null;
         formState();
         accessStatus.textContent = tr('无法确认授权更新，请重新打开此面板核对。', 'Could not confirm the change. Reopen this panel to check.');
+        return;
       }
+      const notice = confirmed.providerBotId === next
+        ? (next ? '' : tr('已解除授权。', 'Access revoked.'))
+        : tr('授权未按请求更改。已读取当前授权。', 'The requested change was not applied. Current access confirmed.');
+      showCatalog(confirmed, token, notice);
     }
 
     function applyReceipt(token, request, response) {
@@ -195,15 +229,16 @@
         Object.assign(request, { status: receipt.status, result: receipt.result, code: receipt.code, resultOmitted: receipt.resultOmitted });
       }
       showRequest();
-      if (request.code === 'DSH_WORKBENCH_STALE') void loadView(token);
+      if (request.code === 'DSH_WORKBENCH_STALE' && displayedRequest() === request) void loadView(token);
     }
 
     async function checkReceipt(token, request, remaining) {
-      if (!active(token) || !isBound() || attempts.get(scope()) !== request) return;
+      if (!active(token) || !isBound() || displayedRequest() !== request) return;
       clearTimeout(timer);
       const id = ++reading;
       const response = await bridge.sharedDshWorkbenchStatus(botId, request.id).catch(() => null);
-      if (!active(token) || reading !== id || !isBound() || attempts.get(scope()) !== request) return;
+      if (!active(token) || reading !== id || !isBound() ||
+          (attempts.get(scope()) !== request && actionAttempts.get(actionKey(request.panelId, request.actionId)) !== request)) return;
       applyReceipt(token, request, response);
       if (request.status === 'accepted' && remaining > 0) timer = setTimeout(() => checkReceipt(token, request, remaining - 1), 600);
     }
@@ -216,22 +251,33 @@
         input = JSON.parse(args.value);
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error();
       } catch (_) {
-        args.setAttribute('aria-invalid', 'true');
-        runStatus.textContent = tr('请输入有效的 JSON 对象。', 'Enter a valid JSON object.');
-        runStatus.hidden = false;
+        showArgumentsError(tr('请输入有效的 JSON 对象。', 'Enter a valid JSON object.'));
         args.focus();
         return;
       }
-      args.removeAttribute('aria-invalid');
+      showArgumentsError();
       const token = epoch;
       const request = { id: crypto.randomUUID(), status: 'accepted', panelId: selected.panel.id, actionId: selected.action.id };
       attempts.set(scope(), request);
-      if (attempts.size > 32) attempts.delete(attempts.keys().next().value);
+      actionAttempts.set(actionKey(request.panelId, request.actionId), request);
+      if (attempts.size > 32) {
+        const settled = [...attempts].find(([, item]) => item.status !== 'accepted');
+        if (settled) attempts.delete(settled[0]);
+      }
+      if (actionAttempts.size > 32) {
+        const settled = [...actionAttempts].find(([, item]) => !['accepted', 'unknown'].includes(item.status));
+        if (settled) actionAttempts.delete(settled[0]);
+      }
       showRequest();
       const response = await bridge.sharedDshWorkbenchInvoke(botId, {
         requestId: request.id, workbenchRevision: revision, panelId: request.panelId, actionId: request.actionId, arguments: input,
       }).catch(() => null);
       if (!active(token) || !isBound() || attempts.get(scope()) !== request) return;
+      if (response?.ok === false && response.code === 'CLI_BUSY') {
+        request.status = 'rejected';
+        showRequest();
+        return;
+      }
       applyReceipt(token, request, response);
       if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(token, request, 40);
     }
@@ -244,7 +290,7 @@
       void loadView(token);
     });
     action.addEventListener('change', showChoice);
-    args.addEventListener('input', () => args.removeAttribute('aria-invalid'));
+    args.addEventListener('input', () => showArgumentsError());
     async function update(bot, visible) {
       const next = available && visible && bot && (!bot.executionLocation || bot.executionLocation === 'local') &&
         !bot.nodeHostId && !bot.workspaceInstanceId ? bot.id : null;
