@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspaceStop: (input) => ipcRenderer.invoke('unified-workspace:stop', input),
   unifiedWorkspaceCommand: input => ipcRenderer.invoke('unified-workspace:command', input),
   unifiedWorkspaceDetail: input => ipcRenderer.invoke('unified-workspace:detail', input),
+  unifiedWorkspaceImportedHistory: input => ipcRenderer.invoke('unified-workspace:imported-history', input),
   unifiedWorkspaceWarmThread: input => ipcRenderer.invoke('unified-workspace:warm-thread', input),
   unifiedWorkspaceBindRoot: input => ipcRenderer.invoke('unified-workspace:bind-root', input),
   unifiedWorkspaceRelocateRoot: input => ipcRenderer.invoke('unified-workspace:relocate-root', input),

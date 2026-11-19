@@ -629,6 +629,19 @@ body[data-theme="dark"] .ouw-receipt-strip,body.dark .ouw-receipt-strip {
 .ouw-project-session-actions { display:flex; gap:8px; flex-wrap:wrap; }
 .ouw-project-session-actions .ouw-inline-action { min-height:24px; }
 .ouw-message-text { margin:0; color:inherit; font:inherit; font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ouw-imported-history { display:grid; gap:8px; min-width:0; overflow-anchor:none; padding-bottom:12px; border-bottom:1px solid var(--border-soft,var(--border,#e4e5e8)); }
+.ouw-imported-history-header { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
+.ouw-imported-history-header h3 { margin:0; font-size:13px; font-weight:650; }
+.ouw-imported-history-source,.ouw-imported-history-status,.ouw-imported-history-boundary { color:var(--text-2,#666a72); font-size:12px; overflow-wrap:anywhere; }
+.ouw-imported-history-source { display:inline-flex; align-items:center; gap:5px; }
+.ouw-imported-history-status,.ouw-imported-history-boundary { margin:0; }
+.ouw-imported-history-boundary { padding-top:4px; }
+.ouw-imported-history-more { justify-self:start; }
+.ouw-imported-history-more[hidden] { display:none; }
+.ouw-imported-history-list { margin:0; padding:0; list-style:none; }
+.ouw-imported-turn .ouw-message-meta { flex-wrap:wrap; }
+.ouw-imported-turn.is-user { color:var(--text,#25272b); background:var(--bg-hover,#ececef); border-color:var(--border-soft,var(--border,#e4e5e8)); }
+.ouw-imported-turn.is-user .ouw-message-meta { color:var(--text-2,#666a72); }
 .ouw-source-note { color:var(--text-2,#6c7078); font-size:12px; }
 .ouw-relation-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; width:100%; padding:7px 8px; border-bottom:1px solid var(--border-soft,var(--border,#ededee)); }
 .ouw-relation-type { flex:0 0 auto; min-width:100px; color:var(--text-3,#858991); font-size:11px; }

@@ -11003,6 +11003,7 @@ function registerIpc() {
     return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
   }));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
+  handle('unified-workspace:imported-history', (_event, input) => unifiedReply(input, service => service.readImportedHistory(input)));
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);
