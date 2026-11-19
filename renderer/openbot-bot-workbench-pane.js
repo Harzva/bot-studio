@@ -50,6 +50,10 @@
     const save = button(tr('保存授权', 'Grant access'), 'workbench-shared-dsh-bind', () => bind(provider.value));
     const unbind = button(tr('解除授权', 'Revoke access'), 'workbench-shared-dsh-unbind', () => bind(null));
     const run = button(tr('请求执行', 'Request run'), 'workbench-shared-dsh-run', invoke);
+    const retry = button(tr('重试读取工作台', 'Retry loading workbench'), 'workbench-shared-dsh-retry', () => {
+      if (botId && !busy) void loadCatalog(invalidate());
+    });
+    retry.hidden = true;
     const read = button(tr('查询回执', 'Check receipt'), 'workbench-shared-dsh-read', () => {
       const request = displayedRequest();
       if (request) void checkReceipt(epoch, request, 0);
@@ -59,7 +63,7 @@
     receiptButtons.append(read);
     actions.append(actionLabel, action, argsLabel, args, argsError, schema, runButtons);
     section.append(element('h3', tr('共享 DSH 工作台', 'Shared DSH workbench')),
-      providerLabel, provider, bindingButtons, accessStatus, actions, runStatus, receiptRow, receiptButtons, result);
+      providerLabel, provider, bindingButtons, accessStatus, retry, actions, runStatus, receiptRow, receiptButtons, result);
 
     const attempts = new Map();
     const actionAttempts = new Map();
@@ -73,7 +77,7 @@
     function displayedRequest() {
       const latest = attempts.get(scope());
       const selected = currentChoice();
-      if (!selected || latest?.status === 'accepted') return latest;
+      if (!selected || ['submitting', 'accepted'].includes(latest?.status)) return latest;
       return actionAttempts.get(actionKey(selected.panel.id, selected.action.id));
     }
     function invalidate() { clearTimeout(timer); reading++; return ++epoch; }
@@ -88,14 +92,15 @@
       const request = !busy && isBound() ? displayedRequest() : null;
       const selected = currentChoice();
       const uncertain = request?.status === 'unknown' && request.panelId === selected?.panel.id && request.actionId === selected?.action.id;
-      run.disabled = !selected || request?.status === 'accepted' || uncertain;
+      run.disabled = !selected || ['submitting', 'accepted'].includes(request?.status) || uncertain;
       read.hidden = !request || !['accepted', 'unknown'].includes(request.status);
       receiptButtons.hidden = read.hidden;
-      receiptRow.hidden = !request || request.status === 'rejected';
+      receiptRow.hidden = !request || ['submitting', 'rejected'].includes(request.status);
       receiptId.textContent = request?.id || '';
       result.hidden = request?.result === undefined;
       result.textContent = result.hidden ? '' : JSON.stringify(request.result, null, 2);
       const statuses = {
+        submitting: tr('正在提交执行请求。', 'Submitting the action request.'),
         accepted: tr('等待桌面确认或执行结果。', 'Waiting for desktop approval or a result.'),
         completed: tr('动作已完成。', 'Action completed.'),
         canceled: tr('已取消。', 'Canceled.'),
@@ -103,9 +108,8 @@
         unknown: tr('结果待确认，请查询原回执。', 'Result uncertain. Check the original receipt.'),
         rejected: tr('工作台正忙，未受理这次请求。请稍后重试。', 'Workbench busy. This request was not accepted. Try again shortly.'),
       };
-      runStatus.textContent = request?.code === 'DSH_WORKBENCH_STALE'
-        ? tr('工作台已更新，请重新选择动作。', 'Workbench updated. Choose the action again.')
-        : (statuses[request?.status] || '');
+      if (request?.code === 'DSH_WORKBENCH_STALE') runStatus.textContent = tr('工作台已更新，请重新选择动作。', 'Workbench updated. Choose the action again.');
+      else runStatus.textContent = statuses[request?.status] || '';
       if (request?.status === 'completed' && request.resultOmitted) {
         runStatus.textContent = tr('动作已完成，结果无法在此显示。', 'Action completed. The result cannot be displayed here.');
       }
@@ -136,6 +140,7 @@
       choices = [];
       action.replaceChildren();
       actions.hidden = true;
+      retry.hidden = true;
       showRequest();
       if (!isBound()) return;
       const result = await bridge.sharedDshWorkbenchView(botId).catch(() => null);
@@ -144,6 +149,7 @@
       const view = result?.workbench;
       if (!result?.ok || view?.botId !== bound || !/^[a-f0-9]{64}$/.test(view.revision || '') || !Array.isArray(view.panels)) {
         showAccess(tr('无法读取已授权的工作台。', 'Could not load the authorized workbench.'));
+        retry.hidden = false;
         return;
       }
       revision = view.revision;
@@ -189,10 +195,25 @@
       void loadView(token, notice);
     }
 
+    async function loadCatalog(token, notice = '') {
+      retry.hidden = true;
+      actions.hidden = true;
+      accessStatus.textContent = tr('正在读取工作台来源。', 'Loading workbench providers.');
+      const response = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
+      if (!active(token)) return;
+      if (response?.ok) showCatalog(response, token, notice);
+      else {
+        const error = tr('无法读取工作台来源。', 'Could not load workbench providers.');
+        accessStatus.textContent = notice ? notice + ' ' + error : error;
+        retry.hidden = false;
+      }
+    }
+
     async function bind(next) {
       if (!botId || busy || next === bound) return;
       const token = invalidate();
       busy = true;
+      retry.hidden = true;
       actions.hidden = true;
       showRequest();
       formState();
@@ -211,7 +232,8 @@
       if (!confirmed?.ok) {
         catalog = null;
         formState();
-        accessStatus.textContent = tr('无法确认授权更新，请重新打开此面板核对。', 'Could not confirm the change. Reopen this panel to check.');
+        accessStatus.textContent = tr('无法确认授权更新。请重试读取当前授权。', 'Could not confirm the change. Retry loading the current access.');
+        retry.hidden = false;
         return;
       }
       const notice = confirmed.providerBotId === next
@@ -220,14 +242,17 @@
       showCatalog(confirmed, token, notice);
     }
 
-    function applyReceipt(token, request, response) {
+    function applyReceipt(request, response) {
       const receipt = response?.receipt;
-      if (!response?.ok || receipt?.botId !== bound || receipt.requestId !== request.id ||
+      if (!response?.ok || receipt?.botId !== request.provider || receipt.requestId !== request.id ||
           !['accepted', 'completed', 'canceled', 'failed', 'unknown'].includes(receipt.status)) {
         Object.assign(request, { status: 'unknown', result: undefined, code: undefined, resultOmitted: false });
       } else {
         Object.assign(request, { status: receipt.status, result: receipt.result, code: receipt.code, resultOmitted: receipt.resultOmitted });
       }
+    }
+
+    function showReceipt(token, request) {
       showRequest();
       if (request.code === 'DSH_WORKBENCH_STALE' && displayedRequest() === request) void loadView(token);
     }
@@ -239,7 +264,8 @@
       const response = await bridge.sharedDshWorkbenchStatus(botId, request.id).catch(() => null);
       if (!active(token) || reading !== id || !isBound() ||
           (attempts.get(scope()) !== request && actionAttempts.get(actionKey(request.panelId, request.actionId)) !== request)) return;
-      applyReceipt(token, request, response);
+      applyReceipt(request, response);
+      showReceipt(token, request);
       if (request.status === 'accepted' && remaining > 0) timer = setTimeout(() => checkReceipt(token, request, remaining - 1), 600);
     }
 
@@ -256,30 +282,38 @@
         return;
       }
       showArgumentsError();
-      const token = epoch;
-      const request = { id: crypto.randomUUID(), status: 'accepted', panelId: selected.panel.id, actionId: selected.action.id };
-      attempts.set(scope(), request);
+      const requestScope = scope();
+      const request = { id: crypto.randomUUID(), status: 'submitting', provider: bound, panelId: selected.panel.id, actionId: selected.action.id };
+      attempts.set(requestScope, request);
       actionAttempts.set(actionKey(request.panelId, request.actionId), request);
       if (attempts.size > 32) {
-        const settled = [...attempts].find(([, item]) => item.status !== 'accepted');
+        const settled = [...attempts].find(([, item]) => !['submitting', 'accepted'].includes(item.status));
         if (settled) attempts.delete(settled[0]);
       }
       if (actionAttempts.size > 32) {
-        const settled = [...actionAttempts].find(([, item]) => !['accepted', 'unknown'].includes(item.status));
+        const settled = [...actionAttempts].find(([, item]) => !['submitting', 'accepted', 'unknown'].includes(item.status));
         if (settled) actionAttempts.delete(settled[0]);
       }
       showRequest();
       const response = await bridge.sharedDshWorkbenchInvoke(botId, {
         requestId: request.id, workbenchRevision: revision, panelId: request.panelId, actionId: request.actionId, arguments: input,
       }).catch(() => null);
-      if (!active(token) || !isBound() || attempts.get(scope()) !== request) return;
-      if (response?.ok === false && response.code === 'CLI_BUSY') {
+      if (attempts.get(requestScope) !== request) return;
+      const rejected = response?.ok === false && ['CLI_BUSY', 'DSH2AGENT_SCOPE_DENIED'].includes(response.code);
+      if (rejected) {
         request.status = 'rejected';
+        request.code = response.code;
+      } else applyReceipt(request, response);
+      if (!active(epoch) || !isBound() || scope() !== requestScope || displayedRequest() !== request) return;
+      if (request.code === 'DSH2AGENT_SCOPE_DENIED') {
+        bound = catalog = null;
+        formState();
         showRequest();
+        void loadCatalog(invalidate(), tr('工作台授权已失效。请求未受理。', 'Workbench access expired. The request was not accepted.'));
         return;
       }
-      applyReceipt(token, request, response);
-      if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(token, request, 40);
+      showReceipt(epoch, request);
+      if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(epoch, request, 40);
     }
 
     provider.addEventListener('change', () => {
@@ -300,16 +334,13 @@
       botId = next;
       bound = catalog = null;
       busy = false;
+      retry.hidden = true;
       actions.hidden = true;
       provider.replaceChildren();
       formState();
       showRequest();
       if (!next) return;
-      accessStatus.textContent = tr('正在读取工作台来源。', 'Loading workbench providers.');
-      const response = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
-      if (!active(token)) return;
-      if (response?.ok) showCatalog(response, token);
-      else accessStatus.textContent = tr('无法读取工作台来源。', 'Could not load workbench providers.');
+      await loadCatalog(token);
     }
     return { section, update };
   }
@@ -353,8 +384,10 @@
     });
     copy.hidden=true;
     var modeText=element('p',''), revoke=button(tr('恢复问我','Return to Ask me'),'workbench-revoke-observe',async function(){
-      if(!current||!visible||!grant)return;
+      if(!current||!visible||!grant||permissionBusy)return;
       var id=current.id, epoch=generation, previous=grant.id;
+      permissionBusy=true;
+      permissionRead++;
       revoke.disabled=true;
       try{
         var result=await bridge.workstationObservationMode({botId:id,mode:'ask',expectedGrantId:previous});
@@ -362,14 +395,16 @@
         if(result?.ok!==true||result.botId!==id)throw new Error();
         showMode(null); status.textContent=tr('已撤销工作站观察授权。','Workstation observation authorization revoked.');
       }catch(_){
-        if(epoch===generation){status.textContent=tr('授权未更新，请重新打开工作台核对。','Authorization was not changed. Reopen the workbench to check.');revoke.disabled=false;}
+        if(epoch===generation)status.textContent=tr('授权未更新，请重新打开工作台核对。','Authorization was not changed. Reopen the workbench to check.');
+      }finally{
+        if(epoch===generation){permissionBusy=false;revoke.disabled=false;}
       }
     });
-    var permission=element('section'), grant=null, permissionRead=0, permissionTimer;
+    var permission=element('section'), grant=null, permissionRead=0, permissionTimer, permissionBusy=false;
     modeText.className='cfg-note';
     function showMode(next){
       clearTimeout(permissionTimer);
-      grant=next||null; revoke.hidden=!grant; revoke.disabled=false;
+      grant=next||null; revoke.hidden=!grant; revoke.disabled=permissionBusy;
       modeText.textContent=grant
         ? (grant.needsReauthorization
           ? tr('范围或审核设置已变更，需要重新授权。','Scope or reviewer settings changed. Authorize again.')
@@ -378,7 +413,7 @@
       if(grant)permissionTimer=setTimeout(refreshObservationPermission,Math.max(25,grant.expiresAt-Date.now()+25));
     }
     function refreshObservationPermission(botId){
-      if(!visible||permission.hidden||!current||(botId&&botId!==current.id))return;
+      if(!visible||permission.hidden||permissionBusy||!current||(botId&&botId!==current.id))return;
       var id=current.id, epoch=generation, read=++permissionRead;
       function isCurrent(){return visible&&epoch===generation&&read===permissionRead&&current?.id===id;}
       function unavailable(){
@@ -522,13 +557,14 @@
           var actions=element('div'); actions.className='bot-workbench-sop-actions';
           var runBtn=element('button',tr('按此流程运行','Run this SOP')); runBtn.type='button'; runBtn.className='btn primary';
           runBtn.addEventListener('click',function(){
+            if(!isCurrent())return;
             var promptText=formatSopPrompt(pb);
             if(typeof options.runPrompt==='function')options.runPrompt(promptText,pb);
             else sendPromptToCurrentChat(promptText);
           });
           var delBtn=element('button',tr('移除','Remove')); delBtn.type='button'; delBtn.className='btn';
           delBtn.addEventListener('click',async function(){
-            if(typeof bridge?.sopPlaybooksRemove!=='function')return;
+            if(!isCurrent()||typeof bridge?.sopPlaybooksRemove!=='function')return;
             delBtn.disabled=true;
             try{
               var out=await bridge.sopPlaybooksRemove({id:pb.id,expectedRevision:sopRevision});
@@ -582,32 +618,37 @@
     skillsActions.append(button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills),syncSkillsBtn,skillSyncForceBtn);
     skills.append(element('h3',tr('技能卡','Skill cards')),skillList,skillsActions,skillSyncStatus);
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
-    var toolView=null,toolSeq=0,toolBusy=false,toolNote=element('p',''); toolNote.className='cfg-note';
+    var toolView=null,toolSeq=0,toolBusy=false,toolError='',toolNote=element('p',''); toolNote.className='cfg-note';
+    toolNote.setAttribute('role','status');
+    var toolRetry=button(tr('重试读取插件状态','Retry loading plugin status'),'workbench-local-tool-retry',function(){updateTool('list');});
     var toolBind=button(tr('固定入口','Pin entry'),'workbench-local-tool-pin',function(){updateTool(toolView?.bound?'pin':'bind');});
     var toolRead=button(tr('读取状态','Read status'),'workbench-local-tool-read',function(){updateTool('read');});
     var toolUnpin=button(tr('移除按钮','Remove button'),'workbench-local-tool-unpin',function(){updateTool('unpin');});
     var toolUnbind=button(tr('解除绑定','Unbind'),'workbench-local-tool-unbind',function(){updateTool('unbind');});
     function renderTool(){
+      toolRetry.hidden=!toolError;
       toolBind.hidden=!toolView||!!toolView.pinned; toolBind.disabled=toolBusy||!toolView?.ready;
       toolRead.hidden=!toolView?.pinned; toolRead.disabled=toolBusy||!toolView?.ready;
       toolUnpin.hidden=!toolView?.pinned; toolUnpin.disabled=toolBusy;
       toolUnbind.hidden=!toolView?.bound; toolUnbind.disabled=toolBusy;
-      toolNote.textContent=!toolView?tr('正在检查插件状态。','Checking plugin status.'):
+      toolNote.textContent=toolError||(!toolView?tr('正在检查插件状态。','Checking plugin status.'):
         !toolView.ready?tr('请在设置中安装并启用 Algorithm Lab。','Install and enable Algorithm Lab in Settings.'):
         toolView.bound&&!toolView.pinned?tr('仍绑定。解除绑定后，此工作台将无法读取插件状态。','Still bound. Unbind to remove access from this workbench.'):
-        tr('Algorithm Lab · 只读状态','Algorithm Lab · Read-only status');
+        tr('Algorithm Lab · 只读状态','Algorithm Lab · Read-only status'));
     }
     async function updateTool(action){
       if(!current||!visible||localTool.hidden||(action!=='list'&&(!toolView||toolBusy)))return;
       if(action==='list'&&toolBusy)return;
       var id=current.id,epoch=generation,seq=++toolSeq;
-      if(action!=='list'){toolBusy=true;renderTool();}
+      if(action==='list')toolError='';
+      else toolBusy=true;
+      renderTool();
       try{
         var reply=await bridge.botWorkbenchLocalTool({botId:id,action,...(action==='list'?{}:{expectedRevision:toolView.revision})});
         if(!visible||epoch!==generation||seq!==toolSeq||current?.id!==id)return;
         if(reply?.ok!==true||reply.botId!==id){
-          if(action==='list')localTool.hidden=true;
-          else status.textContent=reply?.message||tr('工作台工具未完成操作。','The workbench tool action did not complete.');
+          if(action==='list')throw new Error();
+          status.textContent=reply?.message||tr('工作台工具未完成操作。','The workbench tool action did not complete.');
           return;
         }
         toolView=reply;
@@ -620,12 +661,16 @@
         if(action==='unpin')status.textContent=tr('已移除按钮，插件仍绑定。','Button removed. The plugin is still bound.');
         if(action==='unbind')status.textContent=tr('此 Bot 的工作台已解除绑定。','Unbound from this Bot’s workbench.');
       }catch(_){
-        if(visible&&epoch===generation&&seq===toolSeq)status.textContent=tr('无法核对工作台工具状态。','Could not verify the workbench tool.');
+        if(visible&&epoch===generation&&seq===toolSeq){
+          var message=tr('无法核对工作台工具状态。','Could not verify the workbench tool.');
+          if(action==='list'){toolView=null;toolError=message;}
+          else status.textContent=message;
+        }
       }finally{
         if(epoch===generation&&seq===toolSeq){toolBusy=false;renderTool();}
       }
     }
-    localTool.append(element('h3',tr('本地工具','Local tool')),toolNote,toolBind,toolRead,toolUnpin,toolUnbind);
+    localTool.append(element('h3',tr('本地工具','Local tool')),toolNote,toolRetry,toolBind,toolRead,toolUnpin,toolUnbind);
     localTool.hidden=true;renderTool();
     var stopToolUpdates=bridge?.onDesktopPluginChanged?.(function(){if(visible&&current&&!localTool.hidden)updateTool('list');});
     var dshSection=element('section'), dshHeader=element('div'), dshRev=element('span',''), dshToolbar=element('div'), dshPluginsBar=element('div'), dshPanels=element('div'), dshApproval=element('div'), dshStatus=element('p','');
@@ -1623,6 +1668,7 @@
       if(!visible||!current||typeof bridge?.dshWorkbenchView!=='function'){dshSection.hidden=true;return;}
       var id=current.id, epoch=generation, seq=++dshRead;
       dshView=null; dshBoundPlugins=[]; dshInstalledWorkbenches=[]; clearApprovalBar(); dshPanels.replaceChildren(); dshPluginsBar.replaceChildren(); dshPluginsBar.hidden=true;
+      var boundPlugins=[];
       dshStatus.textContent=tr('正在同步插件与工作台…','Loading DSH workbench…');
       dshRev.textContent='';
       try{
@@ -1630,11 +1676,13 @@
           try{
             var hubRes=await bridge.dshHubState(id);
             var boundArr=Array.isArray(hubRes?.state?.boundPlugins)?hubRes.state.boundPlugins:(Array.isArray(hubRes?.boundPlugins)?hubRes.boundPlugins:[]);
-            dshBoundPlugins=boundArr.filter(function(p){return p&&p.enabled!==false;}).map(function(p){return String(p.title||p.source?.packageName||p.artifactId||p.id||'').trim();}).filter(Boolean);
+            boundPlugins=boundArr.filter(function(p){return p&&p.enabled!==false;}).map(function(p){return String(p.title||p.source?.packageName||p.artifactId||p.id||'').trim();}).filter(Boolean);
           }catch(_){}
         }
+        if(!visible||epoch!==generation||seq!==dshRead||current?.id!==id)return;
         var res=await bridge.dshWorkbenchView(id);
         if(!visible||epoch!==generation||seq!==dshRead||current?.id!==id)return;
+        dshBoundPlugins=boundPlugins;
         dshInstalledWorkbenches=Array.isArray(res?.installedWorkbenches)?res.installedWorkbenches:[];
         if(dshBoundPlugins.length){
           dshBoundPlugins.forEach(function(pkg){
@@ -1729,7 +1777,7 @@
     function requestApproval(panel,act,revision){
       if(!current||!visible||typeof bridge?.dshWorkbenchAction!=='function')return;
       clearApprovalBar();
-      pendingApproval={panelId:panel.id,actionId:act.id,revision:revision};
+      pendingApproval={panelId:panel.id,actionId:act.id,revision:revision,opener:document.activeElement};
       var promptText=element('span',tr('Harvis 版本绑定审批 · 确认在 rev '+String(revision).slice(0,12)+' 执行「'+String(act.title||act.id)+'」？',
         'Harvis revision-bound approval · Run "'+String(act.title||act.id)+'" on rev '+String(revision).slice(0,12)+'?'));
       var approveBtn=button(tr('批准并执行 (0-LLM)','Approve & run (0-LLM)'),'workbench-dsh-approve',async function(){
@@ -1740,11 +1788,14 @@
       });
       dshApproval.append(promptText,approveBtn,cancelBtn);
       dshApproval.hidden=false;
+      cancelBtn.focus();
     }
     async function executeDshAction(panelId,actionId,workbenchRevision,approved){
       if(!current||!visible||typeof bridge?.dshWorkbenchAction!=='function')return;
       var id=current.id, epoch=generation;
+      var opener=pendingApproval?.panelId===panelId&&pendingApproval?.actionId===actionId?pendingApproval.opener:null;
       clearApprovalBar();
+      if(opener?.isConnected&&dshPanels.contains(opener))opener.focus();
       dshStatus.textContent=approved?tr('正在执行 0-LLM 操作…','Executing 0-LLM action…'):tr('正在取消操作…','Canceling action…');
       try{
         var nonce='wb_'+Date.now()+'_'+Math.random().toString(16).slice(2,10);
@@ -1785,9 +1836,12 @@
       if(changed){
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
+        permissionBusy=false;
         dshView=null;dshInstalledWorkbenches=[];clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
         codexView=null;codexBusy=false;codexActivePage='overview';clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexMarketDrawer.hidden=true;codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;codexConversionBanner.hidden=true;
-        toolView=null;toolBusy=false;toolSeq++;renderTool();
+        toolView=null;toolBusy=false;toolError='';toolSeq++;renderTool();
+        sopList.replaceChildren();sopStatus.textContent='';sopRevision=0;
+        lastSkillSyncRoot='';syncSkillsBtn.disabled=false;skillSyncForceBtn.hidden=true;skillSyncForceBtn.disabled=false;skillSyncStatus.textContent='';
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
       }

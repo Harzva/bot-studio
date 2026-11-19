@@ -36,7 +36,7 @@
     var pointerX=null,pointerY=null;
     var reducedMotion=root.matchMedia?root.matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
     var latest=document.getElementById('chat-history-latest'),records=new Map();
-    var current=null,bot=null,nodes=[],epoch=0,restoreFrame=0,scrollFrame=0,restoring=false,manualUntil=0;
+    var current=null,bot=null,railBotId=null,nodes=[],epoch=0,restoreFrame=0,scrollFrame=0,restoring=false,manualUntil=0;
     function visible(){return box.clientHeight>0&&box.getClientRects().length>0;}
     function atEnd(){return box.scrollHeight-box.clientHeight-box.scrollTop<12;}
     function currentIndex(){
@@ -194,22 +194,35 @@
       if(!entry){entry={follow:true,top:0,anchor:-1,offset:0,signatures:[]};records.set(next.id,entry);}
       current=entry;restoring=false;epoch++;
     }
+    function matchingQuestion(before,after,index){
+      var signature=before[index];
+      if(signature===undefined)return -1;
+      if(after[index]===signature)return index;
+      var match=after.indexOf(signature);
+      if(match<0||after.lastIndexOf(signature)!==match||before.indexOf(signature)!==before.lastIndexOf(signature))return -1;
+      return match;
+    }
     function afterRender(next){
       if(!next)return;
       if(!bot||bot.id!==next.id)beforeRender(next);
       var previewIndex=previewTarget?Number(previewTarget.dataset.questionIndex):-1;
-      var previewSignature=current.signatures[previewIndex],keepPreview=!preview.hidden&&preview.dataset.motion==='open';
+      var previousSignatures=current.signatures,keepPreview=!preview.hidden&&preview.dataset.motion==='open';
       var previousPreviewSource=previewSource;
       var questions=(next.messages||[]).filter(function(m){return m.role==='user';});
       var signatures=questions.map(function(m){return JSON.stringify([m.id||'',m.ts||'',m.text||'']);});
-      // Prefix checks only detect history replacement; ordinal anchors locate
-      // DOM nodes, including identical questions and imported duplicate IDs.
       if(current.anchor>=0&&!current.follow){
-        for(var i=0;i<=current.anchor;i++)if(current.signatures[i]!==signatures[i]){current.follow=true;current.focusedIndex=-1;break;}
+        // History can arrive before the question the reader was looking at.
+        current.anchor=matchingQuestion(previousSignatures,signatures,current.anchor);
+        if(current.anchor<0)current.follow=true;
       }
+      current.focusedIndex=matchingQuestion(previousSignatures,signatures,current.focusedIndex);
+      previewIndex=matchingQuestion(previousSignatures,signatures,previewIndex);
       current.signatures=signatures;
       nodes=Array.prototype.slice.call(box.querySelectorAll('.msg.user'));
-      var railFocused=rail.contains(document.activeElement)?Number(document.activeElement.dataset.questionIndex):-1;
+      var railHadFocus=rail.contains(document.activeElement);
+      var railFocused=railHadFocus&&railBotId===next.id
+        ? matchingQuestion(previousSignatures,signatures,Number(document.activeElement.dataset.questionIndex)) : -1;
+      railBotId=next.id;
       cancelIntent();
       if(previewTarget)previewTarget.removeAttribute('aria-describedby');previewTarget=null;
       clearHover();restoringRailFocus=true;
@@ -231,13 +244,15 @@
         tick.title=media.label+tr('：',': ')+summary;
         tick.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary+suffix);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
       });
-      if(railFocused>=0&&railButtons[railFocused]){
+      if(railFocused>=0&&nodes.length>1&&railButtons[railFocused]){
         ensureTickVisible(railButtons[railFocused]);railButtons[railFocused].focus({preventScroll:true});
+      } else if(railHadFocus&&visible()){
+        input.focus({preventScroll:true});
       }
       restoringRailFocus=false;
       if(document.activeElement===document.body&&nodes[current.focusedIndex])nodes[current.focusedIndex].focus({preventScroll:true});
       restore();
-      if(keepPreview&&railButtons[previewIndex]&&signatures[previewIndex]===previewSignature&&
+      if(keepPreview&&railButtons[previewIndex]&&
           (previousPreviewSource==='keyboard'||pointerInside))showPreview(railButtons[previewIndex],previousPreviewSource);
       else closePreview();
     }

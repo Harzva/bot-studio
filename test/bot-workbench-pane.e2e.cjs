@@ -69,12 +69,12 @@ const errors=[],checks=[];
    await page.evaluate(()=>{window.__fixture.delaySummary=true;});
    await page.locator('#workbench-generate-summary').click();
    await page.waitForFunction(()=>typeof window.__fixture.waitSummary==='function');
-   await page.getByRole('button',{name:/切换到 未修改伙伴/}).click();
+   await page.getByRole('button',{name:/切换到 未修改伙伴/}).press('Enter');
    await open();
    await page.evaluate(()=>window.__fixture.waitSummary({ok:true,result:{bot:{id:'ui_bot'},markdown:'PRIVATE_A'}}));
    assert.doesNotMatch(await page.locator('#bot-workbench-panel').innerText(),/PRIVATE_A|专属技能 A/);
    assert.match(await page.locator('#bot-workbench-panel').innerText(),/专属技能 B/);
-   await page.getByRole('button',{name:/切换到 门门/}).click();
+   await page.getByRole('button',{name:/切换到 门门/}).press('Enter');
    await open();
    const shortcuts=page.locator('#bot-shortcuts');
    for(let i=0;i<4;i++){

@@ -25,7 +25,9 @@ function fixture({ scanning = false } = {}) {
     treeCache: new Map([['root-a::', ['report.txt']], ['root-b::', ['other.txt']]]),
     treeErrors: new Map(), treeCursors: new Map(), treeRequests: new Map(), treeLoading: new Set(),
     fileRefreshTimer: 0,
+    folderAuthorizationRevision: 0, fileSearchContextKey: null,
     scopeForSearch: () => ['root-a'], getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    projectFileSearchContextKey: () => 'fixture-root-a',
     sameScope: (a, b) => a.spaceId === b.spaceId && a.scopeRevision === b.scopeRevision,
     tr: (_zh, en) => en,
     renderSidebar: () => calls.render++, cancelSearch: () => calls.cancel++,
@@ -94,6 +96,8 @@ test('dirty events invalidate results and refresh only the affected root', () =>
 test('revoked access clears results and late progress cannot restore it', () => {
   const f = fixture();
   assert.equal(f.emit({ type: 'revoked' }), 'unavailable');
+  assert.equal(f.state.folderAuthorizationRevision, 1);
+  assert.equal(f.state.fileSearchContextKey, 'fixture-root-a');
   assert.equal(f.state.searchResults.length, 0);
   assert.equal(f.state.indexCoverage.get('root-a').status, 'revoked');
   assert.equal(f.calls.render, 1);
