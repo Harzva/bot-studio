@@ -46,7 +46,7 @@ async function run(){
         f.speakCalls.push(input);
         const bot=f.state.bots.find(b=>b.id===input.botId),m=bot&&bot.messages[input.index];
         if(!m||m.text!==input.expectedText||f.state.activeId!==input.botId)throw Error('stale speech fixture');
-        f.emit('speaking',{ownerId:input.botId,messageKey:input.messageId});
+        f.emit('speaking',{ownerId:input.botId,messageKey:[input.botId,input.index,input.messageId].join(':')});
         return{ok:true,status:{...f.status}};
       },
       stopReplySpeech:async()=>{f.stopCalls++;f.emit('idle',{ownerId:null,messageKey:null});return{ok:true,status:{...f.status}};}
@@ -107,10 +107,12 @@ async function run(){
   await page.locator('.chat-message-speak').nth(1).focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>__speechFixture.speakCalls.length===2);
-  assert.equal(await page.evaluate(()=>__speechFixture.status.messageKey),'b2');
+  assert.equal(await page.evaluate(()=>__speechFixture.status.messageKey),'voice-review:2:b2');
   await page.locator('.reply-speech-stop').focus();
   await page.keyboard.press('Enter');
   await page.waitForFunction(()=>document.querySelector('#reply-speech-mount').hidden);
+  assert.equal(await page.locator('.chat-message-speak').nth(1).evaluate(e=>e===document.activeElement), true,
+    'Stopping returns keyboard focus to the exact reply being read');
   checks.push('Exact selected reply reaches speech; keyboard can replace it; Stop remains visible without hover and returns idle');
 
   await read();

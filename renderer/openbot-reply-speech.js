@@ -13,6 +13,12 @@
     function key(ctx){return JSON.stringify([ctx.botId,ctx.view,ctx.botMode,ctx.visible]);}
     function validContext(ctx){return !!ctx.botId&&ctx.view==='chat'&&ctx.botMode!=='space'&&ctx.visible!==false;}
     function render(){var ctx=context();view.render(status,ctx.botId===status.ownerId?ctx.botName:'');}
+    function isActive(){return ['starting','speaking','stopping'].indexOf(status.state)!==-1;}
+    function messageKeyForNode(node){
+      var ctx=context(),botId=node.dataset.chatBotId,index=Number(node.dataset.chatIndex);
+      var message=ctx.botId===botId&&Number.isInteger(index)&&ctx.messages&&ctx.messages[index];
+      return message?[botId,index,String(message.id||'')].join(':'):'';
+    }
     function accept(next){
       if(disposed||!next||!Number.isInteger(next.revision)||next.revision<status.revision)return;
       var wasAvailable=supported;
@@ -22,23 +28,33 @@
     }
     function fail(code){
       // A failed replacement/save/IPC must not hide controls for the old child.
-      var active=['starting','speaking','stopping'].indexOf(status.state)!==-1;
-      status=Object.assign({},status,{state:active?status.state:'error',errorCode:code||'speech-unavailable'});render();
+      status=Object.assign({},status,{state:isActive()?status.state:'error',errorCode:code||'speech-unavailable'});render();
     }
     function stop(){
-      ++intent;selection=null;
+      var token=++intent;selection=null;
       if(!bridge||!bridge.stopReplySpeech)return Promise.resolve(false);
-      return Promise.resolve(bridge.stopReplySpeech()).then(function(result){
-        if(result&&result.status)accept(result.status);
-        if(!result||result.ok===false){fail(result&&result.code);return false;}
-        return true;
-      }).catch(function(){fail('speech-stop-failed');return false;});
+      function stopFailed(){
+        if(!disposed&&token===intent)fail('speech-stop-failed');
+        return false;
+      }
+      try {
+        return Promise.resolve(bridge.stopReplySpeech()).then(function(result){
+          var accepted=!!result&&result.ok!==false;
+          if(!disposed&&token===intent){
+            if(result&&result.status)accept(result.status);
+            if(!accepted)fail(result&&result.code);
+          }
+          return accepted;
+        }).catch(stopFailed);
+      } catch (_) {
+        return Promise.resolve(stopFailed());
+      }
     }
     function syncContext(){
       var ctx=context(),nextKey=key(ctx);
       var message=selection&&ctx.messages&&ctx.messages[selection.index];
       var stale=selection&&(!readable(message)||String(message.id||'')!==selection.messageId||message.text!==selection.expectedText);
-      if(contextKey&&nextKey!==contextKey||stale){stop();}
+      if((stale||contextKey&&nextKey!==contextKey)&&(selection||isActive()))stop();
       contextKey=nextKey;render();
     }
     async function speak(message,node){
@@ -60,11 +76,14 @@
         return true;
       }catch(error){if(!disposed&&token===intent)fail(error.message==='speech-save-failed'?'speech-save-failed':'speech-unavailable');return false;}
     }
-    view=root.OpenBotReplySpeechView.create({mount:options.mount,onStop:stop,translate:options.translate});
+    view=root.OpenBotReplySpeechView.create({mount:options.mount,onStop:stop,translate:options.translate,messageKeyForNode:messageKeyForNode});
     contextKey=key(context());render();
     if(supported){
       unsubscribers.push(bridge.onReplySpeechChanged(accept));
-      Promise.resolve(bridge.replySpeechStatus()).then(function(result){if(result&&result.status)accept(result.status);}).catch(function(){supported=false;if(options.onAvailabilityChange)options.onAvailabilityChange();});
+      Promise.resolve(bridge.replySpeechStatus()).then(function(result){if(result&&result.status)accept(result.status);}).catch(function(){
+        if(disposed||status.revision>=0)return;
+        supported=false;if(options.onAvailabilityChange)options.onAvailabilityChange();
+      });
       if(bridge.onWindowVisibility)unsubscribers.push(bridge.onWindowVisibility(function(visible){if(!visible)stop();}));
     }
     function hidden(){if(document.hidden)stop();}
@@ -72,7 +91,7 @@
     document.addEventListener('visibilitychange',hidden);
     root.addEventListener('beforeunload',unload);
     return {speak:speak,stop:stop,syncContext:syncContext,
-      isActive:function(){return ['starting','speaking','stopping'].indexOf(status.state)!==-1;},
+      isActive:isActive,
       destroy:function(){stop();disposed=true;unsubscribers.forEach(function(fn){if(typeof fn==='function')fn();});document.removeEventListener('visibilitychange',hidden);root.removeEventListener('beforeunload',unload);view.destroy();}
     };
   }

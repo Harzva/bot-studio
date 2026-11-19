@@ -13,6 +13,7 @@
     var dismissButton = null;
     var dismissedErrorKey = null;
     var lastOwnerId = '';
+    var lastMessageKey = '';
     var destroyed = false;
 
     function tr(zh, en) {
@@ -33,7 +34,8 @@
       var entries = doc.querySelectorAll('#messages .chat-message-speak');
       for (var index = 0; index < entries.length; index++) {
         var messageNode = entries[index].closest('.msg[data-chat-bot-id]');
-        if (messageNode && messageNode.dataset.chatBotId === lastOwnerId) {
+        if (messageNode && messageNode.dataset.chatBotId === lastOwnerId &&
+            (!lastMessageKey || typeof options.messageKeyForNode !== 'function' || options.messageKeyForNode(messageNode) === lastMessageKey)) {
           target = entries[index];
           break;
         }
@@ -112,7 +114,10 @@
       if (destroyed) return;
       status = status && typeof status === 'object' ? status : {};
       var state = String(status.state || 'idle');
-      if (status.ownerId != null && String(status.ownerId)) lastOwnerId = String(status.ownerId);
+      if (status.ownerId != null && String(status.ownerId)) {
+        lastOwnerId = String(status.ownerId);
+        lastMessageKey = String(status.messageKey || '');
+      }
 
       if (state === 'idle') {
         dismissedErrorKey = null;

@@ -67,7 +67,7 @@ test('old event revisions cannot overwrite newer speaking or stopped state',asyn
   h.emit(h.status(9));h.emit(h.status(8,'speaking'));assert.equal(h.controller.isActive(),false);
 });
 test('navigation and document/window hiding stop speech',async()=>{
-  const h=harness();await tick();h.setContext({view:'board'});h.controller.syncContext();
+  const h=harness();await tick();h.emit(h.status(2,'speaking'));h.setContext({view:'board'});h.controller.syncContext();
   h.document.hidden=true;h.listeners.get('visibilitychange')();h.hideWindow();h.windowListeners.get('beforeunload')();
   await tick();assert.deepEqual(h.calls.map(c=>c[0]),['stop','stop','stop','stop']);
 });
@@ -140,4 +140,42 @@ test('completed tool-run natural language replies are readable only on explicit 
   assert.deepEqual(h.calls.map(call=>call[0]),['speak']);
   assert.equal(h.calls[0][1].expectedText,reply.text);
   assert.equal(h.calls[0][1].messageId,reply.id);
+});
+
+test('late stop failure does not add an error to newer playback', async () => {
+  const stopped = deferred();
+  const h = harness({ bridge: { stopReplySpeech: () => stopped.promise } });
+  await tick();
+  h.emit(h.status(2, 'speaking'));
+  const stopping = h.controller.stop();
+  assert.equal(await h.controller.speak(h.message, h.node), true);
+  stopped.reject(new Error('owned stop connection failure'));
+  assert.equal(await stopping, false);
+  assert.equal(h.renders.at(-1).revision, 3);
+  assert.equal(h.renders.at(-1).errorCode, undefined);
+});
+
+test('a synchronous stop transport failure has a recoverable receipt', async () => {
+  const h = harness({ bridge: { stopReplySpeech() { throw new Error('owned bridge unavailable'); } } });
+  await tick();
+  h.emit(h.status(2, 'speaking'));
+  assert.equal(await h.controller.stop(), false);
+  assert.equal(h.renders.at(-1).errorCode, 'speech-stop-failed');
+});
+
+test('a healthy host update outlives a rejected initial status read', async () => {
+  const loading = deferred();
+  const h = harness({ bridge: { replySpeechStatus: () => loading.promise } });
+  h.emit(h.status(2));
+  loading.reject(new Error('owned transport'));
+  await tick();
+  assert.equal(h.api.available(), true);
+});
+
+test('changing chats while idle does not issue a stop request', async () => {
+  const h = harness();
+  await tick();
+  h.setContext({ botId: 'other' });
+  h.controller.syncContext();
+  assert.deepEqual(h.calls, []);
 });

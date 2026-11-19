@@ -39,6 +39,7 @@
 .mem-preview-close{margin-left:auto;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--text-3);font-size:16px;line-height:1;cursor:pointer}
 .mem-preview-close:hover{background:var(--bg-hover);color:var(--text)}
 .mem-preview-close:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.mem-preview-content{display:flex;flex-direction:column;gap:8px}
 .mem-preview-message{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:start}
 .mem-preview-role{font-size:11px;color:var(--text-3);padding-top:3px}
 .mem-preview-text{font-size:12.5px;line-height:1.6;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--bg-hover)}
