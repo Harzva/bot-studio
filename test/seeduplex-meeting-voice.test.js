@@ -18,6 +18,24 @@ const {
   summarizeVoiceSessionWithArk
 } = require('../src/seeduplex-voice');
 const { createExternalMeetingManager } = require('../src/external-meeting-session');
+const { startSeeduplexMockUpstream, synthesizeToneSpeechPcm24k } = require('../src/seeduplex-mock-upstream');
+
+function voiceIpc(host) {
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const start = main.indexOf("  handle('seeduplex-voice:action',");
+  const end = main.indexOf("  handle('external-meeting:action',", start);
+  assert.ok(start >= 0 && end > start);
+  let handler;
+  vm.runInNewContext(main.slice(start, end), {
+    assertExecutionOpen() {},
+    getSeeduplexVoiceHost: () => host,
+    handle(channel, callback) {
+      assert.equal(channel, 'seeduplex-voice:action');
+      handler = callback;
+    }
+  });
+  return async request => structuredClone(await handler({}, request));
+}
 
 function computePcm16Rms(buf) {
   if (!buf || buf.length < 2) return 0;
@@ -170,8 +188,61 @@ test('ensurePresenterBotInState appends 安晓心 · 会议演示官 without alt
   assert.equal(second.state.bots.length, 3);
 });
 
-test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/unmute, partner switch, transcript dedup & Ark recap writeback', async () => {
+function isolateVoiceData(t) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seeduplex-host-test-'));
+  const isolatedEnv = {
+    BOT_STUDIO_VOICE_API_KEY: '',
+    BOT_STUDIO_ARK_API_KEY: '',
+    BOT_STUDIO_ARK_API_KEY_FILE: path.join(tmpDir, 'unconfigured-ark.key')
+  };
+  const originalEnv = Object.fromEntries(Object.keys(isolatedEnv).map(name => [name, process.env[name]]));
+  Object.assign(process.env, isolatedEnv);
+  t.after(() => {
+    for (const [name, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+  return tmpDir;
+}
+
+test('Seeduplex IPC clears a failed voice startup so it can be retried', async t => {
+  const tmpDir = isolateVoiceData(t);
+  let attempts = 0;
+  const socket = Object.assign(new EventEmitter(), { terminate: t.mock.fn() });
+  const host = createSeeduplexVoiceHost({
+    userDataDir: tmpDir,
+    keyFile: path.join(tmpDir, 'unconfigured-seeduplex.key'),
+    connect() {
+      if (++attempts === 1) throw Error('Voice transport unavailable');
+      return socket;
+    }
+  });
+  const invoke = voiceIpc(host);
+
+  try {
+    const failed = await invoke({ action: 'start' });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.message, 'Voice transport unavailable');
+    const status = await invoke({ action: 'status' });
+    assert.equal(status.active, false);
+    assert.equal(status.sessionId, null);
+    assert.deepEqual(await invoke({ action: 'stop' }), { ok: true, active: false });
+
+    const retried = await invoke({ action: 'start' });
+    assert.equal(retried.ok, true);
+    assert.equal((await invoke({ action: 'status' })).sessionId, retried.sessionId);
+    await invoke({ action: 'stop' });
+    assert.equal((await invoke({ action: 'status' })).active, false);
+    assert.equal(socket.terminate.mock.callCount(), 1);
+  } finally {
+    await host.close();
+  }
+});
+
+test('Seeduplex IPC starts and stops a real host, streams 24kHz audio, and preserves recap writeback', async t => {
+  const tmpDir = isolateVoiceData(t);
   let state = {
     activeBotId: PRESENTER_BOT_ID,
     bots: [
@@ -182,6 +253,11 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
 
   const events = [];
   const savedSnapshots = [];
+  const upstream = await startSeeduplexMockUpstream({
+    userDataDir: tmpDir,
+    replyGenerator: async () => '明白，我们继续核对待确认项。',
+    synthesizePcm: synthesizeToneSpeechPcm24k
+  });
   const host = createSeeduplexVoiceHost({
     getState: () => state,
     saveState: async next => {
@@ -192,22 +268,34 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
     userDataDir: tmpDir,
     keyFile: path.join(tmpDir, 'unconfigured-seeduplex.key'),
     allowMock: true,
-    onEvent: ev => events.push(ev)
+    getMockUpstreamUrl: () => upstream.url,
+    onEvent: ev => events.push(structuredClone(ev))
   });
+  const invoke = voiceIpc(host);
 
   try {
-    const caps = await host.getCapabilities();
+    const caps = await invoke({ action: 'capabilities' });
     assert.equal(caps.ok, true);
     assert.equal(caps.upstreamMode, 'mock_seeduplex');
     assert.match(caps.upstreamNotice, /当前使用内置模拟 Seeduplex 上游/);
 
-    const started = await host.startSession({
+    const started = await invoke({
+      action: 'start',
       botId: PRESENTER_BOT_ID,
       scene: 'botstudio_demo',
-      customGreeting: '你好，我是安晓心，开始演示。'
+      greeting: '你好，我是安晓心，开始演示。'
     });
-    assert.equal(started.ok, true);
-    assert.equal(started.upstreamMode, 'mock_seeduplex');
+    assert.deepEqual(started, {
+      ok: true,
+      sessionId: (await invoke({ action: 'status' })).sessionId,
+      botId: PRESENTER_BOT_ID,
+      botName: PRESENTER_BOT_NAME,
+      scene: 'botstudio_demo',
+      sceneTitle: 'Bot Studio 会议讲解与演示',
+      upstreamMode: 'mock_seeduplex',
+      upstreamNotice: caps.upstreamNotice
+    });
+    assert.match(started.sessionId, /^[\da-f-]{36}$/);
 
     // Wait for greeting audio delta chunks past initial TTS lead-in pause, while still actively streaming
     const deadline = Date.now() + 12000;
@@ -225,8 +313,8 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
     assert.ok(computePcm16Rms(pcmBytes) > 0.005, 'expected audible non-silent waveform');
 
     // Mute and unmute
-    assert.equal(host.sendClientEvent({ type: 'input_audio_mute.commit' }).ok, true);
-    assert.equal(host.sendClientEvent({ type: 'input_audio_unmute.commit' }).ok, true);
+    assert.equal((await invoke({ action: 'event', event: { type: 'input_audio_mute.commit' } })).ok, true);
+    assert.equal((await invoke({ action: 'event', event: { type: 'input_audio_unmute.commit' } })).ok, true);
 
     // Speech barge-in while speaking: inject loud 16kHz PCM frames + trailing silence to complete utterance
     const cancelStarted = Date.now();
@@ -245,7 +333,7 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
     assert.ok(cancelLatency < 500, `barge-in latency ${cancelLatency}ms should stay crisp`);
 
     // Switch partner mid-session before utterance completes
-    const sw = host.switchBot({ botId: 'bot_alt' });
+    const sw = await invoke({ action: 'switch-bot', botId: 'bot_alt' });
     assert.equal(sw.ok, true);
     assert.equal(sw.botId, 'bot_alt');
     assert.ok(events.some(e => e.type === 'local.bot_switched' && e.botId === 'bot_alt'));
@@ -261,8 +349,9 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
     assert.ok(events.some(e => e.type === 'local.transcript' && e.role === 'user' && e.text.includes('客户原话')));
 
     // Close & verify structured recap writeback to active switched bot ('bot_alt')
-    const finished = await host.closeSession({ waitForSummary: true });
+    const finished = await invoke({ action: 'stop', waitForSummary: true });
     assert.equal(finished.ok, true);
+    assert.equal((await invoke({ action: 'status' })).active, false);
     assert.ok(finished.recapMessage.includes('用户关键原话（逐字保留）'));
     assert.ok(finished.recapMessage.includes('客户原话'));
     assert.ok(finished.recapMessage.includes('待确认问题'));
@@ -274,7 +363,7 @@ test('Seeduplex host streams audible 24kHz PCM, handles <120ms barge-in, mute/un
     assert.ok(botAlt.messages[0].voiceRecap.verbatimQuotes.some(q => q.includes('客户原话')));
   } finally {
     await host.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await upstream.close();
   }
 });
 
@@ -380,7 +469,7 @@ test('Voice web client handles hangup mic release and IPC event flow without dir
   const client = new fakeWindow.BotStudioRealtimeVoice({ workletPath: 'seeduplex-voice-audio.js' });
   await client.start({ botId: PRESENTER_BOT_ID, scene: 'botstudio_demo' });
   assert.equal(client.transportMode, 'ipc');
-  assert.match(makeEl('voice-upstream-badge').textContent, /内置模拟 Seeduplex 上游/);
+  assert.equal(makeEl('voice-upstream-badge').textContent, '模拟语音');
 
   // Simulate connected & speaking delta
   ipcListener({ type: 'local.connected', upstreamMode: 'mock_seeduplex' });

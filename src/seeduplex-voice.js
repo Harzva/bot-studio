@@ -1973,6 +1973,11 @@ function createSeeduplexVoiceHost({
         resolveFinish(finishPayload);
         return finishPayload;
       }
+    }).catch(error => {
+      sessionState.finished = true;
+      if (activeSession === sessionState) activeSession = null;
+      resolveFinish({ status: 'failed', botId: sessionState.botId, botName: sessionState.botName });
+      throw error;
     });
 
     sessionState.controller = controller;

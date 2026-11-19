@@ -1,5 +1,19 @@
 (() => {
   const $ = id => document.getElementById(id);
+  const tr = (zh, en) => window.OpenBotI18n?.t(zh, en) || zh;
+
+  function startFailure(error) {
+    if (error?.name === 'NotAllowedError') {
+      return tr('请在系统设置中允许 Bot Studio 使用麦克风，再试一次。', 'Allow microphone access for Bot Studio in System Settings, then try again.');
+    }
+    if (error?.name === 'NotFoundError' || error?.name === 'NotReadableError' || error?.code === 'VOICE_MIC_UNAVAILABLE') {
+      return tr('无法使用麦克风。请检查连接和占用状态。', 'The microphone is unavailable. Check that it is connected and free to use.');
+    }
+    if (error?.code === 'VOICE_NOT_CONFIGURED' || error?.message === 'VOICE_NOT_CONFIGURED') {
+      return tr('实时语音尚未配置。完成实时语音配置后再试。', 'Set up realtime voice before starting a call.');
+    }
+    return tr('暂时无法建立语音连接。', 'The voice connection could not be started.');
+  }
 
   function arrayBufferToBase64(buf) {
     const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -24,6 +38,7 @@
       this.onEnd = onEnd || (() => {});
       this.nodes = new Set();
       this.active = false;
+      this.starting = false;
       this.muted = false;
       this.run = 0;
       this.bargeFrames = 0;
@@ -62,6 +77,8 @@
       if (state) {
         this.state = state;
         $('voice-dialog')?.setAttribute?.('data-state', state);
+        const interrupt = $('voice-interrupt');
+        if (interrupt) interrupt.disabled = !this.connected || state === 'saving' || state === 'error' || state === 'ended';
       }
       const titles = {
         connecting: '正在接通',
@@ -76,21 +93,17 @@
       if (titles[state] && $('voice-title')) $('voice-title').textContent = titles[state];
     }
 
-    updateUpstreamBadge(upstreamMode, customNotice = '') {
+    updateUpstreamBadge(upstreamMode) {
       const badge = $('voice-upstream-badge');
       if (!badge) return;
-      if (customNotice) {
-        badge.textContent = customNotice;
-        badge.dataset.mode = upstreamMode || '';
-        return;
-      }
       if (upstreamMode === 'real_seeduplex') {
-        badge.textContent = '已接入真实豆包实时语音 3.0（Seeduplex）上游';
+        badge.textContent = tr('豆包实时语音', 'Doubao Realtime Voice');
       } else if (upstreamMode === 'mock_seeduplex') {
-        badge.textContent = '当前使用内置模拟 Seeduplex 上游（真实豆包语音上游待配专用 Key 后实测）';
+        badge.textContent = tr('模拟语音', 'Simulated voice');
       } else {
-        badge.textContent = '未检测到 seeduplex-voice.key，等待配置后实测';
+        badge.textContent = '';
       }
+      badge.hidden = !badge.textContent;
       badge.dataset.mode = upstreamMode || '';
     }
 
@@ -98,7 +111,7 @@
       if (window.grokbot?.seeduplexVoiceAction) {
         try {
           const caps = await window.grokbot.seeduplexVoiceAction({ action: 'capabilities' });
-          if (caps?.ok) this.updateUpstreamBadge(caps.upstreamMode, caps.upstreamNotice);
+          if (caps?.ok) this.updateUpstreamBadge(caps.upstreamMode);
           return caps;
         } catch (_) {
           return null;
@@ -165,12 +178,16 @@
     }
 
     async start({ scene = 'product_interview', sceneTitle = '产品需求访谈', botId = 'bot_meeting_presenter_anxiaoxin', instructions = '', greeting = '', preview = false } = {}) {
-      if (this.active) return;
+      if (this.active || this.starting) return;
+      const dialog = $('voice-dialog');
+      const run = ++this.run;
+      this.starting = true;
+      this.active = !preview;
       this.preview = preview;
       this.botId = botId;
       this.scene = scene;
       this.transcripts = [];
-      $('voice-dialog')?.showModal?.();
+      if (dialog && !dialog.open) dialog.showModal();
       if ($('voice-user-text')) $('voice-user-text').textContent = '';
       if ($('voice-assistant-text')) $('voice-assistant-text').textContent = '';
       if ($('voice-mute')) { $('voice-mute').disabled = true; $('voice-mute').setAttribute('aria-pressed', 'false'); }
@@ -194,56 +211,26 @@
       this.result = null;
       this.bargeFrames = 0;
       this.localInterrupt = false;
-      await this.refreshCapabilities();
-      if (preview) { this.status('界面预览 · 没有连接麦克风或模型', 'ended'); return; }
-
-      const run = ++this.run;
-      this.active = true;
-      this.status('正在连接，请稍候', 'connecting');
+      this.updateUpstreamBadge();
+      this.status(tr('正在准备通话', 'Preparing your call'), 'connecting');
       const useIpc = Boolean(window.grokbot?.seeduplexVoiceAction);
-      this.transportMode = useIpc ? 'ipc' : 'ws';
 
       try {
-        const AudioCtor = window.AudioContext || window.webkitAudioContext;
-        if (!navigator.mediaDevices?.getUserMedia || !AudioCtor) {
-          throw Error('当前环境不支持语音采集或播放。');
-        }
-        const audio = this.audio = new AudioCtor();
-        const audioReady = audio.resume();
-
-        let wsSessionInfo = null;
-        if (useIpc) {
-          if (this._offIpc) { try { this._offIpc(); } catch (_) {} this._offIpc = null; }
-          if (typeof window.grokbot.onSeeduplexVoiceEvent === 'function') {
-            this._offIpc = window.grokbot.onSeeduplexVoiceEvent(ev => {
-              if (run !== this.run || !ev) return;
-              this.handle(ev);
-            });
-          }
-          const started = await window.grokbot.seeduplexVoiceAction({
-            action: 'start',
-            scene,
-            sceneTitle,
-            botId,
-            instructions,
-            greeting
-          });
-          if (!started?.ok) throw Error(started?.error || '语音会话启动失败');
-          this.updateUpstreamBadge(started.upstreamMode, started.upstreamNotice);
-        } else {
-          const resp = await fetch('/api/voice/session', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scene, scene_title: sceneTitle, botId, instructions, greeting })
-          });
-          const info = await resp.json();
-          if (!resp.ok || !info.ok) throw Error(info.error || '语音会话不可用');
-          wsSessionInfo = info;
+        const caps = await this.refreshCapabilities();
+        if (preview) {
+          if (dialog?.open) this.status(tr('语音界面预览', 'Voice preview'), 'ended');
+          return;
         }
         if (run !== this.run || !this.active) return;
-
-        this.status('请允许使用麦克风，就可以开始讲了', 'connecting');
-        await audioReady;
+        if (useIpc && caps?.ok && caps.configured === false) throw Object.assign(Error(), { code: 'VOICE_NOT_CONFIGURED' });
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!navigator.mediaDevices?.getUserMedia || !AudioCtor) {
+          throw Object.assign(Error(), { code: 'VOICE_MIC_UNAVAILABLE' });
+        }
+        const audio = this.audio = new AudioCtor();
+        this.status(tr('正在检查麦克风权限', 'Checking microphone access'), 'connecting');
+        await audio.resume();
+        if (run !== this.run || !this.active) return;
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
         });
@@ -266,9 +253,33 @@
         await this.setupAudioPipeline(audio, stream, handleCapturedFrame);
         if (run !== this.run || !this.active) return;
 
-        if (!useIpc && wsSessionInfo) {
+        this.status(tr('正在连接实时语音', 'Connecting to realtime voice'), 'connecting');
+        if (useIpc) {
+          if (typeof window.grokbot.onSeeduplexVoiceEvent === 'function') {
+            this._offIpc = window.grokbot.onSeeduplexVoiceEvent(ev => {
+              if (run === this.run && this.active && ev) this.handle(ev);
+            });
+          }
+          const started = await window.grokbot.seeduplexVoiceAction({ action: 'start', scene, sceneTitle, botId, instructions, greeting });
+          if (run !== this.run || !this.active) {
+            if (started?.ok) await window.grokbot.seeduplexVoiceAction({ action: 'stop' }).catch(() => {});
+            return;
+          }
+          if (!started?.ok) throw Object.assign(Error(started?.message), { code: started?.code });
+          this.transportMode = 'ipc';
+          this.updateUpstreamBadge(started.upstreamMode);
+        } else {
+          const resp = await fetch('/api/voice/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scene, scene_title: sceneTitle, botId, instructions, greeting })
+          });
+          const wsSessionInfo = await resp.json();
+          if (run !== this.run || !this.active) return;
+          if (!resp.ok || !wsSessionInfo.ok) throw Error();
           const wsUrl = new URL(wsSessionInfo.websocket_path, location.origin);
           wsUrl.protocol = wsUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+          this.transportMode = 'ws';
           this.socket = new WebSocket(wsUrl, ['botstudio-voice', wsSessionInfo.ticket]);
           this.socket.onmessage = e => {
             if (run !== this.run) return;
@@ -284,9 +295,12 @@
 
         if ($('voice-hangup-label')) $('voice-hangup-label').textContent = '结束通话';
       } catch (e) {
-        if (run !== this.run) return;
-        this.error(e.name === 'NotAllowedError' ? '没有获得麦克风权限。允许后可重新连接。' : e.message);
+        if (run !== this.run || !this.active) return;
+        this.error(startFailure(e));
+        if (this.transportMode === 'ipc') this.send({ type: 'session.close' });
         await this.finish();
+      } finally {
+        this.starting = false;
       }
     }
 
@@ -418,7 +432,7 @@
         if (event.role === 'assistant' && $('voice-assistant-text')) $('voice-assistant-text').textContent = event.text || '';
         return;
       }
-      if (t === 'local.error') { this.error(event.message); this.finish(); return; }
+      if (t === 'local.error') { this.error(tr('语音连接已中断。', 'The voice connection was interrupted.')); this.finish(); return; }
       if (t === 'local.finished') {
         this.result = event;
         this.receivedFinish = true;
@@ -516,6 +530,7 @@
       this.audio?.close().catch(() => {});
       this.audio = null;
       if ($('voice-mute')) $('voice-mute').disabled = true;
+      if ($('voice-interrupt')) $('voice-interrupt').disabled = true;
       $('voice-dialog')?.style?.setProperty?.('--level', '0');
     }
 
@@ -525,7 +540,7 @@
 
     hangup() {
       if (!this.active) { this.stopMic(); $('voice-dialog')?.close?.(); return; }
-      if (!this.socket && this.transportMode !== 'ipc') { this.finish(); return; }
+      if (!this.socket && this.transportMode !== 'ipc') { this.finish(); $('voice-dialog')?.close?.(); return; }
       this.stopMic();
       this.send({ type: 'session.close' });
       if (!this.failed) this.status('麦克风已关闭，正在整理纪要', 'saving');
@@ -546,7 +561,7 @@
       if (this._offIpc) { try { this._offIpc(); } catch (_) {} this._offIpc = null; }
       clearTimeout(this.closeTimer);
       this.closing = false;
-      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = '返回Bot';
+      if ($('voice-hangup-label')) $('voice-hangup-label').textContent = tr('返回对话', 'Back to chat');
       if (!this.failed && !this.receivedFinish) this.status('麦克风已关闭，通话已结束', 'ended');
       if (wasActive) await this.onEnd({ ...this.result, botId: this.botId });
     }

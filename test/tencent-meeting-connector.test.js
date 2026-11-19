@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const vm = require('node:vm');
 const {
   SKILL_VERSION,
   buildCliEnv,
@@ -35,6 +36,47 @@ function fakeSafeStorage() {
     }
   };
 }
+
+test('open-copilot only reports success when the Tencent Meeting panel has a live companion window', async () => {
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const start = main.indexOf('async function handleTencentMeetingAction(');
+  const end = main.indexOf('const companionOutcomes', start);
+  assert.ok(start >= 0 && end > start);
+  const context = vm.createContext({
+    getTencentMeetingConnector: () => ({}),
+    assertExecutionOpen() {},
+    desktopCompanion: null
+  });
+  const handle = vm.runInContext(main.slice(start, end) + '\nhandleTencentMeetingAction;', context);
+  const open = () => handle({ action: 'open-copilot' });
+  assert.equal((await open()).code, 'TMEET_COPILOT_UNAVAILABLE');
+
+  const calls = [];
+  let bot = null;
+  const companion = context.desktopCompanion = {
+    enabled: false,
+    window: null,
+    view: () => ({ bot }),
+    setEnabled(enabled) { this.enabled = enabled; calls.push('enable'); },
+    setMeetingOpen(open, slot) {
+      assert.equal(open, true);
+      assert.equal(slot, 'primary');
+      calls.push('panel');
+      return { meeting: { panelOpen: true } };
+    },
+    refresh() { calls.push('refresh'); }
+  };
+  assert.equal((await open()).code, 'TMEET_COPILOT_UNAVAILABLE');
+  assert.deepEqual(calls, []);
+
+  bot = { id: 'presenter' };
+  assert.equal((await open()).code, 'TMEET_COPILOT_UNAVAILABLE');
+  assert.deepEqual(calls.splice(0), ['enable', 'panel', 'refresh']);
+
+  companion.window = { isDestroyed: () => false };
+  assert.equal((await open()).ok, true);
+  assert.deepEqual(calls, ['panel', 'refresh']);
+});
 
 test('sanitizeToken strips quotes/whitespace and rejects CRLF or NUL injection', () => {
   assert.equal(sanitizeToken('  "tm_live_token_123456"  '), 'tm_live_token_123456');

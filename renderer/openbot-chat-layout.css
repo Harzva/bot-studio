@@ -27,22 +27,12 @@ body[data-openbot-composer-shape="pill"]{--ob-composer-radius:24px}
 .chat-input-bar .composer .send-btn{grid-column:3;grid-row:2;align-self:center;justify-self:end}
 .composer-tools{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;row-gap:4px;gap:6px;min-height:28px;color:var(--text-3)}
 .composer-tools-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px;row-gap:4px;min-width:0;max-width:100%;flex:1 1 auto}
-.composer-computer-group{display:inline-flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:100%}
-.composer-mode-control{position:relative;display:inline-flex;align-items:center;flex:0 1 auto;min-width:0;max-width:136px;height:26px;border-radius:999px;border:1px solid var(--border-soft,rgba(15,23,42,.1));background:var(--bg-2,rgba(15,23,42,.03));transition:background-color 120ms ease,border-color 120ms ease}
-.composer-mode-control:hover{background:var(--bg-hover);border-color:var(--border,rgba(15,23,42,.2))}
-.composer-mode-control[hidden]{display:none}
-.composer-mode-control select{appearance:none;-webkit-appearance:none;max-width:118px;overflow:hidden;text-overflow:ellipsis;height:24px;min-height:24px;padding:0 18px 0 8px;border:0;border-radius:999px;background:transparent;color:var(--text-2);font:inherit;font-size:11.5px;font-weight:500;line-height:24px;cursor:pointer}
-.composer-mode-control select:hover{color:var(--text)}
-.composer-mode-control select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.composer-mode-control select:disabled{opacity:.5;cursor:default}
-.composer-mode-control::after{content:"";position:absolute;right:8px;top:50%;width:5px;height:5px;border-right:1.25px solid var(--text-3);border-bottom:1.25px solid var(--text-3);transform:translateY(-70%) rotate(45deg);pointer-events:none}
 .composer-tools button{display:inline-flex;align-items:center;gap:4px;height:26px;font:inherit;font-size:11.5px;font-weight:500;color:var(--text-2);border:1px solid transparent;border-radius:999px;background:transparent;padding:0 9px;cursor:pointer;white-space:nowrap;transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
-#native-browser-toggle{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;padding:0 7px}
-.composer-tools button[hidden],.composer-tools button.hidden,.composer-tools [hidden],#native-browser-toggle:disabled,.composer-computer-group:has(> .composer-mode-control[hidden]):has(> #native-browser-toggle:is([hidden],:disabled)),.composer-tools [data-openbot-composer-shape-control],.composer-hint{display:none}
+.composer-tools button[hidden],.composer-tools button.hidden,.composer-tools [hidden],.composer-tools [data-openbot-composer-shape-control],.composer-hint{display:none}
 .composer-tools button > .ob-icon{width:13px;height:13px;flex:0 0 13px}
-:is(.composer-tools-actions,.composer-computer-group)>button:not(.ob-executor-switch-trigger):not(.hidden):not([hidden]){border-color:var(--border-soft,rgba(15,23,42,.08));background:var(--bg-2,rgba(15,23,42,.02))}
-.composer-tools #composer-expand,.composer-tools #composer-focus{position:relative;width:26px;min-width:26px;height:26px;padding:0;justify-content:center;gap:0;border-color:transparent;background:transparent;color:var(--text-3)}
-.composer-tools #composer-expand:hover,.composer-tools #composer-focus:hover{background:var(--bg-hover);border-color:transparent;color:var(--text)}
+.composer-tools-actions>button:not(.ob-executor-switch-trigger):not(.hidden):not([hidden]){border-color:var(--border-soft,rgba(15,23,42,.08));background:var(--bg-2,rgba(15,23,42,.02))}
+.composer-tools :is(#composer-expand,#composer-focus,#composer-voice-call-btn){position:relative;width:26px;min-width:26px;height:26px;padding:0;justify-content:center;gap:0;border-color:transparent;background:transparent;color:var(--text-3)}
+.composer-tools :is(#composer-expand,#composer-focus,#composer-voice-call-btn):hover{background:var(--bg-hover);border-color:transparent;color:var(--text)}
 .composer-tools :is(#composer-expand,#composer-focus) .ob-action-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .composer-tools button:hover{background:var(--bg-hover);border-color:var(--border,rgba(15,23,42,.18));color:var(--text)}
 .composer-tools button[aria-pressed="true"],.composer-tools #composer-expand[aria-expanded="true"]{color:var(--accent,var(--text));background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent,#2563eb) 32%,transparent)}

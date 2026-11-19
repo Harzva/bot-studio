@@ -27,7 +27,7 @@ const harness = fs.readFileSync(baseFixture, 'utf8');
 const boundary = '\n(async () => {\n  const browser = await chromium.launch';
 assert.equal(harness.split(boundary).length, 2, 'Existing CUA fixture boundary changed');
 // Load the production-renderer bridge declarations, never its standalone IIFE.
-const { openFixture, chromiumPath } = vm.runInNewContext(harness.split(boundary)[0] + '\n({openFixture, chromiumPath});', {
+const { openFixture, chromiumPath, revealComputerControls } = vm.runInNewContext(harness.split(boundary)[0] + '\n({openFixture, chromiumPath, revealComputerControls});', {
   require, __dirname, process: { env: { ...process.env, OPENBOT_CUA_UI_EVIDENCE: output } }, URL, console
 }, { filename: baseFixture });
 
@@ -51,6 +51,7 @@ function extendBridge({ ids }) {
   f.state.botMode = 'all';
   f.state.sidebarViews = ['bots', 'projects', 'files'];
   f.state.sidebarSwitchStyle = 'tabs';
+  f.state.sidebarNavigationMode = 'views';
   f.state.bots.push(...[['b', 'Fixture local B'], ['remote', 'Fixture remote']].map(([key, name]) => ({
     ...structuredClone(f.state.bots[0]), id: ids[key], name, executionLocation: key === 'remote' ? 'node' : 'local',
     nodeHostId: key === 'remote' ? 'node-fixture' : ''
@@ -174,7 +175,7 @@ async function run() {
       return button?.dataset.browserBot === botId && button.dataset.cuaReady === String(cua) && !document.querySelector('#native-computer-mode').disabled;
     }, { botId, cua });
     const armCua = async () => {
-      await page.locator('.chat-input-bar').hover();
+      await revealComputerControls(page);
       await mode.selectOption('cua');
       await arm.click();
       assert.equal((await inspectMode()).armed, 'true');

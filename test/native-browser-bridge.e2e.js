@@ -6,7 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const assert = require('node:assert/strict'), http = require('node:http');
 const { spawnSync } = require('node:child_process');
 const { _electron } = require('playwright-core');
-const { revealInspector, appAction } = require('./ui-helpers');
+const { revealInspector, appAction, more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { checkUiBaseline } = require('../scripts/check-ui-baseline');
 const { CATALOG } = require('../src/agents');
@@ -91,10 +91,12 @@ async function submit(mode) {
     assert.equal(result.ok, true, JSON.stringify(result));
     return;
   }
-  await until(() => page.locator('#native-browser-toggle').isEnabled(), 'browser toggle enabled');
-  await page.locator('#chat-input').focus();
-  await page.locator('.chat-input-bar').hover();
-  const layout = await page.locator('#native-browser-toggle').evaluate(element => {
+  const arm = page.locator('#inspector-tools #native-browser-toggle');
+  if (!await arm.isVisible()) await more(page, '#menu-native-computer');
+  await arm.waitFor({ state: 'visible' });
+  await until(() => arm.isEnabled(), 'browser toggle enabled');
+  await arm.scrollIntoViewIfNeeded();
+  const layout = await arm.evaluate(element => {
     const rectangle = element.getBoundingClientRect(), ancestors = [];
     for (let node = element; node; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -104,9 +106,12 @@ async function submit(mode) {
     const top = document.elementFromPoint(rectangle.x + rectangle.width / 2, rectangle.y + rectangle.height / 2);
     return { rectangle: rectangle.toJSON(), ancestors, topAtCenter: { tag: top?.tagName, id: top?.id, className: top?.className } };
   });
-  fs.writeFileSync(path.join(output, 'composer-' + mode + '.json'), JSON.stringify(layout, null, 2));
-  await page.locator('#native-browser-toggle').click();
-  assert.equal(await page.locator('#native-browser-toggle').getAttribute('aria-pressed'), 'true');
+  fs.writeFileSync(path.join(output, 'browser-control-' + mode + '.json'), JSON.stringify(layout, null, 2));
+  await arm.click();
+  assert.equal(await arm.getAttribute('aria-pressed'), 'true');
+  await page.locator('#bot-pane-close').click();
+  assert.equal(await arm.isHidden(), true);
+  assert.equal(await arm.getAttribute('aria-pressed'), 'true', 'closing the inspector preserves the one-turn choice');
   await page.fill('#chat-input', text);
   await page.locator('#btn-send').click();
 }
@@ -247,7 +252,8 @@ async function closeElectron() {
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
-  await page.waitForSelector('#native-browser-toggle:not([hidden])');
+  await more(page, '#menu-native-computer');
+  await page.waitForSelector('#inspector-tools #native-browser-toggle:not([hidden])');
   identity = await page.evaluate(() => window.grokbot.info());
   assert.equal(identity.packaged, Boolean(executable), 'actual runtime must match the selected source or packaged acceptance');
   assert.equal(identity.userData, home);

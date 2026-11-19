@@ -2982,12 +2982,14 @@ async function handleTencentMeetingAction(request = {}, { allowCopilotOpen = tru
   }
   if (action === 'open-copilot' && allowCopilotOpen) {
     assertExecutionOpen();
-    if (desktopCompanion) {
+    if (desktopCompanion?.view()?.bot) {
       if (!desktopCompanion.enabled) desktopCompanion.setEnabled(true);
-      desktopCompanion.setMeetingOpen(true, 'primary');
+      const view = desktopCompanion.setMeetingOpen(true, 'primary');
       desktopCompanion.refresh();
+      const companionWindow = desktopCompanion.window;
+      if (view?.meeting?.panelOpen && companionWindow && !companionWindow.isDestroyed()) return { ok: true };
     }
-    return { ok: true };
+    return { ok: false, code: 'TMEET_COPILOT_UNAVAILABLE', message: '暂时无法打开腾讯会议助手，请确认当前空间有可用的 Bot 后重试。' };
   }
   throw Object.assign(new Error('不支持的腾讯会议操作'), { code: 'TMEET_ACTION_INVALID' });
 }
@@ -11124,13 +11126,15 @@ function registerIpc() {
       if (action === 'status') return host.getStatus();
       if (action === 'start') {
         assertExecutionOpen();
-        return await host.startSession({
+        const { sessionId, botId, botName, scene, sceneTitle, upstreamMode, upstreamNotice } = await host.startSession({
           botId: r.botId || '',
           scene: r.scene || 'product_interview',
           sceneTitle: r.sceneTitle || '',
           customInstructions: r.instructions || '',
           customGreeting: r.greeting || ''
         });
+        // The host's finish promise stays in the main process.
+        return { ok: true, sessionId, botId, botName, scene, sceneTitle, upstreamMode, upstreamNotice };
       }
       if (action === 'event') return host.sendClientEvent(r.event);
       if (action === 'switch-bot') return host.switchBot({ botId: r.botId || '' });

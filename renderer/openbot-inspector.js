@@ -3,8 +3,9 @@
   function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var sessions=Object.create(null);
   function captureFocus(panel,control){
+    var focusableGroup=control?.getAttribute('role')==='group'&&control.hasAttribute('tabindex');
     if(!control||!panel.contains(control)||!control.id||!/^[A-Za-z][A-Za-z0-9_-]*$/.test(control.id)||
-      !/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(control.tagName)||control.type==='password')return null;
+      (!focusableGroup&&!/^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(control.tagName))||control.type==='password')return null;
     return {id:control.id,tagName:control.tagName,type:control.type,value:control.value,
       checked:/^(checkbox|radio)$/.test(control.type)?control.checked:undefined,
       start:control.selectionStart,end:control.selectionEnd,direction:control.selectionDirection,scrollTop:control.scrollTop};
