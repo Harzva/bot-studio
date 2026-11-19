@@ -13,6 +13,8 @@ const { createWechatPlatformAuth, createWechatExchange } = require('./wechat-pla
 const { shareId } = require('./hosted-share-store');
 const { PROFILE_SHARE_MAX_BYTES, createProfileShareStore, serveProfileShareLanding } = require('./profile-share-server');
 const { TRANSCRIPT_SHARE_MAX_BYTES, createTranscriptShareStore, serveTranscriptShareLanding } = require('./transcript-share-server');
+const { createGuestRoomStore } = require('./guest-room-store');
+const { createGuestRoomHttp, hasGuestRoomRoute } = require('./guest-room-http');
 
 const GITHUB_CLIENT_ID = 'Ov23likG0WBnfeG1dDT9'; // Public Device Flow client ID.
 const GITHUB_DEVICE_URL = 'https://github.com/login/device';
@@ -233,13 +235,16 @@ async function withAbort(signal, run) {
 
 async function createPlatformAccountServer({ directory, dataDir = directory, host = '127.0.0.1', port = 0, tls,
   githubClientId = GITHUB_CLIENT_ID, provider: injectedProvider, githubProvider = injectedProvider, githubFetch, now = Date.now,
-  wechat, casdoor, trustedProxy = false, rateLimits = {}, profileSharing = false, transcriptSharing = false } = {}) {
+  wechat, casdoor, trustedProxy = false, rateLimits = {}, profileSharing = false, transcriptSharing = false,
+  guestRooms = false, guestRoomGames = false } = {}) {
   if (typeof host !== 'string' || !Number.isInteger(port) || port < 0 || port > 65535 ||
       (!LOOPBACKS.has(host) && !tls?.key) || (tls && (!tls.key || !tls.cert))) {
     throw new Error('Platform account must bind to loopback or have an explicit TLS certificate and key');
   }
   if (typeof profileSharing !== 'boolean') throw new Error('Invalid profile sharing switch');
   if (typeof transcriptSharing !== 'boolean') throw new Error('Invalid transcript sharing switch');
+  if (typeof guestRooms !== 'boolean') throw new Error('Invalid guest rooms switch');
+  if (typeof guestRoomGames !== 'boolean' || (guestRoomGames && !guestRooms)) throw new Error('Invalid room games switch');
   // These are process-wide guardrails when a reverse proxy connects via loopback.
   // Per-visitor throttling must happen at a separately configured trusted proxy.
   // HTTP inputs and forwarded client headers never configure these values.
@@ -263,12 +268,21 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
     { kind: 'profile', enabled: profileSharing, base: '/v1/profile/shares', documentKey: 'profilePackage', bytes: PROFILE_SHARE_MAX_BYTES, open: createProfileShareStore },
     { kind: 'transcript', enabled: transcriptSharing, base: '/v1/transcript/shares', documentKey: 'transcript', bytes: TRANSCRIPT_SHARE_MAX_BYTES, open: createTranscriptShareStore },
   ];
+  let roomStore, roomBots, roomGames;
   try {
     const hasShareTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? AND type = 'table'");
     for (const share of hostedShares) {
       if (share.enabled || hasShareTable.get(share.kind + '_shares')) {
         share.store = share.open(db, { now, fail });
         transaction(db, () => share.store.sweep());
+      }
+    }
+    if (guestRooms) {
+      roomStore = createGuestRoomStore(db, { now, fail });
+      roomBots = require('./guest-room-bots').createGuestRoomBotStore(db, { rooms: roomStore, now, fail });
+      if (guestRoomGames) {
+        const { createGuestRoomCardGame } = require('./guest-room-card-game');
+        roomGames = createGuestRoomCardGame(db, { rooms: roomStore, bots: roomBots, fail });
       }
     }
   } catch (error) {
@@ -279,6 +293,8 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
   const flows = new Map();
   const rates = new Map();
   let closed = false;
+  const roomHttp = roomStore && createGuestRoomHttp({ store: roomStore, bots: roomBots, games: roomGames, readJson, respond, fail, requireSession, charge, now,
+    assertOpen: () => { if (closed) fail(503, 'unavailable'); } });
   const providerRequests = new Set();
   let wechatAuth, casdoorAuth, publicOrigin, publicPrefix = '';
 
@@ -771,16 +787,24 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       if (casdoorAuth && requestUrl.startsWith('/v1/auth/casdoor/') && !['/v1/auth/casdoor/start','/v1/auth/casdoor/poll','/v1/auth/casdoor/cancel'].includes(requestUrl.split('?')[0])) return await casdoorHttp(req, res, requestUrl);
       const profileLanding = profileSharing && requestUrl.startsWith('/s/') && shareId(requestUrl.slice(3));
       const transcriptLanding = transcriptSharing && requestUrl.startsWith('/t/') && shareId(requestUrl.slice(3));
+      const roomLanding = guestRooms && requestUrl.startsWith('/r/') && shareId(requestUrl.slice(3));
       const samePublicHost = req.headers.host === new URL(publicOrigin).host;
       const fetchSite = req.headers['sec-fetch-site'];
       const transcriptBrowserRead = transcriptSharing && samePublicHost && req.method === 'POST' &&
         requestUrl === '/v1/transcript/shares/read' && req.headers.origin === publicOrigin &&
         (fetchSite === undefined || fetchSite === 'same-origin');
-      if (!profileLanding && !transcriptLanding && !transcriptBrowserRead &&
+      if (!profileLanding && !transcriptLanding && !transcriptBrowserRead && !roomLanding &&
+          !roomHttp?.acceptsBrowser(req, requestUrl, publicOrigin) &&
           (req.headers.origin !== undefined || fetchSite !== undefined)) fail(403, 'origin_not_allowed');
       if (!tls && !/^(127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(req.headers.host || '') && !proxyAccepted) fail(403, 'host_not_allowed');
       const address = req.socket.remoteAddress || 'unknown';
       charge('requests:' + address, limits.httpRequests);
+      if (roomLanding) {
+        if (!samePublicHost) fail(403, 'host_not_allowed');
+        if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'method_not_allowed');
+        requireNoBody(req);
+        return require('./guest-room-landing').serveGuestRoomLanding(req, res);
+      }
       if (profileLanding || transcriptLanding) {
         if (transcriptLanding && !samePublicHost) fail(403, 'host_not_allowed');
         if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'method_not_allowed');
@@ -792,6 +816,14 @@ async function createPlatformAccountServer({ directory, dataDir = directory, hos
       const url = new URL(requestUrl, 'https://openbot.invalid');
       const { pathname } = url;
       if (pathname !== '/v1/sync/changes' && url.search) fail(400, 'invalid_query');
+      if (pathname === '/v1/rooms/capability' && requestUrl === pathname && req.method === 'GET') {
+        requireNoBody(req);
+        return respond(res, 200, { enabled: guestRooms, games: guestRoomGames });
+      }
+      if (roomHttp && hasGuestRoomRoute(pathname)) {
+        if (requestUrl !== pathname) fail(400, 'invalid_query');
+        return await roomHttp.handle(req, res, { pathname, publicOrigin, publicPrefix, address });
+      }
       const hostedShare = hostedShares.find(({ base }) => pathname === base || pathname.startsWith(base + '/'));
       if (hostedShare) {
         if (requestUrl !== pathname) fail(400, 'invalid_query');

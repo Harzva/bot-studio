@@ -2,6 +2,8 @@
   "enabled": false,
   "profile_sharing": false,
   "transcript_sharing": false,
+  "guest_rooms": false,
+  "guest_room_games": false,
   "public_origin": "https://wave.sh.cn/openbot-account",
   "trusted_proxy": true,
   "port": 14860,

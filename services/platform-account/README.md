@@ -28,4 +28,10 @@ Shared Profiles are fixed snapshots with a 1, 7 or 30 day download window. Revoc
 
 Set `transcript_sharing` to `true` after verifying the scoped HTTPS routes. Preserve `/openbot-account/t/` and `/openbot-account/v1/transcript/shares` at the reverse proxy, allow 128 KiB of JSON plus the request envelope on the create route, and apply the same proxy logging, caching and per-visitor restrictions as for Profile sharing. Browser navigation serves a static page. It reads the fragment and sends its token only in the body of a same-origin `POST` to `/v1/transcript/shares/read` under the configured prefix.
 
+### Guest collaboration rooms
+
+`guest_rooms` enables room creation by signed-in desktop owners and the guest pages at `/openbot-account/r/`. Keep that route and `/openbot-account/v1/rooms/` on one trusted HTTPS origin. The guest session cookie is scoped to the room API prefix. The reverse proxy should preserve Host, Origin and route paths, forward each browser's cookie, disable caching, keep request bodies and cookies out of logs, and set per-client rate limits. Keep untrusted content on a separate origin. The room endpoints are mounted in the same account service and use its existing database backup.
+
+Room invitations are single-use. Members receive room-scoped access and can be revoked independently of unused invitations. A participant with Bot permission can generate a short-lived link and connect their own configured model in the desktop app. Model credentials stay on that device. `guest_room_games` enables the card plugin on the same room membership and permission layer. The plugin publishes table state and the caller's own hand using separate views.
+
 Sharing publishes an immutable, plain-text snapshot with a 1, 7 or 30 day deadline. No guest sign-in is needed for an active link. An account can hold up to 30 active conversation shares. The service can hold up to 2,048 active or recently closed shares and 128 MiB of active transcript payloads. Storage, expiration and revocation use separate records from Profile sharing.

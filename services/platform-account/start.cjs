@@ -19,12 +19,15 @@ function readPrivateJson(filename) {
 
 function loadConfig(filename) {
   const config = readPrivateJson(filename);
-  const allowed = ['enabled', 'public_origin', 'trusted_proxy', 'port', 'data_dir', 'wechat_config_file', 'casdoor_config_file', 'rate_limits', 'profile_sharing', 'transcript_sharing'];
+  const allowed = ['enabled', 'public_origin', 'trusted_proxy', 'port', 'data_dir', 'wechat_config_file', 'casdoor_config_file', 'rate_limits', 'profile_sharing', 'transcript_sharing', 'guest_rooms', 'guest_room_games'];
   if (Object.keys(config).some(key => !allowed.includes(key)) || config.enabled !== true ||
       config.public_origin !== 'https://wave.sh.cn/openbot-account' || config.trusted_proxy !== true || !Number.isInteger(config.port) || config.port < 1 || config.port > 65535 ||
       typeof config.data_dir !== 'string' || !path.isAbsolute(config.data_dir) ||
       (config.profile_sharing !== undefined && typeof config.profile_sharing !== 'boolean') ||
       (config.transcript_sharing !== undefined && typeof config.transcript_sharing !== 'boolean') ||
+      (config.guest_rooms !== undefined && typeof config.guest_rooms !== 'boolean') ||
+      (config.guest_room_games !== undefined && typeof config.guest_room_games !== 'boolean') ||
+      (config.guest_room_games === true && config.guest_rooms !== true) ||
       typeof config.wechat_config_file !== 'string' || !path.isAbsolute(config.wechat_config_file)) throw new Error('invalid service configuration');
   const limits = config.rate_limits;
   const rateKeys = ['httpRequests','wechatStart','wechatPoll','wechatCancel','wechatBrowser',
@@ -53,7 +56,7 @@ function loadConfig(filename) {
   }
   return { publicOrigin: config.public_origin, port: config.port, dataDir: config.data_dir,
     appId: wx.app_id, appSecret: wx.app_secret, casdoor, rateLimits: limits, profileSharing: config.profile_sharing === true,
-    transcriptSharing: config.transcript_sharing === true };
+    transcriptSharing: config.transcript_sharing === true, guestRooms: config.guest_rooms === true, guestRoomGames: config.guest_room_games === true };
 }
 
 async function main() {
@@ -62,7 +65,7 @@ async function main() {
   if (process.argv.length === 3 && process.argv[2] === '--check') { process.stdout.write('Configuration valid\n'); return; }
   if (process.argv.length !== 2) throw new Error('invalid arguments');
   const app = await createPlatformAccountServer({ host: '127.0.0.1', port: config.port, directory: config.dataDir, trustedProxy: true, rateLimits: config.rateLimits,
-    profileSharing: config.profileSharing, transcriptSharing: config.transcriptSharing,
+    profileSharing: config.profileSharing, transcriptSharing: config.transcriptSharing, guestRooms: config.guestRooms, guestRoomGames: config.guestRoomGames,
     ...(config.casdoor ? { casdoor: { ...config.casdoor, publicOrigin: config.publicOrigin } } : {}),
     wechat: { publicOrigin: config.publicOrigin, appId: config.appId, appSecret: config.appSecret } });
   process.stdout.write('OpenBot account service listening on loopback\n');

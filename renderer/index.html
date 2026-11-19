@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="openbot-org-workspaces.css">
 <link rel="stylesheet" href="openbot-bot-drag.css">
 <link rel="stylesheet" href="openbot-team-mode.css">
+<link rel="stylesheet" href="openbot-guest-rooms.css">
 <link rel="stylesheet" href="openbot-game-space.css">
 <link rel="stylesheet" href="openbot-game-rails.css">
 <link rel="stylesheet" href="openbot-game-tycoon.css">
@@ -2456,6 +2457,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-temporary-bots.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
+<script src="openbot-guest-rooms.js"></script>
 <script src="openbot-game-art.js"></script>
 <script src="openbot-game-rails-map.js"></script>
 <script src="openbot-game-rails.js"></script>
@@ -5620,6 +5622,7 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-copy-thread" role="menuitem" title="'+esc(tr("一键复制当前会话全部对话内容", "Copy the entire current conversation"))+'">'+esc(tr("复制整段对话", "Copy conversation"))+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-share-thread" role="menuitem" title="'+esc(tr("将当前会话内容分享或导入给其他 Bot", "Share or import this conversation into another Bot"))+'">'+esc(tr("分享对话给 Bot…", "Share to Bot…"))+'</button>')
     + (canOpenTranscriptShare(b.id) ? '<button type="button" class="more-item" id="btn-transcript-share" role="menuitem">'+tr('分享对话链接…', 'Share conversation link…')+'</button>' : '')
+    + (state.view === 'chat' && typeof bridge?.guestRoom === 'function' ? '<button type="button" class="more-item" id="btn-guest-rooms" role="menuitem">'+tr('协作房间…', 'Collaboration rooms…')+'</button>' : '')
     + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
@@ -5792,6 +5795,12 @@ function renderHeader(){
   $('#btn-transcript-share')?.addEventListener('click', function(){
     setMoreMenu(false, false);
     openTranscriptShare(b.id, $('#btn-more'));
+  });
+  $('#btn-guest-rooms')?.addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotGuestRooms.open({ bridge, opener:$('#btn-more'), translate:tr, onOpenAccount:function(button){
+      window.OpenBotPlatformAccount.open({ bridge, returnFocus:button });
+    } });
   });
   var hideBotMenu=$('#menu-hide-bot');
   if (hideBotMenu) hideBotMenu.addEventListener('click', function(){

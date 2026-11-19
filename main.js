@@ -9475,6 +9475,34 @@ async function transcriptShareAction(action, input) {
   }
 }
 
+let guestRoomDesktop;
+function getGuestRoomDesktop() {
+  guestRoomDesktop ||= require('./src/guest-room-desktop').createGuestRoomDesktop({
+    getClient: platformAccount, getBots: () => currentState.bots, assertOpen: assertExecutionOpen,
+    model: createHumanTeamModel({ getBot: botById, getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
+      assertOpen: assertExecutionOpen })
+  });
+  return guestRoomDesktop;
+}
+
+async function guestRoomAction(action, input) {
+  try { return { ok: true, ...await getGuestRoomDesktop().action(action, input) }; }
+  catch (failure) {
+    const code = failure.response?.error || failure.code || 'ROOM_FAILED';
+    const messages = {
+      ROOM_BOT_UNAVAILABLE: ['请为本机 Bot 连接可用的模型。', 'Connect this local Bot to a model.'],
+      ROOM_PAIRING_INVALID: ['请粘贴此服务生成的完整 Bot 连接链接。', 'Paste the complete Bot connection link from this service.'],
+      PLATFORM_SIGN_IN_REQUIRED: ['请登录 Bot Studio 账号后继续。', 'Sign in to Bot Studio to continue.'],
+      PLATFORM_OFFLINE: ['房间服务暂时无法连接。', 'The room service is temporarily offline.'],
+      room_unavailable: ['房间已失效或你没有访问权限。', 'This room is unavailable.'],
+      room_permission_denied: ['你当前没有这项房间权限。', 'Your room role cannot do this.'],
+      room_invalid_cursor: ['聊天记录已更新，正在重新连接。', 'The conversation changed. Reconnect to resume.']
+    };
+    return { ok: false, code, error: uiText(...(Object.hasOwn(messages, code) ? messages[code] :
+      ['房间操作未完成，请重试。', 'This room action could not be completed. Try again.'])) };
+  }
+}
+
 async function importMetaProfile(req) {
   const createVault = req?.vaultName !== undefined;
   let vaultName;
@@ -13141,6 +13169,10 @@ function registerIpc() {
     if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame) return { ok: false, code: 'TRANSCRIPT_SHARE_SCOPE' };
     return transcriptShareAction(action, req);
   });
+  handle('guest-room:action', (event, action, req) => {
+    if (!event.senderFrame || event.senderFrame !== win?.webContents.mainFrame) return { ok: false, code: 'ROOM_INPUT_INVALID' };
+    return guestRoomAction(action, req);
+  });
   handle('studio-vaults:list', () => getStudioVaults().list());
   handle('studio-vaults:open', async (_e, req) => {
     try { return await getStudioVaults().open(req?.vaultId); }
@@ -15395,6 +15427,9 @@ app.whenReady().then(async () => {
   }
   await getMobileWebManager().restore();
   getMobileWebManager().restoreNative().catch(() => {});
+  if (!profileWriteBlocked && currentState.bots.length) {
+    platformAccount().snapshot().then(status => status.connected ? getGuestRoomDesktop().action('resume') : null).catch(() => {});
+  }
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
   if (prev && Array.isArray(prev.bots)) {
@@ -15540,7 +15575,7 @@ app.on('before-quit', (event) => {
     const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       closeCodexWarmRuntime(), closeLocalDeliveryWorkflows(),
-      platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
+      guestRoomDesktop?.close(), platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
       multiCodexHomeManager ? multiCodexHomeManager.close() : codexHomeRuntime?.closeAll(),
       agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnectAll(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),

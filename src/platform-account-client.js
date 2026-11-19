@@ -14,6 +14,9 @@ const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // Local display deadline tolerates at most 30 seconds of clock skew; the
 // authority remains responsible for enforcing its real flow expiry.
 const WECHAT_CLOCK_SKEW_MS = 30000, WECHAT_FLOW_MAX_MS = 300000;
+const ROOM_ROUTES = new Set(['owned', 'create', 'details', 'invite', 'revoke/invite', 'revoke/member', 'events', 'send',
+  'bots/list', 'bots/bind', 'bots/redeem', 'bots/request', 'bots/revoke', 'bots/device', 'bots/claim', 'bots/complete',
+  'game/create', 'game/seat', 'game/start', 'game/view', 'game/control', 'game/move', 'game/claim', 'game/complete', 'game/replay', 'game/cancel']);
 function serviceUrl(value) {
   const u = new URL(value);
   if (u.username || u.password || u.search || u.hash || !/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/.test(u.pathname) ||
@@ -120,6 +123,17 @@ class PlatformAccountClient {
   }
   transcriptShare(action, body) {
     return this._hostedShare('/v1/transcript/shares', action, body);
+  }
+  async guestRoom(action, body) {
+    const base = '/v1/rooms/';
+    if (action === 'capability') {
+      if (!this.url) return { available: false, signedIn: false, games: false };
+      const result = await this._http(base + action, { auth: false });
+      const state = await this.snapshot().catch(() => null);
+      return { available: result.enabled === true, signedIn: state?.connected === true, games: result.games === true };
+    }
+    if (!ROOM_ROUTES.has(action) || !body || Object.getPrototypeOf(body) !== Object.prototype) fail('PLATFORM_INVALID_ACTION');
+    return this._run(epoch => this._http(base + action, { body, epoch }));
   }
   async _hostedShare(base, action, body) {
     if (action === 'capability') {
