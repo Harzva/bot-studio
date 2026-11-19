@@ -93,6 +93,40 @@ test('missing or v1 search index and a temporarily inaccessible published vault 
     [['legacy', 'index-unavailable'], ['missing', 'index-unavailable'], ['offline', 'vault-unavailable']]);
 });
 
+test('first search and pagination accept an empty cold WAL until a committed revocation', t => {
+  const root = depot(t), a = publish(root, 'alpha', { copies: 2 });
+  const wal = a.workspace + '-wal';
+  fs.writeFileSync(wal, '', { mode: 0o600 });
+  fs.writeFileSync(a.workspace + '-shm', Buffer.alloc(32768), { mode: 0o600 });
+  // Some macOS SQLite readers change only the empty WAL's ctime on first
+  // access. Reapply its permissions inside the first read on every platform.
+  class ColdReader extends VaultHistoryLibrary {
+    withVisible(id, thread, action) {
+      return super.withVisible(id, thread, (...args) => {
+        fs.chmodSync(wal, 0o600);
+        return action(...args);
+      });
+    }
+  }
+  const lib = new VaultHistoryLibrary({ root });
+  const first = new ColdReader({ root }).search({ query: phrase, limit: 1 });
+  assert.deepEqual(first.unavailable, []);
+  assert.deepEqual(first.results.map(hit => hit.messageId), [a.messageIds[1]]);
+  assert.ok(first.nextCursor);
+  fs.chmodSync(wal, 0o600);
+  const next = lib.search({ query: phrase, limit: 1, cursor: first.nextCursor });
+  assert.deepEqual(next.results.map(hit => hit.messageId), [a.messageIds[0]]);
+  assert.equal(next.nextCursor, null);
+  const writer = new DatabaseSync(a.workspace);
+  try {
+    writer.exec("UPDATE entities SET body=json_set(body,'$.revokedAt','now') WHERE type='Thread'");
+    assert.ok(fs.statSync(wal).size > 0);
+    assert.throws(() => lib.search({ query: phrase, cursor: first.nextCursor }), { code: 'UW_HISTORY_SEARCH_STALE_CURSOR' });
+    assert.deepEqual(lib.search({ query: phrase }).results, []);
+    assert.throws(() => lib.resolve(key(first.results[0])), { code: 'UW_HISTORY_VAULT_UNAVAILABLE' });
+  } finally { writer.close(); }
+});
+
 test('committed live-WAL deletion and Bot revocation invalidate the original match before opening', t => {
   const root = depot(t), a = publish(root, 'alpha'), b = publish(root, 'beta');
   const lib = new VaultHistoryLibrary({ root });

@@ -23,8 +23,10 @@ function owned(file, directory = false) {
       stat.uid !== BigInt(process.getuid()) || (stat.mode & 0o077n) || fs.realpathSync(file) !== file) throw failure();
   return stat;
 }
-function stamp(stat) {
-  return [stat.dev, stat.ino, stat.uid, stat.mode, stat.nlink, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+function stamp(stat, { wal = false } = {}) {
+  // macOS can change an empty WAL's ctime on the first read-only open.
+  const ctime = wal && stat.size === 0n ? '' : stat.ctimeNs;
+  return [stat.dev, stat.ino, stat.uid, stat.mode, stat.nlink, stat.size, stat.mtimeNs, ctime].join(':');
 }
 function directoryId(dir) {
   const stat = owned(dir, true);
@@ -58,7 +60,7 @@ function workspaceFiles(file) {
   if (!!wal !== !!shm || optionalFile(file + '-journal')) throw failure();
   // A reader may update WAL read marks. Check SHM identity, while WAL and main
   // content stamps cover concurrent commits, truncation and checkpointing.
-  return { liveWal: Boolean(wal), identity: [stamp(main), wal && stamp(wal), shm && `${shm.dev}:${shm.ino}`].join('|') };
+  return { liveWal: Boolean(wal), identity: [stamp(main), wal && stamp(wal, { wal: true }), shm && `${shm.dev}:${shm.ino}`].join('|') };
 }
 function projectionStamp(dir) {
   const file = path.join(dir, 'imported-history-v1.sqlite');
