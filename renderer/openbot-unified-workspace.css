@@ -86,17 +86,19 @@
 .ouw-inline-action { align-self:flex-start; margin:3px 0; padding:6px 9px; border:1px solid var(--border-soft,var(--border,#dedfe3)); border-radius:7px; background:var(--bg-panel,#fff); font-size:12px; }
 .ouw-inline-action:disabled,.ouw-primary-action:disabled { opacity:.5; cursor:not-allowed; }
 .ouw-link-button { padding:4px 7px; text-decoration:underline; text-underline-offset:2px; font-size:11px; }
-.ouw-vault-history-search { display:grid; gap:7px; min-width:0; margin:6px 2px 8px; padding:8px; border:1px solid var(--border-soft,var(--border,#dedfe3)); border-radius:8px; background:var(--bg-panel,#fff); }
-.ouw-vault-history-search-scope,.ouw-vault-history-search-status { margin:0; color:var(--text-2,#696d76); font-size:10.5px; line-height:1.4; overflow-wrap:anywhere; }
+.ouw-vault-history-search { display:flex; flex-direction:column; min-width:0; padding:8px; }
+.ouw-vault-history-search-status { margin:0; color:var(--text-2,#696d76); font-size:11px; line-height:1.4; overflow-wrap:anywhere; }
+.ouw-vault-history-search-status:not(:empty) { margin:7px 2px; }
 .ouw-vault-history-search-status[data-state="error"] { color:var(--danger,#c6453d); }
 .ouw-vault-history-search-status[data-state="loading"] { color:var(--text-2,#696d76); }
-.ouw-vault-history-search-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:6px; min-width:0; }
-.ouw-vault-history-search-label { display:grid; gap:4px; min-width:0; color:var(--text-2,#696d76); font-size:10.5px; }
-.ouw-vault-history-search-input { box-sizing:border-box; width:100%; min-width:0; min-height:31px; padding:5px 8px; border:1px solid var(--border-soft,var(--border,#dcdee2)); border-radius:7px; color:var(--text,#25272b); background:var(--bg-panel,#fff); font:inherit; font-size:11px; }
-.ouw-vault-history-search-input:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:2px; }
-.ouw-vault-history-search-submit { min-height:31px; margin:0; padding:5px 8px; }
-.ouw-vault-history-search-submit:disabled { opacity:.5; cursor:not-allowed; }
-.ouw-vault-history-search-results { display:grid; gap:7px; max-height:300px; min-width:0; overflow:auto; margin:0; padding:0 2px 0 0; list-style:none; }
+.ouw-vault-history-search-form { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px; min-width:0; }
+.ouw-vault-history-search-input { box-sizing:border-box; width:100%; min-width:0; min-height:32px; padding:5px 9px; border:1px solid var(--border-soft,var(--border,#dcdee2)); border-radius:7px; color:var(--text,#25272b); background:var(--bg,#fff); font:inherit; font-size:12px; }
+.ouw-vault-search-mount :is(button,input):focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:1px; }
+.ouw-vault-history-search-submit,.ouw-vault-history-search-close { min-height:32px; margin:0; padding:5px 8px; border:0; border-radius:6px; color:var(--text-2,#696d76); background:transparent; cursor:pointer; }
+.ouw-vault-history-search-submit:hover,.ouw-vault-history-search-close:hover { color:var(--text,#25272b); background:var(--bg-hover,#ececef); }
+.ouw-vault-history-search-close { display:grid; place-items:center; width:32px; font-size:16px; }
+.ouw-vault-history-search-close svg { width:15px; height:15px; }
+.ouw-vault-history-search-results { display:grid; gap:7px; max-height:min(300px,calc(100vh - 190px)); min-width:0; overflow:auto; margin:0; padding:0 2px; list-style:none; }
 .ouw-vault-history-thread-group { display:grid; gap:4px; min-width:0; padding-top:6px; border-top:1px solid var(--border-soft,var(--border,#e4e5e8)); }
 .ouw-vault-history-thread-heading { display:grid; gap:2px; min-width:0; color:var(--text,#34363b); font-size:10.5px; line-height:1.35; overflow-wrap:anywhere; }
 .ouw-vault-history-thread-heading strong { font-weight:600; }
@@ -106,8 +108,6 @@
 .ouw-vault-history-hit:hover { background:var(--bg-hover,rgba(0,0,0,.045)); }
 .ouw-vault-history-hit-snippet { display:block; min-width:0; max-height:4.4em; overflow:hidden; color:var(--text-2,#5e626b); font-size:10.5px; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
 .ouw-vault-history-match { padding:0 1px; border-radius:2px; color:var(--text,#25272b); background:color-mix(in srgb,var(--accent,#0b66d6) 18%,transparent); font-weight:650; }
-.ouw-vault-history-search-close { justify-self:start; }
-.ouw-sidebar .ouw-vault-history-search-close:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:2px; }
 .ouw-row,.ouw-project-title,.ouw-root-select,.ouw-search-result,.ouw-related-row {
   color:var(--text,#25272b);
   font:inherit;
@@ -2990,20 +2990,23 @@ body[data-workspace-perspective-experiment='true'] #btn-workspace-associations[a
   #bot-right-pane, #bot-right-pane * { transition: none !important; animation: none !important; }
 }
 
-.ouw-vault-search-mount { flex:0 1 auto; min-height:0; overflow:auto; max-height:55vh; padding:3px 0; }
-.ouw-vault-search-mount[hidden],.ouw-vault-history-return[hidden],.ouw-imported-history-newer[hidden] { display:none; }
-.ouw-vault-search-mount .ouw-vault-history-search-toggle {
-  width:100%;
-  min-height:30px;
-  padding-inline:7px;
-  text-align:start;
+.ouw-vault-search-mount {
+  position:fixed;
+  top:44px;
+  left:var(--ouw-vault-search-left, 60px);
+  z-index:1420;
+  width:min(348px, calc(100vw - var(--ouw-vault-search-left, 60px) - 8px));
+  max-height:calc(100vh - 54px);
+  box-sizing:border-box;
+  overflow:auto;
+  border:1px solid var(--border-soft,var(--border,#dedfe3));
+  border-radius:9px;
+  background:var(--bg-panel,#fff);
+  color:var(--text,#25272b);
+  box-shadow:0 5px 18px rgb(0 0 0 / 16%);
+  -webkit-app-region:no-drag;
 }
-.ouw-vault-search-mount .ouw-vault-history-search-toggle:focus-visible { outline-offset:-2px; }
-body[data-ouw-view='bots'] .ouw-vault-search-mount {
-  margin-bottom:4px;
-  padding-bottom:7px;
-  border-bottom:1px solid var(--border-soft,#dedfe3);
-}
+.ouw-vault-history-search-toggle[hidden],.ouw-vault-search-mount[hidden],.ouw-vault-history-return[hidden],.ouw-imported-history-newer[hidden] { display:none!important; }
 .ouw-vault-search-mount .ouw-vault-history-hit-snippet,.ouw-vault-search-mount .ouw-vault-history-thread-heading { font-size:12px; }
 .ouw-vault-search-mount .ouw-vault-history-thread-context,.ouw-vault-search-mount .ouw-vault-history-hit-meta { font-size:11px; }
 .ouw-vault-history-return { margin-inline-start:auto; }

@@ -220,7 +220,8 @@
     var navStatus = '';
     var commandStatus = '';
     var eventUnsubscribe = null;
-    var vaultSearchMount, vaultTargetUnsubscribe, vaultReturnUnsubscribe, vaultCancelUnsubscribe, pendingVaultTarget, vaultReturnButton;
+    var vaultSearchMount, vaultSearchToggle, vaultSearchSidebar, vaultSearchResizeObserver;
+    var vaultTargetUnsubscribe, vaultReturnUnsubscribe, vaultCancelUnsubscribe, pendingVaultTarget, vaultReturnButton;
     var pageCache = new Map();
     var backStack = [];
     var currentPageKey = '';
@@ -1147,8 +1148,6 @@
         if (event.target && event.target.id === 'chat-input') captureLegacyComposerSelection();
       }, true);
       navigationMount.appendChild(switcherMount);
-      vaultSearchMount = el('section', 'ouw-vault-search-mount');
-      navigationMount.appendChild(vaultSearchMount);
       contextMount = el('section', 'ouw-context');
       contextMount.hidden = true;
       contextMount.setAttribute('aria-label', tr('工作上下文', 'Working context'));
@@ -1165,6 +1164,7 @@
       listMount.setAttribute('data-ouw-list', 'true');
       navigationMount.appendChild(listMount);
       sidebarMount.appendChild(navigationMount);
+      createVaultHistorySearchShell();
 
       contentRoot = el('section', 'ouw-content');
       contentRoot.hidden = true;
@@ -2223,7 +2223,7 @@
       var normalized = state.query.trim();
       if (!normalized) {
         state.status = 'idle';
-        state.message = tr('输入关键词，搜索个人空间中导入的只读历史。', 'Enter a phrase to search read-only history imported into your personal space.');
+        state.message = '';
         paintVaultHistorySearchStatus(statusNode, state.message, state.status);
         return;
       }
@@ -2254,11 +2254,15 @@
       var query = state.query.trim();
       state.selectedHit = result;
       state.resultScroll = vaultSearchMount.querySelector('[data-ouw-vault-history-search-results]').scrollTop;
+      // Leave the original message unobstructed when its window acknowledges navigation.
+      closeVaultHistorySearch();
+      renderGlobalVaultHistorySearch();
       function update(message, status) {
-        if (ticket !== state.openEpoch || !sameScope(selectedScope, getCurrentScope()) || state.selectedHit !== result) return;
+        if (stopped || ticket !== state.openEpoch || !sameScope(selectedScope, getCurrentScope()) || state.selectedHit !== result) return false;
         state.status = status;
         state.message = message;
         paintVaultHistorySearchStatus(vaultSearchMount.querySelector('[data-ouw-vault-history-search-status]'), message, status);
+        return true;
       }
       update(tr('正在定位原消息…', 'Locating the original message…'), 'loading');
       Promise.resolve().then(function () {
@@ -2269,7 +2273,9 @@
         if (!reply || reply.ok !== true) throw new Error();
         update(tr('已定位原消息', 'Original message located'), 'ready');
       }).catch(function () {
-        update(tr('这条消息的搜索结果已失效，或资料库暂不可用。请重新搜索。', 'The result has changed or its library is unavailable. Search again.'), 'error');
+        if (update(tr('这条消息的搜索结果已失效，或资料库暂不可用。请重新搜索。', 'The result has changed or its library is unavailable. Search again.'), 'error') && !state.open) {
+          restoreVaultHistorySearch();
+        }
       });
     }
 
@@ -2391,16 +2397,73 @@
           typeof bridge.returnVaultHistorySearch === 'function' && composerState.threadId === target.threadId);
     }
 
+    function createVaultHistorySearchShell() {
+      vaultSearchSidebar = sidebarMount.closest('#sidebar') || sidebarMount;
+      vaultSearchToggle = button('', 'ouw-vault-history-search-toggle', function () {
+        if (importedHistorySearch.open) {
+          dismissVaultHistorySearch(true);
+          return;
+        }
+        importedHistorySearch.open = true;
+        renderGlobalVaultHistorySearch();
+        var input = vaultSearchMount.querySelector('[data-ouw-vault-history-search-input]');
+        if (input) input.focus({ preventScroll: true });
+      });
+      vaultSearchToggle.dataset.ouwVaultHistorySearchToggle = '';
+      vaultSearchToggle.setAttribute('aria-controls', 'ouw-vault-history-search');
+      vaultSearchToggle.hidden = true;
+      vaultSearchToggle.innerHTML = root.OpenBotIcons ? root.OpenBotIcons.svg('context') : '';
+      if (!vaultSearchToggle.firstChild) vaultSearchToggle.textContent = tr('历史', 'History');
+
+      vaultSearchMount = el('div', 'ouw-vault-search-mount');
+      vaultSearchMount.id = 'ouw-vault-history-search';
+      vaultSearchMount.hidden = true;
+      var railSearch = document.querySelector('#app-rail #btn-search-bots');
+      if (railSearch) railSearch.after(vaultSearchToggle, vaultSearchMount);
+      else navigationMount.append(vaultSearchToggle, vaultSearchMount);
+      document.addEventListener('pointerdown', dismissOutsideVaultHistorySearch);
+      if (typeof root.ResizeObserver === 'function') {
+        vaultSearchResizeObserver = new root.ResizeObserver(positionVaultHistorySearch);
+        vaultSearchResizeObserver.observe(vaultSearchSidebar);
+      }
+    }
+
+    function positionVaultHistorySearch() {
+      if (vaultSearchMount.hidden) return;
+      var left = Math.ceil(vaultSearchSidebar.getBoundingClientRect().right) + 8;
+      vaultSearchMount.style.setProperty('--ouw-vault-search-left', left + 'px');
+    }
+
+    function dismissOutsideVaultHistorySearch(event) {
+      if (!vaultSearchMount.hidden && !vaultSearchToggle.contains(event.target) && !vaultSearchMount.contains(event.target)) {
+        dismissVaultHistorySearch(false);
+      }
+    }
+
+    function dismissVaultHistorySearch(restoreFocus) {
+      importedHistorySearch.openEpoch += 1;
+      closeVaultHistorySearch();
+      renderGlobalVaultHistorySearch();
+      if (restoreFocus && !vaultSearchToggle.hidden) vaultSearchToggle.focus({ preventScroll: true });
+    }
+
     function renderGlobalVaultHistorySearch() {
       var currentScope = getCurrentScope();
       syncVaultHistorySearchScope(currentScope);
       var visible = !!snapshot && !!currentScope && currentScope.spaceId === 'personal';
-      vaultSearchMount.hidden = !visible;
-      var key = JSON.stringify([visible, importedHistorySearch.scopeKey, importedHistorySearch.open]);
+      var open = visible && importedHistorySearch.open;
+      var label = tr('搜索历史消息', 'Search message history');
+      vaultSearchToggle.hidden = !visible;
+      vaultSearchToggle.setAttribute('aria-label', label);
+      vaultSearchToggle.setAttribute('aria-expanded', String(open));
+      vaultSearchToggle.title = label;
+      vaultSearchMount.hidden = !open;
+      positionVaultHistorySearch();
+      var key = JSON.stringify([open, importedHistorySearch.scopeKey, label]);
       if (vaultSearchMount.dataset.renderKey === key) return;
       vaultSearchMount.dataset.renderKey = key;
       vaultSearchMount.replaceChildren();
-      if (visible) renderVaultHistorySearch(vaultSearchMount);
+      if (open) renderVaultHistorySearch(vaultSearchMount);
     }
 
     function closeVaultHistorySearch() {
@@ -2417,63 +2480,40 @@
     }
 
     function renderVaultHistorySearch(host) {
-      var currentScope = getCurrentScope();
-      syncVaultHistorySearchScope(currentScope);
-      var personal = !!currentScope && String(currentScope.spaceId) === 'personal';
       var state = importedHistorySearch;
-      var toggle = button(tr('搜索历史消息', 'Search message history'), 'ouw-small-action ouw-vault-history-search-toggle', function () {
-        if (state.open) closeVaultHistorySearch(); else state.open = true;
-        renderSidebar();
-        if (state.open) requestAnimationFrame(function () {
-          var input = vaultSearchMount && vaultSearchMount.querySelector('[data-ouw-vault-history-search-input]');
-          if (input && !input.disabled) input.focus();
-        });
-        else requestAnimationFrame(function () {
-          var replacement = vaultSearchMount && vaultSearchMount.querySelector('[data-ouw-vault-history-search-toggle]');
-          if (replacement) replacement.focus({ preventScroll: true });
-        });
-      });
-      toggle.dataset.ouwVaultHistorySearchToggle = '';
-      toggle.setAttribute('aria-expanded', String(state.open));
-      toggle.setAttribute('aria-controls', 'ouw-vault-history-search');
-      toggle.title = tr('搜索这台设备上各资料库的历史消息', 'Search message history across libraries on this device');
-      host.appendChild(toggle);
-      if (!state.open) return;
-
       var panel = el('section', 'ouw-vault-history-search');
-      panel.id = 'ouw-vault-history-search';
       panel.dataset.ouwVaultHistorySearch = '';
-      panel.setAttribute('aria-label', tr('Vault 本地历史搜索', 'Local Vault history search'));
-      var scopeNote = el('p', 'ouw-vault-history-search-scope', personal
-        ? tr('本机资料库 · 个人空间', 'On-device libraries · Personal space')
-        : tr('范围：Vault 本地导入历史。当前空间不是个人空间，搜索已停用。', 'Scope: locally imported Vault history. Search is disabled outside personal space.'));
-      scopeNote.dataset.ouwVaultHistoryScope = '';
-      panel.appendChild(scopeNote);
+      panel.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || event.isComposing || state.composing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissVaultHistorySearch(true);
+      });
       var form = el('form', 'ouw-vault-history-search-form');
       form.setAttribute('role', 'search');
-      form.setAttribute('aria-label', tr('搜索本机导入的 Vault 历史', 'Search locally imported Vault history'));
-      var label = el('label', 'ouw-vault-history-search-label', tr('查找消息', 'Find messages'));
-      label.htmlFor = 'ouw-vault-history-search-input';
+      form.setAttribute('aria-label', tr('本机历史消息', 'Local message history'));
       var input = el('input', 'ouw-vault-history-search-input');
       input.id = 'ouw-vault-history-search-input';
       input.type = 'search';
       input.name = 'query';
       input.autocomplete = 'off';
       input.spellcheck = false;
-      input.placeholder = tr('搜索导入的历史消息', 'Search imported history messages');
+      input.placeholder = tr('搜索历史消息', 'Search message history');
       input.value = state.query;
-      input.disabled = !personal;
+      input.setAttribute('aria-label', input.placeholder);
       input.setAttribute('aria-controls', 'ouw-vault-history-search-results');
       input.dataset.ouwVaultHistorySearchInput = '';
-      label.appendChild(input);
-      form.appendChild(label);
       var submit = button(tr('搜索', 'Search'), 'ouw-inline-action ouw-vault-history-search-submit');
       submit.type = 'submit';
-      submit.disabled = !personal;
-      form.appendChild(submit);
+      var close = button('', 'ouw-vault-history-search-close', function () { dismissVaultHistorySearch(true); });
+      close.dataset.ouwVaultHistorySearchClose = '';
+      close.title = tr('关闭搜索', 'Close search');
+      close.setAttribute('aria-label', close.title);
+      close.innerHTML = root.OpenBotIcons ? root.OpenBotIcons.svg('close') : '×';
+      form.append(input, submit, close);
       form.addEventListener('submit', function (event) {
         event.preventDefault();
-        if (state.composing || event.isComposing || event.keyCode === 229 || !personal) return;
+        if (state.composing || event.isComposing || event.keyCode === 229) return;
         scheduleVaultHistorySearch(input.value, panel, statusNode, resultsNode, true);
       });
       input.addEventListener('compositionstart', function () {
@@ -2519,22 +2559,9 @@
       pager.append(previous, more);
       panel.appendChild(pager);
       updateVaultResultPager(panel);
-      var close = button(tr('关闭搜索', 'Close search'), 'ouw-link-button ouw-vault-history-search-close', function () {
-        closeVaultHistorySearch();
-        renderSidebar();
-        requestAnimationFrame(function () {
-          var replacement = vaultSearchMount && vaultSearchMount.querySelector('[data-ouw-vault-history-search-toggle]');
-          if (replacement) replacement.focus({ preventScroll: true });
-        });
-      });
-      close.dataset.ouwVaultHistorySearchClose = '';
-      panel.appendChild(close);
       host.appendChild(panel);
       renderVaultHistorySearchResults(resultsNode, state.results);
-      if (!personal) paintVaultHistorySearchStatus(statusNode, scopeNote.textContent, 'unavailable');
-      else if (state.status === 'idle') paintVaultHistorySearchStatus(statusNode,
-        state.message || tr('输入关键词，搜索个人空间中导入的只读历史。', 'Enter a phrase to search read-only history imported into your personal space.'), 'idle');
-      else paintVaultHistorySearchStatus(statusNode, state.message, state.status);
+      paintVaultHistorySearchStatus(statusNode, state.message, state.status);
     }
 
     function renderProjectsList(host) {
@@ -10272,6 +10299,10 @@
       if (typeof vaultTargetUnsubscribe === 'function') vaultTargetUnsubscribe();
       if (typeof vaultReturnUnsubscribe === 'function') vaultReturnUnsubscribe();
       if (typeof vaultCancelUnsubscribe === 'function') vaultCancelUnsubscribe();
+      if (vaultSearchResizeObserver) vaultSearchResizeObserver.disconnect();
+      document.removeEventListener('pointerdown', dismissOutsideVaultHistorySearch);
+      if (vaultSearchToggle) vaultSearchToggle.remove();
+      if (vaultSearchMount) vaultSearchMount.remove();
       clearTimeout(importedHistorySearch.timer);
       document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       if (typeof root.removeEventListener === 'function') {
