@@ -90,3 +90,18 @@ test('returning from another window activates only the original search owner', a
   assert.equal((await navs[1].returnToSearch(windows[0].payload.requestId)).ok,true);
   assert.equal(focused,1);
 });
+
+test('a transient Vault snapshot change revalidates the target before a single display', async t => {
+  const {navs, windows} = pair(t);
+  const nav = navs[0];
+  const authoritative = nav.library.resolve;
+  let reads = 0;
+  nav.library.resolve = input => {
+    if (++reads === 1) throw Object.assign(new Error('checkpoint'), {code:'UW_HISTORY_VAULT_UNAVAILABLE'});
+    return authoritative(input);
+  };
+  nav.rendererReady();
+  assert.equal((await nav.open({...ids, vaultId:'a'})).ok,true);
+  assert.equal(reads,2);
+  assert.equal(windows.length,1);
+});

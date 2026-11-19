@@ -114,6 +114,18 @@ class VaultHistoryNavigation {
     this.outgoing = null;
     this.closed = false;
   }
+  async resolveCurrent(ids, signal) {
+    // A foreground write/checkpoint can invalidate an otherwise sound read.
+    // Retry only this read, including every scope and snapshot check each time.
+    for (const pause of [0, 45, 140]) {
+      if (pause) await delay(pause, undefined, {signal});
+      if (signal.aborted) throw cancelled();
+      try { return this.library.resolve(ids); }
+      catch (error) {
+        if (pause === 140 || error.code !== 'UW_HISTORY_VAULT_UNAVAILABLE') throw error;
+      }
+    }
+  }
   async start() {
     if (this.server || this.closed || path.basename(this.dataDir) !== 'data') return;
     const entry = this.library.list().find(item => item.current);
@@ -134,7 +146,7 @@ class VaultHistoryNavigation {
         try {
           const ids = targetIds(input);
           if (ids.vaultId !== entry.vaultId) throw unavailable();
-          const target = this.library.resolve(ids);
+          const target = await this.resolveCurrent(ids, controller.signal);
           const result = await this.display(ids, target, controller.signal, input.back);
           if (!socket.destroyed) socket.end(JSON.stringify(result) + '\n');
         } catch (error) {
@@ -156,7 +168,7 @@ class VaultHistoryNavigation {
     const controller = new AbortController();
     this.outgoing = controller;
     try {
-      const target = this.library.resolve(ids);
+      const target = await this.resolveCurrent(ids, controller.signal);
       const back = fromSearch && this.focusSearch ? await this.createReturnPoint() : null;
       if (controller.signal.aborted) throw cancelled();
       if (target.dataDir === this.dataDir) return await this.display(ids, target, controller.signal, back);
