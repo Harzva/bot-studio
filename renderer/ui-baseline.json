@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-unified-desktop-20261119",
-  "uiSourceCommit": "be3116e1532874ab8059bf65eedc02b37fd83925",
-  "kernelSourceCommit": "be3116e1532874ab8059bf65eedc02b37fd83925",
-  "installedSourceSha256": "ecc56a3eb435d7ea45906cee91c2f22c861e303ca2362ec582ed55fa46c3e0bb",
+  "id": "bot-studio-local-wiki-20261120",
+  "uiSourceCommit": "75809d2941830c85939efa7a7e4b5cf0a1bac412",
+  "kernelSourceCommit": "75809d2941830c85939efa7a7e4b5cf0a1bac412",
+  "installedSourceSha256": "7fb90eccbb5e904d377143a71d2774d706694b2215d436dfaa23f24f79a0ac6b",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "dcdc182f8e2b535cb22415a1dbe4d46c77e55dfa733ae008c4887e0c9d2f1cb7",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -13,7 +13,7 @@
     "src/bot-page-reply.js": "b17f0d1d92195f15a13f1020b4d0b60f26ce061931eac584244d22ad5a367324",
     "renderer/openbot-executor-assets.js": "113e618abae41e6620587209536bca1e211f085a523f49bce68552a7a1c2843f",
     "renderer/openbot-shortcuts.js": "d47c4635dd0afc1ddf3015c11294bef993ed5ec68f4a5e363ef1814d07eaefb8",
-    "renderer/openbot-knowledge.js": "a14f59ce0dc431d1e76ce61425e5b3d3a74b17133fe386880d924275d709194a",
+    "renderer/openbot-knowledge.js": "d91838219a96c9f87a79a8a3ec577dcd85fb029ae19620b1bf36354e766a025c",
     "renderer/openbot-knowledge.css": "8de94c9a285914c1d003675c5a02abba6803e412c04750d08fd50329ebb6689c",
     "renderer/openbot-shortcuts.css": "e11ea8eeb2c593bc46e9924f09ec2124cae531fd6f8d3dbed674093cd1c25c8c",
     "renderer/openbot-bot-workbench-pane.css": "c99281749abe57ebc56c72e373d4307781d7b7b715500fd990718bdf497724b4",
