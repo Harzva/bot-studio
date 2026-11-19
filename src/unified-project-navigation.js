@@ -31,15 +31,28 @@ class UnifiedProjectNavigation {
     return [...new Set(this.relations(spaceId, target, predicate).map(item => item.objectRef).filter(item => item.type === 'RootBinding').map(item => item.id))];
   }
   decorate(snapshot) {
-    const projectRoots = {}, botRoots = {}, pinnedRoots = new Set();
+    const projectRoots = {}, botRoots = {}, botProjects = {}, pinnedRoots = new Set();
     const pinned = new Set(snapshot.preferences?.pinnedProjectIds || []);
-    for (const project of snapshot.projects || []) {
-      projectRoots[project.id] = this.rootIds(snapshot.spaceId, ref(project), 'project_binds_root');
+    const projects = (snapshot.projects || []).filter(project => !project.archivedAt && !project.deletedAt);
+    const projectIds = new Set(projects.map(project => project.id));
+    const rootIds = new Set((snapshot.roots || []).filter(root =>
+      !root.revokedAt && !root.deletedAt && root.status !== 'revoked').map(root => root.id));
+    for (const project of projects) {
+      projectRoots[project.id] = this.rootIds(snapshot.spaceId, ref(project), 'project_binds_root').filter(id => rootIds.has(id));
       if (pinned.has(project.id)) for (const id of projectRoots[project.id]) pinnedRoots.add(id);
     }
-    for (const bot of snapshot.bots || []) botRoots[bot.id] = this.rootIds(snapshot.spaceId, ref(bot), 'bot_owns_root');
+    for (const bot of snapshot.bots || []) {
+      const relations = this.relations(snapshot.spaceId, ref(bot)).filter(relation =>
+        relation.subjectRef.type === 'BotInstanceRef' && relation.subjectRef.id === bot.id);
+      botRoots[bot.id] = [...new Set(relations.filter(relation =>
+        relation.predicate === 'bot_owns_root' && relation.objectRef.type === 'RootBinding' && rootIds.has(relation.objectRef.id))
+        .map(relation => relation.objectRef.id))];
+      botProjects[bot.id] = [...new Set(relations.filter(relation =>
+        ['bot_owns_project', 'bot_participates_project'].includes(relation.predicate) && relation.objectRef.type === 'Project' &&
+        projectIds.has(relation.objectRef.id)).map(relation => relation.objectRef.id))];
+    }
     return { ...snapshot, roots: (snapshot.roots || []).map(root => ({ ...root, pinned: pinnedRoots.has(root.id) })),
-      navigation: { projectRoots, botRoots } };
+      navigation: { projectRoots, botRoots, botProjects } };
   }
   ensureRoot(input, directory, project, botRef, existingBotDirectory = false) {
     const canonical = fs.realpathSync(directory), stat = fs.statSync(canonical, { bigint: true });

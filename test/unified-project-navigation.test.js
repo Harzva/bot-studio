@@ -48,6 +48,35 @@ test('opening Bot files reuses a project root and neither operation changes pin 
   const b = await f.call('openBotFiles', 'open-bot', { botRef: f.botRef });
   assert.deepEqual(a.rootIds, b.rootIds); assert.deepEqual(f.state().preferences.pinnedProjectIds, []);
 });
+test('file navigation projects live Bot memberships without granting direct root ownership', async t => {
+  const f = await fixture(t);
+  const command = (action, operationId, extra) => f.workspace.command({ ...scope, action, operationId, ...extra });
+  const second = command('createProject', 'project-two', { name: f.project.name }).entity;
+  const unrelated = command('createProject', 'unrelated-project', { name: f.project.name }).entity;
+  const link = f.workspace.relate({ ...scope, operationId: 'participant', subjectRef: f.botRef,
+    predicate: 'bot_participates_project', objectRef: { type: 'Project', id: second.id } });
+  const root = f.workspace.bindRoot({ ...scope, operationId: 'project-root', projectId: second.id }, f.directory).entity;
+  const otherPath = path.join(path.dirname(f.directory), 'unrelated');
+  fs.mkdirSync(otherPath);
+  const otherRoot = f.workspace.bindRoot({ ...scope, operationId: 'unrelated-root', projectId: unrelated.id }, otherPath).entity;
+  f.workspace.relate({ ...scope, operationId: 'shared-project-root', subjectRef: { type: 'Project', id: f.project.id },
+    predicate: 'project_binds_root', objectRef: { type: 'RootBinding', id: root.id } });
+  let { navigation } = f.state();
+  assert.deepEqual(new Set(navigation.botProjects[f.botRef.id]), new Set([f.project.id, second.id]));
+  assert.deepEqual(navigation.projectRoots[f.project.id], [root.id]);
+  assert.deepEqual(navigation.projectRoots[second.id], [root.id]);
+  assert.deepEqual(navigation.projectRoots[unrelated.id], [otherRoot.id]);
+  assert.deepEqual(navigation.botRoots[f.botRef.id], []);
+  assert.equal((await f.workspace.detail({ ...scope, ref: f.botRef })).roots.length, 0);
+
+  command('endRelation', 'end-participant', { relationId: link.id });
+  ({ navigation } = f.state());
+  assert.deepEqual(navigation.botProjects[f.botRef.id], [f.project.id]);
+  command('revokeRoot', 'remove-root', { rootId: root.id });
+  ({ navigation } = f.state());
+  assert.deepEqual(navigation.projectRoots[f.project.id], []);
+  assert.deepEqual(navigation.projectRoots[second.id], []);
+});
 test('revoked roots are not resurrected; inaccessible scope and deleted Bot remain blocked', async t => {
   const f = await fixture(t), a = await f.call('pinProject', 'pin');
   f.workspace.command({ ...scope, action: 'revokeRoot', operationId: 'revoke', rootId: a.rootIds[0] });

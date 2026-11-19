@@ -35,10 +35,11 @@ fs.chmodSync(evidence, 0o700);
 const profile = path.join(evidence, 'owned-profile');
 const recovery = profile + '.unified-recovery';
 const codexHome = path.join(evidence, 'owned-codex-home');
-const fixtureRoot = path.join(evidence, 'owned-project-root');
+const fixtureRoot = path.join(evidence, '产品说明');
+const secondFixtureRoot = path.join(evidence, '交付资料');
 const ownedHome = path.join(evidence, 'owned-home');
 const tempDir = path.join(evidence, 'tmp');
-for (const dir of [profile, codexHome, fixtureRoot, ownedHome, tempDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+for (const dir of [profile, codexHome, fixtureRoot, secondFixtureRoot, ownedHome, tempDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 fs.chmodSync(codexHome, 0o700);
 fs.chmodSync(fixtureRoot, 0o700);
 const reportPath = path.join(evidence, 'perspectives-acceptance.json');
@@ -70,7 +71,8 @@ assert.equal(new Store(profile).save({
 }).ok, true);
 fs.writeFileSync(path.join(profile, 'config.json'), '{}\n', { mode: 0o600 });
 fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }) + '\n', { mode: 0o600 });
-fs.writeFileSync(path.join(fixtureRoot, '工程说明.txt'), 'Owned perspective fixture file.\n', { mode: 0o600 });
+fs.writeFileSync(path.join(fixtureRoot, '工程说明.txt'), 'Owned perspective fixture file.\n\n工程甲 · 交付说明\n\n目标   让工程成员从会话找到对应目录和文件。\n验收   检查两套入口打开同一文件版本。\n记录   相同文件路径使用同一文件引用。\n', { mode: 0o600 });
+fs.writeFileSync(path.join(secondFixtureRoot, '交付计划.md'), 'Owned second project plan.\n\n# 工程乙 · 交付计划\n\n- 确认资料目录和文件清单\n- 对照会话中约定的验收条件\n- 记录本次交付及后续事项\n', { mode: 0o600 });
 
 function createCodexHome() {
   fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true, mode: 0o700 });
@@ -134,6 +136,10 @@ async function seedWorkspace() {
     service.state({ spaceId: 'personal', scopeRevision: 1 });
     const project = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-project-perspectives',
       action: 'createProject', name: '工程甲', description: 'Perspective role fixture' }).entity;
+    const secondProject = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-project-second',
+      action: 'createProject', name: '工程乙', description: 'Second perspective folder fixture' }).entity;
+    const projectWithoutFolder = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-project-awaiting-folder',
+      action: 'createProject', name: '待绑定目录的工程' }).entity;
     const firstTask = service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-task-alpha',
       action: 'createTask', ownerBotRef: service.botReference('personal', bots[2].id), goal: '同名会话',
       primaryProjectId: project.id }).entity;
@@ -214,13 +220,21 @@ async function seedWorkspace() {
       action: 'relate', subjectRef: botRef(bots[1].id), predicate: 'bot_participates_project', objectRef: ref(project) });
     service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-participant-b',
       action: 'relate', subjectRef: botRef(bots[1].id), predicate: 'bot_participates_thread', objectRef: ref(firstThread) });
-    const bound = service.bindRoot({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-root-perspectives' }, fixtureRoot).entity;
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-owner-a-second',
+      action: 'relate', subjectRef: botRef(bots[0].id), predicate: 'bot_owns_project', objectRef: ref(secondProject) });
+    service.command({ spaceId: 'personal', scopeRevision: 1, operationId: 'fixture-relate-b-awaiting-folder',
+      action: 'relate', subjectRef: botRef(bots[1].id), predicate: 'bot_owns_project', objectRef: ref(projectWithoutFolder) });
+    const bound = service.bindRoot({ spaceId: 'personal', scopeRevision: 1,
+      operationId: 'fixture-root-perspectives', projectId: project.id }, fixtureRoot).entity;
+    const boundSecond = service.bindRoot({ spaceId: 'personal', scopeRevision: 1,
+      operationId: 'fixture-root-perspectives-second', projectId: secondProject.id }, secondFixtureRoot).entity;
     await service.files.startIndex({ spaceId: 'personal', rootId: bound.id, scopeRevision: 1 });
     const tree = await service.files.tree({ spaceId: 'personal', rootId: bound.id, scopeRevision: 1, limit: 20 });
     assert.ok(tree.items.some(item => item.name === '工程说明.txt'));
     return { projectId: project.id, firstThreadId: firstThread.id, secondThreadId: 'fixture-task-thread-beta',
       emptyThreadId: 'fixture-task-thread-empty', legacyThreadId: 'fixture-legacy-thread',
-      firstTaskId: firstTask.id, rootId: bound.id };
+      firstTaskId: firstTask.id, rootId: bound.id, secondProjectId: secondProject.id, secondRootId: boundSecond.id,
+      projectWithoutFolderId: projectWithoutFolder.id };
   } finally {
     await service.close();
   }
@@ -376,15 +390,17 @@ try {
   assert.equal(stateBeforeNative.threads.some(thread => thread.kind === 'daily' && rows.some(row => row.id === thread.id)), false,
     'daily chats must never enter the task-session list');
   assert.match(byId.get(fixture.firstThreadId).text, /原生来源已归并/);
-  assert.match(byId.get(fixture.firstThreadId).text, /会话参与 · 协作 BOT B/);
-  assert.match(byId.get(fixture.firstThreadId).text, /归属 · 执行 BOT C/);
+
   assert.match(byId.get(fixture.secondThreadId).text, /会话参与 · 协作 BOT B/);
   assert.doesNotMatch(byId.get(fixture.secondThreadId).text, /threadexec_/);
   const mergedSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.firstThreadId + '"]');
   const botSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.secondThreadId + '"]');
   const unknownSession = page.locator('[data-ouw-experiment-task-thread="' + fixture.emptyThreadId + '"]');
   assert.equal(await mergedSession.locator('.ouw-session-source-avatar img[src$="agent-logos/codex.svg"]').count(), 1);
-  assert.match(await mergedSession.locator('.ouw-thread-row').getAttribute('aria-label'), /原生来源：Codex · /);
+  const mergedLabel = await mergedSession.locator('.ouw-thread-row').getAttribute('aria-label');
+  assert.match(mergedLabel, /原生来源：Codex · /);
+  assert.match(mergedLabel, /会话参与 · 协作 BOT B/);
+  assert.match(mergedLabel, /归属 · 执行 BOT C/);
   assert.equal(await botSession.locator('.ouw-session-source-avatar .ob-avatar').count(), 1);
   assert.match(await botSession.locator('.ouw-thread-row').getAttribute('aria-label'), /会话参与：协作 BOT B/);
   assert.equal(await unknownSession.locator('.ouw-creator-avatar[data-creator-kind="unknown"]').count(), 1);
@@ -397,12 +413,16 @@ try {
     .map(node => ({ id: node.dataset.ouwExperimentNativeTask, source: node.dataset.ouwNativeSource, text: String(node.innerText || '') })));
   assert.deepEqual(nativeRows.map(row => row.id).sort(), [nativeThreadId('native-thread-2'), nativeThreadId('native-thread-3')].sort());
   assert.equal(nativeRows.every(row => row.source === nativeSourceId), true);
+  const roleDisclosure = page.locator('.ouw-experiment-project-group[data-ouw-project-id="' + fixture.projectId + '"] .ouw-project-role-disclosure');
+  assert.equal(await roleDisclosure.evaluate(node => node.open), false);
+  await roleDisclosure.locator('summary').press('Enter');
   try {
-    await page.waitForFunction(() => {
-      const roles = document.querySelector('.ouw-experiment-project-roles');
+    await page.waitForFunction(projectId => {
+      const roles = Array.from(document.querySelectorAll('[data-ouw-experiment-project-roles]'))
+        .find(node => node.dataset.ouwExperimentProjectRoles === projectId);
       const text = String(roles?.innerText || '');
       return /工程管理/.test(text) && /工程协作/.test(text) && /实际执行器/.test(text);
-    }, null, { timeout: 15000 });
+    }, fixture.projectId, { timeout: 15000 });
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
       owuView: document.body.dataset.ouwView || null,
@@ -418,10 +438,11 @@ try {
     console.error('ROLE DIAGNOSTICS ' + JSON.stringify(diagnostics, null, 2));
     throw error;
   }
-  const roleText = await page.locator('.ouw-experiment-project-roles').first().innerText();
+  const roleText = await roleDisclosure.locator('.ouw-experiment-project-roles').innerText();
   assert.match(roleText, /工程管理/);
   assert.match(roleText, /工程协作/);
   assert.match(roleText, /实际执行器/);
+  await roleDisclosure.locator('summary').press('Enter');
   pass('EX13 verified native identity merge and daily non-promotion', { nativeRows, sourceId: nativeSourceId });
 
   const threadCountBefore = stateBeforeNative.threads.length;
@@ -437,8 +458,8 @@ try {
     const panel = document.querySelector('#bot-associations-panel');
     if (!panel || panel.dataset.mode !== 'experiment') return false;
     const sections = Array.from(panel.querySelectorAll('[data-ouw-assoc-section]'));
-    return sections.length === 2 && sections.every(section => section.dataset.state === 'error' &&
-      /尚无核实的统一关联|No verified unified links/.test(String(section.innerText || '')));
+    return sections.length === 2 && sections.every(section => section.dataset.state === 'error') &&
+      panel.querySelectorAll('[data-ouw-assoc-unavailable]').length === 1;
   }, null, { timeout: 15000 });
   assert.ok(unavailable);
   assert.ok(await page.locator('[data-ouw-codex-continuation-mode]').count());
@@ -459,6 +480,26 @@ try {
   assert.equal(await nativeSession.getAttribute('aria-current'), 'true');
   assert.equal(await sameTitleSession.getAttribute('aria-current'), null);
   assert.match(await agentTurn.innerText(), /已按原生历史记录核对。/);
+  const provenance = page.locator('.ouw-page:not([hidden]) .ouw-history-disclosure').filter({ hasText:'来源详情' });
+  const continuation = page.locator('.ouw-page:not([hidden]) .ouw-codex-continuation');
+  assert.equal(await provenance.evaluate(node => node.open), false);
+  assert.equal(await continuation.evaluate(node => node.open), false);
+  await provenance.locator('summary').press('Enter');
+  assert.match(await provenance.innerText(), /native-thread-2/);
+  await provenance.locator('summary').press('Enter');
+  await continuation.locator('summary').press('Enter');
+  const continuingProject = continuation.locator('[data-ouw-codex-continuation-project]');
+  await continuingProject.selectOption(fixture.projectId);
+  const refreshHistory = page.locator('.ouw-page:not([hidden]) [data-ouw-history-focus="refresh"]');
+  await refreshHistory.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) [data-ouw-history-focus="refresh"]')?.getAttribute('aria-disabled') === 'false');
+  assert.equal(await continuingProject.inputValue(), fixture.projectId);
+  assert.equal(await continuation.evaluate(node => node.open), true);
+  assert.equal(await refreshHistory.evaluate(node => node === document.activeElement), true);
+  await screenshot('session-continuation-expanded-1440');
+  await continuation.locator('summary').press('Enter');
+  await page.locator('.ouw-page:not([hidden]) .ouw-history-origin').click();
+  await page.mouse.move(10, 20);
   await screenshot('session-native-light-1440');
   assert.equal((await page.evaluate(() => window.grokbot.setAppearance('dark'))).effective, 'dark');
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -477,10 +518,23 @@ try {
   assert.ok(await nativeSession.locator('.ouw-native-session-project').evaluate(node => node.scrollWidth <= node.clientWidth));
   await page.mouse.move(10, 20);
   await agentTurn.scrollIntoViewIfNeeded();
+  const rightPane = page.locator('#bot-right-pane');
+  const associationsToggle = page.locator('#btn-workspace-associations');
+  await rightPane.waitFor({state:'hidden'});
+  const contentWidth = await page.locator('#chat-panel').evaluate(node => node.clientWidth);
   await screenshot('session-native-dark-980');
+  await associationsToggle.press('Enter');
+  await rightPane.waitFor({state:'visible'});
+  assert.equal(await page.locator('#chat-panel').evaluate(node => node.clientWidth), contentWidth);
+  assert.equal(await page.locator('#bot-pane-close').evaluate(node => node === document.activeElement), true);
+  await screenshot('session-right-overlay-dark-980');
+  await page.locator('#bot-pane-close').press('Escape');
+  await rightPane.waitFor({state:'hidden'});
+  assert.equal(await associationsToggle.evaluate(node => node === document.activeElement), true);
   assert.equal((await page.evaluate(() => window.grokbot.setAppearance('light'))).effective, 'light');
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  if (!(await rightPane.isVisible())) await associationsToggle.click();
   await sameTitleSession.press('Enter');
   assert.equal(await sameTitleSession.getAttribute('aria-current'), 'true');
   assert.equal(await nativeSession.getAttribute('aria-current'), null);
@@ -536,13 +590,25 @@ try {
     await settle();
   }
   await goTo('files');
-  const disclosure = page.locator('.ouw-root-row .ouw-disclosure').first();
-  if (await disclosure.count()) {
-    const expanded = await disclosure.getAttribute('aria-expanded');
-    if (expanded !== 'true') await disclosure.click();
-  }
-  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().waitFor({ state: 'attached', timeout: 15000 });
-  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  const leftFolders = page.locator('#ouw-list-panel');
+  const folderGroup = (surface, projectId) => surface.locator('[data-ouw-project-folder-group="' + projectId + '"]');
+  const openFolder = async (surface, projectId, dirId) => {
+    const group = folderGroup(surface, projectId);
+    const folder = group.locator('.ouw-project-folder-root[data-ouw-root-id="' + dirId + '"]');
+    if (!(await group.evaluate(node => node.open))) await group.locator(':scope > summary').press('Enter');
+    if (!(await folder.evaluate(node => node.open))) await folder.locator(':scope > summary').press('Enter');
+    const file = folder.locator('[data-ouw-tree-item-kind="file"]').first();
+    await file.waitFor({state:'visible'});
+    return file;
+  };
+  await folderGroup(leftFolders, fixture.projectId).waitFor({state:'visible'});
+  await folderGroup(leftFolders, fixture.secondProjectId).waitFor({state:'visible'});
+  const firstFile = await openFolder(leftFolders, fixture.projectId, fixture.rootId);
+  const secondFile = await openFolder(leftFolders, fixture.secondProjectId, fixture.secondRootId);
+  const firstFileRef = await firstFile.getAttribute('data-ouw-row-ref');
+  const secondFileRef = await secondFile.getAttribute('data-ouw-row-ref');
+  assert.notEqual(firstFileRef, secondFileRef);
+  await firstFile.click();
   await page.waitForFunction(() => /工程说明\.txt/.test(String(document.querySelector('[data-ouw-title]')?.textContent || '')));
   const afterBrowse = await workspaceState();
   const detailBrowse = await workspaceDetail({ type: 'Thread', id: fixture.firstThreadId });
@@ -560,7 +626,7 @@ try {
     return panel?.dataset.state === 'ready' && panel.querySelectorAll('[data-ouw-assoc-section][data-state=empty]').length === 2;
   });
   const geometry = () => page.locator('.ouw-files-list').evaluate(list => {
-    const nodes = Array.from(list.querySelectorAll(':scope > .ouw-list-heading-row, :scope > .ouw-search-form, :scope > .ouw-section-heading, :scope > .ouw-root-group'));
+    const nodes = Array.from(list.querySelectorAll(':scope > .ouw-list-heading-row, :scope > .ouw-search-form, :scope > .ouw-project-folder-group'));
     const boxes = nodes.map(node => node.getBoundingClientRect());
     const outer = list.getBoundingClientRect();
     return nodes.length === 4 && boxes.every((rect,i) => rect.width >= outer.width - 5 && (!i || rect.top >= boxes[i - 1].bottom - 1));
@@ -586,14 +652,17 @@ try {
   assert.equal(await geometry(), true);
   assert.equal(await page.locator('.ouw-composer-host').isVisible(), false);
   assert.equal(await confirm.isVisible(), false);
+  if (await rightPane.isVisible()) await page.locator('#bot-pane-close').click();
+  await rightPane.waitFor({state:'hidden'});
   await screenshot('file-view-normal-dark-980');
   assert.equal((await page.evaluate(() => window.grokbot.setAppearance('light'))).effective, 'light');
   await page.emulateMedia({ colorScheme:'light', reducedMotion:'reduce' });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1440, 940));
+  if (!(await rightPane.isVisible())) await associationsToggle.click();
   await page.locator('.ouw-back-button').click();
   await activeThread.waitFor({state:'visible'});
   assert.deepEqual(await composer.evaluate(node=>[node.value,node.selectionStart,node.selectionEnd]), [draft,2,6]);
-  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  await firstFile.click();
   await filePreview.waitFor({state:'visible'});
   pass('EX14 perspective and file browsing preserve collaboration counts', { finalView: await currentView(),
     botMessages: afterBrowse.botMessages.length, waits: afterBrowse.botWaits.length, fileUi:'normal and collapsed picker, light and dark' });
@@ -618,7 +687,7 @@ try {
   assert.equal(changed.ok, true, JSON.stringify(changed));
   await goTo('bots');
   await goTo('files');
-  await page.locator('.ouw-root-group [data-ouw-tree-item-kind="file"]').first().click();
+  await firstFile.click();
   await right.locator('.ouw-file-links-unavailable').waitFor({state:'visible'});
   assert.equal(await right.locator('.ouw-exp-assoc-status.is-error').count(), 1);
   assert.equal(await right.locator('[data-ouw-assoc-ref]').count(), 0);
@@ -680,6 +749,37 @@ try {
   pass('EX17 right rail complements the active view and keeps its own collapse state', {
     complementary, collapsedPersisted, paneToggle:'hidden-visible', persistedAcrossViews:true
   });
+
+  await page.locator('#btn-settings').click();
+  await page.locator('#set-tab-general').click();
+  await page.locator('#set-workspace-perspective-experiment').uncheck();
+  await page.locator('#set-close').click();
+  await page.waitForFunction(() => document.body.dataset.workspacePerspectiveExperiment === 'false');
+  const filesTab = page.locator('#bot-pane-tab-files');
+  if (!(await filesTab.isVisible())) await page.locator('#btn-bot-files').click();
+  else await filesTab.click();
+  const rightFirstFile = await openFolder(right, fixture.projectId, fixture.rootId);
+  const rightSecondFile = await openFolder(right, fixture.secondProjectId, fixture.secondRootId);
+  assert.equal(await rightFirstFile.getAttribute('data-ouw-row-ref'), firstFileRef);
+  assert.equal(await rightSecondFile.getAttribute('data-ouw-row-ref'), secondFileRef);
+  await rightSecondFile.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.textContent.includes('Owned second project plan.'));
+  assert.equal(await rightSecondFile.getAttribute('aria-current'), 'true');
+  await screenshot('single-view-project-files-1440');
+  const otherBot = page.locator('#bot-list [data-id="' + bots[1].id + '"] .bot-select');
+  await otherBot.click();
+  if (!(await filesTab.isVisible())) await page.locator('#btn-bot-files').click();
+  else await filesTab.click();
+  await folderGroup(right, fixture.projectId).waitFor({state:'visible'});
+  assert.equal(await folderGroup(right, fixture.secondProjectId).count(),0);
+  const unbound = folderGroup(right, fixture.projectWithoutFolderId);
+  await unbound.getByRole('button', {name:'绑定到工程…'}).waitFor({state:'visible'});
+  assert.equal((await workspaceState()).roots.length, 2, 'rendering a project awaiting a folder creates no grant');
+  await page.locator('#bot-pane-tab-sessions').click();
+  await right.locator('.ouw-association-link[data-bot-related-thread]').first().waitFor({state:'visible'});
+  assert.match(await right.innerText(), /日常会话|Daily chat/);
+  await screenshot('single-view-sessions-1440');
+  pass('Single Files and linked File share exact file refs and stay scoped to the active Bot');
 
   assert.deepEqual(report.pageErrors, []);
   assert.deepEqual(report.externalRequests, []);

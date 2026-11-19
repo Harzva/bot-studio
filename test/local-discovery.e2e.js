@@ -307,6 +307,11 @@ async function run() {
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-message').first().waitFor();
   check('Codex source opens as visibly read-only with original roles and no native resume', (await page.locator('.ouw-page:not([hidden])').innerText()).includes('Read-only history') && await page.locator('.ouw-composer-host').isHidden());
   await shot('codex-source-dark-en-980');
+  async function revealHistoryContinuation() {
+    const continuation = page.locator('.ouw-page:not([hidden]) .ouw-codex-continuation');
+    if (!(await continuation.evaluate(node => node.open))) await continuation.locator('summary').click();
+  }
+  await revealHistoryContinuation();
   await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
   await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({ state:'visible' });
@@ -324,6 +329,7 @@ async function run() {
   const beforeReplayRequests = requests.length;
   await page.locator('.ouw-codex-project-open').first().click();
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').filter({hasText:'原始文旅对话'}).click();
+  await revealHistoryContinuation();
   await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
   await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({state:'visible'});
@@ -342,6 +348,7 @@ async function run() {
     const sourceText = await page.locator('.ouw-page:not([hidden])').innerText();
     check(runtime+' native history displays original visible roles without reasoning',sourceText.includes('HISTORY_CONFIRMATION_MARKER') && sourceText.includes('HISTORY_PRIOR_ASSISTANT') && !sourceText.includes('DO_NOT_EXPORT_REASONING_OR_AUTH'));
     await shot(runtime+'-source-dark-en-980');
+    await revealHistoryContinuation();
     await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
     await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
     await page.locator('.ouw-composer-input').waitFor({state:'visible'});

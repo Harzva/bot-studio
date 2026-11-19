@@ -26,7 +26,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const dataKey = name => name.replace(/^data-/, '').replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
 class Node {
-  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
+  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { add: name => this.classes.add(name), toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
   appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
   replaceChildren(...nodes) { this.children.forEach(node => { node.parentNode = null; }); this.children = []; this._text = ''; nodes.forEach(node => this.appendChild(node)); }
   set textContent(value) { this._text = String(value); this.children = []; }
@@ -44,12 +44,21 @@ class Node {
 function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
 function associationFixture() {
   const document = documentPort(), mount = document.createElement('section'); document.body.appendChild(mount);
-  const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [] };
+  const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [], folders: new Map() };
   const snapshot = { ok: true, ...control.scope, revision: 1, bots: [{ id: 'instance-a', botId: 'a' }, { id: 'instance-b', botId: 'b' }], preferences: { navigationView: 'files' } };
-  const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, scope: { ...control.scope }, snapshot,
+  const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, revokedIndexRoots: new Set(), scope: { ...control.scope }, snapshot,
     getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
+    projectFolderGroups: ref => control.folders.get(ref.id) || [],
+    appendProjectFolderGroups(host, groups) {
+      for (const group of groups) {
+        const section = document.createElement('details');
+        section.dataset.ouwProjectFolderGroup = group.project.id;
+        section.textContent = group.project.name;
+        host.appendChild(section);
+      }
+    },
     bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
-  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'sessionOriginIdentity', 'installLogoFallback', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
+  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'sessionOriginIdentity', 'runtimeIdentity', 'historySourceIcon', 'installLogoFallback', 'creatorAvatar', 'creatorInitials', 'renderNeutralIdentity', 'associationSessionEntry', 'associationRootIds', 'associationFileEntries', 'renderAssociationRow', 'captureAssociationFocus', 'restoreAssociationFocus', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
   return { document, mount, control, context, sync: force => context.syncBotAssociations(force), clear: () => context.clearBotAssociations(), reply(index, extra = {}) { const call = control.calls[index]; return { ok: true, spaceId: call.input.spaceId, scopeRevision: call.input.scopeRevision, entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: call.input.ref.id }, threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }], files: [], roots: [], relations: [], ...extra }; } };
 }
 test('production associations reject A→B→A delayed successes and errors', async () => {
@@ -112,7 +121,7 @@ function indexFixture(extra = {}) {
   const document = documentPort(), nodes = Object.create(null); for (const id of ['bot-right-pane', 'bot-associations-panel', 'config-panel', 'bot-pane-close', 'executor-review-open', 'executor-review-notice', 'btn-bot-sessions', 'btn-bot-files', 'btn-more']) { nodes[id] = document.createElement('div'); document.body.appendChild(nodes[id]); }
   const tabs = ['sessions', 'files', 'profile'].map(name => { const node = document.createElement('button'); node.dataset.botPaneTab = name; node.id = 'bot-pane-tab-' + name; nodes[node.id] = node; return node; }); document.querySelectorAll = selector => selector === '[data-bot-pane-tab]' ? tabs : [];
   const requests = [], state = { bots: [{ id: 'a', executorState: { status: 'unknown', runId: 'current-a' }, messages: ['keep'] }, { id: 'b', executorState: { status: 'idle' } }], activeId: 'a', botMode: 'all', view: 'chat', configOpen: false, sidebarNavigationMode: 'focused', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown', settingsPreferencesRevision: 2, boardDrafts: { a: 'keep draft' } };
-  const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, botShortcutsController: null, botWorkbenchController: null, botKnowledgeController: null, botPaneTab: 'sessions', botPaneOpenerId: '', SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
+  const context = vm.createContext({ state, document, window: {}, Promise, console, $: selector => nodes[selector.slice(1)], unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), unifiedWorkspaceController: { syncBotAssociations() {}, syncSidebarPreferences() {} }, renderConfig() {}, save() {}, openExecutorPickerForBot() {}, executorReviewEpoch: 0, executorReviewKey: '', executorReviewRunId: '', botPaneRequested: false, botPaneDismissed: '', botPaneInitialized: false, botShortcutsController: null, botWorkbenchController: null, botKnowledgeController: null, botPagesController: null, botAppRpaController: null, botPaneTab: 'sessions', botPaneOpenerId: '', SIDEBAR_VIEW_ORDER: ['bots', 'projects', 'files'], sidebarPreferencesSaveBusy: false, sidebarPreferencesSaveEpoch: 0, sidebarPreferencesNotice: '', sidebarPreferencesNoticeIsError: false, pendingSidebarPreferenceAuthority: null, tr: (zh, en) => en, syncDisplayPreferences() {}, flush: () => Promise.resolve({ ok: true }),
     bridge: { inspectExecutor(id) { const d = deferred(); requests.push({ id, ...d }); return d.promise; }, loadState: () => Promise.resolve(state) }, ...extra });
   vm.runInContext(functions(index, ['activeBot', 'normalizeSidebarViews', 'normalizeSidebarSwitchStyle', 'normalizeSidebarNavigationMode', 'normalizeWorkspacePerspectiveExperiment', 'sidebarPreferenceRecord', 'rememberSidebarPreferenceAuthority', 'applySidebarPreferenceRecord', 'sameSidebarPreferenceValues', 'latestSidebarPreferenceAuthority', 'readSidebarPreferenceAuthority', 'sameSidebarWorkspaceScope', 'preserveVisibleSidebarWorkspaceView', 'commitSidebarPreferences', 'botPaneContextKey', 'normalizeBotPaneTab', 'openBotRightPane', 'closeBotRightPane', 'syncExecutorReview', 'syncBotRightPane']), context); return { context, state, document, nodes, tabs, requests };
 }
@@ -224,6 +233,43 @@ test('association rows use recorded history provenance for logos and retain navi
   rows[0].events.click[0]();
   assert.deepEqual(f.control.opened, [{ type: 'Thread', id: 'index' }]);
 });
+test('revoked roots cannot appear as cached associated file or folder rows', () => {
+  const f = associationFixture();
+  f.context.revokedIndexRoots.add('revoked-root');
+  const result = f.context.associationFileEntries({
+    files: [{ id: 'revoked-file', rootId: 'revoked-root' }, { id: 'live-file', rootId: 'live-root' }],
+    roots: [{ id: 'revoked-root' }, { id: 'live-root' }]
+  }, []);
+  assert.deepEqual(plain(result).map(entry => entry.ref.id), ['live-file', 'live-root']);
+});
+
+test('Files exposes the selected Bot project groups without duplicating its direct folder rows', async () => {
+  const f = associationFixture();
+  f.control.folders.set('instance-a', [
+    { project: { id: 'a-project', name: 'Alpha project' }, roots: [{ id: 'shared-root' }] },
+    { project: { id: 'b-project', name: 'Beta project' }, roots: [{ id: 'beta-root' }] }
+  ]);
+  f.mount.dataset.mode = 'files';
+  const work = f.sync(); await turn();
+  f.control.calls[0].resolve(f.reply(0, {
+    roots: [{ id: 'shared-root', name: 'Duplicate project folder' }, { id: 'direct-root', name: 'Direct folder' }],
+    files: [{ id: 'file-a', rootId: 'shared-root', relativePath: 'docs/alpha.md' }]
+  }));
+  await work;
+  assert.deepEqual(f.mount.querySelectorAll('[data-ouw-project-folder-group]').map(row => row.dataset.ouwProjectFolderGroup), ['a-project', 'b-project']);
+  assert.deepEqual(f.mount.querySelectorAll('[data-bot-related-root-binding]').map(row => row.dataset.botRelatedRootBinding), ['direct-root']);
+  const file = f.mount.querySelector('[data-bot-related-file="file-a"]');
+  file.focus();
+  await f.sync();
+  assert.equal(f.document.activeElement.dataset.botRelatedFile, 'file-a');
+  f.document.activeElement.events.click[0]();
+  assert.deepEqual(f.control.opened, [{ type: 'FileRef', id: 'file-a', rootId: 'shared-root' }]);
+  f.control.botId = 'b';
+  const b = f.sync(); await turn();
+  f.control.calls[1].resolve(f.reply(1));
+  await b;
+  assert.equal(f.mount.querySelectorAll('[data-ouw-project-folder-group]').length, 0);
+});
 test('mode change during a detail request paints only the latest projection without a second request',async()=>{
   const f=associationFixture(),work=f.sync();await turn();f.mount.dataset.mode='files';await f.sync();
   f.control.calls[0].resolve(f.reply(0,{files:[{id:'safe-file',name:'SAFE FILE'}]}));await work;
@@ -320,13 +366,14 @@ function experimentAnchorFixture() {
     }
   };
   const context = vm.createContext({
-    control, snapshot: control.snapshot, VIEWS: ['bots', 'projects', 'files'], view: 'bots',
+    control, snapshot: control.snapshot, VIEWS: ['bots', 'projects', 'files'], view: 'bots', folderAuthorizationRevision: 0, revokedIndexRoots: new Set(),
     currentPage: () => control.page, pageTitle: page => page && page.title || '',
     legacyContextBot: () => null, tr: (zh, en) => en, getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 4 }),
     messageForError: error => error && error.message || String(error || '')
   });
   vm.runInContext(functions(unified, ['normalizeRef', 'refKey', 'safeName', 'threadTaskId', 'projectIdForThread',
     'experimentAnchor', 'experimentAnchorKey', 'experimentCategories', 'experimentRefLabel',
+    'associationSessionEntry', 'associationRootIds', 'associationFileEntries',
     'experimentBotEntries', 'experimentTaskEntries', 'experimentFileEntries', 'experimentSectionMeta']), context);
   return { control, context };
 }
@@ -338,7 +385,7 @@ test('experiment anchor stays on the centre object while the main perspective ch
   const anchor = f.context.experimentAnchor();
   assert.equal(anchor.kind, 'files');
   assert.equal(anchor.key, 'FileRef:file-a|root-a|3');
-  assert.equal(f.context.experimentAnchorKey(anchor, { spaceId: 'personal', scopeRevision: 4 }), 'personal|4|FileRef:file-a|root-a|3|7');
+  assert.equal(f.context.experimentAnchorKey(anchor, { spaceId: 'personal', scopeRevision: 4 }), 'personal|4|FileRef:file-a|root-a|3|7|0');
   f.context.view = 'projects';
   assert.equal(f.context.experimentAnchor().ref.id, 'file-a', 'view rotation cannot replace the anchor');
 });
@@ -445,6 +492,8 @@ function taskUpdateDrawerFixture(extra = {}) {
     botShortcutsController: null,
     botWorkbenchController: null,
     botKnowledgeController: null,
+    botPagesController: null,
+    botAppRpaController: null,
     botPaneTab: 'sessions',
     botPaneOpenerId: '',
     tr: (zh, en) => en,
@@ -623,6 +672,8 @@ test('R13-2 wireBridge onDone checks all completion sources independently and bl
     const followupsByBot = { b1: [{ id: 'q1', text: 'queued followup' }] };
     const context = vm.createContext({
       state,
+      window: {},
+      $: () => null,
       bridge: {
         onDelta() {},
         onDone(fn) { handlers.onDone = fn; },

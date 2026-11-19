@@ -12401,7 +12401,8 @@ function openBotRightPane(tab,openerId){
   // Move focus into the selected visible tab, while retaining the opener ID
   // for close. Background/internal sync without an opener never moves focus.
   var pane=$('#bot-right-pane'),selectedTab=$('#bot-pane-tab-'+tab);
-  if(openerId&&pane&&!pane.hidden&&selectedTab)selectedTab.focus();
+  var focusTarget=pane?.dataset.activeTab==='experiment'?$('#bot-pane-close'):selectedTab;
+  if(openerId&&pane&&!pane.hidden&&focusTarget)focusTarget.focus();
 }
 function closeBotRightPane(){
   try { window.__openbotUserDismissedDrawerForTurn = true; } catch (_) {}
@@ -12505,8 +12506,9 @@ function syncBotRightPane(){
   if(botShortcutsController)botShortcutsController.render(b,unifiedWorkspaceScope().spaceId);
   var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
+  var narrowLinkedPane=experiment&&window.matchMedia?.('(max-width: 1000px)').matches===true;
   var visible=experiment
-    ? state.view==='chat'&&(state.configOpen||botPaneRequested||botPaneDismissed!==context)
+    ? state.view==='chat'&&(state.configOpen||botPaneRequested||(!narrowLinkedPane&&botPaneDismissed!==context))
     : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
   if(botPaneTab==='dsh'&&state.botMode==='space')botPaneTab='sessions';
@@ -12587,6 +12589,7 @@ function syncBotRightPane(){
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
   syncExecutorReview();
   if(botPaneInitialized)return;botPaneInitialized=true;
+  window.matchMedia?.('(max-width: 1000px)').addEventListener?.('change',syncBotRightPane);
   document.querySelectorAll('[data-bot-pane-tab]').forEach(function(tab){
     tab.addEventListener('click',function(){openBotRightPane(tab.dataset.botPaneTab);});
     tab.addEventListener('keydown',function(e){
