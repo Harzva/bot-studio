@@ -75,7 +75,7 @@
 #org-workspaces-dialog .org-chart-detail-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:2px}
 #org-workspaces-dialog .org-chart-detail-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.35}
 #org-workspaces-dialog .org-chart-detail-role,#org-workspaces-dialog .org-chart-detail-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:11px;line-height:1.35}
-#org-workspaces-dialog .org-chart-detail-warning{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--danger,#e5534b);font-size:11px;line-height:1.35}
+#org-workspaces-dialog .org-chart-detail-warning{overflow-wrap:anywhere;color:var(--danger,#e5534b);font-size:11px;line-height:1.35}
 #org-workspaces-dialog .org-chart-detail-actions{display:flex;flex:0 0 auto;gap:7px}
 #org-workspaces-dialog .org-chart-detail-open{min-height:30px;padding:5px 9px;border:1px solid var(--accent,#5b8cff);border-radius:7px;background:var(--accent,#5b8cff);color:#fff;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
 #org-workspaces-dialog .org-chart-detail-open:hover{filter:brightness(1.08)}

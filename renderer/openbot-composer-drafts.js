@@ -1,4 +1,4 @@
-/* Session-only drafts for the persistent personal-chat textarea. */
+/* Per-Bot drafts for the persistent personal-chat textarea. */
 (function(root,factory){
   var api=factory();
   if(typeof module==='object' && module.exports)module.exports=api;
@@ -9,22 +9,24 @@
     options=options||{};
     var drafts=new Map(),valid=null,owner=null,target=null,shown=true,composing=false,settling=false,compositionEpoch=0;
     var generation=0,layoutEpoch=0,pendingLayout=null,selectionProtected=false,externalFocus=false,internalSelection=false;
-    var hasCustomDefer=typeof options.defer==='function';
     var defer=options.defer||function(fn){if(typeof requestAnimationFrame==='function')requestAnimationFrame(fn);else setTimeout(fn,0);};
     var storage=options.storage||null,storageKey=options.storageKey||'openbot.composerDrafts.v1';
     function loadStoredDrafts(){
       if(!storage||typeof storage.getItem!=='function')return {};
-      try{var raw=storage.getItem(storageKey);return raw?JSON.parse(raw)||{}:{};}catch(_){return {};}
+      try{
+        var raw=storage.getItem(storageKey), parsed=raw?JSON.parse(raw):null;
+        return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};
+      }catch(_){return {};}
     }
     var persisted=loadStoredDrafts();
     function saveStoredDrafts(){
       if(!storage||typeof storage.setItem!=='function')return;
       try{
-        var out={};
+        var out=Object.assign(Object.create(null),persisted);
         drafts.forEach(function(rec,k){
           if(rec&&rec.snapshot&&rec.snapshot.value){
             out[k]={value:rec.snapshot.value,start:rec.snapshot.start,end:rec.snapshot.end,direction:rec.snapshot.direction||'none',scrollTop:rec.snapshot.scrollTop||0};
-          }
+          }else delete out[k];
         });
         storage.setItem(storageKey,JSON.stringify(out));
       }catch(_){}
@@ -68,11 +70,11 @@
         direction:input.selectionDirection||'none',scrollTop:input.scrollTop||0};
     }
     function remember(forceSelection){
-      if(!allowed(owner))return;
+      if(!allowed(owner)||composing||settling)return;
       var record=entry(owner),snapshot=read();
       // A hidden textarea can have its scroll/caret clamped by layout. Keep
       // its last visible geometry unless an actual new value has arrived.
-      if(!shown&&!composing&&!settling&&record.snapshot.value===snapshot.value)return;
+      if(!shown&&record.snapshot.value===snapshot.value)return;
       if(selectionProtected&&!forceSelection&&record.snapshot.value===snapshot.value){
         snapshot.start=record.snapshot.start;snapshot.end=record.snapshot.end;snapshot.direction=record.snapshot.direction;
       }
@@ -80,8 +82,11 @@
         snapshot.start=pendingLayout.snapshot.start;snapshot.end=pendingLayout.snapshot.end;
         snapshot.direction=pendingLayout.snapshot.direction;snapshot.scrollTop=pendingLayout.snapshot.scrollTop;
       }
-      if(record.snapshot.value!==snapshot.value)record.revision++;
-      record.snapshot=snapshot;saveStoredDrafts();
+      var previous=record.snapshot, changedValue=previous.value!==snapshot.value;
+      if(changedValue)record.revision++;
+      record.snapshot=snapshot;
+      if(changedValue||previous.start!==snapshot.start||previous.end!==snapshot.end||
+          previous.direction!==snapshot.direction||previous.scrollTop!==snapshot.scrollTop)saveStoredDrafts();
     }
     function cancelLayout(){layoutEpoch++;pendingLayout=null;}
     function layout(snapshot){
@@ -116,7 +121,13 @@
     }
     function reconcile(keys){
       valid=new Set((keys||[]).map(String));
-      drafts.forEach(function(record,key){if(!valid.has(key)){drafts.delete(key);if(persisted)delete persisted[key];}});
+      var removed=false;
+      drafts.forEach(function(record,key){
+        if(!valid.has(key)){drafts.delete(key);removed=true;}
+      });
+      Object.keys(persisted).forEach(function(key){
+        if(!valid.has(key)){delete persisted[key];removed=true;}
+      });
       if(owner!==null&&!valid.has(owner)){
         // Do not capture a deleted Bot's mounted text back into the Map.
         // An in-flight IME keeps its commit barrier, with no owner to save to.
@@ -128,7 +139,7 @@
         if(options.resize)options.resize();
       }
       if(target!==null&&!valid.has(target))target=null;
-      saveStoredDrafts();
+      if(removed)saveStoredDrafts();
     }
     function ready(key){return shown&&key!==null&&key!==undefined&&!composing&&!settling&&owner===String(key)&&owner===target;}
     // Read-only ownership metadata for the explicitly enabled display bridge.
@@ -158,12 +169,18 @@
     }
     input.addEventListener('input',function(){
       cancelLayout();selectionProtected=false;externalFocus=false;
-      if(!allowed(owner))return;
+      if(!allowed(owner)||composing||settling)return;
       var record=entry(owner);record.revision++;record.snapshot=read();saveStoredDrafts();
     });
     function editorIntent(){selectionProtected=false;externalFocus=false;cancelLayout();}
     input.addEventListener('pointerdown',editorIntent);
     input.addEventListener('keydown',editorIntent);
+    function saveEditorPosition(){
+      if(shown&&input.ownerDocument?.activeElement===input&&!internalSelection&&
+          !selectionProtected&&!pendingLayout)remember(true);
+    }
+    input.addEventListener('selectionchange',saveEditorPosition);
+    input.addEventListener('scroll',saveEditorPosition);
     input.addEventListener('focus',function(){
       var record=allowed(owner)?drafts.get(owner):null;
       var restoreSelection=externalFocus&&record&&record.snapshot.value===input.value&&shown&&owner===target&&!composing&&!settling;
@@ -198,13 +215,18 @@
       },true);
     }
     input.addEventListener('compositionstart',function(){
+      if(settling)settling=false;
       remember();cancelLayout();composing=true;settling=false;compositionEpoch++;
       if(allowed(owner))entry(owner).revision++;
     });
     input.addEventListener('compositionend',function(){
       composing=false;settling=true;var epoch=++compositionEpoch;
-      function finish(){if(epoch!==compositionEpoch||composing)return;remember();settling=false;mount();}
-      if(!hasCustomDefer&&owner!==target){finish();return;}
+      function finish(){
+        if(epoch!==compositionEpoch||composing)return;
+        settling=false;
+        remember(true);
+        mount();
+      }
       // Native IMEs may deliver their final input after compositionend. Keep
       // the old DOM owner until that commit has had a chance to arrive.
       defer(finish);

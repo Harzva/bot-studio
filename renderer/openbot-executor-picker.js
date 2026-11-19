@@ -135,12 +135,12 @@
     }
   }
 
-  function renderOptions() {
+  function renderOptions(preserveActive) {
     if (!els.options) return;
     var selectedId = callbacks.getSelectedId ? callbacks.getSelectedId() : '';
     var visible = filteredExecutors();
     var fragment = root.document.createDocumentFragment();
-    activeId = '';
+    var previousActive = preserveActive ? activeId : '';
 
     visible.forEach(function (executor, index) {
       var option = root.document.createElement('div');
@@ -182,13 +182,20 @@
     var empty = visible.length === 0;
     els.empty.classList.toggle('hidden', !empty);
     els.options.classList.toggle('is-empty', empty);
-    setActive('');
+    setActive(visible.some(function(executor){
+      return executor.id === previousActive && executor.available === true;
+    }) ? previousActive : '');
   }
 
   function syncCurrent() {
     var selectedId = callbacks.getSelectedId ? callbacks.getSelectedId() : '';
     var selected = executors.find(function (executor) { return executor.id === selectedId; });
     els.trigger.disabled = !!(els.nativeSelect && els.nativeSelect.disabled);
+    if (els.trigger.disabled && !els.popover.classList.contains('hidden')) {
+      var hadFocus = els.popover.contains(root.document.activeElement);
+      close(false);
+      if (hadFocus) root.document.getElementById('m-name')?.focus({ preventScroll: true });
+    }
     els.trigger.setAttribute('aria-expanded', els.popover.classList.contains('hidden') ? 'false' : 'true');
 
     els.currentLogo.replaceChildren();
@@ -200,7 +207,7 @@
       els.currentName.textContent = t('请选择执行器', 'Choose an executor');
       els.trigger.setAttribute('aria-label', t('执行器', 'Executor'));
     }
-    if (!els.popover.classList.contains('hidden')) renderOptions();
+    if (!els.popover.classList.contains('hidden')) renderOptions(true);
   }
 
   function open(initialDirection) {
@@ -270,10 +277,11 @@
       renderOptions();
     });
     els.search.addEventListener('keydown', function (event) {
+      if (event.isComposing) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         moveActive(event.key === 'ArrowDown' ? 1 : -1);
-      } else if (event.key === 'Home' || event.key === 'End') {
+      } else if ((event.key === 'Home' || event.key === 'End') && !els.search.value) {
         event.preventDefault();
         jumpActive(event.key === 'End');
       } else if (event.key === 'Enter') {
@@ -316,7 +324,7 @@
     executors = Array.isArray(list) ? list.slice() : [];
     defaultExecutorId = typeof defaultId === 'string' ? defaultId : '';
     if (!initialized) return;
-    renderOptions();
+    if (els.popover.classList.contains('hidden')) renderOptions();
     syncCurrent();
   }
 

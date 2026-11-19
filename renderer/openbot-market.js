@@ -6,6 +6,9 @@
   var api, callbacks, dialog, status, opener, fleetButton;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
   var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, fleetOpening = false, projectWatchRefresh = null;
+  var visit = 0, planRequest = null, installStatusError = '';
+  var sourceDraft = { url: '', label: '' };
+  var refreshingSources = false;
   var search, list, detail, tabs, refreshButton;
   var knowledgeView = null, knowledgeItems = [], knowledgeSelected = null, knowledgeNext = null;
   var knowledgeRead = 0, knowledgeTimer, knowledgeBusy = false;
@@ -46,6 +49,10 @@
   function close() {
     if(root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview();
     epoch++;
+    visit++;
+    loading = false;
+    planRequest = null;
+    sourceDraft = { url: '', label: '' };
     var returnTab = knowledgeView?.returnTab;
     resetKnowledge();
     if (returnTab) tab = returnTab;
@@ -68,8 +75,32 @@
     });
   }
 
+  function updateCatalog(data) {
+    entries = data.entries || [];
+    failures = data.failures || [];
+    sources = data.sources || [];
+  }
+
+  function updateInstallStatus(result) {
+    installStatusError = result.status === 'rejected' ? result.reason.message : '';
+    if (!installStatusError) installs = result.value || [];
+  }
+
+  function sourceStatusError(rows, sourceId) {
+    var source = rows.find(function (s) { return s.id === sourceId; });
+    return source?.status?.state === 'error'
+      ? source.status.error || tr('市场源读取失败，请重试。', 'Could not read source. Try again.')
+      : '';
+  }
+
   async function loadAll(refresh) {
-    var id = ++epoch; loading = true; message(tr('正在读取市场…', 'Loading market…'));
+    if (loading || (refresh && refreshingSources)) return;
+    var id = ++epoch;
+    loading = true;
+    if (refresh) refreshingSources = true;
+    refreshButton.disabled = true;
+    if (tab === 'sources') updateSourceControls();
+    message(tr('正在读取市场…', 'Loading market…'));
     try {
       var results = await Promise.allSettled([
         request(api.marketTemplates()),
@@ -77,31 +108,57 @@
         request(api.supervisionList())
       ]);
       if (id !== epoch || !dialog.open) return;
-      var failure = results.find(function (r) { return r.status === 'rejected'; });
-      if (results[0].status === 'fulfilled') { entries = results[0].value.entries || []; failures = results[0].value.failures || []; sources = results[0].value.sources || []; }
-      if (results[1].status === 'fulfilled') installs = results[1].value || [];
+      var catalog = results[0];
+      var catalogError = catalog.status === 'rejected' ? catalog.reason.message : '';
+      var refreshErrors = [];
+      if (!catalogError) updateCatalog(catalog.value);
+      updateInstallStatus(results[1]);
       if (results[2].status === 'fulfilled') missions = results[2].value || [];
-      if (refresh && results[0].status === 'fulfilled') {
-        var refreshes = await Promise.allSettled(sources.filter(function (s) { return s.enabled !== false; })
-          .map(function (s) { return request(api.marketRefreshSource({ id: s.id })); }));
-        var ok = refreshes.find(function (r) { return r.status === 'fulfilled'; });
-        if (ok) sources = ok.value;
+      if (refresh && !catalogError) {
+        for (var source of sources.filter(function (s) { return s.enabled !== false; })) {
+          try {
+            var updated = await request(api.marketRefreshSource({ id: source.id }));
+            if (id !== epoch || !dialog.open) return;
+            sources = updated;
+            var sourceError = sourceStatusError(updated, source.id);
+            if (sourceError) refreshErrors.push(source.label + ' · ' + sourceError);
+          } catch (error) { refreshErrors.push(source.label + ' · ' + error.message); }
+          if (id !== epoch || !dialog.open) return;
+        }
+        var currentCatalog = await request(api.marketTemplates());
+        if (id !== epoch || !dialog.open) return;
+        updateCatalog(currentCatalog);
       }
       loading = false;
       if (tab === 'knowledge') return;
-      if (failure && results[0].status === 'rejected') message(failure.reason.message, true);
+      if (tab === 'installed' && installStatusError) message(installStatusError, true);
+      else if (catalogError) message(catalogError, true);
+      else if (refreshErrors.length) message(refreshErrors.join('；'), true);
       else if (failures.length) message(tr('部分市场源暂不可用：', 'Some sources are unavailable: ') + failures.map(function (f) { return f.label; }).join('、'), true);
       else message(noteText(), false);
       render();
-    } catch (error) { if (id === epoch && dialog.open) { loading = false; if (tab !== 'knowledge') { message(error.message, true); render(); } } }
+    } catch (error) {
+      if (id === epoch && dialog.open && tab !== 'knowledge') {
+        loading = false;
+        message(error.message, true);
+        render();
+      }
+    } finally {
+      if (refresh) refreshingSources = false;
+      if (id === epoch) loading = false;
+      if (dialog.open) {
+        if (tab === 'sources') updateSourceControls();
+        else refreshButton.disabled = knowledgeBusy || (tab !== 'knowledge' && (loading || refreshingSources));
+      }
+    }
   }
 
   function noteText() {
     if (tab === 'games') return tr('游戏按需下载到本机，可单独卸载。', 'Games download to local storage and can be uninstalled individually.');
     if (tab === 'sources') return tr('市场源是可校验的目录索引；添加前会先读取验证。', 'Sources are verifiable catalog indexes; each is validated before it is added.');
-    if (tab === 'installed') return installs.length
+    if (tab === 'installed') return loading ? tr('正在读取安装记录…', 'Loading install records…') : installStatusError || (installs.length
       ? installs.length + tr(' 个模板已安装；安装不授予执行权限。', ' template(s) installed; installing grants no execution rights.')
-      : tr('还没有从市场安装模板。', 'No templates installed yet.');
+      : tr('还没有从市场安装模板。', 'No templates installed yet.'));
     return entries.length
       ? entries.length + tr(' 份模板，来自 ' + sources.filter(function (s) { return s.enabled !== false; }).length + ' 个启用源', ' template(s) from enabled sources')
       : tr('目录尚未加载。', 'Catalog not loaded yet.');
@@ -208,6 +265,19 @@
     return tags.some(function (t) { return /task-template|workflow/i.test(String(t)); });
   }
 
+  function focusMarketRow(id) {
+    var row = Array.from(list.querySelectorAll('[data-market-id]')).find(function (item) { return item.dataset.marketId === id; });
+    if (row) row.focus();
+    else search.focus();
+  }
+
+  function selectMarketRow(id) {
+    if (busy) return;
+    selected = id;
+    render();
+    focusMarketRow(id);
+  }
+
   function renderTemplates() {
     var query = search.value.trim().toLowerCase();
     var sourceEntries = entries.length ? entries : (!loading && failures.length ? AWESOME_FALLBACK_TEMPLATES : []);
@@ -229,7 +299,7 @@
       list.append(filterBar);
     }
     rows.forEach(function (item) {
-      var row = button('', function () { selected = item.id; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = item.id;
+      var row = button('', function () { selectMarketRow(item.id); }); row.className = 'ob-market-row'; row.dataset.marketId = item.id;
       row.setAttribute('aria-current', String(selected === item.id));
       var mark = item._preset ? tr('精选预设 · 一键创建', 'Curated · 1-Click') : (installFor(item.id) ? tr('已安装', 'Installed') : (item.verified ? tr('已验证', 'Verified') : tr('未验证', 'Unverified')));
       row.append(el('strong', '', item.name), el('span', '', item.sourceLabel + ' · ' + mark));
@@ -259,7 +329,7 @@
     quickBtn.id = 'ob-market-quick-create';
     actionRow.append(quickBtn);
     if (!item._preset) {
-      var go = button(tr('查看安装计划…', 'Review install plan…'), function () { planAndInstall(item); }, 'ob-market-primary');
+      var go = button(tr('查看安装计划…', 'Review install plan…'), function () { planAndInstall(item, go); }, 'ob-market-primary');
       go.id = 'ob-market-install';
       actionRow.append(go);
     }
@@ -277,7 +347,7 @@
 
     try {
       var data = await request(api.marketTemplateDetail({ entryId: item.id }));
-      if (!dialog.open || selected !== item.id) return;
+      if (!dialog.open || !actionRow.isConnected || selected !== item.id) return;
       var manifest = data.manifest || {};
       var templateRequirements = visibleRequirements(item.id, manifest['x-requires']);
       if (templateRequirements.length) {
@@ -298,24 +368,36 @@
         persona.append(el('summary', '', tr('查看完整职责', 'Full role text')), el('p', 'ob-market-persona', manifest.bot.persona));
         detail.append(persona);
       }
-    } catch (error) { if (dialog.open && selected === item.id) detail.append(el('p', 'ob-market-note', tr('详情暂不可读：', 'Details unavailable: ') + error.message)); }
+    } catch (error) { if (dialog.open && actionRow.isConnected && selected === item.id) detail.append(el('p', 'ob-market-note', tr('详情暂不可读：', 'Details unavailable: ') + error.message)); }
   }
 
   /* ---------- 安装计划与确认 ---------- */
-  async function planAndInstall(item, retrying) {
-    if (busy) return;
+  async function planAndInstall(item, trigger) {
+    if (busy || planRequest?.isConnected) return;
+    planRequest = trigger;
+    trigger.disabled = true;
     message(tr('正在生成安装计划…', 'Building install plan…'));
-    var plan;
-    try { plan = await request(api.marketPlanTemplate({ entryId: item.id, version: retrying && retrying.version })); }
-    catch (error) { message(error.message, true); return; }
-    if (!plan.ok) { message((plan.errors || []).join('；') || tr('无法生成安装计划', 'Cannot build an install plan'), true); return; }
-    message('');
-    showPlanDialog(item, plan);
+    function isCurrent() { return dialog.open && planRequest === trigger && trigger.isConnected; }
+    try {
+      var plan = await request(api.marketPlanTemplate({ entryId: item.id }));
+      if (!isCurrent()) return;
+      if (!plan.ok) { message((plan.errors || []).join('；') || tr('无法生成安装计划', 'Cannot build an install plan'), true); return; }
+      message('');
+      showPlanDialog(item, plan, trigger);
+    } catch (error) {
+      if (isCurrent()) message(error.message, true);
+    } finally {
+      if (planRequest === trigger) planRequest = null;
+      trigger.disabled = false;
+    }
   }
 
-  function showPlanDialog(item, plan) {
-    var confirm_ = el('dialog', 'ob-market-plan'); confirm_.id = 'ob-market-plan';
-    var head = el('header'); head.append(el('h3', '', tr('安装计划 · ', 'Install plan · ') + item.name));
+  function showPlanDialog(item, plan, trigger) {
+    var confirm_ = el('dialog', 'ob-market-plan ob-market-install-plan'); confirm_.id = 'ob-market-plan';
+    var title = el('h3', '', tr('安装计划 · ', 'Install plan · ') + item.name);
+    title.id = 'ob-market-plan-title';
+    confirm_.setAttribute('aria-labelledby', title.id);
+    var head = el('header'); head.append(title);
     var body = el('div', 'ob-market-plan-body');
     plan.bots.forEach(function (bot) {
       body.append(el('p', '', tr('将创建 BOT', 'Will create bot') + '：' + bot.name + '（' + bot.templateId + '）'));
@@ -331,25 +413,49 @@
       body.append(req);
     }
     body.append(el('p', 'ob-market-note', tr('来源：', 'Source: ') + plan.source.label + ' · ' + tr('版本', 'version') + ' ' + plan.version));
+    var receipt = el('p', 'ob-market-plan-receipt');
+    receipt.setAttribute('role', 'status');
+    body.append(receipt);
     var actions = el('div', 'ob-market-plan-actions');
+    function dismiss() {
+      if (busy) return;
+      confirm_.close();
+      confirm_.remove();
+      if (trigger.isConnected) trigger.focus();
+      else search.focus();
+    }
     var installBtn = button(tr('确认安装', 'Install'), async function () {
-      busy = true; installBtn.disabled = true;
-      message(tr('正在安装…', 'Installing…'));
+      if (busy) return;
+      busy = true;
+      installBtn.disabled = true;
+      cancel.disabled = true;
+      receipt.dataset.error = 'false';
+      receipt.textContent = tr('正在安装…', 'Installing…');
       try {
         var result = await request(api.marketInstallTemplate({ entryId: item.id, version: plan.version }));
-        confirm_.close(); confirm_.remove();
         await reloadStatus();
         busy = false;
-        if (result.alreadyInstalled) message(tr('已安装过这份模板：', 'Already installed: ') + result.botName, false);
-        else message(tr('已安装为 BOT：', 'Installed as bot: ') + result.botName, false);
-        tab = 'installed'; selected = result.entryId; syncTabs(); render();
-      } catch (error) { message(error.message, true); busy = false; installBtn.disabled = false; }
+        dismiss();
+        var installedMessage = (result.alreadyInstalled
+          ? tr('已安装过这份模板：', 'Already installed: ')
+          : tr('已安装为 BOT：', 'Installed as bot: ')) + result.botName;
+        message(installStatusError ? installedMessage + ' · ' + installStatusError : installedMessage, Boolean(installStatusError));
+        tab = 'installed'; selected = result.entryId; search.value = ''; syncTabs(); render();
+        focusMarketRow(selected);
+      } catch (error) {
+        busy = false;
+        receipt.dataset.error = 'true';
+        receipt.textContent = error.message;
+        installBtn.disabled = false;
+        cancel.disabled = false;
+        installBtn.focus();
+      }
     }, 'ob-market-primary');
-    var cancel = button(tr('取消', 'Cancel'), function () { confirm_.close(); confirm_.remove(); focusOpener(); });
-    actions.append(installBtn, cancel);
+    var cancel = button(tr('取消', 'Cancel'), dismiss);
+    actions.append(cancel, installBtn);
     confirm_.append(head, body, actions);
-    confirm_.addEventListener('cancel', function (event) { event.preventDefault(); confirm_.close(); confirm_.remove(); focusOpener(); });
-    document.body.append(confirm_); confirm_.showModal(); installBtn.focus();
+    confirm_.addEventListener('cancel', function (event) { event.preventDefault(); dismiss(); });
+    document.body.append(confirm_); confirm_.showModal(); cancel.focus();
   }
 
   /* ---------- 已安装：配置状态与监督任务 ---------- */
@@ -532,12 +638,13 @@
 
   function renderInstalled() {
     list.replaceChildren(); detail.replaceChildren();
+    if (installStatusError || loading) { list.append(el('p', 'ob-market-note', noteText())); return; }
     if (!installs.length) { list.append(el('p', 'ob-market-note', tr('还没有从市场安装模板。到“Bot 模板”里选择并安装。', 'Nothing installed yet. Pick a template under Bot templates.'))); return; }
     var query = search.value.trim().toLowerCase();
     var rows = installs.filter(function (r) { return [r.botName, r.entryId, r.version].join(' ').toLowerCase().includes(query); });
     if (!rows.some(function (r) { return r.entryId === selected; })) selected = rows[0] ? rows[0].entryId : '';
     rows.forEach(function (r) {
-      var row = button('', function () { selected = r.entryId; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = r.entryId;
+      var row = button('', function () { selectMarketRow(r.entryId); }); row.className = 'ob-market-row'; row.dataset.marketId = r.entryId;
       row.setAttribute('aria-current', String(selected === r.entryId));
       var mark = !r.botAlive ? tr('已删除', 'Deleted') : configLabel(r);
       // 行上直接显示进行中的任务状态，监督中/待人处理一眼可见。
@@ -560,7 +667,7 @@
     if (!install.botAlive) {
       var again = button(tr('重新安装', 'Reinstall'), function () {
         var entry = entries.find(function (e) { return e.id === install.entryId; });
-        if (entry) { tab = 'templates'; syncTabs(); selected = entry.id; render(); planAndInstall(entry); }
+        if (entry) planAndInstall(entry, again);
         else message(tr('目录里暂无此模板；请先刷新或检查市场源。', 'Template not in catalog; refresh or check sources.'), true);
       }, 'ob-market-primary');
       detail.append(again);
@@ -959,12 +1066,58 @@
   }
 
   /* ---------- 市场源 ---------- */
+  function updateSourceControls() {
+    var disabled = busy || loading || refreshingSources;
+    list.querySelectorAll('button').forEach(function (control) { control.disabled = disabled; });
+    detail.querySelectorAll('button, input').forEach(function (control) { control.disabled = disabled; });
+    refreshButton.disabled = disabled;
+  }
+
+  async function mutateSource(action, success, options = {}) {
+    if (busy || loading || refreshingSources) return;
+    var activeVisit = visit;
+    busy = true;
+    updateSourceControls();
+    message(options.pending || tr('正在更新市场源…', 'Updating market source…'));
+    var feedback, error = false;
+    try {
+      var rows = await request(action());
+      if (!dialog.open || activeVisit !== visit) return;
+      sources = rows;
+      feedback = options.sourceId && sourceStatusError(rows, options.sourceId);
+      if (feedback) error = true;
+      else {
+        if (options.onSuccess) options.onSuccess();
+        feedback = success;
+        try {
+          var catalog = await request(api.marketTemplates());
+          if (!dialog.open || activeVisit !== visit) return;
+          updateCatalog(catalog);
+        } catch (catalogError) {
+          feedback += ' · ' + tr('目录暂未更新：', 'Catalog has not refreshed: ') + catalogError.message;
+          error = true;
+        }
+      }
+    } catch (requestError) {
+      feedback = requestError.message;
+      error = true;
+    } finally {
+      busy = false;
+      if (dialog.open && tab === 'sources') {
+        if (activeVisit === visit) {
+          message(feedback, error);
+          renderSources();
+        } else updateSourceControls();
+      }
+    }
+  }
+
   function renderSources() {
     list.replaceChildren(); detail.replaceChildren();
     var current = sources.find(function (s) { return s.id === selected; }) || sources[0];
     if (current) selected = current.id;
     sources.forEach(function (s) {
-      var row = button('', function () { selected = s.id; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = s.id;
+      var row = button('', function () { selectMarketRow(s.id); }); row.className = 'ob-market-row'; row.dataset.marketId = s.id;
       row.setAttribute('aria-current', String(selected === s.id));
       row.append(el('strong', '', s.label), el('span', '', s.builtin ? tr('默认源', 'Default') : tr('自添加', 'Added')));
       list.append(row);
@@ -980,32 +1133,27 @@
     else detail.append(el('p', 'ob-market-note', tr('尚未读取；点击“刷新”。', 'Not read yet; click Refresh.')));
     var actions = el('div', 'ob-market-plan-actions');
     if (current.enabled !== false) {
-      var refresh = button(tr('刷新', 'Refresh'), async function () {
-        if (busy) return; busy = true;
-        try { sources = await request(api.marketRefreshSource({ id: current.id })); message(tr('已刷新。', 'Refreshed.')); }
-        catch (error) { message(error.message, true); }
-        busy = false; render();
+      var refresh = button(tr('刷新', 'Refresh'), function () {
+        mutateSource(function () { return api.marketRefreshSource({ id: current.id }); },
+          tr('已刷新。', 'Refreshed.'), { sourceId: current.id });
       });
       actions.append(refresh);
-      var disable = button(tr('停用', 'Disable'), async function () {
-        try { sources = await request(api.marketSetSourceEnabled({ id: current.id, enabled: false })); message(tr('已停用；目录不再读取该源。', 'Disabled; its catalog is no longer read.')); }
-        catch (error) { message(error.message, true); }
-        render();
+      var disable = button(tr('停用', 'Disable'), function () {
+        mutateSource(function () { return api.marketSetSourceEnabled({ id: current.id, enabled: false }); },
+          tr('已停用；目录不再读取该源。', 'Disabled; its catalog is no longer read.'));
       });
       actions.append(disable);
     } else {
-      var enable = button(tr('启用', 'Enable'), async function () {
-        try { sources = await request(api.marketSetSourceEnabled({ id: current.id, enabled: true })); message(tr('已启用。', 'Enabled.')); }
-        catch (error) { message(error.message, true); }
-        render();
+      var enable = button(tr('启用', 'Enable'), function () {
+        mutateSource(function () { return api.marketSetSourceEnabled({ id: current.id, enabled: true }); },
+          tr('已启用。', 'Enabled.'));
       });
       actions.append(enable);
     }
     if (!current.builtin) {
-      var removeBtn = button(tr('移除', 'Remove'), async function () {
-        try { sources = await request(api.marketRemoveSource({ id: current.id })); message(tr('已移除该市场源。', 'Source removed.')); selected = ''; }
-        catch (error) { message(error.message, true); }
-        render();
+      var removeBtn = button(tr('移除', 'Remove'), function () {
+        mutateSource(function () { return api.marketRemoveSource({ id: current.id }); },
+          tr('已移除该市场源。', 'Source removed.'), { onSuccess: function () { selected = ''; } });
       });
       actions.append(removeBtn);
     }
@@ -1017,21 +1165,23 @@
     urlInput.setAttribute('aria-label', tr('市场索引地址', 'Registry index URL')); urlInput.required = true;
     var labelInput = el('input'); labelInput.type = 'text'; labelInput.placeholder = tr('名称（可选）', 'Label (optional)');
     labelInput.setAttribute('aria-label', tr('名称', 'Label'));
-    var submit = button(tr('添加市场源…', 'Add source…'), function () { add.dispatchEvent(new Event('submit')); });
+    urlInput.value = sourceDraft.url;
+    labelInput.value = sourceDraft.label;
+    urlInput.addEventListener('input', function () { sourceDraft.url = urlInput.value; });
+    labelInput.addEventListener('input', function () { sourceDraft.label = labelInput.value; });
+    var submit = el('button', '', tr('添加市场源…', 'Add source…'));
     submit.type = 'submit';
     add.append(el('h4', '', tr('添加市场源', 'Add a market source')), urlInput, labelInput, submit);
-    add.addEventListener('submit', async function (event) {
+    add.addEventListener('submit', function (event) {
       event.preventDefault();
-      if (busy) return; busy = true;
-      message(tr('正在验证该市场索引…', 'Validating the index…'));
-      try {
-        sources = await request(api.marketAddSource({ url: urlInput.value.trim(), label: labelInput.value.trim() }));
-        message(tr('已添加市场源。', 'Source added.')); urlInput.value = ''; labelInput.value = '';
-        await loadAll(false);
-      } catch (error) { message(error.message, true); }
-      busy = false; render();
+      mutateSource(function () { return api.marketAddSource({ url: urlInput.value.trim(), label: labelInput.value.trim() }); },
+        tr('已添加市场源。', 'Source added.'), {
+          pending: tr('正在验证该市场索引…', 'Validating the index…'),
+          onSuccess: function () { sourceDraft = { url: '', label: '' }; }
+        });
     });
     detail.append(add);
+    updateSourceControls();
   }
 
   /* ---------- 渲染框架 ---------- */
@@ -1118,7 +1268,13 @@
         : tr('没有匹配的知识库。', 'No matching knowledge packs.'));
       renderKnowledge();
     } catch (error) {
-      if (ticket === knowledgeRead && knowledgeActive(view)) message(error.message, true);
+      if (ticket === knowledgeRead && knowledgeActive(view)) {
+        if (offset > 0) {
+          knowledgeNext = offset;
+          renderKnowledge();
+        }
+        message(error.message, true);
+      }
     }
   }
 
@@ -1263,7 +1419,7 @@
 
   async function reloadStatus() {
     var results = await Promise.allSettled([request(api.marketInstallStatus()), request(api.supervisionList())]);
-    if (results[0].status === 'fulfilled') installs = results[0].value || [];
+    updateInstallStatus(results[0]);
     if (results[1].status === 'fulfilled') missions = results[1].value || [];
   }
 
@@ -1273,8 +1429,6 @@
     tabs.hidden = picker;
     fleetButton.hidden = picker;
   }
-
-  function focusOpener() { if (opener && opener.isConnected) opener.focus(); }
 
   function init(options) {
     if (dialog) return;
@@ -1308,7 +1462,7 @@
         if (pair[0] === 'knowledge') { enterKnowledge(); return; }
         if (tab === 'knowledge') resetKnowledge();
         if(tab==='games' && root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview();
-        tab = pair[0]; selected = ''; search.value = ''; syncTabs(); render(); message(noteText());
+        tab = pair[0]; selected = ''; search.value = ''; syncTabs(); render(); message(noteText(), tab === 'installed' && Boolean(installStatusError));
       }); b.dataset.tab = pair[0]; tabs.append(b);
     });
     search = el('input'); search.type = 'search'; search.placeholder = tr('搜索市场', 'Search market');
@@ -1316,7 +1470,7 @@
     search.maxLength = 200;
     search.addEventListener('input', function () { if (tab === 'knowledge') startKnowledgeSearch(); else render(); });
     refreshButton = button(tr('刷新', 'Refresh'), function () {
-      if (busy || knowledgeBusy) return;
+      if (busy || knowledgeBusy || (loading && tab !== 'knowledge')) return;
       if (tab === 'knowledge') loadKnowledge(0, true);
       else loadAll(true);
     });
@@ -1361,7 +1515,7 @@
       }
       dialog.showModal();
       if (tab === 'knowledge') enterKnowledge();
-      else { render(); loadAll(false); }
+      else { loadAll(false); render(); }
       search.focus();
     },
     openKnowledge: function (options = {}) {
