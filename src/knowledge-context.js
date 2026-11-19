@@ -103,9 +103,10 @@ function createKnowledgeContext({ getMarket, getLocalDocuments = null }) {
         documents.push(document);
       };
       const local = Array.isArray(localHits) ? localHits.filter(hit => hit && typeof hit.id === 'string' &&
-        Number.isSafeInteger(hit.revision) && localSource(hit.source)) : [];
+        Number.isSafeInteger(hit.revision) && (localSource(hit.source) || hit.wikiReferences)) : [];
       const market = Array.isArray(hits) ? hits : [];
-      const addLocal = hit => append(hit, { localDocumentId: hit.id, source: localSource(hit.source), revision: hit.revision });
+      const addLocal = hit => append(hit, { localDocumentId: hit.id, source: localSource(hit.source) || 'Bot Studio',
+        revision: hit.revision, ...(hit.wikiReferences ? { wikiReferences: hit.wikiReferences } : {}) });
       if (local.length) addLocal(local[0]);
       for (const hit of market) {
         const ref = refs.find(row => row.id === hit?.id && row.version === hit.version && row.digest === hit.digest);

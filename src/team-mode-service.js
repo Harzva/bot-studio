@@ -268,6 +268,19 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
         const { result, error, ...metadata } = task; return clone(metadata);
       }) };
     },
+    knowledgeReceipt(spaceId, taskId, org) {
+      ready();
+      const task = document.tasks.find(item => item.spaceId === spaceId && item.id === taskId);
+      if (!task?.assigneeBotId) return null;
+      try {
+        member(org, spaceId, task.assigneeBotId);
+        const receipt = taskView(task, org);
+        if (receipt.outputMessageId && !receipt.result && ['review', 'done'].includes(receipt.status)) return null;
+        return receipt;
+      } catch {
+        return null;
+      }
+    },
     state() { return serial(async () => {
       const org = await organization(), state = org.state();
       return { revision: document.revision, employees: document.employees.map(item => employeeView(item, state)),

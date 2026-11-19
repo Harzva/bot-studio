@@ -58,11 +58,11 @@ async function connect(t, server, name = 'mcp-test-client') {
   return client;
 }
 
-test('mcp server exposes exactly the four bridge tools', options, async t => {
+test('mcp server exposes the task bridge and read-only knowledge tools', options, async t => {
   const { client } = await fixture(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(),
-    ['openbot_bots', 'openbot_cancel', 'openbot_dispatch', 'openbot_task']);
+    ['openbot_bots', 'openbot_cancel', 'openbot_dispatch', 'openbot_knowledge_read', 'openbot_knowledge_search', 'openbot_task']);
 });
 
 test('dsh2agent mode exposes only the three workbench tools', { ...options }, async t => {
