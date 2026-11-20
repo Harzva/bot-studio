@@ -27,16 +27,25 @@ func normalized(_ value: String) -> String {
         .filter { !$0.isWhitespace }
 }
 
+// Vision can insert a bar next to a slash at a wrapped line ending. Keep
+// every ASCII letter and digit, and compare only these fixed disjoint IDs.
+func actionIdentifier(_ value: String) -> String {
+    String(value.lowercased().unicodeScalars.filter { scalar in
+        (97...122).contains(scalar.value) || (48...57).contains(scalar.value)
+    })
+}
+
 func aspectMatches(_ image: CGImage, _ rectangle: CGRect) -> Bool {
     abs(CGFloat(image.width) / rectangle.width - CGFloat(image.height) / rectangle.height) < 0.01
 }
 
 guard CommandLine.arguments.count == 5, let pid = Int(CommandLine.arguments[1]),
       pid > 1, AXIsProcessTrusted() else { exit(2) }
-let expected = normalized(CommandLine.arguments[2])
+let expected = actionIdentifier(CommandLine.arguments[2])
 let button = normalized(CommandLine.arguments[3])
 let imageFile = URL(fileURLWithPath: CommandLine.arguments[4])
-guard !expected.isEmpty, ["取消", "批准执行", "cancel", "approve"].contains(button) else { exit(2) }
+guard ["wemediaharzvamaterialslistmaterials", "wemediacommunityideaslistideas"].contains(expected),
+      ["取消", "批准执行", "cancel", "approve"].contains(button) else { exit(2) }
 let owned = ownedWindows(pid)
 let roots = owned.filter { $0.name == "Bot Studio" && $0.bounds.width >= 800 && $0.bounds.height >= 600 }
 guard roots.count == 1 else { print("waiting"); exit(0) }
@@ -76,9 +85,10 @@ let lines = (read.results ?? []).compactMap { observation -> (String, CGRect)? i
 }.sorted {
     abs($0.1.midY - $1.1.midY) < 0.015 ? $0.1.minX < $1.1.minX : $0.1.midY > $1.1.midY
 }
-let message = normalized(lines.map { $0.0 }.joined())
+let rawMessage = lines.map { $0.0 }.joined()
+let message = normalized(rawMessage)
 guard (message.contains("允许在本机dsh工作台执行这项操作") || message.contains("allowthisactioninthelocaldshworkbench")),
-      message.contains(expected) else { print("waiting"); exit(0) }
+      actionIdentifier(rawMessage).contains(expected) else { print("waiting"); exit(0) }
 let buttons = lines.filter { normalized($0.0) == button && $0.1.midY < 0.3 }
 guard buttons.count == 1 else { print("waiting"); exit(0) }
 let hit = buttons[0].1
