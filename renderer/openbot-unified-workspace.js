@@ -3700,6 +3700,22 @@
       page.body.appendChild(host);
     }
 
+    function refreshVaultAgentViews(currentScope) {
+      if (!sameScope(currentScope, getCurrentScope())) return;
+      resetCodexHistoryState(currentScope);
+      removeCodexHistoryPages();
+      experimentNativeStateForScope(null);
+      var page = pageCache.get(refKey({ type: 'ProjectRelationships', id: currentScope.spaceId }));
+      var previous = page?.relationships;
+      if (previous) {
+        previous.resize?.disconnect();
+        page.relationships = { scope: currentScope, mode: previous.mode, expanded: new Set(), pages: new Map(), selected: '' };
+        void loadProjectRelationships(page);
+      }
+      clearBotAssociations();
+      renderSidebar();
+    }
+
     function openLocalDiscovery() {
       var module = root.OpenBotLocalDiscovery;
       var currentScope = getCurrentScope();
@@ -3716,6 +3732,7 @@
         projects: snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [],
         bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
         getCurrentScope: getCurrentScope,
+        onAgentConnectionsChanged: function () { refreshVaultAgentViews(currentScope); },
         onProjectImported: function (projectId) {
           if (sameScope(currentScope, getCurrentScope())) {
             openEntity({ type: 'Project', id: projectId });

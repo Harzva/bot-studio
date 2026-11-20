@@ -303,6 +303,13 @@
   };
 
   DiscoveryDialog.prototype.syncState = function (result, action) {
+    var previousConnections = this.state.agentConnections;
+    var connections = result.agentConnections;
+    function connectionKeys(state) {
+      return (state.connections || []).map(function (row) { return row.id + ':' + (row.available !== false); }).sort().join(',');
+    }
+    var connectionChanged = previousConnections?.managed === true && connections?.managed === true &&
+      connectionKeys(previousConnections) !== connectionKeys(connections);
     if (this.state.inventory?.id !== result.inventory?.id && result.inventory?.id) {
       this.scanSettingsOpen = false;
       this.unavailableAgentsOpen = false;
@@ -327,6 +334,7 @@
     } else if (this.state.applyStarted !== true) {
       this.draftProposal = null;
     }
+    if (connectionChanged && typeof this.options.onAgentConnectionsChanged === 'function') this.options.onAgentConnectionsChanged();
   };
 
   DiscoveryDialog.prototype.ensureScope = function () {
@@ -709,9 +717,11 @@
     var agentActions = el('div', 'owld-root-actions');
     agents.appendChild(el('h3', '', managedConnections ? tr('本机智能体来源', 'Local agent sources') : tr('导入智能体', 'Import from agents')));
     if (managedConnections) {
-      agents.appendChild(el('p', 'owld-help', connections.length
-        ? tr('来源仅连接到当前 Vault。勾选后可扫描已有工程和会话。', 'This source is connected to this Vault only. Check it to scan existing projects and sessions.')
-        : tr('连接本机 Codex 后，即可在当前 Vault 发现已有工程和会话。', 'Connect local Codex to discover existing projects and sessions in this Vault.')));
+      var connectionHelp = tr('连接本机 Codex 后，即可在当前 Vault 发现已有工程和会话。', 'Connect local Codex to discover existing projects and sessions in this Vault.');
+      if (connections.length) connectionHelp = connections.some(function (connection) { return connection.available === false; })
+        ? tr('Codex 数据目录不可用。可撤销此连接后重新选择。', 'The Codex data folder is unavailable. Revoke this connection to choose it again.')
+        : tr('来源仅连接到当前 Vault。勾选后可扫描已有工程和会话。', 'This source is connected to this Vault only. Check it to scan existing projects and sessions.');
+      agents.appendChild(el('p', 'owld-help', connectionHelp));
       if (connections.length) {
         var connectedSources = el('ul', 'owld-root-list');
         connections.forEach(function (connection) {
