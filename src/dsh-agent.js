@@ -10,8 +10,10 @@ const {
   DSH_VERSION,
   DSH_RUNTIME_VERSION,
   PROXY_TOOL,
-  loadDshRuntimeCompat
+  loadDshRuntimeCompat,
+  resolveDshCandidateModule
 } = require('./dsh-core-compat');
+const { isModelOutputLimit } = require('./llm');
 const { instanceIdOf, dshInstanceDirectory } = require('./task-instance');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
@@ -21,6 +23,11 @@ const profileInitializations = new Map();
 // Neither JSON error fields nor a different run can manufacture/replay it.
 const verifiedCancellations = new WeakMap();
 const isVerifiedDshCancellation = (error, signal) => !!signal && verifiedCancellations.get(error) === signal;
+const verifiedOutputLimits = new WeakMap();
+const isVerifiedDshOutputLimit = (error, signal, original) => {
+  const proof = verifiedOutputLimits.get(error);
+  return !!signal && !!proof && proof.signal === signal && proof.original === original;
+};
 
 function clearManagedBundleLinks(profile) {
   if (!profile?.envDir || !profile?.profileDir) return;
@@ -230,7 +237,8 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   const runtime = await loadRuntime(options);
   // Only the pinned runtime has the reviewed close/bridge/lock settlement
   // contract. A module override with the same version is not that proof.
-  const pinnedRuntime = (options.dshRuntimeModule || process.env.OPENBOT_DSH_RUNTIME_MODULE || '@openbot/bot-agent-runtime') === '@openbot/bot-agent-runtime';
+  const pinnedRuntime = resolveDshCandidateModule(options) === '@openbot/bot-agent-runtime' &&
+    runtime.DSH_VERSION === DSH_VERSION && runtime.RUNTIME_VERSION === DSH_RUNTIME_VERSION;
   checkAbort(options.signal);
   let catalog = options.dshPluginCatalog || [];
   const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: catalog });
@@ -280,7 +288,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   const originalCalls = new Map();
   let batchOpen = false;
   let fatalError;
-  let toolDispatchEntered = false, canceledRuntimeError;
+  let toolDispatchEntered = false, canceledRuntimeError, outputLimitRuntimeError;
   let toolQueue = Promise.resolve();
   const failRun = error => { fatalError = fatalError || error; controller.abort(); return error; };
   const withRuntimeSignal = async (requestSignal, operation) => {
@@ -438,6 +446,9 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         // that exact error so a later cleanup error cannot inherit its proof.
         if (pinnedRuntime && error?.code === 'ABORTED' && options.signal?.aborted &&
             !toolDispatchEntered && !profile.plugins.length && !rotate && !nextEpochUnverified) canceledRuntimeError = error;
+        if (pinnedRuntime && (error?.code === 'ABORTED' || error === fatalError) && isModelOutputLimit(fatalError) &&
+            !options.signal?.aborted && !toolDispatchEntered && !profile.plugins.length &&
+            !rotate && !nextEpochUnverified) outputLimitRuntimeError = error;
         throw error;
       } finally {
         clearManagedBundleLinks(profile);
@@ -526,9 +537,13 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       reported.outcomeUnknown = false;
       verifiedCancellations.set(reported, options.executorSignal || options.signal);
     }
+    if (outputLimitRuntimeError && error === outputLimitRuntimeError && reported.code === 'MODEL_OUTPUT_LIMIT' &&
+        !options.signal?.aborted && !toolDispatchEntered && original?.actionApplied !== true) {
+      verifiedOutputLimits.set(reported, { signal: options.executorSignal || options.signal, original });
+    }
     throw reported;
   }
 }
 
-module.exports = { runDshAgent, isVerifiedDshCancellation, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
+module.exports = { runDshAgent, isVerifiedDshCancellation, isVerifiedDshOutputLimit, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
   _dshHost: Object.freeze({ readDshProfileContext, normalizedAllowedTools, workbenchSnapshot }) };

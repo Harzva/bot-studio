@@ -6,6 +6,7 @@ const { ExecutorDependencies } = require('./executor-dependencies');
 const { leaseExecution } = require('./executor-task-trace');
 const { budgetSnapshot, runtimeBudgetSample, captureRunBudget, MAX_ADAPTER_TIMEOUT_MS } = require('./execution-budget');
 const { classifyDispatchEvidence } = require('./bot-service-contract');
+const { isSingleModelOutputLimit } = require('./llm');
 const clone = value => structuredClone(value);
 // 面向用户的错误码人话对照：聊天界面渲染 error.message，未显式传 message 的
 // 拒绝按此表给出可读原因（错误码保持不变，供程序判断与测试使用）。
@@ -357,7 +358,8 @@ class ExecutorService {
     let binding = null, previousUnknown = null, dispatchAttemptId = null, dispatchState = 'prepared', dispatchBoundary = null, dispatchEvidenceRef = null;
     let preparedAt = 0, notSentEvidence = null, invalidatedNotSentEvidence = null, terminalRevision = 0, terminalTurnId = null, terminalEvidenceRef = null;
     const counts = { model: 0, tool: 0, plugin: 0 };
-    let nativeTerminalCurrent = () => false;
+    let modelOutputLimit = null;
+    let nativeTerminalCurrent = () => false, dshOutputLimitCurrent = () => false;
     const terminalState = (state, extra = {}) => ({ schema: 1, state, revision: ++terminalRevision, at: this.now(), ...extra });
     const dispatchRecord = () => ({ schema: 1, attemptId: dispatchAttemptId, state: dispatchState,
       ...(dispatchBoundary ? { boundary: dispatchBoundary } : {}), ...(dispatchEvidenceRef ? { evidenceRef: dispatchEvidenceRef } : {}),
@@ -452,6 +454,23 @@ class ExecutorService {
           return current.executorState?.runId === op.runId && current.executorState.status === 'running';
         } catch (_) { return false; }
       };
+      const modelOnly = () => dispatchState === 'unknown' && dispatchBoundary === 'model-request' &&
+        counts.model === 1 && counts.tool === 0 && counts.plugin === 0;
+      dshOutputLimitCurrent = error => {
+        if (!modelOutputLimit || previousUnknown || completionOnly || interruptionCode || budgetFailure || cleanupError ||
+            op.dependencies.pendingCount || op.dependencies.timedOut || op.dependencies.cleanupError ||
+            !op.abortedForFailure || op.callerStopRequested || !modelOnly() ||
+            !isSingleModelOutputLimit(op.controller.signal, modelOutputLimit.receipt, modelOutputLimit.error) ||
+            !require('./dsh-agent').isVerifiedDshOutputLimit(error, op.controller.signal, modelOutputLimit.error)) return false;
+        try {
+          checkBudgetClock();
+          this._guard(botId, identity, op, 'run', options, true);
+          const state = this._bot(botId).executorState, dispatch = state?.dispatch;
+          return state?.runId === op.runId && state.status === 'running' && dispatch?.attemptId === dispatchAttemptId &&
+            dispatch.state === 'unknown' && dispatch.boundary === 'model-request' &&
+            dispatch.modelCalls === 1 && dispatch.toolCalls === 0 && dispatch.pluginCalls === 0;
+        } catch (_) { return false; }
+      };
       // Only the trusted host callback receives this function. It may recognize
       // an already committed settings receipt after dependencies have drained;
       // it never extends authority to another model request or tool effect.
@@ -514,6 +533,12 @@ class ExecutorService {
         }
         if (!identifier(evidenceRef) || !(counts.model || counts.tool || counts.plugin)) throw fail('DISPATCH_EVIDENCE_INVALID');
         dispatchState = 'sent'; dispatchEvidenceRef = evidenceRef; notSentEvidence = null; saveDispatch(); guard();
+      };
+      const markModelOutputLimit = (receipt, error) => {
+        if (binding.executorId !== 'dsh' || prepared.kind !== 'api' || !modelOnly() ||
+            !isSingleModelOutputLimit(op.controller.signal, receipt, error)) return;
+        guard();
+        modelOutputLimit = { receipt, error };
       };
       const markDispatchNotSent = evidence => {
         guard();
@@ -596,7 +621,7 @@ class ExecutorService {
             signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange, trackDependency, drainDependencies,
             budget: budget || undefined, setApprovalPending, remainingTimeoutMs,
             dispatch: Object.freeze({ attemptId: dispatchAttemptId, markSent: markExecutionBoundary,
-              markAcknowledged, markNotSent: markDispatchNotSent, markUnknown: markDispatchUnknown }) });
+              markAcknowledged, markModelOutputLimit, markNotSent: markDispatchNotSent, markUnknown: markDispatchUnknown }) });
         });
         result = await op.dependencies.waitExecution(execution, op.controller.signal, this.dependencyDrainTimeoutMs);
       } catch (error) { executionError = error; op.abortedForFailure = !op.controller.signal.aborted; op.controller.abort(); }
@@ -655,17 +680,19 @@ class ExecutorService {
         cleanupAttempted = true;
         try { await this._boundedCloseSessions(botId, op); } catch (cleanup) { cleanupError = cleanup; }
       }
+      const knownOutputLimit = dshOutputLimitCurrent(error);
+      const outputLimitEvidenceRef = knownOutputLimit ? 'model-output-limit:' + dispatchAttemptId : null;
       let failureRecordSaved = false;
       if (savedRunning) {
         try { this._save(botId, current => {
           if (current.executorState?.runId !== op.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
           const safeNotSent = !cleanupError && trustedNotSent();
-          const knownTerminal = !cleanupError && (knownNative || knownDsh);
-          const terminal = knownTerminal ? terminalState(error.nativeTurnStatus === 'failed' ? 'failed' : 'canceled', {
+          const knownTerminal = !cleanupError && (knownNative || knownDsh || knownOutputLimit);
+          const terminal = knownTerminal ? terminalState(knownOutputLimit || error.nativeTurnStatus === 'failed' ? 'failed' : 'canceled', {
             ownerRef: 'executor:bot:' + botId, runId: op.runId, generation: binding.generation,
             source: knownNative ? 'codex-app-server' : 'dsh-runtime',
             ...(knownNative ? { turnId: error.nativeEvidence.turnId } : {}),
-            evidenceRef: knownNative ? 'native-turn:' + error.nativeEvidence.turnId : 'dsh-clean-stop:' + dispatchAttemptId })
+            evidenceRef: outputLimitEvidenceRef || (knownNative ? 'native-turn:' + error.nativeEvidence.turnId : 'dsh-clean-stop:' + dispatchAttemptId) })
             : safeNotSent ? terminalState('pending') : terminalState('unknown', {
               ownerRef: 'executor:bot:' + botId, runId: op.runId, generation: binding.generation,
               source: 'executor-service', ...(terminalTurnId ? { turnId: terminalTurnId } : {}),
@@ -678,8 +705,9 @@ class ExecutorService {
           }
           return { ...current, executorState: { ...current.executorState, status: safeNotSent || knownTerminal ? 'idle' : 'unknown',
             reason: cleanupError?.code || interruptionCode || error.code || (op.controller.signal.aborted && !op.abortedForFailure ? 'ABORTED' : 'EXECUTOR_FAILED'),
-            effectMayHaveStarted: safeNotSent ? false : started,
-            dispatch: { ...dispatchRecord(), state: safeNotSent ? 'not-sent' : dispatchState === 'prepared' ? 'unknown' : dispatchState },
+            effectMayHaveStarted: !safeNotSent && !knownOutputLimit && started,
+            dispatch: { ...dispatchRecord(), ...(knownOutputLimit ? { state: 'sent', evidenceRef: outputLimitEvidenceRef }
+              : { state: safeNotSent ? 'not-sent' : dispatchState === 'prepared' ? 'unknown' : dispatchState }) },
             nativeTerminal: terminal,
             ...(budget && current.executorState.budget && budgetDecision ? { budget: { ...current.executorState.budget,
               clockObservation: budgetObservation, clockCheck: { state: budgetDecision.state, code: budgetDecision.code || null, checkedAtWallMs: this.now() } } } : {}),
@@ -689,7 +717,7 @@ class ExecutorService {
       if (savedRunning || this.faults.has(botId)) {
         // TaskBoard and Supervisor must not interpret ambiguous execution as
         // an ordinary failure that may automatically launch a new attempt.
-        const safe = failureRecordSaved && !cleanupError && (trustedNotSent() || knownNative || knownDsh);
+        const safe = failureRecordSaved && !cleanupError && (trustedNotSent() || knownNative || knownDsh || knownOutputLimit);
         const reported = Object.assign(new Error(cleanupError?.message || error?.message || String(error)), {
           code: cleanupError?.code || interruptionCode || error?.code || 'EXECUTOR_FAILED', completionStatus: safe ? 'failed' : 'unknown', cause: error,
           outcomeUnknown: !safe,

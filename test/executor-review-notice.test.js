@@ -35,3 +35,141 @@ test('A to B to A late first rejection cannot clear the new same-Bot verified ca
  const f=fixture();f.context.syncExecutorReview();await turn();f.state.activeId='b';f.context.syncExecutorReview();await turn();f.calls[1].resolve({ok:true,botId:'b',state:{status:'idle'}});await turn();f.state.activeId='a';f.context.syncExecutorReview();await turn();f.calls[2].resolve({ok:true,botId:'a',state:{status:'unknown',runId:'run-a'}});await turn();
  f.calls[0].reject(Error('late first A'));await turn();f.context.syncExecutorReview();await turn();assert.equal(f.calls.length,3);assert.equal(f.node.hidden,false);assert.equal(f.node.dataset.runId,'run-a');
 });
+
+function routeFixture() {
+  const node = { hidden: true, dataset: {} };
+  const dispatches = [];
+  const notices = [];
+  const bot = { id: 'a', messages: [{ role: 'user', text: 'Plan the release' }], executorState: { status: 'idle' } };
+  const pending = { id: 'stream-1', botId: 'a' };
+  let current = pending;
+  const context = vm.createContext({
+    $: () => node,
+    esc: value => String(value),
+    tr: (_zh, en) => en,
+    activeBot: () => bot,
+    botById: id => id === bot.id ? bot : null,
+    bridge: { smartRouteAction: action => dispatches.push(action) },
+    executorReviewKey: '',
+    executorReviewRunId: '',
+    pendingFor: id => id === bot.id ? current : null,
+    setPendingFor: (_id, next) => { current = next; },
+    syncExecutorReview() {},
+    state: { activeId: 'a', view: 'chat', botMode: 'all' },
+    now: () => 1700000000000,
+    brainPausedRuns: {},
+    boardNotices: {},
+    pendingChatFailureIds: new Set(),
+    presenceOutcomes: {},
+    codexGuidanceNotes: {},
+    syncBrainActivity() {},
+    updateActiveBusy() {},
+    save() {},
+    refreshBoard() {},
+    clearPendingStatus() {},
+    renderChat() {},
+    toast: message => notices.push(message),
+    primaryInboxSupported: () => false,
+    sendBotMessage: (...args) => dispatches.push(args)
+  });
+  vm.runInContext([
+    'smartRouteDiagnoseErrorText', 'executorReviewNeeded', 'smartRouteBlocksReplay',
+    'findPrecedingUserPrompt', 'renderSmartRouteErrorBar', 'autoResendPrecedingPrompt',
+    'bindSmartRouteMessageActions', 'failPending'
+  ].map(fn).join('\n'), context);
+  return { bot, pending, context, dispatches, notices };
+}
+
+test('structured output limit and its exact legacy text have friendly non-network guidance', () => {
+  const { context, bot } = routeFixture();
+  const typed = context.smartRouteDiagnoseErrorText('Request failed', 'MODEL_OUTPUT_LIMIT');
+  assert.equal(typed.kind, 'output_limit');
+  assert.equal(context.smartRouteDiagnoseErrorText('调用失败：模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE').kind, 'output_limit');
+  assert.equal(context.smartRouteDiagnoseErrorText('模型响应提前结束，回答未完成，请重试', 'STREAM_INCOMPLETE').kind, 'request_unfinished');
+  assert.equal(context.smartRouteDiagnoseErrorText('HTTP 502 Bad Gateway').kind, 'gateway_error');
+  assert.equal(context.smartRouteDiagnoseErrorText('No reply', 'NETWORK').kind, 'gateway_error');
+  assert.equal(context.smartRouteDiagnoseErrorText('HTTP 401 Unauthorized').kind, 'auth_invalid');
+  assert.equal(context.smartRouteDiagnoseErrorText('HTTP 429 Too Many Requests').kind, 'quota_exhausted');
+  assert.equal(context.smartRouteDiagnoseErrorText('HTTP 400 Invalid input', 'API_ERROR').kind, 'request_unfinished');
+  const bar = context.renderSmartRouteErrorBar(bot, typed, false, 1);
+  assert.match(bar, /Edit original message/);
+  assert.doesNotMatch(bar, /retry|network|unreachable/i);
+});
+
+test('current unknown directs to explicit review and blocks all replay including stale network remedies', () => {
+  const { context, bot, dispatches } = routeFixture();
+  bot.executorState = { status: 'unknown', runId: 'run-1' };
+  const typed = context.smartRouteDiagnoseErrorText('Request failed', 'EXECUTOR_OUTCOME_UNKNOWN');
+  assert.equal(typed.kind, 'outcome_unknown');
+  assert.equal(context.smartRouteDiagnoseErrorText('模型回答达到输出上限', 'MODEL_OUTPUT_LIMIT', 'unknown').kind, 'outcome_unknown');
+  assert.equal(context.smartRouteDiagnoseErrorText('Ended', 'MODEL_OUTPUT_LIMIT', 'blocked').kind, 'exit_unconfirmed');
+  assert.equal(context.smartRouteDiagnoseErrorText('上一轮执行结果尚未核对确认，已保留锁定状态').kind, 'outcome_unknown');
+  const bar = context.renderSmartRouteErrorBar(bot, typed, false, 1);
+  assert.match(bar, /Review previous run/);
+  assert.doesNotMatch(bar, /no external|stopped early|retry|unlock/i);
+  assert.doesNotMatch(context.renderSmartRouteErrorBar(bot, context.smartRouteDiagnoseErrorText('HTTP 502'), false, 1), /data-smart-route-action="[^"]*retry/);
+  assert.equal(context.autoResendPrecedingPrompt(bot.id, 1), false);
+  const staleButton = { dataset: { smartRouteAction: 'dual-auto-retry' }, addEventListener(_, handler) { this.click = handler; } };
+  const node = { querySelectorAll: selector => selector === '[data-smart-route-action]' ? [staleButton] : [] };
+  context.bindSmartRouteMessageActions(node, bot, 1, {});
+  staleButton.click();
+  assert.deepEqual(dispatches, []);
+  bot.executorState = { status: 'idle' };
+  assert.doesNotMatch(context.renderSmartRouteErrorBar(bot, typed, false, 1), /below the composer|retry|unlock/i);
+});
+
+test('admitted failure keeps the typed cause on the chat row and skips raw active-chat toast', () => {
+  const { context, bot, pending, notices } = routeFixture();
+  context.failPending('Provider details', bot.id, pending.id, 'MODEL_OUTPUT_LIMIT');
+  assert.equal(bot.messages[1].errorCode, 'MODEL_OUTPUT_LIMIT');
+  assert.equal(bot.messages[1].text, 'Request failed: Provider details');
+  assert.equal(context.boardNotices[bot.id], 'Reply reached its length limit');
+  assert.equal(context.presenceOutcomes[bot.id].status, 'idle');
+  assert.deepEqual(notices, []);
+  context.failPending('Late error', bot.id, pending.id, 'NETWORK');
+  assert.equal(bot.messages.length, 2);
+});
+
+test('editing output-limit input keeps drafts and never resends the original', () => {
+  const { context, bot, dispatches, notices } = routeFixture();
+  const events = [];
+  const input = { value: '', focus: () => events.push('focus'), dispatchEvent: event => events.push(event.type) };
+  context.$ = selector => selector === '#chat-input' ? input : null;
+  context.personalComposerKey = id => id;
+  context.personalComposer = { ready: id => id === bot.id };
+  context.Event = Event;
+  const button = { dataset: { smartRouteAction: 'edit-request' }, addEventListener(_, handler) { this.click = handler; } };
+  const node = { querySelectorAll: selector => selector === '[data-smart-route-action]' ? [button] : [] };
+  context.bindSmartRouteMessageActions(node, bot, 1, {});
+  button.click();
+  assert.equal(input.value, 'Plan the release');
+  assert.deepEqual(events, ['input', 'focus']);
+  input.value = 'In-progress draft';
+  button.click();
+  assert.equal(input.value, 'In-progress draft');
+  assert.deepEqual(events, ['input', 'focus', 'focus']);
+  assert.deepEqual(notices, ['Your current draft was kept.']);
+  assert.deepEqual(dispatches, []);
+});
+
+test('executor state pushes keep an unsaved error with its source turn and respect completed or removed turns', () => {
+  const context = vm.createContext({ pendingChatFailureIds: new Set(['err-1']) });
+  vm.runInContext(fn('preserveLocalChatFailures'), context);
+  const user = { id: 'user-1', role: 'user' };
+  const failure = { id: 'err-1', role: 'error', errorSourceMessageId: 'user-1', errorCode: 'MODEL_OUTPUT_LIMIT' };
+  const nextUser = { id: 'user-2', role: 'user' };
+  const before = [{ id: 'a', messages: [user, failure] }];
+  const after = [{ id: 'a', messages: [user, nextUser] }, { id: 'b', messages: [user] }];
+  assert.equal(context.preserveLocalChatFailures(before, after), true);
+  assert.deepEqual(after[0].messages, [user, failure, nextUser]);
+  assert.deepEqual(after[1].messages, [user]);
+  assert.equal(context.preserveLocalChatFailures(before, after), false);
+  assert.equal(context.pendingChatFailureIds.size, 0, 'authoritative presence acknowledges the locally pending error');
+  assert.equal(context.preserveLocalChatFailures(before, [{ id: 'a', messages: [user] }]), false, 'an acknowledged error is never reinserted after removal');
+  context.pendingChatFailureIds.add('err-1');
+  const completed = [{ id: 'a', messages: [user, { id: 'bot-1', role: 'bot', text: 'Completed' }] }];
+  assert.equal(context.preserveLocalChatFailures(before, completed), false);
+  context.pendingChatFailureIds.add('err-1');
+  assert.equal(context.preserveLocalChatFailures(before, [{ id: 'a', messages: [nextUser] }]), false);
+  assert.equal(context.preserveLocalChatFailures(before, []), false);
+});

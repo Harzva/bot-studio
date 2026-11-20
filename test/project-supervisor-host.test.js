@@ -51,7 +51,7 @@ test('native watch length termination never turns partial JSON into an action or
     usage: { prompt_tokens: 71, completion_tokens: 4096, total_tokens: 4167 } }));
   const watch = await f.prepare();
   await assert.rejects(f.host.assess(watch, { tasks: [] }), error => {
-    assert.equal(error.code, 'STREAM_INCOMPLETE'); assert.equal(error.finishReason, 'length');
+    assert.equal(error.code, 'MODEL_OUTPUT_LIMIT'); assert.equal(error.finishReason, 'length');
     assert.deepEqual(error.usage, { prompt_tokens: 71, completion_tokens: 4096, total_tokens: 4167 });
     assert.doesNotMatch(JSON.stringify(error), /PARTIAL_REASON_CANARY|taskId/); return true;
   });

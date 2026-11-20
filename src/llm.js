@@ -1,5 +1,6 @@
 /** OpenAI compatible requests with bounded bodies, cancellation and complete SSE responses. */
 'use strict';
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { fetchNetwork } = require('./network');
 const { normalizeCatalogEntry } = require('./model-capabilities');
 
@@ -9,6 +10,24 @@ const DEFAULT_TIMEOUT_MS = 120000;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES = 16 * 1024 * 1024;
 const MAX_EVENT_CHARS = 1024 * 1024;
+const modelRequests = new AsyncLocalStorage();
+const modelRequestReceipts = new WeakMap();
+const modelOutputLimits = new WeakSet();
+
+// The dispatch lease can observe a callback that may itself try several
+// providers. A terminal from one HTTP request cannot certify another request.
+function observeModelRequest(signal, callback) {
+  const receipt = Object.freeze({});
+  const observation = { signal, requests: 0, redirected: false, outputLimit: null };
+  modelRequestReceipts.set(receipt, observation);
+  return { receipt, result: modelRequests.run(observation, callback) };
+}
+const isModelOutputLimit = error => modelOutputLimits.has(error);
+function isSingleModelOutputLimit(signal, receipt, error) {
+  const observation = modelRequestReceipts.get(receipt);
+  return isModelOutputLimit(error) && !!observation && observation.signal === signal && observation.requests === 1 &&
+    !observation.redirected && observation.outputLimit === error;
+}
 
 function endpoint(baseUrl, suffix) {
   const base = String(baseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
@@ -43,7 +62,7 @@ function apiError(status, detail, key) {
 }
 function networkError(e) {
   if (e && /^HEALTH_[A-Z_]+$/.test(e.code || '')) return e;
-  if (e && ['API_ERROR', 'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE', 'STREAM_INCOMPLETE', 'ABORTED', 'TIMEOUT', 'INVALID_URL'].includes(e.code)) return e;
+  if (e && ['API_ERROR', 'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE', 'STREAM_INCOMPLETE', 'MODEL_OUTPUT_LIMIT', 'ABORTED', 'TIMEOUT', 'INVALID_URL'].includes(e.code)) return e;
   const cause = (e && e.cause) || {};
   const code = String(cause.code || (e && e.code) || '');
   const blob = String((e && e.message) || '') + ' ' + String(cause.message || '') + ' ' + code;
@@ -132,6 +151,16 @@ function reportedTokenUsage(raw) {
   }
   return Object.keys(usage).length ? usage : undefined;
 }
+function outputLimit(rawUsage) {
+  const error = failure('模型回答达到输出上限，本轮回复未完成', 'MODEL_OUTPUT_LIMIT');
+  error.finishReason = 'length';
+  const usage = reportedTokenUsage(rawUsage);
+  if (usage) error.usage = usage;
+  modelOutputLimits.add(error);
+  const observation = modelRequests.getStore();
+  if (observation) observation.outputLimit = error;
+  return error;
+}
 async function post(opts, scope, stream) {
   scope.check();
   const url = endpoint(opts.baseUrl, '/chat/completions');
@@ -147,8 +176,15 @@ async function post(opts, scope, stream) {
       ...(stream && opts.includeUsage === true ? { stream_options: { include_usage: true } } : {})
     }), signal: scope.signal
   };
+  const send = async () => {
+    const observation = modelRequests.getStore();
+    if (observation) observation.requests++;
+    const response = await fetchNetwork(url, request);
+    if (observation && response.redirected) observation.redirected = true;
+    return response;
+  };
   const probe = opts.healthProbe;
-  if (!probe) return fetchNetwork(url, request);
+  if (!probe) return send();
   const boundary = probe.requestBoundary;
   if (!boundary || ['reserve', 'beforeSend', 'confirmSent', 'markUnknown', 'releaseUnsent', 'finish']
     .some(name => typeof boundary[name] !== 'function')) throw failure('健康检测请求边界未就绪', 'HEALTH_BOUNDARY_REQUIRED');
@@ -162,7 +198,7 @@ async function post(opts, scope, stream) {
     scope.check();
     boundary.beforeSend(attemptId);
     enteredTransport = true;
-    response = await fetchNetwork(url, request);
+    response = await send();
     boundary.confirmSent(attemptId);
     return response;
   } catch (error) {
@@ -235,9 +271,9 @@ function toolStreamState(opts, scope) {
       }
       if (choice.finish_reason != null) {
         if (typeof choice.finish_reason !== 'string') invalid();
-        if (choice.finish_reason === 'length') throw failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
-        if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw failure('模型回答未正常完成，请在 OpenBot 中查看原因', 'STREAM_INCOMPLETE');
         if (finishReason && finishReason !== choice.finish_reason) invalid();
+        if (choice.finish_reason === 'length') throw outputLimit(usage);
+        if (!['stop', 'tool_calls'].includes(choice.finish_reason)) throw failure('模型回答未正常完成，请在 OpenBot 中查看原因', 'STREAM_INCOMPLETE');
         finishReason = choice.finish_reason;
       }
     },
@@ -292,6 +328,7 @@ async function consumeChatStream(opts = {}, toolProtocol = false) {
       const choice = json.choices && json.choices[0];
       if (protocol) { protocol.accept(json, choice); return; }
       if (!choice) return;
+      if (choice.finish_reason === 'length') throw outputLimit(usage);
       const piece = choice.delta && choice.delta.content;
       if (typeof piece === 'string' && piece) { text += piece; if (typeof opts.onDelta === 'function') opts.onDelta(piece); scope.check(); }
       if (choice.finish_reason != null) done = true;
@@ -359,13 +396,7 @@ async function chatOnce(opts = {}, messages, extra = {}) {
     }
     const json = parseJson(text, opts.apiKey);
     const choice = json.choices && json.choices[0];
-    if (choice?.finish_reason === 'length') {
-      const error = failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
-      error.finishReason = choice.finish_reason;
-      const usage = reportedTokenUsage(json.usage);
-      if (usage) error.usage = usage;
-      throw error;
-    }
+    if (choice?.finish_reason === 'length') throw outputLimit(json.usage);
     const message = choice && choice.message;
     const calls = message && message.tool_calls;
     if (!message || (calls != null && !Array.isArray(calls)) ||
@@ -439,4 +470,5 @@ async function testConnection(opts = {}) {
   finally { scope.dispose(); }
 }
 
-module.exports = { streamChat, chatStream, chatOnce, listModels, testConnection, DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };
+module.exports = { streamChat, chatStream, chatOnce, listModels, testConnection, observeModelRequest, isModelOutputLimit, isSingleModelOutputLimit,
+  DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };

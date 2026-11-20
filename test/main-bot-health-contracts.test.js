@@ -457,6 +457,11 @@ test('R17 apply-route keeps unverified unknown locked and rejects when executorS
     { code: 'EXECUTOR_OUTCOME_UNKNOWN' }
   );
   assert.equal(ctx.currentState.bots[0].executorState.status, 'unknown');
+  await assert.rejects(
+    () => ctx.handleSmartRouteAction({ action: 'apply-route', botId: 'bot_unknown', routeKind: 'unlock-unknown', confirmed: true }),
+    { code: 'EXECUTOR_REVIEW_REQUIRED' }
+  );
+  assert.equal(ctx.currentState.bots[0].executorState.runId, 'run_unverified');
 
   busyFlag = true;
   await assert.rejects(

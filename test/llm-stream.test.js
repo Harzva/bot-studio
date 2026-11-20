@@ -85,9 +85,11 @@ test('chatStream rejects malformed, sparse, missing and oversized tool identity/
 test('chatStream output limit, incomplete EOF and server error cannot turn partial visible content or arguments into success', async t => {
   let body;
   const s = await fixture(t, res => res.end(body));
-  body = frame(choice({ content: '未完成' }, 'length')); await assert.rejects(llm.chatStream(s.opts), { code: 'STREAM_INCOMPLETE' });
+  body = frame(choice({ content: '未完成' }, 'length'));
+  await assert.rejects(llm.chatStream(s.opts), { code: 'MODEL_OUTPUT_LIMIT', finishReason: 'length' });
+  await assert.rejects(llm.streamChat(s.opts), { code: 'MODEL_OUTPUT_LIMIT', finishReason: 'length' });
   body = frame(choice({ tool_calls: [{ index: 0, id: 'call', function: { name: 'settings_action', arguments: '{' } }] }, 'length'));
-  await assert.rejects(llm.chatStream(s.opts), { code: 'STREAM_INCOMPLETE' });
+  await assert.rejects(llm.chatStream(s.opts), { code: 'MODEL_OUTPUT_LIMIT', finishReason: 'length' });
   body = frame(choice({ content: '只有一半' })); await assert.rejects(llm.chatStream(s.opts), { code: 'STREAM_INCOMPLETE' });
   body = frame(choice({}, 'tool_calls')) + 'data: [DONE]\n\n'; await assert.rejects(llm.chatStream(s.opts), { code: 'INVALID_RESPONSE' });
   body = frame(choice({ content: '禁止输出' }, 'content_filter')); await assert.rejects(llm.chatStream(s.opts), { code: 'STREAM_INCOMPLETE' });

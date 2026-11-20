@@ -12,6 +12,7 @@ const delegation = require('../src/delegation');
 const { DesktopSteering } = require('../src/desktop-steering');
 const { createProfileOwnerStore } = require('../src/profile-owner-integrity');
 const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
+const { endpointDigest, resolveModelCapability, rememberModelCapabilities, clearModelCapabilities } = require('../src/model-capabilities');
 
 const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const fixtureDriver = id => ({ id: id || 'dsh', name: 'Owned framework', version: '0.2.1-rc.2', adapterVersion: '0.6.0' });
@@ -34,11 +35,11 @@ function sliceMain(startMarker, endMarker) {
   return mainSource.slice(start, end);
 }
 
-function desktopChatFixture({ harness, agent, streamChat } = {}) {
+function desktopChatFixture({ harness, agent, streamChat, auto = false } = {}) {
   const owner = realSteering();
   // One stable source timestamp per fixture: the plan hash must not drift between preview and submit.
   const sourceTs = Date.now();
-  const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false, messages: [{ id: 'm1', role: 'user', text: 'Owned input' }] };
+  const bot = { id: 'alpha', providerId: 'owned', harness, agent, model: auto ? 'auto' : api.model, toolsEnabled: false, messages: [{ id: 'm1', role: 'user', text: 'Owned input' }] };
   const streams = new Map(), pending = [], sent = [], dispatches = [], calls = [];
   let handler, nativeCalls = 0;
   const runStream = streamChat || (async request => {
@@ -47,7 +48,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     return { text: 'part two', content: 'part two', usage: { total_tokens: 3 } };
   });
   const globals = {
-    Buffer, AbortController, Date, Set, Map, crypto, path,
+    Buffer, AbortController, Date, Set, Map, crypto, fs, path,
     // Main slices lazily require owned ./src modules; resolve them from the repo root.
     require: name => require(name.startsWith('./') ? path.join(__dirname, '..', name) : name),
     streams, currentState: { bots: [bot], primaryBotId: bot.id },
@@ -55,7 +56,13 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     localBotServiceHost: createLocalBotServiceHost(),
     desktopOwnerStore: owner.ownerStore, taskOwnerStore: null,
     SETTINGS_TOOL_NAMES: [], HARNESS_CODING_TOOL_NAMES: [], FEISHU_PHONE_TOOLS: [], APP_CONNECTION_TOOLS: [],
-    DSH_HUB_TOOL_NAMES: [],
+    DSH_HUB_TOOL_NAMES: [], APP_RPA_TOOL_NAMES: [], LOCAL_AGENT_TOOL_NAMES: [],
+    marketKnowledgeContext: { lookup: () => null },
+    getAppRpaEngine: () => ({ buildBotAppRpaPromptBlock: () => '' }),
+    desktopWemediaScope: () => false,
+    appRpaToolDependencies: () => ({}),
+    smartRouteEngine: { ...require('../src/smart-route-engine'), normalizeRoutingPolicy: () => ({ fallbackEnabled: false }) },
+    resolveModelCapability, endpointDigest,
     validBotId: value => value === 'alpha',
     botById: id => globals.currentState.bots.find(row => row.id === id),
     isNodeBot: () => false,
@@ -88,7 +95,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     settingsToolEvent: () => {},
     feishuPhoneForBot: () => undefined,
     requestToolPermission: async () => true,
-    app: { getPath: () => '/tmp/openbot-dsh-host-routing' },
+    app: { getPath: () => owner.home },
     agentPluginManager: { inspect: async () => ({ allowedTools: [] }) },
     toolHistory: { begin: () => {}, finish: () => {} },
     withBotActivity: async ({ bot: activeBot, source }, fn) => {
@@ -135,7 +142,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
     recordBotCall: (botId, source) => calls.push({ botId, source }),
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
-    config: { effective: () => api }, botApiSettings: () => api,
+    config: { effective: () => api, view: () => ({ profiles: [{ id: api.providerId }] }) },
     agentDriver: { describeAgentDriver: fixtureDriver },
     organization: { isOrganizationTurn: () => false },
     runDesktopToolChat: () => { throw new Error('Plain chat must not enter the browser tool path.'); },
@@ -167,7 +174,8 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     } },
     handle: (name, fn) => { if (name === 'llm:chat') handler = fn; }
   };
-  const code = sliceMain('function launchDesktopChat(', '\nasync function acceptDesktopChat(')
+  const code = sliceMain('function botApiModel(', '\nfunction currentApiDispatch(')
+    + '\n' + sliceMain('function launchDesktopChat(', '\nasync function acceptDesktopChat(')
     + '\n' + sliceMain('async function acceptDesktopChat(', '\n\nfunction runLocalQueuedTask(')
     + '\n' + sliceMain("  handle('llm:chat',", "\n  handle('llm:abort',");
   vm.runInNewContext(code, globals, { filename: 'main.js:llm:chat' });
@@ -208,6 +216,32 @@ test('explicit Pi and native CLI bindings retain their selected routes', async (
   assert.equal(native.dispatches.length, 0);
   assert.deepEqual(pi.calls, [{ botId: 'alpha', source: 'chat' }]);
   assert.deepEqual(native.calls, [{ botId: 'alpha', source: 'chat' }]);
+});
+
+test('desktop Auto DSH chat uses the verified model output ceiling and leaves fixed routes untouched', async t => {
+  t.after(clearModelCapabilities);
+  for (const [settings, maxOutputTokens, expected] of [
+    [{ auto: true }, null, 4096],
+    [{ auto: true }, 2048, 2048],
+    [{ auto: true }, 8192, 4096],
+    [{}, 2048, undefined],
+    [{ auto: true, harness: 'pi' }, 2048, undefined]
+  ]) {
+    clearModelCapabilities();
+    rememberModelCapabilities({ providerId: api.providerId, endpoint: api.baseUrl,
+      accountIdentityDigest: endpointDigest(api.apiKey), models: [{ id: api.model, maxOutputTokens }] });
+    const requests = [];
+    const f = desktopChatFixture({ ...settings, streamChat: async request => {
+      requests.push(request);
+      return { content: 'owned reply' };
+    } });
+    t.after(() => fs.rmSync(f.owner.home, { recursive: true, force: true }));
+    await f.call();
+    await Promise.all(f.pending);
+    assert.equal(f.sent.at(-1)?.name, 'llm:done', JSON.stringify(f.sent));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].maxTokens, expected);
+  }
 });
 
 test('ordinary desktop chat cancellation retains the existing error event and stream cleanup', async () => {

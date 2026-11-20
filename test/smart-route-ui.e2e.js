@@ -9,6 +9,9 @@ const path = require('node:path');
 const { _electron } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
+const hiddenLengthOnly = process.env.SMART_ROUTE_LENGTH_ONLY === '1';
+const appSource = process.env.SMART_ROUTE_E2E_ASAR ? path.resolve(process.env.SMART_ROUTE_E2E_ASAR) : root;
+assert.ok(appSource === root || (hiddenLengthOnly && fs.statSync(appSource).isFile() && appSource.endsWith('.asar')));
 const tmpBase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-smart-route-e2e-')));
 const userData = path.join(tmpBase, 'data');
 const userHome = path.join(tmpBase, 'home');
@@ -18,6 +21,17 @@ fs.mkdirSync(evidenceDir, { recursive: true });
 fs.mkdirSync(userData, { recursive: true, mode: 0o700 });
 fs.mkdirSync(path.join(userHome, '.codex'), { recursive: true, mode: 0o700 }); // Intentionally NO auth.json -> 401!
 fs.mkdirSync(binDir, { recursive: true, mode: 0o700 });
+
+const hiddenEntry = path.join(tmpBase, 'hidden-route-entry.cjs');
+fs.writeFileSync(hiddenEntry, `
+  const { app, BrowserWindow } = require('electron');
+  if (process.env.OPENBOT_USERDATA !== ${JSON.stringify(userData)}) throw Error('Hidden runner requires the owned profile');
+  app.setActivationPolicy('prohibited');
+  BrowserWindow.prototype.show = function () {};
+  BrowserWindow.prototype.showInactive = function () {};
+  BrowserWindow.prototype.focus = function () {};
+  require(${JSON.stringify(path.join(appSource, 'main.js'))});
+`);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, timeout = 15000) {
@@ -134,6 +148,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
 (async () => {
   let chatHits = 0;
   const chatModelsSeen = [];
+  const truncatedRequests = [];
   const server = http.createServer((req, res) => {
     if (req.url.endsWith('/models')) {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -155,6 +170,17 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
         }
         chatModelsSeen.push(model);
         const lastUser = (parsed.messages || []).filter(m => m.role === 'user').pop()?.content || '';
+        if (lastUser === '输出长度回归夹具') {
+          truncatedRequests.push({ model, maxTokens: parsed.max_tokens, stream: parsed.stream === true, toolCount: parsed.tools?.length || 0 });
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({
+            choices: [{
+              message: { role: 'assistant', tool_calls: [{ id: 'truncated-call', type: 'function', function: { name: 'files_write', arguments: '{' } }] },
+              finish_reason: 'length'
+            }]
+          }));
+          return;
+        }
         const replyText = `SMART_RESCUED_OK [${model}] :: ${lastUser}`;
         if (parsed.stream) {
           res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -202,8 +228,15 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
   fs.writeFileSync(path.join(userData, 'bots.json'), JSON.stringify({
     version: 3,
     primaryBotId: 'bot_dsh_main',
-    activeId: 'bot_codex_111',
+    activeId: hiddenLengthOnly ? 'bot_auto_length' : 'bot_codex_111',
     bots: [
+      {
+        id: 'bot_auto_length', name: 'Auto 回复长度验收', color: '#5b8cff', avatar: 'orbit',
+        harness: 'dsh', model: 'auto', toolsEnabled: false,
+        executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'auto', revision: 1, generation: 1 },
+        routingPolicy: { harnessMode: 'auto', modelMode: 'auto', fallbackEnabled: true },
+        executorState: { status: 'idle' }, messages: []
+      },
       {
         id: 'bot_dsh_main',
         name: 'DSH 主脑',
@@ -314,16 +347,20 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     OPENBOT_MAGPIE_BIN: path.join(binDir, 'magpie'),
     OPENBOT_CLI_HOME: userHome,
     OPENBOT_STARTUP_SPLASH_DELAY_MS: '5000',
+    OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]',
+    OPENBOT_CODEX_HISTORY_SOURCES: '[]',
+    OPENBOT_AGENT_HISTORY_SOURCES: '[]',
     HOME: userHome,
     PATH: binDir + path.delimiter + '/usr/bin:/bin'
   });
 
   const pageErrors = [];
   const stderrChunks = [];
-  const app = await _electron.launch({ executablePath: require('electron'), args: [root, '--use-mock-keychain'], cwd: root, env, timeout: 45000 });
+  const app = await _electron.launch({ executablePath: require('electron'), args: [hiddenEntry, '--use-mock-keychain'], cwd: root, env, timeout: 45000 });
   app.process().stderr?.on('data', d => stderrChunks.push(d.toString()));
   try {
-    const rendererPath = path.join(root, 'renderer/index.html');
+    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), userData);
+    const rendererPath = path.join(appSource, 'renderer/index.html');
     let page = null;
     for (let i = 0; i < 160 && !page; i++) {
       page = app.windows().find(w => {
@@ -335,11 +372,66 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     if (!page) throw new Error('Main window did not open. stderr:\n' + stderrChunks.join(''));
     page.on('pageerror', err => pageErrors.push(err.message));
     await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 25000 });
-    await (await app.browserWindow(page)).evaluate(w => { w.setSize(1400, 900); w.setFocusable(false); w.showInactive(); });
+    const candidateWindow = await app.browserWindow(page);
+    assert.equal(await candidateWindow.evaluate(win => win.isVisible()), false);
+    await candidateWindow.evaluate(win => win.setSize(1400, 900));
 
-    // 1. Verify historical 401 error bubble renders calm R11 guidance card (zero red), footnote error detail below bar, 1-click remedies, and manual dismiss button
+    if (hiddenLengthOnly) {
+      const input = page.locator('#chat-input');
+      await until(() => page.evaluate(() => window.activeBot()?.id === 'bot_auto_length'), 'Auto length fixture selected');
+      await input.fill('输出长度回归夹具');
+      await page.locator('#btn-send').click();
+      const limitCard = page.locator('.msg.error').filter({ has: page.locator('[data-diag-kind="output_limit"]') });
+      try {
+        await limitCard.waitFor({ state: 'visible', timeout: 15000 });
+      } catch (error) {
+        console.error('Auto length fixture:', { chatHits, chatModelsSeen, truncatedRequests, pageErrors, stderr: stderrChunks.join('').slice(-3500),
+          messages: await page.locator('#messages').innerText(),
+          executor: await page.evaluate(() => window.grokbot.inspectExecutor('bot_auto_length')) });
+        throw error;
+      }
+      assert.match(await limitCard.innerText(), /回复达到长度上限/);
+      assert.doesNotMatch(await limitCard.innerText(), /网络|网关|暂不可达|上一轮结果待核查/);
+      assert.doesNotMatch(await page.locator('#companion-bar').innerText(), /执行失败|这一步没完成/);
+      assert.equal(await limitCard.locator('.msg-guidance-detail div').isVisible(), false);
+      assert.equal(await page.locator('#executor-review-open').isVisible(), false);
+      assert.equal(truncatedRequests.length, 1, 'Truncation must not replay the original request automatically');
+      assert.equal(truncatedRequests[0].model, 'group/omini-auto');
+      assert.equal(truncatedRequests[0].maxTokens, 4096);
+      assert.equal(truncatedRequests[0].stream, false);
+      assert.ok(truncatedRequests[0].toolCount > 0, 'The fixture must exercise the DSH tool response path');
+      const afterTruncation = await until(() => page.evaluate(async () => {
+        const executor = await window.grokbot.inspectExecutor('bot_auto_length');
+        const state = await window.grokbot.loadState();
+        const row = state.bots.find(bot => bot.id === 'bot_auto_length').messages.find(message => message.role === 'error');
+        return row ? { status: executor.state.status, errorCode: row.errorCode } : null;
+      }), 'typed chat error durably saved');
+      assert.deepEqual(afterTruncation, { status: 'idle', errorCode: 'MODEL_OUTPUT_LIMIT' });
+      await page.screenshot({ path: path.join(evidenceDir, 'auto-output-length.png') });
+      await limitCard.locator('[data-smart-route-action="edit-request"]').click();
+      assert.equal(await input.inputValue(), '输出长度回归夹具');
+      await input.fill('缩短请求后发送');
+      await page.locator('#btn-send').click();
+      await page.locator('.msg.bot .msg-body', { hasText: '缩短请求后发送' }).waitFor({ state: 'visible', timeout: 15000 });
+      assert.equal(await page.locator('#executor-review-open').isVisible(), false);
+      const changedRoute = await page.evaluate(async () => {
+        const result = await window.grokbot.smartRouteAction({ action: 'apply-route', botId: 'bot_auto_length', routeKind: 'dsh-backstop' });
+        return { ok: result && result.ok, code: result && result.code };
+      });
+      assert.equal(changedRoute.ok, true, JSON.stringify(changedRoute));
+      assert.equal(await candidateWindow.evaluate(win => win.isVisible()), false);
+      assert.deepEqual(pageErrors, []);
+      fs.writeFileSync(path.join(evidenceDir, 'auto-output-length.json'), JSON.stringify({ request: truncatedRequests[0], afterTruncation, continued: true, changedRoute: true }, null, 2));
+      console.log('PASS: Auto output limit is calm and nonblocking, keeps its typed cause, and accepts an edited follow-up');
+      return;
+    }
+
+    // 1. Verify historical 401 guidance, optional technical details, and recovery actions.
     await page.locator('.msg.error[data-issue-severity="guidance"] .msg-smart-route-bar').waitFor({ state: 'visible' });
-    await page.locator('.msg.error[data-issue-severity="guidance"] .msg-body.msg-guidance-detail').waitFor({ state: 'visible' });
+    const authDetails = page.locator('.msg.error[data-issue-severity="guidance"] .msg-guidance-detail');
+    assert.equal(await authDetails.locator('div').isVisible(), false);
+    await authDetails.locator('summary').click();
+    await authDetails.locator('div').waitFor({ state: 'visible' });
     await page.locator('.msg.error[data-issue-severity="guidance"] [data-smart-route-action="dismiss-error"]').waitFor({ state: 'visible' });
     await page.waitForFunction(() => {
       const card = document.querySelector('.msg.error[data-issue-severity="guidance"]');
@@ -397,6 +489,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     assert.equal(pass1VisualCheck.hasLoginBtn, true);
     assert.equal(pass1VisualCheck.hasLinkBtn, true);
     assert.equal(pass1VisualCheck.hasSwitchBtn, true);
+    await authDetails.locator('summary').click();
     await page.screenshot({ path: path.join(evidenceDir, '01-error-401-smart-route-bar.png') });
     console.log('PASS 1: Historical 401 bubble displays calm R11 guidance card (zero red), 1-click Codex remedies & dismiss button');
 
@@ -472,7 +565,16 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       'Switched active Bot to bot_ops_unknown_locked');
     await page.locator('#chat-input').fill('不可自动解锁测试');
     await page.locator('#btn-send').click();
-    await page.locator('#messages .msg.error .msg-smart-route-bar[data-diag-kind="outcome_unknown"]').waitFor({ state: 'visible', timeout: 15000 });
+    const lockedCard = page.locator('#messages .msg.error').filter({ has: page.locator('[data-diag-kind="outcome_unknown"]') });
+    await lockedCard.waitFor({ state: 'visible', timeout: 15000 });
+    assert.equal(await lockedCard.locator('[data-smart-route-action*="retry"], [data-chat-action="retry"]').count(), 0);
+    assert.doesNotMatch(await lockedCard.innerText(), /尚未产生外部改动|恢复并智能续答/);
+    const reviewLink = page.locator('#executor-review-open');
+    await reviewLink.waitFor({ state: 'visible' });
+    await reviewLink.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.ob-executor-switch-review').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
     const lockedSt = await page.evaluate(() => window.grokbot.loadState());
     const lockedBot = lockedSt.bots.find(x => x.id === 'bot_ops_unknown_locked');
     assert.equal(lockedBot.executorState.status, 'unknown', 'Unverified unknown Bot must stay locked');
@@ -832,14 +934,17 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     await page.locator('#ob-health-dialog .ob-health-close').click();
     await page.locator('#ob-health-dialog').waitFor({ state: 'hidden' });
 
-    // 11c. R14 Chat 502/upstream attribution (Studio 本机正常 + zero crimson) & R17 bottom modal-safe #toast
+    // 11c. Distinguish a genuine gateway error, legacy model-output limit, and an unclassified error in history.
     const netBotId = await page.evaluate(async () => {
       const created = await window.grokbot.createBot({ name: '外部网关波动校验', executorId: 'dsh', model: 'deepseek-flash' });
       const st = await window.grokbot.loadState();
       const b = st.bots.find(x => x.id === created.botId);
       b.messages = [
         { id: 'u_502', role: 'user', text: '测试 502 外部归因', ts: Date.now() - 1000 },
-        { id: 'e_502', role: 'error', error: true, text: '请求失败：HTTP 502 Bad Gateway', ts: Date.now() }
+        { id: 'e_502', role: 'error', error: true, text: '请求失败：HTTP 502 Bad Gateway', ts: Date.now() },
+        { id: 'u_length', role: 'user', text: '检查输出上限的提醒', ts: Date.now() },
+        { id: 'e_length', role: 'error', error: true, text: '调用失败：模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', ts: Date.now() },
+        { id: 'e_400', role: 'error', error: true, errorCode: 'API_ERROR', text: 'Request failed: HTTP 400 Invalid input', ts: Date.now() }
       ];
       await window.grokbot.saveState(st);
       window.__openbotApplyRemoteState?.(st);
@@ -850,20 +955,23 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       item?.querySelector('.bot-select')?.click();
     }, netBotId);
     await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === netBotId, 'Switched to 502 attribution Bot');
-    const netCard = await page.evaluate(() => {
-      const card = document.querySelector('.msg.error[data-issue-severity="caution"]');
-      if (!card) return null;
-      const owner = card.querySelector('.msg-smart-route-owner');
-      const bar = card.querySelector('.msg-smart-route-bar');
-      const detail = card.querySelector('.msg-body.msg-guidance-detail');
-      const br = bar?.getBoundingClientRect();
-      const dr = detail?.getBoundingClientRect();
-      return {
-        ownerText: owner?.textContent || '',
-        barAboveDetail: Boolean(br && dr && br.top < dr.top)
-      };
-    });
-    assert.ok(netCard && netCard.ownerText.includes('Studio 本机正常') && netCard.barAboveDetail, 'R14 502 caution card renders Studio 本机正常 above footnote detail');
+    const netCard = page.locator('.msg.error').filter({ has: page.locator('[data-diag-kind="gateway_error"]') });
+    const limitCard = page.locator('.msg.error').filter({ has: page.locator('[data-diag-kind="output_limit"]') });
+    const neutralCard = page.locator('.msg.error').filter({ has: page.locator('[data-diag-kind="request_unfinished"]') });
+    await netCard.waitFor({ state: 'visible' });
+    await limitCard.waitFor({ state: 'visible' });
+    await neutralCard.waitFor({ state: 'visible' });
+    assert.match(await netCard.locator('.msg-smart-route-cause').textContent(), /模型服务暂时无法完成请求/);
+    assert.doesNotMatch(await limitCard.innerText(), /网络|网关|暂不可达/);
+    assert.doesNotMatch(await neutralCard.innerText(), /网络|网关|暂不可达/);
+    assert.equal(await limitCard.locator('.msg-guidance-detail div').isVisible(), false);
+    assert.equal(await limitCard.locator('[data-smart-route-action*="retry"], [data-chat-action="retry"]').count(), 0);
+    const hitsBeforeEdit = chatHits;
+    await limitCard.locator('[data-smart-route-action="edit-request"]').click();
+    assert.equal(await page.locator('#chat-input').inputValue(), '检查输出上限的提醒');
+    assert.equal(chatHits, hitsBeforeEdit, 'Editing the original input must make no model requests');
+    await page.locator('#chat-input').fill('');
+    await page.screenshot({ path: path.join(evidenceDir, '11c-distinct-route-notices.png') });
 
     // R17 modal-safe bottom #toast while modal is open
     await page.locator('#btn-sidebar-create').click();

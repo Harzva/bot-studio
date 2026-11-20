@@ -332,7 +332,7 @@ async function run() {
     for (const message of [{ content: null }, { content: null, tool_calls: [] }, { content: '', tool_calls: [{ function: { name: 'bad', arguments: {} } }] }]) {
       await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message }] }) }, async () => assert.rejects(llm.chatOnce(opts()), { code: 'INVALID_RESPONSE' }));
     }
-    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '未完' }, finish_reason: 'length' }] }) }, async () => assert.rejects(llm.chatOnce(opts()), { code: 'STREAM_INCOMPLETE' }));
+    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '未完' }, finish_reason: 'length' }] }) }, async () => assert.rejects(llm.chatOnce(opts()), { code: 'MODEL_OUTPUT_LIMIT' }));
   });
 
   await check('工具协议：普通chatOnce保持text返回且不发送空tools', async () => {

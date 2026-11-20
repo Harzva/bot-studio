@@ -121,7 +121,7 @@ test('workspace response budget never accepts or retries an HTTP length-terminat
   const f = fixture({ getSettingsDeps: () => ({ settingsUpdate: () => { writes++; }, approveTool: () => { approvals++; return true; } }),
     prepareRuntime: () => ({ maxSteps: 4 }), createHost: () => ({ runAgentTools: options => runToolLoop(options) }) });
   f.state.effective.baseUrl = model.baseUrl;
-  await assert.rejects(run(f), error => error.code === 'STREAM_INCOMPLETE' && !JSON.stringify(error).includes('PARTIAL_CANARY'));
+  await assert.rejects(run(f), error => error.code === 'MODEL_OUTPUT_LIMIT' && !JSON.stringify(error).includes('PARTIAL_CANARY'));
   assert.equal(model.requests.length, 1); assert.equal(model.requests[0].max_tokens, 4096);
   assert.equal(writes, 0); assert.equal(approvals, 0);
 });

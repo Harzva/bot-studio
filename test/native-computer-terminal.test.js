@@ -60,12 +60,12 @@ test('actual renderer clears only matching inactive Bot pending and never insert
   const renderer = fs.readFileSync(path.join(root, 'renderer/index.html'), 'utf8');
   function extract(name) { const start = renderer.indexOf('function ' + name + '('); assert(start >= 0); return renderer.slice(start, renderer.indexOf('\n}\n', start) + 2); }
   const appended = [], env = { pendingByBot: { b: { botId: 'b', id: 'run1' }, other: { botId: 'other', id: 'run2' } },
-    state: { activeId: 'other' }, presenceOutcomes: {}, brainPausedRuns: {}, boardNotices: {},
+    state: { activeId: 'other' }, presenceOutcomes: {}, brainPausedRuns: {}, boardNotices: {}, executorReviewKey: '',
     pendingFor(id) { return env.pendingByBot[id] || null; }, activeBot() { return { id: env.state.activeId }; },
-    setPendingFor(id) { delete env.pendingByBot[id]; }, now() { return 1; }, tr(a) { return a; },
-    syncBrainActivity() {}, updateActiveBusy() {}, refreshBoard() {}, clearPendingStatus() {}, toast() {},
+    botById() { return null; }, setPendingFor(id) { delete env.pendingByBot[id]; }, now() { return 1; }, tr(a) { return a; },
+    syncExecutorReview() {}, syncBrainActivity() {}, updateActiveBusy() {}, refreshBoard() {}, clearPendingStatus() {}, toast() {},
     appendMsg(...args) { appended.push(args); } };
-  vm.runInNewContext(extract('pendingFromEvent') + '\n' + extract('failPending'), env);
+  vm.runInNewContext(['pendingFromEvent', 'smartRouteDiagnoseErrorText', 'failPending'].map(extract).join('\n'), env);
   const payload = { streamId: 'run1', botId: 'b', message: 'Fixed terminal status' }, cur = env.pendingFromEvent(payload);
   env.failPending(payload.message, cur.botId, cur.id);
   assert.equal(env.pendingByBot.b, undefined); assert.equal(env.pendingByBot.other.id, 'run2'); assert.equal(appended.length, 0);
@@ -77,16 +77,20 @@ test('actual main publisher delivers matching canceled status once and refuses s
   const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = main.indexOf('async function publishDesktopCompletion(');
-  const end = main.indexOf('\nfunction desktopChatSource(', start);
+  const end = main.indexOf('\n// Chat ingestion and executor admission', start);
+  const outcomeStart = main.indexOf('function resolveSettledOutcome(');
+  const outcomeEnd = main.indexOf('\nfunction stageDesktopTerminal(', outcomeStart);
   assert(start >= 0 && end > start);
+  assert(outcomeStart >= 0 && outcomeEnd > outcomeStart);
   function make(change = () => {}) {
     const f = fixture(), sent = [], event = { sender: { isDestroyed: () => false, send: (...args) => sent.push(args) } };
     f.receipt.status = 'canceled';
     const env = { require: name => { assert.equal(name, './src/native-computer-terminal'); return { stoppedNativeComputerTerminal }; },
       settleHardwareDesktopTurn: async () => {}, desktopSteering: { snapshot: () => f.snapshot },
+      executorService: null,
       guardDesktopTerminal: (_c, _channel, p) => p, notifyAttention: () => { throw Error('Canceled status must not notify'); },
       emitDesktopTerminal: (e, _c, channel, p) => e.sender.send(channel, p) };
-    change(f); vm.runInNewContext(main.slice(start, end), env); return { f, sent, event, env };
+    change(f); vm.runInNewContext(main.slice(outcomeStart, outcomeEnd) + '\n' + main.slice(start, end), env); return { f, sent, event, env };
   }
   const a = make(); await a.env.publishDesktopCompletion(a.event, a.f.controller, a.f.receipt);
   assert.equal(a.sent.length, 1); assert.equal(a.sent[0][0], 'llm:error');

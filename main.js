@@ -1357,6 +1357,9 @@ async function handleSmartRouteAction(request = {}) {
     const routeKind = String(request.routeKind || request.kind || 'dual-auto');
     const bot = botById(botId);
     if (!bot) throw Object.assign(new Error('找不到指定的机器人'), { code: 'BOT_REMOVED' });
+    if (routeKind === 'unlock-unknown') {
+      throw Object.assign(new Error('请在会话中核查上一轮。'), { code: 'EXECUTOR_REVIEW_REQUIRED' });
+    }
     if (multiCodexBotBusy(botId) || executorService?.inspect(botId)?.busy) throw Object.assign(new Error('该 Bot 正在执行任务，请等待完成后再切换路由'), { code: 'EXECUTOR_BUSY' });
     settingsCommitContext.assertCurrent();
     const unlocked = await maybeUnlockZeroEffectUnknownBot(botId);
@@ -1374,7 +1377,7 @@ async function handleSmartRouteAction(request = {}) {
     if (routeKind === 'dual-auto' || routeKind === 'dsh-backstop') {
       const live = botById(botId);
       if (!unlocked && (live?.executorState?.status === 'unknown' || executorService?.inspect(botId)?.state?.status === 'unknown')) {
-        throw Object.assign(new Error('上一轮执行结果尚未核对确认，已保留锁定状态；请先核查上一轮结果后再切换路由。'), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
+        throw Object.assign(new Error('请先核查上一轮，确认结果后再切换通道。'), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
       }
       const apiRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir });
       const dshCore = apiRoutes.find(r => r.tier === 'dsh-core') || apiRoutes[0];
@@ -1429,21 +1432,6 @@ async function handleSmartRouteAction(request = {}) {
       return { ok: true, botId, kind: routeKind, policy: nextPolicy, state: currentState };
     }
 
-    if (routeKind === 'unlock-unknown') {
-      const live = botById(botId);
-      const snap = executorService.inspect(botId);
-      if (snap?.state?.status === 'unknown') {
-        await executorService.resolveUnknown({
-          botId,
-          expectedRevision: snap.binding.revision,
-          runId: snap.state.runId,
-          confirmed: true,
-          note: String(request.note || '用户在健康中心/会话诊断确认解锁状态并开启自动智能续答。')
-        });
-      }
-      sendWorkbench('state:changed', currentState);
-      return { ok: true, botId, kind: routeKind, state: currentState };
-    }
     throw Object.assign(new Error('不支持的路由切换类型'), { code: 'SMART_ROUTE_INVALID_KIND' });
   }
 
@@ -6213,7 +6201,7 @@ function botApiSettings(bot, effective) {
   if (typeof smartRouteEngine !== 'undefined' && String(rawModel).trim().toLowerCase() === 'auto') {
     const routes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
     if (routes[0]) {
-      return { apiKey: routes[0].apiKey, baseUrl: routes[0].baseUrl, model: routes[0].model,
+      return { apiKey: routes[0].apiKey, baseUrl: routes[0].baseUrl, model: routes[0].model, providerId: routes[0].providerId,
         temperature: Number.isFinite(bot.temperature) ? bot.temperature : undefined };
     }
   }
@@ -6854,7 +6842,9 @@ function stageDesktopTerminal(event, controller, channel, payload, notificationK
     executorStatus: typeof executorService?.inspect === 'function' ? executorService.inspect(controller.botId)?.state?.status : undefined
   });
   const finalPayload = { ...payload, settledOutcome };
-  notifyAttention(notificationKind, controller.botId, finalPayload.streamId);
+  if (finalPayload.code !== 'MODEL_OUTPUT_LIMIT' || settledOutcome !== 'failed') {
+    notifyAttention(notificationKind, controller.botId, finalPayload.streamId);
+  }
   trackExecution(settleHardwareDesktopTurn(finalPayload.streamId, controller, { channel, payload: finalPayload, notificationKind })).catch(() => {});
   emitDesktopTerminal(event, controller, channel, finalPayload);
 }
@@ -6904,7 +6894,9 @@ async function publishDesktopCompletion(event, controller, receipt) {
   terminal = { ...terminal, payload: { ...terminal.payload, settledOutcome } };
   if (controller) controller.desktopTerminalPublished = true;
   if (controller?.botPageRequest) terminal = await publishBotPage(receipt.botId, controller, terminal);
-  if (!controller?.signal.aborted) notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
+  if (!controller?.signal.aborted && (terminal.payload.code !== 'MODEL_OUTPUT_LIMIT' || settledOutcome !== 'failed')) {
+    notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
+  }
   emitDesktopTerminal(event, controller, terminal.channel, terminal.payload);
   await settlement;
   if (typeof noteDesktopFollowupOutcome === 'function') noteDesktopFollowupOutcome(event, receipt, terminal, settledOutcome);
@@ -8199,6 +8191,16 @@ function launchDesktopChat(event, r, bot, turn) {
     const botPolicy = typeof smartRouteEngine !== 'undefined'
       ? smartRouteEngine.normalizeRoutingPolicy(null, bot)
       : { fallbackEnabled: false };
+    const autoDshChat = driver.id === 'dsh' && !r.botPageAdoption &&
+      typeof smartRouteEngine !== 'undefined' && smartRouteEngine.isAutoModel(bot);
+    const outputOptions = (streaming, route) => {
+      if (!autoDshChat || streaming) return {};
+      const { maxOutputTokens } = resolveModelCapability({
+        providerId: route.providerId || '', endpoint: route.baseUrl,
+        accountIdentityDigest: endpointDigest(route.apiKey), modelId: route.model
+      });
+      return { maxTokens: Math.min(maxOutputTokens ?? 4096, 4096) };
+    };
     const smartApiPool = !r.botPageAdoption && typeof smartRouteEngine !== 'undefined' && botPolicy.fallbackEnabled !== false
       ? smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') })
       : [];
@@ -8257,7 +8259,8 @@ function launchDesktopChat(event, r, bot, turn) {
             const hardware = hardwareRuntime?.chat?.runs.has(streamId);
             const compacted = compactModelMessages(currentMessages, { taskText });
             try {
-              const pending = llm[hardware ? 'chatStream' : 'chatOnce']({ ...api, messages: compacted, tools, signal,
+              const pending = llm[hardware ? 'chatStream' : 'chatOnce']({ ...api, ...outputOptions(hardware, api),
+                messages: compacted, tools, signal,
                 ...(hardware ? { onDelta: text => { settingsGuard(); publishHardwareDelta(event, controller, streamId, text); } } : {}) });
               if (turn) turn.trackDependency(pending);
               const response = await pending;
@@ -8284,6 +8287,7 @@ function launchDesktopChat(event, r, bot, turn) {
                     baseUrl: alt.baseUrl,
                     model: alt.model,
                     temperature: api.temperature,
+                    ...outputOptions(hardware, alt),
                     messages: fallbackMessages,
                     tools,
                     signal,

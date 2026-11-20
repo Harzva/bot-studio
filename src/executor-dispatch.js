@@ -2,6 +2,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { validateApiResult } = require('./delegation');
 const { assertExecutorExecutable } = require('./executor-file-identity');
+const { observeModelRequest } = require('./llm');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const combinedSignal = (lease, local) => local && local !== lease ? AbortSignal.any([lease, local]) : lease;
 
@@ -62,8 +63,13 @@ class ExecutorDispatch {
           lease.dispatch?.markAcknowledged({ evidenceRef: 'model-reply:' + lease.dispatch.attemptId + ':' + sequence });
           return value;
         };
-        const result = options.callModel(...args);
-        if (result && typeof result.then === 'function') return trackDependency(Promise.resolve(result).then(acknowledge));
+        const tracked = engine === 'dsh' && lease.dispatch?.markModelOutputLimit
+          ? observeModelRequest(lease.signal, () => options.callModel(...args)) : null;
+        const result = tracked ? tracked.result : options.callModel(...args);
+        if (result && typeof result.then === 'function') return trackDependency(Promise.resolve(result).then(acknowledge, error => {
+          if (sequence === 1 && tracked && !signal.aborted) lease.dispatch.markModelOutputLimit(tracked.receipt, error);
+          throw error;
+        }));
         return acknowledge(result);
       } } : {}), beforeModel: (...args) => {
       lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');

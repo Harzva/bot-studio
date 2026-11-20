@@ -61,7 +61,7 @@ test('text source delivery sends general 16384 allowance to real HTTP transport 
 
 test('actual provider length termination still fails once; never returns partial source or retries', async t => {
   const f = await fixture(t, { lengthAlways: true, text: 'partial source' });
-  await assert.rejects(f.run(f.makeTask()), e => e.code === 'STREAM_INCOMPLETE' && /达到输出上限/.test(e.message));
+  await assert.rejects(f.run(f.makeTask()), e => e.code === 'MODEL_OUTPUT_LIMIT' && /达到输出上限/.test(e.message));
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].max_tokens, 16384);
 });

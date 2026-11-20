@@ -533,7 +533,7 @@ function errorCode(error, apiKey, now = Date.now()) {
     NETWORK: 'network',
     TIMEOUT: 'timeout',
     INVALID_RESPONSE: 'invalid_response',
-    STREAM_INCOMPLETE: 'truncated',
+    STREAM_INCOMPLETE: 'truncated', MODEL_OUTPUT_LIMIT: 'truncated',
     RESPONSE_TOO_LARGE: 'response_too_large',
     INVALID_URL: 'invalid_url',
     ABORTED: 'aborted',
