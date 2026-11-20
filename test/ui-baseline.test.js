@@ -297,12 +297,8 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-app-account-host.js",
   "renderer/openbot-app-accounts.css",
   "renderer/openbot-app-accounts.js",
-  "renderer/openbot-app-observation.css",
-  "renderer/openbot-app-observation.js",
   "renderer/openbot-guest-rooms.js",
   "renderer/openbot-guest-rooms.css",
-  "renderer/openbot-app-recording.css",
-  "renderer/openbot-app-recording.js",
   "renderer/openbot-game-art.js",
   "renderer/openbot-game-benchmark.css",
   "renderer/openbot-game-benchmark.js",
@@ -370,14 +366,6 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "vendor/game-market/icons/zuma.svg",
   "renderer/openbot-company-data.js",
   "renderer/openbot-company-data.css",
-  "renderer/openbot-superterminal.js",
-  "renderer/openbot-superterminal.css",
-  "renderer/vendor/xterm/xterm.js",
-  "renderer/vendor/xterm/xterm.css",
-  "renderer/vendor/xterm/addon-fit.js",
-  "renderer/vendor/xterm/XTERM-LICENSE.txt",
-  "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
-  "renderer/vendor/xterm/PROVENANCE.json",
   "renderer/openbot-multi-codex-home.js",
   "renderer/openbot-multi-codex-home.css",
   "renderer/assets/game/caravan/back.svg",
@@ -418,15 +406,11 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-game-tycoon-map.js",
   "renderer/openbot-game-tycoon.css",
   "renderer/openbot-game-tycoon.js",
-  "renderer/openbot-habblaud-office.css",
-  "renderer/openbot-habblaud-office.js",
-  "renderer/openbot-habblaud-projection.js",
   "renderer/openbot-fleet-office-link.js",
   "renderer/openbot-hardware-catalog.css",
   "renderer/openbot-hardware-catalog.js",
   "renderer/openbot-hardware.css",
   "renderer/openbot-hardware.js",
-  "renderer/plugins/habblaud/runtime.js",
   "renderer/assets/agent-hud/README.md",
   "renderer/assets/agent-hud/SHA256SUMS.txt",
   "renderer/assets/agent-hud/antigravity-dark.png",
@@ -472,6 +456,9 @@ const EXPECTED_ADDITIONS = Object.freeze([
   "renderer/openbot-agent-avatars.js",
   "renderer/openbot-desktop-plugins.css",
   "renderer/openbot-desktop-plugins.js",
+  "renderer/openbot-desktop-plugin-assets.js",
+  "renderer/openbot-capture-history.js",
+  "renderer/openbot-capture-history.css",
   "renderer/openbot-mobile-web.js",
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",
@@ -586,11 +573,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-plugins-local-wiki-sidebar-20261120");
-  assert.equal(result.uiSourceCommit, "575bb401e7929043d155e72e6cd2846ef65d156e");
+  assert.equal(result.id, "bot-studio-1.0.33-optional-desktop-surfaces-20261120");
+  assert.equal(result.uiSourceCommit, "753f7bf66868294f8db5aa01f47bd7b5fbcc3287");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "66eddf79f98f45c0291c9e8a5b1cbff9829b02f1a1868019d1ddb50e9d90c806");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 550); assert.equal(result.externalResourceTags, 206);
+  assert.equal(result.installedSourceSha256, "d7945bf2e3e82bc8a421d4fabea49f33f0341b33ace6b4584e1d2a58c20ab39c");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 537); assert.equal(result.externalResourceTags, 196);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -685,7 +672,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
- assert.equal(EXPECTED_LEGACY.length,154);assert.equal(EXPECTED_ADDITIONS.length,382);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.equal(EXPECTED_LEGACY.length,154);assert.equal(EXPECTED_ADDITIONS.length,369);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
