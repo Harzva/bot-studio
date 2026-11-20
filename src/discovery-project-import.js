@@ -1,0 +1,307 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { sha } = require('./unified-provenance');
+const { safeText } = require('./local-discovery');
+const { inspectWorktree, stableId } = require('./unified-workspace-service');
+
+const kind = 'discovery-project-import';
+const reference = (type, id) => ({ type, id });
+const operation = (...parts) => 'discovery-project_' + sha(parts);
+const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(value);
+const allowedKeys = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype &&
+  Object.keys(value).every(key => keys.includes(key));
+const active = value => !value.archivedAt && !value.deletedAt && !value.revokedAt;
+const unique = values => [...new Map(values.map(value => [value.id, value])).values()];
+const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const inside = (parent, child) => {
+  const relative = path.relative(parent, child);
+  return relative === '' || relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+};
+
+function checkedScope({ workspace, scope, inventory, scanId }) {
+  if (scope?.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || workspace.closing) {
+    fail('DPI_SCOPE', '请在当前个人资料库确认项目导入');
+  }
+  if (!validId(scanId) || inventory?.id !== scanId || !['partial', 'complete'].includes(inventory.status) ||
+      !Array.isArray(inventory.projects) || !Array.isArray(inventory.roots)) {
+    fail('DPI_SCAN_STALE', '扫描结果已变更，请重新扫描并确认选择');
+  }
+  return workspace.selection(scope.spaceId);
+}
+
+function currentIdentity(inventory, scanned) {
+  if (!scanned || typeof scanned.path !== 'string' || !path.isAbsolute(scanned.path) ||
+      !inventory.roots.some(root => inside(root, scanned.path))) return null;
+  try {
+    const stat = fs.lstatSync(scanned.path, { bigint: true });
+    if (!stat.isDirectory() || fs.realpathSync(scanned.path) !== scanned.path ||
+        String(stat.dev) !== scanned.dev || String(stat.ino) !== scanned.ino ||
+        String(stat.birthtimeNs || stat.birthtimeMs) !== scanned.birthtime) return null;
+    return identity(stat);
+  } catch (_) { return null; }
+}
+
+function catalog(workspace, { spaceId }, inventory) {
+  const list = type => workspace.repository.listEntities({ spaceId, type }).filter(active);
+  const projects = list('Project');
+  const roots = list('RootBinding').filter(root => root.hostId === 'local' && root.online !== false);
+  const projectsById = new Map(projects.map(project => [project.id, project]));
+  const relations = workspace.repository.queryRelations({ spaceId, predicate: 'project_binds_root' });
+  const projectsByRoot = new Map();
+  for (const { subjectRef, objectRef } of relations) {
+    const project = projectsById.get(subjectRef.id);
+    if (!project) continue;
+    const matches = projectsByRoot.get(objectRef.id) || [];
+    matches.push({ id: project.id, name: project.name, rootId: objectRef.id });
+    projectsByRoot.set(objectRef.id, matches);
+  }
+  const gitGroups = new Set(inventory.projects.map(project => project.gitCommonDir).filter(Boolean));
+  const rootsByPath = new Map(), rootsByRepository = new Map();
+  for (const root of roots) {
+    const matches = rootsByPath.get(root.canonicalPath) || [];
+    matches.push(root);
+    rootsByPath.set(root.canonicalPath, matches);
+    if (root.worktree?.evidence !== 'git-rev-parse' || !gitGroups.has(root.worktree.commonDirectory) ||
+        workspace.publicRoot(root).status !== 'online') continue;
+    const common = root.worktree.commonDirectory;
+    const gitRoots = rootsByRepository.get(common) || [];
+    gitRoots.push(root);
+    rootsByRepository.set(common, gitRoots);
+  }
+  const rows = new Map();
+  for (const project of inventory.projects) {
+    const rootRows = new Map();
+    const scannedByPath = new Map(project.checkoutIdentities.map(scanned => [scanned.path, scanned]));
+    for (const folder of new Set(project.checkoutPaths)) {
+      const scanned = scannedByPath.get(folder);
+      const current = currentIdentity(inventory, scanned);
+      const registered = rootsByPath.get(folder) || [];
+      const matches = registered.filter(root => !!current && root.filesystemIdentity === current);
+      rootRows.set(folder, { scanned, matches, path: folder, name: safeText(path.basename(folder)),
+        status: current && (registered.length === 0 || matches.length > 0) ? 'ready' : 'changed',
+        existingProjects: matches.flatMap(root => projectsByRoot.get(root.id) || []),
+      });
+    }
+    const linked = [...rootRows.values()].flatMap(root => root.existingProjects);
+    const gitRoots = (rootsByRepository.get(project.gitCommonDir) || [])
+      .map(root => ({ path: root.canonicalPath, projects: projectsByRoot.get(root.id) || [] }));
+    const existingProjects = unique([...linked, ...gitRoots.flatMap(root => root.projects)]);
+    rows.set(project.id, { project, roots: rootRows, existingProjects, gitRoots });
+  }
+  return rows;
+}
+
+function parentRelations(rows) {
+  const folders = new Set([...rows.values()].flatMap(row => [...row.roots.keys()]));
+  const relations = [];
+  for (const childPath of folders) {
+    for (let folder = childPath; folder !== path.dirname(folder); ) {
+      folder = path.dirname(folder);
+      if (folders.has(folder)) { relations.push({ parentPath: folder, childPath }); break; }
+    }
+  }
+  return relations;
+}
+
+function projectBots(workspace, spaceId, bots) {
+  const names = new Map(bots.map(bot => [bot.ref.id, bot.name]));
+  const projects = new Map();
+  for (const [predicate, role] of [['bot_participates_project', 'participant'], ['bot_owns_project', 'owner']]) {
+    for (const relation of workspace.repository.queryRelations({ spaceId, predicate })) {
+      const { subjectRef: ref, objectRef } = relation;
+      if (!names.has(ref.id)) continue;
+      if (!projects.has(objectRef.id)) projects.set(objectRef.id, new Map());
+      projects.get(objectRef.id).set(ref.id, { ref, name: names.get(ref.id), role });
+    }
+  }
+  return projects;
+}
+
+function previewDiscoveryProjects({ workspace, scope, inventory, scanId }) {
+  const { bots } = checkedScope({ workspace, scope, inventory, scanId });
+  const rows = catalog(workspace, scope, inventory);
+  const botRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
+    .filter(active).map(row => row.id));
+  const visibleBots = bots.map(bot => ({ ref: workspace.botReference(scope.spaceId, bot.id), name: safeText(bot.name) }))
+    .filter(bot => botRefs.has(bot.ref.id));
+  const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
+  return { ok: true, scanId, spaceId: scope.spaceId, scopeRevision: scope.scopeRevision,
+    projects: [...rows.values()].map(({ project, roots, existingProjects }) => ({
+      id: project.id, name: project.name, type: project.type,
+      status: existingProjects.length ? 'existing' : 'new', agentMarkers: project.agentMarkers || [],
+      existingProjects: existingProjects.map(({ id, name }) => ({ id, name, bots: [...(linkedBots.get(id)?.values() || [])] })),
+      roots: [...roots.values()].map(({ path, name, status, existingProjects }) => ({ path, name, status, existingProjects })),
+    })),
+    bots: visibleBots,
+    agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
+    relations: parentRelations(rows),
+  };
+}
+
+function parseSelection(selection, scanId, rows) {
+  if (selection?.scanId !== scanId) fail('DPI_SCAN_STALE', '扫描结果已变更，请重新勾选');
+  if (!allowedKeys(selection, ['scanId', 'operationId', 'projects']) || !validId(selection.operationId) ||
+      !Array.isArray(selection.projects) || !selection.projects.length || selection.projects.length > rows.size) {
+    fail('DPI_INVALID_SELECTION', '请勾选至少一个项目和工作目录');
+  }
+  const chosen = new Set(), chosenPaths = new Set();
+  return selection.projects.map(item => {
+    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef']) || !validId(item.projectId) ||
+        !rows.has(item.projectId) || chosen.has(item.projectId) || !Array.isArray(item.rootPaths) ||
+        !item.rootPaths.length || item.rootPaths.length > 24 ||
+        item.existingProjectId != null && !validId(item.existingProjectId) ||
+        item.botRef != null && (!allowedKeys(item.botRef, ['type', 'id']) || item.botRef.type !== 'BotInstanceRef' ||
+          !validId(item.botRef.id) || item.botRef.id.startsWith('threadexec_'))) {
+      fail('DPI_INVALID_SELECTION', '所选的项目、工作目录或 BOT 无法确认');
+    }
+    chosen.add(item.projectId);
+    for (const folder of item.rootPaths) {
+      if (!rows.get(item.projectId).roots.has(folder) || chosenPaths.has(folder)) {
+        fail('DPI_INVALID_SELECTION', '只能导入扫描中勾选的工作目录');
+      }
+      chosenPaths.add(folder);
+    }
+    return { projectId: item.projectId, rootPaths: item.rootPaths.slice().sort(), botRef: item.botRef || null,
+      ...(Object.hasOwn(item, 'existingProjectId') ? { existingProjectId: item.existingProjectId } : {}) };
+  }).sort((a, b) => a.projectId.localeCompare(b.projectId));
+}
+
+function chooseTarget(row, selection, roots) {
+  const exact = unique(roots.flatMap(root => root.existingProjects));
+  let target = selection.existingProjectId;
+  if (target === undefined) {
+    if (exact.length > 1 || (!exact.length && row.existingProjects.length)) {
+      fail('DPI_PROJECT_TARGET_REQUIRED', '请确认所选工作目录要加入哪个工程，或单独登记');
+    }
+    target = exact[0]?.id ?? null;
+  }
+  if (target !== null && !row.existingProjects.some(project => project.id === target) ||
+      roots.some(root => root.existingProjects.length && !root.existingProjects.some(project => project.id === target))) {
+    fail('DPI_PROJECT_TARGET_CONFLICT', '所选工作目录已有不同的工程关联，请分别确认');
+  }
+  return target;
+}
+
+function reuseRoot(root, target) {
+  const linked = new Set(root.existingProjects.filter(project => project.id === target).map(project => project.rootId));
+  const matches = linked.size ? root.matches.filter(binding => linked.has(binding.id)) : root.matches;
+  if (matches.length > 1) fail('DPI_PROJECT_TARGET_CONFLICT', '同一目录有多个有效绑定，请核对现有工作树');
+  return matches[0] || null;
+}
+
+function verifyWorktrees(row, roots, target) {
+  if (!row.project.gitCommonDir) return null;
+  const changed = () => fail('DPI_CHECKOUT_CHANGED', 'Git 工作树归属已变化，请重新扫描');
+  let common;
+  try { common = fs.realpathSync(row.project.gitCommonDir); } catch (_) { return changed(); }
+  for (const root of roots) {
+    const live = inspectWorktree(root.path);
+    if (live?.topLevel !== root.path || live.commonDirectory !== common) changed();
+  }
+  if (target && !roots.some(root => root.existingProjects.some(project => project.id === target)) &&
+      !row.gitRoots.some(root => root.projects.some(project => project.id === target) && inspectWorktree(root.path)?.commonDirectory === common)) changed();
+  return common;
+}
+
+function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard }) {
+  const { spaceId } = scope || {};
+  const workspaceScope = { spaceId, scopeRevision: scope?.scopeRevision };
+  const check = () => {
+    if (typeof guard !== 'function' || ![true, undefined].includes(guard())) fail('DPI_SCOPE', '项目导入授权已失效');
+    checkedScope({ workspace, scope, inventory, scanId });
+  };
+  check();
+  const rows = catalog(workspace, scope, inventory);
+  const chosen = parseSelection(selection, scanId, rows);
+  const requestId = operation('request', selection.operationId);
+  const digest = sha({ scanId, chosen });
+  const previous = workspace.repository.getOperation({ spaceId, operationId: requestId });
+  if (previous && (previous.kind !== kind || previous.intent?.digest !== digest || !Array.isArray(previous.intent.targets))) {
+    fail('DPI_OPERATION_CONFLICT', '此导入记录对应另一份选择，请重新确认');
+  }
+  const plans = chosen.map(item => {
+    const row = rows.get(item.projectId);
+    const roots = item.rootPaths.map(folder => row.roots.get(folder));
+    if (roots.some(root => root.status !== 'ready')) fail('DPI_CHECKOUT_CHANGED', '工作目录已移动、替换或无法访问，请重新扫描');
+    if (item.botRef) {
+      workspace.botId(spaceId, item.botRef);
+      if (!active(workspace.read(spaceId, 'BotInstanceRef', item.botRef.id))) fail('DPI_SCOPE', '选定的 BOT 已不可用');
+    }
+    const id = action => operation(selection.operationId, item.projectId, action);
+    const saved = previous?.intent.targets.find(plan => plan.scanProjectId === item.projectId);
+    if (previous && !saved) fail('DPI_OPERATION_CONFLICT', '原导入计划无法确认');
+    const createdId = stableId('project', id('create'));
+    const target = saved ? saved.projectId : chooseTarget(row, item, roots);
+    const projectId = target ?? createdId;
+    if (target !== null && !row.existingProjects.some(project => project.id === target) ||
+        roots.some(root => root.existingProjects.length && !root.existingProjects.some(project => project.id === projectId))) {
+      fail('DPI_PROJECT_TARGET_CONFLICT', '导入期间目录的工程归属发生变化，请核对原记录');
+    }
+    const priorCreate = target === null && workspace.repository.getOperation({ spaceId, operationId: id('create') });
+    if (priorCreate && !active(workspace.read(spaceId, 'Project', createdId))) {
+      fail('DPI_PROJECT_TARGET_CONFLICT', '原导入工程已不可用');
+    }
+    const commonDirectory = verifyWorktrees(row, roots, target);
+    return { item, project: row.project, target, projectId, commonDirectory,
+      roots: roots.map(root => ({ ...root, binding: reuseRoot(root, projectId) })), id };
+  });
+  if (previous?.status === 'confirmed') {
+    const result = previous.steps.find(step => step.stepId === 'complete')?.receipt;
+    if (!result) fail('DPI_OPERATION_CONFLICT', '原导入回执无法确认');
+    for (const project of result.projects) {
+      const currentRoots = new Set(workspace.projectRoots(spaceId, project.id));
+      if (project.roots.some(root => !currentRoots.has(root.id) || workspace.root(spaceId, root.id).canonicalPath !== root.path)) {
+        fail('DPI_PROJECT_TARGET_CONFLICT', '原导入目录关联已变更');
+      }
+      if (project.botRef) {
+        const operationId = operation(selection.operationId, project.scanProjectId, 'attach');
+        if (!workspace.repository.getOperation({ spaceId, operationId })) fail('DPI_OPERATION_CONFLICT', '原 BOT 关联无法确认');
+        workspace.attachProfileProject({ ...workspaceScope, operationId, projectId: project.id,
+          botRef: project.botRef, threadIds: [], rootIds: project.roots.map(root => root.id) });
+      }
+    }
+    return { ...result, ...workspaceScope };
+  }
+  check();
+  if (!previous) workspace.repository.prepareOperation({ spaceId, operationId: requestId, kind,
+    intent: { digest, targets: plans.map(({ item, target }) => ({ scanProjectId: item.projectId, projectId: target })) } });
+  const projects = [];
+  for (const { item, project, target, projectId, commonDirectory, roots, id } of plans) {
+    check();
+    const workspaceProject = target === null
+      ? workspace.command({ ...workspaceScope, action: 'createProject', operationId: id('create'), name: project.name }).entity
+      : workspace.read(spaceId, 'Project', target);
+    if (workspaceProject.id !== projectId || !active(workspaceProject)) fail('DPI_PROJECT_TARGET_CONFLICT', '导入目标工程已不可用');
+    const receiptRoots = [];
+    for (const root of roots) {
+      check();
+      const current = currentIdentity(inventory, root.scanned);
+      if (!current || (root.binding && root.binding.filesystemIdentity !== current)) {
+        fail('DPI_CHECKOUT_CHANGED', '工作目录已移动、替换或无法访问，请重新扫描');
+      }
+      const rootOp = action => operation(selection.operationId, item.projectId, action, root.path);
+      const binding = root.binding || workspace.bindRoot({ ...workspaceScope, projectId, operationId: rootOp('bind') }, root.path,
+        { sourceType: 'local-discovery-scan', storeId: 'desktop', nativeId: scanId },
+        { canonicalPath: root.path, filesystemIdentity: current, commonDirectory }).entity;
+      if (root.binding && !workspace.projectRoots(spaceId, projectId).includes(binding.id)) {
+        workspace.command({ ...workspaceScope, action: 'relate', operationId: rootOp('link'),
+          predicate: 'project_binds_root', subjectRef: reference('Project', projectId), objectRef: reference('RootBinding', binding.id) });
+      }
+      receiptRoots.push({ id: binding.id, path: binding.canonicalPath, name: binding.name });
+    }
+    check();
+    if (item.botRef) workspace.command({ ...workspaceScope, action: 'attachProfileProject', operationId: id('attach'),
+      projectId, botRef: item.botRef, threadIds: [], rootIds: receiptRoots.map(root => root.id) });
+    projects.push({ id: projectId, name: workspaceProject.name, scanProjectId: item.projectId, roots: receiptRoots, botRef: item.botRef });
+  }
+  check();
+  const receipt = { ok: true, ...workspaceScope, scanId, operationId: selection.operationId, projects };
+  workspace.repository.recordOperationStep({ spaceId, operationId: requestId, stepId: 'complete', status: 'confirmed', receipt });
+  workspace.changed(spaceId);
+  return receipt;
+}
+
+module.exports = { previewDiscoveryProjects, applyDiscoveryProjects };

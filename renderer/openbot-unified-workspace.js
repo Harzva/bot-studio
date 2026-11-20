@@ -3089,7 +3089,19 @@
         scope: currentScope,
         projects: snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [],
         bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
-        getCurrentScope: getCurrentScope
+        getCurrentScope: getCurrentScope,
+        onProjectImported: function (projectId) {
+          if (sameScope(currentScope, getCurrentScope())) {
+            openEntity({ type: 'Project', id: projectId });
+            void refresh();
+          }
+        },
+        onOpenAgentHistory: function () {
+          if (!sameScope(currentScope, getCurrentScope())) return;
+          void refresh().then(function () {
+            if (sameScope(currentScope, getCurrentScope())) return setCodexHistoryEnabled(true);
+          });
+        }
       });
       if (!dialog) setNavStatus(tr('本机发现仅在个人空间可用。', 'Local discovery is available in the personal space only.'), 'error');
     }

@@ -78,8 +78,8 @@ test('project chat selects an available local API DSH Flash bot and rejects CLI,
   const f=fixture({...configured(),defaults:{apiKey:'DEFAULT_KEY'},bots:[...rejected,eligible],hiddenBotIds:['hidden']});const service=await f.context.getProjectConversationService();const ref=service.getConversationBot({spaceId:'business',scopeRevision:2});assert.equal(ref.id,'business:eligible');assert.equal(ref.type,'BotInstanceRef');assert.equal(await f.context.getProjectConversationService(),service);
   f.context.currentState.bots=rejected;assert.throws(()=>service.getConversationBot({spaceId:'business',scopeRevision:2}),error=>error.code==='PC_MODEL_REQUIRED');
 });
-function ipcFixture(host, dialog) {
-  let handler;const context={handle:(name,callback)=>{assert.equal(name,'local-discovery:action');handler=callback;},assertExecutionOpen(){},getLocalDiscoveryHost:async()=>host,dialog,win:{},uiText:(zh)=>zh,discoveryProvider:()=> 'configured-flash',require:name=>name.startsWith('./src/')?require(path.join(__dirname,'..',name)):require(name)};
+function ipcFixture(host, dialog, dependencies = {}) {
+  let handler;const context={handle:(name,callback)=>{assert.equal(name,'local-discovery:action');handler=callback;},assertExecutionOpen(){},getLocalDiscoveryHost:async()=>host,dialog,win:{},uiText:(zh)=>zh,discoveryProvider:()=> 'configured-flash',require:name=>name.startsWith('./src/')?require(path.join(__dirname,'..',name)):require(name),...dependencies};
   vm.createContext(context);vm.runInContext(extract("  handle('local-discovery:action'", "  handle('unified-workspace:state'"),context);
   return (action,input)=>handler({},action,input);
 }
@@ -88,6 +88,32 @@ test('discovery IPC accepts paths only from the native directory picker',async()
   const invoke=ipcFixture(host,{showOpenDialog:async()=>{picks++;return {canceled:false,filePaths:['/native/selected']};}});const scope={spaceId:'personal',scopeRevision:1};
   const reply=await invoke('chooseRoots',{scope,paths:['/renderer/injected'],roots:['/renderer/injected']});assert.equal(reply.ok,true);assert.deepEqual(received[0].paths,['/native/selected']);assert.equal(picks,1);
   const invalid=await invoke('chooseRoots',{scope:{spaceId:'personal',scopeRevision:-1},paths:['/renderer/injected']});assert.equal(invalid.code,'UW_INVALID_SCOPE');assert.equal(picks,1);
+});
+test('checked discovery import uses the current workspace and host scan without starting a model', async () => {
+  const current = {};
+  const scope = { spaceId: 'personal', scopeRevision: 3 };
+  const selection = { scanId: 'scan_owned', operationId: 'confirmed', projects: [] };
+  const host = {
+    guard: value => assert.deepEqual(value, scope),
+    previewProjects(value, workspace) {
+      assert.equal(value, scope);
+      assert.equal(workspace, current);
+      return { ok: true, scanId: 'scan_owned' };
+    },
+    importProjects(value, workspace, requested, assertOpen) {
+      assert.equal(value, scope);
+      assert.equal(workspace, current);
+      assert.equal(requested, selection);
+      assertOpen();
+      return { ok: true, operationId: requested.operationId };
+    },
+  };
+  const invoke = ipcFixture(host, {}, {
+    getUnifiedWorkspaceService: async () => current,
+    discoveryProvider: () => assert.fail('direct import must not resolve a model'),
+  });
+  assert.equal((await invoke('previewProjects', { scope, roots: ['/injected'] })).scanId, 'scan_owned');
+  assert.equal((await invoke('importProjects', { scope, selection, roots: ['/injected'] })).operationId, 'confirmed');
 });
 test('native export replaces final symlink atomically with a private file and leaves its prior target intact',async t=>{
   const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'openbot-main-export-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const target=path.join(dir,'prior.json'),selected=path.join(dir,'chosen.json');fs.writeFileSync(target,'untouched owner document',{mode:0o644});fs.symlinkSync(target,selected);

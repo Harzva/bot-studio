@@ -113,7 +113,8 @@ async function scanLocalDiscovery(options = {}) {
     let directoryIdentity;
     try {
       const stat = await fs.lstat(dir, { bigint: true });
-      directoryIdentity = { path: dir, dev: String(stat.dev), ino: String(stat.ino) };
+      directoryIdentity = { path: dir, dev: String(stat.dev), ino: String(stat.ino),
+        birthtime: String(stat.birthtimeNs || stat.birthtimeMs) };
       if (stat.isSymbolicLink() || !stat.isDirectory()) { skip('symlinkOrNonDirectory'); return; }
       const real = await fs.realpath(dir);
       if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return; }

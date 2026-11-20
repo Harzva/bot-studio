@@ -5,6 +5,7 @@
   var activeDialog = null;
   var retryableActions = ['scan', 'analyze', 'apply', 'export', 'import'];
   var busyStatuses = ['scanning', 'analyzing', 'applying'];
+  var projectImportFormId = 'owld-project-import';
 
   function tr(zh, en) {
     return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh;
@@ -226,6 +227,12 @@
     this.pollTimer = 0;
     this.polling = false;
     this.closed = false;
+    this.projectPreview = null;
+    this.projectPreviewError = '';
+    this.projectImportError = '';
+    this.projectImportDraft = new Map();
+    this.projectImportRequest = null;
+    this.projectImportReceipt = null;
     this.priorFocus = root.document.activeElement;
     this._onKeyDown = this.onKeyDown.bind(this);
     this.mount();
@@ -245,7 +252,7 @@
     var title = el('h2', '', tr('扫描本机', 'Scan this computer'));
     title.id = 'owld-title';
     titleGroup.appendChild(title);
-    titleGroup.appendChild(el('p', '', tr('先选择目录；扫描完成后再生成可编辑的 Meta Profile 建议。', 'Choose folders first. After scanning, review and edit the Meta Profile recommendations.')));
+    titleGroup.appendChild(el('p', '', tr('选择目录，扫描后勾选要导入的工程和工作树。', 'Choose folders, then select the projects and worktrees to import.')));
     header.appendChild(titleGroup);
     this.closeButton = button(tr('关闭', 'Close'), 'owld-close', function () { self.requestClose(); });
     this.closeButton.dataset.owldAction = 'close';
@@ -293,6 +300,14 @@
   };
 
   DiscoveryDialog.prototype.syncState = function (result, action) {
+    if (this.state.inventory?.id !== result.inventory?.id) {
+      this.projectPreview = null;
+      this.projectPreviewError = '';
+      this.projectImportError = '';
+      this.projectImportDraft.clear();
+      this.projectImportRequest = null;
+      this.projectImportReceipt = null;
+    }
     this.state = stateObject(result);
     this.stateLoaded = true;
     this.stateError = '';
@@ -340,6 +355,7 @@
       if (!poll) self.stateLoading = false;
       self.render();
       if (!poll) self.startPollingIfNeeded();
+      self.loadProjectPreview();
     });
   };
 
@@ -411,6 +427,7 @@
       self.localAction = '';
       self.render();
       self.startPollingIfNeeded();
+      self.loadProjectPreview();
     });
   };
 
@@ -419,6 +436,124 @@
   };
 
   DiscoveryDialog.prototype.importProfile = function () { return this.runAction('import', {}); };
+
+  DiscoveryDialog.prototype.canReviewProjects = function () {
+    var inventory = this.state.inventory;
+    return this.canStartDiscovery() && inventory?.id && inventory.status !== 'aborted' && inventory.projects?.length > 0;
+  };
+
+  DiscoveryDialog.prototype.loadProjectPreview = function (retry) {
+    var self = this;
+    if (this.closed || this.isBusy() || !this.canReviewProjects() || !currentWorkspaceMatches(this.options) ||
+        this.projectPreview || this.projectPreviewError && !retry) return;
+    var scanId = this.state.inventory.id;
+    this.projectPreviewError = '';
+    this.localAction = 'previewProjects';
+    this.render();
+    return invoke('previewProjects', {}, this.scope).then(function (result) {
+      if (self.closed || self.state.inventory?.id !== scanId) return;
+      self.ensureScope();
+      if (result.scanId !== scanId || !Array.isArray(result.projects)) {
+        throw new Error(tr('工程列表已变化，请重新扫描。', 'The project list changed. Scan the folders again.'));
+      }
+      self.projectPreview = result;
+    }).catch(function (error) {
+      if (!self.closed) self.projectPreviewError = errorText(error);
+    }).finally(function () {
+      if (self.closed) return;
+      self.localAction = '';
+      self.render();
+    });
+  };
+
+  function choiceFor(dialog, projectId) {
+    if (!dialog.projectImportDraft.has(projectId)) {
+      dialog.projectImportDraft.set(projectId, { paths: new Set(), targetId: '', botId: '' });
+    }
+    return dialog.projectImportDraft.get(projectId);
+  }
+
+  function projectImportTargets(project, selectedRoots) {
+    var registered = Array.isArray(project.existingProjects) ? project.existingProjects : [];
+    var bound = selectedRoots.filter(function (item) { return item.existingProjects?.length; });
+    var exactIds = new Set(bound.flatMap(function (item) {
+      return item.existingProjects.map(function (existing) { return existing.id; });
+    }));
+    var matching = registered.filter(function (target) {
+      return bound.every(function (item) { return item.existingProjects.some(function (existing) { return existing.id === target.id; }); });
+    });
+    return { choices: matching, needsChoice: registered.length > 0 && exactIds.size !== 1,
+      conflict: bound.length > 0 && matching.length === 0, canCreate: bound.length === 0 };
+  }
+
+  DiscoveryDialog.prototype.importProjects = function () {
+    var self = this;
+    if (!this.projectPreview || this.isBusy()) return Promise.resolve(false);
+    try { this.ensureScope(); } catch (error) { this.projectImportError = error.message; this.render(); return Promise.resolve(false); }
+    var entries = [];
+    for (var project of this.projectPreview.projects) {
+      var draft = choiceFor(this, project.id);
+      if (!draft.paths.size) continue;
+      var selected = project.roots.filter(function (row) { return draft.paths.has(row.path); });
+      var targets = projectImportTargets(project, selected);
+      if (targets.conflict || targets.needsChoice && !draft.targetId) {
+        this.projectImportError = tr('请核对所选工作树和目标工程。', 'Review the selected worktrees and their destination.');
+        this.render();
+        var invalidProject = Array.from(this.dialog.querySelectorAll('[data-owld-import-project]')).find(function (item) {
+          return item.dataset.owldImportProject === project.id;
+        });
+        (invalidProject?.querySelector('[data-owld-import-target]') ||
+          invalidProject?.querySelector('input:checked'))?.focus();
+        return Promise.resolve(false);
+      }
+      var entry = { projectId: project.id, rootPaths: selected.map(function (row) { return row.path; }) };
+      if (targets.needsChoice) entry.existingProjectId = draft.targetId === 'new' ? null : draft.targetId;
+      if (draft.botId) entry.botRef = { type: 'BotInstanceRef', id: draft.botId };
+      entries.push(entry);
+    }
+    if (!entries.length) {
+      this.projectImportError = tr('请至少选择一份要导入的工作树。', 'Select at least one worktree to import.');
+      this.render();
+      this.dialog.querySelector('input[data-owld-import-root]:not(:disabled)')?.focus();
+      return Promise.resolve(false);
+    }
+    var scanId = this.projectPreview.scanId;
+    var signature = JSON.stringify([scanId, entries]);
+    if (this.projectImportRequest?.signature !== signature) {
+      this.projectImportRequest = { signature: signature, id: operationId() };
+    }
+    this.localAction = 'importProjects';
+    this.actionError = '';
+    this.projectImportError = '';
+    this.render();
+    var requestId = this.projectImportRequest.id;
+    var requested = entries.map(function (entry) { return JSON.stringify([entry.projectId, entry.rootPaths.slice().sort()]); }).sort();
+    return invoke('importProjects', { selection: { scanId: scanId, operationId: requestId, projects: entries } }, this.scope).then(function (result) {
+      if (self.closed) return false;
+      self.ensureScope();
+      var imported = Array.isArray(result.projects) && result.projects.map(function (project) {
+        if (!project.id || !Array.isArray(project.roots) || project.roots.some(function (item) { return !item.id; })) return '';
+        return JSON.stringify([project.scanProjectId, project.roots.map(function (item) { return item.path; }).sort()]);
+      }).sort();
+      if (result.scanId !== scanId || result.operationId !== requestId ||
+          JSON.stringify(imported) !== JSON.stringify(requested)) {
+        throw new Error(tr('导入回执与勾选的工程不一致。', 'The import receipt did not match the selected projects.'));
+      }
+      self.projectImportReceipt = result;
+      self.projectImportDraft.clear();
+      self.projectImportRequest = null;
+      self.projectPreview = null;
+      return true;
+    }).catch(function (error) {
+      if (!self.closed) self.projectImportError = errorText(error);
+      return false;
+    }).finally(function () {
+      if (self.closed) return;
+      self.localAction = '';
+      self.render();
+      self.loadProjectPreview();
+    });
+  };
 
   DiscoveryDialog.prototype.scan = function () { return this.runAction('scan', { selectedAgentIds: this.state.selectedAgentIds || [] }); };
 
@@ -563,6 +698,7 @@
     agents.appendChild(el('p', 'owld-help', tr('首次默认勾选 Codex，可多选。未检测到的来源不可选；检测到配置不代表已登录。', 'Codex is checked on first use when detected. You can select multiple sources. Configuration detection does not confirm sign-in.')));
     var agentList = el('div', 'owld-agent-list');
     var selectedIds = this.state.selectedAgentIds || [];
+    var scannedAgentSources = this.projectPreview?.agentSources || this.state.inventory?.agentSources || [];
     (this.state.agentOptions || []).forEach(function (source) {
       var row = el('label', 'owld-agent-choice' + (source.available ? '' : ' is-unavailable'));
       var input = el('input'); input.type = 'checkbox'; input.checked = source.available && selectedIds.indexOf(source.id) >= 0;
@@ -576,7 +712,16 @@
       row.appendChild(input);
       var copy = el('span', 'owld-agent-copy');
       copy.appendChild(el('strong', '', source.label));
-      copy.appendChild(el('span', '', source.status === 'detected' ? tr('已检测到', 'Detected') : source.status === 'unreadable' ? tr('无法读取，请检查目录权限', 'Cannot read; check folder permissions') : tr('未检测到', 'Not detected')));
+      var scannedSources = scannedAgentSources.filter(function (entry) { return entry.runtime === source.id; });
+      var status = source.status === 'detected' ? tr('已检测到', 'Detected')
+        : source.status === 'unreadable' ? tr('无法读取，请检查目录权限', 'Cannot read; check folder permissions')
+        : tr('未检测到', 'Not detected');
+      if (source.available && scannedSources.length) {
+        status += scannedSources.some(function (entry) { return entry.historyCapabilities?.readerAvailable; })
+          ? tr(' · 支持读取历史格式', ' · History reader available')
+          : tr(' · 历史格式暂不支持', ' · History format unavailable');
+      }
+      copy.appendChild(el('span', '', status));
       row.appendChild(copy); agentList.appendChild(row);
     });
     agents.appendChild(agentList);
@@ -595,10 +740,12 @@
     this.content.appendChild(agents);
 
     if (this.state.inventory) this.renderInventory(this.content);
+    if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
+    if (this.canReviewProjects()) this.renderProjectImport(this.content);
     if (this.draftProposal) this.renderProposal(this.content);
 
     var statusText = this.statusMessage();
-    this.status.classList.toggle('is-error', !!(this.actionError || this.stateError || !busy && this.state.status === 'failed'));
+    this.status.classList.toggle('is-error', !!(this.projectImportError || this.actionError || this.stateError || !busy && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     this.progress.replaceChildren();
     if (this.isRunning() && this.state.progress && typeof this.state.progress === 'object') {
@@ -624,7 +771,7 @@
       }
       var inventory = this.state.inventory;
       if (this.canStartDiscovery() && inventory?.projects?.length && inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
-        var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), this.draftProposal ? 'owld-secondary' : 'owld-primary', function () { self.analyze(); });
+        var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), this.draftProposal || this.projectPreview ? 'owld-secondary' : 'owld-primary', function () { self.analyze(); });
         analyze.dataset.owldAction = 'analyze';
         footerLeft.appendChild(analyze);
       }
@@ -650,6 +797,16 @@
         footerRight.appendChild(applyButton);
       }
     }
+    if (this.canReviewProjects() && this.projectPreview?.projects.some(function (project) {
+      return project.roots.some(function (item) { return item.status !== 'changed'; });
+    })) {
+      var importProjectsButton = button(tr('导入所选工程', 'Import selected projects'), this.draftProposal ? 'owld-secondary' : 'owld-primary');
+      importProjectsButton.type = 'submit';
+      importProjectsButton.setAttribute('form', projectImportFormId);
+      importProjectsButton.dataset.owldAction = 'import-projects';
+      importProjectsButton.disabled = busy;
+      footerRight.appendChild(importProjectsButton);
+    }
     if (this.state.status === 'applied' && this.state.application) this.renderApplicationReceipt(this.content);
     if (this.exportReceipt) this.renderExportReceipt(this.content);
 
@@ -667,14 +824,17 @@
   };
 
   DiscoveryDialog.prototype.statusMessage = function () {
-    if (this.actionError || this.stateError) return this.actionError || this.stateError;
+    if (this.projectImportError || this.actionError || this.stateError) return this.projectImportError || this.actionError || this.stateError;
     if (this.stateLoading) return tr('正在读取扫描状态…', 'Loading discovery state…');
     if (this.stopPending) return tr('正在等待操作停止…', 'Waiting for the operation to stop…');
     if (!this.isRunning()) {
       if (this.localAction === 'scan') return tr('正在发起扫描…', 'Starting scan…');
       if (this.localAction === 'analyze') return tr('正在发起分析…', 'Starting analysis…');
       if (this.localAction === 'apply') return tr('正在发起初始化…', 'Starting initialization…');
+      if (this.localAction === 'previewProjects') return tr('正在核对工程和工作树…', 'Checking projects and worktrees…');
+      if (this.localAction === 'importProjects') return tr('正在导入所选工程…', 'Importing the selected projects…');
     }
+    if (this.projectImportReceipt) return tr('工程导入完成。', 'Project import completed.');
     if (this.state.status === 'cancelled') return statusLabel(this.state.status);
     return this.state.error ? errorText(this.state.error) : statusLabel(this.state.status);
   };
@@ -742,6 +902,178 @@
       });
       section.appendChild(exceptions);
     }
+    host.appendChild(section);
+  };
+
+  function importSelect(labelText, inputId, placeholder, choices) {
+    var field = el('div', 'owld-field');
+    var label = el('label', '', labelText);
+    label.htmlFor = inputId;
+    var select = el('select');
+    select.id = inputId;
+    select.name = inputId;
+    select.dataset.owldFocusKey = inputId;
+    select.appendChild(el('option', '', placeholder)).value = '';
+    choices.forEach(function (choice) {
+      select.appendChild(el('option', '', choice.name)).value = choice.id;
+    });
+    field.append(label, select);
+    return { field: field, select: select };
+  }
+
+  DiscoveryDialog.prototype.renderProjectImport = function (host) {
+    var self = this;
+    var section = el('section', 'owld-section');
+    var heading = el('h3', '', tr('导入到个人资料库', 'Import into personal workspace'));
+    heading.id = projectImportFormId + '-title';
+    section.appendChild(heading);
+    if (!this.projectPreview) {
+      if (this.projectPreviewError) {
+        var error = el('p', 'owld-coverage-note', this.projectPreviewError);
+        error.setAttribute('role', 'status');
+        var retry = button(tr('重试读取工程', 'Retry loading projects'), 'owld-link', function () { self.loadProjectPreview(true); });
+        retry.dataset.owldAction = 'preview-projects';
+        retry.disabled = this.isBusy();
+        section.append(error, retry);
+      }
+      host.appendChild(section);
+      return;
+    }
+    var preview = this.projectPreview;
+    var form = el('form');
+    form.id = projectImportFormId;
+    form.method = 'post';
+    form.setAttribute('aria-labelledby', heading.id);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      self.importProjects();
+    });
+    var count = Array.from(this.projectImportDraft.values()).reduce(function (sum, row) { return sum + row.paths.size; }, 0);
+    form.appendChild(el('p', 'owld-help', count
+      ? tr('已选 ' + count + ' 份工作树。', count + ' worktree(s) selected.')
+      : tr('勾选要导入的工作树。可为工程关联一个参与 BOT。', 'Select worktrees to import. You can link a participating BOT to each project.')));
+    var relationNotes = new Map();
+    (preview.relations || []).forEach(function (relation) {
+      var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;
+      var notes = relationNotes.get(relation.childPath) || [];
+      notes.push(note);
+      relationNotes.set(relation.childPath, notes);
+    });
+    var bots = (preview.bots || []).map(function (bot) { return { id: bot.ref.id, name: bot.name }; });
+    var list = el('ul', 'owld-root-list');
+    var busy = this.isBusy();
+    preview.projects.forEach(function (project, projectIndex) {
+      var choice = choiceFor(self, project.id);
+      var fieldset = el('fieldset', 'owld-choice-group');
+      fieldset.dataset.owldImportProject = project.id;
+      fieldset.appendChild(el('legend', '', project.name));
+      fieldset.disabled = busy;
+      if (project.agentMarkers?.length) fieldset.appendChild(el('p', 'owld-help',
+        tr('来源标记 · ', 'Source markers · ') + project.agentMarkers.join(' · ')));
+      (project.existingProjects || []).forEach(function (existing) {
+        var savedBots = (existing.bots || []).map(function (bot) {
+          return (bot.role === 'owner' ? tr('负责 ', 'Owner ') : tr('参与 ', 'Participant ')) + bot.name;
+        });
+        if (savedBots.length) fieldset.appendChild(el('p', 'owld-help', existing.name + ' · ' + savedBots.join(' · ')));
+      });
+      project.roots.forEach(function (item, rootIndex) {
+        var row = el('div', 'owld-agent-choice' + (item.status === 'changed' ? ' is-unavailable' : ''));
+        var input = el('input');
+        input.id = projectImportFormId + '-' + projectIndex + '-' + rootIndex;
+        input.name = 'worktree';
+        input.type = 'checkbox';
+        input.value = item.path;
+        input.checked = choice.paths.has(item.path);
+        input.disabled = item.status === 'changed';
+        input.dataset.owldImportRoot = item.path;
+        input.dataset.owldFocusKey = input.id;
+        var label = el('label', 'owld-agent-copy');
+        label.htmlFor = input.id;
+        label.appendChild(el('strong', '', item.name || item.path));
+        if (item.name !== item.path) label.appendChild(el('span', '', item.path));
+        var existingNames = (item.existingProjects || []).map(function (entry) { return entry.name; }).join(' · ');
+        var rootStatus = item.status === 'changed' ? tr('目录已变更，请重新扫描', 'Folder changed. Scan again.')
+          : existingNames ? tr('已登记 · ', 'In workspace · ') + existingNames : tr('可导入', 'Available to import');
+        label.appendChild(el('span', '', rootStatus));
+        (relationNotes.get(item.path) || []).forEach(function (note) { label.appendChild(el('span', '', note)); });
+        input.addEventListener('change', function () {
+          if (input.checked) choice.paths.add(item.path);
+          else choice.paths.delete(item.path);
+          choice.targetId = '';
+          self.projectImportError = '';
+          self.render();
+        });
+        row.append(input, label);
+        fieldset.appendChild(row);
+      });
+      if (choice.paths.size) {
+        var selected = project.roots.filter(function (item) { return choice.paths.has(item.path); });
+        var target = projectImportTargets(project, selected);
+        if (target.conflict) {
+          fieldset.appendChild(el('p', 'owld-coverage-note',
+            tr('所选工作树已分属不同工程，请分开选择。', 'These worktrees belong to different projects. Select them separately.')));
+        } else if (target.needsChoice) {
+          var choices = target.choices.slice();
+          if (target.canCreate) choices.push({ id: 'new', name: tr('作为独立工程导入', 'Import as a separate project') });
+          var targetField = importSelect(tr('目标工程', 'Destination project'), projectImportFormId + '-target-' + projectIndex,
+            tr('请选择工程', 'Choose a project'), choices);
+          targetField.select.dataset.owldImportTarget = project.id;
+          targetField.select.required = true;
+          targetField.select.value = choice.targetId;
+          targetField.select.addEventListener('change', function () { choice.targetId = targetField.select.value; });
+          fieldset.appendChild(targetField.field);
+        }
+        if (bots.length) {
+          var botField = importSelect(tr('关联参与 BOT', 'Link participating BOT'), projectImportFormId + '-bot-' + projectIndex,
+            tr('稍后关联', 'Link later'), bots);
+          botField.select.dataset.owldImportBot = project.id;
+          botField.select.value = choice.botId;
+          botField.select.addEventListener('change', function () { choice.botId = botField.select.value; });
+          fieldset.appendChild(botField.field);
+        }
+      }
+      var row = el('li');
+      row.appendChild(fieldset);
+      list.appendChild(row);
+    });
+    form.appendChild(list);
+    if (!preview.projects.length) form.appendChild(el('p', 'owld-help', tr('本次扫描没有可导入的工程。', 'This scan has no projects to import.')));
+    section.appendChild(form);
+    host.appendChild(section);
+  };
+
+  DiscoveryDialog.prototype.renderProjectImportReceipt = function (host) {
+    var self = this;
+    var section = el('section', 'owld-section');
+    section.appendChild(el('h3', '', tr('已导入的工程', 'Imported projects')));
+    var rows = el('ul', 'owld-root-list');
+    this.projectImportReceipt.projects.forEach(function (project) {
+      var row = el('li', 'owld-root-row');
+      row.appendChild(el('strong', '', project.name));
+      project.roots.forEach(function (item) { row.appendChild(el('span', '', item.path)); });
+      var actions = el('div', 'owld-root-actions');
+      if (typeof self.options.onProjectImported === 'function') {
+        var open = button(tr('打开工程', 'Open project'), 'owld-secondary', function () {
+          if (!currentWorkspaceMatches(self.options)) return;
+          self.close();
+          self.options.onProjectImported(project.id);
+        });
+        open.dataset.owldImportOpen = project.id;
+        actions.appendChild(open);
+      }
+      if (typeof self.options.onOpenAgentHistory === 'function') {
+        var history = button(tr('接入智能体历史', 'Connect agent histories'), 'owld-link', function () {
+          if (!currentWorkspaceMatches(self.options)) return;
+          self.close();
+          self.options.onOpenAgentHistory(project.id);
+        });
+        history.dataset.owldImportHistory = project.id;
+        actions.appendChild(history);
+      }
+      if (actions.childNodes.length) row.appendChild(actions);
+      rows.appendChild(row);
+    });
+    section.appendChild(rows);
     host.appendChild(section);
   };
 

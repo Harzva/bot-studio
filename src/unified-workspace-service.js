@@ -1008,14 +1008,21 @@ class UnifiedWorkspaceService {
     if (!stat.isDirectory() || !root.filesystemIdentity || filesystemIdentity(stat) !== root.filesystemIdentity) fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
     return this.publicRoot(root);
   }
-  bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null) {
+  bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null, expectedDirectory = null) {
     this.selection(spaceId);
     const canonicalPath = fs.realpathSync(chosenPath);
     const worktree = inspectWorktree(canonicalPath);
-    if (!fs.statSync(canonicalPath).isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
+    const stat = fs.lstatSync(canonicalPath, { bigint: true });
+    if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
+    const identity = filesystemIdentity(stat);
+    if (expectedDirectory && (expectedDirectory.canonicalPath !== canonicalPath ||
+        expectedDirectory.filesystemIdentity !== identity || fs.realpathSync(chosenPath) !== canonicalPath ||
+        expectedDirectory.commonDirectory && worktree?.commonDirectory !== expectedDirectory.commonDirectory)) {
+      fail('UW_ROOT_REPLACED', '选中的工作树身份已变化，请重新扫描');
+    }
     const id = stableId('root', spaceId, operationId);
     const entity = { type: 'RootBinding', id, name: path.basename(canonicalPath), hostId: 'local', canonicalPath,
-      locatorRevision: 1, filesystemIdentity: filesystemIdentity(fs.statSync(canonicalPath, { bigint: true })), authorizationRef: hostAuthorizationRef || { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, online: true, worktree };
+      locatorRevision: 1, filesystemIdentity: identity, authorizationRef: hostAuthorizationRef || { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, online: true, worktree };
     const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
     if (projectId) commands.push(this.relationCommand({ type: 'Project', id: projectId }, 'project_binds_root', reference(entity), operationId));
     const root = this.write(spaceId, operationId, commands).results[0].entity;
@@ -3564,4 +3571,4 @@ class UnifiedWorkspaceService {
   }
 }
 
-module.exports = { UnifiedWorkspaceService, stableId, fields };
+module.exports = { UnifiedWorkspaceService, stableId, fields, inspectWorktree };

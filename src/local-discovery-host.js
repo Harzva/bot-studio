@@ -90,6 +90,41 @@ class LocalDiscoveryHost {
   async verifyRoots(roots = this.data.roots) {
     for (const root of roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
   }
+  projectImportScan(scope, scanId) {
+    this.guard(scope);
+    const inventory = this.data.inventory;
+    if (!inventory?.id || inventory.status === 'aborted' || (scanId !== undefined && scanId !== inventory.id)) {
+      fail('DISCOVERY_SCAN_STALE', '请重新扫描并核对要导入的工作树');
+    }
+    return inventory;
+  }
+  previewProjects(scope, workspace) {
+    if (this.job) fail('DISCOVERY_BUSY', '请等待本机扫描或导入完成');
+    const inventory = this.projectImportScan(scope);
+    return require('./discovery-project-import').previewDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id });
+  }
+  async importProjects(scope, workspace, input, assertOpen = () => {}) {
+    this.guard(scope);
+    this.pendingApplication();
+    if (this.job) fail('DISCOVERY_BUSY', '已有本机操作正在进行');
+    const selection = clone(input);
+    const inventory = this.projectImportScan(scope, selection?.scanId);
+    const controller = new AbortController();
+    this.controller = controller;
+    const guard = () => {
+      assertOpen();
+      if (controller.signal.aborted) fail('DISCOVERY_ABORTED', '本机导入已停止');
+      this.projectImportScan(scope, inventory.id);
+    };
+    const work = Promise.resolve().then(async () => {
+      await this.verifyRoots();
+      guard();
+      return require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection, guard });
+    });
+    this.job = work.catch(() => {});
+    try { return await work; }
+    finally { this.controller = null; this.job = null; }
+  }
   snapshotKey(value = this.data) {
     return importKey({roots:value.roots.map(row=>row.path),proposal:value.proposal,names:Object.fromEntries(value.inventory.projects.map(row=>[row.id,row.name]))});
   }

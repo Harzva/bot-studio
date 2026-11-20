@@ -11724,6 +11724,13 @@ function registerIpc() {
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
       if(action==='state')return host.state(scope);
+      if (action === 'previewProjects' || action === 'importProjects') {
+        const workspace = await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return action === 'previewProjects'
+          ? await host.previewProjects(scope, workspace)
+          : await host.importProjects(scope, workspace, input.selection, assertExecutionOpen);
+      }
       if(action==='chooseRoots') {
         const chosen=await dialog.showOpenDialog(win,{properties:['openDirectory','multiSelections'],title:uiText('选择要发现的项目目录','Choose project folders to discover')});
         assertExecutionOpen();
