@@ -218,6 +218,7 @@ class AgentRuntime {
     // operation. A capability check performed before enqueueing is insufficient.
     beforeExecute(opts);
     const { sessionKey, spec, signal, nativeResume } = opts;
+    opts.assertAntigravityAvailable?.();
     if (!spec) throw new Error('没有指定智能体');
     if (action === 'prompt' && (typeof opts.prompt !== 'string' || !opts.prompt.trim())) throw new Error('提示词是空的');
     if (opts.transport != null && !['cli', 'acp'].includes(opts.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
@@ -514,8 +515,10 @@ class AgentRuntime {
       deliver = true;
       // A prompt is submitted exactly once. Errors never trigger an automatic
       // retry because an agent may already have executed effects for this turn.
+      opts.assertAntigravityAvailable?.();
       if (typeof opts.onDispatch === 'function') await opts.onDispatch();
       beforeExecute(opts);
+      opts.assertAntigravityAvailable?.();
       const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');

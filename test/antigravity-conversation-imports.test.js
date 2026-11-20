@@ -20,12 +20,13 @@ test('snapshot copies the selected Antigravity database under its original sessi
   db.exec('PRAGMA journal_mode = WAL; CREATE TABLE trajectory_meta(cascade_id TEXT);');
   db.prepare('INSERT INTO trajectory_meta VALUES (?)').run(id);
   const imports = new AntigravityConversationImports(path.join(root, 'library'));
-  const request = { botId: 'bot-a', binding, source, cwd: root, guard() {} };
+  const cwd = fs.mkdtempSync(path.join(root, 'project-'));
+  const request = { botId: 'bot-a', binding, source, cwd, guard() {} };
   assert.equal(imports.options('bot-a', binding, 'lane'), null);
   assert.equal((await imports.import(request)).sessionId, id);
   const options = imports.options('bot-a', binding, 'lane');
   assert.equal(options.sessionKey, 'lane:agy:' + id);
-  assert.equal(options.cwd, fs.realpathSync(root));
+  assert.equal(options.cwd, fs.realpathSync(cwd));
   assert.equal(options.antigravityResume.sessionId, id);
   const copy = path.join(options.antigravityResume.geminiDir, 'antigravity', 'conversations', id + '.db');
   const snapshot = new DatabaseSync(copy);
@@ -42,6 +43,10 @@ test('snapshot copies the selected Antigravity database under its original sessi
   wrongDb.close();
   await assert.rejects(imports.import({ ...request, botId: 'bot-b', source: wrongPath }), { code: 'AGY_IMPORT_INVALID' });
   assert.equal(imports.options('bot-b', binding, 'lane'), null);
+  fs.renameSync(cwd, cwd + '-old');
+  fs.mkdirSync(cwd);
+  assert.throws(() => options.assertAntigravityAvailable(), { code: 'AGY_IMPORT_UNAVAILABLE' });
+  assert.throws(() => imports.options('bot-a', binding, 'lane'), { code: 'AGY_IMPORT_UNAVAILABLE' });
   imports.detach('bot-a', binding);
   assert.equal(imports.options('bot-a', binding, 'lane'), null);
   assert.equal(db.prepare('SELECT cascade_id FROM trajectory_meta').get().cascade_id, id);

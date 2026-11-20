@@ -2815,6 +2815,12 @@ let antigravityConversationImports = null;
 function antigravityConversationOptions(botId, binding, key) {
   return antigravityConversationImports?.options(botId, binding, key) || null;
 }
+
+function hasImportedAntigravityConversation(bot, request) {
+  if (bot?.agent?.id !== 'agy' || bot.agent.transport !== 'acp' || request.botPageAdoption ||
+      request.orgSpaceId || (request.spaceId && request.spaceId !== 'personal') || hasWorkspaceBinding(bot)) return false;
+  return Boolean(antigravityConversationImports?.read(bot.id, executorService.binding(bot.id)));
+}
 let executorVersionRows = null, executorVersionRead = null, executorVersionReadAt = 0, executorVersionEpoch = 0;
 
 function openCodeRuntimeSelection({ transport, bot, sessionKey, exactSessionKey } = {}) {
@@ -8372,12 +8378,8 @@ async function runAgentChat(event, streamId, r, turn) {
     let useAntigravityImport = false;
     try {
       guard();
-      const personalAntigravity = id === 'agy' && transport === 'acp' && !r.botPageAdoption &&
-        !r.orgSpaceId && (!r.spaceId || r.spaceId === 'personal') && !hasWorkspaceBinding(nativeSettings);
-      if (personalAntigravity) {
-        useAntigravityImport = Boolean(antigravityConversationImports?.read(botId, executorService.binding(botId)));
-        controller.antigravityImportedConversation = useAntigravityImport;
-      }
+      useAntigravityImport = hasImportedAntigravityConversation(nativeSettings, r);
+      controller.antigravityImportedConversation ||= useAntigravityImport;
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = agents.agentMcpStrategy(spec, transport) !== 'none';
       // Model tuning preserves the native conversation; authority changes do not.
@@ -9413,6 +9415,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       const liveBot = currentState.bots.find(value => value.id === bot.id);
       if (!liveBot || liveBot.executionLocation === 'node') throw Object.assign(new Error('Bot 执行位置已变化，请重新发送'), { code: 'EXECUTION_TARGET_CHANGED' });
       assertWorkspaceDispatch(liveBot);
+      controller.antigravityImportedConversation = hasImportedAntigravityConversation(liveBot, r);
       // Config/binding is read again only after the predecessor physically exits.
       r.agent = liveBot.agent || null;
       const executeWithLease = lease => executorDispatch.withLease(lease, async () => {
@@ -16701,6 +16704,7 @@ app.whenReady().then(async () => {
       const originalGuard = options.beforeExecute;
       const importLease = options.useAntigravityImport ? executorDispatch.current(options.botId) : null;
       let imported;
+      let importDispatched = false;
       if (importLease) {
         try {
           imported = antigravityConversationOptions(options.botId, importLease.binding, options.sessionKey);
@@ -16755,8 +16759,11 @@ app.whenReady().then(async () => {
         throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
       }
       if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
-      if (imported) return complete(agentRuntime.run(guarded).catch(error => {
-        require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
+      if (imported) return complete(agentRuntime.run({ ...guarded, onDispatch: async () => {
+        importDispatched = true;
+        await guarded.onDispatch();
+      } }).catch(error => {
+        if (!importDispatched) require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
         throw error;
       }));
       if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
