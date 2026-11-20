@@ -42,9 +42,10 @@ function createDshWorkbenchTools({ getWorkbench, risk, failure }) {
       '用同一 requestId 等待并查询状态。未知时保留原 ID。', { requestId },
       async (workbench, { requestId: id }, context) => {
         const deadline = Date.now() + (workbench.receiptWaitMs || 6000);
+        const interval = workbench.receiptWaitMs ? 500 : 125;
         let receipt = await workbench.status(id);
         while (receipt.status === 'accepted' && Date.now() < deadline) {
-          await delay(125, undefined, { signal: context?.signal });
+          await delay(interval, undefined, { signal: context?.signal });
           receipt = await workbench.status(id);
         }
         return { receipt };

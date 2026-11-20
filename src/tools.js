@@ -1797,6 +1797,9 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
   // explicitly retain its six bounded frames instead of silently losing four.
   const maxImages = Math.floor(boundedNumber(o.maxImages, LIMITS.maxImages, 1, 6));
   const toolTimeoutMs = boundedNumber(o.toolTimeoutMs, LIMITS.toolTimeoutMs, 1, 300000);
+  const workbenchWait = deps.dshWorkbenchForTurn?.receiptWaitMs;
+  const workbenchStatusTimeoutMs = Number.isFinite(workbenchWait) && workbenchWait > 0
+    ? Math.max(toolTimeoutMs, Math.min(workbenchWait + 5000, 300000)) : toolTimeoutMs;
   const recordingTimeoutMs = boundedNumber(o.appRecordingTimeoutMs, toolTimeoutMs, 1, 180000);
   const macComputerTimeoutMs = boundedNumber(o.macComputerTimeoutMs, 180000, 1, 300000);
   const demoTimeoutMs = boundedNumber(o.appDemoTimeoutMs, 300000, 1, 600000);
@@ -2162,7 +2165,12 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
             if (name === 'phone_act') phoneInputs.add(args.deviceId);
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             if (typeof o.onExecutionBoundary === 'function') await o.onExecutionBoundary({ kind: 'tool-effect', toolName: name, callId });
-            try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_demo_run' ? demoTimeoutMs : ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? macComputerTimeoutMs : tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
+            let timeout = toolTimeoutMs;
+            if (name === 'app_demo_run') timeout = demoTimeoutMs;
+            if (['mac_computer', 'cua_computer', 'app_use'].includes(name)) timeout = macComputerTimeoutMs;
+            if (name === 'app_observe' && ['record','record-room'].includes(args.action)) timeout = recordingTimeoutMs;
+            if (name === 'dsh_workbench_status') timeout = workbenchStatusTimeoutMs;
+            try { outcome = await execute(tool, args, deps, o.signal, timeout, context); }
             catch (error) {
               if (error.actionApplied) {
                 calls.push({ id: callId, name, ok: false, code: error.code || 'ABORTED', args: publicValue(publicArgs(name, args, secrets)), summary: publicText(scrubSecrets(summary, secrets)), actionApplied: true });

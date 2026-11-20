@@ -163,7 +163,7 @@ const { CliBridge } = require('./src/cli-bridge');
 const { createDsh2AgentWorkbench } = require('./src/dsh2agent-workbench');
 const { createSharedDshWorkbench } = require('./src/dsh2agent-shared');
 const { DSH_WORKBENCH_TOOL_NAMES } = require('./src/dsh-workbench-tools');
-const { createWemediaWorkbenchActions } = require('./src/wemedia-workbench-actions');
+const { createWemediaWorkbenchActions, WEMEDIA_MATERIALS_TIMEOUT_MS } = require('./src/wemedia-workbench-actions');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 const {
@@ -769,7 +769,7 @@ function connectOwnWemediaWorkbench(bot, { signal, guard }) {
   };
   const bridge = cliBridgeHost().workbench;
   return {
-    receiptWaitMs: 52000,
+    receiptWaitMs: WEMEDIA_MATERIALS_TIMEOUT_MS + 15_000,
     list: () => bridge.list(bot.id, scope),
     invoke: input => bridge.invoke({ ...input, botId: bot.id }, scope),
     status: requestId => bridge.status(requestId, scope),
@@ -7314,6 +7314,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
           ...(hubRun ? [...DSH_HUB_TOOL_NAMES, ...hubTools] : []), ...(wemedia ? DSH_WORKBENCH_TOOL_NAMES : [])])],
         deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}),
           ...(wemedia ? { dshWorkbenchForTurn: wemedia } : {}) },
+        ...(wemedia ? { dshTimeoutMs: wemedia.receiptWaitMs + 95_000 } : {}),
         ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
         maxImages: req.appRecordingHistory?.length ? 6 : undefined,
         appRecordingTimeoutMs: 180000,

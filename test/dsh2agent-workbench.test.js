@@ -136,6 +136,26 @@ test('the model receives the complete workbench action schema only with a host g
   assert.deepEqual(JSON.parse(content).data.workbench.panels[0].actions[0].inputSchema, inputSchema);
 });
 
+test('a host-granted status wait can finish beyond the default per-tool timeout', async () => {
+  const tool = 'dsh_workbench_status';
+  const requestId = randomUUID();
+  let checks = 0;
+  const policy = createToolPolicy({
+    callModel() {},
+    allowedTools: [tool],
+    toolTimeoutMs: 25,
+    deps: { dshWorkbenchForTurn: {
+      async list() {},
+      receiptWaitMs: 700,
+      status: () => ({ requestId, status: checks++ === 0 ? 'accepted' : 'completed' }),
+    } },
+  });
+  const [call] = policy.acceptReply({ tool_calls: [{ id: 'status', type: 'function',
+    function: { name: tool, arguments: JSON.stringify({ requestId }) } }] });
+  const { content } = await policy.executeCall(call);
+  assert.deepEqual(JSON.parse(content).data.receipt, { requestId, status: 'completed' });
+});
+
 test('same request with reordered arguments executes once; conflicting replay is rejected', async t => {
   let confirm;
   let approvals = 0;

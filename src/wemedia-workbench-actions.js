@@ -9,6 +9,7 @@ const { failure, invalidExtraValue } = require('./tools');
 
 const HOME_CONFIG_MAX_BYTES = 16 * 1024;
 const RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
+const WEMEDIA_MATERIALS_TIMEOUT_MS = 190_000;
 const BOTSTUDIO_MATERIALS_ROOT = 'SanDisk · BotStudio 视频工坊';
 const MEDIA_KINDS = ['article', 'image', 'video'];
 const CONTROL_CHARACTERS = /[\x00-\x1f\x7f\p{Bidi_Control}]/u;
@@ -143,7 +144,7 @@ async function listMaterials(connection, { query, kind, limit }, signal) {
   const rpcId = randomUUID();
   const method = 'wemedia/request';
   const envelope = await requestJson(connection, '/api/wemedia/request', {
-    signal, timeout: 90_000,
+    signal, timeout: WEMEDIA_MATERIALS_TIMEOUT_MS,
     body: {
       type: 'client-request', rpcId, method,
       payload: { args: { request: { operation: 'library_list', pageSize: limit, ...(query && { query }), ...(kind && { kind }) } } },
@@ -214,4 +215,4 @@ function createWemediaWorkbenchActions({ file }) {
   };
 }
 
-module.exports = { createWemediaWorkbenchActions };
+module.exports = { createWemediaWorkbenchActions, WEMEDIA_MATERIALS_TIMEOUT_MS };

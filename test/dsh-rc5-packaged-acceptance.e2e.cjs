@@ -366,7 +366,7 @@ async function main() {
     await page.locator('#btn-send.stop').waitFor({ state: 'hidden' });
     await page.locator('#chat-input').fill(fixture.input);
     await page.locator('#btn-send').click();
-    await visible(fixture.reply, name === 'modelActions' ? 180000 : undefined);
+    await visible(fixture.reply, name === 'modelActions' ? 330000 : undefined);
     const record = await until(() => storedTurn(fixture), 'exact durable synthetic conversation', 30000);
     phase = undefined;
     return record;
@@ -459,7 +459,7 @@ async function main() {
         const receipt = await sharedStatus(request.requestId);
         if (receipt.status === 'accepted') await delay(250);
         return receipt.status !== 'accepted' && receipt;
-      }, `original shared action receipt for ${panel.panelId}`, 180000);
+      }, `original shared action receipt for ${panel.panelId}`, 225000);
       attempt.receipt = summarizeReceipt(terminal);
       save();
       assert.equal(terminal.status, approve ? 'completed' : 'canceled', JSON.stringify(terminal));
