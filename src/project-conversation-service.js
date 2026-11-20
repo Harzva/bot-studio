@@ -117,9 +117,13 @@ class ProjectConversationService {
     await this.project(input);
     const root = this.localProjectRoot(input, source.cwd);
     if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原会话的同一目录，才能继续原生工作');
-    // One Studio thread per Kimi source on this vault. Another operation ID
-    // cannot open a second local execution lane on the same native session.
-    const operationId = kimi
+    const vaultAgentConnectionId = !kimi && this.workspace.agentConnections?.authorizationId(source.sourceId, source.home, source.homeIdentity);
+    if (vaultAgentConnectionId && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', '此 Vault 连接支持继续原 Codex 会话');
+    // Repeated explicit selections must not create competing local lanes for
+    // one shared native session. Reconnection starts a new authorization.
+    const operationId = vaultAgentConnectionId
+      ? 'pc-vault-native:' + sha([input.spaceId, vaultAgentConnectionId, source.nativeThreadId]).slice(0, 48)
+      : kimi
       ? 'pc-kimi-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
       : 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
     // Native history titles may come from long, multiline user messages.
@@ -129,10 +133,12 @@ class ProjectConversationService {
       : '';
     const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
       primaryProjectId: input.projectId, rootId: root.id, executionChoice: kimi ? 'agent:kimi' : 'codex-appserver', requireNativeSource: true,
-      title: kimi ? 'Kimi 原会话' : importedTitle || 'Codex 接续' });
+      title: kimi ? 'Kimi 原会话' : vaultAgentConnectionId ? 'Codex 原会话' : importedTitle || 'Codex 接续' });
     let entity = this.workspace.thread(input.spaceId, created.entity.id);
-    const selectionId = kimi ? entity.nativeContinuation?.selectionEvidence?.operationId || input.operationId : input.operationId;
-    const continuation = { ...source, mode: input.mode, ...(kimi ? { locatorRevision: root.locatorRevision } : {}),
+    const selectionId = kimi || vaultAgentConnectionId
+      ? entity.nativeContinuation?.selectionEvidence?.operationId || input.operationId : input.operationId;
+    const continuation = { ...source, mode: input.mode, ...(kimi || vaultAgentConnectionId ? { locatorRevision: root.locatorRevision } : {}),
+      ...(vaultAgentConnectionId ? { vaultAgentConnectionId } : {}),
       selectionEvidence: { kind: 'explicit-owner-selection', operationId: selectionId } };
     if (entity.nativeContinuation) {
       if (sha(entity.nativeContinuation) !== sha(continuation)) fail('OPERATION_CONFLICT', '此接续操作已绑定另一原生来源');

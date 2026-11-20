@@ -333,7 +333,7 @@ class CodexAppServerClient {
     } catch (error) { this.fail(error); await this.close(); throw error; }
     finally { this.attaching = false; }
   }
-  async runTurn({ text, signal, onDelta, onSession, onDispatch, beforeExecute, effort } = {}) {
+  async runTurn({ text, signal, onDelta, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
     this.guard(signal, beforeExecute);
     if (!this.ready || !this.thread) throw failure('CODEX_NOT_ATTACHED');
     if (this.active) throw failure('CODEX_CLIENT_BUSY');
@@ -384,6 +384,7 @@ class CodexAppServerClient {
       this.guard(signal, beforeExecute);
       if (onDispatch) await Promise.race([Promise.resolve().then(() => onDispatch()), completion]);
       this.guard(signal, beforeExecute);
+      beforeTurnStart?.();
       active.dispatched = true;
       // Mark before writing: a failed write is still uncertain, never a fresh
       // empty thread that may be deleted.

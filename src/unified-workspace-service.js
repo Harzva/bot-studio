@@ -94,7 +94,7 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, agentConnections = null, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.prewarm = prewarm; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
@@ -111,6 +111,8 @@ class UnifiedWorkspaceService {
     this.isLocalKnowledgeCurrent = isLocalKnowledgeCurrent;
     this.botService = this.configureBotService(botService);
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
+    this.agentConnections = agentConnections;
+    this.historyRetirements = new Set();
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
     this.seenSpaces = new Set(startupSpaceIds);
     this.blockedNativeLinks = new Set();
@@ -769,16 +771,43 @@ class UnifiedWorkspaceService {
     }
     return result;
   }
-  agentHistoryService(spaceId) {
+  vaultHistoryKey(access = this.agentConnections?.snapshot()) {
+    return access?.managed ? JSON.stringify([access.revision, access.homes]) : null;
+  }
+  historyService(spaceId, key, code, options) {
     this.selection(spaceId);
-    if (spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+    if (spaceId !== 'personal') fail(code, '智能体历史仅在个人空间可见');
     if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
-    if (!this.agentHistory) this.agentHistory = new CodexHistoryService({ homes: require('./agent-history-catalog').defaultAgentHomes(), authorize: args => {
-      if (args.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
-      this.selection(args.spaceId);
-      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
-    } });
-    return this.agentHistory;
+    const access = this.agentConnections?.snapshot();
+    const revision = this.vaultHistoryKey(access);
+    const current = this[key];
+    if (current && (current.vaultAccessKey ?? null) !== revision) {
+      const closing = current.close();
+      this.historyRetirements.add(closing);
+      const forget = () => this.historyRetirements.delete(closing);
+      closing.then(forget, forget);
+      this[key] = null;
+    }
+    if (!this[key]) {
+      const scopedHomes = key === 'codexHistory'
+        ? access?.homes.map(({ path, label }) => ({ path, label }))
+        : access?.homes;
+      this[key] = new CodexHistoryService({ ...options(), ...(access?.managed ? { homes: scopedHomes } : {}),
+        authorize: args => {
+          if (args.spaceId !== 'personal') fail(code, '智能体历史仅在个人空间可见');
+          this.selection(args.spaceId);
+          if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+          if (revision !== this.vaultHistoryKey()) {
+            fail('AGENT_HISTORY_ACCESS_CHANGED', 'Vault 的智能体连接已变化，请重新读取');
+          }
+        } });
+      this[key].vaultAccessKey = revision;
+    }
+    return this[key];
+  }
+  agentHistoryService(spaceId) {
+    return this.historyService(spaceId, 'agentHistory', 'AGENT_HISTORY_SCOPE_DENIED',
+      () => this.agentConnections?.managed() ? {} : { homes: require('./agent-history-catalog').defaultAgentHomes() });
   }
   async readAgentHistory(input) {
     return this.agentHistoryService(input.spaceId).read(input);
@@ -787,15 +816,16 @@ class UnifiedWorkspaceService {
     return this.agentHistoryService(input.spaceId).kimiExecutionSource(input);
   }
   codexHistoryService(spaceId) {
-    this.selection(spaceId);
-    if (spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
-    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
-    if (!this.codexHistory) this.codexHistory = new CodexHistoryService({ ...this.codexHistoryOptions, authorize: args => {
-      if (args.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
-      this.selection(args.spaceId);
-      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
-    } });
-    return this.codexHistory;
+    return this.historyService(spaceId, 'codexHistory', 'CODEX_HISTORY_SCOPE_DENIED', () => this.codexHistoryOptions);
+  }
+  assertVaultContinuation(thread, root) {
+    const source = thread.nativeContinuation;
+    if (!source) return;
+    this.agentConnections?.assertContinuation(source);
+    if (source.vaultAgentConnectionId && (!root || root.hostId !== 'local' ||
+        root.canonicalPath !== source.cwd || root.locatorRevision !== source.locatorRevision)) {
+      fail('UW_NATIVE_SOURCE_CHANGED', '原 Codex 会话的授权工作树已变化，请重新选择');
+    }
   }
   async readCodexHistory(input) {
     return this.codexHistoryService(input.spaceId).read(input);
@@ -884,9 +914,11 @@ class UnifiedWorkspaceService {
       const rootSignature = roots => sha(roots.map(root => [root.id, root.filesystemIdentity, root.locatorRevision, root.canonicalPath])
         .sort(([left], [right]) => left.localeCompare(right)));
       const started = rootSignature(facts.roots);
+      const historyAccess = this.vaultHistoryKey();
       history = await readHarnessHistoryInventory({ approvedRoots: facts.roots, relationshipMap,
         readHost: query => this.readAgentHistory({ ...query, spaceId, scopeRevision }) });
       if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+      if (this.vaultHistoryKey() !== historyAccess) fail('UW_SCOPE_CHANGED', '智能体连接已变化，请重新读取全景');
       facts = this.developmentFacts(spaceId);
       if (rootSignature(facts.roots) !== started) fail('UW_SCOPE_CHANGED', '工程目录授权已变化，请重新读取全景');
     }
@@ -914,6 +946,7 @@ class UnifiedWorkspaceService {
     let native = { source: 'native-visible-history', coverage: 'not-requested', userMessages: null, assistantMessages: null,
       observedNativeTurns: null, nativeTurnCount: null };
     if (includeHistory) {
+      const historyAccess = this.vaultHistoryKey();
       const scopeNativeSource = current => {
         const binding = this.profileSessionRoot(spaceId, current.primaryProjectId, current);
         const source = current.nativeContinuation;
@@ -931,6 +964,7 @@ class UnifiedWorkspaceService {
         native = { ...native, coverage: 'unavailable', reason: error.code };
       }
       if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+      if (this.vaultHistoryKey() !== historyAccess) fail('UW_SCOPE_CHANGED', '智能体连接已变化，请重新读取统计');
       thread = readThread();
       if (sha(scopeNativeSource(thread)) !== sha(proof)) fail('UW_SCOPE_CHANGED', '会话来源已变化，请重新读取统计');
     }
@@ -2524,6 +2558,7 @@ class UnifiedWorkspaceService {
         root.canonicalPath !== kimiSource.cwd || root.locatorRevision !== kimiSource.locatorRevision)) {
       fail('UW_NATIVE_SOURCE_CHANGED', '原 Kimi 会话的执行器或授权目录已变化');
     }
+    this.assertVaultContinuation(thread, root);
     if (root?.hostId !== undefined && root.hostId !== 'local') fail('UW_REMOTE_UNSUPPORTED', '当前执行入口不支持远端目录');
     // No directory mutation occurs here. A private thread working directory is
     // created only after SQLite has committed the operation and initial Run.
@@ -2996,6 +3031,7 @@ class UnifiedWorkspaceService {
       if (rootId) root = this.root(spaceId, rootId);
     }
     if (root && root.hostId !== undefined && root.hostId !== 'local') return skipped('root-required');
+    this.assertVaultContinuation(thread, root);
     const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
     const identity = sessionIdentity({ spaceId, botInstanceId: this.read(spaceId, 'BotInstanceRef', thread.botRef.id).instanceId || thread.botRef.id,
       botId: bot.id, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId, rootId: root?.id,
@@ -3135,6 +3171,7 @@ class UnifiedWorkspaceService {
   guard(runtime) {
     if (this.closed || runtime.controller.signal.aborted) fail('ABORTED', '已停止');
     const thread = this.threadForExecution(this.thread(runtime.spaceId, runtime.threadId));
+    if (!runtime.sent) this.assertVaultContinuation(thread, runtime.root);
     if (runtime.task?.delegationHistoryThreadId) {
       const source = this.profileDelegationHistory(runtime.spaceId, { botRef: runtime.task.ownerBotRef,
         projectId: thread.primaryProjectId, rootId: thread.rootId, historyThreadId: runtime.task.delegationHistoryThreadId });
@@ -3567,6 +3604,7 @@ class UnifiedWorkspaceService {
       await Promise.race([Promise.allSettled([...this.active.values()].map(run => run.promise)), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('任务尚未确认停止，请重试退出'), { code: 'UW_STOP_PENDING' })), timeoutMs); })]);
       if (this.codexHistory) await this.codexHistory.close();
       if (this.agentHistory) await this.agentHistory.close();
+      await Promise.allSettled(this.historyRetirements);
       await this.files.close(); this.repository.close(); this.closed = true;
     } finally { clearTimeout(timer); }
   }

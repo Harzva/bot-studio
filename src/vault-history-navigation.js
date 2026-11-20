@@ -70,7 +70,7 @@ function launchVault(target, {executable, appPath, defaultApp, profileShareUrl})
     const checked = defaultVaultLocation(canonicalDesktopVaultPaths().depot);
     if (!checked || checked.dataDir !== target.dataDir || checked.homeDir !== home || checked.vaultDir !== target.vaultDir) throw unavailable();
   } else {
-    Object.assign(config, {OPENBOT_ACCOUNT_URL:'', OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]',
+    Object.assign(config, {OPENBOT_STUDIO_VAULT_ID:target.vaultId, OPENBOT_ACCOUNT_URL:'', OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]',
       OPENBOT_CODEX_HISTORY_SOURCES:'[]', OPENBOT_AGENT_HISTORY_SOURCES:'[]'});
     for (const [key, part] of Object.entries({TMPDIR:'tmp',XDG_CONFIG_HOME:'config',XDG_CACHE_HOME:'cache',XDG_DATA_HOME:'share',CODEX_HOME:'codex'})) {
       const dir = path.join(home, part);

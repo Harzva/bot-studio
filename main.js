@@ -69,6 +69,15 @@ const { LocalDiscoveryHost } = require('./src/local-discovery-host');
 const { DiscoveryApplication } = require('./src/discovery-application');
 const { ProjectConversationService } = require('./src/project-conversation-service');
 let localDiscoveryHost, projectConversationService;
+let vaultAgentConnections;
+
+function getVaultAgentConnections() {
+  if (!vaultAgentConnections) {
+    const { VaultAgentConnections } = require('./src/vault-agent-connections');
+    vaultAgentConnections = new VaultAgentConnections({ userData: app.getPath('userData') });
+  }
+  return vaultAgentConnections;
+}
 const { UnifiedProjectNavigation } = require('./src/unified-project-navigation');
 const { ThreadExecutionProfiles } = require('./src/thread-execution-profiles');
 const { resolveModelCapability, resolveModelCapabilityForAdapter, endpointDigest } = require('./src/model-capabilities');
@@ -4761,14 +4770,15 @@ async function getLocalDiscoveryHost() {
       return result;
     },
     bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
-  const candidates=require('./src/agent-history-catalog').defaultAgentHomes();
-  let homeCandidates=candidates;
-  if(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
+  const connections = getVaultAgentConnections();
+  let homeCandidates = connections.managed() ? [] : require('./src/agent-history-catalog').defaultAgentHomes();
+  if (!connections.managed() && process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
     homeCandidates=JSON.parse(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON);
     if(!Array.isArray(homeCandidates)||homeCandidates.length>32||homeCandidates.some(row=>!row||typeof row.path!=='string'||!path.isAbsolute(row.path)||typeof row.runtime!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(row.runtime))) throw new Error('Invalid discovery agent home configuration');
   }
   const agentHomes=homeCandidates;
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
+    agentAccess: connections.managed() ? () => connections.snapshot() : null,
     validatePlan:proposal=>proposal.workspaces.filter(group=>!group.botIds.some(id=>{
       if(proposal.bots.some(row=>row.id===id&&row.action==='create')) return true;
       const bot=botById(id); if(!bot||bot.agent?.id||hasWorkspaceBinding(bot)||isNodeBot(id)||['node','remote'].includes(bot.executionLocation))return false;
@@ -4818,6 +4828,9 @@ async function prewarmUnifiedWorkspaceThread(request = {}) {
   const binding = thread?.executionBinding;
   const bot = request.bot;
   if (!binding || binding.transport !== 'appserver' || !bot) return { status: 'skipped', reason: 'not-codex-appserver' };
+  // A Vault-granted read or navigation should not attach a shared native
+  // session. Open the original session only in the explicit Send path.
+  if (thread.nativeContinuation?.vaultAgentConnectionId) return { status: 'skipped', reason: 'vault-agent-explicit-send' };
   const prepared = await executorCatalog.preflight({ executorId: binding.executorId, transport: binding.transport,
     model: binding.model, ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot });
   assertExecutionOpen();
@@ -4906,6 +4919,7 @@ async function getUnifiedWorkspaceService() {
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
     const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+      agentConnections: getVaultAgentConnections(),
       botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,
         ownerStore: { assertCurrent: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } },
         caller: scopeRef => ({ actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef }),
@@ -5010,8 +5024,11 @@ async function getUnifiedWorkspaceService() {
           if (binding.transport === 'appserver') {
             const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
               continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null };
+            if (threadOptions.continuation?.vaultAgentConnectionId) {
+              threadOptions.beforeTurnStart = () => getVaultAgentConnections().assertContinuation(threadOptions.continuation);
+            }
             const warmRuntime = codexWarmRuntime();
-            if (warmRuntime?.pool && options.sessionIdentity?.identitySha256) {
+            if (!threadOptions.continuation?.vaultAgentConnectionId && warmRuntime?.pool && options.sessionIdentity?.identitySha256) {
               Object.assign(threadOptions, { sessionPool: warmRuntime.pool, visible: true,
                 warmIdentity: { spaceId: options.spaceId, threadId: options.thread.id, botRefId: options.thread.botRef?.id,
                   sessionIdentitySha256: options.sessionIdentity.identitySha256 } });
@@ -11724,6 +11741,46 @@ function registerIpc() {
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
       if(action==='state')return host.state(scope);
+      if (action === 'connectAgent' || action === 'revokeAgent') {
+        const connections = getVaultAgentConnections();
+        const connecting = action === 'connectAgent';
+        const keys = connecting ? ['scope', 'operationId'] : ['scope', 'operationId', 'connectionId'];
+        if (!connections.managed() || Object.keys(input).some(key => !keys.includes(key)) ||
+            (input.operationId !== undefined && (typeof input.operationId !== 'string' || input.operationId.length > 200))) {
+          throw Object.assign(new Error('请在当前 Vault 通过本机选择器管理连接'), { code: 'VAULT_AGENT_INVALID_REQUEST' });
+        }
+        const before = connections.snapshot();
+        let candidate;
+        if (connecting) {
+          const picked = await dialog.showOpenDialog(win, {
+            title: uiText('选择 Codex 数据目录', 'Choose the Codex data folder'),
+            properties: ['openDirectory', 'showHiddenFiles'],
+          });
+          assertExecutionOpen(); host.guard(scope);
+          if (picked.canceled || picked.filePaths.length !== 1) return { ...host.state(scope), canceled: true };
+          candidate = connections.inspectCodexHome(picked.filePaths[0]);
+        } else {
+          candidate = before.connections.find(item => item.id === input.connectionId);
+          if (!candidate) return host.state(scope);
+        }
+        const result = await dialog.showMessageBox(win, {
+          type: 'question', title: connecting ? uiText('连接 Codex', 'Connect Codex') : uiText('断开 Codex', 'Disconnect Codex'),
+          message: connecting
+            ? uiText('允许此 Vault 读取此 Codex 来源，并在已导入的原工作树继续会话？', 'Allow this Vault to read this Codex source and continue sessions in their imported worktrees?')
+            : uiText('撤销此 Vault 对该 Codex 来源的访问？', 'Revoke this Vault’s access to this Codex source?'),
+          detail: candidate.path,
+          buttons: [connecting ? uiText('连接', 'Connect') : uiText('断开', 'Disconnect'), uiText('取消', 'Cancel')],
+          defaultId: 1, cancelId: 1, noLink: true,
+        });
+        assertExecutionOpen(); host.guard(scope);
+        if (result.response !== 0) return { ...host.state(scope), canceled: true };
+        if (connections.snapshot().revision !== before.revision) {
+          throw Object.assign(new Error('当前 Vault 的连接已变化，请重新核对'), { code: 'VAULT_AGENT_CONNECTION_CHANGED' });
+        }
+        if (connecting) connections.connectCodex(candidate.path, candidate.identity);
+        else connections.revoke(candidate.id);
+        return host.state(scope);
+      }
       if (action === 'previewProjects' || action === 'importProjects') {
         const workspace = await getUnifiedWorkspaceService();
         assertExecutionOpen();

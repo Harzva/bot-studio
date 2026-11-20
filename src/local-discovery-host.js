@@ -47,23 +47,37 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [] }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes });
+  constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes, agentAccess });
     this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.closing = false;
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
     if (['scanning','analyzing','applying'].includes(this.data.status)) { this.data.status = 'failed'; this.data.error = { code: 'DISCOVERY_INTERRUPTED', message: '上次操作被中断；扫描/生成可重试，初始化将从已保存步骤继续。' }; this.save(); }
   }
-  guard(scope) { if (this.closing) fail('DISCOVERY_CLOSING','发现服务正在退出'); if (!scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || this.authorize(scope) !== true) fail('DISCOVERY_SCOPE','请在个人空间打开本地发现'); }
+  guard(scope) {
+    if (this.closing) fail('DISCOVERY_CLOSING','发现服务正在退出');
+    if (!scope || scope.spaceId !== 'personal' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision < 0 || this.authorize(scope) !== true) fail('DISCOVERY_SCOPE','请在个人空间打开本地发现');
+    const access = this.agentAccess?.();
+    if (!access?.managed) return;
+    const revision = JSON.stringify([access.revision, access.homes.map(home => home.identity)]);
+    if (this.data.agentAccessRevision !== revision) {
+      this.controller?.abort();
+      this.data = { status: 'idle', roots: this.data.roots, agentAccessRevision: revision, inventory: null, proposal: null };
+      this.save();
+    }
+    this.agentHomes = access.homes;
+    return { managed: true, connections: access.connections };
+  }
   save() { writeJson(this.file, this.data); }
   pendingApplication() { if(this.data.applyStarted && this.data.application?.status !== 'complete') fail('DISCOVERY_APPLY_PENDING','请先继续完成已开始的初始化；已创建的对象会被复用'); }
   selectedAgents(rows = detectAgentSelections(this.agentHomes)) {
     return Array.isArray(this.data.selectedAgentIds) ? [...this.data.selectedAgentIds] : rows.filter(row => row.id === 'codex' && row.available).map(row => row.id);
   }
   state(scope) {
-    this.guard(scope);
+    const agentConnections = this.guard(scope);
     const rows = detectAgentSelections(this.agentHomes);
-    return { ok: true, ...clone(this.data), agentOptions: publicAgentSelections(rows), selectedAgentIds: this.selectedAgents(rows).filter(id => rows.some(row => row.id === id && row.available)), ...(this.warning ? { warning: this.warning } : {}) };
+    const { agentAccessRevision, ...data } = clone(this.data);
+    return { ok: true, ...data, agentOptions: publicAgentSelections(rows), selectedAgentIds: this.selectedAgents(rows).filter(id => rows.some(row => row.id === id && row.available)), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
   }
   selectAgents(scope, ids) {
     this.guard(scope); this.pendingApplication();
@@ -71,7 +85,7 @@ class LocalDiscoveryHost {
     validateAgentSelections(ids, detectAgentSelections(this.agentHomes));
     const selected = [...ids].sort();
     if (JSON.stringify(selected) !== JSON.stringify(this.selectedAgents().sort())) {
-      this.data = { status:'idle', roots:this.data.roots, selectedAgentIds:selected, inventory:null, proposal:null };
+      this.data = { status:'idle', roots:this.data.roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:selected, inventory:null, proposal:null };
       this.save();
     }
     return this.state(scope);
@@ -85,7 +99,7 @@ class LocalDiscoveryHost {
       if (!stat.isDirectory()) fail('DISCOVERY_ROOTS','请选择目录');
       if (!roots.some(root => root.path === actual)) roots.push({ id:'root_' + digest(actual).slice(0,20), path:actual, name:path.basename(actual), selected:true, dev:String(stat.dev), ino:String(stat.ino) });
     }
-    this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行'); this.data = { status:'idle', roots, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
+    this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行'); this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
   }
   async verifyRoots(roots = this.data.roots) {
     for (const root of roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
@@ -126,7 +140,11 @@ class LocalDiscoveryHost {
     finally { this.controller = null; this.job = null; }
   }
   snapshotKey(value = this.data) {
-    return importKey({roots:value.roots.map(row=>row.path),proposal:value.proposal,names:Object.fromEntries(value.inventory.projects.map(row=>[row.id,row.name]))});
+    return this.scopedImportKey({roots:value.roots.map(row=>row.path),proposal:value.proposal,names:Object.fromEntries(value.inventory.projects.map(row=>[row.id,row.name]))}, value.agentAccessRevision);
+  }
+  scopedImportKey(value, revision) {
+    const key = importKey(value);
+    return revision ? digest([key, revision]) : key;
   }
   cachedImport(key) {
     const result=readJson(path.join(this.dir,'imports',key+'.json'),null,v=>v&&v.key===key&&v.snapshot?.profileId&&Array.isArray(v.snapshot.roots));
@@ -146,7 +164,7 @@ class LocalDiscoveryHost {
     // schema here as well; exported profile IDs/receipts are intentionally absent.
     const parsed=require('./discovery-import').parseDiscoveryImport({schemaVersion:'openbot.meta-profile-export/1',roots:input.roots,proposal:input.proposal,inventory:{projects:Object.entries(input.names||{}).map(([id,name])=>({id,name}))}});
     await this.chooseRoots(scope,parsed.roots);
-    const key=importKey({...parsed,roots:this.data.roots.map(row=>row.path)});
+    const key=this.scopedImportKey({...parsed,roots:this.data.roots.map(row=>row.path)}, this.data.agentAccessRevision);
     return this.begin(scope,'scanning',async signal=>{
       const selectedAgentIds=this.selectedAgents();
       const prior=this.cachedImport(key);
@@ -196,15 +214,19 @@ class LocalDiscoveryHost {
     validateAgentSelections(selectedAgentIds, detectAgentSelections(this.agentHomes));
     this.data.selectedAgentIds = [...selectedAgentIds];
     this.data.inventory=null; this.data.proposal=null; this.data.profileId=null; this.data.generation=null; this.data.application=null; this.data.applyStarted=false;
+    const accessRevision = this.data.agentAccessRevision;
     return this.begin(scope,'scanning',async signal=>{
       const selectedHomes = validateAgentSelections(this.data.selectedAgentIds, detectAgentSelections(this.agentHomes));
       const inventory = await this.scanner({ roots:this.data.roots.map(r=>r.path), agentHomes:selectedHomes, signal,
         onBatch: value=>{ this.data.progress={phase:'scanning',projects:(this.data.progress?.projects||0)+(value.projects?.length||0)}; } });
+      this.guard(scope);
+      if (this.data.agentAccessRevision !== accessRevision) fail('ABORTED','智能体连接已变化');
       this.data.inventory=inventory; this.data.proposal=null; this.data.profileId=null;
       this.data.status=inventory.status==='aborted'?'cancelled':'scanned';
     });
   }
   analyze(scope) {
+    this.guard(scope);
     this.pendingApplication();
     const inventory=this.data.inventory;
     if (!inventory?.projects?.length || inventory.status==='aborted') fail('DISCOVERY_EMPTY','请先完成扫描并找到项目');

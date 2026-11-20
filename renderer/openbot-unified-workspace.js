@@ -1653,6 +1653,8 @@
       var origin = entry.thread && sessionOriginIdentity(entry.thread);
       var creator = entry.thread && entry.thread.creator;
       var roles = (entry.roles || []).slice();
+      var worktree = entry.worktree;
+      var project = entry.project;
       var avatar = el('span', 'ouw-association-avatar');
       avatar.setAttribute('aria-hidden', 'true');
       if (origin) {
@@ -1678,7 +1680,7 @@
         var iconName = entry.ref.type === 'Run' ? 'terminal' : entry.ref.type === 'FileRef' ? 'document' : 'folder';
         avatar.innerHTML = root.OpenBotIcons.svg(iconName);
       }
-      var name = [entry.label].concat(roles).join(' · ');
+      var name = [entry.label].concat(roles, [project && safeName(project), worktree && worktree.canonicalPath]).filter(Boolean).join(' · ');
       var control = button('', className + ' ouw-association-link', function () { open(entry.ref, control); }, name);
       control.dataset.ouwAssociationFocus = key;
       control.setAttribute('aria-label', name);
@@ -1687,6 +1689,15 @@
       var copy = el('span', 'ouw-association-copy bot-associations-origin-copy');
       copy.appendChild(el('span', 'ouw-association-name bot-associations-origin-title', entry.label));
       if (roles.length) copy.appendChild(el('span', 'ouw-association-meta bot-associations-origin-name', roles.join(' · ')));
+      if (project) {
+        var context = el('span', 'ouw-association-meta', [safeName(project), worktree && safeName(worktree)].filter(Boolean).join(' · '));
+        context.dataset.ouwSessionProject = project.id;
+        if (worktree) {
+          context.dataset.ouwSessionWorktree = worktree.id;
+          context.title = worktree.canonicalPath;
+        }
+        copy.appendChild(context);
+      }
       control.appendChild(copy);
       return control;
     }
@@ -1781,8 +1792,20 @@
         return section;
       }
       var linkedThreads = profileLinkedThreadIds(detail);
+      var availableProjects = focusedNavigation() && mode === 'sessions' ? new Map((snapshot?.projects || [])
+        .filter(function (project) { return !project.archivedAt && !project.deletedAt; })
+        .map(function (project) { return [String(project.id), project]; })) : new Map();
       var sessions = (detail.threads || []).map(function (thread) {
-        return associationSessionEntry(thread, linkedThreads.has(String(thread.id)) ? tr('Profile 已关联', 'Linked in Profile') : '');
+        var isProfileLinked = linkedThreads.has(String(thread.id));
+        var entry = associationSessionEntry(thread, isProfileLinked ? tr('Profile 已关联', 'Linked in Profile') : '');
+        entry.project = availableProjects.get(String(thread.primaryProjectId || ''));
+        if (entry.project && thread.rootId && (isProfileLinked || thread.executionBinding)) {
+          var folder = rootById(thread.rootId);
+          if (folder?.status === 'online' && !folder.archivedAt && !folder.deletedAt && !folder.revokedAt && !revokedIndexRoots.has(String(folder.id))) {
+            entry.worktree = folder;
+          }
+        }
+        return entry;
       });
       var projectLinks = new Map();
       (detail.relations||[]).forEach(function(relation){
@@ -3296,6 +3319,17 @@
       return role === 'owner' ? tr('负责人', 'Owner') : tr('参与 BOT', 'Participating BOT');
     }
 
+    function relationshipBotsBySession(bots) {
+      var links = new Map();
+      bots.forEach(function (bot) {
+        (bot.threadIds || []).forEach(function (id) {
+          if (!links.has(id)) links.set(id, []);
+          links.get(id).push(bot);
+        });
+      });
+      return links;
+    }
+
     function relationshipProjectlessStudioThreads() {
       return (snapshot?.threads || []).filter(function (thread) {
         return !thread.deletedAt && !thread.archivedAt && !projectIdForThread(thread, snapshot?.tasks);
@@ -3343,6 +3377,7 @@
       if (!detected.size) list.appendChild(el('div', 'ouw-relations-note', tr('暂无可显示的 Agent。', 'No agents to show yet.')));
       list.appendChild(el('h3', 'ouw-detail-heading', tr('Studio 工程', 'Studio projects')));
       var bots = new Map((data.bots || []).map(function (bot) { return [bot.id, bot]; }));
+      var botsBySession = relationshipBotsBySession(bots);
       (data.projects || []).forEach(function (project) {
         var projectBody = relationshipBranch(page, list, relationshipKey('project', project.id), project.name || tr('未命名工程', 'Untitled project'),
           relationshipSessionCount(project.sessions.length));
@@ -3360,8 +3395,18 @@
         });
         project.sessions.forEach(function (session) {
           var thread = (snapshot?.threads || []).find(function (item) { return item.id === session.threadId; });
-          if (thread) relationshipRow(projectBody, relationshipSessionLabel(thread), session.origin ? runtimeIdentity(session.origin.adapterId).label : '',
+          if (!thread) return;
+          relationshipRow(projectBody, relationshipSessionLabel(thread), session.origin ? runtimeIdentity(session.origin.adapterId).label : '',
             function () { openEntity({ type: 'Thread', id: thread.id }); }, relationshipKey('session', thread.id));
+          var linkedBots = botsBySession.get(thread.id);
+          if (!linkedBots?.length) return;
+          var linked = el('div', 'ouw-relations-branch-body');
+          linked.dataset.ouwRelSessionBots = thread.id;
+          linkedBots.forEach(function (bot) {
+            relationshipRow(linked, bot.name || bot.id, tr('会话关联 BOT', 'Session BOT'),
+              function () { openEntity({ type: 'BotInstanceRef', id: bot.id }); }, relationshipKey('session-bot', bot.id));
+          });
+          projectBody.appendChild(linked);
         });
       });
       var projectless = relationshipProjectlessStudioThreads();
@@ -3387,6 +3432,7 @@
       }
       var studioProjects = data.projects || [];
       var workspaceBots = new Map((data.bots || []).map(function (bot) { return [bot.id, bot]; }));
+      var botsBySession = relationshipBotsBySession(workspaceBots);
       var threads = new Map((snapshot?.threads || []).map(function (thread) { return [thread.id, thread]; }));
       var resumed = new Map();
       var projectsByFolder = new Map();
@@ -3397,6 +3443,9 @@
           meta: folder.canonicalPath || folder.path,
           open: function () { openEntity({ type: 'RootBinding', id: rootId }); }
         });
+      }
+      function botNode(bot) {
+        return node('bot', bot.id, bot.name || bot.id, { open: function () { openEntity({ type: 'BotInstanceRef', id: bot.id }); } });
       }
       studioProjects.forEach(function (project) {
         var owner = node('project', project.id, project.name || tr('未命名工程', 'Untitled project'), {
@@ -3409,9 +3458,7 @@
         });
         project.bots.forEach(function (assignment) {
           var bot = workspaceBots.get(assignment.botId);
-          if (!bot) return;
-          var botKey = node('bot', bot.id, bot.name || bot.id, { open: function () { openEntity({ type: 'BotInstanceRef', id: bot.id }); } });
-          edge(owner, botKey, assignment.role, relationshipBotRole(assignment.role));
+          if (bot) edge(owner, botNode(bot), assignment.role, relationshipBotRole(assignment.role));
         });
         project.sessions.forEach(function (session) {
           var thread = threads.get(session.threadId);
@@ -3421,6 +3468,9 @@
           });
           edge(relationshipKey('folder', session.rootId), sessionKey, 'session-folder', tr('会话工作目录', 'Session folder'));
           edge(owner, sessionKey, 'project-session', tr('工程会话', 'Project session'));
+          (botsBySession.get(thread.id) || []).forEach(function (bot) {
+            edge(sessionKey, botNode(bot), 'session-bot', tr('会话关联 BOT', 'Session BOT'));
+          });
           if (session.origin?.mode === 'resume') {
             var nativeKey = nativeIdentity(session.origin.sourceId, session.origin.sourceSessionId);
             if (!resumed.has(nativeKey)) resumed.set(nativeKey, []);

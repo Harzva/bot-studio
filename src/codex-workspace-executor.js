@@ -80,13 +80,18 @@ function resolveCodexWorkspaceContext(options = {}) {
   if (!homeStat.isDirectory() || homeStat.uid !== process.getuid() || continuation && (home !== continuation.home || [homeStat.dev, homeStat.ino].join(':') !== continuation.homeIdentity)) fail('CODEX_SOURCE_CHANGED', 'Codex 来源目录已变化，请重新接入');
   const canonicalCwd = fs.realpathSync(cwd), cwdStat = fs.statSync(canonicalCwd);
   if (!cwdStat.isDirectory()) fail('CODEX_CWD_INVALID', '工作目录无效');
-  const finalHomeEnv = explicit ? codexHomeEnvironment(runEnv, home) : { ...runEnv, CODEX_HOME: home };
+  if (continuation?.vaultAgentConnectionId && (continuation.mode !== 'resume' || continuation.cwd !== canonicalCwd ||
+      previousLink && previousLink.nativeSessionId !== continuation.nativeThreadId)) fail('CODEX_SOURCE_CHANGED', '原 Codex 会话或工作树已变化');
+  const finalHomeEnv = explicit || continuation?.vaultAgentConnectionId
+    ? codexHomeEnvironment(runEnv, home)
+    : { ...runEnv, CODEX_HOME: home };
   const runtime = explicitRuntime(binary, finalHomeEnv);
   const stableMcp = stableMcpIdentity(options);
   const environmentIdentity = sha({ home, identity: [homeStat.dev, homeStat.ino], binary, binaryIdentity: [binaryStat.dev, binaryStat.ino, binaryStat.size, binaryStat.mtimeMs], cwd,
     ...(runtime.identities.length > 1 ? { pairedRuntimeIdentity: runtime.identities } : {}),
     ...(explicit ? { homeId: explicit.id, cwdIdentity: [cwdStat.dev, cwdStat.ino], credentialStore: explicit.credentialStore || null } : {}),
     ...(authorization ? { authKind: authorization.authKind, authorizationIdentity: authorization.authorizationIdentity } : {}),
+    ...(continuation?.vaultAgentConnectionId ? { vaultAgentConnectionId: continuation.vaultAgentConnectionId } : {}),
     ...(stableMcp.length ? { mcpServers: stableMcp } : {}) });
   if (previousLink && previousLink.nativeEnvironmentIdentity !== environmentIdentity) fail('CODEX_SESSION_ENVIRONMENT_CHANGED', 'Codex 执行程序、账号目录或项目目录已变化；未自动恢复，请重新建立接续');
   const guard = () => {
@@ -241,7 +246,7 @@ async function runCodexWorkspaceTurn(options = {}) {
       warmAbortCleanup?.(); warmAbortCleanup = null;
       context.guard();
       await onSession?.(evidence(context, lease.session.thread));
-      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch,
+      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
         onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
       context.guard();
       if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
@@ -262,7 +267,7 @@ async function runCodexWorkspaceTurn(options = {}) {
       // dispatch and remains inspectable through the existing Run outbox.
       await onSession?.(evidence(context, attached));
       signal?.removeEventListener('abort', stopAttaching);
-      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch,
+      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
         onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
       context.guard();
       if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();

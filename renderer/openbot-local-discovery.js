@@ -704,8 +704,42 @@
     rootActions.appendChild(importButton);
     rootSection.appendChild(rootActions);
     var agents = el('section', 'owld-section owld-agents');
-    agents.appendChild(el('h3', '', tr('导入智能体', 'Import from agents')));
-    agents.appendChild(el('p', 'owld-help', tr('首次默认勾选 Codex，可多选。未检测到的来源不可选；检测到配置不代表已登录。', 'Codex is checked on first use when detected. You can select multiple sources. Configuration detection does not confirm sign-in.')));
+    var managedConnections = this.state.agentConnections?.managed === true;
+    var connections = managedConnections ? this.state.agentConnections.connections || [] : [];
+    var agentActions = el('div', 'owld-root-actions');
+    agents.appendChild(el('h3', '', managedConnections ? tr('本机智能体来源', 'Local agent sources') : tr('导入智能体', 'Import from agents')));
+    if (managedConnections) {
+      agents.appendChild(el('p', 'owld-help', connections.length
+        ? tr('来源仅连接到当前 Vault。勾选后可扫描已有工程和会话。', 'This source is connected to this Vault only. Check it to scan existing projects and sessions.')
+        : tr('连接本机 Codex 后，即可在当前 Vault 发现已有工程和会话。', 'Connect local Codex to discover existing projects and sessions in this Vault.')));
+      if (connections.length) {
+        var connectedSources = el('ul', 'owld-root-list');
+        connections.forEach(function (connection) {
+          var connected = el('li', 'owld-root-row');
+          connected.appendChild(el('strong', '', connection.label || 'Codex'));
+          connected.appendChild(el('span', '', connection.path));
+          connectedSources.appendChild(connected);
+          var revoke = button(tr('撤销连接…', 'Revoke connection…'), 'owld-secondary', function () {
+            self.runAction('revokeAgent', { connectionId: connection.id });
+          });
+          revoke.dataset.owldAction = 'revoke-agent';
+          revoke.dataset.owldFocusKey = 'vault-agent-connection';
+          revoke.disabled = busy;
+          agentActions.appendChild(revoke);
+        });
+        agents.appendChild(connectedSources);
+      } else {
+        var connect = button(tr('连接本机 Codex…', 'Connect local Codex…'), 'owld-secondary', function () {
+          self.runAction('connectAgent', {});
+        });
+        connect.dataset.owldAction = 'connect-agent';
+        connect.dataset.owldFocusKey = 'vault-agent-connection';
+        connect.disabled = busy || !this.canStartDiscovery();
+        agentActions.appendChild(connect);
+      }
+    } else {
+      agents.appendChild(el('p', 'owld-help', tr('首次默认勾选 Codex，可多选。未检测到的来源不可选；检测到配置不代表已登录。', 'Codex is checked on first use when detected. You can select multiple sources. Configuration detection does not confirm sign-in.')));
+    }
     var agentList = el('div', 'owld-agent-list');
     var selectedIds = this.state.selectedAgentIds || [];
     var scannedAgentSources = this.projectPreview?.agentSources || this.state.inventory?.agentSources || [];
@@ -739,7 +773,7 @@
     var unavailableAgentOptions = agentOptions.filter(function (source) { return !source.available && source.status !== 'unreadable'; });
     visibleAgentOptions.forEach(function (source) { appendAgentChoice(source, agentList); });
     agents.appendChild(agentList);
-    if (!agentOptions.length) {
+    if (!agentOptions.length && !managedConnections) {
       var detectionText = this.stateLoading
         ? tr('正在检测本机智能体…', 'Detecting local agents…')
         : this.stateError
@@ -749,7 +783,7 @@
     }
     else if (selectedIds.length) agents.appendChild(el('p', 'owld-help', tr('已选择 ' + selectedIds.length + ' 个智能体来源。', selectedIds.length + ' agent source(s) selected.')));
     else if (visibleAgentOptions.length) agents.appendChild(el('p', 'owld-help', tr('未选择智能体来源，本轮只扫描项目目录。', 'No agent sources selected. This scan will include project folders only.')));
-    if (unavailableAgentOptions.length) {
+    if (unavailableAgentOptions.length && !managedConnections) {
       var unavailable = el('details', 'owld-unavailable-agents');
       unavailable.dataset.owldUnavailableAgents = 'true';
       unavailable.open = this.unavailableAgentsOpen;
@@ -762,7 +796,12 @@
     }
     var refreshAgents = button(tr('重新检测', 'Detect again'), 'owld-link', function () { self.loadState(); });
     refreshAgents.disabled = busy; refreshAgents.dataset.owldAction = 'refresh-agents';
-    agents.appendChild(refreshAgents);
+    if (managedConnections) {
+      agentActions.appendChild(refreshAgents);
+      agents.appendChild(agentActions);
+    } else {
+      agents.appendChild(refreshAgents);
+    }
 
     if (this.canReviewProjects()) this.renderProjectImport(this.content);
     if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);

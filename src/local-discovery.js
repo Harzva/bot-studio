@@ -242,6 +242,7 @@ async function scanLocalDiscovery(options = {}) {
     try {
       const stat = await fs.lstat(home.path);
       if (!stat.isDirectory() || stat.isSymbolicLink()) { skip('symlinkOrNonDirectoryHome'); continue; }
+      if (home.identity && home.identity !== `${stat.dev}:${stat.ino}`) { skip('agentHomeChanged'); continue; }
       const metadata = [];
       const stream = await fs.opendir(home.path);
       for await (const entry of stream) {

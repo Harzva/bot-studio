@@ -191,7 +191,8 @@ test('real main/preload/renderer contain the narrow wiring and silent fire-and-f
   assert.match(source, /\.\.\.\(warmRuntime\?\.pool \? \{ sessionPool: warmRuntime\.pool \} : \{\}\)/);
   assert.match(source, /Object\.assign\(threadOptions, \{ sessionPool: warmRuntime\.pool, visible: true,/);
   assert.match(source, /warmIdentity: \{ spaceId: options\.spaceId, threadId: options\.thread\.id, botRefId: options\.thread\.botRef\?\.id,/);
-  assert.match(workspaceService, /sessionKey: runtime\.identity\.sessionKey, sessionIdentity: clone\(runtime\.identity\), descriptor/);
+  assert.match(workspaceService, /sessionKey: runtime\.identity\.sessionKey, sessionIdentity: clone\(runtime\.dispatchIdentity\), descriptor/);
+  assert.match(source, /if \(thread\.nativeContinuation\?\.vaultAgentConnectionId\) return \{ status: 'skipped', reason: 'vault-agent-explicit-send' \}/);
   assert.match(preload, /unifiedWorkspaceWarmThread: input => ipcRenderer\.invoke\('unified-workspace:warm-thread', input\)/);
   assert.match(renderer, /if \(page\.ref\.type === 'Thread'\) warmThreadFor\(page\.ref\.id, true, result\.entity\);/);
   assert.match(renderer, /warmThreadFor\(oldThreadId, false\);/);
