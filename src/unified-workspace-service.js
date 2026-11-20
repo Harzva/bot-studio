@@ -794,6 +794,124 @@ class UnifiedWorkspaceService {
   async readCodexHistory(input) {
     return this.codexHistoryService(input.spaceId).read(input);
   }
+  developmentFacts(spaceId) {
+    const selected = this.selection(spaceId);
+    const list = type => this.repository.listEntities({ spaceId, type });
+    const allowed = (action) => {
+      try { return action(); }
+      catch (error) {
+        if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_FORBIDDEN', 'UW_BOT_REVOKED', 'UW_THREAD_DELETED',
+          'UW_PROJECT_REVOKED', 'UW_ROOT_PROJECT_MISMATCH', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED',
+          'UW_INVALID_DELEGATION_EXECUTOR', 'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return null;
+        throw error;
+      }
+    };
+    const bots = selected.bots.map(bot => {
+      const instance = this.botReference(spaceId, bot.id);
+      const profile = allowed(() => this.read(spaceId, 'BotInstanceRef', instance.id));
+      const configured = this.getBot({ spaceId, botId: bot.id });
+      return { ...instance, botId: bot.id, name: profile?.name || bot.name,
+        configuredHarnessId: configured?.executorBinding?.executorId || (configured?.agent?.id ? 'agent:' + configured.agent.id : configured?.harness) || null,
+        configuredModel: configured?.executorBinding?.model || configured?.agent?.model || configured?.model || null };
+    });
+    const projects = list('Project');
+    const projectIds = new Set(projects.map(project => project.id));
+    const tasks = list('WorkTask');
+    const taskIds = new Set(tasks.map(task => task.id));
+    const relations = list('Relation').filter(link => !link.endedAt);
+    const projectRoots = new Set(relations.filter(link => link.predicate === 'project_binds_root' && projectIds.has(link.subjectRef.id)).map(link => link.objectRef.id));
+    const roots = list('RootBinding').filter(root => projectRoots.has(root.id) && root.hostId === 'local')
+      .map(root => allowed(() => this.root(spaceId, root.id))).filter(root => root?.status === 'online');
+    const onlineRootIds = new Set(roots.map(root => root.id));
+    const associatedThreads = new Set(relations.filter(link => link.predicate === 'task_uses_thread' && taskIds.has(link.subjectRef.id)).map(link => link.objectRef.id));
+    const threads = list('Thread').filter(thread => (projectIds.has(thread.primaryProjectId) || (!thread.primaryProjectId && associatedThreads.has(thread.id))) &&
+      (!thread.rootId || onlineRootIds.has(thread.rootId)))
+      .map(thread => allowed(() => this.thread(spaceId, thread.id))).filter(Boolean);
+    const threadIds = new Set(threads.map(thread => thread.id));
+    const runs = list('Run').filter(run => threadIds.has(run.threadId) && (!run.rootId || onlineRootIds.has(run.rootId))).map(run => {
+      const operation = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
+      const steps = (operation?.steps || []).filter(step => step.receipt?.runId === run.id);
+      const submitted = steps.some(step => step.stepId === 'dispatch' && step.status === 'dispatched');
+      const notSent = steps.some(step => step.receipt?.externalDispatch === false);
+      return { ...run, dispatchStatus: submitted ? 'confirmed' : notSent ? 'not-sent' : 'unknown' };
+    });
+    const nativeLinks = list('NativeSessionLink').filter(link => threadIds.has(link.threadId));
+    const runIds = new Set(runs.map(run => run.id));
+    const files = list('FileRef').filter(file => onlineRootIds.has(file.rootId)).map(file => ({ id: file.id, rootId: file.rootId }));
+    const activities = list('ActivityEvent').filter(event => runIds.has(event.runRef?.id) &&
+      ['task_completion_confirmed', 'delegation_result_returned', 'file_produced_by_task'].includes(event.action));
+    return { bots, projects, roots, relations, threads, runs, tasks, nativeLinks, files, activities };
+  }
+  async developmentPanorama(input) {
+    const { spaceId, scopeRevision, includeHistory = false } = input || {};
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || typeof includeHistory !== 'boolean') {
+      fail('UW_INVALID_INPUT', '工程全景查询范围无效');
+    }
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (includeHistory && spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+    const { projectExecutionPanorama } = require('./workspace-execution-panorama');
+    const { projectDirectoryFacts } = require('./project-directory-facts');
+    let facts = this.developmentFacts(spaceId);
+    let history = { schemaVersion: 1, status: 'not-requested', harnesses: [] };
+    if (includeHistory) {
+      const { readHarnessHistoryInventory } = require('./harness-history-inventory');
+      const rootSignature = roots => sha(roots.map(root => [root.id, root.filesystemIdentity, root.locatorRevision, root.canonicalPath])
+        .sort(([left], [right]) => left.localeCompare(right)));
+      const started = rootSignature(facts.roots);
+      history = await readHarnessHistoryInventory({ approvedRoots: facts.roots,
+        readHost: query => this.readAgentHistory({ ...query, spaceId, scopeRevision }) });
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+      facts = this.developmentFacts(spaceId);
+      if (rootSignature(facts.roots) !== started) fail('UW_SCOPE_CHANGED', '工程目录授权已变化，请重新读取全景');
+    }
+    const aliases = history.harnesses.flatMap(harness => harness.sources.flatMap(source => source.projects.flatMap(project =>
+      project.rootIds.map(rootId => ({ rootId, sourceId: source.sourceId, projectId: project.sourceProjectId, name: project.name, runtime: harness.id.slice(6) })))));
+    return { ok: true, spaceId, scopeRevision, ...projectExecutionPanorama(facts), history,
+      directoryFacts: projectDirectoryFacts({ spaceId, roots: facts.roots, aliases }) };
+  }
+  async developmentSessionMetrics(input) {
+    const { spaceId, scopeRevision, threadId, includeHistory = false } = input || {};
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || typeof threadId !== 'string' || !threadId ||
+        threadId.length > 200 || typeof includeHistory !== 'boolean') fail('UW_INVALID_INPUT', '会话统计查询范围无效');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (includeHistory && spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+    const readThread = () => {
+      const current = this.thread(spaceId, threadId);
+      if (!current.primaryProjectId || current.archivedAt || current.messageSourceRef?.sourceType !== 'unified-thread') {
+        fail('UW_PROFILE_SESSION_UNAVAILABLE', '请选择工程中的可读会话');
+      }
+      if (current.rootId) this.root(spaceId, current.rootId);
+      return current;
+    };
+    const { countRecordedConversation, readNativeConversationMetrics } = require('./session-observation-metrics');
+    let thread = readThread();
+    let native = { source: 'native-visible-history', coverage: 'not-requested', userMessages: null, assistantMessages: null,
+      observedNativeTurns: null, nativeTurnCount: null };
+    if (includeHistory) {
+      const scopeNativeSource = current => {
+        const binding = this.profileSessionRoot(spaceId, current.primaryProjectId, current);
+        const source = current.nativeContinuation;
+        const handoff = current.creationRequest?.historySource;
+        return { sourceId: source?.sourceId || handoff.sourceStoreRef, threadId: source?.sourceThreadId || handoff.sourceConversationId,
+          projectId: current.primaryProjectId, rootId: binding.id, locatorRevision: binding.locatorRevision, cwd: binding.canonicalPath };
+      };
+      const proof = scopeNativeSource(thread);
+      try {
+        native = await readNativeConversationMetrics({ sourceId: proof.sourceId, threadId: proof.threadId, expectedCwd: proof.cwd,
+          readPage: query => this.readAgentHistory({ ...query, spaceId, scopeRevision }) });
+      } catch (error) {
+        if (!String(error.code || '').startsWith('SESSION_METRICS_') && !String(error.code || '').startsWith('CODEX_HISTORY_') &&
+            !String(error.code || '').startsWith('AGENT_HISTORY_')) throw error;
+        native = { ...native, coverage: 'unavailable', reason: error.code };
+      }
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+      thread = readThread();
+      if (sha(scopeNativeSource(thread)) !== sha(proof)) fail('UW_SCOPE_CHANGED', '会话来源已变化，请重新读取统计');
+    }
+    const transcript = this.transcripts.read({ spaceId, threadId });
+    return { ok: true, schemaVersion: 1, spaceId, scopeRevision, threadId, projectId: thread.primaryProjectId,
+      studio: countRecordedConversation(transcript.messages), native };
+  }
   readImportedHistory(input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) ||
         Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'threadId', 'cursor', 'anchor'].includes(key)) ||
@@ -2631,7 +2749,7 @@ class UnifiedWorkspaceService {
       modelEvidence: modelEvidence({ ...descriptor }), nativeSessionLinkId: null, sessionIdentity: identity, cwd, rootId: root?.id || null,
       modelCapability: descriptor.modelCapability || null, ...(descriptor.capabilityDrift ? { capabilityDrift: descriptor.capabilityDrift } : {}),
       capabilities: capabilityMatrix(descriptor), operationId,
-      ...(thread.directDelegation ? { directDelegation: true } : {}),
+      ...(thread.directDelegation ? { directDelegation: true, managingBotRef: thread.participatingBotRef } : {}),
       ...(runtimeBotService ? { executionBudget: runtimeBotService.executionBudget,
         botServicePlanHash: runtimeBotService.planHash } : {}), error: null };
     const continuation = input[BOT_SERVICE_CONTINUATION];

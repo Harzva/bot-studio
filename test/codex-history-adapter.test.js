@@ -170,6 +170,16 @@ test('native resume locates exactly one owned thread without reading the transcr
  assert.throws(() => f.adapter.inspectThread(f.sourceId, f.threadId), {code:'CODEX_HISTORY_SOURCE_MISSING'});
 });
 
+test('native history reports actual recorded turns separately from message count when the schema permits', t => {
+ const f = fixture(t);
+ f.history.exec("CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT); INSERT INTO thread_turns VALUES('t1','turn1'),('t1','turn2'),('t2','other')");
+ const partial = f.adapter.readThread(f.sourceId, f.threadId, { limit: 1 });
+ assert.equal(partial.coverage.nativeTurnCount, undefined);
+ const last = f.adapter.readThread(f.sourceId, f.threadId, { limit: 1, cursor: partial.nextCursor });
+ assert.equal(last.coverage.nativeTurnCount, 2);
+ assert.equal(last.coverage.nativeTurnEvidence, 'codex-thread-turns');
+});
+
 test('cross-volume snapshot falls back to bounded copying and remains source-read-only', t => {
  const f=fixture(t);const before=snapshot(f.home);
  const copy=fs.copyFileSync;

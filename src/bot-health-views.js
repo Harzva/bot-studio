@@ -200,6 +200,19 @@ function harnessViews(rows) {
   return out;
 }
 
+function harnessWorkspaceViews(health, development) {
+  const groups = new Map();
+  const get = id => {
+    if (!groups.has(id)) groups.set(id, { id, health: null, installation: null, history: null, execution: null });
+    return groups.get(id);
+  };
+  for (const row of asArray(health)) if (row?.id) get(row.id).health = row;
+  for (const row of asArray(development.installations?.agents)) if (row?.harnessId) get(row.harnessId).installation = row;
+  for (const row of asArray(development.history?.harnesses)) if (row?.id) get(row.id).history = row;
+  for (const row of asArray(development.harnesses)) if (row?.id) get(row.id).execution = row;
+  return [...groups.values()].sort((left, right) => left.id.localeCompare(right.id));
+}
+
 function latencyBand(value) {
   // A missing latency is not a fast 0ms response.
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return 'unknown';
@@ -285,4 +298,4 @@ function agentProjection(input) {
   });
 }
 
-module.exports = { providerViews, harnessViews, agentProjection, lampOf, latencyBand, layerIdentityKey, LAYER_STATUS };
+module.exports = { providerViews, harnessViews, harnessWorkspaceViews, agentProjection, lampOf, latencyBand, layerIdentityKey, LAYER_STATUS };

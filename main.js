@@ -143,7 +143,7 @@ const delegation = require('./src/delegation');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
 const botSuggestions = require('./src/bot-suggestions');
-const { providerViews, harnessViews, agentProjection, layerIdentityKey } = require('./src/bot-health-views');
+const { providerViews, harnessViews, harnessWorkspaceViews, agentProjection, layerIdentityKey } = require('./src/bot-health-views');
 const { BotHealthScheduler } = require('./src/bot-health-scheduler');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
@@ -11671,6 +11671,23 @@ function registerIpc() {
         ...(error.operationId ? { operationId: error.operationId } : {}) };
     }
   };
+  const readDevelopmentPanorama = async (service, input, health) => {
+    if (input.scanAgents !== undefined && typeof input.scanAgents !== 'boolean') {
+      throw Object.assign(new Error('智能体发现参数无效'), { code: 'UW_INVALID_INPUT' });
+    }
+    service.selection(input.spaceId);
+    let installations = { status: 'not-requested', agents: [] };
+    if (input.scanAgents === true) {
+      const discovery = agentWorkspace ? await agentWorkspace.snapshot({ scan: true }) : null;
+      assertExecutionOpen();
+      installations = discovery ? { status: 'observed', agents: discovery.agents.map(agent => ({
+        id: agent.id, harnessId: agent.executorId, name: agent.name, installed: agent.installed === true,
+        version: agent.version || null, transports: agent.transports, verification: agent.verification,
+      })) } : { status: 'unavailable', agents: [] };
+    }
+    const development = { ...await service.developmentPanorama(input), installations };
+    return { ...development, harnessIndex: harnessWorkspaceViews(health, development) };
+  };
   handle('local-discovery:action', async (_event, action, input = {}) => {
     try {
       const scope=input.scope;
@@ -11774,6 +11791,8 @@ function registerIpc() {
     return service.command(input, { desktopSender: { account: status?.connected ? status.account : null } });
   }));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
+  handle('unified-workspace:development-panorama', (_event, input) => unifiedReply(input, service => readDevelopmentPanorama(service, input)));
+  handle('unified-workspace:development-session-metrics', (_event, input) => unifiedReply(input, service => service.developmentSessionMetrics(input)));
   handle('unified-workspace:imported-history', (_event, input) => unifiedReply(input, service => service.readImportedHistory(input)));
   handle('unified-workspace:search-imported-history', (_event, input) => unifiedReply(input, service => service.searchImportedHistory(input)));
   const requirePersonalHistory = input => {
@@ -12381,9 +12400,14 @@ function registerIpc() {
     });
     return { ok: true, at: Date.now(), providers };
   });
-  handle('bot-health:harness', async () => {
+  handle('bot-health:harness', async (_event, input) => {
     const rows = await buildBotHealthRows();
-    return { ok: true, at: Date.now(), harnesses: harnessViews(rows) };
+    const result = { ok: true, at: Date.now(), harnesses: harnessViews(rows) };
+    if (input?.developmentScope) {
+      const scope = input.developmentScope;
+      result.development = await unifiedReply(scope, service => readDevelopmentPanorama(service, scope, result.harnesses));
+    }
+    return result;
   });
   handle('bot-health:agent-projection', async () => {
     if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };

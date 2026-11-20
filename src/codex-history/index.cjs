@@ -307,8 +307,12 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       const items = rows.map(indexedItem).filter(Boolean);
       const indexedBytes = state?.next_rollout_byte_offset ?? null;
       const complete = Boolean(stat && state && indexedBytes === stat.size);
+      const turnColumns = complete && !more ? new Set(db.prepare('PRAGMA table_info(thread_turns)').all().map(column => column.name)) : null;
+      const nativeTurnCount = turnColumns?.has('thread_id') && turnColumns.has('turn_id')
+        ? db.prepare('SELECT COUNT(DISTINCT turn_id) AS count FROM thread_turns WHERE thread_id=?').get(tid).count : null;
       return { thread: cleanThread(thread), items, nextCursor: more ? cursorWrite(scope, rows.at(-1).rollout_ordinal + 1) : null, readOnly: true,
-        coverage: { status: complete ? 'complete' : 'partial', reason: complete ? null : warning || (!state ? 'CODEX_HISTORY_NOT_INDEXED' : 'CODEX_HISTORY_INDEX_LAG'), indexedBytes, rolloutBytes: stat?.size ?? null, source: 'thread-history-index' }, warnings: warning ? [warning] : [] };
+        coverage: { status: complete ? 'complete' : 'partial', reason: complete ? null : warning || (!state ? 'CODEX_HISTORY_NOT_INDEXED' : 'CODEX_HISTORY_INDEX_LAG'), indexedBytes, rolloutBytes: stat?.size ?? null, source: 'thread-history-index',
+          ...(nativeTurnCount !== null ? { nativeTurnCount, nativeTurnEvidence: 'codex-thread-turns' } : {}) }, warnings: warning ? [warning] : [] };
     } finally { handle.close(); }
   }
   function legacyHistory(source, thread, options) {

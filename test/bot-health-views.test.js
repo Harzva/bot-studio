@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('assert');
-const { providerViews, harnessViews, agentProjection, latencyBand, layerIdentityKey } = require('../src/bot-health-views');
+const { providerViews, harnessViews, harnessWorkspaceViews, agentProjection, latencyBand, layerIdentityKey } = require('../src/bot-health-views');
 
 const profiles = [
   { id: 'good', name: 'Good API', model: 'unused-model', hasKey: true, baseUrl: 'https://secret.example/v1', apiKeyMasked: 'sk-…' },
@@ -185,6 +185,19 @@ results.push(check('H1 review: an explicitly empty layer identity remains empty'
     layers: { bot: { identityKey: 'old-binding' }, harness: { identityKey: 'old-harness' } } };
   assert.equal(layerIdentityKey(row, 'binding'), '');
   assert.equal(layerIdentityKey(row, 'harness'), '');
+}));
+
+results.push(check('Harness information preserves installed, healthy, historical and observed execution as distinct evidence', () => {
+  const dsh = { id: 'dsh', lamp: 'ok' };
+  const codex = { harnessId: 'agent:codex', installed: true, verification: { protocol: 'unprobed' } };
+  const kimiHistory = { id: 'agent:kimi', projectCount: 1, sessionCount: 2, coverage: 'partial' };
+  const kimiRuns = { id: 'agent:kimi', runCount: 1 };
+  assert.deepEqual(harnessWorkspaceViews([dsh], { installations: { agents: [codex] },
+    history: { harnesses: [kimiHistory] }, harnesses: [kimiRuns] }), [
+    { id: 'agent:codex', health: null, installation: codex, history: null, execution: null },
+    { id: 'agent:kimi', health: null, installation: null, history: kimiHistory, execution: kimiRuns },
+    { id: 'dsh', health: dsh, installation: null, history: null, execution: null },
+  ]);
 }));
 
 if (results.includes(false)) process.exitCode = 1;
