@@ -40,8 +40,8 @@ function routeFixture() {
   const node = { hidden: true, dataset: {} };
   const dispatches = [];
   const notices = [];
-  const bot = { id: 'a', messages: [{ role: 'user', text: 'Plan the release' }], executorState: { status: 'idle' } };
-  const pending = { id: 'stream-1', botId: 'a' };
+  const bot = { id: 'a', messages: [{ id: 'user-1', role: 'user', text: 'Plan the release' }], executorState: { status: 'idle' } };
+  const pending = { id: 'stream-1', botId: 'a', sourceMessageId: 'user-1' };
   let current = pending;
   const context = vm.createContext({
     $: () => node,
@@ -73,9 +73,9 @@ function routeFixture() {
     sendBotMessage: (...args) => dispatches.push(args)
   });
   vm.runInContext([
-    'smartRouteDiagnoseErrorText', 'executorReviewNeeded', 'smartRouteBlocksReplay',
+    'smartRouteDiagnoseErrorText', 'executorReviewNeeded', 'smartRouteBlocksReplay', 'isHostChatFailureId',
     'findPrecedingUserPrompt', 'renderSmartRouteErrorBar', 'autoResendPrecedingPrompt',
-    'bindSmartRouteMessageActions', 'failPending'
+    'bindSmartRouteMessageActions', 'failPending', 'reconcileHostChatFailures'
   ].map(fn).join('\n'), context);
   return { bot, pending, context, dispatches, notices };
 }
@@ -172,4 +172,65 @@ test('executor state pushes keep an unsaved error with its source turn and respe
   context.pendingChatFailureIds.add('err-1');
   assert.equal(context.preserveLocalChatFailures(before, [{ id: 'a', messages: [nextUser] }]), false);
   assert.equal(context.preserveLocalChatFailures(before, []), false);
+});
+
+test('terminal IPC clears the pending stream without duplicating a persisted host failure row', () => {
+  for (const snapshotFirst of [true, false]) {
+    const { context, bot, pending } = routeFixture();
+    const row = { id: 'msg_executor_failure_' + pending.id, kind: 'executor-failure', runId: pending.id,
+      role: 'error', errorCode: 'MODEL_OUTPUT_LIMIT', text: 'Reply reached its length limit' };
+    if (snapshotFirst) bot.messages.push(row);
+    context.failPending(row.text, bot.id, pending.id, row.errorCode, 'failed', row.id);
+    assert.equal(context.pendingFor(bot.id), null);
+    if (!snapshotFirst) {
+      assert.equal(bot.messages.length, 1);
+      bot.messages.push(row);
+    }
+    assert.deepEqual(bot.messages.filter(message => message.role === 'error'), [row]);
+    const bar = context.renderSmartRouteErrorBar(bot, context.smartRouteDiagnoseErrorText(row.text, row.errorCode), false, 1);
+    assert.match(bar, /Edit original message/);
+    assert.doesNotMatch(bar, /dismiss-error|retry/);
+  }
+
+  const { context, bot, pending } = routeFixture();
+  context.failPending('Fixture failure', bot.id, pending.id, 'MODEL_OUTPUT_LIMIT', 'failed', 'msg_executor_failure_old_stream');
+  assert.equal(bot.messages[1].errorCode, 'MODEL_OUTPUT_LIMIT', 'mismatched message ID cannot suppress a local failure row');
+});
+
+test('a committed output-limit snapshot settles the exact pending turn without terminal IPC', () => {
+  const fixture = () => {
+    const f = routeFixture();
+    f.bot.executorState = { status: 'idle', runId: f.pending.id, reason: 'MODEL_OUTPUT_LIMIT', effectMayHaveStarted: false,
+      nativeTerminal: { state: 'failed', runId: f.pending.id, source: 'dsh-runtime', ownerRef: 'executor:bot:' + f.bot.id } };
+    const row = { id: 'msg_executor_failure_' + f.pending.id, kind: 'executor-failure', runId: f.pending.id, errorSourceMessageId: 'user-1',
+      role: 'error', errorCode: 'MODEL_OUTPUT_LIMIT', text: 'Reply reached its length limit' };
+    f.bot.messages.push(row);
+    return { ...f, row };
+  };
+
+  for (const mismatch of [
+    f => { f.bot.executorState.status = 'unknown'; },
+    f => { f.bot.executorState.runId = 'other-stream'; },
+    f => { f.bot.executorState.effectMayHaveStarted = true; },
+    f => { f.bot.executorState.nativeTerminal.ownerRef = 'executor:bot:other'; },
+    f => { f.row.kind = 'wrong-kind'; },
+    f => { f.row.id = 'msg_executor_failure_other-stream'; },
+    f => { f.row.errorSourceMessageId = 'other-message'; },
+    f => { f.bot.messages.shift(); }
+  ]) {
+    const f = fixture();
+    mismatch(f);
+    f.context.reconcileHostChatFailures([f.bot]);
+    assert.equal(f.context.pendingFor(f.bot.id), f.pending);
+  }
+
+  const { context, bot, pending, row } = fixture();
+  context.steerOutcomeNotices = {};
+  context.followupsByBot = { a: [{ text: 'Keep this draft' }] };
+  context.reconcileHostChatFailures([bot]);
+  assert.equal(context.pendingFor(bot.id), null);
+  assert.deepEqual(bot.messages.filter(message => message.role === 'error'), [row]);
+  assert.match(context.steerOutcomeNotices.a, /queued items were kept safely/);
+  context.failPending(row.text, bot.id, pending.id, row.errorCode, 'failed', row.id);
+  assert.deepEqual(bot.messages.filter(message => message.role === 'error'), [row]);
 });

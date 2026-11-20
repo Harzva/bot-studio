@@ -15,6 +15,44 @@ test('latest settled aborted native run receives fixed failure status without ol
   assert(!JSON.stringify(terminal).includes('STALE MODEL OUTPUT')); assert.equal(terminal.payload.text, undefined);
   f.receipt.status = 'canceled'; assert.equal(stoppedNativeComputerTerminal(f).payload.code, 'NATIVE_COMPUTER_CANCELED');
 });
+
+test('the main process records a proven output limit before notifying the renderer', async () => {
+  const crypto = require('node:crypto'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const helper = main.slice(main.indexOf('function persistDesktopOutputLimit('), main.indexOf('\n// Chat ingestion and executor admission'));
+  const outcome = main.slice(main.indexOf('function resolveSettledOutcome('), main.indexOf('\nfunction stageDesktopTerminal('));
+  const source = { id: 'source1', role: 'user', text: 'owned prompt' };
+  const receipt = { botId: 'b', streamId: 'run1', status: 'failed', sourceMessageId: source.id,
+    instructionHash: crypto.createHash('sha256').update(source.text).digest('hex'), error: { code: 'MODEL_OUTPUT_LIMIT' } };
+  const executorState = { status: 'idle', runId: 'run1', reason: 'MODEL_OUTPUT_LIMIT', dispatch: { attemptId: 'attempt1' },
+    nativeTerminal: { state: 'failed', source: 'dsh-runtime', runId: 'run1', evidenceRef: 'model-output-limit:attempt1' } };
+  const currentState = { bots: [{ id: 'b', messages: [source, { id: 'source2', role: 'user', text: 'later prompt' }] }] };
+  const events = [];
+  const env = { crypto, currentState, executorService: { inspect: () => ({ state: executorState }) },
+    botById: id => env.currentState.bots.find(bot => bot.id === id),
+    store: { save: () => { events.push('save'); return { ok: true }; } },
+    replaceCurrentState: next => { env.currentState = next; },
+    sendWorkbench: channel => { events.push(channel); },
+    require: () => ({ stoppedNativeComputerTerminal: () => null }),
+    desktopSteering: { snapshot: () => ({ lanes: [{ botId: 'b', currentStreamId: 'run1' }] }) },
+    settleHardwareDesktopTurn: async () => {}, guardDesktopTerminal: (_controller, _channel, payload) => payload,
+    notifyAttention: () => assert.fail('verified output limit should not notify'),
+    emitDesktopTerminal: (_event, _controller, channel, payload) => { events.push(channel, payload.messageId); } };
+  vm.runInNewContext(outcome + '\n' + helper, env);
+  const payload = { streamId: 'run1', code: 'MODEL_OUTPUT_LIMIT', message: 'owned limit' };
+  assert.equal(env.persistDesktopOutputLimit({ ...receipt, instructionHash: 'bad' }, payload, executorState), null);
+  assert.equal(env.persistDesktopOutputLimit(receipt, payload, { ...executorState, runId: 'other' }), null);
+  assert.equal(env.persistDesktopOutputLimit(receipt, payload, { ...executorState, status: 'unknown' }), null);
+  assert.deepEqual(events, []);
+  const controller = { botId: 'b', signal: new AbortController().signal, desktopTerminal: { channel: 'llm:error', payload } };
+  await env.publishDesktopCompletion({}, controller, receipt);
+  assert.deepEqual(events, ['save', 'state:changed', 'llm:error', 'msg_executor_failure_run1']);
+  const messages = env.currentState.bots[0].messages;
+  assert.equal(messages.map(message => message.id).join(','), 'source1,msg_executor_failure_run1,source2');
+  assert.equal(messages[1].errorCode, 'MODEL_OUTPUT_LIMIT');
+  assert.equal(env.persistDesktopOutputLimit(receipt, payload, executorState), messages[1].id);
+  assert.equal(events.length, 4);
+});
 test('superseded old run never overwrites a newer coordinator turn', () => {
   const f = fixture(); f.snapshot.lanes[0].currentStreamId = 'run2';
   assert.equal(stoppedNativeComputerTerminal(f), null);

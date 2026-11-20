@@ -6849,6 +6849,34 @@ function stageDesktopTerminal(event, controller, channel, payload, notificationK
   emitDesktopTerminal(event, controller, channel, finalPayload);
 }
 
+function persistDesktopOutputLimit(receipt, payload, state) {
+  const { botId, streamId, sourceMessageId, instructionHash } = receipt;
+  const proof = state?.nativeTerminal;
+  if (receipt.status !== 'failed' || receipt.durable === false || receipt.error?.code !== 'MODEL_OUTPUT_LIMIT' ||
+      state?.status !== 'idle' || state.runId !== streamId || state.reason !== 'MODEL_OUTPUT_LIMIT' ||
+      proof?.state !== 'failed' || proof.source !== 'dsh-runtime' || proof.runId !== streamId ||
+      !state.dispatch?.attemptId || proof.evidenceRef !== 'model-output-limit:' + state.dispatch.attemptId) return null;
+  const bot = botById(botId);
+  const sourceIndex = bot?.messages?.findIndex(row => row.id === sourceMessageId && row.role === 'user');
+  const source = bot?.messages?.[sourceIndex];
+  if (typeof source?.text !== 'string' || crypto.createHash('sha256').update(source.text).digest('hex') !== instructionHash) return null;
+  const messageId = 'msg_executor_failure_' + streamId;
+  const existing = bot.messages.find(row => row.id === messageId);
+  if (existing) return existing.kind === 'executor-failure' && existing.errorSourceMessageId === sourceMessageId ? messageId : null;
+  const message = { id: messageId, role: 'error', error: true, kind: 'executor-failure', runId: streamId,
+    errorCode: 'MODEL_OUTPUT_LIMIT', errorSourceMessageId: sourceMessageId, text: payload.message, ts: Date.now() };
+  const nextIndex = bot.messages.findIndex((row, index) => index > sourceIndex && row.role === 'user');
+  const messages = bot.messages.slice();
+  messages.splice(nextIndex < 0 ? messages.length : nextIndex, 0, message);
+  const next = { ...currentState, bots: currentState.bots.map(row => row.id === botId ? { ...row, messages } : row) };
+  let saved;
+  try { saved = store.save(next); } catch (_) { return null; }
+  if (!saved.ok) return null;
+  replaceCurrentState(next);
+  sendWorkbench('state:changed', currentState);
+  return messageId;
+}
+
 async function publishDesktopCompletion(event, controller, receipt) {
   // Every actual coordinator completion, including cancellation, settles host
   // speech before the trusted runtime may end its matching controller turn.
@@ -6889,9 +6917,11 @@ async function publishDesktopCompletion(event, controller, receipt) {
       else replaceCurrentState(next);
     }
   }
-  const executorStatus = typeof executorService?.inspect === 'function' ? executorService.inspect(receipt.botId)?.state?.status : undefined;
-  const settledOutcome = resolveSettledOutcome({ receipt, terminal, executorStatus });
-  terminal = { ...terminal, payload: { ...terminal.payload, settledOutcome } };
+  const executionState = typeof executorService?.inspect === 'function' ? executorService.inspect(receipt.botId)?.state : undefined;
+  const settledOutcome = resolveSettledOutcome({ receipt, terminal, executorStatus: executionState?.status });
+  const messageId = terminal.payload.code === 'MODEL_OUTPUT_LIMIT' && settledOutcome === 'failed'
+    ? persistDesktopOutputLimit(receipt, terminal.payload, executionState) : null;
+  terminal = { ...terminal, payload: { ...terminal.payload, settledOutcome, ...(messageId ? { messageId } : {}) } };
   if (controller) controller.desktopTerminalPublished = true;
   if (controller?.botPageRequest) terminal = await publishBotPage(receipt.botId, controller, terminal);
   if (!controller?.signal.aborted && (terminal.payload.code !== 'MODEL_OUTPUT_LIMIT' || settledOutcome !== 'failed')) {

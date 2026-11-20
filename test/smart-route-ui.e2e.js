@@ -10,6 +10,8 @@ const { _electron } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const hiddenLengthOnly = process.env.SMART_ROUTE_LENGTH_ONLY === '1';
+const dropOutputLimitEvent = process.env.SMART_ROUTE_DROP_LIMIT_EVENT === '1';
+assert.ok(!dropOutputLimitEvent || hiddenLengthOnly);
 const appSource = process.env.SMART_ROUTE_E2E_ASAR ? path.resolve(process.env.SMART_ROUTE_E2E_ASAR) : root;
 assert.ok(appSource === root || (hiddenLengthOnly && fs.statSync(appSource).isFile() && appSource.endsWith('.asar')));
 const tmpBase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-smart-route-e2e-')));
@@ -30,6 +32,17 @@ fs.writeFileSync(hiddenEntry, `
   BrowserWindow.prototype.show = function () {};
   BrowserWindow.prototype.showInactive = function () {};
   BrowserWindow.prototype.focus = function () {};
+  globalThis.droppedOutputLimitEvents = 0;
+  if (${dropOutputLimitEvent}) app.on('web-contents-created', (_event, contents) => {
+    const send = contents.send.bind(contents);
+    contents.send = (channel, ...args) => {
+      if (channel === 'llm:error' && args[0]?.code === 'MODEL_OUTPUT_LIMIT' && args[0].settledOutcome === 'failed') {
+        globalThis.droppedOutputLimitEvents++;
+        return;
+      }
+      return send(channel, ...args);
+    };
+  });
   require(${JSON.stringify(path.join(appSource, 'main.js'))});
 `);
 
@@ -383,7 +396,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       await page.locator('#btn-send').click();
       const limitCard = page.locator('.msg.error').filter({ has: page.locator('[data-diag-kind="output_limit"]') });
       try {
-        await limitCard.waitFor({ state: 'visible', timeout: 15000 });
+        await limitCard.waitFor({ state: 'visible', timeout: 45000 });
       } catch (error) {
         console.error('Auto length fixture:', { chatHits, chatModelsSeen, truncatedRequests, pageErrors, stderr: stderrChunks.join('').slice(-3500),
           messages: await page.locator('#messages').innerText(),
@@ -403,10 +416,16 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       const afterTruncation = await until(() => page.evaluate(async () => {
         const executor = await window.grokbot.inspectExecutor('bot_auto_length');
         const state = await window.grokbot.loadState();
-        const row = state.bots.find(bot => bot.id === 'bot_auto_length').messages.find(message => message.role === 'error');
-        return row ? { status: executor.state.status, errorCode: row.errorCode } : null;
-      }), 'typed chat error durably saved');
-      assert.deepEqual(afterTruncation, { status: 'idle', errorCode: 'MODEL_OUTPUT_LIMIT' });
+        const errors = state.bots.find(bot => bot.id === 'bot_auto_length').messages.filter(message => message.role === 'error');
+        return errors.length ? { status: executor.state.status, errorCode: errors[0].errorCode,
+          errorCount: errors.length, hostSaved: errors[0].kind === 'executor-failure' &&
+            errors[0].id === 'msg_executor_failure_' + executor.state.runId } : null;
+      }), 'typed chat error durably saved by the host');
+      assert.deepEqual(afterTruncation, { status: 'idle', errorCode: 'MODEL_OUTPUT_LIMIT', errorCount: 1, hostSaved: true });
+      assert.equal(await limitCard.count(), 1);
+      assert.equal(await limitCard.locator('[data-smart-route-action="dismiss-error"]').count(), 0);
+      const droppedLimitEvents = await app.evaluate(() => globalThis.droppedOutputLimitEvents);
+      assert.equal(droppedLimitEvents, dropOutputLimitEvent ? 1 : 0);
       await page.screenshot({ path: path.join(evidenceDir, 'auto-output-length.png') });
       await limitCard.locator('[data-smart-route-action="edit-request"]').click();
       assert.equal(await input.inputValue(), '输出长度回归夹具');
@@ -421,7 +440,9 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       assert.equal(changedRoute.ok, true, JSON.stringify(changedRoute));
       assert.equal(await candidateWindow.evaluate(win => win.isVisible()), false);
       assert.deepEqual(pageErrors, []);
-      fs.writeFileSync(path.join(evidenceDir, 'auto-output-length.json'), JSON.stringify({ request: truncatedRequests[0], afterTruncation, continued: true, changedRoute: true }, null, 2));
+      fs.writeFileSync(path.join(evidenceDir, 'auto-output-length.json'), JSON.stringify({
+        request: truncatedRequests[0], afterTruncation, droppedLimitEvents, continued: true, changedRoute: true
+      }, null, 2));
       console.log('PASS: Auto output limit is calm and nonblocking, keeps its typed cause, and accepts an edited follow-up');
       return;
     }

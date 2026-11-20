@@ -7643,7 +7643,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest, pageAdop
     .catch(function(e){ failPending(e?.message || String(e), bot.id, streamId, e?.code); });
 }
 
-function failPending(message, botId, expectedStreamId, code, settledOutcome){
+function failPending(message, botId, expectedStreamId, code, settledOutcome, messageId, renderingSnapshot){
   var cur = pendingFor(botId || (activeBot() && activeBot().id));
   if (expectedStreamId && (!cur || cur.id !== expectedStreamId)) return;
   var errorCode = typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(code) ? code : '';
@@ -7655,10 +7655,16 @@ function failPending(message, botId, expectedStreamId, code, settledOutcome){
   syncBrainActivity();
   updateActiveBusy();
   if (!cur) { toast(diag.badge); return; }
+  if (typeof steerOutcomeNotices !== 'undefined' && typeof followupsByBot !== 'undefined' && followupsByBot[cur.botId]?.length){
+    steerOutcomeNotices[cur.botId] = tr('上一轮未完成，已保留输入与排队内容，不会自动发送。', 'Previous turn did not complete; drafts and queued items were kept safely.');
+  }
   var errText = tr("调用失败：", "Request failed: ") + message;
   boardNotices[cur.botId] = diag.badge;
   var bot = botById(cur.botId);
-  if (bot && Array.isArray(bot.messages)){
+  // The host's persisted terminal row appears through the state snapshot.
+  // Its IPC still clears this pending stream, but must not add a second row.
+  var hostSavedFailure = errorCode === 'MODEL_OUTPUT_LIMIT' && settledOutcome === 'failed' && isHostChatFailureId(messageId, cur.id);
+  if (bot && Array.isArray(bot.messages) && !hostSavedFailure){
     var errorMessage = { id:'msg_err_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,7), role:'error', error:true, text:errText, ts:now() };
     if (errorCode) errorMessage.errorCode = errorCode;
     if (settledOutcome === 'unknown' || settledOutcome === 'blocked') errorMessage.errorOutcome = settledOutcome;
@@ -7674,11 +7680,12 @@ function failPending(message, botId, expectedStreamId, code, settledOutcome){
   clearPendingStatus(cur);
   if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
   if (state.activeId === cur.botId && state.view === 'chat' && state.botMode !== 'space') {
-    renderChat();
+    if (!renderingSnapshot) renderChat();
   } else {
     toast(diag.badge);
   }
   if(cur.pageRequest)botPagesController?.finished(cur.botId,null,'PAGE_SAVE_FAILED');
+  if (typeof syncSteerTray === 'function') syncSteerTray();
 }
 
 function sendMessage(correctNow){
@@ -15423,6 +15430,11 @@ function smartRouteBlocksReplay(diag){
   return diag.kind === 'outcome_unknown' || diag.kind === 'exit_unconfirmed' || diag.kind === 'output_limit';
 }
 
+function isHostChatFailureId(messageId, streamId){
+  return typeof streamId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(streamId) &&
+    messageId === 'msg_executor_failure_' + streamId;
+}
+
 function formatRecommendedHomeQuota(home, isEn){
   if (!home) return '';
   if (!isEn) return home.shortQuotaText ? (' · ' + home.shortQuotaText) : '';
@@ -15531,7 +15543,9 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
   if (showCodexHomeAction){
     html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(tr("选择其他 Codex 账号…", "Choose another Codex account…"))+'</button>';
   }
-  if (Number.isInteger(msgIndex) && msgIndex >= 0){
+  var errorRow = bot?.messages?.[msgIndex];
+  var hostSavedFailure = errorRow?.kind === 'executor-failure' && isHostChatFailureId(errorRow.id, errorRow.runId);
+  if (!hostSavedFailure && Number.isInteger(msgIndex) && msgIndex >= 0){
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dismiss-error" data-error-index="'+msgIndex+'">'+esc(tr("知道了 / 忽略", "Dismiss"))+'</button>';
   }
   html += '</div></div>';
@@ -15657,11 +15671,15 @@ function bindSmartRouteMessageActions(node, bot, index, message){
   Array.prototype.forEach.call(node.querySelectorAll('[data-smart-route-action]'), function(btn){
     btn.addEventListener('click', function(){
       var act = btn.dataset.smartRouteAction;
+      var currentBot = botById(bot.id);
+      if (!currentBot) return;
       if (act === 'dismiss-error'){
         var errIdx = Number(btn.dataset.errorIndex);
-        if (Number.isInteger(errIdx) && errIdx >= 0 && bot.messages && bot.messages[errIdx]){
-          pendingChatFailureIds.delete(bot.messages[errIdx].id);
-          bot.messages.splice(errIdx, 1);
+        var errorRow = currentBot.messages?.[errIdx];
+        if (errorRow?.kind === 'executor-failure' && isHostChatFailureId(errorRow.id, errorRow.runId)) return;
+        if (Number.isInteger(errIdx) && errIdx >= 0 && errorRow){
+          pendingChatFailureIds.delete(errorRow.id);
+          currentBot.messages.splice(errIdx, 1);
           renderChat();
           save();
         }
@@ -15671,8 +15689,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
         openCloneRoleModal(bot);
         return;
       }
-      var currentBot = botById(bot.id);
-      if (!currentBot || executorReviewNeeded(currentBot)) return;
+      if (executorReviewNeeded(currentBot)) return;
       if (act === 'edit-request'){
         var input = $('#chat-input');
         if (!input || activeBot()?.id !== currentBot.id || !personalComposer?.ready(personalComposerKey(currentBot.id))) return;
@@ -16526,6 +16543,27 @@ function preserveLocalChatFailures(previousBots, currentBots){
   return changed;
 }
 
+function reconcileHostChatFailures(bots){
+  bots.forEach(function(bot){
+    var cur = pendingFor(bot.id);
+    var execution = bot.executorState;
+    var terminal = execution?.nativeTerminal;
+    if (!cur?.sourceMessageId || cur.botId !== bot.id || execution?.status !== 'idle' ||
+        execution.runId !== cur.id || execution.reason !== 'MODEL_OUTPUT_LIMIT' || execution.effectMayHaveStarted !== false ||
+        terminal?.state !== 'failed' || terminal.runId !== cur.id || terminal.source !== 'dsh-runtime' ||
+        terminal.ownerRef !== 'executor:bot:' + bot.id){
+      return;
+    }
+    if (!bot.messages?.some(function(row){ return row?.role === 'user' && row.id === cur.sourceMessageId; })) return;
+    var failure = bot.messages.find(function(row){
+      return row?.role === 'error' && row.kind === 'executor-failure' && row.errorCode === 'MODEL_OUTPUT_LIMIT' &&
+        row.runId === cur.id && row.errorSourceMessageId === cur.sourceMessageId && isHostChatFailureId(row.id, cur.id);
+    });
+    // A missing terminal event must not strand a settled turn as busy.
+    if (failure) failPending(failure.text, bot.id, cur.id, failure.errorCode, 'failed', failure.id, true);
+  });
+}
+
 function applyRemoteState(next){
   if (!next || !Array.isArray(next.bots)) return;
   var previousBots = state.bots;
@@ -16594,6 +16632,7 @@ function applyRemoteState(next){
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   if (next.botMode == null) state.botMode = previousBotMode;
   if (next.activeSpaceId == null) state.activeSpaceId = previousActiveSpaceId;
+  reconcileHostChatFailures(state.bots);
   if(!sidebarPreferencesSaveBusy&&!roleLabelGlobalDirty&&!roleLabelBotDirty&&!$('#set-mask').classList.contains('hidden'))renderRoleLabelSettings({preserveNotice:true});
   renderAll();
   if (preservedChatFailures) save();
@@ -17411,14 +17450,7 @@ function wireBridge(){
   bridge.onError(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
-    if (typeof steerOutcomeNotices !== 'undefined' && cur.botId){
-      var queuedErr = (followupsByBot && Array.isArray(followupsByBot[cur.botId])) ? followupsByBot[cur.botId] : [];
-      if (queuedErr.length){
-        steerOutcomeNotices[cur.botId] = tr('上一轮未完成，已保留输入与排队内容，不会自动发送。', 'Previous turn did not complete; drafts and queued items were kept safely.');
-      }
-    }
-    failPending(p.message || tr("调用失败", "Request failed"), cur.botId, cur.id, p.code, p.settledOutcome);
-    if (typeof syncSteerTray === 'function') syncSteerTray();
+    failPending(p.message || tr("调用失败", "Request failed"), cur.botId, cur.id, p.code, p.settledOutcome, p.messageId);
   });
   if (bridge.onStatus){
     bridge.onStatus(function(p){

@@ -29,7 +29,7 @@ function mergeTaskResults(incoming, current) {
     const old = previous.get(bot.id);
     if (!old) {
       const { primaryInbox, ...initial } = bot;
-      return { ...initial, ...(Array.isArray(bot.messages) ? { messages: bot.messages.filter(m => m?.kind !== 'primary-inbox-user') } : {}),
+      return { ...initial, ...(Array.isArray(bot.messages) ? { messages: bot.messages.filter(m => !['primary-inbox-user', 'executor-failure'].includes(m?.kind)) } : {}),
         ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot),
         ...(bot.memory ? {memory: preparePersonalMemoryForSave(bot.memory, null, bot.id)} : {}) };
     }
@@ -40,8 +40,9 @@ function mergeTaskResults(incoming, current) {
       if (Object.hasOwn(old, key)) identity[key] = old[key];
     }
     const oldMessages = new Map((old.messages || []).filter((m) => m && m.id).map((m) => [m.id, m]));
-    let messages = (Array.isArray(bot.messages) ? bot.messages : []).filter(m => m?.kind !== 'primary-inbox-user' ||
-      oldMessages.get(m.id)?.kind === 'primary-inbox-user').map((m) => {
+    let messages = (Array.isArray(bot.messages) ? bot.messages : []).filter(m =>
+      m?.kind !== 'executor-failure' && oldMessages.get(m?.id)?.kind !== 'executor-failure' &&
+      (m?.kind !== 'primary-inbox-user' || oldMessages.get(m.id)?.kind === 'primary-inbox-user')).map((m) => {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
@@ -79,6 +80,16 @@ function mergeTaskResults(incoming, current) {
         messages.splice(insertion, 0, message);
         lastMobileIndex = insertion;
       });
+    }
+
+    // A confirmed model-only failure belongs to its saved user turn. Older
+    // snapshots cannot erase it, and a subsequent reply clears the notice.
+    for (const failure of canonical.filter(message => message.kind === 'executor-failure')) {
+      const sourceAt = messages.findIndex(message => message?.id === failure.errorSourceMessageId && message.role === 'user');
+      if (sourceAt < 0 || messages.slice(sourceAt + 1).some(message =>
+        ['bot', 'assistant'].includes(message?.role) && message.error !== true && String(message.text || '').trim())) continue;
+      const nextUserAt = messages.findIndex((message, index) => index > sourceAt && message?.role === 'user');
+      messages.splice(nextUserAt < 0 ? messages.length : nextUserAt, 0, failure);
     }
 
     const hostFile = f => f && typeof f.id === 'string' && (f.browserDeliveryId ||
