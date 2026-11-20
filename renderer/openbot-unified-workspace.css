@@ -344,6 +344,7 @@ body[data-chat-focus='true'] #bot-right-pane { display:none!important; }
 #bot-associations-panel .bot-associations-empty { margin:3px 0 5px; color:var(--text-3,#858991); font-size:11px; line-height:1.45; overflow-wrap:anywhere; }
 #bot-associations-panel [data-bot-related-thread],
 #bot-associations-panel [data-bot-related-project],
+#bot-associations-panel [data-bot-related-run],
 #bot-associations-panel [data-bot-related-file] {
   display:flex;
   align-items:center;
@@ -363,9 +364,11 @@ body[data-chat-focus='true'] #bot-right-pane { display:none!important; }
 }
 #bot-associations-panel [data-bot-related-thread]:hover,
 #bot-associations-panel [data-bot-related-project]:hover,
+#bot-associations-panel [data-bot-related-run]:hover,
 #bot-associations-panel [data-bot-related-file]:hover { background:var(--bg-hover,#ececef); }
 #bot-associations-panel [data-bot-related-thread]:focus-visible,
 #bot-associations-panel [data-bot-related-project]:focus-visible,
+#bot-associations-panel [data-bot-related-run]:focus-visible,
 #bot-associations-panel [data-bot-related-file]:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:1px; }
 .bot-associations-origin-icon,
 .bot-associations-origin-artwork {
@@ -488,6 +491,11 @@ body:not([data-chat-focus='true']):has(#bot-right-pane:not([hidden])) #bot-heade
 .ouw-subtle-empty { padding:7px 9px; color:var(--text-3,#858991); font-size:11px; line-height:1.45; }
 .ouw-empty-state { margin:8px 3px; padding:12px 10px; border:1px solid var(--border-soft,var(--border,#e1e2e5)); border-radius:8px; color:var(--text-3,#7a7e86); font-size:11px; line-height:1.5; }
 .ouw-inline-form { display:flex; flex-direction:column; gap:9px; margin:6px 2px 9px; padding:10px; border:1px solid var(--border-soft,var(--border,#dfe0e3)); border-radius:9px; background:var(--bg-panel,#fff); }
+.ouw-profile-association-dialog { inline-size:min(440px,calc(100vw - 24px)); max-block-size:calc(100dvh - 24px); padding:0; border:0; border-radius:12px; background:var(--bg-panel,#fff); color:var(--text,#202124); }
+.ouw-profile-association-dialog::backdrop { background:rgba(0,0,0,.38); }
+.ouw-profile-association-dialog .ouw-inline-form { margin:0; padding:16px; }
+.ouw-profile-association-dialog fieldset { min-inline-size:0; border:0; padding:0; margin:0; }
+.ouw-profile-association-dialog fieldset[hidden] { display:none; }
 .ouw-form-header { display:flex; align-items:center; justify-content:space-between; color:var(--text,#292b2f); font-size:12px; }
 .ouw-close-form { padding:2px 4px; border:0; color:var(--text-3,#81858c); background:transparent; cursor:pointer; font:inherit; font-size:11px; }
 .ouw-field { display:flex; flex-direction:column; gap:4px; color:var(--text-2,#656a72); font-size:11px; }
@@ -3162,6 +3170,10 @@ details[open] > :is(summary.ouw-quiet-action,.ouw-project-folder-heading,.ouw-pr
 }
 .ouw-history-disclosure-body .ouw-field { width:min(100%,360px); }
 .ouw-history-disclosure-body .ouw-codex-readonly-note { max-width:56ch; }
+.ouw-continuation-execution-fields { display:grid; gap:6px; width:min(100%,360px); justify-items:start; }
+.ouw-continuation-execution-fields[hidden],
+.ouw-continuation-execution-fields > [hidden],
+.ouw-inline-form[data-ouw-delegate-form] > [hidden] { display:none!important; }
 .ouw-native-history-messages {
   display:grid;
   gap:7px;

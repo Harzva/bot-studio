@@ -61,7 +61,7 @@ function buildExecutorTools(service, runtime) {
           expectsReply: args.expectsReply === true,
           ...(args.threadId ? { threadId: String(args.threadId) } : {}),
           ...(args.replyToMessageId ? { replyToMessageId: String(args.replyToMessageId) } : {})
-        });
+        }, { senderRunId: runId });
         return { tool: name, message: sent.entity, threadId: sent.threadId || null };
       }
       case 'update_thread_execution': {

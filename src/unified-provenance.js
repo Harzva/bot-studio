@@ -18,6 +18,10 @@ function sessionIdentity({ spaceId, botInstanceId, botId, threadId, adapterId, h
   return { ...parts, sessionKey: 'desktop:' + botId + ':unified:' + sha(parts), identitySha256: sha(parts) };
 }
 
+function projectAgentSessionThreadId(key) {
+  return /^desktop:thread_exec_(thread_[a-f0-9]{40}):unified:[a-f0-9]{64}$/.exec(key)?.[1] || null;
+}
+
 function modelEvidence({ requested, resolved, requestedModel, resolvedModel, adapterId, providerId, result, at = new Date().toISOString() }) {
   const state = result?.adapterState;
   const model = state?.session?.models?.currentModelId || state?.session?.configOptions?.find(option => option.category === 'model')?.currentValue || null;
@@ -115,4 +119,4 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
   }
   return { messages: assembled.messages, items, completeness: 'openbot-submission-only', executorInternalContext: 'unavailable' };
 }
-module.exports = { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest };
+module.exports = { sha, botAssetToken, sessionIdentity, projectAgentSessionThreadId, modelEvidence, capabilityMatrix, assembleManifest };

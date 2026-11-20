@@ -103,7 +103,7 @@
     options = options || {};
     var historyRef = options.historyRef || {};
     if (!options.scope || String(options.scope.spaceId) !== 'personal') {
-      return Promise.reject(new Error(tr('仅个人空间支持 Codex 历史接续。', 'Codex history continuation is available in the personal space only.')));
+      return Promise.reject(new Error(tr('仅个人空间支持智能体历史接续。', 'Agent history continuation is available in the personal space only.')));
     }
     var resultInput = {
       projectId: String(options.projectId || ''),
@@ -113,9 +113,18 @@
       explicitSelection: true
     };
     if (options.title) resultInput.title = String(options.title);
+    if (options.mode === 'execute') {
+      if (typeof options.executionChoice !== 'string' || !options.executionChoice) {
+        return Promise.reject(new Error(tr('请选择执行智能体。', 'Choose an execution agent.')));
+      }
+      resultInput.mode = 'execute';
+      resultInput.executionChoice = options.executionChoice;
+    }
     return invoke('continueHistory', resultInput, options.scope).then(function (result) {
       if (!threadRefFrom(result)) throw new Error(errorText(result, tr('接续没有返回可打开的新 Bot Studio 会话。', 'Continuation did not return a new Bot Studio thread that can be opened.')));
-      if (result.nativeResume === true) throw new Error(tr('来源请求了原生恢复；此入口仅支持创建新的 Bot Studio 接续会话。', 'The source requested native resume; this entry only supports a new Bot Studio continuation thread.'));
+      if (result.nativeResume === true || options.mode === 'execute' && (result.nativeResume !== false || result.mode !== 'history-execution-pending')) {
+        throw new Error(tr('接续回执未确认所选的新会话。', 'The continuation receipt did not confirm the selected new session.'));
+      }
       return result;
     });
   }

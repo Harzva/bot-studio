@@ -12,6 +12,33 @@ const clone = value => structuredClone(value);
 const token = (...parts) => sha(parts).slice(0, 48);
 const operation = (...parts) => 'discovery_' + token(...parts);
 const within = (file, root) => file === root || file.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+const filesystemIdentity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+function reusableRoot(workspace, spaceId, scanProject, bindingPath) {
+  if (typeof workspace.repository?.listEntities !== 'function') return null;
+  let stat;
+  try { stat = fs.lstatSync(bindingPath, { bigint: true }); }
+  catch (error) { fail('DA_PROJECT_OFFLINE', '项目目录当前不可核查'); }
+  const scanned = (scanProject.checkoutIdentities || []).find(identity => identity.path === bindingPath);
+  if (scanned && (String(stat.dev) !== String(scanned.dev) || String(stat.ino) !== String(scanned.ino))) fail('DA_PROJECT_CHANGED', '项目目录身份与扫描结果不一致');
+  if (stat.isSymbolicLink() || !stat.isDirectory()) fail('DA_PROJECT_CHANGED', '项目目录不是扫描时的目录');
+  const identity = filesystemIdentity(stat);
+  const root = workspace.repository.listEntities({ spaceId, type: 'RootBinding' })
+    .find(item => !item.revokedAt && !item.deletedAt && item.hostId === 'local' && item.filesystemIdentity === identity);
+  if (!root) return null;
+  const current = workspace.root(spaceId, root.id);
+  return current.canonicalPath === bindingPath ? current : null;
+}
+function linkReusableRoot(workspace, { spaceId, scopeRevision, profileId, groupId, scanId, project, root }) {
+  const subjectRef = { type: 'Project', id: project.id };
+  const linked = workspace.repository.queryRelations({ spaceId, ref: subjectRef, predicate: 'project_binds_root' })
+    .some(relation => relation.objectRef.type === 'RootBinding' && relation.objectRef.id === root.id);
+  if (!linked) {
+    const relation = workspace.command({ spaceId, scopeRevision, action: 'relate', operationId: operation(profileId, 'root-link', groupId, scanId, root.id),
+      subjectRef, predicate: 'project_binds_root', objectRef: { type: 'RootBinding', id: root.id } });
+    if (relation?.entity?.type !== 'Relation') fail('DA_ROOT_LINK_FAILED', '已有目录绑定关联未确认');
+  }
+  return { entity: workspace.root(spaceId, root.id) };
+}
 function privateDirectory(dir) {
   if (!path.isAbsolute(dir || '')) fail('DA_HOST_REQUIRED', '应用日志需要绝对私有目录');
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -127,12 +154,17 @@ class DiscoveryApplication {
           });
           const bindingPath = scanProject.canonicalPath || scanProject.checkoutPaths?.[0];
           if (bindingPath && this.bindRoot && inventory.roots.some(root => within(bindingPath, root))) {
-            const bound = await step('root:' + key, async () => { const receipt = await this.bindRoot({ scope, spaceId: created.id, scopeRevision: scope.scopeRevision,
-              projectId: project.id, scanProject: clone(scanProject), inventory: clone(inventory), operationId: operation(profileId, 'root', group.id, scanId), signal: input.signal });
+            const bound = await step('root:' + key, async () => {
+              const existing = reusableRoot(this.workspace, created.id, scanProject, bindingPath);
+              if (existing) return linkReusableRoot(this.workspace, { spaceId: created.id, scopeRevision: scope.scopeRevision, profileId, groupId: group.id, scanId, project, root: existing });
+              const receipt = await this.bindRoot({ scope, spaceId: created.id, scopeRevision: scope.scopeRevision,
+                projectId: project.id, scanProject: clone(scanProject), inventory: clone(inventory), operationId: operation(profileId, 'root', group.id, scanId), signal: input.signal });
               if (!(receipt?.entity || receipt)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
-              return receipt; });
+              return receipt;
+            });
             if (!(bound?.entity || bound)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
-            entities.roots.push(bound.entity || bound);
+            const root = bound.entity || bound;
+            if (!entities.roots.some(item => item.id === root.id)) entities.roots.push(root);
           } else warnings.push({ scanProjectId: scanId, projectId: project.id, code: 'ROOT_NOT_BOUND' });
         }
       }

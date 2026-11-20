@@ -1687,3 +1687,81 @@ test('task detail attributes only runs with the exact typed task reference, even
   await f.restart();
   await verify();
 });
+
+test('direct engineer delegation keeps the owner and independently binds executors and worktrees', async t => {
+  const release = deferred();
+  t.after(release.resolve);
+  const f = await fixture(t, { execute: async input => {
+    input.beforeExecute();
+    input.onDispatch();
+    await release.promise;
+    return { text: 'delivered ' + input.descriptor.adapterId, transport: 'cli', sessionMode: 'oneshot' };
+  } });
+  f.service.bindThreadExecution = ({ executionChoice }) => ({ label: executionChoice, choice: executionChoice });
+  f.service.resolveThreadExecution = ({ thread }) => ({ id: 'thread_exec_' + thread.id });
+  const originalDescribe = f.service.describeExecution;
+  f.service.describeExecution = input => ({ ...originalDescribe(input), adapterId: input.thread.executionBinding?.choice || 'dsh' });
+  const project = f.command('createProject', 'direct-project', { name: 'One engineering project' }).entity;
+  const parent = f.command('createTask', 'direct-parent', { ownerBotRef: f.bot(), goal: 'Parent task', primaryProjectId: project.id }).entity;
+  const separate = path.join(f.home, 'review-root'); fs.mkdirSync(separate);
+  const firstRoot = f.service.bindRoot({ ...scope, projectId: project.id, operationId: 'direct-root-one' }, f.root).entity;
+  const secondRoot = f.service.bindRoot({ ...scope, projectId: project.id, operationId: 'direct-root-two' }, separate).entity;
+  const direct = (key, choice, folder) => f.command('delegateTask', key, { taskId: parent.id, goal: key, executionChoice: choice, rootId: folder });
+  const repair = direct('repair', 'codex', firstRoot.id);
+  const review = direct('review', 'kimi', secondRoot.id);
+  const collision = direct('collision', 'kimi', firstRoot.id);
+  assert.equal(repair.returnThreadId, review.returnThreadId);
+  assert.deepEqual(repair.entity.ownerBotRef, f.bot());
+  assert.deepEqual(review.thread.participatingBotRef, f.bot());
+  assert.notDeepEqual(repair.thread.botRef, review.thread.botRef);
+  assert.equal(direct('repair', 'codex', firstRoot.id).duplicate, true);
+  assert.throws(() => direct('repair', 'kimi', firstRoot.id), code('OPERATION_CONFLICT'));
+  assert.throws(() => direct('unbound', 'kimi', 'unrelated_root'), code('UW_ROOT_PROJECT_MISMATCH'));
+
+  const fixRun = f.command('sendThread', 'fix-run', { threadId: repair.thread.id, text: '修复' }).runId;
+  assert.throws(() => f.command('sendThread', 'unsafe-review', { threadId: collision.thread.id, text: '冲突' }), code('UW_WORKTREE_BUSY'));
+  const auditRun = f.command('sendThread', 'audit-run', { threadId: review.thread.id, text: '审核' }).runId;
+  assert.equal(f.service.active.size, 2);
+  const projectSessionKey = f.service.active.get(auditRun).identity.sessionKey;
+  assert.equal(f.service.projectAgentSessionIsLive(projectSessionKey), true);
+  assert.equal(f.service.projectAgentSessionIsLive(projectSessionKey.slice(0, -1) + 'X'), false);
+  release.resolve();
+  const outputs = await Promise.all([f.settle(fixRun), f.settle(auditRun)]);
+  outputs.forEach(completed);
+  assert.deepEqual(outputs.map(run => run.adapterId), ['codex', 'kimi']);
+  assert.deepEqual(outputs.map(run => run.cwd), [f.root, separate]);
+  const detail = await f.detail({ type: 'Thread', id: repair.returnThreadId });
+  assert.ok(outputs.every(run => detail.messages.some(message => message.id === run.returnMessageId && message.resultAvailable)));
+  const owner = await f.detail(f.bot());
+  assert.ok(outputs.every(run => owner.runs.some(record => record.id === run.id)));
+  f.snapshot.bots = f.snapshot.bots.filter(bot => bot.id !== 'b1');
+  assert.equal(f.service.projectAgentSessionIsLive(projectSessionKey), false);
+  assert.throws(() => f.command('sendThread', 'revoked-sender', { threadId: collision.thread.id, text: '撤销后' }),
+    error => ['UW_BOT_REVOKED', 'NOT_FOUND'].includes(error?.code));
+});
+
+test('local Agent tool submits an owned project task through the same durable workspace Run', async t => {
+  const f = await fixture(t);
+  f.service.bindThreadExecution = ({ executionChoice }) => ({ label: executionChoice, choice: executionChoice });
+  f.service.resolveThreadExecution = ({ thread }) => ({ id: 'thread_exec_' + thread.id });
+  const project = f.command('createProject', 'tool-project', { name: 'Native continuation' }).entity;
+  const ownerTask = f.command('createTask', 'tool-parent', { ownerBotRef: f.bot(), goal: 'Owner task', primaryProjectId: project.id }).entity;
+  const other = f.command('createTask', 'tool-other', { ownerBotRef: f.bot('b2'), goal: 'Other task', primaryProjectId: project.id }).entity;
+  const root = f.service.bindRoot({ ...scope, projectId: project.id, operationId: 'tool-root' }, f.root).entity;
+  const { withProjectAgentDelegation } = require('../src/local-agent-tools');
+  const invoke = withProjectAgentDelegation(async () => ({ ok: true, agents: [] }), { botId: 'b1', getWorkspace: async () => f.service });
+
+  const available = await invoke({ operation: 'list' });
+  assert.deepEqual(available.projectTasks.map(task => task.taskId), [ownerTask.id]);
+  assert.equal(available.projectTasks[0].folders[0].rootId, root.id);
+  const request = { operation: 'project-run', agentId: 'codex', prompt: 'Inspect the authorized worktree', projectTask: {
+    taskId: ownerTask.id, rootId: root.id, requestId: 'owned-run' } };
+  await assert.rejects(invoke({ ...request, projectTask: { ...request.projectTask, taskId: other.id } }), code('LOCAL_AGENT_PROJECT_SCOPE'));
+  const first = await invoke(request);
+  const run = await f.settle(first.runId);
+  completed(run);
+  assert.equal(run.cwd, f.root);
+  assert.equal((await invoke(request)).runId, first.runId);
+  assert.equal(f.calls.length, 1);
+  assert.equal((await f.detail({ type: 'Thread', id: first.returnThreadId })).messages.some(message => message.resultRef?.runId === run.id), true);
+});

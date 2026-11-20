@@ -114,3 +114,22 @@ test('malformed persisted accounting is rejected and summaries can omit raw snap
   assert.equal(summary.rounds, 1); assert.deepEqual(summary.reported, []); assert.equal(summary.reportedDropped, 1);
   assert.deepEqual(readAccounting(summary), summary);
 });
+
+test('project usage deduplicates native and HTTP receipts, and conflicting or unavailable records stay unknown', () => {
+  const { summarizeRunUsage } = require('../src/usage-accounting');
+  const codex = { id: 'r1', adapterId: 'codex', usage: { total_tokens: 10 } };
+  const api = { id: 'r2', adapterId: 'dsh', usage: { total_tokens: 20 },
+    usageAttribution: { providerId: 'provider', accountId: 'connection-id', source: 'protocol-receipt' } };
+  const summary = summarizeRunUsage([codex, { ...codex }, api, { id: 'r3', adapterId: 'kimi' }]);
+  assert.equal(summary.accounting.tokens.total.value, 30);
+  assert.equal(summary.accounting.unknownRuns, 1);
+  assert.equal(summary.duplicateReceipts, 1);
+  assert.equal(summary.balance, null);
+  assert.equal(summary.groups.find(row => row.adapterId === 'codex').providerId, null);
+  assert.equal(summary.groups.find(row => row.adapterId === 'dsh').accountId, 'connection-id');
+
+  const conflict = summarizeRunUsage([codex, { ...codex, usage: { total_tokens: 40 } }, api]);
+  assert.equal(conflict.accounting.tokens.total.value, 20);
+  assert.equal(conflict.accounting.unknownRuns, 1);
+  assert.equal(conflict.conflictingRuns, 1);
+});

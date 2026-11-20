@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const agents = require('./agents');
 
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
@@ -33,6 +34,17 @@ const RUN_SCHEMA = {
       maxLength: 24000,
       description: '派发给本机智能体执行的任务提示词。'
     },
+    projectTask: {
+      type: 'object',
+      description: '明确的工程子任务委派。先从 local_agent_list 获取当前 BOT 的任务及已授权目录。会返回可追踪 Run，结果回到工程会话。',
+      properties: {
+        taskId: { type: 'string' },
+        rootId: { type: 'string' },
+        requestId: { type: 'string', description: '本次委派稳定请求 ID；查证前保持相同值' }
+      },
+      required: ['taskId', 'rootId', 'requestId'],
+      additionalProperties: false
+    },
     timeoutMs: {
       type: 'integer',
       minimum: 5000,
@@ -63,7 +75,7 @@ function createLocalAgentTools({ RISK, failure }) {
       name: 'local_agent_run',
       title: '调用本机智能体协同执行',
       risk: RISK.confirm,
-      desc: '在当前 Bot 的私有工作目录内调用本机已安装的 CLI 智能体（如 codex、agy、gemini、claude 等）完成一次有界文本/方案/脚本推理并返回输出。适用于泛化推理、未知 App 的 RPA 剧本生成或复杂子任务协同。',
+      desc: '调用本机智能体。提供 projectTask 时选择明确 agentId，在当前 BOT 已负责的工程与授权目录中建立可追踪子任务；否则按原方式在 BOT 私有目录进行一次有界协作。',
       params: RUN_SCHEMA,
       async run(args, deps, context) {
         if (!args || typeof args !== 'object' || typeof args.prompt !== 'string' || !args.prompt.trim()) {
@@ -73,7 +85,8 @@ function createLocalAgentTools({ RISK, failure }) {
           throw failure('当前宿主未接通本机智能体执行服务。', 'LOCAL_AGENT_UNAVAILABLE');
         }
         return deps.localAgentInvoke({
-          operation: 'run',
+          operation: args.projectTask ? 'project-run' : 'run',
+          ...(args.projectTask ? { projectTask: args.projectTask } : {}),
           agentId: typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : 'auto',
           prompt: args.prompt.trim(),
           ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {})
@@ -81,6 +94,63 @@ function createLocalAgentTools({ RISK, failure }) {
       }
     }
   ];
+}
+
+function withProjectAgentDelegation(invoke, { botId, getWorkspace, guard = () => {} }) {
+  return async (request, context) => {
+    if (!['list', 'project-run'].includes(request?.operation)) return invoke(request, context);
+    await guard();
+    const scope = { spaceId: 'personal', scopeRevision: 0 };
+    if (request.operation === 'list') {
+      const listing = await invoke(request, context);
+      await guard();
+      let workspace, state, owner;
+      try {
+        workspace = await getWorkspace();
+        await guard();
+        owner = workspace.botReference(scope.spaceId, botId);
+        workspace.botId(scope.spaceId, owner);
+        state = workspace.state(scope);
+      } catch (_) {
+        await guard();
+        return listing;
+      }
+      const projects = new Map(state.projects.map(project => [project.id, project]));
+      const directories = new Map(state.roots.filter(root => root.hostId === 'local' && root.status === 'online').map(root => [root.id, root]));
+      const projectTasks = state.tasks.filter(task => task.ownerBotRef?.id === owner.id && projects.has(task.primaryProjectId) && !task.archivedAt && !task.deletedAt)
+        .slice(0, 24).map(task => {
+          const project = projects.get(task.primaryProjectId);
+          return { taskId: task.id, projectId: project.id, project: project.name, goal: task.goal,
+            folders: workspace.projectRoots(scope.spaceId, project.id).map(rootId => directories.get(rootId)).filter(Boolean)
+              .map(root => ({ rootId: root.id, name: root.name })) };
+        });
+      return { ...listing, projectTasks };
+    }
+    const workspace = await getWorkspace();
+    await guard();
+    const owner = workspace.botReference(scope.spaceId, botId);
+    workspace.botId(scope.spaceId, owner);
+    const { taskId, rootId, requestId } = request.projectTask || {};
+    const validId = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
+    if (![taskId, rootId, requestId, request.agentId].every(validId) || !agents.getSpec(request.agentId) ||
+        typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > 24000) {
+      throw fail('LOCAL_AGENT_PROJECT_ARGS', '请选择可用的本机 Agent、工程任务、绑定目录和稳定请求 ID');
+    }
+    const task = workspace.read(scope.spaceId, 'WorkTask', taskId);
+    if (task.ownerBotRef?.id !== owner.id || !task.primaryProjectId || task.archivedAt || task.deletedAt) {
+      throw fail('LOCAL_AGENT_PROJECT_SCOPE', '当前 BOT 未被授权负责该工程任务');
+    }
+    const operationId = 'local-agent-project:' + crypto.createHash('sha256').update(JSON.stringify([botId, requestId])).digest('hex').slice(0, 40);
+    await guard();
+    const child = workspace.command({ ...scope, action: 'delegateTask', operationId, taskId,
+      rootId, goal: request.prompt, executionChoice: 'agent:' + request.agentId });
+    await guard();
+    const result = await workspace.command({ ...scope, action: 'sendThread', operationId: operationId + ':send',
+      threadId: child.thread.id, text: request.prompt }, { senderBotRef: owner });
+    return { ok: true, operationId, projectId: task.primaryProjectId, taskId: child.entity.id,
+      threadId: child.thread.id, returnThreadId: child.returnThreadId, runId: result.runId,
+      status: result.status || 'submitted', duplicate: result.duplicate === true };
+  };
 }
 
 function summarizeCandidate(item) {
@@ -213,6 +283,7 @@ function createLocalAgentDependency({
 module.exports = {
   LOCAL_AGENT_TOOL_NAMES,
   createLocalAgentTools,
+  withProjectAgentDelegation,
   createLocalAgentDependency,
   sanitizedEnv
 };

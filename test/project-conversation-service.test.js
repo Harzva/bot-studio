@@ -12,11 +12,14 @@ async function fixture(t, options = {}) {
   let authorized = true, revision = 4, historyCalls = 0, executions = 0, service;
   const snapshot = { bots: [{ id: 'discussion', name: 'Discussion' }], spaces: [{ id: 'team-a', name: 'Team', memberBotIds: ['discussion'] }], legacyTasks: [] };
   const config = { dir, getSnapshot: () => structuredClone(snapshot), getBot: () => ({ id: 'discussion' }), getLegacyMessages: () => [],
-    describeExecution: () => { executions++; throw new Error('No dispatch in selection'); }, execute: () => { executions++; throw new Error('No dispatch'); },
+    ...(options.bindThreadExecution ? { bindThreadExecution: options.bindThreadExecution, resolveThreadExecution: () => ({ id: 'chosen', name: 'Chosen', model: 'test' }) } : {}),
+    describeExecution: options.describeExecution || (() => { executions++; throw new Error('No dispatch in selection'); }),
+    execute: options.execute || (() => { executions++; throw new Error('No dispatch'); }),
     fileOptions: { watch: false } };
   function open() {
     service = new UnifiedWorkspaceService(config);
     service.readCodexHistory = async input => { historyCalls++; return options.read ? options.read(input) : page(); };
+    if (options.readAgent) service.readAgentHistory = async input => { historyCalls++; return options.readAgent(input); };
   }
   open(); await service.files.ready();
   function controller() { return new ProjectConversationService({ workspace: service,
@@ -27,7 +30,7 @@ async function fixture(t, options = {}) {
   const project = service.command({ ...scope, action: 'createProject', operationId: 'project-1', name: 'Project' }).entity;
   const input = { ...scope, projectId: project.id, operationId: 'continue-1', sourceId: 'codex-source', sourceThreadId: 'codex-thread', explicitSelection: true };
   t.after(async () => { await service.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  return { input, project, snapshot, get service() { return service; }, get conversations() { return conversations; },
+  return { input, dir, project, snapshot, get service() { return service; }, get conversations() { return conversations; },
     get historyCalls() { return historyCalls; }, get executions() { return executions; },
     revoke() { authorized = false; }, changeRevision() { revision++; },
     async restart() { await service.close(); open(); await service.files.ready(); conversations = controller(); } };
@@ -156,4 +159,121 @@ test('changing runtime across native pages is rejected before a history snapshot
 test('empty history cannot masquerade as a ready continuation',async t=>{
  const f=await fixture(t);f.service.readAgentHistory=async()=>page({thread:{id:f.input.sourceThreadId,sourceId:f.input.sourceId,sourceType:'codex'},items:[]});
  await assert.rejects(f.conversations.continueHistory(f.input),{code:'PC_HISTORY_EMPTY'});
+});
+
+
+test('chosen local history prepares an executable task only for its actual authorized folder', async t => {
+  let cwd, runtime = 'kimi';
+  const history = () => page({ thread: { id: 'codex-thread', sourceId: 'codex-source', sourceType: runtime, cwd, title: 'Local project' } });
+  const f = await fixture(t, { readAgent: history, bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Kimi' }) });
+  fs.mkdirSync(path.join(f.dir, 'project'));
+  cwd = fs.realpathSync(path.join(f.dir, 'project'));
+  function makeInput(overrides) { return { ...f.input, mode: 'execute', executionChoice: 'agent:kimi', ...overrides }; }
+  const before = f.service.state(scope).threads.length;
+  await assert.rejects(f.conversations.continueHistory(makeInput()), { code: 'PC_HISTORY_ROOT_MISMATCH' });
+  assert.equal(f.service.state(scope).threads.length, before);
+
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'bound' }, cwd).entity;
+  const result = await f.conversations.continueHistory(makeInput());
+  assert.equal(result.mode, 'history-execution-pending');
+  assert.equal(result.nativeResume, false);
+  assert.equal(result.entity.kind, 'task');
+  assert.equal(result.entity.rootId, root.id);
+  assert.equal(result.entity.executionBinding.choiceId, 'agent:kimi');
+  assert.equal(result.entity.historyHandoff.sourceRuntime, 'kimi');
+  assert.equal(f.service.messages('personal', result.entity)[0].untrusted, true);
+  assert.equal(f.executions, 0);
+  await f.restart();
+  const replay = await f.conversations.continueHistory(makeInput());
+  assert.equal(replay.threadId, result.threadId);
+  assert.equal(replay.duplicate, true);
+  assert.equal(f.service.messages('personal', replay.entity).length, 1);
+  await assert.rejects(f.conversations.continueHistory(makeInput({ executionChoice: 'agent:other' })), { code: 'OPERATION_CONFLICT' });
+  runtime = 'claude';
+  await assert.rejects(f.conversations.continueHistory(makeInput()), { code: 'OPERATION_CONFLICT' });
+  cwd = path.dirname(cwd);
+  await assert.rejects(f.conversations.continueHistory(makeInput()), { code: 'PC_HISTORY_ROOT_MISMATCH' });
+});
+
+test('a task with an interrupted external history import cannot send', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Coder' }) });
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'bound' }, f.dir).entity;
+  const draft = f.service.command({ ...scope, operationId: 'incomplete-excerpt', action: 'createThread',
+    primaryProjectId: f.project.id, rootId: root.id, executionChoice: 'agent:kimi' },
+  { historySource: { sourceRuntime: 'kimi', sourceStoreRef: 'one', sourceConversationId: 'two', locatorRevision: root.locatorRevision } }).entity;
+  assert.throws(() => f.service.command({ ...scope, operationId: 'attempt', action: 'sendThread', threadId: draft.id, text: 'Run' }),
+    { code: 'UW_HISTORY_SELECTION_INCOMPLETE' });
+  assert.equal(f.executions, 0);
+});
+
+test('Profile associates the existing project and proven native and handoff sessions without copying or running', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Coder' }) });
+  const cwd = path.join(fs.realpathSync(f.dir), 'checkout');
+  fs.mkdirSync(cwd);
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'profile-root' }, cwd).entity;
+  f.snapshot.bots.push({ id: 'project-owner', name: 'Project owner' });
+  f.service.state(scope);
+  const projectRef = { type: 'Project', id: f.project.id }, botRef = f.service.botReference('personal', 'discussion');
+  const owner = f.service.command({ ...scope, action: 'relate', operationId: 'existing-owner',
+    subjectRef: f.service.botReference('personal', 'project-owner'), predicate: 'bot_owns_project', objectRef: projectRef }).entity;
+  f.service.codexHistory = { close: async () => {}, executionSource: async () => ({ sourceId: f.input.sourceId, sourceThreadId: f.input.sourceThreadId,
+    nativeThreadId: 'existing-codex-native-session', cwd }) };
+  const native = await f.conversations.continueNative({ ...f.input, mode: 'resume' });
+  f.service.readAgentHistory = async () => page({ thread: { id: 'kimi-session', sourceId: 'kimi-source', sourceType: 'kimi', cwd } });
+  const handoff = await f.conversations.continueHistory({ ...f.input, sourceId: 'kimi-source', sourceThreadId: 'kimi-session',
+    operationId: 'profile-kimi-handoff', mode: 'execute', executionChoice: 'agent:kimi' });
+  const ordinary = await f.conversations.createChat({ ...f.input, operationId: 'profile-ordinary' });
+  const projectDetail = await f.service.detail({ ...scope, ref: projectRef });
+  assert.deepEqual(projectDetail.profileAttachableThreadIds.sort(), [native.threadId, handoff.threadId].sort());
+  const input = { ...scope, action: 'attachProfileProject', operationId: 'profile-associate', projectId: f.project.id, botRef,
+    threadIds: [native.threadId, handoff.threadId, native.threadId] };
+  const before = f.service.state(scope);
+  const messages = f.service.messages('personal', handoff.entity);
+  assert.throws(() => f.service.command({ ...input, threadIds: [...input.threadIds, ordinary.threadId] }), { code: 'UW_PROFILE_SESSION_UNAVAILABLE' });
+  assert.equal(f.service.repository.queryRelations({ spaceId: 'personal', ref: botRef }).filter(r => r.predicate === 'bot_participates_project').length, 0);
+  const result = f.service.command(input);
+  assert.equal(result.duplicate, false);
+  assert.deepEqual(result.projectRef, projectRef);
+  assert.deepEqual(result.threadRefs.map(ref => ref.id), [native.threadId, handoff.threadId].sort());
+  assert.deepEqual(f.service.state(scope).projects.map(project => project.id), before.projects.map(project => project.id));
+  assert.deepEqual(f.service.state(scope).threads.map(thread => thread.id), before.threads.map(thread => thread.id));
+  assert.deepEqual(f.service.messages('personal', handoff.entity), messages);
+  assert.equal(f.service.read('personal', 'Relation', owner.id).endedAt, null);
+  assert.equal(f.executions, 0);
+  const detail = () => f.service.detail({ ...scope, ref: botRef });
+  const associated = (await detail()).relations.filter(r => r.evidence?.kind === 'profile-project-association');
+  assert.equal(associated.length, 2);
+  assert(associated.every(relation => relation.evidence.rootId === root.id && relation.evidence.locatorRevision === root.locatorRevision));
+  assert((await detail()).threads.some(thread => thread.id === handoff.threadId));
+  assert.throws(() => f.service.command({ ...input, threadIds: [handoff.threadId] }), { code: 'OPERATION_CONFLICT' });
+  await f.restart();
+  assert.equal(f.service.command(input).duplicate, true);
+  assert.equal(f.service.command({ ...input, operationId: 'profile-associate-reconfirmed' }).duplicate, true);
+  assert.equal((await detail()).relations.filter(r => r.evidence?.kind === 'profile-project-association').length, 2);
+  const projectLink = (await detail()).relations.find(r => r.predicate === 'bot_participates_project' && r.objectRef.id === f.project.id);
+  f.service.command({ ...scope, action: 'endRelation', operationId: 'end-profile-link', relationId: projectLink.id });
+  const revoked = await detail();
+  assert(!revoked.threads.some(thread => result.threadRefs.some(ref => thread.id === ref.id)));
+  assert(!revoked.relations.some(relation => relation.evidence?.kind === 'profile-project-association'));
+  assert.throws(() => f.service.command(input), { code: 'UW_PROFILE_SESSION_UNAVAILABLE' });
+});
+
+test('Profile association rejects cross-space and hides linked sessions after root revocation', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Coder' }) });
+  const cwd = path.join(fs.realpathSync(f.dir), 'checkout');
+  fs.mkdirSync(cwd);
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'profile-root' }, cwd).entity;
+  f.service.codexHistory = { close: async () => {}, executionSource: async () => ({ sourceId: f.input.sourceId, sourceThreadId: f.input.sourceThreadId,
+    nativeThreadId: 'existing-codex-native-session', cwd }) };
+  const native = await f.conversations.continueNative({ ...f.input, mode: 'fork' });
+  const botRef = f.service.botReference('personal', 'discussion');
+  const input = { ...scope, action: 'attachProfileProject', operationId: 'associate', projectId: f.project.id, botRef, threadIds: [native.threadId] };
+  assert.throws(() => f.service.command({ ...input, spaceId: 'team-a' }), { code: 'UW_PROFILE_PROJECT_SCOPE' });
+  assert.equal(f.service.command(input).duplicate, false);
+  f.service.command({ ...scope, action: 'revokeRoot', operationId: 'profile-root-revoked', rootId: root.id });
+  const detail = await f.service.detail({ ...scope, ref: botRef });
+  assert(!detail.threads.some(thread => thread.id === native.threadId));
+  assert(!detail.relations.some(relation => relation.objectRef.id === native.threadId));
+  assert.throws(() => f.service.command(input), { code: 'UW_ROOT_REVOKED' });
+  assert.equal(f.executions, 0);
 });

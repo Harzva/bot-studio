@@ -53,6 +53,26 @@ test('applies validated plan using actual Bot, organization and workspace stores
   const journal = JSON.parse(fs.readFileSync(result.journalRef)); assert.equal(journal.status, 'complete');
   assert.equal(fs.statSync(result.journalRef).mode & 0o077, 0);
 });
+test('duplicate scanned checkout rows reuse one verified authorized RootBinding in the same space', async t => {
+  const f = await fixture(t), input = structuredClone(f.input);
+  const stat = fs.statSync(input.inventory.projects[0].canonicalPath, { bigint: true });
+  const checkoutIdentity = { path: input.inventory.projects[0].canonicalPath, dev: String(stat.dev), ino: String(stat.ino) };
+  input.inventory.projects[0].checkoutIdentities = [checkoutIdentity];
+  input.inventory.projects.push({ ...input.inventory.projects[0], id: 'p-duplicate-row', name: 'Same checkout, distinct scanned row', checkoutPaths: [checkoutIdentity.path], checkoutIdentities: [checkoutIdentity] });
+  input.proposal.workspaces[0].projectIds.push('p-duplicate-row');
+  const result = await f.application.apply(input);
+  assert.equal(f.bindCalls, 1);
+  assert.equal(result.entities.roots.length, 1);
+  assert.equal(result.mapping.projects['p'].length, 1);
+  assert.equal(result.mapping.projects['p-duplicate-row'].length, 1);
+  assert.notEqual(result.mapping.projects['p'][0].projectId, result.mapping.projects['p-duplicate-row'][0].projectId);
+  const spaceId = result.mapping.workspaces.w, root = result.entities.roots[0];
+  assert.equal(f.workspace.state({ spaceId, scopeRevision: 1 }).roots.length, 1);
+  for (const mapping of result.mapping.projects['p-duplicate-row']) {
+    const linked = f.workspace.repository.queryRelations({ spaceId, ref: { type: 'Project', id: mapping.projectId }, predicate: 'project_binds_root' });
+    assert.deepEqual(linked.map(relation => relation.objectRef.id), [root.id]);
+  }
+});
 test('partial failure resumes without duplicating prior Bot, workspace, project or relation', async t => {
   let failing = true;
   const f = await fixture(t, { bindRoot: () => { if (failing) throw Object.assign(new Error('failure'), { code: 'BIND_UNAVAILABLE' }); } });

@@ -76,3 +76,15 @@ test('a thread binding freezes model capability and records later drift without 
   assert.equal(bot.capabilityDrift.currentDigest, bot.modelCapability.digest);
   assert.equal(binding.modelCapability.contextWindowTokens, 1000);
 });
+
+test('default Codex App Server thread resolves an authorized default-Home executor binding', t => {
+  const f = fixture(t);
+  const runtime = require('../src/agents');
+  f.profiles.agents = runtime;
+  const binding = f.profiles.bind({ executionChoice: 'codex-appserver' });
+  const bot = f.profiles.resolve({ binding, thread: { id: 'default-codex-thread' } });
+  const { executorBindingFromBot } = require('../src/executor-catalog');
+  assert.deepEqual(executorBindingFromBot(bot), {
+    executorId: 'agent:codex', model: '', transport: 'appserver', codexHomeMode: 'default',
+  });
+});

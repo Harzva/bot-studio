@@ -170,8 +170,10 @@ class ThreadExecutionProfiles {
     return { ...common, harness: '', providerId: '', model: spec.id,
       agent: { id: spec.id, name: binding.label, transport: binding.transport, model: binding.model,
         ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) },
-      ...(binding.codexHomeId ? { executorBinding: { schema: 1, executorId: binding.executorId, transport: binding.transport,
-        model: binding.model, revision: 0, generation: 0, codexHomeId: binding.codexHomeId, codexHomeIdentity: binding.codexHomeIdentity } } : {}) };
+      ...(spec.id === 'codex' && binding.transport === 'appserver' ? { executorBinding: { schema: 1,
+        executorId: binding.executorId, transport: binding.transport, model: binding.model, revision: 0, generation: 0,
+        ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId, codexHomeIdentity: binding.codexHomeIdentity }
+          : { codexHomeMode: 'default' }) } } : {}) };
   }
   async catalog() {
     const generation = ++this.catalogGeneration;

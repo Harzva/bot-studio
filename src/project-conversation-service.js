@@ -46,7 +46,8 @@ class ProjectConversationService {
   }
   reply(input, entity, duplicate = false) {
     return { ok: true, spaceId: input.spaceId, scopeRevision: input.scopeRevision, entity, threadId: entity.id,
-      mode: entity.historyHandoff ? 'history-handoff' : 'same-openbot-thread', duplicate, nativeResume: false };
+      mode: entity.creationRequest?.historySource ? 'history-execution-pending' : entity.historyHandoff ? 'history-handoff' : 'same-openbot-thread',
+      duplicate, nativeResume: false };
   }
   create(input, id, botRef, extra = {}) {
     const entity = { type: 'Thread', id, kind: 'chat', title: string(input.title || '项目对话', 'title', 160), botRef,
@@ -94,17 +95,23 @@ class ProjectConversationService {
     if (entity.primaryProjectId !== input.projectId) fail('PC_PROJECT_MISMATCH', '会话不属于此项目');
     return { ...this.reply(input, entity), messages: this.workspace.messages(input.spaceId, entity) };
   }
+  localProjectRoot(input, cwd) {
+    const roots = this.workspace.projectRoots(input.spaceId, input.projectId);
+    const id = roots.find(rootId => {
+      const root = this.workspace.read(input.spaceId, 'RootBinding', rootId);
+      return root.hostId === 'local' && root.canonicalPath === cwd && !root.revokedAt && !root.archivedAt && !root.deletedAt;
+    });
+    return id ? this.workspace.root(input.spaceId, id) : null;
+  }
   async continueCodex(input) { return this.continueHistory(input, true); }
   async continueNative(input) {
     await this.project(input);
     if (input.spaceId !== 'personal' || input.explicitSelection !== true || !['resume', 'fork'].includes(input.mode)) fail('PC_SELECTION_REQUIRED', '请在个人空间明确选择 Codex 会话及继续方式');
     string(input.operationId, 'operationId'); string(input.sourceId, 'sourceId', 512); string(input.sourceThreadId, 'sourceThreadId', 512);
-    await this.workspace.readCodexHistory({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, action: 'sources' });
-    const source = await this.workspace.codexHistory.executionSource({ spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+    const source = await this.workspace.codexHistoryService(input.spaceId).executionSource({ spaceId: input.spaceId, scopeRevision: input.scopeRevision,
       sourceId: input.sourceId, threadId: input.sourceThreadId });
     await this.project(input);
-    const roots = this.workspace.projectRoots(input.spaceId, input.projectId).map(id => this.workspace.root(input.spaceId, id));
-    const root = roots.find(root => root.canonicalPath === source.cwd);
+    const root = this.localProjectRoot(input, source.cwd);
     if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原 Codex 会话的同一目录，才能继续原生工作');
     const operationId = 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
     const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
@@ -123,23 +130,45 @@ class ProjectConversationService {
     if (input.explicitSelection !== true) fail('PC_SELECTION_REQUIRED', '请明确选择要接续的历史会话');
     string(input.sourceId, 'sourceId', 512); string(input.sourceThreadId, 'sourceThreadId', 512);
     string(input.operationId, 'operationId');
-    const id = stableId('thread', legacyCodex || input.sourceId.startsWith('codex-source') ? 'codex-handoff-v1' : 'agent-handoff-v1', input.spaceId, input.projectId, input.sourceId, input.sourceThreadId);
+    let execution = null;
+    let id = stableId('thread', legacyCodex || input.sourceId.startsWith('codex-source') ? 'codex-handoff-v1' : 'agent-handoff-v1', input.spaceId, input.projectId, input.sourceId, input.sourceThreadId);
+    if (input.mode === 'execute') {
+      const choice = string(input.executionChoice, 'executionChoice', 512);
+      const snapshot = await this.readSelection(input, legacyCodex);
+      await this.project(input);
+      const root = this.localProjectRoot(input, snapshot.cwd);
+      if (!root) fail('PC_HISTORY_ROOT_MISMATCH', '所选项目须绑定来源会话的原工作目录');
+      const operationId = 'pc-history-exec:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
+      id = stableId('thread', operationId);
+      // Reuse the same creation receipt on repeated clicks. A changed source, directory
+      // or executor cannot silently replace the context of an existing task.
+      const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+        operationId, action: 'createThread', primaryProjectId: input.projectId, rootId: root.id,
+        executionChoice: choice, title: input.title || '智能体历史接续' }, {
+        historySource: { ...sourceOf(input, snapshot.runtime), locatorRevision: root.locatorRevision }
+      });
+      if (created.entity.id !== id) fail('OPERATION_CONFLICT', '接续任务身份不匹配');
+      execution = snapshot;
+    }
     if (this.pending.has(id)) {
       await this.pending.get(id); await this.project(input);
       return this.reply(input, this.workspace.thread(input.spaceId, id), true);
     }
-    const work = this.handoff(input, id, legacyCodex);
+    const work = this.handoff(input, id, legacyCodex, execution);
     this.pending.set(id, work);
     try { return await work; } finally { if (this.pending.get(id) === work) this.pending.delete(id); }
   }
-  async handoff(input, id, legacyCodex) {
+  async handoff(input, id, legacyCodex, execution = null) {
     let entity = this.existing(input.spaceId, id);
     if (entity?.historyHandoff?.status === 'ready') return this.reply(input, entity, true);
+    const pending = { ...sourceOf(input), mode: 'history-handoff', status: 'reading',
+      availability: 'unknown', nativeResume: false, readCoverage: null, handoffBoundary: null, sourceRevision: null,
+      selectionEvidence: { kind: 'explicit-owner-selection', operationId: input.operationId }, idempotencyKey: id };
     if (!entity) {
       const botRef = await this.bot(input); await this.project(input);
-      entity = this.create(input, id, botRef, { historyHandoff: { ...sourceOf(input), mode: 'history-handoff', status: 'reading',
-        availability: 'unknown', nativeResume: false, readCoverage: null, handoffBoundary: null, sourceRevision: null,
-        selectionEvidence: { kind: 'explicit-owner-selection', operationId: input.operationId }, idempotencyKey: id } });
+      entity = this.create(input, id, botRef, { historyHandoff: pending });
+    } else if (!entity.historyHandoff) {
+      entity = this.patch(input, entity, { historyHandoff: pending });
     }
     const messageId = stableId('message', 'history-handoff', id);
     // A crash after the transcript commit is recovered from that exact snapshot;
@@ -151,7 +180,7 @@ class ProjectConversationService {
       return this.reply(input, entity, true);
     }
     try {
-      const snapshot = await this.readSelection(input, legacyCodex);
+      const snapshot = execution || await this.readSelection(input, legacyCodex);
       await this.project(input); this.workspace.thread(input.spaceId, id);
       const metadata = { ...entity.historyHandoff, ...sourceOf(input, snapshot.runtime), status: 'ready', availability: 'available', errorCode: null,
         sourceRevision: snapshot.sourceRevision, sourceSnapshotRef: { type: 'unified-message', threadId: id, messageId },
@@ -178,7 +207,7 @@ class ProjectConversationService {
     }
   }
   async readSelection(input, legacyCodex = false) {
-    let runtime;
+    let runtime, cwd;
     let cursor, characters = 0, stopped = false, lastPage, pages = 0;
     const messages = [], pageCoverage = [];
     for (; pages < this.maxPages;) {
@@ -191,6 +220,12 @@ class ProjectConversationService {
       const pageRuntime = page.thread.sourceType || (legacyCodex ? 'codex' : null);
       if (!require('./agent-history-catalog').CATALOG.some(row => row.runtime === pageRuntime) || (runtime && pageRuntime !== runtime)) fail('PC_SOURCE_MISMATCH', '历史智能体身份不匹配');
       runtime = pageRuntime;
+      if (input.mode === 'execute') {
+        if (typeof page.thread.cwd !== 'string' || !page.thread.cwd || (cwd && cwd !== page.thread.cwd)) {
+          fail('PC_HISTORY_ROOT_MISMATCH', '无法验证来源会话的工作目录');
+        }
+        cwd = page.thread.cwd;
+      }
       pages++; lastPage = page; pageCoverage.push(page.coverage || { status: 'unknown' });
       for (const item of page.items) {
         const body = typeof item.text === 'string' ? item.text : '';
@@ -214,7 +249,7 @@ class ProjectConversationService {
       charactersIncluded: characters, hasMore: Boolean(cursor) || stopped, bounded: true,
       reason: stopped ? 'character-budget' : cursor ? 'page-budget' : partial ? 'source-partial-or-truncated' : null,
       sourceCoverage: pageCoverage, toolsVerified: false, summaryMode: 'source-excerpts-no-inferred-decisions' };
-    return { messages, runtime, title: String(lastPage?.thread?.title || '').slice(0, 160), readCoverage,
+    return { messages, runtime, cwd, title: String(lastPage?.thread?.title || '').slice(0, 160), readCoverage,
       sourceRevision: sha([lastPage?.thread, pageCoverage, messages]) };
   }
 }

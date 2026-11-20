@@ -79,7 +79,7 @@ const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
-const { sha: unifiedDigest } = require('./src/unified-provenance');
+const { sha: unifiedDigest, projectAgentSessionThreadId } = require('./src/unified-provenance');
 const { prepareUnifiedProfile, preflightUnifiedProfile, preflightUnifiedProfileWhenReady, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 const { createWorkspacePlanImport } = require('./src/workspace-plan-import');
 const { createWorkspacePlanReset, prepareWorkspacePlanReset } = require('./src/workspace-plan-reset');
@@ -3002,7 +3002,7 @@ function tencentMeetingAllowedTools() {
 }
 const { createAppRpaEngine } = require('./src/app-rpa-engine');
 const { APP_RPA_TOOL_NAMES, createAppRpaDependency } = require('./src/app-rpa-tools');
-const { LOCAL_AGENT_TOOL_NAMES, createLocalAgentDependency, sanitizedEnv: sanitizeLocalAgentEnv } = require('./src/local-agent-tools');
+const { LOCAL_AGENT_TOOL_NAMES, createLocalAgentDependency, withProjectAgentDelegation, sanitizedEnv: sanitizeLocalAgentEnv } = require('./src/local-agent-tools');
 let appRpaEngine = null;
 function readLegacyAppUseBindingsForBot(targetBotId) {
   if (!targetBotId) return [];
@@ -3030,12 +3030,12 @@ function getAppRpaEngine() {
 function appRpaToolDependencies(botId, { signal, guard, api } = {}) {
   const bot = botById(botId);
   if (!bot || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) return {};
-  const localAgentInvoke = createLocalAgentDependency({
+  const localAgentInvoke = withProjectAgentDelegation(createLocalAgentDependency({
     botId,
     cwdProvider: id => store.ensureSpace(id),
     guard,
     signal
-  });
+  }), { botId, getWorkspace: getUnifiedWorkspaceService, guard });
   const fallbackLlm = async (prompt, { signal: opSignal } = {}) => {
     let target = api && api.apiKey && api.model ? api : null;
     if (!target || String(target.model || '').trim().toLowerCase() === 'auto') {
@@ -5348,11 +5348,19 @@ function assertTaskBot(task) {
 function resetDeletedAgentSessions() {
   if (!agentRuntime) return;
   const alive = new Set(currentState.bots.map(bot => bot.id));
-  const keys = agentRuntime.sessionKeys();
-  for (const key of keys) {
-    if (!alive.has(sessionBotId(key))) agentRuntime.reset(key).catch(error => {
-      console.warn('[agent] 已删除Bot的会话清理失败：' + error.message);
-    });
+  const reset = key => agentRuntime.reset(key).catch(error => {
+    console.warn('[agent] 已删除Bot的会话清理失败：' + error.message);
+  });
+  const projectKeys = [];
+  for (const key of agentRuntime.sessionKeys()) {
+    if (projectAgentSessionThreadId(key)) projectKeys.push(key);
+    else if (!alive.has(sessionBotId(key))) reset(key);
+  }
+  if (unifiedWorkspaceServicePromise && projectKeys.length) {
+    unifiedWorkspaceServicePromise.then(workspace => {
+      if (workspace.closing || workspace.closed) return;
+      for (const key of projectKeys) if (!workspace.projectAgentSessionIsLive(key)) reset(key);
+    }).catch(error => console.warn('[agent] 工程会话权限核查失败：' + (error.code || 'WORKSPACE_SESSION_CHECK_FAILED')));
   }
 }
 
@@ -11672,7 +11680,7 @@ function registerIpc() {
         const service=await getProjectConversationService();
         const value=action==='projectChat'
           ? await service.createChat({...scope,projectId:input.projectId,operationId:input.operationId,title:input.title})
-          : await service[action]({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title,mode:input.mode});
+          : await service[action]({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title,mode:input.mode,executionChoice:input.executionChoice});
         return {...value,threadRef:{type:'Thread',id:value.threadId},projectRef:{type:'Project',id:input.projectId},historyHandoff:value.entity?.historyHandoff};
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);

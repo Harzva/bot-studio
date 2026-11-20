@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const { Worker } = require('node:worker_threads');
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const METHODS = Object.freeze({ sources: 'discoverSources', projects: 'listProjects', threads: 'listThreads', thread: 'readThread' });
+const INSPECT_THREAD = 'inspectThread';
 
 function defaultHomes(env = process.env, home = os.homedir()) {
   if (env.OPENBOT_CODEX_HISTORY_SOURCES !== undefined) {
@@ -17,11 +18,11 @@ function defaultHomes(env = process.env, home = os.homedir()) {
   return require('./codex-homes').localCodexHomes(env, home);
 }
 
-function request(input) {
+function request(input, { inspectThread = false } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || input.spaceId !== 'personal' || !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) {
     throw failure('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
   }
-  if (!Object.hasOwn(METHODS, input.action)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '不支持的历史读取操作');
+  if (!Object.hasOwn(METHODS, input.action) && !(inspectThread && input.action === INSPECT_THREAD)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '不支持的历史读取操作');
   const allowed = ['spaceId', 'scopeRevision', 'action', 'sourceId', 'projectId', 'threadId', 'archived', 'query', 'cursor', 'limit'];
   if (Object.keys(input).some(key => !allowed.includes(key))) throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史读取参数无效');
   const string = (name, max, required = false) => {
@@ -30,7 +31,7 @@ function request(input) {
     if (typeof value !== 'string' || (required && !value) || value.length > max || /[\0\r\n]/.test(value)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史读取参数无效：' + name);
   };
   string('sourceId', 512, input.action !== 'sources');
-  string('threadId', 512, input.action === 'thread');
+  string('threadId', 512, input.action === 'thread' || input.action === INSPECT_THREAD);
   string('projectId', 512); string('query', 256); string('cursor', 8192);
   if (input.archived !== undefined && typeof input.archived !== 'boolean') throw failure('CODEX_HISTORY_INVALID_REQUEST', '归档筛选无效');
   if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > 100)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '分页大小无效');
@@ -79,8 +80,8 @@ class CodexHistoryService {
     stopping.catch(() => {});
     this.stopping.add(stopping);
   }
-  async read(input) {
-    const args = request(input);
+  async read(input, options) {
+    const args = request(input, options);
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
     await this.authorize(args);
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
@@ -89,7 +90,7 @@ class CodexHistoryService {
     const result = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.stopWorker(worker, failure('CODEX_HISTORY_TIMEOUT', '历史读取超时，可重新加载')), this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      worker.postMessage({ id, method: METHODS[args.action], input: args });
+      worker.postMessage({ id, method: METHODS[args.action] || INSPECT_THREAD, input: args });
     });
     await this.authorize(args);
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
@@ -104,7 +105,7 @@ class CodexHistoryService {
   // selectable credential directory. A successful read proves the thread exists
   // in precisely this admitted store before the owner binds native execution.
   async executionSource(input) {
-    const result = await this.read({ ...input, action: 'thread', limit: 1 });
+    const result = await this.read({ ...input, action: INSPECT_THREAD }, { inspectThread: true });
     const source = this.homes.find(entry => {
       try { return 'codex-source-' + require('node:crypto').createHash('sha256').update(fs.realpathSync(entry.path)).digest('hex').slice(0, 32) === input.sourceId; }
       catch (_) { return false; }

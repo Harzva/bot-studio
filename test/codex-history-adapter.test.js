@@ -145,6 +145,31 @@ test('schema 62 still rejects missing required fields and failed migrations', t 
  assert.equal(f.adapter.discoverSources()[0].status, 'unsupported');
 });
 
+test('state schema 64 and history schema 9 read indexed messages without changing source', t => {
+ const f = fixture(t);
+ f.state.exec('INSERT INTO _sqlx_migrations VALUES(62,1),(63,1),(64,1)');
+ f.history.exec('INSERT INTO _sqlx_migrations VALUES(9,1)');
+ const before = snapshot(f.home);
+ assert.equal(f.adapter.discoverSources()[0].status, 'available');
+ assert.deepEqual(f.adapter.readThread(f.sourceId, f.threadId).items.map(item => item.text), ['hello', 'answer']);
+ assert.deepEqual(snapshot(f.home), before);
+ f.history.exec('INSERT INTO _sqlx_migrations VALUES(10,1)');
+ assert.throws(() => f.adapter.readThread(f.sourceId, f.threadId), {code:'CODEX_HISTORY_UNSUPPORTED_SCHEMA'});
+});
+
+test('native resume locates exactly one owned thread without reading the transcript index', t => {
+ const f = fixture(t);
+ f.history.exec('UPDATE _sqlx_migrations SET version=999');
+ const before = snapshot(f.home);
+ assert.deepEqual(f.adapter.inspectThread(f.sourceId, f.threadId), {
+  readOnly: true, thread: { id: f.threadId, sourceId: f.sourceId, nativeId: 't1', cwd: '/private/repo', model: 'model-evidence' },
+ });
+ assert.throws(() => f.adapter.inspectThread(f.sourceId, f.sourceId + ':thread:missing'), {code:'CODEX_HISTORY_THREAD_NOT_FOUND'});
+ assert.deepEqual(snapshot(f.home), before);
+ fs.unlinkSync(f.rollout);
+ assert.throws(() => f.adapter.inspectThread(f.sourceId, f.threadId), {code:'CODEX_HISTORY_SOURCE_MISSING'});
+});
+
 test('cross-volume snapshot falls back to bounded copying and remains source-read-only', t => {
  const f=fixture(t);const before=snapshot(f.home);
  const copy=fs.copyFileSync;

@@ -12714,6 +12714,12 @@ async function runProfileImport(request, state, receiptId){
       // The receipt is already committed. A later settings refresh is independent.
       try { applyConfigView(await bridge.getConfig()); syncSettingsProfile(false); }
       catch (_) { profileStatus(importedCounts); }
+      if (!receiptId && r.botIds?.length && unifiedWorkspaceScope().spaceId === 'personal') {
+        try {
+          initUnifiedWorkspace();
+          if (await unifiedWorkspaceController?.openProfileAssociations(r.botIds)) closeSettings();
+        } catch (_) { profileStatus(importedCounts); }
+      }
       return;
     }
     if (r.metaProfile) {

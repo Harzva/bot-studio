@@ -107,8 +107,11 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
     fail('CODEX_HISTORY_READONLY_UNAVAILABLE');
   }
 }
-// Schema 62 adds thread attachment metadata; the read projection is unchanged.
-// Keep both a reviewed version ceiling and required-column checks.
+// State migrations 62–64 add thread attachments, model IDs and listing indexes.
+// History migration 9 adds observation indexes. Neither changes the projection.
+// Keep both reviewed version ceilings and required-column checks.
+const STATE_SCHEMA_VERSION = 64;
+const HISTORY_SCHEMA_VERSION = 9;
 const STATE_SHAPE = {
   projects: ['id', 'name', 'position'], project_roots: ['project_id', 'position', 'path'],
   threads: ['id', 'rollout_path', 'project_id', 'title', 'name', 'created_at', 'updated_at', 'model', 'model_provider', 'cwd', 'source', 'history_mode', 'archived'],
@@ -154,6 +157,25 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     if (typeof id !== 'string' || !id.startsWith(prefix) || !ident(id.slice(prefix.length))) fail('CODEX_HISTORY_INVALID_ARGUMENT');
     return id.slice(prefix.length);
   }
+  function verifyHome(source) {
+    let actual; try { actual = fs.realpathSync(source.home); } catch { fail('CODEX_HISTORY_SOURCE_MISSING'); }
+    if (actual !== source.home) fail('CODEX_HISTORY_UNSAFE_SOURCE');
+    const owner = fs.statSync(actual);
+    if (!owner.isDirectory() || (process.getuid && owner.uid !== process.getuid())) fail('CODEX_HISTORY_UNSAFE_SOURCE');
+  }
+  function inspectThread(sourceId, id) {
+    const source = sourceFor(sourceId), nativeId = nativeThread(source, id);
+    verifyHome(source);
+    // Locate the resumable session from the small state database. The transcript
+    // index is a separate, potentially much larger snapshot.
+    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
+    let row;
+    try { row = handle.db.prepare('SELECT rollout_path,cwd,model FROM threads WHERE id=?').get(nativeId); }
+    finally { handle.close(); }
+    if (!row) fail('CODEX_HISTORY_THREAD_NOT_FOUND');
+    rollout(source, row.rollout_path);
+    return { thread: { id, nativeId, sourceId, cwd: str(row.cwd), model: str(row.model, 256) }, readOnly: true };
+  }
   function catalog(source) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try { return readCatalog(source); }
@@ -161,13 +183,11 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     }
   }
   function readCatalog(source) {
-    let actual; try { actual = fs.realpathSync(source.home); } catch { fail('CODEX_HISTORY_SOURCE_MISSING'); }
-    if (actual !== source.home) fail('CODEX_HISTORY_UNSAFE_SOURCE');
+    verifyHome(source);
     const catalogFiles = ['state_5.sqlite', 'state_5.sqlite-wal', '.codex-global-state.json'];
     const catalogStamp = () => catalogFiles.map(name => { const file = path.join(source.home, name); return fs.existsSync(file) ? stamp(ownedFile(file)) : null; }).join('|');
     const beforeCatalog = catalogStamp();
-    const owner = fs.statSync(actual); if (!owner.isDirectory() || (process.getuid && owner.uid !== process.getuid())) fail('CODEX_HISTORY_UNSAFE_SOURCE');
-    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, 62, snapshotRoot);
+    const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
     let projects, rows, roots;
     try {
       projects = handle.db.prepare('SELECT id,name,position FROM projects ORDER BY position,id').all();
@@ -272,7 +292,7 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     return { ...base, kind: 'unsupported', text: 'Unsupported history item' };
   }
   function indexedHistory(source, thread, options) {
-    const handle = openDb(source.home, 'thread_history_1.sqlite', HISTORY_SHAPE, 8, snapshotRoot);
+    const handle = openDb(source.home, 'thread_history_1.sqlite', HISTORY_SHAPE, HISTORY_SCHEMA_VERSION, snapshotRoot);
     try {
       const db = handle.db, tid = thread.nativeId;
       const state = db.prepare('SELECT next_rollout_byte_offset,next_rollout_ordinal FROM thread_history_projection_state WHERE thread_id=?').get(tid);
@@ -349,6 +369,6 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     if (thread.historyMode === 'legacy') return legacyHistory(source, thread, options);
     fail('CODEX_HISTORY_UNSUPPORTED_HISTORY');
   }
-  return Object.freeze({ discoverSources, listProjects, listThreads, readThread });
+  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread });
 }
 module.exports = { createCodexHistoryAdapter, readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };
