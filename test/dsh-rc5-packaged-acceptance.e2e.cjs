@@ -479,6 +479,28 @@ async function main() {
     return { denied, harzva, mediaDesk };
   }
 
+  async function selectWeMediaBot() {
+    const overlay = page.locator('#ob-executor-switch-overlay');
+    const close = overlay.locator('[data-executor-switch-close="true"]');
+    const select = page.getByRole('button', { name: /(?:切换到|Switch to) WeMediaBot/ });
+    await until(async () => {
+      if (await overlay.isVisible()) {
+        await close.click();
+        await overlay.waitFor({ state: 'hidden' });
+        return false;
+      }
+      try {
+        await select.click({ timeout: 1200 });
+        return true;
+      } catch (error) {
+        if (await overlay.isVisible()) return false;
+        throw error;
+      }
+    }, 'select WeMediaBot after closing the isolated executor settings', 10000);
+    await overlay.waitFor({ state: 'hidden' });
+    assert.equal(new Store(profile).load()?.bots.find(row => row.id === botId)?.toolsEnabled, false);
+  }
+
   let passed = false;
   try {
     if (!baselineOnly && process.env.OPENBOT_WEMEDIA_ACCEPTANCE_CONFIG) {
@@ -535,7 +557,8 @@ async function main() {
       save();
       const sharedActions = await verifySharedActions();
       report.tests.sharedActions = Object.values(sharedActions).map(summarizeReceipt);
-      await page.getByRole('button', { name: /(?:切换到|Switch to) WeMediaBot/ }).click();
+      save();
+      await selectWeMediaBot();
       const modelTurn = await sendTurn('modelActions');
       await Promise.all(modelApprovals);
       const completed = modelRecords.filter(item => item.phase === 'completed');
