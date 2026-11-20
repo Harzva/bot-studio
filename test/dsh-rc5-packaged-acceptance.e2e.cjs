@@ -35,6 +35,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const exec = promisify(execFile);
 const verifiedPlugin = '/Volumes/SanDisk/Downloads/DSH-Wemedia/plugins/dsh-media-desk-2.7.2.tgz';
 const verifiedPluginSha256 = '937bbf3511b9459ed661279872c514442bc9347df791cabe7144a38a84a5e1a6';
+const nativeApprovalSource = path.join(__dirname, 'fixtures/dsh-rc5-native-approval.swift');
 const fixtures = {
   baseline: { input: 'RC5_SYNTHETIC_BASELINE_61E3', reply: 'RC5_SYNTHETIC_OLD_REPLY_B0F9' },
   candidate: { input: 'RC5_SYNTHETIC_CONTINUE_F8DD', reply: 'RC5_SYNTHETIC_NEW_REPLY_850A' },
@@ -62,42 +63,6 @@ function summarizeReceipt(receipt) {
   const { result, ...metadata } = receipt;
   return { ...metadata, ...(result ? { resultSha256: digest(JSON.stringify(result)), itemCount: result.items?.length } : {}) };
 }
-
-const nativeDecisionScript = `on run argv
-  set ownerPID to item 1 of argv as integer
-  set expectedAction to item 2 of argv
-  set choiceButton to item 3 of argv
-  tell application "System Events"
-    set matchingProcesses to every application process whose unix id is ownerPID
-    if (count of matchingProcesses) is not 1 then return "waiting"
-    tell item 1 of matchingProcesses
-      repeat with ownerWindow in windows
-        repeat with ownerSheet in sheets of ownerWindow
-          set isWorkbench to false
-          set hasAction to false
-          set buttonMatch to missing value
-          repeat with candidate in entire contents of ownerSheet
-            try
-              if role of candidate is "AXStaticText" then
-                set currentText to value of candidate as text
-                if currentText contains "允许在本机 DSH 工作台执行这项操作" or currentText contains "Allow this action in the local DSH workbench" then set isWorkbench to true
-                if currentText contains expectedAction then set hasAction to true
-              else if role of candidate is "AXButton" and name of candidate is choiceButton then
-                set buttonMatch to candidate
-              end if
-            end try
-          end repeat
-          if isWorkbench and hasAction and buttonMatch is not missing value then
-            click buttonMatch
-            return "clicked"
-          end if
-        end repeat
-      end repeat
-    end tell
-  end tell
-  return "waiting"
-end run
-`;
 
 function json(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 function writeJson(file, value) { fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 }); }
@@ -228,6 +193,8 @@ async function main() {
     tests: {}, requests: [], workbenchAttempts: [], starts: [], exits: [], errors: [] };
   const reportFile = path.join(output, 'receipt.json');
   let app, page, phase, pluginCliProof;
+  const nativeApproval = path.join(owned, 'native-approval');
+  let nextApproval = 0;
   const token = randomUUID();
   const save = () => {
     const pending = reportFile + '.tmp';
@@ -435,14 +402,15 @@ async function main() {
   }
 
   async function ownerDecision(panel, approve) {
-    const script = path.join(owned, 'native-decision.applescript');
-    if (!fs.existsSync(script)) fs.writeFileSync(script, nativeDecisionScript, { mode: 0o600, flag: 'wx' });
     const expected = `${panel.panelId} / ${panel.actionId}`;
     const button = approve ? '批准执行' : '取消';
+    const image = path.join(output, `native-approval-${++nextApproval}.png`);
+    const pid = app.process().pid;
     await until(async () => {
-      const { stdout } = await exec('/usr/bin/osascript', [script, String(app.process().pid), expected, button], { timeout: 8000 });
+      assert.equal(app.process().pid, pid, 'Approval candidate process changed');
+      const { stdout } = await exec(nativeApproval, [String(pid), expected, button, image], { timeout: 10000 });
       return stdout.trim() === 'clicked';
-    }, `physical candidate owner approval sheet for ${expected}`, 25000);
+    }, `physical candidate owner approval button for ${expected}`, 25000);
   }
 
   async function sharedStatus(requestId) {
@@ -513,6 +481,12 @@ async function main() {
 
   let passed = false;
   try {
+    if (!baselineOnly && process.env.OPENBOT_WEMEDIA_ACCEPTANCE_CONFIG) {
+      const moduleCache = path.join(owned, 'swift-module-cache');
+      fs.mkdirSync(moduleCache, { mode: 0o700 });
+      await exec('/usr/bin/xcrun', ['swiftc', '-module-cache-path', moduleCache, '-o', nativeApproval, nativeApprovalSource],
+        { cwd: owned, env: { ...process.env, TMPDIR: env.TMPDIR, CLANG_MODULE_CACHE_PATH: moduleCache }, timeout: 90000 });
+    }
     await new Promise(resolve => gateway.listen(0, '127.0.0.1', resolve));
     seed();
     const boundary = { home: profile, isBoundaryHeld: () => true };
