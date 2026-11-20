@@ -200,7 +200,12 @@ function harnessViews(rows) {
   return out;
 }
 
-function harnessWorkspaceViews(health, development) {
+function observedCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function harnessWorkspaceViews(health, input) {
+  const development = asObject(input);
   const groups = new Map();
   const get = id => {
     if (!groups.has(id)) groups.set(id, { id, health: null, installation: null, history: null, execution: null });
@@ -210,6 +215,70 @@ function harnessWorkspaceViews(health, development) {
   for (const row of asArray(development.installations?.agents)) if (row?.harnessId) get(row.harnessId).installation = row;
   for (const row of asArray(development.history?.harnesses)) if (row?.id) get(row.id).history = row;
   for (const row of asArray(development.harnesses)) if (row?.id) get(row.id).execution = row;
+  const directoryFacts = development.directoryFacts;
+  const directoryByRoot = new Map();
+  for (const directory of asArray(directoryFacts?.directories)) {
+    for (const rootId of asArray(directory.rootIds)) directoryByRoot.set(rootId, directory.id);
+  }
+  const runsByHarness = new Map();
+  for (const run of asArray(development.runs)) {
+    if (run?.observation !== 'confirmed' || !run.harnessId) continue;
+    if (!runsByHarness.has(run.harnessId)) runsByHarness.set(run.harnessId, []);
+    runsByHarness.get(run.harnessId).push(run);
+  }
+  const executionStatus = development.coverage?.status ?? 'unavailable';
+  const executionComplete = executionStatus === 'observed' && Array.isArray(development.harnesses) &&
+    !development.harnesses.some(row => row?.id == null);
+  const historyStatus = development.history?.status ?? 'unavailable';
+  for (const group of groups.values()) {
+    const { history, execution } = group;
+    const runs = runsByHarness.get(group.id) ?? [];
+    const sources = asArray(history?.sources);
+    const historyComplete = historyStatus === 'available' && history?.coverage === 'complete';
+    const executionCount = value => execution ? observedCount(value) : executionComplete ? 0 : null;
+    const runsComplete = executionComplete && Array.isArray(development.runs) && runs.length === executionCount(execution?.runCount);
+    const directoryIds = new Set();
+    const addDirectory = rootId => {
+      const directoryId = directoryByRoot.get(rootId);
+      if (directoryId == null) return false;
+      directoryIds.add(directoryId);
+      return true;
+    };
+    let directoriesComplete = Array.isArray(directoryFacts?.directories) && historyComplete && runsComplete && sources.length > 0;
+    for (const run of runs) if (!addDirectory(run.rootId)) directoriesComplete = false;
+    for (const source of sources) {
+      const projects = asArray(source.projects);
+      if (projects.length !== source.projectCount) directoriesComplete = false;
+      for (const project of projects) {
+        if (!project.rootIds?.length) directoriesComplete = false;
+        for (const rootId of asArray(project.rootIds)) if (!addDirectory(rootId)) directoriesComplete = false;
+      }
+    }
+
+    const historySessionCount = observedCount(history?.sessionCount);
+    const runNativeSessionCount = executionCount(execution?.nativeSessionCount);
+    // History inventory provides totals per source, but no session IDs to join
+    // against Run receipts or another history source. A single nonempty source
+    // can provide the total when all other sources have an observed zero.
+    let uniqueNativeCount = null;
+    if (historyComplete && runsComplete && runs.every(run => run.nativeSession != null) &&
+        sources.length && historySessionCount !== null && runNativeSessionCount !== null &&
+        sources.every(source => source.coverage === 'complete' && observedCount(source.sessionCount) !== null) &&
+        sources.filter(source => source.sessionCount > 0).length + Number(runNativeSessionCount > 0) <= 1) {
+      uniqueNativeCount = historySessionCount + runNativeSessionCount;
+    }
+    group.workspace = {
+      spaceId: development.spaceId ?? null,
+      scopeRevision: development.scopeRevision ?? null,
+      coverage: { history: historyStatus, historyHarness: history?.coverage ?? null,
+        historyObservedAt: development.history?.observedAt ?? null,
+        execution: executionComplete ? 'observed' : executionStatus === 'observed' ? 'partial' : executionStatus },
+      directories: { ids: [...directoryIds].sort(), count: directoryIds.size || (directoriesComplete ? 0 : null),
+        coverage: directoriesComplete ? 'complete' : directoryIds.size ? 'partial' : 'unavailable' },
+      projects: { historyCount: observedCount(history?.projectCount), workspaceCount: executionCount(execution?.projectIds?.length) },
+      sessions: { historyCount: historySessionCount, runNativeCount: runNativeSessionCount, uniqueNativeCount },
+    };
+  }
   return [...groups.values()].sort((left, right) => left.id.localeCompare(right.id));
 }
 
