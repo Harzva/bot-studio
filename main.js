@@ -8378,7 +8378,7 @@ async function runAgentChat(event, streamId, r, turn) {
     let useAntigravityImport = false;
     try {
       guard();
-      useAntigravityImport = hasImportedAntigravityConversation(nativeSettings, r);
+      useAntigravityImport = id === 'agy' && hasImportedAntigravityConversation(nativeSettings, r);
       controller.antigravityImportedConversation ||= useAntigravityImport;
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = agents.agentMcpStrategy(spec, transport) !== 'none';
@@ -9415,7 +9415,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       const liveBot = currentState.bots.find(value => value.id === bot.id);
       if (!liveBot || liveBot.executionLocation === 'node') throw Object.assign(new Error('Bot 执行位置已变化，请重新发送'), { code: 'EXECUTION_TARGET_CHANGED' });
       assertWorkspaceDispatch(liveBot);
-      controller.antigravityImportedConversation = hasImportedAntigravityConversation(liveBot, r);
+      controller.antigravityImportedConversation = liveBot.agent?.id === 'agy' && hasImportedAntigravityConversation(liveBot, r);
       // Config/binding is read again only after the predecessor physically exits.
       r.agent = liveBot.agent || null;
       const executeWithLease = lease => executorDispatch.withLease(lease, async () => {
