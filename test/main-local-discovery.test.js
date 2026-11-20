@@ -103,6 +103,28 @@ test('project chat selects an available local API DSH Flash bot and rejects CLI,
   const f=fixture({...configured(),defaults:{apiKey:'DEFAULT_KEY'},bots:[...rejected,eligible],hiddenBotIds:['hidden']});const service=await f.context.getProjectConversationService();const ref=service.getConversationBot({spaceId:'business',scopeRevision:2});assert.equal(ref.id,'business:eligible');assert.equal(ref.type,'BotInstanceRef');assert.equal(await f.context.getProjectConversationService(),service);
   f.context.currentState.bots=rejected;assert.throws(()=>service.getConversationBot({spaceId:'business',scopeRevision:2}),error=>error.code==='PC_MODEL_REQUIRED');
 });
+test('renderer snapshots cannot add, remove or replace a host-owned project BOT creation identity', () => {
+  const receipt = { id: 'project_bot_' + 'a'.repeat(64), digest: 'b'.repeat(64) };
+  const f = fixture({ bots: [{ id: 'old', name: 'Old' }, { id: 'created', name: 'Created', creationRequest: receipt }] });
+  const same = value => value;
+  Object.assign(f.context, { validBotId: () => true, protectExecutorState: same, mergeTaskResults: same, protectWorkspaceBindings: same,
+    protectRendererBotSettings: value => ({ state: value }), protectRendererPreferences: value => ({ state: value }),
+    memorySummaryReceipts: { reconcile: state => ({ state, receiptIds: [] }), committed() {} },
+    normalizePrimary() {}, normalizeHiddenBotIds: () => [], isDeepStrictEqual: require('node:util').isDeepStrictEqual,
+    syncChannels() {}, screenManager: { sessions: new Map() } });
+  vm.runInContext(extract('function saveRendererState(', 'function changeScreenControl('), f.context);
+  const request = structuredClone(f.context.currentState);
+  request.bots[0].creationRequest = receipt;
+  delete request.bots[1].creationRequest;
+  assert.equal(f.context.saveRendererState(request).ok, true);
+  assert.equal(f.context.botById('old').creationRequest, undefined);
+  assert.deepEqual(f.context.botById('created').creationRequest, receipt);
+  const forged = structuredClone(f.context.currentState);
+  forged.bots[1].creationRequest = { ...receipt, id: 'another-request' };
+  assert.equal(f.context.saveRendererState(forged).ok, true);
+  assert.deepEqual(f.context.botById('created').creationRequest, receipt);
+});
+
 function ipcFixture(host, dialog, dependencies = {}) {
   let handler;const context={handle:(name,callback)=>{assert.equal(name,'local-discovery:action');handler=callback;},assertExecutionOpen(){},getLocalDiscoveryHost:async()=>host,dialog,win:{},uiText:(zh)=>zh,discoveryProvider:()=> 'configured-flash',require:name=>name.startsWith('./src/')?require(path.join(__dirname,'..',name)):require(name),...dependencies};
   vm.createContext(context);vm.runInContext(extract("  handle('local-discovery:action'", "  handle('unified-workspace:state'"),context);

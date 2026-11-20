@@ -5451,10 +5451,12 @@ function saveRendererState(incoming) {
       const next = { ...bot };
       delete next.activeAcceptance;
       delete next.profileSource;
+      delete next.creationRequest;
       delete next.knowledgePacksBySpace;
       delete next.knowledgePackRevisionsBySpace;
       if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
       if (old?.profileSource) next.profileSource = old.profileSource;
+      if (old?.creationRequest) next.creationRequest = old.creationRequest;
       if (old?.knowledgePacksBySpace) next.knowledgePacksBySpace = old.knowledgePacksBySpace;
       if (old?.knowledgePackRevisionsBySpace) next.knowledgePackRevisionsBySpace = old.knowledgePackRevisionsBySpace;
       return next;
