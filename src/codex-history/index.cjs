@@ -10,6 +10,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { execFileSync } = require('node:child_process');
 const VERSION = 1;
 const MAX_THREADS = 100000;
+const MAX_PROJECT_SESSIONS = 32;
 const MAX_SNAPSHOT_COPY_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_JSON = 8 * 1024 * 1024;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
@@ -263,6 +264,63 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     const items = matched.slice(start, start + size).map(cleanThread);
     return { items, total: matched.length, nextCursor: start + size < matched.length ? cursorWrite(scope, start + size) : null, warnings: c.warnings, truncated: c.truncated };
   }
+  function projectSessions(cwd) {
+    let readable = 0;
+    let partial = false;
+    const sessions = [];
+    for (const source of sources.values()) {
+      try {
+        verifyHome(source);
+        const stateFile = path.join(source.home, '.codex-global-state.json');
+        const desktopStamp = () => fs.existsSync(stateFile) ? stamp(ownedFile(stateFile)) : null;
+        const beforeDesktop = desktopStamp();
+        const desktop = beforeDesktop ? jsonFile(stateFile) : null;
+        const hosts = desktop?.['thread-project-membership-host-ids'];
+        const assignments = desktop?.['thread-project-assignments'];
+        const remoteIds = new Set();
+        if (object(hosts)) {
+          for (const [id, host] of Object.entries(hosts)) {
+            if (typeof host === 'string' && host && host !== 'local') remoteIds.add(id);
+          }
+        }
+        if (object(assignments)) {
+          for (const [id, assignment] of Object.entries(assignments)) {
+            if (assignment?.projectKind === 'remote') remoteIds.add(id);
+          }
+        }
+        const handle = openDb(source.home, 'state_5.sqlite', STATE_SHAPE, STATE_SCHEMA_VERSION, snapshotRoot);
+        let rows;
+        try {
+          // A source's native project labels and assignments are irrelevant to
+          // local worktree membership. Include projectless rows in the same cwd,
+          // while excluding threads explicitly hosted on another device.
+          rows = handle.db.prepare(`SELECT id, name, updated_at FROM threads
+            WHERE cwd COLLATE BINARY = ? AND archived = 0
+              AND id NOT IN (SELECT value FROM json_each(?))
+            ORDER BY updated_at DESC, id LIMIT ?`).all(cwd, JSON.stringify([...remoteIds]), MAX_PROJECT_SESSIONS + 1);
+        } finally {
+          handle.close();
+        }
+        if (desktopStamp() !== beforeDesktop) fail('CODEX_HISTORY_SOURCE_CHANGED');
+        for (const row of rows) {
+          if (typeof row.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(row.id)) {
+            partial = true;
+            continue;
+          }
+          sessions.push({ sourceId: source.id, threadId: threadId(source, row.id), nativeId: row.id,
+            title: str(row.name, 4096) || 'Codex 会话',
+            updatedAt: iso(row.updated_at == null ? null : row.updated_at * 1000) });
+        }
+        readable++;
+        if (rows.length > MAX_PROJECT_SESSIONS) partial = true;
+      } catch (_) {
+        partial = true;
+      }
+    }
+    const status = !readable ? 'unavailable' : partial || sessions.length > MAX_PROJECT_SESSIONS ? 'partial' : 'available';
+    sessions.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.threadId.localeCompare(b.threadId));
+    return { status, sessions: sessions.slice(0, MAX_PROJECT_SESSIONS) };
+  }
   function rollout(source, file) {
     if (typeof file !== 'string' || !path.isAbsolute(file)) fail('CODEX_HISTORY_HISTORY_MISSING');
     const rel = path.relative(source.home, file);
@@ -373,6 +431,6 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     if (thread.historyMode === 'legacy') return legacyHistory(source, thread, options);
     fail('CODEX_HISTORY_UNSUPPORTED_HISTORY');
   }
-  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread });
+  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread, projectSessions });
 }
 module.exports = { createCodexHistoryAdapter, readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };

@@ -7,6 +7,7 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { createHash } = require('node:crypto');
 const { createCodexHistoryAdapter } = require('../src/codex-history/index.cjs');
+const { CodexHistoryService } = require('../src/codex-history-service');
 const hash = value => createHash('sha256').update(value).digest('hex');
 function fixture(t, { wal = false } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-history-')));
@@ -67,6 +68,56 @@ test('missing source is explicit, duplicate canonical homes collapse',t=>{
 });
 test('source and thread identities prevent cross-home mixing',t=>{
  const a=fixture(t),b=fixture(t);assert.notEqual(a.sourceId,b.sourceId);assert.throws(()=>a.adapter.readThread(a.sourceId,b.threadId),{code:'CODEX_HISTORY_INVALID_ARGUMENT'});assert.throws(()=>a.adapter.listProjects(b.sourceId),{code:'CODEX_HISTORY_SOURCE_NOT_FOUND'});
+});
+test('project sessions read only exact local, nonarchived Codex metadata through the host worker', async t => {
+  const first = fixture(t, { wal: true });
+  const second = fixture(t);
+  const cwd = '/private/repo';
+  const scope = { spaceId: 'personal', scopeRevision: 1, cwd };
+  const service = new CodexHistoryService({
+    homes: [{ path: first.home }, { path: second.home }, { path: path.join(second.home, 'missing') }],
+    authorize: () => {}
+  });
+  t.after(() => service.close());
+
+  const insert = first.state.prepare(`INSERT INTO threads
+    SELECT ?, rollout_path, NULL, ?, NULL, 1, 100, NULL, NULL, ?, source, history_mode, ?
+    FROM threads WHERE id = 't1'`);
+  for (let i = 0; i < 40; i++) insert.run('other-' + i, 'OUT_OF_SCOPE_TITLE', cwd + '/nested', 0);
+  insert.run('archived', 'ARCHIVED_TITLE', cwd, 1);
+  insert.run('remote', 'REMOTE_TITLE', cwd, 0);
+  insert.run('projectless', 'PRIVATE_FIRST_USER_MESSAGE', cwd, 0);
+  first.state.prepare('UPDATE threads SET name = ? WHERE id = ?')
+    .run('check /Volumes/private-account/test, api_key=fixture-private-value', 't1');
+  const configPath = path.join(first.home, '.codex-global-state.json');
+  const desktop = JSON.parse(fs.readFileSync(configPath));
+  desktop['thread-project-membership-host-ids'] = { remote: 'remote-host' };
+  desktop['projectless-thread-ids'] = ['projectless'];
+  fs.writeFileSync(configPath, JSON.stringify(desktop));
+
+  const before = [snapshot(first.home), snapshot(second.home)];
+  const result = await service.projectSessions(scope);
+  assert.equal(result.status, 'partial');
+  assert.deepEqual(result.sessions.map(session => session.nativeId), ['projectless', 't1', 't1']);
+  assert.equal(new Set(result.sessions.map(session => session.threadId)).size, 3);
+  assert.deepEqual(Object.keys(result.sessions[0]).sort(), ['nativeId', 'sourceId', 'threadId', 'title', 'updatedAt']);
+  assert.equal(result.sessions[0].title, 'Codex 会话');
+  assert.ok(!JSON.stringify(result).match(/PRIVATE_FIRST_USER_MESSAGE|OUT_OF_SCOPE_TITLE|ARCHIVED_TITLE|REMOTE_TITLE|private-account|fixture-private-value|\/private\/repo/));
+  assert.deepEqual([snapshot(first.home), snapshot(second.home)], before);
+});
+
+test('project sessions apply a global limit after matching cwd and report incomplete coverage', t => {
+  const { state, adapter } = fixture(t);
+  const insert = state.prepare(`INSERT INTO threads
+    SELECT ?, rollout_path, NULL, NULL, NULL, 1, ?, NULL, NULL, cwd, source, history_mode, 0
+    FROM threads WHERE id = 't1'`);
+  for (let i = 0; i < 40; i++) insert.run('project-' + i, i + 10);
+  const result = adapter.projectSessions('/private/repo');
+  assert.equal(result.status, 'partial');
+  assert.equal(result.sessions.length, 32);
+  assert.equal(result.sessions[0].nativeId, 'project-39');
+  assert.deepEqual(adapter.projectSessions('/wrong-directory'), { status: 'available', sessions: [] });
+  assert.deepEqual(createCodexHistoryAdapter().projectSessions('/private/repo'), { status: 'unavailable', sessions: [] });
 });
 test('thread pagination query binds cursor and models remain unknown when absent',t=>{
  const f=fixture(t);for(let i=2;i<5;i++)f.state.prepare('INSERT INTO threads SELECT ?,rollout_path,project_id,?,NULL,created_at,updated_at,NULL,NULL,cwd,source,history_mode,archived FROM threads WHERE id=?').run('t'+i,'Unknown '+i,'t1');

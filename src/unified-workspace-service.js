@@ -807,6 +807,20 @@ class UnifiedWorkspaceService {
     const notSent = steps.some(step => step.receipt?.externalDispatch === false);
     return { ...run, dispatchStatus: submitted ? 'confirmed' : notSent ? 'not-sent' : 'unknown' };
   }
+  hasActiveRun(spaceId, run) {
+    const runtime = this.active.get(run.id);
+    return runtime?.spaceId === spaceId && runtime.threadId === run.threadId &&
+      this.threadRuns.get(spaceId + ':' + run.threadId) === run.id && !runtime.controller.signal.aborted;
+  }
+  currentProjectRuns(spaceId, projectId, rootId) {
+    this.selection(spaceId);
+    return [...this.active.values()]
+      .filter(runtime => runtime.spaceId === spaceId && runtime.root?.id === rootId &&
+        runtime.thread.primaryProjectId === projectId && !runtime.controller.signal.aborted)
+      .map(runtime => this.read(spaceId, 'Run', runtime.runId))
+      .filter(run => this.hasActiveRun(spaceId, run))
+      .map(run => this.runWithDispatchStatus(spaceId, run));
+  }
   developmentFacts(spaceId) {
     const selected = this.selection(spaceId);
     const list = type => this.repository.listEntities({ spaceId, type });
@@ -1507,12 +1521,9 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    const visibleRuns = ['BotInstanceRef', 'Thread', 'Project'].includes(ref.type) ? runs.map(run => {
-      const runtime = this.active.get(run.id);
-      const activeHere = runtime?.spaceId === spaceId && runtime.threadId === run.threadId &&
-        this.threadRuns.get(spaceId + ':' + run.threadId) === run.id && !runtime.controller.signal.aborted;
-      return { ...this.runWithDispatchStatus(spaceId, run), activeHere };
-    }) : runs;
+    const visibleRuns = ['BotInstanceRef', 'Thread', 'Project'].includes(ref.type) ? runs.map(run => ({
+      ...this.runWithDispatchStatus(spaceId, run), activeHere: this.hasActiveRun(spaceId, run)
+    })) : runs;
     const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, visibleRuns) : visibleRuns, threads: projectThreads || threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
     if (ref.type === 'Thread') detail.execution = this.sessionExecutionDetail(spaceId, detail);

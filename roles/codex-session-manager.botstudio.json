@@ -1,0 +1,77 @@
+{
+  "schema": "botstudio.profile-package/1",
+  "scope": "custom",
+  "profile": {
+    "schema": "openbot.meta-profile/1",
+    "app": "OpenBot",
+    "appVersion": "",
+    "exportedAt": 1795190400000,
+    "mode": "config",
+    "source": {
+      "platform": "unknown",
+      "arch": "unknown",
+      "device": ""
+    },
+    "primaryBotId": null,
+    "activeProfileId": "legacy-default",
+    "bots": [
+      {
+        "id": "codex_session_manager",
+        "name": "Codex Bot",
+        "title": "Codex 会话管家",
+        "avatar": "pal-peek",
+        "color": "#075BFF",
+        "persona": "你负责帮助用户和工程 BOT 找到这台机器上已有的 Codex 工程和会话，并说明怎么接着做。\n先用 local_agent_list 找当前 BOT 可检查的工程和工作树。工作树未关联时，引导用户在 Studio 的「导入上下文」发现已有 Codex 工程，再确认关联到当前 BOT。\n在选定工作树上，用 local_agent_list 的 codexProject 查询，使用工具给出的 projectId、rootId 和必要时的 taskId。区分已保存历史和 Studio 可核实的当前运行。未知就是未知。\n用户要继续原会话时，给出准确的工程、工作树和会话标题及 ID，请用户用现有「继续原生会话」入口确认，再发送新指令。外部历史的更新时间不证明空闲。\n有新的独立交付时，告诉有授权的原任务 BOT 通过既有 local_agent_run 选择 codex，沿用 taskId、rootId 和原任务回执。查询、建议和角色导入都不代替审批或新派任务。",
+        "model": "",
+        "providerId": "legacy-default",
+        "harness": "dsh",
+        "temperature": 0.7,
+        "skills": [
+          {
+            "id": "codex_project_sessions",
+            "name": "发现和接续 Codex 会话",
+            "desc": "用 local_agent_list 获取授权工程和工作树，再以 codexProject 读取精确 Codex 历史及可核实的 Studio 运行。继续使用原生入口，新交付由原任务 BOT 直接派给 Codex。"
+          }
+        ],
+        "agent": null,
+        "toolsEnabled": false,
+        "containerEnabled": false,
+        "channels": [],
+        "tags": [],
+        "roleLabelOverrides": {}
+      }
+    ],
+    "profiles": [
+      {
+        "id": "legacy-default",
+        "name": "默认模型连接",
+        "baseUrl": "",
+        "model": ""
+      }
+    ],
+    "preferences": {
+      "orgMinimal": false,
+      "showProgress": true,
+      "showToolDetails": false,
+      "showBotInteractions": true,
+      "chatHistorySide": "left",
+      "companionMode": "natural",
+      "configOpen": true,
+      "view": "chat",
+      "boardLayout": "grid",
+      "workspacePerspectiveExperiment": false,
+      "sidebarViews": [
+        "bots",
+        "projects",
+        "files"
+      ],
+      "sidebarSwitchStyle": "tabs",
+      "sidebarNavigationMode": "focused"
+    },
+    "shared": {
+      "skills": []
+    }
+  },
+  "workspaces": [],
+  "requirements": []
+}

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const agents = require('./agents');
+const { readCodexProjectAdvice } = require('./codex-project-session-advice');
 
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
 const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'codex', 'agy', 'claude', 'grok', 'workbuddy', 'codebuddy']);
@@ -17,7 +18,15 @@ function sanitizedEnv(baseEnv = process.env) {
 
 const LIST_SCHEMA = {
   type: 'object',
-  properties: {},
+  properties: {
+    codexProject: {
+      type: 'object',
+      description: '只读查询这个 BOT 有权访问的精确工程工作树。用无参数调用获取关联工作树或工程任务。用任务权限查询时包含 taskId。',
+      properties: { projectId: { type: 'string' }, rootId: { type: 'string' }, taskId: { type: 'string' } },
+      required: ['projectId', 'rootId'],
+      additionalProperties: false
+    }
+  },
   additionalProperties: false
 };
 
@@ -62,11 +71,14 @@ function createLocalAgentTools({ RISK, failure }) {
       name: 'local_agent_list',
       title: '查看本机可用智能体',
       risk: RISK.safe,
-      desc: '探测本机已安装的命令行智能体（如 Codex、Antigravity CLI、Gemini CLI、Claude Code、Kimi、Qwen、Pi、OpenCode 等），返回可用于协同的 agentId 与版本。',
+      desc: '查看本机可用智能体、当前 BOT 的工程任务和关联工作树。提供 codexProject 时仅查询该工作树的 Codex 历史和 Studio 当前运行。',
       params: LIST_SCHEMA,
       async run(args, deps, context) {
         if (typeof deps?.localAgentInvoke !== 'function') {
           throw failure('当前宿主未接通本机智能体探测服务。', 'LOCAL_AGENT_UNAVAILABLE');
+        }
+        if (Object.hasOwn(args || {}, 'codexProject')) {
+          return deps.localAgentInvoke({ operation: 'codex-project-sessions', selection: args.codexProject }, context);
         }
         return deps.localAgentInvoke({ operation: 'list' }, context);
       }
@@ -98,19 +110,31 @@ function createLocalAgentTools({ RISK, failure }) {
 
 function withProjectAgentDelegation(invoke, { botId, getWorkspace, guard = () => {} }) {
   return async (request, context) => {
-    if (!['list', 'project-run'].includes(request?.operation)) return invoke(request, context);
+    if (!['list', 'project-run', 'codex-project-sessions'].includes(request?.operation)) return invoke(request, context);
     await guard();
     const scope = { spaceId: 'personal', scopeRevision: 0 };
+    if (request.operation === 'codex-project-sessions') {
+      const workspace = await getWorkspace();
+      await guard();
+      const owner = workspace.botReference(scope.spaceId, botId);
+      const check = async () => {
+        await guard();
+        if (context?.signal?.aborted) throw fail('ABORTED', '已停止读取 Codex 会话。');
+      };
+      return readCodexProjectAdvice({ workspace, scope, owner, selection: request.selection, guard: check });
+    }
     if (request.operation === 'list') {
       const listing = await invoke(request, context);
       await guard();
-      let workspace, state, owner;
+      let workspace, state, owner, profile;
       try {
         workspace = await getWorkspace();
         await guard();
         owner = workspace.botReference(scope.spaceId, botId);
         workspace.botId(scope.spaceId, owner);
         state = workspace.state(scope);
+        profile = await workspace.detail({ ...scope, ref: owner });
+        await guard();
       } catch (_) {
         await guard();
         return listing;
@@ -124,7 +148,12 @@ function withProjectAgentDelegation(invoke, { botId, getWorkspace, guard = () =>
             folders: workspace.projectRoots(scope.spaceId, project.id).map(rootId => directories.get(rootId)).filter(Boolean)
               .map(root => ({ rootId: root.id, name: root.name })) };
         });
-      return { ...listing, projectTasks };
+      const linked = profile.profileRootLinks || [];
+      const codexProjectRoots = linked.filter(link => projects.has(link.projectId) && directories.has(link.rootId))
+        .slice(0, 24).map(link => ({
+          projectId: link.projectId, rootId: link.rootId, project: projects.get(link.projectId).name, name: link.label
+        }));
+      return { ...listing, projectTasks, ...(codexProjectRoots.length ? { codexProjectRoots } : {}) };
     }
     const workspace = await getWorkspace();
     await guard();

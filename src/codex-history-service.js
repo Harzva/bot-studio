@@ -7,6 +7,7 @@ const { Worker } = require('node:worker_threads');
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const METHODS = Object.freeze({ sources: 'discoverSources', projects: 'listProjects', threads: 'listThreads', thread: 'readThread' });
 const INSPECT_THREAD = 'inspectThread';
+const PROJECT_SESSIONS = 'projectSessions';
 
 function defaultHomes(env = process.env, home = os.homedir()) {
   if (env.OPENBOT_CODEX_HISTORY_SOURCES !== undefined) {
@@ -18,10 +19,14 @@ function defaultHomes(env = process.env, home = os.homedir()) {
   return require('./codex-homes').localCodexHomes(env, home);
 }
 
-function request(input, { inspectThread = false } = {}) {
+function assertPersonalScope(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || input.spaceId !== 'personal' || !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) {
     throw failure('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
   }
+}
+
+function request(input, { inspectThread = false } = {}) {
+  assertPersonalScope(input);
   if (!Object.hasOwn(METHODS, input.action) && !(inspectThread && input.action === INSPECT_THREAD)) throw failure('CODEX_HISTORY_INVALID_REQUEST', '不支持的历史读取操作');
   const allowed = ['spaceId', 'scopeRevision', 'action', 'sourceId', 'projectId', 'threadId', 'archived', 'query', 'cursor', 'limit'];
   if (Object.keys(input).some(key => !allowed.includes(key))) throw failure('CODEX_HISTORY_INVALID_REQUEST', '历史读取参数无效');
@@ -82,6 +87,21 @@ class CodexHistoryService {
   }
   async read(input, options) {
     const args = request(input, options);
+    return this.#read(args, METHODS[args.action] || INSPECT_THREAD);
+  }
+  // Host-only. The caller supplies the current, authorized RootBinding's
+  // canonical path. Public history reads cannot select this method or pass cwd.
+  async projectSessions(input) {
+    assertPersonalScope(input);
+    const { spaceId, scopeRevision, cwd } = input;
+    if (Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'cwd'].includes(key)) ||
+        typeof cwd !== 'string' || cwd.length > 8192 || /[\x00-\x1f]/.test(cwd) ||
+        !path.isAbsolute(cwd) || path.resolve(cwd) !== cwd) {
+      throw failure('CODEX_HISTORY_INVALID_REQUEST', '请选择确切的工程工作树');
+    }
+    return this.#read({ spaceId, scopeRevision, cwd, action: PROJECT_SESSIONS }, PROJECT_SESSIONS);
+  }
+  async #read(args, method) {
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
     await this.authorize(args);
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');
@@ -90,7 +110,7 @@ class CodexHistoryService {
     const result = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.stopWorker(worker, failure('CODEX_HISTORY_TIMEOUT', '历史读取超时，可重新加载')), this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
-      worker.postMessage({ id, method: METHODS[args.action] || INSPECT_THREAD, input: args });
+      worker.postMessage({ id, method, input: args });
     });
     await this.authorize(args);
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');

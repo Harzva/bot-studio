@@ -1766,6 +1766,114 @@ test('local Agent tool submits an owned project task through the same durable wo
   assert.equal((await f.detail({ type: 'Thread', id: first.returnThreadId })).messages.some(message => message.resultRef?.runId === run.id), true);
 });
 
+test('Codex Bot reads its authorized worktree, and the task owner can dispatch directly without the advisor', async t => {
+  const entered = deferred(), done = deferred();
+  const f = await fixture(t, { execute: async (input, { releases }) => {
+    releases.push(done.resolve);
+    input.beforeExecute();
+    await input.onSession({ transport: 'cli', sessionId: 'live-codex-id', sessionMode: 'oneshot' });
+    input.onDispatch();
+    entered.resolve();
+    await done.promise;
+    return { text: 'DIRECT_CODEX_RESULT', transport: 'cli', sessionId: 'live-codex-id', sessionMode: 'oneshot' };
+  } });
+  const project = f.command('createProject', 'codex-advisor-project', { name: 'An existing engineering project' }).entity;
+  const root = f.service.bindRoot({ ...scope, projectId: project.id, operationId: 'codex-advisor-root' }, f.root).entity;
+  const anotherFolder = path.join(f.home, 'other-root');
+  fs.mkdirSync(anotherFolder);
+  const anotherRoot = f.service.bindRoot({ ...scope, projectId: project.id, operationId: 'codex-advisor-other' }, anotherFolder).entity;
+  const task = f.command('createTask', 'codex-advisor-owner-task', { ownerBotRef: f.bot(), goal: 'Ship the fix', primaryProjectId: project.id }).entity;
+
+  const profile = require('../roles/codex-session-manager.botstudio.json');
+  const { createProfilePackageImporter } = require('../src/profile-package-import');
+  f.snapshot.primaryBotId = 'b1';
+  let config = { profiles: [] };
+  const importer = createProfilePackageImporter({ home: f.home, getState: () => f.snapshot, getConfig: () => config,
+    commit: (next, nextConfig) => { f.snapshot.bots = next.bots; config = nextConfig; },
+    isIdle: () => true, getOrganization: () => assert.fail('Role import must not create a workspace') });
+  const preview = importer.preview(profile);
+  assert.equal((await importer.apply({ previewToken: preview.previewToken })).ok, true);
+  const advisorId = f.snapshot.bots.find(bot => bot.name === 'Codex Bot').id;
+  assert.equal(f.snapshot.bots.find(bot => bot.id === advisorId).toolsEnabled, false);
+  f.state();
+
+  const { withProjectAgentDelegation } = require('../src/local-agent-tools');
+  const tool = require('../src/tools').TOOLS.find(item => item.name === 'local_agent_list');
+  const deps = botId => ({ localAgentInvoke: withProjectAgentDelegation(async request => {
+    assert.equal(request.operation, 'list', 'Scoped Codex query never starts a CLI process');
+    return { ok: true, agents: [] };
+  }, { botId, getWorkspace: async () => f.service }) });
+  const advisor = deps(advisorId), owner = deps('b1');
+  const selection = { projectId: project.id, rootId: root.id };
+  const ask = (caller, codexProject = selection) => tool.run({ codexProject }, caller, {});
+  let onRead;
+  let reads = 0;
+  f.service.codexHistoryService = () => ({
+    projectSessions: async query => {
+      reads++;
+      assert.equal(query.cwd, root.canonicalPath);
+      if (onRead) await onRead();
+      return { status: 'available', sessions: [{ sourceId: 'codex-source-fixture', threadId: 'codex-thread-fixture',
+        nativeId: 'original-codex-id', title: 'Original Codex investigation', updatedAt: '2026-11-18T20:00:00.000Z' }] };
+    },
+    executionSource: async request => {
+      assert.equal(request.sourceId, 'codex-source-fixture');
+      assert.equal(request.threadId, 'codex-thread-fixture');
+      return { sourceId: request.sourceId, sourceThreadId: request.threadId,
+        nativeThreadId: 'original-codex-id', cwd: root.canonicalPath };
+    }
+  });
+
+  await assert.rejects(ask(advisor), code('CODEX_PROJECT_SCOPE_DENIED'));
+  assert.equal(reads, 0);
+  f.command('attachProfileProject', 'codex-advisor-associate', { botRef: f.bot(advisorId), projectId: project.id,
+    rootIds: [root.id], threadIds: [] });
+  assert.equal((await tool.run({}, advisor, {})).codexProjectRoots[0].rootId, root.id);
+  await assert.rejects(ask(advisor, { ...selection, rootId: anotherRoot.id }), code('CODEX_PROJECT_SCOPE_DENIED'));
+  await assert.rejects(ask(advisor, { ...selection, taskId: task.id }), code('CODEX_PROJECT_SCOPE_DENIED'));
+  const history = await ask(advisor);
+  assert.deepEqual(history.studioRuns, []);
+  assert.equal(history.sessions[0].status, 'unknown');
+  assert.equal(history.sessions[0].nativeId, 'original-codex-id');
+
+  f.descriptor.adapterId = 'codex';
+  f.descriptor.hostId = 'mac-host-fixture';
+  f.service.bindThreadExecution = ({ executionChoice }) => ({ label: executionChoice, choice: executionChoice });
+  f.service.resolveThreadExecution = ({ thread }) => ({ id: 'thread_exec_' + thread.id });
+  const { ProjectConversationService } = require('../src/project-conversation-service');
+  const conversations = new ProjectConversationService({ workspace: f.service, authorizeScope: () => true,
+    getConversationBot: () => f.bot() });
+  const source = history.sessions[0];
+  const prepared = await conversations.continueNative({ ...scope, projectId: history.projectId,
+    operationId: 'explicit-history-resume', sourceId: source.sourceId, sourceThreadId: source.threadId,
+    explicitSelection: true, mode: 'resume' });
+  assert.equal(prepared.mode, 'native-resume-pending');
+  assert.equal(prepared.entity.rootId, history.rootId);
+  assert.equal(prepared.entity.nativeContinuation.nativeThreadId, source.nativeId);
+  assert.equal(f.calls.length, 0);
+
+  const run = await owner.localAgentInvoke({ operation: 'project-run', agentId: 'codex', prompt: 'Deliver the fix',
+    projectTask: { taskId: task.id, rootId: root.id, requestId: 'advisor-direct-run' } });
+  await entered.promise;
+  const running = await ask(owner, { ...selection, taskId: task.id });
+  assert.deepEqual(running.studioRuns, [{ runId: run.runId, threadId: run.threadId, nativeId: 'live-codex-id',
+    status: 'running', evidence: 'studio-host' }]);
+  assert.equal((await ask(advisor)).studioRuns[0].runId, run.runId);
+  done.resolve();
+  completed(await f.settle(run.runId));
+  assert.equal(f.calls[0].descriptor.adapterId, 'codex');
+  assert.equal((await f.detail({ type: 'Thread', id: run.returnThreadId })).messages.some(message => message.resultRef?.runId === run.runId), true);
+
+  const revocationGate = deferred(), endRead = deferred();
+  onRead = async () => { revocationGate.resolve(); await endRead.promise; };
+  const interruptedRead = ask(advisor);
+  await revocationGate.promise;
+  f.command('revokeRoot', 'codex-advisor-revoke', { rootId: root.id });
+  endRead.resolve();
+  await assert.rejects(interruptedRead, code('CODEX_PROJECT_SCOPE_DENIED'));
+  assert.equal(f.calls.length, 1);
+});
+
 test('Bot messages use the active sender Run for project, task, and device provenance', async t => {
   const f = await fixture(t, { execute: async (input, { service }) => {
     input.beforeExecute();

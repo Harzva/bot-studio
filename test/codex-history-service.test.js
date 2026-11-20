@@ -26,6 +26,17 @@ test('history host refuses cross-space, execution and path injection before work
   }
   assert.equal(service.worker, null); assert.equal(authorized, 0);
 });
+test('project session lookup is host-only and accepts only exact canonical-path arguments', async t => {
+  const { service } = await fixture(t);
+  const cwd = '/exact/worktree';
+  await assert.rejects(service.read({ ...scope, action: 'projectSessions', cwd }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
+  await assert.rejects(service.read({ ...scope, action: 'sources', cwd }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
+  for (const request of [{ cwd: '../worktree' }, { cwd: '/exact/../worktree' }, { cwd, sourceId: 'foreign-source' }]) {
+    await assert.rejects(service.projectSessions({ ...scope, ...request }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
+  }
+  await assert.rejects(service.projectSessions({ ...scope, spaceId: 'team', cwd }), { code: 'CODEX_HISTORY_SCOPE_DENIED' });
+  assert.equal(service.worker, null);
+});
 test('history host keeps source authority outside renderer and preserves scope envelope', async t => {
   let authorized = 0;
   const { service, dir } = await fixture(t, { authorize: () => { authorized++; } });
@@ -46,6 +57,20 @@ test('history host checks authority again after late data returns', async t => {
   } });
   const promise = service.read({ ...scope, action: 'sources' });
   await entered; allowed = false;
+  await assert.rejects(promise, { code: 'SCOPE_REVOKED' });
+});
+test('host-only project session lookup rechecks authority after reading', async t => {
+  let allowed = true, started;
+  const entered = new Promise(resolve => { started = resolve; });
+  const { service } = await fixture(t, { authorize: input => {
+    assert.equal(input.action, 'projectSessions');
+    assert.equal(input.cwd, '/exact/worktree');
+    if (!allowed) throw Object.assign(new Error('Revoked'), { code: 'SCOPE_REVOKED' });
+    started();
+  } });
+  const promise = service.projectSessions({ ...scope, cwd: '/exact/worktree' });
+  await entered;
+  allowed = false;
   await assert.rejects(promise, { code: 'SCOPE_REVOKED' });
 });
 test('history timeout stops only its owned worker and allows bounded retry', async t => {
