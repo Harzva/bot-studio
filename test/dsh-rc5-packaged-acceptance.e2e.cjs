@@ -29,6 +29,7 @@ const approvedVolume = '/Volumes/SanDisk';
 const formal = '/Users/mac/Applications/Bot Studio.app';
 const baselineSha256 = '44b70b6f86a0519be0320e2d4ba0711dbd7731ad5be54256a4a4ef94744e3b41';
 const botId = 'grok-wemediabot';
+const primaryId = 'rc5_inert_primary';
 const consumerId = 'rc5_acceptance_codex';
 const model = 'isolated-dsh-rc5-model';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -104,7 +105,8 @@ function requireNativeTurn(logs, fixture) {
 
 function fixtureBot(id, fields) {
   return {
-    id, name: id === botId ? 'WeMediaBot' : 'RC5 Codex acceptance', avatar: 'orbit', color: '#2878f2',
+    id, name: id === botId ? 'WeMediaBot' : id === consumerId ? 'RC5 Codex acceptance' : 'Inert primary',
+    avatar: 'orbit', color: '#2878f2',
     executionLocation: 'local', toolsEnabled: false, containerEnabled: false, permissionRevision: 0,
     settingsRevision: 0, files: [], skills: [], channels: {}, messages: [], memory: { profile: '', journal: [] },
     ...fields,
@@ -318,8 +320,9 @@ async function main() {
     const bots = [fixtureBot(botId, { harness: 'dsh', agent: null, providerId: 'rc5_fixture', model,
       executorBinding: { schema: 1, executorId: 'dsh', transport: null, model, revision: 0, generation: 0 } }),
     fixtureBot(consumerId, { harness: '', agent: { id: 'codex', transport: 'appserver', model: 'fixture-codex' }, model: 'fixture-codex',
-      executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'appserver', model: 'fixture-codex', revision: 0, generation: 0, codexHomeMode: 'default' } })];
-    assert.equal(new Store(profile).save({ bots, activeId: botId, primaryBotId: botId, view: 'chat', botMode: 'all', configOpen: false,
+      executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'appserver', model: 'fixture-codex', revision: 0, generation: 0, codexHomeMode: 'default' } }),
+    fixtureBot(primaryId, { harness: 'dsh', agent: null, providerId: 'rc5_fixture', model })];
+    assert.equal(new Store(profile).save({ bots, activeId: botId, primaryBotId: primaryId, view: 'chat', botMode: 'all', configOpen: false,
       shared: { files: [], skills: [] } }).ok, true);
     writeJson(path.join(profile, 'ui-appearance.json'), { schema: 1, theme: 'light', language: 'zh-CN' });
   }
@@ -498,7 +501,9 @@ async function main() {
       }
     }, 'select WeMediaBot after closing the isolated executor settings', 10000);
     await overlay.waitFor({ state: 'hidden' });
-    assert.equal(new Store(profile).load()?.bots.find(row => row.id === botId)?.toolsEnabled, false);
+    const restored = new Store(profile).load();
+    assert.equal(restored?.primaryBotId, primaryId);
+    assert.equal(restored?.bots.find(row => row.id === botId)?.toolsEnabled, false);
   }
 
   let passed = false;
