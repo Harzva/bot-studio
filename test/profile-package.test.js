@@ -104,6 +104,28 @@ test('export preview explains model setup even for a standalone Bot with no othe
   assert.match(preview.warnings.join('\n'), /模型.*接收端.*连接/);
 });
 
+test('standalone BOT preview contains role and skill descriptions without local access or chat state', () => {
+  const input = fixture();
+  const writer = input.state.bots[1];
+  writer.title = 'Release editor';
+  writer.tags = [{ type: 'role', label: 'Maintainer' }, { type: 'style', label: 'Concise' }];
+  writer.persona = 'Verify release notes. Read /Users/owner/PRIVATE_REPO\napi_key = PRIVATE_CREDENTIAL';
+  writer.skills = Array.from({ length: 7 }, (_, i) => ({ id: 'skill-' + i, name: 'Skill ' + i, desc: 'Fixture' }));
+  const exported = project({ ...input, selection: { scope: 'custom', botIds: [writer.id] } });
+  const parsed = readPackageDocument(JSON.parse(JSON.stringify(exported)));
+  const { botRoles, executorRequirements } = previewPackage(parsed);
+  assert.equal(botRoles.length, 1);
+  const [role] = botRoles;
+  assert.deepEqual(role.roles, ['Release editor', 'Maintainer']);
+  assert.match(role.instructions, /^Verify release notes\./);
+  assert.deepEqual(role.skills, writer.skills.slice(0, 5).map(skill => skill.name));
+  assert.equal(role.moreSkills, 2);
+  assert.equal(role.harness, 'dsh');
+  assert.deepEqual(executorRequirements, ['codex']);
+  assert.deepEqual(parsed.requirements, [{ kind: 'executor', id: 'codex' }]);
+  assert.doesNotMatch(JSON.stringify({ parsed, botRoles }), /PRIVATE_|rootId|nativeSessionId/);
+});
+
 test('preview digest tracks configuration changes while ignoring only the export timestamp', () => {
   const value = fixture();
   const selection = { scope: 'custom', botIds: ['reviewer'] };

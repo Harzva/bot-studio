@@ -800,6 +800,13 @@ class UnifiedWorkspaceService {
   async readCodexHistory(input) {
     return this.codexHistoryService(input.spaceId).read(input);
   }
+  runWithDispatchStatus(spaceId, run) {
+    const operation = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
+    const steps = (operation?.steps || []).filter(step => step.receipt?.runId === run.id);
+    const submitted = steps.some(step => step.stepId === 'dispatch' && step.status === 'dispatched');
+    const notSent = steps.some(step => step.receipt?.externalDispatch === false);
+    return { ...run, dispatchStatus: submitted ? 'confirmed' : notSent ? 'not-sent' : 'unknown' };
+  }
   developmentFacts(spaceId) {
     const selected = this.selection(spaceId);
     const list = type => this.repository.listEntities({ spaceId, type });
@@ -824,7 +831,10 @@ class UnifiedWorkspaceService {
     const projectIds = new Set(projects.map(project => project.id));
     const tasks = list('WorkTask');
     const taskIds = new Set(tasks.map(task => task.id));
-    const relations = list('Relation').filter(link => !link.endedAt);
+    const liveRelations = list('Relation').filter(link => !link.endedAt);
+    const profileProjects = this.profileProjectRelations(liveRelations);
+    const relations = liveRelations.filter(link => link.predicate !== 'bot_participates_thread' ||
+      link.evidence?.kind !== 'profile-project-association' || this.profileSessionRelation(spaceId, link, profileProjects));
     const projectRoots = new Set(relations.filter(link => link.predicate === 'project_binds_root' && projectIds.has(link.subjectRef.id)).map(link => link.objectRef.id));
     const roots = list('RootBinding').filter(root => projectRoots.has(root.id) && root.hostId === 'local')
       .map(root => allowed(() => this.root(spaceId, root.id))).filter(root => root?.status === 'online');
@@ -834,13 +844,8 @@ class UnifiedWorkspaceService {
       (!thread.rootId || onlineRootIds.has(thread.rootId)))
       .map(thread => allowed(() => this.thread(spaceId, thread.id))).filter(Boolean);
     const threadIds = new Set(threads.map(thread => thread.id));
-    const runs = list('Run').filter(run => threadIds.has(run.threadId) && (!run.rootId || onlineRootIds.has(run.rootId))).map(run => {
-      const operation = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
-      const steps = (operation?.steps || []).filter(step => step.receipt?.runId === run.id);
-      const submitted = steps.some(step => step.stepId === 'dispatch' && step.status === 'dispatched');
-      const notSent = steps.some(step => step.receipt?.externalDispatch === false);
-      return { ...run, dispatchStatus: submitted ? 'confirmed' : notSent ? 'not-sent' : 'unknown' };
-    });
+    const runs = list('Run').filter(run => threadIds.has(run.threadId) && (!run.rootId || onlineRootIds.has(run.rootId)))
+      .map(run => this.runWithDispatchStatus(spaceId, run));
     const nativeLinks = list('NativeSessionLink').filter(link => threadIds.has(link.threadId));
     const runIds = new Set(runs.map(run => run.id));
     const files = list('FileRef').filter(file => onlineRootIds.has(file.rootId)).map(file => ({ id: file.id, rootId: file.rootId }));
@@ -1038,6 +1043,7 @@ class UnifiedWorkspaceService {
     return { ok: true, spaceId, scopeRevision, entity: this.publicRoot(result.results[0].entity) };
   }
   relate({ spaceId, operationId, subjectRef, predicate, objectRef }) {
+    if (predicate === 'bot_links_project_root') fail('UW_INVALID_RELATION', '请通过 BOT Profile 关联工程目录');
     if (!RELATION_TYPES[predicate] || ['run_reads_file', 'run_modifies_file', 'run_in_root', 'file_produced_by_task'].includes(predicate)) fail('UW_INVALID_RELATION', '该关系需要实际执行回执');
     return this.repository.addRelation({ spaceId, operationId, actorRef: actor,
       relation: { subjectRef, predicate, objectRef, evidence: { kind: 'explicit-owner-action', operationId } } }).results[0].entity;
@@ -1084,11 +1090,13 @@ class UnifiedWorkspaceService {
     }
     return false;
   }
-  projectRoots(spaceId, projectId) {
+  projectRootRelations(spaceId, projectId) {
     const project = this.read(spaceId, 'Project', projectId);
     if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
-    return this.repository.queryRelations({ spaceId, ref: { type: 'Project', id: projectId }, predicate: 'project_binds_root' }).filter(relation => !relation.endedAt)
-      .map(relation => relation.objectRef.id);
+    return this.repository.queryRelations({ spaceId, ref: { type: 'Project', id: projectId }, predicate: 'project_binds_root' });
+  }
+  projectRoots(spaceId, projectId) {
+    return this.projectRootRelations(spaceId, projectId).map(relation => relation.objectRef.id);
   }
   validateThreadProject(spaceId, thread) {
     if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '工程会话缺少关联工程');
@@ -1107,7 +1115,7 @@ class UnifiedWorkspaceService {
     const handoff = thread.historyHandoff;
     const nativeSelection = native?.selectionEvidence?.kind === 'explicit-owner-selection' &&
       ['resume', 'fork'].includes(native.mode) && native.sourceId && native.sourceThreadId && native.nativeThreadId &&
-      native.cwd === root.canonicalPath;
+      native.cwd === root.canonicalPath && (native.locatorRevision === undefined || native.locatorRevision === root.locatorRevision);
     const historySelection = history && history.locatorRevision === root.locatorRevision &&
       handoff?.status === 'ready' && handoff.selectionEvidence?.kind === 'explicit-owner-selection' &&
       handoff.sourceStoreRef === history.sourceStoreRef && handoff.sourceConversationId === history.sourceConversationId &&
@@ -1119,43 +1127,78 @@ class UnifiedWorkspaceService {
     return relations.filter(relation => !relation.endedAt && relation.objectRef.type === 'Project' &&
       ['bot_owns_project', 'bot_participates_project'].includes(relation.predicate));
   }
-  profileSessionRelation(spaceId, relation, projectRelations) {
-    const { projectId, projectRelationId, rootId, locatorRevision } = relation.evidence;
-    if (spaceId !== 'personal' || relation.endedAt || !projectRelations.some(project =>
-      project.id === projectRelationId && project.objectRef.id === projectId)) return false;
+  profileParentProject(spaceId, relation, projectRelations) {
+    const { projectId, projectRelationId } = relation.evidence || {};
+    if (spaceId !== 'personal' || relation.endedAt) return null;
+    return projectRelations.find(project => project.id === projectRelationId && project.objectRef.id === projectId &&
+      project.subjectRef.id === relation.subjectRef.id) || null;
+  }
+  profileProjectRoot(spaceId, bindings, rootId) {
+    if (!bindings.some(relation => relation.objectRef.id === rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '所选目录不属于关联工程');
+    const selected = this.read(spaceId, 'RootBinding', rootId);
+    if (selected.hostId !== 'local' || selected.archivedAt || selected.online === false) fail('UW_PROFILE_ROOT_UNAVAILABLE', '只能关联已授权的本机目录');
+    const root = this.root(spaceId, rootId);
+    if (root.status !== 'online') fail('UW_PROFILE_ROOT_UNAVAILABLE', '只能关联已授权的本机目录');
+    return root;
+  }
+  profileRootRelation(spaceId, relation, projectRelations) {
+    const { projectId, projectRootRelationId, locatorRevision } = relation.evidence || {};
+    if (relation.evidence?.kind !== 'profile-worktree-association' || !this.profileParentProject(spaceId, relation, projectRelations)) return null;
     try {
-      const root = this.profileSessionRoot(spaceId, projectId, this.thread(spaceId, relation.objectRef.id));
-      return root.id === rootId && root.locatorRevision === locatorRevision;
+      const bindings = this.projectRootRelations(spaceId, projectId).filter(binding => binding.id === projectRootRelationId);
+      const root = this.profileProjectRoot(spaceId, bindings, relation.objectRef.id);
+      return root.locatorRevision === locatorRevision ? root : null;
     } catch (error) {
-      if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED', 'UW_THREAD_DELETED', 'UW_PROFILE_SESSION_UNAVAILABLE',
-        'UW_PROJECT_REVOKED', 'UW_ROOT_PROJECT_MISMATCH', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED',
-        'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return false;
+      if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_PROJECT_REVOKED', 'UW_ROOT_PROJECT_MISMATCH', 'UW_PROFILE_ROOT_UNAVAILABLE',
+        'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED', 'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return null;
       throw error;
     }
   }
-  attachProfileProject({ spaceId, operationId, botRef, projectId, threadIds }) {
+  profileSessionRelation(spaceId, relation, projectRelations) {
+    const { projectId, projectRootRelationId, rootId, locatorRevision } = relation.evidence;
+    if (!this.profileParentProject(spaceId, relation, projectRelations)) return null;
+    try {
+      if (projectRootRelationId && !this.projectRootRelations(spaceId, projectId)
+        .some(binding => binding.id === projectRootRelationId && binding.objectRef.id === rootId)) return null;
+      const thread = this.thread(spaceId, relation.objectRef.id);
+      const root = this.profileSessionRoot(spaceId, projectId, thread);
+      return root.id === rootId && root.locatorRevision === locatorRevision ? { root, thread } : null;
+    } catch (error) {
+      if (['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED', 'UW_THREAD_DELETED', 'UW_PROFILE_SESSION_UNAVAILABLE',
+        'UW_PROJECT_REVOKED', 'UW_ROOT_PROJECT_MISMATCH', 'UW_ROOT_REVOKED', 'UW_ROOT_REPLACED',
+        'ROOT_ACCESS_DENIED', 'ROOT_OFFLINE'].includes(error.code)) return null;
+      throw error;
+    }
+  }
+  attachProfileProject({ spaceId, operationId, botRef, projectId, threadIds, rootIds }) {
     if (spaceId !== 'personal') fail('UW_PROFILE_PROJECT_SCOPE', '请在当前个人资料库关联本机工程');
     const validId = id => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(id);
     if (!validId(projectId) || !Array.isArray(threadIds) || threadIds.length > 24 ||
+        rootIds !== undefined && (!Array.isArray(rootIds) || rootIds.length > 24 || [...rootIds].some(id => !validId(id))) ||
         [...threadIds].some(id => !validId(id)) || botRef?.type !== 'BotInstanceRef' || !validId(botRef.id) ||
-        botRef.id.startsWith('threadexec_')) fail('UW_INVALID_INPUT', '请选择本资料库中的 Bot、工程和已核对会话');
+        botRef.id.startsWith('threadexec_')) fail('UW_INVALID_INPUT', '请选择本资料库中的 Bot、工程、目录和已核对会话');
     this.botId(spaceId, botRef);
-    this.projectRoots(spaceId, projectId);
+    const bindings = this.projectRootRelations(spaceId, projectId);
     const participant = reference(botRef), projectRef = { type: 'Project', id: projectId };
     const threadRefs = [...new Set(threadIds)].sort().map(id => ({ type: 'Thread', id }));
-    const result = { projectRef, botRef: participant, threadRefs };
+    const rootRefs = [...new Set(rootIds || [])].sort().map(id => ({ type: 'RootBinding', id }));
+    const result = { projectRef, botRef: participant, threadRefs, ...(rootIds === undefined ? {} : { rootRefs }) };
     const metadata = { kind: 'profile-project-association', ...result };
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior && sha(prior.operationMetadata || null) !== sha(metadata)) fail('OPERATION_CONFLICT', '此操作已关联不同工程或会话');
-    const roots = threadRefs.map(ref => this.profileSessionRoot(spaceId, projectId, this.thread(spaceId, ref.id)));
+    const threadRoots = threadRefs.map(ref => this.profileSessionRoot(spaceId, projectId, this.thread(spaceId, ref.id)));
+    const roots = rootRefs.map(ref => this.profileProjectRoot(spaceId, bindings, ref.id));
     const relations = this.repository.queryRelations({ spaceId, ref: participant });
     const projectRelations = this.profileProjectRelations(relations);
     let projectRelation = projectRelations.find(relation => relation.objectRef.id === projectId);
     const links = new Set(relations.filter(relation => relation.predicate === 'bot_participates_thread' &&
       relation.evidence?.kind === 'profile-project-association' && relation.evidence.projectId === projectId &&
       this.profileSessionRelation(spaceId, relation, projectRelations)).map(relation => relation.objectRef.id));
+    const linkedRoots = new Set(relations.filter(relation => relation.predicate === 'bot_links_project_root' &&
+      relation.evidence?.projectId === projectId && this.profileRootRelation(spaceId, relation, projectRelations)).map(relation => relation.objectRef.id));
     if (prior) {
       if (!projectRelation || threadRefs.some(ref => !links.has(ref.id))) fail('UW_PROFILE_SESSION_UNAVAILABLE', '原关联已不可用，请重新核对');
+      if (rootRefs.some(ref => !linkedRoots.has(ref.id))) fail('UW_PROFILE_ROOT_UNAVAILABLE', '原目录关联已不可用，请重新确认');
       return { ...result, duplicate: true };
     }
     const commands = [];
@@ -1166,15 +1209,25 @@ class UnifiedWorkspaceService {
     }
     threadRefs.forEach((ref, index) => {
       if (links.has(ref.id)) return;
-      const root = roots[index];
+      const root = threadRoots[index];
+      const binding = bindings.find(relation => relation.objectRef.id === root.id);
       const command = this.relationCommand(participant, 'bot_participates_thread', ref, operationId + ':session');
       command.relation.evidence = { kind: metadata.kind, operationId, projectId, projectRelationId: projectRelation.id,
-        rootId: root.id, locatorRevision: root.locatorRevision };
+        projectRootRelationId: binding.id, rootId: root.id, locatorRevision: root.locatorRevision };
+      commands.push(command);
+    });
+    roots.forEach(root => {
+      if (linkedRoots.has(root.id)) return;
+      const binding = bindings.find(relation => relation.objectRef.id === root.id);
+      const command = this.relationCommand(participant, 'bot_links_project_root', reference(root), operationId + ':root');
+      command.relation.evidence = { kind: 'profile-worktree-association', operationId, projectId, projectRelationId: projectRelation.id,
+        projectRootRelationId: binding.id, locatorRevision: root.locatorRevision };
       commands.push(command);
     });
     const duplicate = !commands.length;
     commands.push({ kind: 'activity', event: { action: 'profile_project_associated', objectRef: projectRef,
-      evidence: { kind: metadata.kind, operationId, botRef: participant, threadCount: threadRefs.length } } });
+      evidence: { kind: metadata.kind, operationId, botRef: participant, threadCount: threadRefs.length,
+        ...(rootIds === undefined ? {} : { rootCount: rootRefs.length }) } } });
     this.write(spaceId, operationId, commands, metadata);
     return { ...result, duplicate };
   }
@@ -1259,16 +1312,35 @@ class UnifiedWorkspaceService {
     const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
     if (entity.botRef) this.botId(spaceId, entity.botRef);
     if (ref.type === 'BotInstanceRef') this.botId(spaceId, ref);
-    const readRelations = () => this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
-      subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
+    const readRelations = () => this.repository.queryRelations({ spaceId, ref, includeEnded: true })
+      .filter(relation => ref.type === 'BotInstanceRef' || relation.predicate !== 'bot_links_project_root')
+      .map(relation => ({ ...relation, subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
     let relations = readRelations();
     const associatedThreads = new Set();
+    const profileRootLinks = new Map(), profileHistoryChoices = new Map();
     if (ref.type === 'BotInstanceRef') {
       const projectRelations = this.profileProjectRelations(relations);
+      const rememberRoot = (root, projectId) => profileRootLinks.set(JSON.stringify([projectId, root.id]), {
+        projectId, rootId: root.id, hostId: root.hostId, label: root.name || root.id
+      });
       relations = relations.filter(relation => {
+        if (relation.predicate === 'bot_links_project_root') {
+          const root = this.profileRootRelation(spaceId, relation, projectRelations);
+          if (!root) return false;
+          rememberRoot(root, relation.evidence.projectId);
+          return true;
+        }
         if (relation.predicate !== 'bot_participates_thread' || relation.evidence?.kind !== 'profile-project-association') return true;
-        if (!this.profileSessionRelation(spaceId, relation, projectRelations)) return false;
-        associatedThreads.add(relation.objectRef.id);
+        const selected = this.profileSessionRelation(spaceId, relation, projectRelations);
+        if (!selected) return false;
+        const { root, thread } = selected;
+        const { projectId } = relation.evidence;
+        associatedThreads.add(thread.id);
+        rememberRoot(root, projectId);
+        if (thread.creationRequest?.historySource && thread.historyHandoff?.sourceSnapshotRef?.messageId) {
+          profileHistoryChoices.set(thread.id, { id: thread.id, projectId, rootId: root.id,
+            label: thread.title || thread.id, sourceRuntime: thread.historyHandoff.sourceRuntime });
+        }
         return true;
       });
     }
@@ -1412,6 +1484,8 @@ class UnifiedWorkspaceService {
       }
     }
     if (ref.type === 'BotInstanceRef') {
+      extra.profileRootLinks = [...profileRootLinks.values()];
+      extra.profileHistoryChoices = [...profileHistoryChoices.values()];
       // Only explicit, live ownership grants this navigation association. Project
       // membership and matching display names do not grant access to files.
       const rootIds = [...new Set(relations.filter(relation => !relation.endedAt &&
@@ -1433,7 +1507,13 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, runs) : runs, threads: projectThreads || threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
+    const visibleRuns = ['BotInstanceRef', 'Thread', 'Project'].includes(ref.type) ? runs.map(run => {
+      const runtime = this.active.get(run.id);
+      const activeHere = runtime?.spaceId === spaceId && runtime.threadId === run.threadId &&
+        this.threadRuns.get(spaceId + ':' + run.threadId) === run.id && !runtime.controller.signal.aborted;
+      return { ...this.runWithDispatchStatus(spaceId, run), activeHere };
+    }) : runs;
+    const detail = { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs: ref.type === 'Thread' ? this.projectRunOrder(spaceId, visibleRuns) : visibleRuns, threads: projectThreads || threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
     if (ref.type === 'Thread') detail.execution = this.sessionExecutionDetail(spaceId, detail);
     return detail;
@@ -2051,11 +2131,29 @@ class UnifiedWorkspaceService {
       this.repository.queryRelations({ spaceId, ref: reference(parent), predicate: 'task_uses_thread' })
         .some(link => link.subjectRef.id === parent.id && link.objectRef.id === thread.id));
   }
+  profileDelegationHistory(spaceId, { botRef, projectId, rootId, historyThreadId }) {
+    const unavailable = () => fail('UW_PROFILE_SESSION_UNAVAILABLE', '请选择负责 BOT 已关联到此工程目录的历史节选');
+    if (spaceId !== 'personal' || typeof historyThreadId !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(historyThreadId)) unavailable();
+    const relations = this.repository.queryRelations({ spaceId, ref: botRef });
+    const projectRelations = this.profileProjectRelations(relations);
+    const linked = relations.some(relation => !relation.endedAt && relation.predicate === 'bot_participates_thread' &&
+      relation.objectRef.id === historyThreadId && relation.evidence?.kind === 'profile-project-association' &&
+      relation.evidence.projectId === projectId && relation.evidence.rootId === rootId &&
+      this.profileSessionRelation(spaceId, relation, projectRelations));
+    if (!linked) unavailable();
+    const thread = this.thread(spaceId, historyThreadId);
+    const messageId = thread.historyHandoff?.sourceSnapshotRef?.messageId;
+    if (!thread.creationRequest?.historySource || !messageId) unavailable();
+    return { type: 'Thread', id: historyThreadId, messageIds: [messageId] };
+  }
   delegate(input) {
     const { spaceId, operationId } = input;
     const parent = this.read(spaceId, 'WorkTask', input.taskId);
     if (parent.asyncTeam || parent.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块委派');
     const direct = input.executionChoice !== undefined;
+    const fromProfileHistory = input.historyThreadId !== undefined;
+    if (fromProfileHistory && !direct) fail('UW_INVALID_DELEGATION_EXECUTOR', '历史节选须提交给当前任务已选定的执行器');
     const assigneeBotRef = direct ? parent.ownerBotRef : input.assigneeBotRef;
     if (direct && (typeof input.executionChoice !== 'string' || !input.executionChoice || input.executionChoice.length > 512 ||
         !parent.primaryProjectId || typeof input.rootId !== 'string' || !input.rootId ||
@@ -2064,7 +2162,7 @@ class UnifiedWorkspaceService {
     }
     this.botId(spaceId, assigneeBotRef);
     const requestDigest = sha([input.taskId, assigneeBotRef, input.goal, input.contextRefs || [], input.returnThreadId || null,
-      ...(direct ? [input.executionChoice, input.rootId] : [])]);
+      ...(direct ? [input.executionChoice, input.rootId] : []), ...(fromProfileHistory ? [input.historyThreadId] : [])]);
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
       const child = prior.results?.[0]?.entity, thread = prior.results?.[direct ? 2 : 1]?.entity;
@@ -2095,9 +2193,17 @@ class UnifiedWorkspaceService {
       if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
       executorRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, threadId) };
     }
+    let context = this.contextRefs(input.contextRefs || []);
+    if (fromProfileHistory) {
+      const source = this.profileDelegationHistory(spaceId, {
+        botRef: assigneeBotRef, projectId: parent.primaryProjectId, rootId: input.rootId, historyThreadId: input.historyThreadId
+      });
+      context = this.contextRefs([...context, source]);
+    }
     const childEntity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: parent.acceptanceCriteria || '',
       ...this.creationFields(spaceId, operationId, stableId('task', operationId)),
-      ownerBotRef: assigneeBotRef, parentWorkTaskId: parent.id, primaryProjectId: parent.primaryProjectId, status: 'ready', delegationRequestDigest: requestDigest, returnThreadId: returnThread.id, delegationContextRefs: this.contextRefs(input.contextRefs || []) };
+      ownerBotRef: assigneeBotRef, parentWorkTaskId: parent.id, primaryProjectId: parent.primaryProjectId, status: 'ready', delegationRequestDigest: requestDigest, returnThreadId: returnThread.id,
+      delegationContextRefs: context, ...(fromProfileHistory ? { delegationHistoryThreadId: input.historyThreadId } : {}) };
     const threadEntity = { type: 'Thread', id: threadId, kind: 'task', title: childEntity.goal.slice(0, 160),
       ...this.creationFields(spaceId, operationId, threadId),
       botRef: executorRef, primaryTaskId: childEntity.id,
@@ -2872,7 +2978,6 @@ class UnifiedWorkspaceService {
     }
     if (root && root.hostId !== undefined && root.hostId !== 'local') return skipped('root-required');
     const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
-    if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const identity = sessionIdentity({ spaceId, botInstanceId: this.read(spaceId, 'BotInstanceRef', thread.botRef.id).instanceId || thread.botRef.id,
       botId: bot.id, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId, rootId: root?.id,
       locatorRevision: root?.locatorRevision, configIdentity: descriptor.configIdentity, sessionGeneration: thread.sessionGeneration || 0 });
@@ -2881,6 +2986,11 @@ class UnifiedWorkspaceService {
     const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
       .filter(link => link.threadId === threadId && link.identity?.identitySha256 === durableIdentity.identitySha256)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null;
+    // Attaching a pending native continuation can create its fork. Defer that
+    // first attachment to Send, but still warm a durable, usable native link.
+    if ((thread.nativeContinuation || thread.creationRequest?.requireNativeSource) &&
+        !this.nativeLinkUsable(spaceId, previousLink)) return skipped('native-continuation-explicit-send');
+    if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     // Recheck authority after filesystem reads and before any warm side effect.
     this.selection(spaceId);
     this.thread(spaceId, threadId);
@@ -3006,6 +3116,14 @@ class UnifiedWorkspaceService {
   guard(runtime) {
     if (this.closed || runtime.controller.signal.aborted) fail('ABORTED', '已停止');
     const thread = this.threadForExecution(this.thread(runtime.spaceId, runtime.threadId));
+    if (runtime.task?.delegationHistoryThreadId) {
+      const source = this.profileDelegationHistory(runtime.spaceId, { botRef: runtime.task.ownerBotRef,
+        projectId: thread.primaryProjectId, rootId: thread.rootId, historyThreadId: runtime.task.delegationHistoryThreadId });
+      if (!runtime.task.delegationContextRefs.some(ref => ref.type === 'Thread' && ref.id === source.id &&
+          ref.messageIds?.length === 1 && ref.messageIds[0] === source.messageIds[0])) {
+        fail('UW_PROFILE_SESSION_UNAVAILABLE', '历史节选已变化，请重新选择');
+      }
+    }
     for (const proof of runtime.selectedFileProofs || []) {
       const root = this.root(runtime.spaceId, proof.rootId), canonical = fs.realpathSync(proof.path), stat = fs.statSync(canonical, { bigint: true });
       if (root.revision !== proof.rootRevision || !canonical.startsWith(root.canonicalPath + path.sep) || filesystemIdentity(stat) !== proof.filesystemIdentity || (!runtime.sent && filesystemSignature(stat) !== proof.filesystemSignature)) fail('UW_FILE_REPLACED', '文件在提交前发生变化或访问已撤销');

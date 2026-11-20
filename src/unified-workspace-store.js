@@ -35,6 +35,7 @@ const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkT
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
 const RELATION_TYPES = Object.freeze({
   bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
+  bot_links_project_root: ['BotInstanceRef', 'RootBinding'],
   project_binds_root: ['Project', 'RootBinding'], task_in_project: ['WorkTask', 'Project'],
   task_uses_thread: ['WorkTask', 'Thread'], task_delegates_task: ['WorkTask', 'WorkTask'],
   bot_owns_root: ['BotInstanceRef', 'RootBinding'], run_in_root: ['Run', 'RootBinding'],

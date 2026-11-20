@@ -1521,9 +1521,23 @@
     function sessionOriginIdentity(thread) {
       var imported = thread.importedSession;
       var handoff = thread.historyHandoff;
-      if (!imported && !handoff) return null;
+      var native = thread.nativeContinuation;
+      if (!imported && !handoff && !native) return null;
 
-      return runtimeIdentity(imported && imported.sourceRuntime || handoff && handoff.sourceRuntime);
+      var nativeRuntime = native?.adapterId || (String(native?.sourceId || '').startsWith('codex-source-') ? 'codex' : '');
+      return runtimeIdentity(imported?.sourceRuntime || handoff?.sourceRuntime || nativeRuntime);
+    }
+    function profileSessionMode(thread) {
+      if (thread.nativeContinuation?.mode === 'resume') return tr('继续原会话', 'Resume original session');
+      if (thread.nativeContinuation?.mode === 'fork') return tr('从原会话分支', 'Fork original session');
+      if (thread.historyHandoff?.status === 'ready') return tr('历史节选', 'History excerpt');
+      return '';
+    }
+    function profileLinkedThreadIds(detail) {
+      return new Set((detail.relations || []).filter(function (relation) {
+        return !relation.endedAt && relation.predicate === 'bot_participates_thread' &&
+          relation.evidence?.kind === 'profile-project-association' && relation.subjectRef?.id === detail.entity?.id && relation.objectRef?.type === 'Thread';
+      }).map(function (relation) { return String(relation.objectRef.id); }));
     }
     function runtimeIdentity(sourceRuntime) {
       var runtime = String(sourceRuntime || '').trim().toLowerCase();
@@ -1563,7 +1577,14 @@
       var adapter = runtimeIdentity(adapterId);
       var executorLabel = adapter.id ? adapter.label : adapterId || tr('执行器未记录', 'Executor not recorded');
       var hostLabel = hostId === 'local' ? tr('本机', 'This device') : hostId || tr('设备未记录', 'Device not recorded');
-      return [executorLabel, hostLabel, formatStatus(run.status)].filter(Boolean).join(' · ');
+      var folder = run.rootId && rootById(run.rootId);
+      var folderLabel = folder?.status === 'online' && !revokedIndexRoots.has(String(folder.id)) ? safeName(folder) : '';
+      var status = formatStatus(run.status);
+      if (run.status === 'running' && !(run.activeHere === true && run.dispatchStatus === 'confirmed')) {
+        status = run.activeHere === true && run.dispatchStatus === 'unknown'
+          ? tr('正在准备', 'Preparing') : tr('运行待核对', 'Run unverified');
+      }
+      return [executorLabel, hostLabel, folderLabel, status].filter(Boolean).join(' · ');
     }
 
     function appendBotProjectRuns(detail, host, open) {
@@ -1596,7 +1617,7 @@
 
     function associationSessionEntry(thread, role) {
       return { ref: { type: 'Thread', id: String(thread.id) }, label: safeName(thread), thread: thread,
-        roles: role ? [role] : [] };
+        roles: role ? [role, profileSessionMode(thread)].filter(Boolean) : [] };
     }
 
     function associationRootIds(groups) {
@@ -1752,15 +1773,27 @@
         associationsMount.appendChild(section);
         return section;
       }
+      var linkedThreads = profileLinkedThreadIds(detail);
       var sessions = (detail.threads || []).map(function (thread) {
-        return associationSessionEntry(thread);
+        return associationSessionEntry(thread, linkedThreads.has(String(thread.id)) ? tr('Profile 已关联', 'Linked in Profile') : '');
       });
-      var projects=[],seenProjects=new Set();
+      var projectLinks = new Map();
       (detail.relations||[]).forEach(function(relation){
         if(relation.endedAt||['bot_owns_project','bot_participates_project'].indexOf(relation.predicate)<0||!relation.subjectRef||String(relation.subjectRef.id)!==String(detail.entity.id)||!relation.objectRef||relation.objectRef.type!=='Project')return;
-        var id=String(relation.objectRef.id);if(seenProjects.has(id))return;seenProjects.add(id);
-        projects.push({ref:{type:'Project',id:id},label:relation.objectLabel||tr('项目','Project')});
+        var id = String(relation.objectRef.id);
+        var owns = relation.predicate === 'bot_owns_project';
+        if (projectLinks.has(id) && !owns) return;
+        projectLinks.set(id, { ref: { type: 'Project', id: id }, label: relation.objectLabel || tr('项目', 'Project'),
+          roles: [owns ? tr('负责', 'Responsible') : tr('参与', 'Participating')] });
       });
+      (detail.profileRootLinks || []).forEach(function (link) {
+        var project = projectLinks.get(String(link.projectId));
+        if (!project || revokedIndexRoots.has(String(link.rootId))) return;
+        var folder = rootById(link.rootId);
+        var folderLabel = folder?.status === 'online' ? threadContextLabel({ type: 'RootBinding', id: link.rootId }) : link.label;
+        if (folderLabel) project.roles.push(folderLabel);
+      });
+      var projects = Array.from(projectLinks.values());
       if (mode === 'files') {
         var folders = projectFolderGroups(detail.entity);
         var files = associationFileEntries(detail, folders);
@@ -6877,6 +6910,7 @@
       var bot = detail.entity;
       var botRef = { type: 'BotInstanceRef', id: String(bot.id || page.ref.id) };
       var botId = botRef.id;
+      var linkedThreads = profileLinkedThreadIds(detail);
       var allRuns = Array.isArray(detail.runs) ? detail.runs : [];
       var latestRuns = Object.create(null);
       allRuns.forEach(function (run) {
@@ -6910,8 +6944,14 @@
           var run = activityFor(thread);
           var stamp = run && (run.updatedAt || run.createdAt) || thread.updatedAt || thread.createdAt;
           var activityParts = [], kindLabel = threadKindLabel(thread);
+          if (linkedThreads.has(String(thread.id))) {
+            var profileIdentity = sessionOriginIdentity(thread);
+            activityParts.push(tr('Profile 已关联', 'Linked in Profile'));
+            if (profileIdentity) activityParts.push(profileIdentity.label);
+            if (profileSessionMode(thread)) activityParts.push(profileSessionMode(thread));
+          }
           if (kindLabel) activityParts.push(kindLabel);
-          if (run) activityParts.push(tr('最近运行', 'Last run') + (stamp ? ' · ' + botDateLabel(stamp) : '') + (run.status ? ' · ' + formatStatus(run.status) : ''));
+          if (run) activityParts.push(tr('最近运行', 'Last run') + (stamp ? ' · ' + botDateLabel(stamp) : '') + ' · ' + runLocationLabel(run));
           else if (thread.createdAt) activityParts.push(tr('创建于 ', 'Created ') + botDateLabel(thread.createdAt));
           var activity = activityParts.join(' · ');
           var label = safeName(thread) || String(thread.id);
@@ -8390,6 +8430,20 @@
         runButton.dataset.uwThreadFocus = 'project-run';
         runButton.setAttribute('aria-label', tr('查看执行详情 · ', 'Open execution details · ') + runLabel);
         context.append(el('span', '', ' · '), runButton);
+        if (latest.returnStatus === 'returned' && latest.returnThreadId && String(latest.returnThreadId) !== String(thread.id) &&
+            (snapshot && snapshot.threads || []).some(function (item) { return String(item.id) === String(latest.returnThreadId) && !item.deletedAt; })) {
+          var returnButton = button(tr('查看回传', 'Open returned result'), 'ouw-link-button', function () {
+            openEntity({ type: 'Thread', id: String(latest.returnThreadId) });
+          });
+          returnButton.dataset.uwThreadFocus = 'project-run-return';
+          context.appendChild(returnButton);
+        }
+      } else {
+        var folder = thread.rootId && rootById(thread.rootId);
+        var continuation = profileSessionMode(thread);
+        var origin = continuation && sessionOriginIdentity(thread);
+        var metadata = [folder?.status === 'online' && !revokedIndexRoots.has(String(folder.id)) ? safeName(folder) : '', origin?.label, continuation].filter(Boolean);
+        if (metadata.length) context.appendChild(el('span', '', ' · ' + metadata.join(' · ')));
       }
       page.body.appendChild(context);
       var tools = el('div', 'ouw-project-session-actions');
@@ -9545,8 +9599,9 @@
     function sectionBlock(label) { var section = el('section', 'ouw-detail-section'); section.appendChild(el('h2', 'ouw-detail-heading', label)); return section; }
     function uniqueBy(list, keyFn) { var seen = Object.create(null); return list.filter(function (item) { var key = keyFn(item); if (seen[key]) return false; seen[key] = true; return true; }); }
 
-    async function openProfileAssociations(botIds) {
+    async function openProfileAssociations(botIds, options) {
       var scopeAtOpen = getCurrentScope();
+      var trigger = document.activeElement;
       if (scopeAtOpen?.spaceId !== 'personal' || !Array.isArray(botIds) || !botIds.length ||
           !bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') return false;
       if (!await refresh() || !sameScope(scopeAtOpen, getCurrentScope())) return false;
@@ -9556,7 +9611,6 @@
       var projects = (snapshot.projects || []).filter(function (project) { return !project.archivedAt && !project.deletedAt; });
       if (!bots.length) return false;
 
-      var trigger = document.activeElement;
       var dialog = el('dialog', 'ouw-profile-association-dialog');
       var heading = tr('关联已有工程与会话', 'Link an existing project and sessions');
       dialog.setAttribute('aria-label', heading);
@@ -9568,6 +9622,8 @@
       var status = form.querySelector('.ouw-form-status');
       var botField = field(tr('BOT', 'BOT'), 'select', '');
       var projectField = field(tr('工程', 'Project'), 'select', '');
+      labelFormControl(botField.wrap, botField.input, 'profile-bot');
+      labelFormControl(projectField.wrap, projectField.input, 'profile-project');
       var empty = el('option', '', projects.length ? tr('选择已有工程…', 'Choose an existing project…') : tr('当前资料库没有工程', 'This Vault has no projects'));
       empty.value = '';
       projectField.input.appendChild(empty);
@@ -9582,62 +9638,103 @@
       }
       addOptions(botField, bots);
       addOptions(projectField, projects);
+      var worktrees = el('fieldset', 'ouw-field');
+      worktrees.hidden = true;
       var sessions = el('fieldset', 'ouw-field');
       sessions.hidden = true;
       var submit = el('button', 'ouw-primary-action', tr('保存关联', 'Save links'));
       submit.type = 'submit';
       submit.disabled = true;
-      form.append(botField.wrap, projectField.wrap, sessions, submit);
+      form.append(botField.wrap, projectField.wrap, worktrees, sessions, submit);
       var generation = 0;
       var saving = false;
       var selectedProject = '';
 
+      function selectionRow(list, name, id, labelText, description) {
+        var label = el('label', 'ouw-codex-archived-toggle');
+        var check = el('input', '');
+        check.type = 'checkbox';
+        check.value = String(id);
+        labelFormControl(label, check, name);
+        var copy = el('span', 'ouw-codex-root-path', labelText);
+        label.append(check, copy);
+        list.appendChild(label);
+        if (description) {
+          var note = el('div', 'ouw-codex-thread-meta', description);
+          note.id = check.id + '-source';
+          check.setAttribute('aria-describedby', note.id);
+          list.appendChild(note);
+        }
+      }
+
       projectField.input.addEventListener('change', async function () {
         var ticket = ++generation;
         var projectId = projectField.input.value;
+        worktrees.replaceChildren();
+        worktrees.hidden = true;
         sessions.replaceChildren();
         sessions.hidden = true;
         submit.disabled = true;
         selectedProject = '';
-        showStatus(status, '', '');
+        showStatus(status, projectId ? tr('正在读取可关联的工作目录与会话…', 'Loading available worktrees and sessions…') : '', 'muted');
         if (!projectId) return;
         try {
           var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, scopeAtOpen, { ref: { type: 'Project', id: projectId } }));
           if (ticket !== generation || !dialog.open || !sameScope(scopeAtOpen, getCurrentScope())) return;
           if (!validResponse(detail, scopeAtOpen) || detail.entity?.id !== projectId) throw new Error(messageForError(detail));
+          var onlineRoots = new Map((detail.roots || []).filter(function (folder) {
+            return folder && folder.id && folder.hostId === 'local' && folder.status === 'online' && !folder.revokedAt && !folder.archivedAt && !folder.deletedAt;
+          }).map(function (folder) { return [String(folder.id), folder]; }));
+          if (onlineRoots.size) {
+            worktrees.appendChild(el('legend', 'ouw-field-label', tr('工作目录（可选）', 'Worktrees (optional)')));
+            onlineRoots.forEach(function (folder, id) {
+              var folderPath = folder.canonicalPath || folder.path || '';
+              var title = safeName(folder);
+              selectionRow(worktrees, 'profile-root', id, folderPath && title !== folderPath ? title + ' · ' + folderPath : title);
+            });
+            worktrees.hidden = false;
+          }
           var attachableIds = new Set(detail.profileAttachableThreadIds || []);
-          var rows = (detail.threads || []).filter(function (thread) { return attachableIds.has(thread.id); });
-          sessions.appendChild(el('legend', 'ouw-field-label', tr('可关联的本机接续会话', 'Local continuation sessions')));
+          var rows = (detail.threads || []).filter(function (thread) {
+            return attachableIds.has(thread.id) && onlineRoots.has(String(thread.rootId));
+          });
+          sessions.appendChild(el('legend', 'ouw-field-label', tr('可关联的本机接续会话（可选）', 'Local continuation sessions (optional)')));
           rows.forEach(function (thread) {
-            var label = el('label', 'ouw-codex-archived-toggle');
-            var check = el('input', ''); check.type = 'checkbox'; check.value = String(thread.id);
-            labelFormControl(label, check, 'profile-session');
-            label.append(check, document.createTextNode(safeName(thread)));
-            sessions.appendChild(label);
+            var folder = onlineRoots.get(String(thread.rootId));
+            var context = [sessionOriginIdentity(thread)?.label, profileSessionMode(thread), folder.canonicalPath || folder.path || safeName(folder)];
+            selectionRow(sessions, 'profile-session', thread.id, safeName(thread), context.filter(Boolean).join(' · '));
           });
           if (!rows.length) sessions.appendChild(el('div', 'ouw-subtle-empty', tr('可先关联工程，再从本机历史接入会话。', 'Link the project now and connect a session from local history later.')));
           sessions.hidden = false;
           selectedProject = projectId;
           submit.disabled = false;
+          showStatus(status, '', '');
         } catch (error) {
-          if (ticket === generation && dialog.open) showStatus(status, messageForError(error), 'error');
+          if (ticket === generation && dialog.open && sameScope(scopeAtOpen, getCurrentScope())) showStatus(status, messageForError(error), 'error');
         }
       });
       form.addEventListener('submit', async function () {
         if (saving || !selectedProject || projectField.input.value !== selectedProject || !sameScope(scopeAtOpen, getCurrentScope())) return;
+        var selectedRoots = Array.from(worktrees.querySelectorAll('input:checked')).map(function (item) { return item.value; });
         var selected = Array.from(sessions.querySelectorAll('input:checked')).map(function (item) { return item.value; });
-        if (selected.length > 24) { showStatus(status, tr('一次最多关联 24 个会话。', 'Link up to 24 sessions at a time.'), 'error'); return; }
+        if (selected.length > 24 || selectedRoots.length > 24) { showStatus(status, tr('每次最多关联 24 个目录和 24 个会话。', 'Link up to 24 worktrees and 24 sessions at a time.'), 'error'); return; }
         var botRef = { type: 'BotInstanceRef', id: botField.input.value };
         saving = true;
         try {
-          await runCommand('attachProfileProject', { botRef: botRef, projectId: selectedProject, threadIds: selected }, function () {
+          await runCommand('attachProfileProject', { botRef: botRef, projectId: selectedProject, rootIds: selectedRoots, threadIds: selected }, function () {
             dialog.close();
             refresh().then(function () { if (sameScope(scopeAtOpen, getCurrentScope())) openEntity(botRef); });
           }, form, submit);
         } finally { saving = false; }
       });
       dialog.addEventListener('cancel', function (event) { if (saving) event.preventDefault(); });
-      dialog.addEventListener('close', function () { dialog.remove(); if (trigger?.isConnected) trigger.focus(); }, { once: true });
+      dialog.addEventListener('close', function () {
+        dialog.remove();
+        var target = [trigger, options?.returnFocus].find(function (item) {
+          return item?.isConnected && !item.disabled && item.getClientRects().length && !item.closest('[hidden], [inert], dialog:not([open])');
+        });
+        if (target) target.focus();
+      }, { once: true });
       dialog.appendChild(form);
       document.body.appendChild(dialog);
       dialog.showModal();
@@ -10078,6 +10175,9 @@
       if (!originScope) return;
       var projectId = String(task.primaryProjectId || '');
       var allowDirect = !!projectId && !!bridge && typeof bridge.unifiedWorkspaceThreadExecutors === 'function';
+      var ownerRef = normalizeRef(task.ownerBotRef);
+      var canReadHistory = allowDirect && originScope.spaceId === 'personal' && ownerRef?.type === 'BotInstanceRef' &&
+        typeof bridge.unifiedWorkspaceDetail === 'function';
       if (!bots.length && !allowDirect) { setCommandStatus(tr('当前空间没有可用的执行 BOT。', 'No execution BOT is available in this space.'), 'error'); return; }
       if (origin) {
         var previous = origin.body.querySelector('[data-ouw-delegate-form]');
@@ -10100,11 +10200,16 @@
       var modeField = field(tr('委派给', 'Delegate to'), 'select', '');
       var executorField = field(tr('执行智能体', 'Execution agent'), 'select', '');
       var rootField = field(tr('工作目录', 'Working folder'), 'select', '');
+      var historyField = field(tr('已关联的历史节选（可选）', 'Linked history excerpt (optional)'), 'select', '');
       labelFormControl(modeField.wrap, modeField.input, 'delegate-target');
       labelFormControl(rootField.wrap, rootField.input, 'delegate-root');
       labelFormControl(executorField.wrap, executorField.input, 'delegate-executor');
+      labelFormControl(historyField.wrap, historyField.input, 'delegate-history');
       executorField.input.dataset.ouwDelegateExecutor = '';
       rootField.input.dataset.ouwDelegateRoot = '';
+      historyField.input.dataset.ouwDelegateHistory = '';
+      var historyGeneration = 0;
+      var historyChoices = new Set();
       var directHint = el('p', 'ouw-source-note',
         tr('当前 Bot 保留任务归属。打开子任务会话并发送消息后才开始执行。', 'The current Bot keeps task ownership. Open the subtask session and send a message to start execution.'));
       var executorStatus = el('div', 'ouw-form-status');
@@ -10145,9 +10250,54 @@
       var goalField = field(tr('委派目标', 'Delegation goal'), 'textarea', safeName(task));
       labelFormControl(goalField.wrap, goalField.input, 'delegate-goal');
       goalField.input.required = true;
-      form.append(botField.wrap, rootField.wrap, executorField.wrap, directHint, executorStatus, retryExecutors, goalField.wrap);
+      form.append(botField.wrap, rootField.wrap, executorField.wrap, historyField.wrap, directHint, executorStatus, retryExecutors, goalField.wrap);
       if (selectedMessage) form.appendChild(el('p', 'ouw-source-note',
-        tr('只引用这一条消息。子任务由你开始执行，结果会回到当前会话。', 'Only this message is included. You start the delegated task; its result returns to this session.')));
+        tr('选中的消息会带到子任务，执行结果会回到当前会话。', 'The selected message is included. The subtask result returns to this session.')));
+
+      function resetHistory(label) {
+        historyChoices.clear();
+        var placeholder = el('option', '', label);
+        placeholder.value = '';
+        historyField.input.replaceChildren(placeholder);
+        historyField.input.disabled = true;
+      }
+
+      async function loadHistory() {
+        var ticket = ++historyGeneration;
+        var rootId = rootField.input.value;
+        var showHistory = canReadHistory && modeField.input.value === 'direct' && !!rootId;
+        historyField.wrap.hidden = !showHistory;
+        resetHistory(tr('正在读取…', 'Loading…'));
+        if (!showHistory) return;
+        function isCurrent() {
+          return ticket === historyGeneration && form.isConnected && currentPage() === origin &&
+            sameScope(originScope, getCurrentScope()) && modeField.input.value === 'direct' && rootField.input.value === rootId;
+        }
+        try {
+          var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, originScope, { ref: ownerRef }));
+          if (!isCurrent()) return;
+          if (!validResponse(detail, originScope) || refKey(detail.entity) !== refKey(ownerRef)) throw new Error(messageForError(detail));
+          if (!Array.isArray(detail.profileHistoryChoices)) {
+            resetHistory(tr('未能读取已关联的节选', 'Linked excerpts unavailable'));
+            return;
+          }
+          var rows = detail.profileHistoryChoices.filter(function (row) {
+            return row && row.id && String(row.projectId) === projectId && String(row.rootId) === rootId;
+          });
+          resetHistory(rows.length ? tr('不引用历史节选', 'No history excerpt') : tr('当前目录没有已关联的节选', 'No linked excerpts in this worktree'));
+          rows.forEach(function (row) {
+            var id = String(row.id);
+            if (historyChoices.has(id)) return;
+            historyChoices.add(id);
+            var option = el('option', '', runtimeIdentity(row.sourceRuntime).label + ' · ' + row.label);
+            option.value = id;
+            historyField.input.appendChild(option);
+          });
+          historyField.input.disabled = !historyChoices.size;
+        } catch (_) {
+          if (isCurrent()) resetHistory(tr('未能读取已关联的节选', 'Linked excerpts unavailable'));
+        }
+      }
 
       function loadExecutors() {
         if (executorLoaded || executorLoading) return;
@@ -10189,6 +10339,7 @@
           if (!executorField.input.value || executorField.input.disabled) { executorField.input.focus(); return; }
           payload.rootId = rootField.input.value;
           payload.executionChoice = executorField.input.value;
+          if (!historyField.input.disabled && historyChoices.has(historyField.input.value)) payload.historyThreadId = historyField.input.value;
           if (origin && origin.ref.type === 'Thread' && origin.detail && origin.detail.entity &&
               String(origin.detail.entity.primaryTaskId || '') === String(task.id)) payload.returnThreadId = String(origin.ref.id);
         } else {
@@ -10207,7 +10358,9 @@
             if (direct && result.thread && result.thread.id) openEntity({ type: 'Thread', id: String(result.thread.id) });
             else if (selectedMessage && result.entity) openEntity({ type: 'WorkTask', id: String(result.entity.id) });
           });
-        }, form, submit);
+        }, form, submit).then(function (success) {
+          if (!success && form.isConnected && !form.dataset.ouwOutcomeUnknown) historyField.input.disabled = !historyChoices.size;
+        });
       });
       form.appendChild(submit);
       if (origin) origin.body.prepend(form); else listMount.prepend(form);
@@ -10224,8 +10377,10 @@
         retryExecutors.hidden = !direct || !folders.length || executorLoading || executorField.input.options.length > 1;
         submit.textContent = direct ? tr('创建子任务会话', 'Create subtask session') : tr('确认委派', 'Delegate');
         if (direct && folders.length) loadExecutors();
+        loadHistory();
       }
       modeField.input.addEventListener('change', updateMode);
+      rootField.input.addEventListener('change', loadHistory);
       updateMode();
       if (selectedMessage) (bots.length ? botField.input : modeField.input).focus();
     }

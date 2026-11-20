@@ -9633,21 +9633,33 @@ function packageImportSummary(packageValue) {
     packageValue.workspaces.length + uiText(' 个工作空间。', ' workspaces.');
 }
 
+function packageImportRoleDetails({ botRoles, executorRequirements }) {
+  const harnessNames = { dsh: 'DSH', pi: 'Pi', legacy: 'Legacy' };
+  const lines = botRoles.map(bot => [
+    [bot.name, ...bot.roles, uiText('默认 ', 'Default ') + harnessNames[bot.harness]].join(' · '),
+    bot.instructions,
+    bot.skills.length ? uiText('技能 ', 'Skills ') + bot.skills.join(', ') + (bot.moreSkills ? ` +${bot.moreSkills}` : '') : ''
+  ].filter(Boolean).join('\n'));
+  if (executorRequirements.length) lines.push(uiText('需在本机连接的执行器 ', 'Executors to connect locally ') + executorRequirements.join(', '));
+  return lines;
+}
+
 async function importScopedProfile(packageValue, { confirmed = false, profileSource } = {}) {
   try {
     const importer = profilePackageImporter();
     const preview = importer.preview(packageValue, { profileSource });
     if (!preview.ok) return preview;
     if (!confirmed) {
-      const { warnings } = require('./src/profile-package').previewPackage(packageValue);
+      const details = require('./src/profile-package').previewPackage(packageValue);
       const action = preview.resuming ? uiText('继续导入', 'Continue import') : uiText('导入', 'Import');
       const answer = await dialog.showMessageBox(win, {
         type: 'question',
         title: uiText('导入 Profile', 'Import profile'),
         message: preview.duplicate ? uiText('核对此前导入的配置？', 'Review the previous import?') :
           uiText('将这份配置导入当前资料库？', 'Import this profile into the current Vault?'),
-        detail: [packageImportSummary(packageValue), ...warnings,
-          uiText('请核对人设、技能和空间规则。模型与执行器需在本机连接。', 'Review personas, skills, and workspace instructions. Connect local models and executors here.')].join('\n'),
+        detail: [packageImportSummary(packageValue), ...packageImportRoleDetails(details),
+          ...details.warnings.map((warning, index) => uiText(warning, details.warningsEn[index])),
+          uiText('模型与执行器需在本机连接。', 'Connect local models and executors here.')].join('\n\n'),
         buttons: [uiText('取消', 'Cancel'), action], defaultId: 0, cancelId: 0, noLink: true
       });
       if (answer.response !== 1) return { ok: false, canceled: true };
@@ -9655,6 +9667,7 @@ async function importScopedProfile(packageValue, { confirmed = false, profileSou
     assertExecutionOpen();
     const result = await importer.apply({ previewToken: preview.previewToken });
     return { ...result, ...(result.ok ? { profilePackage: true,
+      roleOnly: packageValue.scope === 'custom' && packageValue.workspaces.length === 0,
       botIds: Object.values(result.report.botIdMap).filter(id => result.state.bots.some(bot => bot.id === id)) } : {}) };
   } catch (error) {
     return { ok: false, code: error.code, message: error.message };
@@ -9670,8 +9683,9 @@ async function importProfileIntoNewVault(name, bundle, packageValue, { profileSo
   const primary = bundle.bots.find(bot => bot.id === bundle.primaryBotId) || bundle.bots[0];
   const primaryNotice = uiText('\n主 Bot「', '\nMain Bot “') + primary.name +
     uiText('」拥有组织管理、屏幕和容器权限。', '” has organization management, screen, and container access.');
-  const summary = packageValue ? packageImportSummary(packageValue) + ' ' +
-    uiText('模型、渠道与本机执行器需重新连接。', 'Reconnect models, channels, and local agents.') :
+  const summary = packageValue ? [packageImportSummary(packageValue),
+    ...packageImportRoleDetails(require('./src/profile-package').previewPackage(packageValue)),
+    uiText('模型、渠道与本机执行器需重新连接。', 'Reconnect models, channels, and local agents.')].join('\n\n') :
     uiText('将导入 ', 'Import ') + bundle.bots.length + uiText(' 个 Bot 到新资料库。模型密钥、渠道与本机执行器需要重新连接。', ' Bots into the new Vault. Reconnect model keys, channels, and local agents.');
   const answer = await dialog.showMessageBox(win, {
     type: 'question', title: uiText('新建工作资料库', 'Create a workspace Vault'),

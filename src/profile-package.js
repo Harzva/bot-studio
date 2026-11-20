@@ -267,15 +267,32 @@ function previewPackage(packageValue) {
   const unboundRoles = packageValue.workspaces.reduce((count, space) =>
     count + space.profile.roles.filter(role => !Object.hasOwn(space.bindings, role.id)).length, 0);
   const warnings = [];
-  if (unboundRoles) warnings.push(`${unboundRoles} 个空间角色需要在接收端选择成员。`);
-  if (packageValue.workspaces.some(space => space.leaderBotId === null)) warnings.push('未选择原负责人时，导入会使用该空间的首位成员。');
-  if (packageValue.requirements.length) warnings.push('模型、执行器和插件需在接收端连接或安装。');
-  else if (packageValue.profile.profiles.length) warnings.push('模型需要在接收端重新连接。');
+  if (unboundRoles) warnings.push([`${unboundRoles} 个空间角色需要在接收端选择成员。`, `${unboundRoles} workspace roles still need a local member.`]);
+  if (packageValue.workspaces.some(space => space.leaderBotId === null)) warnings.push([
+    '未选择原负责人时，导入会使用该空间的首位成员。', 'The workspace uses its first member when the original lead is unselected.']);
+  if (packageValue.requirements.length) warnings.push([
+    '模型、执行器和插件需在接收端连接或安装。', 'Connect or install the models, executors and plugins locally.']);
+  else if (packageValue.profile.profiles.length) warnings.push(['模型需要在接收端重新连接。', 'Reconnect the models locally.']);
+  const inline = (value, limit) => {
+    const text = cleanText(value, limit + 1).replace(/\s+/g, ' ').trim();
+    return text.length > limit ? text.slice(0, limit) + '…' : text;
+  };
+  const botRoles = packageValue.profile.bots.slice(0, 5).map(bot => ({
+    name: inline(bot.name, 40),
+    roles: [...new Set([bot.title, ...cleanTags(bot.tags).filter(tag => tag.type === 'role').map(tag => tag.label)]
+      .map(label => inline(label, 48)).filter(Boolean))].slice(0, 4),
+    instructions: inline(bot.persona, 240),
+    skills: (bot.skills || []).slice(0, 5).map(skill => inline(skill.name, 40)).filter(Boolean),
+    moreSkills: Math.max(0, (bot.skills || []).length - 5),
+    harness: HARNESS.has(bot.harness) ? bot.harness : 'dsh',
+  }));
+  const executorRequirements = [...new Set(packageValue.requirements.filter(item => item.kind === 'executor').map(item => item.id))];
   return {
     digest: hash({ ...packageValue, profile: { ...packageValue.profile, exportedAt: 0 } }),
     summary: { bots: packageValue.profile.bots.length, workspaces: packageValue.workspaces.length,
       models: packageValue.profile.profiles.length, requirements: packageValue.requirements.length, unboundRoles },
-    warnings
+    warnings: warnings.map(([zh]) => zh), warningsEn: warnings.map(([, en]) => en),
+    botRoles, executorRequirements: executorRequirements.slice(0, 8)
   };
 }
 

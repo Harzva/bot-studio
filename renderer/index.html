@@ -2166,6 +2166,8 @@ node integrations/channels/weixin.mjs login</code></pre>
     <section class="profile-share-review" id="studio-vault-share-review" aria-labelledby="studio-vault-share-summary" hidden>
       <p id="studio-vault-share-summary" class="profile-share-summary" tabindex="-1"></p>
       <p id="studio-vault-share-contents" class="profile-share-source"></p>
+      <ul id="studio-vault-share-roles" class="profile-package-warnings profile-share-source" hidden></ul>
+      <p id="studio-vault-share-executors" class="profile-share-source" hidden></p>
       <p id="studio-vault-share-publisher" class="profile-share-source"></p>
       <p id="studio-vault-share-expiry" class="studio-vault-note"></p>
       <ul id="studio-vault-share-warnings" class="profile-package-warnings" hidden></ul>
@@ -2191,6 +2193,7 @@ node integrations/channels/weixin.mjs login</code></pre>
     <p class="studio-vault-note" data-i18n-zh="可以在 Bot 设置里连接自己的模型与执行器。" data-i18n-en="Connect your own model and runtime in the Bot’s settings.">可以在 Bot 设置里连接自己的模型与执行器。</p>
     <div class="studio-vault-actions">
       <button type="button" class="btn" id="studio-vault-share-done" data-i18n-zh="完成" data-i18n-en="Done">完成</button>
+      <button type="button" class="btn" id="studio-vault-profile-projects" data-i18n-zh="关联工程与会话…" data-i18n-en="Link projects and sessions…" hidden>关联工程与会话…</button>
       <button type="button" class="btn primary" id="studio-vault-share-open-bot" data-i18n-zh="打开 Bot" data-i18n-en="Open Bot" hidden>打开 Bot</button>
     </div>
   </section>
@@ -12419,7 +12422,7 @@ function setStudioVaultBusy(state, pending){
 
 function showStudioVaultPage(state, page){
   state.page = page;
-  $('#studio-vault-title').textContent = page === 'result' ? tr('已导入配置', 'Profile imported')
+  $('#studio-vault-title').textContent = page === 'result' ? (state.importedRoleOnly ? tr('已导入 BOT Profile', 'BOT Profile imported') : tr('已导入配置', 'Profile imported'))
     : page === 'import' ? tr('导入配置', 'Import profile') : tr('工作资料库', 'Vaults');
   $('#studio-vault-picker').hidden = page !== 'list';
   $('#studio-vault-import-form').hidden = page !== 'import';
@@ -12473,23 +12476,42 @@ function populateStudioVaultSharePreview(state, result){
   var namesLabel = names.slice(0, 5).join('、') + (names.length > 5 ? '…' : '');
   $('#studio-vault-share-summary').textContent = namesLabel || summary;
   $('#studio-vault-share-contents').textContent = namesLabel ? summary : '';
+  var roles = $('#studio-vault-share-roles');
+  var harnessNames = { dsh: 'DSH', pi: 'Pi', legacy: 'Legacy' };
+  var rolePreviews = result.botRoles || [];
+  roles.replaceChildren(...rolePreviews.map(function(bot){
+    var item = document.createElement('li');
+    var skills = bot.skills.length ? tr('技能 ', 'Skills ') + bot.skills.join(', ') + (bot.moreSkills ? ' +' + bot.moreSkills : '') : '';
+    var defaultExecutor = tr('默认 ', 'Default ') + harnessNames[bot.harness];
+    item.textContent = [rolePreviews.length > 1 ? bot.name : '', ...bot.roles, defaultExecutor, skills, bot.instructions].filter(Boolean).join(' · ');
+    return item;
+  }));
+  roles.hidden = !roles.children.length;
+  var executors = $('#studio-vault-share-executors');
+  executors.hidden = !result.executorRequirements?.length;
+  executors.textContent = executors.hidden ? '' : tr('需在本机连接的执行器 ', 'Executors to connect locally ') + result.executorRequirements.join(', ');
   $('#studio-vault-share-publisher').textContent = result.publisherName
     ? tr('分享者', 'Shared by') + ' · ' + result.publisherName : '';
   $('#studio-vault-share-expiry').textContent = tr('到期时间', 'Expires') + ' · ' + formatProfileShareDate(result.expiresAt);
   var warnings = $('#studio-vault-share-warnings');
-  warnings.replaceChildren(...(result.warnings || []).map(function(warning){
+  warnings.replaceChildren(...(result.warnings || []).map(function(warning,index){
     var item = document.createElement('li');
-    item.textContent = warning;
+    item.textContent = tr(warning, result.warningsEn?.[index] || warning);
     return item;
   }));
   warnings.hidden = !warnings.children.length;
 }
 
-function showStudioVaultShareResult(state, response, message){
-  var botIds = response.botIds || Object.values(response.report?.botIdMap || {});
-  state.importedBotId = botIds.length === 1 && botById(botIds[0]) ? botIds[0] : null;
+function showStudioVaultProfileResult(state, response, message){
+  var botIds = Array.isArray(response.botIds) ? response.botIds : Object.values(response.report?.botIdMap || {});
+  state.importedBotIds = Array.from(new Set(botIds)).filter(function(id){ return typeof id === 'string' && botById(id); });
+  state.importedBotId = state.importedBotIds.length === 1 ? state.importedBotIds[0] : null;
+  state.importedRoleOnly = response.roleOnly === true;
+  state.importedProfileScope = unifiedWorkspaceScope();
   var open = $('#studio-vault-share-open-bot');
   open.hidden = !state.importedBotId;
+  $('#studio-vault-profile-projects').hidden = state.importedProfileScope.spaceId !== 'personal' ||
+    !state.importedBotIds.length || typeof bridge.unifiedWorkspaceDetail !== 'function';
   $('#studio-vault-share-result-text').textContent = message;
   $('#studio-vault-share-link').value = '';
   showStudioVaultPage(state, 'result');
@@ -12583,6 +12605,30 @@ function bindStudioVaultDialog(){
     setProfileShareStatus('#studio-vault-status', '');
   });
   $('#studio-vault-share-done').addEventListener('click', function(){ dialog.close(); });
+  $('#studio-vault-profile-projects').addEventListener('click', async function(){
+    var state = studioVaultDialogState;
+    if (!state || state.pending || state.page !== 'result' || !state.importedBotIds?.length) return;
+    if (!sameSidebarWorkspaceScope(state.importedProfileScope, unifiedWorkspaceScope())) {
+      setProfileShareStatus('#studio-vault-status', tr('当前工作空间已切换，请在 BOT 的工程列表中重新选择关联。', 'The workspace changed. Start linking again from the Bot’s project list.'), true);
+      return;
+    }
+    initUnifiedWorkspace();
+    setStudioVaultBusy(state, true);
+    try {
+      if (!await unifiedWorkspaceController?.openProfileAssociations(state.importedBotIds, { returnFocus: opener })) {
+        throw new Error(tr('无法打开关联预览。', 'Could not open the link preview.'));
+      }
+      dialog.close();
+      if ($('#set-mask') && !$('#set-mask').classList.contains('hidden')) closeSettings();
+    } catch (error) {
+      if (studioVaultDialogState === state && dialog.open) setProfileShareStatus('#studio-vault-status', error.message, true);
+    } finally {
+      if (studioVaultDialogState === state && dialog.open) {
+        setStudioVaultBusy(state, false);
+        $('#studio-vault-profile-projects').focus();
+      }
+    }
+  });
   $('#studio-vault-share-open-bot').addEventListener('click', function(){
     var id = studioVaultDialogState?.importedBotId;
     if (!id || !botById(id)) return;
@@ -12690,8 +12736,8 @@ async function runProfileImport(request, state, receiptId){
       }
       return;
     }
-    if (state && !receiptId) dialog.close();
     if (r.workspacePlan) {
+      if (state && !receiptId) dialog.close();
       closeSettings();
       window.OpenBotWorkspacePlan.open(Object.assign(workspacePlanOptions(), { preview: r.workspacePlan }));
       profileStatus(tr('空间方案已载入预览，尚未初始化。', 'Workspace plan loaded for preview; not initialized yet.'));
@@ -12709,19 +12755,14 @@ async function runProfileImport(request, state, receiptId){
         ? tr('这个 Profile 已导入。', 'This Profile has already been imported.')
         : tr('已导入 ', 'Imported ') + parts.join(tr('和 ', ' and ')) + tr('。', '.');
       profileStatus(importedCounts);
-      if (receiptId) showStudioVaultShareResult(state, r, importedCounts);
+      if (state === studioVaultDialogState && dialog.open) showStudioVaultProfileResult(state, r, importedCounts);
       else toast(importedCounts);
       // The receipt is already committed. A later settings refresh is independent.
       try { applyConfigView(await bridge.getConfig()); syncSettingsProfile(false); }
       catch (_) { profileStatus(importedCounts); }
-      if (!receiptId && r.botIds?.length && unifiedWorkspaceScope().spaceId === 'personal') {
-        try {
-          initUnifiedWorkspace();
-          if (await unifiedWorkspaceController?.openProfileAssociations(r.botIds)) closeSettings();
-        } catch (_) { profileStatus(importedCounts); }
-      }
       return;
     }
+    if (state && !receiptId) dialog.close();
     if (r.metaProfile) {
       profileStatus(tr('已导入 ', 'Imported ') + r.report.counts.bots + tr(' 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。', ' Bots. Next: add keys in model settings, then reconnect local agents and channels.'));
       settingsBotId = activeBot()?.id || null;
