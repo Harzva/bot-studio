@@ -720,10 +720,10 @@ async function waitForSettled() {
   check('列表行详情按钮回到卡片视图并高亮对应 Bot',
     await page.locator('.ob-health-card').count() === TOTAL_BOTS
     && await rowOf('health_remote').evaluate((el) => el.classList.contains('is-spotlight')));
-  check('健康中心提供一键打开办公室按钮且桥接就绪', await page.locator('#ob-health-open-office').isVisible()
+  check('虚拟办公室未安装时隐藏快捷入口并保留健康中心状态投影', await page.locator('#ob-health-open-office').isHidden()
     && await page.evaluate(() => {
       const ctx = window.OpenBotHealthOfficeBridge();
-      return Boolean(ctx && typeof ctx.openOffice === 'function' && typeof ctx.presenceFor === 'function');
+      return Boolean(ctx && ctx.openOffice === null && typeof ctx.presenceFor === 'function');
     }));
   await page.click('#ob-health-dialog .ob-health-view[data-view="list"]');
   await page.waitForSelector('.ob-health-listrow');

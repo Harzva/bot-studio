@@ -13,7 +13,8 @@
       ],
       "pluginIds": [
         "desktop-capture",
-        "superterminal"
+        "superterminal",
+        "virtual-office"
       ],
       "channels": [
         "stable"
@@ -109,7 +110,7 @@
     {
       "publisher": "openbot",
       "channel": "stable",
-      "url": "https://github.com/Harzva/dsh-desktop-capture/releases/latest/download/desktop-plugin-catalog.json"
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog.json"
     }
   ]
 }

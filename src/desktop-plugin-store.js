@@ -41,6 +41,8 @@ function verifyFiles(bundle, release) {
   directory(bundle);
   let entries=0,totalBytes=0;
   const helpers = new Map(release.manifest.nativeHelpers.map(h => [h.path, h.sha256]));
+  const rendererAssets = release.manifest.rendererAssets;
+  const rendererPins = new Map(rendererAssets ? [...rendererAssets.scripts, ...rendererAssets.styles].map(asset => [asset.path, asset]) : []);
   function walk(dir, prefix = '') {
     if ((fs.lstatSync(dir).mode & 0o777) !== 0o500) fail('Plugin bundle directory seal changed');
     for (const name of fs.readdirSync(dir)) {
@@ -53,10 +55,16 @@ function verifyFiles(bundle, release) {
         const bytes = readFile(file, 32 * 1024 * 1024), mode = stat.mode & 0o777;
         if (stat.mode & 0o6000 || ![0o400, ...(helpers.has(rel) ? [0o500] : [])].includes(mode)) fail('Plugin bundle permissions changed');
         if (helpers.has(rel) && sha(bytes) !== helpers.get(rel)) fail('Native helper digest changed');
+        const pin = rendererPins.get(rel);
+        if (pin) {
+          if (bytes.length !== pin.bytes || sha(bytes) !== pin.sha256) fail('Renderer asset differs from its signed pin');
+          rendererPins.delete(rel);
+        }
       }
     }
   }
   walk(bundle);
+  if (rendererPins.size) fail('A signed renderer asset is missing from the package');
   for (const h of helpers.keys()) readFile(path.join(bundle, h));
   readFile(path.join(bundle, release.manifest.entry));
   const declared = JSON.parse(readFile(path.join(bundle, 'desktop-plugin.json')));

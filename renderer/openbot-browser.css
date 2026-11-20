@@ -138,6 +138,7 @@
 .ob-browser-toolbar .ob-browser-action { flex: 0 0 auto; }
 .ob-browser-more-wrap { position:relative; flex:0 0 auto; margin-left:auto; }
 .ob-browser-more[hidden] { display:none; }
+.ob-browser-more-wrap [hidden] { display:none; }
 .ob-browser-more {
   position:absolute; z-index:45; top:calc(100% + 7px); right:0;
   display:grid; gap:8px; width:min(300px,calc(100vw - 36px)); padding:10px;

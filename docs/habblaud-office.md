@@ -17,7 +17,7 @@
 
 固定版本：v1.0.3 / `faa1a012b5fbf632c66dc6801c5383e53a542406`，MIT。Git 克隆连接失败后使用 GitHub 官方固定提交源码包；未将源码包下载冒称为成功 clone。完整包 SHA256：`552883d318ef8ad6044bb0cf5ad3fd15018afca2c4eb77e940bab57f4b5392f2`。
 
-`vendor/habblaud/` 保留实际依赖的原始源码、逐文件摘要、许可和编译适配说明。`renderer/plugins/habblaud/runtime.js` 是随 OpenBot 打包的本地资源；这属于内置前端组件，不是 DSH 插件，也没有新增通用插件宿主。
+`plugins/virtual-office/vendor/habblaud/` 保留实际依赖的原始源码、逐文件摘要、许可和编译适配说明。虚拟办公室通过现有桌面插件市场独立安装，启用后首次打开办公室才加载本地场景资源。原 Bot 与空间资料保存在宿主。
 
 ```sh
 npm run build:habblaud-office
@@ -25,7 +25,7 @@ npm run test:habblaud-office
 npm run check:ui-baseline
 ```
 
-重建需要已安装的 esbuild 0.25.11，可用 `HABBLAUD_ESBUILD` 指向模块路径。构建脚本验证酷狼卷 UUID，并将中间产物和构建回执放到该卷的独立目录。运行不依赖 esbuild，也不需要安装上游服务端依赖。
+重建需要已安装的 esbuild 0.25.11，可用 `HABBLAUD_ESBUILD` 指向模块路径。构建脚本验证 SanDisk 卷，并将中间产物和构建回执放到该卷的独立目录。只有重建资源与插件清单摘要一致时才复制到插件目录。运行无需 esbuild 或上游服务端依赖。
 
 ## 原始候选与本轮集成
 

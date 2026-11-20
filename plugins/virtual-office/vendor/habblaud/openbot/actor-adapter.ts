@@ -173,11 +173,13 @@ function drawServiceLight(ctx: CanvasRenderingContext2D, agent: OfficeAgent, x: 
     ctx.fill();
   }
   if (!light || light === 'unknown') {
-    ctx.font = 'bold 7px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#10151d';
-    ctx.fillText('?', cx, cy + .2);
+    ctx.strokeStyle = '#10151d';
+    ctx.lineWidth = 1.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - 1.2, cy);
+    ctx.lineTo(cx + 1.2, cy);
+    ctx.stroke();
   }
   ctx.restore();
 }

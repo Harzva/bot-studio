@@ -85,7 +85,7 @@ function shell(locale, theme) {
     ? '--bg:#0a0a0b;--bg-side:#08080a;--bg-panel:#111113;--bg-hover:#191919;--bg-active:#232325;--border:#232326;--border-soft:rgba(255,255,255,.12);--text:#f4f4f5;--text-2:#b2b2ba;--text-3:#9b9ba3;--accent:#d3d3d8;--danger:#f17770'
     : '--bg:#ffffff;--bg-side:#f7f7f8;--bg-panel:#ffffff;--bg-hover:#f0f1f2;--bg-active:#eceef0;--border:#d7d8db;--border-soft:#e7e8ea;--text:#202124;--text-2:#4e5054;--text-3:#66696e;--accent:#0866d5;--danger:#a52d28';
   return '<!doctype html><html lang="' + (locale.startsWith('zh') ? 'zh-CN' : 'en') + '"><head><meta charset="utf-8"><style>' +
-    read('renderer/openbot-habblaud-office.css') + '</style><style>:root{' + vars + '}' +
+    read('plugins/virtual-office/renderer/openbot-habblaud-office.css') + '</style><style>:root{' + vars + '}' +
     'html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}' +
     '#org-drawer{position:static;display:flex;flex-direction:column;box-sizing:border-box;width:min(780px,calc(100vw - 24px));height:100vh;padding:0 12px;background:var(--bg);color:var(--text);border:0}' +
     '#org-drawer .org-body{display:flex;flex:1;min-height:0;overflow:hidden;padding:10px 0 12px}' +
@@ -101,8 +101,9 @@ async function makePage(locale, theme, viewport) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.setContent(shell(locale, theme), { waitUntil: 'domcontentloaded' });
-  for (const file of ['openbot-habblaud-projection.js', 'openbot-fleet-office-link.js', 'openbot-habblaud-office.js']) {
-    await page.addScriptTag({ content: read('renderer/' + file) });
+  for (const file of ['plugins/virtual-office/renderer/openbot-habblaud-projection.js',
+    'renderer/openbot-fleet-office-link.js', 'plugins/virtual-office/renderer/openbot-habblaud-office.js']) {
+    await page.addScriptTag({ content: read(file) });
   }
   await page.addScriptTag({ content: `
     window.__focusEvents = [];

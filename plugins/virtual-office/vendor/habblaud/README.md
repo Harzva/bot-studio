@@ -5,7 +5,7 @@ Source: https://github.com/marmottajr/habblaud at commit
 SOURCE-MANIFEST.json records the exact SHA256 of every original vendored file.
 The subset contains the original procedural pixel art and office simulation/render/input engine, not the Habblaud application or server. Upstream tests are excluded. Type-only imports refer to portions of the original project that are not shipped or executed.
 
-The script `node scripts/build-habblaud-office.js` bundles `client/src/world/index.ts` directly using pinned esbuild 0.25.11. It verifies the Kulang UUID, UI baseline, and original source hashes before building. It creates a unique external run under `/Volumes/酷狼/构建产物/Habblaud/`, records the resolved input graph and hashes, audits the output, then copies the exact product asset to `renderer/plugins/habblaud/runtime.js`. Set HABBLAUD_ESBUILD to an installed esbuild module path if needed; the isolated development tool installation is `../habblaud-build-tools/node_modules/esbuild`.
+The script `node scripts/build-habblaud-office.js` bundles `client/src/world/index.ts` directly using pinned esbuild 0.25.11. It verifies the SanDisk volume and original source hashes. It creates a unique external run under `/Volumes/SanDisk/Builds/Habblaud/` and records the resolved input graph, hashes, and audit. The asset is copied to `plugins/virtual-office/renderer/habblaud-runtime.js` when its digest matches the plugin manifest. Set `HABBLAUD_ESBUILD` to an installed esbuild module path if needed.
 
 Four explicit adaptations happen at compile time, while the upstream source files remain byte-identical:
 

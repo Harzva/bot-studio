@@ -508,7 +508,7 @@ Source: https://github.com/marmottajr/habblaud
 Pinned revision: faa1a012b5fbf632c66dc6801c5383e53a542406
 Copyright (c) 2026 Márcio Junior
 Full license, source hashes, compile adapters and integration notes are retained
-in vendor/habblaud/LICENSE, SOURCE-MANIFEST.json and README.md.
+in plugins/virtual-office/vendor/habblaud/LICENSE, SOURCE-MANIFEST.json and README.md.
 
 DSH SuperTerminal local adapter
 - MIT DSH SuperTerminal 0.1.0-alpha.17, source and license retained in
@@ -519,7 +519,7 @@ DSH SuperTerminal local adapter
 xterm.js terminal renderer
 - @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0, MIT.
 - Exact distribution files, original notices and package integrity:
-  renderer/vendor/xterm/{XTERM-LICENSE.txt,ADDON-FIT-LICENSE.txt,PROVENANCE.json}.
+  plugins/superterminal/renderer/{XTERM-LICENSE.txt,ADDON-FIT-LICENSE.txt,PROVENANCE.json}.
 - https://github.com/xtermjs/xterm.js
 
 node-pty 1.2.0-beta.15 (MIT)

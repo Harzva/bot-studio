@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {create,bindingSignature}=require('../renderer/openbot-habblaud-projection');
+const {create,bindingSignature}=require('../plugins/virtual-office/renderer/openbot-habblaud-projection');
 const bots=[{id:'a',name:'伙伴 A',avatar:'orbit',color:'#123456',messages:[{text:'SECRET_CHAT'}],memory:'SECRET_MEMORY',agent:{token:'SECRET_TOKEN'}},{id:'b',name:'伙伴 B'}];
 const spaces=[{id:'s1',name:'设计空间',memberBotIds:['a'],root:'/private/SECRET_PATH'},{id:'s2',name:'研发空间',memberBotIds:['b','a']}];
 test('office projection supplies display metadata only, no private contents, paths, provider identities or actions',()=>{

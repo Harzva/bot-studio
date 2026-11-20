@@ -63,10 +63,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-plugins-local-wiki-sidebar-20261120",
-  "uiSourceCommit": "575bb401e7929043d155e72e6cd2846ef65d156e",
-  "kernelSourceCommit": "575bb401e7929043d155e72e6cd2846ef65d156e",
-  "installedSourceSha256": "66eddf79f98f45c0291c9e8a5b1cbff9829b02f1a1868019d1ddb50e9d90c806"
+  "id": "bot-studio-1.0.33-optional-desktop-surfaces-20261120",
+  "uiSourceCommit": "753f7bf66868294f8db5aa01f47bd7b5fbcc3287",
+  "kernelSourceCommit": "753f7bf66868294f8db5aa01f47bd7b5fbcc3287",
+  "installedSourceSha256": "d7945bf2e3e82bc8a421d4fabea49f33f0341b33ace6b4584e1d2a58c20ab39c"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -370,10 +370,6 @@ const FILES = Object.freeze([
   "renderer/openbot-app-account-host.js",
   "renderer/openbot-app-accounts.css",
   "renderer/openbot-app-accounts.js",
-  "renderer/openbot-app-observation.css",
-  "renderer/openbot-app-observation.js",
-  "renderer/openbot-app-recording.css",
-  "renderer/openbot-app-recording.js",
   "renderer/openbot-game-art.js",
   "renderer/openbot-game-benchmark.css",
   "renderer/openbot-game-benchmark.js",
@@ -441,14 +437,6 @@ const FILES = Object.freeze([
   "vendor/game-market/icons/zuma.svg",
   "renderer/openbot-company-data.js",
   "renderer/openbot-company-data.css",
-  "renderer/openbot-superterminal.js",
-  "renderer/openbot-superterminal.css",
-  "renderer/vendor/xterm/xterm.js",
-  "renderer/vendor/xterm/xterm.css",
-  "renderer/vendor/xterm/addon-fit.js",
-  "renderer/vendor/xterm/XTERM-LICENSE.txt",
-  "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt",
-  "renderer/vendor/xterm/PROVENANCE.json",
   "renderer/openbot-multi-codex-home.js",
   "renderer/openbot-multi-codex-home.css",
   "renderer/assets/game/caravan/back.svg",
@@ -489,15 +477,11 @@ const FILES = Object.freeze([
   "renderer/openbot-game-tycoon-map.js",
   "renderer/openbot-game-tycoon.css",
   "renderer/openbot-game-tycoon.js",
-  "renderer/openbot-habblaud-office.css",
-  "renderer/openbot-habblaud-office.js",
-  "renderer/openbot-habblaud-projection.js",
   "renderer/openbot-fleet-office-link.js",
   "renderer/openbot-hardware-catalog.css",
   "renderer/openbot-hardware-catalog.js",
   "renderer/openbot-hardware.css",
   "renderer/openbot-hardware.js",
-  "renderer/plugins/habblaud/runtime.js",
   "renderer/assets/agent-hud/README.md",
   "renderer/assets/agent-hud/SHA256SUMS.txt",
   "renderer/assets/agent-hud/antigravity-dark.png",
@@ -543,6 +527,9 @@ const FILES = Object.freeze([
   "renderer/openbot-agent-avatars.js",
   "renderer/openbot-desktop-plugins.css",
   "renderer/openbot-desktop-plugins.js",
+  "renderer/openbot-desktop-plugin-assets.js",
+  "renderer/openbot-capture-history.js",
+  "renderer/openbot-capture-history.css",
   "renderer/openbot-mobile-web.js",
   "renderer/openbot-mobile-web.css",
   "mobile-web/index.html",

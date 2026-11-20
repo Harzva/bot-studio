@@ -1,6 +1,6 @@
 {
   "name": "@openbot/dsh-desktop-capture",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Optional isolated desktop capture worker for OpenBot Host API 1",
   "license": "MIT",
   "type": "module",
@@ -27,7 +27,8 @@
     "./scripts/build-demo-native.cjs",
     "./README.md",
     "./LICENSE",
-    "./scripts/build-desktop-manifest.cjs"
+    "./scripts/build-desktop-manifest.cjs",
+    "renderer/"
   ],
   "scripts": {
     "test": "node --test --test-concurrency=1 test/host.test.cjs test/tool.test.mjs test/demo-build.test.cjs test/demo-components.test.mjs test/demo-foreground.test.mjs test/owned-window.test.cjs test/audio-mode.test.cjs",

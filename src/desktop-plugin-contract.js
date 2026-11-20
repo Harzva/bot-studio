@@ -10,6 +10,9 @@ const CATALOG_SCHEMA = 'openbot.desktop-plugin-catalog/1';
 const ID = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 const HASH = /^[a-f0-9]{64}$/;
 const MAX_DATA_BYTES = 1024 * 1024;
+const RENDERER_ASSET_CAPABILITY = 'desktop.renderer-assets.v1';
+const RENDERER_ASSET_IDS = Object.freeze(['superterminal', 'desktop-capture', 'virtual-office']);
+const RENDERER_ASSET_KEY = 'openbot-desktop-2026-10';
 function fail(message, code = 'DESKTOP_PLUGIN_INVALID') { throw Object.assign(new Error(message), { code }); }
 function plain(value, depth = 0) {
   if (depth > 24) fail('Plugin data is nested too deeply');
@@ -105,7 +108,7 @@ function validateValue(spec, raw) {
 function validateManifest(raw) {
   const m = plain(raw); canonical(m);
   const required = ['schema', 'id', 'name', 'version', 'hostApi', 'platforms', 'architectures', 'minimumOS', 'runtime', 'entry', 'dataVersion', 'capabilities', 'contributions', 'nativeHelpers'];
-  fields(m, [...required, 'requiredHostCapabilities'], required);
+  fields(m, [...required, 'requiredHostCapabilities', 'rendererAssets'], required);
   if (m.schema !== MANIFEST_SCHEMA) fail('Unknown desktop plugin manifest');
   id(m.id); text(m.name); version(m.version);
   if (typeof m.hostApi !== 'string' || m.hostApi.length > 100 || !semver.validRange(m.hostApi) || m.hostApi === '*') fail('An explicit host API range is required');
@@ -122,6 +125,22 @@ function validateManifest(raw) {
   // Optional for older plugins. Older strict hosts reject manifests containing
   // this field instead of accepting a plugin whose broker they do not provide.
   if (m.requiredHostCapabilities !== undefined) list(m.requiredHostCapabilities, 64, id);
+  if (m.rendererAssets !== undefined) {
+    if (!RENDERER_ASSET_IDS.includes(m.id) || !m.requiredHostCapabilities?.includes(RENDERER_ASSET_CAPABILITY)) {
+      fail('Plugin cannot provide desktop renderer assets');
+    }
+    fields(m.rendererAssets, ['scripts', 'styles']);
+    const assets = (items, extension) => list(items, 8, asset => {
+      fields(asset, ['path', 'bytes', 'sha256']);
+      if (typeof asset.path !== 'string' || !/^renderer\/[a-z0-9][a-z0-9._-]{0,94}$/.test(asset.path) ||
+          !asset.path.endsWith(extension) || !Number.isSafeInteger(asset.bytes) || asset.bytes < 1 ||
+          asset.bytes > 4 * 1024 * 1024 || !HASH.test(asset.sha256 || '')) fail('Invalid renderer asset pin');
+      return asset.path;
+    });
+    const scripts = assets(m.rendererAssets.scripts, '.js');
+    const styles = assets(m.rendererAssets.styles, '.css');
+    if (!scripts.length && !styles.length) fail('A renderer asset manifest must contain assets');
+  }
   fields(m.contributions, ['tools', 'actions', 'settings', 'panels']);
   const methods = new Set();
   for (const kind of ['tools', 'actions', 'settings', 'panels']) list(m.contributions[kind], 64, c => {
@@ -184,8 +203,11 @@ function verifyCatalog(raw, { keys, checkpoint, now = Date.now() } = {}) {
     validateRelease(release); const m = release.manifest, k = m.id + '@' + m.version;
     if (identities.has(k)) fail('Duplicate plugin release'); identities.add(k);
     if (!trust.pluginIds?.includes(m.id) || !trust.artifactOrigins?.includes(https(release.artifact.url).origin)) fail('Publisher exceeded its trusted scope', 'DESKTOP_PLUGIN_UNTRUSTED');
+    if (m.rendererAssets && (e.keyId !== RENDERER_ASSET_KEY || p.publisher !== 'openbot')) {
+      fail('Renderer assets require the Bot Studio publisher', 'DESKTOP_PLUGIN_UNTRUSTED');
+    }
     if (p.minimumVersions[m.id] && semver.lt(m.version, p.minimumVersions[m.id]) || p.revocations.some(r => r.id === m.id && r.version === m.version && r.bundleSha256 === release.artifact.bundleSha256)) fail('Catalog advertises a disallowed plugin release', 'DESKTOP_PLUGIN_REVOKED');
   }
   return { catalog: e, checkpoint: { publisher: p.publisher, channel: p.channel, sequence: p.sequence, digest: contentDigest }, releases: p.releases };
 }
-module.exports = { HOST_API_VERSION, MANIFEST_SCHEMA, CATALOG_SCHEMA, MAX_DATA_BYTES, plain, canonical, digest, fields, relative, validateManifest, validateValue, validateRelease, assertCompatible, verifyCatalog };
+module.exports = { HOST_API_VERSION, MANIFEST_SCHEMA, CATALOG_SCHEMA, MAX_DATA_BYTES, RENDERER_ASSET_CAPABILITY, RENDERER_ASSET_IDS, RENDERER_ASSET_KEY, plain, canonical, digest, fields, relative, validateManifest, validateValue, validateRelease, assertCompatible, verifyCatalog };

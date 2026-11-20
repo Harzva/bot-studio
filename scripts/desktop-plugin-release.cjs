@@ -5,6 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cryp
 const {execFileSync}=require('node:child_process');
 const {canonical,CATALOG_SCHEMA,validateManifest,verifyCatalog,validateRelease}=require('../src/desktop-plugin-contract');
 const {fingerprintBundle}=require('../vendor/dsh-magpie-openbot/src/bundle-fingerprint');
+const {readPinnedPluginFile}=require('../src/plugin-pinned-file');
 function privateKey(file){
   const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.mode&0o077||s.uid!==process.getuid())throw new Error('Signing key must be an owned private regular file');
   return crypto.createPrivateKey(fs.readFileSync(file));
@@ -25,6 +26,11 @@ function pack(directory,output,urlPrefix){
     const actual=validateManifest(JSON.parse(fs.readFileSync(path.join(bundle,'desktop-plugin.json'))));
     if(canonical(actual)!==canonical(manifest))throw new Error('Packed manifest differs');
     for(const helper of manifest.nativeHelpers){const s=fs.lstatSync(path.join(bundle,helper.path));if(!s.isFile()||s.isSymbolicLink()||crypto.createHash('sha256').update(fs.readFileSync(path.join(bundle,helper.path))).digest('hex')!==helper.sha256)throw new Error('Packed helper differs');}
+    if (manifest.rendererAssets) {
+      for (const asset of [...manifest.rendererAssets.styles, ...manifest.rendererAssets.scripts]) {
+        readPinnedPluginFile(path.join(bundle, asset.path), asset);
+      }
+    }
     const release=validateRelease({manifest,packageName:pkg.name,artifact:{url:urlPrefix.replace(/\/$/,'')+'/'+path.basename(file),bytes:bytes.length,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bundleSha256:fingerprintBundle(bundle).sha256}});
     fs.copyFileSync(staged,file,fs.constants.COPYFILE_EXCL);writeNew(file+'.release.json',release);return {file,release};
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}

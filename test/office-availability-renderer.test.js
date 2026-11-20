@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const projection = require('../plugins/virtual-office/renderer/openbot-habblaud-projection');
 
 // Execute the production cache controller, with only the DOM and IPC boundary
 // replaced. In particular the promise/epoch logic is not copied into the test.
@@ -15,7 +16,7 @@ function harness() {
   const requests = [];
   const drawer = {hidden:false, classList:{contains:() => drawer.hidden}};
   const context = vm.createContext({
-    window:{OpenBotHabblaudProjection:require('../renderer/openbot-habblaud-projection'), grokbot:{officeAvailability() {
+    window:{OpenBotHabblaudProjection:projection, grokbot:{officeAvailability() {
       return new Promise((resolve,reject) => requests.push({resolve,reject}));
     }}},
     document:{hidden:false}, orgTab:'office', $:() => drawer, renders:0,
@@ -81,7 +82,7 @@ test('switching another Bot preserves an unchanged inherited engine and its obse
   c.state.bots.push(inherited);
   c.officeAvailability = {bots:[...value('dsh',1).bots,{botId:'b',bindingRevision:3,harnessId:'pi',model:'inherited-model',light:'on'}]};
   c.invalidateOfficeAvailability([{id:'a',harness:'pi',settingsRevision:2},inherited]);
-  const snapshot=require('../renderer/openbot-habblaud-projection').create()({bots:[inherited],availability:c.officeAvailability});
+  const snapshot=projection.create()({bots:[inherited],availability:c.officeAvailability});
   assert.equal(snapshot.agents[0].roomId,'harness:pi');
   assert.equal(snapshot.agents[0].openbot.model,'inherited-model');
   assert.equal(snapshot.agents[0].openbot.light,'on');
@@ -91,7 +92,7 @@ test('connection invalidation keeps resolved inherited hall identity but removes
   c.state.bots=[{id:'a',settingsRevision:1}];
   c.officeAvailability={bots:[{...value('pi',1).bots[0],model:'old-model',light:'on',quota:{state:'available'}}]};
   c.invalidateOfficeAvailability();
-  const snapshot=require('../renderer/openbot-habblaud-projection').create()({bots:c.state.bots,availability:c.officeAvailability});
+  const snapshot=projection.create()({bots:c.state.bots,availability:c.officeAvailability});
   assert.equal(snapshot.agents[0].roomId,'harness:pi');
   assert.equal(snapshot.agents[0].openbot.model,'');
   assert.equal(snapshot.agents[0].openbot.light,'unknown');

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const Browser = require('../renderer/openbot-browser.js');
-const AppRecording = require('../renderer/openbot-app-recording.js');
+const AppRecording = require('../plugins/desktop-capture/renderer/openbot-app-recording.js');
 
 function node() {
   return {
@@ -34,7 +34,7 @@ async function settleRenderer() {
   await new Promise(resolve => setImmediate(resolve));
 }
 
-function browserMountFixture() {
+function browserMountFixture({optionalCapture=false} = {}) {
   const observers = [];
   function element() {
     const attributes = Object.create(null);
@@ -105,10 +105,15 @@ function browserMountFixture() {
     screenStatus: async () => ({ ok:true, owner:'human', running:true, recordingActive, url:'https://example.test/', previewDataUrl:'data:image/png;base64,AA==' }),
     browserEmbed: async (_botId, payload) => { embedded.push(payload.visible); return { ok:true, embedded:payload.visible }; }
   };
-  const controller = window.OpenBotBrowser.mount(host, { botId:'bot-1', bridge, recording:{ startBrowser:async () => { recordingActive = true; } } });
+  const recording = { startBrowser:async () => { recordingActive = true; } };
+  let captureReady = false;
+  const capability = optionalCapture ? { getRecording: () => captureReady ? recording : null } : { recording };
+  const controller = window.OpenBotBrowser.mount(host, { botId:'bot-1', bridge, ...capability });
   return {
     controller, embedded, observers, previewDialog, gameSpaceDialog, body,
     recordButton:refs['[data-browser-record]'],
+    moreButton:refs['[data-browser-more]'],
+    configureCapture(ready) { captureReady=ready;controller.refreshCaptureSurface(); },
     setRecordingActive(value) { recordingActive = !!value; },
     openGameSpaceDialog() {
       gameSpaceDialogAttached = true;
@@ -139,6 +144,20 @@ test('recording state prevents embedded-browser and unsafe recording eligibility
   assert.deepEqual(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'agent' }), { ready: false, reason: 'takeover-required' });
   assert.deepEqual(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'human', recordingActive: true }), { ready: false, reason: 'recording-active' });
   assert.equal(Browser.browserRecordingReadiness({ running: true, url: 'https://example.test/', owner: 'human' }).ready, true);
+});
+
+test('an existing browser exposes recording only while the optional capture surface is active', async t => {
+  const fixture = browserMountFixture({optionalCapture:true});
+  t.after(() => fixture.controller.destroy());
+  await settleRenderer();
+  assert.equal(fixture.moreButton.hidden,true);
+  assert.equal(fixture.recordButton.hidden,true);
+  fixture.configureCapture(true);
+  assert.equal(fixture.moreButton.hidden,false);
+  assert.equal(fixture.recordButton.disabled,false);
+  fixture.configureCapture(false);
+  assert.equal(fixture.moreButton.hidden,true);
+  assert.equal(fixture.recordButton.disabled,true);
 });
 
 test('opening recording preview hides the native browser view and closing it restores human control', async t => {

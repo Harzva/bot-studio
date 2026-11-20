@@ -2,7 +2,7 @@
   "schema": "openbot.desktop-plugin/1",
   "id": "superterminal",
   "name": "DSH SuperTerminal",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "hostApi": "^1.0.0",
   "platforms": [
     "darwin"
@@ -377,5 +377,39 @@
       }
     ]
   },
-  "nativeHelpers": []
+  "nativeHelpers": [],
+  "requiredHostCapabilities": [
+    "desktop.renderer-assets.v1"
+  ],
+  "rendererAssets": {
+    "scripts": [
+      {
+        "path": "renderer/xterm.js",
+        "bytes": 488663,
+        "sha256": "14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972"
+      },
+      {
+        "path": "renderer/addon-fit.js",
+        "bytes": 1521,
+        "sha256": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527"
+      },
+      {
+        "path": "renderer/openbot-superterminal.js",
+        "bytes": 110082,
+        "sha256": "93a23f7b5adba17d2e856f6309047323367884101b05018c1c335229d8f198e1"
+      }
+    ],
+    "styles": [
+      {
+        "path": "renderer/xterm.css",
+        "bytes": 7112,
+        "sha256": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6"
+      },
+      {
+        "path": "renderer/openbot-superterminal.css",
+        "bytes": 16373,
+        "sha256": "ee77baf014e1e53a6605b37e2936a71d5ae98cd5cb01a435d32272858b5a489a"
+      }
+    ]
+  }
 }
