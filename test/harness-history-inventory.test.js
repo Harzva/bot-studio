@@ -84,6 +84,46 @@ test('mixed-root rows expose only approved aliases and give no mixed session tot
   assert.doesNotMatch(JSON.stringify(result), /\/(?:private|checkout)|Private child|Unrelated private folder|722|500|Old name/i);
 });
 
+test('relationship inventory shows native-only projects and unassigned counts without expanding canonical root grants', async () => {
+  const codex = { ...source('codex-relationship', 'codex', 4, 16), label: 'Codex work account' };
+  const input = reader([codex], {
+    [codex.id]: [
+      project(codex, 'approved', 'Approved project', ['/checkout/code'], 2, 1),
+      project(codex, 'discovered', 'Repository awaiting import', ['/checkout/code/child'], 7, 1),
+      project(codex, 'path-label', 'Private path /Users/test/private', ['/private/source'], 2, null),
+      project(codex, 'conflict', 'Conflicted identity', ['/private/first'], 1, 0),
+      project(codex, 'conflict', 'Conflicted identity', ['/private/second'], 1, 0)
+    ]
+  }, { [codex.id]: { unassigned: { threadCount: 2, archivedThreadCount: 1, unknownCount: 'unknown' } } });
+  const approvedRoots = [root('root-own', '/checkout/code')];
+  const defaultHistory = await readHarnessHistoryInventory({ readHost: input.readHost, approvedRoots });
+  const defaultSource = defaultHistory.harnesses[0].sources[0];
+  assert.equal(Object.hasOwn(defaultSource, 'relationshipProjects'), false);
+  assert.equal(Object.hasOwn(defaultSource, 'unassigned'), false);
+  const history = await readHarnessHistoryInventory({ readHost: input.readHost, approvedRoots, relationshipMap: true });
+  const [observed] = history.harnesses[0].sources;
+  assert.deepEqual(observed.projects, defaultSource.projects);
+  assert.equal(observed.sessionCount, 3);
+  assert.equal(observed.label, codex.label);
+  assert.deepEqual(observed.unassigned, { threadCount: 2, archivedThreadCount: 1, unknownCount: null });
+  assert.deepEqual(observed.relationshipProjects, [
+    { sourceProjectId: codex.id + ':project:approved', name: 'Approved project', rootIds: ['root-own'],
+      sessionCount: 3, activeSessionCount: 2, archivedSessionCount: 1, coverage: 'complete' },
+    { sourceProjectId: codex.id + ':project:discovered', name: 'Repository awaiting import', rootIds: [],
+      sessionCount: 8, activeSessionCount: 7, archivedSessionCount: 1, coverage: 'partial' },
+    { sourceProjectId: codex.id + ':project:path-label', name: null, rootIds: [],
+      sessionCount: null, activeSessionCount: 2, archivedSessionCount: null, coverage: 'partial' }
+  ]);
+  assert.doesNotMatch(JSON.stringify(history), /\/(?:checkout|private|Users)/);
+
+  const noRoots = await readHarnessHistoryInventory({ readHost: input.readHost, relationshipMap: true });
+  const [unbound] = noRoots.harnesses[0].sources;
+  assert.equal(unbound.projects.length, 0);
+  assert.equal(unbound.relationshipProjects.length, 3);
+  assert(unbound.relationshipProjects.every(project => project.rootIds.length === 0));
+  assert.deepEqual(unbound.unassigned, observed.unassigned);
+});
+
 test('complete zero and unavailable native reader status are distinguishable without reading projects', async () => {
   const input = reader([source('pi-empty', 'pi', 0, 0), source('claude-offline', 'claude', null, null, 'unavailable'),
     source('kimi-unsupported', 'kimi', null, null, 'unsupported'), source('codex-not-granted', 'codex', 2, 7)], {});
@@ -101,6 +141,11 @@ test('complete zero and unavailable native reader status are distinguishable wit
   assert.equal(codex.coverage, 'partial');
   assert.equal(codex.sessionCount, null);
   assert.deepEqual(input.calls, [{ action: 'sources' }]);
+  const relationship = await readHarnessHistoryInventory({ readHost: input.readHost, relationshipMap: true });
+  assert.deepEqual(relationship.harnesses.find(row => row.id === 'agent:pi').sources[0].unassigned,
+    { threadCount: 0, archivedThreadCount: 0, unknownCount: 0 });
+  assert.deepEqual(relationship.harnesses.find(row => row.id === 'agent:kimi').sources[0].unassigned,
+    { threadCount: null, archivedThreadCount: null, unknownCount: null });
 });
 
 test('mismatched source responses and conflicting native project IDs never contribute counts', async () => {

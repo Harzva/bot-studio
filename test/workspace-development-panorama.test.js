@@ -72,6 +72,16 @@ test('panorama joins existing authorized projects, separate history and real dis
   assert.equal(inventory.runs.find(row => row.id === runId).observation, 'confirmed');
   assert.equal(inventory.harnesses.find(row => row.id === 'agent:kimi').runCount, 1);
   assert(!JSON.stringify(inventory).includes(cwd));
+  assert.equal(Object.hasOwn(kimi.sources[0], 'relationshipProjects'), false);
+
+  const map = await workspace.developmentPanorama({ ...scope, includeHistory: true, relationshipMap: true });
+  const sourceMap = map.history.harnesses.find(row => row.id === 'agent:kimi').sources[0];
+  assert.deepEqual(sourceMap.relationshipProjects, kimi.sources[0].projects);
+  assert.deepEqual(sourceMap.unassigned, { threadCount: 0, archivedThreadCount: 0, unknownCount: null });
+  assert.deepEqual(map.directoryFacts, inventory.directoryFacts);
+  for (const options of [{ relationshipMap: true }, { includeHistory: true, relationshipMap: 'true' }]) {
+    await assert.rejects(workspace.developmentPanorama({ ...scope, ...options }), { code: 'UW_INVALID_INPUT' });
+  }
 
   const metrics = await workspace.developmentSessionMetrics({ ...scope, threadId: selected.threadId, includeHistory: true });
   assert.equal(metrics.native.userMessages, 1);
@@ -96,5 +106,7 @@ test('panorama joins existing authorized projects, separate history and real dis
   assert.equal(revoked.directoryFacts.directories.length, 0);
   assert.equal(revoked.runs.length, 0);
   await assert.rejects(workspace.developmentPanorama({ ...scope, spaceId: 'not-a-personal-vault', includeHistory: true }),
+    { code: 'AGENT_HISTORY_SCOPE_DENIED' });
+  await assert.rejects(workspace.developmentPanorama({ ...scope, spaceId: 'not-a-personal-vault', includeHistory: true, relationshipMap: true }),
     { code: 'AGENT_HISTORY_SCOPE_DENIED' });
 });

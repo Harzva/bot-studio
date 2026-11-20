@@ -868,8 +868,9 @@ class UnifiedWorkspaceService {
     return { bots, projects, roots, relations, threads, runs, tasks, nativeLinks, files, activities };
   }
   async developmentPanorama(input) {
-    const { spaceId, scopeRevision, includeHistory = false } = input || {};
-    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || typeof includeHistory !== 'boolean') {
+    const { spaceId, scopeRevision, includeHistory = false, relationshipMap = false } = input || {};
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || typeof includeHistory !== 'boolean' ||
+        typeof relationshipMap !== 'boolean' || relationshipMap && !includeHistory) {
       fail('UW_INVALID_INPUT', '工程全景查询范围无效');
     }
     if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
@@ -883,7 +884,7 @@ class UnifiedWorkspaceService {
       const rootSignature = roots => sha(roots.map(root => [root.id, root.filesystemIdentity, root.locatorRevision, root.canonicalPath])
         .sort(([left], [right]) => left.localeCompare(right)));
       const started = rootSignature(facts.roots);
-      history = await readHarnessHistoryInventory({ approvedRoots: facts.roots,
+      history = await readHarnessHistoryInventory({ approvedRoots: facts.roots, relationshipMap,
         readHost: query => this.readAgentHistory({ ...query, spaceId, scopeRevision }) });
       if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
       facts = this.developmentFacts(spaceId);

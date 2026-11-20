@@ -33,7 +33,11 @@ async function main() {
         const f = window.fixture;
         f.calls.push({ action, input });
         const state = () => ({ ok: true, roots: [{ path: '/fixture/project', name: '扫描目录' }],
-          status: f.stage, inventory: f.stage === 'scanned' ? inventory : null, scope: input.scope });
+          agentOptions: [
+            { id: 'codex', label: 'Codex', available: false, status: 'missing' },
+            { id: 'gemini', label: 'Gemini', available: false, status: 'missing' },
+            { id: 'aider', label: 'Aider', available: false, status: 'unreadable' },
+          ], selectedAgentIds: [], status: f.stage, inventory: f.stage === 'scanned' ? inventory : null, scope: input.scope });
         if (action === 'state') {
           if (f.stage === 'scanning') f.stage = 'scanned';
           return state();
@@ -75,6 +79,24 @@ async function main() {
     const operations = () => page.evaluate(() => window.fixture.calls.filter(row => row.action === 'importProjects'));
 
     await form.waitFor();
+    const settings = page.locator('[data-owld-scan-settings]');
+    assert.equal(await page.evaluate(() => {
+      const formNode = document.querySelector('#owld-project-import');
+      const settingsNode = document.querySelector('[data-owld-scan-settings]');
+      return !!formNode && !!settingsNode && !!(formNode.compareDocumentPosition(settingsNode) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }), true, 'worktree selection is shown before scan settings');
+    assert.equal(await settings.evaluate(node => node.open), false, 'scan settings collapse after results arrive');
+    assert.equal(await page.locator('[data-owld-scan-diagnostics]').evaluate(node => node.open), false, 'scan diagnostics are collapsed by default');
+    assert.match(await form.locator('[role=status]').textContent(), /尚未选择工作树/);
+    assert.equal(await page.locator('[data-owld-agent]').count(), 3, 'agent detection selectors remain available');
+    await settings.locator(':scope > summary').click();
+    const unavailable = page.locator('[data-owld-unavailable-agents]');
+    assert.equal(await unavailable.evaluate(node => node.open), false, 'missing agents are collapsed');
+    assert.match(await unavailable.textContent(), /未检测到 \(2\)/);
+    assert.equal(await page.locator('[data-owld-agent=aider]').isVisible(), true, 'unreadable sources stay visible for diagnosis');
+    await unavailable.locator('summary').click();
+    assert.equal(await page.locator('[data-owld-agent=codex]').isVisible(), true, 'missing source rows remain available inside their disclosure');
+    await unavailable.locator('summary').click();
     assert.equal(await form.locator('input:checked').count(), 0);
     assert.equal(await page.locator('[data-owld-import-root="/fixture/project/missing"]').isDisabled(), true);
     assert.match(await form.textContent(), /父目录 · \/fixture\/project\/main/);
@@ -87,6 +109,7 @@ async function main() {
     assert.equal(await root.isChecked(), true);
     assert.equal(await sibling.isChecked(), false);
     assert.equal(await root.evaluate(node => node === document.activeElement), true);
+    assert.match(await form.locator('[role=status]').textContent(), /已选 1 份工作树，涉及 1 个工程/);
     await form.locator('[data-owld-import-bot]').selectOption('participant-bot');
     assert.equal((await operations()).length, 0);
     await submit.click();
@@ -135,7 +158,7 @@ async function main() {
     assert.equal(await page.locator('#launch').evaluate(node => node === document.activeElement), true);
     assert.equal((await page.evaluate(() => window.fixture.calls.map(row => row.action))).includes('analyze'), false);
     assert.deepEqual(errors, []);
-    console.log('Project import renderer passed explicit consent, exact root, BOT selection, safe retry, stale preview, destination, and workspace navigation.');
+    console.log('Project import renderer passed hierarchy, disclosures, selection count, explicit consent, exact root, BOT selection, safe retry, stale preview, destination, and workspace navigation.');
   } finally {
     await browser.close();
   }

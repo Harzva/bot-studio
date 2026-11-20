@@ -233,6 +233,9 @@
     this.projectImportDraft = new Map();
     this.projectImportRequest = null;
     this.projectImportReceipt = null;
+    this.scanSettingsOpen = null;
+    this.unavailableAgentsOpen = false;
+    this.diagnosticsOpen = false;
     this.priorFocus = root.document.activeElement;
     this._onKeyDown = this.onKeyDown.bind(this);
     this.mount();
@@ -300,6 +303,11 @@
   };
 
   DiscoveryDialog.prototype.syncState = function (result, action) {
+    if (this.state.inventory?.id !== result.inventory?.id && result.inventory?.id) {
+      this.scanSettingsOpen = false;
+      this.unavailableAgentsOpen = false;
+      this.diagnosticsOpen = false;
+    }
     if (this.state.inventory?.id !== result.inventory?.id) {
       this.projectPreview = null;
       this.projectPreviewError = '';
@@ -555,7 +563,11 @@
     });
   };
 
-  DiscoveryDialog.prototype.scan = function () { return this.runAction('scan', { selectedAgentIds: this.state.selectedAgentIds || [] }); };
+  DiscoveryDialog.prototype.scan = function () {
+    this.scanSettingsOpen = false;
+    this.diagnosticsOpen = false;
+    return this.runAction('scan', { selectedAgentIds: this.state.selectedAgentIds || [] });
+  };
 
   DiscoveryDialog.prototype.analyze = function () { return this.runAction('analyze', {}); };
 
@@ -691,15 +703,14 @@
     importButton.disabled = busy || !this.canStartDiscovery();
     rootActions.appendChild(importButton);
     rootSection.appendChild(rootActions);
-    this.content.appendChild(rootSection);
-
     var agents = el('section', 'owld-section owld-agents');
     agents.appendChild(el('h3', '', tr('导入智能体', 'Import from agents')));
     agents.appendChild(el('p', 'owld-help', tr('首次默认勾选 Codex，可多选。未检测到的来源不可选；检测到配置不代表已登录。', 'Codex is checked on first use when detected. You can select multiple sources. Configuration detection does not confirm sign-in.')));
     var agentList = el('div', 'owld-agent-list');
     var selectedIds = this.state.selectedAgentIds || [];
     var scannedAgentSources = this.projectPreview?.agentSources || this.state.inventory?.agentSources || [];
-    (this.state.agentOptions || []).forEach(function (source) {
+    var agentOptions = this.state.agentOptions || [];
+    function appendAgentChoice(source, host) {
       var row = el('label', 'owld-agent-choice' + (source.available ? '' : ' is-unavailable'));
       var input = el('input'); input.type = 'checkbox'; input.checked = source.available && selectedIds.indexOf(source.id) >= 0;
       input.disabled = !source.available || busy || !self.canStartDiscovery();
@@ -722,10 +733,13 @@
           : tr(' · 历史格式暂不支持', ' · History format unavailable');
       }
       copy.appendChild(el('span', '', status));
-      row.appendChild(copy); agentList.appendChild(row);
-    });
+      row.appendChild(copy); host.appendChild(row);
+    }
+    var visibleAgentOptions = agentOptions.filter(function (source) { return source.available || source.status === 'unreadable'; });
+    var unavailableAgentOptions = agentOptions.filter(function (source) { return !source.available && source.status !== 'unreadable'; });
+    visibleAgentOptions.forEach(function (source) { appendAgentChoice(source, agentList); });
     agents.appendChild(agentList);
-    if (!(this.state.agentOptions || []).length) {
+    if (!agentOptions.length) {
       var detectionText = this.stateLoading
         ? tr('正在检测本机智能体…', 'Detecting local agents…')
         : this.stateError
@@ -733,15 +747,41 @@
           : tr('目前没有可用的智能体来源。', 'No local agent sources are available.');
       agents.appendChild(el('p', 'owld-help', detectionText));
     }
-    else agents.appendChild(el('p', 'owld-help', selectedIds.length ? tr('已选择 ' + selectedIds.length + ' 个智能体来源。', selectedIds.length + ' agent source(s) selected.') : tr('未选择智能体来源，本轮只扫描项目目录。', 'No agent sources selected. This scan will include project folders only.')));
+    else if (selectedIds.length) agents.appendChild(el('p', 'owld-help', tr('已选择 ' + selectedIds.length + ' 个智能体来源。', selectedIds.length + ' agent source(s) selected.')));
+    else if (visibleAgentOptions.length) agents.appendChild(el('p', 'owld-help', tr('未选择智能体来源，本轮只扫描项目目录。', 'No agent sources selected. This scan will include project folders only.')));
+    if (unavailableAgentOptions.length) {
+      var unavailable = el('details', 'owld-unavailable-agents');
+      unavailable.dataset.owldUnavailableAgents = 'true';
+      unavailable.open = this.unavailableAgentsOpen;
+      unavailable.addEventListener('toggle', function () { self.unavailableAgentsOpen = unavailable.open; });
+      unavailable.appendChild(el('summary', '', tr('未检测到 (' + unavailableAgentOptions.length + ')', 'Not detected (' + unavailableAgentOptions.length + ')')));
+      var unavailableList = el('div', 'owld-agent-list owld-unavailable-agent-list');
+      unavailableAgentOptions.forEach(function (source) { appendAgentChoice(source, unavailableList); });
+      unavailable.appendChild(unavailableList);
+      agents.appendChild(unavailable);
+    }
     var refreshAgents = button(tr('重新检测', 'Detect again'), 'owld-link', function () { self.loadState(); });
     refreshAgents.disabled = busy; refreshAgents.dataset.owldAction = 'refresh-agents';
     agents.appendChild(refreshAgents);
-    this.content.appendChild(agents);
 
-    if (this.state.inventory) this.renderInventory(this.content);
-    if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
     if (this.canReviewProjects()) this.renderProjectImport(this.content);
+    if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
+
+    var settingsDisclosure = el('details', 'owld-scan-settings');
+    settingsDisclosure.dataset.owldScanSettings = 'true';
+    if (this.scanSettingsOpen === null) this.scanSettingsOpen = !this.state.inventory?.id;
+    settingsDisclosure.open = this.scanSettingsOpen;
+    settingsDisclosure.addEventListener('toggle', function () { self.scanSettingsOpen = settingsDisclosure.open; });
+    var settingsSummary = el('summary', 'owld-settings-summary');
+    settingsSummary.appendChild(el('strong', '', tr('扫描设置', 'Scan settings')));
+    settingsSummary.appendChild(el('span', 'owld-settings-meta', tr(roots.length + ' 个目录 · ' + selectedIds.length + ' 个智能体来源',
+      roots.length + (roots.length === 1 ? ' folder' : ' folders') + ' · ' + selectedIds.length + (selectedIds.length === 1 ? ' agent source' : ' agent sources'))));
+    settingsDisclosure.appendChild(settingsSummary);
+    var settingsBody = el('div', 'owld-settings-body');
+    settingsBody.append(rootSection, agents);
+    settingsDisclosure.appendChild(settingsBody);
+    this.content.appendChild(settingsDisclosure);
+    if (this.state.inventory) this.renderInventory(this.content);
     if (this.draftProposal) this.renderProposal(this.content);
 
     var statusText = this.statusMessage();
@@ -800,7 +840,7 @@
     if (this.canReviewProjects() && this.projectPreview?.projects.some(function (project) {
       return project.roots.some(function (item) { return item.status !== 'changed'; });
     })) {
-      var importProjectsButton = button(tr('导入所选工程', 'Import selected projects'), this.draftProposal ? 'owld-secondary' : 'owld-primary');
+      var importProjectsButton = button(tr('导入所选工程', 'Import selected projects'), 'owld-primary');
       importProjectsButton.type = 'submit';
       importProjectsButton.setAttribute('form', projectImportFormId);
       importProjectsButton.dataset.owldAction = 'import-projects';
@@ -868,6 +908,12 @@
   DiscoveryDialog.prototype.renderInventory = function (host) {
     var inventory = this.state.inventory || {};
     var coverage = inventory.coverage && typeof inventory.coverage === 'object' ? inventory.coverage : null;
+    var self = this;
+    var disclosure = el('details', 'owld-diagnostics');
+    disclosure.dataset.owldScanDiagnostics = 'true';
+    disclosure.open = this.diagnosticsOpen;
+    disclosure.addEventListener('toggle', function () { self.diagnosticsOpen = disclosure.open; });
+    disclosure.appendChild(el('summary', '', tr('扫描详情', 'Scan details')));
     var section = el('section', 'owld-section');
     section.appendChild(el('h3', '', tr('扫描结果', 'Scan results')));
     var metrics = [
@@ -902,7 +948,8 @@
       });
       section.appendChild(exceptions);
     }
-    host.appendChild(section);
+    disclosure.appendChild(section);
+    host.appendChild(disclosure);
   };
 
   function importSelect(labelText, inputId, placeholder, choices) {
@@ -923,7 +970,7 @@
 
   DiscoveryDialog.prototype.renderProjectImport = function (host) {
     var self = this;
-    var section = el('section', 'owld-section');
+    var section = el('section', 'owld-section owld-project-import');
     var heading = el('h3', '', tr('导入到个人资料库', 'Import into personal workspace'));
     heading.id = projectImportFormId + '-title';
     section.appendChild(heading);
@@ -948,10 +995,16 @@
       event.preventDefault();
       self.importProjects();
     });
-    var count = Array.from(this.projectImportDraft.values()).reduce(function (sum, row) { return sum + row.paths.size; }, 0);
-    form.appendChild(el('p', 'owld-help', count
-      ? tr('已选 ' + count + ' 份工作树。', count + ' worktree(s) selected.')
-      : tr('勾选要导入的工作树。可为工程关联一个参与 BOT。', 'Select worktrees to import. You can link a participating BOT to each project.')));
+    var selectedChoices = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; });
+    var count = selectedChoices.reduce(function (sum, row) { return sum + row.paths.size; }, 0);
+    var countText = count
+      ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedChoices.length + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedChoices.length + (selectedChoices.length === 1 ? ' project.' : ' projects.'))
+      : tr('尚未选择工作树。', 'No worktrees selected yet.');
+    var selectionCount = el('p', 'owld-selection-count', countText);
+    selectionCount.setAttribute('role', 'status');
+    selectionCount.setAttribute('aria-live', 'polite');
+    form.appendChild(selectionCount);
+    form.appendChild(el('p', 'owld-help', tr('勾选要导入的工作树；每个工程可关联一个参与 BOT。', 'Select worktrees to import; you can link a participating BOT to each project.')));
     var relationNotes = new Map();
     (preview.relations || []).forEach(function (relation) {
       var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;

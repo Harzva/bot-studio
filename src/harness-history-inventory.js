@@ -44,16 +44,57 @@ function cleanLabel(value) {
   return label && !path.isAbsolute(label) && !/^[a-z]+:\/\//i.test(label) ? label : null;
 }
 
-function emptySource(source, coverage, counts = UNKNOWN_COUNTS) {
+function relationshipLabel(value) {
+  const label = cleanLabel(typeof value === 'string' ? value.replace(/[\u202a-\u202e\u2066-\u2069]/g, '') : value);
+  return label && !/[\\/]/.test(label) ? label : null;
+}
+
+function relationshipSourceFields(source, relationshipProjects = [], unassigned) {
+  return { label: relationshipLabel(source.label), relationshipProjects,
+    unassigned: { threadCount: count(unassigned?.threadCount), archivedThreadCount: count(unassigned?.archivedThreadCount),
+      unknownCount: count(unassigned?.unknownCount) } };
+}
+
+function emptySource(source, coverage, counts = UNKNOWN_COUNTS, relationshipMap = false) {
+  const knownEmpty = counts.projectCount === 0 && counts.sessionCount === 0;
   return { sourceId: source.id, status: SOURCE_STATUSES.has(source.status) ? source.status : 'unavailable', coverage,
-    ...counts, checkoutCount: counts.projectCount, projects: [] };
+    ...counts, checkoutCount: counts.projectCount, projects: [],
+    ...(relationshipMap ? relationshipSourceFields(source, [],
+      knownEmpty ? { threadCount: 0, archivedThreadCount: 0, unknownCount: 0 } : null) : {}) };
 }
 
 function checkoutCount(projects, checkoutPaths) {
   return new Set(projects.flatMap(project => project.rootIds.map(rootId => checkoutPaths.get(rootId)))).size;
 }
 
-function projectRows(source, response, approved, checkoutPaths) {
+function relationshipProjectRows(source, response, approved) {
+  const projects = new Map();
+  const conflicts = new Set();
+  const catalogComplete = source.status === 'available' && response.source.status === 'available' && response.truncated !== true &&
+    !(Array.isArray(response.warnings) && response.warnings.length > 0) && response.projects.length <= MAX_PROJECTS_PER_SOURCE;
+  for (const project of response.projects.slice(0, MAX_PROJECTS_PER_SOURCE)) {
+    if (!id(project?.id) || project.sourceId !== source.id) continue;
+    const declaredRoots = Array.isArray(project.roots) ? project.roots : [];
+    const directories = [...new Set(declaredRoots.slice(0, MAX_ROOTS_PER_PROJECT).filter(canonicalPath))].sort();
+    const rootIds = [...new Set(directories.flatMap(directory => [...(approved.get(directory) ?? [])]))].sort();
+    const active = count(project.threadCount), archived = count(project.archivedThreadCount);
+    const sessionCount = active !== null && archived !== null ? observedSum([active, archived]) : null;
+    const rootsCovered = declaredRoots.length > 0 && declaredRoots.length <= MAX_ROOTS_PER_PROJECT &&
+      declaredRoots.every(directory => approved.has(directory));
+    const row = { sourceProjectId: project.id, name: relationshipLabel(project.name), rootIds, sessionCount,
+      activeSessionCount: active, archivedSessionCount: archived,
+      coverage: catalogComplete && rootsCovered && sessionCount !== null ? 'complete' : 'partial' };
+    // Two different native locator sets with the same source project ID
+    // cannot establish a shared project or its source totals.
+    const signature = JSON.stringify([row, directories, declaredRoots.length]);
+    const previous = projects.get(project.id);
+    if (previous && previous.signature !== signature) conflicts.add(project.id);
+    else if (!previous) projects.set(project.id, { row, signature });
+  }
+  return [...projects.values()].map(entry => entry.row).filter(row => !conflicts.has(row.sourceProjectId));
+}
+
+function projectRows(source, response, approved, checkoutPaths, relationshipMap) {
   const aliases = new Map();
   const conflicts = new Set();
   let partial = source.status !== 'available' || response.source?.status !== 'available' || response.truncated === true ||
@@ -94,22 +135,25 @@ function projectRows(source, response, approved, checkoutPaths) {
     projectCount: projects.length || zero, sessionCount: measuredSessions ?? zero,
     activeSessionCount: observedSum(projects.map(project => project.activeSessionCount)) ?? zero,
     archivedSessionCount: observedSum(projects.map(project => project.archivedSessionCount)) ?? zero,
-    checkoutCount: checkoutCount(projects, checkoutPaths) || zero, projects };
+    checkoutCount: checkoutCount(projects, checkoutPaths) || zero, projects,
+    ...(relationshipMap ? relationshipSourceFields(source, relationshipProjectRows(source, response, approved), unassigned) : {}) };
 }
 
-async function readSource(source, approved, checkoutPaths, readHost) {
-  if (!READABLE.has(source.status)) return emptySource(source, 'unavailable');
+async function readSource(source, approved, checkoutPaths, readHost, relationshipMap) {
+  if (!READABLE.has(source.status)) return emptySource(source, 'unavailable', UNKNOWN_COUNTS, relationshipMap);
   if (source.status === 'available' && source.projectCount === 0 && source.threadCount === 0) {
-    return emptySource(source, 'complete', { projectCount: 0, sessionCount: 0, activeSessionCount: 0, archivedSessionCount: 0 });
+    return emptySource(source, 'complete', { projectCount: 0, sessionCount: 0, activeSessionCount: 0, archivedSessionCount: 0 }, relationshipMap);
   }
-  if (!approved.size) return emptySource(source, 'partial');
+  if (!approved.size && !relationshipMap) return emptySource(source, 'partial');
   try {
     const response = await readHost({ action: 'projects', sourceId: source.id });
     if (response?.ok === false || !Array.isArray(response?.projects) || response.source?.id !== source.id ||
-        response.source?.sourceType !== source.sourceType || !READABLE.has(response.source.status)) return emptySource(source, 'unavailable');
-    return projectRows(source, response, approved, checkoutPaths);
+        response.source?.sourceType !== source.sourceType || !READABLE.has(response.source.status)) {
+      return emptySource(source, 'unavailable', UNKNOWN_COUNTS, relationshipMap);
+    }
+    return projectRows(source, response, approved, checkoutPaths, relationshipMap);
   } catch (_) {
-    return emptySource(source, 'unavailable');
+    return emptySource(source, 'unavailable', UNKNOWN_COUNTS, relationshipMap);
   }
 }
 
@@ -117,8 +161,9 @@ async function readSource(source, approved, checkoutPaths, readHost) {
 // enter this projection. Comparing existing canonical paths performs no extra
 // filesystem access. Source project labels remain independent of Studio's
 // project identity, and the returned counts never open or sum conversation bodies.
-async function readHarnessHistoryInventory({ readHost, approvedRoots = [], now = Date.now } = {}) {
-  if (typeof readHost !== 'function' || !Array.isArray(approvedRoots) || typeof now !== 'function') throw new TypeError('Harness history inventory requires a trusted reader and roots');
+async function readHarnessHistoryInventory({ readHost, approvedRoots = [], now = Date.now, relationshipMap = false } = {}) {
+  if (typeof readHost !== 'function' || !Array.isArray(approvedRoots) || typeof now !== 'function' ||
+      typeof relationshipMap !== 'boolean') throw new TypeError('Harness history inventory requires a trusted reader and roots');
   const startedAt = performance.now();
   const approved = approvedByPath(approvedRoots);
   const checkoutPaths = new Map([...approved].flatMap(([directory, rootIds]) => [...rootIds].map(rootId => [rootId, directory])));
@@ -144,7 +189,7 @@ async function readHarnessHistoryInventory({ readHost, approvedRoots = [], now =
     if (conflicting.has(source.id)) continue;
     const key = 'agent:' + source.sourceType;
     const entry = performance.now() - startedAt >= MAX_LOOKUP_MS && READABLE.has(source.status)
-      ? emptySource(source, 'partial') : await readSource(source, approved, checkoutPaths, readHost);
+      ? emptySource(source, 'partial', UNKNOWN_COUNTS, relationshipMap) : await readSource(source, approved, checkoutPaths, readHost, relationshipMap);
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(entry);
   }
