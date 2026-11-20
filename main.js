@@ -2810,6 +2810,11 @@ let skinMaterialPacks = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
 let agentRuntime = null, managedOpenCodeRuntime = null, executorVersionTimer = null;
+let antigravityConversationImports = null;
+
+function antigravityConversationOptions(botId, binding, key) {
+  return antigravityConversationImports?.options(botId, binding, key) || null;
+}
 let executorVersionRows = null, executorVersionRead = null, executorVersionReadAt = 0, executorVersionEpoch = 0;
 
 function openCodeRuntimeSelection({ transport, bot, sessionKey, exactSessionKey } = {}) {
@@ -3844,6 +3849,65 @@ function ensureOnScreen(bounds) {
   return bounds;
 }
 
+async function importAntigravityConversation() {
+  if (!win || win.isDestroyed()) return;
+  const parent = win;
+  const message = options => dialog.showMessageBox(parent, options);
+  try {
+    assertExecutionOpen();
+    const candidates = currentState.bots.filter(bot => bot.agent?.id === 'agy' && bot.agent.transport === 'acp' &&
+      !isNodeBot(bot.id) && !['node', 'remote'].includes(bot.executionLocation) && !hasWorkspaceBinding(bot));
+    if (!candidates.length) {
+      await message({ message: uiText('请先创建一个 Antigravity ACP Bot。', 'Create an Antigravity ACP Bot first.') });
+      return;
+    }
+    const choice = await message({
+      message: uiText('用哪个 Bot 接续 Antigravity 会话？', 'Which Bot should continue the Antigravity conversation?'),
+      detail: uiText('会话历史会复制到这个资料库，后续消息保存在副本中。', 'The conversation is copied to this library. New messages are saved to the copy.'),
+      buttons: [...candidates.map(bot => String(bot.name || bot.id)), uiText('取消', 'Cancel')],
+      defaultId: candidates.length, cancelId: candidates.length, noLink: true
+    });
+    const target = candidates[choice.response];
+    if (!target) return;
+    const binding = executorService.binding(target.id);
+    const source = await dialog.showOpenDialog(parent, {
+      title: uiText('选择 Antigravity 会话的 .db 文件', 'Choose the Antigravity conversation database'),
+      defaultPath: path.join(os.homedir(), '.gemini', 'antigravity', 'conversations'),
+      filters: [{ name: 'Antigravity conversation', extensions: ['db'] }],
+      properties: ['openFile', 'showHiddenFiles']
+    });
+    if (source.canceled || source.filePaths.length !== 1) return;
+    const workspace = await dialog.showOpenDialog(parent, {
+      title: uiText('选择原会话使用的工作目录', 'Choose the original conversation working folder'),
+      properties: ['openDirectory']
+    });
+    if (workspace.canceled || workspace.filePaths.length !== 1) return;
+    const guard = () => {
+      if (parent.isDestroyed() || parent !== win) throw new Error(uiText('原窗口已关闭。', 'The original window was closed.'));
+      assertExecutionOpen();
+      executorConfiguration.target(target.id);
+      const current = executorService.inspect(target.id);
+      if (current.busy || current.fault || current.state.status !== 'idle' ||
+          current.binding.revision !== binding.revision || current.binding.generation !== binding.generation) {
+        throw new Error(uiText('Bot 执行器已变更或尚未空闲，请核查后重试。', 'The Bot’s executor changed or is still busy. Check it and try again.'));
+      }
+    };
+    const adopted = await antigravityConversationImports.import({
+      botId: target.id, binding, source: source.filePaths[0], cwd: workspace.filePaths[0], guard
+    });
+    const opened = await executorConfiguration.initialize({ botId: target.id, expectedRevision: binding.revision });
+    if (!parent.isDestroyed()) await message({
+      message: opened.initialized
+        ? uiText('已接续 Antigravity 会话副本', 'Antigravity conversation copy opened')
+        : uiText('已保存 Antigravity 会话副本，请检查连接', 'Antigravity conversation copied. Check the connection.'),
+      detail: target.name + '\n' + adopted.sessionId + '\n' + adopted.cwd
+    });
+  } catch (error) {
+    if (!parent.isDestroyed()) await message({ type: 'error', message: uiText('Antigravity 会话接续未完成', 'Antigravity conversation could not be opened'),
+      detail: String(error.message || error) });
+  }
+}
+
 function buildMenu() {
   const isDev = !app.isPackaged;
   const template = [
@@ -3858,6 +3922,11 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'quit', label: uiText("退出 ", "Quit ") + APP_NAME }
       ]
+    },
+    {
+      label: uiText('会话', 'Conversation'),
+      submenu: [{ label: uiText('接续 Antigravity 会话…', 'Continue an Antigravity Conversation…'),
+        click: () => { void importAntigravityConversation(); } }]
     },
     {
       label: uiText("编辑", "Edit"),
@@ -8300,8 +8369,15 @@ async function runAgentChat(event, streamId, r, turn) {
 
   controller.execution = trackExecution((async () => {
     let settingsBridge, workspaceSettingsAuthority, observationBridge, phoneBridge, computerBridge;
+    let useAntigravityImport = false;
     try {
       guard();
+      const personalAntigravity = id === 'agy' && transport === 'acp' && !r.botPageAdoption &&
+        !r.orgSpaceId && (!r.spaceId || r.spaceId === 'personal') && !hasWorkspaceBinding(nativeSettings);
+      if (personalAntigravity) {
+        useAntigravityImport = Boolean(antigravityConversationImports?.read(botId, executorService.binding(botId)));
+        controller.antigravityImportedConversation = useAntigravityImport;
+      }
       const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = agents.agentMcpStrategy(spec, transport) !== 'none';
       // Model tuning preserves the native conversation; authority changes do not.
@@ -8372,6 +8448,7 @@ async function runAgentChat(event, streamId, r, turn) {
         botId,
         spec,
         transport,
+        ...(useAntigravityImport ? { useAntigravityImport: true, sessionKey: 'desktop:' + botId } : {}),
         model: r.agent.model,
         ...(r.agent?.reasoningEffort ? { effort: r.agent.reasoningEffort, reasoningEffort: r.agent.reasoningEffort } : {}),
         ...(r.agent?.executionMode ? { executionMode: r.agent.executionMode } : {}),
@@ -8457,7 +8534,7 @@ async function runAgentChat(event, streamId, r, turn) {
           taskText
         });
         diag = decision.diag;
-        if (!r.botPageAdoption && decision.eligible) {
+        if (!r.botPageAdoption && !useAntigravityImport && !/^AGY_(IMPORT|RESUME)_/.test(e.code || '') && decision.eligible) {
           try {
             guard();
             if (desktopTurnCanPublish(controller) && !sender.isDestroyed()) {
@@ -9428,7 +9505,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         taskText: source?.text || ''
       });
       const diag = decision.diag;
-      if (!r.botPageAdoption && decision.eligible) {
+      if (!r.botPageAdoption && !controller.antigravityImportedConversation &&
+          !/^AGY_(IMPORT|RESUME)_/.test(error.code || '') && decision.eligible) {
         try {
           const rescued = await runSmartApiChatFailover({
             bot: latestBot,
@@ -13546,11 +13624,20 @@ function registerIpc() {
   handle('agents:reset-session', async (_e, botId) => {
     if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
     try {
+      const bot = botById(botId);
+      const agyBinding = bot?.agent?.id === 'agy' && bot.agent.transport === 'acp' ? executorService.binding(botId) : null;
+      if (agyBinding) assertExecutionOpen();
       const keys = new Set(['desktop:' + botId, ...agentRuntime.sessionKeys()]);
       await Promise.all(Array.from(keys).filter(key => sessionBotId(key) === botId).map(key => agentRuntime.reset(key)));
       await codexHomeRuntime?.resetBot(botId);
       const targetBot = currentState.bots.find((b) => b.id === botId);
       if (targetBot) {
+        if (agyBinding) {
+          assertExecutionOpen();
+          const current = executorService.inspect(botId);
+          if (current.busy || current.binding.generation !== agyBinding.generation) throw new Error('执行会话已变化，请重新重置。');
+          antigravityConversationImports.detach(botId, agyBinding);
+        }
         Object.defineProperty(targetBot, 'agentSessionResetIndex', {
           value: Array.isArray(targetBot.messages) ? targetBot.messages.length : 0,
           writable: true, configurable: true, enumerable: false
@@ -16371,6 +16458,8 @@ app.whenReady().then(async () => {
       return saved;
     } });
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
+  antigravityConversationImports = new (require('./src/antigravity-conversation-imports').AntigravityConversationImports)(
+    path.join(app.getPath('userData'), 'antigravity-conversations'));
   // Read-only legacy counters: period analytics never writes or sums this v1 ledger.
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   botActivityLedger = new BotActivityClient({ dir: app.getPath('userData') });
@@ -16518,6 +16607,7 @@ app.whenReady().then(async () => {
   if (!profileWriteBlocked) await executorService.recover();
   executorConfiguration = new ExecutorConfiguration({ executor: executorService, runtime: agentRuntime, dispatch: executorDispatch,
     getBot: botById, getSpec: id => agents.getSpec(id), ensureSpace: id => store.ensureSpace(id),
+    runtimeOptions: antigravityConversationOptions,
     assertAllowed: bot => {
       assertExecutionOpen(); settingsCommitContext.assertCurrent();
       executionHost.requireCapability('native-agent', executionTarget(bot));
@@ -16609,7 +16699,18 @@ app.whenReady().then(async () => {
       }
       options = executorDispatch.native(options);
       const originalGuard = options.beforeExecute;
-      const guarded = { ...options, beforeExecute: () => {
+      const importLease = options.useAntigravityImport ? executorDispatch.current(options.botId) : null;
+      let imported;
+      if (importLease) {
+        try {
+          imported = antigravityConversationOptions(options.botId, importLease.binding, options.sessionKey);
+          if (!imported) throw Object.assign(new Error('Antigravity 会话副本已不可用。'), { code: 'AGY_IMPORT_UNAVAILABLE' });
+        } catch (error) {
+          require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
+          throw error;
+        }
+      }
+      const guarded = { ...options, ...imported, beforeExecute: () => {
         assertExecutionOpen();
         executionHost.requireCapability('native-agent', executionTarget(options));
         if (options.botId) {
@@ -16654,6 +16755,10 @@ app.whenReady().then(async () => {
         throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
       }
       if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
+      if (imported) return complete(agentRuntime.run(guarded).catch(error => {
+        require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
+        throw error;
+      }));
       if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
         return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv, autoHealedHome }) => {
           const withEnv = { ...guarded, env: effectiveEnv };

@@ -390,7 +390,8 @@ async function run() {
     assert.strictEqual(args[args.indexOf('--sandbox') + 1], 'workspace-write');
     assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'));
     assert.ok(!args.includes('--ignore-user-config'));
-    CATALOG.filter((item) => item.id !== 'codex').forEach((item) => assert.ok(item.desc.includes('权限由该 CLI 自身配置管理')));
+    CATALOG.filter((item) => !['codex', 'agy'].includes(item.id)).forEach((item) => assert.ok(item.desc.includes('权限由该 CLI 自身配置管理')));
+    assert.ok(getSpec('agy').desc.includes('Antigravity 配置与 Bot Studio 审批'));
   });
 
   await check('目录：Claude 本体不会被误报为支持 --acp', () => {

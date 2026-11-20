@@ -17,6 +17,7 @@ const resumeErrorFor = (specId) => {
 
 const stopped = () => new Error('已停止');
 const openCodeSessionUnavailable = () => Object.assign(new Error('无法用原 OpenCode 版本续接此会话。请恢复原执行器，或明确新建会话。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
+const antigravityResumeUnavailable = () => Object.assign(new Error('未能恢复选定的 Antigravity 原会话，未发送提示词。'), { code: 'AGY_RESUME_UNAVAILABLE' });
 const authenticationRequired = error => error?.code === 'ACP_AUTH_REQUIRED' || error?.rpcCode === -32000 && /auth(?:entication|orization)?\s*(?:is\s+)?required|not\s+(?:logged|signed)\s+in|unauthenticated|未登录|需要登录/i.test(error.message || '');
 const stable = (value) => {
   if (Array.isArray(value)) return value.map(stable);
@@ -221,6 +222,12 @@ class AgentRuntime {
     if (action === 'prompt' && (typeof opts.prompt !== 'string' || !opts.prompt.trim())) throw new Error('提示词是空的');
     if (opts.transport != null && !['cli', 'acp'].includes(opts.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
     const transport = opts.transport === 'acp' ? 'acp' : opts.transport === 'cli' ? 'cli' : (spec.defaultTransport || (spec.cli ? 'cli' : 'acp'));
+    const antigravityResume = opts.antigravityResume;
+    if (antigravityResume && (spec.id !== 'agy' || transport !== 'acp' || oneShot ||
+        spec.adapter || typeof antigravityResume.sessionId !== 'string' ||
+        !path.isAbsolute(antigravityResume.geminiDir) || antigravityResume.appData !== 'antigravity')) {
+      throw antigravityResumeUnavailable();
+    }
     if (action !== 'prompt' && transport !== 'acp') throw Object.assign(new Error('这个执行方式不提供 ACP 会话配置'), { code: 'ACP_CONFIGURATION_UNSUPPORTED' });
     if (action !== 'prompt' && spec.adapter?.capabilities.sessions === 'oneshot') {
       throw Object.assign(new Error('此适配器只允许单次任务，不能保留初始化会话'), { code: 'ACP_CONFIGURATION_UNSUPPORTED' });
@@ -270,6 +277,7 @@ class AgentRuntime {
     const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s);
     const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
+      ...(antigravityResume ? { antigravityResume } : {}),
       ...(transport === 'acp' && typeof opts.onPermission === 'function' ? { hostTools: 'acp-host-tools-v1' } : {}),
       ...(mcpServers.length ? { mcpServers: stableServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
@@ -366,7 +374,11 @@ class AgentRuntime {
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
       const client = new this.Client({ ...this.clientOptions, ...opts, bin: launch?.command || bin, cwd,
-        args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
+        args: launch ? [...launch.args, ...launch.acpArgs] : [
+          ...(spec.acp.args || []),
+          ...(antigravityResume ? ['--gemini-dir', antigravityResume.geminiDir, '--app-data-dir', antigravityResume.appData] : [])
+        ],
+        ...(antigravityResume ? { strictLoadSessionIdentity: 'antigravity' } : {}),
         ...(launch ? { env: launch.env } : {}), onUpdate, onNotification, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null, mcpTransportKey, authentication: 'unknown' };
       this.sessions.set(sessionKey, state);
@@ -425,26 +437,32 @@ class AgentRuntime {
           resumed = true;
           sessionMode = 'loaded';
           status('Kimi 原生会话已核对');
-        } else if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
-          status('正在恢复 ACP 历史会话');
-          beforeExecute(opts);
-          try {
-            state.sessionId = await client.loadSession(prior.sessionId, cwd, timeoutMs);
-            if (pinOpenCode && state.sessionId !== prior.sessionId) throw openCodeSessionUnavailable();
-            resumed = true;
-            sessionMode = 'loaded';
-            status('ACP 历史会话已恢复');
-          } catch (e) {
-            if (signal.aborted || client.closed) throw e;
-            if (authenticationRequired(e)) throw e;
+        } else {
+          const loadId = antigravityResume?.sessionId || (prior?.provider === provider ? prior.sessionId : null);
+          if (loadId && init.agentCapabilities?.loadSession === true) {
+            status('正在恢复 ACP 历史会话');
+            beforeExecute(opts);
+            try {
+              state.sessionId = await client.loadSession(loadId, cwd, timeoutMs);
+              if (pinOpenCode && state.sessionId !== loadId) throw openCodeSessionUnavailable();
+              if (antigravityResume && state.sessionId !== loadId) throw antigravityResumeUnavailable();
+              resumed = true;
+              sessionMode = 'loaded';
+              status('ACP 历史会话已恢复');
+            } catch (e) {
+              if (signal.aborted || client.closed) throw e;
+              if (authenticationRequired(e)) throw e;
+              if (antigravityResume) throw antigravityResumeUnavailable();
+              if (pinOpenCode) throw openCodeSessionUnavailable();
+              delete this.saved[sessionKey];
+              this.persist();
+              status('ACP 会话恢复失败，创建新会话：' + e.message);
+            }
+          } else if (antigravityResume) throw antigravityResumeUnavailable();
+          else if (prior) {
             if (pinOpenCode) throw openCodeSessionUnavailable();
-            delete this.saved[sessionKey];
-            this.persist();
-            status('ACP 会话恢复失败，创建新会话：' + e.message);
+            status('智能体未声明 loadSession 支持，创建新会话');
           }
-        } else if (prior) {
-          if (pinOpenCode) throw openCodeSessionUnavailable();
-          status('智能体未声明 loadSession 支持，创建新会话');
         }
         if (!nativeResume && !state.sessionId) {
           beforeExecute(opts);
@@ -460,7 +478,10 @@ class AgentRuntime {
           else delete this.saved[sessionKey];
           throw error;
         }
-      } else status('继续使用 ACP 当前会话');
+      } else {
+        if (antigravityResume && state.sessionId !== antigravityResume.sessionId) throw antigravityResumeUnavailable();
+        status('继续使用 ACP 当前会话');
+      }
       if (signal.aborted) throw stopped();
       beforeExecute(opts);
       if (action === 'configure') {

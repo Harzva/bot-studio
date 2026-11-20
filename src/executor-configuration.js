@@ -6,8 +6,8 @@ const sessionKey = (id, binding) => 'desktop:' + id + ':executor:' + binding.exe
 // Configuration discovery uses the desktop runtime's existing session index.
 // Only explicit initialize starts an agent; snapshot never starts a process.
 class ExecutorConfiguration {
-  constructor({ executor, runtime, dispatch, getBot, getSpec, ensureSpace, assertAllowed }) {
-    Object.assign(this, { executor, runtime, dispatch, getBot, getSpec, ensureSpace, assertAllowed });
+  constructor({ executor, runtime, dispatch, getBot, getSpec, ensureSpace, assertAllowed, runtimeOptions = () => null }) {
+    Object.assign(this, { executor, runtime, dispatch, getBot, getSpec, ensureSpace, assertAllowed, runtimeOptions });
   }
   target(botId) {
     if (!validBotId(botId) || !this.getBot(botId)) throw fail('BOT_REMOVED', 'Bot 已不存在');
@@ -19,7 +19,9 @@ class ExecutorConfiguration {
     return { bot, binding };
   }
   snapshot(botId) {
-    const { binding } = this.target(botId), state = this.runtime.status(sessionKey(botId, binding));
+    const { binding } = this.target(botId);
+    const key = sessionKey(botId, binding);
+    const state = this.runtime.status(this.runtimeOptions(botId, binding, key)?.sessionKey || key);
     const adapterState = state.active ? state.adapterState || null : null;
     const active = state.authentication !== 'required';
     const configOptions = active ? (adapterState?.session.configOptions || []) : [];
@@ -86,7 +88,7 @@ class ExecutorConfiguration {
     if (action === 'configure') {
       const current = this.snapshot(botId);
       if (!current.initialized) throw fail('ACP_NOT_INITIALIZED', '请先初始化 ACP 会话');
-      const state = this.runtime.status(sessionKey(botId, binding));
+      const state = this.runtime.status(this.runtimeOptions(botId, binding, key)?.sessionKey || key);
       if (!state?.sessionId || !state?.provider) throw fail('ACP_STALE_SESSION', 'ACP 会话未就绪');
       expectedProvider = state.provider;
       if (Object.hasOwn(input, 'modeId')) {
@@ -103,16 +105,23 @@ class ExecutorConfiguration {
     await this.executor.run({ botId, expectedRevision, nativeSessionKey: 'desktop:' + botId }, lease => this.dispatch.withLease(lease, async () => {
       const guard = () => { lease.guard(); this.assertAllowed(this.getBot(botId)); };
       guard();
+      const login = action === 'authenticate';
       const options = this.dispatch.native({ botId, sessionKey: 'desktop:' + botId,
         spec: this.getSpec(lease.prepared.agent.id), transport: 'acp', model: lease.binding.model,
-        cwd: this.ensureSpace(botId), signal: lease.signal, beforeExecute: guard, timeoutMs: action === 'authenticate' ? 180000 : 30000 });
-      const result = action === 'authenticate'
-        ? await this.runtime.authenticate({ ...options, authMethodId: input.methodId })
-        : action === 'configure'
-          ? await this.runtime.configure({ ...options, expectedProvider, configuration })
-          : await this.runtime.initialize(options);
-      guard();
-      return result;
+        cwd: this.ensureSpace(botId), signal: lease.signal, beforeExecute: guard, timeoutMs: login ? 180000 : 30000 });
+      try {
+        const configured = action === 'configure' ? options : { ...options, ...this.runtimeOptions(botId, lease.binding, options.sessionKey) };
+        const result = login
+          ? await this.runtime.authenticate({ ...configured, authMethodId: input.methodId })
+          : action === 'configure'
+            ? await this.runtime.configure({ ...configured, expectedProvider, configuration })
+            : await this.runtime.initialize(configured);
+        guard();
+        return result;
+      } catch (error) {
+        if (!login && lease.binding.executorId === 'agent:agy') require('./antigravity-conversation-imports').recordPromptNotSent(lease, error);
+        throw error;
+      }
     }));
     return this.snapshot(botId);
   }

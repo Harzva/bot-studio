@@ -47,7 +47,7 @@ test('Pi and Antigravity are identified from their actual projects rather than u
   const pi = manifest.sources.find(row => row.brandId === 'pi');
   assert.match(pi.source, /earendil-works\/pi-website/);
   const agy = CATALOG.find(row => row.id === 'agy');
-  assert.equal(agy.name, 'Antigravity CLI'); assert.equal(agy.vendor, 'Google');
+  assert.equal(agy.name, 'Antigravity'); assert.equal(agy.vendor, 'Google');
   assert.equal(agy.bin, 'agy'); assert.match(agy.site, /google-antigravity\/antigravity-cli/);
   assert.match(manifest.sources.find(row => row.brandId === 'codex').source, /codex-color\.svg/);
 });

@@ -8,6 +8,7 @@ const { readCodexProjectAdvice } = require('./codex-project-session-advice');
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
 const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'codex', 'agy', 'claude', 'grok', 'workbuddy', 'codebuddy']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
+const localAgentTransport = id => id === 'agy' ? 'acp' : 'cli';
 
 function sanitizedEnv(baseEnv = process.env) {
   const env = { ...baseEnv };
@@ -35,7 +36,7 @@ const RUN_SCHEMA = {
   properties: {
     agentId: {
       type: 'string',
-      description: '本机已安装的智能体 ID（如 codex、agy、gemini、claude、kimi、qwen 等）；传 auto 自动选择最适合的本机 CLI 智能体。'
+      description: '本机已安装的智能体 ID（如 codex、agy、gemini、claude、kimi、qwen 等）；传 auto 自动选择本机智能体。'
     },
     prompt: {
       type: 'string',
@@ -71,7 +72,7 @@ function createLocalAgentTools({ RISK, failure }) {
       name: 'local_agent_list',
       title: '查看本机可用智能体',
       risk: RISK.safe,
-      desc: '查看本机可用智能体、当前 BOT 的工程任务和关联工作树。提供 codexProject 时仅查询该工作树的 Codex 历史和 Studio 当前运行。',
+      desc: '查看本机可用智能体（含 Codex、Antigravity、Gemini CLI、Claude Code 等）、当前 BOT 的工程任务和关联工作树。提供 codexProject 时仅查询该工作树的 Codex 历史和 Studio 当前运行。',
       params: LIST_SCHEMA,
       async run(args, deps, context) {
         if (typeof deps?.localAgentInvoke !== 'function') {
@@ -87,7 +88,7 @@ function createLocalAgentTools({ RISK, failure }) {
       name: 'local_agent_run',
       title: '调用本机智能体协同执行',
       risk: RISK.confirm,
-      desc: '调用本机智能体。提供 projectTask 时选择明确 agentId，在当前 BOT 已负责的工程与授权目录中建立可追踪子任务；否则按原方式在 BOT 私有目录进行一次有界协作。',
+      desc: '调用本机智能体协同执行（Antigravity 使用 ACP）。提供 projectTask 时选择明确 agentId，在当前 BOT 已负责的工程与授权目录中建立可追踪子任务；否则按原方式在 BOT 私有目录进行一次有界协作。',
       params: RUN_SCHEMA,
       async run(args, deps, context) {
         if (!args || typeof args !== 'object' || typeof args.prompt !== 'string' || !args.prompt.trim()) {
@@ -239,16 +240,16 @@ function createLocalAgentDependency({
     const requested = typeof req.agentId === 'string' && req.agentId.trim() ? req.agentId.trim() : 'auto';
     let candidateIds = [];
     if (requested === 'auto') {
-      const cliReady = detected.filter(a => a.installed && a.transports?.cli);
-      cliReady.sort((a, b) => {
+      const ready = detected.filter(a => a.installed && a.transports?.[localAgentTransport(a.id)]);
+      ready.sort((a, b) => {
         const ia = AUTO_ORDER.indexOf(a.id);
         const ib = AUTO_ORDER.indexOf(b.id);
         return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
       });
-      if (!cliReady.length) {
-        throw fail('LOCAL_AGENT_NONE_INSTALLED', '本机未检测到支持命令行协同的已安装智能体');
+      if (!ready.length) {
+        throw fail('LOCAL_AGENT_NONE_INSTALLED', '本机未检测到支持协同调用的已安装智能体');
       }
-      candidateIds = cliReady.slice(0, 3).map(a => a.id);
+      candidateIds = ready.slice(0, 3).map(a => a.id);
     } else {
       candidateIds = [requested];
     }
@@ -262,8 +263,11 @@ function createLocalAgentDependency({
         lastError = fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
         continue;
       }
-      if (!spec.cli) {
-        lastError = fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
+      const transport = localAgentTransport(targetId);
+      if (!spec[transport] || (transport === 'acp' && !info.transports?.acp)) {
+        lastError = transport === 'acp'
+          ? fail('LOCAL_AGENT_ACP_UNSUPPORTED', '这个 Antigravity 安装未声明 ACP 接入')
+          : fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
         continue;
       }
 
@@ -274,7 +278,7 @@ function createLocalAgentDependency({
       try {
         const out = await runAgentImpl({
           spec,
-          transport: 'cli',
+          transport,
           prompt,
           cwd,
           timeoutMs: attemptTimeout,
@@ -292,8 +296,8 @@ function createLocalAgentDependency({
           ok: true,
           agentId: spec.id,
           agentName: spec.name,
-          model: out?.model || `${spec.name} · CLI`,
-          transport: out?.transport || 'cli',
+          model: out?.model || `${spec.name} · ${transport.toUpperCase()}`,
+          transport: out?.transport || transport,
           cwd,
           text: trimmedText
         };

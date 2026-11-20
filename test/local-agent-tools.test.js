@@ -77,3 +77,34 @@ test('local_agent tools are registered and respect invocation contracts', async 
     err => err.code === 'LOCAL_AGENT_NOT_INSTALLED'
   );
 });
+
+test('the Antigravity tool uses ACP while retaining the host guard and result contract', async () => {
+  const cwd = __dirname;
+  const spec = require('../src/agents').getSpec('agy');
+  const run = toolLib.TOOLS.find(item => item.name === 'local_agent_run');
+  const transports = { cli: true, acp: true };
+  let allowed = true;
+  const attempts = [];
+  const localAgentInvoke = createLocalAgentDependency({
+    cwdProvider: () => cwd,
+    detectAgentsImpl: async () => [{ id: 'agy', installed: true, transports }],
+    guard: () => { if (!allowed) throw Object.assign(new Error('host denied'), { code: 'HOST_DENIED' }); },
+    runAgentImpl: async opts => {
+      attempts.push(opts.transport);
+      opts.beforeExecute();
+      assert.equal(opts.spec, spec);
+      assert.equal(opts.cwd, cwd);
+      assert.equal(opts.onPermission, undefined);
+      return { text: '  delegated answer  ' };
+    }
+  });
+  const execute = agentId => run.run({ agentId, prompt: 'Review this project' }, { localAgentInvoke });
+  assert.deepEqual(await execute('agy'), { ok: true, agentId: 'agy', agentName: 'Antigravity',
+    model: 'Antigravity · ACP', transport: 'acp', cwd, text: 'delegated answer' });
+  assert.equal((await execute('auto')).transport, 'acp');
+  transports.acp = false;
+  await assert.rejects(execute('agy'), { code: 'LOCAL_AGENT_ACP_UNSUPPORTED' });
+  allowed = false;
+  await assert.rejects(execute('agy'), { code: 'HOST_DENIED' });
+  assert.deepEqual(attempts, ['acp', 'acp']);
+});

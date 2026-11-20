@@ -139,13 +139,14 @@ const CATALOG = [
   },
   {
     id: 'agy',
-    name: 'Antigravity CLI',
+    name: 'Antigravity',
     vendor: 'Google',
     bin: 'agy',
-    desc: 'Google Antigravity 命令行智能体，使用 agy 启动',
+    desc: 'Google Antigravity 智能体，新绑定通过 ACP 接入；工具权限遵循 Antigravity 配置与 Bot Studio 审批',
     site: 'https://github.com/google-antigravity/antigravity-cli',
     cli: { args: ['--output-format', 'stream-json', '--print', '{prompt}'], stdin: false },
-    acp: null
+    acp: { args: ['acp'] },
+    acpNote: '需安装支持 ACP 的 Antigravity。登录、会话恢复及其他能力以本机协议协商为准。'
   },
   {
     id: 'pi',
@@ -264,7 +265,7 @@ const APP_SERVER_FLAGSHIP_IDS = Object.freeze(new Set(['codex']));
 // OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
 // Enforce OPENBOT-HOST-LOCAL-AGENT-PROTOCOL-STANDARD 3-tier annotations while preserving legacy defaultTransport fields.
 CATALOG.forEach((spec) => {
-  if (spec.id !== 'codex') spec.desc += '；权限由该 CLI 自身配置管理';
+  if (!['codex', 'agy'].includes(spec.id)) spec.desc += '；权限由该 CLI 自身配置管理';
   if (spec.acp) {
     spec.protocolTier = 'acp';
     spec.preferredTransport = 'acp';
@@ -759,7 +760,8 @@ class AcpClient {
     this.processOwner = o.processOwner;
     this.bin = o.bin;
     this.args = o.args || [];
-    this.strictLoadSessionIdentity = o.spec?.id === 'opencode';
+    this.strictLoadSessionIdentity = o.spec?.id === 'agy' && o.strictLoadSessionIdentity === 'antigravity'
+      ? 'antigravity' : o.spec?.id === 'opencode';
     this.kimiNativeSession = o.spec?.id === 'kimi';
     this.isOpenClaw = o.spec?.id === 'openclaw';
     this.initialized = false;
@@ -1148,9 +1150,12 @@ class AcpClient {
     this.sessionEpoch++;
     try {
       const res = await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
-      // ACP permits an empty load result. If OpenCode supplies an ID, it must
+      // ACP permits an empty load result. If a strict load supplies an ID, it must
       // confirm the original one before changing the negotiated session state.
       if (this.strictLoadSessionIdentity && res?.sessionId !== undefined && res.sessionId !== sessionId) {
+        if (this.strictLoadSessionIdentity === 'antigravity') {
+          throw Object.assign(new Error('Antigravity 未确认原会话，未继续发送。'), { code: 'AGY_RESUME_UNAVAILABLE' });
+        }
         throw Object.assign(new Error('OpenCode 未确认原会话，未继续发送。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
       }
       this.acpState.applySession(res, { source: 'load', sessionId });

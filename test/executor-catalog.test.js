@@ -221,6 +221,30 @@ test('run preflight preserves an old Bot protocol instead of applying new bindin
   await assert.rejects(x.catalog.preflight({ executorId: 'pi', model: 'changed' }, { purpose: 'run', bot: apiBot }), { code: 'EXECUTOR_BINDING_CHANGED' });
 });
 
+test('Antigravity uses ACP on new bindings and retains older CLI bindings', async t => {
+  const { catalog } = fixture(t);
+  const executorId = 'agent:agy';
+  const descriptor = catalog.describe(executorId);
+  assert.equal(descriptor.transport, 'acp');
+  assert.deepEqual(descriptor.transports, { cli: true, acp: true });
+  assert.equal(descriptor.capabilities.resume, 'acp-load-if-negotiated');
+  assert.equal(descriptor.capabilities.protocolVerification, 'unprobed');
+  assert.deepEqual(agents.getSpec('agy').acp.args, ['acp']);
+  const prepared = await catalog.preflight({ executorId });
+  assert.equal(prepared.agent.transport, 'acp');
+  assert.equal(prepared.agent.acpSupported, true);
+
+  const olderBot = { agent: { id: 'agy', model: '' }, model: 'agy' };
+  const explicitBot = { ...olderBot, agent: { ...olderBot.agent, transport: 'cli' },
+    executorBinding: { schema: 1, executorId, transport: 'cli', model: '', revision: 0, generation: 0 } };
+  for (const bot of [olderBot, explicitBot]) {
+    assert.equal(executorBindingFromBot(bot).transport, 'cli');
+    const current = await catalog.preflight({ executorId }, { purpose: 'run', bot });
+    assert.equal(current.transport, 'cli');
+    await assert.rejects(catalog.preflight({ executorId, transport: 'acp' }, { purpose: 'run', bot }), { code: 'EXECUTOR_BINDING_CHANGED' });
+  }
+});
+
 test('fresh executable validation rejects stale discovery, wrong IDs and directories', async t => {
   const x = fixture(t);
   for (const found of [{ id: 'kimi', installed: false, path: x.binary },
