@@ -4787,7 +4787,22 @@ async function getLocalDiscoveryHost() {
       const result=await trackExecution(executor.runText({bot,scope:{botId:bot.id,orgSpaceId:null,conversationId:'meta-profile-'+require('node:crypto').randomUUID(),mode:'private'},messages,
         signal:AbortSignal.any([signal,AbortSignal.timeout(180000)]),beforeModel:()=>authorize(scope)}));
       return result.text;
-    },apply:input=>application.apply(input) });
+    },apply:input=>application.apply(input),
+    createProjectBot: async ({ projectId, name, guard }) => {
+      guard();
+      const requestId = 'project_bot_' + crypto.createHash('sha256').update(projectId).digest('hex');
+      const prior = currentState.bots.find(bot => bot.creationRequest?.id === requestId);
+      const label = name.trim().slice(0, 36).toWellFormed() || '工程';
+      const result = prior ? { ok: true, botId: prior.id, reused: true }
+        : await botCreation.create({ requestId, name: label + ' BOT', executorId: 'auto',
+          persona: '负责已关联的工程。先查看对应工作树、原会话和正在进行的工作，再按用户指示继续。' }, guard);
+      guard();
+      if (result?.ok !== true || botById(result.botId)?.creationRequest?.id !== requestId) {
+        throw Object.assign(new Error('工程 BOT 未保存，请重试。'), { code: 'DPI_BOT_CREATE_FAILED' });
+      }
+      sendWorkbench('state:changed', currentState);
+      return { ok: true, botId: result.botId, reused: result.reused === true };
+    } });
   return localDiscoveryHost;
 }
 async function getProjectConversationService() {
@@ -12338,6 +12353,9 @@ function registerIpc() {
   handle('bots:create', async (_event, request) => {
     try {
       assertExecutionOpen();
+      if (typeof request?.requestId === 'string' && /^project_bot_[a-f0-9]{64}$/.test(request.requestId)) {
+        throw Object.assign(new Error('请从本机工程导入创建此 BOT。'), { code: 'BOT_CREATION_INVALID' });
+      }
       const creating = Array.isArray(request?.knowledgePacks) && request.knowledgePacks.length
         ? settingsCommitContext.run({ assertAuthorized: assertExecutionOpen }, () => botCreation.create(request))
         : botCreation.create(request);

@@ -39,6 +39,10 @@ function linkReusableRoot(workspace, { spaceId, scopeRevision, profileId, groupI
   }
   return { entity: workspace.root(spaceId, root.id) };
 }
+function projectBotRelations(workspace, spaceId, projectRef) {
+  return workspace.repository.queryRelations({ spaceId, ref: projectRef }).filter(relation =>
+    relation.objectRef.id === projectRef.id && ['bot_owns_project', 'bot_participates_project'].includes(relation.predicate));
+}
 function privateDirectory(dir) {
   if (!path.isAbsolute(dir || '')) fail('DA_HOST_REQUIRED', '应用日志需要绝对私有目录');
   fs.mkdirSync(dir, { mode: 0o700, recursive: true });
@@ -98,6 +102,7 @@ class DiscoveryApplication {
       await this.guard(input);
       return result;
     };
+    const wasComplete = journal.status === 'complete';
     const mapping = { bots: Object.create(null), workspaces: Object.create(null), projects: Object.create(null) }, entities = { bots: [], workspaces: [], projects: [], roots: [] }, warnings = [];
     try {
       save();
@@ -119,6 +124,7 @@ class DiscoveryApplication {
         mapping.bots[bot.id] = result.botId;
       }
       const currentBots = await this.getBots();
+      const proposedProjects = new Map(proposal.bots.map(bot => [bot.id, new Set(bot.projectIds)]));
       for (const group of proposal.workspaces) {
         const memberBotIds = group.botIds.map(id => mapping.bots[id] || id);
         if (memberBotIds.some(id => !currentBots.some(bot => bot.id === id))) fail('DA_BOT_UNAVAILABLE', '空间成员 BOT 已不可用');
@@ -144,14 +150,43 @@ class DiscoveryApplication {
             return result.entity;
           });
           this.workspace.read(created.id, 'Project', project.id);
-          (mapping.projects[scanId] ||= []).push({ workspaceId: group.id, spaceId: created.id, projectId: project.id });
           entities.projects.push(project);
-          await step('owner:' + key, () => {
-            const result = this.workspace.command({ spaceId: created.id, scopeRevision: scope.scopeRevision, action: 'relate',
-              operationId: operation(profileId, 'owner', group.id, scanId), subjectRef: this.workspace.botReference(created.id, memberBotIds[0]),
-              predicate: 'bot_owns_project', objectRef: { type: 'Project', id: project.id } });
-            return { relationId: result.entity.id };
+          const projectRef = { type: 'Project', id: project.id };
+          const explicitBotIds = group.botIds.filter(id => proposedProjects.get(id)?.has(scanId)).map(id => mapping.bots[id] || id);
+          const legacyOwner = journal.steps['owner:' + key]?.result?.relationId;
+          const botLink = await step('project-bots:' + key, () => {
+            const current = projectBotRelations(this.workspace, created.id, projectRef);
+            const owners = current.filter(relation => relation.predicate === 'bot_owns_project');
+            if (legacyOwner && !owners.some(relation => relation.id === legacyOwner)) {
+              fail('DA_PROJECT_BOT_CHANGED', '原有工程与 BOT 关联已变化，请在工作空间中核查');
+            }
+            const explicitRefs = explicitBotIds.map(id => this.workspace.botReference(created.id, id));
+            const linked = new Set(current.map(relation => relation.subjectRef.id));
+            const addLink = (ref, predicate, operationId) => {
+              const result = this.workspace.command({ spaceId: created.id, scopeRevision: scope.scopeRevision, action: 'relate',
+                operationId, subjectRef: ref, predicate, objectRef: projectRef });
+              if (result?.ok !== true || result.entity?.type !== 'Relation') fail('DA_PROJECT_BOT_LINK_FAILED', '工程与 BOT 关联未确认');
+              linked.add(ref.id);
+            };
+            if (!owners.length) {
+              const ref = explicitRefs[0] || this.workspace.botReference(created.id, memberBotIds[0]);
+              addLink(ref, 'bot_owns_project', operation(profileId, 'owner', group.id, scanId));
+            }
+            // An already-completed legacy plan remains a readback of the old
+            // relations. A partial run can finish its explicit participation.
+            const missing = explicitRefs.filter(ref => !linked.has(ref.id));
+            const legacyUnmapped = !!(wasComplete && legacyOwner && missing.length);
+            if (!legacyUnmapped) for (const ref of missing) {
+              addLink(ref, 'bot_participates_project', operation(profileId, 'participant', group.id, scanId, ref.id));
+            }
+            const relations = projectBotRelations(this.workspace, created.id, projectRef);
+            if (!relations.some(relation => relation.predicate === 'bot_owns_project') ||
+                !legacyUnmapped && explicitRefs.some(ref => !relations.some(relation => relation.subjectRef.id === ref.id))) {
+              fail('DA_PROJECT_BOT_LINK_FAILED', '工程与 BOT 关联未确认');
+            }
+            return { relationIds: relations.map(relation => relation.id), legacyUnmapped };
           });
+          const rootIds = [];
           const bindingPath = scanProject.canonicalPath || scanProject.checkoutPaths?.[0];
           if (bindingPath && this.bindRoot && inventory.roots.some(root => within(bindingPath, root))) {
             const bound = await step('root:' + key, async () => {
@@ -162,10 +197,24 @@ class DiscoveryApplication {
               if (!(receipt?.entity || receipt)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
               return receipt;
             });
-            if (!(bound?.entity || bound)?.id) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
-            const root = bound.entity || bound;
+            const rootId = (bound?.entity || bound)?.id;
+            if (!rootId || !this.workspace.projectRoots(created.id, project.id).includes(rootId)) fail('DA_ROOT_BIND_FAILED', '文件根绑定未确认');
+            const root = this.workspace.root(created.id, rootId);
+            if (root.canonicalPath !== bindingPath || root.status !== 'online' || fs.realpathSync(bindingPath) !== bindingPath) {
+              fail('DA_ROOT_BIND_FAILED', '工程目录与确认的绑定不一致');
+            }
+            rootIds.push(root.id);
             if (!entities.roots.some(item => item.id === root.id)) entities.roots.push(root);
           } else warnings.push({ scanProjectId: scanId, projectId: project.id, code: 'ROOT_NOT_BOUND' });
+          const currentRelations = projectBotRelations(this.workspace, created.id, projectRef);
+          const bots = botLink.relationIds.map(id => {
+            const relation = currentRelations.find(value => value.id === id);
+            if (!relation) fail('DA_PROJECT_BOT_CHANGED', '原有工程与 BOT 关联已变化，请在工作空间中核查');
+            return { botId: this.workspace.botId(created.id, relation.subjectRef), botRef: relation.subjectRef,
+              role: relation.predicate === 'bot_owns_project' ? 'owner' : 'participant', relationId: relation.id };
+          });
+          if (botLink.legacyUnmapped) warnings.push({ scanProjectId: scanId, projectId: project.id, code: 'LEGACY_PROJECT_BOTS' });
+          (mapping.projects[scanId] ||= []).push({ workspaceId: group.id, spaceId: created.id, projectId: project.id, bots, rootIds });
         }
       }
       const allBots = await this.getBots();

@@ -21,6 +21,8 @@ async function main() {
       const sibling = '/fixture/project/side';
       const changed = '/fixture/project/missing';
       const existing = { id: 'registered-project', name: '已有工程', rootId: 'registered-root' };
+      const owner = { ref: { type: 'BotInstanceRef', id: 'owner-bot' }, name: '原负责人', role: 'owner' };
+      const participant = { ref: { type: 'BotInstanceRef', id: 'participant-bot' }, name: '工程 BOT', role: 'participant' };
       const inventory = { id: 'existing-scan', status: 'complete', projects: [{ id: 'candidate-repo' }] };
       const roots = [
         { path: first, name: '主工作树', status: 'ready', existingProjects: [existing] },
@@ -28,7 +30,7 @@ async function main() {
         { path: changed, name: '移动的目录', status: 'changed', existingProjects: [] },
       ];
       window.fixture = { calls: [], scope: { spaceId: 'personal', scopeRevision: 2 },
-        stage: 'idle', retryOnce: true, stalePreview: false, opened: [] };
+        stage: 'idle', wrongBotOnce: true, stalePreview: false, multipleLinked: false, opened: [] };
       window.api = { async localDiscovery(action, input) {
         const f = window.fixture;
         f.calls.push({ action, input });
@@ -37,7 +39,8 @@ async function main() {
             { id: 'codex', label: 'Codex', available: false, status: 'missing' },
             { id: 'gemini', label: 'Gemini', available: false, status: 'missing' },
             { id: 'aider', label: 'Aider', available: false, status: 'unreadable' },
-          ], selectedAgentIds: [], status: f.stage, inventory: f.stage === 'scanned' ? inventory : null, scope: input.scope });
+          ], selectedAgentIds: [], status: f.stage, inventory: ['scanned', 'applied'].includes(f.stage) ? inventory : null,
+          ...(f.stage === 'applied' ? { applyStarted: true, application: { status: 'complete' } } : {}), scope: input.scope });
         if (action === 'state') {
           if (f.stage === 'scanning') f.stage = 'scanned';
           return state();
@@ -46,26 +49,29 @@ async function main() {
         if (action === 'previewProjects') return {
           ok: true, scanId: f.stalePreview ? 'stale' : inventory.id, scope: input.scope,
             projects: [{ id: 'candidate-repo', name: '示例工程', type: 'software', agentMarkers: ['AGENTS.md'],
-            roots, existingProjects: [{ ...existing, bots: [{ name: '原负责人', role: 'owner' }] }], status: 'existing' }],
-          bots: [{ ref: { type: 'BotInstanceRef', id: 'participant-bot' }, name: '工程 BOT' }],
+            roots, existingProjects: [{ ...existing, bots: f.multipleLinked ? [owner, participant] : [owner] }], status: 'existing' }],
+          bots: [owner, participant],
           relations: [{ parentPath: first, childPath: sibling }],
         };
         if (action === 'importProjects') {
-          if (f.retryOnce) {
-            f.retryOnce = false;
-            return { ok: false, message: '暂未收到应用回执。' };
-          }
           const selection = input.selection;
           return { ok: true, scope: input.scope, scanId: selection.scanId, operationId: selection.operationId,
-            projects: selection.projects.map(row => ({ id: row.existingProjectId === null ? 'new-project' : existing.id,
-              name: '示例工程', scanProjectId: row.projectId, roots: row.rootPaths.map(rootPath => ({ id: 'bound-worktree', path: rootPath })),
-            })) };
+            projects: selection.projects.map(row => {
+              let bot = row.botRef?.id === participant.ref.id ? participant : row.botRef ? owner : null;
+              if (bot && f.wrongBotOnce) { f.wrongBotOnce = false; bot = owner; }
+              const link = row.createBot
+                ? { botRef: { type: 'BotInstanceRef', id: 'new-bot-ref' }, botId: 'new-bot', botName: '示例工程 BOT', botCreated: true }
+                : bot ? { botRef: bot.ref, botId: 'existing-' + bot.ref.id, botName: bot.name, botCreated: false } : { botRef: null };
+              return { id: row.existingProjectId === null ? 'new-project' : existing.id, name: '示例工程', scanProjectId: row.projectId,
+                roots: row.rootPaths.map(rootPath => ({ id: 'bound-worktree', path: rootPath })), ...link };
+            }) };
         }
         throw new Error('Unexpected action: ' + action);
       } };
       document.querySelector('#launch').onclick = () => window.OpenBotLocalDiscovery.open({
         scope: { ...window.fixture.scope }, getCurrentScope: () => window.fixture.scope,
         onProjectImported: id => window.fixture.opened.push(['open', id]),
+        onBotImported: id => window.fixture.opened.push(['bot', id]),
         onOpenAgentHistory: id => window.fixture.opened.push(['history', id]),
       });
     });
@@ -110,12 +116,16 @@ async function main() {
     assert.equal(await sibling.isChecked(), false);
     assert.equal(await root.evaluate(node => node === document.activeElement), true);
     assert.match(await form.locator('[role=status]').textContent(), /已选 1 份工作树，涉及 1 个工程/);
-    await form.locator('[data-owld-import-bot]').selectOption('participant-bot');
+    const bot = form.locator('[data-owld-import-bot]');
+    assert.equal(await bot.inputValue(), 'owner-bot', 'only the confirmed BOT for the destination is selected automatically');
+    await bot.selectOption('participant-bot');
     assert.equal((await operations()).length, 0);
     await submit.click();
-    await page.getByRole('status').getByText('暂未收到应用回执。').waitFor();
+    await page.getByRole('status').getByText('导入回执与勾选的工程不一致。').waitFor();
+    assert.equal(await page.locator('[data-owld-import-receipt]').count(), 0, 'wrong BOT association cannot look like successful import');
     await submit.click();
     await page.locator('[data-owld-import-open="registered-project"]').waitFor();
+    assert.match(await page.locator('.owld-root-row').first().textContent(), /已关联 BOT · 工程 BOT/);
     const submitted = await operations();
     assert.equal(submitted.length, 2);
     assert.deepEqual(submitted[0], submitted[1], 'a retry submits the same explicit selection and operation ID');
@@ -140,25 +150,42 @@ async function main() {
     await submit.click();
     assert.equal((await operations()).length, 2);
     await target.selectOption('new');
+    assert.equal(await bot.inputValue(), ':create-bot', 'an unbound destination defaults to creating a BOT');
     await submit.click();
     await page.locator('[data-owld-import-open="new-project"]').waitFor();
+    assert.match(await page.locator('.owld-root-row').first().textContent(), /已新建 BOT · 示例工程 BOT/);
     const [, , separate] = await operations();
     assert.deepEqual(separate.input.selection.projects, [{
-      projectId: 'candidate-repo', rootPaths: ['/fixture/project/side'], existingProjectId: null,
+      projectId: 'candidate-repo', rootPaths: ['/fixture/project/side'], existingProjectId: null, createBot: true,
     }]);
-    await page.locator('[data-owld-import-open="new-project"]').click();
-    assert.deepEqual(await page.evaluate(() => window.fixture.opened), [['history', 'registered-project'], ['open', 'new-project']]);
+    await page.locator('[data-owld-import-open-bot="new-bot"]').click();
+    assert.deepEqual(await page.evaluate(() => window.fixture.opened), [['history', 'registered-project'], ['bot', 'new-bot']]);
+    await page.evaluate(() => { window.fixture.stage = 'applied'; window.fixture.multipleLinked = true; });
+    await page.locator('#launch').click();
+    await root.check();
+    assert.match(await page.locator('.owld-status').textContent(), /组织空间方案已应用/);
+    assert.equal(await bot.inputValue(), '', 'a destination with several participating BOTs requires a choice');
+    await submit.click();
+    assert.equal((await operations()).length, 3);
+    await bot.selectOption(':project-only');
+    await submit.click();
+    await page.getByText('本次仅导入工程', { exact: true }).waitFor();
+    assert.equal(await page.locator('[data-owld-import-open-bot]').count(), 0);
+    const [, , , plain] = await operations();
+    assert.deepEqual(plain.input.selection.projects, [{ projectId: 'candidate-repo', rootPaths: ['/fixture/project/main'] }]);
+    await page.locator('[data-owld-import-open="registered-project"]').click();
     await page.locator('#launch').click();
     await root.check();
     await page.evaluate(() => { window.fixture.scope.scopeRevision++; });
+    await bot.selectOption('participant-bot');
     await submit.click();
     await page.getByText('工作空间已切换，请关闭并重新打开扫描面板。').waitFor();
-    assert.equal((await operations()).length, 3);
+    assert.equal((await operations()).length, 4);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#launch').evaluate(node => node === document.activeElement), true);
     assert.equal((await page.evaluate(() => window.fixture.calls.map(row => row.action))).includes('analyze'), false);
     assert.deepEqual(errors, []);
-    console.log('Project import renderer passed hierarchy, disclosures, selection count, explicit consent, exact root, BOT selection, safe retry, stale preview, destination, and workspace navigation.');
+    console.log('Project import renderer passed exact worktree selection, BOT defaults, explicit BOT choice, truthful receipts, retry, historic state, and navigation.');
   } finally {
     await browser.close();
   }

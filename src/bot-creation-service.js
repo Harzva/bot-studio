@@ -22,11 +22,11 @@ class BotCreationService {
   async catalog() {
     return this.executors.list();
   }
-  create(request) {
+  create(request, assertCurrent = () => {}) {
     // Snapshot JSON-shaped inputs before asynchronous discovery or queueing.
     let input;
     try { input = this.input(request); } catch (error) { return Promise.reject(error); }
-    const work = this.queue.catch(() => {}).then(() => this.perform(input));
+    const work = this.queue.catch(() => {}).then(() => this.perform(input, assertCurrent));
     this.queue = work.catch(() => {});
     return work;
   }
@@ -80,7 +80,8 @@ class BotCreationService {
     copy.name = copy.name.trim();
     return copy;
   }
-  async perform(input) {
+  async perform(input, assertCurrent) {
+    assertCurrent();
     const { requestId, ...payload } = input;
     const digest = crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     const read = () => {
@@ -106,6 +107,7 @@ class BotCreationService {
       throw fail('EXECUTOR_BINDING_INVALID', '创建的执行器与所选配置不一致');
     }
     const { agent, model, harness } = prepared;
+    assertCurrent();
     ({ state, prior } = read()); // Preserve owner changes made during discovery.
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
     if (state.bots.length >= 500) throw fail('BOT_CREATION_LIMIT', '已达到 Bot 数量上限');

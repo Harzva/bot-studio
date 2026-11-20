@@ -9,6 +9,7 @@ const test = require('node:test');
 const { scanLocalDiscovery } = require('../src/local-discovery');
 const { previewDiscoveryProjects, applyDiscoveryProjects } = require('../src/discovery-project-import');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+const { BotCreationService } = require('../src/bot-creation-service');
 
 const scope = { spaceId: 'personal', scopeRevision: 5 };
 const denied = code => error => error.code === code;
@@ -32,6 +33,11 @@ async function fixture(t) {
   createProject(unrelated);
   createProject(nested);
   const snapshot = { bots: [{ id: 'owner', name: 'Project owner' }, { id: 'helper', name: 'Engineering helper' }], legacyTasks: [] };
+  const creation = new BotCreationService({ getState: () => snapshot,
+    commitState: next => { Object.assign(snapshot, next); return { ok: true }; },
+    executorCatalog: { preflight: async ({ executorId, model }) => ({ id: executorId, model, agent: null, harness: 'dsh', transport: 'api' }) } });
+  const createProjectBot = ({ projectId, name, guard }) => creation.create({ requestId: 'fixture_' + projectId,
+    name: name + ' BOT', executorId: 'auto' }, guard);
   const config = { dir, getSnapshot: () => structuredClone(snapshot), getBot: ({ botId }) => snapshot.bots.find(bot => bot.id === botId),
     getLegacyMessages: () => [], describeExecution: () => assert.fail('Discovery requires no execution setup'),
     execute: () => assert.fail('Discovery must not execute an agent'), fileOptions: { watch: false } };
@@ -46,7 +52,7 @@ async function fixture(t) {
   assert.equal(group.name, second.name);
   const input = () => ({ scope, workspace, inventory, scanId: inventory.id });
   return {
-    get workspace() { return workspace; }, home, checkout, sibling, unrelated, nested, group, second, inventory, snapshot,
+    get workspace() { return workspace; }, home, checkout, sibling, unrelated, nested, group, second, inventory, snapshot, createProjectBot,
     preview: () => previewDiscoveryProjects(input()),
     apply(projects, operationId = 'fixture-import', extra = {}) {
       return applyDiscoveryProjects({ ...input(), guard: () => true, selection: { scanId: inventory.id, projects, operationId }, ...extra });
@@ -68,19 +74,21 @@ test('read-only preview and checked-root import keep exact distinct projects and
   assert.deepEqual(preview.relations, [{ parentPath: f.checkout, childPath: f.nested }]);
   assert.deepEqual(preview.bots.map(bot => bot.ref), [f.bot('owner'), f.bot('helper')]);
   const selection = [{ projectId: f.group.id, rootPaths: [f.checkout], botRef: f.bot('helper') }];
-  const result = f.apply(selection);
+  const result = await f.apply(selection);
   const [project] = result.projects;
   assert.equal(project.roots[0].path, f.checkout);
+  assert.deepEqual([project.botRef, project.botId, project.botName, project.botCreated],
+    [f.bot('helper'), 'helper', 'Engineering helper', false]);
   assert.equal(f.list('Project').length, 1);
   assert.equal(f.list('RootBinding').length, 1);
   assert.deepEqual(f.relations('bot_participates_project').map(edge => edge.subjectRef.id), [f.bot('helper').id]);
   assert.deepEqual(f.relations('bot_links_project_root').map(edge => edge.objectRef.id), [project.roots[0].id]);
   assert.equal(f.list('Run').length, 0);
   const importedRevision = revision();
-  assert.deepEqual(f.apply(selection), result);
+  assert.deepEqual(await f.apply(selection), result);
   assert.equal(revision(), importedRevision);
-  assert.throws(() => f.apply([{ ...selection[0], rootPaths: [f.sibling] }]), denied('DPI_OPERATION_CONFLICT'));
-  const sameName = f.apply([{ projectId: f.second.id, rootPaths: [f.unrelated] }], 'second');
+  await assert.rejects(f.apply([{ ...selection[0], rootPaths: [f.sibling] }]), denied('DPI_OPERATION_CONFLICT'));
+  const sameName = await f.apply([{ projectId: f.second.id, rootPaths: [f.unrelated] }], 'second');
   assert.notEqual(sameName.projects[0].id, project.id);
   assert.equal(sameName.projects[0].name, project.name);
 });
@@ -95,12 +103,12 @@ test('exact registered worktrees are reused and a sibling-only import requires e
   assert.deepEqual(preview.existingProjects, [{ id: created.id, name: created.name,
     bots: [{ ref: f.bot('owner'), name: 'Project owner', role: 'owner' }] }]);
   assert.deepEqual(preview.roots.find(row => row.path === f.checkout).existingProjects, [{ id: created.id, name: created.name, rootId: root.id }]);
-  assert.throws(() => f.apply([{ projectId: f.group.id, rootPaths: [f.sibling] }]), denied('DPI_PROJECT_TARGET_REQUIRED'));
-  assert.throws(() => f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], existingProjectId: null }]), denied('DPI_PROJECT_TARGET_CONFLICT'));
-  const same = f.apply([{ projectId: f.group.id, rootPaths: [f.checkout] }], 'reuse');
+  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.sibling] }]), denied('DPI_PROJECT_TARGET_REQUIRED'));
+  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.checkout], existingProjectId: null }]), denied('DPI_PROJECT_TARGET_CONFLICT'));
+  const same = await f.apply([{ projectId: f.group.id, rootPaths: [f.checkout] }], 'reuse');
   assert.equal(same.projects[0].id, created.id);
   assert.equal(same.projects[0].roots[0].id, root.id);
-  const joined = f.apply([{ projectId: f.group.id, rootPaths: [f.sibling], existingProjectId: created.id, botRef: f.bot('helper') }], 'join');
+  const joined = await f.apply([{ projectId: f.group.id, rootPaths: [f.sibling], existingProjectId: created.id, botRef: f.bot('helper') }], 'join');
   assert.equal(joined.projects[0].id, created.id);
   assert.deepEqual(new Set(f.workspace.projectRoots(scope.spaceId, created.id)), new Set([root.id, joined.projects[0].roots[0].id]));
   assert.equal(f.list('Project').length, 1);
@@ -111,17 +119,17 @@ test('stale scans, mutated directories and cross-scope selections fail before an
   const f = await fixture(t);
   const first = { projectId: f.group.id, rootPaths: [f.checkout] };
   const second = { projectId: f.second.id, rootPaths: [f.unrelated] };
-  assert.throws(() => f.apply([first, { ...second, rootPaths: [f.nested] }]), denied('DPI_INVALID_SELECTION'));
-  assert.throws(() => f.apply([first], 'stale', { scanId: 'other-scan' }), denied('DPI_SCAN_STALE'));
-  assert.throws(() => f.apply([first], 'other-space', { scope: { ...scope, spaceId: 'team' } }), denied('DPI_SCOPE'));
-  assert.throws(() => f.apply([first], 'revoked', { guard: () => false }), denied('DPI_SCOPE'));
+  await assert.rejects(f.apply([first, { ...second, rootPaths: [f.nested] }]), denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([first], 'stale', { scanId: 'other-scan' }), denied('DPI_SCAN_STALE'));
+  await assert.rejects(f.apply([first], 'other-space', { scope: { ...scope, spaceId: 'team' } }), denied('DPI_SCOPE'));
+  await assert.rejects(f.apply([first], 'revoked', { guard: () => false }), denied('DPI_SCOPE'));
   const replacedBirthtime = structuredClone(f.inventory);
   const prior = replacedBirthtime.projects.find(project => project.id === f.second.id).checkoutIdentities[0];
   prior.birthtime = String(BigInt(prior.birthtime) + 1n);
-  assert.throws(() => f.apply([first, second], 'same-inode-new-dir', { inventory: replacedBirthtime }), denied('DPI_CHECKOUT_CHANGED'));
+  await assert.rejects(f.apply([first, second], 'same-inode-new-dir', { inventory: replacedBirthtime }), denied('DPI_CHECKOUT_CHANGED'));
   fs.renameSync(f.unrelated, f.unrelated + '-previous');
   fs.mkdirSync(f.unrelated);
-  assert.throws(() => f.apply([first, second]), denied('DPI_CHECKOUT_CHANGED'));
+  await assert.rejects(f.apply([first, second]), denied('DPI_CHECKOUT_CHANGED'));
   assert.equal(f.list('Project').length, 0);
   assert.equal(f.list('RootBinding').length, 0);
 });
@@ -131,7 +139,7 @@ test('Git common directory changes and a root replacement during binding cannot 
   const pointer = path.join(f.sibling, '.git');
   const initial = fs.readFileSync(pointer);
   fs.writeFileSync(pointer, 'gitdir: ' + path.join(f.unrelated, '.git') + '\n');
-  assert.throws(() => f.apply([{ projectId: f.group.id, rootPaths: [f.sibling] }], 'different-common-directory'),
+  await assert.rejects(f.apply([{ projectId: f.group.id, rootPaths: [f.sibling] }], 'different-common-directory'),
     denied('DPI_CHECKOUT_CHANGED'));
   assert.equal(f.list('Project').length, 0);
   fs.writeFileSync(pointer, initial);
@@ -142,7 +150,7 @@ test('Git common directory changes and a root replacement during binding cannot 
     fs.mkdirSync(f.unrelated);
     return original(...args);
   };
-  assert.throws(() => f.apply([{ projectId: f.second.id, rootPaths: [f.unrelated] }], 'replace-during-binding'),
+  await assert.rejects(f.apply([{ projectId: f.second.id, rootPaths: [f.unrelated] }], 'replace-during-binding'),
     denied('UW_ROOT_REPLACED'));
   assert.equal(f.list('RootBinding').length, 0);
 });
@@ -156,17 +164,97 @@ test('a lost root acknowledgement resumes the frozen import after workspace rest
     throw Object.assign(new Error('Lost acknowledgement'), { code: 'FIXTURE_INTERRUPTED' });
   };
   const selection = [{ projectId: f.group.id, rootPaths: [f.checkout, f.sibling], existingProjectId: null, botRef }];
-  assert.throws(() => f.apply(selection), denied('FIXTURE_INTERRUPTED'));
+  await assert.rejects(f.apply(selection), denied('FIXTURE_INTERRUPTED'));
   const [priorBinding] = f.list('RootBinding');
   const [priorProject] = f.list('Project');
   assert.ok(priorBinding);
   assert.ok(priorProject);
   await f.restart();
-  const result = f.apply(selection);
+  const result = await f.apply(selection);
   assert.equal(f.list('Project').length, 1);
   assert.equal(result.projects[0].id, priorProject.id);
   assert.equal(f.list('RootBinding').length, 2);
   assert.ok(result.projects[0].roots.some(row => row.id === priorBinding.id));
   assert.equal(f.relations('bot_links_project_root').length, 2);
-  assert.deepEqual(f.apply(selection), result);
+  assert.deepEqual(await f.apply(selection), result);
+});
+
+test('initialization creates a roster BOT and links every selected worktree before acknowledging', async t => {
+  const f = await fixture(t);
+  const sameName = f.group.name + ' BOT';
+  f.snapshot.bots.push({ id: 'same_name', name: sameName, messages: [{ text: 'owned history' }] });
+  const ordinaryBot = structuredClone(f.snapshot.bots.at(-1));
+  const selection = [{ projectId: f.group.id, rootPaths: [f.checkout, f.sibling], createBot: true }];
+  const [project] = (await f.apply(selection, 'initialize', { createProjectBot: f.createProjectBot })).projects;
+  assert.notEqual(project.botId, ordinaryBot.id);
+  assert.equal(project.botName, sameName);
+  assert.equal(project.botCreated, true);
+  assert.deepEqual(project.botRef, f.bot(project.botId));
+  const created = f.snapshot.bots.find(bot => bot.id === project.botId);
+  assert.equal(created.executorBinding.executorId, 'dsh');
+  assert.equal(created.model, 'auto');
+  assert.equal(created.toolsEnabled, false);
+  assert.equal(created.containerEnabled, false);
+  assert.equal(f.snapshot.activeId, created.id);
+  assert.deepEqual(f.snapshot.bots.find(bot => bot.id === ordinaryBot.id), ordinaryBot);
+  assert.deepEqual(f.relations('bot_participates_project').map(({ subjectRef, objectRef }) => [subjectRef, objectRef.id]),
+    [[project.botRef, project.id]]);
+  assert.deepEqual(new Set(f.relations('bot_links_project_root').map(({ objectRef }) => objectRef.id)),
+    new Set(project.roots.map(root => root.id)));
+  assert.equal(f.list('Run').length, 0);
+  assert.equal(f.list('Thread').filter(thread => thread.botRef.id === project.botRef.id).length, 1);
+  await f.restart();
+  const replay = await f.apply(selection, 'initialize');
+  assert.deepEqual(replay.projects, [project]);
+
+  const inventory = await scanLocalDiscovery({ roots: f.inventory.roots });
+  const rerun = await applyDiscoveryProjects({ workspace: f.workspace, scope, inventory, scanId: inventory.id,
+    selection: { scanId: inventory.id, operationId: 'fresh-scan', projects: selection }, guard: () => true,
+    createProjectBot: f.createProjectBot });
+  assert.equal(rerun.projects[0].id, project.id);
+  assert.equal(rerun.projects[0].botId, project.botId);
+  assert.equal(rerun.projects[0].botCreated, false);
+  assert.equal(f.snapshot.bots.length, 4);
+  const unrelated = await f.apply([{ projectId: f.second.id, rootPaths: [f.unrelated], createBot: true }],
+    'distinct-project', { createProjectBot: f.createProjectBot });
+  assert.equal(unrelated.projects[0].botName, sameName);
+  assert.notEqual(unrelated.projects[0].botId, project.botId);
+  assert.equal(unrelated.projects[0].botCreated, true);
+});
+
+test('unavailable creation or mutually exclusive choices fail before registering projects', async t => {
+  const f = await fixture(t);
+  const project = { projectId: f.group.id, rootPaths: [f.checkout], createBot: true };
+  const neverCreate = () => assert.fail('Invalid import must not create a BOT');
+  await assert.rejects(f.apply([project]), denied('DPI_BOT_CREATION_UNAVAILABLE'));
+  await assert.rejects(f.apply([{ ...project, botRef: f.bot('owner') }], 'exclusive', { createProjectBot: neverCreate }),
+    denied('DPI_INVALID_SELECTION'));
+  await assert.rejects(f.apply([{ ...project, createBot: 'true' }], 'not-boolean', { createProjectBot: neverCreate }),
+    denied('DPI_INVALID_SELECTION'));
+  assert.equal(f.list('Project').length, 0);
+  assert.equal(f.list('RootBinding').length, 0);
+  assert.equal(f.snapshot.bots.length, 2);
+});
+
+test('a revoked scope after BOT creation cannot acknowledge or bind until the same request resumes', async t => {
+  const f = await fixture(t);
+  const selection = [{ projectId: f.group.id, rootPaths: [f.checkout], createBot: true }];
+  let authorized = true;
+  await assert.rejects(f.apply(selection, 'resume', { guard: () => authorized, createProjectBot: async input => {
+    const result = await f.createProjectBot(input);
+    authorized = false;
+    return result;
+  } }), denied('DPI_SCOPE'));
+  assert.equal(f.list('Project').length, 1);
+  assert.equal(f.snapshot.bots.length, 3);
+  const botId = f.snapshot.activeId;
+  assert.equal(f.relations('bot_participates_project').length, 0);
+  assert.equal(f.relations('bot_links_project_root').length, 0);
+  await f.restart();
+  const [project] = (await f.apply(selection, 'resume', { createProjectBot: f.createProjectBot })).projects;
+  assert.equal(project.botId, botId);
+  assert.equal(project.botCreated, false);
+  assert.equal(f.snapshot.bots.length, 3);
+  assert.deepEqual(f.relations('bot_participates_project').map(edge => edge.subjectRef), [project.botRef]);
+  assert.deepEqual(f.relations('bot_links_project_root').map(edge => edge.objectRef.id), [project.roots[0].id]);
 });

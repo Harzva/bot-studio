@@ -81,6 +81,18 @@ test('cancelled model response cannot publish a usable proposal or trigger corre
 test('selected apply proposal is persisted before any external apply step begins',async t=>{
   let f;f=await fixture(t,{apply:async args=>{const saved=JSON.parse(await fs.readFile(path.join(f.dir,'discovery.json'),'utf8'));assert.equal(saved.status,'applying');assert.deepEqual(saved.proposal,args.proposal);return {status:'complete'};}});await f.write('package.json','{"name":"app"}');const state=await ready(f);const revised=structuredClone(state.proposal);revised.workspaces[0].name='用户修订名称';f.host.apply(scope,revised);await f.host.job;assert.equal(f.host.state(scope).status,'applied');
 });
+test('an incomplete organization application never receives the applied status', async t => {
+  const f = await fixture(t, { apply: async () => ({ ok: false, status: 'partial' }) });
+  await f.write('package.json', '{"name":"app"}');
+  const state = await ready(f);
+  f.host.apply(scope, state.proposal);
+  await f.host.job;
+  const result = f.host.state(scope);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error.code, 'DISCOVERY_APPLY_INCOMPLETE');
+  assert.equal(result.applyStarted, true);
+  assert.equal(result.application, null);
+});
 test('cancelled apply retains completed receipts and stable retry identity',async t=>{
   const arrived=deferred(),release=deferred(),receipts=new Map();let attempts=0;const f=await fixture(t,{apply:async args=>{attempts++;if(attempts===1){receipts.set(args.profileId,{status:'complete',receipt:'created-once'});arrived.resolve(args);await release.promise;}return receipts.get(args.profileId);}});await f.write('package.json','{"name":"app"}');const state=await ready(f);f.host.apply(scope,state.proposal);const first=await arrived.promise;f.host.cancel(scope);release.resolve();await f.host.job;
   assert.equal(f.host.state(scope).status,'cancelled');assert.equal(f.host.state(scope).application.receipt,'created-once');const restarted=new LocalDiscoveryHost(f.deps);restarted.apply(scope,restarted.state(scope).proposal);await restarted.job;assert.equal(restarted.state(scope).status,'applied');assert.equal(restarted.state(scope).profileId,first.profileId);assert.equal(receipts.size,1);

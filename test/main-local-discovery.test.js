@@ -13,12 +13,13 @@ function extract(start, end) {
 function fixture({profiles=[], defaults={}, bots=[], byProvider={}, hiddenBotIds=[]}={}) {
   const observed={saves:[],runs:[],applications:[],selections:[],opens:0};
   const workspace={getBot:({botId})=>context.currentState.bots.find(bot=>bot.id===botId),selection(spaceId){observed.selections.push(spaceId);return {bots:context.currentState.bots};},botReference:(spaceId,id)=>({type:'BotInstanceRef',id:`${spaceId}:${id}`})};
-  const context={path,AbortSignal,process:{env:{OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]'}},require:require('node:module').createRequire(path.join(__dirname,'../main.js')),
+  const context={path,crypto:require('node:crypto'),AbortSignal,process:{env:{OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]'}},require:require('node:module').createRequire(path.join(__dirname,'../main.js')),
     fs:{lstatSync(){throw Object.assign(new Error('No implicit home read'),{code:'ENOENT'});}},
     app:{getPath:()=>'/owned/meta-discovery'},currentState:{bots:structuredClone(bots),hiddenBotIds},localDiscoveryHost:null,projectConversationService:null,
     config:{view:()=>({profiles}),effective:id=>({...defaults,...(byProvider[id]||{}),profileId:id||defaults.profileId||''})},
     botApiSettings:(bot,api)=>({model:bot.model||api.model,apiKey:bot.testApiKey===null?'':bot.testApiKey||api.apiKey,baseUrl:api.baseUrl}),
     assertExecutionOpen:()=>{observed.opens++;},getUnifiedWorkspaceService:async()=>workspace,getOrgWorkspaceService:async()=>({}),
+    getVaultAgentConnections:()=>({managed:()=>false}),
     isNodeBot:id=>context.currentState.bots.find(bot=>bot.id===id)?.node===true,hasWorkspaceBinding:bot=>Boolean(bot.workspaceBinding),
     agentDriver:require('../src/agent-driver'),trackExecution:value=>value,
     createOrgWorkspaceExecutor:options=>{observed.executor=options;return {runText:async input=>{observed.runs.push(input);await input.beforeModel();return {text:'strict model reply'};}};},
@@ -67,6 +68,30 @@ test('initializer rejects unrelated bot identity and owner-modified provider wit
   for(const created of [{id:'created',providerId:'',creationRequest:{id:'unrelated'}},{id:'created',providerId:'owner-changed-provider',creationRequest:{id:'request_1'}}]) {
     const f=fixture({...configured(),bots:[created]});await f.context.getLocalDiscoveryHost();await assert.rejects(f.observed.application.createBot({requestId:'request_1'}),error=>created.providerId?error.code==='DISCOVERY_BOT_CHANGED':/身份冲突/.test(error.message));assert.equal(f.observed.saves.length,0);assert.deepEqual(f.context.botById('created'),created);
   }
+});
+test('personal import creates a saved roster BOT without model credentials and reuses the project identity', async () => {
+  const old = { id: 'old', name: 'Same name BOT', messages: [{ text: 'keep' }] };
+  const f = fixture({ bots: [old] });
+  const host = await f.context.getLocalDiscoveryHost();
+  let currentChecks = 0, creations = 0;
+  f.context.botCreation.create = async (input, guard) => {
+    creations++;
+    guard();
+    assert.match(input.requestId, /^project_bot_[a-f0-9]{64}$/);
+    assert.equal(input.executorId, 'auto');
+    f.context.currentState.bots.push({ id: 'new', name: input.name, creationRequest: { id: input.requestId } });
+    return { ok: true, botId: 'new' };
+  };
+  const values = { projectId: 'project-id', name: 'Same name', guard: () => { currentChecks++; } };
+  assert.equal((await host.createProjectBot(values)).botId, 'new');
+  const retry = await host.createProjectBot({ ...values, name: 'Renamed project' });
+  assert.equal(retry.botId, 'new');
+  assert.equal(retry.reused, true);
+  assert.equal(creations, 1);
+  assert.ok(currentChecks >= 4);
+  assert.deepEqual(f.context.botById('old'), old);
+  assert.equal(f.observed.events[0].channel, 'state:changed');
+  assert.ok(f.observed.events[0].payload.bots.some(bot => bot.id === 'new'));
 });
 test('profile import idle check is false while local discovery has a live job',()=>{
   const context={cliBridgeHost:()=>({isBusy:()=>false}),executionClosing:false,desktopPluginHost:null,multiCodexHomeManager:null,marketFleetService:null,appRecording:null,capturePluginManager:null,gameRoomRecordingHost:null,browserRecordingHost:null,gameSpaceService:null,gameMarket:null,localDiscoveryHost:{job:Promise.resolve()},projectWatchDesktop:null,projectCollaborationHost:null,magpieManager:null,superterminalManager:null,supervisor:null,botServiceManager:null,feishuManager:null,streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};

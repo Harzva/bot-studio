@@ -36,6 +36,18 @@ test('one flat creation catalog defaults to DSH and distinguishes declared from 
   assert.equal(result.executors.find(x => x.id === 'agent:codex').available, false);
   assert.equal(x.state().bots.length, 1);
 });
+test('host authorization is rechecked after asynchronous executor preflight before persisting the BOT', async t => {
+  const f = fixture(t);
+  let allowed = true;
+  f.service.executors = { preflight: async () => {
+    allowed = false;
+    return { id: 'dsh', harness: 'dsh', model: 'auto', agent: null };
+  } };
+  await assert.rejects(f.service.create({ name: 'Project BOT', executorId: 'auto' }, () => {
+    if (!allowed) throw Object.assign(new Error('revoked'), { code: 'DISCOVERY_ABORTED' });
+  }), { code: 'DISCOVERY_ABORTED' });
+  assert.deepEqual(f.state().bots.map(bot => bot.id), ['old']);
+});
 test('all API frameworks initialize independently without changing the old primary or private state', async t => {
   const x = fixture(t), original = structuredClone(x.state().bots[0]);
   for (const executorId of ['dsh', 'pi', 'legacy']) {

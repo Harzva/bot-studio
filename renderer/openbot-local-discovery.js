@@ -6,6 +6,8 @@
   var retryableActions = ['scan', 'analyze', 'apply', 'export', 'import'];
   var busyStatuses = ['scanning', 'analyzing', 'applying'];
   var projectImportFormId = 'owld-project-import';
+  var createProjectBot = ':create-bot';
+  var importProjectOnly = ':project-only';
 
   function tr(zh, en) {
     return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh;
@@ -193,7 +195,7 @@
     var labels = {
       idle: ['尚未开始', 'Not started'], scanning: ['扫描中', 'Scanning'], scanned: ['扫描完成', 'Scan complete'],
       analyzing: ['分析中', 'Analyzing'], ready: ['建议已就绪', 'Recommendations ready'], applying: ['正在初始化', 'Applying initialization'],
-      applied: ['初始化完成', 'Initialized'], failed: ['失败', 'Failed'], cancelled: ['已停止', 'Stopped']
+      applied: ['组织空间方案已应用', 'Organization plan applied'], failed: ['失败', 'Failed'], cancelled: ['已停止', 'Stopped']
     };
     var pair = labels[String(status || '')];
     return pair ? tr(pair[0], pair[1]) : String(status || '');
@@ -484,7 +486,7 @@
 
   function choiceFor(dialog, projectId) {
     if (!dialog.projectImportDraft.has(projectId)) {
-      dialog.projectImportDraft.set(projectId, { paths: new Set(), targetId: '', botId: '' });
+      dialog.projectImportDraft.set(projectId, { paths: new Set(), targetId: '', botChoice: '' });
     }
     return dialog.projectImportDraft.get(projectId);
   }
@@ -498,8 +500,25 @@
     var matching = registered.filter(function (target) {
       return bound.every(function (item) { return item.existingProjects.some(function (existing) { return existing.id === target.id; }); });
     });
-    return { choices: matching, needsChoice: registered.length > 0 && exactIds.size !== 1,
+    return { choices: matching, exactProjectId: exactIds.size === 1 ? exactIds.values().next().value : null,
+      needsChoice: registered.length > 0 && exactIds.size !== 1,
       conflict: bound.length > 0 && matching.length === 0, canCreate: bound.length === 0 };
+  }
+
+  function projectImportDestination(target, draft) {
+    if (target.conflict) return undefined;
+    if (target.needsChoice && draft.targetId === 'new' && target.canCreate || !target.needsChoice && !target.exactProjectId) return null;
+    var id = target.needsChoice ? draft.targetId : target.exactProjectId;
+    return target.choices.find(function (project) { return project.id === id; });
+  }
+
+  function projectImportBotChoice(destination, draft, bots) {
+    var available = function (id) { return bots.some(function (bot) { return bot.ref.id === id; }); };
+    if (draft.botChoice === createProjectBot || draft.botChoice === importProjectOnly) return draft.botChoice;
+    if (draft.botChoice) return available(draft.botChoice) ? draft.botChoice : '';
+    var linked = destination?.bots || [];
+    if (!linked.length) return createProjectBot;
+    return linked.length === 1 && available(linked[0].ref?.id) ? linked[0].ref.id : '';
   }
 
   DiscoveryDialog.prototype.importProjects = function () {
@@ -507,12 +526,14 @@
     if (!this.projectPreview || this.isBusy()) return Promise.resolve(false);
     try { this.ensureScope(); } catch (error) { this.projectImportError = error.message; this.render(); return Promise.resolve(false); }
     var entries = [];
+    var destinations = new Map();
     for (var project of this.projectPreview.projects) {
       var draft = choiceFor(this, project.id);
       if (!draft.paths.size) continue;
       var selected = project.roots.filter(function (row) { return draft.paths.has(row.path); });
       var targets = projectImportTargets(project, selected);
-      if (targets.conflict || targets.needsChoice && !draft.targetId) {
+      var destination = projectImportDestination(targets, draft);
+      if (destination === undefined) {
         this.projectImportError = tr('请核对所选工作树和目标工程。', 'Review the selected worktrees and their destination.');
         this.render();
         var invalidProject = Array.from(this.dialog.querySelectorAll('[data-owld-import-project]')).find(function (item) {
@@ -523,8 +544,19 @@
         return Promise.resolve(false);
       }
       var entry = { projectId: project.id, rootPaths: selected.map(function (row) { return row.path; }) };
-      if (targets.needsChoice) entry.existingProjectId = draft.targetId === 'new' ? null : draft.targetId;
-      if (draft.botId) entry.botRef = { type: 'BotInstanceRef', id: draft.botId };
+      if (targets.needsChoice) entry.existingProjectId = destination?.id || null;
+      if (destination) destinations.set(project.id, destination.id);
+      var botChoice = projectImportBotChoice(destination, draft, this.projectPreview.bots || []);
+      if (!botChoice) {
+        this.projectImportError = tr('请选择要关联的 BOT，或选择仅导入工程。', 'Choose a BOT to link, or import the project only.');
+        this.render();
+        Array.from(this.dialog.querySelectorAll('[data-owld-import-bot]')).find(function (select) {
+          return select.dataset.owldImportBot === project.id;
+        })?.focus();
+        return Promise.resolve(false);
+      }
+      if (botChoice === createProjectBot) entry.createBot = true;
+      else if (botChoice !== importProjectOnly) entry.botRef = { type: 'BotInstanceRef', id: botChoice };
       entries.push(entry);
     }
     if (!entries.length) {
@@ -543,19 +575,28 @@
     this.projectImportError = '';
     this.render();
     var requestId = this.projectImportRequest.id;
-    var requested = entries.map(function (entry) { return JSON.stringify([entry.projectId, entry.rootPaths.slice().sort()]); }).sort();
+    var requested = new Map(entries.map(function (entry) { return [entry.projectId, entry]; }));
+    var confirmed = false;
     return invoke('importProjects', { selection: { scanId: scanId, operationId: requestId, projects: entries } }, this.scope).then(function (result) {
       if (self.closed) return false;
       self.ensureScope();
-      var imported = Array.isArray(result.projects) && result.projects.map(function (project) {
-        if (!project.id || !Array.isArray(project.roots) || project.roots.some(function (item) { return !item.id; })) return '';
-        return JSON.stringify([project.scanProjectId, project.roots.map(function (item) { return item.path; }).sort()]);
-      }).sort();
-      if (result.scanId !== scanId || result.operationId !== requestId ||
-          JSON.stringify(imported) !== JSON.stringify(requested)) {
+      var valid = Array.isArray(result.projects) && result.projects.length === requested.size && result.projects.every(function (project) {
+        var entry = requested.get(project.scanProjectId);
+        requested.delete(project.scanProjectId);
+        var destinationId = destinations.get(project.scanProjectId);
+        if (!entry || !project.id || destinationId && destinationId !== project.id || !Array.isArray(project.roots) ||
+            project.roots.some(function (item) { return !item.id; }) ||
+            JSON.stringify(project.roots.map(function (item) { return item.path; }).sort()) !== JSON.stringify(entry.rootPaths.slice().sort())) return false;
+        if (!entry.createBot && !entry.botRef) return !project.botRef && !project.botId && !project.botCreated;
+        return project.botRef?.type === 'BotInstanceRef' && !!project.botRef.id && !!project.botId &&
+          typeof project.botName === 'string' && !!project.botName.trim() && typeof project.botCreated === 'boolean' &&
+          (!entry.botRef || project.botRef.id === entry.botRef.id && !project.botCreated);
+      });
+      if (result.scanId !== scanId || result.operationId !== requestId || !valid) {
         throw new Error(tr('导入回执与勾选的工程不一致。', 'The import receipt did not match the selected projects.'));
       }
       self.projectImportReceipt = result;
+      confirmed = true;
       self.projectImportDraft.clear();
       self.projectImportRequest = null;
       self.projectPreview = null;
@@ -567,6 +608,7 @@
       if (self.closed) return;
       self.localAction = '';
       self.render();
+      if (confirmed) self.dialog.querySelector('[data-owld-import-receipt]')?.focus();
       self.loadProjectPreview();
     });
   };
@@ -813,8 +855,8 @@
       agents.appendChild(refreshAgents);
     }
 
-    if (this.canReviewProjects()) this.renderProjectImport(this.content);
     if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
+    if (this.canReviewProjects()) this.renderProjectImport(this.content);
 
     var settingsDisclosure = el('details', 'owld-scan-settings');
     settingsDisclosure.dataset.owldScanSettings = 'true';
@@ -923,7 +965,11 @@
       if (this.localAction === 'previewProjects') return tr('正在核对工程和工作树…', 'Checking projects and worktrees…');
       if (this.localAction === 'importProjects') return tr('正在导入所选工程…', 'Importing the selected projects…');
     }
-    if (this.projectImportReceipt) return tr('工程导入完成。', 'Project import completed.');
+    if (this.projectImportReceipt) {
+      var linked = this.projectImportReceipt.projects.filter(function (project) { return project.botRef; }).length;
+      return linked ? tr('工程导入完成，已为 ' + linked + ' 个工程关联 BOT。', 'Projects imported. Linked BOTs for ' + linked + (linked === 1 ? ' project.' : ' projects.'))
+        : tr('工程导入完成。', 'Project import completed.');
+    }
     if (this.state.status === 'cancelled') return statusLabel(this.state.status);
     return this.state.error ? errorText(this.state.error) : statusLabel(this.state.status);
   };
@@ -1053,7 +1099,7 @@
     selectionCount.setAttribute('role', 'status');
     selectionCount.setAttribute('aria-live', 'polite');
     form.appendChild(selectionCount);
-    form.appendChild(el('p', 'owld-help', tr('勾选要导入的工作树；每个工程可关联一个参与 BOT。', 'Select worktrees to import; you can link a participating BOT to each project.')));
+    form.appendChild(el('p', 'owld-help', tr('勾选工作树，再为对应工程新建或关联 BOT。新建的 BOT 会出现在左侧。', 'Select worktrees and create or link a BOT for each project. New BOTs appear in the sidebar.')));
     var relationNotes = new Map();
     (preview.relations || []).forEach(function (relation) {
       var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;
@@ -1061,7 +1107,12 @@
       notes.push(note);
       relationNotes.set(relation.childPath, notes);
     });
-    var bots = (preview.bots || []).map(function (bot) { return { id: bot.ref.id, name: bot.name }; });
+    var bots = preview.bots || [];
+    var botChoices = [
+      { id: createProjectBot, name: tr('为此工程新建 BOT', 'Create a BOT for this project') },
+      ...bots.map(function (bot) { return { id: bot.ref.id, name: bot.name }; }),
+      { id: importProjectOnly, name: tr('仅导入工程，稍后关联', 'Import project only, link later') }
+    ];
     var list = el('ul', 'owld-root-list');
     var busy = this.isBusy();
     preview.projects.forEach(function (project, projectIndex) {
@@ -1099,9 +1150,14 @@
         label.appendChild(el('span', '', rootStatus));
         (relationNotes.get(item.path) || []).forEach(function (note) { label.appendChild(el('span', '', note)); });
         input.addEventListener('change', function () {
+          var previous = projectImportDestination(projectImportTargets(project, project.roots.filter(function (row) { return choice.paths.has(row.path); })), choice);
           if (input.checked) choice.paths.add(item.path);
           else choice.paths.delete(item.path);
-          choice.targetId = '';
+          var next = projectImportDestination(projectImportTargets(project, project.roots.filter(function (row) { return choice.paths.has(row.path); })), choice);
+          if (!choice.paths.size || previous !== next) {
+            choice.targetId = '';
+            choice.botChoice = '';
+          }
           self.projectImportError = '';
           self.render();
         });
@@ -1122,15 +1178,22 @@
           targetField.select.dataset.owldImportTarget = project.id;
           targetField.select.required = true;
           targetField.select.value = choice.targetId;
-          targetField.select.addEventListener('change', function () { choice.targetId = targetField.select.value; });
+          targetField.select.addEventListener('change', function () {
+            choice.targetId = targetField.select.value;
+            choice.botChoice = '';
+            self.projectImportError = '';
+            self.render();
+          });
           fieldset.appendChild(targetField.field);
         }
-        if (bots.length) {
-          var botField = importSelect(tr('关联参与 BOT', 'Link participating BOT'), projectImportFormId + '-bot-' + projectIndex,
-            tr('稍后关联', 'Link later'), bots);
+        var destination = projectImportDestination(target, choice);
+        if (destination !== undefined) {
+          var botField = importSelect(tr('工程 BOT', 'Project BOT'), projectImportFormId + '-bot-' + projectIndex,
+            tr('请选择 BOT', 'Choose a BOT'), botChoices);
           botField.select.dataset.owldImportBot = project.id;
-          botField.select.value = choice.botId;
-          botField.select.addEventListener('change', function () { choice.botId = botField.select.value; });
+          botField.select.required = true;
+          botField.select.value = projectImportBotChoice(destination, choice, bots);
+          botField.select.addEventListener('change', function () { choice.botChoice = botField.select.value; });
           fieldset.appendChild(botField.field);
         }
       }
@@ -1147,13 +1210,29 @@
   DiscoveryDialog.prototype.renderProjectImportReceipt = function (host) {
     var self = this;
     var section = el('section', 'owld-section');
-    section.appendChild(el('h3', '', tr('已导入的工程', 'Imported projects')));
+    var heading = el('h3', '', tr('导入结果', 'Import result'));
+    heading.tabIndex = -1;
+    heading.dataset.owldImportReceipt = '';
+    heading.dataset.owldFocusKey = 'project-import-receipt';
+    section.appendChild(heading);
     var rows = el('ul', 'owld-root-list');
     this.projectImportReceipt.projects.forEach(function (project) {
       var row = el('li', 'owld-root-row');
       row.appendChild(el('strong', '', project.name));
+      row.appendChild(el('span', '', project.botRef
+        ? (project.botCreated ? tr('已新建 BOT · ', 'BOT created · ') : tr('已关联 BOT · ', 'BOT linked · ')) + project.botName
+        : tr('本次仅导入工程', 'Project imported only')));
       project.roots.forEach(function (item) { row.appendChild(el('span', '', item.path)); });
       var actions = el('div', 'owld-root-actions');
+      if (project.botId && typeof self.options.onBotImported === 'function') {
+        var bot = button(tr('打开 BOT', 'Open BOT'), 'owld-secondary', function () {
+          if (!currentWorkspaceMatches(self.options)) return;
+          self.close();
+          self.options.onBotImported(project.botId);
+        });
+        bot.dataset.owldImportOpenBot = project.botId;
+        actions.appendChild(bot);
+      }
       if (typeof self.options.onProjectImported === 'function') {
         var open = button(tr('打开工程', 'Open project'), 'owld-secondary', function () {
           if (!currentWorkspaceMatches(self.options)) return;
@@ -1183,7 +1262,7 @@
     var application = this.state.application || {};
     var entities = application.entities && typeof application.entities === 'object' ? application.entities : {};
     var section = el('section', 'owld-application-receipt');
-    section.appendChild(el('h3', '', tr('初始化结果', 'Initialization result')));
+    section.appendChild(el('h3', '', tr('组织空间初始化记录', 'Organization setup record')));
     var metrics = [
       ['workspaces', tr('工作空间', 'Workspaces')], ['projects', tr('项目', 'Projects')],
       ['bots', tr('BOT', 'BOTs')], ['roots', tr('目录绑定', 'Folder bindings')]
@@ -1231,7 +1310,7 @@
       var hasCompletedApplication = this.applicationComplete() || this.state.status === 'applied';
       var recoveryPending = this.state.applyStarted === true && ['failed', 'cancelled'].indexOf(String(this.state.status || '')) >= 0;
       var lockedCopy = hasCompletedApplication
-        ? tr('初始化已完成。可以重新扫描目录或导入 Meta Profile。', 'Initialization is complete. You can scan folders again or import a Meta Profile.')
+        ? tr('组织空间方案已应用。当前个人资料库的工程和 BOT 可在上方选择并导入。', 'The organization plan was applied. Select projects and BOTs above to import them into this personal workspace.')
         : recoveryPending
           ? tr('初始化计划已冻结。请继续初始化，完成后可重新扫描目录。', 'The initialization plan is frozen. Resume it to finish; you can scan again after it completes.')
           : tr('初始化正在进行，方案已锁定；完成后可重新扫描目录。', 'Initialization is in progress and the plan is locked. You can scan folders again when it completes.');

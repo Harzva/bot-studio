@@ -47,8 +47,8 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes, agentAccess });
+  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess });
     this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.closing = false;
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
@@ -133,7 +133,8 @@ class LocalDiscoveryHost {
     const work = Promise.resolve().then(async () => {
       await this.verifyRoots();
       guard();
-      return require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection, guard });
+      return require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
+        guard, createProjectBot: this.createProjectBot });
     });
     this.job = work.catch(() => {});
     try { return await work; }
@@ -275,7 +276,11 @@ class LocalDiscoveryHost {
     this.rememberImport({...this.data,proposal:selected});
     return this.begin(scope,'applying',async signal=>{
       this.data.proposal=selected; this.data.applyStarted=true; this.rememberImport(); this.save();
-      this.data.application=await this.applyPlan({profileId:this.data.profileId,inventory:this.data.inventory,proposal:selected,scope,signal});
+      const result = await this.applyPlan({ profileId:this.data.profileId, inventory:this.data.inventory, proposal:selected, scope, signal });
+      if (result?.status !== 'complete' || result.ok === false) {
+        fail('DISCOVERY_APPLY_INCOMPLETE', '组织方案还有步骤待完成，请继续初始化。');
+      }
+      this.data.application = result;
       this.data.status='applied';
       this.rememberImport();
     });

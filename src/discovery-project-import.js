@@ -149,10 +149,11 @@ function parseSelection(selection, scanId, rows) {
   }
   const chosen = new Set(), chosenPaths = new Set();
   return selection.projects.map(item => {
-    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef']) || !validId(item.projectId) ||
+    if (!allowedKeys(item, ['projectId', 'rootPaths', 'existingProjectId', 'botRef', 'createBot']) || !validId(item.projectId) ||
         !rows.has(item.projectId) || chosen.has(item.projectId) || !Array.isArray(item.rootPaths) ||
         !item.rootPaths.length || item.rootPaths.length > 24 ||
         item.existingProjectId != null && !validId(item.existingProjectId) ||
+        Object.hasOwn(item, 'createBot') && typeof item.createBot !== 'boolean' || item.createBot === true && item.botRef != null ||
         item.botRef != null && (!allowedKeys(item.botRef, ['type', 'id']) || item.botRef.type !== 'BotInstanceRef' ||
           !validId(item.botRef.id) || item.botRef.id.startsWith('threadexec_'))) {
       fail('DPI_INVALID_SELECTION', '所选的项目、工作目录或 BOT 无法确认');
@@ -165,6 +166,7 @@ function parseSelection(selection, scanId, rows) {
       chosenPaths.add(folder);
     }
     return { projectId: item.projectId, rootPaths: item.rootPaths.slice().sort(), botRef: item.botRef || null,
+      ...(item.createBot === true ? { createBot: true } : {}),
       ...(Object.hasOwn(item, 'existingProjectId') ? { existingProjectId: item.existingProjectId } : {}) };
   }).sort((a, b) => a.projectId.localeCompare(b.projectId));
 }
@@ -206,7 +208,7 @@ function verifyWorktrees(row, roots, target) {
   return common;
 }
 
-function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard }) {
+async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard, createProjectBot }) {
   const { spaceId } = scope || {};
   const workspaceScope = { spaceId, scopeRevision: scope?.scopeRevision };
   const check = () => {
@@ -222,14 +224,33 @@ function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection
   if (previous && (previous.kind !== kind || previous.intent?.digest !== digest || !Array.isArray(previous.intent.targets))) {
     fail('DPI_OPERATION_CONFLICT', '此导入记录对应另一份选择，请重新确认');
   }
+  if (previous?.status !== 'confirmed' && chosen.some(item => item.createBot) && typeof createProjectBot !== 'function') {
+    fail('DPI_BOT_CREATION_UNAVAILABLE', '当前资料库无法创建工程 BOT');
+  }
+  const botDetails = (botRef, botCreated) => {
+    const botId = workspace.botId(spaceId, botRef);
+    if (!active(workspace.read(spaceId, 'BotInstanceRef', botRef.id))) fail('DPI_SCOPE', '选定的 BOT 已不可用');
+    const bot = workspace.selection(spaceId).bots.find(row => row.id === botId);
+    return { botRef, botId, botName: safeText(bot.name), botCreated };
+  };
+  const attachment = (project, operationId) => ({ ...workspaceScope, operationId, projectId: project.id,
+    botRef: project.botRef, threadIds: [], rootIds: project.roots.map(root => root.id) });
+  const confirmProject = project => {
+    const currentRoots = new Set(workspace.projectRoots(spaceId, project.id));
+    if (project.roots.some(root => !currentRoots.has(root.id) || workspace.root(spaceId, root.id).canonicalPath !== root.path)) {
+      fail('DPI_PROJECT_TARGET_CONFLICT', '原导入目录关联已变更');
+    }
+    if (!project.botRef) return project;
+    const operationId = operation(selection.operationId, project.scanProjectId, 'attach');
+    if (!workspace.repository.getOperation({ spaceId, operationId })) fail('DPI_OPERATION_CONFLICT', '原 BOT 关联无法确认');
+    workspace.attachProfileProject(attachment(project, operationId));
+    return { ...project, ...botDetails(project.botRef, project.botCreated === true) };
+  };
   const plans = chosen.map(item => {
     const row = rows.get(item.projectId);
     const roots = item.rootPaths.map(folder => row.roots.get(folder));
     if (roots.some(root => root.status !== 'ready')) fail('DPI_CHECKOUT_CHANGED', '工作目录已移动、替换或无法访问，请重新扫描');
-    if (item.botRef) {
-      workspace.botId(spaceId, item.botRef);
-      if (!active(workspace.read(spaceId, 'BotInstanceRef', item.botRef.id))) fail('DPI_SCOPE', '选定的 BOT 已不可用');
-    }
+    if (item.botRef) botDetails(item.botRef, false);
     const id = action => operation(selection.operationId, item.projectId, action);
     const saved = previous?.intent.targets.find(plan => plan.scanProjectId === item.projectId);
     if (previous && !saved) fail('DPI_OPERATION_CONFLICT', '原导入计划无法确认');
@@ -251,19 +272,7 @@ function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection
   if (previous?.status === 'confirmed') {
     const result = previous.steps.find(step => step.stepId === 'complete')?.receipt;
     if (!result) fail('DPI_OPERATION_CONFLICT', '原导入回执无法确认');
-    for (const project of result.projects) {
-      const currentRoots = new Set(workspace.projectRoots(spaceId, project.id));
-      if (project.roots.some(root => !currentRoots.has(root.id) || workspace.root(spaceId, root.id).canonicalPath !== root.path)) {
-        fail('DPI_PROJECT_TARGET_CONFLICT', '原导入目录关联已变更');
-      }
-      if (project.botRef) {
-        const operationId = operation(selection.operationId, project.scanProjectId, 'attach');
-        if (!workspace.repository.getOperation({ spaceId, operationId })) fail('DPI_OPERATION_CONFLICT', '原 BOT 关联无法确认');
-        workspace.attachProfileProject({ ...workspaceScope, operationId, projectId: project.id,
-          botRef: project.botRef, threadIds: [], rootIds: project.roots.map(root => root.id) });
-      }
-    }
-    return { ...result, ...workspaceScope };
+    return { ...result, ...workspaceScope, projects: result.projects.map(confirmProject) };
   }
   check();
   if (!previous) workspace.repository.prepareOperation({ spaceId, operationId: requestId, kind,
@@ -293,12 +302,24 @@ function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection
       receiptRoots.push({ id: binding.id, path: binding.canonicalPath, name: binding.name });
     }
     check();
-    if (item.botRef) workspace.command({ ...workspaceScope, action: 'attachProfileProject', operationId: id('attach'),
-      projectId, botRef: item.botRef, threadIds: [], rootIds: receiptRoots.map(root => root.id) });
-    projects.push({ id: projectId, name: workspaceProject.name, scanProjectId: item.projectId, roots: receiptRoots, botRef: item.botRef });
+    let botRef = item.botRef, botCreated = false;
+    if (item.createBot) {
+      const created = await createProjectBot({ projectId, name: workspaceProject.name, guard: check });
+      check();
+      if (created?.ok !== true || !validId(created.botId)) fail('DPI_BOT_CREATE_FAILED', '工程 BOT 未保存，请重试');
+      workspace.projectSources(spaceId);
+      botRef = workspace.botReference(spaceId, created.botId);
+      botCreated = created.reused !== true;
+    }
+    const imported = { id: projectId, name: workspaceProject.name, scanProjectId: item.projectId, roots: receiptRoots,
+      ...(botRef ? botDetails(botRef, botCreated) : { botRef: null }) };
+    if (botRef && !workspace.repository.getOperation({ spaceId, operationId: id('attach') })) {
+      workspace.command({ ...attachment(imported, id('attach')), action: 'attachProfileProject' });
+    }
+    projects.push(imported);
   }
   check();
-  const receipt = { ok: true, ...workspaceScope, scanId, operationId: selection.operationId, projects };
+  const receipt = { ok: true, ...workspaceScope, scanId, operationId: selection.operationId, projects: projects.map(confirmProject) };
   workspace.repository.recordOperationStep({ spaceId, operationId: requestId, stepId: 'complete', status: 'confirmed', receipt });
   workspace.changed(spaceId);
   return receipt;

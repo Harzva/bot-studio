@@ -3959,6 +3959,11 @@
         bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
         getCurrentScope: getCurrentScope,
         onAgentConnectionsChanged: function () { refreshVaultAgentViews(currentScope); },
+        onBotImported: function (botId) {
+          if (!sameScope(currentScope, getCurrentScope())) return;
+          openBot(botId);
+          void refresh();
+        },
         onProjectImported: function (projectId) {
           if (sameScope(currentScope, getCurrentScope())) {
             openEntity({ type: 'Project', id: projectId });

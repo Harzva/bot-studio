@@ -131,7 +131,7 @@ async function waitDiscoveryTerminal(status) {
   const backend = discovery();
   assert.equal(backend.status,status,'backend must reach the requested terminal state');
   const lang = await page.evaluate(()=>document.documentElement.lang);
-  const labels = {scanned:['扫描完成','Scan complete'],ready:['建议已就绪','Recommendations ready'],applied:['初始化完成','Initialized'],cancelled:['已停止','Stopped'],failed:['失败','Failed']};
+  const labels = {scanned:['扫描完成','Scan complete'],ready:['建议已就绪','Recommendations ready'],applied:['组织空间方案已应用','Organization plan applied'],cancelled:['已停止','Stopped'],failed:['失败','Failed']};
   const expected = backend.error?.message || labels[status][lang === 'en' ? 1 : 0];
   await page.waitForFunction(expected => {
     const dialog = document.querySelector('[role="dialog"][aria-labelledby="owld-title"]');
