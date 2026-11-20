@@ -3961,6 +3961,7 @@
         onAgentConnectionsChanged: function () { refreshVaultAgentViews(currentScope); },
         onBotImported: function (botId) {
           if (!sameScope(currentScope, getCurrentScope())) return;
+          setView('bots');
           openBot(botId);
           void refresh();
         },
