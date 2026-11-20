@@ -28,6 +28,12 @@ const dataKey = name => name.replace(/^data-/, '').replace(/-([a-z])/g, (_, ch) 
 class Node {
   constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { add: name => this.classes.add(name), toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
   appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.children;
+    siblings.splice(siblings.indexOf(this), 1);
+    this.parentNode = null;
+  }
   replaceChildren(...nodes) { this.children.forEach(node => { node.parentNode = null; }); this.children = []; this._text = ''; nodes.forEach(node => this.appendChild(node)); }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(node => node.textContent).join(''); }
@@ -44,10 +50,13 @@ class Node {
 function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
 function associationFixture() {
   const document = documentPort(), mount = document.createElement('section'); document.body.appendChild(mount);
-  const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [], folders: new Map() };
+  const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [], folders: new Map(), sidebarPreferences: { sidebarNavigationMode: 'focused' }, projectActions: [] };
   const snapshot = { ok: true, ...control.scope, revision: 1, bots: [{ id: 'instance-a', botId: 'a' }, { id: 'instance-b', botId: 'b' }], preferences: { navigationView: 'files' } };
   const context = vm.createContext({ document, root: {}, console, Promise, Set, associationsMount: mount, stopped: false, associationEpoch: 0, associationKey: '', associationStatus: 'idle', associationDetail: null, associationExpanded: {}, revokedIndexRoots: new Set(), scope: { ...control.scope }, snapshot,
     getScope: () => control.scope, getLegacyState: () => ({ activeBotId: control.botId, bots: control.liveBots }), tr: (zh, en) => en, currentPageKey: '', openEntity: ref => control.opened.push(plain(ref)),
+    getSidebarPreferences: () => control.sidebarPreferences,
+    openLocalDiscovery: () => control.projectActions.push('scan-local'),
+    openProjectRelationships: () => control.projectActions.push('project-relationships'),
     projectFolderGroups: ref => control.folders.get(ref.id) || [],
     appendProjectFolderGroups(host, groups) {
       for (const group of groups) {
@@ -57,8 +66,8 @@ function associationFixture() {
         host.appendChild(section);
       }
     },
-    bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; } } });
-  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'sessionOriginIdentity', 'runtimeIdentity', 'historySourceIcon', 'installLogoFallback', 'creatorAvatar', 'creatorInitials', 'renderNeutralIdentity', 'associationSessionEntry', 'associationRootIds', 'associationFileEntries', 'renderAssociationRow', 'captureAssociationFocus', 'restoreAssociationFocus', 'renderBotAssociations', 'experimentEnabled', 'syncBotAssociations']), context);
+    bridge: { unifiedWorkspaceDetail(input) { const pending = deferred(); control.calls.push({ input: plain(input), ...pending }); return pending.promise; }, unifiedWorkspaceDevelopmentPanorama() {} } });
+  vm.runInContext(functions(unified, ['el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope', 'validResponse', 'legacyContextBot', 'clearBotAssociations', 'currentAssociationKey', 'associationMessage', 'botAssociationMode', 'sessionOriginIdentity', 'profileSessionMode', 'profileLinkedThreadIds', 'runtimeIdentity', 'historySourceIcon', 'installLogoFallback', 'creatorAvatar', 'creatorInitials', 'renderNeutralIdentity', 'associationSessionEntry', 'associationRootIds', 'associationFileEntries', 'renderAssociationRow', 'captureAssociationFocus', 'restoreAssociationFocus', 'renderBotAssociations', 'experimentEnabled', 'focusedNavigation', 'appendFocusedProjectActions', 'appendProjectDiscoveryAction', 'appendProjectRelationshipsAction', 'appendBotProjectRuns', 'threadWorkbenchActive', 'syncBotAssociations']), context);
   return { document, mount, control, context, sync: force => context.syncBotAssociations(force), clear: () => context.clearBotAssociations(), reply(index, extra = {}) { const call = control.calls[index]; return { ok: true, spaceId: call.input.spaceId, scopeRevision: call.input.scopeRevision, entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: call.input.ref.id }, threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }], files: [], roots: [], relations: [], ...extra }; } };
 }
 test('production associations reject A→B→A delayed successes and errors', async () => {
@@ -106,6 +115,70 @@ test('association repaint preserves internal link focus but never steals menu/bo
   const link = f.mount.querySelectorAll('[data-bot-related-ref]')[0]; link.focus(); f.mount.scrollTop = 37; await f.sync();
   assert.equal(f.document.activeElement.dataset.botRelatedRef, link.dataset.botRelatedRef); assert.equal(f.mount.scrollTop, 37);
   f.document.body.focus(); const bodyFocus = f.document.focusCalls; await f.sync(); assert.equal(f.document.activeElement, f.document.body); assert.equal(f.document.focusCalls, bodyFocus);
+});
+test('focused personal Sessions offers scan and graph during association loading and errors', async () => {
+  const f = associationFixture();
+  const projectActions = () => f.mount.querySelectorAll('[data-ouw-action]');
+  const actionNames = () => projectActions().map(action => action.dataset.ouwAction);
+  const first = f.sync();
+  await turn();
+  assert.equal(f.mount.dataset.state, 'loading');
+  assert.deepEqual(actionNames(), ['scan-local', 'project-relationships']);
+  assert(projectActions().every(action => !action.disabled && !action.closest('[hidden]')));
+  for (const action of projectActions()) action.events.click[0]();
+  assert.deepEqual(f.control.projectActions, ['scan-local', 'project-relationships']);
+
+  f.mount.dataset.mode = 'files';
+  await f.sync();
+  assert.deepEqual(actionNames(), []);
+  f.mount.dataset.mode = 'sessions';
+  await f.sync();
+  assert.deepEqual(actionNames(), ['scan-local', 'project-relationships']);
+  assert.equal(f.control.calls.length, 1);
+  const pendingScan = projectActions()[0];
+  pendingScan.focus();
+  f.control.calls[0].reject(Error('owned fixture could not load associations'));
+  await first;
+  assert.equal(f.mount.dataset.state, 'error');
+  assert.deepEqual(actionNames(), ['scan-local', 'project-relationships']);
+  assert(projectActions().every(action => !action.disabled && !action.closest('[hidden]')));
+  assert.notEqual(projectActions()[0], pendingScan);
+  assert.equal(f.document.activeElement, projectActions()[0]);
+  f.mount.dataset.mode = 'files';
+  await f.sync();
+  assert.deepEqual(actionNames(), []);
+  f.mount.dataset.mode = 'sessions';
+  await f.sync();
+  assert.deepEqual(actionNames(), ['scan-local', 'project-relationships']);
+  assert.equal(f.control.calls.length, 1);
+
+  const retry = f.sync(true);
+  await turn();
+  const pendingGraph = projectActions()[1];
+  pendingGraph.focus();
+  f.control.calls[1].resolve(f.reply(1));
+  await retry;
+  assert.equal(f.mount.dataset.state, 'ready');
+  const focused = projectActions()[1];
+  assert.notEqual(focused, pendingGraph);
+  assert.equal(f.document.activeElement, focused);
+  await f.sync();
+  const replacement = projectActions()[1];
+  assert.notEqual(replacement, focused);
+  assert.equal(f.document.activeElement, replacement);
+  assert(f.mount.contains(replacement));
+
+  f.mount.dataset.mode = 'files';
+  await f.sync();
+  assert.deepEqual(actionNames(), []);
+  f.mount.dataset.mode = 'sessions';
+  f.control.sidebarPreferences.sidebarNavigationMode = 'views';
+  await f.sync();
+  assert.deepEqual(actionNames(), []);
+  f.control.sidebarPreferences.sidebarNavigationMode = 'focused';
+  f.control.scope = { spaceId: 'other', scopeRevision: 2 };
+  await f.sync();
+  assert.deepEqual(actionNames(), []);
 });
 function navigationFixture() {
   const control = { prefs: { sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused' }, calls: [] };
@@ -373,7 +446,7 @@ function experimentAnchorFixture() {
   });
   vm.runInContext(functions(unified, ['normalizeRef', 'refKey', 'safeName', 'threadTaskId', 'projectIdForThread',
     'experimentAnchor', 'experimentAnchorKey', 'experimentCategories', 'experimentRefLabel',
-    'associationSessionEntry', 'associationRootIds', 'associationFileEntries',
+    'associationSessionEntry', 'profileSessionMode', 'associationRootIds', 'associationFileEntries',
     'experimentBotEntries', 'experimentTaskEntries', 'experimentFileEntries', 'experimentSectionMeta']), context);
   return { control, context };
 }

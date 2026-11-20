@@ -1510,9 +1510,15 @@
     }
     function associationMessage(message,state){
       if(!associationsMount)return;
+      var key = currentAssociationKey(), mode = botAssociationMode();
+      var focus = captureAssociationFocus(associationsMount, associationsMount.dataset.renderedKey === key && associationsMount.dataset.renderedMode === mode);
+      associationsMount.dataset.renderedKey = key;
+      associationsMount.dataset.renderedMode = mode;
       associationsMount.replaceChildren();associationsMount.dataset.state=state;
-      associationsMount.tabIndex=0;
+      if (appendFocusedProjectActions(associationsMount)) associationsMount.removeAttribute('tabindex');
+      else associationsMount.tabIndex=0;
       var note=el('p','bot-associations-empty',message);note.setAttribute('role',state==='error'?'alert':'status');associationsMount.appendChild(note);
+      restoreAssociationFocus(associationsMount, focus);
     }
     function botAssociationMode(){
       var mode=associationsMount.dataset.mode;
@@ -1730,6 +1736,7 @@
       var heading = el('h2', 'bot-associations-title', safeName(detail.entity));
       heading.title = safeName(detail.entity);
       associationsMount.appendChild(heading);
+      appendFocusedProjectActions(associationsMount);
       function openRelated(ref, control) {
         if (key !== currentAssociationKey() || associationDetail !== detail || botAssociationMode() !== mode || !associationsMount.contains(control)) return;
         openEntity(ref);
@@ -1830,7 +1837,10 @@
       }
       associationsMount.dataset.botId=String(bot.botId||bot.id);
       if(associationStatus==='ready'){renderBotAssociations(associationDetail,key);return Promise.resolve(true);}
-      if(associationStatus==='loading'||associationStatus==='error')return Promise.resolve(false);
+      if (associationStatus === 'loading' || associationStatus === 'error') {
+        appendFocusedProjectActions(associationsMount);
+        return Promise.resolve(false);
+      }
       if(associationsMount.hidden||associationsMount.closest('[hidden]'))return Promise.resolve(false);
       if(!bridge||typeof bridge.unifiedWorkspaceDetail!=='function'){associationMessage(tr('暂时无法读取关联资料。','Linked information is unavailable.'),'error');return Promise.resolve(false);}
       var ticket=++associationEpoch,expectedBot=String(bot.id);associationStatus='loading';
@@ -2656,12 +2666,7 @@
       var titleRow = el('div', 'ouw-list-heading-row');
       titleRow.appendChild(sectionHeading(tr('会话', 'Sessions')));
       var actions = el('div', 'ouw-list-actions');
-      var discoveryButton = button(tr('扫描本机', 'Scan this computer'), 'ouw-small-action', openLocalDiscovery);
-      discoveryButton.dataset.ouwAction = 'scan-local';
-      var discoveryScope = getCurrentScope();
-      discoveryButton.disabled = !discoveryScope || String(discoveryScope.spaceId) !== 'personal';
-      if (discoveryButton.disabled) discoveryButton.title = tr('仅个人空间可用', 'Available in personal space only');
-      actions.appendChild(discoveryButton);
+      appendProjectDiscoveryAction(actions);
       appendProjectRelationshipsAction(actions);
       actions.appendChild(button(tr('项目+', 'Project +'), 'ouw-small-action', openCreateProjectForm));
       var newThreadAction = button(tr('新建任务会话', 'New task session'), 'ouw-small-action', openCreateThreadForm);
@@ -3076,11 +3081,39 @@
       textField.input.focus();
     }
 
+    function appendProjectDiscoveryAction(host) {
+      var action = button(tr('扫描本机', 'Scan this computer'), 'ouw-small-action', openLocalDiscovery);
+      action.dataset.ouwAction = 'scan-local';
+      action.disabled = getCurrentScope()?.spaceId !== 'personal';
+      if (action.disabled) action.title = tr('仅个人空间可用', 'Available in personal space only');
+      host.appendChild(action);
+      return action;
+    }
+
     function appendProjectRelationshipsAction(host) {
       if (getCurrentScope()?.spaceId !== 'personal' || typeof bridge?.unifiedWorkspaceDevelopmentPanorama !== 'function') return;
       var action = button(tr('工程关系', 'Project relationships'), 'ouw-small-action', openProjectRelationships);
       action.dataset.ouwAction = 'project-relationships';
       host.appendChild(action);
+      return action;
+    }
+
+    function appendFocusedProjectActions(host) {
+      var visible = focusedNavigation() && botAssociationMode() === 'sessions' && getCurrentScope()?.spaceId === 'personal';
+      var existing = host.querySelector('[data-ouw-focused-project-actions]');
+      if (!visible) {
+        if (existing) existing.remove();
+        return false;
+      }
+      if (existing) return true;
+      var actions = el('div', 'ouw-list-actions');
+      actions.dataset.ouwFocusedProjectActions = '';
+      var scan = appendProjectDiscoveryAction(actions);
+      var relationships = appendProjectRelationshipsAction(actions);
+      scan.dataset.ouwAssociationFocus = scan.dataset.ouwAction;
+      if (relationships) relationships.dataset.ouwAssociationFocus = relationships.dataset.ouwAction;
+      host.appendChild(actions);
+      return true;
     }
 
     function openProjectRelationships() {
