@@ -1,0 +1,27 @@
+{
+  "schema": "openbot.desktop-plugin/1",
+  "id": "virtual-office",
+  "name": "虚拟办公室",
+  "version": "0.1.0",
+  "hostApi": "^1.1.0",
+  "platforms": ["darwin", "linux", "win32"],
+  "architectures": ["arm64", "x64"],
+  "minimumOS": {},
+  "runtime": { "kind": "node-process", "node": ">=22 <23", "nativeAddons": false },
+  "entry": "worker.cjs",
+  "dataVersion": 1,
+  "capabilities": [],
+  "requiredHostCapabilities": ["desktop.renderer-assets.v1"],
+  "contributions": { "tools": [], "actions": [], "settings": [], "panels": [] },
+  "nativeHelpers": [],
+  "rendererAssets": {
+    "scripts": [
+      { "path": "renderer/habblaud-runtime.js", "bytes": 954205, "sha256": "b8bb467b5eaac9e5f3d4baaac85ee862fb5b256bc2451bf89e46df818b675e8e" },
+      { "path": "renderer/openbot-habblaud-projection.js", "bytes": 7583, "sha256": "5987d8c807d9d4131a79e020bd77eab366078bb5339d6cd3520d66e7c703f113" },
+      { "path": "renderer/openbot-habblaud-office.js", "bytes": 92793, "sha256": "d5f2cd591e1a893e1ef394096e3bef924f77502a03b9eee8ad188330c7e02204" }
+    ],
+    "styles": [
+      { "path": "renderer/openbot-habblaud-office.css", "bytes": 27720, "sha256": "4d7c5c2ac44370409aff444ecd56545195c83ab9ef42181add7a2c74b5ee3bf4" }
+    ]
+  }
+}

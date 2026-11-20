@@ -39,7 +39,7 @@ const {
   selectOldestIdleLeaseBaseline,
   selectOldestIdleLeaseLinear
 } = require('../src/algorithm-lab');
-const habblaudProjection = require('../renderer/openbot-habblaud-projection');
+const habblaudProjection = require('../plugins/virtual-office/renderer/openbot-habblaud-projection');
 const { TaskBoard, newTask, pruneTasks } = require('../src/tasks');
 const { openUnifiedWorkspaceStore } = require('../src/unified-workspace-store');
 const { ProjectWatchService } = require('../src/project-watch-service');
@@ -119,7 +119,7 @@ test('Habblaud hash index preserves first-win duplicate IDs, bindingRevision che
   const secretRoute = routeForIndexed(bots[2], index);
   assert.equal(secretRoute.model, '');
 
-  // Full state projection parity against renderer/openbot-habblaud-projection.js
+  // Full state projection parity against the optional Office renderer.
   const startedAt = 1762420000000;
   const stateInput = {
     now: 1762420005000,
@@ -134,7 +134,7 @@ test('Habblaud hash index preserves first-win duplicate IDs, bindingRevision che
   const outOn = projectorOn(stateInput);
   assert.deepEqual(outOn, outOff);
 
-  // Also compare agent and room structures with renderer/openbot-habblaud-projection.js
+  // Also compare agent and room structures with the Office renderer.
   const rendererProjector = habblaudProjection.create();
   const rendererOut = rendererProjector(stateInput);
   assert.deepEqual(outOn.agents.map(a => ({ id: a.id, status: a.status, openbot: a.openbot })),

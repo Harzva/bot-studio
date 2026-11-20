@@ -33,7 +33,12 @@ async function fixture(t) {
     fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@openbot/example', version, main: './worker.cjs', dsh: { bundle: { patch: 'patch.yml' } } }));
     fs.writeFileSync(path.join(pkg, 'desktop-plugin.json'), JSON.stringify(m)); fs.writeFileSync(path.join(pkg, 'patch.yml'), '{}\n');
     fs.writeFileSync(path.join(pkg, 'worker.cjs'), options.code || 'exports.createPlugin = async () => ({ invoke: async () => "' + version + '", close: async () => {} });');
-    for(const [name,bytes]of Object.entries(options.files||{})) { if(!/^[a-z][a-z0-9.-]*$/.test(name))throw new Error('Fixture filename must be a basename');fs.writeFileSync(path.join(pkg,name),bytes); }
+    for (const [name, bytes] of Object.entries(options.files || {})) {
+      if (!/^(?:renderer\/)?[a-z][a-z0-9.-]*$/.test(name)) throw new Error('Invalid fixture filename');
+      const destination = path.join(pkg, name);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, bytes);
+    }
     if (options.helper) fs.writeFileSync(path.join(pkg, 'helper'), options.helper);
     const file = path.join(base, 'plugin.tgz'); execFileSync('tar', ['--format=ustar', '-czf', file, '-C', base, 'package']);
     const bytes = fs.readFileSync(file), release = { manifest: m, packageName: '@openbot/example', artifact: { url: 'https://example.org/' + version + '.tgz', bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bundleSha256: fingerprintBundle(pkg).sha256 } };

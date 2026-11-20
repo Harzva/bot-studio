@@ -15,7 +15,7 @@ const SWITCH_DESCRIPTIONS = Object.freeze({
     id: 'habblaudIndex',
     leetcodeRef: 'LeetCode #1 Two Sum (Hash Map Index)',
     title: '办公室 Bot 路由与执行器哈希索引查找',
-    targetModule: 'renderer/openbot-habblaud-projection.js',
+    targetModule: 'plugins/virtual-office/renderer/openbot-habblaud-projection.js',
     scenario: '打开/刷新像素办公室大厅（Habblaud 办公视图）或切换多 Bot 状态时触发。',
     optimizedFeature: '优化办公室每个 Bot 匹配运行路由（routes）与执行器（harnesses）的查找过程：由原本每个 Bot 重复从头翻找名单 O(N*(M+H))，升级为先建首项优先哈希表再 O(1) 直查，大幅降低多 Bot 同屏刷新延迟。',
     summary: '预先建立首项优先（first-win）的 Bot ID 与 Harness ID 哈希索引，将重复扫描 O(N*(M+H)) 降为 O(N+M+H)，严格保持重复 ID、版本校验与脱敏一致性。'

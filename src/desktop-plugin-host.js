@@ -32,7 +32,8 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
   const algorithm=createDesktopAlgorithmHost({getService:()=>manager.service,resolveBot,home,lab:algorithmLab,assertOpen});
   const broker={...createDesktopTerminalBroker({native:nativeTerminal,resolveScope:resolveTerminalScope}),...capture.broker,...botbar.broker,...algorithm.broker,...computer.broker,...(openScreenHost?createOpenScreenBroker({host:openScreenHost}):{}),
     ...(nasEntry?require('./desktop-plugin-nas-broker').createDesktopNasBroker(nasEntry):{})};
-  const host={osVersion:os.release(),node,capabilities:nasEntry?['nas.entry.v1']:[]};
+  const {RENDERER_ASSET_CAPABILITY}=require('./desktop-plugin-contract');
+  const host={osVersion:os.release(),node,capabilities:[RENDERER_ASSET_CAPABILITY,...(nasEntry?['nas.entry.v1']:[])]};
   try{
     manager=await createDesktopPluginManager({home:path.join(home,'desktop-plugins-v1'),trust,broker,fetch,assertOpen,assertUnreferenced,onChanged:()=>{botbar.sync();algorithm.sync();onChanged();},legacy:require('./desktop-plugin-legacy').legacyDesktopPlugins(home),host,processOptions:{execPath,shutdownMs:10000}});
   }catch(error){await drainDesktopPluginHost([()=>algorithm.close(),()=>computer.close(),()=>botbar.close(),()=>capture.close()]);throw error;}

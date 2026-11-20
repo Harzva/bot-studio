@@ -5,11 +5,12 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const os = require('node:os');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Volumes/酷狼/Benchmark/OpenBot/runs/superterminal-history-install-20261023/history-ui';
+const evidenceRoot = process.env.OPENBOT_TERMINAL_HISTORY_UI_EVIDENCE ||
+  fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-superterminal-history-ui-'));
 const runLogs = [];
 const layoutEvidence = [];
 const records = [
@@ -21,14 +22,6 @@ const records = [
   { id: 'interrupted', command: 'sleep 30', output: '^C', status: 'interrupted', startedAt: Date.now() - 6000 },
   { id: 'output-truncated', command: 'git diff --stat', output: '… retained preview …', outputTruncated: true, status: 'failed', exitCode: 1, startedAt: Date.now() - 3000, durationMs: 31 }
 ];
-
-function verifyEvidenceVolume() {
-  const info = execFileSync('/usr/sbin/diskutil', ['info', '/Volumes/酷狼'], { encoding: 'utf8' });
-  assert.match(info, /Volume Name:\s+酷狼/);
-  assert.match(info, /Mounted:\s+Yes/);
-  assert.match(info, /Volume UUID:\s+E5044FBA-A5A7-3437-8953-7D9124EB9EBC/);
-  fs.mkdirSync(evidenceRoot, { recursive: true });
-}
 
 function progress(step, detail) {
   const line = '[history-ui] ' + step + (detail ? ': ' + detail : '');
@@ -54,8 +47,8 @@ async function createFixture(browser, variant) {
   for (const filename of [
     'renderer/openbot-macos.css',
     'renderer/openbot-settings.css',
-    'renderer/vendor/xterm/xterm.css',
-    'renderer/openbot-superterminal.css',
+    'plugins/superterminal/renderer/xterm.css',
+    'plugins/superterminal/renderer/openbot-superterminal.css',
     'renderer/openbot-dark-theme.css'
   ]) await page.addStyleTag({ path: path.join(root, filename) });
   await page.evaluate(({ language, historyRecords, startingFirst, endedShell }) => {
@@ -121,9 +114,13 @@ async function createFixture(browser, variant) {
       subscribeSuperterminalChanges: () => () => {}
     };
   }, { language: variant.language, historyRecords: records, startingFirst: !!variant.startingFirst, endedShell: !!variant.endedShell });
-  await page.addScriptTag({ path: path.join(root, 'renderer/vendor/xterm/xterm.js') });
-  await page.addScriptTag({ path: path.join(root, 'renderer/vendor/xterm/addon-fit.js') });
-  await page.addScriptTag({ path: path.join(root, 'renderer/openbot-superterminal.js') });
+  await page.addScriptTag({ path: path.join(root, 'plugins/superterminal/renderer/xterm.js') });
+  await page.addScriptTag({ path: path.join(root, 'plugins/superterminal/renderer/addon-fit.js') });
+  await page.addScriptTag({ path: path.join(root, 'plugins/superterminal/renderer/openbot-superterminal.js') });
+  await page.evaluate(() => {
+    if (document.querySelector('#superterminal-dialog')) throw new Error('Asset execution mounted the optional surface early');
+    if (!window.OpenBotSuperterminal.mount()) throw new Error('Could not activate the terminal surface');
+  });
   return { page, browserErrors };
 }
 
@@ -250,6 +247,10 @@ async function runVariant(browser, variant) {
     const calls = await page.evaluate(() => window.fixtureCalls.map(call => ({ operation: call.operation, args: call.args })));
     assert(calls.some(call => call.operation === 'settings' && call.args && Object.keys(call.args).length === 0));
     assert(calls.some(call => call.operation === 'commands' && call.args && call.args.lastN === 50));
+    await page.evaluate(() => window.OpenBotSuperterminal.dispose());
+    assert.equal(await page.locator('#superterminal-dialog').count(), 0);
+    assert.equal(await page.evaluate(() => window.OpenBotSuperterminal.mount()), true);
+    assert.equal(await page.locator('#superterminal-dialog').count(), 1);
     assert.deepEqual(browserErrors, [], 'Browser console/page errors: ' + browserErrors.join('\n'));
     progress(suffix, '7 records, expandable output, filters, safe rerun gates, Bot defaults, no console errors');
   } catch (error) {
@@ -263,7 +264,7 @@ async function runVariant(browser, variant) {
 }
 
 async function main() {
-  verifyEvidenceVolume();
+  fs.mkdirSync(evidenceRoot, { recursive: true });
   const browser = await chromium.launch({ headless: true });
   try {
     for (const variant of [

@@ -1,35 +1,20 @@
 /* Composer source menu and persistent message attachments for App observations. */
 (function(root,factory){
-  var api=factory();
+  var media=typeof module==='object'&&module.exports?require('../../../renderer/openbot-capture-history'):root.OpenBotCaptureHistory;
+  var api=factory(media);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.OpenBotAppObservation=api;
-})(typeof window==='object'?window:null,function(){
+})(typeof window==='object'?window:null,function(media){
   'use strict';
 
-  var imageCache=new Map();
-  var imageLoads=new Map();
-  var imageCacheLimit=8;
   var sources=['app','application','screen'];
-
-  function captureKey(botId,captureId){return String(botId)+'\u0000'+String(captureId);}
-  function isImageDataUrl(value){return typeof value==='string'&&/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);}
-  function normalizeSource(value){return value==='previous-app'?value:(sources.indexOf(value)>=0?value:'app');}
   function safeText(value,maxLength){return typeof value==='string'?value.trim().slice(0,maxLength||180):'';}
-  function getCachedImage(key){
-    if(!imageCache.has(key))return null;
-    var value=imageCache.get(key);imageCache.delete(key);imageCache.set(key,value);return value;
-  }
-  function cacheImage(key,value){
-    imageCache.delete(key);imageCache.set(key,value);
-    while(imageCache.size>imageCacheLimit)imageCache.delete(imageCache.keys().next().value);
-  }
-  function validMetadata(value){
-    return !!value&&/^[a-f0-9]{32}$/.test(String(value.captureId||''))&&Number.isFinite(Number(value.at))&&
-      Number.isInteger(Number(value.width))&&Number(value.width)>0&&Number.isInteger(Number(value.height))&&Number(value.height)>0;
-  }
-
   function create(options){
     options=options||{};
+    var events=new AbortController(),destroyed=false;
+    function listen(target,type,fn){
+      target.addEventListener(type,fn,{signal:events.signal});
+    }
     var button=options.button,menu=options.menu,feedback=options.feedback,input=options.input;
     var menuStatus=options.menuStatus,permissionsButton=options.permissionsButton,menuCloseButton=options.menuCloseButton;
     var applicationPane=options.applicationPane,applicationTargets=options.applicationTargets,applicationStatus=options.applicationStatus;
@@ -42,7 +27,7 @@
     var sourceList=menu&&menu.querySelector('.app-observation-source-list');
     var sourceButtons=menu?Array.prototype.slice.call(menu.querySelectorAll('[data-observation-source]')):[];
     var inFlight=false,recordStartBusy=false,statusBusy=false,permissionsBusy=false,menuOpen=false,applicationPickerOpen=false,applicationListBusy=false,lastBotId=null,selectionVersion=0,menuEpoch=0,statusRequestEpoch=0,applicationEpoch=0,menuBotId=null,operation='capture';
-    var lastStatus=null,statusError='',applicationListError='',applicationList=[],dialog=null,dialogImage=null,dialogTitle=null;
+    var lastStatus=null,statusError='',applicationListError='',applicationList=[];
     var pluginPane=null,pluginTitle=null,pluginCopy=null,pluginDetails=null,pluginProgress=null,pluginProgressCopy=null,pluginStatusNode=null;
     var pluginPrimaryButton=null,pluginLocalButton=null,pluginCancelButton=null,pluginBackButton=null,pluginDisableButton=null,pluginUninstallButton=null;
     var pluginManageRow=null,pluginManageCopy=null,pluginManageButton=null,pluginStatus=null,pluginStatusError='',pluginErrorKind='',pluginStatusLoading=false,pluginStatusRequestBusy=false,pluginAction='',pluginActionBusy=false,pluginActionFocus=null,pluginCancelBusy=false,pluginView='flow',pluginRequestEpoch=0,pluginDownloadEpoch=0,pluginPollTimer=null;
@@ -57,12 +42,6 @@
       if(source==='application')return tr('应用窗口','Application window');
       return tr('当前 Bot Studio','Current Bot Studio');
     }
-    function sourceLabel(metadata){
-      metadata=metadata||{};
-      var source=normalizeSource(metadata.source),label=sourceTitle(source),target=safeText(metadata.targetName,120);
-      if(target&&label.toLocaleLowerCase().indexOf(target.toLocaleLowerCase())<0)label+=' · '+target;
-      return label;
-    }
     function showFeedback(message,isError){
       if(!feedback)return;
       feedback.textContent=message||'';
@@ -76,7 +55,7 @@
       menuStatus.dataset.error=isError?'true':'false';
     }
     function currentSelection(botId,version){
-      return activeBotId()===botId&&selectionVersion===version&&options.getBotMode&&options.getBotMode()!=='space'&&
+      return !destroyed&&activeBotId()===botId&&selectionVersion===version&&options.getBotMode&&options.getBotMode()!=='space'&&
         (!options.getView||options.getView()==='chat');
     }
     function permissionGranted(value){
@@ -121,14 +100,14 @@
       audioModeSelect=document.createElement('select');audioModeSelect.setAttribute('aria-label',tr('录制音频','Recording audio'));
       [['system-and-microphone',tr('系统声音和麦克风','System audio and microphone')],['system',tr('仅系统声音','System audio only')]].forEach(function(option){var item=document.createElement('option');item.value=option[0];item.textContent=option[1];audioModeSelect.appendChild(item);});
       audioModeSelect.value=selectedAudioMode;
-      audioModeSelect.addEventListener('change',function(){selectedAudioMode=audioModeSelect.value==='system'?'system':'system-and-microphone';renderMenuStatus();});
+      listen(audioModeSelect,'change',function(){selectedAudioMode=audioModeSelect.value==='system'?'system':'system-and-microphone';renderMenuStatus();});
       audioModeControl.appendChild(label);audioModeControl.appendChild(audioModeSelect);
       audioSummary.insertAdjacentElement('afterend',audioModeControl);
       return audioModeControl;
     }
     function makePluginButton(action,label){
       var item=document.createElement('button');item.type='button';item.className='app-observation-plugin-action';item.dataset.pluginAction=action;item.dataset.pluginControl=action;item.textContent=label;
-      item.addEventListener('click',function(){handlePluginAction(item.dataset.pluginAction||action);});
+      listen(item,'click',function(){handlePluginAction(item.dataset.pluginAction||action);});
       return item;
     }
     function ensurePluginUi(){
@@ -389,6 +368,7 @@
       if(restoreFocus&&button&&!button.disabled)button.focus({preventScroll:true});
     }
     function sync(){
+      if(destroyed)return;
       if(recording&&recording.sync)recording.sync();
       if(!button){if(menuOpen)renderMenuStatus();return;}
       var botId=activeBotId();
@@ -407,85 +387,6 @@
       button.setAttribute('aria-label',button.title);
       if(menu)menu.hidden=!menuOpen;
       if(menuOpen)renderMenuStatus();
-    }
-
-    function loadCapture(botId,captureId){
-      var key=captureKey(botId,captureId),cached=getCachedImage(key);
-      if(cached)return Promise.resolve(cached);
-      if(imageLoads.has(key))return imageLoads.get(key);
-      if(!options.bridge||typeof options.bridge.readAppCapture!=='function')return Promise.reject(new Error(tr('桌面截图服务不可用','The desktop screenshot service is unavailable')));
-      var promise=Promise.resolve().then(function(){return options.bridge.readAppCapture({botId:botId,captureId:captureId});}).then(function(result){
-        if(!result||result.ok!==true||!isImageDataUrl(result.dataUrl))throw new Error((result&&result.message)||tr('无法读取这张界面截图','Could not read this screenshot'));
-        cacheImage(key,result.dataUrl);
-        return result.dataUrl;
-      }).finally(function(){imageLoads.delete(key);});
-      imageLoads.set(key,promise);
-      return promise;
-    }
-
-    function updateThumbnail(buttonNode,dataUrl,error){
-      if(!buttonNode||!buttonNode.isConnected)return;
-      var image=buttonNode.querySelector('img'),copy=buttonNode.querySelector('.app-observation-thumb-copy');
-      if(dataUrl&&image){image.src=dataUrl;image.hidden=false;if(copy)copy.hidden=true;buttonNode.removeAttribute('data-error');}
-      else if(error&&copy){copy.textContent=tr('截图暂不可用','Screenshot unavailable');copy.hidden=false;buttonNode.dataset.error='true';}
-    }
-
-    function ensureDialog(){
-      if(dialog)return;
-      dialog=document.createElement('dialog');
-      dialog.id='app-observation-viewer';
-      dialog.className='app-observation-dialog';
-      dialog.setAttribute('aria-labelledby','app-observation-dialog-title');
-      var header=document.createElement('div');header.className='app-observation-dialog-header';
-      dialogTitle=document.createElement('strong');dialogTitle.id='app-observation-dialog-title';
-      var close=document.createElement('button');close.type='button';close.className='app-observation-dialog-close';
-      close.setAttribute('aria-label',tr('关闭截图','Close screenshot'));close.title=close.getAttribute('aria-label');close.textContent='×';
-      close.addEventListener('click',function(){if(dialog&&dialog.open)dialog.close();});
-      header.appendChild(dialogTitle);header.appendChild(close);
-      dialogImage=document.createElement('img');dialogImage.alt=tr('所附的界面截图','Attached screenshot');
-      dialog.appendChild(header);dialog.appendChild(dialogImage);
-      dialog.addEventListener('click',function(event){if(event.target===dialog)dialog.close();});
-      document.body.appendChild(dialog);
-    }
-
-    function openImage(botId,metadata,buttonNode){
-      var label=sourceLabel(metadata),image=getCachedImage(captureKey(botId,metadata.captureId));
-      var promise=image?Promise.resolve(image):loadCapture(botId,metadata.captureId);
-      promise.then(function(dataUrl){
-        ensureDialog();
-        dialogTitle.textContent=tr('界面截图','Screenshot')+' · '+label;
-        dialogImage.alt=tr('所附的界面截图','Attached screenshot')+' · '+label;
-        dialogImage.src=dataUrl;
-        if(!dialog.open)dialog.showModal();
-      }).catch(function(){updateThumbnail(buttonNode,null,true);});
-    }
-
-    function renderHistory(bot){
-      if(recording&&recording.renderHistory)recording.renderHistory(bot);
-      if(!bot||!Array.isArray(bot.messages))return;
-      var container=document.getElementById('messages');
-      if(!container)return;
-      bot.messages.forEach(function(message,index){
-        if(!message||message.role!=='user'||!validMetadata(message.appObservation))return;
-        var bubble=container.querySelector('.msg.user[data-chat-index="'+index+'"]');
-        if(!bubble||bubble.querySelector('.app-observation-attachment'))return;
-        var metadata=message.appObservation,display=sourceLabel(metadata);
-        var wrapper=document.createElement('div');wrapper.className='app-observation-attachment';
-        var thumb=document.createElement('button');thumb.type='button';thumb.className='app-observation-thumb';
-        thumb.setAttribute('aria-label',tr('查看所附的界面截图','View attached screenshot')+' · '+display);
-        thumb.title=thumb.getAttribute('aria-label');
-        var image=document.createElement('img');image.alt='';image.hidden=true;
-        var copy=document.createElement('span');copy.className='app-observation-thumb-copy';
-        copy.textContent=tr('正在读取界面截图…','Loading screenshot…');
-        thumb.appendChild(image);thumb.appendChild(copy);
-        thumb.addEventListener('click',function(){openImage(String(bot.id),metadata,thumb);});
-        var caption=document.createElement('span');caption.className='app-observation-source-label';caption.textContent=display;
-        wrapper.appendChild(thumb);wrapper.appendChild(caption);bubble.appendChild(wrapper);
-        var cached=getCachedImage(captureKey(bot.id,metadata.captureId));
-        if(cached)updateThumbnail(thumb,cached,false);
-        else loadCapture(String(bot.id),metadata.captureId).then(function(dataUrl){updateThumbnail(thumb,dataUrl,false);})
-          .catch(function(){updateThumbnail(thumb,null,true);});
-      });
     }
 
     function statusEntry(status,source){
@@ -604,7 +505,7 @@
         var title=document.createElement('small');title.textContent=target.windowTitle||tr('窗口标题不可用','Window title unavailable');
         row.appendChild(name);row.appendChild(title);
         row.setAttribute('aria-label',[target.name,target.windowTitle].filter(Boolean).join(' · ')||tr('未命名应用窗口','Unnamed application window'));
-        row.addEventListener('click',function(){
+        listen(row,'click',function(){
           var targetName=target.name;
           if(target.windowTitle&&target.windowTitle.toLocaleLowerCase()!==String(targetName||'').toLocaleLowerCase())targetName=targetName?targetName+' — '+target.windowTitle:target.windowTitle;
           runSourceAction('application',target.targetId,targetName);
@@ -755,7 +656,7 @@
         if(source==='application')captureRequest.targetId=String(targetId);
         var result=await options.bridge.captureApp(captureRequest);
         if(!result||result.ok!==true)throw new Error((result&&result.message)||tr('截取失败，请检查屏幕录制权限后重试。','Capture failed. Check Screen Recording permission and try again.'));
-        if(!validMetadata(result))throw new Error(tr('截图服务返回了无效结果，未发送消息。','The screenshot service returned invalid data. No message was sent.'));
+        if(!media.validScreenshot(result))throw new Error(tr('截图服务返回了无效结果，未发送消息。','The screenshot service returned invalid data. No message was sent.'));
         if(!currentSelection(botId,version))throw new Error(tr('Bot 已切换，本次没有发送消息；草稿已保留。','The Bot changed, so no message was sent. Your draft was kept.'));
         if(options.isPending&&options.isPending(botId))throw new Error(tr('当前 Bot 已开始处理任务，本次没有发送；草稿已保留。','This Bot started processing a turn, so nothing was sent. Your draft was kept.'));
         if(!options.composerReady||!options.composerReady(botId)||String(input&&input.value||'')!==draft){
@@ -770,7 +671,7 @@
         var sourceValue=sources.indexOf(result.source)>=0?result.source:source;
         var metadata={captureId:String(result.captureId),at:Number(result.at),width:Number(result.width),height:Number(result.height),source:sourceValue,
           targetName:safeText(result.targetName,220)||selection.targetName};
-        if(isImageDataUrl(result.dataUrl))cacheImage(captureKey(botId,metadata.captureId),result.dataUrl);
+        media.rememberScreenshot(botId,metadata.captureId,result.dataUrl);
         var fallback=sourceValue==='application'?tr('帮我看看这个应用窗口','Please look at this application window'):
           sourceValue==='screen'?tr('帮我看看当前屏幕','Please look at the current screen'):tr('帮我看看当前 Bot Studio 界面','Please look at the current Bot Studio window');
         var text=draft.trim()?lease.snapshot.value:fallback;
@@ -863,25 +764,35 @@
       if(event.key==='Tab')setTimeout(function(){if(menuOpen&&!menu.contains(document.activeElement)&&document.activeElement!==button)closeMenu(false);},0);
     }
 
-    if(button)button.addEventListener('click',function(){if(menuOpen)closeMenu(false);else openMenu('capture');});
+    if(button)listen(button,'click',function(){if(menuOpen)closeMenu(false);else openMenu('capture');});
     if(menu){
-      menu.addEventListener('keydown',onMenuKeydown);
-      menu.addEventListener('focusout',function(){setTimeout(function(){if(menuOpen&&!menu.contains(document.activeElement)&&document.activeElement!==button)closeMenu(false);},0);});
-      sourceButtons.forEach(function(item){item.addEventListener('click',function(){
+      listen(menu,'keydown',onMenuKeydown);
+      listen(menu,'focusout',function(){setTimeout(function(){if(menuOpen&&!menu.contains(document.activeElement)&&document.activeElement!==button)closeMenu(false);},0);});
+      sourceButtons.forEach(function(item){listen(item,'click',function(){
         if(item.dataset.observationSource==='application')openApplicationPicker();
         else runSourceAction(item.dataset.observationSource);
       });});
-      modeButtons.forEach(function(item){item.addEventListener('click',function(){switchOperation(item.dataset.observationMode,false);});});
+      modeButtons.forEach(function(item){listen(item,'click',function(){switchOperation(item.dataset.observationMode,false);});});
     }
-    if(menuCloseButton)menuCloseButton.addEventListener('click',function(){closeMenu(true);});
-    if(permissionsButton)permissionsButton.addEventListener('click',openPermissions);
-    if(applicationBackButton)applicationBackButton.addEventListener('click',returnToSources);
-    if(applicationRefreshButton)applicationRefreshButton.addEventListener('click',function(){refreshApplications(true);});
-    if(typeof document!=='undefined')document.addEventListener('pointerdown',function(event){
+    if(menuCloseButton)listen(menuCloseButton,'click',function(){closeMenu(true);});
+    if(permissionsButton)listen(permissionsButton,'click',openPermissions);
+    if(applicationBackButton)listen(applicationBackButton,'click',returnToSources);
+    if(applicationRefreshButton)listen(applicationRefreshButton,'click',function(){refreshApplications(true);});
+    if(typeof document!=='undefined')listen(document,'pointerdown',function(event){
       if(menuOpen&&menu&&!menu.contains(event.target)&&button&&!button.contains(event.target))closeMenu(false);
     });
     sync();
-    return Object.freeze({sync:sync,renderHistory:renderHistory,openRecordingMenu:openRecordingMenu});
+    return Object.freeze({sync:sync,openRecordingMenu:openRecordingMenu,destroy:function(){
+      if(destroyed)return;
+      destroyed=true;
+      events.abort();
+      closeMenu(false);
+      stopPluginPolling();
+      if(button)button.hidden=true;
+      if(pluginPane)pluginPane.remove();
+      if(pluginManageRow)pluginManageRow.remove();
+      if(audioModeControl)audioModeControl.remove();
+    }});
   }
 
   return Object.freeze({create:create});

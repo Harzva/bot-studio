@@ -1,6 +1,6 @@
 {
   "name": "@openbot/dsh-superterminal",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Independently versioned terminal commands for OpenBot desktop Host API v1",
   "license": "MIT",
   "main": "./worker.cjs",
@@ -9,7 +9,8 @@
     "protocol.json",
     "desktop-plugin.json",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "renderer/"
   ],
   "dsh": {
     "bundle": {

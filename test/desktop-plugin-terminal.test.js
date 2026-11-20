@@ -6,9 +6,20 @@ const {createDesktopTerminalBroker}=require('../src/desktop-plugin-terminal-brok
 const {openDesktopPluginStore,identity}=require('../src/desktop-plugin-store');
 const {createDesktopPluginService}=require('../src/desktop-plugin-service');
 const {validateValue,validateManifest}=require('../src/desktop-plugin-contract');
+const {createHash}=require('node:crypto');
 const source=path.join(__dirname,'../plugins/superterminal');
 test('production terminal manifest and worker protocol match the host v1 contract',()=>{
-  const m=JSON.parse(fs.readFileSync(path.join(source,'desktop-plugin.json')));assert.deepEqual(m,protocol.manifest(require('../plugins/superterminal/package.json').version));validateManifest(m);
+  const m=JSON.parse(fs.readFileSync(path.join(source,'desktop-plugin.json')));
+  const {rendererAssets,requiredHostCapabilities,...worker}=validateManifest(m);
+  assert.deepEqual(worker,protocol.manifest(require('../plugins/superterminal/package.json').version));
+  assert.deepEqual(requiredHostCapabilities,['desktop.renderer-assets.v1']);
+  assert.deepEqual(rendererAssets.scripts.map(a=>a.path),['renderer/xterm.js','renderer/addon-fit.js','renderer/openbot-superterminal.js']);
+  assert.deepEqual(rendererAssets.styles.map(a=>a.path),['renderer/xterm.css','renderer/openbot-superterminal.css']);
+  for(const asset of [...rendererAssets.scripts,...rendererAssets.styles]){
+    const data=fs.readFileSync(path.join(source,asset.path));
+    assert.equal(data.length,asset.bytes);
+    assert.equal(createHash('sha256').update(data).digest('hex'),asset.sha256);
+  }
   assert.deepEqual(Object.keys(require('../plugins/superterminal/protocol.json')),Object.keys(protocol.inputs));
   validateValue(protocol.outputs.claim,{lease:'one',nextSequence:1});assert.throws(()=>validateValue(protocol.outputs.claim,{lease:null,nextSequence:1}));
   validateValue(protocol.outputs.open,{id:'one',launcher:'shell',pid:null,state:'starting',rows:24,cols:100,writer:null,exitCode:null});

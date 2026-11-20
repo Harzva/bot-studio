@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { AppRecording } = require('../src/app-recording');
-const OpenBotAppRecording = require('../renderer/openbot-app-recording');
+const OpenBotAppRecording = require('../plugins/desktop-capture/renderer/openbot-app-recording');
 const OpenBotRailShortcuts = require('../renderer/openbot-rail-shortcuts');
 
 function createStatusDom() {

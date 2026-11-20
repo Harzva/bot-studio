@@ -189,5 +189,34 @@
     "node": ">=22 <23"
   },
   "schema": "openbot.desktop-plugin/1",
-  "version": "0.3.1"
+  "version": "0.3.2",
+  "requiredHostCapabilities": [
+    "desktop.renderer-assets.v1"
+  ],
+  "rendererAssets": {
+    "scripts": [
+      {
+        "path": "renderer/openbot-app-recording.js",
+        "bytes": 28002,
+        "sha256": "d4a6ec82ffe75318ab1ca8a0f5f145b313b15fc3c2795f32d12d692872c55cff"
+      },
+      {
+        "path": "renderer/openbot-app-observation.js",
+        "bytes": 59876,
+        "sha256": "6398830b5097601fc1e197e0a1cb5bad58586e07a8de57d781f7473abe0754f8"
+      }
+    ],
+    "styles": [
+      {
+        "path": "renderer/openbot-app-observation.css",
+        "bytes": 10145,
+        "sha256": "2c0129b992ee269b3a5cf5e162dc80de9bb7cda954561a2a8fa92b9848cd7b80"
+      },
+      {
+        "path": "renderer/openbot-app-recording.css",
+        "bytes": 2569,
+        "sha256": "d591fb843b54a46e9a37f9fa35bd9c75f7d5530cb516a8aad3214a66c96bd588"
+      }
+    ]
+  }
 }

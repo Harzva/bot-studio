@@ -57,6 +57,7 @@ const { MarketFleetService } = require('./src/market-fleet-service');
 const { MarketDesktopHost } = require('./src/market-desktop-host');
 const { registerGameMarketIpc, registerMarketSourceIpc, registerSkinMaterialsIpc } = require('./src/optional-market-desktop');
 const { createSkinMaterialPacks, SKIN_MATERIAL_SCHEME } = require('./src/skin-material-packs');
+const { SCHEME: DESKTOP_PLUGIN_ASSET_SCHEME, createDesktopPluginRendererAssets } = require('./src/desktop-plugin-renderer-assets');
 const { pruneMarketInstalled } = require('./src/market-installed');
 const { GameMarketService } = require('./src/game-market');
 const { taskInstanceDirectory } = require('./src/task-instance');
@@ -843,6 +844,11 @@ let magpieManager;
 let superterminalManager;
 let nativeSuperterminalManager;
 let desktopPluginHost;
+const desktopPluginRendererAssets = createDesktopPluginRendererAssets({
+  getBinding: id => desktopPluginHost?.manager?.service?.binding(id),
+  getOwner: () => win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents.mainFrame : null,
+  assertOpen: assertExecutionOpen,
+});
 let officeRuntimeHost;
 function officeDocuments() {
   if (!officeRuntimeHost) officeRuntimeHost = require('./src/office-runtime-host').createOfficeRuntimeHost({
@@ -3487,6 +3493,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: require('./src/app-recording').SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: DSH_HUB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: DESKTOP_PLUGIN_ASSET_SCHEME, privileges: { standard: true, secure: true } },
   { scheme: SKIN_MATERIAL_SCHEME, privileges: { standard: true, secure: true } }
 ]);
 
@@ -12828,6 +12835,14 @@ function registerIpc() {
     try { return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginAction(desktopPluginHost.manager,request,assertExecutionOpen)}; }
     catch(error){return {ok:false,code:error.code||'DESKTOP_PLUGIN_FAILED',message:error.message};}
   });
+  handle('desktop-plugin:renderer-assets', (event, pluginId) => {
+    try {
+      if (event.senderFrame !== win.webContents.mainFrame) throw new Error('拒绝非工作台窗口的请求');
+      return { ok: true, bundle: desktopPluginRendererAssets.describe(pluginId) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'DESKTOP_PLUGIN_FAILED', message: error.message };
+    }
+  });
   handle('desktop-plugin:contribution',async(_event,request)=>{
     const nasRequest=request?.input?.pluginId==='nas';
     try{return {ok:true,...await require('./src/desktop-plugin-ui').desktopPluginContributionAction(request,{
@@ -13154,6 +13169,7 @@ function registerIpc() {
   protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
   protocol.handle(require('./src/app-recording').SCHEME, request => appRecordingService().mediaResponse(request));
   if (dshHubProtocol) protocol.handle(DSH_HUB_SCHEME, request => trackExecution(dshHubProtocol.handle(request)));
+  protocol.handle(DESKTOP_PLUGIN_ASSET_SCHEME, request => desktopPluginRendererAssets.response(request));
   session.fromPartition('openbot-file-viewer').protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
 
   handle('viewer:open-space', (_e, req) => {
@@ -14551,7 +14567,10 @@ function createWindow() {
   const workbenchWindow = win;
   workbenchWindow.webContents.on('did-start-navigation', (_event, _url, inPage, mainFrame) => {
     if (mainFrame && !inPage) historyNavigation?.rendererGone();
+    if ((_event?.isMainFrame ?? mainFrame) && !(_event?.isInPlace ?? inPage)) desktopPluginRendererAssets.clear();
   });
+  workbenchWindow.webContents.on('render-process-gone', desktopPluginRendererAssets.clear);
+  workbenchWindow.once('closed', desktopPluginRendererAssets.clear);
   workbenchWindow.once('closed', () => historyNavigation?.rendererGone());
   const dshHubContents = workbenchWindow.webContents;
   const dshHubOwnerId = dshHubContents.id;

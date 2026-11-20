@@ -2,6 +2,7 @@
 const { chromium } = require('playwright-core');
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..'), out = process.env.OPENBOT_UI_EVIDENCE;
+const office = path.join(root, 'plugins/virtual-office/renderer');
 if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external evidence directory');
 (async () => {
  const browser = await chromium.launch({executablePath: process.env.OPENBOT_TEST_CHROMIUM || '/Users/mac/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',headless:true});
@@ -10,8 +11,8 @@ if (!out) throw new Error('Set OPENBOT_UI_EVIDENCE to a verified external eviden
  const external=[]; page.on('request',r=>{if (/^https?:/.test(r.url())) external.push(r.url());});
  await page.setViewportSize({width:1440,height:900});
  await page.setContent('<style>:root{--text:#222;--text-2:#555;--text-3:#666;--bg:#fafafa;--bg-hover:#eee;--accent:#2675df}body{margin:0;font-family:Arial;background:var(--bg)}#org-drawer{height:95vh;margin:auto}.org-body{height:calc(100% - 30px);box-sizing:border-box}</style><div id="org-drawer" data-work-tab="office"><div class="org-body" id="office"></div></div>');
- await page.addStyleTag({path:path.join(root,'renderer/openbot-habblaud-office.css')});
- for(const file of ['plugins/habblaud/runtime.js','openbot-habblaud-projection.js','openbot-habblaud-office.js']) await page.addScriptTag({path:path.join(root,'renderer',file)});
+ await page.addStyleTag({path:path.join(office,'openbot-habblaud-office.css')});
+ for(const file of ['habblaud-runtime.js','openbot-habblaud-projection.js','openbot-habblaud-office.js']) await page.addScriptTag({path:path.join(office,file)});
  await page.evaluate(()=>{
  const names=['DeepSeek','OpenAI Codex','Claude Code','Kimi','Grok','Pi CLI','Cursor','Copilot','Aider','Cline','Gemini CLI','Antigravity','OpenCode','Goose','Amp','自定义执行器的完整长名称'];
  const harnesses=names.map((name,i)=>({id:'room'+i,name}));

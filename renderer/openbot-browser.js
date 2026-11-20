@@ -313,11 +313,14 @@
       more:host.querySelector('[data-browser-more]'),
       moreMenu:host.querySelector('[data-browser-more-menu]'),
       record:host.querySelector('[data-browser-record]'),
+      recordAudioGroup:host.querySelector('.ob-browser-record-audio'),
       recordAudio:host.querySelector('[data-browser-record-audio]'),
       recordNote:host.querySelector('[data-browser-record-note]'),
       recordSetup:host.querySelector('[data-browser-record-setup]')
     };
-    var recording = options.recording || root.appRecordingUi || null;
+    function recordingController() {
+      return typeof options.getRecording === 'function' ? options.getRecording() : options.recording || root.appRecordingUi || null;
+    }
     var pluginStatus = null;
     var pluginStatusFailed = false;
     var pluginCheckBusy = false;
@@ -327,6 +330,7 @@
     function isHuman() { return state.owner === 'human'; }
     function hasSession() { return !!(state.running || state.url || state.tabs.length || state.previewDataUrl); }
     function browserRecordingReadiness() {
+      var recording = recordingController();
       if (state.remote) return { ready:false, reason:tr('远程浏览器不能从这台 Mac 录制。','Remote browser pages cannot be recorded from this Mac.') };
       if (state.running !== true || !normalizeAddress(state.url).ok) return { ready:false, reason:tr('先在本机浏览器中打开一个网页。','Open a page in the local browser first.') };
       if (!isHuman()) return { ready:false, reason:tr('先接管浏览器，再开始录制。录制不会替你接管。','Take over the browser before recording. Recording will not take control for you.') };
@@ -354,13 +358,22 @@
     }
     function renderRecordMenu() {
       if (!refs.moreMenu) return;
+      var surfaceHidden = typeof options.getRecording === 'function' && !recordingController();
+      if (refs.more) refs.more.hidden = surfaceHidden;
+      if (surfaceHidden && !refs.moreMenu.hidden) {
+        refs.moreMenu.hidden = true;
+        if (refs.more) refs.more.setAttribute('aria-expanded','false');
+      }
+      if (refs.recordAudioGroup) refs.recordAudioGroup.hidden = surfaceHidden;
       var readiness = browserRecordingReadiness();
-      if (refs.record) refs.record.disabled = !readiness.ready || state.loading;
-      if (refs.recordAudio) refs.recordAudio.disabled = !isHuman() || state.remote || state.recordingActive || recordStartBusy;
-      if (refs.recordNote) refs.recordNote.textContent = readiness.reason;
+      if (refs.record) { refs.record.hidden = surfaceHidden; refs.record.disabled = !readiness.ready || state.loading; }
+      if (refs.recordAudio) {
+        refs.recordAudio.disabled = !isHuman() || state.remote || state.recordingActive || recordStartBusy;
+      }
+      if (refs.recordNote) { refs.recordNote.hidden = surfaceHidden; refs.recordNote.textContent = readiness.reason; }
       if (refs.recordSetup) {
         var needsPlugin = pluginStatusFailed || pluginStatus && (pluginStatus.installed !== true || pluginStatus.enabled !== true);
-        refs.recordSetup.hidden = !needsPlugin || state.remote || !hasSession();
+        refs.recordSetup.hidden = surfaceHidden || !needsPlugin || state.remote || !hasSession();
         refs.recordSetup.textContent = pluginStatus && pluginStatus.installed === true
           ? tr('打开采集插件设置','Open capture plugin settings')
           : tr('打开下载与安装','Open download and install');
@@ -383,7 +396,7 @@
     }
     function openCapturePluginSetup() {
       setMoreOpen(false, false);
-      var observation = options.captureUi;
+      var observation = typeof options.getCaptureUi === 'function' ? options.getCaptureUi() : options.captureUi;
       if (!observation || typeof observation.openRecordingMenu !== 'function') {
         setError(tr('请在聊天输入区的采集菜单中安装并启用屏幕与应用采集插件。','Install and enable the capture plugin from the chat composer capture menu.'));
         return Promise.resolve(false);
@@ -396,6 +409,7 @@
     function startBrowserRecording() {
       var readiness = browserRecordingReadiness();
       if (!readiness.ready) { if (refs.recordNote) refs.recordNote.textContent = readiness.reason; return Promise.resolve(false); }
+      var recording = recordingController();
       if (!recording || typeof recording.startBrowser !== 'function') return Promise.resolve(false);
       var audioMode = recordAudioMode();
       var targetName = firstString(state.title, state.url);
@@ -973,6 +987,11 @@
     bindEvents(); render(); refresh(false);
     return {
       refresh:refresh,
+      refreshCaptureSurface:function () {
+        pluginStatus = null;
+        pluginStatusFailed = false;
+        renderRecordMenu();
+      },
       command:runCommand,
       takeover:takeover,
       returnToBot:returnToBot,

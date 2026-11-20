@@ -3255,6 +3255,7 @@
     openDashboard.title = tr('打开 Bot 舰队数据面板，查看完整协作关系矩阵、互惠伙伴与趋势',
       'Open Bot fleet dashboard for full collaboration matrix, reciprocal partners, and trends');
     openOffice.id = 'ob-health-open-office';
+    openOffice.hidden = typeof officeBridge()?.openOffice !== 'function';
     openOffice.title = tr('打开像素办公室，查看各 Bot 的实时工位与路线状态',
       'Open the pixel office to see live desks and route lights');
     refresh.id = 'ob-health-refresh';

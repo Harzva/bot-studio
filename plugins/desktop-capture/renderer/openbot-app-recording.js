@@ -1,29 +1,16 @@
 /* Persistent controls and playable attachments for native App recordings. */
 (function(root,factory){
-  var api=factory();
+  var media=typeof module==='object'&&module.exports?require('../../../renderer/openbot-capture-history'):root.OpenBotCaptureHistory;
+  var api=factory(media);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(root)root.OpenBotAppRecording=api;
-})(typeof window==='object'?window:null,function(){
+})(typeof window==='object'?window:null,function(media){
   'use strict';
 
   var sources=['app','application','screen'];
   var idPattern=/^[a-f0-9]{32}$/i;
   function safeText(value,maxLength){return typeof value==='string'?value.trim().slice(0,maxLength||180):'';}
-  function validPoster(value){return typeof value==='string'&&/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);}
-  function validMediaUrl(value){return typeof value==='string'&&/^openbot-recording:\/\/[A-Za-z0-9._~-]{1,256}\/[a-f0-9]{32}$/i.test(value);}
-  function recordingMetadata(value){
-    if(!value||!idPattern.test(String(value.recordingId||''))||!Number.isFinite(Number(value.at))||
-      !Number.isInteger(Number(value.width))||Number(value.width)<=0||!Number.isInteger(Number(value.height))||Number(value.height)<=0||
-      !Number.isFinite(Number(value.durationSeconds))||Number(value.durationSeconds)<0||!Number.isFinite(Number(value.bytes))||Number(value.bytes)<0||
-      sources.indexOf(value.source)<0||!value.audio||value.audio.system!==true||typeof value.audio.microphone!=='boolean')return null;
-    var result={recordingId:String(value.recordingId).toLowerCase(),at:Number(value.at),width:Number(value.width),height:Number(value.height),
-      source:value.source,durationSeconds:Number(value.durationSeconds),bytes:Number(value.bytes),audio:{system:true,microphone:value.audio.microphone}};
-    if(value.audioMode==='system'||value.audioMode==='system-and-microphone')result.audioMode=value.audioMode;
-    if(typeof value.targetName==='string'&&value.targetName.trim())result.targetName=safeText(value.targetName,120);
-    if(Number.isInteger(Number(value.frameCount))&&Number(value.frameCount)>=0)result.frameCount=Number(value.frameCount);
-    if(typeof value.stopReason==='string'&&value.stopReason.trim())result.stopReason=safeText(value.stopReason,100);
-    return result;
-  }
+  var recordingMetadata=media.normalizeRecording;
   function validActive(value){
     return !!value&&idPattern.test(String(value.recordingId||''))&&typeof value.botId==='string'&&value.botId.length>0&&
       sources.indexOf(value.source)>=0&&Number.isFinite(Number(value.startedAt))&&['starting','recording','stopping'].indexOf(value.state)>=0;
@@ -31,14 +18,18 @@
 
   function create(options){
     options=options||{};
+    var events=new AbortController(),destroyed=false;
+    function listen(target,type,fn){
+      target.addEventListener(type,fn,{signal:events.signal});
+    }
     var bridge=options.bridge,statusNode=options.statusNode,stopButton=options.stopButton,previewButton=options.previewButton,sendButton=options.sendButton,audioNode=options.audioNode;
     var saveButton=options.saveButton||null;
     var titleNode=options.titleNode,durationNode=options.durationNode,detailNode=options.detailNode,messageNode=options.messageNode;
-    var dialog=options.dialog,dialogTitle=options.dialogTitle,dialogClose=options.dialogClose,dialogStatus=options.dialogStatus;
-    var video=options.video,dialogSend=options.dialogSend,dialogRetry=options.dialogRetry,input=options.input;
+    var history=options.history,input=options.input;
     var active=null,latest=null,startBusy=false,startingInfo=null,failedBotId='',stopBusy=false,saveBusy=false,statusMessage='',statusError=false,pollTimer=0,pollBusy=false;
-    var statusRequests=new Map(),draftSnapshots=new Map(),draftRevisionByBot=Object.create(null),browserRecordingIds=new Set(),previewEpoch=0,previewRecord=null;
+    var statusRequests=new Map(),draftSnapshots=new Map(),draftRevisionByBot=Object.create(null),browserRecordingIds=new Set();
     var tr=function(zh,en){return options.translate?options.translate(zh,en):zh;};
+    var labelContext=history||media.create({translate:tr});
 
     function elementVisible(element){return !!(element&&element.getClientRects&&element.getClientRects().length);}
     function isNativeModal(element){
@@ -119,6 +110,7 @@
         statusNode.dataset.placement='main';
       }
     }
+    var stopObserving=null;
     function observeStatusHosts(){
       if(typeof document==='undefined'||!statusNode||typeof MutationObserver!=='function')return;
       var placementObserver=new MutationObserver(syncStatusPlacement);
@@ -135,25 +127,13 @@
         syncStatusPlacement();
       });
       if(document.body)hostObserver.observe(document.body,{childList:true});
+      return function(){placementObserver.disconnect();hostObserver.disconnect();};
     }
 
     function selectedBotId(){var value=options.getSelectedBotId&&options.getSelectedBotId();return value?String(value):null;}
     function botName(botId){return safeText(options.getBotName&&options.getBotName(botId),100)||tr('原 Bot','Original Bot');}
-    function sourceTitle(source){
-      if(source==='application')return tr('应用窗口','Application window');
-      if(source==='screen')return tr('当前屏幕','Current screen');
-      if(source==='browser')return tr('当前网页','Current web page');
-      return tr('当前 Bot Studio','Current Bot Studio');
-    }
-    function sourceLabel(value,uiKind){
-      var browserPlayback=uiKind==='browser-playback'||value&&(value.uiKind==='browser-playback'||value.kind==='browser-playback');
-      var label=browserPlayback?tr('当前网页','Current web page'):sourceTitle(value&&value.source),target=safeText(value&&value.targetName,120);
-      return target&&label.toLocaleLowerCase().indexOf(target.toLocaleLowerCase())<0?label+' · '+target:label;
-    }
-    function formatDuration(value){
-      var seconds=Math.max(0,Math.floor(Number(value)||0)),minutes=Math.floor(seconds/60),remain=seconds%60;
-      return String(minutes).padStart(2,'0')+':'+String(remain).padStart(2,'0');
-    }
+    function sourceLabel(value,uiKind){return labelContext.sourceLabel(value,uiKind);}
+    function formatDuration(value){return labelContext.formatDuration(value);}
     function elapsed(value){
       var started=Number(value&&value.startedAt),seconds=started>0?Math.max(0,(Date.now()-started)/1000):0;
       return Math.min(180,Math.floor(seconds));
@@ -172,10 +152,6 @@
     function wasSent(botId,recordingId){return !!(options.hasSentRecording&&options.hasSentRecording(String(botId),String(recordingId)));}
     function setMessage(value,isError){statusMessage=safeText(value,300);statusError=!!isError;render();}
     function notify(){if(options.onChange)options.onChange();}
-    function setDialogMessage(value,isError){
-      if(!dialogStatus)return;
-      dialogStatus.textContent=value||'';dialogStatus.hidden=!value;dialogStatus.dataset.error=isError?'true':'false';
-    }
     function currentDraft(botId){
       if(!options.composerReady||!options.composerReady(botId)||!options.readComposer)return null;
       var value=options.readComposer(botId);
@@ -190,6 +166,8 @@
       return current!==null&&(current!==snapshot.value||revision!==snapshot.revision);
     }
     function render(){
+      if(destroyed)return;
+      if(history)history.keepRecordingSender(latest&&latest.botId,latest&&latest.metadata.recordingId);
       if(!statusNode)return;
       syncStatusPlacement();
       var visible=!!(active||latest||startBusy||statusMessage);
@@ -239,7 +217,6 @@
         sendButton.hidden=!latest||latest.metadata.source==='browser';sendButton.disabled=startBusy||stopBusy;
         sendButton.textContent=tr('发送给','Send to')+' '+botName(latest&&latest.botId);
       }
-      if(dialogSend){dialogSend.hidden=!(latest&&latest.metadata.source!=='browser'&&previewRecord&&previewRecord.sendable&&latest.metadata.recordingId===previewRecord.metadata.recordingId);dialogSend.textContent=tr('发送给','Send to')+' '+botName(latest&&latest.botId);}
     }
     function setLatest(botId,value){
       var browserPlayback=!!(value&&browserRecordingIds.has(String(value.recordingId||'').toLowerCase()));
@@ -297,6 +274,7 @@
       statusRequests.set(botId,promise);return promise;
     }
     function ensurePoll(){
+      if(destroyed)return;
       if(pollTimer||pollBusy)return;
       var hidden=typeof document!=='undefined'&&document.visibilityState==='hidden';
       if(hidden&&!active)return;
@@ -312,6 +290,7 @@
       finally{pollBusy=false;ensurePoll();}
     }
     function sync(){
+      if(destroyed)return;
       var currentBotId=selectedBotId();
       if(!active&&!latest&&!startBusy&&statusMessage&&currentBotId&&failedBotId!==currentBotId){
         failedBotId='';statusMessage='';statusError=false;
@@ -403,44 +382,6 @@
       }catch(error){setMessage(String(error&&error.message||error||tr('无法保存录制视频。','Could not save the recording.')),true);return false;}
       finally{saveBusy=false;render();}
     }
-    async function loadPreview(botId,metadata,epoch){
-      if(!bridge||typeof bridge.readAppRecording!=='function')throw new Error(tr('读取录制服务不可用。','The recording reader is unavailable.'));
-      var result=await bridge.readAppRecording({botId:String(botId),recordingId:metadata.recordingId});
-      if(epoch!==previewEpoch||!dialog||!dialog.open)return;
-      if(!result||result.ok!==true)throw new Error((result&&result.message)||tr('无法读取录制。','Could not read the recording.'));
-      var mediaUrl=result.mediaUrl;
-      if(!validMediaUrl(mediaUrl))throw new Error(tr('录制地址无效。','The recording URL is invalid.'));
-      if(result.dataUrl&&validPoster(result.dataUrl))video.poster=result.dataUrl;else video.removeAttribute('poster');
-      video.src=mediaUrl;video.hidden=false;video.load();setDialogMessage('',false);
-    }
-    function openPreview(botId,metadata,sendable,uiKind){
-      metadata=recordingMetadata(metadata);if(!metadata||!dialog||!video)return;
-      previewRecord={botId:String(botId),metadata:metadata,sendable:!!sendable&&metadata.source!=='browser',uiKind:uiKind||''};
-      var epoch=++previewEpoch;
-      if(dialogTitle)dialogTitle.textContent=tr('录制预览','Recording preview')+' · '+botName(botId)+' · '+sourceLabel(metadata,uiKind);
-      if(video){video.pause();video.removeAttribute('src');video.removeAttribute('poster');video.hidden=true;video.load();}
-      if(dialogRetry)dialogRetry.hidden=true;
-      if(dialogSend){dialogSend.hidden=!sendable||metadata.source==='browser';dialogSend.textContent=tr('发送给','Send to')+' '+botName(botId);}
-      setDialogMessage(tr('正在读取录制…','Loading recording…'),false);
-      if(!dialog.open)dialog.showModal();
-      loadPreview(botId,metadata,epoch).catch(function(error){
-        if(epoch!==previewEpoch)return;
-        setDialogMessage(String(error&&error.message||error||tr('无法读取录制。','Could not read the recording.')),true);
-        if(dialogRetry)dialogRetry.hidden=false;
-      });
-    }
-    async function retryPreview(){
-      if(!previewRecord)return;
-      var epoch=++previewEpoch;video.pause();video.removeAttribute('src');video.removeAttribute('poster');video.hidden=true;
-      setDialogMessage(tr('正在重新读取录制…','Reloading recording…'),false);if(dialogRetry)dialogRetry.hidden=true;
-      try{await loadPreview(previewRecord.botId,previewRecord.metadata,epoch);}
-      catch(error){if(epoch===previewEpoch){setDialogMessage(String(error&&error.message||error),true);if(dialogRetry)dialogRetry.hidden=false;}}
-    }
-    function closePreview(){
-      previewEpoch++;previewRecord=null;
-      if(video){video.pause();video.removeAttribute('src');video.removeAttribute('poster');video.hidden=true;video.load();}
-      setDialogMessage('',false);if(dialogRetry)dialogRetry.hidden=true;
-    }
     function sendLatest(){
       if(!latest||startBusy||stopBusy)return false;
       var item=latest,botId=item.botId,metadata=item.metadata;
@@ -457,61 +398,42 @@
         return false;
       }
       latest=null;draftSnapshots.delete(metadata.recordingId);statusMessage='';statusError=false;
-      if(dialog&&dialog.open)dialog.close();
+      if(history)history.closeRecording();
       render();
       if(selectedBotId()===botId&&options.composerReady&&options.composerReady(botId)&&input&&!input.disabled&&input.getClientRects().length)input.focus({preventScroll:true});
       return true;
     }
-    function durationLabel(metadata){return formatDuration(metadata&&metadata.durationSeconds);}
-    function renderHistory(bot){
-      if(!bot||!Array.isArray(bot.messages))return;
-      var container=document.getElementById('messages');if(!container)return;
-      bot.messages.forEach(function(message,index){
-        var metadata=message&&message.role==='user'&&recordingMetadata(message.appRecording);
-        if(!metadata)return;
-        var bubble=container.querySelector('.msg.user[data-chat-index="'+index+'"]');
-        if(!bubble||bubble.querySelector('.app-recording-attachment'))return;
-        var button=document.createElement('button');button.type='button';button.className='app-recording-attachment';
-        var ownerName=botName(String(bot.id)),display=sourceLabel(metadata);
-        button.setAttribute('aria-label',tr('播放录制','Play recording')+' · '+durationLabel(metadata)+' · '+display);
-        button.title=button.getAttribute('aria-label');
-        var icon=document.createElement('span');icon.className='app-recording-attachment-icon';icon.setAttribute('aria-hidden','true');
-        icon.innerHTML='<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="m8 7 5 3-5 3z" fill="currentColor" stroke="none"/></svg>';
-        var copy=document.createElement('span');copy.className='app-recording-attachment-copy';
-        var heading=document.createElement('strong');heading.textContent=tr('屏幕录制','Screen recording')+' · '+durationLabel(metadata);
-        var subtitle=document.createElement('small');subtitle.textContent=display+' · '+ownerName;
-        copy.appendChild(heading);copy.appendChild(subtitle);button.appendChild(icon);button.appendChild(copy);
-        button.addEventListener('click',function(){openPreview(String(bot.id),metadata,false);});
-        bubble.appendChild(button);
-      });
-    }
     function handleInput(){var botId=selectedBotId();if(botId)draftRevisionByBot[botId]=Number(draftRevisionByBot[botId]||0)+1;render();}
-    if(stopButton)stopButton.addEventListener('click',function(){stop();});
-    if(previewButton)previewButton.addEventListener('click',function(){if(latest)openPreview(latest.botId,latest.metadata,true,latest.uiKind);});
+    if(stopButton)listen(stopButton,'click',function(){stop();});
+    if(previewButton)listen(previewButton,'click',function(){
+      if(!latest||!history)return;
+      var item=latest;
+      history.openRecording(item.botId,item.metadata,function(){
+        if(latest===item)sendLatest();
+      },item.uiKind);
+    });
     ensureSaveButton();
-    if(saveButton)saveButton.addEventListener('click',function(){saveLatest();});
-    if(sendButton)sendButton.addEventListener('click',sendLatest);
-    if(dialogSend)dialogSend.addEventListener('click',sendLatest);
-    if(dialogClose)dialogClose.addEventListener('click',function(){if(dialog&&dialog.open)dialog.close();});
-    if(dialogRetry)dialogRetry.addEventListener('click',retryPreview);
-    if(dialog){
-      dialog.addEventListener('close',closePreview);
-      dialog.addEventListener('click',function(event){if(event.target===dialog)dialog.close();});
-    }
-    if(video)video.addEventListener('error',function(){if(dialog&&dialog.open){setDialogMessage(tr('录制读取失败，可重新读取后再播放。','The recording could not be loaded. Reload it to play.'),true);if(dialogRetry)dialogRetry.hidden=false;}});
-    if(input)input.addEventListener('input',handleInput);
+    if(saveButton)listen(saveButton,'click',function(){saveLatest();});
+    if(sendButton)listen(sendButton,'click',sendLatest);
+    if(input)listen(input,'input',handleInput);
     if(typeof document!=='undefined'){
-      document.addEventListener('visibilitychange',sync);
-      observeStatusHosts();
+      listen(document,'visibilitychange',sync);
+      stopObserving=observeStatusHosts();
       syncStatusPlacement();
     }
     function destroy(){
+      if(destroyed)return;
+      destroyed=true;
+      events.abort();
       if(pollTimer){clearTimeout(pollTimer);pollTimer=0;}
-      if(typeof document!=='undefined')document.removeEventListener('visibilitychange',sync);
+      if(stopObserving)stopObserving();
+      if(statusNode)statusNode.hidden=true;
+      if(saveButton&&saveButton!==options.saveButton&&typeof saveButton.remove==='function')saveButton.remove();
+      if(history)history.stopSending();
     }
     sync();
     return Object.freeze({sync:sync,refresh:refresh,start:start,startBrowser:startBrowser,stop:stop,saveLatest:saveLatest,focusStop:function(){if(stopButton&&!stopButton.hidden&&!stopButton.disabled)stopButton.focus({preventScroll:true});},openPermissions:openPermissions,
-      currentActive:function(){return active;},renderHistory:renderHistory,sendLatest:sendLatest,destroy:destroy});
+      currentActive:function(){return active;},sendLatest:sendLatest,destroy:destroy});
   }
   return Object.freeze({create:create,normalizeMetadata:recordingMetadata,validActive:validActive});
 });

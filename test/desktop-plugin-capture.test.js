@@ -31,7 +31,16 @@ test('capture manifest exposes bounded JSON operations, not host paths or Electr
   const m=protocol.manifest('0.3.0',[]);validateManifest(m);
   for(const op of m.contributions.tools)assert.equal(Object.hasOwn(op.input.properties,'outputDir'),false);
   const packaged=JSON.parse(fs.readFileSync(path.join(source,'desktop-plugin.json')));
-  assert.deepEqual(packaged,protocol.manifest(require('../plugins/desktop-capture/package.json').version,packaged.nativeHelpers));validateManifest(packaged);
+  const {rendererAssets,requiredHostCapabilities,...worker}=validateManifest(packaged);
+  assert.deepEqual(worker,protocol.manifest(require('../plugins/desktop-capture/package.json').version,packaged.nativeHelpers));
+  assert.deepEqual(requiredHostCapabilities,['desktop.renderer-assets.v1']);
+  assert.deepEqual(rendererAssets.scripts.map(a=>a.path),['renderer/openbot-app-recording.js','renderer/openbot-app-observation.js']);
+  assert.deepEqual(rendererAssets.styles.map(a=>a.path),['renderer/openbot-app-observation.css','renderer/openbot-app-recording.css']);
+  for(const asset of [...rendererAssets.scripts,...rendererAssets.styles]){
+    const data=fs.readFileSync(path.join(source,asset.path));
+    assert.equal(data.length,asset.bytes);
+    assert.equal(require('node:crypto').createHash('sha256').update(data).digest('hex'),asset.sha256);
+  }
   for(const helper of packaged.nativeHelpers)assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(source,helper.path))).digest('hex'),helper.sha256);
 });
 test('actual capture worker bytes preserve host image identity and filter enumerated application data',async t=>{

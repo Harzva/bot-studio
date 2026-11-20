@@ -6,14 +6,32 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '..');
-const source = fs.readFileSync(process.env.OPENBOT_HABBLAUD_TEST_RUNTIME || path.join(root, 'renderer/plugins/habblaud/runtime.js'), 'utf8');
+const office = path.join(root, 'plugins/virtual-office');
+const source = fs.readFileSync(process.env.OPENBOT_HABBLAUD_TEST_RUNTIME || path.join(office, 'renderer/habblaud-runtime.js'), 'utf8');
+
+test('only the signed optional package supplies the Office renderer assets', () => {
+  const manifest = require('../plugins/virtual-office/desktop-plugin.json');
+  const html = fs.readFileSync(path.join(root, 'renderer/index.html'), 'utf8');
+  const assets = [...manifest.rendererAssets.scripts, ...manifest.rendererAssets.styles];
+  assert.equal(manifest.id, 'virtual-office');
+  for (const asset of assets) {
+    const bytes = fs.readFileSync(path.join(office, asset.path));
+    assert.equal(bytes.length, asset.bytes, asset.path);
+    assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), asset.sha256, asset.path);
+    assert.equal(fs.existsSync(path.join(root, asset.path)), false, asset.path);
+    assert.equal(html.includes('src="' + path.basename(asset.path) + '"'), false, asset.path);
+    assert.equal(html.includes('href="' + path.basename(asset.path) + '"'), false, asset.path);
+  }
+  assert.equal(fs.existsSync(path.join(root, 'renderer/plugins/habblaud/runtime.js')), false);
+  assert.equal(fs.existsSync(path.join(root, 'vendor/habblaud')), false);
+});
 
 test('all vendored upstream source files preserve pinned hashes and exclude upstream tests', () => {
-  const manifest = require('../vendor/habblaud/SOURCE-MANIFEST.json');
+  const manifest = require('../plugins/virtual-office/vendor/habblaud/SOURCE-MANIFEST.json');
   assert.equal(manifest.revision, 'faa1a012b5fbf632c66dc6801c5383e53a542406');
   for (const item of manifest.files) {
     assert.doesNotMatch(item.path, /\.test\.|^server\//);
-    const bytes = fs.readFileSync(path.join(root, 'vendor/habblaud/upstream', item.path));
+    const bytes = fs.readFileSync(path.join(office, 'vendor/habblaud/upstream', item.path));
     assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), item.sha256, item.path);
   }
 });

@@ -56,9 +56,9 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  await main.click('[data-companion-action="desktop"]');pet=await petPage();
  await main.waitForFunction(()=>document.querySelector('[data-companion-action="desktop"]').textContent==='收起桌面伙伴');
  checks.push('Companion panel toggle closes/reopens window with accurate pressed state and label');
- await main.click('[data-org-tab="office"]');await main.screenshot({path:path.join(out,'03-office.png')});
- await main.locator('[data-office-bot="pet_0"]').click();assert.match(await main.locator('#bot-header').innerText(),/门门/);
- checks.push('Office desk click returns to its Bot chat');
+ await main.click('[data-org-tab="bots"]');await main.screenshot({path:path.join(out,'03-workspace-bots.png')});
+ await main.locator('[data-org-bot-open="pet_0"]').click();assert.match(await main.locator('#bot-header').innerText(),/门门/);
+ checks.push('Workspace Bot row opens its chat with Office uninstalled');
 
  await pet.emulateMedia({colorScheme:'light'});await pet.waitForTimeout(400);await pet.screenshot({path:path.join(out,'desktop-pet-light.png')});
  await pet.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});await pet.waitForTimeout(400);assert.equal(await pet.locator('#pet-avatar .ob-avatar').evaluate(el=>getComputedStyle(el).animationName),'none');await pet.screenshot({path:path.join(out,'desktop-pet-dark.png')});checks.push('Light/dark themes and reduced motion');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: openbot-skin:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'self' openbot-dsh:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: openbot-skin:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline' openbot-desktop-assets:; script-src 'self' 'unsafe-inline' openbot-desktop-assets:; connect-src 'none'; frame-src 'self' openbot-dsh:">
 <title>Bot Studio</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
@@ -995,8 +995,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-feishu.css">
 <link rel="stylesheet" href="openbot-magpie.css">
 <link rel="stylesheet" href="openbot-multi-codex-home.css">
-<link rel="stylesheet" href="vendor/xterm/xterm.css">
-<link rel="stylesheet" href="openbot-superterminal.css">
 <link rel="stylesheet" href="openbot-hardware.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
@@ -1016,8 +1014,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-project-watch.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
 <link rel="stylesheet" href="openbot-executor-switch.css">
-<link rel="stylesheet" href="openbot-app-observation.css">
-<link rel="stylesheet" href="openbot-app-recording.css">
+<link rel="stylesheet" href="openbot-capture-history.css">
 <link rel="stylesheet" href="openbot-rail-shortcuts.css">
 <script src="openbot-theme.js" defer></script>
 </head>
@@ -1135,7 +1132,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <div class="ob-composer-steer-tray" id="ob-composer-steer-tray" role="region" aria-label="对话引导与排队" hidden></div>
               <div class="ob-mention-picker" id="ob-mention-picker" role="listbox" aria-label="选择同空间伙伴" hidden></div>
               <div class="composer">
-                <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
+                <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot" hidden>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
                 </button>
                 <section class="app-observation-menu" id="app-observation-menu" role="dialog" aria-labelledby="app-observation-menu-title" aria-describedby="app-observation-menu-hint" hidden>
@@ -1237,7 +1234,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   </div>
   <div class="org-tabs" role="tablist">
     <button class="org-tab on" data-org-tab="bots" role="tab" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</button>
-    <button class="org-tab" data-org-tab="office" role="tab" data-i18n-zh="办公室" data-i18n-en="Office">办公室</button>
+    <button class="org-tab" data-org-tab="office" role="tab" hidden data-i18n-zh="办公室" data-i18n-en="Office">办公室</button>
     <button class="org-tab" data-org-tab="companion" role="tab" data-i18n-zh="伙伴" data-i18n-en="Companion">伙伴</button>
     <button class="org-tab" data-org-tab="tasks" role="tab" data-i18n-zh="任务" data-i18n-en="Tasks">任务</button>
     <button class="org-tab" data-org-tab="screens" role="tab" data-i18n-zh="屏幕" data-i18n-en="Screens">屏幕</button>
@@ -1718,6 +1715,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </div>
         </dialog>
       </section>
+      <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-apps-group="plugins" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 虚拟办公室 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
       <article class="apps-card" id="magpie-interconnect-section" data-apps-group="plugins" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <article class="apps-card" id="multi-codex-home-section" data-apps-group="apps" data-app="multi-codex-home" data-setting="Codex 多账号" data-setting-keywords="codex home 多账号 登录 app server"><div id="multi-codex-home-root"></div></article>
       <section class="bot-service tencent-meeting-settings" id="tencent-meeting-section" data-apps-group="apps" tabindex="-1" aria-labelledby="tm-settings-title" data-setting="腾讯会议" data-setting-control="tm-token-input" data-setting-keywords="腾讯会议 wemeet tencent meeting mcp tmeet 参会 会议号 纪要 录制">
@@ -1744,9 +1742,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </div>
         <p class="tm-message" id="tm-message" role="status" aria-live="polite"></p>
       </section>
-      <article class="apps-card apps-desktop-plugins" id="desktop-plugin-manager-section" data-apps-group="plugins" data-app="desktop-plugins" data-setting="桌面插件" data-setting-keywords="桌面插件 desktop plugins SuperTerminal 截图录制 安装 更新 回退 启用 停用 卸载"><div id="desktop-plugins-root"></div></article>
       <article class="apps-card" id="nas-app-section" data-apps-group="channels" data-app="nas" data-setting="NAS" data-setting-keywords="NAS 主机 虚拟桌面 工作目录 remote hosts workspace"><div id="nas-app-root"></div></article>
-      <article class="apps-card" id="superterminal-section" data-apps-group="plugins" data-app="superterminal" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件"><div id="superterminal-root"></div></article>
+      <article class="apps-card" id="superterminal-section" data-apps-group="plugins" data-app="superterminal" data-apps-unavailable="true" data-setting="DSH SuperTerminal" data-setting-keywords="superterminal terminal PTY shell CLI 超级终端 插件" hidden><div id="superterminal-root"></div></article>
       <article class="apps-card" id="dsh-hub-settings-section" data-apps-group="plugins" data-app="dsh-hub" data-setting="DSH 插件市场与能力装配" data-setting-control="set-dsh-hub-open-market" data-setting-keywords="DSH 插件市场 市场 能力 装配 工具 自动安装 已绑定插件 DSH Hub plugin market capabilities auto install tools"><div id="dsh-hub-settings-root"></div></article>
       <article class="apps-card" id="office-runtime-section" data-apps-group="plugins" data-app="office-documents" data-setting="Office 文档组件" data-setting-keywords="Office LibreOffice Word PowerPoint Excel PDF 文档 转换 预览 离线 安装"><div id="office-runtime-root"></div></article>
       <article class="apps-card" id="algorithm-lab-section" data-apps-group="plugins" data-app="algorithm-lab" data-setting="Algorithm Lab 算法优化套件" data-setting-keywords="algorithm leetcode 算法 优化 开关 按钮 哈希表 堆 拓扑排序 二分 动态规划 并查集 Aho-Corasick LRU 插件"><div id="algorithm-lab-root"></div></article>
@@ -2449,9 +2446,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-feishu.js"></script>
 <script src="openbot-magpie.js"></script>
 <script src="openbot-multi-codex-home.js"></script>
-<script src="vendor/xterm/xterm.js"></script>
-<script src="vendor/xterm/addon-fit.js"></script>
-<script src="openbot-superterminal.js"></script>
+<script src="openbot-desktop-plugin-assets.js"></script>
 <script src="openbot-desktop-plugins.js"></script>
 <script src="openbot-office-runtime.js"></script>
 <script src="openbot-nas.js"></script>
@@ -2483,11 +2478,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
-<link rel="stylesheet" href="openbot-habblaud-office.css">
-<script src="plugins/habblaud/runtime.js"></script>
-<script src="openbot-habblaud-projection.js"></script>
 <script src="openbot-fleet-office-link.js"></script>
-<script src="openbot-habblaud-office.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
 <script src="../src/chat-handoffs.js"></script>
@@ -2556,8 +2547,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-app-rpa.js"></script>
 
 <script src="openbot-agui-connections.js"></script>
-<script src="openbot-app-observation.js"></script>
-<script src="openbot-app-recording.js"></script>
+<script src="openbot-capture-history.js"></script>
 <script src="voice-web-client.js"></script>
 
 <script>
@@ -2663,6 +2653,7 @@ var replySpeechController = null;
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
 var appObservationUi = null;
 var appRecordingUi = null;
+var captureHistoryUi = null;
 var appUseUi = null;
 function syncAppObservationUi(){if(appRecordingUi)appRecordingUi.sync();if(appObservationUi)appObservationUi.sync();}
 function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
@@ -2725,7 +2716,11 @@ var toolEventsByBot = Object.create(null);
 var brainPausedRuns = Object.create(null);
 var presenceOutcomes = Object.create(null);
 var officePresenceSignature = '';
-var projectOffice = window.OpenBotHabblaudProjection && window.OpenBotHabblaudProjection.create();
+var projectOffice = null;
+var officeSlotAvailable = false;
+var officeSlotCheck = 0;
+var officeSlotGeneration = 0;
+var officeSlotLoad = null;
 var officeAvailability = null;
 var officeAvailabilityRead = null;
 var officeAvailabilityReadAt = 0;
@@ -2762,6 +2757,57 @@ function refreshOfficeAvailability(force){
     officeAvailability = null;
     if (!drawer.classList.contains('hidden') && orgTab === 'office') renderOrgDrawer();
   }).finally(function(){officeAvailabilityRead=null;if(epoch!==officeAvailabilityEpoch)refreshOfficeAvailability(true);});
+}
+function destroyOfficeSlot(body){
+  if (!body || body.dataset.officePlugin !== 'habblaud') return;
+  window.OpenBotHabblaudOffice?.destroy(body);
+  delete body.dataset.officePlugin;
+}
+function syncOfficeSlot(){
+  var assets = window.OpenBotDesktopPluginAssets;
+  var check = ++officeSlotCheck;
+  if (!assets) return;
+  return Promise.resolve().then(function(){ return assets.available('virtual-office'); }).catch(function(){ return false; }).then(function(available){
+    if (check !== officeSlotCheck || officeSlotAvailable === available) return;
+    officeSlotAvailable = available;
+    var tab = document.querySelector('[data-org-tab="office"]');
+    var drawer = $('#org-drawer');
+    var focusWasInOffice = !available && orgTab === 'office' && drawer?.contains(document.activeElement);
+    if (tab) tab.hidden = !available;
+    var healthShortcut = $('#ob-health-open-office');
+    var focusWasInHealthShortcut = !available && healthShortcut === document.activeElement;
+    if (healthShortcut) healthShortcut.hidden = !available;
+    if (focusWasInHealthShortcut) $('#ob-health-refresh')?.focus();
+    if (available) return;
+    officeSlotGeneration += 1;
+    officeSlotLoad = null;
+    projectOffice = null;
+    officeAvailabilityEpoch += 1;
+    officeAvailability = null;
+    officeAvailabilityReadAt = 0;
+    officeFleetCache = {fleet:null, at:0, health:null, healthAt:0, healthStatus:'idle', attemptAt:0,
+      status:'idle', loading:false, token:officeFleetCache.token + 1};
+    if (orgTab === 'office') {
+      destroyOfficeSlot($('#org-body'));
+      orgTab = 'bots';
+      renderOrgDrawer();
+      if (focusWasInOffice) drawer.querySelector('[data-org-tab="bots"]')?.focus();
+    }
+  });
+}
+function loadOfficeSlot(){
+  if (!officeSlotAvailable || projectOffice || officeSlotLoad) return;
+  var generation = officeSlotGeneration;
+  officeSlotLoad = Promise.resolve().then(function(){
+    return window.OpenBotDesktopPluginAssets.load('virtual-office');
+  }).then(function(loaded){
+    if (!loaded || generation !== officeSlotGeneration || !officeSlotAvailable ||
+        !window.OpenBotHabblaudProjection || !window.OpenBotHabblaudOffice || !window.OpenBotHabblaudRuntime) return;
+    projectOffice = window.OpenBotHabblaudProjection.create();
+    if (orgTab === 'office') renderOrgDrawer();
+  }).catch(function(error){
+    console.warn('Local office unavailable; using standard office.', error);
+  });
 }
 var boardNotices = Object.create(null);
 state.boardCanvas = window.OpenBotCanvasLayout.normalize(null,[]);
@@ -3025,7 +3071,7 @@ function refreshPresence(){
   refreshBotInteractions();
   var drawer = $('#org-drawer');
   if (!drawer || drawer.classList.contains('hidden') || (orgTab !== 'office' && orgTab !== 'bots')) return;
-  if (orgTab === 'office') refreshOfficeAvailability(false);
+  if (orgTab === 'office' && projectOffice) refreshOfficeAvailability(false);
   var signature = JSON.stringify(state.bots.map(function(b){ return [b.id,b.name,b.avatar,b.color,presenceFor(b.id)]; }).concat([state.activeId,orgTab,state.botMode,state.activeSpaceId,orgWorkspaceSnapshot && orgWorkspaceSnapshot.spaces]));
   if (signature !== officePresenceSignature){ officePresenceSignature = signature; renderOrgDrawer(); }
 }
@@ -6486,7 +6532,7 @@ function renderChat(){
     appendToolUi(b);
     ensurePendingUi(activePending());
     refreshChatHandoffs();
-    if (appObservationUi) appObservationUi.renderHistory(b);
+    if (captureHistoryUi) captureHistoryUi.render(b);
     window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
@@ -6565,7 +6611,7 @@ function renderChat(){
       }).catch(function(e){ toast(tr("打不开这个文件：", "Couldn't open this file: ") + ((e && e.message) || e)); });
     });
   });
-  if (appObservationUi) appObservationUi.renderHistory(b);
+  if (captureHistoryUi) captureHistoryUi.render(b);
   appendToolUi(b);
   ensurePendingUi(activePending());
   refreshChatHandoffs();
@@ -7724,7 +7770,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId,pa
     var userBubble = appendMsg('user', page ? page.instruction : text);
     if (userBubble) userBubble.dataset.chatIndex = String(chatIndex);
   }
-  if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
+  if (state.activeId === botId && captureHistoryUi) captureHistoryUi.render(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
   else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation, page?.adoption);
   else showNoEngineNotice(bot);
@@ -8519,8 +8565,8 @@ function rerenderScreenCard(b){
     view.__openbotBrowserController = window.OpenBotBrowser.mount(view.querySelector('[data-openbot-browser]'), {
       bot:b,
       bridge:bridge,
-      recording:appRecordingUi,
-      captureUi:appObservationUi,
+      getRecording:function(){return appRecordingUi;},
+      getCaptureUi:function(){return appObservationUi;},
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });
@@ -9804,8 +9850,8 @@ function renderSpace(){
     el.__openbotBrowserController = window.OpenBotBrowser.mount(el.querySelector('[data-openbot-browser]'), {
       bot:b,
       bridge:bridge,
-      recording:appRecordingUi,
-      captureUi:appObservationUi,
+      getRecording:function(){return appRecordingUi;},
+      getCaptureUi:function(){return appObservationUi;},
       state:screenFor(b.id),
       onFallback:function(){ screenShowWindow(b, true); }
     });
@@ -16431,7 +16477,7 @@ function openOrgDrawer(){
   jarvisOrgTasksLoaded = true;
   if (state.botMode !== 'space') loadOrgTasks();
 }
-function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; if(window.OpenBotHabblaudOffice)window.OpenBotHabblaudOffice.destroy($('#org-body')); delete $('#org-body').dataset.officePlugin; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
+function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; destroyOfficeSlot($('#org-body')); drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
 function captureOrgDrawerView(drawer, body){
   var snapshot = { scrollTop: body ? body.scrollTop : 0, focus: null };
   if (!drawer || !body) return snapshot;
@@ -16522,6 +16568,10 @@ function renderOrgDrawer(){
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
+  if (orgTab === 'office') {
+    if (!officeSlotAvailable) orgTab = 'bots';
+    else loadOfficeSlot();
+  }
   drawer.dataset.workTab=orgTab;
   var mode = $('#org-minimal');
   if (mode) mode.checked = state.botMode === 'jarvis';
@@ -16580,9 +16630,7 @@ function renderOrgDrawer(){
       delete body.dataset.officePlugin;
       console.warn('Local office unavailable; using standard office.', error);
     }
-  } else if (body.dataset.officePlugin === 'habblaud' && window.OpenBotHabblaudOffice) {
-    window.OpenBotHabblaudOffice.destroy(body); delete body.dataset.officePlugin;
-  }
+  } else destroyOfficeSlot(body);
   var html = '';
   var orgScreenBot = null;
   if (orgTab === 'companion'){
@@ -17562,12 +17610,16 @@ function init(){
   window.OpenBotHealthOfficeBridge = function(){
     return {
       presenceFor: presenceFor,
-      openOffice: function(){
+      openOffice: officeSlotAvailable ? function(){
         orgTab = 'office';
         openOrgDrawer();
-      },
+      } : null,
     };
   };
+  if (window.OpenBotDesktopPluginAssets) {
+    window.OpenBotDesktopPluginAssets.subscribe(syncOfficeSlot);
+    syncOfficeSlot();
+  }
   var railHealthBtn = $('#btn-rail-health');
   var railSkinBtn = $('#btn-rail-skin');
   function setRailExpanded(btn, expanded){
@@ -17647,7 +17699,7 @@ function init(){
     tab.addEventListener('keydown', function(e){
       if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
       e.preventDefault();
-      var tabs=Array.prototype.slice.call(document.querySelectorAll('.org-tab'));
+      var tabs=Array.prototype.slice.call(document.querySelectorAll('.org-tab:not([hidden])'));
       var index=tabs.indexOf(tab),next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
       tabs[next].focus();tabs[next].click();
     });
@@ -17959,13 +18011,19 @@ function init(){
       onState:function(){window.dispatchEvent(new CustomEvent('openbot:voice-display-changed'));}
     });
   }
-  if (window.OpenBotAppRecording){
+  captureHistoryUi=window.OpenBotCaptureHistory.create({
+    bridge:bridge,translate:tr,getBotName:function(id){var bot=botById(id);return bot&&bot.name||'';},
+    dialog:$('#app-recording-preview-dialog'),dialogTitle:$('#app-recording-preview-title'),dialogClose:$('#app-recording-preview-close'),
+    dialogStatus:$('#app-recording-preview-status'),dialogRetry:$('#app-recording-preview-retry'),video:$('#app-recording-video'),dialogSend:$('#app-recording-preview-send')
+  });
+  function mountCaptureSurface(){
+    if(appRecordingUi&&appObservationUi)return;
+    if(!window.OpenBotAppRecording||!window.OpenBotAppObservation)return;
     appRecordingUi=window.OpenBotAppRecording.create({
       bridge:bridge,input:$('#chat-input'),statusNode:$('#app-recording-status'),stopButton:$('#app-recording-stop'),
       previewButton:$('#app-recording-preview'),sendButton:$('#app-recording-send'),titleNode:$('#app-recording-status-title'),
       durationNode:$('#app-recording-duration'),detailNode:$('#app-recording-status-detail'),messageNode:$('#app-recording-status-message'),audioNode:$('#app-recording-audio-status'),
-      dialog:$('#app-recording-preview-dialog'),dialogTitle:$('#app-recording-preview-title'),dialogClose:$('#app-recording-preview-close'),
-      dialogStatus:$('#app-recording-preview-status'),dialogRetry:$('#app-recording-preview-retry'),video:$('#app-recording-video'),dialogSend:$('#app-recording-preview-send'),
+      history:captureHistoryUi,
       getSelectedBotId:function(){return state.activeId||state.primaryBotId||(state.bots[0]&&state.bots[0].id)||null;},getBotName:function(id){var bot=botById(id);return bot&&bot.name||'';},
       hasSentRecording:function(id,recordingId){var bot=botById(id);return !!(bot&&Array.isArray(bot.messages)&&bot.messages.some(function(message){return message&&message.role==='user'&&message.appRecording&&String(message.appRecording.recordingId)===String(recordingId);}));},
       composerReady:function(id){return !!personalComposer&&personalComposer.ready(personalComposerKey(id));},
@@ -17974,9 +18032,6 @@ function init(){
       restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
       send:sendBotMessage,translate:tr,onChange:function(){syncAppObservationUi();}
     });
-    if(bridge&&bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
-  }
-  if (window.OpenBotAppObservation){
     appObservationUi=window.OpenBotAppObservation.create({
       bridge:bridge,button:$('#app-observe-button'),menu:$('#app-observation-menu'),feedback:$('#app-observation-feedback'),input:$('#chat-input'),
       recording:appRecordingUi,
@@ -17990,7 +18045,58 @@ function init(){
       restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
       send:sendBotMessage,translate:tr
     });
+    syncAppObservationUi();
+    refreshBrowserCaptureSurface();
   }
+  function unmountCaptureSurface(){
+    if(appObservationUi)appObservationUi.destroy();
+    if(appRecordingUi)appRecordingUi.destroy();
+    appObservationUi=null;appRecordingUi=null;
+    refreshBrowserCaptureSurface();
+  }
+  function refreshBrowserCaptureSurface(){
+    var view=$('#space-view');
+    var browser=view&&view.__openbotBrowserController;
+    if(browser&&browser.refreshCaptureSurface)browser.refreshCaptureSurface();
+  }
+  function syncTerminalSection(active){
+    var section=$('#superterminal-section');
+    if(active){
+      delete section.dataset.appsUnavailable;
+      section.hidden=$('#set-tab-plugins').getAttribute('aria-selected')!=='true';
+    }else{
+      section.dataset.appsUnavailable='true';
+      section.hidden=true;
+    }
+  }
+  function bindDesktopSurface(id,mount,unmount){
+    var assets=window.OpenBotDesktopPluginAssets;
+    if(!assets)return;
+    var generation=0;
+    async function refresh(){
+      var current=++generation;
+      try{
+        var available=await assets.available(id);
+        if(current!==generation)return;
+        if(!available){unmount();return;}
+        var loaded=await assets.load(id);
+        if(current!==generation)return;
+        if(loaded)mount();else unmount();
+      }catch(_){
+        if(current===generation)unmount();
+      }
+    }
+    assets.subscribe(refresh);
+    refresh();
+  }
+  bindDesktopSurface('desktop-capture',mountCaptureSurface,unmountCaptureSurface);
+  bindDesktopSurface('superterminal',function(){
+    syncTerminalSection(!!window.OpenBotSuperterminal&&window.OpenBotSuperterminal.mount());
+  },function(){
+    if(window.OpenBotSuperterminal)window.OpenBotSuperterminal.dispose();
+    syncTerminalSection(false);
+  });
+  if(bridge&&bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(syncAppObservationUi);
   if (window.OpenBotAppUse){
     appUseUi=window.OpenBotAppUse.create({
       getActiveBot:function(){var bot=activeBot();return bot&&state.botMode!=='space'?{id:bot.id,name:bot.name}:null;}

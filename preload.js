@@ -220,6 +220,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   capturePluginStatus: () => ipcRenderer.invoke('capture-plugin:status'),
   officeRuntimeAction: request => ipcRenderer.invoke('office-runtime:action', request),
   desktopPluginAction: request => ipcRenderer.invoke('desktop-plugin:action', request),
+  desktopPluginRendererAssets: pluginId => ipcRenderer.invoke('desktop-plugin:renderer-assets', pluginId),
   importDesktopPlugin: () => ipcRenderer.invoke('desktop-plugin:import-local'),
   desktopPluginContribution: request => ipcRenderer.invoke('desktop-plugin:contribution', request),
   openScreenEngineAction: request => ipcRenderer.invoke('openscreen:engine', request),

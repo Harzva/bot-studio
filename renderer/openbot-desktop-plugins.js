@@ -6,8 +6,10 @@
     initialized: false,
     ready: false,
     loading: false,
+    catalogChecked: false,
     request: 0,
     plugins: [],
+    page: 'discover',
     action: null,
     proposal: null,
     committing: false,
@@ -96,6 +98,8 @@
   }
 
   function pluginName(plugin) {
+    if (plugin.id === 'desktop-capture') return tr('桌面截图与录屏', 'Desktop Capture');
+    if (plugin.id === 'virtual-office') return tr('虚拟办公室', 'Virtual Office');
     return typeof plugin.name === 'string' && plugin.name.trim()
       ? plugin.name.slice(0, 160) : String(plugin.id || tr('未知插件', 'Unknown plugin')).slice(0, 160);
   }
@@ -1280,20 +1284,74 @@
     }
   }
 
+  function selectPage(page, focus) {
+    state.page = page;
+    els.list = els.panels[page];
+    for (var key of Object.keys(els.tabs)) {
+      var selected = key === page;
+      els.tabs[key].setAttribute('aria-selected', String(selected));
+      els.tabs[key].tabIndex = selected ? 0 : -1;
+      els.panels[key].hidden = !selected;
+      if (!selected) els.panels[key].replaceChildren();
+    }
+    render();
+    if (focus) els.tabs[page].focus({ preventScroll: true });
+  }
+
+  function buildPages() {
+    var bar = node('div', 'desktop-plugin-pages');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', tr('插件市场', 'Plugin market'));
+    els.tabs = {};
+    els.panels = {};
+    var labels = { discover: tr('发现', 'Discover'), installed: tr('已安装', 'Installed') };
+    var pages = Object.keys(labels);
+    for (const page of pages) {
+      var tab = node('button', 'desktop-plugin-page', labels[page]);
+      tab.type = 'button';
+      tab.id = 'desktop-plugin-tab-' + page;
+      tab.setAttribute('role', 'tab');
+      var panel = node('div', 'desktop-plugins-list');
+      panel.id = 'desktop-plugin-list-' + page;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+      tab.setAttribute('aria-controls', panel.id);
+      tab.addEventListener('click', function () { selectPage(page, false); });
+      tab.addEventListener('keydown', function (event) {
+        var direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        var index = event.key === 'Home' ? 0 : event.key === 'End' ? pages.length - 1 :
+          direction ? (pages.indexOf(page) + direction + pages.length) % pages.length : -1;
+        if (index < 0) return;
+        event.preventDefault();
+        selectPage(pages[index], true);
+      });
+      els.tabs[page] = tab;
+      els.panels[page] = panel;
+      bar.appendChild(tab);
+    }
+    return bar;
+  }
+
   function render() {
     if (!els.list || !state.ready) return;
     var focused = !state.proposal && els.root.contains(doc.activeElement) ? doc.activeElement : null;
     var focusId = focused ? focused.id : '';
     els.list.replaceChildren();
-    if (!state.plugins.length) {
-      els.list.appendChild(node('p', 'desktop-plugins-empty', tr('暂无可管理的桌面插件。', 'No desktop plugins are available.')));
+    var visible = state.plugins.filter(function (plugin) {
+      if (state.page === 'installed') return plugin.installed;
+      return !plugin.installed && (plugin.availableVersion || plugin.changing);
+    });
+    if (!visible.length) {
+      var text = state.page === 'installed'
+        ? tr('还没有安装桌面插件。', 'No desktop plugins installed yet.')
+        : tr('暂无可安装的桌面插件。', 'No desktop plugins available to install.');
+      els.list.appendChild(node('p', 'desktop-plugins-empty', text));
     } else {
-      state.plugins.forEach(function (plugin, index) {
-        if (plugin && typeof plugin === 'object') els.list.appendChild(renderPlugin(plugin, index));
+      visible.forEach(function (plugin, index) {
+        els.list.appendChild(renderPlugin(plugin, index));
       });
     }
-    els.list.appendChild(renderOpenScreenEngine());
-    els.list.appendChild(renderOpenScreenVideo());
+    els.openScreen.replaceChildren(renderOpenScreenEngine(), renderOpenScreenVideo());
     if (els.refresh) els.refresh.disabled = state.loading || state.committing || !!state.action;
     if (els.importFile) els.importFile.disabled = state.loading || state.committing || !!state.action || !!state.proposal;
     if (state.proposal) renderProposal();
@@ -1351,6 +1409,7 @@
   }
 
   function readList() {
+    if (state.loading) return Promise.resolve(null);
     var request = ++state.request;
     return call('list', {}).then(function (result) {
       if (request !== state.request) return null;
@@ -1359,7 +1418,7 @@
     });
   }
 
-  function refresh() {
+  function refresh(quiet) {
     if (state.loading || state.committing) return Promise.resolve(false);
     var request = ++state.request;
     state.loading = true;
@@ -1369,6 +1428,7 @@
       if (request !== state.request) return false;
       acceptList(result);
       if (state.refreshError) setMessage(tr('无法检查更新：{error}', 'Could not check for updates: {error}', { error: state.refreshError.slice(0, 300) }), 'error');
+      else if (quiet) setMessage('');
       else setMessage(tr('插件列表和更新状态已刷新。', 'Plugin list and update status refreshed.'), 'ok');
       return true;
     }).catch(function (error) {
@@ -1569,11 +1629,16 @@
     setMessage('');
     render();
     els.reviewStatus.focus({ preventScroll: true });
-    return call('commit', { token: current.proposal.token }).then(function (result) {
+    return call('commit', { token: current.proposal.token }).then(async function (result) {
       closeReview();
       state.request++;
       if (result && Array.isArray(result.plugins)) acceptList(result);
-      setMessage(tr('插件操作已完成。', 'Plugin action completed.'), 'ok');
+      if (current.operation === 'install') selectPage('installed', false);
+      if (current.operation === 'uninstall') selectPage('discover', false);
+      var needsReopen = await root.OpenBotDesktopPluginAssets?.needsReopen?.(current.pluginId);
+      setMessage(needsReopen
+        ? tr('操作已完成，重新打开窗口后可使用该版本。', 'Reopen the window to use this plugin version.')
+        : tr('插件操作已完成。', 'Plugin action completed.'), 'ok');
       if (!result || !Array.isArray(result.plugins)) return readList().catch(function (error) {
         setMessage(tr('插件操作已完成，但状态刷新失败：{error}', 'Plugin action completed, but its status could not be refreshed: {error}', {
           error: safeError(error, tr('未知错误', 'Unknown error'))
@@ -1780,39 +1845,34 @@
     els.importFile.id = 'desktop-plugin-import-file';
     els.importFile.hidden = !apiMethod('importDesktopPlugin');
     append(titleRow, title, els.importFile, els.refresh);
-    var description = node('p', 'desktop-plugins-description', tr(
-      '管理桌面版插件及其版本。安装前会显示版本和所需功能供你确认。',
-      'Manage desktop plugins and their versions. Review the version and requested features before installing.'
-    ));
-    append(heading, titleRow, description);
+    heading.appendChild(titleRow);
     append(header, icon, heading);
     els.message = node('p', 'desktop-plugins-message');
     els.message.id = 'desktop-plugins-message';
     els.message.setAttribute('role', 'status');
     els.message.setAttribute('aria-live', 'polite');
     els.message.setAttribute('aria-atomic', 'true');
-    els.list = node('div', 'desktop-plugins-list');
+    var pages = buildPages();
+    els.openScreen = node('div', 'desktop-plugins-list');
     els.dialog = createDialog();
-    append(els.root, header, els.message, els.list, els.dialog);
+    append(els.root, header, pages, els.message, els.panels.discover, els.panels.installed, els.openScreen, els.dialog);
+    selectPage(state.page, false);
     els.root.addEventListener('click', handleClick);
     els.root.addEventListener('change', handleContributionChange);
     els.root.addEventListener('change', handleOpenScreenChange);
     els.root.addEventListener('input', handleContributionInput);
     els.root.addEventListener('input', handleOpenScreenInput);
-    setMessage(tr('打开此页时读取插件列表。', 'Plugin list will load when this section opens.'), 'idle');
+    setMessage('');
 
     var panel = doc.getElementById('set-panel-apps');
     if (panel && typeof root.MutationObserver === 'function') {
       state.observer = new root.MutationObserver(function () {
         if (!panel.hidden) loadOpenScreenResources();
-        if (!panel.hidden && !state.ready && !state.loading) readList().then(function () {
-          setMessage(tr('插件列表已读取。', 'Plugin list loaded.'), 'ok');
-        }).catch(function (error) {
-          setMessage(safeError(error, tr('无法读取插件列表。', 'Could not read the plugin list.')), 'error');
-        });
-        else if (!panel.hidden && state.ready) refreshIfStale();
+        if (!panel.hidden) refreshIfStale();
       });
       state.observer.observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+      var marketCard = doc.getElementById('desktop-plugin-manager-section');
+      if (marketCard) state.observer.observe(marketCard, { attributes: true, attributeFilter: ['hidden'] });
     }
     var subscribe = apiMethod('onDesktopPluginChanged');
     if (subscribe) {
@@ -1826,8 +1886,16 @@
   }
 
   function refreshIfStale() {
-    if (!state.ready || state.loading || state.proposal || state.committing) return;
-    readList().catch(function () {});
+    if (state.loading || state.proposal || state.committing) return;
+    readList().then(function () {
+      if (pluginPanelVisible() && !state.catalogChecked) {
+        state.catalogChecked = true;
+        return refresh(true);
+      }
+      return null;
+    }).catch(function (error) {
+      setMessage(safeError(error, tr('无法读取插件列表。', 'Could not read the plugin list.')), 'error');
+    });
   }
 
   function start() {
@@ -1836,9 +1904,7 @@
       var panel = doc.getElementById('set-panel-apps');
       if (panel && !panel.hidden) {
         loadOpenScreenResources();
-        readList().then(function () { setMessage(tr('插件列表已读取。', 'Plugin list loaded.'), 'ok'); }).catch(function (error) {
-          setMessage(safeError(error, tr('无法读取插件列表。', 'Could not read the plugin list.')), 'error');
-        });
+        refreshIfStale();
       }
     });
   }

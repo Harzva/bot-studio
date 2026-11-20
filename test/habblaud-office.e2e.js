@@ -40,6 +40,27 @@ write(path.join(home,'bots.json'), {version:3,bots,primaryBotId:bots[0].id,activ
 write(path.join(home,'config.json'), {apiKey:'',model:'owned-no-network',profiles:[],activeProfileId:''});
 function pass(name) {checks.push({name,ok:true}); console.log('PASS ' + name);}
 async function capture(name) {await sleep(180); await page.screenshot({path:path.join(output,name+'.png')}); screenshots.push(name+'.png'); console.log('SCREENSHOT '+path.join(output,name+'.png'));}
+async function installOffice() {
+  const status = await page.evaluate(async () => {
+    const pluginId = 'virtual-office';
+    async function call(action, input) {
+      const reply = await window.grokbot.desktopPluginAction(input ? { action, input } : { action });
+      if (!reply?.ok) throw new Error(reply?.error || 'Desktop plugin action failed');
+      return reply;
+    }
+    async function approve(operation) {
+      const { proposal } = await call('prepare', { pluginId, operation });
+      return call('commit', { token: proposal.token });
+    }
+    const select = status => status.plugins.find(plugin => plugin.id === pluginId);
+    let plugin = select(await call('list'));
+    if (!plugin?.installed) plugin = select(await approve('install'));
+    if (!plugin?.enabled) plugin = select(await approve('enable'));
+    return plugin;
+  });
+  assert.equal(status?.installed, true, 'Office package must be available from the trusted market');
+  assert.equal(status?.enabled, true);
+}
 async function office() {if(!await page.locator('#org-drawer').isVisible()) await page.locator('#btn-organize').click(); await page.locator('[data-org-tab="office"]').click(); await page.locator('#org-body canvas').waitFor({state:'visible'}); await sleep(160);}
 async function canvasPixels() {return await page.locator('#org-body canvas').evaluate(canvas=>{const context=canvas.getContext('2d'),data=context.getImageData(0,0,canvas.width,canvas.height).data, colors=new Set();let opaque=0;for(let i=0;i<data.length;i+=16){if(data[i+3])opaque++;colors.add(data[i]+','+data[i+1]+','+data[i+2]+','+data[i+3]);}return {width:canvas.width,height:canvas.height,colors:colors.size,opaque};});}
 async function current() {return page.evaluate(() => window.__officeWorlds.length-1);}
@@ -87,6 +108,10 @@ async function closeOffice() {
   await (await app.browserWindow(page)).evaluate(win=>win.setSize(1440,1000));
   await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
   assert.equal(await page.evaluate(()=>typeof window.__officeFixture),'undefined');
+  assert.equal(await page.locator('[data-org-tab="office"]').isHidden(),true);
+  assert.equal(await page.evaluate(()=>typeof window.OpenBotHabblaudRuntime),'undefined');
+  await installOffice();
+  assert.equal(await page.evaluate(()=>typeof window.OpenBotHabblaudRuntime),'undefined');
   await office();
   assert.equal(await page.locator('[data-habblaud-agent]').count(),8);
   const cleanPixels=await page.locator('#org-body canvas').evaluate(canvas=>{const data=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data,colors=new Set();for(let i=0;i<data.length;i+=16)colors.add(data[i]+','+data[i+1]+','+data[i+2]+','+data[i+3]);return colors.size;});
@@ -103,13 +128,15 @@ async function closeOffice() {
   const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
   const fixtureHtml=html.replace('function init(){', 'window.__officeFixture={run:function(source,arg){return eval("("+source+")(arg)");}};\nfunction init(){');
   assert.notEqual(fixtureHtml,html);
-  fixtureDocument={originalSha256:crypto.createHash('sha256').update(html).digest('hex'),injectedSha256:crypto.createHash('sha256').update(fixtureHtml).digest('hex'),hook:'window.__officeFixture.run executes fixture callbacks in existing renderer closure',runtimeSha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'renderer/plugins/habblaud/runtime.js'))).digest('hex')};
+  fixtureDocument={originalSha256:crypto.createHash('sha256').update(html).digest('hex'),injectedSha256:crypto.createHash('sha256').update(fixtureHtml).digest('hex'),hook:'window.__officeFixture.run executes fixture callbacks in existing renderer closure',runtimeSha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'plugins/virtual-office/renderer/habblaud-runtime.js'))).digest('hex')};
   await page.route(/\/renderer\/index\.html$/,route=>route.fulfill({status:200,contentType:'text/html',body:fixtureHtml}));
   await page.reload();
   await page.locator('#chat-input').waitFor({state:'attached'});
   identity=await app.evaluate(({app})=>({path:app.getAppPath(),home:app.getPath('userData'),version:app.getVersion(),packaged:app.isPackaged,pid:process.pid}));
   assert.equal(identity.path,candidate?candidate.archive:root); assert.equal(identity.home,home); assert.equal(identity.packaged,Boolean(candidate));assert.equal(identity.version,require('../package.json').version);
   pass('owned source Electron runtime and isolated userData identity');
+  assert.equal(await page.evaluate(()=>typeof window.OpenBotHabblaudRuntime),'undefined');
+  assert.equal(await page.evaluate(()=>window.OpenBotDesktopPluginAssets.load('virtual-office')),true);
   await page.evaluate(() => {
    window.__officeWorlds=[];
    window.__officeSvgSources=[];window.__officeSvgDraws=0;
