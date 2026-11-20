@@ -47,7 +47,7 @@ test('exact desktop pruning preserves native Node and terminal behavior and reje
   const receipt = trimSnapshot(root), manifest = productionFingerprint(root);
   await t.test('only approved headers and foreign binaries are omitted, retained bytes match', () => {
     assert.deepEqual(manifest.desktopPruning, receipt);
-    assert.deepEqual(verifyPrunedDistribution(receipt, lock, manifest.productionFiles, Object.keys(manifest.productionFiles), root), { files: 2741, bytes: 83110229, schema: 'openbot.desktop-pruning/1' });
+    assert.deepEqual(verifyPrunedDistribution(receipt, lock, manifest.productionFiles, Object.keys(manifest.productionFiles), root), { files: 2826, bytes: 85199379, schema: 'openbot.desktop-pruning/1' });
     for (const name of preserved) assert.equal(manifest.productionFiles[name], hashes[name]);
     assert.throws(() => trimSnapshot(root), /already pruned/);
     assert(fs.existsSync(path.join(source, 'node_modules/node-bin-darwin-arm64/include/node/node.h')));
@@ -76,7 +76,7 @@ test('exact desktop pruning preserves native Node and terminal behavior and reje
   await t.test('bundled Node runs a real Mac terminal after pruning, with no network', () => {
     const node = path.join(root, 'node_modules/node-bin-darwin-arm64/bin/node');
     const version = spawnSync(node, ['--version'], { encoding: 'utf8', timeout: 10000 });
-    assert.equal(version.status, 0, version.stderr); assert.equal(version.stdout.trim(), 'v22.23.3');
+    assert.equal(version.status, 0, version.stderr); assert.equal(version.stdout.trim(), 'v24.22.3');
     const helper = path.join(root, 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper');
     fs.chmodSync(helper, 0o755);
     const script = `const p=require(${JSON.stringify(path.join(root, 'node_modules/node-pty'))}).spawn('/bin/zsh',['-c','printf TRIMMED_PTY_OK; exit 7'],{cwd:${JSON.stringify(root)},env:{HOME:${JSON.stringify(root)},PATH:'/usr/bin:/bin'},rows:24,cols:80});p.onData(d=>process.stdout.write(d));p.onExit(e=>process.exitCode=e.exitCode);setTimeout(()=>p.kill(),5000).unref();`;

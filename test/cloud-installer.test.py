@@ -57,7 +57,7 @@ class InstallerTests(unittest.TestCase):
         response=io.BytesIO(b'{"ok":true}')
         output=io.StringIO()
         def checked(args,**kwargs):
-            if args[-1]=='--version': return 'Chromium 142.0.0' if args[-2].endswith(('chromium','chrome')) else 'v22.19.0'
+            if args[-1]=='--version': return 'Chromium 142.0.0' if args[-2].endswith(('chromium','chrome')) else 'v24.9.0'
             if '-e' in args:return str(root/'opt/openbot/browsers/chromium-1234/chrome-linux64/chrome')
             if args[0]=='dpkg-query': return 'chromium\t142.0.0\tamd64\n'
             raise AssertionError(args)

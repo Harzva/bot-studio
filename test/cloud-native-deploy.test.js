@@ -80,6 +80,6 @@ test('native installer retains verification/cancel journal and pinned browser in
   assert.match(source, /'xfwm4','thunar','mousepad'/);
   const inspect = read('deploy/desktop/inspect.py');
   assert.match(inspect, /Debian 12\+ 或 Ubuntu 22\.04\+/);
-  assert.match(inspect, /22,19,0/);
+  assert.match(inspect, /24,9,0/);
   assert.doesNotMatch(inspect, /docker/);
 });

@@ -11,6 +11,7 @@ const { randomUUID } = require('node:crypto');
 const { setTimeout: wait } = require('node:timers/promises');
 const { promisify } = require('node:util');
 const { createDsh2AgentWorkbench } = require('../src/dsh2agent-workbench');
+const { createToolPolicy } = require('../src/tools');
 
 const bot = { id: 'bot_a', harness: 'dsh' };
 const revision = 'a'.repeat(64);
@@ -81,6 +82,58 @@ test('discovery shows only reviewed action schemas of a local DSH Bot', async t 
   assert.deepEqual(view.panels, [{ id: panelId, title: 'Notes', actions: [action] }]);
   await assert.rejects(service.list('bot_remote'), { code: 'DSH_PLUGIN_FLOW_UNAVAILABLE' });
   assert.equal(effects(), 0);
+});
+
+test('self-scoped tool discovery, execution, and receipts use the same grant', async t => {
+  let enabled = true;
+  const own = { ...action, id: 'read', title: 'Read the current media list' };
+  const scoped = createDsh2AgentWorkbench({
+    directory: directory(t),
+    getBot: id => id === bot.id ? bot : null,
+    inspect: async (_bot, { ownOnly }) => ({
+      botId: bot.id, revision, panels: [{ id: panelId, title: 'Notes', actions: [ownOnly ? own : action] }],
+    }),
+    approve: async () => true,
+    execute: async options => {
+      assert.equal(options.ownOnly, true);
+      assert.equal(options.approve({ name: own.tool, args: options.arguments }), true);
+      options.onExecutionBoundary({ kind: 'tool-effect', toolName: own.tool });
+      return { ok: true, botId: options.botId, workbenchRevision: options.workbenchRevision,
+        panelId: options.panelId, actionId: options.actionId, data: { items: 1 } };
+    },
+  });
+  t.after(() => scoped.close());
+  const scope = caller({ consumerBotId: bot.id, guard: () => enabled });
+  assert.equal((await scoped.list(bot.id, scope)).panels[0].actions[0].id, own.id);
+  assert.equal((await scoped.list(bot.id)).panels[0].actions[0].id, action.id);
+  await assert.rejects(scoped.list(bot.id, { ...scope, providerBotId: 'another' }), { code: 'DSH2AGENT_SCOPE_DENIED' });
+  const input = request({ actionId: own.id });
+  assert.equal((await scoped.invoke(input, scope)).status, 'accepted');
+  let receipt;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    receipt = scoped.status(input.requestId, scope);
+    if (receipt.status !== 'accepted') break;
+    await wait(10);
+  }
+  assert.equal(receipt.status, 'completed');
+  assert.deepEqual(receipt.result, { items: 1 });
+  assert.throws(() => scoped.status(input.requestId, caller()), { code: 'DSH2AGENT_REQUEST_NOT_FOUND' });
+  assert.deepEqual(scoped.status(input.requestId), receipt);
+  enabled = false;
+  assert.throws(() => scoped.status(input.requestId, scope), { code: 'DSH2AGENT_SCOPE_DENIED' });
+});
+
+test('the model receives the complete workbench action schema only with a host grant', async t => {
+  const { service } = fixture(t);
+  const tool = 'dsh_workbench_list';
+  const options = { callModel() {}, allowedTools: [tool] };
+  assert.deepEqual(createToolPolicy(options).schemas, []);
+  const policy = createToolPolicy({
+    ...options, deps: { dshWorkbenchForTurn: { list: () => service.list(bot.id) } },
+  });
+  const [call] = policy.acceptReply({ tool_calls: [{ id: 'list', type: 'function', function: { name: tool, arguments: '{}' } }] });
+  const { content } = await policy.executeCall(call);
+  assert.deepEqual(JSON.parse(content).data.workbench.panels[0].actions[0].inputSchema, inputSchema);
 });
 
 test('same request with reordered arguments executes once; conflicting replay is rejected', async t => {

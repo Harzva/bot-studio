@@ -161,6 +161,8 @@ const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
 const { createDsh2AgentWorkbench } = require('./src/dsh2agent-workbench');
 const { createSharedDshWorkbench } = require('./src/dsh2agent-shared');
+const { DSH_WORKBENCH_TOOL_NAMES } = require('./src/dsh-workbench-tools');
+const { createWemediaWorkbenchActions } = require('./src/wemedia-workbench-actions');
 const { OwnerNativeBridge, guardOwnerNativeTask, bindingIdentity } = require('./src/owner-native-bridge');
 const { ThreadSubscriptions, validateConfig: validateSuperbotConfig, routeFollowup: superbotRoute } = require('./src/superbot-thread');
 const {
@@ -703,9 +705,74 @@ function sharedDshWorkbenchHost() {
   });
 }
 
-async function inspectOwnerDshWorkbench(bot) {
-  const { workbench } = await inspectDshCapabilities({ ...dshControllerRuntimeOptions(bot), includeWorkbenchInputSchemas: true });
-  return workbench;
+const WEMEDIA_ARTIFACTS = Object.freeze({
+  'wemedia-harzva/materials': ['wb-harzva-dsh-wemedia-workbench', '0.2.0'],
+  'wemedia-community/ideas': ['wb-woniuniuniu-dsh-media-desk', '2.7.2'],
+});
+let wemediaWorkbenchActions;
+function ownWemediaActions(bot) {
+  if (!dshHubService || !dshHubEligible(bot)) return null;
+  wemediaWorkbenchActions ||= createWemediaWorkbenchActions({
+    file: path.join(app.getPath('userData'), 'dsh-hub', 'wemedia-actions.json'),
+  });
+  let binding;
+  try { binding = wemediaWorkbenchActions.read(); }
+  catch (error) {
+    if (error?.code === 'WEMEDIA_BINDING_INVALID') return null;
+    throw error;
+  }
+  if (!binding || binding.botId !== bot.id) return null;
+  const installed = dshHubService.listInstalledWorkbenches(bot.id);
+  const panels = binding.panels.filter(panel => {
+    const artifact = WEMEDIA_ARTIFACTS[panel.id];
+    return artifact && installed.some(row => row.id === artifact[0] && row.version === artifact[1]);
+  });
+  if (!panels.length) return null;
+  const revision = crypto.createHash('sha256').update(JSON.stringify([
+    binding.revision, panels.map(panel => panel.id),
+  ])).digest('hex');
+  return { ...binding, revision, panels };
+}
+
+async function ownerDshWorkbenchSnapshot(bot, ownOnly) {
+  const native = ownOnly ? null : (await inspectDshCapabilities({
+    ...dshControllerRuntimeOptions(bot), includeWorkbenchInputSchemas: true,
+  })).workbench;
+  const adapter = ownWemediaActions(bot);
+  if (!adapter && native) return { view: native, native, adapter };
+  const revision = crypto.createHash('sha256').update(JSON.stringify([
+    'dsh-owner-wemedia-v1', bot.id, native?.revision ?? null,
+    adapter?.revision ?? null, adapter?.panels ?? [],
+  ])).digest('hex');
+  const view = { botId: bot.id, revision, panels: [...(native?.panels ?? []), ...(adapter?.panels ?? [])] };
+  return { view, native, adapter };
+}
+
+function desktopWemediaScope(event, request) {
+  return event.sender === win?.webContents && !request.instanceId && !request.hardwareTicketId &&
+    !request.botPageRequest && request.spaceId == null && request.workspaceId == null && request.orgSpaceId == null &&
+    !(typeof primaryInboxRequest === 'symbol' && request[primaryInboxRequest]);
+}
+
+function connectOwnWemediaWorkbench(bot, { signal, guard }) {
+  const binding = ownWemediaActions(bot);
+  if (!binding) return null;
+  const scope = {
+    providerBotId: bot.id, consumerBotId: bot.id, signal,
+    guard() {
+      const allowed = guard();
+      if (allowed === false || typeof allowed?.then === 'function') return allowed;
+      const live = ownWemediaActions(localDshWorkbenchBot(bot.id));
+      return live?.revision === binding.revision;
+    },
+  };
+  const bridge = cliBridgeHost().workbench;
+  return {
+    receiptWaitMs: 52000,
+    list: () => bridge.list(bot.id, scope),
+    invoke: input => bridge.invoke({ ...input, botId: bot.id }, scope),
+    status: requestId => bridge.status(requestId, scope),
+  };
 }
 
 function ownerDshWorkbenchBridge() {
@@ -719,7 +786,7 @@ function ownerDshWorkbenchBridge() {
   const getService = () => service ||= createDsh2AgentWorkbench({
     directory: path.join(app.getPath('userData'), 'dsh2agent-workbench'),
     getBot: localDshWorkbenchBot,
-    inspect: inspectOwnerDshWorkbench,
+    inspect: async (bot, { ownOnly }) => (await ownerDshWorkbenchSnapshot(bot, ownOnly)).view,
     assertOpen: assertExecutionOpen,
     track: trackExecution,
     approve: detail => {
@@ -745,27 +812,46 @@ function ownerDshWorkbenchBridge() {
       approvals = pending.catch(() => {});
       return pending;
     },
-    execute: ({ botId, workbenchRevision, panelId, actionId, arguments: args, signal, approve, onExecutionBoundary }) => {
+    execute: async ({ botId, workbenchRevision, panelId, actionId, arguments: args, signal, approve, onExecutionBoundary, ownOnly }) => {
       const check = () => {
         assertExecutionOpen();
         toolLib.checkAbort(signal);
         settingsCommitContext.assertCurrent();
         return requireBot(botId);
       };
+      const snapshot = await ownerDshWorkbenchSnapshot(check(), ownOnly);
       const bot = check();
-      return trackExecution(getDshStudioController().executeStudioWorkbenchAction({
-        ...dshControllerRuntimeOptions(bot), workbenchRevision, panelId, actionId,
+      if (snapshot.view.revision !== workbenchRevision) {
+        throw toolLib.failure('工作台修订已变更。', 'DSH_WORKBENCH_STALE');
+      }
+      const adapterAction = snapshot.adapter?.panels.find(panel => panel.id === panelId)?.actions.find(action => action.id === actionId);
+      if (adapterAction) {
+        const live = ownWemediaActions(bot);
+        if (live?.revision !== snapshot.adapter.revision) {
+          throw toolLib.failure('工作台修订已变更。', 'DSH_WORKBENCH_STALE');
+        }
+        if (!approve({ name: adapterAction.tool, args, signal })) {
+          throw toolLib.failure('工具与已核准动作不一致。', 'DSH2AGENT_TOOL_MISMATCH');
+        }
+        onExecutionBoundary({ kind: 'tool-effect', toolName: adapterAction.tool });
+        const data = await trackExecution(live.execute(panelId, actionId, args, { signal }));
+        return { ok: true, botId, workbenchRevision, panelId, actionId, data };
+      }
+      if (!snapshot.native) throw toolLib.failure('该动作当前不可用。', 'DSH_WORKBENCH_ACTION_UNAVAILABLE');
+      const result = await trackExecution(getDshStudioController().executeStudioWorkbenchAction({
+        ...dshControllerRuntimeOptions(bot), workbenchRevision: snapshot.native.revision, panelId, actionId,
         arguments: args, signal, approve, trackDependency: trackExecution,
         onExecutionBoundary: event => {
           check();
           return onExecutionBoundary(event);
         },
       }));
+      return result?.workbenchRevision === snapshot.native.revision ? { ...result, workbenchRevision } : result;
     },
   });
   return {
     providers: dshWorkbenchProviders,
-    list: botId => getService().list(botId),
+    list: (botId, scope) => getService().list(botId, scope),
     invoke: (payload, scope) => getService().invoke(payload, scope),
     status: (requestId, scope) => getService().status(requestId, scope),
     close: () => service?.close(),
@@ -7120,7 +7206,7 @@ function desktopChildDrainRequired(parentIds) {
       ['sending', 'unknown'].includes(task.remoteSubmission)));
 }
 
-function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
+function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnly = false } = {}) {
   executionHost.requireCapability('agent-tools', executionTarget(req));
   assertScreenTarget(bot.id, req);
   const host = executionHost.describe(), screenDriverId = screens.describe().id;
@@ -7181,7 +7267,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
   screenClaims.set(bot.id, streamId);
   const observations = new Map();
   const touched = new Set([bot.id]);
-  const demoTurn = bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard });
+  const demoTurn = workbenchOnly ? null : bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard });
   const sendEvent = ev => {
     if (!desktopTurnCanPublish(controller)) return;
     try {
@@ -7197,7 +7283,10 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
       guard();
       if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
       const browserOptions = browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency });
-      hubRun = typeof openDesktopDshHubRun === 'function' ? openDesktopDshHubRun(event, req, bot, run, controller.signal, guard) : null;
+      hubRun = !workbenchOnly && typeof openDesktopDshHubRun === 'function' ? openDesktopDshHubRun(event, req, bot, run, controller.signal, guard) : null;
+      const wemedia = !organizationTurn && desktopWemediaScope(event, req)
+        ? connectOwnWemediaWorkbench(bot, { guard, signal: controller.signal }) : null;
+      if (workbenchOnly && !wemedia) throw toolLib.failure('该 Bot 的自媒体工作台授权已变化。', 'DSH2AGENT_SCOPE_DENIED');
       const hubTools = hubRun ? (await agentPluginManager.inspect({
         rootDir: dshHost.rootDir, botId: bot.id, signal: controller.signal
       })).allowedTools : [];
@@ -7214,9 +7303,10 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
           organization.instructions(organizationState, bot, true, { independentDelivery: typeof primaryInboxRequest === 'symbol' && req[primaryInboxRequest] === true }) +
           (rpaPromptBlock ? '\n' + rpaPromptBlock : '') }, ...req.messages],
         ...browserOptions,
-        allowedTools: [...new Set([...browserOptions.allowedTools, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []),
-          ...(hubRun ? [...DSH_HUB_TOOL_NAMES, ...hubTools] : [])])],
-        deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+        allowedTools: [...new Set([...(workbenchOnly ? [] : browserOptions.allowedTools), ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []),
+          ...(hubRun ? [...DSH_HUB_TOOL_NAMES, ...hubTools] : []), ...(wemedia ? DSH_WORKBENCH_TOOL_NAMES : [])])],
+        deps: { ...browserOptions.deps, ...appDemoDependencies(demoTurn), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}),
+          ...(wemedia ? { dshWorkbenchForTurn: wemedia } : {}) },
         ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
         maxImages: req.appRecordingHistory?.length ? 6 : undefined,
         appRecordingTimeoutMs: 180000,
@@ -8035,7 +8125,8 @@ function launchDesktopChat(event, r, bot, turn) {
       if (r.computerUse !== 'browser') throw new Error('未知的电脑操作模式');
       return runNativeBrowserChat(event, streamId, r, bot, turn);
     }
-    if (bot.toolsEnabled === true && !bot.agent?.id) {
+    const workbenchOnly = bot.toolsEnabled !== true && desktopWemediaScope(event, r) && !!ownWemediaActions(bot);
+    if (!bot.agent?.id && (bot.toolsEnabled === true || workbenchOnly)) {
       let eff = config.effective(bot.providerId);
       if (!eff.apiKey && typeof smartRouteEngine !== 'undefined' && smartRouteEngine.isAutoModel(bot)) {
         const smartRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
@@ -8044,7 +8135,7 @@ function launchDesktopChat(event, r, bot, turn) {
         }
       }
       if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
-      return runDesktopToolChat(event, streamId, r, bot, eff, turn);
+      return runDesktopToolChat(event, streamId, r, bot, eff, turn, { workbenchOnly });
     }
 
     // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key

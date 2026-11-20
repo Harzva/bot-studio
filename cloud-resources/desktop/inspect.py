@@ -51,7 +51,7 @@ def inspect():
           {'name':'x86_64 或 ARM64 处理器','ok':facts['architecture'] in ['x86_64','aarch64']},
           {'name':'systemd 服务管理','ok':facts['systemd']},
           {'name':'管理员权限（root 或免密 sudo）','ok':facts['sudo']},
-          {'name':'已安装 Node.js 22.19.0+ 与 npm','ok':node_version>=(22,19,0) and facts['npm']},
+          {'name':'已安装 Node.js 24.9.0+ 与 npm','ok':node_version>=(24,9,0) and facts['npm']},
           {'name':'原生安装工具（apt-get、runuser、flock）','ok':facts['nativeTools']},
           {'name':'SSH 与主机服务网络一致','ok':facts['sameNetworkNamespace']},
           {'name':'至少 512 MiB 当前可用内存','ok':facts['availableMemoryMiB'] is not None and facts['availableMemoryMiB']>=512},

@@ -25,6 +25,7 @@ const viewer = require('./file-viewer');
 const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 const { createSettingsTools } = require('./agent-settings-tools');
 const { createDshHubTools, DSH_HUB_TOOL_NAMES } = require('./dsh-hub-tools');
+const { createDshWorkbenchTools, DSH_WORKBENCH_TOOL_NAMES } = require('./dsh-workbench-tools');
 const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
 const { createOutboundDeliveryTools } = require('./outbound-delivery-tools');
 const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepareFeedback, redactDemoApprovalArgs } = require('./app-demo-tools');
@@ -73,14 +74,14 @@ function oneLine(s, n) {
 
 /** 敏感字段脱敏：工具结果可能带回渠道 Token，不能一路回灌进模型上下文 */
 const SECRET_KEY = /(^|_)(token|secret|password|apikey|api_key|authorization|credential)($|_)/i;
-function redact(value, depth) {
+function redact(value, depth, maxDepth = 8) {
   const d = depth || 0;
-  if (d > 8) return '[过深]';
-  if (Array.isArray(value)) return value.slice(0, 50).map((v) => redact(v, d + 1));
+  if (d > maxDepth) return '[过深]';
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => redact(v, d + 1, maxDepth));
   if (value && typeof value === 'object') {
     const out = {};
     Object.keys(value).forEach((k) => {
-      out[k] = SECRET_KEY.test(k) || /^(dataUrl|image_url|b64_json|reasoning_content)$/i.test(k) ? '[已隐藏]' : redact(value[k], d + 1);
+      out[k] = SECRET_KEY.test(k) || /^(dataUrl|image_url|b64_json|reasoning_content)$/i.test(k) ? '[已隐藏]' : redact(value[k], d + 1, maxDepth);
     });
     return out;
   }
@@ -102,6 +103,7 @@ const TOOLS = [
   ...createAppDemoTools({ RISK, failure }),
   ...createSettingsTools({ RISK, failure }),
   ...createDshHubTools({ RISK, failure }),
+  ...createDshWorkbenchTools({ getWorkbench: deps => deps.dshWorkbenchForTurn, risk: RISK.safe, failure }),
   ...createOutboundDeliveryTools(),
   ...require('./local-delivery-tools').createLocalDeliveryTools({ RISK, failure }),
   ...require('./superterminal-tools').createSuperterminalTools({ RISK, failure }),
@@ -1541,6 +1543,16 @@ function encodeCodingFeedback(payload, name, secrets) {
 }
 
 function encodeResult(ok, payload, secrets, details) {
+  if (ok && details?.dshWorkbenchFeedback) {
+    const data = scrubSecrets(redact(payload, 0, 24), secrets);
+    const encoded = JSON.stringify({ ok: true, data });
+    if (encoded.length <= 16384) return encoded;
+    if (data?.receipt) {
+      const { result: _result, ...receipt } = data.receipt;
+      return JSON.stringify({ ok: true, data: { receipt: { ...receipt, resultOmitted: true } } });
+    }
+    return JSON.stringify({ ok: false, code: 'DSH2AGENT_CATALOG_LIMIT', error: '工作台动作目录超过本轮读取上限。' });
+  }
   if (ok && details?.codingFeedback) return encodeCodingFeedback(payload, details.codingFeedback, secrets);
   if (ok && details?.cuaComputerFeedback && payload &&
       /^[a-f0-9]{32}$/.test(payload.targetId || '') && /^[a-f0-9]{32}$/.test(payload.observationId || '') &&
@@ -1677,6 +1689,10 @@ function publicArgs(name, args, secrets) {
   if (name === 'workflow_prepare') return { action: args.action, workflowId: args.workflowId, revision: args.revision };
   if (name === 'harness_write') return { file_path: args.file_path, content: '[内容未保存]' };
   if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
+  if (name === 'dsh_workbench_invoke') {
+    const { argumentsJson: _args, ...action } = args;
+    return scrubSecrets(redact(action), secrets);
+  }
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
   const clean = scrubSecrets(redact(safe), secrets);
   if (name === 'app_use') {
@@ -1806,6 +1822,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (require('./local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES.includes(tool.name)) return typeof deps.localDeliveryInvoke === 'function';
     if (tool.name === 'desktop_plugin') return typeof deps.desktopPluginInvoke === 'function';
     if (DSH_HUB_TOOL_NAMES.includes(tool.name)) return typeof deps.dshHubInvoke === 'function';
+    if (DSH_WORKBENCH_TOOL_NAMES.includes(tool.name)) return typeof deps.dshWorkbenchForTurn?.list === 'function';
     if (require('./harness-coding-tools').HARNESS_CODING_TOOL_NAMES.includes(tool.name)) return typeof deps.harnessInvoke === 'function';
     if (tool.name === 'outbound_deliver' || tool.name === 'outbound_status') {
       const method = tool.name === 'outbound_deliver' ? 'deliver' : 'status';
@@ -2100,7 +2117,8 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       else if (!availableNames.has(name)) outcome = { ok: false, error: '这个工具本轮未开放，不能执行。', code: 'TOOL_NOT_ALLOWED' };
       else if (!parsed.ok) outcome = { ok: false, error: '参数不是合法 JSON，请重新发一次这个调用', code: 'BAD_ARGS' };
       else {
-        const missing = missingRequired(tool, args), invalid = extraNames.has(name) ? invalidExtraValue(tool.params, args) : invalidArgs(tool, args);
+        const missing = missingRequired(tool, args), invalid = extraNames.has(name) || DSH_WORKBENCH_TOOL_NAMES.includes(name)
+          ? invalidExtraValue(tool.params, args) : invalidArgs(tool, args);
         if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
         else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
         else if (screenInput && screenInputs.has(args.botId)) {
@@ -2191,6 +2209,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       if (name === 'cua_computer') outcome.cuaComputerFeedback = true;
       if (name === 'app_use') outcome.appUseFeedback = true;
       if (name === 'memory_read' || name === 'memory_write') outcome.memoryFeedback = true;
+      if (DSH_WORKBENCH_TOOL_NAMES.includes(name)) outcome.dshWorkbenchFeedback = true;
       if (name === 'memory_read' && outcome.ok) memoryContract = Number.isSafeInteger(outcome.data?.revision) && outcome.data.revision >= 0 ? 'native' : 'legacy';
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       const toolMessage = { role: 'tool', tool_call_id: callId, content };

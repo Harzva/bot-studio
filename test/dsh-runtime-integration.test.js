@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
+const { execFileSync } = require('node:child_process');
 const { runAgentTools, describeAgentDriver } = require('../src/agent-driver');
 const { createToolPolicy, getTool, TOOLS, RISK } = require('../src/tools');
 const { inspectDshCapabilities } = require('../src/dsh-agent');
@@ -181,7 +182,7 @@ test('policy extension registry validates declarations and never mutates global 
 
 test('DSH is the default driver and invalid runtime configuration fails before model access', async t => {
   const { root, options } = await fixture(t);
-  assert.equal(describeAgentDriver('dsh').version, '0.2.1-rc.2');
+  assert.equal(describeAgentDriver('dsh').version, '0.2.2-rc.5');
   assert.throws(() => describeAgentDriver('unknown-dsh'), { code: 'UNKNOWN_AGENT_ENGINE' });
   const previousEngine = process.env.OPENBOT_AGENT_ENGINE;
   delete process.env.OPENBOT_AGENT_ENGINE;
@@ -228,7 +229,7 @@ test('real DSH executes approved OpenBot tools serially without mixing duplicate
     } }
   }, 'dsh');
   assert.equal(result.engine, 'dsh');
-  assert.equal(result.engineVersion, '0.2.1-rc.2');
+  assert.equal(result.engineVersion, '0.2.2-rc.5');
   assert.equal(result.stop, 'done');
   assert.equal(result.text, '两个文件已交付。');
   assert.equal(result.steps, 2);
@@ -238,6 +239,38 @@ test('real DSH executes approved OpenBot tools serially without mixing duplicate
   assert.equal(await fs.readFile(path.join(root, 'b.txt'), 'utf8'), '乙');
   assert.equal(JSON.stringify(events).includes('PRIVATE_REASONING_FIXTURE'), false);
   assert.match(result.dsh.profileRevision, /^[a-f0-9]{64}$/);
+});
+
+test('real DSH runs a verified RC.2 profile without replacing its descriptor', { timeout }, async t => {
+  const { root, options } = await fixture(t);
+  const original = path.join(root, 'original');
+  await fs.mkdir(original);
+  execFileSync('tar', ['-xzf', path.resolve(__dirname, '../vendor/openbot-bot-agent-runtime-0.6.0-639e41b79895.tgz'), '-C', original]);
+  await fs.symlink(path.resolve(__dirname, '../node_modules'), path.join(original, 'node_modules'), 'junction');
+  const { BotProfileStore: OriginalStore } = await import(pathToFileURL(path.join(original, 'package/src/profiles.js')).href);
+  const store = new OriginalStore({ rootDir: options.dshRuntimeRoot });
+  const profile = await store.configure({ botId: options.botId });
+  assert.equal(profile.dshVersion, '0.2.1-rc.2');
+  const descriptor = path.join(profile.envDir, 'profile.json');
+  const originalBytes = await fs.readFile(descriptor);
+  const workspaceFile = path.join(profile.workDir, 'previous.txt');
+  await fs.writeFile(workspaceFile, '原有素材');
+
+  let modelCalls = 0;
+  const run = () => runAgentTools({ ...options, allowedTools: [], callModel: async () => {
+    modelCalls++;
+    return { content: '保留原有资料。' };
+  } }, 'dsh');
+  const result = await run();
+  assert.equal(result.engineVersion, '0.2.2-rc.5');
+  assert.equal(result.text, '保留原有资料。');
+  assert.equal(result.dsh.profileRevision, profile.revision);
+  assert.deepEqual(await fs.readFile(descriptor), originalBytes);
+  assert.equal(await fs.readFile(workspaceFile, 'utf8'), '原有素材');
+
+  await fs.writeFile(descriptor, JSON.stringify({ ...profile, allowedTools: ['files_write'] }));
+  await assert.rejects(run(), { code: 'PROFILE_TAMPERED' });
+  assert.equal(modelCalls, 1);
 });
 
 test('real DSH tool calls still obey rejection deduplication and never write denied files', { timeout }, async t => {

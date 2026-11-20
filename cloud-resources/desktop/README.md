@@ -6,7 +6,7 @@
 
 OpenBot 的云端新建向导通过已核验 SSH 连接检查主机、展示部署计划、传入逐文件 SHA-256 清单，然后执行本目录的 `install.py`。安装器仅支持新主机；已有 OpenBot 目录、服务、同名用户或 UID/GID 10001、占用端口时拒绝覆盖。该脚本接收向导内部请求，不是从网页复制后直接执行的通用安装脚本。已有生产节点需单独审核升级流程。
 
-主机须预先从可信软件源安装 Node.js 22.19.0+、npm、Python 3、systemd 和 apt；不下载或执行远程 shell 安装脚本。向导要求 `/proc/meminfo` 中的 `MemAvailable` 至少 512 MiB、可用磁盘至少 10 GiB；不再要求固定 5 GiB 总内存。这只是安装前的基础余量，不代表任意网页或多个 Chrome 同时运行的容量保证，实际并发应另行测量。安装准备在宿主机执行 apt，增加 Xvfb、xfwm4 窗口管理器、X11 工具、按需使用的 Thunar 文件管理器、Mousepad 文本编辑器和字体。每 Bot 图形会话默认仅启动 Xvfb 和窗口管理器，不常驻桌面背景、面板、应用启动器或文件管理器；浏览器及文件应用在使用时启动。Debian 使用系统 `chromium` 和 `chromium-sandbox`；Ubuntu 使用发布源码锁定的 `playwright-core@1.62.1` 本地 CLI 下载 Chromium，避免 Ubuntu 的 snap 包入口。
+主机须预先从可信软件源安装 Node.js 24.9.0+、npm、Python 3、systemd 和 apt；不下载或执行远程 shell 安装脚本。向导要求 `/proc/meminfo` 中的 `MemAvailable` 至少 512 MiB、可用磁盘至少 10 GiB；不再要求固定 5 GiB 总内存。这只是安装前的基础余量，不代表任意网页或多个 Chrome 同时运行的容量保证，实际并发应另行测量。安装准备在宿主机执行 apt，增加 Xvfb、xfwm4 窗口管理器、X11 工具、按需使用的 Thunar 文件管理器、Mousepad 文本编辑器和字体。每 Bot 图形会话默认仅启动 Xvfb 和窗口管理器，不常驻桌面背景、面板、应用启动器或文件管理器；浏览器及文件应用在使用时启动。Debian 使用系统 `chromium` 和 `chromium-sandbox`；Ubuntu 使用发布源码锁定的 `playwright-core@1.62.1` 本地 CLI 下载 Chromium，避免 Ubuntu 的 snap 包入口。
 
 `npm ci --omit=dev --ignore-scripts --engine-strict` 和浏览器下载均以专用非 root `openbot` 用户运行。Ubuntu 的浏览器下载完成后，源码和浏览器目录交还 root 所有，再由已锁定版本的 CLI 安装浏览器系统依赖。服务本身始终以 `openbot` 运行。启动服务前必须通过一次真实的非 root、启用沙箱的 Chromium 启动探测；主机内核或 AppArmor 策略不支持时安装停止，保留私有日志，不自动改全局 userns/sysctl 或禁用浏览器沙箱。
 

@@ -6,7 +6,7 @@ SCRIPT=pathlib.Path(__file__).resolve().parents[1]/'deploy/desktop/inspect.py'
 class InspectMemoryTests(unittest.TestCase):
     def inspect_memory(self, memory, namespaces=('net:[1]','net:[1]')):
         module=runpy.run_path(str(SCRIPT))
-        module['inspect'].__globals__['version_of_node']=lambda:(22,19,0)
+        module['inspect'].__globals__['version_of_node']=lambda:(24,9,0)
         module['inspect'].__globals__['command']=lambda args:True
         def read(file,*args,**kwargs):
             if str(file)=='/proc/meminfo':return memory

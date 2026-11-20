@@ -6,7 +6,7 @@ const { normalizeMcpServers } = require('./agents');
 const sessionIdentities = new WeakMap();
 const codexToolScopes = new WeakSet();
 const { createComputerToolBridge } = require('./computer-tool-bridge');
-const { sharedDshWorkbenchTools } = require('./dsh2agent-shared');
+const { DSH_WORKBENCH_TOOL_NAMES } = require('./dsh-workbench-tools');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
   '先用 actionId=settings.describe（json={"query":"设置关键词"}）查找，再精确查询动作参数。' +
@@ -63,8 +63,8 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
     return getDeps(operationSignal, current)[name](args, context);
   }]));
   const workbench = getDshWorkbench?.(boundSignal, assertCurrent);
-  const workbenchTools = sharedDshWorkbenchTools(workbench);
-  const policy = createToolPolicy({ extraTools: workbenchTools, allowedTools: ['settings_manage', ...workbenchTools.map(tool => tool.name), ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
+  if (workbench) deps.dshWorkbenchForTurn = workbench;
+  const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(workbench ? DSH_WORKBENCH_TOOL_NAMES : []), ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
     ...(typeof dependencies.desktopPluginInvoke === 'function' ? ['desktop_plugin'] : []),
     ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[])], maxSteps: 64,
     signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },

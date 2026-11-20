@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { resolveDshRuntimeModule } = require('./dsh-module');
+const { DSH_VERSION } = require('./dsh-core-compat');
 const importRuntime = location => import(resolveDshRuntimeModule(require.resolve(location)));
 const { randomUUID, createHash } = require('node:crypto');
 const VENDOR = path.join(__dirname, '../vendor/dsh-superterminal-openbot');
@@ -95,7 +96,9 @@ function createSuperterminalHost({home, terminalHomeRoot, assertOpen = () => {},
       const [{Context},{default:Local}, {ScopedTerminalCore}, compat, shell] = await Promise.all([
         importRuntime('@deepseek-ai/cordis'),importRuntime('@deepseek-ai/dsh-subprocess-local'),importRuntime(path.join(VENDOR,'scoped-core.mjs')),importRuntime(path.join(VENDOR,'upstream/pty-compat.mjs')),importRuntime(path.join(VENDOR,'upstream/shell-integration.mjs'))
       ]);
-      for(const name of ['@deepseek-ai/dsh-subprocess','@deepseek-ai/dsh-subprocess-local']) if(require(name+'/package.json').version!=='0.2.1-rc.2') throw fail('PTY_VERSION','SuperTerminal requires tested DSH subprocess/local 0.2.1-rc.2');
+      for (const name of ['@deepseek-ai/dsh-subprocess', '@deepseek-ai/dsh-subprocess-local']) {
+        if (require(name + '/package.json').version !== DSH_VERSION) throw fail('PTY_VERSION', `SuperTerminal requires tested DSH subprocess/local ${DSH_VERSION}`);
+      }
       const ctx=new Context(); runtimeFork=ctx.plugin(Local); await new Promise(resolve=>setImmediate(resolve)); runtime=ctx.subprocess;
       if(!(runtime instanceof Local)) throw fail('PTY_PROVIDER','DSH local subprocess provider did not initialize');
       adapter=compat.adaptLocalTerminalHandle; integration=shell.prepareShellIntegration;

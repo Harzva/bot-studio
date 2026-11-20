@@ -74,7 +74,7 @@ def install(request):
     require(not any(at(p).exists() or at(p).is_symlink() for p in RESERVED),'服务器已有 OpenBot 或未完成安装，请连接已有节点并人工核查')
     values=os_release(); require(supported_os(values),'需要 Debian 12+ 或 Ubuntu 22.04+')
     node=shutil.which('node'); npm=shutil.which('npm')
-    require(node and npm and node_version(node)>=(22,19,0),'请先通过受信任的软件源安装 Node.js 22.19.0+ 与 npm')
+    require(node and npm and node_version(node)>=(24,9,0),'请先通过受信任的软件源安装 Node.js 24.9.0+ 与 npm')
     require(shutil.which('apt-get') and shutil.which('runuser'),'需要 apt-get 与 runuser')
     ids=bot_ids(request['bots'])
     for name in ['openbot']:

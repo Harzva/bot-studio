@@ -206,9 +206,15 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
     return receipt;
   }
 
-  async function list(botId) {
-    ready();
-    return projectView(await inspect(localBot(botId)), botId);
+  async function list(botId, callerScope) {
+    const scope = normalizeScope(callerScope);
+    ready(scope?.signal, scope?.guard);
+    if (scope && scope.providerBotId !== botId) {
+      throw failure('工作台提供者不在当前授权范围。', 'DSH2AGENT_SCOPE_DENIED');
+    }
+    const view = await inspect(localBot(botId), { ownOnly: scope?.consumerBotId === botId });
+    ready(scope?.signal, scope?.guard);
+    return projectView(view, botId);
   }
 
   function status(requestId, callerScope) {
@@ -233,7 +239,7 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
         if (authorityDigest(bot) !== bindingDigest) throw failure('Bot 执行器绑定或权限已变更。', 'EXECUTOR_FIXED_BINDING');
         return bot;
       };
-      const originalView = await list(request.botId);
+      const originalView = await list(request.botId, scope);
       verifyLive();
       const original = selectAction(originalView, request);
       const approved = await approve({ ...request, arguments: structuredClone(request.arguments), signal,
@@ -242,13 +248,13 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
       if (approved !== true) {
         return { status: 'canceled', code: 'DSH_WORKBENCH_APPROVAL_CANCELED' };
       }
-      const latestView = await list(request.botId);
+      const latestView = await list(request.botId, scope);
       const bot = verifyLive();
       const latest = selectAction(latestView, request);
       if (digest(latest) !== digest(original)) throw failure('动作声明已变更。', 'DSH_WORKBENCH_STALE');
       let toolApproved = false;
       const result = await execute({
-        ...request, arguments: structuredClone(request.arguments), bot, signal,
+        ...request, arguments: structuredClone(request.arguments), bot, signal, ownOnly: scope?.consumerBotId === request.botId,
         approve(tool) {
           verifyLive();
           checkAbort(tool.signal);

@@ -4,6 +4,8 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { fingerprint, hash } = require('./build-manifest');
 const { checkUiBaseline } = require('./check-ui-baseline');
+const { PACKAGES } = require('../src/desktop-package-policy');
+const { DSH_VERSION, DSH_RUNTIME_VERSION } = require('../src/dsh-core-compat');
 const root = path.resolve(__dirname, '..');
 
 function verifyCodexHomeDistribution(asar, archive, build) {
@@ -51,9 +53,19 @@ function verifyDshDistribution(asar, archive, build, pkg = {}) {
     if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync(physical) !== physical) throw new Error('DSH dependency is not a physical regular file: ' + name);
     if (hash(fs.readFileSync(physical)) !== digest) throw new Error('Unpacked dependency digest mismatch: ' + name);
   }
-  if (pkg.optionalDependencies?.['node-bin-darwin-arm64']) fs.accessSync(path.join(actualRoot, 'node_modules/node-bin-darwin-arm64/bin/node'), fs.constants.X_OK);
-  return { version: JSON.parse(asar.extractFile(archive, required[0])).version, unpacked: true,
-    ...(pkg.optionalDependencies?.['node-bin-darwin-arm64'] ? { nodeVersion: JSON.parse(asar.extractFile(archive, 'node_modules/node-bin-darwin-arm64/package.json')).version } : {}) };
+  const readVersion = name => JSON.parse(asar.extractFile(archive, `node_modules/${name}/package.json`)).version;
+  const version = readVersion('@openbot/bot-agent-runtime');
+  const dshVersion = readVersion('@deepseek-ai/dsh');
+  if (version !== DSH_RUNTIME_VERSION || dshVersion !== DSH_VERSION || readVersion('@deepseek-ai/dsh-sdk-client') !== DSH_VERSION) {
+    throw new Error('Packaged DSH runtime version does not match the reviewed release');
+  }
+  const result = { version, dshVersion, unpacked: true };
+  if (pkg.optionalDependencies?.['node-bin-darwin-arm64']) {
+    fs.accessSync(path.join(actualRoot, 'node_modules/node-bin-darwin-arm64/bin/node'), fs.constants.X_OK);
+    result.nodeVersion = readVersion('node-bin-darwin-arm64');
+    if (result.nodeVersion !== PACKAGES['node-bin-darwin-arm64'].version) throw new Error('Packaged DSH Node runtime is not the pinned version');
+  }
+  return result;
 }
 
 function verifyPackagedApp(asar, archive, build, pkg, lock) {
@@ -175,7 +187,7 @@ async function main() {
     throw new Error('Release identity is not Bot Studio with a semver version: ' + pkg.productName + '@' + pkg.version);
   }
   if (!pkg.dependencies?.['@openbot/bot-agent-runtime']) throw new Error('Release is missing its primary DSH runtime dependency');
-  if (pkg.optionalDependencies?.['node-bin-darwin-arm64'] !== '22.23.3') throw new Error('Release is missing its pinned DSH Node runtime');
+  if (pkg.optionalDependencies?.['node-bin-darwin-arm64'] !== PACKAGES['node-bin-darwin-arm64'].version) throw new Error('Release is missing its pinned DSH Node runtime');
   const build = JSON.parse(fs.readFileSync(path.join(root, 'build-info.json'), 'utf8'));
   if (JSON.stringify(build.uiBaseline) !== JSON.stringify(uiBaseline)) throw new Error('Build UI baseline differs from the current approved baseline');
   if (build.sourceSha256 !== fingerprint().sourceSha256) throw new Error('Source changed after build; rebuild before releasing');

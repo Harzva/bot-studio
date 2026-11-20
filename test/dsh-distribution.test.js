@@ -161,8 +161,8 @@ async function archiveFixture(t, unpack = true) {
     ['@earendil-works/pi-agent-core', '1.3.0', ['dist/index.js']],
     ['@earendil-works/pi-ai', '1.3.0', ['dist/index.js']],
     ['@openbot/bot-agent-runtime', '0.6.0', ['src/index.js', 'src/runner.js', 'plugins/host-bridge.js']],
-    ['@deepseek-ai/dsh', '0.2.1-rc.2', ['lib/bin.js']],
-    ['@deepseek-ai/dsh-sdk-client', '0.2.1-rc.2', ['lib/index.js']],
+    ['@deepseek-ai/dsh', '0.2.2-rc.5', ['lib/bin.js']],
+    ['@deepseek-ai/dsh-sdk-client', '0.2.2-rc.5', ['lib/index.js']],
     ['owned-transitive', '1.0.0', ['index.js']],
   ];
   const files = { 'package.json': JSON.stringify(pkg), 'THIRD_PARTY_LICENSES.txt': 'retained notices' };
@@ -185,7 +185,7 @@ async function archiveFixture(t, unpack = true) {
 test('real ASAR release validation requires physical DSH and its full production closure while retaining Pi', async t => {
   const f = await archiveFixture(t);
   const result = verifyPackagedApp(f.asar, f.archive, f.build, f.pkg, f.lock);
-  assert.deepEqual(result.dshRuntime, { version: '0.6.0', unpacked: true });
+  assert.deepEqual(result.dshRuntime, { version: '0.6.0', dshVersion: '0.2.2-rc.5', unpacked: true });
   assert.equal(result.dependencyCount, 6);
   const transitive = path.join(f.archive + '.unpacked', 'node_modules/owned-transitive/index.js');
   const original = fs.readFileSync(transitive);

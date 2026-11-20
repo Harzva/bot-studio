@@ -2,19 +2,11 @@
 
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
-const { setTimeout: delay } = require('node:timers/promises');
 const { validBotId, writeJson } = require('./persistence');
-const { RISK, checkAbort, failure } = require('./tools');
+const { checkAbort, failure } = require('./tools');
+const { actionProperties } = require('./dsh-workbench-tools');
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-const requestId = { type: 'string', minLength: 36, maxLength: 36 };
-const actionProperties = {
-  requestId,
-  workbenchRevision: { type: 'string', minLength: 64, maxLength: 64 },
-  panelId: { type: 'string', minLength: 1, maxLength: 257 },
-  actionId: { type: 'string', minLength: 1, maxLength: 128 },
-  arguments: { type: 'object' },
-};
 
 function createSharedDshWorkbench({ file, getConsumer, getProvider, listProviders, supportsAgentTools, getBridge, assertOpen, beforeSave }) {
   function bindings() {
@@ -108,39 +100,4 @@ function createSharedDshWorkbench({ file, getConsumer, getProvider, listProvider
   return { catalog, bind, connect };
 }
 
-function sharedDshWorkbenchTools(workbench) {
-  if (!workbench) return [];
-  const tool = (name, title, desc, properties, run) => ({
-    name, title, desc, risk: RISK.safe,
-    params: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false }, run,
-  });
-  const { arguments: _args, ...actionFields } = actionProperties;
-  // The invocation only admits a request. The desktop still confirms the exact
-  // DSH effect, and the turn's scope is checked again before the plugin acts.
-  return [
-    tool('dsh_workbench_list', '读取共享 DSH 工作台', '读取当前 Bot 已绑定提供者的动作、参数 schema 与修订。', {},
-      async () => ({ workbench: await workbench.list() })),
-    tool('dsh_workbench_invoke', '请求执行共享 DSH 动作',
-      '提交已绑定工作台的指定动作，将动作参数对象编码为 argumentsJson。保存小写 UUID v4 requestId。桌面会确认，accepted 后查询原 ID。',
-      { ...actionFields, argumentsJson: { type: 'string', minLength: 2, maxLength: 16384 } },
-      async ({ argumentsJson, ...input }) => {
-        let args;
-        try { args = JSON.parse(argumentsJson); }
-        catch (_) { throw failure('argumentsJson 必须是 JSON 对象。', 'INVALID_ARGUMENT'); }
-        return { receipt: await workbench.invoke({ ...input, arguments: args }) };
-      }),
-    tool('dsh_workbench_status', '查询共享 DSH 动作',
-      '用同一 requestId 查状态，等待最多 6 秒。未知时保留原 ID。', { requestId },
-      async ({ requestId: id }, _deps, context) => {
-        const deadline = Date.now() + 6000;
-        let receipt = await workbench.status(id);
-        while (receipt.status === 'accepted' && Date.now() < deadline) {
-          await delay(125, undefined, { signal: context.signal });
-          receipt = await workbench.status(id);
-        }
-        return { receipt };
-      }),
-  ];
-}
-
-module.exports = { createSharedDshWorkbench, sharedDshWorkbenchTools };
+module.exports = { createSharedDshWorkbench };

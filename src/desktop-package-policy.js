@@ -11,12 +11,12 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const RECEIPT = 'desktop-pruning.json';
 const PACKAGES = Object.freeze({
   'node-bin-darwin-arm64': {
-    version: '22.23.3',
-    integrity: 'sha512-oHKQBp50K1UojB6zfsHLRWaDg4IyDHfCGF+J20lae2eETor4YuOOYkZIfri8FAKUl1mNNSA7hLR+UHDuYyQd0g==',
+    version: '24.22.3',
+    integrity: 'sha512-tjsyoDGM6Y6egt+h/tWxm53rQpAjCqiIDce/3YxdEgAQXlZDiO3uqVAT7G8f4k6lMVrso5+bh5PQ1phZFzuPZA==',
     keep: ['package.json', 'LICENSE', 'bin/node'],
-    retained: [8, 114043931, '1cfba4afe7802ac95fb64facf5973db0784dba534cf29bdeecb477044e3bff0c'],
+    retained: [8, 123673436, '87318eaff6ffdf2e2ea411d8c2e9741c3c2f162be9c7ff25c3ee03314023b01c'],
     directories: [
-      ['include', 2725, 58897109, 'f3ca75c954e545383ad5242f5947d7956f3158375b0c3767a8caa30d7c10da65'],
+      ['include', 2810, 60986259, '27845b45b306ae482123ab38007b2f27dedbafa44b9eee782c0c76fd608480db'],
     ],
   },
   'node-pty': {
@@ -160,7 +160,10 @@ function verifyPrunedDistribution(receipt, lock, productionFiles, entries, physi
       fs.accessSync(path.join(physicalRoot, base, executable), fs.constants.X_OK);
     }
   }
-  return { files: 2741, bytes: 83110229, schema: receipt.schema };
+  const removed = Object.values(PACKAGES).flatMap(policy => policy.directories);
+  const files = removed.reduce((sum, [, count]) => sum + count, 0);
+  const bytes = removed.reduce((sum, [, , size]) => sum + size, 0);
+  return { files, bytes, schema: receipt.schema };
 }
 
 module.exports = { RECEIPT, PACKAGES, trimSnapshot, validateReceipt, verifyPrunedDistribution };

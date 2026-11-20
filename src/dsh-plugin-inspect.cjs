@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 
-const VERSION = '0.2.1-rc.2';
+const VERSION = '0.2.2-rc.5';
 const MAX_OUTPUT = 256 * 1024;
 const DISABLED = ['sdk-app-startup', 'sdk-jsonrpc-server', 'tool-fs', 'tool-working-directory', 'persistent-bash',
   'persistent-pwsh', 'llm-deepseek', 'llm-retry', 'compaction-basic', 'image-offload'];

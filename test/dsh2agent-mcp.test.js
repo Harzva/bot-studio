@@ -55,7 +55,7 @@ async function ownerHost({ home, bot, runtimeOptions, showMessageBox }) {
   });
   const context = vm.createContext({
     AbortController, path, win, toolLib, createDsh2AgentWorkbench, inspectDshCapabilities, createDshStudioWorkbenchController,
-    dshStudioController: null, dialog: { showMessageBox }, app: { getPath: () => home },
+    dshStudioController: null, dshHubService: null, dialog: { showMessageBox }, app: { getPath: () => home },
     executorBindingFromBot: require('../src/executor-catalog').executorBindingFromBot,
     validBotId: require('../src/persistence').validBotId,
     assertExecutionOpen() {}, trackExecution: promise => promise, uiText: (_zh, en) => en,

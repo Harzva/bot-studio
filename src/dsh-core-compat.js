@@ -4,20 +4,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveDshRuntimeModule } = require('./dsh-module');
 
-const DSH_VERSION = '0.2.1-rc.2';
+const DSH_VERSION = '0.2.2-rc.5';
 const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 const PINNED_DSH_PACKAGES = Object.freeze({
-  '@deepseek-ai/dsh-bash-local': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-fs-local': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-schedule': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-shell-env': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-subprocess-local': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-system-prompt': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-tool-bash': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-tool-fs': '0.2.1-rc.2',
-  '@deepseek-ai/dsh-tools': '0.2.1-rc.2'
+  '@deepseek-ai/dsh-bash-local': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-fs-local': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-schedule': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-shell-env': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-subprocess-local': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-system-prompt': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-tool-bash': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-tool-fs': '0.2.2-rc.5',
+  '@deepseek-ai/dsh-tools': '0.2.2-rc.5'
 });
 
 const REQUIRED_RUNTIME_EXPORTS = Object.freeze([

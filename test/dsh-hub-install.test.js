@@ -45,7 +45,7 @@ export async function apply(ctx) {
   const tarballUrl = 'https://registry.npmjs.org/openbot-hub-install-fixture/-/fixture.tgz';
   const indexUrl = 'https://dsh.fish/api/v1/artifacts/openbot-hub-install-fixture/install-plan';
   const indexDocument = { format: 1, title: 'DSH Hub resolved plan', plugins: [{ name: packageName, versions: [{
-    version, publishTimestamp: 1, source: { type: 'npm', registry: 'https://registry.npmjs.org/' }, engines: { dsh: '0.2.1-rc.2' },
+    version, publishTimestamp: 1, source: { type: 'npm', registry: 'https://registry.npmjs.org/' }, engines: { dsh: '0.2.2-rc.5' },
   }] }] };
   let prepares = 0, manager;
   const downloads = [];
@@ -139,7 +139,7 @@ test('Git staging skips fetching only explicitly optional peers without dependen
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const name = 'git-optional-peer-fixture', version = '1.0.0';
   const manifest = { name, version, type: 'module', main: './index.js',
-    engines: { dsh: '0.2.1-rc.2' }, dsh: { bundle: { patch: './cordis.patch.yml' } } };
+    engines: { dsh: '0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } };
   const key = '@deepseek-ai/dsh-tools';
   const source = { type: 'git', url: 'https://github.com/openbot-test/optional-peer', commit: '4'.repeat(40) };
   const archiveUrl = 'https://codeload.github.com/openbot-test/optional-peer/tar.gz/' + source.commit;
@@ -163,7 +163,7 @@ test('Git staging skips fetching only explicitly optional peers without dependen
     return prepareGit({ market, indexUrl, packageName: name, version, storeRoot: path.join(root, label), runtime, runtimeModule,
       fetchImpl: async (url, options) => { assert.equal(url, archiveUrl); assert.equal(options.redirect, 'error'); return new Response(archive(pkg)); } });
   }
-  const peerDependencies = { [key]: '0.2.1-rc.2' }, peerDependenciesMeta = { [key]: { optional: true } };
+  const peerDependencies = { [key]: '0.2.2-rc.5' }, peerDependenciesMeta = { [key]: { optional: true } };
   const receipt = await prepare('optional', { peerDependencies, peerDependenciesMeta });
   const lock = JSON.parse(fs.readFileSync(path.join(receipt.bundlePath, 'package-lock.json'), 'utf8'));
   assert.deepEqual(lock.packages, { '': { name, version, peerDependencies, peerDependenciesMeta } });

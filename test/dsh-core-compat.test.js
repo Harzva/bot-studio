@@ -19,12 +19,12 @@ const {
 } = require('../src/dsh-core-compat');
 const { runThreeStepCanary } = require('../scripts/upgrade-dsh-core');
 
-test('exposes centralized DSH 0.2.1-rc.2 / Runtime 0.6.0 metadata and validates runtime contract', () => {
-  assert.equal(DSH_VERSION, '0.2.1-rc.2');
+test('exposes centralized DSH 0.2.2-rc.5 / Runtime 0.6.0 metadata and validates runtime contract', () => {
+  assert.equal(DSH_VERSION, '0.2.2-rc.5');
   assert.equal(DSH_RUNTIME_VERSION, '0.6.0');
   assert.equal(PROXY_TOOL, 'openbot_policy_execute');
   assert.equal(Object.keys(PINNED_DSH_PACKAGES).length, 9);
-  assert.equal(describeDshCoreStatus().badgeLabel, 'DSH Core 0.2.1-rc.2 · Runtime 0.6.0');
+  assert.equal(describeDshCoreStatus().badgeLabel, 'DSH Core 0.2.2-rc.5 · Runtime 0.6.0');
 
   assert.throws(
     () => validateDshRuntimeContract({ DSH_VERSION: '0.2.2', RUNTIME_VERSION: '0.6.0' }),
