@@ -70,6 +70,7 @@ const { DiscoveryApplication } = require('./src/discovery-application');
 const { ProjectConversationService } = require('./src/project-conversation-service');
 let localDiscoveryHost, projectConversationService;
 let vaultAgentConnections;
+let localSessionInsights;
 
 function getVaultAgentConnections() {
   if (!vaultAgentConnections) {
@@ -77,6 +78,15 @@ function getVaultAgentConnections() {
     vaultAgentConnections = new VaultAgentConnections({ userData: app.getPath('userData') });
   }
   return vaultAgentConnections;
+}
+
+function getLocalSessionInsights() {
+  if (!localSessionInsights) {
+    const { LocalSessionInsights } = require('./src/local-session-insights');
+    localSessionInsights = new LocalSessionInsights({ userData: app.getPath('userData'),
+      agentConnections: getVaultAgentConnections() });
+  }
+  return localSessionInsights;
 }
 const { UnifiedProjectNavigation } = require('./src/unified-project-navigation');
 const { ThreadExecutionProfiles } = require('./src/thread-execution-profiles');
@@ -11725,6 +11735,18 @@ function registerIpc() {
       })) } : { status: 'unavailable', agents: [] };
     }
     const development = { ...await service.developmentPanorama(input), installations };
+    if (input.spaceId === 'personal' && input.includeHistory === true) {
+      const source = getVaultAgentConnections().snapshot();
+      development.sessionInsightsImportAvailable = source.managed && source.connections.some(connection => connection.available);
+      development.sessionInsights = null;
+      if (development.sessionInsightsImportAvailable) {
+        try { development.sessionInsights = getLocalSessionInsights().read(); }
+        catch (error) {
+          development.sessionInsightsError = uiText('无法读取本机会话统计，请重新导入。', 'Could not read local session statistics. Import them again.');
+          console.warn('Local session statistics unavailable:', error.code || 'UNKNOWN');
+        }
+      }
+    }
     return { ...development, harnessIndex: harnessWorkspaceViews(health, development) };
   };
   handle('local-discovery:action', async (_event, action, input = {}) => {
@@ -11741,6 +11763,38 @@ function registerIpc() {
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
       if(action==='state')return host.state(scope);
+      if (action === 'importSessionInsights') {
+        if (Object.keys(input).some(key => key !== 'scope')) {
+          throw Object.assign(new Error('请使用本机文件选择器导入会话统计'), { code: 'SESSION_INSIGHTS_INVALID_REQUEST' });
+        }
+        const connections = getVaultAgentConnections();
+        const current = connections.snapshot().connections.find(connection => connection.available);
+        if (!current) {
+          throw Object.assign(new Error('请先授权此 Vault 连接本机 Codex 来源'), { code: 'SESSION_INSIGHTS_CONNECTION_REQUIRED' });
+        }
+        const picked = await dialog.showOpenDialog(win, {
+          title: uiText('导入本机会话统计', 'Import local session statistics'),
+          properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        assertExecutionOpen(); host.guard(scope);
+        if (picked.canceled || picked.filePaths.length !== 1) return { ok: true, canceled: true };
+        const insights = getLocalSessionInsights();
+        const bundle = insights.inspect(picked.filePaths[0]);
+        if (bundle.sourceId !== current.sourceId) {
+          throw Object.assign(new Error('统计文件与此 Vault 已连接的 Codex 来源不同'), { code: 'SESSION_INSIGHTS_SOURCE_MISMATCH' });
+        }
+        const confirmed = await dialog.showMessageBox(win, {
+          type: 'question', title: uiText('导入本机会话统计', 'Import local session statistics'),
+          message: uiText('将所选统计和聚类关联到当前 Vault？', 'Link these session statistics and groups to this Vault?'),
+          detail: current.label + ' · ' + bundle.sessions.length + ' ' + uiText('条会话', 'sessions'),
+          buttons: [uiText('导入', 'Import'), uiText('取消', 'Cancel')],
+          defaultId: 1, cancelId: 1, noLink: true,
+        });
+        assertExecutionOpen(); host.guard(scope);
+        if (confirmed.response !== 0) return { ok: true, canceled: true };
+        insights.install(bundle, current.id);
+        return { ok: true, sourceId: bundle.sourceId, sessionCount: bundle.sessions.length };
+      }
       if (action === 'connectAgent' || action === 'revokeAgent') {
         const connections = getVaultAgentConnections();
         const connecting = action === 'connectAgent';
