@@ -1765,3 +1765,31 @@ test('local Agent tool submits an owned project task through the same durable wo
   assert.equal(f.calls.length, 1);
   assert.equal((await f.detail({ type: 'Thread', id: first.returnThreadId })).messages.some(message => message.resultRef?.runId === run.id), true);
 });
+
+test('Bot messages use the active sender Run for project, task, and device provenance', async t => {
+  const f = await fixture(t, { execute: async (input, { service }) => {
+    input.beforeExecute();
+    input.onDispatch();
+    const receiver = f.thread('context-receiver', 'b2');
+    const fromBotRef = f.bot(), toBotRef = f.bot('b2');
+    const base = { ...scope, action: 'sendBotMessage', fromBotRef, toBotRef, threadId: receiver.id, text: 'Review the project result' };
+    assert.throws(() => service.command({ ...base, fromBotRef: toBotRef, operationId: 'provenance-forged' }, { senderRunId: input.runId }), code('UW_INVALID_BOT'));
+    const saved = service.command({ ...base, operationId: 'provenance-message', sourceHostId: 'forged-host' }, { senderRunId: input.runId });
+    assert.equal(saved.entity.sourceContext.sourceHostId, input.descriptor.hostId);
+    assert.equal(saved.entity.sourceContext.runId, input.runId);
+    assert.equal(saved.entity.sourceContext.sourceThreadId, input.thread.id);
+    assert.equal(saved.entity.sourceContext.taskId, input.taskId);
+    const detail = await f.detail(receiver);
+    assert.deepEqual(detail.messages.find(message => message.kind === 'bot-message').botMessageSource, saved.entity.sourceContext);
+    return { text: 'Message delivered', sessionMode: 'oneshot' };
+  } });
+  const project = f.command('createProject', 'provenance-project', { name: 'Context project' }).entity;
+  const task = f.command('createTask', 'provenance-task', { ownerBotRef: f.bot(), primaryProjectId: project.id, goal: 'Report result' }).entity;
+  const sender = f.thread('context-sender', 'b1', { taskId: task.id });
+  completed(await f.execute(sender, 'provenance-sender'));
+  const received = await f.detail(f.thread('context-receiver', 'b2'));
+  assert.equal(received.messages.find(message => message.kind === 'bot-message').botMessageSource.projectId, project.id);
+  f.snapshot.bots = f.snapshot.bots.filter(bot => bot.id !== 'b1');
+  const revoked = await f.detail(f.thread('context-receiver', 'b2'));
+  assert.deepEqual(revoked.messages.find(message => message.kind === 'bot-message').botMessageSource, { unavailable: true });
+});
