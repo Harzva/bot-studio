@@ -3159,7 +3159,7 @@
         sameScope(state.scope, getCurrentScope());
     }
 
-    async function loadProjectRelationships(page) {
+    async function loadProjectRelationships(page, keepNativePages) {
       var state = page.relationships;
       if (!isRelationshipPageCurrent(page, state) || state.loading) return;
       state.loading = true;
@@ -3172,7 +3172,7 @@
         if (!validResponse(data, state.scope)) throw commandError(data, tr('无法读取工程关系。', 'Could not read project relationships.'));
         if (!isRelationshipPageCurrent(page, state)) return;
         state.data = data;
-        state.pages.clear();
+        if (!keepNativePages) state.pages.clear();
       } catch (error) {
         state.error = messageForError(error, tr('无法读取工程关系。', 'Could not read project relationships.'));
       } finally {
@@ -3287,6 +3287,184 @@
       var title = safeName(thread).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
       if (!title) return tr('未命名会话', 'Untitled session');
       return title.length > 104 ? title.slice(0, 104).replace(/[\uD800-\uDBFF]$/, '') + '…' : title;
+    }
+
+    function relationshipTopicLabel(clusterId) {
+      return clusterId === null ? tr('未归主题', 'Unclustered') : tr('主题 ', 'Topic ') + clusterId;
+    }
+
+    function relationshipInsightCounts(session) {
+      return [
+        Number.isSafeInteger(session.userTurns) ? tr('用户 ', 'User ') + session.userTurns : '',
+        Number.isSafeInteger(session.assistantTurns) ? tr('助手 ', 'Assistant ') + session.assistantTurns : '',
+        Number.isSafeInteger(session.informativeTurns) ? tr('有效轮次 ', 'Informative turns ') + session.informativeTurns : ''
+      ].filter(Boolean).join(' · ');
+    }
+
+    async function importRelationshipInsights(page) {
+      var state = page.relationships;
+      if (state.insightsImporting || state.loading || !isRelationshipPageCurrent(page, state)) return;
+      state.insightsImporting = true;
+      state.insightsError = '';
+      renderPage(page);
+      try {
+        var result = await bridge.localDiscovery('importSessionInsights', { scope: state.scope });
+        if (!result?.ok) throw commandError(result, tr('无法导入本机会话统计。', 'Could not import local session statistics.'));
+        if (!result.canceled && isRelationshipPageCurrent(page, state)) {
+          state.insightsGroup = -1;
+          state.insightsPage = 0;
+          await loadProjectRelationships(page, true);
+        }
+      } catch (error) {
+        state.insightsError = messageForError(error, tr('无法导入本机会话统计。', 'Could not import local session statistics.'));
+      } finally {
+        state.insightsImporting = false;
+        if (isRelationshipPageCurrent(page, state) && currentPageKey === page.key) {
+          renderPage(page);
+          page.body.querySelector('[data-ouw-import-insights]')?.focus();
+        }
+      }
+    }
+
+    function renderRelationshipInsights(page, host, data) {
+      var state = page.relationships;
+      var insight = data.sessionInsights;
+      if (data.sessionInsightsImportAvailable && typeof bridge.localDiscovery === 'function') {
+        var importAction = button(insight ? tr('更新统计', 'Update statistics') : tr('导入统计', 'Import statistics'),
+          'ouw-inline-action', function () { void importRelationshipInsights(page); });
+        importAction.dataset.ouwImportInsights = '';
+        importAction.disabled = state.insightsImporting === true || state.loading;
+        host.appendChild(importAction);
+      }
+      var error = state.insightsError || data.sessionInsightsError;
+      if (error) {
+        var alert = el('p', 'ouw-relations-note', error);
+        alert.setAttribute('role', 'alert');
+        host.appendChild(alert);
+      }
+      if (!insight) {
+        if (!error) host.appendChild(el('p', 'ouw-relations-note', data.sessionInsightsImportAvailable
+          ? tr('导入已分析的本机会话统计。', 'Import previously analyzed local session statistics.')
+          : tr('连接本机 Codex 后可导入会话统计。', 'Connect local Codex to import session statistics.')));
+        return;
+      }
+
+      var source = relationshipSources(data).find(function (item) {
+        return item.id === insight.sourceId && item.sourceType === 'codex' && ['available', 'partial'].includes(item.status);
+      });
+      function openSession(session) {
+        openRelationshipNative(page, source, {
+          id: source.id + ':thread:' + session.nativeId, nativeId: session.nativeId, title: session.title
+        });
+      }
+      var sessions = new Map(insight.sessions.map(function (session) { return [session.nativeId, session]; }));
+      var groups = new Map();
+      insight.sessions.forEach(function (session) {
+        if (!groups.has(session.clusterId)) groups.set(session.clusterId, []);
+        groups.get(session.clusterId).push(session);
+      });
+      var related = new Map();
+      insight.edges.forEach(function (edge) {
+        if (!sessions.has(edge.from) || !sessions.has(edge.to)) return;
+        [[edge.from, edge.to], [edge.to, edge.from]].forEach(function ([from, to]) {
+          if (!related.has(from)) related.set(from, []);
+          related.get(from).push({ id: to, weight: edge.weight });
+        });
+      });
+
+      var topicCount = groups.size - Number(groups.has(null));
+      var asOf = new Date(insight.analyzedAt);
+      var time = Number.isFinite(asOf.getTime()) ? asOf.toLocaleString() : '';
+      var overview = [
+        relationshipSessionCount(insight.sessions.length),
+        tr(topicCount + ' 个主题', topicCount + (topicCount === 1 ? ' topic' : ' topics')),
+        tr(insight.edges.length + ' 条相似关系', insight.edges.length + ' similarity links'),
+        time
+      ].filter(Boolean).join(' · ');
+      host.appendChild(el('p', 'ouw-relations-note', overview));
+
+      var topicGroups = Array.from(groups).sort(function (a, b) { return b[1].length - a[1].length; });
+      var groupIndex = state.insightsGroup ?? -1;
+      if (groupIndex < 0 || groupIndex >= topicGroups.length) groupIndex = -1;
+      var filter = el('div', 'ouw-field');
+      var filterLabel = el('label', '', tr('主题', 'Topic'));
+      var select = el('select', 'ouw-field-input');
+      labelFormControl(filterLabel, select, 'insight-topic');
+      select.dataset.ouwInsightGroup = '';
+      var allOption = el('option', '', tr('全部主题', 'All topics'));
+      allOption.value = '-1';
+      select.appendChild(allOption);
+      topicGroups.forEach(function ([clusterId, items], index) {
+        var option = el('option', '', relationshipTopicLabel(clusterId) + ' · ' + relationshipSessionCount(items.length));
+        option.value = String(index);
+        select.appendChild(option);
+      });
+      select.value = String(groupIndex);
+      select.addEventListener('change', function () {
+        state.insightsGroup = Number(select.value);
+        state.insightsPage = 0;
+        renderPage(page);
+        page.body.querySelector('[data-ouw-insight-group]')?.focus();
+      });
+      filter.append(filterLabel, select);
+      host.appendChild(filter);
+
+      var items = groupIndex === -1 ? insight.sessions : topicGroups[groupIndex][1];
+      var pageSize = 24;
+      var lastPage = Math.max(0, Math.ceil(items.length / pageSize) - 1);
+      var position = Math.min(state.insightsPage || 0, lastPage);
+      var list = el('div', 'ouw-relations-tree');
+      items.slice(position * pageSize, (position + 1) * pageSize).forEach(function (session) {
+        var label = relationshipSessionLabel(session);
+        var meta = [relationshipTopicLabel(session.clusterId), relationshipInsightCounts(session)].filter(Boolean).join(' · ');
+        var neighbors = related.get(session.nativeId) || [];
+        if (!source && !neighbors.length) {
+          relationshipRow(list, label, meta, null, relationshipKey('insight-session', session.nativeId));
+          return;
+        }
+        var disclosure = el('details', 'ouw-relations-branch');
+        disclosure.dataset.ouwInsightSession = session.nativeId;
+        var title = el('summary', '', label);
+        title.appendChild(el('span', 'ouw-relations-meta', meta));
+        disclosure.appendChild(title);
+        disclosure.addEventListener('toggle', function () {
+          if (!disclosure.open || disclosure.childElementCount > 1) return;
+          var body = el('div', 'ouw-relations-branch-body');
+          if (source) body.appendChild(button(tr('打开原会话', 'Open native session'), 'ouw-inline-action', function () { openSession(session); }));
+          if (neighbors.length) {
+            body.appendChild(el('h3', 'ouw-detail-heading', tr('已记录的相似会话', 'Recorded similar sessions')));
+            neighbors.sort(function (a, b) { return b.weight - a.weight; }).slice(0, 24).forEach(function (neighbor) {
+              var target = sessions.get(neighbor.id);
+              relationshipRow(body, relationshipSessionLabel(target), tr('相似权重 ', 'Similarity weight ') + neighbor.weight.toFixed(3),
+                source ? function () { openSession(target); } : null, relationshipKey('similar-session', target.nativeId));
+            });
+            if (neighbors.length > 24) body.appendChild(el('p', 'ouw-relations-note', tr('显示权重最高的 24 条。', 'Showing the 24 highest weights.')));
+          }
+          disclosure.appendChild(body);
+        });
+        list.appendChild(disclosure);
+      });
+      host.appendChild(list);
+      if (lastPage > 0) {
+        var pager = el('div', 'ouw-relations-toolbar');
+        [-1, 1].forEach(function (offset) {
+          var label = offset < 0 ? tr('上一页', 'Previous page') : tr('下一页', 'Next page');
+          var action = button(label, 'ouw-small-action', function () {
+            state.insightsPage = position + offset;
+            renderPage(page);
+            var sameAction = page.body.querySelector('[data-ouw-insight-page="' + offset + '"]:not(:disabled)');
+            (sameAction || page.body.querySelector('[data-ouw-insight-page]:not(:disabled)'))?.focus();
+          });
+          action.dataset.ouwInsightPage = String(offset);
+          action.disabled = position + offset < 0 || position + offset > lastPage;
+          pager.appendChild(action);
+        });
+        var pageStatus = el('span', 'ouw-relations-note', tr('第 ' + (position + 1) + ' / ' + (lastPage + 1) + ' 页',
+          'Page ' + (position + 1) + ' of ' + (lastPage + 1)));
+        pageStatus.setAttribute('role', 'status');
+        pager.insertBefore(pageStatus, pager.lastChild);
+        host.appendChild(pager);
+      }
     }
 
     function renderRelationshipNative(page, host, source, projectId, counts) {
@@ -3436,6 +3614,18 @@
       var threads = new Map((snapshot?.threads || []).map(function (thread) { return [thread.id, thread]; }));
       var resumed = new Map();
       var projectsByFolder = new Map();
+      var sources = relationshipSources(data);
+      var insight = data.sessionInsights;
+      var insightById = new Map((insight?.sessions || []).map(function (session) { return [session.nativeId, session]; }));
+      var insightSourceIds = new Set(sources.filter(function (source) {
+        return source.sourceType === 'codex' && ['available', 'partial'].includes(source.status) &&
+          (data.sessionInsightsImportAvailable || insight?.sourceId === source.id);
+      }).map(function (source) { return source.id; }));
+      function graphInsight(sourceId, nativeId) {
+        if (!nativeId || !insightSourceIds.has(sourceId)) return '';
+        var stats = insight?.sourceId === sourceId ? insightById.get(nativeId) : null;
+        return stats ? relationshipTopicLabel(stats.clusterId) : tr('待统计', 'Statistics pending');
+      }
       function nativeIdentity(sourceId, sessionId) { return JSON.stringify([sourceId, sessionId]); }
       function folderNode(rootId) {
         var folder = rootById(rootId);
@@ -3463,8 +3653,11 @@
         project.sessions.forEach(function (session) {
           var thread = threads.get(session.threadId);
           if (!thread) return;
+          var origin = session.origin;
+          var topic = origin?.mode === 'resume' ? graphInsight(origin.sourceId, origin.sourceSessionId) : '';
           var sessionKey = node('session', thread.id, relationshipSessionLabel(thread), {
-            meta: tr('Studio 会话', 'Studio session'), open: function () { openEntity({ type: 'Thread', id: thread.id }); }
+            meta: [tr('Studio 会话', 'Studio session'), topic].filter(Boolean).join(' · '),
+            open: function () { openEntity({ type: 'Thread', id: thread.id }); }
           });
           edge(relationshipKey('folder', session.rootId), sessionKey, 'session-folder', tr('会话工作目录', 'Session folder'));
           edge(owner, sessionKey, 'project-session', tr('工程会话', 'Project session'));
@@ -3481,14 +3674,15 @@
       (data.installations?.agents || []).filter(function (agent) { return agent.installed; }).forEach(function (agent) {
         node('agent', String(agent.harnessId || agent.id).replace(/^agent:/, ''), agent.name || runtimeIdentity(agent.id).label);
       });
-      relationshipSources(data).forEach(function (source) {
+      sources.forEach(function (source) {
         var agentKey = node('agent', source.sourceType, runtimeIdentity(source.sourceType).label);
         function nativeSessions(parent, projectId) {
           [false, true].forEach(function (archived) {
             var list = page.relationships.pages.get(relationshipNativeKey(source, projectId, archived));
             (list?.items || []).forEach(function (thread) {
               var session = node('native-session', thread.id, relationshipSessionLabel(thread), {
-                meta: archived ? tr('原生会话 · 已归档', 'Native session · Archived') : tr('原生会话', 'Native session'),
+                meta: [archived ? tr('原生会话 · 已归档', 'Native session · Archived') : tr('原生会话', 'Native session'),
+                  graphInsight(source.id, thread.nativeId)].filter(Boolean).join(' · '),
                 open: function () { openRelationshipNative(page, source, thread); }
               });
               edge(parent, session, projectId === null ? 'unassigned-session' : 'source-session',
@@ -3692,7 +3886,11 @@
       host.dataset.ouwProjectRelationships = '';
       host.setAttribute('aria-busy', String(state.loading === true));
       var toolbar = el('div', 'ouw-relations-toolbar');
-      [['tree', tr('层级', 'Hierarchy')], ['graph', 'Graph']].forEach(function ([mode, label]) {
+      var modes = [['tree', tr('层级', 'Hierarchy')], ['graph', 'Graph']];
+      if (state.mode === 'insights' || state.data?.sessionInsightsImportAvailable || state.data?.sessionInsights) {
+        modes.push(['insights', tr('主题与统计', 'Topics and statistics')]);
+      }
+      modes.forEach(function ([mode, label]) {
         var toggle = button(label, 'ouw-small-action', function () {
           state.mode = mode;
           renderPage(page);
@@ -3706,7 +3904,7 @@
         state.selected = ''; renderPage(page);
       }));
       var reload = button(tr('刷新', 'Refresh'), 'ouw-inline-action', function () { loadProjectRelationships(page); });
-      reload.disabled = state.loading === true;
+      reload.disabled = state.loading === true || state.insightsImporting === true;
       toolbar.appendChild(reload);
       host.appendChild(toolbar);
       if (state.loading || state.error) {
@@ -3717,7 +3915,12 @@
       if (state.data) {
         if (state.data.history?.status !== 'available') host.appendChild(el('p', 'ouw-relations-note',
           tr('部分来源或工程关系尚未核对。', 'Some sources or project relationships could not be verified.')));
-        if (state.mode === 'graph') renderRelationshipGraph(page, host, state.data);
+        if (state.mode === 'insights') {
+          var insightsHost = el('section', 'ouw-relations-view');
+          insightsHost.dataset.ouwSessionInsights = '';
+          renderRelationshipInsights(page, insightsHost, state.data);
+          host.appendChild(insightsHost);
+        } else if (state.mode === 'graph') renderRelationshipGraph(page, host, state.data);
         else renderRelationshipTree(page, host, state.data);
       }
       page.body.appendChild(host);
