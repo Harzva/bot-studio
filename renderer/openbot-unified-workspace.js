@@ -3600,10 +3600,30 @@
       var nodeList = Array.from(graph.nodes.values());
       var selected = graph.nodes.get(state.selected);
       var nearby = new Set(selected ? [selected.key] : []);
-      if (selected) graph.edges.forEach(function (link) {
-        if (link.from === selected.key) nearby.add(link.to);
-        if (link.to === selected.key) nearby.add(link.from);
+      var priorities = new Map();
+      var ranks = [
+        ['continued-session'],
+        ['native-session-folder', 'native-origin'],
+        ['project-folder', 'project-session', 'session-folder', 'session-bot', 'owner', 'participant'],
+        ['verified-folder', 'agent-project']
+      ];
+      function prioritize(key, rank) {
+        if (rank < (priorities.get(key) ?? ranks.length)) priorities.set(key, rank);
+      }
+      graph.edges.forEach(function (link) {
+        if (selected?.key === link.from) nearby.add(link.to);
+        if (selected?.key === link.to) nearby.add(link.from);
+        var rank = ranks.findIndex(function (types) { return types.includes(link.type); });
+        if (rank >= 0) {
+          prioritize(link.from, rank);
+          prioritize(link.to, rank);
+        }
       });
+      graph.edges.forEach(function (link) {
+        if (['source-session', 'unassigned-session'].includes(link.type) && priorities.get(link.to) === 0) prioritize(link.from, 1);
+        if (link.type === 'session-bot' && priorities.get(link.from) === 0) prioritize(link.to, 1);
+      });
+      if (selected) prioritize(selected.key, -1);
       var graphMap = el('div', 'ouw-relations-map');
       graphMap.tabIndex = 0;
       graphMap.setAttribute('aria-label', tr('工程关系图', 'Project relationship graph'));
@@ -3623,6 +3643,9 @@
         column.appendChild(el('h3', '', label));
         var matching = types.flatMap(function (type) {
           return nodeList.filter(function (item) { return item.kind === type && (!selected || nearby.has(item.key)); });
+        });
+        matching.sort(function (left, right) {
+          return (priorities.get(left.key) ?? ranks.length) - (priorities.get(right.key) ?? ranks.length);
         });
         if (matching.length > 30) limited = true;
         matching.slice(0, 30).forEach(function (entry) {
@@ -3649,7 +3672,7 @@
         state.resize = new root.ResizeObserver(draw);
         state.resize.observe(canvas);
       } else root.requestAnimationFrame(draw);
-      if (limited) host.appendChild(el('div', 'ouw-relations-note', tr('图上显示每类前 30 项。可切换层级查看其它工程和会话。', 'The graph shows up to 30 items per column. Switch to hierarchy for more projects and sessions.')));
+      if (limited) host.appendChild(el('div', 'ouw-relations-note', tr('每栏显示最多 30 项，已关联的工程和会话优先。可切换层级查看更多。', 'Each column shows up to 30 items, prioritizing linked projects and sessions. Switch to hierarchy to see more.')));
       if (!selected) return;
       var details = el('section', 'ouw-relations-selected');
       details.appendChild(el('h3', 'ouw-detail-heading', selected.title));
