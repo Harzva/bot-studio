@@ -65,10 +65,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-vault-agent-connections-20261121",
-  "uiSourceCommit": "122b96db23079e203d9b3094401a9de1624e6321",
-  "kernelSourceCommit": "122b96db23079e203d9b3094401a9de1624e6321",
-  "installedSourceSha256": "ddcb1c6baf501607a204bf89d38e41dce0a2a6a34167573d75bf60523f424547"
+  "id": "bot-studio-1.0.33-vault-agent-panorama-20261121",
+  "uiSourceCommit": "755abd83c279c34bb25e8148197c3cbcffc5fb44",
+  "kernelSourceCommit": "755abd83c279c34bb25e8148197c3cbcffc5fb44",
+  "installedSourceSha256": "a664fc3b57a9294e561fd5561b5867f57699bcef4e7540d7a73826e06d96ba3f"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
