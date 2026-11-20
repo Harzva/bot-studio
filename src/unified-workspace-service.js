@@ -769,16 +769,22 @@ class UnifiedWorkspaceService {
     }
     return result;
   }
-  async readAgentHistory(input) {
-    this.selection(input.spaceId);
-    if (input.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+  agentHistoryService(spaceId) {
+    this.selection(spaceId);
+    if (spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
     if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
     if (!this.agentHistory) this.agentHistory = new CodexHistoryService({ homes: require('./agent-history-catalog').defaultAgentHomes(), authorize: args => {
       if (args.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
       this.selection(args.spaceId);
       if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
     } });
-    return this.agentHistory.read(input);
+    return this.agentHistory;
+  }
+  async readAgentHistory(input) {
+    return this.agentHistoryService(input.spaceId).read(input);
+  }
+  async kimiHistoryExecutionSource(input) {
+    return this.agentHistoryService(input.spaceId).kimiExecutionSource(input);
   }
   codexHistoryService(spaceId) {
     this.selection(spaceId);
@@ -2388,6 +2394,11 @@ class UnifiedWorkspaceService {
     if (thread.creationRequest?.historySource && root?.locatorRevision !== thread.creationRequest.historySource.locatorRevision) {
       fail('UW_ROOT_CHANGED', '原工作目录绑定已变化，请重新选择历史与工程');
     }
+    const kimiSource = thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
+    if (kimiSource && (descriptor.adapterId !== 'kimi' || descriptor.transport !== 'acp' || !root || root.hostId !== 'local' ||
+        root.canonicalPath !== kimiSource.cwd || root.locatorRevision !== kimiSource.locatorRevision)) {
+      fail('UW_NATIVE_SOURCE_CHANGED', '原 Kimi 会话的执行器或授权目录已变化');
+    }
     if (root?.hostId !== undefined && root.hostId !== 'local') fail('UW_REMOTE_UNSUPPORTED', '当前执行入口不支持远端目录');
     // No directory mutation occurs here. A private thread working directory is
     // created only after SQLite has committed the operation and initial Run.
@@ -2449,7 +2460,8 @@ class UnifiedWorkspaceService {
       runtimeKind: descriptor.transport || descriptor.adapterId,
       cwdIdentity,
       bindingSource: binding ? 'workspace-thread-fixed-binding' : 'workspace-thread-bot',
-      resumePolicy: descriptor.transport === 'appserver' ? 'require-native-resume' : 'explicit-new',
+      resumePolicy: descriptor.transport === 'appserver' || thread.nativeContinuation?.adapterId === 'kimi'
+        ? 'require-native-resume' : 'explicit-new',
       contextPolicyRevision: 'unified-workspace-thread/1',
       authorityRevision,
       intent: prepared.intent,
@@ -3082,7 +3094,8 @@ class UnifiedWorkspaceService {
         ? thread.historyHandoff?.sourceSnapshotRef?.messageId : null;
       // A native persistent session already owns its history. Submit this turn's
       // explicit input/context only, and record exactly that submitted manifest.
-      const messages = descriptor.transport === 'appserver'
+      const kimiSource = thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
+      const messages = descriptor.transport === 'appserver' || kimiSource
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
           (message.kind === 'history-handoff' && message.id === historySnapshotId)) : allMessages;
       const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
@@ -3234,6 +3247,10 @@ class UnifiedWorkspaceService {
       }
       this.guard(runtime); this.changed(spaceId);
       const onSession = async result => {
+        if (kimiSource && (result.sessionEvidence !== 'kimi-acp-session-load' || result.sessionId !== kimiSource.nativeThreadId ||
+            result.cwd !== runtime.cwd || result.resumed !== true || !['loaded', 'reused'].includes(result.sessionMode))) {
+          fail('UW_RECEIPT_IDENTITY_MISMATCH', 'Kimi 没有确认原会话或工作目录，未发送任务');
+        }
         if (!result.sessionId) {
           this.guard(runtime);
           this.updateRun(runtime, { nativeSessionId: null, nativeSessionMode: result.sessionMode,
@@ -3259,13 +3276,16 @@ class UnifiedWorkspaceService {
         if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
           nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
           ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity, sourceNativeThreadId: result.sourceThreadId || null } : {}),
-          continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : previousLink ? 'openbot-submitted-context' : 'new',
+          ...(kimiSource ? { sourceNativeThreadId: kimiSource.nativeThreadId, sessionScopeId: kimiSource.sourceId } : {}),
+          continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : kimiSource ? 'native-resume' : previousLink ? 'openbot-submitted-context' : 'new',
           evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });
         this.updateRun(runtime, { nativeSessionLinkId: link.id, nativeSessionId: result.sessionId || null,
           nativeSessionMode: result.sessionMode, modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-known');
+        if (kimiSource) runtime.nativeSourceConfirmed = true;
       };
       const onDispatch = evidence => {
         this.guard(runtime);
+        if (kimiSource && !runtime.nativeSourceConfirmed) fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Kimi 会话的恢复回执，未发送任务');
         if (evidence !== undefined) {
           if (!evidence || evidence.trusted !== true ||
               evidence.adapterId !== descriptor.adapterId || typeof evidence.evidenceRef !== 'string' || !evidence.evidenceRef) {

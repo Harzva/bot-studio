@@ -5020,7 +5020,15 @@ async function getUnifiedWorkspaceService() {
               codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
             return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
           }
-          return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+          const kimiSource = options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
+          const nativeResume = kimiSource ? {
+            nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
+            verifyNativeResume: ({ cwd }) => {
+              beforeThreadNative();
+              require('./src/kimi-native-session').assertKimiNativeSource(kimiSource, { cwd });
+            },
+          } : {};
+          return nativeDispatch(agentRuntime.run({ ...nativeOptions, ...nativeResume, bin: prepared.executableIdentity.path,
             ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
             beforeExecute: beforeThreadNative }));
         }

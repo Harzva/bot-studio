@@ -34,7 +34,7 @@ function originOf(thread, root) {
   const native = thread.nativeContinuation;
   if (native?.selectionEvidence?.kind === 'explicit-owner-selection' && ['resume', 'fork'].includes(native.mode) &&
       native.cwd === root.canonicalPath && id(native.sourceId) && id(native.sourceThreadId) && id(native.nativeThreadId)) {
-    return { mode: native.mode, adapterId: 'codex', sourceId: native.sourceId, sourceSessionId: native.nativeThreadId };
+    return { mode: native.mode, adapterId: native.adapterId === 'kimi' ? 'kimi' : 'codex', sourceId: native.sourceId, sourceSessionId: native.nativeThreadId };
   }
   const source = thread.creationRequest?.historySource;
   const handoff = thread.historyHandoff;

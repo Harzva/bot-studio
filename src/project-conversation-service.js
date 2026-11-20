@@ -106,18 +106,29 @@ class ProjectConversationService {
   async continueCodex(input) { return this.continueHistory(input, true); }
   async continueNative(input) {
     await this.project(input);
-    if (input.spaceId !== 'personal' || input.explicitSelection !== true || !['resume', 'fork'].includes(input.mode)) fail('PC_SELECTION_REQUIRED', '请在个人空间明确选择 Codex 会话及继续方式');
+    if (input.spaceId !== 'personal' || input.explicitSelection !== true || !['resume', 'fork'].includes(input.mode)) fail('PC_SELECTION_REQUIRED', '请在个人空间明确选择原生会话及继续方式');
     string(input.operationId, 'operationId'); string(input.sourceId, 'sourceId', 512); string(input.sourceThreadId, 'sourceThreadId', 512);
-    const source = await this.workspace.codexHistoryService(input.spaceId).executionSource({ spaceId: input.spaceId, scopeRevision: input.scopeRevision,
-      sourceId: input.sourceId, threadId: input.sourceThreadId });
+    const kimi = input.sourceId.startsWith('kimi-source-');
+    if (kimi && input.mode !== 'resume') fail('PC_NATIVE_MODE_UNSUPPORTED', 'Kimi 当前只支持继续原会话');
+    const locatorInput = { spaceId: input.spaceId, scopeRevision: input.scopeRevision, sourceId: input.sourceId, threadId: input.sourceThreadId };
+    const source = kimi
+      ? await this.workspace.kimiHistoryExecutionSource(locatorInput)
+      : await this.workspace.codexHistoryService(input.spaceId).executionSource(locatorInput);
     await this.project(input);
     const root = this.localProjectRoot(input, source.cwd);
-    if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原 Codex 会话的同一目录，才能继续原生工作');
-    const operationId = 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
+    if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原会话的同一目录，才能继续原生工作');
+    // One Studio thread per Kimi source on this vault. Another operation ID
+    // cannot open a second local execution lane on the same native session.
+    const operationId = kimi
+      ? 'pc-kimi-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
+      : 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
     const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
-      primaryProjectId: input.projectId, rootId: root.id, executionChoice: 'codex-appserver', requireNativeSource: true, title: input.title || 'Codex 接续' });
+      primaryProjectId: input.projectId, rootId: root.id, executionChoice: kimi ? 'agent:kimi' : 'codex-appserver', requireNativeSource: true,
+      title: kimi ? 'Kimi 原会话' : input.title || 'Codex 接续' });
     let entity = this.workspace.thread(input.spaceId, created.entity.id);
-    const continuation = { ...source, mode: input.mode, selectionEvidence: { kind: 'explicit-owner-selection', operationId: input.operationId } };
+    const selectionId = kimi ? entity.nativeContinuation?.selectionEvidence?.operationId || input.operationId : input.operationId;
+    const continuation = { ...source, mode: input.mode, ...(kimi ? { locatorRevision: root.locatorRevision } : {}),
+      selectionEvidence: { kind: 'explicit-owner-selection', operationId: selectionId } };
     if (entity.nativeContinuation) {
       if (sha(entity.nativeContinuation) !== sha(continuation)) fail('OPERATION_CONFLICT', '此接续操作已绑定另一原生来源');
     } else entity = this.patch(input, entity, { nativeContinuation: continuation });

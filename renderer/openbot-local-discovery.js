@@ -134,10 +134,10 @@
     var historyRef = options.historyRef || {};
     var mode = String(options.mode || '');
     if (mode !== 'fork' && mode !== 'resume') {
-      return Promise.reject(new Error(tr('请选择 Codex 原生分支或原会话接续方式。', 'Choose a Codex native fork or original-session continuation mode.')));
+      return Promise.reject(new Error(tr('请选择原生分支或原会话接续方式。', 'Choose a native fork or original-session continuation mode.')));
     }
     if (!options.scope || String(options.scope.spaceId) !== 'personal') {
-      return Promise.reject(new Error(tr('仅个人空间支持 Codex 原生接续。', 'Codex native continuation is available in the personal space only.')));
+      return Promise.reject(new Error(tr('仅个人空间支持原生接续。', 'Native continuation is available in the personal space only.')));
     }
     var resultInput = {
       projectId: String(options.projectId || ''),
@@ -152,7 +152,7 @@
       if (!threadRefFrom(result)) throw new Error(errorText(result, tr('原生接续没有返回可打开的 Bot Studio 会话。', 'Native continuation did not return an Bot Studio thread that can be opened.')));
       var expectedMode = mode === 'fork' ? 'native-fork-pending' : 'native-resume-pending';
       if (result.nativeResume !== false || result.mode !== expectedMode) {
-        throw new Error(tr('接续回执未确认这是待发送的 Codex 绑定；原会话尚未执行。', 'The receipt did not confirm a pending Codex binding; the original session has not been run.'));
+        throw new Error(tr('接续回执未确认待发送绑定。', 'The continuation receipt did not confirm a pending binding.'));
       }
       return result;
     });

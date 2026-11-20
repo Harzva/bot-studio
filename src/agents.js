@@ -637,6 +637,10 @@ function redactMcpSecrets(message, servers) {
   return result;
 }
 
+function kimiNativeResumeUnverified() {
+  return Object.assign(new Error('未能核对原 Kimi 会话，未发送本轮任务'), { code: 'KIMI_NATIVE_RESUME_UNVERIFIED' });
+}
+
 class AcpClient {
   constructor(opts) {
     const o = opts || {};
@@ -645,6 +649,7 @@ class AcpClient {
     this.bin = o.bin;
     this.args = o.args || [];
     this.strictLoadSessionIdentity = o.spec?.id === 'opencode';
+    this.kimiNativeSession = o.spec?.id === 'kimi';
     this.cwd = path.resolve(o.cwd || process.cwd());
     this.env = o.env || process.env;
     this.mcpServers = normalizeMcpServers(o.mcpServers);
@@ -784,6 +789,9 @@ class AcpClient {
 
   async answerRequest(msg) {
     const params = msg.params || {};
+    if (this.exactSessionLoad || (this.hostContext?.nativeResume && !this.sessionId)) {
+      this.respondError(msg.id, -32000, '原生会话尚未核对'); return;
+    }
     if (this.sessionId && params.sessionId !== this.sessionId) {
       this.respondError(msg.id, -32602, '会话 ID 不匹配'); return;
     }
@@ -889,12 +897,22 @@ class AcpClient {
 
   handleNotification(msg) {
     if (msg.method !== 'session/update') return;
+    const load = this.exactSessionLoad;
+    if (load) {
+      if (msg.params?.sessionId !== load.sessionId) { load.mismatch = true; return; }
+      const update = msg.params.update;
+      if (['user_message_chunk', 'agent_message_chunk'].includes(update?.sessionUpdate) &&
+          update.content?.type === 'text' && typeof update.content.text === 'string' && update.content.text.trim()) {
+        load.replayed = true;
+      }
+    }
     if (this.sessionId && (!msg.params || msg.params.sessionId !== this.sessionId)) return;
     try {
       const changed = this.acpState.applySessionUpdate(msg.params);
-      if (changed && typeof this.onState === 'function') this.onState(this.acpState.snapshot());
+      if (!load && changed && typeof this.onState === 'function') this.onState(this.acpState.snapshot());
     }
     catch (error) { this.close(error).catch(() => {}); return; }
+    if (load) return;
     const update = readAcpUpdate(msg.params);
     if (update.text || update.status) {
       try { this.onUpdate(update); } catch (e) { this.close(e).catch(() => {}); }
@@ -981,6 +999,28 @@ class AcpClient {
     }
     catch (e) { this.sessionId = null; throw e; }
     return sessionId;
+  }
+  async loadExactSession(sessionId, cwd, timeoutMs) {
+    if (!this.kimiNativeSession || this.capabilities?.loadSession !== true || this.sessionId || this.exactSessionLoad ||
+        typeof sessionId !== 'string' || !sessionId || cwd !== this.cwd) throw kimiNativeResumeUnverified();
+    const load = { sessionId, mismatch: false, replayed: false };
+    this.exactSessionLoad = load;
+    this.sessionId = sessionId;
+    this.sessionEpoch++;
+    try {
+      const result = await this.request('session/load', { sessionId, cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
+      const reply = result ?? {};
+      if (typeof reply !== 'object' || Array.isArray(reply)) throw kimiNativeResumeUnverified();
+      const hasId = Object.hasOwn(reply, 'sessionId');
+      const hasCwd = Object.hasOwn(reply, 'cwd');
+      if (this.closed || load.mismatch || (hasId && reply.sessionId !== sessionId) || (hasCwd && reply.cwd !== cwd) ||
+          (!load.replayed && !(hasId && hasCwd))) throw kimiNativeResumeUnverified();
+      this.acpState.applySession(reply, { source: 'load', sessionId });
+      return { sessionId, cwd, sessionEvidence: 'kimi-acp-session-load' };
+    } catch (error) {
+      this.sessionId = null;
+      throw error;
+    } finally { this.exactSessionLoad = null; }
   }
   snapshot() { return this.acpState.snapshot(); }
   async configureSession(input, timeoutMs) {
@@ -1343,6 +1383,7 @@ module.exports = {
   extractFinalText,
   readAcpUpdate,
   checkBeforeExecute,
+  kimiNativeResumeUnverified,
   normalizeMcpServers,
   agentMcpStrategy,
   assertMcpSupport,

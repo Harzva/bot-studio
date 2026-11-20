@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { CATALOG } = require('./agent-history-catalog');
+const { effectiveKimiCodeHome, locateKimiNativeSource } = require('./kimi-native-session');
 const { createCodexHistoryAdapter, readOnlyFiles: {safeRead, ownedFile, stamp, openDb} } = require('./codex-history/index.cjs');
 const hash = value => createHash('sha256').update(String(value)).digest('hex');
 const fail = code => { throw Object.assign(new Error(code),{code}); };
@@ -90,7 +91,14 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
   for(const s of sources.values())if(labelCounts.get(s.label)>1){const label=s.label,n=(labelPositions.get(label)||0)+1;labelPositions.set(label,n);s.label=label+' · '+path.basename(s.home)+' #'+n;}
   const sourceFor=id=>{const s=sources.get(id);if(!s)fail('AGENT_HISTORY_SOURCE_NOT_FOUND');return s;};
   const publicSource=(s,extra={})=>({id:s.id,label:s.label,sourceType:s.runtime,readOnly:true,adapterVersion:1,
-    capabilities:{discover:true,browse:Boolean(s.reader),handoff:Boolean(s.reader),resume:false},...extra});
+    capabilities:{discover:true,browse:Boolean(s.reader),handoff:Boolean(s.reader),
+      resume:s.reader==='kimi' && s.home===effectiveKimiCodeHome() && ['available','partial'].includes(extra.status)},...extra});
+  function inspectThread(id, threadId) {
+    if (id.startsWith('codex-source-')) return codex.inspectThread(id, threadId);
+    const source = sourceFor(id);
+    if (source.reader !== 'kimi') fail('AGENT_HISTORY_UNSUPPORTED_FORMAT');
+    return { readOnly: true, nativeSource: locateKimiNativeSource({ home: source.home, sourceId: id, threadId }) };
+  }
   function database(s,relative,shape,fn){const f=path.join(s.home,relative);checked(s.home,f);for(const suffix of ['-wal','-journal'])if(fs.existsSync(f+suffix))checked(s.home,f+suffix);const h=openDb(path.dirname(f),path.basename(f),shape,null,snapshotRoot);try{return fn(h.db);}finally{h.close();}}
   function catalog(s) {
     if(!fs.existsSync(s.home))fail('AGENT_HISTORY_SOURCE_MISSING');
@@ -203,6 +211,6 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
     if(Buffer.byteLength(JSON.stringify(page))>PAGE_BYTES)fail('AGENT_HISTORY_PAGE_TOO_LARGE');
     return {thread:clean(thread),...page,readOnly:true,warnings:c.warnings,coverage:{status:partial||page.nextCursor?'partial':'complete',reason:reason||(page.nextCursor?'AGENT_HISTORY_MORE_PAGES':partial?'AGENT_HISTORY_OMITTED_CONTENT':null),source:'local-'+s.reader,visibleTextOnly:true,toolsVerified:false,nativeResume:false}};
   }
-  return {discoverSources,listProjects,listThreads,readThread};
+  return {discoverSources,listProjects,listThreads,readThread,inspectThread};
 }
 module.exports={createAgentHistoryAdapter};

@@ -1,6 +1,7 @@
 'use strict';
 const os = require('node:os');
 const path = require('node:path');
+const { effectiveKimiCodeHome } = require('./kimi-native-session');
 // Execution support and readable local history are separate capabilities.
 const CATALOG = Object.freeze([
   ['codex', 'Codex', '.codex', 'codex'],
@@ -33,7 +34,8 @@ function defaultAgentHomes(env = process.env, home = os.homedir()) {
     if (!Array.isArray(rows) || rows.length > 32 || rows.some(r => !r || !CATALOG.some(c => c.runtime === r.runtime) || typeof r.path !== 'string' || !path.isAbsolute(r.path) || r.path.includes('\0'))) throw Object.assign(new Error('智能体历史来源配置无效'), {code:'AGENT_HISTORY_INVALID_SOURCES'});
     return rows.map(r => ({...CATALOG.find(c => c.runtime === r.runtime), path:r.path, label:typeof r.label==='string'?r.label.slice(0,128):CATALOG.find(c=>c.runtime===r.runtime).label}));
   }
-  const rows = CATALOG.map(c => ({...c,path:path.join(home,c.directory)}));
+  const rows = CATALOG.map(c => ({...c,path:c.reader==='kimi'
+    ? effectiveKimiCodeHome(env, home) || path.join(home,c.directory) : path.join(home,c.directory)}));
   for (const [runtime,key] of [['workbuddy','WORKBUDDY_CONFIG_DIR'],['codebuddy','CODEBUDDY_CONFIG_DIR']]) if (env[key] && path.isAbsolute(env[key])) rows.unshift({...CATALOG.find(c=>c.runtime===runtime),path:env[key]});
   const unique = rows.filter((r,i) => rows.findIndex(x=>x.path===r.path && x.runtime===r.runtime)===i);
   const managed = require('./codex-homes').localCodexHomes(env, home)

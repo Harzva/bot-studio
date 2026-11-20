@@ -117,6 +117,14 @@ class CodexHistoryService {
       cwd: fs.realpathSync(result.thread.cwd), home, homeIdentity: [stat.dev, stat.ino].join(':'),
       model: result.thread.model || null };
   }
+  async kimiExecutionSource(input) {
+    const result = await this.read({ ...input, action: INSPECT_THREAD }, { inspectThread: true });
+    const source = result.nativeSource;
+    if (result.readOnly !== true || source?.sourceId !== input.sourceId || source.sourceThreadId !== input.threadId) {
+      throw failure('KIMI_NATIVE_SOURCE_MISMATCH', '无法核对 Kimi 原生会话来源');
+    }
+    return require('./kimi-native-session').assertKimiNativeSource(source);
+  }
 }
 
 module.exports = { CodexHistoryService, defaultHomes, request };

@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
-  createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
+  kimiNativeResumeUnverified, createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const openCodeSessionUnavailable = () => Object.assign(new Error('无法用原 OpenCode 版本续接此会话。请恢复原执行器，或明确新建会话。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
@@ -49,6 +49,7 @@ class AgentRuntime {
         for (const [key, value] of Object.entries(data.sessions)) {
           if (value && typeof value.sessionId === 'string' && typeof value.provider === 'string' && typeof value.cwd === 'string') {
             this.saved[key] = { sessionId: value.sessionId, provider: value.provider, cwd: value.cwd,
+              ...(value.nativeResume === true ? { nativeResume: true } : {}),
               ...(Object.hasOwn(value, 'openCodeExecutable') ? { openCodeExecutable: value.openCodeExecutable } : {}) };
           }
         }
@@ -127,6 +128,20 @@ class AgentRuntime {
   _run(opts, oneShot, action = 'prompt') {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
     if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    if (opts.nativeResume !== undefined || opts.verifyNativeResume !== undefined) {
+      const { sessionId, cwd } = opts.nativeResume || {};
+      const guard = opts.beforeExecute, verify = opts.verifyNativeResume;
+      if (oneShot || action !== 'prompt' || opts.spec?.id !== 'kimi' || opts.spec.adapter?.capabilities.sessions === 'oneshot' ||
+          typeof verify !== 'function' || typeof sessionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(sessionId) ||
+          typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0')) {
+        return Promise.reject(kimiNativeResumeUnverified());
+      }
+      const nativeResume = Object.freeze({ sessionId, cwd });
+      opts = { ...opts, nativeResume, beforeExecute: () => {
+        beforeExecute({ beforeExecute: guard });
+        beforeExecute({ beforeExecute: () => verify(nativeResume) });
+      } };
+    }
     const recoveryFailure = this._recoveryFailure(opts.sessionKey);
     if (recoveryFailure) return Promise.reject(this._recoveryFailureError(opts.sessionKey, recoveryFailure));
     if (this.cleanupFailures.has(opts.sessionKey)) return Promise.reject(this.cleanupFailures.get(opts.sessionKey));
@@ -182,7 +197,7 @@ class AgentRuntime {
     // run() calls execute only when this session's existing queue reaches the
     // operation. A capability check performed before enqueueing is insufficient.
     beforeExecute(opts);
-    const { sessionKey, spec, signal } = opts;
+    const { sessionKey, spec, signal, nativeResume } = opts;
     if (!spec) throw new Error('没有指定智能体');
     if (action === 'prompt' && (typeof opts.prompt !== 'string' || !opts.prompt.trim())) throw new Error('提示词是空的');
     if (opts.transport != null && !['cli', 'acp'].includes(opts.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
@@ -195,6 +210,7 @@ class AgentRuntime {
     assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
+    if (nativeResume && (transport !== 'acp' || nativeResume.cwd !== cwd)) throw kimiNativeResumeUnverified();
     const launch = agentLaunch(spec, opts);
     const bin = launch?.path || opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
     // Include all spec fields and the actual executable, so changing a preset,
@@ -210,6 +226,7 @@ class AgentRuntime {
       return [identity.path, identity.dev, identity.ino, identity.size, identity.mtimeMs];
     });
     const keys = ['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR', 'WORKBUDDY_CONFIG_DIR'];
+    if (spec.id === 'kimi') keys.push('KIMI_CODE_HOME');
     if (spec.id === 'opencode' && runEnv.OPENCODE_DISABLE_AUTOUPDATE === '1' && runEnv.OPENCODE_DB) keys.push('OPENCODE_DB', 'XDG_DATA_HOME');
     const credentialContext = Object.fromEntries(keys.filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
     const observationIdentity = opts.appObservationSessionIdentity
@@ -227,9 +244,19 @@ class AgentRuntime {
       ...(transport === 'acp' && typeof opts.onPermission === 'function' ? { hostTools: 'acp-host-tools-v1' } : {}),
       ...(mcpServers.length ? { mcpServers: stableServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
-    if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
+    if (this.loadWarning) {
+      status(nativeResume ? '会话索引无法读取，重新核对原 Kimi 会话' : this.loadWarning);
+      this.loadWarning = '';
+    }
     let state = this.sessions.get(sessionKey);
     const saved = this.saved[sessionKey];
+    if (nativeResume) {
+      if ((saved && (saved.provider !== provider || saved.cwd !== cwd || saved.sessionId !== nativeResume.sessionId)) ||
+          (state && (state.provider !== provider || state.cwd !== cwd ||
+            (state.sessionId && (!state.nativeResume || state.sessionId !== nativeResume.sessionId))))) throw kimiNativeResumeUnverified();
+    } else if (saved?.nativeResume || state?.nativeResume) {
+      throw kimiNativeResumeUnverified();
+    }
     const pinOpenCode = spec.id === 'opencode' && transport === 'acp' && !oneShot && spec.adapter?.capabilities.sessions !== 'oneshot';
     if (pinOpenCode && saved && Object.hasOwn(saved, 'openCodeExecutable') &&
         this.openCodeSessionExecutable(sessionKey).executable !== fs.realpathSync(bin)) throw openCodeSessionUnavailable();
@@ -345,7 +372,19 @@ class AgentRuntime {
       if (!state.sessionId) {
         const init = state.initialization || { agentCapabilities: client.capabilities };
         const prior = this.saved[sessionKey];
-        if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
+        if (nativeResume) {
+          if (init.agentCapabilities?.loadSession !== true || typeof client.loadExactSession !== 'function') throw kimiNativeResumeUnverified();
+          beforeExecute(opts);
+          const proof = await client.loadExactSession(nativeResume.sessionId, cwd, timeoutMs);
+          beforeExecute(opts);
+          if (proof?.sessionId !== nativeResume.sessionId || proof?.cwd !== cwd ||
+              proof?.sessionEvidence !== 'kimi-acp-session-load') throw kimiNativeResumeUnverified();
+          state.sessionId = proof.sessionId;
+          state.nativeResume = true;
+          resumed = true;
+          sessionMode = 'loaded';
+          status('Kimi 原生会话已核对');
+        } else if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
           status('正在恢复 ACP 历史会话');
           beforeExecute(opts);
           try {
@@ -366,13 +405,14 @@ class AgentRuntime {
           if (pinOpenCode) throw openCodeSessionUnavailable();
           status('智能体未声明 loadSession 支持，创建新会话');
         }
-        if (!state.sessionId) {
+        if (!nativeResume && !state.sessionId) {
           beforeExecute(opts);
           state.sessionId = await client.newSession(cwd, timeoutMs);
           status('ACP 新会话已创建');
         }
         if (signal.aborted) throw stopped();
         this.saved[sessionKey] = { sessionId: state.sessionId, provider, cwd,
+          ...(nativeResume ? { nativeResume: true } : {}),
           ...(pinOpenCode ? { openCodeExecutable: executorFileIdentity(bin) } : {}) };
         try { this.persist(); } catch (error) {
           if (prior) this.saved[sessionKey] = prior;
@@ -395,8 +435,9 @@ class AgentRuntime {
       }
       if (action === 'initialize' || action === 'authenticate') return { transport, sessionId: state.sessionId, provider,
         adapterState: typeof client.snapshot === 'function' ? client.snapshot() : null };
+      const nativeProof = nativeResume ? { sessionEvidence: 'kimi-acp-session-load' } : {};
       if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: state.sessionId, provider, cwd, transport,
-        resumed, sessionMode, ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) });
+        resumed, sessionMode, ...nativeProof, ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) });
       beforeExecute(opts);
       deliver = true;
       // A prompt is submitted exactly once. Errors never trigger an automatic
@@ -407,6 +448,7 @@ class AgentRuntime {
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
       return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode,
+        ...(nativeResume ? { cwd, ...nativeProof } : {}),
         ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) };
     } catch (e) {
       if (!signal.aborted && !client.closed && authenticationRequired(e)) {

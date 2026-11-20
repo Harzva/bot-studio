@@ -6353,15 +6353,22 @@
         (!sourceType || sourceType === 'codex') && (!sourceRuntime || sourceRuntime === 'codex');
     }
 
+    function nativeHistoryModes(source, thread) {
+      if (isCodexContinuationSource(source)) return ['fork', 'resume'];
+      return source && source.sourceType === 'kimi' && source.capabilities?.resume === true &&
+        thread && thread.sourceId === source.id && thread.cwd && !thread.archived ? ['resume'] : [];
+    }
+
     function renderCodexContinuation(page, source, thread, host) {
       var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '', mode: 'excerpt' });
       var currentScope = getCurrentScope();
       if (!currentScope || String(currentScope.spaceId) !== 'personal') return;
       var nativeCodex = isCodexContinuationSource(source);
       var sourceCwd = typeof thread.cwd === 'string' ? thread.cwd : '';
+      var nativeModes = nativeHistoryModes(source, thread);
       var availableModes = ['excerpt'];
       if (sourceCwd) availableModes.push('execute');
-      if (nativeCodex) availableModes.push('fork', 'resume');
+      availableModes.push(...nativeModes);
       if (availableModes.indexOf(state.mode) < 0) state.mode = 'excerpt';
       if (!sameScope(state.executionScope, currentScope)) {
         state.executionScope = currentScope;
@@ -6386,6 +6393,8 @@
         ...(nativeCodex ? [
           { id: 'fork', label: tr('Codex 原生分支（保留原记录）', 'Codex native fork (keeps the original record)') },
           { id: 'resume', label: tr('继续原 Codex 会话（发送后写入原会话）', 'Continue original Codex session (writes to it after sending)') }
+        ] : nativeModes.includes('resume') ? [
+          { id: 'resume', label: tr('继续原 Kimi 会话（发送后写入原会话）', 'Continue original Kimi session (writes to it after sending)') }
         ] : [])
       ].forEach(function (entry) {
         var option = el('option', '', entry.label);
@@ -6397,6 +6406,8 @@
       section.appendChild(modeLabel);
 
       var modeNote = el('div', 'ouw-codex-readonly-note');
+      modeNote.id = modeSelect.id + '-note';
+      modeSelect.setAttribute('aria-describedby', modeNote.id);
       section.appendChild(modeNote);
       var label = el('label', 'ouw-field');
       label.appendChild(el('span', 'ouw-field-label', tr('接续到项目', 'Continue in project')));
@@ -6488,7 +6499,7 @@
         var copy = mode === 'fork'
           ? tr('创建分支只建立待发送的接续绑定，不会运行 Codex；原始记录保持不变。你发送消息后才会启动 Codex 分支。', 'Creating a fork only prepares a pending continuation binding; it does not run Codex. The original record stays unchanged. The Codex branch starts only after you send a message.')
           : mode === 'resume'
-            ? tr('创建绑定不会运行或声称恢复已完成。你在 Bot Studio 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in Bot Studio.')
+            ? tr('创建绑定后，发送消息才会恢复并写入原会话。', 'Send a message after binding to resume and write to the original session.')
             : executionMode
               ? tr('引用旧会话节选，在原工作目录建立新的任务会话。发送消息后才会执行。', 'Use an excerpt from the source in a new task session in its original working folder. Execution starts after you send a message.')
               : tr('为所选 Bot Studio 项目建立带历史节选的新对话。原始智能体记录保持只读，使用 DSH + DeepSeek Flash。', 'Create a new conversation with the selected history excerpt in the chosen Bot Studio project. Original agent records stay read-only. Continue with DSH + DeepSeek Flash.');
@@ -6559,7 +6570,7 @@
         return;
       }
       if (!projectId) { state.error = tr('请选择要接续到的 Bot Studio 项目。', 'Choose the Bot Studio project for this continuation.'); renderPage(page); return; }
-      if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id || nativeMode && !isCodexContinuationSource(source)) {
+      if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id || nativeMode && !nativeHistoryModes(source, thread).includes(mode)) {
         state.error = tr('当前历史引用、接续方式或工作空间不可用。', 'This history reference, continuation method, or workspace is unavailable.'); renderPage(page); return;
       }
       var api = root.OpenBotLocalDiscovery;
@@ -6588,7 +6599,7 @@
         if (nativeMode) {
           var expectedMode = mode === 'fork' ? 'native-fork-pending' : 'native-resume-pending';
           if (!result || result.nativeResume !== false || result.mode !== expectedMode) {
-            throw new Error(tr('Codex 接续回执未确认待发送绑定；原会话尚未执行。', 'The Codex receipt did not confirm a pending binding; the original session has not been run.'));
+            throw new Error(tr('接续回执未确认待发送绑定。', 'The continuation receipt did not confirm a pending binding.'));
           }
         } else if (executionMode && (!result || result.nativeResume !== false || result.mode !== 'history-execution-pending')) {
           throw new Error(tr('接续回执未确认待发送的任务会话。', 'The receipt did not confirm a task session ready for input.'));
