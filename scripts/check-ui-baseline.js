@@ -63,12 +63,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified Bot Studio release: bottom group chats, hide/dissolve, right-pane Plugins + Workbench, zero-red status, merged Tencent Meeting v1.1.0 & Knowledge Refresh.
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
-// Candidate-only registration. Native runs were verified against the anchored source bytes.
+// Candidate-only registration. Kimi continuation was verified in the focused layout; the installed App was not replaced.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-agent-os-project-sessions-20261120",
-  "uiSourceCommit": "1834f9a7b5322cf369b2fb51bad2e85866380a6f",
-  "kernelSourceCommit": "1834f9a7b5322cf369b2fb51bad2e85866380a6f",
-  "installedSourceSha256": "dd1999b45189d588a21e00875ccce1bf12cdc54246a6a32e7d52232b70475678"
+  "id": "bot-studio-1.0.33-agent-os-project-native-kimi-20261120",
+  "uiSourceCommit": "a2bc2c523d1e636a83a2a38dec06af0c5015d035",
+  "kernelSourceCommit": "a2bc2c523d1e636a83a2a38dec06af0c5015d035",
+  "installedSourceSha256": "6a7fd3a7bc84580c0e06626a712637c881496a80e8f31636d4e8e20d2be12cc0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
