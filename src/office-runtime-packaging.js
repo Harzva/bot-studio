@@ -9,11 +9,13 @@ const { defaultRelease, validateRelease, verifyEngineSync } = require('./office-
 const RECEIPT = 'office-runtime-packaging.json';
 const KIT = 'node_modules/@deepseek-ai/libreoffice-kit';
 const ENGINE = KIT + '-darwin-arm64';
-const KIT_VERSION = '0.1.5';
-const KIT_INTEGRITY = 'sha512-H12xtUsAyl70zFeQ5pk5GGRc3N1+6zn+DVAcqwlguI6EvqopBGP3xkUmePU7g5f6ydYlDZLWedHT9lTSL7zLxA==';
-const KIT_URL = 'https://registry.npmjs.org/@deepseek-ai/libreoffice-kit/-/libreoffice-kit-0.1.5.tgz';
-const ORIGINAL_RESOLVER = '(name) => require.resolve(`${name}/package.json`)';
-const MANAGED_RESOLVER = '(name) => require("../../../../src/office-runtime-resolver.cjs").resolveEnginePackage(name)';
+const WASM = KIT + '-wasm';
+const wasmRelease = require('./office-runtime-wasm-release.json');
+const KIT_VERSION = '0.2.3';
+const KIT_INTEGRITY = 'sha512-MbpucYPrZpeec/smy7u8Z066JeQU6lMVK6A1oysUv1R/OATDvtlVmrsIlfcIz6bVbfJVpgregIK86dOdat9qdA==';
+const KIT_URL = 'https://registry.npmjs.org/@deepseek-ai/libreoffice-kit/-/libreoffice-kit-0.2.3.tgz';
+const ORIGINAL_RESOLVER = 'return require.resolve(`${name}/package.json`);';
+const MANAGED_RESOLVER = 'return require("../../../../src/office-runtime-resolver.cjs").resolveEnginePackage(name);';
 const HELPERS = Object.freeze([
   'src/office-runtime-resolver.cjs',
   'src/office-runtime-integrity.js',
@@ -23,12 +25,16 @@ const HELPERS = Object.freeze([
 ]);
 const ENTRIES = Object.freeze({
   [KIT + '/lib/index.js']: Object.freeze({
-    inputSha256: '5583ce1754084cb63be913e67821282f484a14b43744f777fd10731af67e3c60',
-    patchedSha256: 'a40f00c787043156ae947665a963c596e17be39dba35a7dbcc5af9fb0c94951a',
+    inputSha256: '8e8003c76fde812d90f64e486f2e9d7b40370def6c2bcb305996f0e316cec50b',
+    patchedSha256: 'a4549f7cd8f8f6784c29452795672e688778fa797526e896276e1b34714e5c23',
   }),
   [KIT + '/lib/cli.js']: Object.freeze({
-    inputSha256: '15acbf344b5f23265d6cb50f613d1f8262bf088a6c8f4999bcef8d0448fe6045',
-    patchedSha256: 'c351f4a8f25af9172c0445974afb7bb9085ccce31e1e58aaff12e876a606d724',
+    inputSha256: 'ebbdbc16ec83cd50324bd2244911019f05642798f8e10fdcd12c2a60d290726f',
+    patchedSha256: 'eaa975ae33668090136cf8f81bd85b3743d5f8bef60ec30e201d0d588b5cf2cb',
+  }),
+  [KIT + '/lib/editor.js']: Object.freeze({
+    inputSha256: 'b00d8aa35eb5acbbe50bc9eaa5e9c52aa9e535c13a1a43a994590774cee814b5',
+    patchedSha256: '3b7e1682e3202687c5313a22b0a5b3ebcc23d5882ccda01e4d445bfad40bedd7',
   }),
 });
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -43,16 +49,23 @@ function physical(root, relative, directory = false) {
 
 function expectedReceipt(lock) {
   const release = validateRelease(defaultRelease);
+  validateRelease(wasmRelease);
   assert.equal('node_modules/' + release.name, ENGINE, 'Unexpected office engine package');
   assert.equal(release.version, KIT_VERSION, 'Unexpected office engine version');
+  assert.equal('node_modules/' + wasmRelease.name, WASM, 'Unexpected office WASM engine package');
   const kit = lock?.packages?.[KIT], engine = lock?.packages?.[ENGINE];
-  assert(kit?.version === KIT_VERSION && kit.resolved === KIT_URL && kit.integrity === KIT_INTEGRITY &&
-    kit.optionalDependencies?.[release.name] === release.version && !kit.dev, 'Unreviewed LibreOffice Kit lock entry');
+  const wasm = lock?.packages?.[WASM];
+  assert(kit?.version === KIT_VERSION && kit.resolved === KIT_URL && kit.integrity === KIT_INTEGRITY && !kit.dev &&
+    kit.optionalDependencies?.[release.name] === release.version &&
+    kit.optionalDependencies?.[wasmRelease.name] === wasmRelease.version, 'Unreviewed LibreOffice Kit lock entry');
   const integrity = 'sha512-' + release.archiveSha512;
   assert(engine?.version === release.version && engine.resolved === release.url && engine.integrity === integrity &&
     engine.optional === true && !engine.dev, 'Unreviewed LibreOffice engine lock entry');
   assert.deepEqual(engine.os, ['darwin'], 'Unexpected office engine platform');
   assert.deepEqual(engine.cpu, ['arm64'], 'Unexpected office engine architecture');
+  const wasmIntegrity = 'sha512-' + wasmRelease.archiveSha512;
+  assert(wasm?.version === wasmRelease.version && wasm.resolved === wasmRelease.url && wasm.integrity === wasmIntegrity &&
+    wasm.optional === true && !wasm.dev && !wasm.os && !wasm.cpu, 'Unreviewed LibreOffice WASM lock entry');
   return {
     schema: 'openbot.office-runtime-packaging/1',
     platform: 'darwin',
@@ -60,6 +73,8 @@ function expectedReceipt(lock) {
     kit: { path: KIT, version: KIT_VERSION, integrity: KIT_INTEGRITY, entries: ENTRIES },
     omitted: { path: ENGINE, version: release.version, integrity, archiveSha256: release.archiveSha256,
       inventorySha256: release.inventorySha256, fileCount: release.files.length, bytes: release.files.reduce((n, f) => n + f.size, 0) },
+    omittedWasm: { path: WASM, version: wasmRelease.version, integrity: wasmIntegrity, archiveSha256: wasmRelease.archiveSha256,
+      inventorySha256: wasmRelease.inventorySha256, fileCount: wasmRelease.files.length, bytes: wasmRelease.files.reduce((n, f) => n + f.size, 0) },
   };
 }
 
@@ -100,17 +115,24 @@ function prepareSnapshot(root) {
   for (const name of HELPERS) physical(root, name);
   const pkg = JSON.parse(fs.readFileSync(physical(root, KIT + '/package.json')));
   assert(pkg.name === KIT.slice('node_modules/'.length) && pkg.version === KIT_VERSION &&
-    pkg.optionalDependencies?.[defaultRelease.name] === KIT_VERSION, 'Unreviewed installed LibreOffice Kit identity');
+    pkg.optionalDependencies?.[defaultRelease.name] === defaultRelease.version &&
+    pkg.optionalDependencies?.[wasmRelease.name] === wasmRelease.version, 'Unreviewed installed LibreOffice Kit identity');
   const patched = Object.keys(ENTRIES).map(name => {
     const file = physical(root, name);
     return [file, patchKitEntry(name, fs.readFileSync(file))];
   });
-  const engine = physical(root, ENGINE, true), verified = verifyEngineSync(engine, defaultRelease);
-  assert(verified.ok, 'Office engine does not match the official inventory: ' + verified.errors.slice(0, 4).join('; '));
+  const runtimes = [[ENGINE, defaultRelease], [WASM, wasmRelease]].map(([relative, release]) => {
+    const directory = physical(root, relative, true);
+    const verified = verifyEngineSync(directory, release);
+    assert(verified.ok, relative + ' does not match the official inventory: ' + verified.errors.slice(0, 4).join('; '));
+    return directory;
+  });
 
   for (const [file, bytes] of patched) fs.writeFileSync(file, bytes);
-  fs.rmSync(engine, { recursive: true });
-  assert(!statIfPresent(engine), 'Office engine was not removed from the desktop snapshot');
+  for (const directory of runtimes) {
+    fs.rmSync(directory, { recursive: true });
+    assert(!statIfPresent(directory), 'Office engine was not removed from the desktop snapshot');
+  }
   fs.writeFileSync(path.join(root, RECEIPT), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
   return receipt;
 }
@@ -119,8 +141,8 @@ function prepareSnapshot(root) {
 // manifest. Recognize the distinctive native executable and app directory as
 // well, in case a stray extra resource was copied outside node_modules.
 function isEnginePath(name) {
-  return /(?:^|\/)(?:libreoffice-kit-darwin-arm64|LibreOfficeDev\.app)(?:\/|$)/i.test(name) ||
-    /(?:^|\/)bin\/libreoffice-kit$/i.test(name);
+  return /(?:^|\/)(?:libreoffice-kit-(?:(?:darwin|linux|win32)-[a-z0-9_-]+|wasm)|LibreOfficeDev\.app)(?:\/|$)/i.test(name) ||
+    /(?:^|\/)(?:bin\/(?:libreoffice-kit|dsoffice)|assets\/dsoffice\.(?:wasm|data))$/i.test(name);
 }
 
 function verifyProduction(receipt, lock, productionDependencies, productionFiles, root) {
@@ -133,7 +155,9 @@ function verifyProduction(receipt, lock, productionDependencies, productionFiles
   for (const name of [...Object.keys(productionDependencies), ...Object.keys(productionFiles)]) {
     assert(!isEnginePath(name), 'Office engine unexpectedly present in production inventory: ' + name);
   }
-  assert(!statIfPresent(path.join(root, ENGINE)), 'Office engine unexpectedly present on disk: ' + ENGINE);
+  for (const relative of [ENGINE, WASM]) {
+    assert(!statIfPresent(path.join(root, relative)), 'Office engine unexpectedly present on disk: ' + relative);
+  }
 }
 
 function rejectPhysicalEngine(root, relative = '') {
@@ -163,5 +187,5 @@ function verifyPackagedDistribution(asar, archive, build, lock, entries) {
   return receipt;
 }
 
-module.exports = { RECEIPT, KIT, ENGINE, HELPERS, ENTRIES, expectedReceipt, validateReceipt, readReceipt,
+module.exports = { RECEIPT, KIT, ENGINE, WASM, HELPERS, ENTRIES, expectedReceipt, validateReceipt, readReceipt,
   patchKitEntry, prepareSnapshot, verifyProduction, verifyPackagedDistribution };

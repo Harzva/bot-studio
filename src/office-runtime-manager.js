@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('node:fs'), fsp=fs.promises, path=require('node:path'), crypto=require('node:crypto'), zlib=require('node:zlib'), {spawn}=require('node:child_process');
 const {fetchDesktopCapture}=require('./desktop-capture-download');
-const {defaultRelease,validateRelease,verifyEngine,verifyEngineSync,verifyInstalledSync,engineDirectory}=require('./office-runtime-integrity');
+const {defaultRelease,NATIVE_EXECUTABLE,validateRelease,verifyEngine,verifyEngineSync,verifyInstalledSync,engineDirectory}=require('./office-runtime-integrity');
+const {smokeOfficeEngine}=require('./office-runtime-smoke');
 const hash=(algorithm,b)=>crypto.createHash(algorithm).update(b).digest(algorithm==='sha512'?'base64':'hex');
 const abortError=()=>Object.assign(new Error('Office runtime operation cancelled'),{name:'AbortError'});
 function check(signal){if(signal?.aborted) throw signal.reason || abortError();}
@@ -9,7 +10,6 @@ function privateDir(p) { fs.mkdirSync(p,{recursive:true,mode:0o700}); const s=fs
 async function syncTree(p,signal){for(const entry of await fsp.readdir(p,{withFileTypes:true})){check(signal);const q=path.join(p,entry.name);if(entry.isDirectory())await syncTree(q,signal);else {const fd=await fsp.open(q,'r');try{await fd.sync();}finally{await fd.close();}}}const dir=await fsp.open(p,'r');try{await dir.sync();}finally{await dir.close();}}
 function fsyncDir(p){const fd=fs.openSync(p,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}
 function run(cmd,args,signal,timeout=20000){return new Promise((resolve,reject)=>{check(signal); const child=spawn(cmd,args,{stdio:['ignore','pipe','pipe']});let output='',done=false;const timer=setTimeout(()=>child.kill('SIGKILL'),timeout);const abort=()=>child.kill('SIGKILL');signal?.addEventListener('abort',abort,{once:true});for(const stream of [child.stdout,child.stderr])stream.on('data',b=>{if(output.length<16384)output+=b.toString()});child.on('error',e=>{if(!done){done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(e)}});child.on('close',(code,sig)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);if(signal?.aborted)return reject(signal.reason||abortError()); if(sig)return reject(Error(`${cmd} terminated: ${sig}`));resolve({code,output});});});}
-async function defaultSmoke(dir,{signal}) { const executable=path.join(dir,'bin/libreoffice-kit'); const probe=await run(executable,['--help'],signal);if(!probe.output.includes('Missing worker argument value')) throw Error('Office runtime native launch failed'); }
 function secureRoot(root){
  let current=path.parse(root).root;for(const part of path.relative(current,root).split(path.sep).filter(Boolean)){current=path.join(current,part);try{const st=fs.lstatSync(current);if(!st.isDirectory()||st.isSymbolicLink())throw Error(`Unsafe office runtime ancestor: ${current}`);}catch(e){if(e.code!=='ENOENT')throw e;fs.mkdirSync(current,{mode:0o700});}}privateDir(root);
 }
@@ -38,7 +38,7 @@ function abortable(promise, signal, late) {
 function dispose(body){try{const p=body?.cancel();p?.catch(()=>{});}catch(_){}}
 function freezeDeep(value){if(value&&typeof value==='object'){for(const x of Object.values(value))freezeDeep(x);Object.freeze(value);}return value;}
 class OfficeRuntimeManager {
- constructor({root,release=defaultRelease,fetchImpl=fetchDesktopCapture,onChanged=()=>{},smoke=defaultSmoke,timeoutMs=120000}={}){
+ constructor({root,release=defaultRelease,fetchImpl=fetchDesktopCapture,onChanged=()=>{},smoke=smokeOfficeEngine,timeoutMs=120000}={}){
   if(!root||!path.isAbsolute(root))throw Error('Office runtime root must be absolute');
   if(!Number.isFinite(timeoutMs)||timeoutMs<=0)throw Error('Invalid office download timeout');
   this.root=path.resolve(root);this.release=freezeDeep(validateRelease(JSON.parse(JSON.stringify(release))));this.fetch=fetchImpl;this.onChanged=onChanged;this.smoke=smoke;this.timeoutMs=timeoutMs;this.current=null;this.active=null;this.closed=false;this.progress=null;this.lastError=null;
@@ -85,7 +85,13 @@ class OfficeRuntimeManager {
    const versionRoot=path.join(versions,`${this.release.version}-${this.release.archiveSha256.slice(0,16)}`);try{fs.lstatSync(versionRoot);throw Error('Existing office runtime version is invalid; preserved and cannot be replaced while consumers may be active');}catch(e){if(e.code!=='ENOENT')throw e;}
    stage=fs.mkdtempSync(path.join(this.root,'.stage-'));const pkg=await prepare(stage,controller.signal,controller);check(controller.signal);this._progress('installing',this.progress?.bytes||0);
    const verify=await verifyEngine(pkg,this.release,controller.signal);if(!verify.ok)throw Error(`Office runtime verification failed: ${verify.errors.slice(0,3).join('; ')}`);
-   if(this.release.name===defaultRelease.name){const signed=await run('/usr/bin/codesign',['--verify','--strict',path.join(pkg,'bin/libreoffice-kit')],controller.signal);if(signed.code!==0)throw Error(`Office runtime signature verification failed: ${signed.output}`);}
+   if(this.release.name===defaultRelease.name){
+    const executables=this.release.files.filter(file=>file.mode===0o755&&
+      (file.path===NATIVE_EXECUTABLE||file.path==='bin/libreoffice-kit'));
+    if(executables.length!==1)throw Error('Office runtime must pin exactly one native executable.');
+    const signed=await run('/usr/bin/codesign',['--verify','--strict',path.join(pkg,executables[0].path)],controller.signal);
+    if(signed.code!==0)throw Error(`Office runtime signature verification failed: ${signed.output}`);
+   }
    await this.smoke(pkg,{signal:controller.signal,release:this.release});check(controller.signal);
    const holder=path.join(stage,'publish');privateDir(holder);const nm=path.join(holder,'node_modules');privateDir(nm);const scope=path.join(nm,this.release.name.split('/')[0]);privateDir(scope);fs.renameSync(pkg,path.join(scope,this.release.name.split('/')[1]));
    fs.writeFileSync(path.join(holder,'receipt.json'),JSON.stringify({version:this.release.version,archiveSha256:this.release.archiveSha256,inventorySha256:this.release.inventorySha256,installedAt:new Date().toISOString()})+'\n',{mode:0o600,flag:'wx'});await syncTree(holder,controller.signal);check(controller.signal);

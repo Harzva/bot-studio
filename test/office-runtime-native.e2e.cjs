@@ -13,7 +13,7 @@ const { _electron } = require('playwright-core');
 const { fingerprint } = require('../src/build-fingerprint');
 const { Store } = require('../src/store');
 const { componentRootForProfile } = require('../src/office-runtime-paths');
-const { defaultRelease, engineDirectory, verifyEngineSync } = require('../src/office-runtime-integrity');
+const { defaultRelease, NATIVE_EXECUTABLE, engineDirectory, verifyEngineSync } = require('../src/office-runtime-integrity');
 const { verifyPackagedApp } = require('../scripts/release-check');
 const { appAction } = require('./ui-helpers');
 const { gracefulClose } = require('./org-chart-fixtures');
@@ -456,7 +456,7 @@ async function exerciseDownload() {
   const marker = JSON.parse(fs.readFileSync(path.resolve(engine, '../../../receipt.json')));
   assert.equal(marker.archiveSha256, defaultRelease.archiveSha256);
   assert.equal(marker.inventorySha256, defaultRelease.inventorySha256);
-  execFileSync('/usr/bin/codesign', ['--verify', '--strict', path.join(engine, 'bin/libreoffice-kit')], { timeout: 30000, stdio: 'pipe' });
+  execFileSync('/usr/bin/codesign', ['--verify', '--strict', path.join(engine, NATIVE_EXECUTABLE)], { timeout: 30000, stdio: 'pipe' });
   const smoke = await active.app.evaluate(async ({ app }, engine) => {
     const require = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/main.js');
     return require('./src/office-runtime-smoke').smokeOfficeEngine(engine);

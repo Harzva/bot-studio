@@ -1,0 +1,311 @@
+{
+  "name": "@deepseek-ai/libreoffice-kit-wasm",
+  "version": "0.2.3",
+  "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-wasm/-/libreoffice-kit-wasm-0.2.3.tgz",
+  "archiveBytes": 48081773,
+  "archiveSha256": "fc5ff6fe5ac9d19af91a8b5d090a766ed679717cb936cc1bd7f29ec4ab44e262",
+  "archiveSha512": "g81zHATxolq/HKRglfrSO2gQgj4RZ//nJo98BcTIs9l8GPU4STNcWwplx5CE6Iy/20lZFbwT9jvGw1Key9xZmg==",
+  "files": [
+    {
+      "path": "assets/dsoffice.cjs",
+      "size": 769125,
+      "mode": 420,
+      "sha256": "c9248ef54385015475b15ae2baca41d9f7a8bd0b8538904da6a1fcd16c5305a1"
+    },
+    {
+      "path": "assets/dsoffice.data",
+      "size": 23024619,
+      "mode": 420,
+      "sha256": "0bea03629341de18dc90bdfc1e67a2f3b791e31ef9fe22888c288226e8bd5b15"
+    },
+    {
+      "path": "assets/dsoffice.data.js.metadata",
+      "size": 145921,
+      "mode": 420,
+      "sha256": "ffab1d431c3ecdac3f2438f5e229b2e9a83364fed02b1732e5c327ab43d6b04d"
+    },
+    {
+      "path": "assets/dsoffice.wasm",
+      "size": 127846009,
+      "mode": 493,
+      "sha256": "bb7d1121c7200020f0b6219e37655719cde0c63f905f9826c43c40bf5a7c17c8"
+    },
+    {
+      "path": "assets/manifest.json",
+      "size": 71558,
+      "mode": 420,
+      "sha256": "3be04821d18b6a9bd8e5c570173ddc124abb72af3c6df6561492bff4d95a9af9"
+    },
+    {
+      "path": "licenses/DeepSeek-Harness-MIT.txt",
+      "size": 2120,
+      "mode": 420,
+      "sha256": "637f43ba3b0193253cd80de6ce6ed4ed4d8a34eac84f6aaa7cc14f532e36318f"
+    },
+    {
+      "path": "licenses/LICENSE",
+      "size": 300898,
+      "mode": 420,
+      "sha256": "31c915ae5b7eafe51f06fc2537d2e7fefdee08e40d6b0d761d03d9f0fd58d660"
+    },
+    {
+      "path": "licenses/NOTICE",
+      "size": 1859,
+      "mode": 420,
+      "sha256": "8d34210ebbfaee4ba258ef7b30c3044170f356ab82c8259c81b53860bcdeef7b"
+    },
+    {
+      "path": "package.json",
+      "size": 760,
+      "mode": 420,
+      "sha256": "bbe7556595dc5fc2f9266011a1277630e1b9bb5aceec6aa85a3548b7fe13ad3c"
+    },
+    {
+      "path": "prebuilds.json",
+      "size": 9200,
+      "mode": 420,
+      "sha256": "de3888ea4f94ef0feb35dce4fb457bc6c837e4d957fd1a1c6f195827c21ffbda"
+    },
+    {
+      "path": "sources/build-autogen.input",
+      "size": 755,
+      "mode": 420,
+      "sha256": "faca029e22789782244ec291b83f33f7c8f540f4f79e6e0d87b3ca66dbd016eb"
+    },
+    {
+      "path": "sources/core-source.json",
+      "size": 120,
+      "mode": 420,
+      "sha256": "39340edab26fd8f702380a0b9fedcfcc6a181793b46dd6d7dee01fa80a2458f0"
+    },
+    {
+      "path": "sources/docs/ui-resources.md",
+      "size": 8655,
+      "mode": 420,
+      "sha256": "9610e6ca8919d0b6638d8d445172c5a1679bdae4bbbeeec35be8b3d7faad36e6"
+    },
+    {
+      "path": "sources/engine/build-identity.mjs",
+      "size": 2749,
+      "mode": 420,
+      "sha256": "d8e3032f1a589b0877a3822fe9e4a4363427352e0a024a6824791887cf8644cc"
+    },
+    {
+      "path": "sources/engine/core-source.mjs",
+      "size": 1599,
+      "mode": 420,
+      "sha256": "7978aec9b96adb6c98d1804fbccdfdffac16a6387d781e4b5950998b47726bd0"
+    },
+    {
+      "path": "sources/engine/document-operations.hxx",
+      "size": 2250,
+      "mode": 420,
+      "sha256": "d1762ee80b195f984e9c57372090d14c33d98698dd23fcbf2e94210ac65e7b8b"
+    },
+    {
+      "path": "sources/engine/ui-resource-policy.mjs",
+      "size": 1389,
+      "mode": 420,
+      "sha256": "6001042ff41a7e098ae52b857115586e908e7b1d03668ada7f6e3674e4160868"
+    },
+    {
+      "path": "sources/engine/wasm-source/autogen.input",
+      "size": 681,
+      "mode": 420,
+      "sha256": "d2bc5b3f084653e6cce13b79c88eed5f7bba0ba1f5088027fc94c95edafbb0e8"
+    },
+    {
+      "path": "sources/engine/wasm-source/build.mjs",
+      "size": 14164,
+      "mode": 420,
+      "sha256": "290a5681d98b1ea1c1f0c6bdf9a9d79defb1b06708c41404dd7c389b02bc311f"
+    },
+    {
+      "path": "sources/engine/wasm-source/lok.cxx",
+      "size": 17277,
+      "mode": 420,
+      "sha256": "160878b31c5bd4304e257fba0c1e1ce3205896cb692a135369cf6f0510c5789f"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0001-macos-build-tools.patch",
+      "size": 4850,
+      "mode": 420,
+      "sha256": "eeb6258c0dbc386160d904be7001a0bf7d279c9e5d2f91964c4578e26f649374"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0002-system-font-demand.patch",
+      "size": 14394,
+      "mode": 420,
+      "sha256": "641952185d8801d5de61cb995337a6833f19f1248a89b07835a7b9f55aaa44cf"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0003-node-runtime.patch",
+      "size": 3868,
+      "mode": 420,
+      "sha256": "eab28d72335db04e1f0056c24103ba3975ef8c9984008db30e38774393ee8f54"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0004-system-fonts-only.patch",
+      "size": 577,
+      "mode": 420,
+      "sha256": "3d6e23df5a61c26a18dee7909109c25115b52c0ac0ea04719245adffe3083cde"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0005-cross-build-rules.patch",
+      "size": 1814,
+      "mode": 420,
+      "sha256": "a9ad0814ec48b15cde6db008e45fded10cef87a518abf566ff6748c7a3c6757e"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0006-wasm-external-platforms.patch",
+      "size": 2100,
+      "mode": 420,
+      "sha256": "8cbef6be577728a68d8b62dcdc973b51d9fcc5342089cf02d5e0aab8586d38af"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0008-disable-link-updates.patch",
+      "size": 1524,
+      "mode": 420,
+      "sha256": "cf91a360d4b8ec068a5ab928d823b2adf24ec23e63e68f5ce6a9f5957d49fba9"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0009-disable-optional-curl.patch",
+      "size": 401,
+      "mode": 420,
+      "sha256": "3f69f41557cc997ac8a98fad528e05c81163358879f4e01ea5ccdab6660dcc17"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0010-refresh-component-registry.patch",
+      "size": 622,
+      "mode": 420,
+      "sha256": "c3eeb466deca20c85f60ee9985532e53340e6fea1cc72a26c21de0def0279804"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0011-preserve-optimization-with-prefix-maps.patch",
+      "size": 1614,
+      "mode": 420,
+      "sha256": "6649d571003b237488692724b147dbc97087c5514c0964847755c492349fc2db"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0012-anonymize-explicit-source-paths.patch",
+      "size": 1698,
+      "mode": 420,
+      "sha256": "2cefd27573199e8387f97272239819d6a845607b55b7159e2793d03075cab2a0"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0023-pdfium-for-embedded-graphics.patch",
+      "size": 758,
+      "mode": 420,
+      "sha256": "edc871a761e64b3e68afd6ee30dcc5cad0953e5278ade72da24ef7d21e9b98f8"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0024-pdfium-emscripten-platform.patch",
+      "size": 355,
+      "mode": 420,
+      "sha256": "ff2596df7507fa19c41c1c524722c7a45e535194cafbef208a7818bd7a953fb5"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0025-browser-editing.patch",
+      "size": 517,
+      "mode": 420,
+      "sha256": "82affcd48ca021dfa2abf7c5645091c559204697c8c500cfd5363463e5aa889c"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0028-synchronous-workbook-calculation.patch",
+      "size": 2650,
+      "mode": 420,
+      "sha256": "811a5d68a31f5ae451b0753953bac24d5831efbf1f106d8832d4854be32ebc72"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0029-unloaded-external-blip.patch",
+      "size": 757,
+      "mode": 420,
+      "sha256": "fe1f0f46cafefef9688dfa086cb3aab89b5deff5d0a0876c2329aad90189ef2e"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0030-no-password-strength-ui.patch",
+      "size": 3850,
+      "mode": 420,
+      "sha256": "41ef274bf30ba69fa77df364c30171cd593d958a54f5e394edcfc65ec9cb1fe7"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0031-size-optimization-lto.patch",
+      "size": 905,
+      "mode": 420,
+      "sha256": "6a358c30d2047ee34bf04e54421dc9e1f1f29d553f17b63f60c22e8eb142c782"
+    },
+    {
+      "path": "sources/engine/wasm-source/patches/0047-defer-offscreen-canvas-output.patch",
+      "size": 2759,
+      "mode": 420,
+      "sha256": "b29a3645b238505be0dd6f8c0df487900796a7de410a66ee77bc5717a4dba120"
+    },
+    {
+      "path": "sources/engine/wasm-source/slim.mjs",
+      "size": 3625,
+      "mode": 420,
+      "sha256": "9b8d8482a78f578f625117e62fd6f162c418b86a492ab8bc553d406f5cb4a821"
+    },
+    {
+      "path": "sources/engine/wasm-source/source.json",
+      "size": 501,
+      "mode": 420,
+      "sha256": "5cbd80154f0d6a83442335ffec195021709d0ba26319758f9ad9e24c083e1709"
+    },
+    {
+      "path": "sources/engine/wasm-source/source.mjs",
+      "size": 619,
+      "mode": 420,
+      "sha256": "826d22ddff565452db235dd5a574eda666d712fb6f4f9aea12f5352a9f4e9a70"
+    },
+    {
+      "path": "sources/engine/wasm-source/stage.mjs",
+      "size": 5924,
+      "mode": 420,
+      "sha256": "06743684076898c2587baea4d9b6b0c1831dc2c6997e7c2f031748880bf30386"
+    },
+    {
+      "path": "sources/scripts/checkout-wasm.mjs",
+      "size": 1360,
+      "mode": 420,
+      "sha256": "c11e32ab1720f510c9265d23e9addf2f0679ca581b8c45299094b26cca256278"
+    },
+    {
+      "path": "sources/scripts/core-checkout.mjs",
+      "size": 2054,
+      "mode": 420,
+      "sha256": "12dc726a3fe712b77aea1a4ddf2b8a482b984774e2a88f3576fe3eac58effff4"
+    },
+    {
+      "path": "sources/scripts/minimize-ui-resources.py",
+      "size": 10535,
+      "mode": 420,
+      "sha256": "91f5f21b8ea240c2dfddd0811e52135526d4542d2375be05f5d2ab2046ebf502"
+    },
+    {
+      "path": "sources/scripts/pack-utils.mjs",
+      "size": 3327,
+      "mode": 420,
+      "sha256": "aa5368e0dd38d90459f0ef14e1d4b27740aef2f4e46617aca6d6fafed0577a44"
+    },
+    {
+      "path": "sources/scripts/platform-matrix.mjs",
+      "size": 6008,
+      "mode": 420,
+      "sha256": "7e55ab51759e3be7ca4333ff7f10620ef89c9548843ddf690f90fe18a8ed3b29"
+    },
+    {
+      "path": "sources/scripts/verify-artifacts.mjs",
+      "size": 15970,
+      "mode": 420,
+      "sha256": "09a7c2803108922060437ef331c291c6db0b23805497356b7ff71cd0fd2d4911"
+    },
+    {
+      "path": "sources/source-changes.patch",
+      "size": 49767,
+      "mode": 420,
+      "sha256": "8f94553fe894d02f783f441c21a92b2d0751be15269dd9cd3f2a4d930a7913a4"
+    }
+  ],
+  "inventorySha256": "0a76d86f598521a0e0df82d9ef91fbeb126fdfc351f4cc8d8a66747a6a30cef3"
+}

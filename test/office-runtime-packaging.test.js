@@ -10,7 +10,7 @@ const lock = require('../package-lock.json');
 const { productionFingerprint } = require('../scripts/build-manifest');
 const { verifyPackagedApp } = require('../scripts/release-check');
 const {
-  RECEIPT, KIT, ENGINE, HELPERS, ENTRIES, expectedReceipt, validateReceipt, patchKitEntry, prepareSnapshot, verifyPackagedDistribution,
+  RECEIPT, KIT, ENGINE, WASM, HELPERS, ENTRIES, expectedReceipt, validateReceipt, patchKitEntry, prepareSnapshot, verifyPackagedDistribution,
 } = require('../src/office-runtime-packaging');
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -36,8 +36,11 @@ test('the office omission receipt requires the exact kit and native archive lock
 
   const receipt = structuredClone(expectedReceipt(lock));
   assert.equal(receipt.omitted.path, ENGINE);
-  assert.equal(receipt.omitted.fileCount, 737);
-  assert.equal(receipt.omitted.bytes, 153160461);
+  assert.equal(receipt.omitted.fileCount, 801);
+  assert.equal(receipt.omitted.bytes, 161344653);
+  assert.equal(receipt.omittedWasm.path, WASM);
+  assert.equal(receipt.omittedWasm.fileCount, 50);
+  assert.equal(receipt.omittedWasm.bytes, 152367411);
   assert.equal(receipt.kit.path, KIT);
   assert.deepEqual(Object.keys(receipt.kit.entries), Object.keys(ENTRIES));
   assert.deepEqual(validateReceipt(receipt, lock), receipt);
@@ -46,6 +49,7 @@ test('the office omission receipt requires the exact kit and native archive lock
     [KIT, 'version', '0.1.6', /Unreviewed LibreOffice Kit lock entry/],
     [ENGINE, 'integrity', 'sha512-other', /Unreviewed LibreOffice engine lock entry/],
     [ENGINE, 'optional', false, /Unreviewed LibreOffice engine lock entry/],
+    [WASM, 'integrity', 'sha512-other', /Unreviewed LibreOffice WASM lock entry/],
   ]) {
     const altered = structuredClone(lock);
     altered.packages[name][field] = value;
@@ -55,12 +59,12 @@ test('the office omission receipt requires the exact kit and native archive lock
   assert.throws(() => validateReceipt(receipt, lock), /Unexpected office runtime packaging receipt/);
 });
 
-test('only the two reviewed upstream files can be changed and their resolvers have no ambient fallback', () => {
+test('only the three reviewed upstream files can be changed and their resolvers have no ambient fallback', () => {
   for (const [name, pins] of Object.entries(ENTRIES)) {
     const upstream = fs.readFileSync(path.join(sourceRoot, name));
     const patched = patchKitEntry(name, upstream);
     assert.equal(sha256(patched), pins.patchedSha256);
-    assert.match(patched.toString(), /resolveEngine\(resolvePackage = \(name\) => require\("\.\.\/\.\.\/\.\.\/\.\.\/src\/office-runtime-resolver\.cjs"\)\.resolveEnginePackage\(name\),/);
+    assert.match(patched.toString(), /function installedEnginePackage\(name\) \{\s+return require\("\.\.\/\.\.\/\.\.\/\.\.\/src\/office-runtime-resolver\.cjs"\)\.resolveEnginePackage\(name\);/);
     assert.throws(() => patchKitEntry(name, Buffer.concat([upstream, Buffer.from('\n')])), /Unreviewed LibreOffice Kit input/);
   }
   if (process.platform === 'darwin' && process.arch === 'arm64') {
@@ -103,7 +107,10 @@ test('office release verifies the patched JS and physical resolver closure and r
   put(fixture.archive + '.unpacked', ENGINE + '/unexpected', 'stray native runtime');
   assert.throws(fixture.verify, /Office engine unexpectedly present on disk/);
   fs.rmSync(path.join(fixture.archive + '.unpacked', ENGINE), { recursive: true });
-  put(path.dirname(fixture.archive), 'extra/engine/bin/libreoffice-kit', 'stray native binary');
+  put(fixture.archive + '.unpacked', WASM + '/unexpected', 'stray WASM runtime');
+  assert.throws(fixture.verify, /Office engine unexpectedly present on disk/);
+  fs.rmSync(path.join(fixture.archive + '.unpacked', WASM), { recursive: true });
+  put(path.dirname(fixture.archive), 'extra/engine/bin/dsoffice', 'stray native binary');
   assert.throws(fixture.verify, /Office engine unexpectedly present in physical resources/);
 });
 

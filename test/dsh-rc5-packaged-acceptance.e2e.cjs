@@ -225,11 +225,15 @@ async function main() {
   const { owned, profile, env } = createIsolatedUiHome('dsh-rc5-acceptance-');
   assert(profile.startsWith(path.join(task, 'tmp') + '/'));
   const report = { mode: baselineOnly ? 'baseline-only' : 'candidate-upgrade', old, next,
-    tests: {}, requests: [], starts: [], exits: [], errors: [] };
+    tests: {}, requests: [], workbenchAttempts: [], starts: [], exits: [], errors: [] };
   const reportFile = path.join(output, 'receipt.json');
   let app, page, phase, pluginCliProof;
   const token = randomUUID();
-  const save = () => writeJson(reportFile, report);
+  const save = () => {
+    const pending = reportFile + '.tmp';
+    writeJson(pending, report);
+    fs.renameSync(pending, reportFile);
+  };
   const modelRecords = [];
   const modelApprovals = [];
 
@@ -258,6 +262,10 @@ async function main() {
     }
     const receipt = toolOutput.data.receipt;
     assert.equal(receipt.requestId, previous.requestId);
+    const attempt = report.workbenchAttempts.find(row => row.requestId === receipt.requestId);
+    assert(attempt);
+    attempt.receipt = summarizeReceipt(receipt);
+    save();
     if (previous.phase === 'invoke') {
       assert.equal(receipt.status, 'accepted');
       modelRecords.push({ ...previous, phase: 'status', polls: 1 });
@@ -278,9 +286,15 @@ async function main() {
   function startModelAction(provider, revision) {
     const panel = panels[provider];
     const requestId = randomUUID();
+    const attempt = { route: 'bot', requestId, panelId: panel.panelId, actionId: panel.actionId };
+    report.workbenchAttempts.push(attempt);
+    save();
     // Resolve real owner approval concurrently with the blocked tool run. The
     // APP PID and exact sheet text are both checked by ownerDecision.
-    const approval = ownerDecision(panel, true).catch(error => {
+    const approval = ownerDecision(panel, true).then(() => {
+      attempt.nativeDecision = 'approved';
+      save();
+    }).catch(error => {
       report.errors.push(error.message);
       return false;
     });
@@ -459,18 +473,27 @@ async function main() {
     async function run(panel, approve) {
       const request = { requestId: randomUUID(), workbenchRevision: workbench.revision, panelId: panel.panelId,
         actionId: panel.actionId, arguments: argumentsFor(panel) };
+      const attempt = { route: 'shared', requestId: request.requestId, panelId: panel.panelId, actionId: panel.actionId };
+      report.workbenchAttempts.push(attempt);
+      save();
       const invoke = () => page.evaluate(({ consumerId, request }) => window.grokbot.sharedDshWorkbenchInvoke(consumerId, request), { consumerId, request });
       const accepted = await invoke();
       assert.equal(accepted.ok, true, JSON.stringify(accepted));
       assert.equal(accepted.receipt.status, 'accepted');
       assert.equal(accepted.receipt.requestId, request.requestId);
+      attempt.receipt = summarizeReceipt(accepted.receipt);
+      save();
       assert.equal((await sharedStatus(request.requestId)).status, 'accepted');
       await ownerDecision(panel, approve);
+      attempt.nativeDecision = approve ? 'approved' : 'canceled';
+      save();
       const terminal = await until(async () => {
         const receipt = await sharedStatus(request.requestId);
         if (receipt.status === 'accepted') await delay(250);
         return receipt.status !== 'accepted' && receipt;
       }, `original shared action receipt for ${panel.panelId}`, 180000);
+      attempt.receipt = summarizeReceipt(terminal);
+      save();
       assert.equal(terminal.status, approve ? 'completed' : 'canceled', JSON.stringify(terminal));
       assert.equal(terminal.botId, botId);
       assert.equal(terminal.consumerBotId, consumerId);

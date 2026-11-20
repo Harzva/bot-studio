@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 function freezeDeep(v){if(v&&typeof v==='object'){for(const x of Object.values(v))freezeDeep(x);Object.freeze(v);}return v;}
 const defaultRelease = freezeDeep(require('./office-runtime-release.json'));
+const NATIVE_EXECUTABLE = 'bin/dsoffice';
 const readFlags=fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK;
 const sameFile=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs&&a.mode===b.mode&&a.uid===b.uid&&a.nlink===b.nlink;
 const digest = b => crypto.createHash('sha256').update(b).digest('hex');
@@ -50,4 +51,4 @@ function verifyInstalledSync(root,r=defaultRelease){
  try{const receiptPath=path.join(root,'versions',`${r.version}-${r.archiveSha256.slice(0,16)}`,'receipt.json');const fd=fs.openSync(receiptPath,readFlags);let data;try{const st=fs.fstatSync(fd);if(!st.isFile()||st.uid!==process.getuid()||st.nlink!==1||(st.mode&0o077)||st.size>4096)throw Error('Unsafe receipt');const buffer=Buffer.alloc(st.size);let offset=0;while(offset<buffer.length){const n=fs.readSync(fd,buffer,offset,buffer.length-offset,offset);if(!n)throw Error('Truncated receipt');offset+=n;}if(!sameFile(st,fs.fstatSync(fd))||!sameFile(st,fs.lstatSync(receiptPath)))throw Error('Receipt changed');data=JSON.parse(buffer.toString('utf8'));}finally{fs.closeSync(fd);}if(data.version!==r.version||data.archiveSha256!==r.archiveSha256||data.inventorySha256!==r.inventorySha256)throw Error('Receipt mismatch');}catch(e){return invalid(`Invalid runtime receipt: ${e.message}`);}
  return {...result,version:r.version};
 }
-module.exports={defaultRelease,validateRelease,verifyEngine,verifyEngineSync,verifyInstalledSync,engineDirectory};
+module.exports={defaultRelease,NATIVE_EXECUTABLE,validateRelease,verifyEngine,verifyEngineSync,verifyInstalledSync,engineDirectory};

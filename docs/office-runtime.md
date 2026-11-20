@@ -2,7 +2,7 @@
 
 LibreOffice supplies the native layout engine for the bundled DSH LibreOffice Kit: Word/PowerPoint/Excel to PDF and page images, plus spreadsheet formula recalculation. These operations need a document layout/calculation engine; a ZIP/XML document writer alone does not render an Office file. Standard OpenBot chat uses the minimal DSH SDK, and the existing native file viewer does not directly call LibreOffice. Neither ordinary chat nor creating a DOCX requires installing this component. This change preserves the upstream Office CLI and in-process PDF conversion API; it does not claim a new native Office preview feature.
 
-The managed Mac build omits only the pinned `@deepseek-ai/libreoffice-kit-darwin-arm64@0.1.5` engine. The small JavaScript kit remains. Its exact known API and CLI resolver bytes are patched only in the private build snapshot to use the verified component store. A mismatched kit, lockfile, file inventory or patch fails the build. Cloud dependencies are unchanged. No global `NODE_PATH` or ambient dependency search is used.
+DSH `0.2.2-rc.5` uses LibreOffice Kit `0.2.3`. The managed Mac build verifies and omits both the native arm64 engine and the WASM engine pulled into the dependency tree by the new kit. The bundled API, CLI and editor resolvers use the verified native component store. Their exact bytes are patched only in the private build snapshot. A mismatched kit, lockfile, file inventory or patch fails the build.
 
 ## Install or import
 
@@ -10,10 +10,10 @@ Open Settings → App connections → Office documents. Choose **Download and in
 
 For a disconnected Mac, download this exact upstream package on a connected machine, transfer the `.tgz` file, then import it through the native file chooser:
 
-- URL: <https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.1.5.tgz>
-- Archive bytes: `67261855` (about 67.3 MB).
-- SHA-256: `450ddd31ebd6968539d79feb5942643ace75e16e855007c145048a453ce10056`.
-- Installed engine: 737 files, `153160461` logical bytes (about 153.2 MB).
+- [Native arm64 package 0.2.3](https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.2.3.tgz).
+- Archive size is `69748594` bytes (about 69.7 MB).
+- SHA-256 is `f3024baecb2d564552362676b70f5718d157e603f45acf61d0139e84c334ea68`.
+- The installed engine has 801 files and `161344653` logical bytes (about 161.3 MB).
 
 The importer independently verifies the fixed size, SHA-256/SHA-512 and every expected file, permission and native signature. It rejects links, extra files, unsupported archive entries and changed inputs. The renderer cannot supply a filesystem path. Imported older Apps must contain this exact compatible engine; arbitrary LibreOffice downloads are not accepted.
 
@@ -21,10 +21,10 @@ Components live in a private sibling of the selected profile:
 
 ```
 <profile-parent>/.openbot-components/<SHA256(canonical-profile-path)[0:32]>/office/
-  versions/0.1.5-450ddd31ebd69685/node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/
+  versions/0.2.3-f3024baecb2d5645/node_modules/@deepseek-ai/libreoffice-kit-darwin-arm64/
 ```
 
-The store is outside the App and outside the profile archive tree. Same-profile App updates reuse the installed engine without network access. Different profiles stay separate. Existing versions remain in place so active consumers keep their files. A corrupt version or interrupted install lock is preserved and blocks replacement; no automatic deletion, overwrite or lock stealing occurs. Manual recovery must first check that no consumer/install owns it.
+The store is outside the App and the profile archive tree. Same-profile App updates reuse an installed engine with the same pin. Each profile can hold both `0.1.5` and `0.2.3` side by side, so a rollback can still use the older engine. If Office was already ready, prepare the verified `0.2.3` component before switching Apps to keep conversion available. A corrupt version or interrupted install lock is preserved and blocks replacement. Manual recovery must first check that no consumer or install owns it.
 
 ## First upgrade from an App that bundles the engine
 

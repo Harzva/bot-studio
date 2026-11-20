@@ -1,22 +1,22 @@
 {
   "name": "@deepseek-ai/libreoffice-kit-darwin-arm64",
-  "version": "0.1.5",
-  "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.1.5.tgz",
-  "archiveBytes": 67261855,
-  "archiveSha256": "450ddd31ebd6968539d79feb5942643ace75e16e855007c145048a453ce10056",
-  "archiveSha512": "SjeXmyaTevEq2TxK7reb1rhCrQZ4QOXmXt/qEwfQD5Fx3odU0ILx2uiXN+nphSCQ95LFCzrElHGgv2c7a824yg==",
+  "version": "0.2.3",
+  "url": "https://registry.npmjs.org/@deepseek-ai/libreoffice-kit-darwin-arm64/-/libreoffice-kit-darwin-arm64-0.2.3.tgz",
+  "archiveBytes": 69748594,
+  "archiveSha256": "f3024baecb2d564552362676b70f5718d157e603f45acf61d0139e84c334ea68",
+  "archiveSha512": "0dfiEQR6SqAQjh9hxyY8x77Sj3r+AGC+Xn2A/zF+bag9g40leYPL/c2UirSqYR6xUwE9a/5YgWFIHjw1eOh+3A==",
   "files": [
     {
-      "path": "bin/libreoffice-kit",
-      "size": 140736432,
+      "path": "bin/dsoffice",
+      "size": 148186208,
       "mode": 493,
-      "sha256": "ca1ee2a1449bcb07f81de66ea501ff45287641a66bb1bbd616ede25cfdecac30"
+      "sha256": "5175f55ac5ded8c76959ad5ca14105c25854f2a77ba10d5451e0b783e98f9cc1"
     },
     {
       "path": "licenses/DeepSeek-Harness-MIT.txt",
-      "size": 1797,
+      "size": 2120,
       "mode": 420,
-      "sha256": "69393380a3ec85c465dd4b22497a5de04c3408435126d8f50930d46de3886034"
+      "sha256": "637f43ba3b0193253cd80de6ce6ed4ed4d8a34eac84f6aaa7cc14f532e36318f"
     },
     {
       "path": "licenses/LibreOffice-MPL-2.0.txt",
@@ -31,22 +31,70 @@
       "sha256": "7527132c7368ce07be0796e6716d3cb53adecef76285e7d7394c7ccaf4f913f1"
     },
     {
+      "path": "licenses/webgpu/DSH-LICENSE",
+      "size": 1065,
+      "mode": 420,
+      "sha256": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be"
+    },
+    {
+      "path": "licenses/webgpu/abseil-cpp/LICENSE",
+      "size": 11361,
+      "mode": 420,
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+    },
+    {
+      "path": "licenses/webgpu/dawn/LICENSE",
+      "size": 1561,
+      "mode": 420,
+      "sha256": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899"
+    },
+    {
+      "path": "licenses/webgpu/jinja2/LICENSE.rst",
+      "size": 1475,
+      "mode": 420,
+      "sha256": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b"
+    },
+    {
+      "path": "licenses/webgpu/markupsafe/LICENSE",
+      "size": 1582,
+      "mode": 420,
+      "sha256": "0bbe88228fd63d20ec097f64e58d5a0a465123ae139140a18d406c60b48824b5"
+    },
+    {
+      "path": "licenses/webgpu/spirv-headers/LICENSE",
+      "size": 23503,
+      "mode": 420,
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+    },
+    {
+      "path": "licenses/webgpu/spirv-headers/LICENSES/CC-BY-4.0.txt",
+      "size": 17023,
+      "mode": 420,
+      "sha256": "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744"
+    },
+    {
+      "path": "licenses/webgpu/spirv-headers/LICENSES/MIT.txt",
+      "size": 1087,
+      "mode": 420,
+      "sha256": "6d7c9e9d7d12c8d3753bdb24417b84819ba4d6c2f025c37948113d86dc81eef9"
+    },
+    {
       "path": "package.json",
       "size": 839,
       "mode": 420,
-      "sha256": "df3d4af16704aded1ffe6a6d6eda089b0a1a4305d8fb37f901f694185aaaf8fc"
+      "sha256": "5dfbaecd3b1df8ceaab7a3f20a2a91870a9410ad8094e17dc18fad5c53e5c2a2"
     },
     {
       "path": "prebuilds.json",
-      "size": 119245,
+      "size": 132194,
       "mode": 420,
-      "sha256": "534da8b1c690db4caea8c334a2d28038b41b873436d080edc2e8a0f8593de781"
+      "sha256": "69777cd49035f6bfe5d480685aca14a24a48c6201b426f1432fa36a91781ea48"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/Info.plist",
-      "size": 76514,
+      "size": 76510,
       "mode": 420,
-      "sha256": "96d5e0c3af9db52a211a68b377003e2ff0ecf7ca1677d71a7765bb09f0542136"
+      "sha256": "aee32adca6b78bc9a19ec8e2052375c60d0edfaff659b94d516c68f1a5f1c5f4"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/PkgInfo",
@@ -1321,6 +1369,18 @@
       "sha256": "46e14f928e9833d8291e04a024d238e375928a91ca0a7da5becc23d32a1dcaf9"
     },
     {
+      "path": "program/LibreOfficeDev.app/Contents/Resources/config/soffice.cfg/sfx/ui/extrabutton.ui",
+      "size": 885,
+      "mode": 420,
+      "sha256": "8af476766ca52e71395166f7835d1b0b86156d81ae9402e6feb7b96ec2106a1a"
+    },
+    {
+      "path": "program/LibreOfficeDev.app/Contents/Resources/config/soffice.cfg/sfx/ui/infobar.ui",
+      "size": 9035,
+      "mode": 420,
+      "sha256": "307915baf625cbac7233314e8657551ff012e6c309b46465fad1162ffcc33fc5"
+    },
+    {
       "path": "program/LibreOfficeDev.app/Contents/Resources/config/soffice.cfg/simpress/effects.xml",
       "size": 238550,
       "mode": 420,
@@ -1373,6 +1433,12 @@
       "size": 5286,
       "mode": 420,
       "sha256": "069f19245e5598924ad7eaec9f0d46ca7c03492fb48a9a18d11b5bebeccb4d94"
+    },
+    {
+      "path": "program/LibreOfficeDev.app/Contents/Resources/config/soffice.cfg/svx/ui/selectionmenu.ui",
+      "size": 1960,
+      "mode": 420,
+      "sha256": "94a27f1d3b89453fe3edbbe8bb5abf8256d2083ed47310b7c54259f77ad2177f"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/Resources/config/wizard/form/styles/beige.css",
@@ -3298,13 +3364,19 @@
       "path": "program/LibreOfficeDev.app/Contents/Resources/presets/autotext/mytexts.bau",
       "size": 557,
       "mode": 420,
-      "sha256": "5484f650683517501f6a1cc1027b117622ba65d63cb03a5878b7701422de7d6d"
+      "sha256": "af144145d39215ebc0b5591348ddb97473d7d609d5fe54e90cbe26da5eeb6c7c"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/Resources/presets/config/autotbl.fmt",
       "size": 35313,
       "mode": 420,
       "sha256": "713229151490c66f043cb4865147c97458b4f33e4eb5f2bb4133c58cbe77041e"
+    },
+    {
+      "path": "program/LibreOfficeDev.app/Contents/Resources/presets/database/biblio.odb",
+      "size": 2892,
+      "mode": 420,
+      "sha256": "c3dd4e9008be33cdede3abf822e9b748a201704adf95aad92ab894dd98b3fe85"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/Resources/presets/database/biblio/biblio.dbf",
@@ -3317,12 +3389,6 @@
       "size": 46601,
       "mode": 420,
       "sha256": "3ab142231d8075fdd02c95a691ddce590e0f81450744cb87ca610fd06d75cac1"
-    },
-    {
-      "path": "program/LibreOfficeDev.app/Contents/Resources/presets/database/biblio.odb",
-      "size": 2892,
-      "mode": 420,
-      "sha256": "c3dd4e9008be33cdede3abf822e9b748a201704adf95aad92ab894dd98b3fe85"
     },
     {
       "path": "program/LibreOfficeDev.app/Contents/Resources/presets/database/evolocal.odb",
@@ -3890,9 +3956,9 @@
     },
     {
       "path": "sources/core-changes.patch",
-      "size": 173285,
+      "size": 469908,
       "mode": 420,
-      "sha256": "c43fedf14e011e59a273d974db023a786d8239e48a8f34ca1c698ea209b355ec"
+      "sha256": "12f904dc53e7a9d64c7c2d87a4d0b5a0ae64438539818c92762cfc674894426d"
     },
     {
       "path": "sources/core-source.json",
@@ -3904,7 +3970,7 @@
       "path": "sources/core.json",
       "size": 6281,
       "mode": 420,
-      "sha256": "98c772176403aa37cdbecf16dd7a4a50b5d75c1fb34e2013f4615325c2a0d44e"
+      "sha256": "545b68404ad17e5d3224b75b6f18a563eaaba4e1d86fe60e8849c02335ba2320"
     },
     {
       "path": "sources/engine/build-identity.mjs",
@@ -3926,9 +3992,9 @@
     },
     {
       "path": "sources/engine/native/bootstrap-windows.ps1",
-      "size": 3307,
+      "size": 3095,
       "mode": 420,
-      "sha256": "4ae30d9d68714ad0c7e33b43595d72c2198032d682436487bf8d26931394be67"
+      "sha256": "7895dc7bf61f81fe0acc1a38384210b940212dc7e39ae8421fa70fdad1561109"
     },
     {
       "path": "sources/engine/native/build-helper.mjs",
@@ -3944,27 +4010,93 @@
     },
     {
       "path": "sources/engine/native/configure.mjs",
-      "size": 5673,
+      "size": 5865,
       "mode": 420,
-      "sha256": "b625548780d5a217c4597cc64a4c29921f868ac86bc6178fa9efadd2a471e326"
+      "sha256": "e8d8aa17293dfba0bea9c9af4df735b714884fd6072bd6ac484c164e7141dd67"
     },
     {
       "path": "sources/engine/native/core-environment.mjs",
-      "size": 984,
+      "size": 1189,
       "mode": 420,
-      "sha256": "e9e26b3fbfdfb8ae0c35eee2957a0c075e5b3d531633c2ee6c8b093ac7f13128"
+      "sha256": "f0027e56c3ceb6f0233b38c63dfea92d26b81c18f5ab9892073a900e530e271d"
     },
     {
       "path": "sources/engine/native/core-patches.mjs",
-      "size": 486,
+      "size": 2081,
       "mode": 420,
-      "sha256": "6407fbdb537502f65a7c8f35546efd7033e2b809d032bca3694cbce2486240af"
+      "sha256": "fe943f2a301e9d646399a5a3839c82327a9bb4ca7b277a789db7c224208e2981"
+    },
+    {
+      "path": "sources/engine/native/editor-pixels.hxx",
+      "size": 1374,
+      "mode": 420,
+      "sha256": "9b34699699546145c635a8224cb1b7ba8d28257fb31736706d6a27cd14d08a5e"
+    },
+    {
+      "path": "sources/engine/native/editor-render.hxx",
+      "size": 19811,
+      "mode": 420,
+      "sha256": "6dd1314fe5c6c03cca45df0ecd1baf5f15bafb23194abc154fd036ff0beeb0f2"
+    },
+    {
+      "path": "sources/engine/native/editor-session.cxx",
+      "size": 44210,
+      "mode": 420,
+      "sha256": "fd2957d123c0c5b9366e72485b9136dcdb27e9589442a7177eef7f3d0a36cec2"
+    },
+    {
+      "path": "sources/engine/native/frame-forwarding-sdk.mjs",
+      "size": 3724,
+      "mode": 420,
+      "sha256": "70be01fdfa2e35a540d7f559840fa7019e3625e5c707e877dbc2b157bf7fad1a"
+    },
+    {
+      "path": "sources/engine/native/ganesh-metal.mm",
+      "size": 3121,
+      "mode": 420,
+      "sha256": "166cfdbbeaf9b7eac52d53572281d85635b27774d395bc635473be3ec07302e7"
+    },
+    {
+      "path": "sources/engine/native/ganesh-vulkan.cxx",
+      "size": 13756,
+      "mode": 420,
+      "sha256": "11b50fbf9ccb0931e0e8f51921a80500cafa18f648d9a01558d59698f8c29555"
+    },
+    {
+      "path": "sources/engine/native/ganesh.cxx",
+      "size": 4398,
+      "mode": 420,
+      "sha256": "76c2c1e3962b80884665e0630217ae2674e92cafbe776bd5fca1dd82546108df"
+    },
+    {
+      "path": "sources/engine/native/ganesh.hxx",
+      "size": 1303,
+      "mode": 420,
+      "sha256": "c75267f7b93b612ab3dd22be402572f31926b2e0ee37f87bbb229c86f1431808"
     },
     {
       "path": "sources/engine/native/glibc-minimum.mjs",
       "size": 2223,
       "mode": 420,
       "sha256": "212d7d0bb4e482c34901a0642c721f24623b9b1bfb855ea4de483db3429d714a"
+    },
+    {
+      "path": "sources/engine/native/graphite.cxx",
+      "size": 10151,
+      "mode": 420,
+      "sha256": "6ec68e84e0cd27ba21cffb4e929c470d13fa36679f93c850c10024e647b5a17e"
+    },
+    {
+      "path": "sources/engine/native/graphite.hxx",
+      "size": 1657,
+      "mode": 420,
+      "sha256": "3a49c44968077cd45b78e8972e45164d96faadb0eb7a26f2ab7513bf047106b5"
+    },
+    {
+      "path": "sources/engine/native/load-diagnostics.hxx",
+      "size": 1256,
+      "mode": 420,
+      "sha256": "1f73cf71e729dd77e3f7680d4654395c4e1e8764eaa79a322571bc0442c881f2"
     },
     {
       "path": "sources/engine/native/patches/0001-disable-external-updates.patch",
@@ -4085,6 +4217,12 @@
       "size": 586,
       "mode": 420,
       "sha256": "4f9728433be71a6f0606597c0fa4c08a040369042b1a44a114438648d02d7565"
+    },
+    {
+      "path": "sources/engine/native/patches/0020-avmedia-win-callback-lifetime.patch",
+      "size": 7831,
+      "mode": 420,
+      "sha256": "bfccf8a47dc9897caef859bbde6e460ce5ce7c9790d19bddd603d40a66929386"
     },
     {
       "path": "sources/engine/native/patches/0020-windows-oauth-requires-curl.patch",
@@ -4327,16 +4465,22 @@
       "sha256": "f8ef0aaa4b3de220f64c8c1183f03899f9005885a87638a1197a21b24577fb56"
     },
     {
+      "path": "sources/engine/native/patches/0066-native-editor-event-pump.patch",
+      "size": 653,
+      "mode": 420,
+      "sha256": "eb6459bef7d376e9552d7e71a4077d16bbc11406b9eab1da28177ae6b867b1cf"
+    },
+    {
       "path": "sources/engine/native/patches/0066-windows-normalize-extended-paths.patch",
       "size": 3400,
       "mode": 420,
       "sha256": "8c512269bcaa7cdb23ef3d252f24811d6774c20610f8d95f6a5db17521f797a5"
     },
     {
-      "path": "sources/engine/native/patches/0067-native-tile-readback.patch",
-      "size": 1375,
+      "path": "sources/engine/native/patches/0067-native-offscreen-slideshow-probe.patch",
+      "size": 1140,
       "mode": 420,
-      "sha256": "1183d4176d64c54c5ffcb2368986597796b61425aa1c83da6fe7f69fcdd45911"
+      "sha256": "33fe734aa164b77f4a10ac04eb57231209e0e00ba0af86de7c25653370238308"
     },
     {
       "path": "sources/engine/native/patches/0068-windows-icu-cxx-flags.patch",
@@ -4345,34 +4489,268 @@
       "sha256": "6e4153ea8d690ff7ae7423330e4dbf740a1247165d073c6bcbaf4f3861c08add"
     },
     {
+      "path": "sources/engine/native/patches/0069-native-scheduler-failure-diagnostics.patch",
+      "size": 852,
+      "mode": 420,
+      "sha256": "f71735a20a92d8ec801b44fd9bdd0b1c0ca3b84ff8cdada2339627f945c6f6d3"
+    },
+    {
       "path": "sources/engine/native/patches/0069-native-virtual-printers.patch",
       "size": 2348,
       "mode": 420,
       "sha256": "14fa23dca01131d3da70f7cee8506d8584afd2000c83a7a8aeee3d39e7d8fbab"
     },
     {
-      "path": "sources/engine/native/worker.cxx",
-      "size": 23432,
+      "path": "sources/engine/native/patches/0071-native-aqua-tile-readback.patch",
+      "size": 848,
       "mode": 420,
-      "sha256": "c130e863d084febb024397fd1a6bbf3929cfe8a27b4c9d19515b67029d6fe546"
+      "sha256": "22643b631e2d630f7f3e183c4fcfe82c6d965e8f32b88021373a84925ccd9f68"
+    },
+    {
+      "path": "sources/engine/native/patches/0073-native-tile-background.patch",
+      "size": 480,
+      "mode": 420,
+      "sha256": "5122637acdc34ca1005380b6179367025d818bb0c9ad4084d1844bb9af247957"
+    },
+    {
+      "path": "sources/engine/native/patches/0074-native-tile-device-size.patch",
+      "size": 936,
+      "mode": 420,
+      "sha256": "b1a6b7eb0021a88573414cc75d3299177fe095567c0c436797cf19a2b0f3aa3b"
+    },
+    {
+      "path": "sources/engine/native/patches/0075-native-calc-logical-dpi.patch",
+      "size": 814,
+      "mode": 420,
+      "sha256": "6bf110f6936478891a31774a89165e2db32f3c0833041afbadf5aa9a7b8a90ed"
+    },
+    {
+      "path": "sources/engine/native/patches/0075-native-shared-render-sdk.patch",
+      "size": 706,
+      "mode": 420,
+      "sha256": "850b890b69a105579b771f583caafcd027fbea415a7cd1435a17f331e2516c46"
+    },
+    {
+      "path": "sources/engine/native/patches/0076-native-slideshow-frame-rate.patch",
+      "size": 1649,
+      "mode": 420,
+      "sha256": "636c39eeb93d69c84075dcc1bc8e53a20e961a4371806e426c9038bf405eaf08"
+    },
+    {
+      "path": "sources/engine/native/patches/0077-native-editor-active-frame.patch",
+      "size": 643,
+      "mode": 420,
+      "sha256": "503124dcfcc65630d06c31a16806aa196badc398818c7e81bbae6655585ce5d6"
+    },
+    {
+      "path": "sources/engine/native/patches/0078-table-text-layout.patch",
+      "size": 1962,
+      "mode": 420,
+      "sha256": "71fd8216b641360d2b1ac8b92952aab313e40a0304ba16b5c59027d893fed131"
+    },
+    {
+      "path": "sources/engine/native/patches/0079-merged-table-borders.patch",
+      "size": 533,
+      "mode": 420,
+      "sha256": "dee1bcf8c63f5cc9df185d90b5850bf00d4ccaa9000ede02313f0d1399bdc74d"
+    },
+    {
+      "path": "sources/engine/native/patches/0080-windows-icu-builtin-offset.patch",
+      "size": 878,
+      "mode": 420,
+      "sha256": "176d7eb78210f726f2809ac285619af9c85dc29104fc3757860e9361019e842c"
+    },
+    {
+      "path": "sources/engine/native/patches/0081-native-graphite-target.patch",
+      "size": 10981,
+      "mode": 420,
+      "sha256": "dec4d5fb96a2333a56aa95e8fb3fee26eb0ef5b037fd7f13f28467d4885592d0"
+    },
+    {
+      "path": "sources/engine/native/patches/0082-native-graphite-build.patch",
+      "size": 9023,
+      "mode": 420,
+      "sha256": "14174fa13b689242ad668db63ba3544c181f63f96ae8ed8d4e4a2ba6d75d569c"
+    },
+    {
+      "path": "sources/engine/native/patches/0083-lok-calc-edit-vertical-alignment.patch",
+      "size": 773,
+      "mode": 420,
+      "sha256": "88abe8e01e220b08eba72f8b712a83b6513d714007177437b3588de3984e48b9"
+    },
+    {
+      "path": "sources/engine/native/patches/0084-lok-calc-input-auto-row-height.patch",
+      "size": 892,
+      "mode": 420,
+      "sha256": "dd8252c888a30379a15546844dec97d1000b90d0db5e9dd0924ce1d8f36439f4"
+    },
+    {
+      "path": "sources/engine/native/patches/0085-defer-offscreen-canvas-output.patch",
+      "size": 2759,
+      "mode": 420,
+      "sha256": "b29a3645b238505be0dd6f8c0df487900796a7de410a66ee77bc5717a4dba120"
+    },
+    {
+      "path": "sources/engine/native/patches/0086-native-skia-gpu-init.patch",
+      "size": 1592,
+      "mode": 420,
+      "sha256": "b3402745d924f35d8e6c3cba6b32081f9edb58c66352271492674c21202deb45"
+    },
+    {
+      "path": "sources/engine/native/patches/0087-native-ganesh-shared-image.patch",
+      "size": 7769,
+      "mode": 420,
+      "sha256": "0615032c5f314b4f7ffc61fb506193cc68280e79c7bd0e016eaf9474ec5c286b"
+    },
+    {
+      "path": "sources/engine/native/patches/0088-native-macos-tile-coordinates.patch",
+      "size": 2479,
+      "mode": 420,
+      "sha256": "8637f6e19f67448353c9a26cbc11c377106fd519333beaee08029d254e26b2e3"
+    },
+    {
+      "path": "sources/engine/native/patches/0089-native-memory-document-load.patch",
+      "size": 2713,
+      "mode": 420,
+      "sha256": "87339d9000d886e01e87145ed7e5176021bacfccd6c6ca01f6ac1040523a42a8"
+    },
+    {
+      "path": "sources/engine/native/patches/0090-native-hidden-calc-annotations.patch",
+      "size": 2720,
+      "mode": 420,
+      "sha256": "f93c7190931b9b2e11b044e3e6625f0a33069d9450d3e17cfbe8f0c670387d46"
+    },
+    {
+      "path": "sources/engine/native/patches/0091-native-hidden-impress-annotations.patch",
+      "size": 769,
+      "mode": 420,
+      "sha256": "a76f78ff595241984d77f69c8a8873167c17cb54e728de1cbbccab73840e948e"
+    },
+    {
+      "path": "sources/engine/native/patches/0092-unpacked-tarball-version-directory.patch",
+      "size": 1174,
+      "mode": 420,
+      "sha256": "c0c3375bc049fbc06d91b17047ede95c4680abe945e9ddfaa747e3ab914505c3"
+    },
+    {
+      "path": "sources/engine/native/slideshow-probe.cxx",
+      "size": 16011,
+      "mode": 420,
+      "sha256": "e985362e0df331de37a07d0fb0980f0f8554d82f4d5e8785326e7f250f8c4c4b"
+    },
+    {
+      "path": "sources/engine/native/worker.cxx",
+      "size": 42225,
+      "mode": 420,
+      "sha256": "259b67d32837cf7316717081165574f9aa615757442cfe3bdf933f30424fd17e"
     },
     {
       "path": "sources/engine/ui-resource-policy.mjs",
-      "size": 1275,
+      "size": 1389,
       "mode": 420,
-      "sha256": "be3dfc3dcf102e9da060ea0c6564a781e81ff8413de1696e0c099e05fd29431b"
+      "sha256": "6001042ff41a7e098ae52b857115586e908e7b1d03668ada7f6e3674e4160868"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/CMakeLists.txt",
+      "size": 2311,
+      "mode": 420,
+      "sha256": "90e821d3718037a60d989b80bc156cb4cc267d66487139e81cf568cb8a54d344"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/LICENSE",
+      "size": 1065,
+      "mode": 420,
+      "sha256": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/include/dsh_frame_forwarding.h",
+      "size": 9282,
+      "mode": 420,
+      "sha256": "20990b72d6da7494b5abd44a0146767b85d9ba9d8d4ace7fe24e6bbf944a06b2"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/receipt.json",
+      "size": 1527,
+      "mode": 420,
+      "sha256": "0b0d1e08218eca7a3b3882acff169e9897d405a42bce2095699070b350d548e7"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/scripts/build-webgpu.mjs",
+      "size": 12550,
+      "mode": 420,
+      "sha256": "919d40e78b7f5d3e2a7de6d5d2e46ca4a26bcce18f98abc1220c59f8cb79ebdd"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/scripts/metadata.mjs",
+      "size": 3460,
+      "mode": 420,
+      "sha256": "a4848f50df31eb905dba1feb5d7df9fed60af4213c14f6ace7f40c5d066ab20c"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/sdk.json",
+      "size": 1241,
+      "mode": 420,
+      "sha256": "b749f12a3371b259c8c98a22dad1b83b85b394dfeecb27581f88f9623a42a4b5"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/graphite-interop-internal.hxx",
+      "size": 3016,
+      "mode": 420,
+      "sha256": "012bba82e8e0e49f8ed9e62a357d61d5932d248582eafbcd914358d46711bfab"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/graphite-interop.cc",
+      "size": 11133,
+      "mode": 420,
+      "sha256": "4f2de8e9ad4bd1aef9220c95d3660937980893f12af006116bed720e7dfaf013"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/producer-internal.h",
+      "size": 376,
+      "mode": 420,
+      "sha256": "7ebe4756fa7d693567be6fbff3b25e6c29a3be474f0ac42fd51986ecdd14bc72"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/producer.cc",
+      "size": 23118,
+      "mode": 420,
+      "sha256": "8e90a7d0ee173e2c62823d4962288581e34fb3567cf6e8942aa3fa9935dc0e21"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/relay-transport.inc",
+      "size": 19721,
+      "mode": 420,
+      "sha256": "3e96b42414c3397ed59fc3323ee29de040f9889c0c474c277e02fd077a92c607"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/transport.cc",
+      "size": 32005,
+      "mode": 420,
+      "sha256": "6927d4f7424ae80b155fb5b83cf4455c17c132cf292437b6c3e8a6b3caceadcc"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/src/transport.h",
+      "size": 8409,
+      "mode": 420,
+      "sha256": "4ca800c74069e11d3a58ef9261cc003af115ea7b6cfcfa2950473e82e0f79a1e"
+    },
+    {
+      "path": "sources/packages/frame-forwarding/webgpu-dependencies.json",
+      "size": 1822,
+      "mode": 420,
+      "sha256": "99fd5b4763f3621ffe72290ca5ddaa9c26f8d2404b54c9158f20f6fd29a403c2"
     },
     {
       "path": "sources/payload-shaping.json",
-      "size": 178703,
+      "size": 178410,
       "mode": 420,
-      "sha256": "fcdaac848d16eacd618e286443f07c9f6fccb2c23543cf9e2eef6ccaa9808d2a"
+      "sha256": "46ba90053c93be9961d49ad63f023a83d8daf49e14b73000b0e6c7cf6c0f24cc"
     },
     {
       "path": "sources/scripts/build-native.mjs",
-      "size": 9538,
+      "size": 14117,
       "mode": 420,
-      "sha256": "e9064373b7abbd0fd5558192acc52d60cd06a2a0e6153a679da04a9134e28e31"
+      "sha256": "2263df804bee3880bb4097389e97b185c2668edf434d57ffe55fdf447f023b4f"
     },
     {
       "path": "sources/scripts/checkout-core.mjs",
@@ -4382,9 +4760,9 @@
     },
     {
       "path": "sources/scripts/core-checkout.mjs",
-      "size": 1918,
+      "size": 2054,
       "mode": 420,
-      "sha256": "45c87140618e24747b625d0db0bdc37bbb43e79c0ca4c4334f3c9168c5b17e7d"
+      "sha256": "12dc726a3fe712b77aea1a4ddf2b8a482b984774e2a88f3576fe3eac58effff4"
     },
     {
       "path": "sources/scripts/pack-utils.mjs",
@@ -4394,15 +4772,15 @@
     },
     {
       "path": "sources/scripts/platform-matrix.mjs",
-      "size": 5117,
+      "size": 6008,
       "mode": 420,
-      "sha256": "2491f2edf601a67be308d2641f049c323e66e1a1d352baa20e6801eec931f3c6"
+      "sha256": "7e55ab51759e3be7ca4333ff7f10620ef89c9548843ddf690f90fe18a8ed3b29"
     },
     {
       "path": "sources/scripts/rebuild-native-helper.mjs",
-      "size": 6132,
+      "size": 6156,
       "mode": 420,
-      "sha256": "10e1984f9ac581ad337963961dd6ea996d301ffca13be1d761fd3f84963809c1"
+      "sha256": "c30242af03203a3900d9a9369bdc8adb78d248f107e17834f744b7453fa68a30"
     },
     {
       "path": "sources/scripts/slim-native.mjs",
@@ -4418,16 +4796,22 @@
     },
     {
       "path": "sources/scripts/stage-native.mjs",
-      "size": 9162,
+      "size": 11565,
       "mode": 420,
-      "sha256": "f007bc6366ee54247acc8bccfae4a02eb6a0680934ca27c2c36495a69274854d"
+      "sha256": "47f798b6a64e9eef5ae4c4480332690d46fb28b644f7627c8c026767ba244052"
     },
     {
       "path": "sources/scripts/verify-artifacts.mjs",
-      "size": 16003,
+      "size": 15970,
       "mode": 420,
-      "sha256": "c3d58bda9410d92032dcd38100c270d0d010d4a99ee9c9d91b5559350080cdd4"
+      "sha256": "09a7c2803108922060437ef331c291c6db0b23805497356b7ff71cd0fd2d4911"
+    },
+    {
+      "path": "sources/webgpu-build.json",
+      "size": 11592,
+      "mode": 420,
+      "sha256": "c918694394af8ae06eee5508371c7d0aa52304df9dcc0c677aa5e7939f61bfe3"
     }
   ],
-  "inventorySha256": "290299553713274bc3ecea740f5ef6d0c636221245234da286a3e285c64c9514"
+  "inventorySha256": "4f77be99f90e0cfa88cfc9421afcf0453bdab87968c2f33bf682436b6a565cc1"
 }
