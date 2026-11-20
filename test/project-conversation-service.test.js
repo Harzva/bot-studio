@@ -207,6 +207,25 @@ test('a task with an interrupted external history import cannot send', async t =
   assert.equal(f.executions, 0);
 });
 
+test('long original Codex history titles cannot prevent native continuation', async t => {
+  const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Coder' }) });
+  const root = f.service.bindRoot({ ...scope, projectId: f.project.id, operationId: 'long-native-title-root' }, f.dir).entity;
+  const nativeThreadId = 'existing-codex-native-session';
+  f.service.codexHistory = { close: async () => {}, executionSource: async () => ({ sourceId: f.input.sourceId,
+    sourceThreadId: f.input.sourceThreadId, nativeThreadId, cwd: root.canonicalPath }) };
+
+  const title = '\n' + '项'.repeat(159) + '📄\0' + 'Original'.repeat(30);
+  const result = await f.conversations.continueNative({ ...f.input, mode: 'resume', title });
+  assert.equal(result.mode, 'native-resume-pending');
+  assert.equal(result.entity.title, '项'.repeat(159));
+  assert.equal(result.entity.nativeContinuation.nativeThreadId, nativeThreadId);
+  assert.equal(result.entity.rootId, root.id);
+  assert.equal((await f.conversations.continueNative({ ...f.input, mode: 'resume', title })).threadId, result.threadId);
+  const fallback = await f.conversations.continueNative({ ...f.input, operationId: 'missing-display-title', mode: 'resume', title: '\r\0\n' });
+  assert.equal(fallback.entity.title, 'Codex 接续');
+  assert.equal(f.executions, 0);
+});
+
 test('Profile associates the existing project and proven native and handoff sessions without copying or running', async t => {
   const f = await fixture(t, { bindThreadExecution: ({ executionChoice }) => ({ choiceId: executionChoice, label: 'Coder' }) });
   const cwd = path.join(fs.realpathSync(f.dir), 'checkout');

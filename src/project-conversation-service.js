@@ -122,9 +122,14 @@ class ProjectConversationService {
     const operationId = kimi
       ? 'pc-kimi-native:' + sha([input.spaceId, source.homeIdentity, source.nativeThreadId]).slice(0, 48)
       : 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
+    // Native history titles may come from long, multiline user messages.
+    // Only the Studio display label is shortened. The source identity is exact.
+    const importedTitle = typeof input.title === 'string'
+      ? input.title.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+      : '';
     const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
       primaryProjectId: input.projectId, rootId: root.id, executionChoice: kimi ? 'agent:kimi' : 'codex-appserver', requireNativeSource: true,
-      title: kimi ? 'Kimi 原会话' : input.title || 'Codex 接续' });
+      title: kimi ? 'Kimi 原会话' : importedTitle || 'Codex 接续' });
     let entity = this.workspace.thread(input.spaceId, created.entity.id);
     const selectionId = kimi ? entity.nativeContinuation?.selectionEvidence?.operationId || input.operationId : input.operationId;
     const continuation = { ...source, mode: input.mode, ...(kimi ? { locatorRevision: root.locatorRevision } : {}),
