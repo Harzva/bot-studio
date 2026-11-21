@@ -535,8 +535,8 @@
     var resultInput = {
       projectId: String(options.projectId || ''),
       operationId: String(options.operationId || operationId()),
-      sourceId: String(historyRef.sourceId || ''),
-      sourceThreadId: String(historyRef.sourceThreadId || ''),
+      sourceId: String(historyRef.sourceId || options.sourceId || ''),
+      sourceThreadId: String(historyRef.sourceThreadId || historyRef.threadId || options.sourceThreadId || options.threadId || ''),
       explicitSelection: true,
       mode: mode
     };

@@ -131,6 +131,14 @@ function createHarnessCodingDependency({ scope, guard = () => {}, signal, toolHi
       if (typeof scope !== 'function') throw fail('HARNESS_SCOPE_REQUIRED', 'Coding tools require a trusted BOT workspace scope');
       selected = scope();
       if (!selected || typeof selected.botId !== 'string' || !selected.botId.trim()) throw fail('HARNESS_SCOPE_REQUIRED', 'Coding tools require a trusted BOT identity');
+      if (selected.primaryProjectId !== undefined && selected.primaryProjectId !== null) {
+        const validProjectId = typeof selected.primaryProjectId === 'string' && !/[\0\r\n]/.test(selected.primaryProjectId)
+          ? selected.primaryProjectId.trim() : '';
+        if (!validProjectId || validProjectId.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(validProjectId) ||
+            typeof selected.boundRootPath !== 'string' || !selected.boundRootPath.trim()) {
+          throw fail('HARNESS_SCOPE_INVALID', 'Coding tools require a valid project scope');
+        }
+      }
       bound = { botId: selected.botId, cwd: selected.cwd, home: selected.home, boundRootPath: selected.boundRootPath };
       const cwd = physicalDirectory(bound.cwd);
       const boundRoot = bound.boundRootPath !== undefined ? physicalDirectory(bound.boundRootPath) : null;
@@ -139,7 +147,8 @@ function createHarnessCodingDependency({ scope, guard = () => {}, signal, toolHi
       const live = () => {
         guardNow();
         const now = scope();
-        if (!now || now.botId !== bound.botId || now.cwd !== bound.cwd || now.home !== bound.home || physicalDirectory(now.cwd) !== cwd) {
+        if (!now || now.botId !== bound.botId || now.cwd !== bound.cwd || now.home !== bound.home ||
+            now.primaryProjectId !== selected.primaryProjectId || physicalDirectory(now.cwd) !== cwd) {
           throw fail('HARNESS_SCOPE_CHANGED', 'Coding workspace scope changed');
         }
         if (boundRoot && (!now.boundRootPath || physicalDirectory(now.boundRootPath) !== boundRoot || !inside(boundRoot, cwd))) {

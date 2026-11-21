@@ -1,7 +1,7 @@
 'use strict';
 const { digest } = require('./bot-service-contract');
 const { admitOwnerTask } = require('./bot-service-task-admission');
-const { effectiveBotPermissions, revisionOf } = require('./bot-permissions');
+const { effectiveBotPermissions, revisionOf, extractProjectScopeInput } = require('./bot-permissions');
 const tasks = require('./tasks');
 const fail = code => Object.assign(new Error(code), { code });
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
@@ -36,11 +36,7 @@ async function admitOrganizationTask({ desktop, config, request, context, delega
     throw fail('ORGANIZATION_PARENT_MISMATCH');
   const conversationId = resolvedParent?.conversationId || parent?.conversationId || 'chat:' + delegatorId;
   const intent = { task: structuredClone(request), provenance, conversationId };
-  const callerScope = context?.scope && typeof context.scope === 'object'
-    ? context.scope
-    : (typeof context?.primaryProjectId === 'string' && context.primaryProjectId.trim()
-      ? { primaryProjectId: context.primaryProjectId.trim(), ...(context.boundRootPath ? { boundRootPath: context.boundRootPath } : {}) }
-      : null);
+  const callerScope = extractProjectScopeInput(context);
   let expectedAuthority;
   const authorize = () => {
     if (context.signal?.aborted) throw fail('ABORTED');
@@ -101,7 +97,7 @@ function assertOrganizationTask(desktop, config, task) {
     desktop.supervisionAuthority.assertOwner(caller.id);
     desktop.supervisionAuthority.assertWorker(task.botId);
     desktop.supervisor.assertTask(task);
-  } else if (!effectiveBotPermissions(desktop.getState(), caller, fact.scope || null).manageBots) throw fail('SCOPE_DENIED');
+  } else if (!effectiveBotPermissions(desktop.getState(), caller, fact.scope ?? extractProjectScopeInput(fact)).manageBots) throw fail('SCOPE_DENIED');
   const authority = digest([caller.id, revisionOf(caller), desktop.getState().primaryBotId,
     fact.supervised ? caller.supervisionEnabled === true : null]);
   const current = config.getSnapshot(task.botId, caller.id);

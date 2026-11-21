@@ -14872,7 +14872,7 @@ function initUnifiedWorkspace(){
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
     bridge:bridge,getScope:unifiedWorkspaceScope,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
-    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,bots:state.bots};},
+    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,hiddenBotIds:Array.isArray(state.hiddenBotIds)?state.hiddenBotIds:[],bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},
     openBotSettings:function(botId){
       var target=botById(botId);if(!target)return;

@@ -6,16 +6,27 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { DatabaseSync } = require('node:sqlite');
 
 const { Store } = require('../src/store');
 const { ToolHistory } = require('../src/tool-history');
-const { effectiveBotPermissions } = require('../src/bot-permissions');
+const { effectiveBotPermissions, parseProjectScope, extractProjectScopeInput } = require('../src/bot-permissions');
 const { DesktopTools } = require('../src/desktop-tools');
 const { createHarnessCodingDependency } = require('../src/harness-coding-tools');
 const { ThreadExecutionProfiles, tunedThreadBinding } = require('../src/thread-execution-profiles');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 const { ProjectConversationService } = require('../src/project-conversation-service');
 const { LocalDiscoveryHost } = require('../src/local-discovery-host');
+const { createOrgWorkspaceExecutor } = require('../src/org-workspace-executor');
+const { admitOrganizationTask } = require('../src/bot-service-organization-admission');
+const { createLocalBotServiceHost } = require('../src/bot-service-local-host');
+const { BotActivityHost } = require('../src/bot-activity-host');
+const { BotActivityLedger } = require('../src/bot-activity-ledger');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const { ExecutorService } = require('../src/executor-service');
+const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { CodexHistoryService } = require('../src/codex-history-service');
+const { createCodexHistoryAdapter } = require('../src/codex-history/index.cjs');
 
 function makeTempDir(t, prefix = 'openbot-m1-test-') {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -390,4 +401,818 @@ test('M1 Server-Side Permission Narrowing, Audit Logs, Harness Root Jail & Memor
   const activities = service.repository.listEntities({ spaceId: 'personal', type: 'ActivityEvent' });
   assert.ok(activities.some(ev => ev.action === 'root_access_denied' && ev.evidence?.code === 'UW_ROOT_PROJECT_MISMATCH' && ev.evidence?.requestedRootId === r2.id));
   assert.ok(r1.id);
+});
+
+test('M1 Fix A: main.js getUnifiedWorkspaceService API run on default kind=chat project Thread passes stripped bot without ORG_EXECUTION_CHANGED and detects mid-run drift', async t => {
+  const dir = makeTempDir(t);
+  const home = path.join(dir, 'userdata');
+  const rootDir = path.join(dir, 'repo');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(rootDir, { recursive: true });
+
+  const jarvis = {
+    id: 'bot_primary_jarvis',
+    name: 'Jarvis',
+    model: 'deepseek-flash',
+    providerId: 'flash-fixture',
+    harness: 'dsh',
+    executorBinding: { schema: 1, executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 0, generation: 0 },
+    executionLocation: 'local',
+    toolsEnabled: true,
+    containerEnabled: true,
+    desktopEnabled: true,
+    memory: { profile: 'JARVIS_SECRET', journal: [{ id: 'j1', text: 'secret', ts: 1 }] },
+    summary: { text: 'SECRET_SUMMARY', upTo: 1 },
+    files: [{ id: 'f1', name: 'secret.md', content: 'secret' }],
+    skills: ['s1'],
+    importedContexts: [{ id: 'ic1', text: 'imported' }],
+    sharedAssetsStamp: 'stamp1',
+    unifiedContextItems: [{ id: 'uc1' }],
+    messages: [],
+    channels: {}
+  };
+  const state = { primaryBotId: 'bot_primary_jarvis', bots: [jarvis], hiddenBotIds: [], ownerSettingsRevision: 0 };
+  const store = new Store(home);
+  assert.equal(store.save(state).ok, true);
+
+  const ledger = new BotActivityLedger({ dir: home });
+  const botActivityHost = new BotActivityHost({ ledger, hostId: 'local' });
+  const catalog = new ExecutorCatalog();
+  const executorDispatch = new ExecutorDispatch();
+  const executorService = new ExecutorService({
+    catalog,
+    getState: () => state,
+    commitState: next => { Object.assign(state, next); return store.save(next); },
+    authorize: () => true,
+    checkpoint: () => ({ owned: true })
+  });
+  const localBotServiceHost = createLocalBotServiceHost();
+  t.after(async () => { await localBotServiceHost.close().catch(() => {}); });
+  const observedHostBots = [];
+  let mutateMidRun = false;
+
+  const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const slice = (from, until) => {
+    const start = mainSource.indexOf(from);
+    const end = until ? mainSource.indexOf(until, start) : -1;
+    assert.ok(start >= 0 && (!until || end > start), `main.js marker not found: ${from}`);
+    return until ? mainSource.slice(start, end) : mainSource.slice(start);
+  };
+
+  const sandbox = {
+    fs,
+    path,
+    require: require('node:module').createRequire(path.join(__dirname, '../main.js')),
+    app: { getPath: () => home },
+    currentState: state,
+    unifiedWorkspaceServicePromise: null,
+    unifiedThreadExecutionProfiles: null,
+    projectConversationService: null,
+    botActivityHost,
+    localBotServiceHost,
+    tasksLib: require('../src/tasks'),
+    settingsCommitContext: { assertCurrent() {} },
+    ThreadExecutionProfiles,
+    ProjectConversationService,
+    executorCatalog: catalog,
+    ...require('../src/model-capabilities'),
+    recoverNativeContextOverflow: require('../src/context-recovery').recoverNativeContextOverflow,
+    assertExecutionOpen() {},
+    assertWorkspaceHostIdentityReady() {},
+    getOrgWorkspaceService: async () => ({ state: () => ({ spaces: [], instances: [], organizationRevision: 0 }) }),
+    getTeamModeService: async () => ({}),
+    isNodeBot: () => false,
+    hasWorkspaceBinding: () => false,
+    agentDriver: require('../src/agent-driver'),
+    executionHost: { describe: () => ({ id: 'local' }) },
+    unifiedDigest: require('../src/unified-provenance').sha,
+    botApiSettings: (bot, api) => ({
+      apiKey: api?.apiKey || 'sk-test-fixture',
+      baseUrl: api?.baseUrl || 'https://api.example.invalid/v1',
+      model: bot.model || api?.model || 'deepseek-flash',
+      temperature: 0.2
+    }),
+    config: { effective: () => ({ apiKey: 'sk-test-fixture', baseUrl: 'https://api.example.invalid/v1', model: 'deepseek-flash', profileId: 'flash-fixture', source: 'profile' }) },
+    botById: id => state.bots.find(b => b.id === id),
+    readTasks: () => [],
+    workspaceKnowledgeMarketBot: (_spaceId, bot) => bot,
+    marketKnowledgeContext: { lookup: () => null, bindingKey: () => null },
+    knowledgeSessionKey: () => null,
+    createOrgWorkspaceExecutor: opts => {
+      const inner = createOrgWorkspaceExecutor({
+        ...opts,
+        getBot: id => {
+          const b = opts.getBot(id);
+          if (b) observedHostBots.push(structuredClone(b));
+          return b;
+        },
+        streamChat: async () => ({ text: 'ok from dsh', usage: null }),
+        createHost: () => ({
+          runAgentTools: async ({ callModel }) => {
+            if (mutateMidRun) {
+              state.bots[0].model = 'deepseek-chat-mutated';
+            }
+            const res = await callModel({ messages: [{ role: 'user', content: 'hi' }], tools: [] });
+            return { stop: 'done', text: res.content };
+          }
+        })
+      });
+      return {
+        runText: arg => inner.runText({
+          ...arg,
+          bot: arg.bot ? JSON.parse(JSON.stringify(arg.bot)) : arg.bot,
+          scope: arg.scope ? { ...arg.scope } : arg.scope,
+          messages: arg.messages ? JSON.parse(JSON.stringify(arg.messages)) : arg.messages
+        })
+      };
+    },
+    UnifiedWorkspaceService: class extends UnifiedWorkspaceService {
+      constructor(opts) {
+        const origCaller = opts.botService?.caller;
+        const origDescribe = opts.describeExecution;
+        super({
+          ...opts,
+          fileOptions: { watch: false },
+          ...(origDescribe ? { describeExecution: arg => JSON.parse(JSON.stringify(origDescribe(arg))) } : {}),
+          ...(origCaller ? { botService: { ...opts.botService, caller: s => ({ ...origCaller(s) }) } } : {})
+        });
+        const origRepo = this.repository;
+        const wrappedRepo = {
+          ...origRepo,
+          queryRelations: arg => origRepo.queryRelations(JSON.parse(JSON.stringify(arg)))
+        };
+        Object.defineProperty(this, 'repository', { value: wrappedRepo, configurable: true });
+      }
+    },
+    sharedBotRuntimeGate: null,
+    getVaultAgentConnections: () => null,
+    withBotActivity: (_info, fn) => fn(),
+    recordBotCall() {},
+    trackExecution: p => p,
+    executorService,
+    executorDispatch,
+    sendWorkbench() {},
+    threadExecutionProfiles: () => new ThreadExecutionProfiles({ config: sandbox.config, executorCatalog: catalog }),
+    getUnifiedWorkspaceService: null
+  };
+  let botKnowledgeHost;
+  sandbox.botKnowledgeHost = botKnowledgeHost;
+  vm.createContext(sandbox);
+  const hostDecl = 'let botKnowledgeHost;';
+  const hostIdx = mainSource.indexOf(hostDecl);
+  const curIdx = mainSource.indexOf('function isLocalKnowledgeCurrent(');
+  const curEnd = mainSource.indexOf('function localKnowledgeImportRevision(', curIdx);
+  const locEnd = mainSource.indexOf('\nfunction assertLocalKnowledgeCurrent(', curEnd);
+  vm.runInContext(
+    mainSource.slice(hostIdx, hostIdx + hostDecl.length) + '\n' +
+    mainSource.slice(curIdx, curEnd) + '\n' +
+    mainSource.slice(curEnd, locEnd) + '\n' +
+    slice('function withBotActivity(', '\nfunction settleTaskActivity(') + '\n' +
+    slice('async function getProjectConversationService()', '\nfunction warmThreadInput(input)') + '\n' +
+    slice('async function getUnifiedWorkspaceService()', '\n// Meetings have their own transcript'),
+    sandbox
+  );
+
+  const workspace = await sandbox.getUnifiedWorkspaceService();
+  t.after(async () => { await workspace.close().catch(() => {}); });
+  await workspace.files.ready();
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  workspace.state(scope);
+  const proj = workspace.command({ ...scope, action: 'createProject', operationId: 'fix-a-proj', name: 'FixA' }).entity;
+  workspace.bindRoot({ ...scope, projectId: proj.id, operationId: 'fix-a-root' }, rootDir);
+
+  const conv = await sandbox.getProjectConversationService();
+  const opened = await conv.openProjectThread({ ...scope, projectId: proj.id, operationId: 'fix-a-open' });
+  assert.equal(opened.entity.kind, 'chat');
+  assert.equal(opened.entity.executionBinding, undefined);
+
+  const sendRes = await workspace.command({
+    ...scope, action: 'sendThread', operationId: 'fix-a-send-1', threadId: opened.threadId, text: 'hello'
+  });
+  await workspace.active.get(sendRes.runId)?.promise;
+  await new Promise(r => setImmediate(r));
+  const run1 = workspace.read('personal', 'Run', sendRes.runId);
+  assert.equal(run1.status, 'done');
+  assert.ok(observedHostBots.length >= 1);
+  assert.equal(observedHostBots[0].toolsEnabled, false);
+  assert.equal(observedHostBots[0].containerEnabled, false);
+  assert.equal(observedHostBots[0].desktopEnabled, false);
+  assert.deepEqual(observedHostBots[0].skills, []);
+  assert.deepEqual(observedHostBots[0].memory, { profile: '', journal: [] });
+  assert.equal(state.bots[0].toolsEnabled, true);
+  assert.equal(state.bots[0].memory.profile, 'JARVIS_SECRET');
+
+  // Mid-run mutation of resident Jarvis must still be detected by checkCurrent()
+  mutateMidRun = true;
+  const sendRes2 = await workspace.command({
+    ...scope, action: 'sendThread', operationId: 'fix-a-send-2', threadId: opened.threadId, text: 'hello 2'
+  });
+  await workspace.active.get(sendRes2.runId)?.promise;
+  await new Promise(r => setImmediate(r));
+  const run2 = workspace.read('personal', 'Run', sendRes2.runId);
+  assert.equal(run2.status, 'failed');
+  assert.equal(run2.error?.code, 'ORG_EXECUTION_CHANGED');
+});
+
+test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + symlinked) and Kimi/agent-history sessions, and renderer resume flow works end-to-end', async t => {
+  const dir = makeTempDir(t);
+  const home = path.join(dir, 'home');
+  const codexHome = path.join(home, '.codex');
+  const kimiHome = path.join(home, '.kimi');
+  const realRoot = path.join(dir, 'real-repo');
+  const symlinkRoot = path.join(dir, 'link-repo');
+  fs.mkdirSync(codexHome, { recursive: true });
+  fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true });
+  fs.mkdirSync(realRoot, { recursive: true });
+  fs.symlinkSync(realRoot, symlinkRoot);
+
+  // Seed Codex state_5.sqlite with one project-assigned session and one unassigned (project_id='') session
+  const stateDb = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  stateDb.exec(`
+    CREATE TABLE _sqlx_migrations(version INTEGER, success INTEGER);
+    INSERT INTO _sqlx_migrations VALUES(61, 1);
+    CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT, position INTEGER);
+    CREATE TABLE project_roots(project_id TEXT, position INTEGER, path TEXT);
+    CREATE TABLE threads(id TEXT PRIMARY KEY, rollout_path TEXT, project_id TEXT, title TEXT, name TEXT, created_at INTEGER, updated_at INTEGER, model TEXT, model_provider TEXT, cwd TEXT, source TEXT, history_mode TEXT, archived INTEGER);
+    INSERT INTO projects VALUES('p_assigned', 'Assigned Repo', 0);
+    INSERT INTO project_roots VALUES('p_assigned', 0, '${symlinkRoot}');
+  `);
+  const historyDb = new DatabaseSync(path.join(codexHome, 'thread_history_1.sqlite'));
+  historyDb.exec(`
+    CREATE TABLE _sqlx_migrations(version INTEGER, success INTEGER);
+    INSERT INTO _sqlx_migrations VALUES(8, 1);
+    CREATE TABLE thread_items(thread_id TEXT, turn_id TEXT, item_id TEXT, rollout_ordinal INTEGER, created_at_ms INTEGER, item_json TEXT, item_type TEXT, updated_at_ordinal INTEGER DEFAULT 0);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT, next_rollout_byte_offset INTEGER, next_rollout_ordinal INTEGER);
+  `);
+  const rAssigned = path.join(codexHome, 'sessions', 'rollout-assigned.jsonl');
+  const rUnassigned = path.join(codexHome, 'sessions', 'rollout-unassigned.jsonl');
+  fs.writeFileSync(rAssigned, '{"type":"session_meta","payload":{"id":"t_assigned"}}\n');
+  fs.writeFileSync(rUnassigned, '{"type":"session_meta","payload":{"id":"t_unassigned"}}\n');
+  stateDb.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run('t_assigned', rAssigned, 'p_assigned', 'Assigned Codex Title', 'Assigned Codex Session', 1000, 2000, 'gpt-5-codex', 'openai', realRoot, 'cli', 'paginated', 0);
+  stateDb.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run('t_unassigned', rUnassigned, '', 'Unassigned CLI Title', 'Unassigned Codex CLI', 1000, 3000, 'gpt-5-codex', 'openai', realRoot, 'cli', 'paginated', 0);
+  stateDb.close();
+  historyDb.close();
+
+  const codexAdapter = createCodexHistoryAdapter({ homes: [{ path: codexHome, label: 'CodexTest' }] });
+  const codexHistorySvc = new CodexHistoryService({
+    authorize: async () => true,
+    homes: [{ path: codexHome, label: 'CodexTest' }]
+  });
+  t.after(async () => { await codexHistorySvc.close(); });
+
+  // Seed agent-history style Kimi + Claude projects using real { projects: [{ roots: [...] }] } shape
+  const kimiSourceId = 'kimi-source-test';
+  const claudeSourceId = 'claude-source-test';
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(dir, 'ws'),
+    getSnapshot: () => ({ bots: [{ id: 'jarvis', name: 'Jarvis' }], spaces: [], instances: [], legacyTasks: [] }),
+    getBot: () => ({ id: 'jarvis', name: 'Jarvis' }),
+    getLegacyMessages: () => [],
+    describeExecution: () => ({ adapterId: 'dsh', transport: 'api', hostId: 'local', configIdentity: 'cfg' }),
+    execute: async () => ({ text: 'ok', transport: 'api' }),
+    fileOptions: { watch: false }
+  });
+  await service.files.ready();
+  t.after(async () => { await service.close(); });
+  // Attach codexHistoryService without setting own property readCodexHistory
+  service.codexHistoryService = () => codexHistorySvc;
+  service.readAgentHistory = async req => {
+    if (req.action === 'sources') {
+      return {
+        sources: [
+          ...codexAdapter.discoverSources(),
+          { id: kimiSourceId, sourceType: 'kimi', runtime: 'kimi' },
+          { id: claudeSourceId, sourceType: 'claude', runtime: 'claude' }
+        ]
+      };
+    }
+    if (req.sourceId?.startsWith('codex-source-')) {
+      if (req.action === 'projects') return codexAdapter.listProjects(req.sourceId);
+      if (req.action === 'threads') return codexAdapter.listThreads(req.sourceId, req);
+    }
+    if (req.sourceId === kimiSourceId) {
+      if (req.action === 'projects') return { projects: [{ id: 'kp1', roots: [symlinkRoot] }] };
+      if (req.action === 'threads' && req.projectId === 'kp1') {
+        return { items: [{ id: 'kimi-thr-1', title: 'Kimi Session 1', cwd: realRoot, updatedAt: '2026-11-21T02:00:00Z' }] };
+      }
+      return { items: [] };
+    }
+    if (req.sourceId === claudeSourceId) {
+      if (req.action === 'projects') return { projects: [{ id: 'cp1', roots: [realRoot] }] };
+      if (req.action === 'threads' && req.projectId === 'cp1') {
+        return { items: [{ id: 'claude-thr-1', title: 'Claude Session 1', cwd: realRoot, updatedAt: '2026-11-21T01:00:00Z' }] };
+      }
+      return { items: [] };
+    }
+    return { items: [] };
+  };
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  service.state(scope);
+  const proj = service.command({ ...scope, action: 'createProject', operationId: 'fix-b-p', name: 'FixB' }).entity;
+  service.bindRoot({ ...scope, projectId: proj.id, operationId: 'fix-b-r' }, realRoot);
+  const conv = new ProjectConversationService({
+    workspace: service,
+    authorizeScope: () => true,
+    getConversationBot: () => service.botReference('personal', 'jarvis')
+  });
+
+  const allRes = await conv.listProjectSessions({ ...scope, projectId: proj.id, agentFilter: 'all' });
+  const ids = allRes.nativeSessions.map(s => s.threadId);
+  assert.ok(ids.some(id => id.endsWith(':t_assigned')), 'assigned Codex session found via symlinked root');
+  assert.ok(ids.some(id => id.endsWith(':t_unassigned')), 'unassigned Codex CLI session found');
+  assert.ok(ids.includes('kimi-thr-1'), 'Kimi session found via proj.roots');
+  assert.ok(ids.includes('claude-thr-1'), 'Claude session found via proj.roots');
+  assert.equal(allRes.nativeSessions.find(s => s.threadId === 'kimi-thr-1').nativeResumeSupported, true);
+  assert.equal(allRes.nativeSessions.find(s => s.threadId === 'claude-thr-1').nativeResumeSupported, false);
+
+  const codexOnly = await conv.listProjectSessions({ ...scope, projectId: proj.id, agentFilter: 'codex' });
+  assert.ok(codexOnly.nativeSessions.length >= 2);
+  assert.ok(codexOnly.nativeSessions.every(s => s.adapterId === 'codex'));
+
+  const kimiOnly = await conv.listProjectSessions({ ...scope, projectId: proj.id, agentFilter: 'kimi' });
+  assert.equal(kimiOnly.nativeSessions.length, 1);
+  assert.equal(kimiOnly.nativeSessions[0].threadId, 'kimi-thr-1');
+
+  const dshOnly = await conv.listProjectSessions({ ...scope, projectId: proj.id, agentFilter: 'dsh' });
+  assert.deepEqual(dshOnly.nativeSessions, []);
+
+  // Verify OpenBotLocalDiscovery.continueNative accepts top-level sourceId/sourceThreadId fallback
+  const ldSource = fs.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const invoked = [];
+  const ldWindow = {
+    OpenBotI18n: { t: (_zh, en) => en },
+    OpenBotDiscoveryContract: { formatErrorMessage: e => String(e?.message || e) },
+    api: {
+      localDiscovery: (action, input) => {
+        invoked.push({ action, input });
+        return Promise.resolve({
+          ok: true, spaceId: 'personal', scopeRevision: 1,
+          mode: 'native-resume-pending', nativeResume: false,
+          threadId: 't_resumed', entity: { type: 'Thread', id: 't_resumed' }
+        });
+      }
+    }
+  };
+  ldWindow.window = ldWindow;
+  vm.createContext(ldWindow);
+  vm.runInContext(ldSource, ldWindow);
+  const ldRes = await ldWindow.OpenBotLocalDiscovery.continueNative({
+    scope: { spaceId: 'personal', scopeRevision: 1 },
+    projectId: proj.id,
+    sourceId: 'codex-source-x',
+    sourceThreadId: 'codex-thread-x',
+    mode: 'resume',
+    operationId: 'op_top_level'
+  });
+  assert.equal(ldRes.threadId, 't_resumed');
+  assert.equal(invoked[0].input.sourceId, 'codex-source-x');
+  assert.equal(invoked[0].input.sourceThreadId, 'codex-thread-x');
+
+  // Verify renderInProjectAgentSessions reads projectSessionsCache inside fillList() on async completion
+  const uwSource = fs.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const fnStart = uwSource.indexOf('    function renderInProjectAgentSessions(');
+  const fnEnd = uwSource.indexOf('    function renderProjectSessionCollaboration(', fnStart);
+  assert.ok(fnStart >= 0 && fnEnd > fnStart);
+  const makeNode = (tag, cls = '') => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: cls,
+      children: [],
+      dataset: {},
+      attributes: {},
+      isConnected: true,
+      textContent: '',
+      classList: { toggle() {} },
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      appendChild(child) { this.children.push(child); return child; },
+      replaceChildren() { this.children = []; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = n => {
+          for (const c of (n.children || [])) {
+            if (sel === '[data-ouw-project-native-session]' && c.dataset?.ouwProjectNativeSession) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      addEventListener() {}
+    };
+    return node;
+  };
+  let resolveSessions;
+  const sessionsPromise = new Promise(r => { resolveSessions = r; });
+  const container = makeNode('div');
+  const uwCtx = {
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    projectSessionsFilter: new Map(),
+    projectSessionsCache: new Map(),
+    el: (tag, cls, text) => { const n = makeNode(tag, cls); if (text) n.textContent = text; return n; },
+    button: (label, cls, onClick) => { const n = makeNode('button', cls); n.textContent = label; n.onClick = onClick; return n; },
+    tr: (_zh, en) => en,
+    snapshot: { threads: [], tasks: [] },
+    projectIdForThread: () => proj.id,
+    threadAdapterId: () => 'dsh',
+    openEntity() {},
+    projectPendingNativeResume: null,
+    projectDispatchSelect: null,
+    syncProjectResumeChip() {},
+    composerInput: null,
+    stopped: false,
+    sameScope: () => true,
+    bridge: { projectConversationSessions: () => sessionsPromise },
+    Array, Date, Map, String, Promise
+  };
+  vm.createContext(uwCtx);
+  vm.runInContext(uwSource.slice(fnStart, fnEnd), uwCtx);
+  uwCtx.renderInProjectAgentSessions(container, proj.id, null);
+  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 0);
+  resolveSessions({ ok: true, studioThreads: [], nativeSessions: allRes.nativeSessions });
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  const renderedNative = container.querySelectorAll('[data-ouw-project-native-session]');
+  assert.equal(renderedNative.length, allRes.nativeSessions.length, 'fillList() must see updated cache after async resolution');
+  const claudeBtn = renderedNative.find(n => n.dataset.ouwProjectSessionAgent === 'claude');
+  assert.ok(claudeBtn);
+  claudeBtn.onClick();
+  assert.equal(uwCtx.projectPendingNativeResume.continuationKind, 'history');
+  assert.equal(uwCtx.projectPendingNativeResume.mode, 'execute');
+});
+
+test('M1 Fix C: native-agent bot_owns_project Owner BOTs open executable kind=task Threads and fail-fast on unconfigured DSH model while preserving 49 BOTs', async t => {
+  const dir = makeTempDir(t);
+  const rootDir = path.join(dir, 'repo');
+  fs.mkdirSync(rootDir, { recursive: true });
+  const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const start = mainSource.indexOf('async function getProjectConversationService()');
+  const end = mainSource.indexOf('function warmThreadInput(input)', start);
+  assert.ok(start >= 0 && end > start);
+
+  const bots = make49Bots();
+  bots[2].agent = { id: 'codex', transport: 'appserver', model: 'gpt-5-codex' };
+  bots[2].harness = undefined;
+  bots[3].agent = { id: 'kimi', transport: 'acp' };
+  bots[3].harness = undefined;
+  bots[4].harness = 'dsh';
+  bots[4].model = 'custom';
+  const beforeBotsSnapshot = JSON.stringify(bots);
+
+  const state = { primaryBotId: 'bot_primary_jarvis', bots, hiddenBotIds: [] };
+  const profiles = new ThreadExecutionProfiles({
+    config: {
+      view: () => ({ profiles: [] }),
+      effective: () => ({ profileId: '', baseUrl: 'https://api.example/v1', apiKey: 'sk-test', model: 'deepseek-chat' }),
+      effectiveDefault: () => ({ profileId: '', baseUrl: 'https://api.example/v1', apiKey: 'sk-test', model: 'deepseek-chat' })
+    },
+    executorCatalog: {
+      describe: id => ({ kind: 'native', name: id === 'agent:kimi' ? 'Kimi' : 'Codex', transport: 'acp' }),
+      list: async () => ({ executors: [{ id: 'agent:kimi', kind: 'native', name: 'Kimi', available: true }] }),
+      appServerAvailable: () => true
+    },
+    agents: { getSpec: id => ({ id, appserver: id === 'codex', acp: id === 'kimi', cli: false }) }
+  });
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(dir, 'ws'),
+    getSnapshot: () => ({ bots: state.bots, spaces: [], instances: [], legacyTasks: [] }),
+    getBot: ({ botId }) => state.bots.find(b => b.id === botId),
+    getLegacyMessages: () => [],
+    bindThreadExecution: ({ executionChoice }) => profiles.bind({ executionChoice }),
+    resolveThreadExecution: ({ binding, thread }) => profiles.resolve({ binding, thread }),
+    describeExecution: ({ bot, thread }) => {
+      if (thread?.kind === 'chat' && thread.primaryProjectId) {
+        if (bot.agent?.id) throw Object.assign(new Error('PC_MODEL_REQUIRED'), { code: 'PC_MODEL_REQUIRED' });
+      }
+      return {
+        adapterId: thread.executionBinding?.adapterId || 'dsh',
+        transport: thread.executionBinding?.transport || 'api',
+        hostId: 'local',
+        configIdentity: 'cfg:' + (thread.executionBinding?.choiceId || 'default')
+      };
+    },
+    execute: async options => {
+      options.beforeExecute();
+      options.onDispatch();
+      return {
+        text: 'ok:' + options.descriptor.adapterId,
+        transport: options.descriptor.transport,
+        sessionId: 'sess_' + options.thread.id,
+        sessionMode: 'created'
+      };
+    },
+    fileOptions: { watch: false }
+  });
+  await service.files.ready();
+  t.after(async () => { await service.close(); });
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  service.state(scope);
+  const projCodex = service.command({ ...scope, action: 'createProject', operationId: 'p-codex', name: 'CodexProj' }).entity;
+  const projKimi = service.command({ ...scope, action: 'createProject', operationId: 'p-kimi', name: 'KimiProj' }).entity;
+  const projCustom = service.command({ ...scope, action: 'createProject', operationId: 'p-custom', name: 'CustomProj' }).entity;
+  service.bindRoot({ ...scope, projectId: projCodex.id, operationId: 'r-codex' }, rootDir);
+  service.bindRoot({ ...scope, projectId: projKimi.id, operationId: 'r-kimi' }, rootDir);
+  service.bindRoot({ ...scope, projectId: projCustom.id, operationId: 'r-custom' }, rootDir);
+
+  service.command({
+    ...scope, action: 'relate', operationId: 'rel-codex',
+    subjectRef: service.botReference('personal', bots[2].id),
+    predicate: 'bot_owns_project',
+    objectRef: { type: 'Project', id: projCodex.id }
+  });
+  service.command({
+    ...scope, action: 'relate', operationId: 'rel-kimi',
+    subjectRef: service.botReference('personal', bots[3].id),
+    predicate: 'bot_owns_project',
+    objectRef: { type: 'Project', id: projKimi.id }
+  });
+  service.command({
+    ...scope, action: 'relate', operationId: 'rel-custom',
+    subjectRef: service.botReference('personal', bots[4].id),
+    predicate: 'bot_owns_project',
+    objectRef: { type: 'Project', id: projCustom.id }
+  });
+
+  const origQueryRelations = service.repository.queryRelations.bind(service.repository);
+  const crossRealmProxy = {
+    ...service,
+    selection: s => service.selection(s),
+    getBot: arg => service.getBot(arg),
+    botReference: (s, id) => service.botReference(s, id),
+    botId: (s, r) => service.botId(s, r),
+    projectRoots: (s, p) => service.projectRoots(s, p),
+    root: (s, id) => service.root(s, id),
+    thread: (s, id) => service.thread(s, id),
+    read: (s, t, id) => service.read(s, t, id),
+    command: input => service.command(JSON.parse(JSON.stringify(input))),
+    repository: {
+      listEntities: arg => service.repository.listEntities(JSON.parse(JSON.stringify(arg))),
+      queryRelations: arg => origQueryRelations(JSON.parse(JSON.stringify(arg)))
+    }
+  };
+  const ctx = {
+    require: require('node:module').createRequire(path.join(__dirname, '../main.js')),
+    currentState: state,
+    projectConversationService: null,
+    getUnifiedWorkspaceService: async () => crossRealmProxy,
+    assertExecutionOpen: () => {},
+    hasWorkspaceBinding: bot => Boolean(bot.workspaceBinding),
+    isNodeBot: id => Boolean(state.bots.find(b => b.id === id)?.node),
+    botApiSettings: (bot, api) => ({ model: bot.model || api.model, apiKey: 'key-fixture', baseUrl: 'https://example.test/v1' }),
+    config: { effective: () => ({ model: 'deepseek-flash', apiKey: 'key-fixture', baseUrl: 'https://example.test/v1' }) },
+    agentDriver: require('../src/agent-driver'),
+    ProjectConversationService,
+    threadExecutionProfiles: () => profiles
+  };
+  vm.createContext(ctx);
+  vm.runInContext(mainSource.slice(start, end), ctx);
+  const conv = await ctx.getProjectConversationService();
+
+  const openedCodex = await conv.openProjectThread({ ...scope, projectId: projCodex.id, operationId: 'open-codex-owner' });
+  assert.equal(openedCodex.entity.kind, 'task');
+  assert.equal(openedCodex.entity.executionBinding?.choiceId, 'codex-appserver');
+  assert.equal(openedCodex.entity.participatingBotRef?.id, service.botReference('personal', bots[2].id).id);
+  const sendCodex = service.command({ ...scope, action: 'sendThread', operationId: 'send-codex-owner', threadId: openedCodex.threadId, text: 'hi codex' });
+  await service.active.get(sendCodex.runId)?.promise;
+  assert.equal(service.read('personal', 'Run', sendCodex.runId).status, 'done');
+
+  const openedCodexDsh = await conv.openProjectThread({ ...scope, projectId: projCodex.id, executionChoice: 'default', operationId: 'open-codex-dsh' });
+  assert.equal(openedCodexDsh.entity.kind, 'task');
+  assert.equal(openedCodexDsh.entity.executionBinding?.choiceId, 'default');
+  assert.equal(openedCodexDsh.entity.participatingBotRef?.id, service.botReference('personal', bots[2].id).id);
+
+  const openedKimi = await conv.openProjectThread({ ...scope, projectId: projKimi.id, operationId: 'open-kimi-owner' });
+  assert.equal(openedKimi.entity.kind, 'task');
+  assert.equal(openedKimi.entity.executionBinding?.choiceId, 'agent:kimi');
+  assert.equal(openedKimi.entity.participatingBotRef?.id, service.botReference('personal', bots[3].id).id);
+
+  await assert.rejects(
+    conv.openProjectThread({ ...scope, projectId: projCustom.id, operationId: 'open-custom-dsh' }),
+    { code: 'PC_MODEL_REQUIRED' }
+  );
+  assert.equal(state.bots.length, 49);
+  assert.equal(JSON.stringify(state.bots), beforeBotsSnapshot);
+});
+
+test('M1 Fix D: fail-closed prototype-pollution & invalid scope guards across bot-permissions, DesktopTools, organization admission, harness-coding-tools, and main.js + memory guard', async t => {
+  const dir = makeTempDir(t);
+  const rootDir = path.join(dir, 'project-root');
+  fs.mkdirSync(rootDir, { recursive: true });
+  const bots = make49Bots();
+  const state = { primaryBotId: 'bot_primary_jarvis', bots };
+  const store = new Store(dir);
+  assert.equal(store.save(state).ok, true);
+  assert.equal(store.writeFile('bot_primary_jarvis', 'secret.md', 'TOP_SECRET_FILE').ok, true);
+  bots[0].files = [{ id: 'f1', name: 'secret.md', content: 'TOP_SECRET_FILE' }];
+  const history = new ToolHistory(dir);
+
+  const invalidProjectIds = ['__proto__', 'constructor', 'prototype', '  __proto__  ', '', '   ', 123, false, {}];
+  const invalidScopes = [
+    ...invalidProjectIds.map(bad => ({ primaryProjectId: bad })),
+    ...invalidProjectIds.map(bad => ({ thread: { primaryProjectId: bad } })),
+    ...invalidProjectIds.map(bad => ({ primaryProjectId: bad, boundRootPath: rootDir })),
+    'bad-scope',
+    [],
+    JSON.parse('{"__proto__":{"polluted":true}}'),
+    { thread: 'bad-thread' },
+    { primaryProjectId: 'proj_a', thread: { primaryProjectId: 'proj_b' } },
+    { primaryProjectId: 'proj_a', boundRootPath: 'bad\0root' }
+  ];
+
+  // 1. effectiveBotPermissions & parseProjectScope fail closed on all invalid/polluting inputs
+  for (const badScope of invalidScopes) {
+    assert.equal(parseProjectScope(badScope).kind, 'invalid');
+    const perms = effectiveBotPermissions(state, 'bot_primary_jarvis', badScope);
+    assert.deepEqual(perms, { manageBots: false, container: false, screen: false, desktop: false, invalidProjectScope: true });
+    assert.equal(perms.scopedProjectId, undefined);
+    assert.equal(({}).polluted, undefined);
+  }
+  // Legitimate unscoped inputs remain unscoped
+  for (const okUnscoped of [undefined, null, {}, { primaryProjectId: null }, { thread: { id: 't1' } }]) {
+    assert.equal(parseProjectScope(okUnscoped).kind, 'unscoped');
+    assert.deepEqual(effectiveBotPermissions(state, 'bot_primary_jarvis', okUnscoped), {
+      manageBots: true, container: true, screen: true, desktop: false
+    });
+  }
+
+  // 2. DesktopTools.normalizeScope, assertScope (even runnerId === targetId), dispatch, depsFor
+  const dt = new DesktopTools({
+    getState: () => state,
+    store,
+    toolHistory: history,
+    screens: { navigate: async () => ({ ok: true }) },
+    board: { list: () => [], enqueue: () => {} }
+  });
+  for (const badScope of invalidScopes) {
+    assert.throws(() => dt.normalizeScope(badScope), { code: 'SCOPE_DENIED' });
+    assert.throws(() => dt.assertScope('bot_primary_jarvis', 'bot_primary_jarvis', badScope), { code: 'SCOPE_DENIED' });
+    assert.throws(() => dt.depsFor('bot_primary_jarvis', new Map(), new Set(), { scope: badScope, runId: 'run_bad_deps' }), { code: 'SCOPE_DENIED' });
+    await assert.rejects(
+      dt.dispatch({ botId: 'bot_owner_alpha', instruction: 'do work' }, { scope: badScope, runId: 'run_bad_dispatch' }, 'bot_primary_jarvis'),
+      { code: 'SCOPE_DENIED' }
+    );
+  }
+  for (const badCtx of [{ primaryProjectId: '' }, { primaryProjectId: '__proto__' }, { primaryProjectId: 0 }, { thread: { primaryProjectId: '' } }]) {
+    await assert.rejects(
+      dt.dispatch({ botId: 'bot_owner_alpha', instruction: 'do work' }, { ...badCtx, runId: 'run_bad_ctx' }, 'bot_primary_jarvis'),
+      { code: 'SCOPE_DENIED' }
+    );
+    assert.throws(() => dt.depsFor('bot_primary_jarvis', new Map(), new Set(), { ...badCtx, runId: 'run_bad_opts' }), { code: 'SCOPE_DENIED' });
+  }
+  assert.equal(extractProjectScopeInput({ scope: '', primaryProjectId: 'proj_1' }), '');
+
+  // 3. Defense-in-depth memory/files/getBot guard inside project-scoped DesktopTools.depsFor
+  const scopedDeps = dt.depsFor('bot_primary_jarvis', new Map(), new Set(), {
+    scope: { primaryProjectId: 'proj_1', boundRootPath: rootDir },
+    runId: 'run_proj_mem'
+  });
+  assert.throws(() => scopedDeps.readMemory('bot_primary_jarvis'), { code: 'SCOPE_DENIED' });
+  assert.throws(() => scopedDeps.listFiles('bot_primary_jarvis'), { code: 'SCOPE_DENIED' });
+  assert.throws(() => scopedDeps.readFile('bot_primary_jarvis', 'secret.md'), { code: 'SCOPE_DENIED' });
+  assert.throws(() => scopedDeps.presentFile('bot_primary_jarvis', 'secret.md'), { code: 'SCOPE_DENIED' });
+  assert.throws(() => scopedDeps.getBot('bot_primary_jarvis'), { code: 'SCOPE_DENIED' });
+  const events = new ToolHistory(dir).data.events;
+  assert.ok(events.some(e => e.runId === 'run_proj_mem' && e.name === 'memory_read' && e.code === 'SCOPE_DENIED'));
+  assert.ok(events.some(e => e.runId === 'run_proj_mem' && e.name === 'files_read' && e.code === 'SCOPE_DENIED'));
+  assert.ok(events.some(e => e.runId === 'run_proj_mem' && e.name === 'bots_get' && e.code === 'SCOPE_DENIED'));
+
+  // 4. admitOrganizationTask fails closed on empty/polluting primaryProjectId
+  const host = createLocalBotServiceHost();
+  t.after(async () => { await host.close(); });
+  dt.board = { get: () => null, findAccepted: () => null, accept: () => ({}), cancel: () => ({}), list: () => [], enqueue: () => {} };
+  for (const badCtx of [{ primaryProjectId: '' }, { primaryProjectId: '__proto__' }]) {
+    await assert.rejects(
+      admitOrganizationTask({
+        desktop: dt,
+        config: {
+          host,
+          ownerStore: { assertCurrent() {} },
+          scopeRef: 'desktop:test',
+          authorityRef: 'desktop:local',
+          getSnapshot: () => ({ binding: { id: 'b' }, configurationDigest: 'c', authorityRevision: 1 }),
+          authorize() {}
+        },
+        request: { botId: 'bot_owner_alpha', instruction: 'work' },
+        context: { runId: 'run_org_1', callId: 'call_1', ...badCtx },
+        delegatorId: 'bot_primary_jarvis',
+        supervised: false
+      }),
+      { code: 'SCOPE_DENIED' }
+    );
+  }
+
+  // 5. createHarnessCodingDependency rejects invalid primaryProjectId with HARNESS_SCOPE_INVALID and audits it
+  const badHarness = createHarnessCodingDependency({
+    scope: () => ({ botId: 'bot_primary_jarvis', cwd: rootDir, boundRootPath: rootDir, primaryProjectId: '__proto__' }),
+    toolHistory: history
+  });
+  await assert.rejects(badHarness('harness_workspace_info', {}, { runId: 'run_harness_proto' }), { code: 'HARNESS_SCOPE_INVALID' });
+  assert.ok(new ToolHistory(dir).data.events.some(e => e.runId === 'run_harness_proto' && e.code === 'HARNESS_SCOPE_INVALID'));
+
+  // 6. main.js superterminalScope, harnessCodingScope, harnessCodingAvailable, dispatchRemoteCua
+  const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const slice = (from, until) => {
+    const s = mainSource.indexOf(from);
+    const e = mainSource.indexOf(until, s);
+    assert.ok(s >= 0 && e > s);
+    return mainSource.slice(s, e);
+  };
+  const mainCtx = {
+    require: require('node:module').createRequire(path.join(__dirname, '../main.js')),
+    assertExecutionOpen() {},
+    botById: id => state.bots.find(b => b.id === id),
+    validBotId: id => typeof id === 'string' && /^[A-Za-z0-9_]+$/.test(id),
+    isNodeBot: () => false,
+    store: { ensureSpace: id => path.join(dir, 'space-' + id) },
+    currentState: state
+  };
+  vm.createContext(mainCtx);
+  vm.runInContext(
+    slice('function superterminalScope(', '\nfunction superterminalChanged(') + '\n' +
+    slice('function harnessCodingAvailable(', '\nfunction settingsDependencies(') + '\n' +
+    slice('function dispatchRemoteCua(', '\nfunction workbenchBrowserScreens('),
+    mainCtx
+  );
+  for (const bad of [{ primaryProjectId: '' }, { primaryProjectId: false }, { primaryProjectId: '__proto__' }, { primaryProjectId: 'constructor' }, { primaryProjectId: 'prototype' }, 'bad']) {
+    assert.throws(() => mainCtx.superterminalScope('bot_primary_jarvis', bad), { code: 'TERMINAL_SCOPE' });
+    assert.throws(() => mainCtx.harnessCodingScope('bot_primary_jarvis', typeof bad === 'object' ? { ...bad, boundRootPath: rootDir } : bad), { code: 'HARNESS_SCOPE_INVALID' });
+    assert.equal(mainCtx.harnessCodingAvailable(bots[0], typeof bad === 'object' ? { ...bad, boundRootPath: rootDir } : bad), false);
+  }
+  for (const badCua of [{ primaryProjectId: '' }, { primaryProjectId: '__proto__' }]) {
+    assert.throws(
+      () => mainCtx.dispatchRemoteCua({ id: 'node_bot', nodeHostId: 'h1' }, { hostId: 'h1', cuaAction: {} }, { ...badCua, approvalId: 'a1', callId: 'c1' }, bots[0]),
+      { code: 'CUA_ADMISSION_DENIED' }
+    );
+  }
+});
+
+test('M1 Fix E: UI resolveProjectPrincipalBot prefers thread participatingBotRef/botRef over ineligible/hidden/node owner and index.html exposes hiddenBotIds', () => {
+  const uwSource = fs.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const start = uwSource.indexOf('    function resolveProjectPrincipalBot(');
+  const end = uwSource.indexOf('    function syncProjectThreadHeader(', start);
+  assert.ok(start >= 0 && end > start);
+
+  const bots = [
+    { id: 'bot_primary_jarvis', name: 'Jarvis' },
+    { id: 'bot_hidden_owner', name: 'HiddenOwner' },
+    { id: 'bot_node_owner', name: 'NodeOwner', executionLocation: 'node' },
+    { id: 'bot_aw_owner', name: 'BoundOwner', workspaceBinding: { workspaceId: 'aw_123' } },
+    { id: 'bot_valid_owner', name: 'ValidOwner' }
+  ];
+  const ctx = {
+    getLegacyState: () => ({ primaryBotId: 'bot_primary_jarvis', hiddenBotIds: ['bot_hidden_owner'], bots }),
+    snapshot: {
+      bots: bots.map(b => ({ id: 'personal:' + b.id, botId: b.id, name: b.name })),
+      relations: [
+        {
+          id: 'rel_hidden',
+          predicate: 'bot_owns_project',
+          createdAt: '2026-11-21T00:00:00Z',
+          subjectRef: { type: 'BotInstanceRef', id: 'personal:bot_hidden_owner' },
+          objectRef: { type: 'Project', id: 'proj_x' }
+        },
+        {
+          id: 'rel_node',
+          predicate: 'bot_owns_project',
+          createdAt: '2026-11-21T00:00:01Z',
+          subjectRef: { type: 'BotInstanceRef', id: 'personal:bot_node_owner' },
+          objectRef: { type: 'Project', id: 'proj_y' }
+        },
+        {
+          id: 'rel_aw',
+          predicate: 'bot_owns_project',
+          createdAt: '2026-11-21T00:00:02Z',
+          subjectRef: { type: 'BotInstanceRef', id: 'personal:bot_aw_owner' },
+          objectRef: { type: 'Project', id: 'proj_y' }
+        }
+      ]
+    },
+    safeName: b => b.name,
+    tr: (_zh, en) => en,
+    Set, Array, String
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uwSource.slice(start, end), ctx);
+
+  // When thread has participatingBotRef pointing to Jarvis, UI resolves Jarvis even if hidden owner relation exists
+  const resolvedWithThread = ctx.resolveProjectPrincipalBot('proj_x', {
+    entity: {
+      id: 'thread_1',
+      botRef: { type: 'BotInstanceRef', id: 'threadexec_0123456789abcdef0123456789abcdef01234567' },
+      participatingBotRef: { type: 'BotInstanceRef', id: 'personal:bot_primary_jarvis' }
+    }
+  });
+  assert.equal(resolvedWithThread.botId, 'bot_primary_jarvis');
+
+  // Even without thread entity, fallback skips hidden/node/aw owners and falls back to Jarvis
+  const resolvedFallback = ctx.resolveProjectPrincipalBot('proj_y', null);
+  assert.equal(resolvedFallback.botId, 'bot_primary_jarvis');
+
+  // index.html getLegacyState exposes hiddenBotIds
+  const indexHtml = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  assert.match(indexHtml, /getLegacyState:function\(\)\{return \{activeBotId:state\.activeId,botId:state\.activeId,primaryBotId:state\.primaryBotId,hiddenBotIds:Array\.isArray\(state\.hiddenBotIds\)\?state\.hiddenBotIds:\[\],bots:state\.bots\};\}/);
 });

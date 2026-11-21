@@ -8,7 +8,7 @@ const { blocked: memoryOutputBlocked } = require('./memory-output-guard');
 const agents = require('./agents');
 const tasks = require('./tasks');
 const { validBotId } = require('./persistence');
-const { effectiveBotPermissions, revisionOf, nextPermissionRevision } = require('./bot-permissions');
+const { effectiveBotPermissions, revisionOf, nextPermissionRevision, parseProjectScope, extractProjectScopeInput } = require('./bot-permissions');
 
 function normalizePrimary(state) {
   const bots = state.bots || [];
@@ -57,14 +57,13 @@ class DesktopTools {
     return b;
   }
   normalizeScope(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    const rawProjectId = raw.primaryProjectId ?? raw.thread?.primaryProjectId;
-    if (typeof rawProjectId !== 'string') return null;
-    const primaryProjectId = rawProjectId.trim();
-    if (!primaryProjectId || ['__proto__', 'constructor', 'prototype'].includes(primaryProjectId)) return null;
-    const rawRoot = raw.boundRootPath ?? raw.canonicalPath ?? null;
-    const boundRootPath = typeof rawRoot === 'string' && rawRoot.trim() ? rawRoot.trim() : null;
-    return { primaryProjectId, ...(boundRootPath ? { boundRootPath } : {}) };
+    const parsed = parseProjectScope(raw);
+    if (parsed.kind === 'invalid') fail('项目作用域无效', 'SCOPE_DENIED');
+    if (parsed.kind === 'unscoped') return null;
+    return {
+      primaryProjectId: parsed.projectScope.scopedProjectId,
+      ...(parsed.projectScope.boundRootPath ? { boundRootPath: parsed.projectScope.boundRootPath } : {})
+    };
   }
   recordDenied(botId, name, code, args, ctx) {
     try {
@@ -82,7 +81,15 @@ class DesktopTools {
   }
   assertScope(runnerId, targetId, scope = null) {
     this.bot(runnerId); this.bot(targetId);
-    const normalizedScope = this.normalizeScope(scope);
+    let normalizedScope;
+    try {
+      normalizedScope = this.normalizeScope(scope);
+    } catch (error) {
+      if (validBotId(runnerId)) {
+        this.recordDenied(runnerId, 'assert_scope', 'SCOPE_DENIED', { targetId, invalidProjectScope: true });
+      }
+      throw error;
+    }
     if (runnerId !== targetId && !effectiveBotPermissions(this.getState(), runnerId, normalizedScope).manageBots) {
       this.recordDenied(runnerId, 'assert_scope', 'SCOPE_DENIED', { targetId, ...(normalizedScope ? { primaryProjectId: normalizedScope.primaryProjectId } : {}) });
       fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
@@ -115,7 +122,13 @@ class DesktopTools {
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
     const supervised = typeof this.validateSupervisionDispatch==='function' && this.validateSupervisionDispatch(ctx.supervisionPermit, req, ctx, delegatorId);
     if (ctx.supervisionDispatchId && !supervised) fail('监督派单缺少宿主授权能力','SUPERVISION_SCOPE_DENIED');
-    const dispatchScope = this.normalizeScope(ctx.scope || (ctx.primaryProjectId ? { primaryProjectId: ctx.primaryProjectId, boundRootPath: ctx.boundRootPath } : null));
+    let dispatchScope;
+    try {
+      dispatchScope = this.normalizeScope(extractProjectScopeInput(ctx));
+    } catch (error) {
+      this.recordDenied(delegator?.id || req.botId, 'tasks_dispatch', 'SCOPE_DENIED', { botId: req.botId, invalidProjectScope: true }, ctx);
+      throw error;
+    }
     if (delegator && !supervised && !effectiveBotPermissions(this.getState(), delegator.id, dispatchScope).manageBots) {
       this.recordDenied(delegator.id, 'tasks_dispatch', 'SCOPE_DENIED', { botId: req.botId, ...(dispatchScope ? { primaryProjectId: dispatchScope.primaryProjectId } : {}) }, ctx);
       fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
@@ -219,7 +232,13 @@ class DesktopTools {
   }
   depsFor(runnerId, observations, touched, options = {}) {
     const self = this;
-    const scope = self.normalizeScope(options.scope || (options.primaryProjectId ? { primaryProjectId: options.primaryProjectId, boundRootPath: options.boundRootPath } : null));
+    let scope;
+    try {
+      scope = self.normalizeScope(extractProjectScopeInput(options));
+    } catch (error) {
+      self.recordDenied(runnerId, 'deps_for', 'SCOPE_DENIED', { invalidProjectScope: true }, typeof options.runId === 'string' && options.runId ? { runId: options.runId } : null);
+      throw error;
+    }
     const target = executionTarget(options);
     const desktop = target.screenDriverId === 'linux-desktop';
     const capability = desktop ? 'desktop-screen' : 'browser-screen';
@@ -228,6 +247,12 @@ class DesktopTools {
         ...(args && typeof args === 'object' ? args : {}),
         ...(scope ? { primaryProjectId: scope.primaryProjectId } : {})
       }, ctx && typeof ctx.runId === 'string' && ctx.runId ? ctx : (typeof options.runId === 'string' && options.runId ? { runId: options.runId } : null));
+    };
+    const denyProjectGlobalStore = (id, name, args, ctx) => {
+      if (scope?.primaryProjectId) {
+        auditDenial(name, 'SCOPE_DENIED', { ...(args && typeof args === 'object' ? args : {}), botId: id }, ctx);
+        fail('项目会话中不能读取全局 BOT 记忆或个人文件', 'SCOPE_DENIED');
+      }
     };
     const selected = () => {
       if (typeof self.executionHost?.screenDriver === 'function') return self.executionHost.screenDriver(target);
@@ -325,7 +350,7 @@ class DesktopTools {
     const deps = {
       listBots: ctx => { admin('bots_list', undefined, ctx); return self.getState().bots.map(b => ({ ...modelBotProjection(b), primary: effectiveBotPermissions(self.getState(), b, scope).manageBots,
         permissions: effectiveBotPermissions(self.getState(), b, scope), permissionRevision: revisionOf(b) })); },
-      getBot: (id, ctx) => { scoped(id, 'bots_get', { botId: id }, ctx); const bot = self.bot(id); return { ...modelBotProjection(bot),
+      getBot: (id, ctx) => { denyProjectGlobalStore(id, 'bots_get', { botId: id }, ctx); scoped(id, 'bots_get', { botId: id }, ctx); const bot = self.bot(id); return { ...modelBotProjection(bot),
         permissions: effectiveBotPermissions(self.getState(), bot, scope), permissionRevision: revisionOf(bot) }; },
       listAgents: async ctx => { admin('agents_list', undefined, ctx); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin('agents_list', undefined, ctx); return found.filter(a => a.installed); },
       createBot: async (req, ctx) => {
@@ -573,6 +598,7 @@ class DesktopTools {
           ...(reservation ? { reservationId: reservation.id } : {}) });
       },
       readMemory: (id, query, ctx) => {
+        denyProjectGlobalStore(id, 'memory_read', { botId: id }, ctx);
         scoped(id, 'memory_read', { botId: id }, ctx);
         if (typeof self.store?.assertMemoryAvailable === 'function') self.store.assertMemoryAvailable();
         return readPersonalMemory(self.bot(id).memory, id, query);
@@ -601,8 +627,8 @@ class DesktopTools {
           ...(changedRecord ? { recordId: changedRecord.id, version: changedRecord.version } : {}) },
           ...(warning ? { warning } : {}) };
       },
-      listFiles: (id, ctx) => { scoped(id, 'files_list', { botId: id }, ctx); return self.bot(id).files || []; },
-      readFile: (id, name, ctx) => { scoped(id, 'files_read', { botId: id, name }, ctx); return { name, content: self.store.readFile(id, name, { strict: true }) }; },
+      listFiles: (id, ctx) => { denyProjectGlobalStore(id, 'files_list', { botId: id }, ctx); scoped(id, 'files_list', { botId: id }, ctx); return self.bot(id).files || []; },
+      readFile: (id, name, ctx) => { denyProjectGlobalStore(id, 'files_read', { botId: id, name }, ctx); scoped(id, 'files_read', { botId: id, name }, ctx); return { name, content: self.store.readFile(id, name, { strict: true }) }; },
       writeFile: (req, ctx) => {
         const { botId: id, name, content } = req;
         admin('files_write', { botId: id, name }, ctx); const bot = self.bot(id); const saved = unwrap(self.store.writeFile(id, name, content));
@@ -612,6 +638,7 @@ class DesktopTools {
       },
       // 文件呈现：只推卡片给用户，不返回内容。路径校验在注入的实现里（file-viewer）。
       presentFile: (id, name, ctx) => {
+        denyProjectGlobalStore(id, 'present_file', { botId: id, name }, ctx);
         scoped(id, 'present_file', { botId: id, name }, ctx);
         if (typeof self.presentFile !== 'function') fail('这条执行线不支持把文件呈现给用户', 'UNSUPPORTED');
         return self.presentFile(id, name);

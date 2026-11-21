@@ -7043,12 +7043,27 @@
       var legacy = getLegacyState() || {};
       var legacyBots = Array.isArray(legacy.bots) ? legacy.bots : [];
       var snapBots = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [];
-      var findBot = function (refOrId) {
+      var hiddenIds = new Set(Array.isArray(legacy.hiddenBotIds) ? legacy.hiddenBotIds.map(String) : []);
+      var isEligibleLocal = function (leg) {
+        if (!leg) return true;
+        if (hiddenIds.has(String(leg.id)) || leg.hidden || leg.unsupportedReason || leg.nodeHostId ||
+            leg.executionLocation === 'node' || leg.executionLocation === 'remote') {
+          return false;
+        }
+        if (leg.workspaceBinding && typeof leg.workspaceBinding.workspaceId === 'string' &&
+            leg.workspaceBinding.workspaceId.indexOf('aw_') === 0) {
+          return false;
+        }
+        return true;
+      };
+      var findBot = function (refOrId, requireEligible) {
         var id = typeof refOrId === 'string' ? refOrId : String(refOrId && refOrId.id || '');
-        if (!id || /^threadexec_/.test(id)) return null;
+        if (!id || /^(?:threadexec_|thread_exec_)/.test(id)) return null;
         var snap = snapBots.find(function (b) { return String(b.id) === id || String(b.botId) === id; });
         var rawId = snap ? String(snap.botId || snap.id) : id.replace(/^[A-Za-z0-9_.-]+:/, '');
         var leg = legacyBots.find(function (b) { return String(b.id) === rawId || String(b.id) === id; });
+        if (requireEligible && leg && !isEligibleLocal(leg)) return null;
+        if (requireEligible && !leg && hiddenIds.has(rawId)) return null;
         if (snap || leg) {
           return {
             botId: leg ? String(leg.id) : rawId,
@@ -7058,25 +7073,28 @@
         }
         return null;
       };
+      var thread = detail && detail.entity;
+      if (thread) {
+        var part = findBot(thread.participatingBotRef, false) || findBot(thread.botRef, false);
+        if (part) return part;
+      }
       var relations = (detail && Array.isArray(detail.relations) ? detail.relations : [])
         .concat(snapshot && Array.isArray(snapshot.relations) ? snapshot.relations : []);
-      var ownerRel = relations.find(function (rel) {
+      var activeOwners = relations.filter(function (rel) {
         return rel && !rel.endedAt && !rel.archivedAt && !rel.deletedAt &&
           rel.predicate === 'bot_owns_project' &&
           rel.objectRef && rel.objectRef.type === 'Project' && String(rel.objectRef.id) === String(projectId) &&
           rel.subjectRef && rel.subjectRef.type === 'BotInstanceRef';
+      }).sort(function (a, b) {
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+          String(a.id || '').localeCompare(String(b.id || ''));
       });
-      if (ownerRel) {
-        var owned = findBot(ownerRel.subjectRef);
+      for (var i = 0; i < activeOwners.length; i++) {
+        var owned = findBot(activeOwners[i].subjectRef, true);
         if (owned) return owned;
       }
-      var thread = detail && detail.entity;
-      if (thread) {
-        var part = findBot(thread.participatingBotRef) || findBot(thread.botRef);
-        if (part) return part;
-      }
       var primaryId = legacy.primaryBotId || (legacyBots[0] && legacyBots[0].id) || '';
-      var primary = findBot(primaryId) || (snapBots[0] && findBot(snapBots[0].id));
+      var primary = findBot(primaryId, false) || (snapBots[0] && findBot(snapBots[0].id, false));
       return primary || { botId: primaryId || '', refId: '', name: tr('主 BOT', 'Main BOT') };
     }
 
@@ -9979,7 +9997,6 @@
       if (!currentScope) return;
       var activeFilter = projectSessionsFilter.get(String(projectId)) || 'all';
       var cacheKey = currentScope.spaceId + ':' + String(projectId);
-      var cached = projectSessionsCache.get(cacheKey);
       var panel = el('section', 'ouw-project-sessions');
       panel.dataset.ouwProjectSessions = String(projectId);
       var head = el('div', 'ouw-project-sessions-head');
@@ -10017,6 +10034,7 @@
       panel.appendChild(list);
 
       function fillList() {
+        var cached = projectSessionsCache.get(cacheKey);
         var filterId = projectSessionsFilter.get(String(projectId)) || 'all';
         list.replaceChildren();
         var studioRows = ((cached && Array.isArray(cached.studioThreads) && cached.studioThreads.length)
@@ -10047,16 +10065,19 @@
 
         nativeRows.slice(0, 12).forEach(function (item) {
           var rowBtn = button('', 'ouw-project-session-row is-native', function () {
+            var adapter = String(item.adapterId || 'codex').toLowerCase();
+            var continuationKind = (adapter === 'codex' || adapter === 'kimi') ? 'native' : 'history';
             projectPendingNativeResume = {
               projectId: String(projectId),
               sourceId: String(item.sourceId),
               sourceThreadId: String(item.threadId),
-              adapterId: String(item.adapterId || 'codex'),
-              mode: 'resume',
+              adapterId: adapter,
+              continuationKind: continuationKind,
+              mode: continuationKind === 'native' ? 'resume' : 'execute',
               title: String(item.title || item.threadId)
             };
-            if (projectDispatchSelect) {
-              var nextChoice = projectPendingNativeResume.adapterId === 'kimi' ? 'agent:kimi' : 'codex-appserver';
+            if (projectDispatchSelect && continuationKind === 'native') {
+              var nextChoice = adapter === 'kimi' ? 'agent:kimi' : 'codex-appserver';
               if (Array.from(projectDispatchSelect.options).some(function (o) { return o.value === nextChoice; })) {
                 projectDispatchSelect.value = nextChoice;
               }
@@ -10078,7 +10099,8 @@
 
       fillList();
       container.appendChild(panel);
-      if (typeof bridge?.projectConversationSessions === 'function' && (!cached || Date.now() - cached.at > 4000)) {
+      var initialCached = projectSessionsCache.get(cacheKey);
+      if (typeof bridge?.projectConversationSessions === 'function' && (!initialCached || Date.now() - initialCached.at > 4000)) {
         Promise.resolve(bridge.projectConversationSessions({
           spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
           projectId: String(projectId), agentFilter: 'all'
@@ -12082,7 +12104,7 @@
         projectDispatchSelect.appendChild(opt);
       });
       projectDispatchSelect.addEventListener('change', function () {
-        if (projectPendingNativeResume) {
+        if (projectPendingNativeResume && projectPendingNativeResume.continuationKind !== 'history') {
           var wantAdapter = projectPendingNativeResume.adapterId === 'kimi' ? 'agent:kimi' : 'codex-appserver';
           if (projectDispatchSelect.value !== wantAdapter) {
             projectPendingNativeResume = null;
@@ -12467,12 +12489,25 @@
       if (!currentScope) return;
       composerHost.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = true; });
       setCommandStatus('', '');
-      var resolveTarget = resumeTarget && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.continueNative === 'function'
+      var resolveTarget = resumeTarget && resumeTarget.continuationKind === 'history' && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.continueHistory === 'function'
+        ? root.OpenBotLocalDiscovery.continueHistory({
+            scope: currentScope,
+            projectId: projectId,
+            historyRef: { sourceId: resumeTarget.sourceId, sourceThreadId: resumeTarget.sourceThreadId },
+            title: resumeTarget.title,
+            mode: 'execute',
+            executionChoice: selectedChoice,
+            explicitSelection: true,
+            operationId: makeOperationId()
+          })
+        : resumeTarget && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.continueNative === 'function'
         ? root.OpenBotLocalDiscovery.continueNative({
             scope: currentScope,
             projectId: projectId,
+            historyRef: { sourceId: resumeTarget.sourceId, sourceThreadId: resumeTarget.sourceThreadId },
             sourceId: resumeTarget.sourceId,
             sourceThreadId: resumeTarget.sourceThreadId,
+            title: resumeTarget.title,
             mode: resumeTarget.mode || 'resume',
             explicitSelection: true,
             operationId: makeOperationId()
@@ -12493,6 +12528,7 @@
         runCommand('sendThread', { threadId: String(targetThreadId), text: text, contextRefs: [] }, function () {
           projectPendingNativeResume = null;
           syncProjectResumeChip();
+          projectSessionsCache.delete(currentScope.spaceId + ':' + String(projectId));
           clearComposerAfterSend(threadId);
           clearComposerAfterSend(String(targetThreadId));
           openEntity({ type: 'Thread', id: String(targetThreadId) });

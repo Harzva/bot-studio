@@ -2365,10 +2365,17 @@ function superterminalHost() {
 function superterminalScope(botId, scope = {}) {
   assertExecutionOpen();
   const bot = botById(botId);
-  if (scope?.primaryProjectId || scope?.thread?.primaryProjectId) {
+  if (scope !== undefined && scope !== null && (typeof scope !== 'object' || Array.isArray(scope) || Object.hasOwn(scope, '__proto__'))) {
+    throw Object.assign(new Error('项目作用域无效；无法打开全局 BOT 宿主终端。'), { code: 'TERMINAL_SCOPE' });
+  }
+  if (scope?.thread !== undefined && scope?.thread !== null && (typeof scope.thread !== 'object' || Array.isArray(scope.thread) || Object.hasOwn(scope.thread, '__proto__'))) {
+    throw Object.assign(new Error('项目作用域无效；无法打开全局 BOT 宿主终端。'), { code: 'TERMINAL_SCOPE' });
+  }
+  if ((scope?.primaryProjectId !== undefined && scope?.primaryProjectId !== null) ||
+      (scope?.thread?.primaryProjectId !== undefined && scope?.thread?.primaryProjectId !== null)) {
     throw Object.assign(new Error('项目会话中不能打开全局 BOT 宿主终端；请在项目绑定目录内执行命令。'), { code: 'TERMINAL_SCOPE' });
   }
-  if (!validBotId(botId) || !bot || scope.spaceId || (scope.mode && scope.mode !== 'private') ||
+  if (!validBotId(botId) || !bot || scope?.spaceId || (scope?.mode && scope?.mode !== 'private') ||
       ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) {
     throw Object.assign(new Error('当前仅支持本机个人 BOT 的终端；没有回退到其他工作空间。'), { code: 'TERMINAL_SCOPE' });
   }
@@ -2378,12 +2385,32 @@ function superterminalScope(botId, scope = {}) {
 function harnessCodingScope(botId, scope = {}) {
   assertExecutionOpen();
   const bot = botById(botId);
-  const projectId = typeof (scope?.primaryProjectId ?? scope?.thread?.primaryProjectId) === 'string'
-    ? (scope.primaryProjectId ?? scope.thread.primaryProjectId).trim() : '';
-  if (projectId) {
-    const boundRootPath = typeof scope?.boundRootPath === 'string' ? scope.boundRootPath.trim() : '';
-    if (!validBotId(botId) || !bot || !boundRootPath || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) {
-      throw Object.assign(new Error('项目会话编程工具必须严格限定在已绑定的项目目录内。'), { code: 'HARNESS_SCOPE_INVALID' });
+  const invalidScope = () => Object.assign(new Error('项目会话编程工具必须严格限定在已绑定的项目目录内。'), { code: 'HARNESS_SCOPE_INVALID' });
+  if (scope !== undefined && scope !== null && (typeof scope !== 'object' || Array.isArray(scope) || Object.hasOwn(scope, '__proto__'))) {
+    throw invalidScope();
+  }
+  if (scope?.thread !== undefined && scope?.thread !== null && (typeof scope.thread !== 'object' || Array.isArray(scope.thread) || Object.hasOwn(scope.thread, '__proto__'))) {
+    throw invalidScope();
+  }
+  const hasDirect = scope?.primaryProjectId !== undefined && scope?.primaryProjectId !== null;
+  const hasThread = scope?.thread?.primaryProjectId !== undefined && scope?.thread?.primaryProjectId !== null;
+  if (hasDirect || hasThread) {
+    const validId = raw => {
+      if (typeof raw !== 'string' || /[\0\r\n]/.test(raw)) return null;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(trimmed)) return null;
+      return trimmed;
+    };
+    const directId = hasDirect ? validId(scope.primaryProjectId) : null;
+    const threadId = hasThread ? validId(scope.thread.primaryProjectId) : null;
+    if ((hasDirect && !directId) || (hasThread && !threadId) || (hasDirect && hasThread && directId !== threadId)) {
+      throw invalidScope();
+    }
+    const projectId = directId || threadId;
+    const boundRootPath = typeof scope?.boundRootPath === 'string' && !scope.boundRootPath.includes('\0') ? scope.boundRootPath.trim() : '';
+    if (!validBotId(botId) || !bot || !boundRootPath || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId) ||
+        /^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) {
+      throw invalidScope();
     }
     return { botId, cwd: boundRootPath, boundRootPath, primaryProjectId: projectId };
   }
@@ -4314,13 +4341,31 @@ function getAppUseManagement() {
 }
 
 function harnessCodingAvailable(bot, scope = {}) {
-  const projectScoped = Boolean(scope?.primaryProjectId || scope?.thread?.primaryProjectId);
-  if (projectScoped) {
-    return !!bot && !bot.agent?.id && typeof scope?.boundRootPath === 'string' && scope.boundRootPath.trim().length > 0 &&
-      !['node', 'remote'].includes(bot.executionLocation) && !isNodeBot(bot.id) &&
+  if (scope !== undefined && scope !== null && (typeof scope !== 'object' || Array.isArray(scope) || Object.hasOwn(scope, '__proto__'))) {
+    return false;
+  }
+  if (scope?.thread !== undefined && scope?.thread !== null && (typeof scope.thread !== 'object' || Array.isArray(scope.thread) || Object.hasOwn(scope.thread, '__proto__'))) {
+    return false;
+  }
+  const hasDirect = scope?.primaryProjectId !== undefined && scope?.primaryProjectId !== null;
+  const hasThread = scope?.thread?.primaryProjectId !== undefined && scope?.thread?.primaryProjectId !== null;
+  if (hasDirect || hasThread) {
+    const validId = raw => {
+      if (typeof raw !== 'string' || /[\0\r\n]/.test(raw)) return null;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.length > 200 || ['__proto__', 'constructor', 'prototype'].includes(trimmed)) return null;
+      return trimmed;
+    };
+    const directId = hasDirect ? validId(scope.primaryProjectId) : null;
+    const threadId = hasThread ? validId(scope.thread.primaryProjectId) : null;
+    if ((hasDirect && !directId) || (hasThread && !threadId) || (hasDirect && hasThread && directId !== threadId)) {
+      return false;
+    }
+    return !!bot && !bot.agent?.id && typeof scope?.boundRootPath === 'string' && !scope.boundRootPath.includes('\0') &&
+      scope.boundRootPath.trim().length > 0 && !['node', 'remote'].includes(bot.executionLocation) && !isNodeBot(bot.id) &&
       !/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
   }
-  return !!bot && !bot.agent?.id && !scope.spaceId && (!scope.mode || scope.mode === 'private') &&
+  return !!bot && !bot.agent?.id && !scope?.spaceId && (!scope?.mode || scope.mode === 'private') &&
     !['node', 'remote'].includes(bot.executionLocation) && !isNodeBot(bot.id) &&
     !/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '');
 }
@@ -4356,7 +4401,7 @@ function settingsDependencies(botId, scope, hostContext) {
     const invoke = localDeliveryDependency(botId, scope, hostContext);
     if (invoke) dependencies.localDeliveryInvoke = invoke;
   }
-  const projectScoped = Boolean(scope?.primaryProjectId || scope?.thread?.primaryProjectId);
+  const projectScoped = require('./src/bot-permissions').parseProjectScope(scope).kind !== 'unscoped';
   dependencies.terminalInvoke = require('./src/superterminal-tools').createSuperterminalDependency({
     host: superterminalHost, scope: () => superterminalScope(botId, scope),
     isPrimary: () => !projectScoped && primaryIdentity(currentState).primaryBotId === botId,
@@ -4877,14 +4922,21 @@ async function getProjectConversationService() {
         return Boolean(api.apiKey && api.model === 'deepseek-flash' && agentDriver.describeAgentDriver(value.harness || undefined).id === 'dsh');
       } catch (_) { return false; }
     };
+    const principalMeta = value => {
+      const defaultExecutionChoice = value.agent?.id === 'codex'
+        ? 'codex-appserver'
+        : value.agent?.id ? 'agent:' + value.agent.id : 'default';
+      const requiresExecutionBinding = Boolean(value.agent?.id);
+      return { defaultExecutionChoice, requiresExecutionBinding };
+    };
     const assertModelReady = value => {
       if (allowMissingApiKey || value.agent?.id) return;
-      let hasKey = false;
+      let ready = false;
       try {
         const api = botApiSettings(value, config.effective(value.providerId));
-        hasKey = Boolean(api && api.apiKey);
-      } catch (_) { hasKey = false; }
-      if (!hasKey) throw Object.assign(new Error('请为这个空间配置模型 API Key 或可用执行模型'), { code: 'PC_MODEL_REQUIRED' });
+        ready = Boolean(api && api.apiKey && api.model && api.model !== 'custom');
+      } catch (_) { ready = false; }
+      if (!ready) throw Object.assign(new Error('请为这个空间配置模型 API Key 或可用执行模型'), { code: 'PC_MODEL_REQUIRED' });
     };
     if (typeof projectId === 'string' && projectId.trim()) {
       const relations = typeof workspace.repository?.queryRelations === 'function'
@@ -4902,7 +4954,15 @@ async function getProjectConversationService() {
         const value = candidateRow ? workspace.getBot({ spaceId, botId: candidateRow.id }) : null;
         if (eligibleLocal(value)) {
           assertModelReady(value);
-          return { botId: value.id, botRef: workspace.botReference(spaceId, value.id), role: 'owner', isPrimaryFallback: false };
+          const meta = principalMeta(value);
+          return {
+            botId: value.id,
+            botRef: workspace.botReference(spaceId, value.id),
+            role: 'owner',
+            isPrimaryFallback: false,
+            defaultExecutionChoice: meta.defaultExecutionChoice,
+            requiresExecutionBinding: meta.requiresExecutionBinding
+          };
         }
       }
       const primary = require('./src/primary-identity').primaryIdentity(currentState);
@@ -4914,7 +4974,15 @@ async function getProjectConversationService() {
         throw Object.assign(new Error('主 Bot 当前不可用于工程会话'), { code: 'PC_PRIMARY_UNAVAILABLE' });
       }
       assertModelReady(primaryValue);
-      return { botId: primaryValue.id, botRef: workspace.botReference(spaceId, primaryValue.id), role: 'jarvis_fallback', isPrimaryFallback: true };
+      const primaryMeta = principalMeta(primaryValue);
+      return {
+        botId: primaryValue.id,
+        botRef: workspace.botReference(spaceId, primaryValue.id),
+        role: 'jarvis_fallback',
+        isPrimaryFallback: true,
+        defaultExecutionChoice: primaryMeta.defaultExecutionChoice,
+        requiresExecutionBinding: primaryMeta.requiresExecutionBinding
+      };
     }
     const fallbackRow = selectionBots.find(row => eligibleLocal(workspace.getBot({ spaceId, botId: row.id }), { requireDshFlash: true }));
     if (!fallbackRow) throw Object.assign(new Error('请为这个空间绑定一个本机 DSH + DeepSeek Flash BOT'), { code: 'PC_MODEL_REQUIRED' });
@@ -5099,10 +5167,23 @@ async function getUnifiedWorkspaceService() {
                 conversationId: options.thread.id, mode: 'private' }, runId: options.runId, messages: options.messages,
               signal: options.signal, beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch }));
           }
+          const currentProjectBot = options.thread.primaryProjectId
+            ? () => workspace.resolveThreadBot(options.spaceId, workspace.thread(options.spaceId, options.thread.id))
+            : null;
+          const targetExecutor = currentProjectBot
+            ? createOrgWorkspaceExecutor({
+                rootDir: path.join(dir, 'api-executors'),
+                getBot: currentProjectBot,
+                getEffectiveBot: currentProjectBot,
+                getEffectiveConfig: providerId => config.effective(providerId),
+                apiSettings: botApiSettings,
+                assertOpen: assertExecutionOpen
+              })
+            : apiExecutor;
           const runApi = async boundary => {
             boundary.beforeModel();
             await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
-            return apiExecutor.runText({ bot: options.bot,
+            return targetExecutor.runText({ bot: options.bot,
               scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId, conversationId: options.thread.id, mode: 'private' },
               runId: options.runId, messages: options.messages, signal: boundary.signal,
               beforeModel: boundary.beforeModel, onModelDispatch: boundary.onModelDispatch });
@@ -6402,8 +6483,9 @@ function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
 function dispatchRemoteCua(bot, request, ctx, delegator) {
   const reject = (message, code) => { throw Object.assign(new Error(message), { code }); };
   const { cuaOrigin, cuaTaskId } = require('./src/cua-dispatch-receipt');
-  const cuaScope = ctx?.scope || (ctx?.primaryProjectId ? { primaryProjectId: ctx.primaryProjectId } : null);
-  if (!delegator || !require('./src/bot-permissions').effectiveBotPermissions(currentState, delegator.id, cuaScope).manageBots ||
+  const { effectiveBotPermissions, extractProjectScopeInput } = require('./src/bot-permissions');
+  const cuaScope = extractProjectScopeInput(ctx);
+  if (!delegator || !effectiveBotPermissions(currentState, delegator.id, cuaScope).manageBots ||
       !ctx.approvalId || !ctx.callId || request.agentId || request.transport || request.executorId ||
       request.desktopArtifact !== undefined || request.attach?.length) {
     reject('CUA 派单需要主 Bot 当前会话的授权，不接受切换执行器、附件或其他桌面', 'CUA_ADMISSION_DENIED');

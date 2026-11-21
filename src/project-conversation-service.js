@@ -3,6 +3,8 @@
 // Desktop-owner orchestration only. Browsing history stays read-only and personal.
 // A separate explicit selection binds native execution; only Send starts a turn.
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { stableId, fields } = require('./unified-workspace-service');
 const { sha } = require('./unified-provenance');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
@@ -10,6 +12,11 @@ const ref = entity => ({ type: entity.type, id: entity.id });
 const string = (value, name, max = 200) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\0\r\n]/.test(value)) fail('PC_INVALID_INPUT', '无效字段：' + name);
   return value;
+};
+const canonicalLocalPath = value => {
+  if (typeof value !== 'string' || !value.trim() || !path.isAbsolute(value)) return null;
+  try { return fs.realpathSync(value); }
+  catch (_) { return path.resolve(value); }
 };
 const sourceOf = (input, runtime = 'unknown') => ({ sourceRuntime: runtime, sourceStoreRef: input.sourceId, sourceConversationId: input.sourceThreadId });
 
@@ -98,12 +105,20 @@ class ProjectConversationService {
     const projectEntity = await this.project(input);
     const requestedChoice = typeof input.executionChoice === 'string' && input.executionChoice.trim()
       ? string(input.executionChoice.trim(), 'executionChoice', 200) : null;
-    const isExplicitBound = Boolean((requestedChoice && requestedChoice !== 'default') ||
-      input.historySource || input.requireNativeSource === true || input.preferBoundThread === true);
     const principal = await this.resolvePrincipal({
       ...input,
       allowMissingApiKey: Boolean(requestedChoice && requestedChoice !== 'default')
     });
+    const effectiveChoice = requestedChoice
+      || (principal.defaultExecutionChoice && principal.defaultExecutionChoice !== 'default'
+        ? principal.defaultExecutionChoice : null);
+    const isExplicitBound = Boolean(
+      (effectiveChoice && effectiveChoice !== 'default') ||
+      principal.requiresExecutionBinding ||
+      input.historySource ||
+      input.requireNativeSource === true ||
+      input.preferBoundThread === true
+    );
     if (input.threadId) {
       const entity = this.workspace.thread(input.spaceId, string(input.threadId, 'threadId'));
       if (entity.messageSourceRef?.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '此历史请在原 BOT 会话中继续');
@@ -141,7 +156,8 @@ class ProjectConversationService {
         .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
       let existing = null;
       if (isExplicitBound) {
-        existing = candidates.find(t => (!requestedChoice || t.executionBinding?.choiceId === requestedChoice) &&
+        const matchChoice = effectiveChoice || (requestedChoice === 'default' ? 'default' : null);
+        existing = candidates.find(t => (matchChoice ? t.executionBinding?.choiceId === matchChoice : Boolean(t.executionBinding)) &&
           (!input.rootId || t.rootId === targetRootId)) || null;
       } else {
         existing = candidates.find(t => !t.executionBinding && t.botRef?.id === principal.botRef.id &&
@@ -174,7 +190,7 @@ class ProjectConversationService {
       action: 'createThread',
       primaryProjectId: input.projectId,
       ...(targetRootId ? { rootId: targetRootId } : {}),
-      executionChoice: requestedChoice || 'default',
+      executionChoice: effectiveChoice || 'default',
       participatingBotRef: principal.botRef,
       title,
       ...(input.historySource ? { historySource: input.historySource } : {}),
@@ -210,55 +226,108 @@ class ProjectConversationService {
         this.workspace.projectRoots(input.spaceId, input.projectId).map(rootId => {
           try {
             const root = this.workspace.root(input.spaceId, rootId);
-            return root.hostId === 'local' && !root.revokedAt && !root.archivedAt && !root.deletedAt ? root.canonicalPath : null;
+            return root.hostId === 'local' && !root.revokedAt && !root.archivedAt && !root.deletedAt
+              ? canonicalLocalPath(root.canonicalPath)
+              : null;
           } catch (_) { return null; }
         }).filter(Boolean)
       );
       if (rootPaths.size) {
         const seen = new Set();
+        const pushNativeSession = (src, adapterId, item, fallbackCwd) => {
+          const itemCwd = canonicalLocalPath(item.cwd);
+          if (item.cwd && (!itemCwd || !rootPaths.has(itemCwd))) return;
+          const resolvedCwd = itemCwd || fallbackCwd;
+          if (!resolvedCwd || !rootPaths.has(resolvedCwd)) return;
+          const key = src.id + ':' + item.id;
+          if (seen.has(key)) return;
+          seen.add(key);
+          nativeSessions.push({
+            kind: 'native-session',
+            sourceId: src.id,
+            threadId: item.id,
+            title: item.title || item.nativeId || item.id,
+            adapterId,
+            hostId: 'local',
+            cwd: resolvedCwd,
+            updatedAt: item.updatedAt || item.createdAt || null,
+            nativeResumeSupported: adapterId === 'codex' || adapterId === 'kimi'
+          });
+        };
         const collectReader = async (readerFn, fallbackAdapter) => {
           if (typeof readerFn !== 'function') return;
           try {
             const sourcesRes = await readerFn.call(this.workspace, {
               spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'sources'
             });
-            const sources = Array.isArray(sourcesRes?.items) ? sourcesRes.items : Array.isArray(sourcesRes?.sources) ? sourcesRes.sources : [];
+            const sources = Array.isArray(sourcesRes?.sources) ? sourcesRes.sources
+              : Array.isArray(sourcesRes?.items) ? sourcesRes.items : [];
             for (const src of sources) {
               const adapterId = String(src.sourceType || src.runtime || fallbackAdapter || 'unknown').toLowerCase();
               if (agentFilter !== 'all' && adapterId !== agentFilter) continue;
               const projRes = await readerFn.call(this.workspace, {
                 spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'projects', sourceId: src.id, limit: 50
               }).catch(() => null);
-              const projects = Array.isArray(projRes?.items) ? projRes.items : [];
+              const projects = Array.isArray(projRes?.projects) ? projRes.projects
+                : Array.isArray(projRes?.items) ? projRes.items : [];
               for (const proj of projects) {
-                const projCwd = proj.cwd || proj.canonicalPath || proj.path;
-                if (!projCwd || !rootPaths.has(projCwd)) continue;
+                const rawRoots = Array.isArray(proj?.roots)
+                  ? proj.roots
+                  : [proj?.cwd || proj?.canonicalPath || proj?.path].filter(Boolean);
+                const matchedRoots = rawRoots.map(canonicalLocalPath).filter(p => p && rootPaths.has(p));
+                if (!matchedRoots.length) continue;
                 const thrRes = await readerFn.call(this.workspace, {
                   spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'threads',
                   sourceId: src.id, projectId: proj.id, limit: 30
                 }).catch(() => null);
-                const items = Array.isArray(thrRes?.items) ? thrRes.items : [];
-                for (const item of items) {
-                  const key = src.id + ':' + item.id;
-                  if (seen.has(key)) continue;
-                  seen.add(key);
-                  nativeSessions.push({
-                    kind: 'native-session',
-                    sourceId: src.id,
-                    threadId: item.id,
-                    title: item.title || item.nativeId || item.id,
-                    adapterId,
-                    hostId: 'local',
-                    cwd: item.cwd || projCwd,
-                    updatedAt: item.updatedAt || item.createdAt || null
-                  });
-                }
+                const items = Array.isArray(thrRes?.items) ? thrRes.items
+                  : Array.isArray(thrRes?.threads) ? thrRes.threads : [];
+                for (const item of items) pushNativeSession(src, adapterId, item, matchedRoots[0]);
               }
+              const unassignedRes = await readerFn.call(this.workspace, {
+                spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'threads',
+                sourceId: src.id, limit: 30
+              }).catch(() => null);
+              const unassignedItems = Array.isArray(unassignedRes?.items) ? unassignedRes.items
+                : Array.isArray(unassignedRes?.threads) ? unassignedRes.threads : [];
+              for (const item of unassignedItems) pushNativeSession(src, adapterId, item, null);
             }
           } catch (_) {}
         };
         await collectReader(this.workspace.readCodexHistory, 'codex');
         await collectReader(this.workspace.readAgentHistory, 'unknown');
+        if ((agentFilter === 'all' || agentFilter === 'codex') &&
+            !Object.hasOwn(this.workspace, 'readCodexHistory') &&
+            typeof this.workspace.codexHistoryService === 'function') {
+          const codexSvc = this.workspace.codexHistoryService('personal');
+          if (codexSvc && typeof codexSvc.projectSessions === 'function') {
+            for (const rp of rootPaths) {
+              try {
+                const res = await codexSvc.projectSessions({
+                  spaceId: 'personal', scopeRevision: input.scopeRevision, cwd: rp
+                });
+                const sessions = Array.isArray(res?.sessions) ? res.sessions : [];
+                for (const item of sessions) {
+                  const key = item.sourceId + ':' + item.threadId;
+                  if (seen.has(key)) continue;
+                  seen.add(key);
+                  nativeSessions.push({
+                    kind: 'native-session',
+                    sourceId: item.sourceId,
+                    threadId: item.threadId,
+                    title: item.title || item.nativeId || item.threadId,
+                    adapterId: 'codex',
+                    hostId: 'local',
+                    cwd: rp,
+                    updatedAt: item.updatedAt || null,
+                    nativeResumeSupported: true
+                  });
+                }
+              } catch (_) {}
+            }
+          }
+        }
+        nativeSessions.sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
       }
     }
     return {
