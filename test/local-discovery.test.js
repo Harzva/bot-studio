@@ -228,13 +228,20 @@ test('renderer error helpers suppress raw SNAKE_CASE and IPC-wrapped codes outsi
     'Error: plain message',
     "Error invoking remote method 'x': TypeError: BOT_BUSY",
     { error: 'ECONNRESET' },
-    { code: 'ENOENT', path: '/tmp/missing-file' }
+    { code: 'ENOENT', path: '/tmp/missing-file' },
+    // Digit-first & underscore-first SNAKE_CASE raw error tokens
+    '404_NOT_FOUND',
+    '502_BAD_GATEWAY',
+    '429_RATE_LIMIT',
+    '_INTERNAL_ERROR',
+    '__ERR_CODE',
+    'Error: 404_NOT_FOUND: missing resource'
   ];
 
   for (const payload of adversarialPayloads) {
     const wsOut = wsCtx.messageForError(payload);
     const ldOut = ldCtx.errorText(payload);
-    const rawCodePattern = /\b(?:ECONNREFUSED|ENOENT|ENOTFOUND|ECONNRESET|EACCES|EPIPE|ETIMEDOUT|EAI_AGAIN|EISDIR|ENOTDIR|EMFILE|ENOSPC|EPERM|BOT_BUSY|CODEX_TURN_FAILED|UNKNOWN_NEW_CODE|STREAM_INCOMPLETE|ERR|EOF|OOM|IPC|SSL|ERROR)\b|\b(?:DNS|TLS)\s*[:：]/;
+    const rawCodePattern = /(?<![A-Za-z0-9_])(?:ECONNREFUSED|ENOENT|ENOTFOUND|ECONNRESET|EACCES|EPIPE|ETIMEDOUT|EAI_AGAIN|EISDIR|ENOTDIR|EMFILE|ENOSPC|EPERM|BOT_BUSY|CODEX_TURN_FAILED|UNKNOWN_NEW_CODE|STREAM_INCOMPLETE|ERR|EOF|OOM|IPC|SSL|ERROR|404_NOT_FOUND|502_BAD_GATEWAY|429_RATE_LIMIT|_INTERNAL_ERROR|__ERR_CODE)(?![A-Za-z0-9_])|\b(?:DNS|TLS)\s*[:：]/;
     assert.doesNotMatch(wsOut, rawCodePattern, 'workspace leaked code: ' + wsOut);
     assert.doesNotMatch(ldOut, rawCodePattern, 'discovery leaked code: ' + ldOut);
     assert.doesNotMatch(wsOut, /Error invoking remote method/i);
@@ -268,12 +275,37 @@ test('renderer error helpers suppress raw SNAKE_CASE and IPC-wrapped codes outsi
     [{ message: 'TLS 证书校验失败，检查网关证书' }, 'TLS 证书校验失败，检查网关证书'],
     [{ message: '缺少 AGENTS.md 文件' }, '缺少 AGENTS.md 文件'],
     [{ message: 'UTF-8 编码错误' }, 'UTF-8 编码错误'],
+    [{ message: 'SHA256 校验失败' }, 'SHA256 校验失败'],
     [{ code: 'API_ERROR', message: 'API Key 无效或已过期' }, 'API Key 无效或已过期']
   ];
   for (const [input, expected] of preservedCases) {
     assert.equal(wsCtx.messageForError(input), expected);
     assert.equal(ldCtx.errorText(input), expected);
   }
+
+  // Verify commandError preserves raw result fields & detail across resolved { ok: false } responses
+  const resolvedErr = wsCtx.commandError({ ok: false, error: 'ECONNREFUSED', detail: '127.0.0.1:8080' });
+  assert.doesNotMatch(resolvedErr.message, /\bECONNREFUSED\b/);
+  assert.equal(resolvedErr.error, 'ECONNREFUSED');
+  assert.match(resolvedErr.detail, /ECONNREFUSED/);
+  assert.match(resolvedErr.detail, /127\.0\.0\.1:8080/);
+  assert.match(wsCtx.errorDetailFor(resolvedErr), /ECONNREFUSED/);
+  assert.match(wsCtx.errorDetailFor(resolvedErr), /127\.0\.0\.1:8080/);
+
+  const resolvedBusy = wsCtx.commandError({
+    ok: false,
+    code: 'BOT_BUSY',
+    message: 'BOT_BUSY: task active',
+    path: '/tmp/proj',
+    recoveryAction: 'wait_and_retry'
+  });
+  assert.equal(resolvedBusy.code, 'BOT_BUSY');
+  assert.equal(resolvedBusy.rawMessage, 'BOT_BUSY: task active');
+  assert.equal(resolvedBusy.path, '/tmp/proj');
+  assert.equal(resolvedBusy.recoveryAction, 'wait_and_retry');
+  assert.match(resolvedBusy.detail, /BOT_BUSY: task active/);
+  assert.match(wsCtx.errorDetailFor(resolvedBusy), /\/tmp\/proj/);
+  assert.match(wsCtx.errorDetailFor(resolvedBusy), /wait_and_retry/);
 });
 
 test('renderRunBody sanitizes run.returnError and places raw details inside <details>', () => {
@@ -559,4 +591,11 @@ test('renderRecentProjectsMenu preserves focused item across async refreshRecent
   await new Promise(r => setImmediate(r));
   assert.notEqual(doc.activeElement, doc.body, 'focus must not drop to body after async re-render');
   assert.equal(doc.activeElement.dataset.recentProjectId, 'p1', 'focus must stay on matching project across async re-render');
+
+  // Verify refreshRecentProjectsCache clears stale lastError on clean completion
+  ctx.recentProjectsCache.lastError = { message: 'old err', detail: 'ECONNREFUSED' };
+  const p = ctx.refreshRecentProjectsCache();
+  resolveRefresh({ projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }] });
+  await p;
+  assert.equal(ctx.recentProjectsCache.lastError, null);
 });

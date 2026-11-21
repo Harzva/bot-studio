@@ -5765,6 +5765,7 @@ function refreshRecentProjectsCache(){
   if (recentProjectsMenuOpen) renderRecentProjectsMenu();
   return window.OpenBotLocalDiscovery.recentProjects({ scope: unifiedWorkspaceScope(), limit: 8 }).then(function(res){
     recentProjectsCache.loading = false;
+    recentProjectsCache.lastError = null;
     if (res && Array.isArray(res.projects)) recentProjectsCache.projects = res.projects;
     if (res && res.updatedAt) recentProjectsCache.updatedAt = res.updatedAt;
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();

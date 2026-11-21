@@ -31,7 +31,11 @@ async function main() {
         scanQueue: [],
         cancelQueue: [],
         stateQueue: [],
-        wsStateQueue: []
+        previewQueue: [],
+        importQueue: [],
+        wsStateQueue: [],
+        wsBindRootQueue: [],
+        wsProjectNavQueue: []
       };
       window.api = {
         async localDiscovery(action, input) {
@@ -53,6 +57,7 @@ async function main() {
           }
           if (action === 'scan') {
             const next = f.scanQueue.shift();
+            if (next && typeof next.wait === 'function') await next.wait();
             if (next && next.reject) throw next.reject;
             f.stage = 'scanned';
             return (next && next.resolve) || {
@@ -61,6 +66,27 @@ async function main() {
               status: 'scanned',
               roots: [{ path: '/fixture/project', name: 'project' }],
               inventory: { id: 'scan-ok', status: 'complete', projects: [] }
+            };
+          }
+          if (action === 'previewProjects') {
+            const next = f.previewQueue.shift();
+            if (next && next.reject) throw next.reject;
+            return (next && next.resolve) || {
+              ok: true,
+              scope: input.scope,
+              scanId: 'scan-import-1',
+              projects: []
+            };
+          }
+          if (action === 'importProjects') {
+            const next = f.importQueue.shift();
+            if (next && next.reject) throw next.reject;
+            return (next && next.resolve) || {
+              ok: true,
+              scope: input.scope,
+              scanId: input.selection?.scanId,
+              operationId: input.selection?.operationId,
+              projects: []
             };
           }
           if (action === 'cancel') {
@@ -93,12 +119,30 @@ async function main() {
             ok: true,
             spaceId: window.fixture.scope.spaceId,
             scopeRevision: window.fixture.scope.scopeRevision,
-            projects: [],
+            projects: [{ id: 'proj_1', name: 'Demo' }],
             roots: [],
             bots: [],
             tasks: [],
-            threads: [],
+            threads: [{ id: 'thread_1', title: 'Thread 1' }],
             preferences: { navigationView: 'projects' }
+          };
+        },
+        async unifiedWorkspaceBindRoot() {
+          const next = window.fixture.wsBindRootQueue.shift();
+          if (next && next.reject) throw next.reject;
+          return (next && next.resolve) || {
+            ok: false,
+            code: 'BOT_BUSY',
+            message: 'BOT_BUSY: root bind busy'
+          };
+        },
+        async unifiedWorkspaceProjectNavigation() {
+          const next = window.fixture.wsProjectNavQueue.shift();
+          if (next && next.reject) throw next.reject;
+          return (next && next.resolve) || {
+            ok: false,
+            code: 'BOT_BUSY',
+            message: 'BOT_BUSY: nav failed'
           };
         },
         async unifiedWorkspaceCommand(req) {
@@ -108,11 +152,18 @@ async function main() {
           return { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: task active' };
         },
         async unifiedWorkspaceDetail(req) {
+          const ref = req && req.ref ? req.ref : { type: 'Project', id: 'proj_1' };
           return {
             ok: true,
             spaceId: req.spaceId,
             scopeRevision: req.scopeRevision,
-            entity: { type: 'Project', id: 'proj_1', name: 'Demo' },
+            entity: {
+              type: ref.type,
+              id: ref.id,
+              name: ref.type === 'Thread' ? 'Thread 1' : 'Demo',
+              ...(ref.type === 'Run' ? { status: 'completed', returnStatus: 'needs_repair' } : {}),
+              ...(ref.type === 'Thread' ? { messageSourceRef: { sourceType: 'unified-thread' } } : {})
+            },
             relations: [],
             activities: [],
             runs: [],
@@ -216,6 +267,86 @@ async function main() {
     await page.waitForFunction(() => window.__dlg && window.__dlg.state.status === 'cancelled' && window.__dlg.actionError === '');
     assert.equal(await page.evaluate(() => window.__dlg.actionErrorDetail), '');
     assert.equal(await page.locator('.owld-status-details details').count(), 0);
+
+    // Case 2d: importProjects() failure (DISCOVERY_INVALID_IMPORT) -> scan() running shows "正在发起扫描…" -> scan() fail shows BOT_BUSY -> scan() succeed (same inventory.id) leaves 0 <details>
+    await page.evaluate(() => {
+      window.fixture.stage = 'scanned';
+      window.fixture.stateQueue = [{
+        resolve: {
+          ok: true,
+          scope: { ...window.fixture.scope },
+          status: 'scanned',
+          roots: [{ path: '/fixture/project', name: 'project' }],
+          agentOptions: [],
+          selectedAgentIds: [],
+          inventory: {
+            id: 'scan-same-id',
+            status: 'complete',
+            projects: [{ id: 'p1', name: 'Demo', roots: [{ path: '/fixture/project', status: 'new' }] }]
+          }
+        }
+      }];
+      window.fixture.previewQueue = [{
+        resolve: {
+          ok: true,
+          scope: { ...window.fixture.scope },
+          scanId: 'scan-same-id',
+          projects: [{
+            id: 'p1',
+            name: 'Demo',
+            existingProjects: [],
+            roots: [{ path: '/fixture/project', status: 'new', existingProjects: [] }]
+          }]
+        }
+      }];
+      window.fixture.importQueue = [{
+        reject: new Error("Error invoking remote method 'ld:import': Error: DISCOVERY_INVALID_IMPORT")
+      }];
+    });
+    await page.locator('[data-owld-action="refresh-agents"]').click();
+    await page.locator('input[data-owld-import-root]').waitFor({ state: 'visible' });
+    await page.locator('input[data-owld-import-root]').check();
+    await page.locator('[data-owld-action="import-projects"]').click();
+    await page.locator('.owld-status.is-error details.owld-error-details').waitFor({ state: 'visible' });
+    assert.match(await page.locator('.owld-status-label').textContent(), /所选工程导入配置无效/);
+    assert.match(await page.locator('.owld-status-details details code').textContent(), /DISCOVERY_INVALID_IMPORT/);
+
+    await page.evaluate(() => {
+      let releaseScan;
+      window.__releasePendingScan = () => releaseScan && releaseScan();
+      window.fixture.scanQueue = [
+        {
+          wait: () => new Promise(resolve => { releaseScan = resolve; }),
+          reject: new Error('BOT_BUSY: scan blocked')
+        },
+        {
+          resolve: {
+            ok: true,
+            scope: { ...window.fixture.scope },
+            status: 'scanned',
+            roots: [{ path: '/fixture/project', name: 'project' }],
+            inventory: {
+              id: 'scan-same-id',
+              status: 'complete',
+              projects: [{ id: 'p1', name: 'Demo', roots: [{ path: '/fixture/project', status: 'new' }] }]
+            }
+          }
+        }
+      ];
+    });
+    await page.locator('[data-owld-action="scan"]').click();
+    await page.waitForFunction(() => /正在发起扫描/.test(document.querySelector('.owld-status-label')?.textContent || ''));
+    assert.equal(await page.locator('.owld-status-details details').count(), 0);
+    await page.evaluate(() => window.__releasePendingScan());
+    await page.locator('.owld-status.is-error details.owld-error-details').waitFor({ state: 'visible' });
+    assert.match(await page.locator('.owld-status-label').textContent(), /当前 Bot 仍有任务进行中/);
+    assert.match(await page.locator('.owld-status-details details code').textContent(), /BOT_BUSY/);
+
+    await page.locator('[data-owld-action="retry"]').click();
+    await page.waitForFunction(() => /扫描完成/.test(document.querySelector('.owld-status-label')?.textContent || ''));
+    assert.equal(await page.evaluate(() => window.__dlg.projectImportError), '');
+    assert.equal(await page.evaluate(() => window.__dlg.projectImportErrorDetail), '');
+    assert.equal(await page.locator('.owld-status-details details').count(), 0);
     await page.locator('[data-owld-action="close"]').click();
 
     // Case 3: Workspace navStatus & commandStatus <details> lifecycle
@@ -253,22 +384,55 @@ async function main() {
       return s && s.hidden === true && s.querySelectorAll('details').length === 0;
     });
 
-    // Open Project page, trigger a real command failure into .ouw-command-status, then close() -> must clear details & hide status
+    // Open Project page, trigger a real command failure via bindRootForProject ({ ok: false, code: 'BOT_BUSY' }),
+    // assert 1 <details>, then navigate to Thread:thread_1 & goBack() -> .ouw-command-status must be hidden with 0 <details>
     await page.evaluate(() => window.__uw.open({ type: 'Project', id: 'proj_1' }));
     await page.locator('.ouw-content-header').waitFor({ state: 'visible' });
-    await page.evaluate(() => window.__uw.open({ type: 'RootBinding', id: 'root_missing' }));
-    await page.locator('.ouw-page-actions button, .ouw-content-header').first().waitFor({ state: 'visible' });
     await page.evaluate(() => {
-      const cmdStatus = document.querySelector('.ouw-command-status');
-      cmdStatus.hidden = false;
-      const details = document.createElement('details');
-      details.className = 'ouw-error-details';
-      details.open = true;
-      cmdStatus.appendChild(details);
-      window.__uw.close();
+      window.fixture.wsBindRootQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: bind root blocked' } }];
     });
-    assert.equal(await page.locator('.ouw-command-status details').count(), 0);
+    await page.locator('button:has-text("绑定新目录")').click();
+    await page.locator('.ouw-command-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.ouw-command-status details').count(), 1);
+    assert.match(await page.locator('.ouw-command-status details code').textContent(), /BOT_BUSY/);
+
+    await page.evaluate(() => window.__uw.open({ type: 'Thread', id: 'thread_1' }));
     assert.equal(await page.locator('.ouw-command-status').evaluate(n => n.hidden), true);
+    assert.equal(await page.locator('.ouw-command-status details').count(), 0);
+
+    // Trigger real runCommand('repairReturn') failure on Run:run_1, then open Thread:thread_1 & goBack() -> must clear .ouw-command-status
+    await page.evaluate(() => window.__uw.open({ type: 'Run', id: 'run_1' }));
+    await page.locator('button:has-text("修复结果回传")').waitFor({ state: 'visible' });
+    await page.locator('button:has-text("修复结果回传")').click();
+    await page.locator('.ouw-command-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.ouw-command-status details').count(), 1);
+    assert.match(await page.locator('.ouw-command-status details code').textContent(), /BOT_BUSY/);
+    await page.evaluate(() => window.__uw.goBack());
+    assert.equal(await page.locator('.ouw-command-status').evaluate(n => n.hidden), true);
+    assert.equal(await page.locator('.ouw-command-status details').count(), 0);
+    await page.evaluate(() => window.__uw.close());
+
+    // Resolved { ok: false, code: 'BOT_BUSY' } from uw.refresh() renders 1 <details> in .ouw-nav-status (and 1 total in #uw-sidebar)
+    await page.evaluate(() => {
+      window.fixture.wsStateQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: refresh failed from object' } }];
+      return window.__uw.refresh();
+    });
+    await page.locator('.ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#uw-sidebar details').count(), 1);
+    assert.match(await page.locator('.ouw-nav-status details code').textContent(), /BOT_BUSY/);
+
+    // Recover sidebar list so project menu is visible, then trigger projectNavigationAction failure -> must render 1 <details> in #uw-sidebar (not 2)
+    await page.evaluate(() => window.__uw.refresh());
+    await page.locator('.ouw-project-more[data-ouw-project-menu-id="proj_1"]').waitFor({ state: 'visible' });
+    await page.evaluate(() => {
+      window.fixture.wsProjectNavQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: project nav failed' } }];
+    });
+    await page.locator('.ouw-project-more[data-ouw-project-menu-id="proj_1"]').click();
+    await page.locator('.ouw-project-menu [data-ouw-project-action="openProjectFiles"]').click();
+    await page.locator('.ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#uw-sidebar details').count(), 1, 'sidebar must render only 1 <details>, not duplicate inline status');
+    assert.equal(await page.locator('.ouw-nav-status details').count(), 1);
+    assert.equal(await page.locator('.ouw-inline-status details').count(), 0);
 
     // Trigger navStatus error again, then switch view via setView('files') -> must clear navStatus & details
     await page.evaluate(() => {

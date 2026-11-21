@@ -225,13 +225,13 @@
   }
 
   function isRawCodeToken(value) {
-    return /^[A-Z][A-Z0-9_]{2,}$/.test(String(value || '').trim());
+    return /^(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}$)[A-Z0-9_]*_[A-Z0-9_]*)$/.test(String(value || '').trim());
   }
 
   function extractRawCodeTokens(value) {
     var stripped = stripErrorEnvelope(value);
     if (!stripped) return [];
-    var re = /\b[A-Z][A-Z0-9_]{2,}\b/g;
+    var re = /(?<![A-Za-z0-9_])(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}(?![A-Za-z0-9_]))[A-Z0-9_]*_[A-Z0-9_]*)(?![A-Za-z0-9_])/g;
     var tokens = [];
     var match;
     while ((match = re.exec(stripped)) !== null) {
@@ -639,11 +639,12 @@
   };
 
   DiscoveryDialog.prototype.activeErrorDetail = function () {
-    if (this.projectImportError) return this.projectImportErrorDetail || '';
-    if (this.actionError) return this.actionErrorDetail || '';
-    if (this.stateError) return this.stateErrorDetail || '';
     if (this.stateLoading || this.stopPending) return '';
-    if (!this.isRunning() && ['scan', 'analyze', 'apply', 'previewProjects', 'importProjects'].indexOf(this.localAction) >= 0) return '';
+    if (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects'].indexOf(this.localAction) >= 0) return '';
+    if (this.actionError) return this.actionErrorDetail || '';
+    if (!this.isRunning() && this.localAction === 'previewProjects') return '';
+    if (this.projectImportError) return this.projectImportErrorDetail || '';
+    if (this.stateError) return this.stateErrorDetail || '';
     if (this.projectImportReceipt || this.state.status === 'cancelled') return '';
     return this.state.error ? errorDetailText(this.state.error) : '';
   };
@@ -730,6 +731,8 @@
       this.projectImportDraft.clear();
       this.projectImportRequest = null;
       this.projectImportReceipt = null;
+    } else if (['scan', 'analyze', 'apply'].indexOf(action) >= 0) {
+      this.clearProjectImportError();
     }
     this.state = stateObject(result);
     this.stateLoaded = true;
@@ -755,6 +758,8 @@
     var ticket = ++this.stateRequest;
     if (!poll) {
       this.stateLoading = true;
+      this.clearActionError();
+      this.clearProjectImportError();
       this.clearStateError();
       this.render();
     }
@@ -766,7 +771,10 @@
       if (!isCurrent()) return false;
       self.ensureScope();
       self.syncState(result, 'state');
-      if (!poll) self.clearActionError();
+      if (!poll) {
+        self.clearActionError();
+        self.clearProjectImportError();
+      }
       self.releaseCompletedOperation();
       return true;
     }).catch(function (error) {
@@ -808,12 +816,14 @@
   DiscoveryDialog.prototype.runAction = function (action, input, options) {
     var self = this;
     options = options || {};
-    try { this.ensureScope(); } catch (error) { this.setActionError(error); this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.clearProjectImportError(); this.clearStateError(); this.setActionError(error); this.render(); return Promise.resolve(false); }
     if (this.isBusy()) return Promise.resolve(false);
     if (!this.operationIds[action] || options.newOperation) this.operationIds[action] = operationId();
     this.localAction = action;
     this.lastAction = action;
     this.clearActionError();
+    this.clearProjectImportError();
+    this.clearStateError();
     this.exportReceipt = null;
     this.render();
     return invoke(action, Object.assign({ operationId: this.operationIds[action] }, input || {}), this.scope).then(function (result) {
@@ -839,6 +849,8 @@
         self.operationIds[action] = '';
       }
       self.clearActionError();
+      self.clearProjectImportError();
+      self.clearStateError();
       return true;
     }).catch(function (error) {
       if (!self.closed) {
@@ -917,7 +929,7 @@
   DiscoveryDialog.prototype.importProjects = function () {
     var self = this;
     if (!this.projectPreview || this.isBusy()) return Promise.resolve(false);
-    try { this.ensureScope(); } catch (error) { this.setProjectImportError(error); this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.clearActionError(); this.clearStateError(); this.setProjectImportError(error); this.render(); return Promise.resolve(false); }
     var entries = [];
     for (var project of this.projectPreview.projects) {
       var draft = choiceFor(this, project.id);
@@ -925,6 +937,8 @@
       var selected = project.roots.filter(function (row) { return draft.paths.has(row.path); });
       var targets = projectImportTargets(project, selected);
       if (targets.conflict || targets.needsChoice && !draft.targetId) {
+        this.clearActionError();
+        this.clearStateError();
         this.setProjectImportError(tr('请核对所选工作树和目标工程。', 'Review the selected worktrees and their destination.'));
         this.render();
         var invalidProject = Array.from(this.dialog.querySelectorAll('[data-owld-import-project]')).find(function (item) {
@@ -940,6 +954,8 @@
       entries.push(entry);
     }
     if (!entries.length) {
+      this.clearActionError();
+      this.clearStateError();
       this.setProjectImportError(tr('请至少选择一份要导入的工作树。', 'Select at least one worktree to import.'));
       this.render();
       this.dialog.querySelector('input[data-owld-import-root]:not(:disabled)')?.focus();
@@ -953,6 +969,7 @@
     this.localAction = 'importProjects';
     this.clearActionError();
     this.clearProjectImportError();
+    this.clearStateError();
     this.render();
     var requestId = this.projectImportRequest.id;
     var requested = entries.map(function (entry) { return JSON.stringify([entry.projectId, entry.rootPaths.slice().sort()]); }).sort();
@@ -1004,12 +1021,14 @@
   DiscoveryDialog.prototype.cancel = function () {
     var self = this;
     if (this.stopPending || !this.isRunning()) return Promise.resolve(false);
-    try { this.ensureScope(); } catch (error) { this.setActionError(error); this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.clearProjectImportError(); this.clearStateError(); this.setActionError(error); this.render(); return Promise.resolve(false); }
     this.stopPending = true;
     this.stopRequest = true;
     this.stateRequest++;
     this.polling = false;
     this.clearActionError();
+    this.clearProjectImportError();
+    this.clearStateError();
     this.render();
     return invoke('cancel', { operationId: this.operationIds[this.localAction || this.lastAction] || '' }, this.scope).then(function (result) {
       if (self.closed) return false;
@@ -1251,7 +1270,8 @@
     if (this.draftProposal) this.renderProposal(this.content);
 
     var statusText = this.statusMessage();
-    this.status.classList.toggle('is-error', !!(this.projectImportError || this.actionError || this.stateError || !busy && this.state.status === 'failed'));
+    var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects'].indexOf(this.localAction) >= 0);
+    this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.stateError)) || !busy && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     if (this.statusDetailsMount) {
       this.statusDetailsMount.replaceChildren();
@@ -1336,16 +1356,17 @@
   };
 
   DiscoveryDialog.prototype.statusMessage = function () {
-    if (this.projectImportError || this.actionError || this.stateError) return this.projectImportError || this.actionError || this.stateError;
     if (this.stateLoading) return tr('正在读取扫描状态…', 'Loading discovery state…');
     if (this.stopPending) return tr('正在等待操作停止…', 'Waiting for the operation to stop…');
     if (!this.isRunning()) {
       if (this.localAction === 'scan') return tr('正在发起扫描…', 'Starting scan…');
       if (this.localAction === 'analyze') return tr('正在发起分析…', 'Starting analysis…');
       if (this.localAction === 'apply') return tr('正在发起初始化…', 'Starting initialization…');
-      if (this.localAction === 'previewProjects') return tr('正在核对工程和工作树…', 'Checking projects and worktrees…');
       if (this.localAction === 'importProjects') return tr('正在导入所选工程…', 'Importing the selected projects…');
     }
+    if (this.actionError) return this.actionError;
+    if (!this.isRunning() && this.localAction === 'previewProjects') return tr('正在核对工程和工作树…', 'Checking projects and worktrees…');
+    if (this.projectImportError || this.stateError) return this.projectImportError || this.stateError;
     if (this.projectImportReceipt) return tr('工程导入完成。', 'Project import completed.');
     if (this.state.status === 'cancelled') return statusLabel(this.state.status);
     return this.state.error ? errorText(this.state.error) : statusLabel(this.state.status);

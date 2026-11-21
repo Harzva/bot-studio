@@ -1121,13 +1121,25 @@
     var navStatusKind = '';
     var commandStatusDetail = '';
 
+    function navStatusHiddenInFocusedMode() {
+      if (!navigationMount) return false;
+      var status = navigationMount.querySelector('.ouw-nav-status');
+      return !!(status && (
+        (typeof status.closest === 'function' && status.closest('[data-navigation-mode="focused"]')) ||
+        (document.body && document.body.dataset && document.body.dataset.sidebarNavigationMode === 'focused')
+      ));
+    }
+
     function setNavStatus(message, kind, detail) {
       navStatus = message || '';
       navStatusKind = navStatus ? (kind || 'error') : '';
       navStatusDetail = detail || '';
       if (navigationMount) {
         var status = navigationMount.querySelector('.ouw-nav-status');
-        if (status) showStatus(status, navStatus, navStatusKind, navStatusDetail);
+        if (status) {
+          if (navStatusHiddenInFocusedMode()) showStatus(status, '', '');
+          else showStatus(status, navStatus, navStatusKind, navStatusDetail);
+        }
       }
     }
 
@@ -1327,13 +1339,13 @@
     }
 
     function isRawErrorCodeToken(text) {
-      return /^[A-Z][A-Z0-9_]{2,}$/.test(String(text || '').trim());
+      return /^(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}$)[A-Z0-9_]*_[A-Z0-9_]*)$/.test(String(text || '').trim());
     }
 
     function extractRawErrorTokens(text) {
       var stripped = stripErrorEnvelope(text);
       if (!stripped) return [];
-      var re = /\b[A-Z][A-Z0-9_]{2,}\b/g;
+      var re = /(?<![A-Za-z0-9_])(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}(?![A-Za-z0-9_]))[A-Z0-9_]*_[A-Z0-9_]*)(?![A-Za-z0-9_])/g;
       var tokens = [];
       var match;
       while ((match = re.exec(stripped)) !== null) {
@@ -1421,8 +1433,15 @@
 
     function commandError(result, fallback) {
       var error = new Error(messageForError(result, fallback));
-      if (result && result.code) error.code = String(result.code);
-      if (result && result.message) error.rawMessage = String(result.message);
+      if (result && typeof result === 'object') {
+        if (result.code) error.code = String(result.code);
+        if (result.rawMessage || result.message) error.rawMessage = String(result.rawMessage || result.message);
+        if (typeof result.error === 'string' && result.error.trim()) error.error = result.error.trim();
+        if (result.path) error.path = String(result.path);
+        if (result.recoveryAction) error.recoveryAction = String(result.recoveryAction);
+        var detail = errorDetailFor(result);
+        if (detail) error.detail = detail;
+      }
       error.result = result;
       return error;
     }
@@ -2390,7 +2409,7 @@
       if (experimentEnabled() && view === 'projects') renderExperimentTaskSessionsList(listMount);
       else if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
-      if (navStatus) {
+      if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode())) {
         var footer = el('div', 'ouw-inline-status');
         showStatus(footer, navStatus, navStatusKind || 'error', navStatusDetail);
         listMount.appendChild(footer);
@@ -2574,7 +2593,7 @@
       Promise.resolve().then(function () { return bridge.searchVaultHistories(input); }).then(function (result) {
         if (stopped || !state.open || epoch !== state.epoch || !panel.isConnected || !sameScope(expectedScope, getCurrentScope())) return;
         if (!result || result.ok !== true || (result.spaceId != null && !validResponse(result, expectedScope)) || !Array.isArray(result.results)) {
-          throw new Error(messageForError(result, tr('本机历史搜索未能完成。', 'Local history search could not be completed.')));
+          throw commandError(result, tr('本机历史搜索未能完成。', 'Local history search could not be completed.'));
         }
         state.available = true;
         state.results = result.results.slice(0, 40);
@@ -4524,7 +4543,7 @@
       var pending = Promise.resolve(bridge.unifiedWorkspaceProjectNavigation(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
         if (result && result.canceled === true) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('工程文件导航响应无法确认。', 'Project file navigation could not be confirmed.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('工程文件导航响应无法确认。', 'Project file navigation could not be confirmed.'));
         var rootIds = normalizedIds(result.rootIds);
         if (projectId && rootIds.length) pinnedProjectRootIds.set(String(projectId), rootIds);
         return refresh().then(function () {
@@ -5123,7 +5142,7 @@
       })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
         if (!validResponse(result, currentScope) || !result.entity || String(result.entity.id) !== String(project.id) || String(result.entity.revision) !== String(project.revision)) {
-          throw new Error(messageForError(result, tr('工程留痕响应无法确认。', 'Project activity response could not be confirmed.')));
+          throw commandError(result, tr('工程留痕响应无法确认。', 'Project activity response could not be confirmed.'));
         }
         projectSummaries.set(key, { detail: result });
         var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
@@ -5602,8 +5621,8 @@
       var request = { spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision };
       return Promise.resolve(bridge.unifiedWorkspaceIndexStatus(request)).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取索引状态。', 'Unable to read index status.')));
-        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取索引状态。', 'Unable to read index status.'));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw commandError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.'));
         indexCoverage.set(rootId, result.coverage);
         revokedIndexRoots.delete(rootId);
         indexErrors.delete(rootId);
@@ -5628,8 +5647,8 @@
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceReindex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法重建索引。', 'Unable to reindex this folder.')));
-        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法重建索引。', 'Unable to reindex this folder.'));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw commandError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.'));
         indexCoverage.set(rootId, result.coverage);
         revokedIndexRoots.delete(rootId);
         return true;
@@ -5660,7 +5679,7 @@
       return Promise.resolve(bridge.unifiedWorkspacePauseIndex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
         if (!validResponse(result, currentScope) || result.paused !== true || String(result.rootId || '') !== rootId) {
-          throw new Error(messageForError(result, tr('无法暂停索引。', 'Unable to pause indexing.')));
+          throw commandError(result, tr('无法暂停索引。', 'Unable to pause indexing.'));
         }
         var coverage = Object.assign({}, indexCoverage.get(rootId) || {}, { rootId: rootId, status: 'paused' });
         indexCoverage.set(rootId, coverage);
@@ -6184,10 +6203,10 @@
       Promise.resolve(bridge.unifiedWorkspaceBindRoot(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
         if (result && result.canceled === true && result.ok === true && String(result.spaceId) === currentScope.spaceId && String(result.scopeRevision) === String(currentScope.scopeRevision)) { setNavStatus('', ''); return; }
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('目录绑定回执范围不匹配。', 'Folder binding receipt scope did not match.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('目录绑定回执范围不匹配。', 'Folder binding receipt scope did not match.'));
         if (!result || result.ok !== true) {
           if (result && result.canceled) { setNavStatus('', ''); return; }
-          throw new Error(messageForError(result, tr('无法绑定此目录。', 'Unable to bind this folder.')));
+          throw commandError(result, tr('无法绑定此目录。', 'Unable to bind this folder.'));
         }
         if (result.entity && result.entity.id) {
           indexCoverage.delete(String(result.entity.id));
@@ -6225,7 +6244,7 @@
       });
       return Promise.resolve(bridge.unifiedWorkspaceCommand(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('偏好未能保存。', 'Preferences could not be saved.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('偏好未能保存。', 'Preferences could not be saved.'));
         // Keep the data revision tied to workspace content. See the experiment
         // preference queue above: preference writes must not invalidate
         // association caches that are still authoritative for this revision.
@@ -6320,7 +6339,7 @@
       return Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
         if (!currentFileSearch(currentScope, queryId, epoch)) return;
         if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) {
-          throw new Error(messageForError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.')));
+          throw commandError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.'));
         }
         var nextResults = retainedResults.concat(Array.isArray(result.items) ? result.items : []);
         var seenResults = new Set();
@@ -6361,7 +6380,7 @@
       renderSidebar();
       Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
         if (!currentFileSearch(currentScope, queryId, epoch)) return;
-        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result));
+        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw commandError(result);
         searchResults = previous.concat(Array.isArray(result.items) ? result.items : []);
         searchCursor = result.cursor || null;
         searchCoverage = result.coverage || searchCoverage;
@@ -6873,6 +6892,7 @@
     function openEntity(inputRef, verifiedHistory) {
       var ref = normalizeRef(inputRef);
       if (!ref) return;
+      setCommandStatus('', '');
       contextOriginKey = '';
       if (ref.type === 'Bot') {
         var legacyBot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === ref.id || String(item.botId) === ref.id; });
@@ -6949,14 +6969,14 @@
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('文件身份详情已过期，未显示。', 'File identity details are stale and were not shown.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('文件身份详情已过期，未显示。', 'File identity details are stale and were not shown.'));
         page.detail = result;
         var location = result.fileLocation || null;
         if ((!location || location.identityVerified !== true) && result.entity && result.entity.rootId && bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
           var resolveRequest = { spaceId: currentScope.spaceId, rootId: String(result.entity.rootId), fileId: String(page.ref.id), scopeRevision: currentScope.scopeRevision };
           return Promise.resolve(bridge.unifiedWorkspaceResolveFile(resolveRequest)).then(function (resolved) {
             if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-            if (!validResponse(resolved, currentScope)) throw new Error(messageForError(resolved, tr('文件身份验证失败。', 'File identity verification failed.')));
+            if (!validResponse(resolved, currentScope)) throw commandError(resolved, tr('文件身份验证失败。', 'File identity verification failed.'));
             if (resolved.identityVerified !== true) throw new Error(tr('文件身份尚未验证。', 'File identity has not been verified.'));
             location = resolved;
             page.fileLocation = location;
@@ -7012,6 +7032,7 @@
     }
 
     function showPage(page) {
+      setCommandStatus('', '');
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
@@ -7082,6 +7103,7 @@
     }
 
     function goBack() {
+      setCommandStatus('', '');
       rememberThreadSubviewScroll(currentPage());
       contextOriginKey = '';
       if (!backStack.length) return closeWorkspacePage();
@@ -7164,7 +7186,7 @@
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw new Error(messageForError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.')));
+        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw commandError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.'));
         page.detail = result;
         page.error = '';
         if (page.ref.type === 'Thread') warmThreadFor(page.ref.id, true, result.entity);
@@ -7215,7 +7237,7 @@
       if (page.file.line !== undefined && page.file.line !== null) request.line = page.file.line;
       return Promise.resolve(bridge.unifiedWorkspacePreview(request)).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('预览已过期，未显示。', 'The preview is stale and was not shown.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('预览已过期，未显示。', 'The preview is stale and was not shown.'));
         var fields = result.file || result.entity || result;
         page.file = Object.assign({}, page.file, fields, { result: result, identityVerified: true });
         page.error = '';
@@ -7685,7 +7707,7 @@
           return bridge.unifiedWorkspaceThreadExecutors(currentScope);
         }).then(function (result) {
           if (state.executionRequest !== request || !sameScope(state.executionScope, currentScope) || !sameScope(currentScope, getCurrentScope())) return;
-          if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+          if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
           state.executionChoices = availableExecutorChoices(result);
         }).catch(function (error) {
           if (state.executionRequest !== request || !sameScope(state.executionScope, currentScope) || !sameScope(currentScope, getCurrentScope())) return;
@@ -10597,7 +10619,7 @@
       if (!currentScope) return;
       Promise.resolve(bridge.unifiedWorkspaceOpenFile({ spaceId: currentScope.spaceId, rootId: file.rootId, fileId: file.fileId, expectedRevision: file.revision, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法在原应用中打开。', 'Unable to open this file in its original app.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法在原应用中打开。', 'Unable to open this file in its original app.'));
         setCommandStatus(tr('已在原应用中打开。', 'Opened in the original app.'), 'muted');
       }).catch(function (error) { setCommandStatus(messageForError(error), 'error', errorDetailFor(error)); });
     }
@@ -10901,7 +10923,7 @@
         try {
           var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, scopeAtOpen, { ref: { type: 'Project', id: projectId } }));
           if (ticket !== generation || !dialog.open || !sameScope(scopeAtOpen, getCurrentScope())) return;
-          if (!validResponse(detail, scopeAtOpen) || detail.entity?.id !== projectId) throw new Error(messageForError(detail));
+          if (!validResponse(detail, scopeAtOpen) || detail.entity?.id !== projectId) throw commandError(detail);
           var onlineRoots = new Map((detail.roots || []).filter(function (folder) {
             return folder && folder.id && folder.hostId === 'local' && folder.status === 'online' && !folder.revokedAt && !folder.archivedAt && !folder.deletedAt;
           }).map(function (folder) { return [String(folder.id), folder]; }));
@@ -11156,7 +11178,7 @@
       }
       Promise.resolve(bridge.unifiedWorkspaceThreadExecutors(currentScope)).then(function (result) {
         if (!form.isConnected || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
         var choices = Array.isArray(result.choices) ? result.choices : [];
         var selectedId = String(select.value || result.defaultChoiceId || fallbackChoiceId);
         var defaultId = String(result.defaultChoiceId || fallbackChoiceId);
@@ -11266,7 +11288,7 @@
       Promise.resolve(bridge.unifiedWorkspaceBindRoot({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, projectId: projectId })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
         if (result && result.canceled === true && validResponse(result, currentScope)) return;
-        if (!validResponse(result, currentScope)) { if (result && result.canceled) return; throw new Error(messageForError(result)); }
+        if (!validResponse(result, currentScope)) { if (result && result.canceled) return; throw commandError(result); }
         return refresh().then(function () {
           if (sameScope(currentScope, getCurrentScope())) syncBotAssociations(false);
         });
@@ -11497,7 +11519,7 @@
         try {
           var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, originScope, { ref: ownerRef }));
           if (!isCurrent()) return;
-          if (!validResponse(detail, originScope) || refKey(detail.entity) !== refKey(ownerRef)) throw new Error(messageForError(detail));
+          if (!validResponse(detail, originScope) || refKey(detail.entity) !== refKey(ownerRef)) throw commandError(detail);
           if (!Array.isArray(detail.profileHistoryChoices)) {
             resetHistory(tr('未能读取已关联的节选', 'Linked excerpts unavailable'));
             return;
@@ -11531,7 +11553,7 @@
           return bridge.unifiedWorkspaceThreadExecutors(originScope);
         }).then(function (result) {
           if (!form.isConnected || !sameScope(originScope, getCurrentScope())) return;
-          if (!validResponse(result, originScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+          if (!validResponse(result, originScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
           var choices = availableExecutorChoices(result);
           populateAvailableExecutorChoices(executorField.input, choices, executorField.input.value);
           executorLoaded = true;
@@ -11900,7 +11922,7 @@
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceState(currentScope)).then(function (result) {
         if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
-        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.')));
+        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw commandError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.'));
         if (navigationRevision !== viewInteractionRevision) {
           result.preferences = Object.assign({}, result.preferences || {}, { navigationView: view });
         }
