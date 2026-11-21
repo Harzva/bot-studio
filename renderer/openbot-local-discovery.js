@@ -54,43 +54,131 @@
     AGENT_HISTORY_SOURCE_CHANGED: ['本机 Agent 历史目录在读取时发生变化，请重试。', 'The local agent history changed while reading. Retry shortly.'],
     AGENT_HISTORY_UNSAFE_SOURCE: ['该历史目录未通过本机安全校验（如符号链接或权限异常），已跳过读取。', 'This history folder failed local safety checks and was skipped.'],
     CODEX_HISTORY_SOURCE_CHANGED: ['Codex 历史目录正在更新，请稍后重试。', 'Codex history is updating. Retry shortly.'],
+    BOT_BUSY: ['当前 Bot 仍有任务进行中，请等待完成或先停止后再试。', 'This Bot already has a task running. Wait for it to finish or stop it first.'],
+    EXECUTOR_BUSY: ['执行器正忙，请等待当前轮次结束或先停止后再继续。', 'The executor is busy. Wait for the current turn to finish or stop it first.'],
+    EXECUTOR_OUTCOME_UNKNOWN: ['上一轮执行结果尚未确认，已暂停自动继续；请先核对执行记录。', 'The previous execution outcome is unconfirmed. Review the run record before continuing.'],
+    CODEX_TURN_FAILED: ['Codex 本轮未能完成，请检查账号状态或切换其他执行通道后重试。', 'The Codex turn did not complete. Check account status or switch channels and retry.'],
+    CODEX_PROCESS_EXITED: ['Codex 进程意外退出，请重试或切换其他执行通道。', 'The Codex process exited unexpectedly. Retry or switch channels.'],
+    CODEX_PROTOCOL_INVALID: ['Codex 通信响应异常，请重试或更新客户端后再试。', 'The Codex protocol response was invalid. Retry or update Bot Studio.'],
+    CODEX_TURN_TIMEOUT: ['Codex 本轮等待超时，请稍后重试或拆分任务。', 'The Codex turn timed out. Retry shortly or split the task.'],
+    STREAM_INCOMPLETE: ['模型输出在中途中断，请核对已生成内容后再手动继续。', 'The model stream ended unexpectedly. Review any partial output before continuing.'],
+    MODEL_OUTPUT_LIMIT: ['回复达到长度上限，请缩短请求或分步继续。', 'The reply reached its length limit. Shorten the prompt or continue in smaller steps.'],
+    UW_WORKTREE_BUSY: ['当前工作树已有写入任务正在执行，请等待完成后再继续。', 'Another write task is already active on this worktree. Wait for it to finish before continuing.'],
+    UW_ROOT_ESCAPE: ['目标路径超出了已授权的工程根目录，已拒绝访问。', 'The target path is outside the authorized project root and was blocked.'],
+    UW_SCOPE_REVOKED: ['该空间或目录的访问授权已撤销，请重新确认授权后再操作。', 'Access for this space or folder was revoked. Reauthorize before continuing.'],
+    UW_NOT_FOUND: ['未找到对应的工程、会话或运行记录，可能已被移动或删除。', 'Could not find that project, thread, or run record. It may have been moved or removed.'],
+    PC_PROJECT_NOT_FOUND: ['当前空间中未找到该工程，请刷新工程列表后重试。', 'Project not found in this space. Refresh the project list and retry.'],
+    PC_PROJECT_UNAVAILABLE: ['该工程已归档或被删除，暂无法打开。', 'This project is archived or deleted and cannot be opened.'],
+    DISCOVERY_ROOT_SCOPE: ['该目录不在已发现的本机工程范围内，请重新选择或扫描目录。', 'This folder is outside the discovered local scope. Reselect or rescan first.'],
+    DISCOVERY_PROJECT_OFFLINE: ['工程目录当前不可访问或已被替换，请核对目录位置后再试。', 'This project folder is unavailable or was replaced. Check its path and retry.'],
+    DISCOVERY_PROJECT_CHANGED: ['工程目录内容或位置已变化，请重新扫描后再试。', 'This project folder changed or moved. Rescan and try again.'],
+    DISCOVERY_ROOT_CHANGED: ['扫描目录已移动或替换，请重新选择目录。', 'The selected scan folder moved or was replaced. Choose it again.'],
+    DISCOVERY_SCAN_STALE: ['当前扫描结果已过期，请重新扫描后再试。', 'The scan snapshot is stale. Scan again and retry.'],
+    DISCOVERY_INVALID_INPUT: ['提交的工程或路径参数无效，请核对后重试。', 'The submitted project or path input is invalid. Check and retry.'],
+    DISCOVERY_APPLY_PENDING: ['请先继续完成已开始的初始化；已创建的对象会被复用。', 'Complete the in-progress initialization first; existing items will be reused.'],
+    DISCOVERY_SCOPE: ['请在个人空间打开本机发现。', 'Open local discovery in the personal workspace.'],
+    DISCOVERY_CLOSING: ['发现服务正在退出，请稍后再试。', 'Local discovery is closing. Try again shortly.'],
+    DISCOVERY_HOST_REQUIRED: ['工作空间或项目会话服务暂不可用，请刷新后再试。', 'Workspace or project conversation service is unavailable. Refresh and try again.'],
+    DISCOVERY_FAILED: ['本机发现操作未能完成，请查看技术详情或重试。', 'Local discovery could not complete this action. Check technical details or retry.'],
+    SCOPE_DENIED: ['当前操作缺少该工作空间或目录的授权，请检查权限设置。', 'This action is not authorized for the current space or folder.'],
+    PERMISSION_DENIED: ['当前会话权限不足，已阻止越权操作。', 'Insufficient permissions for this operation; the action was blocked.'],
+    TIMEOUT: ['请求等待超时，请检查网络或服务状态后重试。', 'The request timed out. Check your connection or service status and retry.'],
+    NETWORK: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
     ABORTED: ['操作已取消。', 'Operation canceled.']
   };
+
+  function isIpcWrappedError(value) {
+    return /^Error invoking remote method\s+['"][^'"]+['"]\s*:/i.test(String(value || '').trim());
+  }
+
+  function stripErrorEnvelope(value) {
+    var current = String(value || '').trim();
+    for (var i = 0; i < 4; i++) {
+      var next = current
+        .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
+        .replace(/^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError)\s*:\s*/i, '')
+        .trim();
+      if (next === current) break;
+      current = next;
+    }
+    return current;
+  }
 
   function isRawCodeToken(value) {
     return /^[A-Z][A-Z0-9_]{2,}$/.test(String(value || '').trim());
   }
 
+  function extractRawCodeTokens(value) {
+    var stripped = stripErrorEnvelope(value);
+    if (!stripped) return [];
+    var matches = stripped.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) || [];
+    var prefixMatch = stripped.match(/^([A-Z][A-Z0-9_]{3,})\s*[:：]/);
+    var prefixToken = prefixMatch ? prefixMatch[1] : '';
+    return matches.filter(function (token) {
+      return Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, token) || token.indexOf('_') >= 0 || token === prefixToken;
+    });
+  }
+
+  function hasRawCodeLeak(value) {
+    var stripped = stripErrorEnvelope(value);
+    if (!stripped) return false;
+    if (isRawCodeToken(stripped)) return true;
+    return extractRawCodeTokens(stripped).length > 0;
+  }
+
+  function mapTextToken(text) {
+    var stripped = stripErrorEnvelope(text);
+    if (!stripped) return null;
+    if (isRawCodeToken(stripped) && Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, stripped)) {
+      return HUMAN_DISCOVERY_ERRORS[stripped];
+    }
+    var tokens = extractRawCodeTokens(stripped);
+    for (var i = 0; i < tokens.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, tokens[i])) {
+        return HUMAN_DISCOVERY_ERRORS[tokens[i]];
+      }
+    }
+    return null;
+  }
+
   function errorText(value, fallback) {
     if (typeof value === 'string' && value) {
-      var mappedStr = isRawCodeToken(value) ? HUMAN_DISCOVERY_ERRORS[value.trim()] : null;
+      var mappedStr = mapTextToken(value);
       if (mappedStr) return tr(mappedStr[0], mappedStr[1]);
-      if (!isRawCodeToken(value)) return value;
+      var strippedStr = stripErrorEnvelope(value);
+      if (strippedStr && !hasRawCodeLeak(strippedStr)) return strippedStr;
       return fallback || tr('操作暂时未能完成，请查看技术详情或重试。', 'Could not complete this operation. Check technical details or retry.');
     }
     if (value && typeof value === 'object') {
       var code = typeof value.code === 'string' ? value.code.trim() : '';
       var msg = typeof value.message === 'string' ? value.message.trim() : '';
       var err = typeof value.error === 'string' ? value.error.trim() : '';
-      var mapped = HUMAN_DISCOVERY_ERRORS[code] || (isRawCodeToken(msg) ? HUMAN_DISCOVERY_ERRORS[msg] : null) || (isRawCodeToken(err) ? HUMAN_DISCOVERY_ERRORS[err] : null);
+      var mapped = (Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, code) ? HUMAN_DISCOVERY_ERRORS[code] : null) ||
+        mapTextToken(msg) || mapTextToken(err);
       if (mapped) return tr(mapped[0], mapped[1]);
-      if (msg && !isRawCodeToken(msg)) return msg;
-      if (err && !isRawCodeToken(err)) return err;
+      var strippedMsg = stripErrorEnvelope(msg);
+      if (strippedMsg && !hasRawCodeLeak(strippedMsg)) return strippedMsg;
+      var strippedErr = stripErrorEnvelope(err);
+      if (strippedErr && !hasRawCodeLeak(strippedErr)) return strippedErr;
     }
     return fallback || tr('操作暂时未能完成，请查看技术详情或重试。', 'Could not complete this operation. Check technical details or retry.');
   }
 
   function errorDetailText(value) {
     if (!value) return '';
-    if (typeof value === 'string') return isRawCodeToken(value) ? value.trim() : '';
+    if (typeof value === 'string') return (hasRawCodeLeak(value) || isIpcWrappedError(value)) ? value.trim() : '';
     if (typeof value === 'object') {
       var parts = [];
-      if (value.code) parts.push(tr('错误码：', 'Code: ') + String(value.code));
-      if (value.message && (!value.code || String(value.message).trim() !== String(value.code).trim()) && isRawCodeToken(value.message)) {
-        parts.push(String(value.message).trim());
-      } else if (value.error && typeof value.error === 'string' && (!value.code || value.error.trim() !== String(value.code).trim())) {
-        parts.push(value.error.trim());
+      var code = value.code ? String(value.code).trim() : '';
+      var msg = typeof value.message === 'string' ? value.message.trim() : '';
+      var err = typeof value.error === 'string' ? value.error.trim() : '';
+      if (code) parts.push(tr('错误码：', 'Code: ') + code);
+      if (msg && (!code || msg !== code) && (hasRawCodeLeak(msg) || isIpcWrappedError(msg) || code)) {
+        parts.push(msg);
+      } else if (err && (!code || err !== code)) {
+        parts.push(err);
       }
+      if (value.detail && String(value.detail).trim() !== msg) parts.push(String(value.detail).trim());
       if (value.path) parts.push(String(value.path));
       return parts.join(' · ');
     }
@@ -138,6 +226,11 @@
     } }, input || {});
     return Promise.resolve().then(function () {
       return api.localDiscovery(action, request);
+    }).catch(function (err) {
+      var normalized = new Error(errorText(err, tr('本机发现服务暂未完成此操作，请查看技术详情或重试。', 'Local discovery could not complete this action. Check technical details or retry.')));
+      if (err && err.code) normalized.code = String(err.code);
+      normalized.detail = errorDetailText(err) || (err && err.detail) || (err && err.message ? String(err.message) : '');
+      throw normalized;
     }).then(function (result) {
       return validateResponse(result, scope, action !== 'state');
     });
@@ -1470,6 +1563,7 @@
     openRecentProject: openRecentProject,
     backgroundRefresh: backgroundRefresh,
     continueHistory: continueHistory,
-    continueNative: continueNative
+    continueNative: continueNative,
+    errorText: errorText
   };
 })(window);

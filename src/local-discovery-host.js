@@ -49,7 +49,7 @@ function mergeRecommendations(plans) {
 class LocalDiscoveryHost {
   constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null }) {
     Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated });
-    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.lastBackgroundAt = 0; this.closing = false;
+    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap();
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
     if (['scanning','analyzing','applying'].includes(this.data.status)) { this.data.status = 'failed'; this.data.error = { code: 'DISCOVERY_INTERRUPTED', message: '上次操作被中断；扫描/生成可重试，初始化将从已保存步骤继续。' }; this.save(); }
@@ -62,6 +62,8 @@ class LocalDiscoveryHost {
     const revision = JSON.stringify([access.revision, access.homes.map(home => home.identity)]);
     if (this.data.agentAccessRevision !== revision) {
       this.controller?.abort();
+      this.backgroundController?.abort();
+      this.backgroundEpoch++;
       this.data = { status: 'idle', roots: this.data.roots, agentAccessRevision: revision, inventory: null, proposal: null };
       this.save();
     }
@@ -85,6 +87,8 @@ class LocalDiscoveryHost {
     validateAgentSelections(ids, detectAgentSelections(this.agentHomes));
     const selected = [...ids].sort();
     if (JSON.stringify(selected) !== JSON.stringify(this.selectedAgents().sort())) {
+      this.backgroundController?.abort();
+      this.backgroundEpoch++;
       this.data = { status:'idle', roots:this.data.roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:selected, inventory:null, proposal:null };
       this.save();
     }
@@ -93,13 +97,18 @@ class LocalDiscoveryHost {
   async chooseRoots(scope, selected) {
     this.guard(scope); this.pendingApplication(); if (this.job) fail('DISCOVERY_BUSY','请先停止当前操作');
     if (!Array.isArray(selected) || !selected.length || selected.length > 32) fail('DISCOVERY_ROOTS','请选择1–32个目录');
+    this.backgroundController?.abort();
+    this.backgroundEpoch++;
     const roots = [];
     for (const input of selected) {
       const actual = await fs.promises.realpath(input), stat = await fs.promises.lstat(actual);
       if (!stat.isDirectory()) fail('DISCOVERY_ROOTS','请选择目录');
       if (!roots.some(root => root.path === actual)) roots.push({ id:'root_' + digest(actual).slice(0,20), path:actual, name:path.basename(actual), selected:true, dev:String(stat.dev), ino:String(stat.ino) });
     }
-    this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行'); this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
+    this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
+    this.backgroundController?.abort();
+    this.backgroundEpoch++;
+    this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
   }
   async verifyRoots(roots = this.data.roots) {
     for (const root of roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
@@ -364,13 +373,30 @@ class LocalDiscoveryHost {
     if (this.job || (this.data.applyStarted && this.data.application?.status !== 'complete')) {
       return { ok: false, skipped: 'busy' };
     }
-    if (this.backgroundJob) return this.backgroundJob;
+    if (this.backgroundJob && !this.backgroundController?.signal.aborted) return this.backgroundJob;
     const now = Date.now();
     if (!force && this.lastBackgroundAt && (now - this.lastBackgroundAt) < minIntervalMs) {
       return { ok: true, skipped: 'throttled', updatedAt: this.data.backgroundDiscovery?.updatedAt || null };
     }
     const controller = new AbortController();
     this.backgroundController = controller;
+    const epoch = this.backgroundEpoch;
+    const rootsSnapshot = JSON.stringify(this.data.roots || []);
+    const agentAccessRevisionSnapshot = this.data.agentAccessRevision;
+    const selectedAgentsSnapshot = JSON.stringify(this.selectedAgents());
+    const staleReason = () => {
+      if (this.closing) return 'aborted';
+      if (
+        this.backgroundEpoch !== epoch ||
+        JSON.stringify(this.data.roots || []) !== rootsSnapshot ||
+        this.data.agentAccessRevision !== agentAccessRevisionSnapshot ||
+        JSON.stringify(this.selectedAgents()) !== selectedAgentsSnapshot
+      ) {
+        return 'stale';
+      }
+      if (controller.signal.aborted) return 'aborted';
+      return null;
+    };
     const work = Promise.resolve().then(async () => {
       const mergedByKey = new Map();
       const addEntry = entry => {
@@ -393,7 +419,8 @@ class LocalDiscoveryHost {
         });
       };
       for (const item of this._collectWorkspaceRecentProjects(workspace)) addEntry(item);
-      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      const reasonBeforeScan = staleReason();
+      if (reasonBeforeScan) return { ok: false, skipped: reasonBeforeScan };
       const cacheOut = {};
       if (Array.isArray(this.data.roots) && this.data.roots.length > 0) {
         try {
@@ -410,7 +437,7 @@ class LocalDiscoveryHost {
               previousCache: this.data.backgroundDiscovery?.dirCache || null,
               cacheOut
             });
-            if (!controller.signal.aborted && scan && Array.isArray(scan.projects)) {
+            if (!staleReason() && scan && Array.isArray(scan.projects)) {
               for (const project of scan.projects) {
                 const candidatePath = project.canonicalPath || project.checkoutPaths?.[0];
                 const info = this._verifiedDirInfo(candidatePath);
@@ -431,11 +458,12 @@ class LocalDiscoveryHost {
           }
         } catch (_) {}
       }
-      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      const reasonAfterScan = staleReason();
+      if (reasonAfterScan) return { ok: false, skipped: reasonAfterScan };
       if (typeof this.agentHistoryReader === 'function') {
         try {
           const agentProjects = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: controller.signal });
-          if (!controller.signal.aborted && Array.isArray(agentProjects)) {
+          if (!staleReason() && Array.isArray(agentProjects)) {
             for (const item of agentProjects) {
               const info = this._verifiedDirInfo(item?.canonicalPath);
               if (!info) continue;
@@ -456,7 +484,8 @@ class LocalDiscoveryHost {
           }
         } catch (_) {}
       }
-      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      const reasonBeforeCommit = staleReason();
+      if (reasonBeforeCommit) return { ok: false, skipped: reasonBeforeCommit };
       const recentProjects = [...mergedByKey.values()]
         .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0) || String(a.name).localeCompare(String(b.name)))
         .slice(0, 24);
@@ -475,8 +504,10 @@ class LocalDiscoveryHost {
       }
       return { ok: true, updatedAt, count: recentProjects.length, projects: recentProjects };
     }).finally(() => {
-      if (this.backgroundController === controller) this.backgroundController = null;
-      this.backgroundJob = null;
+      if (this.backgroundController === controller) {
+        this.backgroundController = null;
+        this.backgroundJob = null;
+      }
     });
     this.backgroundJob = work;
     return work;
@@ -566,35 +597,52 @@ class LocalDiscoveryHost {
         );
       }
     }
-    const existingThreads = (workspace.repository?.listEntities({ spaceId: 'personal', type: 'Thread' }) || [])
-      .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === targetProjectId && t.messageSourceRef?.sourceType === 'unified-thread')
-      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
-    let reply;
-    if (existingThreads.length) {
-      reply = await conversationService.continueOpenBot({
-        spaceId: scope.spaceId,
-        scopeRevision: scope.scopeRevision,
-        projectId: targetProjectId,
-        threadId: existingThreads[0].id
-      });
-    } else {
-      reply = await conversationService.createChat({
-        spaceId: scope.spaceId,
-        scopeRevision: scope.scopeRevision,
-        projectId: targetProjectId,
-        operationId: operationId || crypto.randomUUID(),
-        title: (projectName || '工程') + ' · 对话'
-      });
+    let inflightByKey = this._openRecentProjectInFlight.get(workspace);
+    if (!inflightByKey) {
+      inflightByKey = new Map();
+      this._openRecentProjectInFlight.set(workspace, inflightByKey);
     }
-    return {
-      ok: true,
-      spaceId: scope.spaceId,
-      scopeRevision: scope.scopeRevision,
-      projectId: targetProjectId,
-      threadId: reply.threadId,
-      threadRef: { type: 'Thread', id: reply.threadId },
-      entity: reply.entity
-    };
+    const inflightKey = `${scope.spaceId}:${targetProjectId}`;
+    const existingInFlight = inflightByKey.get(inflightKey);
+    if (existingInFlight) return await existingInFlight;
+
+    const runPromise = (async () => {
+      const existingThreads = (workspace.repository?.listEntities({ spaceId: 'personal', type: 'Thread' }) || [])
+        .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === targetProjectId && t.messageSourceRef?.sourceType === 'unified-thread')
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+      let reply;
+      if (existingThreads.length) {
+        reply = await conversationService.continueOpenBot({
+          spaceId: scope.spaceId,
+          scopeRevision: scope.scopeRevision,
+          projectId: targetProjectId,
+          threadId: existingThreads[0].id
+        });
+      } else {
+        reply = await conversationService.createChat({
+          spaceId: scope.spaceId,
+          scopeRevision: scope.scopeRevision,
+          projectId: targetProjectId,
+          operationId: operationId || ('open-recent:' + digest([scope.spaceId, targetProjectId, crypto.randomUUID()]).slice(0, 24)),
+          title: (projectName || '工程') + ' · 对话'
+        });
+      }
+      return {
+        ok: true,
+        spaceId: scope.spaceId,
+        scopeRevision: scope.scopeRevision,
+        projectId: targetProjectId,
+        threadId: reply.threadId,
+        threadRef: { type: 'Thread', id: reply.threadId },
+        entity: reply.entity
+      };
+    })();
+    inflightByKey.set(inflightKey, runPromise);
+    try {
+      return await runPromise;
+    } finally {
+      if (inflightByKey.get(inflightKey) === runPromise) inflightByKey.delete(inflightKey);
+    }
   }
   async close() { this.closing=true; this.controller?.abort(); this.backgroundController?.abort(); await Promise.all([this.job, this.backgroundJob]); }
 }

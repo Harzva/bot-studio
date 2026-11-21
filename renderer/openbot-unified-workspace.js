@@ -1172,38 +1172,116 @@
       ABORTED: ['本轮执行已停止。', 'This operation was stopped.'],
       TIMEOUT: ['请求等待超时，请检查网络或服务状态后重试。', 'The request timed out. Check your connection or service status and retry.'],
       NETWORK: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+      NETWORK_ERROR: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+      UPSTREAM_UNAVAILABLE: ['模型服务暂时不可用，请稍后重试或切换通道。', 'The upstream model service is temporarily unavailable. Retry or switch channels.'],
+      BUDGET_EXPIRED: ['当前请求预算已到期，请重新发起任务。', 'The request budget expired. Start a new turn.'],
+      NO_KEY: ['请先配置可用的模型连接密钥。', 'Configure a usable model provider key first.'],
+      INVALID_URL: ['模型接口地址格式无效，请在设置中核对。', 'The model endpoint URL is invalid. Check provider settings.'],
+      INVALID_RESPONSE: ['模型接口返回格式异常，请稍后重试或切换通道。', 'The model endpoint returned an invalid response. Retry or switch channels.'],
+      RESPONSE_TOO_LARGE: ['模型返回内容超出大小限制，请精简请求后重试。', 'The model response exceeded the size limit. Trim the request and retry.'],
+      EXECUTOR_DRAIN_PENDING: ['当前执行器正在收尾，请稍候再试。', 'The executor is draining an active run. Try again shortly.'],
+      CODEX_TURN_FAILED: ['Codex 本轮未能完成，请检查账号状态或切换其他执行通道后重试。', 'The Codex turn did not complete. Check account status or switch channels and retry.'],
+      CODEX_PROCESS_EXITED: ['Codex 进程意外退出，请重试或切换其他执行通道。', 'The Codex process exited unexpectedly. Retry or switch channels.'],
+      CODEX_PROTOCOL_INVALID: ['Codex 通信响应异常，请重试或更新客户端后再试。', 'The Codex protocol response was invalid. Retry or update Bot Studio.'],
+      CODEX_TURN_TIMEOUT: ['Codex 本轮等待超时，请稍后重试或拆分任务。', 'The Codex turn timed out. Retry shortly or split the task.'],
+      CODEX_HOME_REQUIRED: ['请先选择或配置有效的 Codex Home 目录。', 'Select or configure a valid Codex Home folder first.'],
+      CODEX_HOME_UNAVAILABLE: ['当前 Codex Home 目录不可用，请检查权限或路径后再试。', 'The selected Codex Home folder is unavailable. Check access or path and retry.'],
+      CODEX_HOME_CHANGED: ['Codex Home 配置已变化，请核对后重试。', 'The Codex Home configuration changed. Review and retry.'],
+      CODEX_THREAD_BUSY: ['该会话正由另一处 Codex 持有，请稍后再试或新建分支会话。', 'This thread is active in another Codex client. Wait or fork a new thread.'],
       DISCOVERY_BUSY: ['本机工程扫描正在进行中，请稍候片刻再试。', 'Local project discovery is currently running. Try again shortly.'],
       DISCOVERY_ROOTS: ['请先选择要扫描的本机目录。', 'Select at least one local folder to scan first.'],
-      DISCOVERY_MODEL_REQUIRED: ['请先在模型连接中配置可用的 DeepSeek Flash 模型。', 'Configure a usable DeepSeek Flash model connection first.']
+      DISCOVERY_MODEL_REQUIRED: ['请先在模型连接中配置可用的 DeepSeek Flash 模型。', 'Configure a usable DeepSeek Flash model connection first.'],
+      DISCOVERY_ROOT_SCOPE: ['该目录不在已发现的本机工程范围内，请重新选择或扫描目录。', 'This folder is outside the discovered local scope. Reselect or rescan first.'],
+      DISCOVERY_PROJECT_OFFLINE: ['工程目录当前不可访问或已被替换，请核对目录位置后再试。', 'This project folder is unavailable or was replaced. Check its path and retry.'],
+      DISCOVERY_PROJECT_CHANGED: ['工程目录内容或位置已变化，请重新扫描后再试。', 'This project folder changed or moved. Rescan and try again.'],
+      DISCOVERY_ROOT_CHANGED: ['扫描目录已移动或替换，请重新选择目录。', 'The selected scan folder moved or was replaced. Choose it again.'],
+      DISCOVERY_SCAN_STALE: ['当前扫描结果已过期，请重新扫描后再试。', 'The scan snapshot is stale. Scan again and retry.'],
+      DISCOVERY_INVALID_INPUT: ['提交的工程或路径参数无效，请核对后重试。', 'The submitted project or path input is invalid. Check and retry.'],
+      PC_PROJECT_UNAVAILABLE: ['该工程已归档或被删除，暂无法打开。', 'This project is archived or deleted and cannot be opened.']
     };
+
+    function isIpcWrappedError(text) {
+      return /^Error invoking remote method\s+['"][^'"]+['"]\s*:/i.test(String(text || '').trim());
+    }
+
+    function stripErrorEnvelope(text) {
+      var current = String(text || '').trim();
+      for (var i = 0; i < 4; i++) {
+        var next = current
+          .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
+          .replace(/^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError)\s*:\s*/i, '')
+          .trim();
+        if (next === current) break;
+        current = next;
+      }
+      return current;
+    }
 
     function isRawErrorCodeToken(text) {
       return /^[A-Z][A-Z0-9_]{2,}$/.test(String(text || '').trim());
     }
 
+    function extractRawErrorTokens(text) {
+      var stripped = stripErrorEnvelope(text);
+      if (!stripped) return [];
+      var matches = stripped.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) || [];
+      var prefixMatch = stripped.match(/^([A-Z][A-Z0-9_]{3,})\s*[:：]/);
+      var prefixToken = prefixMatch ? prefixMatch[1] : '';
+      return matches.filter(function (token) {
+        return Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, token) || token.indexOf('_') >= 0 || token === prefixToken;
+      });
+    }
+
+    function hasRawErrorCodeLeak(text) {
+      var stripped = stripErrorEnvelope(text);
+      if (!stripped) return false;
+      if (isRawErrorCodeToken(stripped)) return true;
+      return extractRawErrorTokens(stripped).length > 0;
+    }
+
     function errorDetailFor(error) {
       if (!error) return '';
+      if (typeof error === 'string') return (hasRawErrorCodeLeak(error) || isIpcWrappedError(error)) ? error.trim() : '';
       var parts = [];
       if (error.code) parts.push(tr('错误码：', 'Code: ') + String(error.code));
-      if (error.message && (!error.code || String(error.message).trim() !== String(error.code).trim())) {
-        parts.push(String(error.message));
+      var rawMsg = error.rawMessage ? String(error.rawMessage).trim() : (error.message ? String(error.message).trim() : '');
+      if (rawMsg && (!error.code || rawMsg !== String(error.code).trim())) {
+        parts.push(rawMsg);
+      }
+      if (error.detail && String(error.detail).trim() !== rawMsg) {
+        parts.push(String(error.detail).trim());
       }
       if (error.recoveryAction) parts.push(tr('恢复建议：', 'Recovery: ') + String(error.recoveryAction));
       return parts.join(' · ');
     }
 
     function messageForError(error, fallback) {
+      if (typeof error === 'string') error = { message: error };
       var code = error && error.code ? String(error.code).trim() : '';
       var msg = error && error.message ? String(error.message).trim() : '';
-      var mapped = HUMAN_ERROR_BY_CODE[code] || (isRawErrorCodeToken(msg) ? HUMAN_ERROR_BY_CODE[msg] : null);
+      var stripped = stripErrorEnvelope(msg);
+      var mapped = Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, code) ? HUMAN_ERROR_BY_CODE[code] : null;
+      if (!mapped && isRawErrorCodeToken(stripped) && Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, stripped)) {
+        mapped = HUMAN_ERROR_BY_CODE[stripped];
+      }
+      if (!mapped && stripped) {
+        var tokens = extractRawErrorTokens(stripped);
+        for (var i = 0; i < tokens.length; i++) {
+          if (Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, tokens[i])) {
+            mapped = HUMAN_ERROR_BY_CODE[tokens[i]];
+            break;
+          }
+        }
+      }
       if (mapped) return tr(mapped[0], mapped[1]);
-      if (msg && !isRawErrorCodeToken(msg)) return msg;
+      if (stripped && !hasRawErrorCodeLeak(stripped)) return stripped;
       return fallback || tr('操作暂时未能完成，请查看技术详情或稍后重试。', 'Could not complete this action. Check technical details or try again.');
     }
 
     function commandError(result, fallback) {
       var error = new Error(messageForError(result, fallback));
       if (result && result.code) error.code = String(result.code);
+      if (result && result.message) error.rawMessage = String(result.message);
       error.result = result;
       return error;
     }

@@ -243,6 +243,42 @@ Object.assign(env, {
     // Verify Feature 4 human-readable error copy + <details> in chat
     await page.locator('.ouw-close-button').click();
     await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 5000 });
+
+    // Verify 2-click entry from 矩阵 (board) view hides #board-view without squishing .ouw-page
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('.view-tab[data-view="board"]').click();
+    await page.locator('#board-view:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#btn-recent-projects').click();
+    await page.locator('#recent-projects-menu:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#recent-projects-menu [data-recent-project-path="' + discoveredRepo + '"]').click();
+    await page.locator('.ouw-page:not([hidden])[data-ouw-page^="Thread:"]').waitFor({ state: 'visible', timeout: 10000 });
+    const boardOverlayCheck = await page.evaluate(() => {
+      const board = document.querySelector('#board-view');
+      const content = document.querySelector('.ouw-content');
+      const pageHost = document.querySelector('.ouw-page-host');
+      const ouw = document.querySelector('.ouw-page');
+      const bRect = board.getBoundingClientRect();
+      const cRect = content.getBoundingClientRect();
+      const hRect = pageHost.getBoundingClientRect();
+      const oRect = ouw.getBoundingClientRect();
+      return {
+        bodyHasDetailOpen: document.body.classList.contains('ouw-detail-open'),
+        boardDisplay: getComputedStyle(board).display,
+        boardHeight: bRect.height,
+        contentHeight: cRect.height,
+        pageHostHeight: hRect.height,
+        ouwTop: oRect.top,
+        ouwHeight: oRect.height
+      };
+    });
+    assert.equal(boardOverlayCheck.bodyHasDetailOpen, true);
+    assert.equal(boardOverlayCheck.boardDisplay, 'none', '#board-view must be hidden when body.ouw-detail-open is active');
+    assert.equal(boardOverlayCheck.boardHeight, 0, '#board-view must not occupy height when project Thread is open');
+    assert.ok(boardOverlayCheck.pageHostHeight >= 350, 'Project Thread .ouw-page-host must not be squished: ' + JSON.stringify(boardOverlayCheck));
+    assert.ok(boardOverlayCheck.contentHeight >= 500, 'Project Thread .ouw-content must occupy full panel height: ' + JSON.stringify(boardOverlayCheck));
+    await page.locator('.ouw-close-button').click();
+    await page.locator('.view-tab[data-view="chat"]').click();
+    await page.locator('#chat-input').waitFor({ state: 'visible', timeout: 5000 });
     await page.evaluate(async () => {
       const st = await window.grokbot.loadState();
       st.bots[0].messages.push({

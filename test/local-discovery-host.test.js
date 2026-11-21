@@ -200,3 +200,155 @@ test('backgroundRefresh runs non-blockingly in personal scope and openRecentProj
   assert.equal(reopened.projectId, opened.projectId);
   assert.equal(reopened.threadId, opened.threadId);
 });
+
+test('chooseRoots and selectAgents during active backgroundRefresh abort stale scan and prevent stale root leakage', async t => {
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const { ProjectConversationService } = require('../src/project-conversation-service');
+  const state = {
+    bots: [{ id: 'bot_flash', name: 'Flash Bot', model: 'deepseek-flash', harness: 'dsh', agent: null, executionLocation: 'local' }],
+    primaryBotId: 'bot_flash'
+  };
+  let workspace;
+  const scanStarted = deferred();
+  const scanRelease = deferred();
+  let capturedSignal = null;
+  let root1;
+  let root2;
+  let codexHome;
+  let claudeHome;
+  const updatedEvents = [];
+  const f = await fixture(t, {
+    getBots: () => state.bots,
+    onBackgroundUpdated: ev => updatedEvents.push(ev),
+    scanner: async options => {
+      capturedSignal = options.signal;
+      scanStarted.resolve(options);
+      await scanRelease.promise;
+      return scanLocalDiscovery(options);
+    },
+    cleanup: async () => { await workspace?.close(); }
+  });
+  root1 = path.join(f.base, 'root1');
+  root2 = path.join(f.base, 'root2');
+  codexHome = path.join(f.base, 'codex-home');
+  claudeHome = path.join(f.base, 'claude-home');
+  await fs.mkdir(path.join(root1, 'stale-proj'), { recursive: true });
+  await fs.mkdir(path.join(root2, 'fresh-proj'), { recursive: true });
+  await fs.mkdir(codexHome, { recursive: true });
+  await fs.mkdir(claudeHome, { recursive: true });
+  await fs.writeFile(path.join(root1, 'stale-proj', 'package.json'), '{"name":"Stale Root1 Project"}');
+  await fs.writeFile(path.join(root2, 'fresh-proj', 'package.json'), '{"name":"Fresh Root2 Project"}');
+  f.host.agentHomes = [{ id: 'codex', runtime: 'codex', path: codexHome }, { id: 'claude', runtime: 'claude', path: claudeHome }];
+
+  workspace = new UnifiedWorkspaceService({
+    dir: path.join(f.base, 'workspace'),
+    getSnapshot: () => ({ spaces: [], bots: state.bots, legacyTasks: [] }),
+    getBot: ({ botId }) => state.bots.find(b => b.id === botId),
+    getLegacyMessages: () => [],
+    describeExecution: () => { throw new Error('No execution'); },
+    execute: () => { throw new Error('No execution'); },
+    fileOptions: { watch: false }
+  });
+  await workspace.files.ready();
+  const conv = new ProjectConversationService({
+    workspace,
+    authorizeScope: s => s.spaceId === 'personal',
+    getConversationBot: ({ spaceId }) => workspace.botReference(spaceId, 'bot_flash')
+  });
+
+  await f.host.chooseRoots(scope, [root1]);
+  const bgPromise = f.host.backgroundRefresh(scope, { workspace, force: true });
+  await scanStarted.promise;
+
+  // Switch roots while backgroundRefresh is mid-scan
+  await f.host.chooseRoots(scope, [root2]);
+  assert.equal(capturedSignal.aborted, true, 'chooseRoots must abort in-flight backgroundRefresh');
+
+  scanRelease.resolve();
+  const bgRes = await bgPromise;
+  assert.equal(bgRes.ok, false);
+  assert.equal(bgRes.skipped, 'stale');
+  assert.equal(updatedEvents.length, 0);
+  assert.equal(f.host.data.backgroundDiscovery, undefined);
+
+  const staleCanonical = await fs.realpath(path.join(root1, 'stale-proj'));
+  const recentAfter = f.host.recentProjects(scope, { workspace, limit: 8 });
+  assert.equal(recentAfter.projects.some(p => p.canonicalPath === staleCanonical), false, 'stale root1 project must not appear in recentProjects');
+  await assert.rejects(
+    f.host.openRecentProject(scope, { workspace, conversationService: conv, canonicalPath: staleCanonical }),
+    err => err.code === 'DISCOVERY_ROOT_SCOPE'
+  );
+
+  // Now test selectAgents aborting an in-flight backgroundRefresh
+  const scanStarted2 = deferred();
+  const scanRelease2 = deferred();
+  let capturedSignal2 = null;
+  f.host.scanner = async options => {
+    capturedSignal2 = options.signal;
+    scanStarted2.resolve(options);
+    await scanRelease2.promise;
+    return scanLocalDiscovery(options);
+  };
+  const bgPromise2 = f.host.backgroundRefresh(scope, { workspace, force: true });
+  await scanStarted2.promise;
+  f.host.selectAgents(scope, ['codex', 'claude']);
+  assert.equal(capturedSignal2.aborted, true, 'selectAgents must abort in-flight backgroundRefresh');
+  scanRelease2.resolve();
+  const bgRes2 = await bgPromise2;
+  assert.equal(bgRes2.ok, false);
+  assert.equal(bgRes2.skipped, 'stale');
+});
+
+test('5 concurrent Promise.all openRecentProject calls on a fresh canonicalPath create only 1 Project, RootBinding, and Thread', async t => {
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const { ProjectConversationService } = require('../src/project-conversation-service');
+  const state = {
+    bots: [{ id: 'bot_flash', name: 'Flash Bot', model: 'deepseek-flash', harness: 'dsh', agent: null, executionLocation: 'local' }],
+    primaryBotId: 'bot_flash'
+  };
+  let workspace;
+  const f = await fixture(t, {
+    getBots: () => state.bots,
+    cleanup: async () => { await workspace?.close(); }
+  });
+  await f.write('concurrent-proj/package.json', '{"name":"Concurrent App"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  const projCanonical = await fs.realpath(path.join(f.root, 'concurrent-proj'));
+
+  workspace = new UnifiedWorkspaceService({
+    dir: path.join(f.base, 'workspace'),
+    getSnapshot: () => ({ spaces: [], bots: state.bots, legacyTasks: [] }),
+    getBot: ({ botId }) => state.bots.find(b => b.id === botId),
+    getLegacyMessages: () => [],
+    describeExecution: () => { throw new Error('No execution'); },
+    execute: () => { throw new Error('No execution'); },
+    fileOptions: { watch: false }
+  });
+  await workspace.files.ready();
+  const conv = new ProjectConversationService({
+    workspace,
+    authorizeScope: s => s.spaceId === 'personal',
+    getConversationBot: ({ spaceId }) => workspace.botReference(spaceId, 'bot_flash')
+  });
+
+  const results = await Promise.all(Array.from({ length: 5 }, () =>
+    f.host.openRecentProject(scope, {
+      workspace,
+      conversationService: conv,
+      canonicalPath: projCanonical,
+      name: 'Concurrent App'
+    })
+  ));
+
+  const uniqueReturnedThreads = new Set(results.map(r => r.threadId)).size;
+  const uniqueReturnedProjects = new Set(results.map(r => r.projectId)).size;
+  assert.equal(uniqueReturnedThreads, 1);
+  assert.equal(uniqueReturnedProjects, 1);
+
+  const repoProjects = workspace.repository.listEntities({ spaceId: 'personal', type: 'Project' }).filter(p => p && !p.deletedAt && !p.archivedAt);
+  const repoRoots = workspace.repository.listEntities({ spaceId: 'personal', type: 'RootBinding' }).filter(r => r && !r.revokedAt && !r.deletedAt);
+  const repoThreads = workspace.repository.listEntities({ spaceId: 'personal', type: 'Thread' }).filter(th => th && !th.deletedAt && !th.archivedAt && th.primaryProjectId === results[0].projectId);
+  assert.equal(repoProjects.length, 1);
+  assert.equal(repoRoots.length, 1);
+  assert.equal(repoThreads.length, 1);
+});

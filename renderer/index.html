@@ -5749,8 +5749,13 @@ function openRecentProjectEntry(proj){
     }
   }).catch(function(err){
     recentProjectsCache.opening = false;
-    var msg = err && err.message ? String(err.message) : tr('暂时无法打开该工程。', 'Could not open this project right now.');
-    if (/^[A-Z][A-Z0-9_]{2,}$/.test(msg)) msg = tr('暂时无法打开该工程，请先在设置中检查模型连接。', 'Could not open this project. Check your model connection in Settings.');
+    var fallback = tr('暂时无法打开该工程，请先在设置中检查模型连接。', 'Could not open this project. Check your model connection in Settings.');
+    var msg = (window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.errorText === 'function')
+      ? window.OpenBotLocalDiscovery.errorText(err, fallback)
+      : (err && err.message ? String(err.message) : tr('暂时无法打开该工程。', 'Could not open this project right now.'));
+    if (/^Error invoking remote method\s+['"][^'"]+['"]\s*:/i.test(msg) || /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/.test(msg) || /^[A-Z][A-Z0-9_]{2,}$/.test(msg.trim())) {
+      msg = fallback;
+    }
     toast(msg);
   });
 }

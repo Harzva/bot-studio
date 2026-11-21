@@ -170,3 +170,64 @@ test('incremental previousCache skips unchanged file reads and detects modified 
   assert.deepEqual(third.projects.map(p => p.name).sort(), ['Alpha', 'Beta Renamed']);
   assert.equal(third.coverage.filesRead, 1);
 });
+
+test('renderer error helpers suppress raw SNAKE_CASE and IPC-wrapped codes outside details', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+
+  const wsSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const wsStart = wsSrc.indexOf('    var HUMAN_ERROR_BY_CODE = {');
+  const wsEnd = wsSrc.indexOf('    function isUnknownOutcome(', wsStart);
+  assert.ok(wsStart > 0 && wsEnd > wsStart);
+  const wsCtx = { tr: zh => zh };
+  vm.runInNewContext(wsSrc.slice(wsStart, wsEnd), wsCtx);
+
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const ldStart = ldSrc.indexOf('  var HUMAN_DISCOVERY_ERRORS = {');
+  const ldEnd = ldSrc.indexOf('  function renderDetailsNode(', ldStart);
+  assert.ok(ldStart > 0 && ldEnd > ldStart);
+  const ldCtx = { tr: zh => zh };
+  vm.runInNewContext(ldSrc.slice(ldStart, ldEnd), ldCtx);
+
+  const adversarialPayloads = [
+    { code: 'UNKNOWN_NEW_CODE', message: 'UNKNOWN_NEW_CODE: something broke' },
+    { code: 'BOT_BUSY', message: 'BOT_BUSY: task active' },
+    { message: 'Error: BOT_BUSY' },
+    { message: 'STREAM_INCOMPLETE: unexpected EOF' },
+    { code: 'CODEX_TURN_FAILED', message: 'CODEX_TURN_FAILED：当前 Codex Home 未登录或登录已失效（HTTP 401）' },
+    { message: 'CODEX_TURN_FAILED: failed to start' },
+    { message: "Error invoking remote method 'local-discovery:command': Error: BOT_BUSY" },
+    { message: "Error invoking remote method 'unified-workspace:command': Error: CODEX_TURN_FAILED：当前 Codex Home 未登录" },
+    { message: "Error invoking remote method 'local-discovery:command': Error: UNKNOWN_NEW_CODE: something broke" }
+  ];
+
+  for (const payload of adversarialPayloads) {
+    const wsOut = wsCtx.messageForError(payload);
+    const ldOut = ldCtx.errorText(payload);
+    assert.doesNotMatch(wsOut, /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/, 'workspace leaked code: ' + wsOut);
+    assert.doesNotMatch(ldOut, /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/, 'discovery leaked code: ' + ldOut);
+    assert.doesNotMatch(wsOut, /Error invoking remote method/i);
+    assert.doesNotMatch(ldOut, /Error invoking remote method/i);
+    assert.ok(wsCtx.errorDetailFor(payload).length > 0, 'workspace detail must preserve raw error');
+    assert.ok(ldCtx.errorDetailText(payload).length > 0, 'discovery detail must preserve raw error');
+  }
+
+  // Verify local-discovery invoke normalizes Electron IPC rejections
+  const winStub = {
+    document: { createElement: () => ({}) },
+    api: {
+      localDiscovery: async () => {
+        throw new Error("Error invoking remote method 'local-discovery:command': Error: BOT_BUSY");
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: winStub, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+  await assert.rejects(
+    winStub.OpenBotLocalDiscovery.openRecentProject({ scope: { spaceId: 'personal', scopeRevision: 1 }, canonicalPath: '/tmp/x' }),
+    err => !/\bBOT_BUSY\b/.test(err.message) && !/Error invoking remote method/i.test(err.message) && /BOT_BUSY/.test(err.detail)
+  );
+
+  // Non-code acronyms in normal human prose remain intact
+  assert.equal(wsCtx.messageForError({ message: 'HTTP 502 Bad Gateway' }), 'HTTP 502 Bad Gateway');
+  assert.equal(ldCtx.errorText({ message: 'API key is missing' }), 'API key is missing');
+});

@@ -820,7 +820,8 @@ body[data-theme="dark"] .ouw-file-content,body.dark .ouw-file-content { border-c
 #sidebar > [data-openbot-unified-workspace-sidebar][hidden],
 #chat-panel > [data-openbot-unified-workspace-content][hidden] { display:none!important; }
 body.ouw-detail-open #chat-panel > #chat-view,
-body.ouw-detail-open #chat-panel > #space-view { display:none!important; }
+body.ouw-detail-open #chat-panel > #space-view,
+body.ouw-detail-open #chat-panel > #board-view { display:none!important; }
 body[data-ouw-view="projects"] #sidebar .side-section-head,
 body[data-ouw-view="projects"] #sidebar #bot-list,
 body[data-ouw-view="files"] #sidebar .side-section-head,
