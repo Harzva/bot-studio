@@ -1099,36 +1099,106 @@
       }
     }
 
-    function showStatus(target, message, kind) {
+    function showStatus(target, message, kind, detail) {
       if (!target) return;
-      target.textContent = message || '';
+      target.replaceChildren();
+      if (message) {
+        target.appendChild(el('span', 'ouw-status-text', message));
+        if (detail) {
+          var details = el('details', 'ouw-error-details');
+          details.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          details.appendChild(el('code', '', String(detail)));
+          target.appendChild(details);
+        }
+      }
       target.classList.toggle('is-error', kind === 'error');
       target.classList.toggle('is-muted', kind === 'muted');
       target.hidden = !message;
       if (message) target.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     }
 
-    function setNavStatus(message, kind) {
+    var navStatusDetail = '';
+    var commandStatusDetail = '';
+
+    function setNavStatus(message, kind, detail) {
       navStatus = message || '';
+      navStatusDetail = detail || '';
       if (navigationMount) {
         var status = navigationMount.querySelector('.ouw-nav-status');
-        if (status) showStatus(status, navStatus, kind);
+        if (status) showStatus(status, navStatus, kind, navStatusDetail);
       }
     }
 
-    function setCommandStatus(message, kind) {
+    function setCommandStatus(message, kind, detail) {
       commandStatus = message || '';
+      commandStatusDetail = detail || '';
       if (pageHeader) {
         var status = pageHeader.querySelector('.ouw-command-status');
-        if (status) showStatus(status, commandStatus, kind);
+        if (status) showStatus(status, commandStatus, kind, commandStatusDetail);
       }
+    }
+
+    var HUMAN_ERROR_BY_CODE = {
+      CODEX_HISTORY_SOURCE_CHANGED: ['来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.'],
+      CODEX_HISTORY_UNSUPPORTED_SCHEMA: ['此历史来源的数据格式暂不兼容，请更新 Bot Studio 后重试。', 'This history format is not supported yet. Update Bot Studio and retry.'],
+      CODEX_HISTORY_UNAVAILABLE: ['暂时无法读取该 Codex 历史来源，请检查目录权限或稍后重试。', 'Could not read this Codex history source right now. Check folder access or retry.'],
+      AGENT_HISTORY_SOURCE_CHANGED: ['本机 Agent 历史目录在读取时发生变化，请重试。', 'The local agent history changed while reading. Retry shortly.'],
+      AGENT_HISTORY_UNSAFE_SOURCE: ['该历史目录未通过本机安全校验（如符号链接或权限异常），已跳过读取。', 'This history folder failed local safety checks (such as symlink or ownership checks) and was skipped.'],
+      AGENT_HISTORY_INVALID_CURSOR: ['历史分页位置已失效，请刷新列表后重新浏览。', 'The history page cursor is no longer valid. Refresh and try again.'],
+      AGENT_HISTORY_UNSUPPORTED_SCHEMA: ['该 Agent 的本地历史版本暂不兼容，请更新 Bot Studio 后重试。', 'This local agent history version is not supported yet. Update Bot Studio and retry.'],
+      UW_WORKTREE_BUSY: ['当前工作树已有写入任务正在执行，请等待完成后再继续。', 'Another write task is already active on this worktree. Wait for it to finish before continuing.'],
+      UW_ROOT_ESCAPE: ['目标路径超出了已授权的工程根目录，已拒绝访问。', 'The target path is outside the authorized project root and was blocked.'],
+      UW_ROOT_REPLACED: ['工程目录已变更或被替换，请重新定位目录后再操作。', 'The project folder changed or was replaced. Relocate the folder before continuing.'],
+      UW_INVALID_SCOPE: ['当前工作空间状态已过期，请刷新后重试。', 'The workspace scope is stale. Refresh and try again.'],
+      UW_INVALID_INPUT: ['提交的参数格式无效，请检查输入后再试。', 'The submitted input is invalid. Check your fields and try again.'],
+      UW_NOT_FOUND: ['未找到对应的工程、会话或运行记录，可能已被移动或删除。', 'Could not find that project, thread, or run record. It may have been moved or removed.'],
+      UW_RECOVERY_RUN_MISSING: ['缺少对应运行记录，请核对历史列表后再决定是否重新发起。', 'The run metadata is missing. Inspect the history list before starting a new turn.'],
+      UW_SCOPE_REVOKED: ['该空间或目录的访问授权已撤销，请重新确认授权后再操作。', 'Access for this space or folder was revoked. Reauthorize before continuing.'],
+      PC_MODEL_REQUIRED: ['请先为当前空间配置可用的本地模型连接（如 DeepSeek Flash）。', 'Connect a usable local model (such as DeepSeek Flash) for this space first.'],
+      PC_PROJECT_NOT_FOUND: ['当前空间中未找到该工程，请刷新工程列表后重试。', 'Project not found in this space. Refresh the project list and retry.'],
+      BOT_BUSY: ['当前 Bot 仍有任务进行中，请等待完成或先停止后再试。', 'This Bot already has a task running. Wait for it to finish or stop it first.'],
+      EXECUTOR_BUSY: ['执行器正忙，请等待当前轮次结束或先停止后再继续。', 'The executor is busy. Wait for the current turn to finish or stop it first.'],
+      EXECUTOR_OUTCOME_UNKNOWN: ['上一轮执行结果尚未确认，已暂停自动继续；请先核对执行记录。', 'The previous execution outcome is unconfirmed. Review the run record before continuing.'],
+      EXECUTOR_DISPATCH_CONFLICT: ['检测到并发派发冲突，请刷新状态后确认是否需要再次发送。', 'A concurrent dispatch conflict occurred. Refresh and confirm before sending again.'],
+      EXECUTOR_STALE_REVISION: ['配置版本已更新，请刷新当前视图后再操作。', 'The configuration revision changed. Refresh this view and try again.'],
+      OPERATION_CONFLICT: ['该操作已被其他变更覆盖，请刷新后核对最新状态。', 'This action conflicted with a newer change. Refresh and verify the latest state.'],
+      REVISION_CONFLICT: ['页面状态已更新，请刷新后再试。', 'The state changed elsewhere. Refresh and try again.'],
+      STALE_REVISION: ['页面状态已过期，请刷新后再试。', 'This view is out of date. Refresh and try again.'],
+      SCOPE_DENIED: ['当前操作缺少该工作空间或目录的授权，请检查权限设置。', 'This action is not authorized for the current space or folder.'],
+      PERMISSION_DENIED: ['当前会话权限不足，已阻止越权操作。', 'Insufficient permissions for this operation; the action was blocked.'],
+      STREAM_INCOMPLETE: ['模型输出在中途中断，请核对已生成内容后再手动继续。', 'The model stream ended unexpectedly. Review any partial output before continuing.'],
+      MODEL_OUTPUT_LIMIT: ['回复达到长度上限，请缩短请求或分步继续。', 'The reply reached its length limit. Shorten the prompt or continue in smaller steps.'],
+      CONTEXT_WINDOW_EXCEEDED: ['模型上下文已超出上限，请开启新会话或精简上下文后继续。', 'Model context window exceeded. Start a fresh session or trim context to continue.'],
+      ABORTED: ['本轮执行已停止。', 'This operation was stopped.'],
+      TIMEOUT: ['请求等待超时，请检查网络或服务状态后重试。', 'The request timed out. Check your connection or service status and retry.'],
+      NETWORK: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+      DISCOVERY_BUSY: ['本机工程扫描正在进行中，请稍候片刻再试。', 'Local project discovery is currently running. Try again shortly.'],
+      DISCOVERY_ROOTS: ['请先选择要扫描的本机目录。', 'Select at least one local folder to scan first.'],
+      DISCOVERY_MODEL_REQUIRED: ['请先在模型连接中配置可用的 DeepSeek Flash 模型。', 'Configure a usable DeepSeek Flash model connection first.']
+    };
+
+    function isRawErrorCodeToken(text) {
+      return /^[A-Z][A-Z0-9_]{2,}$/.test(String(text || '').trim());
+    }
+
+    function errorDetailFor(error) {
+      if (!error) return '';
+      var parts = [];
+      if (error.code) parts.push(tr('错误码：', 'Code: ') + String(error.code));
+      if (error.message && (!error.code || String(error.message).trim() !== String(error.code).trim())) {
+        parts.push(String(error.message));
+      }
+      if (error.recoveryAction) parts.push(tr('恢复建议：', 'Recovery: ') + String(error.recoveryAction));
+      return parts.join(' · ');
     }
 
     function messageForError(error, fallback) {
-      if (error && (error.code === 'CODEX_HISTORY_SOURCE_CHANGED' || error.message === 'CODEX_HISTORY_SOURCE_CHANGED')) return tr('来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.');
-      if (error && error.message) return String(error.message);
-      if (error && error.code) return tr('操作失败：' + error.code, 'Action failed: ' + error.code);
-      return fallback || tr('暂时无法读取，请稍后重试。', 'Unable to load this view right now. Try again later.');
+      var code = error && error.code ? String(error.code).trim() : '';
+      var msg = error && error.message ? String(error.message).trim() : '';
+      var mapped = HUMAN_ERROR_BY_CODE[code] || (isRawErrorCodeToken(msg) ? HUMAN_ERROR_BY_CODE[msg] : null);
+      if (mapped) return tr(mapped[0], mapped[1]);
+      if (msg && !isRawErrorCodeToken(msg)) return msg;
+      return fallback || tr('操作暂时未能完成，请查看技术详情或稍后重试。', 'Could not complete this action. Check technical details or try again.');
     }
 
     function commandError(result, fallback) {
@@ -2072,8 +2142,22 @@
         recoveryAlert.appendChild(el('strong', '', tr('启动恢复需要核查', 'Startup recovery needs review')));
         recoveryAlert.appendChild(el('span', '', tr('没有自动重发执行请求。请检查下面的执行记录或恢复授权来源。', 'No execution request was automatically resent. Inspect the Run records or restore the authorized source.')));
         recovery.issues.forEach(function (issue) {
-          var issueLabel = [issue.code, issue.recoveryAction].filter(Boolean).join(' · ');
-          if (issueLabel) recoveryAlert.appendChild(el('small', '', issueLabel));
+          var recoveryHintMap = {
+            await_explicit_dispatch: tr('未自动重发，请核对后手动继续', 'Not auto-resent; review and continue manually'),
+            query_receipt_before_any_retry: tr('请先核对执行记录，切勿直接重发', 'Inspect the run receipt before retrying'),
+            missing_run_metadata: tr('缺少运行记录，请刷新或检查本地档案', 'Missing run metadata; refresh or check local files')
+          };
+          var humanText = messageForError({ code: issue.code }, tr('存在需要核查的恢复项', 'Recovery item needs review'));
+          var actionText = issue.recoveryAction ? (recoveryHintMap[issue.recoveryAction] || '') : '';
+          var summaryLine = [humanText, actionText].filter(Boolean).join(' · ');
+          if (summaryLine) recoveryAlert.appendChild(el('small', '', summaryLine));
+          var rawIssue = [issue.code, issue.recoveryAction].filter(Boolean).join(' · ');
+          if (rawIssue) {
+            var issueDetails = el('details', 'ouw-error-details');
+            issueDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+            issueDetails.appendChild(el('code', '', rawIssue));
+            recoveryAlert.appendChild(issueDetails);
+          }
         });
         listMount.appendChild(recoveryAlert);
       }
@@ -2089,7 +2173,7 @@
       else if (view === 'files') renderFilesList(listMount);
       if (navStatus) {
         var footer = el('div', 'ouw-inline-status');
-        showStatus(footer, navStatus, 'error');
+        showStatus(footer, navStatus, 'error', navStatusDetail);
         listMount.appendChild(footer);
       }
       if (restoreSearchFocus) {
@@ -4617,7 +4701,14 @@
           ? tr('此来源的数据库版本或结构尚不兼容，请更新 Bot Studio 后重试。', 'This database version or structure is not compatible yet. Update Bot Studio and retry.')
           : tr('此来源暂时无法读取。', 'This source cannot be read right now.')));
         group.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
-        if (source.errorCode) group.appendChild(el('div', 'ouw-codex-warning', String(source.errorCode)));
+        if (source.errorCode) {
+          var warnMsg = messageForError({ code: source.errorCode }, tr('此来源暂时不可用，请查看技术详情或重试。', 'This source is unavailable right now. Check technical details or retry.'));
+          group.appendChild(el('div', 'ouw-codex-warning', warnMsg));
+          var srcDetails = el('details', 'ouw-error-details');
+          srcDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          srcDetails.appendChild(el('code', '', String(source.errorCode)));
+          group.appendChild(srcDetails);
+        }
         host.appendChild(group);
         return;
       }
@@ -8051,7 +8142,16 @@
       if (outputBlocked) {
         modelSection.appendChild(el('div', 'ouw-run-return-error', tr('已有完成记录，但输出正文缺失或损坏。请先恢复归档并核对原始记录；不会重跑模型。', 'Execution is recorded as complete, but its output body is missing or corrupt. Restore and inspect the archive first; the model will not be rerun.')));
       }
-      if (run.outputError) modelSection.appendChild(el('div', 'ouw-run-return-error', String(run.outputError.message || run.outputError.code || run.outputError)));
+      if (run.outputError) {
+        modelSection.appendChild(el('div', 'ouw-run-return-error', messageForError(run.outputError, tr('输出正文读取失败，请查看技术详情。', 'Failed to read output body. Check technical details.'))));
+        var outDetail = errorDetailFor(typeof run.outputError === 'object' ? run.outputError : { message: run.outputError });
+        if (outDetail) {
+          var outDetailsEl = el('details', 'ouw-error-details');
+          outDetailsEl.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          outDetailsEl.appendChild(el('code', '', outDetail));
+          modelSection.appendChild(outDetailsEl);
+        }
+      }
       var nativeSession = run.nativeSessionId
         ? tr('原生会话 ID：', 'Native session ID: ') + String(run.nativeSessionId)
         : tr('原生会话 ID 未记录。', 'Native session ID was not recorded.');
@@ -8094,9 +8194,16 @@
           ? tr('上下文超限：本轮未重放。', 'Context limit exceeded: this turn was not replayed.')
           : tr('上下文可能超限：结果未确认，本轮未重放。', 'Possible context limit: the outcome is unconfirmed and this turn was not replayed.')));
         recoverySection.appendChild(el('div', 'ouw-run-recovery-reason',
-          tr('原因：', 'Reason: ') + String(recovery.reason || 'CONTEXT_WINDOW_EXCEEDED')
-            + ' · ' + tr('原始码：', 'Raw code: ') + String(recovery.rawCode || tr('未记录', 'not recorded'))
-            + ' · ' + tr('匹配方式：', 'Matched by: ') + String(recovery.matchedBy || tr('未记录', 'not recorded'))));
+          tr('原因：模型上下文已超出上限。', 'Reason: Model context window exceeded.')));
+        var recTechParts = [
+          tr('原因码：', 'Reason: ') + String(recovery.reason || 'CONTEXT_WINDOW_EXCEEDED'),
+          tr('原始码：', 'Raw code: ') + String(recovery.rawCode || tr('未记录', 'not recorded')),
+          tr('匹配方式：', 'Matched by: ') + String(recovery.matchedBy || tr('未记录', 'not recorded'))
+        ].join(' · ');
+        var recDetails = el('details', 'ouw-error-details');
+        recDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+        recDetails.appendChild(el('code', '', recTechParts));
+        recoverySection.appendChild(recDetails);
         if (recovery.rawMessageExcerpt) {
           recoverySection.appendChild(el('div', 'ouw-run-recovery-excerpt',
             tr('脱敏诊断：', 'Redacted diagnostic: ') + String(recovery.rawMessageExcerpt)));
@@ -10978,11 +11085,12 @@
         if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), '', '');
         setCommandStatus('', '');
         if (typeof onSuccess === 'function') {
-          try { onSuccess(result); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
+          try { onSuccess(result); } catch (error) { setCommandStatus(messageForError(error), 'error', errorDetailFor(error)); }
         }
         return true;
       }).catch(function (error) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
+        var errDetail = errorDetailFor(error);
         if (isUnknownOutcome(error)) {
           if (operationRecord) operationRecord.uncertain = true;
           if (disableNode) {
@@ -10990,16 +11098,16 @@
             disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { if (!node.classList.contains('ouw-close-form')) node.disabled = true; });
           } else if (actionNode && actionNode !== composerHost) actionNode.disabled = true;
           var unknownMessage = tr('操作回执未知，正在读取当前状态；请勿重复提交。', 'The operation receipt is unknown. Reading current state; do not submit again.');
-          if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), unknownMessage + ' ' + messageForError(error), 'error');
-          else setCommandStatus(unknownMessage + ' ' + messageForError(error), 'error');
+          if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), unknownMessage + ' ' + messageForError(error), 'error', errDetail);
+          else setCommandStatus(unknownMessage + ' ' + messageForError(error), 'error', errDetail);
           readAfterUnknown(action, payload || {}, currentScope);
           return false;
         }
         if (disableNode) disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
         else if (actionNode) actionNode.disabled = false;
         var knownMessage = messageForError(error);
-        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), knownMessage, 'error');
-        else setCommandStatus(knownMessage, 'error');
+        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), knownMessage, 'error', errDetail);
+        else setCommandStatus(knownMessage, 'error', errDetail);
         return false;
       });
     }

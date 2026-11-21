@@ -4777,6 +4777,48 @@ async function getLocalDiscoveryHost() {
   const agentHomes=homeCandidates;
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
     agentAccess: connections.managed() ? () => connections.snapshot() : null,
+    agentHistoryReader: async ({ scope: readerScope, signal }) => {
+      if (signal?.aborted || !readerScope || readerScope.spaceId !== 'personal' || connections.managed()) return [];
+      if (typeof workspace.agentHistoryService !== 'function') return [];
+      const out = [];
+      const historySvc = workspace.agentHistoryService('personal');
+      const sourcesRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'sources' });
+      const sources = Array.isArray(sourcesRes?.sources) ? sourcesRes.sources : [];
+      for (const src of sources) {
+        if (signal?.aborted) break;
+        if (!src || !['available', 'partial'].includes(src.status) || !src.capabilities?.browse) continue;
+        try {
+          const projRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'projects', sourceId: src.id });
+          const projects = Array.isArray(projRes?.projects) ? projRes.projects : [];
+          for (const proj of projects) {
+            if (signal?.aborted) break;
+            const rootPath = Array.isArray(proj.roots) && proj.roots[0] ? proj.roots[0] : (proj.cwd || '');
+            if (!rootPath || !path.isAbsolute(rootPath)) continue;
+            let lastActiveAt = Date.parse(proj.lastActivityAt || proj.updatedAt || 0) || 0;
+            if (!lastActiveAt) {
+              try {
+                const threadsRes = await historySvc.read({ spaceId: 'personal', scopeRevision: readerScope.scopeRevision, action: 'threads', sourceId: src.id, projectId: proj.id, limit: 1 });
+                const latestThread = Array.isArray(threadsRes?.items) ? threadsRes.items[0] : null;
+                if (latestThread) lastActiveAt = Date.parse(latestThread.updatedAt || latestThread.createdAt || 0) || 0;
+              } catch (_) {}
+            }
+            out.push({
+              canonicalPath: rootPath,
+              name: proj.name || path.basename(rootPath),
+              lastActiveAt,
+              runtime: src.sourceType || proj.sourceType || 'agent',
+              sourceId: src.id,
+              sourceProjectId: proj.id,
+              threadCount: Number(proj.threadCount) || 0
+            });
+          }
+        } catch (_) {}
+      }
+      return out;
+    },
+    onBackgroundUpdated: payload => {
+      sendWorkbench('local-discovery:updated', payload);
+    },
     validatePlan:proposal=>proposal.workspaces.filter(group=>!group.botIds.some(id=>{
       if(proposal.bots.some(row=>row.id===id&&row.action==='create')) return true;
       const bot=botById(id); if(!bot||bot.agent?.id||hasWorkspaceBinding(bot)||isNodeBot(id)||['node','remote'].includes(bot.executionLocation))return false;
@@ -11797,6 +11839,25 @@ function registerIpc() {
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
       if(action==='state')return host.state(scope);
+      if(action==='recentProjects') {
+        const workspace=await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return host.recentProjects(scope,{workspace,limit:input.limit});
+      }
+      if(action==='openRecentProject') {
+        const workspace=await getUnifiedWorkspaceService();
+        const conversationService=await getProjectConversationService();
+        assertExecutionOpen();
+        return await host.openRecentProject(scope,{
+          workspace,conversationService,projectId:input.projectId,
+          canonicalPath:input.canonicalPath,name:input.name,operationId:input.operationId
+        });
+      }
+      if(action==='backgroundRefresh') {
+        const workspace=await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return await host.backgroundRefresh(scope,{workspace,force:input.force===true,reason:'explicit'});
+      }
       if (action === 'importSessionInsights') {
         if (Object.keys(input).some(key => key !== 'scope')) {
           throw Object.assign(new Error('请使用本机文件选择器导入会话统计'), { code: 'SESSION_INSIGHTS_INVALID_REQUEST' });
@@ -14769,6 +14830,7 @@ function reportStartupProgress(payload) {
 }
 
 function scheduleStartupSplash() {
+  if (process.env.OPENBOT_NO_FOREGROUND === '1') return;
   if (startupSplash || startupSplashTimer) return;
   const configuredDelay = Number(process.env.OPENBOT_STARTUP_SPLASH_DELAY_MS);
   const delay = Number.isFinite(configuredDelay) ? Math.max(0, Math.min(5000, configuredDelay)) : 250;
@@ -14890,8 +14952,34 @@ function createWindow() {
   for (const event of ['show', 'hide', 'minimize', 'restore']) workbenchWindow.on(event, notifyWindowVisibility);
   workbenchWindow.webContents.on('did-finish-load', notifyWindowVisibility);
 
+  let bgDiscoveryTimer = null;
+  let lastBgDiscoveryTriggerAt = 0;
+  const triggerBackgroundDiscovery = (reason, force = false) => {
+    if (process.env.OPENBOT_DISABLE_BG_DISCOVERY === '1') return;
+    if (executionClosing || profileWriteBlocked || !store || workbenchWindow.isDestroyed()) return;
+    if (getVaultAgentConnections().managed()) return;
+    const now = Date.now();
+    if (!force && lastBgDiscoveryTriggerAt && (now - lastBgDiscoveryTriggerAt) < 60000) return;
+    lastBgDiscoveryTriggerAt = now;
+    Promise.all([getLocalDiscoveryHost(), getUnifiedWorkspaceService()])
+      .then(([host, workspace]) => host.backgroundRefresh({ spaceId: 'personal', scopeRevision: 0 }, { workspace, reason, force }))
+      .catch(() => {});
+  };
+  workbenchWindow.webContents.once('did-finish-load', () => {
+    if (process.env.OPENBOT_DISABLE_BG_DISCOVERY === '1') return;
+    bgDiscoveryTimer = setTimeout(() => {
+      bgDiscoveryTimer = null;
+      triggerBackgroundDiscovery('startup', true);
+    }, 1500);
+    bgDiscoveryTimer.unref?.();
+  });
+  workbenchWindow.on('focus', () => triggerBackgroundDiscovery('focus', false));
+  workbenchWindow.once('closed', () => {
+    if (bgDiscoveryTimer) { clearTimeout(bgDiscoveryTimer); bgDiscoveryTimer = null; }
+  });
+
   win.once('ready-to-show', () => {
-    win.show();
+    if (process.env.OPENBOT_NO_FOREGROUND !== '1') win.show();
     dismissStartupSplash();
   });
   win.webContents.once('did-fail-load', dismissStartupSplash);
@@ -15041,8 +15129,11 @@ app.whenReady().then(async () => {
   Object.assign(process.env, desktopEnvironment());
   app.setName(APP_NAME);
   if (process.platform === 'darwin' && app.dock) {
-    const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
-    if (fs.existsSync(icon)) app.dock.setIcon(icon);
+    if (process.env.OPENBOT_NO_FOREGROUND === '1') app.dock.hide();
+    else {
+      const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
+      if (fs.existsSync(icon)) app.dock.setIcon(icon);
+    }
   }
   deletedPageReviewerGuard = require('./src/bot-page-review-memory').createDeletedPageReviewerGuard(app.getPath('userData'));
   store = new Store(app.getPath('userData'), { onRemovedBots: deletedPageReviewerGuard.preserve });

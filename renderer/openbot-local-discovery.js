@@ -38,13 +38,71 @@
     try { return JSON.parse(JSON.stringify(value)); } catch (error) { return value; }
   }
 
+  var HUMAN_DISCOVERY_ERRORS = {
+    DISCOVERY_ROOTS: ['请先选择要扫描的本机目录。', 'Select at least one local folder to scan first.'],
+    DISCOVERY_BUSY: ['本机工程扫描正在进行中，请稍候片刻再试。', 'Local project discovery is currently running. Try again shortly.'],
+    DISCOVERY_MODEL_REQUIRED: ['请先在模型连接中配置可用的 DeepSeek Flash 模型。', 'Configure a usable DeepSeek Flash model connection first.'],
+    DISCOVERY_BOT_CHANGED: ['初始化 BOT 的模型连接已变化，请核查现有 BOT 后重试。', 'The initialized Bot model connection changed. Review the Bot and retry.'],
+    DISCOVERY_INTERRUPTED: ['扫描或应用过程被中断，已完成步骤已保留，可稍后继续。', 'Discovery or apply was interrupted. Completed steps were kept; try again shortly.'],
+    DISCOVERY_ABORTED: ['本轮扫描已取消。', 'This scan was canceled.'],
+    DA_ABORTED: ['应用已取消，已完成步骤仍然保留。', 'Initialization was canceled. Completed steps were kept.'],
+    DA_SCOPE_DENIED: ['当前工作空间授权已失效，请刷新后重试。', 'Workspace authorization is no longer valid. Refresh and try again.'],
+    DA_PLAN_CONFLICT: ['此配置已冻结另一份应用计划，请刷新状态后核对。', 'This profile already froze a different plan. Refresh and review.'],
+    PC_MODEL_REQUIRED: ['请先为当前空间配置可用的本地模型连接（如 DeepSeek Flash）。', 'Connect a usable local model (such as DeepSeek Flash) for this space first.'],
+    UW_INVALID_SCOPE: ['当前工作空间状态已过期，请刷新后重试。', 'The workspace scope is stale. Refresh and try again.'],
+    UW_ROOT_REPLACED: ['目录身份已变化，请重新选择或扫描该目录。', 'The folder identity changed. Choose or scan the folder again.'],
+    AGENT_HISTORY_SOURCE_CHANGED: ['本机 Agent 历史目录在读取时发生变化，请重试。', 'The local agent history changed while reading. Retry shortly.'],
+    AGENT_HISTORY_UNSAFE_SOURCE: ['该历史目录未通过本机安全校验（如符号链接或权限异常），已跳过读取。', 'This history folder failed local safety checks and was skipped.'],
+    CODEX_HISTORY_SOURCE_CHANGED: ['Codex 历史目录正在更新，请稍后重试。', 'Codex history is updating. Retry shortly.'],
+    ABORTED: ['操作已取消。', 'Operation canceled.']
+  };
+
+  function isRawCodeToken(value) {
+    return /^[A-Z][A-Z0-9_]{2,}$/.test(String(value || '').trim());
+  }
+
   function errorText(value, fallback) {
-    if (typeof value === 'string' && value) return value;
-    if (value && typeof value === 'object') {
-      if (typeof value.message === 'string' && value.message) return value.message;
-      if (typeof value.error === 'string' && value.error) return value.error;
+    if (typeof value === 'string' && value) {
+      var mappedStr = isRawCodeToken(value) ? HUMAN_DISCOVERY_ERRORS[value.trim()] : null;
+      if (mappedStr) return tr(mappedStr[0], mappedStr[1]);
+      if (!isRawCodeToken(value)) return value;
+      return fallback || tr('操作暂时未能完成，请查看技术详情或重试。', 'Could not complete this operation. Check technical details or retry.');
     }
-    return fallback || tr('操作失败，请重试。', 'The operation failed. Try again.');
+    if (value && typeof value === 'object') {
+      var code = typeof value.code === 'string' ? value.code.trim() : '';
+      var msg = typeof value.message === 'string' ? value.message.trim() : '';
+      var err = typeof value.error === 'string' ? value.error.trim() : '';
+      var mapped = HUMAN_DISCOVERY_ERRORS[code] || (isRawCodeToken(msg) ? HUMAN_DISCOVERY_ERRORS[msg] : null) || (isRawCodeToken(err) ? HUMAN_DISCOVERY_ERRORS[err] : null);
+      if (mapped) return tr(mapped[0], mapped[1]);
+      if (msg && !isRawCodeToken(msg)) return msg;
+      if (err && !isRawCodeToken(err)) return err;
+    }
+    return fallback || tr('操作暂时未能完成，请查看技术详情或重试。', 'Could not complete this operation. Check technical details or retry.');
+  }
+
+  function errorDetailText(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return isRawCodeToken(value) ? value.trim() : '';
+    if (typeof value === 'object') {
+      var parts = [];
+      if (value.code) parts.push(tr('错误码：', 'Code: ') + String(value.code));
+      if (value.message && (!value.code || String(value.message).trim() !== String(value.code).trim()) && isRawCodeToken(value.message)) {
+        parts.push(String(value.message).trim());
+      } else if (value.error && typeof value.error === 'string' && (!value.code || value.error.trim() !== String(value.code).trim())) {
+        parts.push(value.error.trim());
+      }
+      if (value.path) parts.push(String(value.path));
+      return parts.join(' · ');
+    }
+    return '';
+  }
+
+  function renderDetailsNode(detail) {
+    if (!detail) return null;
+    var node = el('details', 'owld-error-details');
+    node.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+    node.appendChild(el('code', '', String(detail)));
+    return node;
   }
 
   function validateScope(scope) {
@@ -55,7 +113,12 @@
 
   function validateResponse(result, scope, requireOk) {
     if (!result || typeof result !== 'object') throw new Error(tr('未收到本机发现回执。', 'No local discovery response was received.'));
-    if (result.ok === false || requireOk && result.ok !== true) throw new Error(errorText(result, tr('本机发现服务未确认此操作。', 'The local discovery service did not confirm this action.')));
+    if (result.ok === false || requireOk && result.ok !== true) {
+      var err = new Error(errorText(result, tr('本机发现服务未确认此操作。', 'The local discovery service did not confirm this action.')));
+      if (result.code) err.code = String(result.code);
+      err.detail = errorDetailText(result);
+      throw err;
+    }
     var responseScope = result.scope || result;
     if (responseScope.spaceId !== undefined && String(responseScope.spaceId) !== String(scope.spaceId) ||
         responseScope.scopeRevision !== undefined && String(responseScope.scopeRevision) !== String(scope.scopeRevision)) {
@@ -98,6 +161,33 @@
       if (!threadRefFrom(result)) throw new Error(errorText(result, tr('项目会话没有返回可打开的会话引用。', 'Project chat did not return a thread reference that can be opened.')));
       return result;
     });
+  }
+
+  function openRecentProject(options) {
+    options = options || {};
+    var scope = options.scope;
+    return invoke('openRecentProject', {
+      projectId: options.projectId ? String(options.projectId) : undefined,
+      canonicalPath: options.canonicalPath ? String(options.canonicalPath) : undefined,
+      name: options.name ? String(options.name) : undefined,
+      operationId: String(options.operationId || operationId())
+    }, scope).then(function (result) {
+      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('未能打开工程对话。', 'Could not open project conversation.')));
+      return result;
+    });
+  }
+
+  function recentProjects(options) {
+    options = options || {};
+    var scope = options.scope;
+    return invoke('recentProjects', {
+      limit: Number.isFinite(Number(options.limit)) ? Number(options.limit) : 8
+    }, scope);
+  }
+
+  function backgroundRefresh(options) {
+    options = options || {};
+    return invoke('backgroundRefresh', { force: options.force === true }, options.scope);
   }
 
   function continueHistory(options) {
@@ -238,6 +328,14 @@
     this.diagnosticsOpen = false;
     this.priorFocus = root.document.activeElement;
     this._onKeyDown = this.onKeyDown.bind(this);
+    var bgSelf = this;
+    var bridgeApi = typeof api === 'function' ? api() : null;
+    this._unsubBg = bridgeApi && typeof bridgeApi.onLocalDiscoveryUpdated === 'function'
+      ? bridgeApi.onLocalDiscoveryUpdated(function (payload) {
+          if (bgSelf.closed || bgSelf.isBusy() || bgSelf.isRunning()) return;
+          if (!payload || payload.spaceId === bgSelf.scope?.spaceId) bgSelf.loadState(true);
+        })
+      : null;
     this.mount();
   }
 
@@ -268,8 +366,9 @@
     this.status = el('div', 'owld-status');
     this.statusText = el('span', 'owld-status-label');
     this.statusText.setAttribute('role', 'status');
+    this.statusDetailsMount = el('div', 'owld-status-details');
     this.progress = el('div', 'owld-progress-detail');
-    this.status.append(this.statusText, this.progress);
+    this.status.append(this.statusText, this.statusDetailsMount, this.progress);
     this.footerLeft = el('div', 'owld-footer-left');
     this.footerRight = el('div', 'owld-footer-right');
     this.footer.append(this.status, this.footerLeft, this.footerRight);
@@ -435,7 +534,11 @@
     }).catch(function (error) {
       if (!self.closed) {
         self.actionError = errorText(error, tr('操作失败，请检查状态后重试。', 'The operation failed. Check the status, then retry.'));
-        if (self.state.status === 'failed' && self.state.error) self.actionError = errorText(self.state.error, self.actionError);
+        self.actionErrorDetail = errorDetailText(error) || (error && error.detail) || '';
+        if (self.state.status === 'failed' && self.state.error) {
+          self.actionError = errorText(self.state.error, self.actionError);
+          self.actionErrorDetail = errorDetailText(self.state.error) || self.actionErrorDetail;
+        }
       }
       return false;
     }).finally(function () {
@@ -464,6 +567,7 @@
         this.projectPreview || this.projectPreviewError && !retry) return;
     var scanId = this.state.inventory.id;
     this.projectPreviewError = '';
+    this.projectPreviewDetail = '';
     this.localAction = 'previewProjects';
     this.render();
     return invoke('previewProjects', {}, this.scope).then(function (result) {
@@ -474,7 +578,10 @@
       }
       self.projectPreview = result;
     }).catch(function (error) {
-      if (!self.closed) self.projectPreviewError = errorText(error);
+      if (!self.closed) {
+        self.projectPreviewError = errorText(error);
+        self.projectPreviewDetail = errorDetailText(error) || (error && error.detail) || '';
+      }
     }).finally(function () {
       if (self.closed) return;
       self.localAction = '';
@@ -655,6 +762,7 @@
     if (this.closed) return;
     this.closed = true;
     if (this.pollTimer) root.clearTimeout(this.pollTimer);
+    if (typeof this._unsubBg === 'function') { try { this._unsubBg(); } catch (_) {} this._unsubBg = null; }
     root.document.removeEventListener('keydown', this._onKeyDown, true);
     if (this.overlay.parentNode) this.overlay.parentNode.removeChild(this.overlay);
     if (this.priorFocus && typeof this.priorFocus.focus === 'function') this.priorFocus.focus();
@@ -836,6 +944,12 @@
     var statusText = this.statusMessage();
     this.status.classList.toggle('is-error', !!(this.projectImportError || this.actionError || this.stateError || !busy && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
+    if (this.statusDetailsMount) {
+      this.statusDetailsMount.replaceChildren();
+      var activeDetail = this.actionErrorDetail || (this.state.error ? errorDetailText(this.state.error) : '');
+      var detailNode = renderDetailsNode(activeDetail);
+      if (detailNode) this.statusDetailsMount.appendChild(detailNode);
+    }
     this.progress.replaceChildren();
     if (this.isRunning() && this.state.progress && typeof this.state.progress === 'object') {
       this.appendProgress(this.progress, this.state.progress, this.state.status);
@@ -992,8 +1106,13 @@
     if (coverage && Array.isArray(coverage.exceptions) && coverage.exceptions.length) {
       var exceptions = el('ul', 'owld-exceptions');
       coverage.exceptions.forEach(function (item) {
-        var description = item && (item.message || [item.code, item.path].filter(Boolean).join(' · ')) || item;
-        exceptions.appendChild(el('li', '', String(description)));
+        var li = el('li', '');
+        var summaryMsg = errorText(item, tr('该目录跳过或未能完整读取。', 'This folder was skipped or partially read.'));
+        var pathPart = item && item.path ? (' · ' + String(item.path)) : '';
+        li.appendChild(el('span', '', summaryMsg + pathPart));
+        var exDetail = renderDetailsNode(errorDetailText(item));
+        if (exDetail) li.appendChild(exDetail);
+        exceptions.appendChild(li);
       });
       section.appendChild(exceptions);
     }
@@ -1027,10 +1146,13 @@
       if (this.projectPreviewError) {
         var error = el('p', 'owld-coverage-note', this.projectPreviewError);
         error.setAttribute('role', 'status');
+        var previewDetailNode = renderDetailsNode(this.projectPreviewDetail);
         var retry = button(tr('重试读取工程', 'Retry loading projects'), 'owld-link', function () { self.loadProjectPreview(true); });
         retry.dataset.owldAction = 'preview-projects';
         retry.disabled = this.isBusy();
-        section.append(error, retry);
+        section.append(error);
+        if (previewDetailNode) section.append(previewDetailNode);
+        section.append(retry);
       }
       host.appendChild(section);
       return;
@@ -1344,6 +1466,9 @@
       return activeDialog;
     },
     projectChat: projectChat,
+    recentProjects: recentProjects,
+    openRecentProject: openRecentProject,
+    backgroundRefresh: backgroundRefresh,
     continueHistory: continueHistory,
     continueNative: continueNative
   };

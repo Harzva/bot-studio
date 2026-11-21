@@ -47,9 +47,9 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes, agentAccess });
-    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.closing = false;
+  constructor({ dir, authorize, getBots, analyze, apply, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated });
+    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.lastBackgroundAt = 0; this.closing = false;
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
     if (['scanning','analyzing','applying'].includes(this.data.status)) { this.data.status = 'failed'; this.data.error = { code: 'DISCOVERY_INTERRUPTED', message: '上次操作被中断；扫描/生成可重试，初始化将从已保存步骤继续。' }; this.save(); }
@@ -76,7 +76,7 @@ class LocalDiscoveryHost {
   state(scope) {
     const agentConnections = this.guard(scope);
     const rows = detectAgentSelections(this.agentHomes);
-    const { agentAccessRevision, ...data } = clone(this.data);
+    const { agentAccessRevision, backgroundDiscovery, ...data } = clone(this.data);
     return { ok: true, ...data, agentOptions: publicAgentSelections(rows), selectedAgentIds: this.selectedAgents(rows).filter(id => rows.some(row => row.id === id && row.available)), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
   }
   selectAgents(scope, ids) {
@@ -301,6 +301,301 @@ class LocalDiscoveryHost {
     if(prior) { const entity=prior.results?.[0]?.entity; if(entity?.type!=='RootBinding'||entity.canonicalPath!==selected) fail('DISCOVERY_BIND_CONFLICT','项目目录绑定回执不一致'); return {entity}; }
     return workspace.bindRoot({spaceId,scopeRevision,projectId,operationId},selected);
   }
-  async close() { this.closing=true; this.controller?.abort(); await this.job; }
+  _verifiedDirInfo(targetPath) {
+    if (typeof targetPath !== 'string' || !path.isAbsolute(targetPath)) return null;
+    try {
+      const stat = fs.lstatSync(targetPath);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) return null;
+      const canonicalPath = fs.realpathSync(targetPath);
+      return { canonicalPath, mtimeMs: Number(stat.mtimeMs) || 0, online: true };
+    } catch (_) {
+      return null;
+    }
+  }
+  _collectWorkspaceRecentProjects(workspace) {
+    if (!workspace || typeof workspace.repository?.listEntities !== 'function') return [];
+    const projects = workspace.repository.listEntities({ spaceId: 'personal', type: 'Project' })
+      .filter(p => p && !p.deletedAt && !p.archivedAt);
+    const threads = workspace.repository.listEntities({ spaceId: 'personal', type: 'Thread' })
+      .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId && t.messageSourceRef?.sourceType === 'unified-thread');
+    const results = [];
+    for (const project of projects) {
+      const rootIds = typeof workspace.projectRoots === 'function' ? workspace.projectRoots('personal', project.id) : [];
+      let canonicalPath = '';
+      let online = true;
+      let dirMtime = 0;
+      for (const rootId of rootIds) {
+        try {
+          const root = workspace.read('personal', 'RootBinding', rootId);
+          if (root && root.hostId === 'local' && !root.revokedAt && !root.archivedAt && !root.deletedAt && root.canonicalPath) {
+            canonicalPath = root.canonicalPath;
+            const info = this._verifiedDirInfo(canonicalPath);
+            online = !!info;
+            if (info) dirMtime = info.mtimeMs;
+            break;
+          }
+        } catch (_) {}
+      }
+      const projectThreads = threads.filter(t => t.primaryProjectId === project.id)
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+      const latest = projectThreads[0] || null;
+      const lastActiveAt = Math.max(
+        Date.parse(latest?.updatedAt || latest?.createdAt || 0) || 0,
+        Date.parse(project.updatedAt || project.createdAt || 0) || 0,
+        dirMtime
+      );
+      results.push({
+        kind: 'workspace',
+        projectId: project.id,
+        name: project.name || (canonicalPath ? path.basename(canonicalPath) : project.id),
+        canonicalPath,
+        online,
+        lastActiveAt,
+        threadId: latest ? latest.id : null,
+        threadCount: projectThreads.length,
+        runtime: 'studio'
+      });
+    }
+    return results;
+  }
+  async backgroundRefresh(scope, { workspace = null, minIntervalMs = 60000, force = false, reason = 'idle' } = {}) {
+    if (this.closing || !scope || scope.spaceId !== 'personal') return { ok: false, skipped: 'not-personal' };
+    try { this.guard(scope); } catch (error) { return { ok: false, skipped: error.code || 'guard' }; }
+    if (this.job || (this.data.applyStarted && this.data.application?.status !== 'complete')) {
+      return { ok: false, skipped: 'busy' };
+    }
+    if (this.backgroundJob) return this.backgroundJob;
+    const now = Date.now();
+    if (!force && this.lastBackgroundAt && (now - this.lastBackgroundAt) < minIntervalMs) {
+      return { ok: true, skipped: 'throttled', updatedAt: this.data.backgroundDiscovery?.updatedAt || null };
+    }
+    const controller = new AbortController();
+    this.backgroundController = controller;
+    const work = Promise.resolve().then(async () => {
+      const mergedByKey = new Map();
+      const addEntry = entry => {
+        if (!entry || !entry.name) return;
+        const key = entry.canonicalPath ? ('path:' + entry.canonicalPath) : ('proj:' + entry.projectId);
+        const prev = mergedByKey.get(key);
+        if (!prev) {
+          mergedByKey.set(key, { ...entry });
+          return;
+        }
+        mergedByKey.set(key, {
+          ...prev,
+          ...entry,
+          projectId: prev.projectId || entry.projectId || null,
+          threadId: prev.threadId || entry.threadId || null,
+          threadCount: Math.max(prev.threadCount || 0, entry.threadCount || 0),
+          lastActiveAt: Math.max(prev.lastActiveAt || 0, entry.lastActiveAt || 0),
+          runtime: prev.projectId ? prev.runtime : (entry.runtime || prev.runtime),
+          online: entry.online !== undefined ? entry.online : prev.online
+        });
+      };
+      for (const item of this._collectWorkspaceRecentProjects(workspace)) addEntry(item);
+      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      const cacheOut = {};
+      if (Array.isArray(this.data.roots) && this.data.roots.length > 0) {
+        try {
+          const validRoots = [];
+          for (const root of this.data.roots) {
+            const info = this._verifiedDirInfo(root?.path);
+            if (info) validRoots.push(info.canonicalPath);
+          }
+          if (validRoots.length) {
+            const scan = await this.scanner({
+              roots: validRoots,
+              agentHomes: [],
+              signal: controller.signal,
+              previousCache: this.data.backgroundDiscovery?.dirCache || null,
+              cacheOut
+            });
+            if (!controller.signal.aborted && scan && Array.isArray(scan.projects)) {
+              for (const project of scan.projects) {
+                const candidatePath = project.canonicalPath || project.checkoutPaths?.[0];
+                const info = this._verifiedDirInfo(candidatePath);
+                if (!info) continue;
+                addEntry({
+                  kind: 'discovered',
+                  projectId: null,
+                  name: project.name || path.basename(info.canonicalPath),
+                  canonicalPath: info.canonicalPath,
+                  online: true,
+                  lastActiveAt: info.mtimeMs,
+                  threadId: null,
+                  threadCount: 0,
+                  runtime: 'local'
+                });
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      if (typeof this.agentHistoryReader === 'function') {
+        try {
+          const agentProjects = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: controller.signal });
+          if (!controller.signal.aborted && Array.isArray(agentProjects)) {
+            for (const item of agentProjects) {
+              const info = this._verifiedDirInfo(item?.canonicalPath);
+              if (!info) continue;
+              addEntry({
+                kind: 'agent-history',
+                projectId: null,
+                name: item.name || path.basename(info.canonicalPath),
+                canonicalPath: info.canonicalPath,
+                online: true,
+                lastActiveAt: Math.max(Number(item.lastActiveAt) || 0, info.mtimeMs),
+                threadId: null,
+                threadCount: Number(item.threadCount) || 0,
+                runtime: item.runtime || 'agent',
+                sourceId: item.sourceId || null,
+                sourceProjectId: item.sourceProjectId || null
+              });
+            }
+          }
+        } catch (_) {}
+      }
+      if (controller.signal.aborted || this.closing) return { ok: false, skipped: 'aborted' };
+      const recentProjects = [...mergedByKey.values()]
+        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0) || String(a.name).localeCompare(String(b.name)))
+        .slice(0, 24);
+      const updatedAt = new Date().toISOString();
+      this.lastBackgroundAt = Date.now();
+      this.data.backgroundDiscovery = {
+        updatedAt,
+        status: 'ready',
+        reason,
+        recentProjects,
+        dirCache: cacheOut.cache || this.data.backgroundDiscovery?.dirCache || {}
+      };
+      if (!this.closing) this.save();
+      if (!this.closing && typeof this.onBackgroundUpdated === 'function') {
+        try { this.onBackgroundUpdated({ spaceId: 'personal', updatedAt, count: recentProjects.length }); } catch (_) {}
+      }
+      return { ok: true, updatedAt, count: recentProjects.length, projects: recentProjects };
+    }).finally(() => {
+      if (this.backgroundController === controller) this.backgroundController = null;
+      this.backgroundJob = null;
+    });
+    this.backgroundJob = work;
+    return work;
+  }
+  recentProjects(scope, { workspace = null, limit = 8 } = {}) {
+    this.guard(scope);
+    const maxItems = Math.max(1, Math.min(24, Number(limit) || 8));
+    const mergedByKey = new Map();
+    for (const item of this._collectWorkspaceRecentProjects(workspace)) {
+      const key = item.canonicalPath ? ('path:' + item.canonicalPath) : ('proj:' + item.projectId);
+      mergedByKey.set(key, item);
+    }
+    const cached = Array.isArray(this.data.backgroundDiscovery?.recentProjects) ? this.data.backgroundDiscovery.recentProjects : [];
+    for (const item of cached) {
+      if (!item || !item.canonicalPath) continue;
+      const key = 'path:' + item.canonicalPath;
+      const info = this._verifiedDirInfo(item.canonicalPath);
+      const existing = mergedByKey.get(key);
+      if (existing) {
+        existing.lastActiveAt = Math.max(existing.lastActiveAt || 0, item.lastActiveAt || 0);
+        if (!existing.runtime || existing.runtime === 'studio') existing.sourceRuntime = item.runtime;
+      } else {
+        mergedByKey.set(key, {
+          ...item,
+          online: !!info,
+          lastActiveAt: Math.max(Number(item.lastActiveAt) || 0, info ? info.mtimeMs : 0)
+        });
+      }
+    }
+    const projects = [...mergedByKey.values()]
+      .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0) || String(a.name).localeCompare(String(b.name)))
+      .slice(0, maxItems);
+    return {
+      ok: true,
+      spaceId: scope.spaceId,
+      scopeRevision: scope.scopeRevision,
+      projects,
+      updatedAt: this.data.backgroundDiscovery?.updatedAt || null
+    };
+  }
+  async openRecentProject(scope, { workspace, conversationService, projectId = '', canonicalPath = '', name = '', operationId = '' } = {}) {
+    this.guard(scope);
+    if (!workspace || !conversationService) fail('DISCOVERY_HOST_REQUIRED', '缺少工作空间或项目会话服务');
+    if (typeof workspace.state === 'function') workspace.state({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision });
+    let targetProjectId = typeof projectId === 'string' && projectId ? projectId : '';
+    let projectName = typeof name === 'string' && name.trim() ? name.trim().slice(0, 160) : '';
+    if (targetProjectId) {
+      const existingProject = workspace.read('personal', 'Project', targetProjectId);
+      if (existingProject.deletedAt || existingProject.archivedAt) fail('PC_PROJECT_UNAVAILABLE', '项目已归档或删除');
+      projectName ||= existingProject.name;
+    } else {
+      if (typeof canonicalPath !== 'string' || !path.isAbsolute(canonicalPath)) fail('DISCOVERY_INVALID_INPUT', '缺少有效工程目录');
+      const info = this._verifiedDirInfo(canonicalPath);
+      if (!info) fail('DISCOVERY_PROJECT_OFFLINE', '工程目录当前不可访问或已被替换');
+      const allowedBg = (this.data.backgroundDiscovery?.recentProjects || []).some(p => p.canonicalPath === info.canonicalPath);
+      const allowedInv = (this.data.inventory?.projects || []).some(p => p.canonicalPath === info.canonicalPath || (p.checkoutPaths || []).includes(info.canonicalPath));
+      const allowedRoot = (this.data.roots || []).some(r => r?.path && within(info.canonicalPath, r.path));
+      if (!allowedBg && !allowedInv && !allowedRoot) fail('DISCOVERY_ROOT_SCOPE', '该目录不在已发现的本机工程范围内');
+      const existingRoots = workspace.repository?.listEntities({ spaceId: 'personal', type: 'RootBinding' }) || [];
+      const matchingRoot = existingRoots.find(r => !r.revokedAt && !r.archivedAt && !r.deletedAt && r.hostId === 'local' && r.canonicalPath === info.canonicalPath);
+      if (matchingRoot) {
+        const rels = workspace.repository.queryRelations({ spaceId: 'personal', ref: { type: 'RootBinding', id: matchingRoot.id }, predicate: 'project_binds_root' });
+        const linkedProj = rels.map(rel => {
+          try { return workspace.read('personal', 'Project', rel.subjectRef.id); } catch (_) { return null; }
+        }).find(p => p && !p.deletedAt && !p.archivedAt);
+        if (linkedProj) {
+          targetProjectId = linkedProj.id;
+          projectName ||= linkedProj.name;
+        }
+      }
+      if (!targetProjectId) {
+        const opToken = operationId || digest(['recent-open', info.canonicalPath, Date.now(), crypto.randomUUID()]).slice(0, 24);
+        const createdProj = workspace.command({
+          spaceId: 'personal',
+          scopeRevision: scope.scopeRevision,
+          action: 'createProject',
+          operationId: 'recent-proj:' + opToken,
+          name: projectName || path.basename(info.canonicalPath) || info.canonicalPath,
+          description: '从最近活跃工程快速进入。'
+        });
+        targetProjectId = createdProj.entity.id;
+        projectName = createdProj.entity.name;
+        workspace.bindRoot(
+          { spaceId: 'personal', scopeRevision: scope.scopeRevision, projectId: targetProjectId, operationId: 'recent-bind:' + opToken },
+          info.canonicalPath,
+          { sourceType: 'background-discovery', storeId: 'local', nativeId: 'recent-bind:' + opToken }
+        );
+      }
+    }
+    const existingThreads = (workspace.repository?.listEntities({ spaceId: 'personal', type: 'Thread' }) || [])
+      .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === targetProjectId && t.messageSourceRef?.sourceType === 'unified-thread')
+      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+    let reply;
+    if (existingThreads.length) {
+      reply = await conversationService.continueOpenBot({
+        spaceId: scope.spaceId,
+        scopeRevision: scope.scopeRevision,
+        projectId: targetProjectId,
+        threadId: existingThreads[0].id
+      });
+    } else {
+      reply = await conversationService.createChat({
+        spaceId: scope.spaceId,
+        scopeRevision: scope.scopeRevision,
+        projectId: targetProjectId,
+        operationId: operationId || crypto.randomUUID(),
+        title: (projectName || '工程') + ' · 对话'
+      });
+    }
+    return {
+      ok: true,
+      spaceId: scope.spaceId,
+      scopeRevision: scope.scopeRevision,
+      projectId: targetProjectId,
+      threadId: reply.threadId,
+      threadRef: { type: 'Thread', id: reply.threadId },
+      entity: reply.entity
+    };
+  }
+  async close() { this.closing=true; this.controller?.abort(); this.backgroundController?.abort(); await Promise.all([this.job, this.backgroundJob]); }
 }
 module.exports={LocalDiscoveryHost,mergeRecommendations,PROMPT};

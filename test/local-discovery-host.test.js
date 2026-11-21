@@ -116,3 +116,87 @@ for (const interruption of ['failure','cancel']) test(`unfinished application ${
   host.apply(scope,host.state(scope).proposal);await host.job;assert.equal(host.state(scope).status,'applied');assert.equal(host.state(scope).application.status,'complete');assert.equal(state.bots.length,2);assert.equal(organization.state().spaces.length,1);assert.equal(createdCalls,1);
   host.scan(scope);await host.job;assert.equal(host.state(scope).status,'scanned');assert.equal(host.state(scope).applyStarted,false);assert.equal(host.state(scope).application,null);
 });
+
+test('backgroundRefresh runs non-blockingly in personal scope and openRecentProject creates isolated Thread without creating BOTs or Vaults', async t => {
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const { ProjectConversationService } = require('../src/project-conversation-service');
+  let state = {
+    bots: [{ id: 'bot_flash', name: 'Flash Bot', model: 'deepseek-flash', harness: 'dsh', agent: null, executionLocation: 'local' }],
+    primaryBotId: 'bot_flash'
+  };
+  let workspace;
+  const updatedEvents = [];
+  const f = await fixture(t, {
+    getBots: () => state.bots,
+    onBackgroundUpdated: ev => updatedEvents.push(ev),
+    agentHistoryReader: async () => [{
+      canonicalPath: await fs.realpath(path.join(f.root, 'agent-proj')),
+      name: 'Agent Discovered Repo',
+      lastActiveAt: 1795200000000,
+      runtime: 'codex',
+      sourceId: 'codex-source-1',
+      sourceProjectId: 'p1',
+      threadCount: 2
+    }],
+    cleanup: async () => { await workspace?.close(); }
+  });
+  await f.write('root-proj/package.json', '{"name":"Root Discovered App"}');
+  await f.write('agent-proj/package.json', '{"name":"Agent Discovered Repo"}');
+  await f.host.chooseRoots(scope, [f.root]);
+  workspace = new UnifiedWorkspaceService({
+    dir: path.join(f.base, 'workspace'),
+    getSnapshot: () => ({ spaces: [], bots: state.bots, legacyTasks: [] }),
+    getBot: ({ botId }) => state.bots.find(b => b.id === botId),
+    getLegacyMessages: () => [],
+    describeExecution: () => { throw new Error('No execution'); },
+    execute: () => { throw new Error('No execution'); },
+    fileOptions: { watch: false }
+  });
+  await workspace.files.ready();
+  const conv = new ProjectConversationService({
+    workspace,
+    authorizeScope: s => s.spaceId === 'personal',
+    getConversationBot: ({ spaceId }) => workspace.botReference(spaceId, 'bot_flash')
+  });
+
+  const nonPersonal = await f.host.backgroundRefresh({ spaceId: 'team', scopeRevision: 1 }, { workspace, force: true });
+  assert.equal(nonPersonal.skipped, 'not-personal');
+
+  const bgPromise = f.host.backgroundRefresh(scope, { workspace, force: true, reason: 'startup' });
+  assert.equal(f.host.job, null, 'backgroundRefresh must not claim foreground this.job');
+  const bg = await bgPromise;
+  assert.equal(bg.ok, true);
+  assert.equal(updatedEvents.length, 1);
+  assert.ok(bg.projects.some(p => p.name === 'Agent Discovered Repo'));
+  assert.ok(bg.projects.some(p => p.name === 'Root Discovered App'));
+
+  const recent = f.host.recentProjects(scope, { workspace, limit: 8 });
+  assert.equal(recent.ok, true);
+  assert.equal(recent.projects[0].name, 'Agent Discovered Repo');
+
+  const outsideDir = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-undiscovered-'));
+  t.after(() => fs.rm(outsideDir, { recursive: true, force: true }));
+  await assert.rejects(
+    f.host.openRecentProject(scope, { workspace, conversationService: conv, canonicalPath: outsideDir }),
+    err => err.code === 'DISCOVERY_ROOT_SCOPE'
+  );
+
+  const opened = await f.host.openRecentProject(scope, {
+    workspace,
+    conversationService: conv,
+    canonicalPath: recent.projects[0].canonicalPath,
+    name: recent.projects[0].name
+  });
+  assert.equal(opened.ok, true);
+  assert.equal(opened.threadRef.type, 'Thread');
+  assert.equal(opened.entity.primaryProjectId, opened.projectId);
+  assert.equal(state.bots.length, 1, 'opening recent project must not create any resident BOT');
+
+  const reopened = await f.host.openRecentProject(scope, {
+    workspace,
+    conversationService: conv,
+    canonicalPath: recent.projects[0].canonicalPath
+  });
+  assert.equal(reopened.projectId, opened.projectId);
+  assert.equal(reopened.threadId, opened.threadId);
+});

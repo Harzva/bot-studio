@@ -155,17 +155,19 @@ test('incomplete transport, forged length error, and multiple actual requests st
   assert.equal(gateway.requests, 5);
 });
 
-test('real DSH output limit does not settle a tool run or a profile with an enabled plugin', { timeout }, async t => {
+test('real DSH output limit settles unused-plugin model-only turns while keeping tool runs unknown', { timeout }, async t => {
   const gateway = await localOutputLimit(t);
-  for (const scenario of ['tool', 'plugin']) {
-    const { options } = scenario === 'plugin' ? await pluginFixture(t) : await fixture(t);
+  for (const scenario of ['tool', 'plugin-tool']) {
+    const { options } = scenario === 'plugin-tool' ? await pluginFixture(t) : await fixture(t);
     const owner = executorFixture(options);
     let requests = 0, writes = 0;
     await assert.rejects(owner.run({ approve: async () => true,
       deps: { writeFile: async () => { writes++; return { ok: true }; } },
       callModel: request => {
-        if (scenario === 'tool' && ++requests === 1) {
-          return { tool_calls: [tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        if (++requests === 1) {
+          return { tool_calls: [scenario === 'plugin-tool'
+            ? tool('bot_identity', {})
+            : tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
         }
         return gateway.chat(request);
       } }), { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'unknown', outcomeUnknown: true });
@@ -173,7 +175,20 @@ test('real DSH output limit does not settle a tool run or a profile with an enab
     assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
     await assert.rejects(owner.run({ callModel: gateway.chat }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
   }
-  assert.equal(gateway.requests, 2);
+  const { options: pluginOnlyOptions } = await pluginFixture(t);
+  const pluginOwner = executorFixture(pluginOnlyOptions);
+  await assert.rejects(pluginOwner.run({ callModel: gateway.chat }),
+    { code: 'MODEL_OUTPUT_LIMIT', completionStatus: 'failed', outcomeUnknown: false });
+  const inspected = pluginOwner.service.inspect(pluginOnlyOptions.botId);
+  assert.equal(inspected.busy, false);
+  assert.equal(inspected.state.status, 'idle');
+  assert.equal(inspected.state.effectMayHaveStarted, false);
+  const switched = await pluginOwner.service.switch({ botId: pluginOnlyOptions.botId, executorId: 'dsh', model: 'switched-plugin-model',
+    expectedRevision: 0, requestId: 'switch-after-plugin-model-limit' });
+  assert.equal(switched.binding.model, 'switched-plugin-model');
+  const next = await pluginOwner.run({ callModel: async () => ({ content: 'plugin bot ok after limit' }) });
+  assert.equal(next.text, 'plugin bot ok after limit');
+  assert.equal(gateway.requests, 3);
 });
 
 test('exact output limit cannot settle with an unverified runtime or a surviving dependency', { timeout }, async t => {
@@ -217,15 +232,19 @@ test('pinned DSH clean model cancellation releases the executor for the next tur
   assert.equal(owner.service.inspect(options.botId).state.status, 'unknown');
 });
 
-test('pinned DSH cancellation after a tool or with enabled plugins keeps the outcome unknown', { timeout }, async t => {
-  for (const scenario of ['tool', 'plugin']) {
-    const { options } = scenario === 'plugin' ? await pluginFixture(t) : await fixture(t);
+test('pinned DSH cancellation settles unused-plugin pre-tool stop while post-tool cancellation stays unknown', { timeout }, async t => {
+  for (const scenario of ['tool', 'plugin-tool']) {
+    const { options } = scenario === 'plugin-tool' ? await pluginFixture(t) : await fixture(t);
     const owner = executorFixture(options), held = heldModel();
     let requests = 0, writes = 0;
     const work = owner.run({ approve: async () => true,
       deps: { writeFile: async () => { writes++; return { ok: true }; } },
       callModel: request => {
-        if (scenario === 'tool' && ++requests === 1) return { tool_calls: [tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        if (++requests === 1) {
+          return { tool_calls: [scenario === 'plugin-tool'
+            ? tool('bot_identity', {})
+            : tool('files_write', { botId: options.botId, name: 'entered.txt', content: 'effect' })] };
+        }
         return held.callModel(request);
       } });
     work.catch(() => {}); await held.started;
@@ -236,6 +255,21 @@ test('pinned DSH cancellation after a tool or with enabled plugins keeps the out
     assert.equal(writes, scenario === 'tool' ? 1 : 0); assert.equal(held.requests, 1);
     await assert.rejects(owner.run({ callModel: async () => { throw new Error('must not replay'); } }), { code: 'EXECUTOR_OUTCOME_UNKNOWN' });
   }
+  const { options: pluginOnlyOptions } = await pluginFixture(t);
+  const pluginOwner = executorFixture(pluginOnlyOptions), held = heldModel();
+  const work = pluginOwner.run({ callModel: held.callModel });
+  work.catch(() => {}); await held.started;
+  const stopping = pluginOwner.service.stop(pluginOnlyOptions.botId);
+  await assert.rejects(work, { code: 'ABORTED', completionStatus: 'failed', outcomeUnknown: false });
+  const stopped = await stopping;
+  assert.equal(stopped.busy, false);
+  assert.equal(stopped.state.status, 'idle');
+  assert.equal(stopped.state.nativeTerminal.state, 'canceled');
+  const switched = await pluginOwner.service.switch({ botId: pluginOnlyOptions.botId, executorId: 'dsh', model: 'switched-after-stop',
+    expectedRevision: 0, requestId: 'switch-after-plugin-pretool-stop' });
+  assert.equal(switched.binding.model, 'switched-after-stop');
+  const next = await pluginOwner.run({ callModel: async () => ({ content: 'plugin bot ok after pre-tool stop' }) });
+  assert.equal(next.text, 'plugin bot ok after pre-tool stop');
 });
 
 test('injected DSH cancellation never grants no-effect proof and cleanup failure outranks abort', { timeout }, async t => {

@@ -72,7 +72,7 @@ function asyncFixture() {
     pageCache: new Map([[page.key, page]]), snapshot: { tasks: [base.task] }, threadCompletions: new Map(),
     actionOperationIds: new WeakMap(), currentScope: scope, composerHost: {}, composerState: { threadId: base.thread.id, composing: false },
     composerInput: { value: 'Keep this draft', selectionStart: 3, selectionEnd: 8, focus: () => { context.focused = true; } },
-    tr: (zh, en) => en, messageForError: error => error && error.message || 'error',
+    tr: (zh, en) => en, messageForError: error => error && error.message || 'error', errorDetailFor: error => error && error.code || '',
     getCurrentScope: () => context.currentScope,
     sameScope: (a, b) => a && b && a.spaceId === b.spaceId && a.scopeRevision === b.scopeRevision,
     validResponse: (r, s) => r && r.ok === true && r.spaceId === s.spaceId && r.scopeRevision === s.scopeRevision,

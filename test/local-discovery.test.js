@@ -147,3 +147,26 @@ test('test-run artifacts do not become projects unless their directory is explic
   const selected = await scanLocalDiscovery({ roots: [path.join(root, '.run/handoff/pytest/test_repo')] });
   assert.deepEqual(selected.projects.map(p => p.name), ['Test fixture']);
 });
+
+test('incremental previousCache skips unchanged file reads and detects modified manifests', async t => {
+  const { root, write } = await fixture(t);
+  await write('alpha/package.json', '{"name":"Alpha"}');
+  await write('alpha/README.md', '# Alpha Title\n');
+  await write('beta/package.json', '{"name":"Beta"}');
+  const cacheOut1 = {};
+  const first = await scanLocalDiscovery({ roots: [root], cacheOut: cacheOut1 });
+  assert.equal(first.projects.length, 2);
+  assert.ok(first.coverage.filesRead >= 3);
+  assert.ok(cacheOut1.cache && Object.keys(cacheOut1.cache).length >= 3);
+
+  const cacheOut2 = {};
+  const second = await scanLocalDiscovery({ roots: [root], previousCache: cacheOut1.cache, cacheOut: cacheOut2 });
+  assert.deepEqual(second.projects.map(p => p.name).sort(), ['Alpha', 'Beta']);
+  assert.equal(second.coverage.filesRead, 0);
+  assert.equal(second.coverage.bytesRead, 0);
+
+  await write('beta/package.json', '{"name":"Beta Renamed"}');
+  const third = await scanLocalDiscovery({ roots: [root], previousCache: cacheOut2.cache, cacheOut: {} });
+  assert.deepEqual(third.projects.map(p => p.name).sort(), ['Alpha', 'Beta Renamed']);
+  assert.equal(third.coverage.filesRead, 1);
+});
