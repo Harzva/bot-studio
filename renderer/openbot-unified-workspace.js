@@ -7103,7 +7103,7 @@
     function syncProjectThreadHeader(page) {
       if (!pageHeader) return;
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
-      var breadcrumb = pageHeader.querySelector('[data-ouw-project-breadcrumb]');
+      var breadcrumb = pageHeader.querySelector('.ouw-breadcrumb[data-ouw-project-breadcrumb]');
       var closeButton = pageHeader.querySelector('[data-ouw-close]');
       var entity = page && page.detail && page.detail.entity;
       var projectId = page && page.ref.type === 'Thread' && entity
@@ -10503,13 +10503,13 @@
       var experience = el('div', 'uw-session-experience');
       experience.dataset.activeView = layered ? currentView : 'conversation';
       var common = layered ? el('div', 'uw-session-common') : null;
-      var conversation = el('section', 'uw-session-pane uw-session-conversation');
+      var conversation = el('div', 'uw-session-pane uw-session-conversation');
       conversation.hidden = layered && currentView !== 'conversation';
       conversation.setAttribute('role', 'tabpanel');
       conversation.setAttribute('aria-label', tr('对话', 'Conversation'));
       var execution = null;
       if (layered) {
-        execution = el('section', 'uw-session-pane uw-session-execution');
+        execution = el('div', 'uw-session-pane uw-session-execution');
         execution.hidden = currentView !== 'execution';
         execution.setAttribute('role', 'tabpanel');
         execution.setAttribute('aria-label', tr('执行过程', 'Execution'));

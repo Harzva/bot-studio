@@ -3873,7 +3873,7 @@ class UnifiedWorkspaceService {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
         if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
           nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
-          ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity, sourceNativeThreadId: result.sourceThreadId || null } : {}),
+          ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity || null, sourceNativeThreadId: result.sourceThreadId || null } : {}),
           ...(kimiSource ? { sourceNativeThreadId: kimiSource.nativeThreadId, sessionScopeId: kimiSource.sourceId } : {}),
           continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : kimiSource ? 'native-resume' : previousLink ? 'openbot-submitted-context' : 'new',
           evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });

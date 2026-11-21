@@ -257,3 +257,73 @@ test('Living Brief rejects empty-session distill, omitted expectedRevision, unve
   assert.equal(listed.studioThreads[0].adapterId, 'kimi');
   assert.equal(listed.studioThreads[0].choiceId, 'agent:kimi');
 });
+
+test('Codex state_5.sqlite fallback discovers rollout-meta-less threads and distill excludes raw transcript turns', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { scanLocalAgentHomesFallback, distillProjectLivingBrief } = require('../src/project-living-brief');
+
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-fallback-brief-')));
+  try {
+    const repoA = path.join(tmp, 'projects', 'repo-a');
+    const repoB = path.join(tmp, 'projects', 'repo-b');
+    const homeDir = path.join(tmp, 'home');
+    initGitRepo(repoA);
+    initGitRepo(repoB);
+
+    const codexDir = path.join(homeDir, '.codex');
+    fs.mkdirSync(path.join(codexDir, 'sessions'), { recursive: true });
+    const rolloutA = path.join(codexDir, 'sessions', 'rollout-a.jsonl');
+    // Rollout intentionally omits session_meta line so discovery must come from state_5.sqlite
+    fs.writeFileSync(rolloutA, '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"RAW_TRANSCRIPT_CODEX_A"}]}}\n');
+
+    const db = new DatabaseSync(path.join(codexDir, 'state_5.sqlite'));
+    db.exec(`
+      CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER);
+      INSERT INTO _sqlx_migrations VALUES(61,1);
+      CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,position INTEGER);
+      CREATE TABLE project_roots(project_id TEXT,position INTEGER,path TEXT);
+      CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,project_id TEXT,title TEXT,name TEXT,created_at INTEGER,updated_at INTEGER,model TEXT,model_provider TEXT,cwd TEXT,source TEXT,history_mode TEXT,archived INTEGER);
+    `);
+    db.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run('codex_thr_sqlite_a', rolloutA, null, 'Codex A', 'Codex A', 1, 2, 'gpt-5', 'openai', repoA, 'cli', 'legacy', 0);
+    db.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run('codex_thr_sqlite_b', rolloutA, null, 'Codex B', 'Codex B', 1, 3, 'gpt-5', 'openai', repoB, 'cli', 'legacy', 0);
+    db.close();
+
+    const rows = scanLocalAgentHomesFallback({ workspace: { dir: path.join(tmp, 'userdata') }, rootPaths: new Set([repoA]), includeAllProjects: true });
+    const rowA = rows.find(r => r.nativeId === 'codex_thr_sqlite_a');
+    const rowB = rows.find(r => r.nativeId === 'codex_thr_sqlite_b');
+    assert.ok(rowA && rowA.matchesTarget === true);
+    assert.ok(rowB && rowB.matchesTarget === false);
+
+    const distilled = distillProjectLivingBrief({
+      project: { id: 'proj_a', name: 'RepoA' },
+      roots: [{ canonicalPath: repoA }],
+      primaryRoot: { canonicalPath: repoA },
+      ruleLines: ['REDLINE_TEST_RULE: Never bypass root bounds.'],
+      baselineLines: ['BASELINE_TEST_TOKEN: Stage 2.'],
+      gitState: { available: true, branch: 'main', headSha: 'abc1234', dirtyCount: 0, dirtyFiles: [], commits: [] },
+      tasks: [],
+      sessionRecords: [{
+        runtime: 'kimi',
+        sessionId: 'kimi_thr_raw',
+        userSnippet: 'RAW_TRANSCRIPT_KIMI_USER_MUST_NOT_LEAK',
+        assistantSnippet: 'RAW_TRANSCRIPT_KIMI_ASSISTANT_MUST_NOT_LEAK'
+      }],
+      backlinks: [
+        { runtime: 'codex', kind: 'native-session', sessionId: 'codex_thr_sqlite_a', title: 'RAW_TRANSCRIPT_FALLBACK_TITLE_A' },
+        { runtime: 'kimi', kind: 'native-session', sessionId: 'kimi_thr_raw', title: 'RAW_TRANSCRIPT_FALLBACK_TITLE_KIMI' }
+      ],
+      observedEngines: ['codex', 'kimi']
+    });
+    assert.ok(distilled.byteLength >= 2048 && distilled.byteLength <= 4096);
+    assert.match(distilled.content, /codex_thr_sqlite_a/);
+    assert.match(distilled.content, /kimi_thr_raw/);
+    assert.equal(distilled.content.includes('RAW_TRANSCRIPT_KIMI_USER_MUST_NOT_LEAK'), false);
+    assert.equal(distilled.content.includes('RAW_TRANSCRIPT_KIMI_ASSISTANT_MUST_NOT_LEAK'), false);
+    assert.equal(distilled.content.includes('RAW_TRANSCRIPT_FALLBACK_TITLE_A'), false);
+    assert.equal(distilled.content.includes('RAW_TRANSCRIPT_FALLBACK_TITLE_KIMI'), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

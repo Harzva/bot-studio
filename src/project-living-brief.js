@@ -360,6 +360,104 @@ function readCodexRolloutsReadOnly(homeRoot, targetRoots, includeAllProjects) {
   return results;
 }
 
+function readCodexStateDbFallback(homeRoot, targetRoots, includeAllProjects, canonPath) {
+  const results = [];
+  const codexDir = path.join(homeRoot, '.codex');
+  const dbFile = path.join(codexDir, 'state_5.sqlite');
+  let st;
+  try {
+    st = fs.lstatSync(codexDir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return results;
+    if (process.getuid && st.uid !== process.getuid()) return results;
+    if (fs.realpathSync(codexDir) !== codexDir) return results;
+    if (!fs.existsSync(dbFile)) return results;
+  } catch (_) {
+    return results;
+  }
+
+  try {
+    const { createCodexHistoryAdapter } = require('./codex-history/index.cjs');
+    const adapter = createCodexHistoryAdapter({ homes: [{ path: codexDir, label: 'Codex' }] });
+    const sources = adapter.discoverSources() || [];
+    for (const src of sources) {
+      if (!src || src.status === 'unavailable' || src.status === 'unsupported') continue;
+      const projectRootsById = new Map();
+      try {
+        const projects = adapter.listProjects(src.id)?.projects || [];
+        for (const proj of projects) {
+          const canonRoots = (Array.isArray(proj?.roots) ? proj.roots : []).map(canonPath).filter(Boolean);
+          if (proj?.id && canonRoots.length > 0) projectRootsById.set(proj.id, canonRoots);
+        }
+      } catch (_) {}
+
+      const seenThreadIds = new Set();
+      const collectThreadItem = (item, fallbackCwd = null) => {
+        if (!item) return;
+        const rawNativeId = item.nativeId || (String(item.id).includes(':thread:') ? String(item.id).split(':thread:').pop() : item.id);
+        if (!rawNativeId || seenThreadIds.has(rawNativeId)) return;
+        seenThreadIds.add(rawNativeId);
+        const canonCwd = canonPath(item.cwd) || canonPath(fallbackCwd);
+        const projRoots = (item.projectId && projectRootsById.get(item.projectId)) || [];
+        const candidateRoots = [canonCwd, ...projRoots].filter(Boolean);
+        const matchesTarget = candidateRoots.some(r => targetRoots.has(r));
+        if (!includeAllProjects && !matchesTarget) return;
+        let userSnippet = '';
+        let assistantSnippet = '';
+        if (matchesTarget && item.id) {
+          try {
+            const page = adapter.readThread(src.id, item.id, { limit: 20 });
+            const items = Array.isArray(page?.items) ? page.items : [];
+            const u = [...items].reverse().find(m => m && m.kind === 'user' && m.text);
+            const a = [...items].reverse().find(m => m && m.kind === 'assistant' && m.text);
+            if (u) userSnippet = cleanTurnSnippet(u.text);
+            if (a) assistantSnippet = cleanTurnSnippet(a.text);
+          } catch (_) {}
+        }
+        results.push({
+          adapterId: 'codex',
+          sourceId: src.id,
+          threadId: item.id,
+          nativeId: rawNativeId,
+          cwdCanonical: canonCwd || projRoots[0] || null,
+          matchesTarget,
+          title: item.title || rawNativeId,
+          userSnippet,
+          assistantSnippet,
+          updatedAt: item.updatedAt || item.createdAt || null
+        });
+      };
+
+      for (const archived of [false, true]) {
+        let cursor = null;
+        for (let pageIdx = 0; pageIdx < 5; pageIdx++) {
+          let page;
+          try { page = adapter.listThreads(src.id, { allProjects: true, archived, cursor }); } catch (_) { break; }
+          const items = Array.isArray(page?.items) ? page.items : [];
+          for (const item of items) collectThreadItem(item);
+          if (!page?.nextCursor) break;
+          cursor = page.nextCursor;
+        }
+      }
+
+      for (const targetRoot of targetRoots) {
+        try {
+          const ps = adapter.projectSessions(targetRoot);
+          for (const s of ps?.sessions || []) {
+            collectThreadItem({
+              id: s.threadId,
+              nativeId: s.nativeId,
+              cwd: targetRoot,
+              title: s.title,
+              updatedAt: s.updatedAt
+            }, targetRoot);
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return results;
+}
+
 function scanLocalAgentHomesFallback({ workspace, rootPaths = new Set(), includeAllProjects = false } = {}) {
   const homes = resolveFallbackHomeRoots(workspace, rootPaths);
   const { createAgentHistoryAdapter } = require('./agent-history-adapter');
@@ -373,6 +471,12 @@ function scanLocalAgentHomesFallback({ workspace, rootPaths = new Set(), include
 
   for (const homeRoot of homes) {
     for (const row of readCodexRolloutsReadOnly(homeRoot, rootPaths, includeAllProjects)) {
+      const k = 'codex:' + row.nativeId;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      collected.push(row);
+    }
+    for (const row of readCodexStateDbFallback(homeRoot, rootPaths, includeAllProjects, canonPath)) {
       const k = 'codex:' + row.nativeId;
       if (seen.has(k)) continue;
       seen.add(k);
@@ -721,8 +825,10 @@ function buildLivingBriefMarkdown(inputs, { goalLimit = 4, decisionLimit = 5, to
 
   const goals = [];
   if (inputs.project?.description) goals.push(`Project summary: ${truncateUtf8Bytes(cleanTurnSnippet(inputs.project.description, snippetChars), snippetChars)}`);
-  for (const rec of inputs.sessionRecords) {
-    if (rec.userSnippet) goals.push(`[${rec.runtime}] ${truncateUtf8Bytes(rec.userSnippet, snippetChars)} (Session ID: ${rec.sessionId})`);
+  if (inputs.observedEngines.length || inputs.backlinks.length) {
+    goals.push(
+      `Coordinate ongoing work across ${inputs.observedEngines.join(', ') || 'local engines'} (${inputs.backlinks.length} linked project sessions) within authorized root ${truncateUtf8Bytes(rootPath, snippetChars)}.`
+    );
   }
   if (!goals.length) goals.push(`Maintain and evolve ${projectName} within authorized root ${truncateUtf8Bytes(rootPath, snippetChars)}.`);
 
@@ -730,13 +836,10 @@ function buildLivingBriefMarkdown(inputs, { goalLimit = 4, decisionLimit = 5, to
   for (const line of inputs.baselineLines) {
     decisions.push(truncateUtf8Bytes(line, snippetChars));
   }
-  for (const rec of inputs.sessionRecords) {
-    if (rec.assistantSnippet) decisions.push(`[${rec.runtime}] ${truncateUtf8Bytes(rec.assistantSnippet, snippetChars)} (Session ID: ${rec.sessionId})`);
-  }
   for (const commit of inputs.gitState?.commits || []) {
     decisions.push(`Commit: ${truncateUtf8Bytes(commit, snippetChars)}`);
   }
-  if (!decisions.length) decisions.push(`WorkTask/Run remains the single execution authority on ${branchInfo}.`);
+  decisions.push(`WorkTask/Run remains the single execution authority on ${branchInfo}.`);
 
   const todos = [];
   for (const task of inputs.tasks || []) {
@@ -744,11 +847,6 @@ function buildLivingBriefMarkdown(inputs, { goalLimit = 4, decisionLimit = 5, to
   }
   if (inputs.gitState?.dirtyFiles?.length) {
     todos.push(`Uncommitted worktree changes (${inputs.gitState.dirtyCount}): ${truncateUtf8Bytes(inputs.gitState.dirtyFiles.slice(0, 4).join(', '), snippetChars)}`);
-  }
-  for (const rec of inputs.sessionRecords) {
-    if (rec.assistantSnippet && /todo|pending|next|verify|待|下一步/i.test(rec.assistantSnippet)) {
-      todos.push(`[${rec.runtime}] ${truncateUtf8Bytes(rec.assistantSnippet, snippetChars)} (Session ID: ${rec.sessionId})`);
-    }
   }
   if (!todos.length) todos.push('Verify current branch checks and continue project execution via active engine.');
 
@@ -762,8 +860,10 @@ function buildLivingBriefMarkdown(inputs, { goalLimit = 4, decisionLimit = 5, to
 
   const backlinkLines = [];
   for (const link of inputs.backlinks.slice(0, backlinkLimit)) {
-    const cleanTitle = link.title ? truncateUtf8Bytes(link.title, Math.min(60, snippetChars)) : '';
-    backlinkLines.push(`- Original Session ID: ${link.sessionId} (${link.runtime}, ${link.kind}${cleanTitle ? ` — ${cleanTitle}` : ''})`);
+    const engineLabel = link.runtime || 'unknown';
+    const kindLabel = link.kind || 'session';
+    const dateSuffix = link.updatedAt ? `, updated ${String(link.updatedAt).slice(0, 10)}` : '';
+    backlinkLines.push(`- Original Session ID: ${link.sessionId} (${engineLabel}, ${kindLabel}${dateSuffix})`);
   }
   if (!backlinkLines.length) {
     fail('UW_NO_PROJECT_SESSIONS', '当前工程暂无可追溯的真实会话记录，请先发起对话或接入本地原生历史后再蒸馏');
