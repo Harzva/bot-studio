@@ -285,6 +285,7 @@
     }
     var status = taskStatus(item);
     if (status) meta.appendChild(element('span', 'chat-handoff-task-status', status));
+    appendExecutionAttribution(meta, item);
     copy.appendChild(meta);
     copy.appendChild(element('span', 'chat-handoff-task-title', title));
     row.appendChild(copy);

@@ -445,9 +445,9 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         // The pinned runtime rejects only after physical cleanup. Preserve
         // that exact error so a later cleanup error cannot inherit its proof.
         if (pinnedRuntime && error?.code === 'ABORTED' && options.signal?.aborted &&
-            !toolDispatchEntered && !profile.plugins.length && !rotate && !nextEpochUnverified) canceledRuntimeError = error;
+            !toolDispatchEntered && !rotate && !nextEpochUnverified) canceledRuntimeError = error;
         if (pinnedRuntime && (error?.code === 'ABORTED' || error === fatalError) && isModelOutputLimit(fatalError) &&
-            !options.signal?.aborted && !toolDispatchEntered && !profile.plugins.length &&
+            !options.signal?.aborted && !toolDispatchEntered &&
             !rotate && !nextEpochUnverified) outputLimitRuntimeError = error;
         throw error;
       } finally {

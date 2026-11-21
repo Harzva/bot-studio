@@ -2,7 +2,7 @@
 // Optional presentation/command bridge over the existing workspace and coordinator.
 // Feature disable tears down module subscriptions; it does not delete host facts.
 function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen, onChanged = () => {}, createBridge } = {}) {
-  let workspace, team, teamPending, bridge, closePromise, closed = false, closing = false, authorityVersion = 0, activeCalls = 0;
+  let workspace, team, teamPending, bridge, personalBridge, closePromise, closed = false, closing = false, authorityVersion = 0, activeCalls = 0;
   const listeners = new Set();
   function authorize(selection) {
     if (closed || closing || !workspace) return false;
@@ -16,22 +16,44 @@ function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen
       return true;
     } catch (_) { return false; }
   }
-  function instance() {
-    if (closed || closing) throw Object.assign(new Error('工程协作已关闭'), { code: 'PC_CLOSED' });
-    if (!bridge) bridge = (createBridge || require('@openbot/project-collaboration/adapters/desktop.cjs').createDesktopBridge)({
+  function createBridgePorts(withTeam) {
+    return {
       getWorkspace: async () => { assertOpen(); workspace = await getWorkspace(); return workspace; },
-      getTeamAsync: async current => { teamPending = Promise.resolve(getTeamAsync(current, authorize)); team = await teamPending; return team; },
+      ...(withTeam ? { getTeamAsync: async current => { teamPending = Promise.resolve(getTeamAsync(current, authorize)); team = await teamPending; return team; } } : {}),
       authorize, getAuthorityVersion: () => authorityVersion,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
-    });
+    };
+  }
+  function instance() {
+    if (closed || closing) throw Object.assign(new Error('工程协作已关闭'), { code: 'PC_CLOSED' });
+    if (!bridge) bridge = (createBridge || require('@openbot/project-collaboration/adapters/desktop.cjs').createDesktopBridge)(createBridgePorts(true));
     return bridge;
   }
+  function personalInstance() {
+    if (closed || closing) throw Object.assign(new Error('工程协作已关闭'), { code: 'PC_CLOSED' });
+    if (!personalBridge) {
+      personalBridge = require('@openbot/project-collaboration/adapters/desktop.cjs').createDesktopBridge(createBridgePorts(false));
+    }
+    return personalBridge;
+  }
   return {
-    async enable(value) { assertOpen(); return instance().setEnabled(value); },
+    async enable(value) {
+      assertOpen();
+      if (!value && personalBridge) await personalBridge.setEnabled(false);
+      return instance().setEnabled(value);
+    },
     isBusy() { return activeCalls > 0 || !!(teamPending && !team) || !!team?.isBusy(); },
     async call(method, selection, input) {
       assertOpen(); activeCalls++;
-      try { return await instance().call(method, selection, input); } finally { activeCalls--; }
+      try {
+        const mainBridge = instance();
+        if (!createBridge && selection?.spaceId === 'personal' && mainBridge.enabled) {
+          const personal = personalInstance();
+          if (!personal.enabled) await personal.setEnabled(true);
+          return await personal.call(method, selection, input);
+        }
+        return await mainBridge.call(method, selection, input);
+      } finally { activeCalls--; }
     },
     invalidate(type = 'changed', payload = {}) {
       if (closed || closing) return;
@@ -44,7 +66,7 @@ function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen
       if (closed) return;
       if (closePromise) return closePromise;
       closing = true; authorityVersion++;
-      bridge?.dispose(); listeners.clear();
+      bridge?.dispose(); personalBridge?.dispose(); listeners.clear();
       closePromise = (async () => {
         if (teamPending) { try { await teamPending; } catch (_) {} }
         const receipt = await team?.close();

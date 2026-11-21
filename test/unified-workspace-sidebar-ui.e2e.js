@@ -81,13 +81,14 @@ if (fs.existsSync(evidence)) throw new Error('Evidence directory already exists;
 fs.mkdirSync(path.dirname(evidence), { recursive: true, mode: 0o700 });
 fs.mkdirSync(evidence, { recursive: false, mode: 0o700 });
 fs.chmodSync(evidence, 0o700);
+const realEvidence = fs.realpathSync(evidence);
 
-const profile = path.join(evidence, 'owned-profile');
+const profile = path.join(realEvidence, 'owned-profile');
 const recovery = profile + '.unified-recovery';
-const xdgData = path.join(evidence, 'xdg-data');
-const xdgConfig = path.join(evidence, 'xdg-config');
-const xdgCache = path.join(evidence, 'xdg-cache');
-const tempDir = path.join(evidence, 'tmp');
+const xdgData = path.join(realEvidence, 'xdg-data');
+const xdgConfig = path.join(realEvidence, 'xdg-config');
+const xdgCache = path.join(realEvidence, 'xdg-cache');
+const tempDir = path.join(realEvidence, 'tmp');
 for (const dir of [profile, xdgData, xdgConfig, xdgCache, tempDir]) fs.mkdirSync(dir, { recursive: false, mode: 0o700 });
 const sourceStart = fingerprint(root);
 const report = {
@@ -137,8 +138,10 @@ const secretEnv = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHRO
 for (const key of Object.keys(env)) {
   if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretEnv.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
 }
+const noForeground = associationsCloseout || process.env.OPENBOT_NO_FOREGROUND === '1';
 Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
-  TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]' });
+  TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]',
+  ...(noForeground ? { OPENBOT_NO_FOREGROUND: '1' } : {}) });
 if (associationsCloseout) Object.assign(env, {
   HOME: xdgData, USERPROFILE: xdgData, OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]'
 });
@@ -254,11 +257,22 @@ async function seedCreatorRepositoryFixture() {
 }
 
 async function launchApp() {
+  const noForeground = env.OPENBOT_NO_FOREGROUND === '1';
   const args = selectedExecutable ? [] : [root];
-  if (associationsCloseout) args.push('--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver');
+  if (noForeground) args.push('--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver');
   app = await _electron.launch({ executablePath: selectedExecutable || require('electron'), args, cwd: root, env, timeout: 45000 });
   exitPromise = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
-  page = associationsCloseout ? await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'isolated chat renderer', 30000) : await app.firstWindow();
+  if (noForeground) {
+    await app.evaluate(({ app, BrowserWindow }) => {
+      if (typeof app.setActivationPolicy === 'function') app.setActivationPolicy('prohibited');
+      if (typeof app.hide === 'function') app.hide();
+      BrowserWindow.prototype.show = function () {};
+      BrowserWindow.prototype.showInactive = function () {};
+      BrowserWindow.prototype.focus = function () {};
+      for (const w of BrowserWindow.getAllWindows()) { try { w.hide(); } catch (_) {} }
+    }).catch(() => {});
+  }
+  page = noForeground ? await until(() => app.windows().find(window => window.url().endsWith('/renderer/index.html')), 'isolated chat renderer', 30000) : await app.firstWindow();
   page.setDefaultTimeout(12000);
   // Let Electron's nativeTheme/themeSource drive matchMedia. A Playwright
   // default light override masks native dark-mode changes on this surface.
@@ -266,17 +280,17 @@ async function launchApp() {
   const launchIndex = report.runtimeIdentities.length;
   page.on('pageerror', error => report.pageErrors.push({ launch: launchIndex, message: error.message }));
   page.on('request', request => { if (/^https?:/i.test(request.url())) report.pageRequests.push({ launch: launchIndex, url: request.url() }); });
-  const network = await app.evaluate(({ BrowserWindow, session }, fixtureEndpoint) => {
+  const network = await app.evaluate(({ BrowserWindow, session }, input) => {
     const win = BrowserWindow.getAllWindows()[0];
-    if (win) { win.setSize(1440, 940); win.show(); }
+    if (win) { win.setSize(1440, 940); if (!input.noForeground) win.show(); }
     globalThis.__sidebarUiNetworkBlocks = [];
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
-      if (fixtureEndpoint && details.method === 'POST' && details.url === fixtureEndpoint) { callback({}); return; }
+      if (input.fixtureEndpoint && details.method === 'POST' && details.url === input.fixtureEndpoint) { callback({}); return; }
       globalThis.__sidebarUiNetworkBlocks.push({ url: details.url, resourceType: details.resourceType });
       callback({ cancel: true });
     });
     return { installed: typeof session.defaultSession.webRequest.onBeforeRequest === 'function', session: 'defaultSession' };
-  }, groupProviderUrl ? groupProviderUrl + '/chat/completions' : '');
+  }, { fixtureEndpoint: groupProviderUrl ? groupProviderUrl + '/chat/completions' : '', noForeground });
   assert.equal(network.installed, true);
   report.networkEnforcement = { method: 'Electron defaultSession blocks HTTP/HTTPS except the optional owned loopback POST', loopbackModel: Boolean(groupProviderUrl), ...network };
   writeReport();

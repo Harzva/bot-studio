@@ -431,7 +431,9 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       assert.equal(await input.inputValue(), '输出长度回归夹具');
       await input.fill('缩短请求后发送');
       await page.locator('#btn-send').click();
-      await page.locator('.msg.bot .msg-body', { hasText: '缩短请求后发送' }).waitFor({ state: 'visible', timeout: 15000 });
+      const replyBody = page.locator('.msg.bot:not(.streaming) .msg-body', { hasText: '缩短请求后发送' });
+      await replyBody.waitFor({ state: 'visible', timeout: 15000 });
+      assert.equal(await page.locator('.msg.bot .msg-body', { hasText: '缩短请求后发送' }).count(), 1);
       assert.equal(await page.locator('#executor-review-open').isVisible(), false);
       const changedRoute = await page.evaluate(async () => {
         const result = await window.grokbot.smartRouteAction({ action: 'apply-route', botId: 'bot_auto_length', routeKind: 'dsh-backstop' });
@@ -643,6 +645,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     assert(roleGroups.ok && roleGroups.groups.length >= 3);
     await page.locator('#btn-sidebar-create').click();
     await page.locator('[data-sidebar-create="group-by-harness"]').click();
+    await page.locator('#bot-list', { hasText: 'Codex 智能体' }).waitFor({ state: 'visible', timeout: 10000 });
     await page.screenshot({ path: path.join(evidenceDir, '07-sidebar-grouped-by-harness.png') });
     console.log('PASS 7: Dual-dimension sidebar grouping (Harness vs Role) works cleanly');
 
@@ -651,21 +654,25 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_codex_111');
       item?.querySelector('.bot-select')?.click();
     });
+    await until(async () => (await page.evaluate(() => window.activeBot?.()?.id)) === 'bot_codex_111',
+      'Selected bot_codex_111 for message actions', 10000);
     const firstUserBubble = page.locator('#messages .msg.user').first();
+    await firstUserBubble.waitFor({ state: 'visible', timeout: 10000 });
+    await firstUserBubble.scrollIntoViewIfNeeded();
     await firstUserBubble.hover();
     await firstUserBubble.locator('[data-chat-action="quick-copy"]').waitFor({ state: 'visible' });
     await page.screenshot({ path: path.join(evidenceDir, '08-message-hover-copy-context-share.png') });
-    await firstUserBubble.locator('[data-chat-action="add-to-context"]').click();
+    await firstUserBubble.locator('[data-chat-action="add-to-context"]').click({ force: true });
     await page.locator('#composer-imported-context-bar:not([hidden])').waitFor({ state: 'visible' });
     const ctxChipText = await page.locator('#composer-imported-context-bar').textContent();
     assert.match(ctxChipText, /年后选题规划/);
     await page.screenshot({ path: path.join(evidenceDir, '09-composer-attached-context-bar.png') });
 
     // Share message to `DSH 主脑` and import into its context
-    await firstUserBubble.scrollIntoViewIfNeeded();
-    await firstUserBubble.hover();
-    await firstUserBubble.locator('[data-chat-action="share-to-bot"]').waitFor({ state: 'visible' });
-    await firstUserBubble.locator('[data-chat-action="share-to-bot"]').click({ force: true });
+    await until(async () => (await page.locator('#messages .msg.user').first().isVisible()), 'User bubble visible before share', 5000);
+    await page.locator('#messages .msg.user').first().hover();
+    await page.locator('#messages .msg.user').first().locator('[data-chat-action="share-to-bot"]').waitFor({ state: 'visible' });
+    await page.locator('#messages .msg.user').first().locator('[data-chat-action="share-to-bot"]').click({ force: true });
     await page.locator('#share-to-bot-mask:not(.hidden)').waitFor({ state: 'visible' });
     await page.locator('#share-bot-list [data-share-target-bot="bot_dsh_main"]').click();
     await page.screenshot({ path: path.join(evidenceDir, '10-share-to-bot-modal.png') });
@@ -691,7 +698,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       'Assembled LLM request includes the imported conversation context layer');
     console.log('PASS 8: Quick Copy, Add to Context, and Share to Bot work end-to-end with real LLM prompt injection');
 
-    // 9. R11: Right-rail Bot Settings inline Login/Link + 1-click `link-auth` (`ln -s`) + 1-click `accept-recommended-home` & auto-retry
+    // 9. R11: Right-rail Bot Settings inline Login/Link + 1-click `link-auth` (`ln -s`) + 1-click `accept-recommended-home` -> safe composer prefill (no unconfirmed auto-resend)
     await page.evaluate(() => {
       const item = [...document.querySelectorAll('#bot-list .bot-item')].find(el => el.dataset.id === 'bot_codex_111');
       item?.querySelector('.bot-select')?.click();
@@ -747,17 +754,28 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     await page.locator('.msg.error [data-codex-remedy="link-auth"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('.msg.error [data-codex-remedy="link-auth"]').click();
 
+    await until(async () => (await page.locator('#chat-input').inputValue()) === '请帮我总结今日进展',
+      '1-click link-auth prefilled original prompt into composer', 10000);
+    await new Promise(r => setTimeout(r, 400));
+    const linkStateBeforeConfirm = await page.evaluate(async (id) => {
+      const st = await window.grokbot.loadState();
+      return st.bots.find(x => x.id === id);
+    }, linkTestBot);
+    assert.equal(linkStateBeforeConfirm.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK')), false,
+      '1-click link-auth must NOT auto-resend before user clicks Send');
+    const defaultAuthPath = path.join(userHome, '.codex', 'auth.json');
+    assert.equal(fs.lstatSync(defaultAuthPath).isSymbolicLink(), true, 'auth.json must be symlinked via ln -s');
+    assert.equal(fs.realpathSync(defaultAuthPath), fs.realpathSync(path.join(healthyCodexDir, 'auth.json')));
+
+    await page.locator('#btn-send').click();
     await until(async () => {
       const st = await page.evaluate(() => window.grokbot.loadState());
       const b = st.bots.find(x => x.id === linkTestBot);
       return b && b.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK'));
-    }, '1-click link-auth auto-resent prompt and succeeded via Codex Home', 15000);
-    const defaultAuthPath = path.join(userHome, '.codex', 'auth.json');
-    assert.equal(fs.lstatSync(defaultAuthPath).isSymbolicLink(), true, 'auth.json must be symlinked via ln -s');
-    assert.equal(fs.realpathSync(defaultAuthPath), fs.realpathSync(path.join(healthyCodexDir, 'auth.json')));
-    await until(async () => (await page.locator('#messages .msg.error').count()) === 0, 'Stale error cleared after link-auth retry');
+    }, 'User-confirmed Send succeeded after link-auth prefill', 15000);
+    await until(async () => (await page.locator('#messages .msg.error').count()) === 0, 'Stale error cleared after confirmed link-auth resend');
 
-    // Remove default auth.json symlink and test 1-click accept-recommended-home + auto-retry
+    // Remove default auth.json symlink and test 1-click accept-recommended-home -> prefill -> user Send
     fs.unlinkSync(defaultAuthPath);
     await page.evaluate(async () => {
       await window.__openbotRefreshCodexBotHomes?.({ forceProbe: true });
@@ -788,12 +806,23 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       'Switched active Bot to recTestBot');
     await page.locator('.msg.error [data-codex-remedy="accept-recommended-home"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('.msg.error [data-codex-remedy="accept-recommended-home"]').click();
+    await until(async () => (await page.locator('#chat-input').inputValue()) === '切换到推荐账号继续',
+      '1-click accept-recommended-home prefilled original prompt into composer', 10000);
+    await new Promise(r => setTimeout(r, 400));
+    const recStateBeforeConfirm = await page.evaluate(async (id) => {
+      const st = await window.grokbot.loadState();
+      return st.bots.find(x => x.id === id);
+    }, recTestBot);
+    assert.equal(recStateBeforeConfirm.executorBinding?.codexHomeId, healthyHomeId);
+    assert.equal(recStateBeforeConfirm.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK')), false,
+      '1-click accept-recommended-home must NOT auto-resend before user clicks Send');
+    await page.locator('#btn-send').click();
     await until(async () => {
       const st = await page.evaluate(() => window.grokbot.loadState());
       const b = st.bots.find(x => x.id === recTestBot);
       return b && b.executorBinding?.codexHomeId === healthyHomeId && b.messages.some(m => m.role === 'bot' && m.text.includes('CODEX_HOME_READY_OK'));
-    }, '1-click accept-recommended-home bound healthy Home and auto-retried prompt', 15000);
-    console.log('PASS 9: R11 Bot Settings inline buttons + 1-click link-auth (ln -s) + 1-click accept-recommended-home & auto-retry work');
+    }, '1-click accept-recommended-home bound healthy Home and succeeded on explicit user Send', 15000);
+    console.log('PASS 9: R11 Bot Settings inline buttons + 1-click link-auth (ln -s) + 1-click accept-recommended-home prefill without auto-resend work');
 
     // 10. R12: Health Center yellow quota_429 + #ob-health-one-click-fix repairs fixables, skips quota_429 yellow, keeps unverified unknown locked
     const r12Bots = await page.evaluate(async () => {
@@ -860,6 +889,7 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
     assert.equal(quotaYellowCheck.issueRed, false, 'Quota issue text must NOT be red');
     assert.equal(quotaYellowCheck.qdBadgeRed, false, 'Quota quickdiag badge must NOT be red');
 
+    await page.locator('#ob-health-one-click-fix:not([disabled])').waitFor({ state: 'visible', timeout: 15000 });
     await page.locator('#ob-health-one-click-fix').click();
     await until(async () => {
       const prog = await page.locator('#ob-health-dialog .ob-health-progress').textContent();

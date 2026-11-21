@@ -31,7 +31,7 @@ const SCHEMA_MIGRATIONS = Object.freeze([
       COMMIT;`) }),
 ]);
 const SCHEMA_VERSION = SCHEMA_MIGRATIONS[SCHEMA_MIGRATIONS.length - 1].version;
-const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage']);
+const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch', 'MemoryProposal', 'BotMessage', 'ProjectLivingBrief']);
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
 const RELATION_TYPES = Object.freeze({
   bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
@@ -263,6 +263,16 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         if (path.isAbsolute(entity.relativePath) || path.win32.isAbsolute(entity.relativePath) || entity.relativePath.split(/[\\/]/).includes('..')) fail('INVALID_ARGUMENT', 'File path must remain within its root.');
         if (previous && previous.rootId !== entity.rootId) fail('IMMUTABLE', 'Cross-root moves require a new FileRef.');
         if (previous && previous.relativePath !== entity.relativePath && !entity.locatorEvidence) fail('INVALID_ARGUMENT', 'Renaming a file requires reliable locator evidence.'); break;
+      case 'ProjectLivingBrief':
+        required('projectId', 'contentDigest');
+        if (!previous) reference(spaceId, { type: 'Project', id: entity.projectId });
+        if (previous && entity.projectId !== previous.projectId) fail('IMMUTABLE', 'Brief projectId is immutable.');
+        if (typeof entity.content !== 'string' || !entity.content.trim() || entity.content.includes('\0')) fail('UW_INVALID_INPUT', 'Project living brief content is required.');
+        if (Buffer.byteLength(entity.content, 'utf8') > 4096) fail('UW_BRIEF_TOO_LARGE', '工程活大脑不能超过 4096 字节（4 KB）');
+        if (typeof entity.editedByUser !== 'boolean') fail('INVALID_ARGUMENT', 'Invalid brief editedByUser.');
+        if (!Array.isArray(entity.sessionBacklinks) || entity.sessionBacklinks.length > 100) fail('INVALID_ARGUMENT', 'Invalid brief sessionBacklinks.');
+        if (!Array.isArray(entity.sourceEngines) || entity.sourceEngines.length > 32) fail('INVALID_ARGUMENT', 'Invalid brief sourceEngines.');
+        break;
       default: break;
     }
   }
@@ -309,7 +319,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     if (visited.has(key)) return true;
     visited.add(key);
     const linked = [entity.botRef, entity.ownerBotRef, entity.executorBotRef].filter(Boolean);
-    if (entity.type === 'ProjectWatch') linked.push({ type: 'Project', id: entity.projectId });
+    if (entity.type === 'ProjectWatch' || entity.type === 'ProjectLivingBrief') linked.push({ type: 'Project', id: entity.projectId });
     if (entity.type === 'Relation') linked.push(entity.subjectRef, entity.objectRef);
     if (entity.type === 'ContextSnapshot') linked.push({ type: 'Run', id: entity.runId });
     if (['Run', 'NativeSessionLink'].includes(entity.type)) linked.push({ type: 'Thread', id: entity.threadId });

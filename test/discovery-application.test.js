@@ -10,7 +10,7 @@ const { openOrgWorkspaceService } = require('../src/org-workspace-service');
 const { BotCreationService } = require('../src/bot-creation-service');
 const scope = { spaceId: 'personal', scopeRevision: 1 };
 async function fixture(t, options = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-discovery-apply-'));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-discovery-apply-')));
   const root = path.join(home, 'selected'); fs.mkdirSync(root); const projectPath = path.join(root, 'project'); fs.mkdirSync(projectPath);
   let state = { bots: [{ id: 'existing', name: 'Existing', toolsEnabled: true, messages: [{ text: 'PRIVATE' }] }], primaryBotId: 'existing' };
   let organization, workspace, applications, authorized = true, createCalls = 0, bindCalls = 0;

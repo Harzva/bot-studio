@@ -74,7 +74,7 @@ function routeFixture() {
   });
   vm.runInContext([
     'smartRouteDiagnoseErrorText', 'executorReviewNeeded', 'smartRouteBlocksReplay', 'isHostChatFailureId',
-    'findPrecedingUserPrompt', 'renderSmartRouteErrorBar', 'autoResendPrecedingPrompt',
+    'findPrecedingUserPrompt', 'renderSmartRouteErrorBar', 'prefillRecoveryPrompt',
     'bindSmartRouteMessageActions', 'failPending', 'reconcileHostChatFailures'
   ].map(fn).join('\n'), context);
   return { bot, pending, context, dispatches, notices };
@@ -91,6 +91,8 @@ test('structured output limit and its exact legacy text have friendly non-networ
   assert.equal(context.smartRouteDiagnoseErrorText('HTTP 401 Unauthorized').kind, 'auth_invalid');
   assert.equal(context.smartRouteDiagnoseErrorText('HTTP 429 Too Many Requests').kind, 'quota_exhausted');
   assert.equal(context.smartRouteDiagnoseErrorText('HTTP 400 Invalid input', 'API_ERROR').kind, 'request_unfinished');
+  assert.equal(context.smartRouteDiagnoseErrorText('Busy', 'BOT_BUSY').kind, 'bot_busy');
+  assert.equal(context.smartRouteDiagnoseErrorText('Codex failed', 'CODEX_TURN_FAILED').kind, 'executor_turn_failed');
   const bar = context.renderSmartRouteErrorBar(bot, typed, false, 1);
   assert.match(bar, /Edit original message/);
   assert.doesNotMatch(bar, /retry|network|unreachable/i);
@@ -108,7 +110,7 @@ test('current unknown directs to explicit review and blocks all replay including
   assert.match(bar, /Review previous run/);
   assert.doesNotMatch(bar, /no external|stopped early|retry|unlock/i);
   assert.doesNotMatch(context.renderSmartRouteErrorBar(bot, context.smartRouteDiagnoseErrorText('HTTP 502'), false, 1), /data-smart-route-action="[^"]*retry/);
-  assert.equal(context.autoResendPrecedingPrompt(bot.id, 1), false);
+  assert.equal(context.prefillRecoveryPrompt(bot.id, 1), false);
   const staleButton = { dataset: { smartRouteAction: 'dual-auto-retry' }, addEventListener(_, handler) { this.click = handler; } };
   const node = { querySelectorAll: selector => selector === '[data-smart-route-action]' ? [staleButton] : [] };
   context.bindSmartRouteMessageActions(node, bot, 1, {});
@@ -116,6 +118,25 @@ test('current unknown directs to explicit review and blocks all replay including
   assert.deepEqual(dispatches, []);
   bot.executorState = { status: 'idle' };
   assert.doesNotMatch(context.renderSmartRouteErrorBar(bot, typed, false, 1), /below the composer|retry|unlock/i);
+});
+
+test('recovery actions prefill composer without auto-resending and preserve existing drafts', () => {
+  const { context, bot, dispatches, notices } = routeFixture();
+  const events = [];
+  const input = { value: '', focus: () => events.push('focus'), dispatchEvent: event => events.push(event.type) };
+  context.$ = selector => selector === '#chat-input' ? input : null;
+  context.personalComposerKey = id => id;
+  context.personalComposer = { ready: id => id === bot.id };
+  context.Event = Event;
+  assert.equal(context.prefillRecoveryPrompt(bot.id, 1, 'Switched channel'), true);
+  assert.equal(input.value, 'Plan the release');
+  assert.deepEqual(events, ['input', 'focus']);
+  assert.deepEqual(dispatches, []);
+  assert.deepEqual(notices, ['Switched channel']);
+  input.value = 'User edited draft';
+  assert.equal(context.prefillRecoveryPrompt(bot.id, 1, 'Switched again'), true);
+  assert.equal(input.value, 'User edited draft');
+  assert.deepEqual(dispatches, []);
 });
 
 test('admitted failure keeps the typed cause on the chat row and skips raw active-chat toast', () => {

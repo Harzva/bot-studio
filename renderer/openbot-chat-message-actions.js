@@ -63,7 +63,7 @@
     var share = tr('分享', 'Share');
     var shareMenu = tr('分享给某个 Bot…', 'Share to Bot…');
     var shareThread = tr('分享整段对话给 Bot…', 'Share conversation to Bot…');
-    var retryLabel = tr('重试', 'Retry');
+    var retryLabel = tr('填入重发', 'Edit & resend');
     var request = tr('复制请求 ID', 'Copy request ID');
     var canSpeak = message.role === 'bot' && speakable(message) && speechAvailable();
     var speak = tr('朗读', 'Read aloud');

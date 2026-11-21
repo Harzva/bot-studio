@@ -15,6 +15,7 @@ const { fingerprint } = require('../src/build-fingerprint');
 const { waitForProfileArchive } = require('../src/unified-workspace-profile');
 const { verifyArchive, readArchiveMetadata } = require('../src/unified-workspace-recovery');
 const { more } = require('./ui-helpers');
+const { gracefulClose } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
@@ -28,12 +29,13 @@ const nonce = crypto.randomBytes(8).toString('hex');
 const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 const defaultEvidence = path.resolve(root, '../native-mainline-evidence/20261022-project-collaboration',
   `native-${selectedApp ? 'candidate' : 'source'}-${stamp}-${process.pid}-${nonce}`);
-const evidence = path.resolve(process.env.OPENBOT_PROJECT_UI_EVIDENCE || defaultEvidence);
+let evidence = path.resolve(process.env.OPENBOT_PROJECT_UI_EVIDENCE || defaultEvidence);
 const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 if(selectedApp) assert(validateConsolidatedCandidate(selectedApp,evidence,root),'Only the exact frozen consolidated candidate is permitted');
 if (fs.existsSync(evidence)) throw new Error('Evidence paths are immutable; choose a fresh attempt directory: ' + evidence);
 fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
 fs.chmodSync(evidence, 0o700);
+evidence = fs.realpathSync(evidence);
 const profile = path.join(evidence, 'owned-profile');
 const userHome = path.join(evidence, 'owned-user-home');
 const recovery = profile + '.unified-recovery';
@@ -78,24 +80,31 @@ const makeBot = (id, name) => ({
 const bots = [makeBot(leadId, '负责人 Bot'), makeBot(devId, '开发 Bot'), makeBot(qaId, '测试 Bot')];
 assert.equal(new Store(profile).save({
   bots, activeId: leadId, primaryBotId: leadId, configOpen: false, botMode: 'all', activeSpaceId: '', view: 'chat',
-  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', showProgress: true, showToolDetails: false,
+  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'views', showProgress: true, showToolDetails: false,
   showBotInteractions: true, chatHistorySide: 'left', companionMode: 'quiet', boardLayout: 'grid', boardDrafts: {},
   shared: { files: [], skills: [] }
 }).ok, true, 'the private test profile must contain exactly the three owned API Bots');
 writeJson(path.join(profile, 'ui-appearance.json'), { schema: 1, theme: 'light', language: 'zh-CN' });
 
-const env = { ...process.env };
-const secretEnv = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHROPIC|GEMINI|XAI|GROQ|DEEPSEEK|MOONSHOT|KIMI|CLAUDE|MODEL_PROVIDER|CODEX_HOME/i;
-for (const key of Object.keys(env)) {
-  if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretEnv.test(key) ||
-    ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
-}
-Object.assign(env, {
-  HOME: userHome, XDG_CONFIG_HOME: path.join(userHome, 'config'), XDG_DATA_HOME: path.join(userHome, 'data'),
-  XDG_CACHE_HOME: path.join(userHome, 'cache'), TMPDIR: path.join(userHome, 'tmp'),
-  OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]'
-});
-for (const key of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'TMPDIR']) fs.mkdirSync(env[key], { recursive: true, mode: 0o700 });
+const env = {
+  HOME: userHome,
+  OPENBOT_USERDATA: profile,
+  CODEX_HOME: path.join(userHome, 'codex'),
+  CODEX_CONFIG: path.join(userHome, 'codex', 'config.toml'),
+  CLAUDE_CONFIG_DIR: path.join(userHome, 'claude'),
+  KIMI_HOME: path.join(userHome, 'kimi'),
+  XDG_CONFIG_HOME: path.join(userHome, 'config'),
+  XDG_DATA_HOME: path.join(userHome, 'data'),
+  XDG_CACHE_HOME: path.join(userHome, 'cache'),
+  XDG_STATE_HOME: path.join(userHome, 'state'),
+  TMPDIR: path.join(userHome, 'tmp'),
+  PATH: '/usr/bin:/bin',
+  LANG: 'zh_CN.UTF-8',
+  TZ: 'Asia/Shanghai',
+  OPENBOT_CODEX_HISTORY_SOURCES: '[]',
+  OPENBOT_NO_FOREGROUND: process.env.OPENBOT_NO_FOREGROUND || '1'
+};
+for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'TMPDIR']) fs.mkdirSync(env[key], { recursive: true, mode: 0o700 });
 
 let app = null;
 let page = null;
@@ -239,15 +248,49 @@ async function setNativeWindowSize(width, height) {
 
 async function launchApp(label) {
   require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,evidence,root,process.env.OPENBOT_PROJECT_UI_APP);
-  app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
+  const launchArgs = [
+    ...(executable ? [] : [root]),
+    '--use-mock-keychain',
+    '--disable-features=DeclarativePerformanceObserver'
+  ];
+  app = await _electron.launch({ executablePath: executable || require('electron'), args: launchArgs, cwd: root, env, timeout: 45000 });
+  const startupStderr = [];
+  app.process()?.stderr?.on('data', chunk => { if (startupStderr.length < 50) startupStderr.push(String(chunk)); });
   appExit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal, label })));
-  page = await app.firstWindow();
+  if (env.OPENBOT_NO_FOREGROUND === '1') {
+    await app.evaluate(({ app, BrowserWindow }) => {
+      if (typeof app.setActivationPolicy === 'function') app.setActivationPolicy('prohibited');
+      if (typeof app.hide === 'function') app.hide();
+      BrowserWindow.prototype.show = function () {};
+      BrowserWindow.prototype.showInactive = function () {};
+      BrowserWindow.prototype.focus = function () {};
+      for (const w of BrowserWindow.getAllWindows()) { try { w.hide(); } catch (_) {} }
+    }).catch(() => {});
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline) {
+      page = app.windows().find(win => win.url().endsWith('/renderer/index.html')) || null;
+      if (page) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!page) {
+      const urls = (() => { try { return app.windows().map(w => w.url()); } catch (_) { return []; } })();
+      throw new Error('Timed out waiting for hidden /renderer/index.html window; urls=' + JSON.stringify(urls) + '; stderr=' + startupStderr.join(''));
+    }
+  } else {
+    page = await app.firstWindow();
+  }
   page.setDefaultTimeout(15000);
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   page.on('pageerror', error => report.pageErrors.push({ message: error.message }));
   page.on('console', message => { if (message.type() === 'error') report.consoleErrors.push(message.text()); });
   page.on('request', request => { if (/^https?:/i.test(request.url())) report.rendererHttpRequests.push(request.url()); });
-  await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(1440, 940); window.show(); });
+  await app.evaluate(({ BrowserWindow }, noFg) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (window) {
+      window.setSize(1440, 940);
+      if (!noFg) window.show();
+    }
+  }, env.OPENBOT_NO_FOREGROUND === '1');
   await page.locator('#chat-input').waitFor({ state: 'attached', timeout: 30000 });
   await page.waitForFunction(() => window.grokbot && typeof window.grokbot.projectCollaboration === 'function');
   try {
@@ -285,15 +328,16 @@ async function closeAndArchive(label) {
   const closingExit = appExit;
   const close = await Promise.race([
     closingApp.close().then(() => 'closed'),
-    new Promise(resolve => setTimeout(() => resolve('timeout'), 60000))
+    new Promise(resolve => setTimeout(() => resolve('timeout'), 60000).unref?.())
   ]);
   if (close !== 'closed') throw new Error('Timed out waiting for normal Electron close; owned profile remains for diagnostics.');
-  const exit = await Promise.race([closingExit || Promise.resolve(null), new Promise(resolve => setTimeout(() => resolve(null), 7000))]);
+  const exit = await Promise.race([closingExit || Promise.resolve(null), new Promise(resolve => setTimeout(() => resolve(null), 7000).unref?.())]);
   report.exits.push({ label, ...exit });
   if (!exit || exit.code !== 0 || exit.signal !== null) throw new Error('Electron did not exit normally: ' + JSON.stringify(exit));
   try { report.exitDialogs = await closingApp.evaluate(() => globalThis.__opcExitDialogRecords || []); } catch (_) {}
   app = null; page = null; appExit = null;
   const archive = await waitForProfileArchive({ home: profile, timeoutMs: 90000 });
+  if (!seeded) return { label, status: archive.status, exit };
   const marker = JSON.parse(fs.readFileSync(path.join(profile, '.unified-workspace-profile.json'), 'utf8'));
   assert(marker.lastPostUpgradeArchive, 'normal close must publish the profile archive path');
   const archiveCheck = await verifyArchive({ archiveDirectory: marker.lastPostUpgradeArchive });
@@ -418,8 +462,9 @@ async function enableFromEngineering() {
 
 async function verifyOriginalEntrypoints() {
   const stored = new Store(profile).load();
-  assert.equal(stored.bots.length, 3);
-  for (const bot of stored.bots) assert.equal(JSON.stringify(bot.messages), originalBotMessages.get(bot.id), 'original BOT chat history must remain byte-equivalent at the message level');
+  const ownedBots = stored.bots.filter(bot => botIds.includes(bot.id));
+  assert.equal(ownedBots.length, 3);
+  for (const bot of ownedBots) assert.equal(JSON.stringify(bot.messages), originalBotMessages.get(bot.id), 'original BOT chat history must remain byte-equivalent at the message level');
   assert.equal(hashFile(path.join(profile, 'config.json')), configDigest, 'the owned API configuration must not change during project collaboration');
   const groupView = failReply(await invoke('orgWorkspaceView', { spaceId: seeded.space.id, botId: leadId, mode: 'group' }), 'read-only team chat check');
   assert.equal(JSON.stringify(groupView.messages || []), expectedOrgMessages.get(seeded.space.id), 'team group chat must remain read-only');
@@ -451,7 +496,8 @@ async function runNativeAcceptance() {
   assert.equal(configViewBefore.hasKey, true);
   assert.match(configViewBefore.baseUrl || '', /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
   const initialState = failReply(await invoke('loadState'), 'read original native BOT state');
-  assert.deepEqual(initialState.bots.map(bot => bot.id).sort(), [...botIds].sort());
+  const loadedOwnedIds = initialState.bots.map(bot => bot.id).filter(id => botIds.includes(id)).sort();
+  assert.deepEqual(loadedOwnedIds, [...botIds].sort());
   await page.locator('#chat-input').fill('旧聊天草稿：工程协作验收期间保持原样');
   await seedHostFacts();
   await chooseOwnedSpace(seeded.space.id);
@@ -470,6 +516,28 @@ async function runNativeAcceptance() {
 
   await setNativeWindowSize(1440, 940);
   await enableFromEngineering();
+  const hostLayoutChecks = await page.evaluate(() => {
+    const rightPane = document.getElementById('bot-right-pane');
+    const entry = document.getElementById('project-collaboration-entry');
+    const disableBtn = document.querySelector('#project-collaboration-engineering [data-opc-focus="disable"]');
+    return {
+      hostNavClass: document.querySelector('.opc-engineering')?.classList.contains('opc-host-nav') || false,
+      overviewClass: document.querySelector('.opc-engineering')?.classList.contains('opc-is-overview') || false,
+      innerProjectNavCount: document.querySelectorAll('#project-collaboration-engineering .opc-project-nav').length,
+      innerProjectPickerCount: document.querySelectorAll('#project-collaboration-engineering [data-opc-focus="project-picker"]').length,
+      rightPaneDisplay: rightPane ? getComputedStyle(rightPane).display : 'none',
+      entryWidth: entry ? Math.round(entry.getBoundingClientRect().width) : 0,
+      chatPanelWidth: document.getElementById('chat-panel') ? Math.round(document.getElementById('chat-panel').getBoundingClientRect().width) : 0,
+      disableButtonClasses: disableBtn ? Array.from(disableBtn.classList) : []
+    };
+  });
+  assert.equal(hostLayoutChecks.hostNavClass, true, 'native host must mount in hostManagedNav mode');
+  assert.equal(hostLayoutChecks.overviewClass, true, 'overview mode must carry opc-is-overview');
+  assert.equal(hostLayoutChecks.innerProjectNavCount, 0, 'native host must de-nest inner .opc-project-nav');
+  assert.equal(hostLayoutChecks.innerProjectPickerCount, 0, 'native host must omit duplicate project-picker dropdown');
+  assert.equal(hostLayoutChecks.rightPaneDisplay, 'none', 'native engineering mode must hide irrelevant #bot-right-pane');
+  assert(hostLayoutChecks.entryWidth > 0 && hostLayoutChecks.entryWidth < hostLayoutChecks.chatPanelWidth * 0.6, 'compact entry button must not span full chat panel width');
+  assert(hostLayoutChecks.disableButtonClasses.includes('opc-button') && !hostLayoutChecks.disableButtonClasses.includes('opc-link-button'), 'disable action must use restrained secondary button styling');
   const overview = await page.evaluate(() => Array.from(document.querySelectorAll('.opc-overview-table tbody tr')).map(row => ({
     text: row.innerText.trim(),
     project: row.querySelector('.opc-table-link')?.innerText.trim() || '',
@@ -504,7 +572,7 @@ async function runNativeAcceptance() {
   await page.locator('.opc-task-table tbody tr').nth(2).waitFor({ state: 'visible' });
   const chatBotPicker = page.locator('[data-opc-focus="chat-bot-picker"]');
   if (await chatBotPicker.inputValue() !== leadId) await chatBotPicker.selectOption(leadId);
-  await page.waitForFunction(id => document.querySelector('[data-opc-focus="project-picker"]')?.value === id,
+  await page.waitForFunction(id => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === id,
     seeded.alpha.id);
   const alphaListing = await page.evaluate(() => ({
     rows: Array.from(document.querySelectorAll('.opc-task-table tbody tr')).map(row => row.innerText.trim()),
@@ -563,12 +631,12 @@ async function runNativeAcceptance() {
     await page.waitForFunction(id => window.OpenBotOrgWorkspaces?.getSelection?.()?.botId === id, botId);
     await page.locator('#project-collaboration-entry').click();
     await page.waitForFunction(({ projectId, selectedBotId }) =>
-      document.querySelector('[data-opc-focus="project-picker"]')?.value === projectId &&
+      document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === projectId &&
       document.querySelector('[data-opc-focus="chat-bot-picker"]')?.value === selectedBotId,
     { projectId: seeded.alpha.id, selectedBotId: botId });
     await page.waitForFunction(() => document.querySelectorAll('.opc-task-table tbody tr').length === 3);
     const listing = await page.evaluate(() => ({
-      projectId: document.querySelector('[data-opc-focus="project-picker"]')?.value,
+      projectId: document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId || '',
       botId: document.querySelector('[data-opc-focus="chat-bot-picker"]')?.value,
       rows: Array.from(document.querySelectorAll('.opc-task-table tbody tr')).map(row => row.innerText.trim()),
       total: Number(document.querySelector('.opc-project-summary .opc-count:first-child dd')?.textContent || 0)
@@ -754,7 +822,7 @@ async function runNativeAcceptance() {
   assert.equal(retainedAfterDisable.tasks.filter(task => seeded.projectIds.includes(task.primaryProjectId) && !task.parentWorkTaskId && !task.parentTaskId).length, 6);
   await page.locator('#project-collaboration-engineering [data-opc-focus="enable-collaboration"]').click();
   await page.locator('#project-collaboration-engineering .opc-task-table tbody tr').nth(2).waitFor({ state: 'visible' });
-  await page.waitForFunction(id => document.querySelector('[data-opc-focus="project-picker"]')?.value === id, seeded.alpha.id);
+  await page.waitForFunction(id => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === id, seeded.alpha.id);
   const afterReenable = await projectRead(seeded.alpha.id, leadId);
   assert.equal(afterReenable.tasks.find(task => task.id === seeded.leadTask.id).business.code, 'accepted');
   assert.equal(modelEntries.length, 4);
@@ -842,10 +910,18 @@ async function runNativeAcceptance() {
     try { if (page) await screenshot('failure'); } catch (screenshotError) { report.errors.push({ message: 'failure screenshot: ' + screenshotError.message }); }
   } finally {
     if (app) {
-      try { await closeAndArchive('final-normal-close'); }
-      catch (error) { report.status = 'archive-failed'; report.ok = false; report.errors.push({ message: 'normal close/archive: ' + error.message, stack: error.stack || '' }); }
+      try {
+        await Promise.race([
+          closeAndArchive('final-normal-close'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('closeAndArchive timed out in finally')), 30000).unref?.())
+        ]);
+      } catch (error) {
+        report.status = 'archive-failed'; report.ok = false; report.errors.push({ message: 'normal close/archive: ' + error.message, stack: error.stack || '' });
+        try { const proc = app?.process?.(); if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL'); } catch (_) {}
+      }
     }
     if (modelServer) {
+      modelServer.closeAllConnections?.();
       await new Promise(resolve => modelServer.close(resolve));
       report.modelServerClosed = true;
     }

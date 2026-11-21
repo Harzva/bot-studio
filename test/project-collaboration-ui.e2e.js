@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { _electron, chromium } = require('/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace/node_modules/playwright-core');
+const { _electron, chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '..');
 const jsPath = path.join(root, 'renderer/openbot-project-collaboration.js');

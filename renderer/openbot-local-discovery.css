@@ -207,3 +207,6 @@ body[data-theme="dark"] .owld-choice + .owld-choice,body.dark .owld-choice + .ow
   .owld-footer-left,.owld-footer-right { width:100%; }
   .owld-footer-left > button,.owld-footer-right > button { flex:1 1 auto; }
 }
+.owld-error-details { margin-top:4px; font-size:11px; color:var(--text-2,#696d76); }
+.owld-error-details summary { cursor:pointer; user-select:none; }
+.owld-error-details code { display:block; margin-top:3px; padding:4px 6px; border-radius:4px; background:var(--bg-hover,rgba(0,0,0,.045)); font-size:10.5px; overflow-wrap:anywhere; }

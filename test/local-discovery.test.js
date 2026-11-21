@@ -147,3 +147,596 @@ test('test-run artifacts do not become projects unless their directory is explic
   const selected = await scanLocalDiscovery({ roots: [path.join(root, '.run/handoff/pytest/test_repo')] });
   assert.deepEqual(selected.projects.map(p => p.name), ['Test fixture']);
 });
+
+test('incremental previousCache skips unchanged file reads and detects modified manifests', async t => {
+  const { root, write } = await fixture(t);
+  await write('alpha/package.json', '{"name":"Alpha"}');
+  await write('alpha/README.md', '# Alpha Title\n');
+  await write('beta/package.json', '{"name":"Beta"}');
+  const cacheOut1 = {};
+  const first = await scanLocalDiscovery({ roots: [root], cacheOut: cacheOut1 });
+  assert.equal(first.projects.length, 2);
+  assert.ok(first.coverage.filesRead >= 3);
+  assert.ok(cacheOut1.cache && Object.keys(cacheOut1.cache).length >= 3);
+
+  const cacheOut2 = {};
+  const second = await scanLocalDiscovery({ roots: [root], previousCache: cacheOut1.cache, cacheOut: cacheOut2 });
+  assert.deepEqual(second.projects.map(p => p.name).sort(), ['Alpha', 'Beta']);
+  assert.equal(second.coverage.filesRead, 0);
+  assert.equal(second.coverage.bytesRead, 0);
+
+  await write('beta/package.json', '{"name":"Beta Renamed"}');
+  const third = await scanLocalDiscovery({ roots: [root], previousCache: cacheOut2.cache, cacheOut: {} });
+  assert.deepEqual(third.projects.map(p => p.name).sort(), ['Alpha', 'Beta Renamed']);
+  assert.equal(third.coverage.filesRead, 1);
+});
+
+test('renderer error helpers suppress raw SNAKE_CASE and IPC-wrapped codes outside details', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+
+  const wsSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const wsStart = wsSrc.indexOf('    var HUMAN_ERROR_BY_CODE = {');
+  const wsEnd = wsSrc.indexOf('    function isUnknownOutcome(', wsStart);
+  assert.ok(wsStart > 0 && wsEnd > wsStart);
+  const wsCtx = { tr: zh => zh };
+  vm.runInNewContext(wsSrc.slice(wsStart, wsEnd), wsCtx);
+
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const ldStart = ldSrc.indexOf('  var HUMAN_DISCOVERY_ERRORS = {');
+  const ldEnd = ldSrc.indexOf('  function renderDetailsNode(', ldStart);
+  assert.ok(ldStart > 0 && ldEnd > ldStart);
+  const ldCtx = { tr: zh => zh };
+  vm.runInNewContext(ldSrc.slice(ldStart, ldEnd), ldCtx);
+
+  const adversarialPayloads = [
+    { code: 'UNKNOWN_NEW_CODE', message: 'UNKNOWN_NEW_CODE: something broke' },
+    { code: 'BOT_BUSY', message: 'BOT_BUSY: task active' },
+    { message: 'Error: BOT_BUSY' },
+    { message: 'STREAM_INCOMPLETE: unexpected EOF' },
+    { code: 'CODEX_TURN_FAILED', message: 'CODEX_TURN_FAILED：当前 Codex Home 未登录或登录已失效（HTTP 401）' },
+    { message: 'CODEX_TURN_FAILED: failed to start' },
+    { message: "Error invoking remote method 'local-discovery:command': Error: BOT_BUSY" },
+    { message: "Error invoking remote method 'unified-workspace:command': Error: CODEX_TURN_FAILED：当前 Codex Home 未登录" },
+    { message: "Error invoking remote method 'local-discovery:command': Error: UNKNOWN_NEW_CODE: something broke" },
+    // Non-underscore POSIX/Node errnos
+    'connect ECONNREFUSED 127.0.0.1:8080',
+    "Error invoking remote method 'local-discovery:action': Error: spawn codex ENOENT",
+    'getaddrinfo ENOTFOUND api.openai.com',
+    'read ECONNRESET',
+    'Failed: ECONNRESET during stream',
+    'Error: EACCES, permission denied',
+    'Error: write EPIPE',
+    'ETIMEDOUT connecting to host',
+    'getaddrinfo EAI_AGAIN api.deepseek.com',
+    'EISDIR: illegal operation on a directory',
+    'ENOTDIR: not a directory',
+    'EMFILE: too many open files',
+    'ENOSPC: no space left on device',
+    'EPERM: operation not permitted',
+    // 3-char & 4+-char colon-prefixed codes
+    'ERR: invalid config',
+    'ERR：配置无效',
+    'EOF: unexpected end of stream',
+    'OOM: out of memory',
+    'IPC: channel closed',
+    'DNS: lookup failed',
+    'TLS: handshake failed',
+    'SSL: cert invalid',
+    'ERROR: something broke',
+    // Envelope-wrapped plain messages & object.error / object.path
+    'Error: plain message',
+    "Error invoking remote method 'x': TypeError: BOT_BUSY",
+    { error: 'ECONNRESET' },
+    { code: 'ENOENT', path: '/tmp/missing-file' },
+    // Digit-first & underscore-first SNAKE_CASE raw error tokens
+    '404_NOT_FOUND',
+    '502_BAD_GATEWAY',
+    '429_RATE_LIMIT',
+    '_INTERNAL_ERROR',
+    '__ERR_CODE',
+    'Error: 404_NOT_FOUND: missing resource'
+  ];
+
+  for (const payload of adversarialPayloads) {
+    const wsOut = wsCtx.messageForError(payload);
+    const ldOut = ldCtx.errorText(payload);
+    const rawCodePattern = /(?<![A-Za-z0-9_])(?:ECONNREFUSED|ENOENT|ENOTFOUND|ECONNRESET|EACCES|EPIPE|ETIMEDOUT|EAI_AGAIN|EISDIR|ENOTDIR|EMFILE|ENOSPC|EPERM|BOT_BUSY|CODEX_TURN_FAILED|UNKNOWN_NEW_CODE|STREAM_INCOMPLETE|ERR|EOF|OOM|IPC|SSL|ERROR|404_NOT_FOUND|502_BAD_GATEWAY|429_RATE_LIMIT|_INTERNAL_ERROR|__ERR_CODE)(?![A-Za-z0-9_])|\b(?:DNS|TLS)\s*[:：]/;
+    assert.doesNotMatch(wsOut, rawCodePattern, 'workspace leaked code: ' + wsOut);
+    assert.doesNotMatch(ldOut, rawCodePattern, 'discovery leaked code: ' + ldOut);
+    assert.doesNotMatch(wsOut, /Error invoking remote method/i);
+    assert.doesNotMatch(ldOut, /Error invoking remote method/i);
+    assert.ok(wsCtx.errorDetailFor(payload).length > 0, 'workspace detail must preserve raw error for ' + JSON.stringify(payload));
+    assert.ok(ldCtx.errorDetailText(payload).length > 0, 'discovery detail must preserve raw error for ' + JSON.stringify(payload));
+  }
+
+  // Verify local-discovery invoke normalizes Electron IPC rejections and preserves rawMessage
+  const winStub = {
+    document: { createElement: () => ({}) },
+    api: {
+      localDiscovery: async () => {
+        throw new Error("Error invoking remote method 'local-discovery:command': Error: BOT_BUSY");
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: winStub, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+  assert.equal(typeof winStub.OpenBotLocalDiscovery.errorDetailText, 'function');
+  await assert.rejects(
+    winStub.OpenBotLocalDiscovery.openRecentProject({ scope: { spaceId: 'personal', scopeRevision: 1 }, canonicalPath: '/tmp/x' }),
+    err => !/\bBOT_BUSY\b/.test(err.message) && !/Error invoking remote method/i.test(err.message) && /BOT_BUSY/.test(err.detail) && /BOT_BUSY/.test(err.rawMessage)
+  );
+
+  // Non-code acronyms, filenames, and localized API_ERROR messages remain intact
+  const preservedCases = [
+    [{ message: 'HTTP 502 Bad Gateway' }, 'HTTP 502 Bad Gateway'],
+    [{ message: 'API key is missing' }, 'API key is missing'],
+    [{ message: 'HTTP 401 Unauthorized: API key invalid' }, 'HTTP 401 Unauthorized: API key invalid'],
+    [{ message: 'Codex failed: HTTP 500' }, 'Codex failed: HTTP 500'],
+    [{ message: 'TLS 证书校验失败，检查网关证书' }, 'TLS 证书校验失败，检查网关证书'],
+    [{ message: '缺少 AGENTS.md 文件' }, '缺少 AGENTS.md 文件'],
+    [{ message: 'UTF-8 编码错误' }, 'UTF-8 编码错误'],
+    [{ message: 'SHA256 校验失败' }, 'SHA256 校验失败'],
+    [{ code: 'API_ERROR', message: 'API Key 无效或已过期' }, 'API Key 无效或已过期']
+  ];
+  for (const [input, expected] of preservedCases) {
+    assert.equal(wsCtx.messageForError(input), expected);
+    assert.equal(ldCtx.errorText(input), expected);
+  }
+
+  // Verify commandError preserves raw result fields & detail across resolved { ok: false } responses
+  const resolvedErr = wsCtx.commandError({ ok: false, error: 'ECONNREFUSED', detail: '127.0.0.1:8080' });
+  assert.doesNotMatch(resolvedErr.message, /\bECONNREFUSED\b/);
+  assert.equal(resolvedErr.error, 'ECONNREFUSED');
+  assert.match(resolvedErr.detail, /ECONNREFUSED/);
+  assert.match(resolvedErr.detail, /127\.0\.0\.1:8080/);
+  assert.match(wsCtx.errorDetailFor(resolvedErr), /ECONNREFUSED/);
+  assert.match(wsCtx.errorDetailFor(resolvedErr), /127\.0\.0\.1:8080/);
+
+  const resolvedBusy = wsCtx.commandError({
+    ok: false,
+    code: 'BOT_BUSY',
+    message: 'BOT_BUSY: task active',
+    path: '/tmp/proj',
+    recoveryAction: 'wait_and_retry'
+  });
+  assert.equal(resolvedBusy.code, 'BOT_BUSY');
+  assert.equal(resolvedBusy.rawMessage, 'BOT_BUSY: task active');
+  assert.equal(resolvedBusy.path, '/tmp/proj');
+  assert.equal(resolvedBusy.recoveryAction, 'wait_and_retry');
+  assert.match(resolvedBusy.detail, /BOT_BUSY: task active/);
+  assert.match(wsCtx.errorDetailFor(resolvedBusy), /\/tmp\/proj/);
+  assert.match(wsCtx.errorDetailFor(resolvedBusy), /wait_and_retry/);
+});
+
+test('renderRunBody sanitizes run.returnError and places raw details inside <details>', () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const wsSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const errStart = wsSrc.indexOf('    var HUMAN_ERROR_BY_CODE = {');
+  const errEnd = wsSrc.indexOf('    function isUnknownOutcome(', errStart);
+  const runStart = wsSrc.indexOf("      if (run.returnStatus) {\n        var returnSection = sectionBlock(tr('结果回传', 'Result return'));");
+  const runEnd = wsSrc.indexOf("        if (run.returnStatus === 'needs_repair')", runStart);
+  assert.ok(errStart > 0 && errEnd > errStart && runStart > 0 && runEnd > runStart);
+
+  function makeNode(tag, className, text) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: className || '',
+      textContent: text || '',
+      children: [],
+      appendChild(child) { this.children.push(child); return child; }
+    };
+  }
+  const ctx = {
+    tr: zh => zh,
+    el: (tag, cls, txt) => makeNode(tag, cls, txt),
+    sectionBlock: title => makeNode('section', 'ouw-detail-section', title),
+    formatStatus: s => s,
+    run: { id: 'run_1', returnStatus: 'failed', returnError: { code: 'UW_RETURN_INTERRUPTED', message: 'ECONNRESET: socket hang up' } },
+    returnSection: null
+  };
+  vm.runInNewContext(wsSrc.slice(errStart, errEnd), ctx);
+  vm.runInNewContext(wsSrc.slice(runStart, runEnd) + '\n}', ctx);
+
+  const errDiv = ctx.returnSection.children.find(c => c.className === 'ouw-run-return-error');
+  const detailsEl = ctx.returnSection.children.find(c => c.tagName === 'DETAILS' && c.className === 'ouw-error-details');
+  assert.ok(errDiv, 'must render return error text node');
+  assert.doesNotMatch(errDiv.textContent, /\bUW_RETURN_INTERRUPTED\b|\bECONNRESET\b/);
+  assert.ok(detailsEl, 'must render <details class="ouw-error-details">');
+  const codeNode = detailsEl.children.find(c => c.tagName === 'CODE');
+  assert.match(codeNode.textContent, /UW_RETURN_INTERRUPTED/);
+  assert.match(codeNode.textContent, /ECONNRESET/);
+});
+
+test('openRecentProjectEntry sanitizes errnos and IPC errors via OpenBotLocalDiscovery and keeps toast clean', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const htmlSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+
+  const fnStart = htmlSrc.indexOf('function renderRecentProjectsMenu(){');
+  const fnEnd = htmlSrc.indexOf('function setRecentProjectsMenu(', fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  function makeEl(tag) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      title: '',
+      id: '',
+      disabled: false,
+      dataset: {},
+      attributes: {},
+      children: [],
+      setAttribute(k, v) { this.attributes[k] = v; },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...args) { this.children = args; }
+    };
+    return node;
+  }
+
+  const menuNode = makeEl('div');
+  const toasts = [];
+  let nextErr = null;
+  const win = {
+    document: { createElement: makeEl },
+    api: {
+      localDiscovery: async action => {
+        if (action === 'openRecentProject') throw nextErr;
+        return { ok: true, projects: [] };
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: win, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+
+  const htmlCtx = {
+    window: win,
+    document: win.document,
+    $: sel => sel === '#recent-projects-menu' ? menuNode : null,
+    tr: zh => zh,
+    state: { botMode: 'all' },
+    recentProjectsMenuOpen: true,
+    recentProjectsCache: { projects: [], updatedAt: null, loading: false, opening: false, lastError: null },
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    setRecentProjectsMenu: () => {},
+    unifiedWorkspaceController: null,
+    toast: msg => toasts.push(msg),
+    shortRecentPath: p => p
+  };
+  vm.runInNewContext(htmlSrc.slice(fnStart, fnEnd), htmlCtx);
+
+  const testCases = [
+    new Error('connect ECONNREFUSED 127.0.0.1:8080'),
+    new Error("Error invoking remote method 'local-discovery:action': Error: spawn codex ENOENT"),
+    new Error('ERR: invalid config'),
+    new Error("Error invoking remote method 'local-discovery:command': Error: BOT_BUSY")
+  ];
+
+  for (const err of testCases) {
+    nextErr = err;
+    htmlCtx.openRecentProjectEntry({ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'p1' });
+    await new Promise(r => setImmediate(r));
+    const msg = toasts[toasts.length - 1];
+    assert.doesNotMatch(msg, /\b(?:ECONNREFUSED|ENOENT|ERR|BOT_BUSY)\b|Error invoking remote method/i);
+    assert.ok(htmlCtx.recentProjectsCache.lastError && htmlCtx.recentProjectsCache.lastError.detail.length > 0);
+    const serializedMenu = JSON.stringify(menuNode);
+    assert.match(serializedMenu, /owld-error-details/);
+  }
+
+  // Fallback safety when OpenBotLocalDiscovery.errorText is absent
+  const savedErrorText = win.OpenBotLocalDiscovery.errorText;
+  win.OpenBotLocalDiscovery.errorText = null;
+  nextErr = new Error('ECONNREFUSED raw leak check');
+  htmlCtx.openRecentProjectEntry({ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'p1' });
+  await new Promise(r => setImmediate(r));
+  assert.doesNotMatch(toasts[toasts.length - 1], /ECONNREFUSED/);
+  win.OpenBotLocalDiscovery.errorText = savedErrorText;
+});
+
+test('DiscoveryDialog clears actionErrorDetail after retry succeeds', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+
+  function makeNode(tag) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      dataset: {},
+      children: [],
+      get childNodes() { return this.children; },
+      classList: { toggle() {} },
+      setAttribute() {},
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      contains() { return false; },
+      querySelectorAll() { return []; },
+      appendChild(c) { this.children.push(c); return c; },
+      append(...args) { args.forEach(a => this.appendChild(a)); },
+      replaceChildren(...args) { this.children = args; }
+    };
+    return node;
+  }
+
+  let scanCalls = 0;
+  const body = makeNode('body');
+  const doc = { activeElement: null, body, createElement: makeNode, addEventListener() {}, removeEventListener() {} };
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const win = {
+    document: doc,
+    setTimeout,
+    clearTimeout,
+    api: {
+      localDiscovery: async action => {
+        if (action === 'state') return { ok: true, scope, status: 'idle', roots: [{ path: '/tmp/r', name: 'r' }], agentOptions: [], selectedAgentIds: [] };
+        if (action === 'scan') {
+          scanCalls++;
+          if (scanCalls === 1) throw new Error("Error invoking remote method 'local-discovery:scan': Error: BOT_BUSY");
+          return { ok: true, scope, status: 'scanned', roots: [{ path: '/tmp/r', name: 'r' }], inventory: { id: 's1', status: 'complete', projects: [] } };
+        }
+        return { ok: true, scope };
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: win, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+
+  const dlg = win.OpenBotLocalDiscovery.open({ scope, getCurrentScope: () => scope });
+  await new Promise(r => setImmediate(r));
+  const ok1 = await dlg.scan();
+  assert.equal(ok1, false);
+  assert.match(dlg.actionErrorDetail, /BOT_BUSY/);
+  assert.equal(dlg.statusDetailsMount.children.length, 1);
+
+  const ok2 = await dlg.scan();
+  assert.equal(ok2, true);
+  assert.equal(dlg.actionError, '');
+  assert.equal(dlg.actionErrorDetail, '');
+  assert.equal(dlg.statusDetailsMount.children.length, 0);
+  dlg.close();
+});
+
+test('renderRecentProjectsMenu preserves focused item across async refreshRecentProjectsCache re-render', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const htmlSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  const fnStart = htmlSrc.indexOf('function renderRecentProjectsMenu(){');
+  const fnEnd = htmlSrc.indexOf('function captureMoreMenu(){', fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  const doc = { activeElement: null, body: { tagName: 'BODY' } };
+  function makeEl(tag) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      title: '',
+      id: '',
+      disabled: false,
+      dataset: {},
+      attributes: {},
+      children: [],
+      classList: { toggle() {} },
+      setAttribute(k, v) { this.attributes[k] = v; },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...args) {
+        if (doc.activeElement && this.contains(doc.activeElement)) doc.activeElement = doc.body;
+        this.children = args;
+      },
+      contains(target) {
+        if (target === this) return true;
+        return this.children.some(c => c === target || (typeof c.contains === 'function' && c.contains(target)));
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = n => {
+          for (const c of n.children || []) {
+            if (sel === 'button:not(:disabled)' && c.tagName === 'BUTTON' && !c.disabled) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      focus() { doc.activeElement = this; }
+    };
+    return node;
+  }
+  doc.createElement = makeEl;
+  const menuNode = makeEl('div');
+  const triggerNode = makeEl('button');
+  let resolveRefresh;
+  const ctx = {
+    window: {
+      OpenBotLocalDiscovery: {
+        open: () => {},
+        recentProjects: () => new Promise(resolve => { resolveRefresh = resolve; })
+      }
+    },
+    document: doc,
+    $: sel => sel === '#recent-projects-menu' ? menuNode : sel === '#btn-recent-projects' ? triggerNode : null,
+    tr: zh => zh,
+    state: { botMode: 'all' },
+    recentProjectsMenuOpen: false,
+    moreMenuOpen: false,
+    setMoreMenu: () => {},
+    recentProjectsCache: {
+      projects: [
+        { projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true },
+        { projectId: 'p2', canonicalPath: '/tmp/p2', name: 'P2', online: true }
+      ],
+      updatedAt: null,
+      loading: false,
+      opening: false,
+      lastError: null
+    },
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    shortRecentPath: p => p
+  };
+  vm.runInNewContext(htmlSrc.slice(fnStart, fnEnd), ctx);
+
+  ctx.setRecentProjectsMenu(true, true);
+  assert.equal(doc.activeElement.dataset.recentProjectId, 'p1');
+
+  // Async refresh reorders projects (p2 first, p1 second) and rebuilds DOM
+  resolveRefresh({
+    projects: [
+      { projectId: 'p2', canonicalPath: '/tmp/p2', name: 'P2', online: true },
+      { projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }
+    ]
+  });
+  await new Promise(r => setImmediate(r));
+  assert.notEqual(doc.activeElement, doc.body, 'focus must not drop to body after async re-render');
+  assert.equal(doc.activeElement.dataset.recentProjectId, 'p1', 'focus must stay on matching project across async re-render');
+
+  // Verify refreshRecentProjectsCache clears stale lastError on clean completion
+  ctx.recentProjectsCache.lastError = { message: 'old err', detail: 'ECONNREFUSED' };
+  const p = ctx.refreshRecentProjectsCache();
+  resolveRefresh({ projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }] });
+  await p;
+  assert.equal(ctx.recentProjectsCache.lastError, null);
+});
+
+test('BUG-LASTERROR-1: openRecentProject failure preserves empty-detail errors and survives menu-reopen refresh until dismissed', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const htmlSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  const fnStart = htmlSrc.indexOf('function renderRecentProjectsMenu(){');
+  const fnEnd = htmlSrc.indexOf('function captureMoreMenu(){', fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  const doc = { activeElement: null, body: { tagName: 'BODY' } };
+  function makeEl(tag) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      title: '',
+      id: '',
+      disabled: false,
+      dataset: {},
+      attributes: {},
+      children: [],
+      classList: {
+        _set: new Set(['hidden']),
+        toggle(cls, force) {
+          if (force === undefined) {
+            if (this._set.has(cls)) this._set.delete(cls);
+            else this._set.add(cls);
+          } else if (force) this._set.add(cls);
+          else this._set.delete(cls);
+        },
+        contains(cls) { return this._set.has(cls); }
+      },
+      setAttribute(k, v) { this.attributes[k] = v; },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...args) { this.children = args; },
+      contains(target) {
+        if (target === this) return true;
+        return this.children.some(c => c === target || (typeof c.contains === 'function' && c.contains(target)));
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = n => {
+          for (const c of n.children || []) {
+            if (sel === 'button:not(:disabled)' && c.tagName === 'BUTTON' && !c.disabled) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      focus() { doc.activeElement = this; }
+    };
+    return node;
+  }
+  doc.createElement = makeEl;
+  const menuNode = makeEl('div');
+  const triggerNode = makeEl('button');
+  const toasts = [];
+  let recentProjectsBehaviour = async () => ({ ok: true, projects: [] });
+  let openRecentBehaviour = async () => { throw new Error('Plain failure without detail'); };
+  const win = {
+    document: doc,
+    api: {
+      localDiscovery: async (action, input) => {
+        if (action === 'recentProjects') return recentProjectsBehaviour(input);
+        if (action === 'openRecentProject') return openRecentBehaviour(input);
+        return { ok: true };
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: win, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+
+  const ctx = {
+    window: win,
+    document: doc,
+    $: sel => sel === '#recent-projects-menu' ? menuNode : sel === '#btn-recent-projects' ? triggerNode : null,
+    tr: zh => zh,
+    state: { botMode: 'all' },
+    recentProjectsMenuOpen: false,
+    moreMenuOpen: false,
+    setMoreMenu: () => {},
+    recentProjectsCache: { projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }], updatedAt: null, loading: false, opening: false, lastError: null },
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    unifiedWorkspaceController: null,
+    toast: msg => toasts.push(msg),
+    shortRecentPath: p => p
+  };
+  vm.runInNewContext(htmlSrc.slice(fnStart, fnEnd), ctx);
+
+  // 1. Error with empty errorDetailText must still populate lastError (source: 'open')
+  const origErrorDetailText = win.OpenBotLocalDiscovery.errorDetailText;
+  win.OpenBotLocalDiscovery.errorDetailText = () => '';
+  ctx.setRecentProjectsMenu(true, false);
+  await new Promise(r => setImmediate(r));
+  ctx.openRecentProjectEntry({ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.message, 'Plain failure without detail');
+  assert.equal(ctx.recentProjectsCache.lastError?.detail, '');
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open');
+  win.OpenBotLocalDiscovery.errorDetailText = origErrorDetailText;
+
+  // 2. Reopening menu triggers refreshRecentProjectsCache(), which must NOT wipe source === 'open' error
+  openRecentBehaviour = async () => {
+    const e = new Error('工程目录当前不可访问或已被替换');
+    e.code = 'DISCOVERY_PROJECT_OFFLINE';
+    throw e;
+  };
+  ctx.openRecentProjectEntry({ canonicalPath: '/tmp/deleted-repo', name: 'deleted-repo' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open');
+  assert.match(ctx.recentProjectsCache.lastError?.detail || '', /DISCOVERY_PROJECT_OFFLINE/);
+
+  let resolveReopenRefresh;
+  recentProjectsBehaviour = () => new Promise(resolve => { resolveReopenRefresh = resolve; });
+  ctx.setRecentProjectsMenu(true, false);
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'));
+  await new Promise(r => setImmediate(r));
+  resolveReopenRefresh({ ok: true, projects: [{ canonicalPath: '/tmp/deleted-repo', name: 'deleted-repo', online: false }] });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open', 'refreshRecentProjectsCache must not wipe open error');
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'), 'error banner must remain rendered after refresh resolves');
+
+  // 3. Explicit menu dismissal clears source === 'open' error
+  ctx.setRecentProjectsMenu(false, false);
+  assert.equal(ctx.recentProjectsCache.lastError, null);
+
+  // 4. refreshRecentProjectsCache() rejection records sanitized source === 'list' error, cleared on next clean refresh
+  recentProjectsBehaviour = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:9'); };
+  ctx.setRecentProjectsMenu(true, false);
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'list');
+  assert.doesNotMatch(ctx.recentProjectsCache.lastError?.message || '', /ECONNREFUSED/);
+  assert.match(ctx.recentProjectsCache.lastError?.detail || '', /ECONNREFUSED/);
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'));
+
+  recentProjectsBehaviour = async () => ({ ok: true, projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }] });
+  await ctx.refreshRecentProjectsCache();
+  assert.equal(ctx.recentProjectsCache.lastError, null);
+});

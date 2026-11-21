@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
-  kimiNativeResumeUnverified, createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
+  kimiNativeResumeUnverified, claudeNativeResumeUnverified, createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const openCodeSessionUnavailable = () => Object.assign(new Error('无法用原 OpenCode 版本续接此会话。请恢复原执行器，或明确新建会话。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
@@ -131,10 +131,21 @@ class AgentRuntime {
     if (opts.nativeResume !== undefined || opts.verifyNativeResume !== undefined) {
       const { sessionId, cwd } = opts.nativeResume || {};
       const guard = opts.beforeExecute, verify = opts.verifyNativeResume;
-      if (oneShot || action !== 'prompt' || opts.spec?.id !== 'kimi' || opts.spec.adapter?.capabilities.sessions === 'oneshot' ||
+      const transport = opts.transport === 'acp' ? 'acp' : opts.transport === 'cli' ? 'cli' : (opts.spec?.defaultTransport || (opts.spec?.cli ? 'cli' : 'acp'));
+      const claudeCliResume = opts.spec?.id === 'claude' && transport === 'cli';
+      const kimiAcpResume = opts.spec?.id === 'kimi' && transport === 'acp';
+      if (oneShot || action !== 'prompt' || (!claudeCliResume && !kimiAcpResume)) {
+        return Promise.reject(claudeCliResume ? claudeNativeResumeUnverified() : kimiNativeResumeUnverified());
+      }
+      if (kimiAcpResume && (opts.spec.adapter?.capabilities.sessions === 'oneshot' ||
           typeof verify !== 'function' || typeof sessionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(sessionId) ||
-          typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0')) {
+          typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0'))) {
         return Promise.reject(kimiNativeResumeUnverified());
+      }
+      if (claudeCliResume && (typeof verify !== 'function' || typeof sessionId !== 'string' ||
+          !/^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$/.test(sessionId) ||
+          typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0'))) {
+        return Promise.reject(claudeNativeResumeUnverified());
       }
       const nativeResume = Object.freeze({ sessionId, cwd });
       opts = { ...opts, nativeResume, beforeExecute: () => {
@@ -210,7 +221,13 @@ class AgentRuntime {
     assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
-    if (nativeResume && (transport !== 'acp' || nativeResume.cwd !== cwd)) throw kimiNativeResumeUnverified();
+    if (nativeResume) {
+      if (spec.id === 'claude') {
+        if (transport !== 'cli' || nativeResume.cwd !== cwd) throw claudeNativeResumeUnverified();
+      } else if (transport !== 'acp' || nativeResume.cwd !== cwd) {
+        throw kimiNativeResumeUnverified();
+      }
+    }
     const launch = agentLaunch(spec, opts);
     const bin = launch?.path || opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
     // Include all spec fields and the actual executable, so changing a preset,
@@ -280,8 +297,9 @@ class AgentRuntime {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
       if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
-      if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: null, provider, cwd, transport,
-        resumed: false, sessionMode: 'oneshot' });
+      if (!(spec.id === 'claude' && nativeResume) && typeof opts.onSession === 'function') {
+        await opts.onSession({ sessionId: null, provider, cwd, transport, resumed: false, sessionMode: 'oneshot' });
+      }
       beforeExecute(opts);
       if (typeof opts.onDispatch === 'function') await opts.onDispatch();
       beforeExecute(opts);

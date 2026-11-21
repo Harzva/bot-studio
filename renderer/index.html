@@ -1167,7 +1167,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" id="composer-voice-call-btn" aria-label="实时通话" title="实时通话" data-i18n-aria-label-zh="实时通话" data-i18n-aria-label-en="Live voice call" data-i18n-title-zh="实时通话" data-i18n-title-en="Live voice call"></button></div>
+                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><span id="jarvis-panorama-links" class="jarvis-panorama-links" hidden><button type="button" id="btn-jarvis-harness-health" data-i18n-zh="Harness 健康" data-i18n-en="Harness health">Harness 健康</button><button type="button" id="btn-jarvis-dev-panorama" data-i18n-zh="工程全景" data-i18n-en="Project panorama">工程全景</button></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" id="composer-voice-call-btn" aria-label="实时通话" title="实时通话" data-i18n-aria-label-zh="实时通话" data-i18n-aria-label-en="Live voice call" data-i18n-title-zh="实时通话" data-i18n-title-en="Live voice call"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
                 <button type="button" id="chat-correct-now" hidden data-i18n-zh="停止并更正" data-i18n-en="Stop and correct">停止并更正</button>
                 <button type="button" id="chat-primary-inbox-recover" hidden></button>
@@ -2628,6 +2628,8 @@ var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:nu
 var pendingSpaceBotId = null;
 var moreMenuOpen = false;
 var moreMenuContextKey = '';
+var recentProjectsMenuOpen = false;
+var recentProjectsCache = { projects: [], updatedAt: null, loading: false, opening: false, lastError: null };
 // Hidden-space is a sidebar presentation preference. It never changes the
 // scope projection or the active conversation, so a Bot can remain open even
 // after its row is tucked away.
@@ -5304,6 +5306,8 @@ function renderSidebar(){
     var workerText = hiddenWorkers ? hiddenWorkers + tr(" 位伙伴", " companions") : tr("查看工作区", "View Workspace");
     html += '<div class="jarvis-sidebar-note">'
       + ("<button type=\"button\" data-open-jarvis-work aria-label=\"" + tr("查看工作区中的执行 Bot", "View worker Bots in Workspace") + "\">")+esc(workerText)+'<span class="jarvis-work-chevron" aria-hidden="true"></span></button>'
+      + ("<button type=\"button\" class=\"jarvis-sidebar-health-btn\" data-open-jarvis-health data-jarvis-health=\"true\" aria-label=\"" + tr("打开 Harness 健康中心", "Open Harness Health") + "\">" + tr("Harness 健康", "Harness Health") + "</button>")
+      + ("<button type=\"button\" class=\"jarvis-sidebar-panorama-btn\" data-open-jarvis-panorama data-jarvis-panorama=\"true\" aria-label=\"" + tr("打开工程全景", "Open project panorama") + "\">" + tr("工程全景", "Project panorama") + "</button>")
       + '</div>';
   }
   var list = $('#bot-list');
@@ -5393,6 +5397,13 @@ function renderSidebar(){
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
+  var sidebarHealthBtn = list.querySelector('[data-open-jarvis-health]');
+  if (sidebarHealthBtn) sidebarHealthBtn.addEventListener('click', function(){
+    var current = activeBot();
+    window.OpenBotHealthCenter?.open({ opener: sidebarHealthBtn, botId: current && current.id, tab: 'harness' });
+  });
+  var panoramaBtn = list.querySelector('[data-open-jarvis-panorama]');
+  if (panoramaBtn) panoramaBtn.addEventListener('click', function(){ unifiedWorkspaceController?.openRelationships?.(); });
   var spaceButton = list.querySelector('[data-open-space-mode]');
   if (spaceButton) spaceButton.addEventListener('click', function(){ openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more')); });
   refreshPresence();
@@ -5633,6 +5644,7 @@ function setMoreMenu(open, focusFirst){
   var trigger = $('#btn-more');
   moreMenuOpen = !!(open && menu && trigger);
   moreMenuContextKey = moreMenuOpen ? spaceModePickerContext() : '';
+  if (moreMenuOpen && recentProjectsMenuOpen) setRecentProjectsMenu(false, false);
   if (!menu || !trigger) return;
   menu.classList.toggle('hidden', !moreMenuOpen);
   trigger.setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
@@ -5640,6 +5652,205 @@ function setMoreMenu(open, focusFirst){
     var first = visibleMoreItems(menu)[0];
     if (first) first.focus();
   } else if (!moreMenuOpen && focusFirst){
+    trigger.focus();
+  }
+}
+function shortRecentPath(p){
+  var raw = String(p || '');
+  if (!raw) return '';
+  var parts = raw.split('/').filter(Boolean);
+  if (parts.length <= 3) return raw;
+  return '…/' + parts.slice(-3).join('/');
+}
+function renderRecentProjectsMenu(){
+  var menu = $('#recent-projects-menu');
+  if (!menu) return;
+  var active = document.activeElement;
+  var savedFocus = null;
+  if (recentProjectsMenuOpen && active && typeof menu.contains === 'function' && menu.contains(active)){
+    savedFocus = {
+      id: active.id || '',
+      projectId: active.dataset && active.dataset.recentProjectId || '',
+      projectPath: active.dataset && active.dataset.recentProjectPath || '',
+      index: active.dataset && active.dataset.recentProjectIndex !== undefined ? Number(active.dataset.recentProjectIndex) : -1
+    };
+  }
+  menu.replaceChildren();
+  var head = document.createElement('div');
+  head.className = 'recent-projects-menu-head';
+  head.textContent = tr('最近活跃工程', 'Recent active projects');
+  menu.appendChild(head);
+  if (recentProjectsCache.lastError){
+    var errBox = document.createElement('div');
+    errBox.className = 'recent-projects-error';
+    errBox.setAttribute('role', 'status');
+    var errMsg = document.createElement('div');
+    errMsg.textContent = recentProjectsCache.lastError.message;
+    errBox.appendChild(errMsg);
+    if (recentProjectsCache.lastError.detail){
+      var errDetails = document.createElement('details');
+      errDetails.className = 'owld-error-details';
+      var errSummary = document.createElement('summary');
+      errSummary.textContent = tr('查看技术详情', 'Technical details');
+      var errCode = document.createElement('code');
+      errCode.textContent = recentProjectsCache.lastError.detail;
+      errDetails.appendChild(errSummary);
+      errDetails.appendChild(errCode);
+      errBox.appendChild(errDetails);
+    }
+    menu.appendChild(errBox);
+  }
+  var items = Array.isArray(recentProjectsCache.projects) ? recentProjectsCache.projects : [];
+  if (!items.length){
+    var empty = document.createElement('div');
+    empty.className = 'recent-projects-empty';
+    empty.textContent = recentProjectsCache.loading
+      ? tr('正在后台刷新本机工程…', 'Refreshing local projects in background…')
+      : tr('暂未发现最近活跃工程。', 'No recent active projects found yet.');
+    menu.appendChild(empty);
+  } else {
+    items.forEach(function(proj, idx){
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-project-item';
+      btn.setAttribute('role', 'menuitem');
+      btn.dataset.recentProjectIndex = String(idx);
+      if (proj.projectId) btn.dataset.recentProjectId = String(proj.projectId);
+      if (proj.canonicalPath) btn.dataset.recentProjectPath = String(proj.canonicalPath);
+      var row = document.createElement('div');
+      row.className = 'recent-project-row';
+      var title = document.createElement('span');
+      title.className = 'recent-project-title';
+      title.textContent = proj.name || shortRecentPath(proj.canonicalPath) || tr('未命名工程', 'Untitled project');
+      row.appendChild(title);
+      var badge = document.createElement('span');
+      badge.className = 'recent-project-badge' + (proj.online === false ? ' is-offline' : '');
+      badge.textContent = proj.online === false
+        ? tr('离线', 'Offline')
+        : (proj.runtime === 'codex' ? 'Codex' : proj.runtime === 'kimi' ? 'Kimi' : proj.runtime === 'claude' ? 'Claude' : proj.runtime === 'studio' ? tr('工程', 'Project') : String(proj.runtime || tr('本机', 'Local')));
+      row.appendChild(badge);
+      btn.appendChild(row);
+      if (proj.canonicalPath){
+        var sub = document.createElement('div');
+        sub.className = 'recent-project-sub';
+        sub.title = proj.canonicalPath;
+        sub.textContent = shortRecentPath(proj.canonicalPath);
+        btn.appendChild(sub);
+      }
+      btn.disabled = proj.online === false || recentProjectsCache.opening;
+      menu.appendChild(btn);
+    });
+  }
+  if (window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function'){
+    var footer = document.createElement('div');
+    footer.className = 'recent-projects-footer';
+    var scanBtn = document.createElement('button');
+    scanBtn.type = 'button';
+    scanBtn.className = 'more-item';
+    scanBtn.id = 'btn-recent-projects-scan';
+    scanBtn.setAttribute('role', 'menuitem');
+    scanBtn.textContent = tr('管理或扫描本机目录…', 'Scan or manage folders…');
+    footer.appendChild(scanBtn);
+    menu.appendChild(footer);
+  }
+  if (savedFocus){
+    var target = findRecentProjectsMenuFocusTarget(menu, savedFocus);
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  }
+}
+function findRecentProjectsMenuFocusTarget(menu, savedFocus){
+  if (!menu || !savedFocus) return null;
+  var candidates = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function(btn){ return !btn.disabled; });
+  var target = null;
+  if (savedFocus.id) target = candidates.find(function(btn){ return btn.id === savedFocus.id; }) || null;
+  if (!target && savedFocus.projectId) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectId === savedFocus.projectId; }) || null;
+  if (!target && savedFocus.projectPath) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectPath === savedFocus.projectPath; }) || null;
+  if (!target && savedFocus.index >= 0){
+    var itemButtons = candidates.filter(function(btn){ return btn.dataset && btn.dataset.recentProjectIndex !== undefined; });
+    if (itemButtons.length) target = itemButtons[Math.min(savedFocus.index, itemButtons.length - 1)] || null;
+  }
+  return target || candidates[0] || null;
+}
+function recentProjectsErrorRecord(err, fallback, source){
+  var ld = window.OpenBotLocalDiscovery;
+  var msg = (ld && typeof ld.errorText === 'function')
+    ? ld.errorText(err, fallback)
+    : fallback;
+  var detail = (ld && typeof ld.errorDetailText === 'function')
+    ? ld.errorDetailText(err)
+    : '';
+  return { message: msg, detail: detail || '', source: source || 'open' };
+}
+function refreshRecentProjectsCache(){
+  if (state.botMode === 'space') return Promise.resolve();
+  if (!window.OpenBotLocalDiscovery || typeof window.OpenBotLocalDiscovery.recentProjects !== 'function') return Promise.resolve();
+  recentProjectsCache.loading = true;
+  if (recentProjectsMenuOpen) renderRecentProjectsMenu();
+  return window.OpenBotLocalDiscovery.recentProjects({ scope: unifiedWorkspaceScope(), limit: 8 }).then(function(res){
+    recentProjectsCache.loading = false;
+    if (recentProjectsCache.lastError && recentProjectsCache.lastError.source !== 'open'){
+      recentProjectsCache.lastError = null;
+    }
+    if (res && Array.isArray(res.projects)) recentProjectsCache.projects = res.projects;
+    if (res && res.updatedAt) recentProjectsCache.updatedAt = res.updatedAt;
+    if (recentProjectsMenuOpen) renderRecentProjectsMenu();
+  }).catch(function(err){
+    recentProjectsCache.loading = false;
+    var fallback = tr('暂时无法刷新最近工程列表，请稍后重试。', 'Could not refresh recent projects right now. Try again shortly.');
+    if (!recentProjectsCache.lastError || recentProjectsCache.lastError.source !== 'open'){
+      recentProjectsCache.lastError = recentProjectsErrorRecord(err, fallback, 'list');
+    }
+    if (recentProjectsMenuOpen) renderRecentProjectsMenu();
+  });
+}
+function openRecentProjectEntry(proj){
+  if (!proj || recentProjectsCache.opening) return;
+  if (!window.OpenBotLocalDiscovery || typeof window.OpenBotLocalDiscovery.openRecentProject !== 'function') return;
+  recentProjectsCache.opening = true;
+  recentProjectsCache.lastError = null;
+  setRecentProjectsMenu(false, false);
+  window.OpenBotLocalDiscovery.openRecentProject({
+    scope: unifiedWorkspaceScope(),
+    projectId: proj.projectId || undefined,
+    canonicalPath: proj.canonicalPath || undefined,
+    name: proj.name || undefined
+  }).then(function(res){
+    recentProjectsCache.opening = false;
+    recentProjectsCache.lastError = null;
+    var ref = res && (res.threadRef || (res.threadId ? { type: 'Thread', id: res.threadId } : null));
+    if (ref && unifiedWorkspaceController && typeof unifiedWorkspaceController.open === 'function'){
+      unifiedWorkspaceController.open(ref);
+      refreshRecentProjectsCache();
+    }
+  }).catch(function(err){
+    recentProjectsCache.opening = false;
+    var fallback = tr('暂时无法打开该工程，请先在设置中检查模型连接。', 'Could not open this project. Check your model connection in Settings.');
+    var record = recentProjectsErrorRecord(err, fallback, 'open');
+    recentProjectsCache.lastError = record;
+    if (recentProjectsMenuOpen) renderRecentProjectsMenu();
+    toast(record.message);
+  });
+}
+function setRecentProjectsMenu(open, focusFirst){
+  var menu = $('#recent-projects-menu');
+  var trigger = $('#btn-recent-projects');
+  var wasOpen = recentProjectsMenuOpen;
+  recentProjectsMenuOpen = !!(open && menu && trigger);
+  if (recentProjectsMenuOpen && moreMenuOpen) setMoreMenu(false, false);
+  if (!menu || !trigger) return;
+  if (!recentProjectsMenuOpen && wasOpen && recentProjectsCache.lastError && recentProjectsCache.lastError.source === 'open'){
+    recentProjectsCache.lastError = null;
+  }
+  if (recentProjectsMenuOpen){
+    renderRecentProjectsMenu();
+    refreshRecentProjectsCache();
+  }
+  menu.classList.toggle('hidden', !recentProjectsMenuOpen);
+  trigger.setAttribute('aria-expanded', recentProjectsMenuOpen ? 'true' : 'false');
+  if (recentProjectsMenuOpen && focusFirst){
+    var first = menu.querySelector('button:not(:disabled)');
+    if (first) first.focus();
+  } else if (!recentProjectsMenuOpen && focusFirst){
     trigger.focus();
   }
 }
@@ -5658,6 +5869,46 @@ function restoreMoreMenu(saved){
     var item = items.find(function(el){ return el.id === saved.focusId; }) || items[0];
     (item || $('#btn-more')).focus({preventScroll:true});
   } else if (saved.focusTrigger) $('#btn-more').focus({preventScroll:true});
+}
+function captureRecentProjectsMenu(){
+  var menu = $('#recent-projects-menu'), trigger = $('#btn-recent-projects'), active = document.activeElement;
+  if (!recentProjectsMenuOpen || state.botMode === 'space' || !menu || menu.classList.contains('hidden')) return null;
+  var inMenu = !!(active && typeof menu.contains === 'function' && menu.contains(active));
+  var focusTarget = null;
+  if (inMenu){
+    focusTarget = {
+      id: active.id || '',
+      projectId: active.dataset && active.dataset.recentProjectId || '',
+      projectPath: active.dataset && active.dataset.recentProjectPath || '',
+      index: active.dataset && active.dataset.recentProjectIndex !== undefined ? Number(active.dataset.recentProjectIndex) : -1
+    };
+  }
+  return {
+    focusItem: inMenu,
+    focusTarget: focusTarget,
+    focusTrigger: !!(trigger && active === trigger)
+  };
+}
+function restoreRecentProjectsMenu(saved){
+  if (!saved) return;
+  var menu = $('#recent-projects-menu');
+  var trigger = $('#btn-recent-projects');
+  if (!menu || !trigger || state.botMode === 'space'){
+    recentProjectsMenuOpen = false;
+    return;
+  }
+  recentProjectsMenuOpen = true;
+  if (moreMenuOpen) setMoreMenu(false, false);
+  renderRecentProjectsMenu();
+  menu.classList.remove('hidden');
+  trigger.setAttribute('aria-expanded', 'true');
+  if (document.activeElement !== document.body) return;
+  if (saved.focusItem && saved.focusTarget){
+    var target = findRecentProjectsMenuFocusTarget(menu, saved.focusTarget) || trigger;
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  } else if (saved.focusTrigger){
+    trigger.focus({ preventScroll: true });
+  }
 }
 
 function remoteBotStatusFor(bot){
@@ -5679,9 +5930,11 @@ function renderHeader(){
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   var savedSpacePicker=captureSpaceModePicker();
-  var pickerOpenerId=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id)?document.activeElement.id:'';
+  var pickerOpenerId=document.activeElement&&/^(space-mode-trigger|btn-more|btn-recent-projects)$/.test(document.activeElement.id)?document.activeElement.id:'';
   var savedMoreMenu=captureMoreMenu();
   if (moreMenuOpen && !savedMoreMenu) setMoreMenu(false, false);
+  var savedRecentProjectsMenu=captureRecentProjectsMenu();
+  if (recentProjectsMenuOpen && !savedRecentProjectsMenu) setRecentProjectsMenu(false, false);
   var b = activeBot();
   if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
@@ -5726,10 +5979,15 @@ function renderHeader(){
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
+    + (state.botMode === 'jarvis'
+      ? '<button type="button" class="btn jarvis-header-link" id="jarvis-open-health" data-jarvis-health="true" title="'+esc(tr('打开 Harness 健康中心','Open Harness Health'))+'">'+esc(tr('Harness 健康','Harness Health'))+'</button>'
+      + '<button type="button" class="btn jarvis-header-link" id="jarvis-open-panorama" data-jarvis-panorama="true" title="'+esc(tr('打开工程全景','Open Development Panorama'))+'">'+esc(tr('工程全景','Panorama'))+'</button>'
+      : '')
     + spaceBadge + spaceModeMenu
     + (perspectiveExperiment && state.view === 'chat'
       ? '<button type="button" class="btn" id="btn-workspace-associations" aria-controls="bot-right-pane" aria-expanded="'+(!!$('#bot-right-pane')&&!$('#bot-right-pane').hidden)+'" title="'+tr('打开关联面板','Open associations')+'">'+tr('关联','Related')+'</button>'
       : (state.view === 'chat' ? ['sessions','files'].map(function(mode){var pane=$('#bot-right-pane'),selected=!!(pane&&!pane.hidden&&pane.dataset.activeTab===mode);return '<button type="button" class="btn" id="btn-bot-'+mode+'" aria-controls="bot-right-pane" aria-expanded="'+selected+'" aria-pressed="'+selected+'" title="'+esc(mode==='files'?tr('查看当前 Bot 的文件','View the current Bot’s files'):tr('查看当前 Bot 的会话','View the current Bot’s sessions'))+'">'+(mode==='files'?tr('文件','Files'):tr('会话','Sessions'))+'</button>';}).join('') : ''))
+    + (state.botMode !== 'space' ? '<div class="header-recent-projects" id="header-recent-projects"><button type="button" class="btn" id="btn-recent-projects" aria-haspopup="menu" aria-expanded="false" aria-controls="recent-projects-menu" title="'+esc(tr('快速进入最近活跃工程','Quickly open recent active projects'))+'">'+esc(tr('工程','Projects'))+'</button><div class="more-menu recent-projects-menu hidden" id="recent-projects-menu" role="menu" aria-label="'+esc(tr('最近活跃工程','Recent active projects'))+'"></div></div>' : '')
     + ("<button class=\"btn\" id=\"btn-organize\" title=\"" + tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit") + "\">" + tr("工作区", "Workspace") + "</button>")
     + '<div class="header-more" id="header-more">'
     + ("<button class=\"btn\" id=\"btn-more\" aria-label=\"" + tr("更多操作", "More actions") + "\" title=\"" + tr("更多操作", "More actions") + "\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"more-menu\">" + tr("更多", "More") + "</button>")
@@ -5803,6 +6061,41 @@ function renderHeader(){
     });
   }
   bindBotNames($('#bot-header'));
+  var recentProjBtn = $('#btn-recent-projects');
+  var recentProjMenu = $('#recent-projects-menu');
+  if (recentProjBtn && recentProjMenu){
+    recentProjBtn.addEventListener('click', function(){ setRecentProjectsMenu(!recentProjectsMenuOpen, false); });
+    recentProjBtn.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' '){
+        e.preventDefault();
+        if (!recentProjectsMenuOpen) setRecentProjectsMenu(true, true);
+      }
+    });
+    recentProjMenu.addEventListener('click', function(e){
+      var scanItem = e.target.closest('#btn-recent-projects-scan');
+      if (scanItem){
+        setRecentProjectsMenu(false, false);
+        if (window.OpenBotLocalDiscovery) window.OpenBotLocalDiscovery.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope });
+        return;
+      }
+      var item = e.target.closest('[data-recent-project-index]');
+      if (!item || item.disabled) return;
+      var idx = Number(item.dataset.recentProjectIndex);
+      var proj = recentProjectsCache.projects && recentProjectsCache.projects[idx];
+      if (proj) openRecentProjectEntry(proj);
+    });
+    recentProjMenu.addEventListener('keydown', function(e){
+      if (['ArrowDown','ArrowUp','Home','End'].indexOf(e.key) < 0) return;
+      e.preventDefault();
+      var items = Array.prototype.filter.call(this.querySelectorAll('button:not(:disabled)'), function(btn){ return btn.getClientRects().length; });
+      if (!items.length) return;
+      var index = items.indexOf(document.activeElement);
+      if (e.key === 'Home') index = 0;
+      else if (e.key === 'End') index = items.length - 1;
+      else index = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[index].focus();
+    });
+  }
   $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
   $('#btn-more').addEventListener('keydown', function(e){
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' '){
@@ -5861,6 +6154,14 @@ function renderHeader(){
     renderAll();
     var target = botHasAgent(activeBot()) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
+  });
+  var jarvisHdrHealth = $('#jarvis-open-health');
+  if (jarvisHdrHealth) jarvisHdrHealth.addEventListener('click', function(){
+    window.OpenBotHealthCenter?.open({ opener: jarvisHdrHealth, botId: b.id, tab: 'harness' });
+  });
+  var jarvisHdrPanorama = $('#jarvis-open-panorama');
+  if (jarvisHdrPanorama) jarvisHdrPanorama.addEventListener('click', function(){
+    unifiedWorkspaceController?.openRelationships?.();
   });
   var contextButton=$('#btn-ctx');
   if (contextButton) contextButton.addEventListener('click', openContext);
@@ -5962,6 +6263,7 @@ function renderHeader(){
   });
   restoreMoreMenu(savedMoreMenu);
   restoreSpaceModePicker(savedSpacePicker);
+  restoreRecentProjectsMenu(savedRecentProjectsMenu);
   if(pickerOpenerId&&document.activeElement===document.body){var pickerOpener=document.getElementById(pickerOpenerId)||$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 
@@ -6569,9 +6871,14 @@ function renderChat(){
     if (m.role === 'error' || m.error === true){
       var errTxt = String(m.text || '');
       var diag = smartRouteDiagnoseErrorText(errTxt, m.errorCode, m.errorOutcome);
-      var showCodexHomeAction = isCodexAppServerBot(b) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
+      var showCodexHomeAction = isCodexAppServerBot(b) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'executor_turn_failed' || String(m.errorCode || '').indexOf('CODEX_') === 0 || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
       var barHtml = renderSmartRouteErrorBar(b, diag, showCodexHomeAction, index);
-      var details = errTxt ? '<details class="msg-body msg-guidance-detail"><summary>'+esc(tr('查看技术详情', 'Technical details'))+'</summary><div>'+esc(errTxt)+'</div></details>' : '';
+      var detailLines = [
+        m.errorCode ? tr('错误码：', 'Code: ') + m.errorCode : '',
+        m.errorOutcome ? tr('状态：', 'Outcome: ') + m.errorOutcome : '',
+        errTxt
+      ].filter(Boolean).join('\n');
+      var details = detailLines ? '<details class="msg-body msg-guidance-detail"><summary>'+esc(tr('查看技术详情', 'Technical details'))+'</summary><div>'+esc(detailLines)+'</div></details>' : '';
       return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="'+esc(diag.severity)+'">'+barHtml+details+messageActions+'</div>';
     }
     var effectiveModelLabel = m.routeFallback
@@ -6664,8 +6971,27 @@ function appendTyping(){
   return d;
 }
 
+function pendingFinalizedInBot(bot, cur){
+  if (!bot || !Array.isArray(bot.messages) || !cur || !cur.id) return false;
+  var execId = 'msg_executor_' + cur.id;
+  var failId = 'msg_executor_failure_' + cur.id;
+  return bot.messages.some(function(m){
+    return m && (m.role === 'bot' || m.role === 'error') &&
+      (m.id === execId || m.id === failId || (m.runId && m.runId === cur.id));
+  });
+}
+
 function ensurePendingUi(cur){
-  if (!cur || !activeBot() || cur.botId !== activeBot().id) return;
+  var bot = activeBot();
+  if (!cur || !bot || cur.botId !== bot.id) return;
+  if (pendingFinalizedInBot(bot, cur)){
+    if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+    cur.typing = null;
+    if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+    cur.node = null;
+    clearPendingStatus(cur);
+    return;
+  }
   var feedback = pendingStatusFeedback(cur);
   if (feedback.required && cur.typing){
     if (cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
@@ -7467,10 +7793,12 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
         if (state.activeId === bot.id) renderChat();
       }
     }
-    boardNotices[bot.id] = tr("更正未接收，输入已保留，请核对上一轮状态：", "Correction wasn't accepted; your input was kept. Review the previous run: ")+(error.message || tr("请重试", "Please retry"));
+    var corrDiag = smartRouteDiagnoseErrorText(error && error.message || '', error && error.code || '');
+    var corrHint = corrDiag && corrDiag.kind !== 'request_unfinished' ? corrDiag.badge : (/^[A-Z][A-Z0-9_]{2,}$/.test(String(error && error.message || '').trim()) ? tr("请重试", "Please retry") : (error && error.message || tr("请重试", "Please retry")));
+    boardNotices[bot.id] = tr("更正未接收，输入已保留，请核对上一轮状态：", "Correction wasn't accepted; your input was kept. Review the previous run: ") + corrHint;
     if (draft.composerLease && personalComposer) personalComposer.restore(draft.composerLease);
     if (state.activeId === bot.id) renderPendingStatus(previous);
-    updateActiveBusy(); toast(error.message || tr("更正未接收", "Correction not accepted")); refreshBoard();
+    updateActiveBusy(); toast(corrHint); refreshBoard();
   });
 }
 
@@ -7918,7 +8246,9 @@ async function stopStreamingFor(botId, silent){
       cur.stopping = false;
       cur.stopUnconfirmed = true;
       cur.stopError = error && error.message ? error.message : String(error || tr("请稍候重试", "Please retry in a moment"));
-      boardNotices[botId] = tr("停止未确认：", "Stop unconfirmed: ")+cur.stopError;
+      var stopDiag = smartRouteDiagnoseErrorText(cur.stopError, error && error.code || '');
+      var stopHint = stopDiag && stopDiag.kind !== 'request_unfinished' ? stopDiag.badge : (/^[A-Z][A-Z0-9_]{2,}$/.test(String(cur.stopError).trim()) ? tr("请稍候重试", "Please retry in a moment") : cur.stopError);
+      boardNotices[botId] = tr("停止未确认：", "Stop unconfirmed: ") + stopHint;
       if (state.activeId === botId) renderPendingStatus(cur);
       updateActiveBusy(); toast(boardNotices[botId]); refreshBoard();
     }
@@ -10359,7 +10689,9 @@ function composerTaskRoute(botId){
   return {selectedTaskId:task.id};
 }
 function syncComposerTaskTargets(){
-  var root=$('#composer-task-targets'),bot=activeBot();if(!root)return;
+  var jarvisLinks=$('#jarvis-panorama-links'),current=activeBot();
+  if(jarvisLinks)jarvisLinks.hidden=!current||state.botMode==='space'||current.id!==state.primaryBotId;
+  var root=$('#composer-task-targets'),bot=current;if(!root)return;
   var rows=bot?conversationTasks(bot.id):[],selected=bot&&composerTaskTargets[bot.id];
   root.hidden=!bot||state.botMode==='space'||(!rows.length&&!selected);if(root.hidden){root.replaceChildren();return;}
   var key=JSON.stringify([bot.id,selected||'',rows.map(function(t){return[t.id,t.title,t.status,t.completionStatus,t.cancelPending];}),!!pendingFor(bot.id)]);
@@ -14115,6 +14447,7 @@ function onInlineSelection(selection){
 }
 function renderSpaceModeEmptyHeader(){
   if (moreMenuOpen) setMoreMenu(false, false);
+  if (recentProjectsMenuOpen) setRecentProjectsMenu(false, false);
   var savedSpacePicker=captureSpaceModePicker();
   var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
@@ -14367,9 +14700,9 @@ function syncBotRightPane(){
   var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var narrowLinkedPane=experiment&&window.matchMedia?.('(max-width: 1000px)').matches===true;
-  var visible=experiment
+  var visible=!projectCollaborationOpen&&(experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||(!narrowLinkedPane&&botPaneDismissed!==context))
-    : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
+    : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context)));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
   if(botPaneTab==='dsh'&&state.botMode==='space')botPaneTab='sessions';
   pane.hidden=!visible;pane.dataset.activeTab=experiment?(state.configOpen?'profile':'experiment'):(state.configOpen?'profile':botPaneTab);
@@ -14503,29 +14836,75 @@ function setProjectCollaborationOpen(value){
   if(mount)mount.hidden=!projectCollaborationOpen;
   if(entry){entry.hidden=!projectCollaborationOpen&&projectCollaborationNavView!=='projects';entry.textContent=projectCollaborationOpen?tr('返回工程视图','Back to projects'):tr('工程协作','Project collaboration');}
   if(projectCollaborationOpen){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
+  if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.setCollaborationOpen==='function'){
+    unifiedWorkspaceController.setCollaborationOpen(projectCollaborationOpen);
+  }
+  syncBotRightPane();
 }
 function syncProjectCollaboration(){
   if(!bridge||!window.OpenBotProjectCollaboration)return;
   if(!projectCollaborationController){
-    projectCollaborationController=window.OpenBotProjectCollaboration.create({bridge:bridge,getScope:unifiedWorkspaceScope,
+    projectCollaborationController=window.OpenBotProjectCollaboration.create({
+      bridge:bridge,
+      getScope:unifiedWorkspaceScope,
+      hostManagedNav:true,
+      getWorkspaceContext:function(){
+        return unifiedWorkspaceController&&typeof unifiedWorkspaceController.getWorkspaceSummary==='function'
+          ? unifiedWorkspaceController.getWorkspaceSummary()
+          : null;
+      },
+      onSelectionChange:function(selection){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.setCollaborationProject==='function'){
+          unifiedWorkspaceController.setCollaborationProject(selection&&selection.projectId||'');
+        }
+      },
+      onScanProjects:function(){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openLocalDiscovery==='function'){
+          unifiedWorkspaceController.openLocalDiscovery();
+        }
+      },
+      onImportSessions:function(){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openImportedHistory==='function'){
+          unifiedWorkspaceController.openImportedHistory();
+        }
+      },
+      onOpenRelationships:function(){
+        setProjectCollaborationOpen(false);
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openRelationships==='function'){
+          unifiedWorkspaceController.openRelationships();
+        }
+      },
+      onOpenProjectThread:function(projectId){
+        setProjectCollaborationOpen(false);
+        if(unifiedWorkspaceController&&projectId){
+          unifiedWorkspaceController.setView('projects');
+          unifiedWorkspaceController.openProjectThread(projectId);
+        }
+      },
       onNavigate:function(target){setProjectCollaborationOpen(false);if(unifiedWorkspaceController&&target.projectId){unifiedWorkspaceController.setView('projects');unifiedWorkspaceController.open({type:'Project',id:target.projectId});}},
-      onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId});},
+      onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId,botId:state.activeId||undefined});},
       onOpenBot:function(botId){setProjectCollaborationOpen(false);selectVisibleBot(botId);}
+    });
+    window.addEventListener('openbot:projects-updated',function(){
+      if(!projectCollaborationController)return;
+      if(typeof projectCollaborationController.refresh==='function')projectCollaborationController.refresh();
+      else if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     });
     var entry=document.getElementById('project-collaboration-entry');
     if(entry)entry.addEventListener('click',function(){
       setProjectCollaborationOpen(!projectCollaborationOpen);
-      if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+      if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     });
   }
   var scope=unifiedWorkspaceScope(),key=scope.spaceId+'|'+scope.scopeRevision+'|'+state.botMode;
   if(key!==projectCollaborationKey){
     projectCollaborationKey=key;projectCollaborationController.handleScopeChange();
-    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
   }
   var botKey=key+'|'+String(state.activeId||'');
   if(botKey!==projectCollaborationBotKey){
     projectCollaborationBotKey=botKey;
+    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     projectCollaborationController.mountChatCard(document.getElementById('project-collaboration-chat-card'),{botId:state.activeId||undefined});
   }
 }
@@ -14539,7 +14918,7 @@ function initUnifiedWorkspace(){
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
     bridge:bridge,getScope:unifiedWorkspaceScope,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
-    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,bots:state.bots};},
+    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,hiddenBotIds:Array.isArray(state.hiddenBotIds)?state.hiddenBotIds:[],bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},
     openBotSettings:function(botId){
       var target=botById(botId);if(!target)return;
@@ -14552,6 +14931,14 @@ function initUnifiedWorkspace(){
     historyMount:document.getElementById('set-imported-history-mount'),
     associationsMount:document.getElementById('bot-associations-panel'),
     onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
+    onOpenImportedHistorySettings:function(){openSettings('data');},
+    onSelectCollaborationProject:function(projectId){
+      if(!projectCollaborationController)return;
+      setProjectCollaborationOpen(true);
+      if(typeof projectCollaborationController.selectProject==='function')projectCollaborationController.selectProject(projectId||'');
+      else projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:projectId||'',botId:state.activeId||undefined});
+    },
+    onExitCollaboration:function(){setProjectCollaborationOpen(false);},
     onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
       if (!visible) leaveSidebarChat();
@@ -15057,8 +15444,8 @@ function renderCreationCodexHomeRow(executor){
     warnBox.appendChild(makeNode('div', '', loginPending
       ? tr("正在浏览器中等待完成 Codex 登录授权… 登录完成后会自动刷新此 Home 状态。",
           "Waiting for Codex sign-in in your browser… Status will refresh automatically once completed.")
-      : tr("当前 Home 未登录或授权已失效（401），直接对话会返回 CODEX_TURN_FAILED。可直接在此登录，或切换到其他已登录账号。",
-          "This Home is not signed in or its session expired (401), causing CODEX_TURN_FAILED. Sign in right here or switch to another signed-in account.")));
+      : tr("当前 Home 未登录或授权已失效（401），直接对话将会失败。可直接在此登录，或切换到其他已登录账号。",
+          "This Home is not signed in or its session expired (401), so requests will fail authorization. Sign in right here or switch to another signed-in account.")));
     var actionsRow = makeNode('div', 'ob-codex-home-warn-actions');
     actionsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center';
     var loginBtn = makeNode('button', 'ob-executor-switch-text-button',
@@ -15352,6 +15739,15 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       explain: tr('缩短请求，或把任务分成几步继续。', 'Shorten your request or continue in smaller steps.')
     };
   }
+  if (/^(?:BOT_BUSY|EXECUTOR_BUSY|EXECUTOR_DRAIN_PENDING|CODEX_HOME_BOT_BUSY|CLOUD_BOT_BUSY|MOBILE_BOT_BUSY|TEAM_BOT_BUSY|UW_WORKTREE_BUSY|EXECUTOR_DISPATCH_CONFLICT|EXECUTOR_STALE_REVISION|OPERATION_CONFLICT|REVISION_CONFLICT|STALE_REVISION)$/.test(code)
+      || /\b(?:BOT_BUSY|EXECUTOR_BUSY|UW_WORKTREE_BUSY|CODEX_HOME_BOT_BUSY)\b/.test(raw)){
+    return {
+      kind: 'bot_busy',
+      severity: 'guidance',
+      badge: tr('当前任务仍在进行中', 'A task is still running'),
+      explain: tr('请等待当前轮次结束或先停止后再继续操作。', 'Wait for the current turn to finish or stop it before continuing.')
+    };
+  }
   if (/\b(?:SIGSEGV|FATAL|TypeError|ReferenceError|SyntaxError|RangeError)\b/i.test(raw)){
     return {
       kind: 'internal_fault',
@@ -15359,7 +15755,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'studio',
       ownerBadge: tr('🛠️ Studio 内部运行状态', '🛠️ Studio runtime status'),
       badge: tr('🛠️ 执行遇到异常', '🛠️ Execution error'),
-      explain: tr('执行过程中遇到内部异常；可尝试重试或切换至其他通道继续。', 'An internal error occurred during execution. Retry or switch to another channel.')
+      explain: tr('执行过程中遇到内部异常；可切换其他通道，或将原消息填入输入框后手动发送。', 'An internal error occurred during execution. Switch channels or fill the prompt into the composer to send again.')
     };
   }
   if (/\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
@@ -15369,7 +15765,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 外部账号或对方鉴权状态', '✓ Studio OK · External auth status'),
       badge: tr('🔑 请重新登录或切换账号', '🔑 Sign in or switch account'),
-      explain: tr('当前账号未登录、凭据已过期，或对方网站鉴权接口暂时异常（Studio 本机连接正常）。点击下方可直接登录、复用已有授权或一键切换就绪通道。', 'Your account is not signed in, credentials expired, or the upstream auth service is temporarily rejecting requests (Studio itself is healthy). Sign in below, reuse existing auth, or switch to a ready channel.')
+      explain: tr('当前账号未登录、凭据已过期，或对方网站鉴权接口暂时异常（Studio 本机连接正常）。点击下方可直接登录、复用已有授权或切换就绪通道，再确认发送。', 'Your account is not signed in, credentials expired, or upstream auth rejected requests (Studio itself is healthy). Sign in, reuse existing auth, or switch to a ready channel, then confirm to send.')
     };
   }
   if (/\b429\b/.test(raw) || /\b402\b/.test(raw) || lower.indexOf('quota') !== -1 || lower.indexOf('insufficient_balance') !== -1 || lower.indexOf('rate limit') !== -1 || raw.indexOf('额度') !== -1 || raw.indexOf('余额不足') !== -1 || raw.indexOf('限流') !== -1){
@@ -15379,7 +15775,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 第三方账号额度状态', '✓ Studio OK · Third-party quota status'),
       badge: tr('🪫 当前账号额度已用尽', '🪫 Account quota reached'),
-      explain: tr('当前账号额度已达上限或暂时限流。可一键切换其他已登录账号或可用模型通道继续。', 'Account quota is exhausted or rate-limited. Switch to another signed-in account or an available channel in one click.')
+      explain: tr('当前账号额度已达上限或暂时限流。可切换其他已登录账号或可用模型通道后，再确认发送。', 'Account quota is exhausted or rate-limited. Switch to another signed-in account or available channel, then confirm to send.')
     };
   }
   if (lower.indexOf('enoent') !== -1 || raw.indexOf('未安装') !== -1 || lower.indexOf('not installed') !== -1){
@@ -15389,7 +15785,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🧩 本机尚未安装该执行程序', '🧩 Agent CLI not installed'),
-      explain: tr('本机尚未安装该命令行工具；可一键切换至可用智能通道或 DSH 通道继续。', 'CLI binary not installed; switch to an available smart or DSH channel.')
+      explain: tr('本机尚未安装该命令行工具；可切换至可用智能通道或 DSH 通道后继续。', 'CLI binary not installed; switch to an available smart or DSH channel to continue.')
     };
   }
   if (code === 'NO_KEY' || /NO_KEY|未(?:填写|配置) API Key/i.test(raw)){
@@ -15399,23 +15795,55 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🔌 请配置模型连接', '🔌 Connect a model provider'),
-      explain: tr('当前配置尚未填写密钥；可一键切换到已就绪的智能通道。', 'No key on this profile; switch to a ready smart channel.')
+      explain: tr('当前配置尚未填写密钥；可切换到已就绪的智能通道后再发送。', 'No key on this profile; switch to a ready smart channel before sending.')
     };
   }
-  if (/^(?:NETWORK|NETWORK_ERROR|TIMEOUT|UPSTREAM_UNAVAILABLE)$/.test(code) ||
+  if (/^(?:CODEX_TURN_FAILED|CODEX_PROCESS_EXITED|CODEX_PROTOCOL_INVALID|CODEX_TURN_TIMEOUT)$/.test(code) || /\b(?:CODEX_TURN_FAILED|CODEX_PROCESS_EXITED|CODEX_PROTOCOL_INVALID|CODEX_TURN_TIMEOUT)\b/.test(raw)){
+    return {
+      kind: 'executor_turn_failed',
+      severity: 'caution',
+      badge: tr('Codex 本轮未能完成', 'Codex turn did not complete'),
+      explain: tr('请检查账号状态或切换其他通道后，将原消息填入输入框确认发送。', 'Check account status or switch channels, then confirm and resend from the composer.')
+    };
+  }
+  if (/^(?:INVALID_URL|INVALID_RESPONSE|RESPONSE_TOO_LARGE)$/.test(code)){
+    return {
+      kind: 'gateway_error',
+      severity: 'caution',
+      badge: tr('模型接口配置或返回异常', 'Model endpoint or response invalid'),
+      explain: tr('请核对接口地址与模型返回格式，或切换到其他通道后重试。', 'Check the provider URL and response format, or switch channels.')
+    };
+  }
+  if (/^(?:NETWORK|NETWORK_ERROR|TIMEOUT|UPSTREAM_UNAVAILABLE|BUDGET_EXPIRED)$/.test(code) ||
       /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|HTTP\s+5\d\d)\b|网络请求失败|连接(?:被拒绝|超时|被中途断开)|域名解析失败|TLS 证书校验失败|模型请求超时|socket hang up|fetch failed/i.test(raw)){
     return {
       kind: 'gateway_error',
       severity: 'caution',
       badge: tr('模型服务暂时无法完成请求', 'Model service temporarily unavailable'),
-      explain: tr('可以稍后重试，或切换到其他通道。', 'Try again shortly or switch channels.')
+      explain: tr('可以稍后手动重发，或切换到其他通道。', 'Send again shortly or switch channels.')
+    };
+  }
+  if (code === 'ABORTED' || /\bABORTED\b/.test(raw)){
+    return {
+      kind: 'request_unfinished',
+      severity: 'caution',
+      badge: tr('本轮已停止', 'This turn was stopped'),
+      explain: tr('可将原消息填入输入框，修改或确认后再发送。', 'Fill the original prompt into the composer to edit or send again.')
+    };
+  }
+  if (code === 'STREAM_INCOMPLETE' || /\bSTREAM_INCOMPLETE\b/.test(raw)){
+    return {
+      kind: 'request_unfinished',
+      severity: 'caution',
+      badge: tr('回复在中途中断', 'Reply ended before finishing'),
+      explain: tr('模型输出未完整返回。可将原消息填入输入框确认后继续，或切换到其他通道。', 'The model stream ended early. Fill the prompt into the composer to try again or switch channels.')
     };
   }
   return {
     kind: 'request_unfinished',
     severity: 'caution',
     badge: tr('本轮没有完成', 'This turn did not finish'),
-    explain: tr('可以查看详情，或稍后重试。', 'Check the details or try again later.')
+    explain: tr('可以查看技术详情，或将原消息填入输入框确认后重发。', 'Check the technical details or fill the prompt into the composer to send again.')
   };
 }
 
@@ -15481,7 +15909,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
   }
   var remedies = showCodexHomeAction ? pickCodexHomeRemedies(bot) : null;
   var noteKey = (bot && bot.id ? bot.id : '') + ':' + String(msgIndex);
-  var liveNote = codexGuidanceNotes[noteKey] || (remedies && remedies.loginPending ? tr('等待浏览器完成 Codex 登录授权… 完成后将自动重试', 'Waiting for browser sign-in… Will retry automatically once signed in') : '');
+  var liveNote = codexGuidanceNotes[noteKey] || (remedies && remedies.loginPending ? tr('等待浏览器完成 Codex 登录授权… 完成后可填入原消息并确认发送', 'Waiting for browser sign-in… Once signed in, review the prompt and send') : '');
 
   var html = '<div class="msg-smart-route-bar" data-diag-kind="'+esc(diag.kind)+'" data-issue-severity="'+esc(diag.severity)+'">';
   var ownerHtml = diag.ownerBadge ? '<span class="msg-smart-route-owner" data-fault-owner="'+esc(diag.faultOwner)+'">'+esc(diag.ownerBadge)+'</span>' : '';
@@ -15500,7 +15928,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
         var recLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('已登录账号', 'Signed-in Home');
         var recQuotaZh = formatRecommendedHomeQuota(remedies.recHome, false);
         var recQuotaEn = formatRecommendedHomeQuota(remedies.recHome, true);
-        html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + recLabel + recQuotaZh + ' 并继续', '✓ Switch to ' + recLabel + recQuotaEn + ' & retry'))+'</button>';
+        html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + recLabel + recQuotaZh + ' 并填入原消息', '✓ Switch to ' + recLabel + recQuotaEn + ' & draft prompt'))+'</button>';
         hasCodexPrimary = true;
       }
       var loginCls = (!hasCodexPrimary && !remedies.loginPending) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
@@ -15521,14 +15949,14 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
       var qLabel = remedies.recHome.shortTag || remedies.recHome.label || remedies.recHome.alias || tr('可用账号', 'Ready Home');
       var qQuotaZh = formatRecommendedHomeQuota(remedies.recHome, false);
       var qQuotaEn = formatRecommendedHomeQuota(remedies.recHome, true);
-      html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + qLabel + qQuotaZh + ' 并继续', '✓ Switch to ' + qLabel + qQuotaEn + ' & retry'))+'</button>';
+      html += '<button type="button" class="btn primary msg-smart-route-btn" data-codex-remedy="accept-recommended-home" data-home-key="'+esc(remedies.recHome.key || '')+'" data-home-id="'+esc(remedies.recHome.homeId || '')+'" data-home-path="'+esc(remedies.recHome.path || '')+'">'+esc(tr('✓ 切换至 ' + qLabel + qQuotaZh + ' 并填入原消息', '✓ Switch to ' + qLabel + qQuotaEn + ' & draft prompt'))+'</button>';
       hasCodexPrimary = true;
     }
   }
   if (hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
     var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
-    html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并继续", "⚡ Switch to smart channel & retry"))+'</button>';
-    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道继续", "Continue via DSH"))+'</button>';
+    html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并填入原消息", "⚡ Switch to smart channel & draft prompt"))+'</button>';
+    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道并填入原消息", "Switch to DSH & draft prompt"))+'</button>';
   }
   if (diag.kind === 'output_limit' && !needsReview && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn primary msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('编辑原消息', 'Edit original message'))+'</button>';
@@ -15537,7 +15965,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
     var installCmd = officialInstallCommandForBot(bot);
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="copy-install-cmd" data-install-cmd="'+esc(installCmd)+'">'+esc(tr("📋 复制官方安装命令", "📋 Copy install command"))+'</button>';
     if (bridge && typeof bridge.listExecutors === 'function'){
-      html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="recheck-executors">'+esc(tr("↻ 重新检测并重试", "↻ Re-check & retry"))+'</button>';
+      html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="recheck-executors">'+esc(tr("↻ 重新检测并填入消息", "↻ Re-check & draft prompt"))+'</button>';
     }
   }
   if (showCodexHomeAction){
@@ -15552,17 +15980,26 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
   return html;
 }
 
-function autoResendPrecedingPrompt(botId, msgIndex, successToast){
+function prefillRecoveryPrompt(botId, msgIndex, noticeToast){
   var updatedBot = botById(botId);
-  if (!updatedBot || pendingFor(updatedBot.id) || executorReviewNeeded(updatedBot)) return false;
+  if (!updatedBot || executorReviewNeeded(updatedBot)) return false;
   var retryText = findPrecedingUserPrompt(updatedBot, msgIndex);
   if (!retryText) return false;
-  if (successToast) toast(successToast);
-  if (primaryInboxSupported(updatedBot)){
-    sendPrimaryInbox(updatedBot, { snapshot: { value: retryText } }, { taskRoute: 'conversation' });
-  } else {
-    sendBotMessage(updatedBot.id, retryText, null);
+  var input = $('#chat-input');
+  var composerReady = !!(input && activeBot()?.id === updatedBot.id &&
+    (!personalComposer || personalComposer.ready(personalComposerKey(updatedBot.id))));
+  if (!composerReady){
+    if (noticeToast) toast(noticeToast);
+    return false;
   }
+  if (String(input.value || '').trim() && String(input.value || '').trim() !== retryText.trim()){
+    toast(tr('已完成切换，当前草稿已保留，请确认后手动发送。', 'Ready. Your current draft was kept; review and send manually.'));
+  } else {
+    input.value = retryText;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    toast(noticeToast || tr('已将原消息填入输入框，请确认后发送。', 'Original message filled into the composer; confirm to send.'));
+  }
+  input.focus();
   return true;
 }
 
@@ -15603,7 +16040,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
             path: (res.login && res.login.path) || homeRef.path || '',
             msgIndex: index
           };
-          codexGuidanceNotes[noteKey] = tr('等待浏览器完成 Codex 登录授权… 完成后将自动重试', 'Waiting for browser sign-in… Will retry automatically once signed in');
+          codexGuidanceNotes[noteKey] = tr('等待浏览器完成 Codex 登录授权… 完成后可填入原消息并确认发送', 'Waiting for browser sign-in… Once signed in, review the prompt and send');
           refreshCodexBotHomes({ probe: false });
           renderChat();
         }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
@@ -15635,7 +16072,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           if (!res || !res.ok){ toast((res && res.message) || tr('切换 Codex 账号失败', 'Failed to switch Codex account')); return; }
           if (res.state) applyRemoteState(res.state);
           refreshCodexBotHomes({ probe: false });
-          if (!autoResendPrecedingPrompt(bot.id, index, tr('已切换至就绪 Codex 账号，正在自动重试…', 'Switched to ready Codex account, retrying…'))){
+          if (!prefillRecoveryPrompt(bot.id, index, tr('已切换至就绪 Codex 账号，原消息已填入输入框，请确认后发送。', 'Switched to ready Codex account. Original prompt filled into the composer; confirm to send.'))){
             toast(tr('已切换至就绪 Codex 账号', 'Switched to ready Codex account'));
           }
         }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
@@ -15661,7 +16098,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           } else {
             refreshCodexBotHomes({ probe: false });
           }
-          if (!autoResendPrecedingPrompt(bot.id, index, tr('已复用登录凭据 (ln -s)，正在自动重试…', 'Linked auth.json, retrying…'))){
+          if (!prefillRecoveryPrompt(bot.id, index, tr('已复用登录凭据 (ln -s)，原消息已填入输入框，请确认后发送。', 'Linked auth.json. Original prompt filled into the composer; confirm to send.'))){
             toast(tr('已关联 Codex 登录凭据', 'Linked Codex credential'));
           }
         }).catch(function(err){ btn.disabled = false; toast(String(err && err.message || err)); });
@@ -15716,7 +16153,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           var list = Array.isArray(res?.executors) ? res.executors : [];
           var matched = expectedExecId ? list.find(function(ex){ return ex && ex.id === expectedExecId; }) : null;
           if (matched && matched.available === true){
-            if (!autoResendPrecedingPrompt(bot.id, index, tr('已检测到执行器就绪，正在重试…', 'Executor detected, retrying…'))){
+            if (!prefillRecoveryPrompt(bot.id, index, tr('已检测到执行器就绪，原消息已填入输入框，请确认后发送。', 'Executor detected. Original prompt filled into the composer; confirm to send.'))){
               toast(tr('已检测到执行器就绪，请重新发送消息', 'Executor detected; send your message again'));
             }
           } else {
@@ -15751,7 +16188,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
         }
         if (!res?.ok){ toast(tr('暂时无法切换通道。', 'Could not switch channels right now.')); return; }
         if (res.state) applyRemoteState(res.state);
-        if (!autoResendPrecedingPrompt(bot.id, index, tr('已切换通道，正在重试…', 'Channel switched, retrying…'))){
+        if (!prefillRecoveryPrompt(bot.id, index, tr('已切换通道，原消息已填入输入框，请确认后发送。', 'Channel switched. Original prompt filled into the composer; confirm to send.'))){
           toast(tr('已切换通道。', 'Channel switched.'));
         }
       }).catch(function(){
@@ -15893,6 +16330,15 @@ function initSmartRouteControls(){
   var impCtxBtn = $('#composer-import-context-btn');
   if (impCtxBtn) impCtxBtn.addEventListener('click', function(){
     importClipboardIntoActiveContext();
+  });
+  var jarvisHealthBtn = $('#btn-jarvis-harness-health');
+  if (jarvisHealthBtn) jarvisHealthBtn.addEventListener('click', function(){
+    var current = activeBot();
+    window.OpenBotHealthCenter?.open({ opener: jarvisHealthBtn, botId: current && current.id, tab: 'harness' });
+  });
+  var jarvisPanoramaBtn = $('#btn-jarvis-dev-panorama');
+  if (jarvisPanoramaBtn) jarvisPanoramaBtn.addEventListener('click', function(){
+    unifiedWorkspaceController?.openRelationships?.();
   });
   initShareToBotControls();
 }
@@ -17335,6 +17781,14 @@ function wireBridge(){
     cur.text += String(p.text || '');
     refreshBoard();
     if (state.activeId !== cur.botId) return;
+    if (pendingFinalizedInBot(botById(cur.botId), cur)){
+      if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+      cur.typing = null;
+      if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+      cur.node = null;
+      clearPendingStatus(cur);
+      return;
+    }
     ensurePendingUi(cur);
     if (!cur.node){
       if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
@@ -17497,8 +17951,11 @@ function wireBridge(){
       if (matched && matched.authState === 'authenticated'){
         codexInlineLoginPending = null;
         if (pending.msgIndex >= 0){
-          codexGuidanceNotes[pending.botId + ':' + String(pending.msgIndex)] = tr('已登录就绪 · 正在自动重试…', 'Signed in · retrying automatically…');
-          autoResendPrecedingPrompt(pending.botId, pending.msgIndex, tr('Codex 登录已就绪，正在自动重试…', 'Codex signed in, retrying…'));
+          codexGuidanceNotes[pending.botId + ':' + String(pending.msgIndex)] = tr('已登录就绪 · 请确认输入框中的原消息后发送', 'Signed in · review the prompt in the composer and send');
+          if (!prefillRecoveryPrompt(pending.botId, pending.msgIndex, tr('Codex 登录已就绪，原消息已填入输入框，请确认后发送。', 'Codex signed in. Original prompt filled into the composer; confirm to send.'))){
+            toast(tr('Codex 登录已就绪，请切回对应 Bot 确认后发送。', 'Codex signed in; switch back to that Bot to review and send.'));
+          }
+          if (activeBot()?.id === pending.botId) renderChat();
         } else if (typeof renderConfig === 'function' && document.querySelector('#cfg-switch-codex-home')){
           renderConfig();
         }
@@ -18104,14 +18561,23 @@ function init(){
         }
       }
       if(!retryText)return false;
-      if(primaryInboxSupported(bot)){
-        if(message?.kind==='primary-inbox-user' && (bot.primaryInbox?.[message.id] || message.inboxTaskId)){
-          toast(tr('请先核查原消息的执行状态','Review the original message before retrying'));return false;
-        }
-        sendPrimaryInbox(bot,{snapshot:{value:retryText}},{taskRoute:'conversation'});
-        return true;
+      if(message?.kind==='primary-inbox-user' && (bot.primaryInbox?.[message.id] || message.inboxTaskId)){
+        toast(tr('请先核查原消息的执行状态','Review the original message before retrying'));return false;
       }
-      return sendBotMessage(bot.id,retryText,null);
+      var input=$('#chat-input');
+      if(!input || activeBot()?.id!==bot.id || (personalComposer && !personalComposer.ready(personalComposerKey(bot.id)))){
+        toast(tr('请先切回该会话再确认重发','Switch to this conversation to confirm and resend'));
+        return false;
+      }
+      if(String(input.value||'').trim() && String(input.value||'').trim()!==retryText.trim()){
+        toast(tr('当前草稿已保留，请确认后再发送。','Your current draft was kept; review before sending.'));
+      }else{
+        input.value=retryText;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        toast(tr('原消息已填入输入框，请确认后发送。','Original message filled into the composer; confirm to send.'));
+      }
+      input.focus();
+      return true;
     },
     onCopy:function(text,kind){
       return writeClipboardTextWithToast(text, kind==='requestId'?tr("已复制请求 ID", "Request ID copied"):tr("已复制", "Copied"));
@@ -19097,11 +19563,19 @@ function init(){
   document.addEventListener('pointerdown', function(e){
     var wrap = $('#header-more');
     if (moreMenuOpen && wrap && !wrap.contains(e.target)) setMoreMenu(false, false);
+    var recentWrap = $('#header-recent-projects');
+    if (recentProjectsMenuOpen && recentWrap && !recentWrap.contains(e.target)) setRecentProjectsMenu(false, false);
   });
 
   document.addEventListener('keydown', function(e){
     // A native modal handles Escape before the overlays behind it.
     if (e.key === 'Escape' && $('dialog:modal')) return;
+    if (e.key === 'Escape' && recentProjectsMenuOpen){
+      e.preventDefault();
+      var recentWrap = $('#header-recent-projects');
+      setRecentProjectsMenu(false, !!(recentWrap && recentWrap.contains(document.activeElement)));
+      return;
+    }
     if (e.key === 'Escape' && moreMenuOpen){
       e.preventDefault();
       var wrap = $('#header-more');
@@ -19175,6 +19649,10 @@ function init(){
     renderAll();
     if (bridge && bridge.openPrimaryInbox) bridge.openPrimaryInbox().catch(function(){});
     initUnifiedWorkspace();
+    refreshRecentProjectsCache();
+    if (bridge && typeof bridge.onLocalDiscoveryUpdated === 'function'){
+      bridge.onLocalDiscoveryUpdated(function(){ refreshRecentProjectsCache(); });
+    }
     if (window.OpenBotMemoryMigration) {
       window.OpenBotMemoryMigration.create({
         bridge: bridge,

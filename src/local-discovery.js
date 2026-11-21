@@ -107,14 +107,17 @@ async function scanLocalDiscovery(options = {}) {
     return common ? path.resolve(gitDir, common.trim()) : gitDir;
   }
   const pending = [];
+  const previousCache = options.previousCache && typeof options.previousCache === 'object' ? options.previousCache : null;
+  const nextCache = options.cacheOut && typeof options.cacheOut === 'object' ? Object.create(null) : null;
   async function visit(dir, depth, parentSoftware = null) {
     if (aborted()) return;
     if (seen.has(dir)) return; seen.add(dir);
-    let directoryIdentity;
+    let directoryIdentity, dirStatKey = '';
     try {
       const stat = await fs.lstat(dir, { bigint: true });
       directoryIdentity = { path: dir, dev: String(stat.dev), ino: String(stat.ino),
         birthtime: String(stat.birthtimeNs || stat.birthtimeMs) };
+      dirStatKey = [String(stat.dev), String(stat.ino), String(stat.mtimeNs || stat.mtimeMs), String(stat.ctimeNs || stat.ctimeMs)].join(':');
       if (stat.isSymbolicLink() || !stat.isDirectory()) { skip('symlinkOrNonDirectory'); return; }
       const real = await fs.realpath(dir);
       if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return; }
@@ -134,41 +137,102 @@ async function scanLocalDiscovery(options = {}) {
     if (aborted()) return;
     entries.sort((a, b) => a.name.localeCompare(b.name));
     const byName = new Map(entries.map(e => [e.name, e]));
-    const evidenceRefs = [], manifests = [], markers = [];
-    let name = '', title = '';
-    const commonDir = await gitIdentity(dir, byName.get('.git'));
-    if (commonDir) evidenceRefs.push(addEvidence('git-common-dir', path.join(dir, '.git'), { commonDir, confidence: 1 }));
+    const entriesSig = crypto.createHash('sha256').update(entries.map(e => `${e.name}:${e.isDirectory() ? 'd' : e.isFile() ? 'f' : e.isSymbolicLink() ? 'l' : 'o'}`).join('\n')).digest('hex');
+    const gitEntry = byName.get('.git');
+    let gitFileStatKey = '';
+    if (gitEntry?.isFile() && !gitEntry.isSymbolicLink()) {
+      try {
+        const gs = await fs.lstat(path.join(dir, '.git'), { bigint: true });
+        gitFileStatKey = `${gs.size}:${gs.mtimeNs || gs.mtimeMs}`;
+      } catch (_) {}
+    }
+    const metaStatParts = [];
     for (const entry of entries) {
-      if (aborted()) return;
-      if (SECRET.test(entry.name)) { skip('sensitive'); continue; }
-      if (entry.isSymbolicLink()) { skip('symlink'); continue; }
-      const locator = path.join(dir, entry.name);
-      if (MANIFESTS.has(entry.name) && entry.isFile()) {
-        const raw = await readMetadata(locator);
-        if (raw !== null) {
-          manifests.push(entry.name);
-          if (entry.name.endsWith('.json')) {
-            try { const obj = JSON.parse(raw); name ||= safeText(obj.name || obj.projectname); } catch { /* Invalid manifests remain observable markers. */ }
-          } else name ||= safeText(raw.match(/^\s*(?:name\s*=|module)\s*["']?([^"'\r\n]+)/m)?.[1]);
-          evidenceRefs.push(addEvidence('manifest', locator, { format: entry.name, confidence: 0.95 }));
+      if (entry.isFile() && !entry.isSymbolicLink() && (MANIFESTS.has(entry.name) || /^readme(?:\.md|\.txt)?$/i.test(entry.name) || RULES.test(entry.name) || entry.name === 'SKILL.md')) {
+        try {
+          const ms = await fs.lstat(path.join(dir, entry.name), { bigint: true });
+          metaStatParts.push(`${entry.name}:${ms.size}:${ms.mtimeNs || ms.mtimeMs}`);
+        } catch (_) {}
+      }
+    }
+    const metaFileStatKey = metaStatParts.join('|');
+    const cachedDir = previousCache && Object.prototype.hasOwnProperty.call(previousCache, dir) ? previousCache[dir] : null;
+    const cacheHit = !!(cachedDir && cachedDir.dirStatKey === dirStatKey && cachedDir.entriesSig === entriesSig && cachedDir.gitFileStatKey === gitFileStatKey && cachedDir.metaFileStatKey === metaFileStatKey && cachedDir.isApprovedRoot === approved.includes(dir));
+    const evidenceRefs = [], manifests = [], markers = [];
+    let name = '', title = '', commonDir = null, selectedLayoutEntries = null;
+    const dirEvidenceRecords = [], dirMemoryRecords = [], dirSkillRecords = [];
+    if (cacheHit) {
+      name = cachedDir.name || '';
+      title = cachedDir.title || '';
+      commonDir = cachedDir.commonDir || null;
+      manifests.push(...(cachedDir.manifests || []));
+      markers.push(...(cachedDir.markers || []));
+      selectedLayoutEntries = cachedDir.selectedLayoutEntries || null;
+      for (const rec of (cachedDir.cachedEvidence || [])) {
+        const refId = addEvidence(rec.kind, rec.locator, rec.details);
+        evidenceRefs.push(refId);
+        dirEvidenceRecords.push(rec);
+      }
+      for (const mem of (cachedDir.cachedMemorySources || [])) {
+        const ev = addEvidence('memory-entry', mem.locator, { filename: mem.filename, confidence: 0.8 });
+        evidenceRefs.push(ev);
+        const sourceId = id('memory', mem.locator);
+        if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: mem.locator, kind: 'project-rules', evidenceRefs: [ev], bodyRead: false }); }
+        dirMemoryRecords.push(mem);
+      }
+      for (const sk of (cachedDir.cachedSkillRecords || [])) {
+        const skillId = id('skill', sk.locator), ev = addEvidence('skill-entry', sk.locator, { filename: 'SKILL.md', confidence: 0.9 });
+        if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: sk.name, path: sk.locator, evidenceRefs: [ev], bodyRead: false }); }
+        dirSkillRecords.push(sk);
+      }
+    } else {
+      commonDir = await gitIdentity(dir, gitEntry);
+      if (commonDir) {
+        const gitLoc = path.join(dir, '.git');
+        evidenceRefs.push(addEvidence('git-common-dir', gitLoc, { commonDir, confidence: 1 }));
+        dirEvidenceRecords.push({ kind: 'git-common-dir', locator: gitLoc, details: { commonDir, confidence: 1 } });
+      }
+      for (const entry of entries) {
+        if (aborted()) return;
+        if (SECRET.test(entry.name)) { skip('sensitive'); continue; }
+        if (entry.isSymbolicLink()) { skip('symlink'); continue; }
+        const locator = path.join(dir, entry.name);
+        if (MANIFESTS.has(entry.name) && entry.isFile()) {
+          const raw = await readMetadata(locator);
+          if (raw !== null) {
+            manifests.push(entry.name);
+            if (entry.name.endsWith('.json')) {
+              try { const obj = JSON.parse(raw); name ||= safeText(obj.name || obj.projectname); } catch { /* Invalid manifests remain observable markers. */ }
+            } else name ||= safeText(raw.match(/^\s*(?:name\s*=|module)\s*["']?([^"'\r\n]+)/m)?.[1]);
+            evidenceRefs.push(addEvidence('manifest', locator, { format: entry.name, confidence: 0.95 }));
+            dirEvidenceRecords.push({ kind: 'manifest', locator, details: { format: entry.name, confidence: 0.95 } });
+          }
         }
-      }
-      if (/^readme(?:\.md|\.txt)?$/i.test(entry.name) && entry.isFile()) {
-        const raw = await readMetadata(locator);
-        title ||= safeText(raw?.match(/^#\s+([^\r\n]+)/m)?.[1]);
-        if (title) evidenceRefs.push(addEvidence('readme-title', locator, { title, confidence: 0.6 }));
-      }
-      if (RULES.test(entry.name) && entry.isFile()) {
-        const ev = addEvidence('memory-entry', locator, { filename: entry.name, confidence: 0.8 }); evidenceRefs.push(ev);
-        const sourceId = id('memory', locator);
-        if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'project-rules', evidenceRefs: [ev], bodyRead: false }); }
-      }
-      if (CONFIGS.has(entry.name) && entry.isDirectory()) {
-        markers.push(entry.name); evidenceRefs.push(addEvidence('agent-config-marker', locator, { marker: entry.name, confidence: 0.65 }));
-      }
-      if (entry.name === 'SKILL.md' && entry.isFile()) {
-        const skillId = id('skill', locator), ev = addEvidence('skill-entry', locator, { filename: 'SKILL.md', confidence: 0.9 });
-        if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: safeText(path.basename(dir)), path: locator, evidenceRefs: [ev], bodyRead: false }); }
+        if (/^readme(?:\.md|\.txt)?$/i.test(entry.name) && entry.isFile()) {
+          const raw = await readMetadata(locator);
+          const readmeTitle = safeText(raw?.match(/^#\s+([^\r\n]+)/m)?.[1]);
+          title ||= readmeTitle;
+          if (readmeTitle) {
+            evidenceRefs.push(addEvidence('readme-title', locator, { title: readmeTitle, confidence: 0.6 }));
+            dirEvidenceRecords.push({ kind: 'readme-title', locator, details: { title: readmeTitle, confidence: 0.6 } });
+          }
+        }
+        if (RULES.test(entry.name) && entry.isFile()) {
+          const ev = addEvidence('memory-entry', locator, { filename: entry.name, confidence: 0.8 }); evidenceRefs.push(ev);
+          const sourceId = id('memory', locator);
+          if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'project-rules', evidenceRefs: [ev], bodyRead: false }); }
+          dirMemoryRecords.push({ locator, filename: entry.name });
+        }
+        if (CONFIGS.has(entry.name) && entry.isDirectory()) {
+          markers.push(entry.name); evidenceRefs.push(addEvidence('agent-config-marker', locator, { marker: entry.name, confidence: 0.65 }));
+          dirEvidenceRecords.push({ kind: 'agent-config-marker', locator, details: { marker: entry.name, confidence: 0.65 } });
+        }
+        if (entry.name === 'SKILL.md' && entry.isFile()) {
+          const skillId = id('skill', locator), ev = addEvidence('skill-entry', locator, { filename: 'SKILL.md', confidence: 0.9 });
+          const skName = safeText(path.basename(dir));
+          if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: skName, path: locator, evidenceRefs: [ev], bodyRead: false }); }
+          dirSkillRecords.push({ locator, name: skName });
+        }
       }
     }
     // README-only folders are candidates only when rules/config or a content-oriented structure corroborates them.
@@ -179,7 +243,22 @@ async function scanLocalDiscovery(options = {}) {
     const selectedLayout = approved.includes(dir) && entries.filter(e =>
       e.isDirectory() && /^(?:Sources|src|app|firmware|hermes|\d+_(?:Core|Memory|Project_Capsules))$/i.test(e.name) ||
       e.isFile() && /\.(?:py|swift|ts|js|rs|ino)$/.test(e.name) && !SECRET.test(e.name));
-    if(selectedLayout?.length && (title || selectedLayout.length >= 2)) evidenceRefs.push(addEvidence('selected-project-layout',dir,{entries:selectedLayout.map(e=>safeText(e.name)).slice(0,20),confidence:0.7}));
+    if (cacheHit && selectedLayoutEntries && selectedLayoutEntries.length && (title || selectedLayoutEntries.length >= 2)) {
+      evidenceRefs.push(addEvidence('selected-project-layout', dir, { entries: selectedLayoutEntries, confidence: 0.7 }));
+    } else if (!cacheHit && selectedLayout?.length && (title || selectedLayout.length >= 2)) {
+      selectedLayoutEntries = selectedLayout.map(e => safeText(e.name)).slice(0, 20);
+      evidenceRefs.push(addEvidence('selected-project-layout', dir, { entries: selectedLayoutEntries, confidence: 0.7 }));
+    }
+    if (nextCache && !aborted()) {
+      nextCache[dir] = {
+        dirStatKey, entriesSig, gitFileStatKey, metaFileStatKey, isApprovedRoot: approved.includes(dir),
+        name, title, commonDir, manifests: [...manifests], markers: [...markers],
+        selectedLayoutEntries,
+        cachedEvidence: dirEvidenceRecords,
+        cachedMemorySources: dirMemoryRecords,
+        cachedSkillRecords: dirSkillRecords
+      };
+    }
     const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => (useIndexedEvidence ? evidenceById.get(ref) : inventory.evidence.find(e => e.id === ref))?.kind === 'memory-entry') || contentLayout)) || selectedLayout?.length && (title || selectedLayout.length >= 2);
     let descendantSoftware = parentSoftware;
     if (qualifies) {
@@ -285,6 +364,7 @@ async function scanLocalDiscovery(options = {}) {
   if (aborted()) { inventory.status = 'aborted'; coverage.complete = false; }
   else if (!coverage.complete) inventory.status = 'partial';
   inventory.id = id('scan', JSON.stringify({ roots: inventory.roots, generatedAt: inventory.generatedAt, projects: inventory.projects.map(p => p.id) }));
+  if (nextCache && !aborted()) options.cacheOut.cache = nextCache;
   return inventory;
 }
 

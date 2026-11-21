@@ -26,6 +26,7 @@ function fixture({profiles=[], defaults={}, bots=[], byProvider={}, hiddenBotIds
     DiscoveryApplication:class{constructor(options){observed.application=options;}apply(input){observed.applications.push(input);return Promise.resolve({ok:true});}},
     LocalDiscoveryHost:class{constructor(options){Object.assign(this,options);}bindDiscoveredRoot(input){observed.bound=input;return {ok:true};}},
     ProjectConversationService:class{constructor(options){Object.assign(this,options);}},
+    getVaultAgentConnections:()=>({managed:()=>false,snapshot:()=>({revision:0,homes:[],connections:[]})}),
     botById:id=>context.currentState.bots.find(bot=>bot.id===id),
     sendWorkbench:(channel,payload)=>{observed.events||=[];observed.events.push({channel,payload});},
     botCreation:{create:async input=>{observed.creation=input;return {ok:true,botId:'created'};}},

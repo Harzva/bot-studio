@@ -3077,8 +3077,8 @@
       warnBox.appendChild(make('div', '', loginPending
         ? t('正在浏览器中等待完成 Codex 登录授权… 登录完成后会自动刷新此 Home 状态。',
             'Waiting for Codex sign-in in your browser… Status will refresh automatically once completed.')
-        : t('当前 Home 未登录或授权已失效（401），直接对话会返回 CODEX_TURN_FAILED。可直接在此登录，或切换到其他已登录账号。',
-            'This Home is not signed in or its session expired (401), causing CODEX_TURN_FAILED. Sign in right here or switch to another signed-in account.')));
+        : t('当前 Home 未登录或授权已失效（401），直接对话将会失败。可直接在此登录，或切换到其他已登录账号。',
+            'This Home is not signed in or its session expired (401), so requests will fail authorization. Sign in right here or switch to another signed-in account.')));
       var actionsRow = make('div', 'ob-codex-home-warn-actions');
       actionsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center';
       var loginBtn = make('button', 'ob-executor-switch-text-button',

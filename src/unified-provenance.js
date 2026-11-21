@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const context = require('./context');
 const { unifiedContextLocator } = require('./unified-org-context');
 const { insertKnowledgeMessage, knowledgeSourceId } = require('./knowledge-context');
+const { formatUntrustedBriefMessage } = require('./project-living-brief');
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
 const sha = value => crypto.createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(canonical(value))).digest('hex');
@@ -62,7 +63,7 @@ function capabilityMatrix({ adapterId, transport, spec, result }) {
 // Exact submitted prompt parts are captured by the assembler. A source ref and
 // digest describe EACH item, rather than re-labelling an entire current prompt
 // as historical context. The reader must re-authorize every source before text.
-function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null }) {
+function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileItems = [], handoffItems = [], contextOptions = null, marketKnowledge = null, livingBrief = null }) {
   const scopedPersona = spaceId !== 'personal' && !bot.unifiedRoleStyleApplied ? [bot.persona, bot.role ? '本空间角色说明：' + bot.role : '', bot.style ? '本空间表达风格：' + bot.style : ''].filter(Boolean).join('\n') : bot.persona;
   const assembled = context.assemble({ ...bot, persona: scopedPersona, messages, summary: null },
     { ...(contextOptions || {}), returnEvidence: true });
@@ -116,6 +117,26 @@ function assembleManifest({ spaceId, thread, botRef, bot, messages, task, fileIt
       spaceId, revision: sourceId, digest: sha(text), text,
       truncated: marketKnowledge.documents.some(document => document.truncated === true), phase: 'planned',
       evidence: sourceId.startsWith('local:') ? 'scoped-knowledge-reference' : 'pinned-knowledge-pack' });
+  }
+  if (livingBrief && typeof livingBrief.content === 'string' && livingBrief.content.trim() && thread?.primaryProjectId) {
+    const briefContent = livingBrief.promptText || formatUntrustedBriefMessage(livingBrief);
+    const briefMsg = { role: 'user', content: briefContent };
+    assembled.messages = insertKnowledgeMessage(assembled.messages, briefMsg);
+    items.push({
+      kind: 'project-living-brief',
+      sourceRef: ref('project-living-brief', spaceId, String(livingBrief.id) + ':rev:' + String(livingBrief.revision || 1)),
+      spaceId,
+      revision: livingBrief.revision || 1,
+      digest: sha(briefContent),
+      text: briefContent,
+      truncated: false,
+      untrusted: true,
+      provenance: 'untrusted',
+      phase: 'planned',
+      evidence: livingBrief.crossEngineSwitch ? 'project-living-brief-cross-engine-mount' : 'project-living-brief-auto-mount',
+      briefRevision: livingBrief.revision || 1,
+      projectId: thread.primaryProjectId
+    });
   }
   return { messages: assembled.messages, items, completeness: 'openbot-submission-only', executorInternalContext: 'unavailable' };
 }

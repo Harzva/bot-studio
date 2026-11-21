@@ -198,6 +198,9 @@
     var openBot = options.openBot || function () {};
     var openBotSettings = options.openBotSettings || function () {};
     var onViewChange = options.onViewChange || function () {};
+    var onSelectCollaborationProject = typeof options.onSelectCollaborationProject === 'function' ? options.onSelectCollaborationProject : function () {};
+    var onExitCollaboration = typeof options.onExitCollaboration === 'function' ? options.onExitCollaboration : function () {};
+    var onOpenImportedHistorySettings = typeof options.onOpenImportedHistorySettings === 'function' ? options.onOpenImportedHistorySettings : null;
     var showLegacyContent = options.showLegacyContent || function () {};
     var sidebarMount = options.sidebarMount;
     var contentMount = options.contentMount;
@@ -208,6 +211,10 @@
     var onOpenHistory = options.onOpenHistory || function () {};
     var contextMount, contextOriginKey = '', sidebarRenderedView = '';
     var sidebarPositions = Object.create(null), contextExpanded = new Set();
+    var collaborationOpen = false;
+    var collaborationProjectId = '';
+    var renderingSidebar = false;
+    var discoveryStateCache = { scopeKey: '', data: null, promise: null };
     var navigationMount, switcherMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
     var switcherMarkupKey = '';
     var view = 'bots';
@@ -226,7 +233,10 @@
     var navStatus = '';
     var commandStatus = '';
     var eventUnsubscribe = null;
+    var discoveryUnsubscribe = null;
+    var projectsUpdatedHandler = null;
     var vaultSearchMount, vaultSearchToggle, vaultSearchSidebar, vaultSearchResizeObserver;
+    var sidebarMutationObserver, sidebarBodyMutationObserver;
     var vaultTargetUnsubscribe, vaultReturnUnsubscribe, vaultCancelUnsubscribe, pendingVaultTarget, vaultReturnButton;
     var pageCache = new Map();
     var backStack = [];
@@ -276,6 +286,17 @@
     var composerRun = null;
     var composerStatus = null;
     var composerLabel = null;
+    var projectDispatchSelect = null;
+    var projectResumeChip = null;
+    var projectOpenInFlight = new Map();
+    var projectPendingNativeResume = null;
+    var projectExecutorChoicesCache = { scopeKey: '', choices: [], loading: false, promise: null };
+    var projectSessionsFilter = new Map();
+    var projectSessionsCache = new Map();
+    var dispatchCollapsedByProject = new Map();
+    var dispatchExpandedByProject = new Map();
+    var projectLivingBriefCache = new Map();
+    var projectLivingBriefDrafts = new Map();
     var composerSelectionTimer = 0;
     var composerDraftEpochs = new Map();
     var composerInputRevision = 0;
@@ -876,6 +897,10 @@
         var row = el('div', 'ouw-exp-assoc-row');
         var open = renderAssociationRow(entry, 'ouw-exp-assoc-open', function (ref, control) {
           if (!currentControl(control)) return;
+          if (ref && ref.type === 'Project') {
+            openProjectIsolatedThread(ref.id, control);
+            return;
+          }
           if (currentPageKey === refKey(entry.ref)) return;
           openEntity(ref);
           syncExperimentAssociations();
@@ -1099,41 +1124,460 @@
       }
     }
 
-    function showStatus(target, message, kind) {
+    function showStatus(target, message, kind, detail) {
       if (!target) return;
-      target.textContent = message || '';
+      target.replaceChildren();
+      if (message) {
+        target.appendChild(el('span', 'ouw-status-text', message));
+        if (detail) {
+          var details = el('details', 'ouw-error-details');
+          details.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          details.appendChild(el('code', '', String(detail)));
+          target.appendChild(details);
+        }
+      }
       target.classList.toggle('is-error', kind === 'error');
       target.classList.toggle('is-muted', kind === 'muted');
       target.hidden = !message;
       if (message) target.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     }
 
-    function setNavStatus(message, kind) {
-      navStatus = message || '';
-      if (navigationMount) {
-        var status = navigationMount.querySelector('.ouw-nav-status');
-        if (status) showStatus(status, navStatus, kind);
+    var navStatusDetail = '';
+    var navStatusKind = '';
+    var commandStatusDetail = '';
+
+    function isFocusedSidebarMode() {
+      if (!navigationMount) return false;
+      var status = navigationMount.querySelector('.ouw-nav-status');
+      return !!(status && (
+        (typeof status.closest === 'function' && status.closest('[data-navigation-mode="focused"]')) ||
+        (document.body && document.body.dataset && document.body.dataset.sidebarNavigationMode === 'focused')
+      ));
+    }
+
+    function canMountVisibleListStatus() {
+      if (!listMount || listMount.hidden) return false;
+      if (typeof root.getComputedStyle === 'function' && listMount.isConnected) {
+        try {
+          if (root.getComputedStyle(listMount).display === 'none') return false;
+        } catch (error) {}
+      }
+      var focusedAttr = typeof listMount.closest === 'function' && listMount.closest('[data-navigation-mode="focused"]');
+      var bodyFocused = document.body && document.body.dataset && document.body.dataset.sidebarNavigationMode === 'focused';
+      if (focusedAttr || bodyFocused) {
+        var compact = typeof listMount.closest === 'function' && listMount.closest('[data-compact="true"]');
+        var expAttr = (typeof listMount.closest === 'function' && listMount.closest('[data-workspace-perspective-experiment="true"]')) ||
+          (document.body && document.body.dataset && document.body.dataset.workspacePerspectiveExperiment === 'true');
+        if (compact || (!experimentEnabled() && !expAttr)) return false;
+      }
+      return true;
+    }
+
+    function navStatusHiddenInFocusedMode() {
+      return isFocusedSidebarMode() && canMountVisibleListStatus();
+    }
+
+    function listHasMountedNavStatus() {
+      if (!listMount || !canMountVisibleListStatus()) return false;
+      var mounted = listMount.querySelector('[data-ouw-nav-status-mirror="true"]');
+      if (!mounted || mounted.hidden) return false;
+      var textNode = mounted.querySelector('.ouw-status-text');
+      if (!textNode || textNode.textContent !== navStatus) return false;
+      if (navStatusDetail && !mounted.querySelector('details')) return false;
+      return true;
+    }
+
+    function syncNavStatusElement() {
+      if (!navigationMount) return;
+      var status = navigationMount.querySelector('.ouw-nav-status');
+      if (!status) return;
+      if (!navStatus || (navStatusHiddenInFocusedMode() && listHasMountedNavStatus())) {
+        showStatus(status, '', '');
+      } else {
+        showStatus(status, navStatus, navStatusKind, navStatusDetail);
       }
     }
 
-    function setCommandStatus(message, kind) {
+    function syncFocusedListNavStatus() {
+      if (!listMount) return false;
+      var mirrorInList = !!((!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+      if (!snapshot) {
+        var listStatus = listMount.querySelector('.ouw-list-status');
+        if (!listStatus && mirrorInList) {
+          listStatus = el('div', 'ouw-list-status');
+          listMount.appendChild(listStatus);
+        }
+        if (!listStatus) return false;
+        if (navStatus && mirrorInList) {
+          listStatus.dataset.ouwNavStatusMirror = 'true';
+          showStatus(listStatus, navStatus, navStatusKind || 'error', navStatusDetail);
+          return true;
+        }
+        delete listStatus.dataset.ouwNavStatusMirror;
+        showStatus(listStatus, navStatus || tr('正在读取…', 'Loading…'), 'muted', '');
+        return false;
+      }
+      var inline = listMount.querySelector('.ouw-inline-status');
+      if (navStatus && mirrorInList) {
+        if (!inline) {
+          inline = el('div', 'ouw-inline-status');
+          listMount.appendChild(inline);
+        }
+        inline.dataset.ouwNavStatusMirror = 'true';
+        showStatus(inline, navStatus, navStatusKind || 'error', navStatusDetail);
+        return true;
+      }
+      if (inline) inline.remove();
+      return false;
+    }
+
+    function disconnectSidebarObservers() {
+      if (sidebarMutationObserver) { sidebarMutationObserver.disconnect(); sidebarMutationObserver = null; }
+      if (sidebarBodyMutationObserver) { sidebarBodyMutationObserver.disconnect(); sidebarBodyMutationObserver = null; }
+    }
+
+    function syncNavStatusOnSidebarAttributeChange() {
+      if (stopped || !started || !navStatus) return;
+      var navNode = navigationMount && navigationMount.querySelector('.ouw-nav-status');
+      var shouldMirrorInList = !!((!navigationMount || !navNode || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+      if (shouldMirrorInList) {
+        if (listHasMountedNavStatus() && (!navNode || navNode.hidden)) return;
+      } else {
+        var hasMirror = !!(listMount && listMount.querySelector('[data-ouw-nav-status-mirror="true"]'));
+        var navText = navNode && !navNode.hidden && navNode.querySelector('.ouw-status-text');
+        if (!hasMirror && navText && navText.textContent === navStatus && (!navStatusDetail || navNode.querySelector('details'))) return;
+      }
+      syncFocusedListNavStatus();
+      syncNavStatusElement();
+    }
+
+    function bindSidebarObservers() {
+      disconnectSidebarObservers();
+      if (typeof root.MutationObserver !== 'function') return;
+      var sidebarTarget = (navigationMount && typeof navigationMount.closest === 'function' && navigationMount.closest('#sidebar')) || sidebarMount;
+      if (sidebarTarget && (typeof root.Node !== 'function' || sidebarTarget instanceof root.Node)) {
+        sidebarMutationObserver = new root.MutationObserver(syncNavStatusOnSidebarAttributeChange);
+        sidebarMutationObserver.observe(sidebarTarget, {
+          attributes: true,
+          attributeFilter: ['data-compact', 'data-navigation-mode', 'data-workspace-perspective-experiment']
+        });
+      }
+      if (document.body && (typeof root.Node !== 'function' || document.body instanceof root.Node)) {
+        sidebarBodyMutationObserver = new root.MutationObserver(syncNavStatusOnSidebarAttributeChange);
+        sidebarBodyMutationObserver.observe(document.body, {
+          attributes: true,
+          attributeFilter: ['data-sidebar-navigation-mode', 'data-workspace-perspective-experiment']
+        });
+      }
+    }
+
+    function setNavStatus(message, kind, detail) {
+      navStatus = message || '';
+      navStatusKind = navStatus ? (kind || 'error') : '';
+      navStatusDetail = navStatus ? (detail || '') : '';
+      syncFocusedListNavStatus();
+      syncNavStatusElement();
+    }
+
+    function setCommandStatus(message, kind, detail) {
       commandStatus = message || '';
+      commandStatusDetail = detail || '';
       if (pageHeader) {
         var status = pageHeader.querySelector('.ouw-command-status');
-        if (status) showStatus(status, commandStatus, kind);
+        if (status) showStatus(status, commandStatus, kind, commandStatusDetail);
       }
+    }
+
+    var HUMAN_ERROR_BY_CODE = {
+      CODEX_HISTORY_SOURCE_CHANGED: ['来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.'],
+      CODEX_HISTORY_UNSUPPORTED_SCHEMA: ['此历史来源的数据格式暂不兼容，请更新 Bot Studio 后重试。', 'This history format is not supported yet. Update Bot Studio and retry.'],
+      CODEX_HISTORY_UNAVAILABLE: ['暂时无法读取该 Codex 历史来源，请检查目录权限或稍后重试。', 'Could not read this Codex history source right now. Check folder access or retry.'],
+      AGENT_HISTORY_SOURCE_CHANGED: ['本机 Agent 历史目录在读取时发生变化，请重试。', 'The local agent history changed while reading. Retry shortly.'],
+      AGENT_HISTORY_UNSAFE_SOURCE: ['该历史目录未通过本机安全校验（如符号链接或权限异常），已跳过读取。', 'This history folder failed local safety checks (such as symlink or ownership checks) and was skipped.'],
+      AGENT_HISTORY_INVALID_CURSOR: ['历史分页位置已失效，请刷新列表后重新浏览。', 'The history page cursor is no longer valid. Refresh and try again.'],
+      AGENT_HISTORY_UNSUPPORTED_SCHEMA: ['该 Agent 的本地历史版本暂不兼容，请更新 Bot Studio 后重试。', 'This local agent history version is not supported yet. Update Bot Studio and retry.'],
+      UW_WORKTREE_BUSY: ['当前工作树已有写入任务正在执行，请等待完成后再继续。', 'Another write task is already active on this worktree. Wait for it to finish before continuing.'],
+      UW_ROOT_ESCAPE: ['目标路径超出了已授权的工程根目录，已拒绝访问。', 'The target path is outside the authorized project root and was blocked.'],
+      UW_ROOT_REPLACED: ['工程目录已变更或被替换，请重新定位目录后再操作。', 'The project folder changed or was replaced. Relocate the folder before continuing.'],
+      UW_INVALID_SCOPE: ['当前工作空间状态已过期，请刷新后重试。', 'The workspace scope is stale. Refresh and try again.'],
+      UW_INVALID_INPUT: ['提交的参数格式无效，请检查输入后再试。', 'The submitted input is invalid. Check your fields and try again.'],
+      UW_NOT_FOUND: ['未找到对应的工程、会话或运行记录，可能已被移动或删除。', 'Could not find that project, thread, or run record. It may have been moved or removed.'],
+      UW_RECOVERY_RUN_MISSING: ['缺少对应运行记录，请核对历史列表后再决定是否重新发起。', 'The run metadata is missing. Inspect the history list before starting a new turn.'],
+      UW_SCOPE_REVOKED: ['该空间或目录的访问授权已撤销，请重新确认授权后再操作。', 'Access for this space or folder was revoked. Reauthorize before continuing.'],
+      UW_FAILED: ['工作空间操作未能完成，请查看技术详情或重试。', 'The workspace operation failed. Check technical details or retry.'],
+      UW_INVALID_ACTION: ['不支持该工作空间操作，请刷新页面后重试。', 'This workspace action is not supported. Refresh and retry.'],
+      UW_STOP_PENDING: ['正在停止当前运行，请稍候片刻后再试。', 'Stopping the active run. Try again shortly.'],
+      UW_EXECUTION_FAILED: ['执行过程未能完成，请查看技术详情后决定是否继续。', 'Execution did not complete. Review technical details before continuing.'],
+      UW_EXECUTION_UPDATE_FAILED: ['更新执行状态失败，请刷新当前会话后再试。', 'Failed to update execution state. Refresh this thread and retry.'],
+      UW_INPUT_WRITE_FAILED: ['未能写入输入内容，请检查目录状态后重试。', 'Could not write input. Check folder state and retry.'],
+      UW_CONTINUATION_FAILED: ['接续会话未能建立，请刷新后重新选择。', 'Could not start the continuation thread. Refresh and choose again.'],
+      UW_PERSISTENCE_FAILED: ['工作空间数据保存失败，请检查磁盘空间与权限后重试。', 'Failed to save workspace data. Check disk space and permissions, then retry.'],
+      UW_RETURN_FAILED: ['结果回传未能完成，请核对执行记录后手动修复。', 'Result return did not complete. Inspect the run record and repair if needed.'],
+      UW_RETURN_INTERRUPTED: ['结果回传被中断，请核对执行记录后手动修复。', 'Result return was interrupted. Inspect the run record before repairing.'],
+      UW_OUTPUT_MISSING: ['执行输出正文缺失，请先恢复归档记录。', 'The execution output body is missing. Restore the archive record first.'],
+      UW_OUTPUT_CORRUPT: ['执行输出正文已损坏，请先恢复归档记录。', 'The execution output body is corrupt. Restore the archive record first.'],
+      UW_INTERRUPTED_BEFORE_DISPATCH: ['执行在派发前被中断，未产生外部更改，可安全重发。', 'Execution was interrupted before dispatch. No side effects occurred; safe to resend.'],
+      UW_INTERRUPTED_OUTCOME_UNKNOWN: ['执行在派发后中断，结果尚未确认；请先核对执行记录。', 'Execution was interrupted after dispatch and the outcome is unconfirmed. Review the run record first.'],
+      UW_IMPORTED_HISTORY_SCOPE_DENIED: ['当前空间无权访问该导入历史，请在个人空间查看。', 'This space cannot access the imported history. Open it in your personal space.'],
+      PC_MODEL_REQUIRED: ['请先为当前空间配置可用的本地模型连接（如 DeepSeek Flash）。', 'Connect a usable local model (such as DeepSeek Flash) for this space first.'],
+      PC_PROJECT_NOT_FOUND: ['当前空间中未找到该工程，请刷新工程列表后重试。', 'Project not found in this space. Refresh the project list and retry.'],
+      PC_PROJECT_UNAVAILABLE: ['该工程已归档或被删除，暂无法打开。', 'This project is archived or deleted and cannot be opened.'],
+      PC_FAILED: ['工程会话操作未能完成，请重试或查看技术详情。', 'The project conversation action failed. Retry or check technical details.'],
+      PC_HISTORY_READ_FAILED: ['未能读取该工程的历史会话记录，请重试。', 'Could not read project session history. Please retry.'],
+      BOT_BUSY: ['当前 Bot 仍有任务进行中，请等待完成或先停止后再试。', 'This Bot already has a task running. Wait for it to finish or stop it first.'],
+      EXECUTOR_BUSY: ['执行器正忙，请等待当前轮次结束或先停止后再继续。', 'The executor is busy. Wait for the current turn to finish or stop it first.'],
+      EXECUTOR_OUTCOME_UNKNOWN: ['上一轮执行结果尚未确认，已暂停自动继续；请先核对执行记录。', 'The previous execution outcome is unconfirmed. Review the run record before continuing.'],
+      EXECUTOR_DISPATCH_CONFLICT: ['检测到并发派发冲突，请刷新状态后确认是否需要再次发送。', 'A concurrent dispatch conflict occurred. Refresh and confirm before sending again.'],
+      EXECUTOR_STALE_REVISION: ['配置版本已更新，请刷新当前视图后再操作。', 'The configuration revision changed. Refresh this view and try again.'],
+      EXECUTOR_DRAIN_PENDING: ['当前执行器正在收尾，请稍候再试。', 'The executor is draining an active run. Try again shortly.'],
+      EXECUTOR_FAILED: ['执行器运行失败，请查看技术详情或切换其他通道。', 'Executor run failed. Check technical details or switch channels.'],
+      OPERATION_CONFLICT: ['该操作已被其他变更覆盖，请刷新后核对最新状态。', 'This action conflicted with a newer change. Refresh and verify the latest state.'],
+      REVISION_CONFLICT: ['页面状态已更新，请刷新后再试。', 'The state changed elsewhere. Refresh and try again.'],
+      STALE_REVISION: ['页面状态已过期，请刷新后再试。', 'This view is out of date. Refresh and try again.'],
+      SCOPE_DENIED: ['当前操作缺少该工作空间或目录的授权，请检查权限设置。', 'This action is not authorized for the current space or folder.'],
+      PERMISSION_DENIED: ['当前会话权限不足，已阻止越权操作。', 'Insufficient permissions for this operation; the action was blocked.'],
+      STREAM_INCOMPLETE: ['模型输出在中途中断，请核对已生成内容后再手动继续。', 'The model stream ended unexpectedly. Review any partial output before continuing.'],
+      MODEL_OUTPUT_LIMIT: ['回复达到长度上限，请缩短请求或分步继续。', 'The reply reached its length limit. Shorten the prompt or continue in smaller steps.'],
+      CONTEXT_WINDOW_EXCEEDED: ['模型上下文已超出上限，请开启新会话或精简上下文后继续。', 'Model context window exceeded. Start a fresh session or trim context to continue.'],
+      CONTEXT_BUDGET_EXCEEDED: ['提交的上下文超出空间预算，请精简附件或片段后重试。', 'Submitted context exceeded the budget. Trim attachments or snippets and retry.'],
+      ABORTED: ['本轮执行已停止。', 'This operation was stopped.'],
+      ABORT_ERR: ['操作已取消。', 'Operation canceled.'],
+      TIMEOUT: ['请求等待超时，请检查网络或服务状态后重试。', 'The request timed out. Check your connection or service status and retry.'],
+      NETWORK: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+      NETWORK_ERROR: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+      UPSTREAM_UNAVAILABLE: ['模型服务暂时不可用，请稍后重试或切换通道。', 'The upstream model service is temporarily unavailable. Retry or switch channels.'],
+      BUDGET_EXPIRED: ['当前请求预算已到期，请重新发起任务。', 'The request budget expired. Start a new turn.'],
+      NO_KEY: ['请先配置可用的模型连接密钥。', 'Configure a usable model provider key first.'],
+      NO_TOKEN: ['缺少认证凭据，请先登录或配置访问令牌。', 'Missing authentication token. Sign in or configure credentials first.'],
+      BAD_RESPONSE: ['服务返回了无法解析的响应，请稍后重试。', 'The service returned an unreadable response. Retry shortly.'],
+      NO_MESSAGES: ['当前没有可处理的消息内容。', 'There are no messages to process.'],
+      INVALID_URL: ['模型接口地址格式无效，请在设置中核对。', 'The model endpoint URL is invalid. Check provider settings.'],
+      INVALID_RESPONSE: ['模型接口返回格式异常，请稍后重试或切换通道。', 'The model endpoint returned an invalid response. Retry or switch channels.'],
+      RESPONSE_TOO_LARGE: ['模型返回内容超出大小限制，请精简请求后重试。', 'The model response exceeded the size limit. Trim the request and retry.'],
+      CODEX_TURN_FAILED: ['Codex 本轮未能完成，请检查账号状态或切换其他执行通道后重试。', 'The Codex turn did not complete. Check account status or switch channels and retry.'],
+      CODEX_PROCESS_EXITED: ['Codex 进程意外退出，请重试或切换其他执行通道。', 'The Codex process exited unexpectedly. Retry or switch channels.'],
+      CODEX_PROTOCOL_INVALID: ['Codex 通信响应异常，请重试或更新客户端后再试。', 'The Codex protocol response was invalid. Retry or update Bot Studio.'],
+      CODEX_TURN_TIMEOUT: ['Codex 本轮等待超时，请稍后重试或拆分任务。', 'The Codex turn timed out. Retry shortly or split the task.'],
+      CODEX_HOME_REQUIRED: ['请先选择或配置有效的 Codex Home 目录。', 'Select or configure a valid Codex Home folder first.'],
+      CODEX_HOME_UNAVAILABLE: ['当前 Codex Home 目录不可用，请检查权限或路径后再试。', 'The selected Codex Home folder is unavailable. Check access or path and retry.'],
+      CODEX_HOME_CHANGED: ['Codex Home 配置已变化，请核对后重试。', 'The Codex Home configuration changed. Review and retry.'],
+      CODEX_THREAD_BUSY: ['该会话正由另一处 Codex 持有，请稍后再试或新建分支会话。', 'This thread is active in another Codex client. Wait or fork a new thread.'],
+      DISCOVERY_BUSY: ['本机工程扫描正在进行中，请稍候片刻再试。', 'Local project discovery is currently running. Try again shortly.'],
+      DISCOVERY_ROOTS: ['请先选择要扫描的本机目录。', 'Select at least one local folder to scan first.'],
+      DISCOVERY_MODEL_REQUIRED: ['请先在模型连接中配置可用的 DeepSeek Flash 模型。', 'Configure a usable DeepSeek Flash model connection first.'],
+      DISCOVERY_BOT_CHANGED: ['初始化 BOT 的模型连接已变化，请核查现有 BOT 后重试。', 'The initialized Bot model connection changed. Review the Bot and retry.'],
+      DISCOVERY_INTERRUPTED: ['扫描或应用过程被中断，已完成步骤已保留，可稍后继续。', 'Discovery or apply was interrupted. Completed steps were kept; try again shortly.'],
+      DISCOVERY_ABORTED: ['本轮扫描已取消。', 'This scan was canceled.'],
+      DISCOVERY_ROOT_SCOPE: ['该目录不在已发现的本机工程范围内，请重新选择或扫描目录。', 'This folder is outside the discovered local scope. Reselect or rescan first.'],
+      DISCOVERY_PROJECT_OFFLINE: ['工程目录当前不可访问或已被替换，请核对目录位置后再试。', 'This project folder is unavailable or was replaced. Check its path and retry.'],
+      DISCOVERY_PROJECT_CHANGED: ['工程目录内容或位置已变化，请重新扫描后再试。', 'This project folder changed or moved. Rescan and try again.'],
+      DISCOVERY_ROOT_CHANGED: ['扫描目录已移动或替换，请重新选择目录。', 'The selected scan folder moved or was replaced. Choose it again.'],
+      DISCOVERY_SCAN_STALE: ['当前扫描结果已过期，请重新扫描后再试。', 'The scan snapshot is stale. Scan again and retry.'],
+      DISCOVERY_INVALID_INPUT: ['提交的工程或路径参数无效，请核对后重试。', 'The submitted project or path input is invalid. Check and retry.'],
+      DISCOVERY_INVALID_ACTION: ['不支持此本机发现操作，请刷新面板后重试。', 'This local discovery action is not supported. Refresh the panel and retry.'],
+      DISCOVERY_EMPTY: ['尚未发现可导入的工程，请先选择包含工程的目录。', 'No importable projects were found. Select a folder containing a project first.'],
+      DISCOVERY_TOO_LARGE: ['扫描范围超出单次上限，请缩小所选目录后重试。', 'The scan exceeded size limits. Narrow the selected folders and retry.'],
+      DISCOVERY_AGENT_SELECTION: ['所选智能体来源配置无效，请重新勾选后重试。', 'The selected agent source configuration is invalid. Reselect and retry.'],
+      DISCOVERY_STATE_DAMAGED: ['本机发现状态记录已损坏，请重新扫描目录。', 'The local discovery state file is damaged. Scan the folders again.'],
+      DISCOVERY_INVALID_IMPORT: ['所选工程导入配置无效，请核对工作树与目标工程。', 'The project import selection is invalid. Review worktrees and destination.'],
+      DISCOVERY_IMPORT_RECEIPT_DAMAGED: ['工程导入回执损坏，请刷新状态后核对已导入工程。', 'The project import receipt is damaged. Refresh state to verify imported projects.'],
+      DISCOVERY_IMPORT_EXISTS: ['所选工程或工作树已导入当前空间，无需重复导入。', 'The selected project or worktree is already imported in this space.'],
+      DISCOVERY_APPLY_PENDING: ['请先继续完成已开始的初始化；已创建的对象会被复用。', 'Complete the in-progress initialization first; existing items will be reused.'],
+      DISCOVERY_SCOPE: ['请在个人空间打开本机发现。', 'Open local discovery in the personal workspace.'],
+      DISCOVERY_CLOSING: ['发现服务正在退出，请稍后再试。', 'Local discovery is closing. Try again shortly.'],
+      DISCOVERY_HOST_REQUIRED: ['工作空间或项目会话服务暂不可用，请刷新后再试。', 'Workspace or project conversation service is unavailable. Refresh and try again.'],
+      DISCOVERY_FAILED: ['本机发现操作未能完成，请查看技术详情或重试。', 'Local discovery could not complete this action. Check technical details or retry.'],
+      DA_ABORTED: ['应用已取消，已完成步骤仍然保留。', 'Initialization was canceled. Completed steps were kept.'],
+      DA_SCOPE_DENIED: ['当前工作空间授权已失效，请刷新后重试。', 'Workspace authorization is no longer valid. Refresh and try again.'],
+      DA_PLAN_CONFLICT: ['此配置已冻结另一份应用计划，请刷新状态后核对。', 'This profile already froze a different plan. Refresh and review.'],
+      ROOT_ACCESS_DENIED: ['没有权限访问该工程目录，请检查系统文件夹权限。', 'Access to this project folder was denied. Check folder permissions.'],
+      ROOT_OFFLINE: ['工程目录当前不可访问（可能已移动、卸载或删除）。', 'This project folder is currently offline or unavailable.'],
+      INDEX_FAILED: ['目录索引建立失败，请检查目录权限后重试。', 'Folder indexing failed. Check folder permissions and retry.'],
+      NOT_FOUND: ['未找到请求的资源或记录，请刷新后重试。', 'The requested resource was not found. Refresh and retry.'],
+      PARTICIPATION_TIMEOUT: ['等待协作者或子任务响应超时，请稍后重试。', 'Timed out waiting for collaborator or subtask response. Retry shortly.'],
+      DSH_RUNTIME_ERROR: ['本机运行时执行出现异常，请查看技术详情或重试。', 'Local runtime encountered an error. Check technical details or retry.'],
+      DSH_PLUGIN_ERROR: ['插件执行出现异常，请检查插件配置或查看技术详情。', 'A plugin encountered an error. Check plugin settings or technical details.'],
+      SCOPED_PATH_DENIED: ['目标路径超出了当前授权目录范围，已拒绝访问。', 'The target path is outside the authorized folder scope and was blocked.'],
+      SCOPED_PATH_CHANGED: ['文件或目录在读写期间发生了变化，请刷新后重试。', 'The file or folder changed during access. Refresh and retry.'],
+      SCOPED_AUTHORITY_REVOKED: ['当前目录读取权限已撤销，请重新确认授权。', 'Folder access authority was revoked. Reauthorize to continue.'],
+      FS_NOT_REGULAR_FILE: ['目标路径不是普通文件，无法按文件读取或编辑。', 'The target path is not a regular file.'],
+      FS_TOO_LARGE: ['文件体积超出允许读取的上限。', 'The file exceeds the maximum allowed size.'],
+      FS_STALE_VERSION: ['文件在编辑前已被外部修改，请重新读取最新版本后再试。', 'The file was modified externally. Reload the latest version and retry.'],
+      FS_NOT_OBSERVED: ['请先读取该文件后再尝试修改。', 'Read the file before attempting to modify it.'],
+      ECONNREFUSED: ['无法连接到目标服务（连接被拒绝），请确认服务是否已启动或地址是否正确。', 'Could not connect to the target service (connection refused). Check that the service is running and the address is correct.'],
+      ECONNRESET: ['连接在传输过程中被重置，请检查网络后重试。', 'The connection was reset during transfer. Check your network and retry.'],
+      ECONNABORTED: ['连接被中途中止，请检查网络后重试。', 'The connection was aborted. Check your network and retry.'],
+      ENOTFOUND: ['无法解析服务地址，请检查域名拼写、网络或 DNS 设置。', 'Could not resolve the service host address. Check the URL, network, or DNS settings.'],
+      EAI_AGAIN: ['域名解析暂时失败，请检查网络连接后稍后重试。', 'Temporary address resolution failure. Check your network and retry shortly.'],
+      EAI_NONAME: ['无法识别目标主机名，请检查服务地址配置。', 'Unknown host name. Check the configured service address.'],
+      ETIMEDOUT: ['连接或请求超时，请检查网络及服务响应状态后重试。', 'Connection or request timed out. Check your network and service status, then retry.'],
+      EHOSTUNREACH: ['无法访问目标主机，请检查网络路由或代理设置。', 'Target host is unreachable. Check your network route or proxy settings.'],
+      ENETUNREACH: ['当前网络不可达，请检查网络连接状态。', 'Network is unreachable. Check your internet or local network connection.'],
+      EADDRINUSE: ['本地端口已被占用，请关闭冲突服务或更换端口后重试。', 'The local port is already in use. Stop the conflicting service or use another port.'],
+      EADDRNOTAVAIL: ['所选网络地址在当前设备上不可用，请检查配置。', 'The requested network address is not available on this device.'],
+      EPIPE: ['通信管道已断开，请重试当前操作。', 'The communication pipe closed unexpectedly. Please retry.'],
+      ENOTCONN: ['通信连接尚未建立或已断开，请重连后再试。', 'The socket is not connected. Reconnect and try again.'],
+      ESHUTDOWN: ['通信通道已关闭，无法继续发送数据。', 'The communication channel was shut down.'],
+      EPROTO: ['网络协议或安全握手失败，请检查服务协议与 TLS 配置。', 'Protocol or handshake error. Check service protocol and TLS configuration.'],
+      UND_ERR_CONNECT_TIMEOUT: ['连接上游服务超时，请检查网络或代理设置后重试。', 'Timed out connecting to upstream service. Check network or proxy settings and retry.'],
+      UND_ERR_HEADERS_TIMEOUT: ['等待服务响应头超时，请稍后重试。', 'Timed out waiting for response headers. Retry shortly.'],
+      UND_ERR_SOCKET: ['底层网络连接异常关闭，请重试。', 'Underlying network socket closed unexpectedly. Please retry.'],
+      ENOENT: ['找不到目标文件、命令或目录，请确认路径或工具是否已安装。', 'Target file, command, or folder was not found. Check the path or installation.'],
+      EACCES: ['系统拒绝访问该文件或目录，请检查读写权限。', 'Access denied by the system. Check file or folder permissions.'],
+      EPERM: ['当前操作缺少系统权限，请在系统设置中授权后再试。', 'Operation not permitted by the system. Grant permissions and retry.'],
+      EISDIR: ['目标路径是一个目录而非文件，请核对选择。', 'Expected a file, but the target path is a folder.'],
+      ENOTDIR: ['路径中的某一段不是目录，请核对路径格式。', 'Part of the path is not a folder. Check the path.'],
+      EEXIST: ['目标文件或目录已存在，无法重复创建。', 'The target file or folder already exists.'],
+      EBUSY: ['目标资源正被占用，请稍候片刻后再试。', 'The resource is currently busy. Try again shortly.'],
+      EMFILE: ['本进程打开的文件句柄过多，请关闭部分任务或重启应用后重试。', 'Too many open files in this process. Close some tasks or restart the app.'],
+      ENFILE: ['系统打开的文件句柄已达上限，请关闭部分应用后重试。', 'System open-file limit reached. Close other apps and retry.'],
+      ENOSPC: ['磁盘可用空间不足，请清理空间后再试。', 'Not enough disk space available. Free up space and retry.'],
+      EROFS: ['目标磁盘或目录为只读状态，无法写入。', 'The target disk or folder is read-only and cannot be written.'],
+      EXDEV: ['无法跨磁盘卷直接移动该项，请改为复制或选择同卷目录。', 'Cannot move across different disk volumes directly.'],
+      ELOOP: ['路径中存在循环符号链接，已停止访问。', 'Too many symbolic link levels detected in the path.'],
+      ENAMETOOLONG: ['文件或目录路径过长，请缩短名称后重试。', 'The file or folder path is too long.'],
+      ENOTEMPTY: ['目录非空，无法直接移除。', 'The folder is not empty.'],
+      EINVAL: ['传入参数或路径格式无效，请核对后重试。', 'Invalid argument or path format. Check and retry.'],
+      EIO: ['磁盘或设备读写发生 I/O 异常，请检查设备连接后重试。', 'An input/output error occurred. Check the disk or device connection and retry.'],
+      ENOMEM: ['可用内存不足，请关闭部分任务后重试。', 'Not enough memory available. Close some tasks and retry.'],
+      EAGAIN: ['系统资源暂时不可用，请稍后再试。', 'Resource temporarily unavailable. Try again shortly.'],
+      EWOULDBLOCK: ['操作暂时阻塞，请稍后再试。', 'Operation would block temporarily. Try again shortly.'],
+      ESRCH: ['对应的后台进程已不存在，请刷新状态后再试。', 'The target process no longer exists. Refresh state and retry.'],
+      EOF: ['数据流意外结束，请重试。', 'Unexpected end of stream. Please retry.'],
+      OOM: ['内存不足，请关闭部分任务或精简输入后重试。', 'Out of memory. Close some tasks or trim input and retry.']
+    };
+
+    var SAFE_PROSE_ACRONYMS = new Set([
+      'HTTP', 'HTTPS', 'API', 'JSON', 'JSONL', 'YAML', 'TOML', 'XML', 'CSV',
+      'HTML', 'CSS', 'SVG', 'PNG', 'PDF', 'URL', 'URI', 'CLI', 'GUI', 'SDK',
+      'IDE', 'SSH', 'TLS', 'SSL', 'DNS', 'TCP', 'UDP', 'IPC', 'MCP', 'RPC',
+      'SSE', 'SQL', 'UTF', 'ASCII', 'JWT', 'RSA', 'PEM', 'UUID', 'DSH', 'BOT',
+      'CPU', 'GPU', 'RAM', 'PID', 'UID', 'GID', 'SHA', 'SHA256', 'MD5', 'SSO',
+      'MFA', 'OTP', 'PIN', 'DAG', 'SOP', 'ACP'
+    ]);
+
+    function stripErrorEnvelope(text) {
+      var current = String(text || '').trim();
+      for (var i = 0; i < 6; i++) {
+        var next = current
+          .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
+          .replace(/^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|AggregateError)\s*:\s*/, '')
+          .trim();
+        if (next === current) break;
+        current = next;
+      }
+      return current;
+    }
+
+    function isEnvelopeWrapped(text) {
+      var trimmed = String(text || '').trim();
+      return !!trimmed && stripErrorEnvelope(trimmed) !== trimmed;
+    }
+
+    function isRawErrorCodeToken(text) {
+      return /^(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}$)[A-Z0-9_]*_[A-Z0-9_]*)$/.test(String(text || '').trim());
+    }
+
+    function extractRawErrorTokens(text) {
+      var stripped = stripErrorEnvelope(text);
+      if (!stripped) return [];
+      var re = /(?<![A-Za-z0-9_])(?=[A-Z0-9_]*[A-Z])(?:[A-Z][A-Z0-9_]{2,}|(?=[A-Z0-9_]{3,}(?![A-Za-z0-9_]))[A-Z0-9_]*_[A-Z0-9_]*)(?![A-Za-z0-9_])/g;
+      var tokens = [];
+      var match;
+      while ((match = re.exec(stripped)) !== null) {
+        var token = match[0];
+        var after = stripped.slice(match.index + token.length);
+        var isColonPrefixed = /^\s*[:：]/.test(after);
+        var isFilenameWithExt = /^\.[A-Za-z0-9]{1,8}\b/.test(after);
+        if (isFilenameWithExt && !isColonPrefixed && !Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, token)) {
+          continue;
+        }
+        if (
+          Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, token) ||
+          isColonPrefixed ||
+          token.indexOf('_') >= 0 ||
+          !SAFE_PROSE_ACRONYMS.has(token)
+        ) {
+          tokens.push(token);
+        }
+      }
+      return tokens;
+    }
+
+    function hasRawErrorCodeLeak(text) {
+      var stripped = stripErrorEnvelope(text);
+      if (!stripped) return false;
+      if (isRawErrorCodeToken(stripped)) return true;
+      return extractRawErrorTokens(stripped).length > 0;
+    }
+
+    function errorDetailFor(error) {
+      if (!error) return '';
+      if (typeof error === 'string') return (hasRawErrorCodeLeak(error) || isEnvelopeWrapped(error)) ? error.trim() : '';
+      if (typeof error !== 'object') return '';
+      var parts = [];
+      var code = error.code ? String(error.code).trim() : '';
+      var rawMsg = error.rawMessage ? String(error.rawMessage).trim() : (typeof error.message === 'string' ? error.message.trim() : '');
+      var rawErr = typeof error.error === 'string' ? error.error.trim() : '';
+      if (code) parts.push(tr('错误码：', 'Code: ') + code);
+      if (rawMsg && (!code || rawMsg !== code) && (code || error.rawMessage || hasRawErrorCodeLeak(rawMsg) || isEnvelopeWrapped(rawMsg) || error.detail || error.recoveryAction)) {
+        parts.push(rawMsg);
+      } else if (rawErr && (!code || rawErr !== code) && (code || hasRawErrorCodeLeak(rawErr) || isEnvelopeWrapped(rawErr) || error.detail || error.recoveryAction)) {
+        parts.push(rawErr);
+      }
+      if (error.detail) {
+        var detailStr = String(error.detail).trim();
+        if (detailStr && detailStr !== rawMsg && detailStr !== rawErr && detailStr !== parts.join(' · ')) {
+          parts.push(detailStr);
+        }
+      }
+      if (error.path) parts.push(String(error.path));
+      if (error.recoveryAction) parts.push(tr('恢复建议：', 'Recovery: ') + String(error.recoveryAction));
+      return parts.join(' · ');
+    }
+
+    function mapErrorTextToken(text) {
+      var stripped = stripErrorEnvelope(text);
+      if (!stripped) return null;
+      if (isRawErrorCodeToken(stripped) && Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, stripped)) {
+        return HUMAN_ERROR_BY_CODE[stripped];
+      }
+      var tokens = extractRawErrorTokens(stripped);
+      for (var i = 0; i < tokens.length; i++) {
+        if (Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, tokens[i])) {
+          return HUMAN_ERROR_BY_CODE[tokens[i]];
+        }
+      }
+      return null;
     }
 
     function messageForError(error, fallback) {
-      if (error && (error.code === 'CODEX_HISTORY_SOURCE_CHANGED' || error.message === 'CODEX_HISTORY_SOURCE_CHANGED')) return tr('来源正在更新，暂未取得一致的历史快照。请稍后重试。', 'This source is updating. A consistent history snapshot is not available yet. Retry shortly.');
-      if (error && error.message) return String(error.message);
-      if (error && error.code) return tr('操作失败：' + error.code, 'Action failed: ' + error.code);
-      return fallback || tr('暂时无法读取，请稍后重试。', 'Unable to load this view right now. Try again later.');
+      if (typeof error === 'string') error = { message: error };
+      var code = error && error.code ? String(error.code).trim() : '';
+      var msg = error && typeof error.message === 'string' ? error.message.trim() : '';
+      var rawMsg = error && typeof error.rawMessage === 'string' ? error.rawMessage.trim() : '';
+      var err = error && typeof error.error === 'string' ? error.error.trim() : '';
+      var mapped = (Object.prototype.hasOwnProperty.call(HUMAN_ERROR_BY_CODE, code) ? HUMAN_ERROR_BY_CODE[code] : null) ||
+        mapErrorTextToken(msg) || mapErrorTextToken(rawMsg) || mapErrorTextToken(err);
+      if (mapped) return tr(mapped[0], mapped[1]);
+      var strippedMsg = stripErrorEnvelope(msg);
+      if (strippedMsg && !hasRawErrorCodeLeak(strippedMsg)) return strippedMsg;
+      var strippedErr = stripErrorEnvelope(err);
+      if (strippedErr && !hasRawErrorCodeLeak(strippedErr)) return strippedErr;
+      return fallback || tr('操作暂时未能完成，请查看技术详情或稍后重试。', 'Could not complete this action. Check technical details or try again.');
     }
 
     function commandError(result, fallback) {
       var error = new Error(messageForError(result, fallback));
-      if (result && result.code) error.code = String(result.code);
+      if (result && typeof result === 'object') {
+        if (result.code) error.code = String(result.code);
+        if (result.rawMessage || result.message) error.rawMessage = String(result.rawMessage || result.message);
+        if (typeof result.error === 'string' && result.error.trim()) error.error = result.error.trim();
+        if (result.path) error.path = String(result.path);
+        if (result.recoveryAction) error.recoveryAction = String(result.recoveryAction);
+        var detail = errorDetailFor(result);
+        if (detail) error.detail = detail;
+      }
       error.result = result;
       return error;
     }
@@ -1190,9 +1634,13 @@
       title.dataset.ouwTitle = 'true';
       title.tabIndex = -1;
       header.appendChild(title);
+      var breadcrumb = el('div', 'ouw-breadcrumb');
+      breadcrumb.dataset.ouwProjectBreadcrumb = 'true';
+      breadcrumb.hidden = true;
+      header.appendChild(breadcrumb);
       var headerSpacer = el('span', 'ouw-header-spacer');
       header.appendChild(headerSpacer);
-      var closeButton = button(tr('返回对话', 'Return to chat'), 'ouw-close-button', closeWorkspacePage);
+      var closeButton = button(tr('返回对话', 'Return to chat'), 'ouw-close-button', returnToBotGeneralChat);
       closeButton.dataset.ouwClose = 'true';
       header.appendChild(closeButton);
       var commandStatusNode = el('div', 'ouw-command-status');
@@ -1372,7 +1820,7 @@
             if (navStatus === tr('正在保存视角…', 'Saving view…')) setNavStatus('', '');
           } else {
             experimentPreferenceUnsaved = true;
-            setNavStatus(messageForError(outcome.error, tr('视角已切换，但偏好尚未保存。', 'The view changed, but its preference was not saved.')), 'error');
+            setNavStatus(messageForError(outcome.error, tr('视角已切换，但偏好尚未保存。', 'The view changed, but its preference was not saved.')), 'error', errorDetailFor(outcome.error));
           }
         }
       });
@@ -1413,11 +1861,14 @@
       var changed = ensureVisibleView() || previousView!==view;
       setSwitcherState();
       if (changed) {
-        navStatus = '';
+        if (typeof setNavStatus === 'function') setNavStatus('', '');
+        else navStatus = '';
         renderSidebar();
         restoreLegacyComposerSelectionSoon();
         if(!experiment&&!focusedNavigation())savePreferences({ navigationView: view }, { render: false });
         if(experiment)saveExperimentPreferencePatch({experimentalMainPerspective:view});
+      } else if (navStatus && typeof setNavStatus === 'function') {
+        setNavStatus(navStatus, navStatusKind, navStatusDetail);
       }
       syncCentralRootTreeProjection(currentPage());
       renderContext();
@@ -1750,6 +2201,10 @@
       appendFocusedProjectActions(associationsMount);
       function openRelated(ref, control) {
         if (key !== currentAssociationKey() || associationDetail !== detail || botAssociationMode() !== mode || !associationsMount.contains(control)) return;
+        if (ref && ref.type === 'Project') {
+          openProjectIsolatedThread(ref.id, control);
+          return;
+        }
         openEntity(ref);
       }
       function group(name, label, items, emptyLabel, folders) {
@@ -2031,6 +2486,16 @@
     }
 
     function renderSidebar() {
+      var prevRenderingSidebar = renderingSidebar;
+      renderingSidebar = true;
+      try {
+        return renderSidebarInternal();
+      } finally {
+        renderingSidebar = prevRenderingSidebar;
+      }
+    }
+
+    function renderSidebarInternal() {
       renderImportedHistory();
       syncBotAssociations();
       if (!listMount) return;
@@ -2061,8 +2526,16 @@
       renderContext();
       var statusNode = el('div', 'ouw-list-status');
       if (!snapshot) {
-        showStatus(statusNode, navStatus || tr('正在读取…', 'Loading…'), 'muted');
+        var useListForNavStatus = !!(navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+        if (useListForNavStatus) statusNode.dataset.ouwNavStatusMirror = 'true';
+        showStatus(
+          statusNode,
+          navStatus || tr('正在读取…', 'Loading…'),
+          useListForNavStatus ? (navStatusKind || 'error') : 'muted',
+          useListForNavStatus ? navStatusDetail : ''
+        );
         listMount.appendChild(statusNode);
+        syncNavStatusElement();
         return;
       }
       var recovery = snapshot.startupRecovery;
@@ -2072,8 +2545,22 @@
         recoveryAlert.appendChild(el('strong', '', tr('启动恢复需要核查', 'Startup recovery needs review')));
         recoveryAlert.appendChild(el('span', '', tr('没有自动重发执行请求。请检查下面的执行记录或恢复授权来源。', 'No execution request was automatically resent. Inspect the Run records or restore the authorized source.')));
         recovery.issues.forEach(function (issue) {
-          var issueLabel = [issue.code, issue.recoveryAction].filter(Boolean).join(' · ');
-          if (issueLabel) recoveryAlert.appendChild(el('small', '', issueLabel));
+          var recoveryHintMap = {
+            await_explicit_dispatch: tr('未自动重发，请核对后手动继续', 'Not auto-resent; review and continue manually'),
+            query_receipt_before_any_retry: tr('请先核对执行记录，切勿直接重发', 'Inspect the run receipt before retrying'),
+            missing_run_metadata: tr('缺少运行记录，请刷新或检查本地档案', 'Missing run metadata; refresh or check local files')
+          };
+          var humanText = messageForError({ code: issue.code }, tr('存在需要核查的恢复项', 'Recovery item needs review'));
+          var actionText = issue.recoveryAction ? (recoveryHintMap[issue.recoveryAction] || '') : '';
+          var summaryLine = [humanText, actionText].filter(Boolean).join(' · ');
+          if (summaryLine) recoveryAlert.appendChild(el('small', '', summaryLine));
+          var rawIssue = [issue.code, issue.recoveryAction].filter(Boolean).join(' · ');
+          if (rawIssue) {
+            var issueDetails = el('details', 'ouw-error-details');
+            issueDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+            issueDetails.appendChild(el('code', '', rawIssue));
+            recoveryAlert.appendChild(issueDetails);
+          }
         });
         listMount.appendChild(recoveryAlert);
       }
@@ -2087,11 +2574,13 @@
       if (experimentEnabled() && view === 'projects') renderExperimentTaskSessionsList(listMount);
       else if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
-      if (navStatus) {
+      if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus()) {
         var footer = el('div', 'ouw-inline-status');
-        showStatus(footer, navStatus, 'error');
+        footer.dataset.ouwNavStatusMirror = 'true';
+        showStatus(footer, navStatus, navStatusKind || 'error', navStatusDetail);
         listMount.appendChild(footer);
       }
+      syncNavStatusElement();
       if (restoreSearchFocus) {
         var nextSearch = listMount.querySelector('.ouw-search-input');
         if (nextSearch) {
@@ -2115,7 +2604,7 @@
       currentPageKey = '';
       updateSidebarCurrent();
       if (experimentEnabled()) syncExperimentAssociations();
-      try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error'); }
+      try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error', errorDetailFor(error)); }
     }
 
     function openBotRelations(botOrId) {
@@ -2271,7 +2760,7 @@
       Promise.resolve().then(function () { return bridge.searchVaultHistories(input); }).then(function (result) {
         if (stopped || !state.open || epoch !== state.epoch || !panel.isConnected || !sameScope(expectedScope, getCurrentScope())) return;
         if (!result || result.ok !== true || (result.spaceId != null && !validResponse(result, expectedScope)) || !Array.isArray(result.results)) {
-          throw new Error(messageForError(result, tr('本机历史搜索未能完成。', 'Local history search could not be completed.')));
+          throw commandError(result, tr('本机历史搜索未能完成。', 'Local history search could not be completed.'));
         }
         state.available = true;
         state.results = result.results.slice(0, 40);
@@ -2407,7 +2896,7 @@
       if (!ok) {
         receipt.code = code;
         if (code !== 'VAULT_TARGET_SUPERSEDED' && !stopped && sameScope(target.scope, getCurrentScope())) {
-          navStatus = tr('未能在此资料库定位原消息。', 'Could not locate the original message in this library.');
+          setNavStatus(tr('未能在此资料库定位原消息。', 'Could not locate the original message in this library.'), 'error');
           renderSidebar();
         }
       }
@@ -2698,6 +3187,17 @@
       actions.appendChild(newThreadAction);
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
+      if (collaborationOpen) {
+        var overviewBtn = button(tr('空间总览', 'Space overview'), 'ouw-collab-overview', function () {
+          onSelectCollaborationProject('');
+        }, tr('在工程协作中查看全部工程与 BOT', 'View all projects and BOTs in project collaboration'));
+        overviewBtn.dataset.ouwCollabOverview = 'true';
+        if (!collaborationProjectId) {
+          overviewBtn.classList.add('is-collab-current');
+          overviewBtn.setAttribute('aria-current', 'page');
+        }
+        host.appendChild(overviewBtn);
+      }
       if (!projects.length && !tasks.length && !threads.length) {
         host.appendChild(emptyState(tr('这里还没有 Bot Studio 工程或任务。', 'No Bot Studio projects or tasks yet.')));
       }
@@ -2716,7 +3216,20 @@
         disclosure.setAttribute('aria-expanded', String(expanded));
         disclosure.setAttribute('aria-label', expanded ? tr('折叠项目', 'Collapse project') : tr('展开项目', 'Expand project'));
         titleRow.appendChild(disclosure);
-        titleRow.appendChild(button(safeName(project), 'ouw-project-title', function () { openEntity({ type: 'Project', id: project.id }); }, safeName(project)));
+        var isCollabProject = collaborationOpen && String(collaborationProjectId || '') === String(project.id);
+        var projectTitleBtn = button(safeName(project), 'ouw-project-title', function () {
+          if (collaborationOpen) {
+            onSelectCollaborationProject(String(project.id));
+            return;
+          }
+          openProjectIsolatedThread(project.id, projectTitleBtn);
+        }, safeName(project));
+        projectTitleBtn.dataset.ouwCollabProject = String(project.id);
+        if (isCollabProject) {
+          projectTitleBtn.classList.add('is-collab-current');
+          projectTitleBtn.setAttribute('aria-current', 'page');
+        }
+        titleRow.appendChild(projectTitleBtn);
         if (project.status) titleRow.appendChild(el('span', 'ouw-project-status', formatStatus(project.status)));
         var actionMenu = createProjectActionMenu(project);
         titleRow.appendChild(actionMenu.trigger);
@@ -3005,7 +3518,7 @@
         openProject.addEventListener('change', function () {
           var projectId = openProject.value;
           openProject.value = '';
-          if (projects.has(projectId)) openEntity({ type: 'Project', id: projectId });
+          if (projects.has(projectId)) openProjectIsolatedThread(projectId, openProject);
         });
         actions.appendChild(openProject);
       }
@@ -3149,6 +3662,10 @@
         page.relationships = { scope: currentScope, mode: 'tree', expanded: new Set(), pages: new Map(), selected: '' };
       }
       legacyHop = false;
+      if (collaborationOpen) {
+        setCollaborationOpen(false);
+        try { onExitCollaboration({ type: 'ProjectRelationships', id: currentScope.spaceId }); } catch (error) {}
+      }
       showWorkspace(true);
       showPage(page);
       if (!page.relationships.data && !page.relationships.loading) loadProjectRelationships(page);
@@ -3942,6 +4459,13 @@
       renderSidebar();
     }
 
+    function dispatchProjectsUpdated(detail) {
+      if (typeof root.dispatchEvent !== 'function' || typeof root.CustomEvent !== 'function') return;
+      try {
+        root.dispatchEvent(new root.CustomEvent('openbot:projects-updated', { detail: detail || {} }));
+      } catch (error) {}
+    }
+
     function openLocalDiscovery() {
       var module = root.OpenBotLocalDiscovery;
       var currentScope = getCurrentScope();
@@ -3958,17 +4482,35 @@
         projects: snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [],
         bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
         getCurrentScope: getCurrentScope,
-        onAgentConnectionsChanged: function () { refreshVaultAgentViews(currentScope); },
+        onAgentConnectionsChanged: function () {
+          discoveryStateCache = { scopeKey: '', data: null, promise: null };
+          refreshVaultAgentViews(currentScope);
+          dispatchProjectsUpdated({ reason: 'agent-connections' });
+        },
         onBotImported: function (botId) {
           if (!sameScope(currentScope, getCurrentScope())) return;
+          if (collaborationOpen) {
+            setCollaborationOpen(false);
+            try { onExitCollaboration({ type: 'BotInstanceRef', id: botId }); } catch (_) {}
+          }
           setView('bots');
           openBot(botId);
           void refresh();
         },
         onProjectImported: function (projectId) {
           if (sameScope(currentScope, getCurrentScope())) {
-            openEntity({ type: 'Project', id: projectId });
-            void refresh();
+            discoveryStateCache = { scopeKey: '', data: null, promise: null };
+            if (collaborationOpen) {
+              onSelectCollaborationProject(String(projectId || ''));
+              void refresh().then(function () {
+                dispatchProjectsUpdated({ reason: 'project-imported', projectId: String(projectId || '') });
+              });
+            } else {
+              openEntity({ type: 'Project', id: projectId });
+              void refresh().then(function () {
+                dispatchProjectsUpdated({ reason: 'project-imported', projectId: String(projectId || '') });
+              });
+            }
           }
         },
         onOpenAgentHistory: function () {
@@ -3979,6 +4521,208 @@
         }
       });
       if (!dialog) setNavStatus(tr('本机发现仅在个人空间可用。', 'Local discovery is available in the personal space only.'), 'error');
+    }
+
+    function openImportedHistory() {
+      var currentScope = getCurrentScope();
+      if (!currentScope || String(currentScope.spaceId) !== 'personal') {
+        setNavStatus(tr('导入的会话仅在个人空间可用。', 'Imported conversations are available in the personal space only.'), 'error');
+        return false;
+      }
+      if (onOpenImportedHistorySettings) {
+        try { onOpenImportedHistorySettings(); } catch (error) {}
+      }
+      if (historyDisclosure) {
+        historyDisclosure.open = true;
+        renderImportedHistory();
+        try { historyDisclosure.scrollIntoView({ block: 'nearest' }); } catch (error) {}
+      } else {
+        void setCodexHistoryEnabled(true);
+      }
+      return true;
+    }
+
+    var collaborationSessionRequests = new Map();
+
+    function ensureCollaborationContext(projectIds, opts) {
+      var force = !!(opts && opts.force);
+      var currentScope = getCurrentScope();
+      if (!currentScope || !snapshot || !bridge) return Promise.resolve({ updated: false, complete: false });
+      var targetIds = Array.isArray(projectIds) && projectIds.length
+        ? projectIds.map(function (id) { return String(id || '').trim(); }).filter(Boolean)
+        : (Array.isArray(snapshot.projects) ? snapshot.projects.map(function (project) { return String(project && project.id || ''); }).filter(Boolean) : []);
+      var projectsById = new Map((Array.isArray(snapshot.projects) ? snapshot.projects : []).map(function (project) {
+        return [String(project && project.id || ''), project];
+      }));
+      var workspaceRevision = snapshot.revision;
+      var tasks = [];
+      var updated = false;
+      var missingIds = [];
+      targetIds.forEach(function (id) {
+        var project = projectsById.get(id);
+        if (!project) {
+          missingIds.push(id);
+          return;
+        }
+        if (typeof bridge.unifiedWorkspaceDetail === 'function') {
+          var key = projectEvidenceKey(project, currentScope);
+          if (!projectSummaries.get(key)) {
+            var existingReq = projectSummaryRequests.get(key);
+            if (!existingReq) {
+              existingReq = Promise.resolve(bridge.unifiedWorkspaceDetail({
+                spaceId: currentScope.spaceId,
+                scopeRevision: currentScope.scopeRevision,
+                ref: { type: 'Project', id: id }
+              })).then(function (result) {
+                if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
+                if (!validResponse(result, currentScope) || !result.entity || String(result.entity.id) !== id || String(result.entity.revision) !== String(project.revision)) return;
+                projectSummaries.set(key, { detail: result });
+                updated = true;
+              }).catch(function () {}).finally(function () {
+                if (projectSummaryRequests.get(key) === existingReq) projectSummaryRequests.delete(key);
+              });
+              projectSummaryRequests.set(key, existingReq);
+            }
+            tasks.push(existingReq);
+          }
+        }
+        if (String(currentScope.spaceId) === 'personal' && typeof bridge.projectConversationSessions === 'function') {
+          var sessionKey = String(currentScope.spaceId) + ':' + id;
+          if (force || !projectSessionsCache.has(sessionKey)) {
+            var existingSessionReq = collaborationSessionRequests.get(sessionKey);
+            if (!existingSessionReq) {
+              existingSessionReq = Promise.resolve(bridge.projectConversationSessions({
+                spaceId: currentScope.spaceId,
+                scopeRevision: currentScope.scopeRevision,
+                projectId: id
+              })).then(function (result) {
+                if (!sameScope(currentScope, getCurrentScope()) || !result || result.ok !== true) return;
+                projectSessionsCache.set(sessionKey, {
+                  at: Date.now(),
+                  studioThreads: Array.isArray(result.studioThreads) ? result.studioThreads : [],
+                  nativeSessions: Array.isArray(result.nativeSessions) ? result.nativeSessions : []
+                });
+                updated = true;
+              }).catch(function () {}).finally(function () {
+                if (collaborationSessionRequests.get(sessionKey) === existingSessionReq) collaborationSessionRequests.delete(sessionKey);
+              });
+              collaborationSessionRequests.set(sessionKey, existingSessionReq);
+            }
+            tasks.push(existingSessionReq);
+          }
+        }
+      });
+      if (String(currentScope.spaceId) === 'personal' && typeof bridge.localDiscovery === 'function') {
+        var discoveryKey = String(currentScope.spaceId) + '|' + String(currentScope.scopeRevision);
+        if (force || discoveryStateCache.scopeKey !== discoveryKey || !discoveryStateCache.data) {
+          var existingDiscoveryReq = discoveryStateCache.scopeKey === discoveryKey ? discoveryStateCache.promise : null;
+          if (!existingDiscoveryReq) {
+            existingDiscoveryReq = Promise.resolve(bridge.localDiscovery('state', { scope: currentScope })).then(function (result) {
+              if (!sameScope(currentScope, getCurrentScope()) || !result || result.ok === false) return;
+              discoveryStateCache = { scopeKey: discoveryKey, data: result, promise: null };
+              updated = true;
+            }).catch(function () {}).finally(function () {
+              if (discoveryStateCache.promise === existingDiscoveryReq) discoveryStateCache.promise = null;
+            });
+            discoveryStateCache = { scopeKey: discoveryKey, data: null, promise: existingDiscoveryReq };
+          }
+          tasks.push(existingDiscoveryReq);
+        }
+      }
+      function isComplete() {
+        if (missingIds.length > 0) return false;
+        if (String(currentScope.spaceId) === 'personal' && typeof bridge.projectConversationSessions === 'function') {
+          return targetIds.every(function (id) { return projectSessionsCache.has(String(currentScope.spaceId) + ':' + id); });
+        }
+        return true;
+      }
+      if (!tasks.length) return Promise.resolve({ updated: false, complete: isComplete() });
+      return Promise.all(tasks).then(function () { return { updated: updated, complete: isComplete() }; });
+    }
+
+    function getWorkspaceSummary() {
+      var currentScope = getCurrentScope();
+      var projects = Array.isArray(snapshot && snapshot.projects) ? snapshot.projects.slice() : [];
+      var roots = Array.isArray(snapshot && snapshot.roots) ? snapshot.roots.slice() : [];
+      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots.slice() : [];
+      var threads = Array.isArray(snapshot && snapshot.threads) ? snapshot.threads.slice() : [];
+      var tasks = Array.isArray(snapshot && snapshot.tasks) ? snapshot.tasks.slice() : [];
+      var sessionSummaries = Array.isArray(snapshot && snapshot.sessionSummaries) ? snapshot.sessionSummaries.slice() : [];
+      var navigation = snapshot && snapshot.navigation ? Object.assign({}, snapshot.navigation) : null;
+      var runById = new Map();
+      var relationById = new Map();
+      var projectDetails = {};
+      if (currentScope) {
+        projects.forEach(function (project) {
+          if (!project || !project.id) return;
+          var detail = projectSummaryFor(project.id);
+          if (!detail) return;
+          projectDetails[String(project.id)] = detail;
+          (Array.isArray(detail.runs) ? detail.runs : []).forEach(function (run) {
+            if (run && run.id && !runById.has(String(run.id))) runById.set(String(run.id), run);
+          });
+          (Array.isArray(detail.relations) ? detail.relations : []).forEach(function (relation) {
+            if (relation && relation.id && !relation.endedAt && !relationById.has(String(relation.id))) {
+              relationById.set(String(relation.id), relation);
+            }
+          });
+        });
+      }
+      var sessionsByProject = {};
+      if (currentScope) {
+        var prefix = String(currentScope.spaceId || '') + ':';
+        projectSessionsCache.forEach(function (entry, key) {
+          if (String(key).indexOf(prefix) !== 0 || !entry) return;
+          var projectId = String(key).slice(prefix.length);
+          sessionsByProject[projectId] = {
+            studioThreads: Array.isArray(entry.studioThreads) ? entry.studioThreads.slice() : [],
+            nativeSessions: Array.isArray(entry.nativeSessions) ? entry.nativeSessions.slice() : []
+          };
+        });
+      }
+      var discoveryKey = currentScope ? (String(currentScope.spaceId) + '|' + String(currentScope.scopeRevision)) : '';
+      var discoveryData = discoveryStateCache.scopeKey === discoveryKey ? discoveryStateCache.data : null;
+      var sourcesList = codexHistoryState && codexHistoryState.scopeKey === (currentScope ? codexScopeKey(currentScope) : '') && Array.isArray(codexHistoryState.sources)
+        ? codexHistoryState.sources.slice()
+        : [];
+      return {
+        spaceId: currentScope ? String(currentScope.spaceId || '') : '',
+        scopeRevision: currentScope ? currentScope.scopeRevision : '',
+        projects: projects,
+        roots: roots,
+        bots: bots,
+        threads: threads,
+        tasks: tasks,
+        sessionSummaries: sessionSummaries,
+        navigation: navigation,
+        runs: Array.from(runById.values()),
+        relations: Array.from(relationById.values()),
+        projectDetails: projectDetails,
+        agentHistory: {
+          sources: sourcesList,
+          sessionsByProject: sessionsByProject,
+          discovery: discoveryData
+        },
+        ensureContext: ensureCollaborationContext
+      };
+    }
+
+    function setCollaborationOpen(open) {
+      var next = !!open;
+      if (collaborationOpen === next) return;
+      collaborationOpen = next;
+      if (!next) collaborationProjectId = '';
+      if (!renderingSidebar) renderSidebar();
+    }
+
+    function setCollaborationProject(projectId) {
+      var next = String(projectId || '').trim();
+      if (collaborationProjectId === next) {
+        syncCollaborationSidebarCurrent();
+        return;
+      }
+      collaborationProjectId = next;
+      syncCollaborationSidebarCurrent();
     }
 
     function normalizedIds(items) {
@@ -4128,6 +4872,11 @@
       menu.hidden = true;
       menu.setAttribute('role', 'menu');
       menu.setAttribute('aria-label', tr(safeName(project) + ' 的工程操作', 'Actions for ' + safeName(project)));
+      var openDetailsItem = projectMenuItem(tr('打开工程详情', 'Open project details'), function () {
+        closeProjectActionMenu(menu, trigger, false);
+        openEntity({ type: 'Project', id: projectId });
+      });
+      openDetailsItem.dataset.ouwProjectAction = 'openProjectDetails';
       var openItem = projectMenuItem(tr('在文件视角中打开', 'Open in Files view'), function () {
         closeProjectActionMenu(menu, trigger, false);
         projectNavigationAction('openProjectFiles', projectId, null, null).then(function () { focusProjectMore(projectId); });
@@ -4139,7 +4888,7 @@
         projectNavigationAction(isPinned ? 'unpinProject' : 'pinProject', projectId, null, event.currentTarget).then(function () { focusProjectMore(projectId); });
       });
       pinItem.dataset.ouwProjectAction = isPinned ? 'unpinProject' : 'pinProject';
-      menu.append(openItem, pinItem);
+      menu.append(openDetailsItem, openItem, pinItem);
       menu._ouwTrigger = trigger;
       menu._ouwProjectId = projectId;
       return { trigger: trigger, menu: menu };
@@ -4227,7 +4976,7 @@
       var pending = Promise.resolve(bridge.unifiedWorkspaceProjectNavigation(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
         if (result && result.canceled === true) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('工程文件导航响应无法确认。', 'Project file navigation could not be confirmed.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('工程文件导航响应无法确认。', 'Project file navigation could not be confirmed.'));
         var rootIds = normalizedIds(result.rootIds);
         if (projectId && rootIds.length) pinnedProjectRootIds.set(String(projectId), rootIds);
         return refresh().then(function () {
@@ -4242,8 +4991,9 @@
       }).catch(function (error) {
         if (sameScope(currentScope, getCurrentScope())) {
           var message = messageForError(error, tr('无法打开工程文件。', 'Unable to open project files.'));
-          setNavStatus(message, 'error');
-          setCommandStatus(message, 'error');
+          var detail = errorDetailFor(error);
+          setNavStatus(message, 'error', detail);
+          setCommandStatus(message, 'error', detail);
           renderSidebar();
         }
         return false;
@@ -4378,7 +5128,7 @@
           codexHistoryPendingValue = null;
           if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous, agentHistoryEnabled: previousAgents });
           resetCodexHistoryState(currentScope);
-          setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error');
+          setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error', errorDetailFor(error));
           renderSidebar();
         }
         return false;
@@ -4623,7 +5373,14 @@
           ? tr('此来源的数据库版本或结构尚不兼容，请更新 Bot Studio 后重试。', 'This database version or structure is not compatible yet. Update Bot Studio and retry.')
           : tr('此来源暂时无法读取。', 'This source cannot be read right now.')));
         group.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
-        if (source.errorCode) group.appendChild(el('div', 'ouw-codex-warning', String(source.errorCode)));
+        if (source.errorCode) {
+          var warnMsg = messageForError({ code: source.errorCode }, tr('此来源暂时不可用，请查看技术详情或重试。', 'This source is unavailable right now. Check technical details or retry.'));
+          group.appendChild(el('div', 'ouw-codex-warning', warnMsg));
+          var srcDetails = el('details', 'ouw-error-details');
+          srcDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          srcDetails.appendChild(el('code', '', String(source.errorCode)));
+          group.appendChild(srcDetails);
+        }
         host.appendChild(group);
         return;
       }
@@ -4818,7 +5575,7 @@
       })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
         if (!validResponse(result, currentScope) || !result.entity || String(result.entity.id) !== String(project.id) || String(result.entity.revision) !== String(project.revision)) {
-          throw new Error(messageForError(result, tr('工程留痕响应无法确认。', 'Project activity response could not be confirmed.')));
+          throw commandError(result, tr('工程留痕响应无法确认。', 'Project activity response could not be confirmed.'));
         }
         projectSummaries.set(key, { detail: result });
         var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
@@ -5032,6 +5789,23 @@
       return row;
     }
 
+    function syncCollaborationSidebarCurrent() {
+      if (!listMount) return;
+      var overviewBtn = listMount.querySelector('[data-ouw-collab-overview="true"]');
+      if (overviewBtn) {
+        var overviewActive = collaborationOpen && !collaborationProjectId;
+        overviewBtn.classList.toggle('is-collab-current', overviewActive);
+        if (overviewActive) overviewBtn.setAttribute('aria-current', 'page');
+        else overviewBtn.removeAttribute('aria-current');
+      }
+      Array.from(listMount.querySelectorAll('[data-ouw-collab-project]')).forEach(function (node) {
+        var active = collaborationOpen && !!collaborationProjectId && String(node.dataset.ouwCollabProject || '') === String(collaborationProjectId);
+        node.classList.toggle('is-collab-current', active);
+        if (active) node.setAttribute('aria-current', 'page');
+        else node.removeAttribute('aria-current');
+      });
+    }
+
     function updateSidebarCurrent() {
       // 单行化 #3：把 is-current/aria-current 同步到 currentPageKey 对应行（导航/切页/刷新均过 showPage 或 renderSidebar）。
       if (!listMount) return;
@@ -5042,6 +5816,7 @@
         node.classList.toggle('is-current', isCurrent);
         if (isCurrent) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
       });
+      syncCollaborationSidebarCurrent();
       renderContext();
     }
 
@@ -5297,8 +6072,8 @@
       var request = { spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision };
       return Promise.resolve(bridge.unifiedWorkspaceIndexStatus(request)).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取索引状态。', 'Unable to read index status.')));
-        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取索引状态。', 'Unable to read index status.'));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw commandError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.'));
         indexCoverage.set(rootId, result.coverage);
         revokedIndexRoots.delete(rootId);
         indexErrors.delete(rootId);
@@ -5323,8 +6098,8 @@
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceReindex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法重建索引。', 'Unable to reindex this folder.')));
-        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法重建索引。', 'Unable to reindex this folder.'));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw commandError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.'));
         indexCoverage.set(rootId, result.coverage);
         revokedIndexRoots.delete(rootId);
         return true;
@@ -5355,7 +6130,7 @@
       return Promise.resolve(bridge.unifiedWorkspacePauseIndex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
         if (!validResponse(result, currentScope) || result.paused !== true || String(result.rootId || '') !== rootId) {
-          throw new Error(messageForError(result, tr('无法暂停索引。', 'Unable to pause indexing.')));
+          throw commandError(result, tr('无法暂停索引。', 'Unable to pause indexing.'));
         }
         var coverage = Object.assign({}, indexCoverage.get(rootId) || {}, { rootId: rootId, status: 'paused' });
         indexCoverage.set(rootId, coverage);
@@ -5879,10 +6654,10 @@
       Promise.resolve(bridge.unifiedWorkspaceBindRoot(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
         if (result && result.canceled === true && result.ok === true && String(result.spaceId) === currentScope.spaceId && String(result.scopeRevision) === String(currentScope.scopeRevision)) { setNavStatus('', ''); return; }
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('目录绑定回执范围不匹配。', 'Folder binding receipt scope did not match.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('目录绑定回执范围不匹配。', 'Folder binding receipt scope did not match.'));
         if (!result || result.ok !== true) {
           if (result && result.canceled) { setNavStatus('', ''); return; }
-          throw new Error(messageForError(result, tr('无法绑定此目录。', 'Unable to bind this folder.')));
+          throw commandError(result, tr('无法绑定此目录。', 'Unable to bind this folder.'));
         }
         if (result.entity && result.entity.id) {
           indexCoverage.delete(String(result.entity.id));
@@ -5890,7 +6665,7 @@
         }
         setNavStatus('', '');
         return refresh();
-      }).catch(function (error) { setNavStatus(messageForError(error), 'error'); });
+      }).catch(function (error) { setNavStatus(messageForError(error), 'error', errorDetailFor(error)); });
     }
 
     function saveQueryPreferences() {
@@ -5920,13 +6695,13 @@
       });
       return Promise.resolve(bridge.unifiedWorkspaceCommand(request)).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('偏好未能保存。', 'Preferences could not be saved.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('偏好未能保存。', 'Preferences could not be saved.'));
         // Keep the data revision tied to workspace content. See the experiment
         // preference queue above: preference writes must not invalidate
         // association caches that are still authoritative for this revision.
         return true;
       }).catch(function (error) {
-        if (sameScope(currentScope, getCurrentScope())) setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error');
+        if (sameScope(currentScope, getCurrentScope())) setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error', errorDetailFor(error));
         return false;
       });
     }
@@ -5938,7 +6713,7 @@
       experimentRenderEpoch += 1;
       view = nextView;
       viewInteractionRevision += 1;
-      navStatus = '';
+      setNavStatus('', '');
       renderSidebar();
       if (experimentEnabled() && listMount) {
         listMount.classList.remove('ouw-experiment-enter');
@@ -6015,7 +6790,7 @@
       return Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
         if (!currentFileSearch(currentScope, queryId, epoch)) return;
         if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) {
-          throw new Error(messageForError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.')));
+          throw commandError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.'));
         }
         var nextResults = retainedResults.concat(Array.isArray(result.items) ? result.items : []);
         var seenResults = new Set();
@@ -6056,7 +6831,7 @@
       renderSidebar();
       Promise.resolve().then(function () { return bridge.unifiedWorkspaceSearch(request); }).then(function (result) {
         if (!currentFileSearch(currentScope, queryId, epoch)) return;
-        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result));
+        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw commandError(result);
         searchResults = previous.concat(Array.isArray(result.items) ? result.items : []);
         searchCursor = result.cursor || null;
         searchCoverage = result.coverage || searchCoverage;
@@ -6565,9 +7340,183 @@
       }
     }
 
+    function resolveProjectPrincipalBot(projectId, detail) {
+      var legacy = getLegacyState() || {};
+      var legacyBots = Array.isArray(legacy.bots) ? legacy.bots : [];
+      var snapBots = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [];
+      var hiddenIds = new Set(Array.isArray(legacy.hiddenBotIds) ? legacy.hiddenBotIds.map(String) : []);
+      var isEligibleLocal = function (leg) {
+        if (!leg) return true;
+        if (hiddenIds.has(String(leg.id)) || leg.hidden || leg.unsupportedReason || leg.nodeHostId ||
+            leg.executionLocation === 'node' || leg.executionLocation === 'remote') {
+          return false;
+        }
+        if (leg.workspaceBinding && typeof leg.workspaceBinding.workspaceId === 'string' &&
+            leg.workspaceBinding.workspaceId.indexOf('aw_') === 0) {
+          return false;
+        }
+        return true;
+      };
+      var findBot = function (refOrId, requireEligible) {
+        var id = typeof refOrId === 'string' ? refOrId : String(refOrId && refOrId.id || '');
+        if (!id || /^(?:threadexec_|thread_exec_)/.test(id)) return null;
+        var snap = snapBots.find(function (b) { return String(b.id) === id || String(b.botId) === id; });
+        var rawId = snap ? String(snap.botId || snap.id) : id.replace(/^[A-Za-z0-9_.-]+:/, '');
+        var leg = legacyBots.find(function (b) { return String(b.id) === rawId || String(b.id) === id; });
+        if (requireEligible && leg && !isEligibleLocal(leg)) return null;
+        if (requireEligible && !leg && hiddenIds.has(rawId)) return null;
+        if (snap || leg) {
+          return {
+            botId: leg ? String(leg.id) : rawId,
+            refId: snap ? String(snap.id) : id,
+            name: safeName(leg || snap)
+          };
+        }
+        return null;
+      };
+      var thread = detail && detail.entity;
+      if (thread) {
+        var part = findBot(thread.participatingBotRef, false) || findBot(thread.botRef, false);
+        if (part) return part;
+      }
+      var relations = (detail && Array.isArray(detail.relations) ? detail.relations : [])
+        .concat(snapshot && Array.isArray(snapshot.relations) ? snapshot.relations : []);
+      var activeOwners = relations.filter(function (rel) {
+        return rel && !rel.endedAt && !rel.archivedAt && !rel.deletedAt &&
+          rel.predicate === 'bot_owns_project' &&
+          rel.objectRef && rel.objectRef.type === 'Project' && String(rel.objectRef.id) === String(projectId) &&
+          rel.subjectRef && rel.subjectRef.type === 'BotInstanceRef';
+      }).sort(function (a, b) {
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) ||
+          String(a.id || '').localeCompare(String(b.id || ''));
+      });
+      for (var i = 0; i < activeOwners.length; i++) {
+        var owned = findBot(activeOwners[i].subjectRef, true);
+        if (owned) return owned;
+      }
+      var primaryId = legacy.primaryBotId || (legacyBots[0] && legacyBots[0].id) || '';
+      var primary = findBot(primaryId, false) || (snapBots[0] && findBot(snapBots[0].id, false));
+      return primary || { botId: primaryId || '', refId: '', name: tr('主 BOT', 'Main BOT') };
+    }
+
+    function syncProjectThreadHeader(page) {
+      if (!pageHeader) return;
+      var titleNode = pageHeader.querySelector('[data-ouw-title]');
+      var breadcrumb = pageHeader.querySelector('.ouw-breadcrumb[data-ouw-project-breadcrumb]');
+      var closeButton = pageHeader.querySelector('[data-ouw-close]');
+      var entity = page && page.detail && page.detail.entity;
+      var projectId = page && page.ref.type === 'Thread' && entity
+        ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
+      if (projectId) {
+        var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === String(projectId); });
+        var projectName = project ? safeName(project) : tr('未命名工程', 'Project');
+        var principal = resolveProjectPrincipalBot(projectId, page.detail);
+        var breadcrumbText = principal.name + ' / ' + tr('工程：', 'Project: ') + projectName;
+        page.returnBotId = principal.botId || '';
+        if (titleNode) {
+          titleNode.hidden = false;
+          titleNode.textContent = breadcrumbText;
+          titleNode.title = breadcrumbText;
+          titleNode.dataset.ouwProjectBreadcrumb = 'true';
+        }
+        if (breadcrumb) {
+          breadcrumb.hidden = true;
+          breadcrumb.replaceChildren();
+        }
+        if (closeButton) closeButton.textContent = tr('返回 BOT 总对话', 'Return to BOT chat');
+      } else {
+        if (page) page.returnBotId = '';
+        if (breadcrumb) {
+          breadcrumb.hidden = true;
+          breadcrumb.replaceChildren();
+        }
+        if (titleNode) {
+          titleNode.hidden = false;
+          titleNode.title = '';
+          delete titleNode.dataset.ouwProjectBreadcrumb;
+        }
+        if (closeButton) closeButton.textContent = tr('返回对话', 'Return to chat');
+      }
+    }
+
+    function returnToBotGeneralChat() {
+      var active = currentPage();
+      var returnBotId = active && active.returnBotId ? String(active.returnBotId) : '';
+      closeWorkspacePage();
+      if (returnBotId && typeof openBot === 'function') {
+        var legacy = getLegacyState() || {};
+        if (String(legacy.activeBotId || '') !== returnBotId) openBot(returnBotId);
+      }
+    }
+
+    function openProjectIsolatedThread(projectId, control, options) {
+      options = options || {};
+      var id = String(projectId || '').trim();
+      if (!id) return Promise.resolve(null);
+      var currentScope = getCurrentScope();
+      if (!currentScope) {
+        openEntity({ type: 'Project', id: id });
+        return Promise.resolve(null);
+      }
+      var hasService = typeof bridge?.projectConversationOpen === 'function' ||
+        (root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.openProjectThread === 'function');
+      if (!hasService) {
+        openEntity({ type: 'Project', id: id });
+        return Promise.resolve(null);
+      }
+      var inflightKey = currentScope.spaceId + ':' + id + ':' + String(options.executionChoice || '');
+      if (projectOpenInFlight.has(inflightKey)) return projectOpenInFlight.get(inflightKey);
+      if (control && control.tagName === 'BUTTON') control.disabled = true;
+      setCommandStatus('', '');
+      var opId = makeOperationId();
+      var promise = Promise.resolve().then(function () {
+        if (typeof bridge?.projectConversationOpen === 'function') {
+          return bridge.projectConversationOpen({
+            spaceId: currentScope.spaceId,
+            scopeRevision: currentScope.scopeRevision,
+            projectId: id,
+            operationId: opId,
+            executionChoice: options.executionChoice,
+            rootId: options.rootId,
+            threadId: options.threadId,
+            preferFresh: options.preferFresh === true
+          }).then(function (result) {
+            if (!result || result.ok !== true) throw commandError(result, tr('未能打开工程对话。', 'Could not open project conversation.'));
+            return result;
+          });
+        }
+        return root.OpenBotLocalDiscovery.openProjectThread({
+          scope: currentScope,
+          projectId: id,
+          operationId: opId,
+          executionChoice: options.executionChoice,
+          rootId: options.rootId,
+          threadId: options.threadId,
+          preferFresh: options.preferFresh === true
+        });
+      }).then(function (result) {
+        if (stopped || !sameScope(currentScope, getCurrentScope())) return null;
+        var threadRef = result && (result.threadRef || (result.threadId ? { type: 'Thread', id: result.threadId } : null));
+        if (!threadRef) throw new Error(tr('未能打开工程对话。', 'Could not open project conversation.'));
+        if (!options.skipNavigate) openEntity(threadRef);
+        return result;
+      }).catch(function (error) {
+        if (!stopped && sameScope(currentScope, getCurrentScope())) {
+          setCommandStatus(messageForError(error, tr('未能打开工程对话。', 'Could not open project conversation.')), 'error', errorDetailFor(error));
+        }
+        return null;
+      }).finally(function () {
+        if (projectOpenInFlight.get(inflightKey) === promise) projectOpenInFlight.delete(inflightKey);
+        if (control && control.tagName === 'BUTTON' && control.isConnected) control.disabled = false;
+      });
+      projectOpenInFlight.set(inflightKey, promise);
+      return promise;
+    }
+
     function openEntity(inputRef, verifiedHistory) {
       var ref = normalizeRef(inputRef);
       if (!ref) return;
+      setCommandStatus('', '');
       contextOriginKey = '';
       if (ref.type === 'Bot') {
         var legacyBot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === ref.id || String(item.botId) === ref.id; });
@@ -6581,6 +7530,10 @@
       contentRoot.hidden = false;
       contentMount.hidden = false;
       showLegacyContent(false);
+      if (collaborationOpen) {
+        setCollaborationOpen(false);
+        try { onExitCollaboration(ref); } catch (error) {}
+      }
       var page = getPage(ref, inputRef);
       if (verifiedHistory) {
         page.epoch = ++detailEpoch;
@@ -6644,14 +7597,14 @@
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('文件身份详情已过期，未显示。', 'File identity details are stale and were not shown.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('文件身份详情已过期，未显示。', 'File identity details are stale and were not shown.'));
         page.detail = result;
         var location = result.fileLocation || null;
         if ((!location || location.identityVerified !== true) && result.entity && result.entity.rootId && bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
           var resolveRequest = { spaceId: currentScope.spaceId, rootId: String(result.entity.rootId), fileId: String(page.ref.id), scopeRevision: currentScope.scopeRevision };
           return Promise.resolve(bridge.unifiedWorkspaceResolveFile(resolveRequest)).then(function (resolved) {
             if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-            if (!validResponse(resolved, currentScope)) throw new Error(messageForError(resolved, tr('文件身份验证失败。', 'File identity verification failed.')));
+            if (!validResponse(resolved, currentScope)) throw commandError(resolved, tr('文件身份验证失败。', 'File identity verification failed.'));
             if (resolved.identityVerified !== true) throw new Error(tr('文件身份尚未验证。', 'File identity has not been verified.'));
             location = resolved;
             page.fileLocation = location;
@@ -6707,6 +7660,7 @@
     }
 
     function showPage(page) {
+      setCommandStatus('', '');
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
@@ -6715,6 +7669,7 @@
       var title = pageTitle(page);
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
       if (titleNode) titleNode.textContent = title;
+      syncProjectThreadHeader(page);
       var backButton = pageHeader.querySelector('[data-ouw-back]');
       if (backButton) backButton.hidden = backStack.length === 0;
       syncComposerForPage(page);
@@ -6745,6 +7700,7 @@
     }
 
     function closeWorkspacePage() {
+      setCommandStatus('', '');
       showWorkspace(false);
       legacyHop = false;
       // 单行化 #5：关闭详情即清当前页标识并同步行高亮，否则旧行残留 is-current/aria-current。
@@ -6776,6 +7732,7 @@
     }
 
     function goBack() {
+      setCommandStatus('', '');
       rememberThreadSubviewScroll(currentPage());
       contextOriginKey = '';
       if (!backStack.length) return closeWorkspacePage();
@@ -6858,7 +7815,7 @@
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw new Error(messageForError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.')));
+        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw commandError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.'));
         page.detail = result;
         page.error = '';
         if (page.ref.type === 'Thread') warmThreadFor(page.ref.id, true, result.entity);
@@ -6871,6 +7828,7 @@
         if (contextPage() === page) renderContext();
         if (currentPageKey === page.key) {
           var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page);
+          syncProjectThreadHeader(page);
           var backButton = pageHeader.querySelector('[data-ouw-back]'); if (backButton) backButton.hidden = backStack.length === 0;
           renderPage(page);
           if (page.ref.type === 'Thread' && composerState.threadId === String(page.ref.id) &&
@@ -6909,7 +7867,7 @@
       if (page.file.line !== undefined && page.file.line !== null) request.line = page.file.line;
       return Promise.resolve(bridge.unifiedWorkspacePreview(request)).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('预览已过期，未显示。', 'The preview is stale and was not shown.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('预览已过期，未显示。', 'The preview is stale and was not shown.'));
         var fields = result.file || result.entity || result;
         page.file = Object.assign({}, page.file, fields, { result: result, identityVerified: true });
         page.error = '';
@@ -7279,8 +8237,8 @@
 
     function nativeHistoryModes(source, thread) {
       if (isCodexContinuationSource(source)) return ['fork', 'resume'];
-      return source && source.sourceType === 'kimi' && source.capabilities?.resume === true &&
-        thread && thread.sourceId === source.id && thread.cwd && !thread.archived ? ['resume'] : [];
+      return source && (source.sourceType === 'kimi' || source.sourceType === 'claude') &&
+        source.capabilities?.resume === true && thread && thread.sourceId === source.id && thread.cwd && !thread.archived ? ['resume'] : [];
     }
 
     function renderCodexContinuation(page, source, thread, host) {
@@ -7318,7 +8276,12 @@
           { id: 'fork', label: tr('Codex 原生分支（保留原记录）', 'Codex native fork (keeps the original record)') },
           { id: 'resume', label: tr('继续原 Codex 会话（发送后写入原会话）', 'Continue original Codex session (writes to it after sending)') }
         ] : nativeModes.includes('resume') ? [
-          { id: 'resume', label: tr('继续原 Kimi 会话（发送后写入原会话）', 'Continue original Kimi session (writes to it after sending)') }
+          {
+            id: 'resume',
+            label: source.sourceType === 'claude'
+              ? tr('继续原 Claude Code 会话（发送后写入原会话）', 'Continue original Claude Code session (writes to it after sending)')
+              : tr('继续原 Kimi 会话（发送后写入原会话）', 'Continue original Kimi session (writes to it after sending)')
+          }
         ] : [])
       ].forEach(function (entry) {
         var option = el('option', '', entry.label);
@@ -7379,7 +8342,7 @@
           return bridge.unifiedWorkspaceThreadExecutors(currentScope);
         }).then(function (result) {
           if (state.executionRequest !== request || !sameScope(state.executionScope, currentScope) || !sameScope(currentScope, getCurrentScope())) return;
-          if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+          if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
           state.executionChoices = availableExecutorChoices(result);
         }).catch(function (error) {
           if (state.executionRequest !== request || !sameScope(state.executionScope, currentScope) || !sameScope(currentScope, getCurrentScope())) return;
@@ -7607,6 +8570,7 @@
         chatActions.appendChild(chatError);
       }
       page.body.appendChild(chatActions);
+      renderProjectLivingBriefPanel(page, detail, String(project.id));
       var sessionsSection = sectionBlock(tr('会话', 'Sessions'));
       sessionsSection.dataset.ouwProjectSection = 'sessions';
       if (!linkedThreads.length) sessionsSection.appendChild(el('div', 'ouw-subtle-empty', tr('此工程还没有会话。', 'This project has no sessions yet.')));
@@ -8057,7 +9021,16 @@
       if (outputBlocked) {
         modelSection.appendChild(el('div', 'ouw-run-return-error', tr('已有完成记录，但输出正文缺失或损坏。请先恢复归档并核对原始记录；不会重跑模型。', 'Execution is recorded as complete, but its output body is missing or corrupt. Restore and inspect the archive first; the model will not be rerun.')));
       }
-      if (run.outputError) modelSection.appendChild(el('div', 'ouw-run-return-error', String(run.outputError.message || run.outputError.code || run.outputError)));
+      if (run.outputError) {
+        modelSection.appendChild(el('div', 'ouw-run-return-error', messageForError(run.outputError, tr('输出正文读取失败，请查看技术详情。', 'Failed to read output body. Check technical details.'))));
+        var outDetail = errorDetailFor(typeof run.outputError === 'object' ? run.outputError : { message: run.outputError });
+        if (outDetail) {
+          var outDetailsEl = el('details', 'ouw-error-details');
+          outDetailsEl.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+          outDetailsEl.appendChild(el('code', '', outDetail));
+          modelSection.appendChild(outDetailsEl);
+        }
+      }
       var nativeSession = run.nativeSessionId
         ? tr('原生会话 ID：', 'Native session ID: ') + String(run.nativeSessionId)
         : tr('原生会话 ID 未记录。', 'Native session ID was not recorded.');
@@ -8100,9 +9073,16 @@
           ? tr('上下文超限：本轮未重放。', 'Context limit exceeded: this turn was not replayed.')
           : tr('上下文可能超限：结果未确认，本轮未重放。', 'Possible context limit: the outcome is unconfirmed and this turn was not replayed.')));
         recoverySection.appendChild(el('div', 'ouw-run-recovery-reason',
-          tr('原因：', 'Reason: ') + String(recovery.reason || 'CONTEXT_WINDOW_EXCEEDED')
-            + ' · ' + tr('原始码：', 'Raw code: ') + String(recovery.rawCode || tr('未记录', 'not recorded'))
-            + ' · ' + tr('匹配方式：', 'Matched by: ') + String(recovery.matchedBy || tr('未记录', 'not recorded'))));
+          tr('原因：模型上下文已超出上限。', 'Reason: Model context window exceeded.')));
+        var recTechParts = [
+          tr('原因码：', 'Reason: ') + String(recovery.reason || 'CONTEXT_WINDOW_EXCEEDED'),
+          tr('原始码：', 'Raw code: ') + String(recovery.rawCode || tr('未记录', 'not recorded')),
+          tr('匹配方式：', 'Matched by: ') + String(recovery.matchedBy || tr('未记录', 'not recorded'))
+        ].join(' · ');
+        var recDetails = el('details', 'ouw-error-details');
+        recDetails.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+        recDetails.appendChild(el('code', '', recTechParts));
+        recoverySection.appendChild(recDetails);
         if (recovery.rawMessageExcerpt) {
           recoverySection.appendChild(el('div', 'ouw-run-recovery-excerpt',
             tr('脱敏诊断：', 'Redacted diagnostic: ') + String(recovery.rawMessageExcerpt)));
@@ -8170,9 +9150,16 @@
       if (run.returnStatus) {
         var returnSection = sectionBlock(tr('结果回传', 'Result return'));
         returnSection.appendChild(el('span', 'ouw-status-pill', formatStatus(run.returnStatus)));
-        if (run.returnError) {
-          var errorText = [run.returnError.code, run.returnError.message].filter(Boolean).join(' · ');
-          if (errorText) returnSection.appendChild(el('div', 'ouw-run-return-error', errorText));
+        if (run.returnError && (typeof run.returnError === 'string' ? run.returnError.trim() : (run.returnError.code || run.returnError.message || run.returnError.error || run.returnError.detail))) {
+          var returnErrMsg = messageForError(run.returnError, tr('结果回传失败，请查看技术详情。', 'Failed to return result. Check technical details.'));
+          if (returnErrMsg) returnSection.appendChild(el('div', 'ouw-run-return-error', returnErrMsg));
+          var returnErrDetail = errorDetailFor(typeof run.returnError === 'object' ? run.returnError : { message: run.returnError });
+          if (returnErrDetail) {
+            var returnDetailsEl = el('details', 'ouw-error-details');
+            returnDetailsEl.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+            returnDetailsEl.appendChild(el('code', '', returnErrDetail));
+            returnSection.appendChild(returnDetailsEl);
+          }
         }
         if (run.returnStatus === 'needs_repair') {
           var repairButton = button(tr('修复结果回传', 'Repair result return'), 'ouw-primary-action', function (event) {
@@ -8261,7 +9248,7 @@
         }
         relocateOperations.delete(rootId);
         if (actionNode.isConnected) actionNode.disabled = false;
-        setCommandStatus(messageForError(error, tr('无法重新定位目录。', 'Unable to relocate this folder.')), 'error');
+        setCommandStatus(messageForError(error, tr('无法重新定位目录。', 'Unable to relocate this folder.')), 'error', errorDetailFor(error));
         return false;
       });
     }
@@ -9305,6 +10292,821 @@
         .forEach(paintProjectMessageAuthor);
     }
 
+    function threadChoiceOf(thread) {
+      if (!thread) return 'default';
+      return thread.switchedExecutionChoice || (thread.executionBinding && thread.executionBinding.choiceId) || 'default';
+    }
+
+    function threadAdapterId(thread) {
+      if (!thread) return 'dsh';
+      var binding = thread.switchedExecutionBinding || thread.executionBinding;
+      if (binding && binding.adapterId) return String(binding.adapterId).toLowerCase();
+      var execId = String(binding && binding.executorId || '');
+      if (execId === 'dsh') return 'dsh';
+      if (execId.indexOf('agent:') === 0) return execId.slice(6).toLowerCase() || 'dsh';
+      var choice = String(thread.switchedExecutionChoice || (binding && binding.choiceId) || '');
+      if (choice === 'codex-appserver' || choice.indexOf('codex-home:') === 0) return 'codex';
+      if (choice.indexOf('agent:') === 0) return choice.slice(6).toLowerCase() || 'dsh';
+      if (choice === 'default') return 'dsh';
+      if (thread.nativeContinuation && thread.nativeContinuation.adapterId) return String(thread.nativeContinuation.adapterId).toLowerCase();
+      if (thread.historyHandoff && thread.historyHandoff.sourceRuntime) return String(thread.historyHandoff.sourceRuntime).toLowerCase();
+      return 'dsh';
+    }
+
+    function syncThreadExecutionControls(page, choiceValue) {
+      var inlineSel = page && page.body && page.body.querySelector('[data-ouw-thread-executor="true"]');
+      if (inlineSel && Array.from(inlineSel.options).some(function (o) { return o.value === choiceValue; })) {
+        inlineSel.value = choiceValue;
+      }
+      if (projectDispatchSelect && (!page || currentPage() === page) &&
+          Array.from(projectDispatchSelect.options).some(function (o) { return o.value === choiceValue; })) {
+        projectDispatchSelect.value = choiceValue;
+      }
+    }
+
+    function switchActiveThreadExecutor(page, nextChoice, triggerStatusEl) {
+      var entity = page && page.detail && page.detail.entity;
+      if (!entity) return Promise.resolve(false);
+      var prevChoice = threadChoiceOf(entity);
+      var scope = getCurrentScope();
+      if (!scope || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') {
+        syncThreadExecutionControls(page, prevChoice);
+        return Promise.resolve(false);
+      }
+      if (nextChoice === prevChoice) {
+        syncThreadExecutionControls(page, prevChoice);
+        return Promise.resolve(true);
+      }
+      var inlineSel = page.body && page.body.querySelector('[data-ouw-thread-executor="true"]');
+      if (inlineSel) inlineSel.disabled = true;
+      if (projectDispatchSelect && currentPage() === page) projectDispatchSelect.disabled = true;
+      return Promise.resolve(bridge.unifiedWorkspaceCommand({
+        spaceId: scope.spaceId,
+        scopeRevision: scope.scopeRevision,
+        action: 'switchThreadExecution',
+        threadId: String(entity.id),
+        executionChoice: nextChoice,
+        operationId: makeOperationId()
+      })).then(function (res) {
+        if (!res || res.ok !== true || !res.entity) {
+          throw commandError(res, tr('切换执行引擎失败。', 'Could not switch execution engine.'));
+        }
+        if (page && page.detail) page.detail.entity = res.entity;
+        var projectId = projectIdForThread(res.entity, snapshot && snapshot.tasks);
+        if (projectId) projectSessionsCache.delete(scope.spaceId + ':' + String(projectId));
+        var committed = threadChoiceOf(res.entity);
+        syncThreadExecutionControls(page, committed);
+        if (composerStatus) showStatus(composerStatus, '', '');
+        setCommandStatus('', '');
+        return true;
+      }).catch(function (err) {
+        syncThreadExecutionControls(page, prevChoice);
+        var msg = messageForError(err, tr('切换执行引擎失败。', 'Could not switch execution engine.'));
+        if (triggerStatusEl) showStatus(triggerStatusEl, msg, 'error', errorDetailFor(err));
+        else if (composerStatus) showStatus(composerStatus, msg, 'error', errorDetailFor(err));
+        setCommandStatus(msg, 'error', errorDetailFor(err));
+        return false;
+      }).finally(function () {
+        if (inlineSel && inlineSel.isConnected) inlineSel.disabled = false;
+        if (projectDispatchSelect && projectDispatchSelect.isConnected) projectDispatchSelect.disabled = false;
+      });
+    }
+
+    function renderBotAgentDispatchStrip(container, projectId, currentThread) {
+      var currentScope = getCurrentScope();
+      if (!currentScope || !snapshot || !container) return;
+      var pid = String(projectId || '');
+      if (!pid) return;
+      var projectTasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (t) {
+        return t && !t.deletedAt && !t.archivedAt && String(t.primaryProjectId || '') === pid;
+      });
+      var tasksById = new Map(projectTasks.map(function (t) { return [String(t.id), t]; }));
+      var runsByThread = new Map();
+      var runsByTask = new Map();
+      (Array.isArray(snapshot.runs) ? snapshot.runs : []).forEach(function (run) {
+        if (!run) return;
+        if (run.threadId) {
+          var tid = String(run.threadId);
+          if (!runsByThread.has(tid)) runsByThread.set(tid, []);
+          runsByThread.get(tid).push(run);
+        }
+        if (run.taskRef && run.taskRef.type === 'WorkTask' && run.taskRef.id) {
+          var taskId = String(run.taskRef.id);
+          if (!runsByTask.has(taskId)) runsByTask.set(taskId, []);
+          runsByTask.get(taskId).push(run);
+        }
+      });
+      var activeRunningRootIds = new Set();
+      (Array.isArray(snapshot.runs) ? snapshot.runs : []).forEach(function (run) {
+        if (run && String(run.status || '').toLowerCase() === 'running' && run.rootId) {
+          activeRunningRootIds.add(String(run.rootId));
+        }
+      });
+      function resolveBotFromRef(ref) {
+        if (!ref) return null;
+        var idStr = typeof ref === 'string' ? ref : String(ref.id || ref.botId || '');
+        if (!idStr || /^threadexec_/i.test(idStr)) return null;
+        var rawId = idStr.indexOf(':') >= 0 ? idStr.split(':').slice(1).join(':') : idStr;
+        var snapBots = Array.isArray(snapshot.bots) ? snapshot.bots : [];
+        var snapBot = snapBots.find(function (b) {
+          return b && (String(b.id) === idStr || String(b.botId) === idStr || String(b.botId) === rawId || String(b.id) === rawId);
+        }) || null;
+        var leg = typeof getLegacyState === 'function' ? (getLegacyState() || {}) : {};
+        var legBots = Array.isArray(leg.bots) ? leg.bots : [];
+        var legBot = legBots.find(function (b) { return b && (String(b.id) === rawId || String(b.id) === idStr); }) || null;
+        if (!snapBot && !legBot) return null;
+        return Object.assign({}, snapBot || {}, legBot || {}, {
+          name: (legBot && legBot.name) || (snapBot && snapBot.name) || rawId
+        });
+      }
+      var defaultPrincipalBot = typeof resolveProjectPrincipalBot === 'function' ? resolveProjectPrincipalBot(pid, null) : null;
+      var lanes = [];
+      var projectThreads = (Array.isArray(snapshot.threads) ? snapshot.threads : []).filter(function (t) {
+        return t && !t.deletedAt && !t.archivedAt &&
+          String(projectIdForThread(t, snapshot.tasks)) === pid &&
+          t.messageSourceRef && t.messageSourceRef.sourceType === 'unified-thread';
+      });
+      projectThreads.forEach(function (thread) {
+        var task = typeof taskForThread === 'function'
+          ? taskForThread(thread, projectTasks)
+          : (thread.taskId || thread.primaryTaskId ? tasksById.get(String(thread.taskId || thread.primaryTaskId)) : null);
+        var tRuns = (runsByThread.get(String(thread.id)) || []).slice();
+        if (task && runsByTask.has(String(task.id))) {
+          runsByTask.get(String(task.id)).forEach(function (r) {
+            if (!tRuns.some(function (existing) { return String(existing.id) === String(r.id); })) tRuns.push(r);
+          });
+        }
+        var latestRun = typeof threadWorkbenchLatestRun === 'function' ? threadWorkbenchLatestRun(tRuns) : (tRuns[tRuns.length - 1] || null);
+        var adapterId = String(threadAdapterId(thread) || 'dsh').toLowerCase();
+        if (adapterId === 'dsh' && latestRun && latestRun.adapterId) {
+          var runAdapter = String(latestRun.adapterId).replace(/^agent:/, '').toLowerCase();
+          if (runAdapter) adapterId = runAdapter;
+        }
+        var nonDefault = Boolean(adapterId && adapterId !== 'dsh') || Boolean(thread.nativeContinuation);
+        var hasDelegationOrTask = Boolean(task || thread.kind === 'task' || thread.parentWorkTaskId || thread.directDelegation || (thread.creationRequest && thread.creationRequest.directDelegation));
+        if (!nonDefault && !hasDelegationOrTask && !tRuns.length) return;
+
+        var ownerBot = (task && resolveBotFromRef(task.ownerBotRef)) ||
+          resolveBotFromRef(thread.participatingBotRef) ||
+          resolveBotFromRef(thread.botRef) ||
+          (defaultPrincipalBot && resolveBotFromRef(defaultPrincipalBot.id || defaultPrincipalBot.botId)) ||
+          defaultPrincipalBot;
+
+        var rawRunStatus = String(latestRun && latestRun.status || '').toLowerCase();
+        var rawTaskStatus = String(task && task.status || '').toLowerCase();
+        var isOutcomeUnknown = Boolean(latestRun && (latestRun.outcomeUnknown || rawRunStatus === 'needs_review'));
+        var returnStatus = String(latestRun && latestRun.returnStatus || '');
+        var isMultiTurn = Boolean(thread.nativeContinuation || thread.canResume || tRuns.length > 1 ||
+          (latestRun && (latestRun.resumed === true || latestRun.continuationMode === 'native-resume' || latestRun.nativeSessionMode === 'loaded')));
+
+        var statusKey = 'queued', statusLabel = tr('待派发', 'Ready'), statusTone = 'muted', dirArrow = '→';
+        if (isOutcomeUnknown) {
+          statusKey = 'unverified'; statusLabel = tr('待核查', 'Needs check'); statusTone = 'warning'; dirArrow = '←';
+        } else if (rawRunStatus === 'failed' || rawRunStatus === 'error' || rawRunStatus === 'canceled' || rawTaskStatus === 'failed') {
+          statusKey = 'failed'; statusLabel = rawRunStatus === 'canceled' ? tr('已停止', 'Stopped') : tr('失败', 'Failed'); statusTone = 'danger'; dirArrow = '←';
+        } else if (rawRunStatus === 'waiting_approval' || rawTaskStatus === 'waiting_approval') {
+          statusKey = 'waiting_approval'; statusLabel = tr('待审批', 'Needs approval'); statusTone = 'warning'; dirArrow = '←';
+        } else if (rawRunStatus === 'waiting_input' || rawRunStatus === 'needs_input' || rawTaskStatus === 'waiting_input' || rawTaskStatus === 'needs_input') {
+          statusKey = 'needs_input'; statusLabel = tr('待输入', 'Needs input'); statusTone = 'warning'; dirArrow = '←';
+        } else if (rawRunStatus === 'running' || rawTaskStatus === 'running' || rawTaskStatus === 'working') {
+          statusKey = 'running'; statusLabel = tr('进行中', 'Running'); statusTone = 'active'; dirArrow = '→';
+        } else if (rawTaskStatus === 'awaiting_review' || rawTaskStatus === 'needs_review') {
+          statusKey = 'awaiting_review'; statusLabel = tr('待验收', 'Awaiting review'); statusTone = 'warning'; dirArrow = '←';
+        } else if (rawRunStatus === 'done' || rawRunStatus === 'completed' || rawTaskStatus === 'completed') {
+          if (returnStatus === 'returned') {
+            statusKey = 'returned'; statusLabel = tr('已回传', 'Returned'); statusTone = 'success'; dirArrow = '←';
+          } else {
+            statusKey = 'done'; statusLabel = tr('已完成', 'Done'); statusTone = 'success'; dirArrow = '←';
+          }
+        } else if (rawRunStatus === 'queued') {
+          statusKey = 'queued'; statusLabel = tr('排队中', 'Queued'); statusTone = 'muted'; dirArrow = '→';
+        }
+        if (isMultiTurn && statusKey !== 'failed' && statusKey !== 'unverified') {
+          dirArrow = '⇄';
+        }
+
+        var isNativeResume = Boolean(thread.nativeContinuation || (latestRun && (latestRun.continuationMode === 'native-resume' || latestRun.nativeSessionMode === 'loaded')));
+        var rootIdStr = String((latestRun && latestRun.rootId) || thread.rootId || '');
+        var isWorktreeBusy = Boolean((latestRun && latestRun.error && latestRun.error.code === 'UW_WORKTREE_BUSY') ||
+          (!latestRun && rootIdStr && activeRunningRootIds.has(rootIdStr) && statusKey === 'queued'));
+        var folder = rootIdStr && typeof rootById === 'function' ? rootById(rootIdStr) : null;
+        var rootLabel = folder && folder.status !== 'revoked' ? safeName(folder) : '';
+        var snippetRaw = (latestRun && (latestRun.returnSummary || latestRun.summary || latestRun.statusText || (latestRun.error && latestRun.error.message))) || '';
+        var snippet = String(snippetRaw || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+        var identity = typeof runtimeIdentity === 'function' ? runtimeIdentity(adapterId) : { id: adapterId, label: adapterId.toUpperCase(), icon: 'agent-logos/' + adapterId + '.svg' };
+        var agentLabel = adapterId === 'dsh' ? 'DSH' : adapterId === 'gemini' ? 'Gemini' : identity.label;
+        var priority = statusKey === 'running' ? 0 : (statusKey === 'waiting_approval' || statusKey === 'needs_input' || statusKey === 'awaiting_review') ? 1 : statusKey === 'queued' ? 2 : 3;
+        var sortTs = Date.parse((latestRun && (latestRun.endedAt || latestRun.startedAt || latestRun.createdAt)) || thread.updatedAt || thread.createdAt || '') || 0;
+
+        lanes.push({
+          threadId: String(thread.id),
+          thread: thread,
+          task: task,
+          latestRun: latestRun,
+          adapterId: adapterId,
+          identity: identity,
+          agentLabel: agentLabel,
+          ownerBot: ownerBot,
+          statusKey: statusKey,
+          statusLabel: statusLabel,
+          statusTone: statusTone,
+          arrow: dirArrow,
+          isNativeResume: isNativeResume,
+          isWorktreeBusy: isWorktreeBusy,
+          title: String((task && task.goal) || thread.title || tr('智能体协作任务', 'Agent collaboration')),
+          rootLabel: rootLabel,
+          snippet: snippet,
+          priority: priority,
+          sortTs: sortTs
+        });
+      });
+
+      if (!lanes.length) return;
+      lanes.sort(function (a, b) {
+        if (a.priority !== b.priority) return a.priority - b.priority;
+        return b.sortTs - a.sortTs;
+      });
+
+      var strip = el('section', 'ouw-agent-dispatch-strip');
+      strip.dataset.ouwAgentDispatchStrip = pid;
+      strip.setAttribute('aria-label', tr('BOT 与多智能体派单协作状态', 'BOT and multi-agent dispatch status'));
+
+      var isCollapsed = dispatchCollapsedByProject.get(pid) === true;
+      var isExpandedList = dispatchExpandedByProject.get(pid) === true;
+
+      var summaryRow = el('div', 'ouw-agent-dispatch-summary');
+      summaryRow.dataset.ouwAgentDispatchSummary = 'true';
+      var summaryLeft = el('div', 'ouw-agent-dispatch-summary-left');
+
+      var headerBot = lanes[0].ownerBot || defaultPrincipalBot;
+      var headerPair = el('span', 'ouw-agent-dispatch-header-pair');
+      if (typeof botSpeakerAvatar === 'function') {
+        headerPair.appendChild(botSpeakerAvatar(headerBot, 'ouw-agent-dispatch-bot-avatar'));
+      }
+      headerPair.appendChild(el('span', 'ouw-agent-dispatch-arrow', '⇄'));
+      var seenSummaryAgents = new Set();
+      var summaryLogos = el('span', 'ouw-agent-dispatch-logo-chain');
+      lanes.forEach(function (lane) {
+        if (seenSummaryAgents.has(lane.adapterId)) return;
+        seenSummaryAgents.add(lane.adapterId);
+        var logoWrap = el('span', 'ouw-agent-dispatch-summary-logo-wrap');
+        logoWrap.dataset.agentBrand = lane.adapterId;
+        logoWrap.title = lane.agentLabel;
+        if (typeof historySourceIcon === 'function') {
+          logoWrap.appendChild(historySourceIcon(lane.identity, 'ouw-agent-dispatch-summary-logo'));
+        }
+        summaryLogos.appendChild(logoWrap);
+      });
+      headerPair.appendChild(summaryLogos);
+      summaryLeft.appendChild(headerPair);
+
+      var counts = { running: 0, review: 0, returned: 0, waiting: 0, queued: 0, failed: 0 };
+      lanes.forEach(function (l) {
+        if (l.statusKey === 'running') counts.running++;
+        else if (l.statusKey === 'awaiting_review') counts.review++;
+        else if (l.statusKey === 'returned' || l.statusKey === 'done') counts.returned++;
+        else if (l.statusKey === 'waiting_approval' || l.statusKey === 'needs_input' || l.statusKey === 'unverified') counts.waiting++;
+        else if (l.statusKey === 'queued') counts.queued++;
+        else if (l.statusKey === 'failed') counts.failed++;
+      });
+      var parts = [];
+      if (counts.running) parts.push(tr('进行中 ', 'Running ') + counts.running);
+      if (counts.waiting) parts.push(tr('待处理 ', 'Waiting ') + counts.waiting);
+      if (counts.review) parts.push(tr('待验收 ', 'Awaiting review ') + counts.review);
+      if (counts.queued) parts.push(tr('排队 ', 'Queued ') + counts.queued);
+      if (counts.returned) parts.push(tr('已回传 ', 'Returned ') + counts.returned);
+      if (counts.failed) parts.push(tr('异常 ', 'Issues ') + counts.failed);
+      var leadCopy = (counts.running || counts.waiting || counts.review || counts.queued)
+        ? tr(seenSummaryAgents.size + ' 个智能体协作中', seenSummaryAgents.size + ' agent(s) collaborating')
+        : tr('已派发给 ' + seenSummaryAgents.size + ' 个智能体', 'Dispatched to ' + seenSummaryAgents.size + ' agent(s)');
+      var summaryText = el('span', 'ouw-agent-dispatch-summary-text', [leadCopy].concat(parts).join(' · '));
+      summaryLeft.appendChild(summaryText);
+      summaryRow.appendChild(summaryLeft);
+
+      var listEl = el('div', 'ouw-agent-dispatch-list');
+      listEl.dataset.ouwAgentDispatchList = 'true';
+      listEl.hidden = isCollapsed;
+
+      var toggleBtn = button(isCollapsed ? tr('展开', 'Show') : tr('收起', 'Hide'), 'ouw-agent-dispatch-toggle', function () {
+        var nextCollapsed = !listEl.hidden;
+        dispatchCollapsedByProject.set(pid, nextCollapsed);
+        listEl.hidden = nextCollapsed;
+        toggleBtn.setAttribute('aria-expanded', nextCollapsed ? 'false' : 'true');
+        toggleBtn.textContent = nextCollapsed ? tr('展开', 'Show') : tr('收起', 'Hide');
+      });
+      toggleBtn.dataset.ouwAgentDispatchToggle = 'true';
+      toggleBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      summaryRow.appendChild(toggleBtn);
+      strip.appendChild(summaryRow);
+
+      function renderRows() {
+        listEl.replaceChildren();
+        var visible = isExpandedList ? lanes : lanes.slice(0, 5);
+        visible.forEach(function (lane) {
+          var isCurrent = currentThread && String(lane.threadId) === String(currentThread.id);
+          var rowEl = el('div', 'ouw-agent-dispatch-row' + (isCurrent ? ' is-current' : ''));
+          rowEl.dataset.ouwAgentDispatchRow = String(lane.threadId);
+          rowEl.dataset.agentId = lane.adapterId;
+          rowEl.dataset.dispatchStatus = lane.statusKey;
+          rowEl.dataset.dispatchArrow = lane.arrow;
+          rowEl.setAttribute('role', 'button');
+          rowEl.setAttribute('tabindex', '0');
+          if (isCurrent) rowEl.setAttribute('aria-current', 'true');
+          var openLaneThread = function () { openEntity({ type: 'Thread', id: String(lane.threadId) }); };
+          rowEl.onClick = openLaneThread;
+          rowEl.addEventListener('click', openLaneThread);
+          rowEl.addEventListener('keydown', function (event) {
+            if (event && (event.key === 'Enter' || event.key === ' ') && (!event.target || event.target === rowEl)) {
+              if (typeof event.preventDefault === 'function') event.preventDefault();
+              openLaneThread();
+            }
+          });
+
+          var pair = el('span', 'ouw-agent-dispatch-pair');
+          if (typeof botSpeakerAvatar === 'function') {
+            pair.appendChild(botSpeakerAvatar(lane.ownerBot, 'ouw-agent-dispatch-bot-avatar'));
+          }
+          var arrowSpan = el('span', 'ouw-agent-dispatch-arrow', lane.arrow);
+          arrowSpan.setAttribute('aria-hidden', 'true');
+          pair.appendChild(arrowSpan);
+          var logoWrap = el('span', 'ouw-agent-dispatch-logo-wrap');
+          logoWrap.dataset.agentBrand = lane.adapterId;
+          if (typeof historySourceIcon === 'function') {
+            logoWrap.appendChild(historySourceIcon(lane.identity, 'ouw-agent-dispatch-logo'));
+          }
+          pair.appendChild(logoWrap);
+          rowEl.appendChild(pair);
+
+          var main = el('div', 'ouw-agent-dispatch-main');
+          var topLine = el('div', 'ouw-agent-dispatch-top');
+          topLine.appendChild(el('span', 'ouw-agent-dispatch-agent-name', lane.agentLabel));
+          var pill = el('span', 'ouw-agent-dispatch-status tone-' + lane.statusTone, lane.statusLabel);
+          pill.dataset.ouwDispatchStatusPill = lane.statusKey;
+          topLine.appendChild(pill);
+          if (lane.isNativeResume) {
+            topLine.appendChild(el('span', 'ouw-agent-dispatch-badge', tr('原生续接', 'Native resume')));
+          }
+          if (lane.isWorktreeBusy) {
+            topLine.appendChild(el('span', 'ouw-agent-dispatch-badge is-busy', tr('等待目录', 'Waiting worktree')));
+          }
+          if (lane.rootLabel) {
+            topLine.appendChild(el('span', 'ouw-agent-dispatch-root', lane.rootLabel));
+          }
+          main.appendChild(topLine);
+
+          var titleRow = el('div', 'ouw-agent-dispatch-title', lane.title);
+          titleRow.title = lane.title;
+          main.appendChild(titleRow);
+          if (lane.snippet) {
+            main.appendChild(el('div', 'ouw-agent-dispatch-snippet', lane.snippet));
+          }
+          rowEl.appendChild(main);
+
+          if (lane.latestRun && lane.latestRun.id) {
+            var runActionLabel = (lane.statusKey === 'returned' || lane.statusKey === 'done' || lane.statusKey === 'awaiting_review')
+              ? tr('查看回传', 'View return')
+              : tr('查看执行', 'View run');
+            var runBtn = button(runActionLabel, 'ouw-agent-dispatch-run-btn', function (event) {
+              if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+              openEntity({ type: 'Run', id: String(lane.latestRun.id) });
+            });
+            runBtn.dataset.ouwAgentDispatchRun = String(lane.latestRun.id);
+            rowEl.appendChild(runBtn);
+          }
+          listEl.appendChild(rowEl);
+        });
+        if (lanes.length > 5) {
+          var expandRowsBtn = button(
+            isExpandedList ? tr('收起多余泳道', 'Show fewer') : tr('展开全部 (' + lanes.length + ')', 'Show all (' + lanes.length + ')'),
+            'ouw-native-sessions-expand',
+            function () {
+              isExpandedList = !isExpandedList;
+              dispatchExpandedByProject.set(pid, isExpandedList);
+              renderRows();
+            }
+          );
+          expandRowsBtn.dataset.ouwAgentDispatchExpand = 'true';
+          listEl.appendChild(expandRowsBtn);
+        }
+      }
+
+      renderRows();
+      strip.appendChild(listEl);
+      container.appendChild(strip);
+    }
+
+    function renderInProjectAgentSessions(container, projectId, currentThread) {
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      var NATIVE_SESSIONS_MODE_KEY = 'openbot:project-native-sessions-mode';
+      var VALID_NATIVE_MODES = ['compact', 'hidden', 'all'];
+      function readNativeSessionsMode() {
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.getItem === 'function') {
+            var stored = localStorage.getItem(NATIVE_SESSIONS_MODE_KEY);
+            if (VALID_NATIVE_MODES.indexOf(stored) >= 0) return stored;
+          }
+        } catch (_) {}
+        var mem = projectSessionsFilter && projectSessionsFilter.__nativeSessionsMode;
+        return VALID_NATIVE_MODES.indexOf(mem) >= 0 ? mem : 'compact';
+      }
+      function writeNativeSessionsMode(nextMode) {
+        var normalized = VALID_NATIVE_MODES.indexOf(nextMode) >= 0 ? nextMode : 'compact';
+        if (projectSessionsFilter) projectSessionsFilter.__nativeSessionsMode = normalized;
+        try {
+          if (typeof localStorage !== 'undefined' && localStorage && typeof localStorage.setItem === 'function') {
+            localStorage.setItem(NATIVE_SESSIONS_MODE_KEY, normalized);
+          }
+        } catch (_) {}
+        return normalized;
+      }
+      var activeFilter = projectSessionsFilter.get(String(projectId)) || 'all';
+      var initialMode = readNativeSessionsMode();
+      var cacheKey = currentScope.spaceId + ':' + String(projectId);
+      var panel = el('section', 'ouw-project-sessions');
+      panel.dataset.ouwProjectSessions = String(projectId);
+      panel.dataset.ouwNativeSessionsCurrent = initialMode;
+      var head = el('div', 'ouw-project-sessions-head');
+      var headTop = el('div', 'ouw-project-sessions-head-top');
+      headTop.appendChild(el('span', 'ouw-project-sessions-title', tr('工程内会话', 'Project sessions')));
+      var modeGroup = el('div', 'ouw-native-mode-group');
+      modeGroup.dataset.ouwNativeSessionsControl = 'true';
+      modeGroup.setAttribute('role', 'group');
+      modeGroup.setAttribute('aria-label', tr('外部原生会话显示方式', 'External native session visibility'));
+      var modeButtons = [];
+      function syncModeButtons(activeMode) {
+        panel.dataset.ouwNativeSessionsCurrent = activeMode;
+        modeButtons.forEach(function (entry) {
+          var on = entry.mode === activeMode;
+          entry.btn.classList.toggle('is-active', on);
+          entry.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      [
+        { id: 'compact', label: tr('精简', 'Compact') },
+        { id: 'all', label: tr('全部外部', 'All external') },
+        { id: 'hidden', label: tr('隐藏外部', 'Hide external') }
+      ].forEach(function (modeItem) {
+        var modeBtn = button(modeItem.label, 'ouw-native-mode-btn' + (initialMode === modeItem.id ? ' is-active' : ''), function () {
+          var next = writeNativeSessionsMode(modeItem.id);
+          syncModeButtons(next);
+          fillList();
+        });
+        modeBtn.dataset.ouwNativeSessionsMode = modeItem.id;
+        modeBtn.setAttribute('aria-pressed', initialMode === modeItem.id ? 'true' : 'false');
+        modeButtons.push({ mode: modeItem.id, btn: modeBtn });
+        modeGroup.appendChild(modeBtn);
+      });
+      headTop.appendChild(modeGroup);
+      head.appendChild(headTop);
+      var filters = el('div', 'ouw-agent-filter');
+      filters.dataset.ouwAgentFilter = 'true';
+      filters.setAttribute('role', 'tablist');
+      filters.setAttribute('aria-label', tr('按 Agent 筛选会话', 'Filter sessions by Agent'));
+      var filterButtons = [];
+      [
+        { id: 'all', label: tr('全部', 'All') },
+        { id: 'dsh', label: 'DSH' },
+        { id: 'codex', label: 'Codex' },
+        { id: 'kimi', label: 'Kimi' },
+        { id: 'claude', label: 'Claude Code' },
+        { id: 'gemini', label: 'Gemini' },
+        { id: 'agy', label: 'Antigravity' }
+      ].forEach(function (chip) {
+        var btn = button(chip.label, 'ouw-agent-filter-chip' + (activeFilter === chip.id ? ' is-active' : ''), function () {
+          projectSessionsFilter.set(String(projectId), chip.id);
+          fillList();
+          filterButtons.forEach(function (entry) {
+            var on = entry.id === chip.id;
+            entry.btn.classList.toggle('is-active', on);
+            entry.btn.setAttribute('aria-selected', on ? 'true' : 'false');
+            entry.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+        });
+        btn.setAttribute('role', 'tab');
+        btn.dataset.ouwAgentFilterOption = chip.id;
+        btn.setAttribute('aria-selected', activeFilter === chip.id ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', activeFilter === chip.id ? 'true' : 'false');
+        filterButtons.push({ id: chip.id, btn: btn });
+        filters.appendChild(btn);
+      });
+      head.appendChild(filters);
+      panel.appendChild(head);
+      var list = el('div', 'ouw-project-sessions-list');
+      list.dataset.ouwProjectSessionsList = 'true';
+      panel.appendChild(list);
+
+      function renderSessionAgentBadge(adapter) {
+        var normalized = String(adapter || 'dsh').toLowerCase();
+        var badge = el('span', 'ouw-project-session-agent');
+        if (typeof historySourceIcon === 'function' && typeof runtimeIdentity === 'function') {
+          var logoWrap = el('span', 'ouw-project-session-agent-logo-wrap');
+          logoWrap.dataset.agentBrand = normalized;
+          logoWrap.setAttribute('aria-hidden', 'true');
+          logoWrap.appendChild(historySourceIcon(runtimeIdentity(normalized), 'ouw-project-session-agent-logo'));
+          badge.appendChild(logoWrap);
+        }
+        badge.appendChild(el('span', 'ouw-project-session-agent-label', normalized.toUpperCase()));
+        return badge;
+      }
+
+      function renderNativeRow(item) {
+        var rowBtn = button('', 'ouw-project-session-row is-native', function () {
+          var adapter = String(item.adapterId || 'codex').toLowerCase();
+          var continuationKind = (adapter === 'codex' || adapter === 'kimi' || adapter === 'claude') ? 'native' : 'history';
+          projectPendingNativeResume = {
+            projectId: String(projectId),
+            sourceId: String(item.sourceId),
+            sourceThreadId: String(item.threadId),
+            adapterId: adapter,
+            continuationKind: continuationKind,
+            mode: continuationKind === 'native' ? 'resume' : 'execute',
+            title: String(item.title || item.threadId)
+          };
+          if (projectDispatchSelect && continuationKind === 'native') {
+            var nextChoice = adapter === 'kimi' ? 'agent:kimi' : adapter === 'claude' ? 'agent:claude' : 'codex-appserver';
+            if (Array.from(projectDispatchSelect.options).some(function (o) { return o.value === nextChoice; })) {
+              projectDispatchSelect.value = nextChoice;
+            }
+          }
+          syncProjectResumeChip();
+          if (composerInput) composerInput.focus();
+        });
+        rowBtn.dataset.ouwProjectNativeSession = String(item.threadId);
+        rowBtn.dataset.ouwProjectSessionAgent = String(item.adapterId || 'codex');
+        rowBtn.appendChild(renderSessionAgentBadge(item.adapterId || 'codex'));
+        rowBtn.appendChild(el('span', 'ouw-project-session-name', String(item.title || item.threadId) + tr('（原生会话）', ' (native)')));
+        return rowBtn;
+      }
+
+      function fillList() {
+        var cached = projectSessionsCache.get(cacheKey);
+        var filterId = projectSessionsFilter.get(String(projectId)) || 'all';
+        var sessionsMode = readNativeSessionsMode();
+        syncModeButtons(sessionsMode);
+        list.replaceChildren();
+        var studioRows = ((cached && Array.isArray(cached.studioThreads) && cached.studioThreads.length)
+          ? cached.studioThreads
+          : (snapshot && snapshot.threads || []).filter(function (t) {
+              return t && !t.deletedAt && !t.archivedAt && String(projectIdForThread(t, snapshot && snapshot.tasks)) === String(projectId) &&
+                t.messageSourceRef && t.messageSourceRef.sourceType === 'unified-thread';
+            }).map(function (t) {
+              return { kind: 'studio-thread', threadId: t.id, title: t.title || tr('项目会话', 'Project session'),
+                adapterId: threadAdapterId(t), updatedAt: t.updatedAt || t.createdAt, entity: t };
+            }))
+          .filter(function (item) { return filterId === 'all' || item.adapterId === filterId; });
+        var nativeRows = (cached && Array.isArray(cached.nativeSessions) ? cached.nativeSessions : [])
+          .filter(function (item) { return filterId === 'all' || String(item.adapterId || '').toLowerCase() === filterId; });
+
+        studioRows.slice(0, 15).forEach(function (item) {
+          var isCurrent = currentThread && String(item.threadId) === String(currentThread.id);
+          var rowBtn = button('', 'ouw-project-session-row' + (isCurrent ? ' is-current' : ''), function () {
+            openEntity({ type: 'Thread', id: String(item.threadId) });
+          });
+          rowBtn.dataset.ouwProjectSessionThread = String(item.threadId);
+          rowBtn.dataset.ouwProjectSessionAgent = String(item.adapterId || 'dsh');
+          if (isCurrent) rowBtn.setAttribute('aria-current', 'true');
+          rowBtn.appendChild(renderSessionAgentBadge(item.adapterId || 'dsh'));
+          rowBtn.appendChild(el('span', 'ouw-project-session-name', String(item.title || item.threadId)));
+          list.appendChild(rowBtn);
+        });
+
+        var renderedNativeCount = 0;
+        if (sessionsMode === 'hidden') {
+          if (filterId !== 'all' && filterId !== 'dsh') {
+            var hint = el('div', 'ouw-native-hidden-hint');
+            hint.dataset.ouwNativeHiddenHint = filterId;
+            hint.appendChild(el('span', 'ouw-native-hidden-hint-text', tr('外部原生会话当前已隐藏。', 'External native sessions are hidden.')));
+            var showAgentBtn = button(tr('显示该智能体外部会话', 'Show external sessions for this agent'), 'ouw-inline-action', function () {
+              var next = writeNativeSessionsMode('compact');
+              syncModeButtons(next);
+              fillList();
+            });
+            showAgentBtn.dataset.ouwNativeSessionsShowAgent = filterId;
+            hint.appendChild(showAgentBtn);
+            list.appendChild(hint);
+          } else if (!studioRows.length) {
+            list.appendChild(el('div', 'ouw-subtle-empty', tr('仅显示 Bot Studio 自有会话（外部会话已隐藏）', 'Showing Bot Studio sessions only (external sessions hidden)')));
+          }
+        } else {
+          var nativeLimit = sessionsMode === 'all' ? 12 : 3;
+          nativeRows.slice(0, nativeLimit).forEach(function (item) {
+            list.appendChild(renderNativeRow(item));
+            renderedNativeCount++;
+          });
+          if (sessionsMode === 'compact' && nativeRows.length > 3) {
+            var expandBtn = button(
+              tr('展开全部外部会话 (' + nativeRows.length + ')', 'Show all external sessions (' + nativeRows.length + ')'),
+              'ouw-native-sessions-expand',
+              function () {
+                var next = writeNativeSessionsMode('all');
+                syncModeButtons(next);
+                fillList();
+              }
+            );
+            expandBtn.dataset.ouwNativeSessionsExpand = 'true';
+            list.appendChild(expandBtn);
+          }
+          if (!studioRows.length && !renderedNativeCount) {
+            list.appendChild(el('div', 'ouw-subtle-empty', tr('当前筛选下暂无历史会话', 'No sessions match this filter')));
+          }
+        }
+      }
+
+      fillList();
+      container.appendChild(panel);
+      var initialCached = projectSessionsCache.get(cacheKey);
+      if (typeof bridge?.projectConversationSessions === 'function' && (!initialCached || Date.now() - initialCached.at > 4000)) {
+        Promise.resolve(bridge.projectConversationSessions({
+          spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
+          projectId: String(projectId), agentFilter: 'all'
+        })).then(function (res) {
+          if (stopped || !res || res.ok !== true || !sameScope(currentScope, getCurrentScope())) return;
+          projectSessionsCache.set(cacheKey, { at: Date.now(), studioThreads: res.studioThreads || [], nativeSessions: res.nativeSessions || [] });
+          if (panel.isConnected) fillList();
+        }).catch(function () {});
+      }
+    }
+
+    function utf8ByteLength(value) {
+      if (typeof TextEncoder === 'function') return new TextEncoder().encode(String(value || '')).length;
+      return unescape(encodeURIComponent(String(value || ''))).length;
+    }
+
+    function renderProjectLivingBriefPanel(page, detail, projectId) {
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      var cacheKey = currentScope.spaceId + ':' + String(projectId);
+      var brief = (detail && detail.livingBrief) || projectLivingBriefCache.get(cacheKey) || null;
+      if (detail && detail.livingBrief) projectLivingBriefCache.set(cacheKey, detail.livingBrief);
+
+      var panel = el('section', 'ouw-living-brief');
+      panel.dataset.ouwLivingBrief = String(projectId);
+
+      var head = el('div', 'ouw-living-brief-head');
+      var titleGroup = el('div', 'ouw-living-brief-title-group');
+      titleGroup.appendChild(el('span', 'ouw-living-brief-title', tr('工程活大脑 · Project Living Brief', 'Project Living Brief')));
+      var metaPill = el('span', 'ouw-living-brief-meta', '');
+      titleGroup.appendChild(metaPill);
+      head.appendChild(titleGroup);
+
+      var actions = el('div', 'ouw-living-brief-actions');
+      var distillBtn = button(brief ? tr('重新蒸馏', 'Re-distill') : tr('蒸馏', 'Distill'), 'ouw-inline-action ouw-living-brief-distill', null);
+      distillBtn.dataset.ouwLivingBriefDistill = String(projectId);
+      var saveBtn = button(tr('保存', 'Save'), 'ouw-inline-action ouw-living-brief-save', null);
+      saveBtn.dataset.ouwLivingBriefSave = String(projectId);
+      actions.appendChild(distillBtn);
+      actions.appendChild(saveBtn);
+      head.appendChild(actions);
+      panel.appendChild(head);
+
+      var statusNode = el('div', 'ouw-living-brief-status');
+      statusNode.hidden = true;
+      panel.appendChild(statusNode);
+
+      var preview = el('pre', 'ouw-living-brief-preview');
+      preview.dataset.ouwLivingBriefPreview = String(projectId);
+      panel.appendChild(preview);
+
+      var editor = el('textarea', 'ouw-living-brief-editor');
+      editor.dataset.ouwLivingBriefEditor = String(projectId);
+      editor.rows = 6;
+      editor.setAttribute('aria-label', tr('编辑工程活大脑（2–4 KB）', 'Edit Project Living Brief (2–4 KB)'));
+      editor.placeholder = tr('点击「蒸馏」从多引擎历史、仓库规则与 Git 状态生成 2–4 KB 工程活大脑，或直接编辑以下必填章节：Current Goal / Decided Architecture Decisions / Pending TODOs / Hard Redlines…', 'Click Distill to generate a 2–4 KB Living Brief from multi-engine turns, repo rules, and Git state…');
+      panel.appendChild(editor);
+
+      var backlinksWrap = el('div', 'ouw-living-brief-backlinks');
+      panel.appendChild(backlinksWrap);
+
+      function syncPanel(nextBrief, preserveDraft) {
+        if (nextBrief) {
+          brief = nextBrief;
+          projectLivingBriefCache.set(cacheKey, nextBrief);
+        }
+        var draftVal = projectLivingBriefDrafts.get(cacheKey);
+        var activeText = preserveDraft && typeof draftVal === 'string'
+          ? draftVal
+          : (brief && typeof brief.content === 'string' ? brief.content : '');
+        if (!preserveDraft || typeof draftVal !== 'string') {
+          editor.value = activeText;
+        } else if (editor.value !== draftVal) {
+          editor.value = draftVal;
+        }
+        var previewText = brief && typeof brief.content === 'string' ? brief.content : '';
+        preview.textContent = previewText;
+        preview.hidden = !previewText;
+        var hasContent = Boolean(activeText || previewText);
+        editor.hidden = !hasContent;
+        saveBtn.hidden = !hasContent;
+
+        var bytes = utf8ByteLength(editor.value);
+        var revLabel = brief ? ('v' + String(brief.revision || 1)) : tr('未生成', 'Not generated');
+        metaPill.textContent = revLabel + ' · ' + String(bytes) + ' / 4096 B';
+        metaPill.classList.toggle('is-over', bytes > 4096);
+        metaPill.classList.toggle('is-under', bytes > 0 && bytes < 2048);
+
+        backlinksWrap.replaceChildren();
+        var links = brief && Array.isArray(brief.sessionBacklinks) ? brief.sessionBacklinks : [];
+        if (links.length) {
+          backlinksWrap.appendChild(el('span', 'ouw-living-brief-backlinks-label', tr('Session ID 回链：', 'Session IDs: ')));
+          links.slice(0, 8).forEach(function (sid) {
+            var chip = el('span', 'ouw-living-brief-backlink', String(sid));
+            chip.dataset.ouwBriefBacklink = String(sid);
+            backlinksWrap.appendChild(chip);
+          });
+        }
+        backlinksWrap.hidden = !links.length;
+      }
+
+      editor.addEventListener('input', function () {
+        projectLivingBriefDrafts.set(cacheKey, editor.value);
+        var bytes = utf8ByteLength(editor.value);
+        var revLabel = brief ? ('v' + String(brief.revision || 1)) : tr('草稿', 'Draft');
+        metaPill.textContent = revLabel + ' · ' + String(bytes) + ' / 4096 B';
+        metaPill.classList.toggle('is-over', bytes > 4096);
+        metaPill.classList.toggle('is-under', bytes > 0 && bytes < 2048);
+      });
+
+      function showBriefStatus(text, isError) {
+        statusNode.textContent = String(text || '');
+        statusNode.hidden = !text;
+        statusNode.classList.toggle('is-error', Boolean(isError));
+      }
+
+      distillBtn.addEventListener('click', function () {
+        var scope = getCurrentScope();
+        if (!scope || !bridge) return;
+        distillBtn.disabled = true;
+        saveBtn.disabled = true;
+        showBriefStatus(tr('正在蒸馏多引擎上下文…', 'Distilling multi-engine context…'), false);
+        var call = typeof bridge.projectLivingBriefDistill === 'function'
+          ? bridge.projectLivingBriefDistill({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: String(projectId), operationId: makeOperationId(), trigger: 'on-demand' })
+          : bridge.unifiedWorkspaceCommand({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, action: 'distillLivingBrief', projectId: String(projectId), operationId: makeOperationId(), trigger: 'on-demand' });
+        Promise.resolve(call).then(function (res) {
+          if (!res || res.ok !== true || !(res.brief || res.livingBrief)) {
+            throw commandError(res, tr('未能蒸馏工程活大脑。', 'Could not distill Project Living Brief.'));
+          }
+          var next = res.brief || res.livingBrief;
+          projectLivingBriefDrafts.delete(cacheKey);
+          if (page && page.detail) page.detail.livingBrief = next;
+          syncPanel(next, false);
+          showBriefStatus(tr('已蒸馏 v' + String(next.revision || 1) + '（' + String(next.byteLength || utf8ByteLength(next.content)) + ' B）', 'Distilled v' + String(next.revision || 1)), false);
+        }).catch(function (err) {
+          showBriefStatus(messageForError(err, tr('蒸馏失败，请稍后重试。', 'Distill failed.')), true);
+        }).finally(function () {
+          if (distillBtn.isConnected) distillBtn.disabled = false;
+          if (saveBtn.isConnected) saveBtn.disabled = false;
+        });
+      });
+
+      saveBtn.addEventListener('click', function () {
+        var scope = getCurrentScope();
+        if (!scope || !bridge) return;
+        var text = String(editor.value || '');
+        var bytes = utf8ByteLength(text);
+        if (bytes > 4096) {
+          showBriefStatus(tr('当前 ' + bytes + ' 字节超过 4096 字节上限，请精简后再保存。', 'Brief exceeds 4096-byte budget (' + bytes + ' B).'), true);
+          return;
+        }
+        distillBtn.disabled = true;
+        saveBtn.disabled = true;
+        showBriefStatus(tr('正在保存…', 'Saving…'), false);
+        var expectedRev = brief && Number.isSafeInteger(brief.revision) ? brief.revision : 0;
+        var call = typeof bridge.projectLivingBriefSave === 'function'
+          ? bridge.projectLivingBriefSave({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: String(projectId), markdown: text, content: text, expectedRevision: expectedRev, operationId: makeOperationId() })
+          : bridge.unifiedWorkspaceCommand({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, action: 'saveLivingBrief', projectId: String(projectId), markdown: text, content: text, expectedRevision: expectedRev, operationId: makeOperationId() });
+        Promise.resolve(call).then(function (res) {
+          if (!res || res.ok !== true || !(res.brief || res.livingBrief)) {
+            throw commandError(res, tr('未能保存工程活大脑。', 'Could not save Project Living Brief.'));
+          }
+          var next = res.brief || res.livingBrief;
+          projectLivingBriefDrafts.delete(cacheKey);
+          if (page && page.detail) page.detail.livingBrief = next;
+          syncPanel(next, false);
+          showBriefStatus(tr('已保存 v' + String(next.revision || 1) + '（' + String(next.byteLength || utf8ByteLength(next.content)) + ' B）', 'Saved v' + String(next.revision || 1)), false);
+        }).catch(function (err) {
+          showBriefStatus(messageForError(err, tr('保存失败，请检查必填章节与 Session ID 回链。', 'Save failed.')), true);
+        }).finally(function () {
+          if (distillBtn.isConnected) distillBtn.disabled = false;
+          if (saveBtn.isConnected) saveBtn.disabled = false;
+        });
+      });
+
+      syncPanel(brief, true);
+      page.body.appendChild(panel);
+
+      if (!brief && bridge && typeof bridge.projectLivingBriefGet === 'function') {
+        Promise.resolve(bridge.projectLivingBriefGet({
+          spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, projectId: String(projectId)
+        })).then(function (res) {
+          if (stopped || !res || res.ok !== true || !(res.brief || res.livingBrief)) return;
+          var fetched = res.brief || res.livingBrief;
+          if (page && page.detail) page.detail.livingBrief = fetched;
+          if (panel.isConnected) syncPanel(fetched, true);
+        }).catch(function () {});
+      }
+    }
+
     function renderProjectSessionCollaboration(page, detail, projectId, task, participant) {
       var thread = detail.entity;
       var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === projectId; });
@@ -9337,6 +11139,48 @@
         if (metadata.length) context.appendChild(el('span', '', ' · ' + metadata.join(' · ')));
       }
       page.body.appendChild(context);
+
+      var executorBar = el('div', 'ouw-thread-executor-row');
+      executorBar.appendChild(el('span', 'ouw-thread-executor-label', tr('当前执行引擎：', 'Execution engine: ')));
+      var executorSelect = el('select', 'ouw-thread-executor-select');
+      executorSelect.dataset.ouwThreadExecutor = 'true';
+      executorSelect.setAttribute('aria-label', tr('选择执行引擎', 'Select execution engine'));
+      [
+        { id: 'default', label: tr('默认 DSH', 'Default DSH') },
+        { id: 'codex-appserver', label: tr('Codex (原生)', 'Codex') },
+        { id: 'agent:kimi', label: 'Kimi' },
+        { id: 'agent:claude', label: 'Claude Code' },
+        { id: 'agent:gemini', label: 'Gemini' }
+      ].forEach(function (item) {
+        var opt = el('option', '', item.label);
+        opt.value = item.id;
+        executorSelect.appendChild(opt);
+      });
+      var activeChoice = threadChoiceOf(thread);
+      if (!Array.from(executorSelect.options).some(function (o) { return o.value === activeChoice; })) {
+        var customOpt = el('option', '', executionChoiceDisplayLabel(activeChoice, activeChoice));
+        customOpt.value = activeChoice;
+        executorSelect.appendChild(customOpt);
+      }
+      executorSelect.value = activeChoice;
+      executorSelect.addEventListener('change', function () {
+        var nextChoice = executorSelect.value;
+        if (projectPendingNativeResume && projectPendingNativeResume.continuationKind !== 'history') {
+          var wantAdapter = projectPendingNativeResume.adapterId === 'kimi'
+            ? 'agent:kimi'
+            : projectPendingNativeResume.adapterId === 'claude'
+            ? 'agent:claude'
+            : 'codex-appserver';
+          if (nextChoice !== wantAdapter) {
+            projectPendingNativeResume = null;
+            syncProjectResumeChip();
+          }
+        }
+        switchActiveThreadExecutor(page, nextChoice, composerStatus);
+      });
+      executorBar.appendChild(executorSelect);
+      page.body.appendChild(executorBar);
+
       var tools = el('div', 'ouw-project-session-actions');
       var current = button(tr('在此会话继续', 'Continue in this session'), 'ouw-inline-action', function () {
         focusThreadComposer(page);
@@ -9361,6 +11205,9 @@
       page.body.appendChild(tools);
       var note = participant ? tr('参与 Bot：', 'Participating Bot: ') + safeName(participant) + ' · ' : '';
       page.body.appendChild(el('div', 'ouw-source-note', note + tr('在这里以你的身份发消息，当前执行者会沿用本会话继续。', 'Send here as yourself to continue with this session’s executor.')));
+      renderProjectLivingBriefPanel(page, detail, projectId);
+      renderBotAgentDispatchStrip(page.body, projectId, thread);
+      renderInProjectAgentSessions(page.body, projectId, thread);
     }
 
     function visibleThreadHasContext(detail) {
@@ -9403,13 +11250,13 @@
       var experience = el('div', 'uw-session-experience');
       experience.dataset.activeView = layered ? currentView : 'conversation';
       var common = layered ? el('div', 'uw-session-common') : null;
-      var conversation = el('section', 'uw-session-pane uw-session-conversation');
+      var conversation = el('div', 'uw-session-pane uw-session-conversation');
       conversation.hidden = layered && currentView !== 'conversation';
       conversation.setAttribute('role', 'tabpanel');
       conversation.setAttribute('aria-label', tr('对话', 'Conversation'));
       var execution = null;
       if (layered) {
-        execution = el('section', 'uw-session-pane uw-session-execution');
+        execution = el('div', 'uw-session-pane uw-session-execution');
         execution.hidden = currentView !== 'execution';
         execution.setAttribute('role', 'tabpanel');
         execution.setAttribute('aria-label', tr('执行过程', 'Execution'));
@@ -10130,7 +11977,7 @@
       currentPageKey = '';
       updateSidebarCurrent();
       setSwitcherState();
-      try { openBot(botId); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
+      try { openBot(botId); } catch (error) { setCommandStatus(messageForError(error), 'error', errorDetailFor(error)); }
     }
 
     function renderFilePage(page) {
@@ -10268,9 +12115,9 @@
       if (!currentScope) return;
       Promise.resolve(bridge.unifiedWorkspaceOpenFile({ spaceId: currentScope.spaceId, rootId: file.rootId, fileId: file.fileId, expectedRevision: file.revision, scopeRevision: currentScope.scopeRevision })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法在原应用中打开。', 'Unable to open this file in its original app.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法在原应用中打开。', 'Unable to open this file in its original app.'));
         setCommandStatus(tr('已在原应用中打开。', 'Opened in the original app.'), 'muted');
-      }).catch(function (error) { setCommandStatus(messageForError(error), 'error'); });
+      }).catch(function (error) { setCommandStatus(messageForError(error), 'error', errorDetailFor(error)); });
     }
 
     function renderRelations(page, detail, options) {
@@ -10572,7 +12419,7 @@
         try {
           var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, scopeAtOpen, { ref: { type: 'Project', id: projectId } }));
           if (ticket !== generation || !dialog.open || !sameScope(scopeAtOpen, getCurrentScope())) return;
-          if (!validResponse(detail, scopeAtOpen) || detail.entity?.id !== projectId) throw new Error(messageForError(detail));
+          if (!validResponse(detail, scopeAtOpen) || detail.entity?.id !== projectId) throw commandError(detail);
           var onlineRoots = new Map((detail.roots || []).filter(function (folder) {
             return folder && folder.id && folder.hostId === 'local' && folder.status === 'online' && !folder.revokedAt && !folder.archivedAt && !folder.deletedAt;
           }).map(function (folder) { return [String(folder.id), folder]; }));
@@ -10601,7 +12448,7 @@
           submit.disabled = false;
           showStatus(status, '', '');
         } catch (error) {
-          if (ticket === generation && dialog.open && sameScope(scopeAtOpen, getCurrentScope())) showStatus(status, messageForError(error), 'error');
+          if (ticket === generation && dialog.open && sameScope(scopeAtOpen, getCurrentScope())) showStatus(status, messageForError(error), 'error', errorDetailFor(error));
         }
       });
       form.addEventListener('submit', async function () {
@@ -10827,7 +12674,7 @@
       }
       Promise.resolve(bridge.unifiedWorkspaceThreadExecutors(currentScope)).then(function (result) {
         if (!form.isConnected || !sameScope(currentScope, getCurrentScope())) return;
-        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+        if (!validResponse(result, currentScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
         var choices = Array.isArray(result.choices) ? result.choices : [];
         var selectedId = String(select.value || result.defaultChoiceId || fallbackChoiceId);
         var defaultId = String(result.defaultChoiceId || fallbackChoiceId);
@@ -10855,7 +12702,7 @@
         showStatus(form.querySelector('.ouw-form-status'), '', '');
       }).catch(function (error) {
         if (!form.isConnected || !sameScope(currentScope, getCurrentScope())) return;
-        showStatus(form.querySelector('.ouw-form-status'), messageForError(error, tr('执行选择读取失败；仍可使用默认 DSH。', 'Executor choices failed to load; the default DSH remains selected.')), 'error');
+        showStatus(form.querySelector('.ouw-form-status'), messageForError(error, tr('执行选择读取失败；仍可使用默认 DSH。', 'Executor choices failed to load; the default DSH remains selected.')), 'error', errorDetailFor(error));
       });
     }
 
@@ -10937,12 +12784,12 @@
       Promise.resolve(bridge.unifiedWorkspaceBindRoot({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, projectId: projectId })).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope())) return;
         if (result && result.canceled === true && validResponse(result, currentScope)) return;
-        if (!validResponse(result, currentScope)) { if (result && result.canceled) return; throw new Error(messageForError(result)); }
+        if (!validResponse(result, currentScope)) { if (result && result.canceled) return; throw commandError(result); }
         return refresh().then(function () {
           if (sameScope(currentScope, getCurrentScope())) syncBotAssociations(false);
         });
       }).catch(function (error) {
-        if (sameScope(currentScope, getCurrentScope())) setCommandStatus(messageForError(error), 'error');
+        if (sameScope(currentScope, getCurrentScope())) setCommandStatus(messageForError(error), 'error', errorDetailFor(error));
       }).finally(function () {
         if (action && action.isConnected) action.disabled = false;
       });
@@ -10984,11 +12831,12 @@
         if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), '', '');
         setCommandStatus('', '');
         if (typeof onSuccess === 'function') {
-          try { onSuccess(result); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
+          try { onSuccess(result); } catch (error) { setCommandStatus(messageForError(error), 'error', errorDetailFor(error)); }
         }
         return true;
       }).catch(function (error) {
         if (!sameScope(currentScope, getCurrentScope())) return false;
+        var errDetail = errorDetailFor(error);
         if (isUnknownOutcome(error)) {
           if (operationRecord) operationRecord.uncertain = true;
           if (disableNode) {
@@ -10996,16 +12844,16 @@
             disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { if (!node.classList.contains('ouw-close-form')) node.disabled = true; });
           } else if (actionNode && actionNode !== composerHost) actionNode.disabled = true;
           var unknownMessage = tr('操作回执未知，正在读取当前状态；请勿重复提交。', 'The operation receipt is unknown. Reading current state; do not submit again.');
-          if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), unknownMessage + ' ' + messageForError(error), 'error');
-          else setCommandStatus(unknownMessage + ' ' + messageForError(error), 'error');
+          if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), unknownMessage + ' ' + messageForError(error), 'error', errDetail);
+          else setCommandStatus(unknownMessage + ' ' + messageForError(error), 'error', errDetail);
           readAfterUnknown(action, payload || {}, currentScope);
           return false;
         }
         if (disableNode) disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
         else if (actionNode) actionNode.disabled = false;
         var knownMessage = messageForError(error);
-        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), knownMessage, 'error');
-        else setCommandStatus(knownMessage, 'error');
+        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), knownMessage, 'error', errDetail);
+        else setCommandStatus(knownMessage, 'error', errDetail);
         return false;
       });
     }
@@ -11167,7 +13015,7 @@
         try {
           var detail = await bridge.unifiedWorkspaceDetail(Object.assign({}, originScope, { ref: ownerRef }));
           if (!isCurrent()) return;
-          if (!validResponse(detail, originScope) || refKey(detail.entity) !== refKey(ownerRef)) throw new Error(messageForError(detail));
+          if (!validResponse(detail, originScope) || refKey(detail.entity) !== refKey(ownerRef)) throw commandError(detail);
           if (!Array.isArray(detail.profileHistoryChoices)) {
             resetHistory(tr('未能读取已关联的节选', 'Linked excerpts unavailable'));
             return;
@@ -11201,7 +13049,7 @@
           return bridge.unifiedWorkspaceThreadExecutors(originScope);
         }).then(function (result) {
           if (!form.isConnected || !sameScope(originScope, getCurrentScope())) return;
-          if (!validResponse(result, originScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+          if (!validResponse(result, originScope)) throw commandError(result, tr('无法读取执行选择。', 'Unable to load executor choices.'));
           var choices = availableExecutorChoices(result);
           populateAvailableExecutorChoices(executorField.input, choices, executorField.input.value);
           executorLoaded = true;
@@ -11211,7 +13059,7 @@
           retryExecutors.hidden = modeField.input.value !== 'direct' || !!choices.length;
         }).catch(function (error) {
           if (!form.isConnected || !sameScope(originScope, getCurrentScope())) return;
-          showStatus(executorStatus, messageForError(error, tr('无法读取执行选择。', 'Unable to load executor choices.')), 'error');
+          showStatus(executorStatus, messageForError(error, tr('无法读取执行选择。', 'Unable to load executor choices.')), 'error', errorDetailFor(error));
           if (modeField.input.value !== 'direct') executorStatus.hidden = true;
           retryExecutors.hidden = modeField.input.value !== 'direct';
         }).finally(function () { executorLoading = false; });
@@ -11281,6 +13129,46 @@
       var top = el('div', 'ouw-composer-top');
       composerLabel = el('span', 'ouw-composer-label', tr('新会话', 'New thread'));
       top.appendChild(composerLabel);
+      projectDispatchSelect = el('select', 'ouw-composer-engine-select');
+      projectDispatchSelect.dataset.ouwProjectDispatchEngine = 'true';
+      projectDispatchSelect.setAttribute('aria-label', tr('选择执行智能体', 'Select execution agent'));
+      projectDispatchSelect.hidden = true;
+      [
+        { id: 'default', label: tr('默认 DSH', 'Default DSH') },
+        { id: 'codex-appserver', label: tr('原生续跑 Codex', 'Codex (Native)') },
+        { id: 'agent:kimi', label: tr('切 Kimi', 'Switch to Kimi') },
+        { id: 'agent:claude', label: tr('切 Claude Code', 'Switch to Claude Code') },
+        { id: 'agent:gemini', label: tr('切 Gemini', 'Switch to Gemini') }
+      ].forEach(function (item) {
+        var opt = el('option', '', item.label);
+        opt.value = item.id;
+        projectDispatchSelect.appendChild(opt);
+      });
+      projectDispatchSelect.addEventListener('change', function () {
+        var nextChoice = projectDispatchSelect.value;
+        if (projectPendingNativeResume && projectPendingNativeResume.continuationKind !== 'history') {
+          var wantAdapter = projectPendingNativeResume.adapterId === 'kimi'
+            ? 'agent:kimi'
+            : projectPendingNativeResume.adapterId === 'claude'
+            ? 'agent:claude'
+            : 'codex-appserver';
+          if (nextChoice !== wantAdapter) {
+            projectPendingNativeResume = null;
+            syncProjectResumeChip();
+          }
+        }
+        var active = currentPage();
+        if (active && active.ref.type === 'Thread' && active.detail && active.detail.entity &&
+            projectIdForThread(active.detail.entity, snapshot && snapshot.tasks) &&
+            !projectPendingNativeResume) {
+          switchActiveThreadExecutor(active, nextChoice, composerStatus);
+        }
+      });
+      top.appendChild(projectDispatchSelect);
+      projectResumeChip = el('span', 'ouw-composer-resume-chip');
+      projectResumeChip.dataset.ouwProjectResumeChip = 'true';
+      projectResumeChip.hidden = true;
+      top.appendChild(projectResumeChip);
       vaultReturnButton = button(tr('返回搜索结果', 'Back to search results'), 'ouw-link-button ouw-vault-history-return', function () {
         var target = currentPage() && currentPage().vaultTarget;
         if (!target || !target.displayed || !target.canReturn || !bridge.returnVaultHistorySearch) return;
@@ -11422,7 +13310,7 @@
         return true;
       }).catch(function (error) {
         if (composerDraftEpochs.get(threadId) === epoch && sameScope(currentScope, getCurrentScope()) && composerState.threadId === threadId) {
-          showStatus(composerStatus, messageForError(error, tr('草稿保存失败。', 'Draft could not be saved.')), 'error');
+          showStatus(composerStatus, messageForError(error, tr('草稿保存失败。', 'Draft could not be saved.')), 'error', errorDetailFor(error));
         }
         return false;
       });
@@ -11471,17 +13359,112 @@
       }
     }
 
+    function syncProjectResumeChip() {
+      if (!projectResumeChip) return;
+      var page = currentPage();
+      var entity = page && page.detail && page.detail.entity;
+      var projectId = page && page.ref.type === 'Thread' && entity ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
+      if (!projectId || !projectPendingNativeResume || String(projectPendingNativeResume.projectId) !== String(projectId)) {
+        projectResumeChip.hidden = true;
+        projectResumeChip.replaceChildren();
+        return;
+      }
+      projectResumeChip.replaceChildren();
+      projectResumeChip.appendChild(el('span', '', tr('续跑：', 'Resume: ') + String(projectPendingNativeResume.title || projectPendingNativeResume.sourceThreadId).slice(0, 32)));
+      var clearBtn = button('×', 'ouw-composer-resume-clear', function () {
+        projectPendingNativeResume = null;
+        syncProjectResumeChip();
+      }, tr('取消指定原生会话', 'Clear native resume target'));
+      projectResumeChip.appendChild(clearBtn);
+      projectResumeChip.hidden = false;
+    }
+
+    function syncProjectDispatchSelector(page) {
+      if (!projectDispatchSelect) return;
+      var entity = page && page.detail && page.detail.entity;
+      var isThread = page && page.ref.type === 'Thread' && entity && entity.messageSourceRef && entity.messageSourceRef.sourceType === 'unified-thread';
+      var projectId = isThread ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
+      if (!projectId) {
+        projectDispatchSelect.hidden = true;
+        projectDispatchSelect.dataset.syncedThreadId = '';
+        syncProjectResumeChip();
+        return;
+      }
+      projectDispatchSelect.hidden = false;
+      var threadChoiceId = threadChoiceOf(entity);
+      var currentScope = getCurrentScope();
+      var scopeKey = currentScope ? (currentScope.spaceId + ':' + currentScope.scopeRevision) : '';
+      var applyChoices = function (choices) {
+        var currentVal = projectDispatchSelect.dataset.syncedThreadId === String(entity.id)
+          ? projectDispatchSelect.value
+          : threadChoiceId;
+        var merged = new Map();
+        merged.set('default', { id: 'default', label: tr('默认 DSH', 'Default DSH'), available: true });
+        merged.set('codex-appserver', { id: 'codex-appserver', label: tr('原生续跑 Codex', 'Codex (Native)'), available: true });
+        merged.set('agent:kimi', { id: 'agent:kimi', label: tr('切 Kimi', 'Switch to Kimi'), available: true });
+        merged.set('agent:claude', { id: 'agent:claude', label: tr('切 Claude Code', 'Switch to Claude Code'), available: true });
+        merged.set('agent:gemini', { id: 'agent:gemini', label: tr('切 Gemini', 'Switch to Gemini'), available: true });
+        (Array.isArray(choices) ? choices : []).forEach(function (c) {
+          if (!c || !c.id || c.id === 'codex-homes-unavailable') return;
+          var label = c.id === 'default' ? tr('默认 DSH', 'Default DSH')
+            : c.id === 'codex-appserver' ? tr('原生续跑 Codex', 'Codex (Native)')
+            : c.id === 'agent:kimi' ? tr('切 Kimi', 'Switch to Kimi')
+            : c.id === 'agent:claude' ? tr('切 Claude Code', 'Switch to Claude Code')
+            : c.id === 'agent:gemini' ? tr('切 Gemini', 'Switch to Gemini')
+            : String(executionChoiceDisplayLabel(c.id, c.label || c.id));
+          merged.set(String(c.id), { id: String(c.id), label: label, available: c.available !== false, reason: c.reason });
+        });
+        projectDispatchSelect.replaceChildren();
+        merged.forEach(function (item) {
+          var opt = el('option', '', item.label + (item.available === false ? tr(' · 不可用', ' · unavailable') : ''));
+          opt.value = item.id;
+          opt.disabled = item.available === false && item.id !== 'default' && item.id !== threadChoiceId;
+          if (item.reason) opt.title = String(item.reason);
+          projectDispatchSelect.appendChild(opt);
+        });
+        var nextVal = merged.has(currentVal) ? currentVal : (merged.has(threadChoiceId) ? threadChoiceId : 'default');
+        projectDispatchSelect.value = nextVal;
+        projectDispatchSelect.dataset.syncedThreadId = String(entity.id);
+      };
+      if (projectExecutorChoicesCache.scopeKey === scopeKey && projectExecutorChoicesCache.choices.length) {
+        applyChoices(projectExecutorChoicesCache.choices);
+      } else {
+        if (projectDispatchSelect.dataset.syncedThreadId !== String(entity.id)) {
+          if (Array.from(projectDispatchSelect.options).some(function (o) { return o.value === threadChoiceId; })) {
+            projectDispatchSelect.value = threadChoiceId;
+          } else {
+            projectDispatchSelect.value = 'default';
+          }
+          projectDispatchSelect.dataset.syncedThreadId = String(entity.id);
+        }
+        if (currentScope && bridge && typeof bridge.unifiedWorkspaceThreadExecutors === 'function' && !projectExecutorChoicesCache.loading) {
+          projectExecutorChoicesCache.loading = true;
+          Promise.resolve(bridge.unifiedWorkspaceThreadExecutors(currentScope)).then(function (res) {
+            projectExecutorChoicesCache.loading = false;
+            if (!res || res.ok !== true || !sameScope(currentScope, getCurrentScope())) return;
+            projectExecutorChoicesCache = { scopeKey: scopeKey, choices: res.choices || [], loading: false, promise: null };
+            if (currentPage() === page) applyChoices(projectExecutorChoicesCache.choices);
+          }).catch(function () { projectExecutorChoicesCache.loading = false; });
+        }
+      }
+      syncProjectResumeChip();
+    }
+
     function syncComposerForPage(page) {
       if (vaultReturnButton) vaultReturnButton.hidden = true;
       if (page && (page.codex || page.ref.type === 'FileRef' || page.ref.type === 'RootBinding')) {
         // File and history pages have no send target. Leave the conversation's
         // draft and caret untouched for when the user returns.
         composerHost.hidden = true;
+        if (projectDispatchSelect) projectDispatchSelect.hidden = true;
+        if (projectResumeChip) projectResumeChip.hidden = true;
         return;
       }
       if (!page || page.ref.type === 'Project' || page.ref.type === 'BotInstanceRef') {
         composerHost.hidden = !activeThreadId();
         composerLabel.textContent = activeThreadId() ? tr('继续编辑当前会话草稿', 'Continue the current thread draft') : tr('选择一个会话以开始输入', 'Select a thread to start writing');
+        if (projectDispatchSelect) projectDispatchSelect.hidden = true;
+        if (projectResumeChip) projectResumeChip.hidden = true;
         syncComposerButtons();
         return;
       }
@@ -11498,6 +13481,7 @@
       var currentEntity = page.detail && page.detail.entity;
       composerHost.hidden = page.ref.type !== 'WorkTask' && (page.ref.type !== 'Thread' || !currentEntity || !currentEntity.messageSourceRef || currentEntity.messageSourceRef.sourceType !== 'unified-thread');
       composerLabel.textContent = composerState.threadId ? tr('发送到当前会话', 'Send to the current thread') : tr('开始任务时创建会话', 'A thread will be created when the task starts');
+      syncProjectDispatchSelector(page);
       syncComposerButtons();
       syncVaultComposerContext(page);
     }
@@ -11511,6 +13495,7 @@
         tr('发送到当前会话', 'Send to the current thread')) : tr('开始任务时创建会话', 'A thread will be created when the task starts');
       composerRun.hidden = page.ref.type !== 'WorkTask';
       composerSend.hidden = page.ref.type !== 'Thread';
+      syncProjectDispatchSelector(page);
       syncComposerButtons();
       syncVaultComposerContext(page);
     }
@@ -11535,16 +13520,87 @@
       var text = String(composerInput && composerInput.value || '').trim();
       if (!threadId || !text || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') return;
       var actionNode = event && event.currentTarget || composerSend;
+      var page = currentPage();
+      var entity = page && page.detail && page.detail.entity;
+      var projectId = page && page.ref.type === 'Thread' && entity ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
+      var currentChoiceId = threadChoiceOf(entity);
+      var selectedChoice = (projectId && projectDispatchSelect && !projectDispatchSelect.hidden && projectDispatchSelect.value)
+        ? projectDispatchSelect.value : currentChoiceId;
+      var resumeTarget = (projectId && projectPendingNativeResume && String(projectPendingNativeResume.projectId) === String(projectId))
+        ? projectPendingNativeResume : null;
       saveCurrentDraft();
-      runCommand('sendThread', { threadId: threadId, text: text, contextRefs: [] }, function () {
-        clearComposerAfterSend(threadId);
-        var page = pageCache.get('Thread:' + threadId);
-        if (page) {
-          page.scrollToLatestOnUpdate = true;
-          page.lastRenderedScrollMsgCount = page.detail && Array.isArray(page.detail.messages) ? page.detail.messages.length : 0;
-          loadDetail(page);
+      if (!projectId || (!resumeTarget && selectedChoice === currentChoiceId)) {
+        runCommand('sendThread', { threadId: threadId, text: text, contextRefs: [] }, function () {
+          clearComposerAfterSend(threadId);
+          var targetPage = pageCache.get('Thread:' + threadId);
+          if (targetPage) {
+            targetPage.scrollToLatestOnUpdate = true;
+            targetPage.lastRenderedScrollMsgCount = targetPage.detail && Array.isArray(targetPage.detail.messages) ? targetPage.detail.messages.length : 0;
+            loadDetail(targetPage);
+          }
+        }, composerHost, actionNode);
+        return;
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      composerHost.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = true; });
+      setCommandStatus('', '');
+      var resolveTarget = resumeTarget && resumeTarget.continuationKind === 'history' && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.continueHistory === 'function'
+        ? root.OpenBotLocalDiscovery.continueHistory({
+            scope: currentScope,
+            projectId: projectId,
+            historyRef: { sourceId: resumeTarget.sourceId, sourceThreadId: resumeTarget.sourceThreadId },
+            title: resumeTarget.title,
+            mode: 'execute',
+            executionChoice: selectedChoice,
+            explicitSelection: true,
+            operationId: makeOperationId()
+          })
+        : resumeTarget && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.continueNative === 'function'
+        ? root.OpenBotLocalDiscovery.continueNative({
+            scope: currentScope,
+            projectId: projectId,
+            historyRef: { sourceId: resumeTarget.sourceId, sourceThreadId: resumeTarget.sourceThreadId },
+            sourceId: resumeTarget.sourceId,
+            sourceThreadId: resumeTarget.sourceThreadId,
+            title: resumeTarget.title,
+            mode: resumeTarget.mode || 'resume',
+            explicitSelection: true,
+            operationId: makeOperationId()
+          })
+        : openProjectIsolatedThread(projectId, null, {
+            executionChoice: selectedChoice,
+            rootId: entity && entity.rootId ? String(entity.rootId) : undefined,
+            skipNavigate: true
+          });
+      Promise.resolve(resolveTarget).then(function (resolved) {
+        if (stopped || !sameScope(currentScope, getCurrentScope())) return;
+        var targetThreadId = resolved && (resolved.threadId || resolved.entity && resolved.entity.id || resolved.threadRef && resolved.threadRef.id);
+        if (!targetThreadId) {
+          composerHost.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
+          syncComposerButtons();
+          return;
         }
-      }, composerHost, actionNode);
+        runCommand('sendThread', { threadId: String(targetThreadId), text: text, contextRefs: [] }, function () {
+          projectPendingNativeResume = null;
+          syncProjectResumeChip();
+          projectSessionsCache.delete(currentScope.spaceId + ':' + String(projectId));
+          clearComposerAfterSend(threadId);
+          clearComposerAfterSend(String(targetThreadId));
+          openEntity({ type: 'Thread', id: String(targetThreadId) });
+          var targetPage = pageCache.get('Thread:' + String(targetThreadId));
+          if (targetPage) {
+            targetPage.scrollToLatestOnUpdate = true;
+            loadDetail(targetPage);
+          }
+        }, composerHost, actionNode);
+      }).catch(function (error) {
+        if (!stopped && sameScope(currentScope, getCurrentScope())) {
+          composerHost.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
+          syncComposerButtons();
+          setCommandStatus(messageForError(error, tr('切换执行器失败。', 'Could not switch execution agent.')), 'error', errorDetailFor(error));
+        }
+      });
     }
 
     function clearComposerAfterSend(threadId) {
@@ -11558,19 +13614,19 @@
 
     function refresh() {
       if (stopped || !bridge || typeof bridge.unifiedWorkspaceState !== 'function') {
-        navStatus = tr('工作空间服务尚不可用。', 'Workspace services are not available yet.');
+        setNavStatus(tr('工作空间服务尚不可用。', 'Workspace services are not available yet.'), 'error');
         renderSidebar();
         return Promise.resolve(false);
       }
       var currentScope = getCurrentScope();
-      if (!currentScope) { navStatus = tr('请选择一个空间。', 'Select a space.'); renderSidebar(); return Promise.resolve(false); }
+      if (!currentScope) { setNavStatus(tr('请选择一个空间。', 'Select a space.'), 'error'); renderSidebar(); return Promise.resolve(false); }
       var ticket = ++refreshEpoch;
       var navigationRevision = viewInteractionRevision;
-      navStatus = tr('正在读取…', 'Loading…');
+      setNavStatus(tr('正在读取…', 'Loading…'), 'muted');
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceState(currentScope)).then(function (result) {
         if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
-        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.')));
+        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw commandError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.'));
         if (navigationRevision !== viewInteractionRevision) {
           result.preferences = Object.assign({}, result.preferences || {}, { navigationView: view });
         }
@@ -11583,7 +13639,7 @@
           if (rootId && item.status === 'revoked' && !revokedIndexRoots.has(rootId)) revokeIndexCoverage(rootId);
         });
         projectSummaries.clear();
-        navStatus = '';
+        setNavStatus('', '');
         loadLocalPreferences();
         if (selectedRootId && !(snapshot.roots || []).some(function (item) { return String(item.id) === selectedRootId; })) selectedRootId = '';
         renderSidebar();
@@ -11598,7 +13654,7 @@
         return true;
       }).catch(function (error) {
         if (ticket === refreshEpoch && sameScope(currentScope, getCurrentScope())) {
-          navStatus = messageForError(error);
+          setNavStatus(messageForError(error), 'error', errorDetailFor(error));
           snapshot = null;
           renderSidebar();
         }
@@ -11609,6 +13665,11 @@
     function handleScopeChange() {
       var next = getCurrentScope();
       if (sameScope(scope, next)) return;
+      collaborationProjectId = '';
+      discoveryStateCache = { scopeKey: '', data: null, promise: null };
+      collaborationSessionRequests.clear();
+      setNavStatus('', '');
+      setCommandStatus('', '');
       document.querySelector('.ouw-profile-association-dialog[open]')?.close();
       if (pendingVaultTarget) finishVaultTarget(pendingVaultTarget, false, 'VAULT_TARGET_SUPERSEDED');
       clearBotAssociations();
@@ -11647,6 +13708,13 @@
       indexCoverage.clear(); indexErrors.clear(); indexLoading.clear(); indexRequests.clear(); revokedIndexRoots.clear();
       searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = ''; searchNotice = '';
       composerState.threadId = ''; composerState.pendingThreadId = null; composerState.drafts.clear(); composerDraftEpochs.clear();
+      projectOpenInFlight.clear();
+      projectPendingNativeResume = null;
+      projectExecutorChoicesCache = { scopeKey: '', choices: [], loading: false, promise: null };
+      projectSessionsFilter.clear();
+      projectSessionsCache.clear();
+      dispatchCollapsedByProject.clear();
+      dispatchExpandedByProject.clear();
       if (composerInput) composerInput.value = '';
       showWorkspace(false);
       scope = next;
@@ -11811,6 +13879,7 @@
       createShell();
       scope = getCurrentScope();
       started = true;
+      bindSidebarObservers();
       if (bridge && typeof bridge.onVaultHistoryTarget === 'function' &&
           typeof bridge.finishVaultHistoryTarget === 'function' && typeof bridge.vaultHistoryTargetReady === 'function') {
         vaultTargetUnsubscribe = bridge.onVaultHistoryTarget(receiveVaultHistoryTarget);
@@ -11828,6 +13897,25 @@
         try {
           eventUnsubscribe = bridge.onUnifiedWorkspaceChanged(handleWorkspaceEvent);
         } catch (error) {}
+      }
+      if (bridge && typeof bridge.onLocalDiscoveryUpdated === 'function') {
+        try {
+          discoveryUnsubscribe = bridge.onLocalDiscoveryUpdated(function () {
+            discoveryStateCache = { scopeKey: '', data: null, promise: null };
+          });
+        } catch (error) {}
+      }
+      projectsUpdatedHandler = function (event) {
+        var reason = event && event.detail && event.detail.reason;
+        discoveryStateCache = { scopeKey: '', data: null, promise: null };
+        if (reason === 'projects-imported' || reason === 'discovery-apply' || reason === 'discovery-import') {
+          void refresh().then(function () {
+            dispatchProjectsUpdated({ reason: 'workspace-synced' });
+          });
+        }
+      };
+      if (typeof root.addEventListener === 'function') {
+        root.addEventListener('openbot:projects-updated', projectsUpdatedHandler);
       }
       fileParticipationVisibilityHandler = function () {
         if (document.visibilityState === 'hidden') clearFileParticipation();
@@ -11855,6 +13943,7 @@
       if (typeof vaultReturnUnsubscribe === 'function') vaultReturnUnsubscribe();
       if (typeof vaultCancelUnsubscribe === 'function') vaultCancelUnsubscribe();
       if (vaultSearchResizeObserver) vaultSearchResizeObserver.disconnect();
+      disconnectSidebarObservers();
       document.removeEventListener('pointerdown', dismissOutsideVaultHistorySearch);
       if (vaultSearchToggle) vaultSearchToggle.remove();
       if (vaultSearchMount) vaultSearchMount.remove();
@@ -11862,6 +13951,7 @@
       document.removeEventListener('openbot:account-avatar-changed', repaintProjectMessageAuthors);
       if (typeof root.removeEventListener === 'function') {
         root.removeEventListener('openbot:right-pane-visibility', fileParticipationPaneHandler);
+        if (projectsUpdatedHandler) root.removeEventListener('openbot:projects-updated', projectsUpdatedHandler);
       }
       clearBotAssociations();
       if (historyDisclosure) historyDisclosure.removeEventListener('toggle', renderImportedHistory);
@@ -11871,6 +13961,7 @@
       if (fileParticipationVisibilityHandler) document.removeEventListener('visibilitychange', fileParticipationVisibilityHandler);
       cancelSearch();
       if (typeof eventUnsubscribe === 'function') eventUnsubscribe();
+      if (typeof discoveryUnsubscribe === 'function') discoveryUnsubscribe();
       clearTimeout(searchDebounceTimer); clearTimeout(queryPreferenceTimer); clearTimeout(composerSelectionTimer); clearTimeout(fileRefreshTimer);
       if (navigationMount && navigationMount.parentNode) navigationMount.parentNode.removeChild(navigationMount);
       if (contentRoot && contentRoot.parentNode) contentRoot.parentNode.removeChild(contentRoot);
@@ -11882,6 +13973,14 @@
       destroy: destroy,
       setView: setView,
       open: openEntity,
+      openProjectThread: openProjectIsolatedThread,
+      openRelationships: openProjectRelationships,
+      openLocalDiscovery: openLocalDiscovery,
+      openImportedHistory: openImportedHistory,
+      setCollaborationOpen: setCollaborationOpen,
+      setCollaborationProject: setCollaborationProject,
+      getWorkspaceSummary: getWorkspaceSummary,
+      ensureCollaborationContext: ensureCollaborationContext,
       openBotRelations: openBotRelations,
       openProfileAssociations: openProfileAssociations,
       goBack: goBack,

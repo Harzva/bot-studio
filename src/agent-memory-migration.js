@@ -11,39 +11,13 @@ const crypto = require('node:crypto');
 const { createAgentHistoryAdapter } = require('./agent-history-adapter');
 const { defaultAgentHomes } = require('./agent-history-catalog');
 const { readMagpieIndex } = require('./magpie-session-index');
+const { SECRET_PATTERNS, redactSecrets } = require('./secret-redactor');
 
 const DEFAULT_GROK_STORE = path.join(os.homedir(), 'Library', 'Application Support', 'Grok Bot', 'sand-client-persistence');
 const MAX_SESSIONS = 300;
 const MAX_MESSAGES = 800;
 const PREVIEW_MESSAGES = 8;
 const SOURCE_CACHE_MS = 30 * 1000;
-
-const SECRET_PATTERNS = [
-  /Bearer\s+[A-Za-z0-9._~+\/-]{20,}=*/g,
-  /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/g,
-  /ghp_[A-Za-z0-9]{20,}/g,
-  /github_pat_[A-Za-z0-9_]{20,}/g,
-  /xox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /AKIA[0-9A-Z]{16}/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /api[_-]?key\s*[:=]\s*[^\s"',;]{8,}/gi,
-  /password\s*[:=]\s*[^\s"',;]{6,}/gi
-];
-
-function redactSecrets(value) {
-  let text = String(value || '');
-  let hits = 0;
-  for (const pattern of SECRET_PATTERNS) {
-    text = text.replace(pattern, match => {
-      hits += 1;
-      if (/Bearer\s+/i.test(match)) return 'Bearer [REDACTED]';
-      if (/^api[_-]?key/i.test(match)) return 'api_key = [REDACTED]';
-      if (/^password/i.test(match)) return 'password = [REDACTED]';
-      return '[REDACTED]';
-    });
-  }
-  return { text, hits };
-}
 
 function digest(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -362,7 +336,8 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
           text: item.text || '',
           ts: item.timestamp ? Date.parse(item.timestamp) : null,
           nativeId: String(item.id || ''),
-          model: item.model || null
+          model: item.model || null,
+          redactions: Number(item.redactions) || 0
         });
       }
       coverage = page.coverage || null;
@@ -385,7 +360,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
       const clean = redactSecrets(message.text);
       const text = clean.text.trim();
       if (!text) return;
-      redactions += clean.hits;
+      redactions += clean.hits > 0 ? clean.hits : (Number(message.redactions) || 0);
       const nativeId = message.nativeId || `index-${index}`;
       const key = digest(`${sourceId}|${sessionId}|${nativeId}`);
       const ts = Number.isFinite(message.ts) ? message.ts : Date.now() + index;
@@ -407,7 +382,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
     const usable = result.messages.filter(message => String(message.text || '').trim());
     const rows = usable.slice(0, PREVIEW_MESSAGES).map(message => {
       const clean = redactSecrets(message.text);
-      redactions += clean.hits;
+      redactions += clean.hits > 0 ? clean.hits : (Number(message.redactions) || 0);
       return { role: message.role, text: clean.text.slice(0, 1200), ts: message.ts };
     });
     return {
