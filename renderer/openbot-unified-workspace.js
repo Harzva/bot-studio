@@ -227,6 +227,7 @@
     var commandStatus = '';
     var eventUnsubscribe = null;
     var vaultSearchMount, vaultSearchToggle, vaultSearchSidebar, vaultSearchResizeObserver;
+    var sidebarMutationObserver, sidebarBodyMutationObserver;
     var vaultTargetUnsubscribe, vaultReturnUnsubscribe, vaultCancelUnsubscribe, pendingVaultTarget, vaultReturnButton;
     var pageCache = new Map();
     var backStack = [];
@@ -1204,6 +1205,46 @@
       }
       if (inline) inline.remove();
       return false;
+    }
+
+    function disconnectSidebarObservers() {
+      if (sidebarMutationObserver) { sidebarMutationObserver.disconnect(); sidebarMutationObserver = null; }
+      if (sidebarBodyMutationObserver) { sidebarBodyMutationObserver.disconnect(); sidebarBodyMutationObserver = null; }
+    }
+
+    function syncNavStatusOnSidebarAttributeChange() {
+      if (stopped || !started || !navStatus) return;
+      var navNode = navigationMount && navigationMount.querySelector('.ouw-nav-status');
+      var shouldMirrorInList = !!((!navigationMount || !navNode || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+      if (shouldMirrorInList) {
+        if (listHasMountedNavStatus() && (!navNode || navNode.hidden)) return;
+      } else {
+        var hasMirror = !!(listMount && listMount.querySelector('[data-ouw-nav-status-mirror="true"]'));
+        var navText = navNode && !navNode.hidden && navNode.querySelector('.ouw-status-text');
+        if (!hasMirror && navText && navText.textContent === navStatus && (!navStatusDetail || navNode.querySelector('details'))) return;
+      }
+      syncFocusedListNavStatus();
+      syncNavStatusElement();
+    }
+
+    function bindSidebarObservers() {
+      disconnectSidebarObservers();
+      if (typeof root.MutationObserver !== 'function') return;
+      var sidebarTarget = (navigationMount && typeof navigationMount.closest === 'function' && navigationMount.closest('#sidebar')) || sidebarMount;
+      if (sidebarTarget && (typeof root.Node !== 'function' || sidebarTarget instanceof root.Node)) {
+        sidebarMutationObserver = new root.MutationObserver(syncNavStatusOnSidebarAttributeChange);
+        sidebarMutationObserver.observe(sidebarTarget, {
+          attributes: true,
+          attributeFilter: ['data-compact', 'data-navigation-mode', 'data-workspace-perspective-experiment']
+        });
+      }
+      if (document.body && (typeof root.Node !== 'function' || document.body instanceof root.Node)) {
+        sidebarBodyMutationObserver = new root.MutationObserver(syncNavStatusOnSidebarAttributeChange);
+        sidebarBodyMutationObserver.observe(document.body, {
+          attributes: true,
+          attributeFilter: ['data-sidebar-navigation-mode', 'data-workspace-perspective-experiment']
+        });
+      }
     }
 
     function setNavStatus(message, kind, detail) {
@@ -12249,6 +12290,7 @@
       createShell();
       scope = getCurrentScope();
       started = true;
+      bindSidebarObservers();
       if (bridge && typeof bridge.onVaultHistoryTarget === 'function' &&
           typeof bridge.finishVaultHistoryTarget === 'function' && typeof bridge.vaultHistoryTargetReady === 'function') {
         vaultTargetUnsubscribe = bridge.onVaultHistoryTarget(receiveVaultHistoryTarget);
@@ -12293,6 +12335,7 @@
       if (typeof vaultReturnUnsubscribe === 'function') vaultReturnUnsubscribe();
       if (typeof vaultCancelUnsubscribe === 'function') vaultCancelUnsubscribe();
       if (vaultSearchResizeObserver) vaultSearchResizeObserver.disconnect();
+      disconnectSidebarObservers();
       document.removeEventListener('pointerdown', dismissOutsideVaultHistorySearch);
       if (vaultSearchToggle) vaultSearchToggle.remove();
       if (vaultSearchMount) vaultSearchMount.remove();

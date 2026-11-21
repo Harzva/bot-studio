@@ -19,6 +19,7 @@ async function main() {
       <div id="uw-content"></div>
     `);
     await page.addStyleTag({ path: path.join(__dirname, '../renderer/openbot-local-discovery.css') });
+    await page.addStyleTag({ path: path.join(__dirname, '../renderer/openbot-quiet-ui.css') });
     await page.addStyleTag({ path: path.join(__dirname, '../renderer/openbot-unified-workspace.css') });
     await page.addScriptTag({ path: path.join(__dirname, '../renderer/openbot-local-discovery.js') });
     await page.addScriptTag({ path: path.join(__dirname, '../renderer/openbot-session-execution-view.js') });
@@ -557,6 +558,133 @@ async function main() {
     assert.match(await page.locator('#sidebar .ouw-nav-status details code').textContent(), /BOT_BUSY/);
     await page.evaluate(() => window.__uwFocused.refresh());
     await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
+
+    const measureSidebarErrorVisibility = () => page.evaluate(() => {
+      const sidebar = document.querySelector('#sidebar');
+      const isVisible = node => {
+        if (!node || !node.isConnected) return false;
+        for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          if (cur.hidden) return false;
+          const style = window.getComputedStyle(cur);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+        }
+        return true;
+      };
+      const errorNodes = Array.from(sidebar.querySelectorAll('.ouw-nav-status.is-error, .ouw-inline-status.is-error, .ouw-list-status.is-error'));
+      const detailNodes = Array.from(sidebar.querySelectorAll('details'));
+      return {
+        domErrorCount: errorNodes.length,
+        visibleErrorCount: errorNodes.filter(isVisible).length,
+        domDetailCount: detailNodes.length,
+        visibleDetailCount: detailNodes.filter(isVisible).length,
+        navVisible: isVisible(sidebar.querySelector('.ouw-nav-status.is-error')),
+        inlineVisible: isVisible(sidebar.querySelector('.ouw-inline-status.is-error')),
+        listVisible: isVisible(sidebar.querySelector('.ouw-list-status.is-error'))
+      };
+    });
+
+    // 4f: loaded snapshot in focused + experiment mode across data-compact="true" <-> "false" / deleted
+    await page.evaluate(async () => {
+      const sidebar = document.querySelector('#sidebar');
+      sidebar.dataset.workspacePerspectiveExperiment = 'true';
+      delete sidebar.dataset.compact;
+      window.fixture.focusedPrefs = {
+        sidebarNavigationMode: 'focused',
+        workspacePerspectiveExperiment: true,
+        sidebarViews: ['bots', 'projects', 'files']
+      };
+      window.__uwFocused.syncSidebarPreferences();
+      await window.__uwFocused.refresh();
+      window.__uwFocused.setView('files');
+      window.fixture.wsBindRootQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: compact dir A' } }];
+    });
+    await page.locator('#sidebar button:has-text("绑定目录")').click();
+    await page.locator('#sidebar .ouw-inline-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    let vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: false, inlineVisible: true, listVisible: false });
+
+    // Direction A: collapse after error -> moves to .ouw-nav-status.is-error
+    await page.evaluate(() => { document.querySelector('#sidebar').dataset.compact = 'true'; });
+    await page.locator('#sidebar .ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: true, inlineVisible: false, listVisible: false });
+
+    // Re-expand -> moves back to .ouw-inline-status.is-error
+    await page.evaluate(() => { document.querySelector('#sidebar').dataset.compact = 'false'; });
+    await page.locator('#sidebar .ouw-inline-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: false, inlineVisible: true, listVisible: false });
+
+    // Recover after transition -> 0 errors and 0 details
+    await page.evaluate(() => window.__uwFocused.setView('projects'));
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 0, visibleErrorCount: 0, domDetailCount: 0, visibleDetailCount: 0, navVisible: false, inlineVisible: false, listVisible: false });
+
+    // Direction B (loaded snapshot): error while data-compact="true" (from center pane while sidebar is compact) -> expand (delete data-compact) -> recover
+    await page.evaluate(() => {
+      window.__uwFocused.setView('files');
+      document.querySelector('#sidebar').dataset.compact = 'true';
+      window.fixture.wsProjectNavQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: compact dir B' } }];
+      window.__uwFocused.open({ type: 'BotInstanceRef', id: 'bot_1' });
+    });
+    await page.locator('#uw-focused-content button:has-text("在文件视角查看全部")').waitFor({ state: 'visible' });
+    await page.locator('#uw-focused-content button:has-text("在文件视角查看全部")').click();
+    await page.locator('#sidebar .ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: true, inlineVisible: false, listVisible: false });
+
+    await page.evaluate(() => { delete document.querySelector('#sidebar').dataset.compact; });
+    await page.locator('#sidebar .ouw-inline-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: false, inlineVisible: true, listVisible: false });
+
+    await page.evaluate(() => {
+      window.fixture.scope = { spaceId: 'personal', scopeRevision: 3 };
+      window.__uwFocused.handleScopeChange();
+    });
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0 && document.querySelectorAll('#uw-focused-content details').length === 0);
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 0, visibleErrorCount: 0, domDetailCount: 0, visibleDetailCount: 0, navVisible: false, inlineVisible: false, listVisible: false });
+
+    // 4g: !snapshot in focused + experiment mode across data-compact="true" <-> "false"
+    // Direction A (!snapshot): error while expanded -> collapse data-compact="true" -> recover
+    await page.evaluate(() => {
+      window.fixture.wsStateQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: !snapshot expanded' } }];
+      return window.__uwFocused.refresh();
+    });
+    await page.locator('#sidebar .ouw-list-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: false, inlineVisible: false, listVisible: true });
+
+    await page.evaluate(() => { document.querySelector('#sidebar').dataset.compact = 'true'; });
+    await page.locator('#sidebar .ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: true, inlineVisible: false, listVisible: false });
+
+    await page.evaluate(() => window.__uwFocused.refresh());
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 0, visibleErrorCount: 0, domDetailCount: 0, visibleDetailCount: 0, navVisible: false, inlineVisible: false, listVisible: false });
+
+    // Direction B (!snapshot): error while data-compact="true" -> expand data-compact="false" -> recover
+    await page.evaluate(() => {
+      document.querySelector('#sidebar').dataset.compact = 'true';
+      window.fixture.wsStateQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: !snapshot compact' } }];
+      return window.__uwFocused.refresh();
+    });
+    await page.locator('#sidebar .ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: true, inlineVisible: false, listVisible: false });
+
+    await page.evaluate(() => { document.querySelector('#sidebar').dataset.compact = 'false'; });
+    await page.locator('#sidebar .ouw-list-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 1, visibleErrorCount: 1, domDetailCount: 1, visibleDetailCount: 1, navVisible: false, inlineVisible: false, listVisible: true });
+
+    await page.evaluate(() => window.__uwFocused.refresh());
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
+    vis = await measureSidebarErrorVisibility();
+    assert.deepEqual(vis, { domErrorCount: 0, visibleErrorCount: 0, domDetailCount: 0, visibleDetailCount: 0, navVisible: false, inlineVisible: false, listVisible: false });
 
     assert.deepEqual(errors, []);
     console.log('PASS: DiscoveryDialog & Workspace error <details> lifecycle E2E verified');

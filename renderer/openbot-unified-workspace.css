@@ -71,7 +71,7 @@
   cursor:pointer;
 }
 .ouw-nav-status,.ouw-list-status,.ouw-inline-status { padding:7px 8px; color:var(--text-2,#666a72); font-size:11px; line-height:1.45; }
-.ouw-nav-status.is-error,.ouw-inline-status.is-error { color:var(--danger,#c6453d); }
+.ouw-nav-status.is-error,.ouw-list-status.is-error,.ouw-inline-status.is-error { color:var(--danger,#c6453d); }
 .ouw-nav-status.is-muted,.ouw-list-status.is-muted { color:var(--text-3,#888c94); }
 .ouw-recovery-alert { display:flex; flex-direction:column; gap:4px; margin:5px 2px; padding:8px; border:1px solid var(--danger,#c6453d); border-radius:8px; color:var(--text-2,#666a72); background:var(--bg-panel,#fff); font-size:10.5px; line-height:1.45; }
 .ouw-recovery-alert strong { color:var(--danger,#c6453d); font-size:11px; }
