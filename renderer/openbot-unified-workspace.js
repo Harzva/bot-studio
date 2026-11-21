@@ -1121,7 +1121,7 @@
     var navStatusKind = '';
     var commandStatusDetail = '';
 
-    function navStatusHiddenInFocusedMode() {
+    function isFocusedSidebarMode() {
       if (!navigationMount) return false;
       var status = navigationMount.querySelector('.ouw-nav-status');
       return !!(status && (
@@ -1130,17 +1130,88 @@
       ));
     }
 
+    function canMountVisibleListStatus() {
+      if (!listMount || listMount.hidden) return false;
+      if (typeof root.getComputedStyle === 'function' && listMount.isConnected) {
+        try {
+          if (root.getComputedStyle(listMount).display === 'none') return false;
+        } catch (error) {}
+      }
+      var focusedAttr = typeof listMount.closest === 'function' && listMount.closest('[data-navigation-mode="focused"]');
+      var bodyFocused = document.body && document.body.dataset && document.body.dataset.sidebarNavigationMode === 'focused';
+      if (focusedAttr || bodyFocused) {
+        var compact = typeof listMount.closest === 'function' && listMount.closest('[data-compact="true"]');
+        var expAttr = (typeof listMount.closest === 'function' && listMount.closest('[data-workspace-perspective-experiment="true"]')) ||
+          (document.body && document.body.dataset && document.body.dataset.workspacePerspectiveExperiment === 'true');
+        if (compact || (!experimentEnabled() && !expAttr)) return false;
+      }
+      return true;
+    }
+
+    function navStatusHiddenInFocusedMode() {
+      return isFocusedSidebarMode() && canMountVisibleListStatus();
+    }
+
+    function listHasMountedNavStatus() {
+      if (!listMount || !canMountVisibleListStatus()) return false;
+      var mounted = listMount.querySelector('[data-ouw-nav-status-mirror="true"]');
+      if (!mounted || mounted.hidden) return false;
+      var textNode = mounted.querySelector('.ouw-status-text');
+      if (!textNode || textNode.textContent !== navStatus) return false;
+      if (navStatusDetail && !mounted.querySelector('details')) return false;
+      return true;
+    }
+
+    function syncNavStatusElement() {
+      if (!navigationMount) return;
+      var status = navigationMount.querySelector('.ouw-nav-status');
+      if (!status) return;
+      if (!navStatus || (navStatusHiddenInFocusedMode() && listHasMountedNavStatus())) {
+        showStatus(status, '', '');
+      } else {
+        showStatus(status, navStatus, navStatusKind, navStatusDetail);
+      }
+    }
+
+    function syncFocusedListNavStatus() {
+      if (!listMount) return false;
+      var mirrorInList = !!((!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+      if (!snapshot) {
+        var listStatus = listMount.querySelector('.ouw-list-status');
+        if (!listStatus && mirrorInList) {
+          listStatus = el('div', 'ouw-list-status');
+          listMount.appendChild(listStatus);
+        }
+        if (!listStatus) return false;
+        if (navStatus && mirrorInList) {
+          listStatus.dataset.ouwNavStatusMirror = 'true';
+          showStatus(listStatus, navStatus, navStatusKind || 'error', navStatusDetail);
+          return true;
+        }
+        delete listStatus.dataset.ouwNavStatusMirror;
+        showStatus(listStatus, navStatus || tr('正在读取…', 'Loading…'), 'muted', '');
+        return false;
+      }
+      var inline = listMount.querySelector('.ouw-inline-status');
+      if (navStatus && mirrorInList) {
+        if (!inline) {
+          inline = el('div', 'ouw-inline-status');
+          listMount.appendChild(inline);
+        }
+        inline.dataset.ouwNavStatusMirror = 'true';
+        showStatus(inline, navStatus, navStatusKind || 'error', navStatusDetail);
+        return true;
+      }
+      if (inline) inline.remove();
+      return false;
+    }
+
     function setNavStatus(message, kind, detail) {
       navStatus = message || '';
       navStatusKind = navStatus ? (kind || 'error') : '';
-      navStatusDetail = detail || '';
-      if (navigationMount) {
-        var status = navigationMount.querySelector('.ouw-nav-status');
-        if (status) {
-          if (navStatusHiddenInFocusedMode()) showStatus(status, '', '');
-          else showStatus(status, navStatus, navStatusKind, navStatusDetail);
-        }
-      }
+      navStatusDetail = navStatus ? (detail || '') : '';
+      syncFocusedListNavStatus();
+      syncNavStatusElement();
     }
 
     function setCommandStatus(message, kind, detail) {
@@ -1721,11 +1792,14 @@
       var changed = ensureVisibleView() || previousView!==view;
       setSwitcherState();
       if (changed) {
-        setNavStatus('', '');
+        if (typeof setNavStatus === 'function') setNavStatus('', '');
+        else navStatus = '';
         renderSidebar();
         restoreLegacyComposerSelectionSoon();
         if(!experiment&&!focusedNavigation())savePreferences({ navigationView: view }, { render: false });
         if(experiment)saveExperimentPreferencePatch({experimentalMainPerspective:view});
+      } else if (navStatus && typeof setNavStatus === 'function') {
+        setNavStatus(navStatus, navStatusKind, navStatusDetail);
       }
       syncCentralRootTreeProjection(currentPage());
       renderContext();
@@ -2369,8 +2443,16 @@
       renderContext();
       var statusNode = el('div', 'ouw-list-status');
       if (!snapshot) {
-        showStatus(statusNode, navStatus || tr('正在读取…', 'Loading…'), 'muted');
+        var useListForNavStatus = !!(navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus());
+        if (useListForNavStatus) statusNode.dataset.ouwNavStatusMirror = 'true';
+        showStatus(
+          statusNode,
+          navStatus || tr('正在读取…', 'Loading…'),
+          useListForNavStatus ? (navStatusKind || 'error') : 'muted',
+          useListForNavStatus ? navStatusDetail : ''
+        );
         listMount.appendChild(statusNode);
+        syncNavStatusElement();
         return;
       }
       var recovery = snapshot.startupRecovery;
@@ -2409,11 +2491,13 @@
       if (experimentEnabled() && view === 'projects') renderExperimentTaskSessionsList(listMount);
       else if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
-      if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode())) {
+      if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus()) {
         var footer = el('div', 'ouw-inline-status');
+        footer.dataset.ouwNavStatusMirror = 'true';
         showStatus(footer, navStatus, navStatusKind || 'error', navStatusDetail);
         listMount.appendChild(footer);
       }
+      syncNavStatusElement();
       if (restoreSearchFocus) {
         var nextSearch = listMount.querySelector('.ouw-search-input');
         if (nextSearch) {

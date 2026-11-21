@@ -248,8 +248,10 @@ body[data-workspace-perspective-experiment='true'][data-ouw-view='projects'] #si
 .ouw-files-list .ouw-root-group { min-inline-size:0; }
 .ouw-files-list .ouw-search-options { gap:4px; }
 .ouw-files-list .ouw-case-option { flex:0 0 100%; }
-#sidebar[data-navigation-mode='focused'] .ouw-nav-status:not(:empty),
-body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-nav-status:not(:empty) { display:none; }
+#sidebar[data-navigation-mode='focused'] .ouw-nav-status:not(:empty):not(.is-error),
+body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-nav-status:not(:empty):not(.is-error),
+#sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true']:not([data-compact='true']) .ouw-nav-status:not(:empty),
+body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar:not([data-compact='true']) .ouw-nav-status:not(:empty) { display:none; }
 
 /* Keep row controls available to keyboard and pointer users without permanent ellipses. */
 #bot-list .bot-item > .bot-association-menu-trigger {

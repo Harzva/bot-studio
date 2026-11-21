@@ -1271,7 +1271,7 @@
 
     var statusText = this.statusMessage();
     var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects'].indexOf(this.localAction) >= 0);
-    this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.stateError)) || !busy && this.state.status === 'failed'));
+    this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.stateError)) || !busy && !this.projectImportReceipt && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     if (this.statusDetailsMount) {
       this.statusDetailsMount.replaceChildren();

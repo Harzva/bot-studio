@@ -164,6 +164,7 @@ async function main() {
               ...(ref.type === 'Run' ? { status: 'completed', returnStatus: 'needs_repair' } : {}),
               ...(ref.type === 'Thread' ? { messageSourceRef: { sourceType: 'unified-thread' } } : {})
             },
+            ...(ref.type === 'BotInstanceRef' ? { filesTruncated: true, filesTotal: 12 } : {}),
             relations: [],
             activities: [],
             runs: [],
@@ -347,6 +348,17 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__dlg.projectImportError), '');
     assert.equal(await page.evaluate(() => window.__dlg.projectImportErrorDetail), '');
     assert.equal(await page.locator('.owld-status-details details').count(), 0);
+
+    // Case 2e: projectImportReceipt suppresses .is-error even if state.status === 'failed'
+    await page.evaluate(() => {
+      window.__dlg.state.status = 'failed';
+      window.__dlg.state.error = { code: 'BOT_BUSY', message: 'BOT_BUSY' };
+      window.__dlg.projectImportReceipt = { projects: [{ id: 'p1', name: 'Demo', roots: [{ path: '/fixture/project' }] }] };
+      window.__dlg.render();
+    });
+    assert.match(await page.locator('.owld-status-label').textContent(), /工程导入完成/);
+    assert.equal(await page.locator('.owld-status.is-error').count(), 0);
+    assert.equal(await page.locator('.owld-status-details details').count(), 0);
     await page.locator('[data-owld-action="close"]').click();
 
     // Case 3: Workspace navStatus & commandStatus <details> lifecycle
@@ -443,6 +455,108 @@ async function main() {
     await page.evaluate(() => window.__uw.setView('files'));
     assert.equal(await page.locator('.ouw-nav-status details').count(), 0);
     assert.equal(await page.locator('.ouw-nav-status').evaluate(n => n.hidden), true);
+
+    // Case 4: Focused-mode navStatus lifecycle (both !snapshot and loaded snapshot, experiment and non-experiment)
+    await page.evaluate(() => {
+      window.__uw.destroy();
+      const sidebar = document.createElement('div');
+      sidebar.id = 'sidebar';
+      sidebar.dataset.navigationMode = 'focused';
+      sidebar.dataset.workspacePerspectiveExperiment = 'true';
+      const content = document.createElement('div');
+      content.id = 'uw-focused-content';
+      document.body.append(sidebar, content);
+      window.fixture.focusedPrefs = {
+        sidebarNavigationMode: 'focused',
+        workspacePerspectiveExperiment: true,
+        sidebarViews: ['bots', 'projects', 'files']
+      };
+      window.fixture.wsStateQueue = [
+        { resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: focused initial refresh failed' } }
+      ];
+      window.__uwFocused = window.OpenBotUnifiedWorkspace.init({
+        bridge: window.grokbot,
+        getScope: () => window.fixture.scope,
+        getSidebarPreferences: () => window.fixture.focusedPrefs,
+        sidebarMount: sidebar,
+        contentMount: content
+      });
+    });
+
+    // 4a: !snapshot initial refresh() failure in focused + experiment mode -> 1 visible <details> & .is-error (never 0, never 2)
+    await page.locator('#sidebar .ouw-list-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar details').count(), 1);
+    assert.equal(await page.locator('#sidebar .ouw-nav-status details').count(), 0);
+    assert.match(await page.locator('#sidebar .ouw-list-status details code').textContent(), /BOT_BUSY/);
+
+    // Recover via refresh() -> 0 <details>
+    await page.evaluate(() => window.__uwFocused.refresh());
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
+    assert.equal(await page.locator('#sidebar .ouw-list-status').count(), 0);
+
+    // 4b: snapshot loaded, bindRoot failure (without renderSidebar()) in focused + experiment mode -> 1 visible <details> in .ouw-inline-status
+    await page.evaluate(() => {
+      window.__uwFocused.setView('files');
+      window.fixture.wsBindRootQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: focused bind root' } }];
+    });
+    await page.locator('#sidebar button:has-text("绑定目录")').click();
+    await page.locator('#sidebar .ouw-inline-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar details').count(), 1);
+    assert.equal(await page.locator('#sidebar .ouw-nav-status details').count(), 0);
+    assert.match(await page.locator('#sidebar .ouw-inline-status details code').textContent(), /BOT_BUSY/);
+
+    // Recover via setView('projects') -> 0 <details>
+    await page.evaluate(() => window.__uwFocused.setView('projects'));
+    assert.equal(await page.locator('#sidebar details').count(), 0);
+
+    // 4c: snapshot loaded, projectNavigationAction failure (with renderSidebar()) -> 1 visible <details> in .ouw-inline-status, cleared on handleScopeChange()
+    await page.evaluate(() => {
+      window.fixture.wsProjectNavQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: focused project nav' } }];
+      window.__uwFocused.open({ type: 'BotInstanceRef', id: 'bot_1' });
+    });
+    await page.locator('#uw-focused-content button:has-text("在文件视角查看全部")').waitFor({ state: 'visible' });
+    await page.locator('#uw-focused-content button:has-text("在文件视角查看全部")').click();
+    await page.locator('#sidebar .ouw-inline-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar details').count(), 1);
+    assert.equal(await page.locator('#sidebar .ouw-nav-status details').count(), 0);
+    assert.equal(await page.locator('#uw-focused-content .ouw-command-status details').count(), 1);
+
+    await page.evaluate(() => {
+      window.fixture.scope = { spaceId: 'personal', scopeRevision: 2 };
+      window.__uwFocused.handleScopeChange();
+    });
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0 && document.querySelectorAll('#uw-focused-content details').length === 0);
+
+    // 4d: refresh() failure after snapshot was loaded (sets snapshot = null) -> 1 visible <details> in .ouw-list-status.is-error, then refresh() recovers to 0
+    await page.evaluate(() => {
+      window.fixture.wsStateQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: focused refresh lost snapshot' } }];
+      return window.__uwFocused.refresh();
+    });
+    await page.locator('#sidebar .ouw-list-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar details').count(), 1);
+    assert.equal(await page.locator('#sidebar .ouw-nav-status details').count(), 0);
+    await page.evaluate(() => window.__uwFocused.refresh());
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
+
+    // 4e: non-experiment focused mode (workspacePerspectiveExperiment: false where .ouw-sidebar-list is display:none!important) -> 1 visible <details> in .ouw-nav-status.is-error
+    await page.evaluate(() => {
+      const sidebar = document.querySelector('#sidebar');
+      sidebar.dataset.workspacePerspectiveExperiment = 'false';
+      window.fixture.focusedPrefs = {
+        sidebarNavigationMode: 'focused',
+        workspacePerspectiveExperiment: false,
+        sidebarViews: ['bots', 'projects', 'files']
+      };
+      window.__uwFocused.syncSidebarPreferences();
+      window.fixture.wsStateQueue = [{ resolve: { ok: false, code: 'BOT_BUSY', message: 'BOT_BUSY: non-experiment focused error' } }];
+      return window.__uwFocused.refresh();
+    });
+    await page.locator('#sidebar .ouw-nav-status.is-error details.ouw-error-details').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#sidebar details').count(), 1);
+    assert.equal(await page.locator('#sidebar .ouw-list-status details').count(), 0);
+    assert.match(await page.locator('#sidebar .ouw-nav-status details code').textContent(), /BOT_BUSY/);
+    await page.evaluate(() => window.__uwFocused.refresh());
+    await page.waitForFunction(() => document.querySelectorAll('#sidebar details').length === 0);
 
     assert.deepEqual(errors, []);
     console.log('PASS: DiscoveryDialog & Workspace error <details> lifecycle E2E verified');
