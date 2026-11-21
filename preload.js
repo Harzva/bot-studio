@@ -101,6 +101,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   onReplySpeechChanged: cb => subscribe('reply-speech:changed', cb),
   localDiscovery: (action, input) => ipcRenderer.invoke('local-discovery:action', action, input),
   onLocalDiscoveryUpdated: cb => subscribe('local-discovery:updated', cb),
+  projectConversationOpen: input => ipcRenderer.invoke('project-conversation:open', input),
+  projectConversationSessions: input => ipcRenderer.invoke('project-conversation:sessions', input),
   unifiedWorkspaceState: input => ipcRenderer.invoke('unified-workspace:state', input),
   unifiedWorkspaceDevelopmentPanorama: input => ipcRenderer.invoke('unified-workspace:development-panorama', input),
   unifiedWorkspaceDevelopmentSessionMetrics: input => ipcRenderer.invoke('unified-workspace:development-session-metrics', input),

@@ -568,6 +568,22 @@ class LocalDiscoveryHost {
       const existingProject = workspace.read('personal', 'Project', targetProjectId);
       if (existingProject.deletedAt || existingProject.archivedAt) fail('PC_PROJECT_UNAVAILABLE', '项目已归档或删除');
       projectName ||= existingProject.name;
+      if (typeof workspace.projectRoots === 'function') {
+        const boundRootIds = workspace.projectRoots(scope.spaceId, targetProjectId);
+        if (boundRootIds.length > 0) {
+          let validCount = 0;
+          let firstErr = null;
+          for (const rootId of boundRootIds) {
+            try {
+              workspace.root(scope.spaceId, rootId);
+              validCount++;
+            } catch (err) {
+              if (!firstErr) firstErr = err;
+            }
+          }
+          if (validCount === 0 && firstErr) throw firstErr;
+        }
+      }
     } else {
       if (typeof canonicalPath !== 'string' || !path.isAbsolute(canonicalPath)) fail('DISCOVERY_INVALID_INPUT', '缺少有效工程目录');
       const info = this._verifiedDirInfo(canonicalPath);
@@ -617,25 +633,35 @@ class LocalDiscoveryHost {
     if (existingInFlight) return await existingInFlight;
 
     const runPromise = (async () => {
-      const existingThreads = (workspace.repository?.listEntities({ spaceId: 'personal', type: 'Thread' }) || [])
-        .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === targetProjectId && t.messageSourceRef?.sourceType === 'unified-thread')
-        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
       let reply;
-      if (existingThreads.length) {
-        reply = await conversationService.continueOpenBot({
-          spaceId: scope.spaceId,
-          scopeRevision: scope.scopeRevision,
-          projectId: targetProjectId,
-          threadId: existingThreads[0].id
-        });
-      } else {
-        reply = await conversationService.createChat({
+      if (typeof conversationService.openProjectThread === 'function') {
+        reply = await conversationService.openProjectThread({
           spaceId: scope.spaceId,
           scopeRevision: scope.scopeRevision,
           projectId: targetProjectId,
           operationId: operationId || ('open-recent:' + digest([scope.spaceId, targetProjectId, crypto.randomUUID()]).slice(0, 24)),
           title: (projectName || '工程') + ' · 对话'
         });
+      } else {
+        const existingThreads = (workspace.repository?.listEntities({ spaceId: 'personal', type: 'Thread' }) || [])
+          .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === targetProjectId && t.messageSourceRef?.sourceType === 'unified-thread')
+          .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+        if (existingThreads.length) {
+          reply = await conversationService.continueOpenBot({
+            spaceId: scope.spaceId,
+            scopeRevision: scope.scopeRevision,
+            projectId: targetProjectId,
+            threadId: existingThreads[0].id
+          });
+        } else {
+          reply = await conversationService.createChat({
+            spaceId: scope.spaceId,
+            scopeRevision: scope.scopeRevision,
+            projectId: targetProjectId,
+            operationId: operationId || ('open-recent:' + digest([scope.spaceId, targetProjectId, crypto.randomUUID()]).slice(0, 24)),
+            title: (projectName || '工程') + ' · 对话'
+          });
+        }
       }
       return {
         ok: true,

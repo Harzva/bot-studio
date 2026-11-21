@@ -36,6 +36,11 @@ async function admitOrganizationTask({ desktop, config, request, context, delega
     throw fail('ORGANIZATION_PARENT_MISMATCH');
   const conversationId = resolvedParent?.conversationId || parent?.conversationId || 'chat:' + delegatorId;
   const intent = { task: structuredClone(request), provenance, conversationId };
+  const callerScope = context?.scope && typeof context.scope === 'object'
+    ? context.scope
+    : (typeof context?.primaryProjectId === 'string' && context.primaryProjectId.trim()
+      ? { primaryProjectId: context.primaryProjectId.trim(), ...(context.boundRootPath ? { boundRootPath: context.boundRootPath } : {}) }
+      : null);
   let expectedAuthority;
   const authorize = () => {
     if (context.signal?.aborted) throw fail('ABORTED');
@@ -49,7 +54,7 @@ async function admitOrganizationTask({ desktop, config, request, context, delega
       desktop.supervisionAuthority.assertOwner(delegatorId);
       desktop.supervisionAuthority.assertWorker(request.botId);
       desktop.supervisor.assertDispatch(request, context, delegatorId);
-    } else if (!effectiveBotPermissions(desktop.getState(), caller).manageBots) throw fail('SCOPE_DENIED');
+    } else if (!effectiveBotPermissions(desktop.getState(), caller, callerScope).manageBots) throw fail('SCOPE_DENIED');
     const authority = digest([delegatorId, revisionOf(caller), desktop.getState().primaryBotId,
       supervised ? caller.supervisionEnabled === true : null]);
     if (expectedAuthority && expectedAuthority !== authority) throw fail('BOT_SERVICE_AUTHORITY_CHANGED');
@@ -96,7 +101,7 @@ function assertOrganizationTask(desktop, config, task) {
     desktop.supervisionAuthority.assertOwner(caller.id);
     desktop.supervisionAuthority.assertWorker(task.botId);
     desktop.supervisor.assertTask(task);
-  } else if (!effectiveBotPermissions(desktop.getState(), caller).manageBots) throw fail('SCOPE_DENIED');
+  } else if (!effectiveBotPermissions(desktop.getState(), caller, fact.scope || null).manageBots) throw fail('SCOPE_DENIED');
   const authority = digest([caller.id, revisionOf(caller), desktop.getState().primaryBotId,
     fact.supervised ? caller.supervisionEnabled === true : null]);
   const current = config.getSnapshot(task.botId, caller.id);

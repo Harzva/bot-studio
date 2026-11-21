@@ -3352,6 +3352,11 @@
   function open(options) {
     options = options || {};
     ensureModal();
+    if (options.tab && TABS.some(function (tab) { return tab.id === options.tab; })) {
+      state.tab = options.tab;
+      state.drill = '';
+      persistTab();
+    }
     focusBefore = options.opener || document.activeElement;
     onCloseCallback = typeof options.onClose === 'function' ? options.onClose : null;
     state.focusBotId = typeof options.botId === 'string' && options.botId.length > 0 && options.botId.length <= 200

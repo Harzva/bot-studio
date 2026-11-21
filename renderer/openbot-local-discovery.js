@@ -414,6 +414,57 @@
     });
   }
 
+  function openProjectThread(options) {
+    options = options || {};
+    var scope = options.scope;
+    var payload = {
+      spaceId: scope && scope.spaceId,
+      scopeRevision: scope && scope.scopeRevision,
+      projectId: String(options.projectId || ''),
+      operationId: String(options.operationId || operationId()),
+      executionChoice: options.executionChoice ? String(options.executionChoice) : undefined,
+      rootId: options.rootId ? String(options.rootId) : undefined,
+      threadId: options.threadId ? String(options.threadId) : undefined,
+      preferFresh: options.preferFresh === true,
+      title: options.title ? String(options.title) : undefined
+    };
+    var call = typeof bridge.projectConversationOpen === 'function'
+      ? Promise.resolve(bridge.projectConversationOpen(payload)).then(function (result) {
+          if (!result || result.ok !== true) {
+            var error = new Error(errorText(result, tr('未能打开工程对话。', 'Could not open project conversation.')));
+            if (result && result.code) error.code = result.code;
+            throw error;
+          }
+          return result;
+        })
+      : invoke('openProjectThread', payload, scope);
+    return call.then(function (result) {
+      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('未能打开工程对话。', 'Could not open project conversation.')));
+      return result;
+    });
+  }
+
+  function projectSessions(options) {
+    options = options || {};
+    var scope = options.scope;
+    if (!scope || typeof bridge.projectConversationSessions !== 'function') {
+      return Promise.resolve({ ok: true, studioThreads: [], nativeSessions: [] });
+    }
+    return Promise.resolve(bridge.projectConversationSessions({
+      spaceId: scope.spaceId,
+      scopeRevision: scope.scopeRevision,
+      projectId: String(options.projectId || ''),
+      agentFilter: options.agentFilter ? String(options.agentFilter) : 'all'
+    })).then(function (result) {
+      if (!result || result.ok !== true) {
+        var error = new Error(errorText(result, tr('读取工程会话失败。', 'Could not load project sessions.')));
+        if (result && result.code) error.code = result.code;
+        throw error;
+      }
+      return result;
+    });
+  }
+
   function openRecentProject(options) {
     options = options || {};
     var scope = options.scope;
@@ -1796,6 +1847,8 @@
       return activeDialog;
     },
     projectChat: projectChat,
+    openProjectThread: openProjectThread,
+    projectSessions: projectSessions,
     recentProjects: recentProjects,
     openRecentProject: openRecentProject,
     backgroundRefresh: backgroundRefresh,

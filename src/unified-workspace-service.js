@@ -1299,7 +1299,25 @@ class UnifiedWorkspaceService {
       const botId = this.botId(spaceId, thread.botRef);
       const bot = this.getBot({ spaceId, botId });
       if (!bot) fail('UW_BOT_REVOKED', 'BOT 已不可用');
-      return clone(bot);
+      const cloned = clone(bot);
+      if (thread.primaryProjectId) {
+        // Feature 16 / Baseline 3: strictly isolate project threads from the
+        // resident BOT's personal memory, files, skills, and global tool flags.
+        return {
+          ...cloned,
+          memory: { profile: '', journal: [] },
+          summary: null,
+          files: [],
+          skills: [],
+          importedContexts: [],
+          sharedAssets: null,
+          unifiedContextItems: undefined,
+          toolsEnabled: false,
+          containerEnabled: false,
+          desktopEnabled: false,
+        };
+      }
+      return cloned;
     }
     this.validateThreadProject(spaceId, thread);
     if (thread.botRef?.id !== stableId('threadexec', spaceId, thread.id) ||
@@ -2538,10 +2556,38 @@ class UnifiedWorkspaceService {
     let root;
     if (thread.primaryProjectId) {
       const rootIds = this.validateThreadProject(spaceId, thread);
-      if (input.rootId && thread.rootId && input.rootId !== thread.rootId) fail('UW_ROOT_PROJECT_MISMATCH', '本会话已绑定其它执行目录');
+      const emitRootDenial = requestedRootId => {
+        try {
+          const denyOpId = operationId + ':deny:' + sha([threadId, requestedRootId || null, 'UW_ROOT_PROJECT_MISMATCH']);
+          const actorRef = (thread.participatingBotRef && thread.participatingBotRef.type === 'BotInstanceRef') ? thread.participatingBotRef : thread.botRef;
+          this.repository.appendActivity({
+            spaceId,
+            operationId: denyOpId,
+            actorRef,
+            event: {
+              action: 'root_access_denied',
+              objectRef: reference(thread),
+              evidence: {
+                kind: 'security-denial',
+                code: 'UW_ROOT_PROJECT_MISMATCH',
+                decision: 'denied',
+                projectId: thread.primaryProjectId,
+                requestedRootId: requestedRootId || null,
+              },
+            },
+          });
+        } catch (_) {}
+      };
+      if (input.rootId && thread.rootId && input.rootId !== thread.rootId) {
+        emitRootDenial(input.rootId);
+        fail('UW_ROOT_PROJECT_MISMATCH', '本会话已绑定其它执行目录');
+      }
       if (rootIds.length > 1 && !thread.rootId && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
       const rootId = thread.rootId || input.rootId || rootIds[0];
-      if (rootId && !rootIds.includes(rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+      if (rootId && !rootIds.includes(rootId)) {
+        emitRootDenial(rootId);
+        fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+      }
       if (rootId) root = this.root(spaceId, rootId);
       if (task && task.primaryProjectId !== thread.primaryProjectId) fail('UW_TASK_PROJECT_MISMATCH', '任务与会话工程不一致');
     } else if (input.rootId) root = this.root(spaceId, input.rootId);
@@ -2566,9 +2612,9 @@ class UnifiedWorkspaceService {
     if (admissionChecks && root) {
       const overlaps = candidate => typeof candidate === 'string' && (candidate === cwd ||
         candidate.startsWith(cwd + path.sep) || cwd.startsWith(candidate + path.sep));
-      if ([...this.active.values()].some(other => overlaps(other.cwd) && (thread.directDelegation || other.thread?.directDelegation)) ||
+      if ([...this.active.values()].some(other => overlaps(other.cwd)) ||
           this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
-            .some(other => overlaps(other.cwd) && unresolvedRun(other) && (thread.directDelegation || other.directDelegation))) {
+            .some(other => overlaps(other.cwd) && unresolvedRun(other))) {
         fail('UW_WORKTREE_BUSY', '工作目录有正在执行或结果未知的任务，请等待核对或使用独立工作树');
       }
     }
@@ -3273,7 +3319,7 @@ class UnifiedWorkspaceService {
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
           (message.kind === 'history-handoff' && message.id === historySnapshotId)) : allMessages;
       const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
-      const marketKnowledge = this.getMarketKnowledge?.({ spaceId, bot, query, includeLocal: !runtime.task?.parentWorkTaskId });
+      const marketKnowledge = this.getMarketKnowledge?.({ spaceId, bot, query, includeLocal: !runtime.task?.parentWorkTaskId && !thread.primaryProjectId });
       runtime.marketKnowledgeLocalRefs = localDocumentRefs(marketKnowledge);
       const assembleForRun = (visibleMessages, contextOptions) => assembleManifest({
         spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge

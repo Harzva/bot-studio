@@ -1167,7 +1167,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" id="composer-voice-call-btn" aria-label="实时通话" title="实时通话" data-i18n-aria-label-zh="实时通话" data-i18n-aria-label-en="Live voice call" data-i18n-title-zh="实时通话" data-i18n-title-en="Live voice call"></button></div>
+                <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><span id="jarvis-panorama-links" class="jarvis-panorama-links" hidden><button type="button" id="btn-jarvis-harness-health" data-i18n-zh="Harness 健康" data-i18n-en="Harness health">Harness 健康</button><button type="button" id="btn-jarvis-dev-panorama" data-i18n-zh="工程全景" data-i18n-en="Project panorama">工程全景</button></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" id="composer-voice-call-btn" aria-label="实时通话" title="实时通话" data-i18n-aria-label-zh="实时通话" data-i18n-aria-label-en="Live voice call" data-i18n-title-zh="实时通话" data-i18n-title-en="Live voice call"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
                 <button type="button" id="chat-correct-now" hidden data-i18n-zh="停止并更正" data-i18n-en="Stop and correct">停止并更正</button>
                 <button type="button" id="chat-primary-inbox-recover" hidden></button>
@@ -5306,6 +5306,8 @@ function renderSidebar(){
     var workerText = hiddenWorkers ? hiddenWorkers + tr(" 位伙伴", " companions") : tr("查看工作区", "View Workspace");
     html += '<div class="jarvis-sidebar-note">'
       + ("<button type=\"button\" data-open-jarvis-work aria-label=\"" + tr("查看工作区中的执行 Bot", "View worker Bots in Workspace") + "\">")+esc(workerText)+'<span class="jarvis-work-chevron" aria-hidden="true"></span></button>'
+      + ("<button type=\"button\" class=\"jarvis-sidebar-health-btn\" data-open-jarvis-health data-jarvis-health=\"true\" aria-label=\"" + tr("打开 Harness 健康中心", "Open Harness Health") + "\">" + tr("Harness 健康", "Harness Health") + "</button>")
+      + ("<button type=\"button\" class=\"jarvis-sidebar-panorama-btn\" data-open-jarvis-panorama data-jarvis-panorama=\"true\" aria-label=\"" + tr("打开工程全景", "Open project panorama") + "\">" + tr("工程全景", "Project panorama") + "</button>")
       + '</div>';
   }
   var list = $('#bot-list');
@@ -5395,6 +5397,13 @@ function renderSidebar(){
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
+  var sidebarHealthBtn = list.querySelector('[data-open-jarvis-health]');
+  if (sidebarHealthBtn) sidebarHealthBtn.addEventListener('click', function(){
+    var current = activeBot();
+    window.OpenBotHealthCenter?.open({ opener: sidebarHealthBtn, botId: current && current.id, tab: 'harness' });
+  });
+  var panoramaBtn = list.querySelector('[data-open-jarvis-panorama]');
+  if (panoramaBtn) panoramaBtn.addEventListener('click', function(){ unifiedWorkspaceController?.openRelationships?.(); });
   var spaceButton = list.querySelector('[data-open-space-mode]');
   if (spaceButton) spaceButton.addEventListener('click', function(){ openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more')); });
   refreshPresence();
@@ -5970,6 +5979,10 @@ function renderHeader(){
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
+    + (state.botMode === 'jarvis'
+      ? '<button type="button" class="btn jarvis-header-link" id="jarvis-open-health" data-jarvis-health="true" title="'+esc(tr('打开 Harness 健康中心','Open Harness Health'))+'">'+esc(tr('Harness 健康','Harness Health'))+'</button>'
+      + '<button type="button" class="btn jarvis-header-link" id="jarvis-open-panorama" data-jarvis-panorama="true" title="'+esc(tr('打开工程全景','Open Development Panorama'))+'">'+esc(tr('工程全景','Panorama'))+'</button>'
+      : '')
     + spaceBadge + spaceModeMenu
     + (perspectiveExperiment && state.view === 'chat'
       ? '<button type="button" class="btn" id="btn-workspace-associations" aria-controls="bot-right-pane" aria-expanded="'+(!!$('#bot-right-pane')&&!$('#bot-right-pane').hidden)+'" title="'+tr('打开关联面板','Open associations')+'">'+tr('关联','Related')+'</button>'
@@ -6141,6 +6154,14 @@ function renderHeader(){
     renderAll();
     var target = botHasAgent(activeBot()) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
+  });
+  var jarvisHdrHealth = $('#jarvis-open-health');
+  if (jarvisHdrHealth) jarvisHdrHealth.addEventListener('click', function(){
+    window.OpenBotHealthCenter?.open({ opener: jarvisHdrHealth, botId: b.id, tab: 'harness' });
+  });
+  var jarvisHdrPanorama = $('#jarvis-open-panorama');
+  if (jarvisHdrPanorama) jarvisHdrPanorama.addEventListener('click', function(){
+    unifiedWorkspaceController?.openRelationships?.();
   });
   var contextButton=$('#btn-ctx');
   if (contextButton) contextButton.addEventListener('click', openContext);
@@ -10668,7 +10689,9 @@ function composerTaskRoute(botId){
   return {selectedTaskId:task.id};
 }
 function syncComposerTaskTargets(){
-  var root=$('#composer-task-targets'),bot=activeBot();if(!root)return;
+  var jarvisLinks=$('#jarvis-panorama-links'),current=activeBot();
+  if(jarvisLinks)jarvisLinks.hidden=!current||state.botMode==='space'||current.id!==state.primaryBotId;
+  var root=$('#composer-task-targets'),bot=current;if(!root)return;
   var rows=bot?conversationTasks(bot.id):[],selected=bot&&composerTaskTargets[bot.id];
   root.hidden=!bot||state.botMode==='space'||(!rows.length&&!selected);if(root.hidden){root.replaceChildren();return;}
   var key=JSON.stringify([bot.id,selected||'',rows.map(function(t){return[t.id,t.title,t.status,t.completionStatus,t.cancelPending];}),!!pendingFor(bot.id)]);
@@ -14849,7 +14872,7 @@ function initUnifiedWorkspace(){
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
     bridge:bridge,getScope:unifiedWorkspaceScope,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
-    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,bots:state.bots};},
+    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},
     openBotSettings:function(botId){
       var target=botById(botId);if(!target)return;
@@ -16253,6 +16276,15 @@ function initSmartRouteControls(){
   var impCtxBtn = $('#composer-import-context-btn');
   if (impCtxBtn) impCtxBtn.addEventListener('click', function(){
     importClipboardIntoActiveContext();
+  });
+  var jarvisHealthBtn = $('#btn-jarvis-harness-health');
+  if (jarvisHealthBtn) jarvisHealthBtn.addEventListener('click', function(){
+    var current = activeBot();
+    window.OpenBotHealthCenter?.open({ opener: jarvisHealthBtn, botId: current && current.id, tab: 'harness' });
+  });
+  var jarvisPanoramaBtn = $('#btn-jarvis-dev-panorama');
+  if (jarvisPanoramaBtn) jarvisPanoramaBtn.addEventListener('click', function(){
+    unifiedWorkspaceController?.openRelationships?.();
   });
   initShareToBotControls();
 }

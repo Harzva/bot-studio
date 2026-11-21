@@ -9,6 +9,8 @@ const fail = (code, message) => { throw Object.assign(new Error(message), { code
 const CODEX_APP_SERVER_LABEL = 'Codex · App Server';
 const absentHome = Object.freeze({ codexHomeId: null, codexHomeIdentity: null });
 const homeFromChoice = choiceId => typeof choiceId === 'string' && choiceId.startsWith('codex-home:') ? choiceId.slice(11) : null;
+const adapterIdForExecutor = executorId => executorId === 'dsh' ? 'dsh'
+  : typeof executorId === 'string' && executorId.startsWith('agent:') ? (executorId.slice(6) || 'dsh') : 'dsh';
 
 function assertThreadModel(model, binding) {
   if (typeof model !== 'string' || model !== model.trim() || model.length > 120 || /[\x00-\x1f\x7f]/.test(model) ||
@@ -18,6 +20,7 @@ function assertThreadModel(model, binding) {
 
 function threadFixedSelection(binding) {
   if (!binding || binding.schema !== 1 || binding.kind !== 'thread-execution' ||
+      (binding.hostId !== undefined && binding.hostId !== 'local') ||
       !(binding.executorId === 'dsh' ? binding.transport === null &&
         ['default', 'profile'].includes(binding.providerSource) &&
         (binding.providerSource === 'default' ? binding.providerId === '' : Boolean(binding.providerId)) &&
@@ -38,12 +41,21 @@ function threadFixedSelection(binding) {
   // This is a complete selection: missing Home is a distinct scope, not a
   // wildcard matching an explicitly bound account.
   return { executorId: binding.executorId, transport: binding.transport, codexHomeId, codexHomeIdentity,
-    connectionId: binding.connectionId ?? null, connectionRevision: binding.connectionRevision ?? null };
+    connectionId: binding.connectionId ?? null, connectionRevision: binding.connectionRevision ?? null,
+    hostId: binding.hostId ?? 'local' };
 }
 
 function tunedThreadBinding(frozen, requested) {
   const before = threadFixedSelection(frozen), after = threadFixedSelection(requested);
-  assertFixedExecutorSelection(before, after);
+  if (before.hostId !== after.hostId) {
+    fail('EXECUTOR_FIXED_BINDING', '此会话的执行宿主机已固定');
+  }
+  assertFixedExecutorSelection(
+    { executorId: before.executorId, transport: before.transport, codexHomeId: before.codexHomeId,
+      codexHomeIdentity: before.codexHomeIdentity, connectionId: before.connectionId, connectionRevision: before.connectionRevision },
+    { executorId: after.executorId, transport: after.transport, codexHomeId: after.codexHomeId,
+      codexHomeIdentity: after.codexHomeIdentity, connectionId: after.connectionId, connectionRevision: after.connectionRevision }
+  );
   for (const key of ['providerSource', 'providerId', 'endpointDigest', 'definitionDigest']) {
     if ((frozen[key] ?? null) !== (requested[key] ?? null))
       fail('EXECUTOR_FIXED_BINDING', '此会话的执行入口与模型连接已固定');
@@ -85,7 +97,7 @@ class ThreadExecutionProfiles {
   codexAppServerChoice(choiceId) {
     const spec = this.agents.getSpec('codex');
     if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex App Server 不可用；不会回退到 Codex CLI');
-    return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
+    return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex', hostId: 'local', adapterId: 'codex',
       label: CODEX_APP_SERVER_LABEL, providerSource: null, providerId: '', model: '',
       transport: 'appserver', definitionDigest: sha(spec), ...absentHome };
   }
@@ -95,7 +107,7 @@ class ThreadExecutionProfiles {
       const home = this.codexHomes.get(choiceId.slice(11));
       const spec = this.agents.getSpec('codex');
       if (!home || !spec?.appserver) fail('CODEX_HOME_UNAVAILABLE', '此 Codex Home 不可用，请刷新后重新选择');
-      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
+      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex', hostId: 'local', adapterId: 'codex',
         label: 'Codex · ' + home.label, providerSource: null, providerId: '', model: '',
         transport: 'appserver', definitionDigest: sha(spec), codexHomeId: home.id, codexHomeIdentity: home.identity };
     }
@@ -107,7 +119,7 @@ class ThreadExecutionProfiles {
       const effective = choiceId === 'default' ? this.config.effective() : this.config.effective(choiceId.slice(4));
       const model = String(effective.model || (choiceId === 'default' ? this.getDefaultModel(effective) : '') || '').trim();
       const profile = this.config.view().profiles.find(item => item.id === effective.profileId);
-      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'dsh',
+      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'dsh', hostId: 'local', adapterId: 'dsh',
         label: choiceId === 'default' ? '默认（DSH）' : profile?.name || effective.profileId,
         providerSource: effective.profileId ? 'profile' : 'default', providerId: effective.profileId || '', model,
         transport: null, endpointDigest: sha(effective.baseUrl), ...absentHome };
@@ -115,8 +127,8 @@ class ThreadExecutionProfiles {
     const description = this.executorCatalog.describe(choiceId);
     if (description.kind !== 'native') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
     const spec = this.agents.getSpec(choiceId.slice(6));
-    return { schema: 1, kind: 'thread-execution', choiceId, executorId: choiceId, label: description.name,
-      providerSource: null, providerId: '', model: '', transport: description.transport, definitionDigest: sha(spec), ...absentHome };
+    return { schema: 1, kind: 'thread-execution', choiceId, executorId: choiceId, hostId: 'local', adapterId: adapterIdForExecutor(choiceId),
+      label: description.name, providerSource: null, providerId: '', model: '', transport: description.transport, definitionDigest: sha(spec), ...absentHome };
   }
   bind({ executionChoice, fixedBinding, model }) {
     if (fixedBinding !== undefined) threadFixedSelection(fixedBinding);
@@ -183,24 +195,24 @@ class ThreadExecutionProfiles {
         const binding = this.choice(id);
         let reason = '';
         try { this.bind({ executionChoice: id }); } catch (error) { reason = error.message; }
-        choices.push({ id, label: binding.label, model: binding.model, kind: 'api', available: !reason, ...(reason ? { reason } : {}) });
-      } catch (error) { choices.push({ id, label: id === 'default' ? '默认（DSH）' : id, kind: 'api', available: false, reason: error.message }); }
+        choices.push({ id, label: binding.label, model: binding.model, kind: 'api', hostId: 'local', adapterId: 'dsh', available: !reason, ...(reason ? { reason } : {}) });
+      } catch (error) { choices.push({ id, label: id === 'default' ? '默认（DSH）' : id, kind: 'api', hostId: 'local', adapterId: 'dsh', available: false, reason: error.message }); }
     };
     addApi('default');
     for (const profile of this.config.view().profiles) addApi('api:' + profile.id);
     const catalog = await this.executorCatalog.list();
     for (const row of catalog.executors.filter(item => item.kind === 'native' && item.id !== 'agent:codex')) choices.push({ id: row.id, label: row.name,
-      kind: 'native', available: row.available, ...(row.available ? {} : { reason: '未检测到本机智能体' }) });
+      kind: 'native', hostId: 'local', adapterId: adapterIdForExecutor(row.id), available: row.available, ...(row.available ? {} : { reason: '未检测到本机智能体' }) });
     const codex = catalog.executors.find(item => item.id === 'agent:codex');
     const appServerAvailable = typeof this.executorCatalog.appServerAvailable === 'function' ? this.executorCatalog.appServerAvailable() : codex?.available === true;
     if (this.agents.getSpec('codex')?.appserver) choices.push({ id: 'codex-appserver', label: CODEX_APP_SERVER_LABEL,
-      kind: 'native', available: appServerAvailable,
+      kind: 'native', hostId: 'local', adapterId: 'codex', available: appServerAvailable,
       ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
     let homes;
     try { homes = await this.getCodexHomes(); }
     catch (_) {
       if (generation === this.catalogGeneration) this.codexHomes = new Map();
-      choices.push({ id: 'codex-homes-unavailable', label: 'Codex 多账号', kind: 'native', available: false,
+      choices.push({ id: 'codex-homes-unavailable', label: 'Codex 多账号', kind: 'native', hostId: 'local', adapterId: 'codex', available: false,
         reason: 'Codex Home 列表暂不可用，请在应用连接中检查并刷新' });
       return { defaultChoiceId: 'default', choices };
     }
@@ -208,7 +220,7 @@ class ThreadExecutionProfiles {
     for (const home of homes) {
       if (!/^[a-f0-9]{12}$/.test(home?.id) || !/^\d+:\d+$/.test(home.identity || '')) continue;
       nextHomes.set(home.id, { ...home });
-      choices.push({ id: 'codex-home:' + home.id, label: 'Codex · ' + home.label, kind: 'native',
+      choices.push({ id: 'codex-home:' + home.id, label: 'Codex · ' + home.label, kind: 'native', hostId: 'local', adapterId: 'codex',
         available: appServerAvailable, ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
     }
     if (generation === this.catalogGeneration) this.codexHomes = nextHomes;

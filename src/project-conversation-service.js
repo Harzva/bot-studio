@@ -14,11 +14,26 @@ const string = (value, name, max = 200) => {
 const sourceOf = (input, runtime = 'unknown') => ({ sourceRuntime: runtime, sourceStoreRef: input.sourceId, sourceConversationId: input.sourceThreadId });
 
 class ProjectConversationService {
-  constructor({ workspace, authorizeScope, getConversationBot, maxPages = 3, pageSize = 30, maxCharacters = 80000 }) {
+  constructor({ workspace, authorizeScope, getConversationBot, getPrincipal = null, getExecutorCatalog = null, maxPages = 3, pageSize = 30, maxCharacters = 80000 }) {
     if (!workspace || typeof authorizeScope !== 'function' || typeof getConversationBot !== 'function') fail('PC_HOST_REQUIRED', '需要宿主空间校验与讨论 BOT');
     if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 10 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100 || !Number.isInteger(maxCharacters) || maxCharacters < 100 || maxCharacters > 200000) fail('PC_HOST_REQUIRED', '交接读取预算无效');
-    Object.assign(this, { workspace, authorizeScope, getConversationBot, maxPages, pageSize, maxCharacters });
+    Object.assign(this, { workspace, authorizeScope, getConversationBot, getPrincipal, getExecutorCatalog, maxPages, pageSize, maxCharacters });
     this.pending = new Map();
+  }
+  async resolvePrincipal(input) {
+    if (typeof this.getPrincipal === 'function') {
+      const principal = await this.getPrincipal({
+        spaceId: input.spaceId,
+        scopeRevision: input.scopeRevision,
+        projectId: input.projectId,
+        allowMissingApiKey: Boolean(input.allowMissingApiKey)
+      });
+      await this.guard(input);
+      this.workspace.botId(input.spaceId, principal.botRef);
+      return principal;
+    }
+    const botRef = await this.bot(input);
+    return { botId: null, botRef, role: 'resolved', isPrimaryFallback: false };
   }
   async guard(input) {
     string(input.spaceId, 'spaceId');
@@ -68,6 +83,193 @@ class ProjectConversationService {
     }
     const botRef = await this.bot(input); await this.project(input);
     return this.reply(input, this.create(input, id, botRef));
+  }
+  adapterOfThread(thread) {
+    if (!thread) return 'dsh';
+    if (thread.executionBinding?.adapterId) return String(thread.executionBinding.adapterId).toLowerCase();
+    const executorId = String(thread.executionBinding?.executorId || '');
+    if (executorId === 'dsh') return 'dsh';
+    if (executorId.startsWith('agent:')) return executorId.slice(6).toLowerCase() || 'dsh';
+    if (thread.nativeContinuation?.adapterId) return String(thread.nativeContinuation.adapterId).toLowerCase();
+    if (thread.historyHandoff?.sourceRuntime) return String(thread.historyHandoff.sourceRuntime).toLowerCase();
+    return 'dsh';
+  }
+  async openProjectThread(input) {
+    const projectEntity = await this.project(input);
+    const requestedChoice = typeof input.executionChoice === 'string' && input.executionChoice.trim()
+      ? string(input.executionChoice.trim(), 'executionChoice', 200) : null;
+    const isExplicitBound = Boolean((requestedChoice && requestedChoice !== 'default') ||
+      input.historySource || input.requireNativeSource === true || input.preferBoundThread === true);
+    const principal = await this.resolvePrincipal({
+      ...input,
+      allowMissingApiKey: Boolean(requestedChoice && requestedChoice !== 'default')
+    });
+    if (input.threadId) {
+      const entity = this.workspace.thread(input.spaceId, string(input.threadId, 'threadId'));
+      if (entity.messageSourceRef?.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '此历史请在原 BOT 会话中继续');
+      if (entity.primaryProjectId !== input.projectId) fail('PC_PROJECT_MISMATCH', '会话不属于此项目');
+      if (!requestedChoice || entity.executionBinding?.choiceId === requestedChoice ||
+          (requestedChoice === 'default' && !entity.executionBinding && entity.kind === 'chat')) {
+        return { ...this.reply(input, entity, true), principalBotRef: principal.botRef, principalRole: principal.role,
+          isPrimaryFallback: principal.isPrimaryFallback, threadRef: ref(entity) };
+      }
+    }
+    const projectRoots = this.workspace.projectRoots(input.spaceId, input.projectId);
+    let targetRootId = null;
+    if (input.rootId) {
+      const requestedRootId = string(input.rootId, 'rootId');
+      if (!projectRoots.includes(requestedRootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+      this.workspace.root(input.spaceId, requestedRootId);
+      targetRootId = requestedRootId;
+    } else if (projectRoots.length) {
+      let firstRootErr = null;
+      const rootObjs = [];
+      for (const rootId of projectRoots) {
+        try { rootObjs.push(this.workspace.root(input.spaceId, rootId)); }
+        catch (err) { if (!firstRootErr) firstRootErr = err; }
+      }
+      if (!rootObjs.length && firstRootErr) throw firstRootErr;
+      const onlineLocal = rootObjs.filter(r => r.hostId === 'local' && !r.revokedAt && !r.archivedAt && !r.deletedAt && r.status !== 'offline');
+      targetRootId = (onlineLocal[0] || rootObjs[0])?.id || null;
+    }
+    if (input.preferFresh !== true) {
+      const candidates = (this.workspace.repository?.listEntities({ spaceId: input.spaceId, type: 'Thread' }) || [])
+        .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === input.projectId &&
+          t.messageSourceRef?.sourceType === 'unified-thread' &&
+          !(t.creationRequest?.requireNativeSource && !t.nativeContinuation) &&
+          !(t.creationRequest?.historySource && t.historyHandoff?.status !== 'ready'))
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+      let existing = null;
+      if (isExplicitBound) {
+        existing = candidates.find(t => (!requestedChoice || t.executionBinding?.choiceId === requestedChoice) &&
+          (!input.rootId || t.rootId === targetRootId)) || null;
+      } else {
+        existing = candidates.find(t => !t.executionBinding && t.botRef?.id === principal.botRef.id &&
+          (!input.rootId || t.rootId === targetRootId)) || null;
+      }
+      if (existing) {
+        return { ...this.reply(input, existing, true), principalBotRef: principal.botRef, principalRole: principal.role,
+          isPrimaryFallback: principal.isPrimaryFallback, threadRef: ref(existing) };
+      }
+    }
+    const opId = typeof input.operationId === 'string' && input.operationId.trim()
+      ? string(input.operationId.trim(), 'operationId') : 'pc-open:' + crypto.randomUUID();
+    const title = typeof input.title === 'string' && input.title.trim()
+      ? string(input.title.trim(), 'title', 160) : ((projectEntity.name || '工程') + ' · 对话');
+    if (!isExplicitBound) {
+      await this.project(input);
+      const chatId = stableId('thread', 'project-chat', input.spaceId, input.projectId, opId);
+      const prev = this.existing(input.spaceId, chatId);
+      const chatEntity = prev || this.create(input, chatId, principal.botRef, {
+        title,
+        ...(targetRootId ? { rootId: targetRootId } : {})
+      });
+      return { ...this.reply(input, chatEntity, Boolean(prev)), principalBotRef: principal.botRef,
+        principalRole: principal.role, isPrimaryFallback: principal.isPrimaryFallback, threadRef: ref(chatEntity) };
+    }
+    const created = this.workspace.command({
+      spaceId: input.spaceId,
+      scopeRevision: input.scopeRevision,
+      operationId: opId,
+      action: 'createThread',
+      primaryProjectId: input.projectId,
+      ...(targetRootId ? { rootId: targetRootId } : {}),
+      executionChoice: requestedChoice || 'default',
+      participatingBotRef: principal.botRef,
+      title,
+      ...(input.historySource ? { historySource: input.historySource } : {}),
+      ...(input.requireNativeSource === true ? { requireNativeSource: true } : {})
+    });
+    return { ...this.reply(input, created.entity, created.duplicate === true), principalBotRef: principal.botRef,
+      principalRole: principal.role, isPrimaryFallback: principal.isPrimaryFallback, threadRef: ref(created.entity) };
+  }
+  async listProjectSessions(input) {
+    await this.project(input);
+    const agentFilter = typeof input.agentFilter === 'string' && input.agentFilter.trim()
+      ? input.agentFilter.trim().toLowerCase() : 'all';
+    const allThreads = (this.workspace.repository?.listEntities({ spaceId: input.spaceId, type: 'Thread' }) || [])
+      .filter(t => t && !t.deletedAt && !t.archivedAt && t.primaryProjectId === input.projectId &&
+        t.messageSourceRef?.sourceType === 'unified-thread')
+      .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+    const studioThreads = allThreads.map(t => ({
+      kind: 'studio-thread',
+      threadId: t.id,
+      title: t.title || '项目会话',
+      adapterId: this.adapterOfThread(t),
+      executorId: t.executionBinding?.executorId || 'dsh',
+      hostId: t.executionBinding?.hostId || 'local',
+      choiceId: t.executionBinding?.choiceId || 'default',
+      rootId: t.rootId || null,
+      updatedAt: t.updatedAt || t.createdAt || null,
+      entity: t
+    })).filter(item => agentFilter === 'all' || item.adapterId === agentFilter);
+
+    const nativeSessions = [];
+    if (input.spaceId === 'personal') {
+      const rootPaths = new Set(
+        this.workspace.projectRoots(input.spaceId, input.projectId).map(rootId => {
+          try {
+            const root = this.workspace.root(input.spaceId, rootId);
+            return root.hostId === 'local' && !root.revokedAt && !root.archivedAt && !root.deletedAt ? root.canonicalPath : null;
+          } catch (_) { return null; }
+        }).filter(Boolean)
+      );
+      if (rootPaths.size) {
+        const seen = new Set();
+        const collectReader = async (readerFn, fallbackAdapter) => {
+          if (typeof readerFn !== 'function') return;
+          try {
+            const sourcesRes = await readerFn.call(this.workspace, {
+              spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'sources'
+            });
+            const sources = Array.isArray(sourcesRes?.items) ? sourcesRes.items : Array.isArray(sourcesRes?.sources) ? sourcesRes.sources : [];
+            for (const src of sources) {
+              const adapterId = String(src.sourceType || src.runtime || fallbackAdapter || 'unknown').toLowerCase();
+              if (agentFilter !== 'all' && adapterId !== agentFilter) continue;
+              const projRes = await readerFn.call(this.workspace, {
+                spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'projects', sourceId: src.id, limit: 50
+              }).catch(() => null);
+              const projects = Array.isArray(projRes?.items) ? projRes.items : [];
+              for (const proj of projects) {
+                const projCwd = proj.cwd || proj.canonicalPath || proj.path;
+                if (!projCwd || !rootPaths.has(projCwd)) continue;
+                const thrRes = await readerFn.call(this.workspace, {
+                  spaceId: 'personal', scopeRevision: input.scopeRevision, action: 'threads',
+                  sourceId: src.id, projectId: proj.id, limit: 30
+                }).catch(() => null);
+                const items = Array.isArray(thrRes?.items) ? thrRes.items : [];
+                for (const item of items) {
+                  const key = src.id + ':' + item.id;
+                  if (seen.has(key)) continue;
+                  seen.add(key);
+                  nativeSessions.push({
+                    kind: 'native-session',
+                    sourceId: src.id,
+                    threadId: item.id,
+                    title: item.title || item.nativeId || item.id,
+                    adapterId,
+                    hostId: 'local',
+                    cwd: item.cwd || projCwd,
+                    updatedAt: item.updatedAt || item.createdAt || null
+                  });
+                }
+              }
+            }
+          } catch (_) {}
+        };
+        await collectReader(this.workspace.readCodexHistory, 'codex');
+        await collectReader(this.workspace.readAgentHistory, 'unknown');
+      }
+    }
+    return {
+      ok: true,
+      spaceId: input.spaceId,
+      scopeRevision: input.scopeRevision,
+      projectId: input.projectId,
+      agentFilter,
+      studioThreads,
+      nativeSessions
+    };
   }
   async continueOpenBot(input) {
     await this.project(input); string(input.threadId, 'threadId');
