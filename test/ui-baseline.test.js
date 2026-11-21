@@ -574,9 +574,9 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
   assert.equal(result.id, "bot-studio-1.0.33-stage0-entry-20261121");
-  assert.equal(result.uiSourceCommit, "b3effee9eadcc6e2955adc03d0f1fc65d8345868");
+  assert.equal(result.uiSourceCommit, "2148cc0bb066baab753b20819cc92230716d37b7");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "f3e50ac32c926f542ee5a33de13351c49375362fdbc310784f0b6a302e230f75");
+  assert.equal(result.installedSourceSha256, "05d1baa7d1130aafd22b08752119aa7eb17475a0dbd81e90e7b705e63f445a3b");
   assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 537); assert.equal(result.externalResourceTags, 196);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
