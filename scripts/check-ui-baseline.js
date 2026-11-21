@@ -65,10 +65,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-stage2-m2-20261121",
-  "uiSourceCommit": "fcb3e0793c180961363abcce171b5889a391863c",
-  "kernelSourceCommit": "fcb3e0793c180961363abcce171b5889a391863c",
-  "installedSourceSha256": "6a4ff5f9d7a840b64e822910fb97741c21156fbd069e8979d6901fb15a61eaf0"
+  "id": "bot-studio-1.0.33-bot-api-stage2-agents-20261122",
+  "uiSourceCommit": "ebbb9c0c7deb1f8ee3a1f9f06305ac5092cf1aa2",
+  "kernelSourceCommit": "ebbb9c0c7deb1f8ee3a1f9f06305ac5092cf1aa2",
+  "installedSourceSha256": "99ec05799c093750c3e9740eb6d22dc5c3d2dc0394c169206a8096fc5b4d6cc3"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -231,6 +231,7 @@ const FILES = Object.freeze([
   "renderer/assets/agent-logos/kimi.svg",
   "renderer/assets/agent-logos/legacy.svg",
   "renderer/assets/agent-logos/manifest.json",
+  "renderer/assets/agent-logos/muse.svg",
   "renderer/assets/agent-logos/opencode.svg",
   "renderer/assets/agent-logos/pi.svg",
   "renderer/assets/agent-logos/qwen.svg",

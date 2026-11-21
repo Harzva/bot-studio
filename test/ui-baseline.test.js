@@ -153,6 +153,7 @@ const EXPECTED_LEGACY = Object.freeze([
   "renderer/assets/agent-logos/kimi.svg",
   "renderer/assets/agent-logos/legacy.svg",
   "renderer/assets/agent-logos/manifest.json",
+  "renderer/assets/agent-logos/muse.svg",
   "renderer/assets/agent-logos/opencode.svg",
   "renderer/assets/agent-logos/pi.svg",
   "renderer/assets/agent-logos/qwen.svg",
@@ -573,11 +574,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-stage2-m2-20261121");
-  assert.equal(result.uiSourceCommit, "fcb3e0793c180961363abcce171b5889a391863c");
+  assert.equal(result.id, "bot-studio-1.0.33-bot-api-stage2-agents-20261122");
+  assert.equal(result.uiSourceCommit, "ebbb9c0c7deb1f8ee3a1f9f06305ac5092cf1aa2");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "6a4ff5f9d7a840b64e822910fb97741c21156fbd069e8979d6901fb15a61eaf0");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 537); assert.equal(result.externalResourceTags, 196);
+  assert.equal(result.installedSourceSha256, "99ec05799c093750c3e9740eb6d22dc5c3d2dc0394c169206a8096fc5b4d6cc3");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 538); assert.equal(result.externalResourceTags, 196);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -672,7 +673,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
- assert.equal(EXPECTED_LEGACY.length,154);assert.equal(EXPECTED_ADDITIONS.length,369);assert.equal(EXPECTED_FOOTER.length,4);
+ assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,369);assert.equal(EXPECTED_FOOTER.length,4);
  assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
