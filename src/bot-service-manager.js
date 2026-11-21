@@ -18,8 +18,14 @@ const ACTIVE = new Set(['queued', 'running']);
 const LAST_USED_FLUSH_MS = 60_000;
 const MAX_REVOKED_GRANTS = 50;
 const VALID_EXPIRY_DAYS = new Set([7, 30, 90]);
+const MAX_DAILY_REQUEST_LIMIT = 100_000;
+const localDateKey = (now = Date.now()) => {
+  const date = new Date(now);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
 const isGrantExpired = (grant, now = Date.now()) => Boolean(grant && Number.isSafeInteger(grant.expiresAt) && grant.expiresAt <= now);
 const isOptionalTimestamp = value => value === undefined || value === null || (Number.isSafeInteger(value) && value >= 0);
+const isOptionalDailyLimit = value => value === undefined || value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_DAILY_REQUEST_LIMIT);
 const isOptionalKeySuffix = value => value === undefined || value === null || (typeof value === 'string' && value.length > 0 && value.length <= 8 && !/[\u0000-\u001f]/.test(value));
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -69,7 +75,7 @@ function validate(data) {
           ((p.webPolicy.modelTools.length || p.webPolicy.directTools.length) && !p.webPolicy.profileId)) throw Error('web policy');
     }
     for (const g of p.grants) {
-      exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash', 'createdAt', 'lastUsedAt', 'keySuffix', 'expiresAt']);
+      exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash', 'createdAt', 'lastUsedAt', 'keySuffix', 'expiresAt', 'dailyRequestLimit']);
       if (!validBotId(g.id) || grants.has(g.id) || typeof g.name !== 'string' || !g.name.trim() || g.name.length > 80 ||
           !Array.isArray(g.scopes) || !g.scopes.length || new Set(g.scopes).size !== g.scopes.length ||
           g.scopes.some(s => !SCOPES.includes(s) && !DIRECT_SCOPES.includes(s)) ||
@@ -77,6 +83,7 @@ function validate(data) {
           !Number.isInteger(g.requestsPerMinute) || g.requestsPerMinute < 10 || g.requestsPerMinute > 600 ||
           !/^[a-f0-9]{64}$/.test(g.tokenHash) ||
           !isOptionalTimestamp(g.createdAt) || !isOptionalTimestamp(g.lastUsedAt) || !isOptionalTimestamp(g.expiresAt) ||
+          !isOptionalDailyLimit(g.dailyRequestLimit) ||
           !isOptionalKeySuffix(g.keySuffix)) throw Error('grant');
       grants.add(g.id);
     }
@@ -106,15 +113,79 @@ class BotServiceManager {
     this.assertOpen = assertOpen; this.beforeMutation = beforeMutation; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
     this.autoStartFile = path.join(this.home, 'auto-start.json');
+    this.dailyUsageFile = path.join(this.home, 'daily-usage.json');
     this.data = { version: 1, port: 4818, publications: [] };
     this.queue = Promise.resolve(); this.pending = 0; this.closed = false; this.error = ''; this.storageError = false;
     this.autoStartRestoreAttempted = false;
     this.gateway = null; this.server = null; this.service = null; this.lastRecent = []; this.lastMetrics = null;
     this.lastUsedMap = new Map(); this.lastUsedFlushAt = 0; this.expiringGrants = new Set();
+    this.dailyUsage = this.loadDailyUsage();
     try {
       if (fs.existsSync(this.home)) privateDirectory(this.home);
       if (fs.existsSync(this.file)) this.data = validate(privateJson(this.file));
     } catch (_) { this.storageError = true; this.error = '服务配置无法安全读取，请恢复私有配置后重启；未开放任何入口。'; }
+  }
+  loadDailyUsage(now = Date.now()) {
+    const today = localDateKey(now);
+    try {
+      if (!fs.existsSync(this.dailyUsageFile)) return { version: 1, day: today, counts: {} };
+      const parsed = privateJson(this.dailyUsageFile);
+      if (!plain(parsed) || parsed.version !== 1 || parsed.day !== today || !plain(parsed.counts)) {
+        return { version: 1, day: today, counts: {} };
+      }
+      const counts = {};
+      for (const [k, v] of Object.entries(parsed.counts)) {
+        if (validBotId(k) && Number.isSafeInteger(v) && v >= 0) counts[k] = v;
+      }
+      return { version: 1, day: today, counts };
+    } catch (_) {
+      return { version: 1, day: today, counts: {} };
+    }
+  }
+  saveDailyUsage() {
+    if (this.closed || this.storageError) return;
+    try {
+      privateDirectory(this.home);
+      writeJson(this.dailyUsageFile, this.dailyUsage);
+    } catch (_) {
+      // Non-fatal: never block requests or mark settings storage unavailable.
+    }
+  }
+  syncDailyDay(now = Date.now()) {
+    const today = localDateKey(now);
+    if (!this.dailyUsage || this.dailyUsage.day !== today) {
+      this.dailyUsage = { version: 1, day: today, counts: {} };
+      this.saveDailyUsage();
+    }
+  }
+  getTodayRequests(grantId, now = Date.now()) {
+    if (!grantId) return 0;
+    this.syncDailyDay(now);
+    return Number(this.dailyUsage.counts[grantId]) || 0;
+  }
+  isDailyQuotaExceeded(grantId, now = Date.now()) {
+    if (!grantId) return false;
+    for (const pub of this.data.publications) {
+      const grant = pub.grants.find(row => row.id === grantId);
+      if (grant) {
+        return Number.isInteger(grant.dailyRequestLimit) && this.getTodayRequests(grantId, now) >= grant.dailyRequestLimit;
+      }
+    }
+    return false;
+  }
+  consumeDailyQuota(grant, now = Date.now()) {
+    if (!grant) return;
+    this.syncDailyDay(now);
+    const used = Number(this.dailyUsage.counts[grant.id]) || 0;
+    if (Number.isInteger(grant.dailyRequestLimit) && used >= grant.dailyRequestLimit) {
+      const error = new Error('该调用凭据已达到今日请求上限，请明日再试或调整配额。');
+      error.code = 'RATE_LIMITED';
+      error.status = 429;
+      error.quotaCode = 'DAILY_QUOTA_EXCEEDED';
+      throw error;
+    }
+    this.dailyUsage.counts[grant.id] = used + 1;
+    this.saveDailyUsage();
   }
   ready() {
     this.assertOpen();
@@ -288,6 +359,10 @@ class BotServiceManager {
     this.commit(next);
     this.unlinkCredentialFile(grantId);
     this.lastUsedMap.delete(grantId);
+    if (this.dailyUsage?.counts && Object.hasOwn(this.dailyUsage.counts, grantId)) {
+      delete this.dailyUsage.counts[grantId];
+      this.saveDailyUsage();
+    }
     await this.refresh();
     return this.status();
   }
@@ -320,6 +395,7 @@ class BotServiceManager {
       return policy;
     }
     if (mode === 'direct' && policy.directTools.includes(name) && grant.scopes.includes('tool:' + name)) {
+      this.consumeDailyQuota(grant, now);
       this.recordGrantUsed(grant.id, now);
       return policy;
     }
@@ -419,13 +495,16 @@ class BotServiceManager {
         name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
         agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
+        openAIBaseUrl: url && this.data.openAIChatEnabled === true ? url + '/v1' : '',
         webPolicy: { ...this.webPolicy(p), modelTools: [...this.webPolicy(p).modelTools], directTools: [...this.webPolicy(p).directTools] },
         grants: p.grants.map(({ tokenHash, ...g }) => ({
           ...g,
           createdAt: g.createdAt ?? null,
           lastUsedAt: this.lastUsedMap.get(g.id) ?? g.lastUsedAt ?? null,
           keySuffix: g.keySuffix ?? null,
-          expiresAt: g.expiresAt ?? null
+          expiresAt: g.expiresAt ?? null,
+          dailyRequestLimit: g.dailyRequestLimit ?? null,
+          todayRequests: this.getTodayRequests(g.id)
         })),
         revokedGrants: (p.revokedGrants || []).map(r => ({
           id: r.id,
@@ -491,7 +570,7 @@ class BotServiceManager {
     catch (_) { await this.stopInternal(); this.error = '服务配置更新未成功，入口已停止，请重试启动。'; fail('SERVICE_RELOAD_FAILED', this.error); }
   }
   grant(input) { return this.serialized(async () => {
-    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools', 'expiresInDays', 'expiresAt']);
+    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools', 'expiresInDays', 'expiresAt', 'dailyRequestLimit']);
     const p = this.publication(input.publicationId); this.requireBot(p.botId);
     const direct = input.directTools === undefined ? null : webNames(input.directTools);
     if (direct && (!direct.length || input.readOnly !== undefined || direct.some(name => !this.webPolicy(p).directTools.includes(name)))) {
@@ -501,6 +580,10 @@ class BotServiceManager {
         (!direct && typeof input.readOnly !== 'boolean') || !Number.isInteger(input.requestsPerMinute) || input.requestsPerMinute < 10 || input.requestsPerMinute > 600) {
       fail('INVALID_ARGUMENT', '请输入调用者名称、权限及每分钟 10–600 次的配额。');
     }
+    if (!isOptionalDailyLimit(input.dailyRequestLimit)) {
+      fail('INVALID_ARGUMENT', '每日请求上限必须是 1–100000 的整数或留空。');
+    }
+    const dailyRequestLimit = Number.isInteger(input.dailyRequestLimit) ? input.dailyRequestLimit : null;
     const hasDays = input.expiresInDays !== undefined && input.expiresInDays !== null;
     const hasExpiresAt = input.expiresAt !== undefined && input.expiresAt !== null;
     if (hasDays && hasExpiresAt) fail('INVALID_ARGUMENT', '有效期参数不能同时指定天数与截止时间。');
@@ -520,7 +603,8 @@ class BotServiceManager {
       next.publications.find(pub => pub.id === p.id).grants.push({ id, name: input.name.trim(),
         scopes: direct ? direct.map(name => 'tool:' + name) : input.readOnly ? ['bot:read'] : [...SCOPES], requestsPerMinute: input.requestsPerMinute,
         tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
-        createdAt: now, lastUsedAt: null, keySuffix: token.slice(-4), expiresAt });
+        createdAt: now, lastUsedAt: null, keySuffix: token.slice(-4), expiresAt,
+        ...(dailyRequestLimit !== null ? { dailyRequestLimit } : {}) });
       this.commit(next); committed = true; await this.refresh();
       return { ok: true, token, grantId: id, status: this.status() };
     } catch (error) {
@@ -549,7 +633,12 @@ class BotServiceManager {
     if (autoStart.publicationId === p.id) this.writeAutoStart(null);
     for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
     this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
-    for (const g of p.grants) { this.unlinkCredentialFile(g.id); this.lastUsedMap.delete(g.id); }
+    for (const g of p.grants) {
+      this.unlinkCredentialFile(g.id);
+      this.lastUsedMap.delete(g.id);
+      if (this.dailyUsage?.counts && Object.hasOwn(this.dailyUsage.counts, g.id)) delete this.dailyUsage.counts[g.id];
+    }
+    this.saveDailyUsage();
     this.abortWeb(entry => entry.publicationId === p.id);
     await this.refresh(); return this.status();
   }); }
@@ -599,12 +688,12 @@ class BotServiceManager {
             catch (_) { throw new mod.ServiceError(403, 'FORBIDDEN', 'The web tool authorization changed.'); }
           } };
         } catch (error) {
-          const code = error.code || 'PUBLISHED_WEB_UNAVAILABLE';
+          const code = error.quotaCode || error.code || 'PUBLISHED_WEB_UNAVAILABLE';
           const status = code === 'FORBIDDEN' || code === 'PUBLICATION_NOT_FOUND' || code === 'PUBLICATION_POLICY_CHANGED' ? 403
-            : code === 'RATE_LIMITED' ? 429 : /INVALID_ARG|INVALID_URL/.test(code) ? 400
+            : (code === 'RATE_LIMITED' || code === 'DAILY_QUOTA_EXCEEDED') ? 429 : /INVALID_ARG|INVALID_URL/.test(code) ? 400
               : code === 'PUBLISHED_WEB_NOT_CONFIGURED' ? 503 : 502;
           throw new mod.ServiceError(status, status === 403 ? 'FORBIDDEN' : /^[A-Z_]{1,80}$/.test(code) ? code : 'PUBLISHED_WEB_UNAVAILABLE',
-            status === 403 ? 'This credential does not allow the web tool.' : 'The web tool did not complete.');
+            status === 403 ? 'This credential does not allow the web tool.' : status === 429 ? 'This credential reached its daily request limit.' : 'The web tool did not complete.');
         }
       }, openbotRequest: async (ctx, route, method, body) => {
         this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
@@ -618,7 +707,7 @@ class BotServiceManager {
         const binding = gateway.authenticate(ctx.grant.upstream.token);
         this.recordGrantUsed(grant.id);
         if (route === 'identity' && method === 'GET') return gateway.identity(binding);
-        if (route === 'requests' && method === 'POST') return gateway.submit(binding, body);
+        if (route === 'requests' && method === 'POST') return gateway.submit(binding, body, { beforeEnqueue: () => this.consumeDailyQuota(grant) });
         const match = /^requests\/([^/]+)(\/cancel)?$/.exec(route);
         if (match && match[2] && method === 'POST') return gateway.cancel(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
         if (match && !match[2] && method === 'GET') return gateway.get(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
@@ -629,6 +718,7 @@ class BotServiceManager {
       attachOpenAIChatCompat(server, {
         service,
         getOpenAIChatConfig: () => ({ enabled: this.data.openAIChatEnabled === true }),
+        isDailyQuotaExceeded: grantId => this.isDailyQuotaExceeded(grantId),
       });
       this.ready(); this.beforeMutation(); assertCurrent();
       this.server = server; this.service = service; this.error = '';

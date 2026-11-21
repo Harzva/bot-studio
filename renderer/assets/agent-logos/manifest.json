@@ -138,6 +138,14 @@
       "kind": "product-brand"
     },
     {
+      "brandId": "muse",
+      "file": "muse.svg",
+      "source": "Local geometric emblem for Muse Code CLI",
+      "sha256": "cfbd0e4baf2a1e8d7c58ba1db08797bf15f21481f4063f62f4bd3681f5277997",
+      "license": "MIT",
+      "kind": "own-product"
+    },
+    {
       "brandId": "legacy",
       "file": "legacy.svg",
       "source": "../openbot-icon.svg (existing OpenBot asset)",

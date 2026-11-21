@@ -5,6 +5,7 @@
 // remain null for diagnostics; consumers must require === true to use them.
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 const MAX_ITEMS = 128;
+const MAX_SELECT_CHOICES = 512;
 const MAX_TEXT_BYTES = 512;
 const MAX_ID_BYTES = 256;
 const SECRET_FIELD = /(?:secret|password|credential|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)/i;
@@ -86,19 +87,19 @@ function selectChoices(input) {
   const choices = [], seen = new Set();
   let visited = 0;
   const add = (item, group) => {
-    if (++visited > MAX_ITEMS || !record(item)) return;
+    if (++visited > MAX_SELECT_CHOICES || !record(item)) return;
     const value = id(item.value), name = text(item.name);
     if (!value || !name || seen.has(value)) return;
     seen.add(value);
     choices.push({ value, name, ...(group ? { group } : {}) });
   };
   // Grouping is one protocol-defined level; arbitrary recursive metadata is ignored.
-  for (const item of input.slice(0, MAX_ITEMS)) {
-    if (visited >= MAX_ITEMS) break;
+  for (const item of input.slice(0, MAX_SELECT_CHOICES)) {
+    if (visited >= MAX_SELECT_CHOICES) break;
     if (record(item) && Array.isArray(item.options)) {
       const group = id(item.group);
       if (!group || !text(item.name)) continue;
-      for (const child of item.options.slice(0, MAX_ITEMS)) add(child, group);
+      for (const child of item.options.slice(0, MAX_SELECT_CHOICES)) add(child, group);
     } else add(item);
   }
   return choices;

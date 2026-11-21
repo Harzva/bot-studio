@@ -294,7 +294,7 @@
     }
   }
   function ensureDraft(publicationId) {
-    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', directWebSearch: false, directWebRead: false };
+    if (!drafts[publicationId]) drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', dailyRequestLimit: '', directWebSearch: false, directWebRead: false };
     return drafts[publicationId];
   }
   function saveDraft(form) {
@@ -306,12 +306,14 @@
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
     var expiry = form.elements.namedItem('expiresInDays');
+    var dailyLimit = form.elements.namedItem('dailyRequestLimit');
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
     if (name) draft.name = name.value;
     if (readOnly) draft.readOnly = readOnly.checked;
     if (rate) draft.requestsPerMinute = rate.value;
     if (expiry) draft.expiresInDays = expiry.value;
+    if (dailyLimit) draft.dailyRequestLimit = dailyLimit.value;
     if (dSearch) draft.directWebSearch = dSearch.checked;
     if (dRead) draft.directWebRead = dRead.checked;
   }
@@ -320,7 +322,7 @@
     publicationsHost.querySelectorAll('.bot-service-grant-form').forEach(saveDraft);
   }
   function resetDraft(publicationId) {
-    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', directWebSearch: false, directWebRead: false };
+    drafts[publicationId] = { name: '', readOnly: true, requestsPerMinute: '60', expiresInDays: '', dailyRequestLimit: '', directWebSearch: false, directWebRead: false };
     var form = Array.from(publicationsHost.querySelectorAll('.bot-service-grant-form')).find(function (item) {
       return item.getAttribute('data-publication-id') === publicationId;
     });
@@ -329,12 +331,14 @@
     var readOnly = form.elements.namedItem('readOnly');
     var rate = form.elements.namedItem('requestsPerMinute');
     var expiry = form.elements.namedItem('expiresInDays');
+    var dailyLimit = form.elements.namedItem('dailyRequestLimit');
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
     if (name) { name.value = ''; name.setAttribute('aria-invalid', 'false'); name.classList.remove('user-invalid-fallback'); }
     if (readOnly) readOnly.checked = true;
     if (rate) { rate.value = '60'; rate.setAttribute('aria-invalid', 'false'); rate.classList.remove('user-invalid-fallback'); }
     if (expiry) expiry.value = '';
+    if (dailyLimit) dailyLimit.value = '';
     if (dSearch) dSearch.checked = false;
     if (dRead) dRead.checked = false;
   }
@@ -387,7 +391,11 @@
     titleRow.appendChild(element('span', 'bot-service-caller-name', String(grant.name || grant.id || '—')));
     titleRow.appendChild(element('code', 'bot-service-key-suffix', grant.keySuffix ? '••••' + String(grant.keySuffix) : '—'));
     main.appendChild(titleRow);
-    main.appendChild(element('span', 'bot-service-caller-meta', callerPermissions(grant) + ' · ' + tr('{count} 次/分钟', '{count} requests/min', { count: formatNumber(grant.requestsPerMinute) })));
+    var todayCount = Number.isInteger(grant.todayRequests) ? grant.todayRequests : 0;
+    var dailyText = Number.isInteger(grant.dailyRequestLimit)
+      ? tr('今日 {used} / {limit} 次', 'Today {used} / {limit}', { used: formatNumber(todayCount), limit: formatNumber(grant.dailyRequestLimit) })
+      : tr('今日 {used} 次 · 日配额不限', 'Today {used} · No daily cap', { used: formatNumber(todayCount) });
+    main.appendChild(element('span', 'bot-service-caller-meta', callerPermissions(grant) + ' · ' + tr('{count} 次/分钟', '{count} requests/min', { count: formatNumber(grant.requestsPerMinute) }) + ' · ' + dailyText));
     var lifecycleParts = [
       tr('创建于 {time}', 'Created {time}', { time: grant.createdAt ? formatTime(grant.createdAt) : '—' }),
       tr('最后使用：{time}', 'Last used: {time}', { time: grant.lastUsedAt ? formatTime(grant.lastUsedAt) : tr('从未使用', 'Never used') }),
@@ -523,6 +531,25 @@
     expiryLabel.appendChild(expirySelect);
     form.appendChild(expiryLabel);
 
+    var dailyLabel = element('label', 'bot-service-field');
+    dailyLabel.appendChild(element('span', '', tr('每日上限', 'Daily cap')));
+    var dailySelect = element('select');
+    dailySelect.name = 'dailyRequestLimit';
+    dailySelect.setAttribute('aria-invalid', 'false');
+    [
+      ['', tr('不限', 'Unlimited')],
+      ['50', tr('50 次/天', '50/day')],
+      ['200', tr('200 次/天', '200/day')],
+      ['1000', tr('1000 次/天', '1000/day')]
+    ].forEach(function (pair) {
+      var opt = element('option', '', pair[1]);
+      opt.value = pair[0];
+      dailySelect.appendChild(opt);
+    });
+    dailySelect.value = draft.dailyRequestLimit || '';
+    dailyLabel.appendChild(dailySelect);
+    form.appendChild(dailyLabel);
+
     var grant = element('button', 'btn', tr('创建调用者', 'Create caller'));
     grant.type = 'submit'; grant.setAttribute('data-bot-service-action', ''); grant.setAttribute('data-action', 'grant');
     grant.setAttribute('data-publication-id', pubId);
@@ -602,7 +629,9 @@
       addresses.appendChild(makeAddress('AG-UI', publication.agUiUrl, 'ag-ui', id));
     }
     if (snapshot && snapshot.openAIChatEnabled === true && snapshot.running && typeof snapshot.url === 'string' && snapshot.url) {
-      addresses.appendChild(makeAddress('OpenAI Chat', snapshot.url + '/v1/chat/completions', 'openai-chat', id));
+      addresses.appendChild(makeAddress('Base URL', publication.openAIBaseUrl || (snapshot.url + '/v1'), 'openai-base', id));
+      addresses.appendChild(makeAddress('Model ID', id, 'openai-model', id));
+      addresses.appendChild(makeAddress('Chat API', snapshot.url + '/v1/chat/completions', 'openai-chat', id));
     }
     article.appendChild(addresses);
     renderWebPolicyForm(publication, article);
@@ -610,7 +639,7 @@
     var grants = Array.isArray(publication.grants) ? publication.grants : [];
     var callersHeading = element('div', 'bot-service-callers-heading');
     callersHeading.appendChild(element('h5', '', tr('调用者', 'Callers')));
-    callersHeading.appendChild(element('span', 'bot-service-field-note', tr('可为不同客户端分别授权', 'Create a separate grant for each client')));
+    callersHeading.appendChild(element('span', 'bot-service-field-note', tr('可为不同好友或客户端分别授权', 'Create a separate grant for each friend or client')));
     article.appendChild(callersHeading);
     if (oneTimeBanner && oneTimeBanner.publicationId === id && oneTimeBanner.token) {
       var banner = element('div', 'bot-service-token-banner');
@@ -623,6 +652,10 @@
       var copyBannerBtn = createActionButton(oneTimeBanner.copied ? tr('✓ 已复制', '✓ Copied') : tr('📋 复制密钥', '📋 Copy key'), 'copy-token-banner', id, false);
       copyBannerBtn.classList.add('primary');
       bannerActions.appendChild(copyBannerBtn);
+      if (oneTimeBanner.canChat) {
+        var copySnippetBtn = createActionButton(oneTimeBanner.copiedSnippet ? tr('✓ 已复制接入配置', '✓ Copied OpenAI config') : tr('复制 OpenAI 接入配置', 'Copy OpenAI config'), 'copy-openai-snippet-banner', id, false);
+        bannerActions.appendChild(copySnippetBtn);
+      }
       bannerActions.appendChild(createActionButton(tr('收起', 'Dismiss'), 'dismiss-token-banner', id, false));
       bannerHead.appendChild(bannerActions);
       banner.appendChild(bannerHead);
@@ -786,6 +819,7 @@
       if (options.clearDraft) resetDraft(options.clearDraft);
       if (options.clearConfirmation) confirmation = null;
       if (method === 'botServiceRevoke' || method === 'botServiceRemove' || method === 'botServiceStop') oneTimeBanner = null;
+      var canChat = method === 'botServiceGrant' && !(Array.isArray(args?.directTools) && args.directTools.length) && args?.readOnly === false;
       var presentToken = originVersion === sectionVersion && isAppsVisible();
       if (method === 'botServiceGrant' && typeof result.token === 'string' && result.token && presentToken) {
         oneTimeBanner = {
@@ -793,7 +827,9 @@
           grantId: result.grantId ? String(result.grantId) : '',
           name: args && args.name ? String(args.name) : '',
           token: result.token,
-          copied: false
+          copied: false,
+          copiedSnippet: false,
+          canChat: canChat
         };
       }
       takeSnapshot(next);
@@ -837,7 +873,7 @@
     } finally {
       pending = false;
       render();
-      if (tokenToShow) showToken(tokenToShow, args.publicationId);
+      if (tokenToShow) showToken(tokenToShow, args.publicationId, canChat);
       else if ((origin?.id === 'bot-service-start' || origin?.id === 'bot-service-stop') &&
           isAppsVisible() && root.document.activeElement === root.document.body) {
         byId(snapshot?.running ? 'bot-service-stop' : 'bot-service-start').focus({ preventScroll:true });
@@ -869,7 +905,28 @@
       return false;
     }
   }
-  function showToken(token, publicationId) {
+  function buildOpenAISnippet(publicationId, token) {
+    var pub = findPublication(publicationId);
+    var baseUrl = snapshot && typeof snapshot.url === 'string' && snapshot.url
+      ? snapshot.url + '/v1'
+      : 'http://127.0.0.1:' + String((snapshot && snapshot.port) || 4818) + '/v1';
+    var modelId = publicationId || (pub && pub.id) || '<publicationId>';
+    var botAlias = pub && pub.botId ? 'bot:' + pub.botId : '';
+    return [
+      tr('# Bot Studio · Bot-as-API (OpenAI 兼容接入配置)', '# Bot Studio · Bot-as-API (OpenAI compatible config)'),
+      'Base URL: ' + baseUrl,
+      'API Key: ' + token,
+      'Model: ' + modelId + (botAlias ? ' (' + tr('或 ', 'or ') + botAlias + ')' : ''),
+      '',
+      'curl ' + baseUrl + '/chat/completions \\',
+      '  -H "Authorization: Bearer ' + token + '" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model":"' + modelId + '","messages":[{"role":"user","content":"Hello"}]}\'',
+      '',
+      tr('# 安全与转发提示: 仅本机 API BOT 对外可用（CLI/Codex BOT 与私人记忆、文件已隔离）；分享给另一台电脑的好友使用，请通过 Tailscale / Cloudflare Tunnel / 你的反向代理转发本机端口。', '# Security & forwarding: Only local API BOTs are exposed (CLI/Codex BOTs, private memories, and files stay isolated). To share with friends on another device, forward this local port through Tailscale, a tunnel, or your backend proxy.')
+    ].join('\n');
+  }
+  function showToken(token, publicationId, canChat) {
     if (!tokenDialog || typeof tokenDialog.showModal !== 'function') {
       showMessage(tr('当前窗口不能安全显示令牌。请关闭本次结果并重试。', 'This window cannot safely display the token. Close this result and try again.'), 'error');
       return;
@@ -878,6 +935,11 @@
     tokenStatus.textContent = '';
     var tokenCopyBtn = byId('bot-service-token-copy');
     if (tokenCopyBtn) tokenCopyBtn.textContent = tr('复制令牌', 'Copy token');
+    var tokenOpenAiBtn = byId('bot-service-token-copy-openai');
+    if (tokenOpenAiBtn) {
+      tokenOpenAiBtn.hidden = !canChat;
+      tokenOpenAiBtn.textContent = tr('复制 OpenAI 接入配置', 'Copy OpenAI config');
+    }
     returnFocus = root.document.activeElement;
     returnFocusPublicationId = String(publicationId || '');
     try {
@@ -966,6 +1028,17 @@
       }
       return;
     }
+    if (action === 'copy-openai-snippet-banner') {
+      if (oneTimeBanner && oneTimeBanner.token) {
+        copyText(buildOpenAISnippet(oneTimeBanner.publicationId || publicationId, oneTimeBanner.token), tr('OpenAI 接入配置已复制。', 'OpenAI config copied.')).then(function (ok) {
+          if (ok && oneTimeBanner) {
+            oneTimeBanner.copiedSnippet = true;
+            button.textContent = tr('✓ 已复制接入配置', '✓ Copied OpenAI config');
+          }
+        });
+      }
+      return;
+    }
     if (action === 'dismiss-token-banner') { oneTimeBanner = null; renderPublications(); return; }
     if (action === 'set-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: publicationId }); return; }
     if (action === 'clear-auto-start') { runMutation('botServiceSetAutoStart', { publicationId: null }); return; }
@@ -1028,6 +1101,9 @@
     var publicationId = pubId;
     var expiryRaw = expiryInput ? String(expiryInput.value || '').trim() : '';
     var expiresInDays = expiryRaw ? Number(expiryRaw) : null;
+    var dailyInput = form.elements.namedItem('dailyRequestLimit');
+    var dailyRaw = dailyInput ? String(dailyInput.value || '').trim() : '';
+    var dailyRequestLimit = dailyRaw ? Number(dailyRaw) : null;
     var directTools = [];
     var dSearch = form.elements.namedItem('directWebSearch');
     var dRead = form.elements.namedItem('directWebRead');
@@ -1038,7 +1114,8 @@
         publicationId: publicationId, name: name,
         requestsPerMinute: rate,
         directTools: directTools,
-        ...(expiresInDays ? { expiresInDays: expiresInDays } : {})
+        ...(expiresInDays ? { expiresInDays: expiresInDays } : {}),
+        ...(dailyRequestLimit ? { dailyRequestLimit: dailyRequestLimit } : {})
       }, { clearDraft: publicationId });
       return;
     }
@@ -1046,7 +1123,8 @@
       publicationId: publicationId, name: name,
       readOnly: form.elements.namedItem('readOnly').checked,
       requestsPerMinute: rate,
-      ...(expiresInDays ? { expiresInDays: expiresInDays } : {})
+      ...(expiresInDays ? { expiresInDays: expiresInDays } : {}),
+      ...(dailyRequestLimit ? { dailyRequestLimit: dailyRequestLimit } : {})
     }, { clearDraft: publicationId });
   }
   function onPublishSubmit(event) {
@@ -1165,6 +1243,15 @@
         }
       });
     });
+    var tokenOpenAiBtn = byId('bot-service-token-copy-openai');
+    if (tokenOpenAiBtn) {
+      tokenOpenAiBtn.addEventListener('click', function () {
+        if (!tokenInput.value) return;
+        copyText(buildOpenAISnippet(returnFocusPublicationId, tokenInput.value), tr('OpenAI 接入配置已复制。', 'OpenAI config copied.'), tokenStatus).then(function (ok) {
+          if (ok) tokenOpenAiBtn.textContent = tr('✓ 已复制接入配置', '✓ Copied OpenAI config');
+        });
+      });
+    }
     byId('bot-service-token-close').addEventListener('click', closeToken);
     tokenDialog.addEventListener('close', onTokenDialogClose);
     tokenDialog.addEventListener('cancel', clearTokenReceipt);

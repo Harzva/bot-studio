@@ -295,6 +295,7 @@ class ExecutorService {
     const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: request.model !== undefined ? request.model : binding.model,
       ...(targetTransport ? { transport: targetTransport } : {}),
       ...(request.reasoningEffort !== undefined ? { reasoningEffort: request.reasoningEffort } : {}),
+      ...(request.executionMode !== undefined ? { executionMode: request.executionMode } : {}),
       ...(wantDefaultHome ? { codexHomeMode: 'default' } : targetCodexHomeId ? { codexHomeId: targetCodexHomeId } : {}) }, { purpose: 'switch',
       bot: { ...clone(bot), ...(changeSource ? { providerId: request.providerId } : {}) } });
     guard();
@@ -327,6 +328,10 @@ class ExecutorService {
         if (request.reasoningEffort !== undefined) {
           if (request.reasoningEffort) base.reasoningEffort = request.reasoningEffort;
           else delete base.reasoningEffort;
+        }
+        if (request.executionMode !== undefined) {
+          if (request.executionMode) base.executionMode = request.executionMode;
+          else delete base.executionMode;
         }
         return base;
       })() : null;

@@ -451,6 +451,16 @@ class AgentRuntime {
         if (signal.aborted) throw stopped();
         beforeExecute(opts);
       }
+      if (action === 'prompt' && opts.executionMode) {
+        if (typeof client.configureMode === 'function') await client.configureMode(state.sessionId, opts.executionMode, timeoutMs);
+        if (signal.aborted) throw stopped();
+        beforeExecute(opts);
+      }
+      if (action === 'prompt' && opts.reasoningEffort) {
+        if (typeof client.configureEffort === 'function') await client.configureEffort(state.sessionId, opts.reasoningEffort, timeoutMs);
+        if (signal.aborted) throw stopped();
+        beforeExecute(opts);
+      }
       if (action === 'initialize' || action === 'authenticate') return { transport, sessionId: state.sessionId, provider,
         adapterState: typeof client.snapshot === 'function' ? client.snapshot() : null };
       const nativeProof = nativeResume ? { sessionEvidence: 'kimi-acp-session-load' } : {};

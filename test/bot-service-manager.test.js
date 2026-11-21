@@ -835,3 +835,51 @@ test('R17 stopInternal closes gateway even if server.close() throws', options, a
   assert.equal(f.manager.server, null);
   assert.equal(f.manager.gateway, null);
 });
+
+test('Step 1 dailyRequestLimit persists in settings/status, excludes service.json, enforces HTTP 429 without double-counting idempotency, and keeps CLI/Codex blocked', options, async t => {
+  const f = await fixture(t);
+  f.state.bots.push({
+    id: 'codex-bot', name: 'Codex Bot', providerId: 'fixture', model: 'fixture-model',
+    harness: 'legacy', agent: { id: 'codex' }, toolsEnabled: true, executionLocation: 'local'
+  });
+  await assert.rejects(() => f.manager.publish({ botId: 'codex-bot' }), { code: 'CLI_ACP_UNSUPPORTED' });
+
+  await f.manager.configure({ openAIChatEnabled: true });
+  const pubId = await f.publish('support');
+  await assert.rejects(
+    () => f.manager.grant({ publicationId: pubId, name: 'Bad Quota', readOnly: false, requestsPerMinute: 60, dailyRequestLimit: 0 }),
+    { code: 'INVALID_ARGUMENT' }
+  );
+  const friend = await f.manager.grant({ publicationId: pubId, name: 'Friend Quota', readOnly: false, requestsPerMinute: 60, dailyRequestLimit: 2 });
+  await f.manager.start();
+
+  const status0 = f.manager.status();
+  assert.equal(status0.publications[0].openAIBaseUrl, status0.url + '/v1');
+  const grant0 = status0.publications[0].grants.find(g => g.id === friend.grantId);
+  assert.equal(grant0.dailyRequestLimit, 2);
+  assert.equal(grant0.todayRequests, 0);
+
+  const svcJson = JSON.parse(fs.readFileSync(f.manager.configFile, 'utf8'));
+  const svcGrant = svcJson.grants.find(g => g.id === friend.grantId);
+  assert.deepEqual(Object.keys(svcGrant).sort(), ['id', 'publicationId', 'requestsPerMinute', 'scopes', 'tokenHash', 'upstream']);
+
+  const r1 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-1', 'FIRST'));
+  assert.equal(r1.status, 200);
+  const r1Dup = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-1', 'FIRST'));
+  assert.equal(r1Dup.status, 200);
+  assert.equal(r1Dup.body.duplicate, true);
+  assert.equal(f.manager.status().publications[0].grants.find(g => g.id === friend.grantId).todayRequests, 1);
+
+  const r2 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-2', 'SECOND'));
+  assert.equal(r2.status, 200);
+  assert.equal(f.manager.status().publications[0].grants.find(g => g.id === friend.grantId).todayRequests, 2);
+
+  const r3 = await f.api(friend.token, 'POST', `/v1/bots/${pubId}/requests`, request('daily-q-3', 'THIRD'));
+  assert.equal(r3.status, 429);
+
+  const reloaded = f.newManager();
+  const relGrant = reloaded.status().publications[0].grants.find(g => g.id === friend.grantId);
+  assert.equal(relGrant.dailyRequestLimit, 2);
+  assert.equal(relGrant.todayRequests, 2);
+  await reloaded.close();
+});

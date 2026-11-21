@@ -27,6 +27,8 @@
   var modelDrafts = Object.create(null);
   var effortDraft = '';
   var effortDirty = false;
+  var modeDraft = '';
+  var modeDirty = false;
   var pendingFocusField = '';
 
   var CODEX_MODEL_PRESETS = [
@@ -43,6 +45,40 @@
     { value: 'max', labelZh: '推理：极高', labelEn: 'Reasoning: Max', modalZh: '极高 · Max', modalEn: 'Max' },
     { value: 'ultra', labelZh: '推理：极限', labelEn: 'Reasoning: Ultra', modalZh: '极限 · Ultra', modalEn: 'Ultra' }
   ];
+  var PI_EFFORT_OPTIONS = [
+    { value: '', modalZh: '默认 (Pi 配置)', modalEn: 'Default (from Pi)' },
+    { value: 'off', modalZh: '关闭 · off', modalEn: 'Off' },
+    { value: 'minimal', modalZh: '极简 · minimal', modalEn: 'Minimal' },
+    { value: 'low', modalZh: '低 · Low', modalEn: 'Low' },
+    { value: 'medium', modalZh: '中 · Medium', modalEn: 'Medium' },
+    { value: 'high', modalZh: '高 · High', modalEn: 'High' },
+    { value: 'xhigh', modalZh: '超高 · Extra High', modalEn: 'Extra High' },
+    { value: 'max', modalZh: '极高 · Max', modalEn: 'Max' }
+  ];
+  var GROK_EFFORT_OPTIONS = [
+    { value: '', modalZh: '默认 (Grok 配置)', modalEn: 'Default (from Grok)' },
+    { value: 'low', modalZh: '低 · Low', modalEn: 'Low' },
+    { value: 'medium', modalZh: '中 · Medium', modalEn: 'Medium' },
+    { value: 'high', modalZh: '高 · High', modalEn: 'High' },
+    { value: 'xhigh', modalZh: '超高 · Extra High', modalEn: 'Extra High' },
+    { value: 'max', modalZh: '极高 · Max', modalEn: 'Max' }
+  ];
+  var GROK_MODE_OPTIONS = [
+    { value: '', modalZh: '默认 (Grok 配置)', modalEn: 'Default (from Grok)' },
+    { value: 'default', modalZh: '标准 (default)', modalEn: 'Default' },
+    { value: 'plan', modalZh: '规划 (plan)', modalEn: 'Plan' },
+    { value: 'accept-edits', modalZh: '自动接受修改 (accept-edits)', modalEn: 'Accept edits' },
+    { value: 'auto', modalZh: '全自动 (auto)', modalEn: 'Auto' },
+    { value: 'turbo', modalZh: '极速 (turbo)', modalEn: 'Turbo' }
+  ];
+  var ZCODE_MODE_OPTIONS = [
+    { value: '', modalZh: '默认 (ZCode 配置)', modalEn: 'Default (from ZCode)' },
+    { value: 'plan', modalZh: '规划 (plan)', modalEn: 'Plan' },
+    { value: 'build', modalZh: '构建 (build)', modalEn: 'Build' },
+    { value: 'edit', modalZh: '编辑 (edit)', modalEn: 'Edit' },
+    { value: 'guarded', modalZh: '受控 (guarded)', modalEn: 'Guarded' }
+  ];
+  var hudArtBrands = ['workbuddy', 'hermes', 'openclaw', 'zcode'];
   var apiModelCache = Object.create(null);
   var apiModelSequence = 0;
   var apiModelIdentityKey = '';
@@ -102,7 +138,7 @@
   var logoFiles = {
     dsh: 'dsh.svg', pi: 'pi.svg', legacy: 'legacy.svg', codex: 'codex.svg',
     claude: 'claude.svg', gemini: 'gemini.svg', kimi: 'kimi.svg', qwen: 'qwen.svg',
-    grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg',
+    grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg', muse: 'muse.svg',
     'cursor-agent': 'cursor-agent.svg', goose: 'goose.svg', copilot: 'copilot.svg',
     amp: 'amp.svg', aider: 'aider.png', codebuddy: 'codebuddy.svg', cline: 'cline.svg'
   };
@@ -112,7 +148,8 @@
     codex: 'Codex', claude: 'Claude', gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen',
     grok: 'Grok', agy: 'Antigravity', opencode: 'OpenCode',
     'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot', amp: 'Amp',
-    aider: 'Aider', codebuddy: 'CodeBuddy', workbuddy: 'WorkBuddy', cline: 'Cline'
+    aider: 'Aider', codebuddy: 'CodeBuddy', workbuddy: 'WorkBuddy', cline: 'Cline',
+    hermes: 'Hermes', openclaw: 'OpenClaw', zcode: 'ZCode', muse: 'Muse Code'
   };
 
   function t(zh, en, params) {
@@ -208,13 +245,13 @@
     img.height = 24;
     img.decoding = 'async';
     var darkSource = null;
-    if (brand === 'workbuddy') {
+    if (hudArtBrands.indexOf(brand) >= 0) {
       var picture = root.document.createElement('picture');
       darkSource = root.document.createElement('source');
       darkSource.media = '(prefers-color-scheme: dark)';
-      darkSource.srcset = 'assets/agent-hud/workbuddy-dark.png';
+      darkSource.srcset = 'assets/agent-hud/' + brand + '-dark.png';
       picture.appendChild(darkSource);
-      img.src = 'assets/agent-hud/workbuddy-light.png';
+      img.src = 'assets/agent-hud/' + brand + '-light.png';
       picture.appendChild(img);
       frame.appendChild(picture);
     } else {
@@ -283,7 +320,15 @@
     'agent:workbuddy': ['使用 WorkBuddy App 配套执行器和原生登录，通过 ACP 执行任务；权限由该 CLI 自身配置管理',
       'WorkBuddy Desktop via its companion executor and native sign-in over ACP; permissions follow its native configuration'],
     'agent:cline': ['Cline CLI，通过公开 ACP 接入；权限由该 CLI 自身配置管理',
-      'Cline CLI via public ACP; permissions follow the CLI configuration']
+      'Cline CLI via public ACP; permissions follow the CLI configuration'],
+    'agent:hermes': ['Hermes 本机智能体，通过公开 ACP 接入',
+      'Hermes local agent via public ACP'],
+    'agent:openclaw': ['OpenClaw Gateway 桥接智能体，通过公开 ACP 接入',
+      'OpenClaw Gateway bridge agent via public ACP'],
+    'agent:zcode': ['ZCode 本地执行适配器（zcode-agent），支持 plan/build/edit/guarded 模式与原生续聊',
+      'ZCode local executor adapter (zcode-agent) with plan/build/edit/guarded modes and native resume'],
+    'agent:muse': ['Muse Code 本机智能体，通过公开 ACP 接入',
+      'Muse Code local agent via public ACP']
   };
 
   function executorDescription(row) {
@@ -479,6 +524,61 @@
       return target.executorBinding.reasoningEffort;
     }
     return String(target && target.agent && target.agent.reasoningEffort || '');
+  }
+
+  function currentSavedMode(bot, binding) {
+    var source = binding || (snapshot && snapshot.binding);
+    if (source && typeof source.executionMode === 'string') return source.executionMode;
+    var target = bot || activeBot();
+    if (target && target.executorBinding && typeof target.executorBinding.executionMode === 'string') {
+      return target.executorBinding.executionMode;
+    }
+    return String(target && target.agent && target.agent.executionMode || '');
+  }
+
+  function modeOptionsFor(row, transport, acpConfig) {
+    if (!row || row.kind !== 'native') return [];
+    if (row.id === 'agent:grok' && transport === 'cli') return GROK_MODE_OPTIONS;
+    if (row.id === 'agent:zcode' && transport === 'cli') return ZCODE_MODE_OPTIONS;
+    if (isBoundAcpSelection(row, transport) && acpConfig && acpConfig.initialized === true &&
+        acpConfig.authentication !== 'required' && Array.isArray(acpConfig.modeOptions) && acpConfig.modeOptions.length) {
+      var list = [{
+        value: '',
+        modalZh: acpConfig.currentMode ? ('默认 (当前 ' + acpConfig.currentMode + ')') : '默认 (ACP 会话)',
+        modalEn: acpConfig.currentMode ? ('Default (current ' + acpConfig.currentMode + ')') : 'Default (from ACP)'
+      }];
+      acpConfig.modeOptions.forEach(function (choice) {
+        if (!choice || typeof choice.value !== 'string' || !choice.value) return;
+        var label = typeof choice.name === 'string' && choice.name ? choice.name : choice.value;
+        list.push({ value: choice.value, modalZh: label, modalEn: label });
+      });
+      return list.length > 1 ? list : [];
+    }
+    return [];
+  }
+
+  function effortOptionsFor(row, transport, acpConfig) {
+    if (!row || row.kind !== 'native') return [];
+    if (row.id === 'agent:codex' && transport === 'appserver') return CODEX_EFFORT_OPTIONS;
+    if (row.id === 'agent:pi' && transport === 'cli') return PI_EFFORT_OPTIONS;
+    if (row.id === 'agent:grok' && transport === 'cli') return GROK_EFFORT_OPTIONS;
+    if (isBoundAcpSelection(row, transport) && acpConfig && acpConfig.initialized === true &&
+        acpConfig.authentication !== 'required' && Array.isArray(acpConfig.effortOptions) && acpConfig.effortOptions.length) {
+      var allowed = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true, ultra: true };
+      var list = [{
+        value: '',
+        modalZh: acpConfig.currentEffort ? ('默认 (当前 ' + acpConfig.currentEffort + ')') : '默认 (ACP 会话)',
+        modalEn: acpConfig.currentEffort ? ('Default (current ' + acpConfig.currentEffort + ')') : 'Default (from ACP)'
+      }];
+      acpConfig.effortOptions.forEach(function (choice) {
+        if (!choice || typeof choice.value !== 'string' || !choice.value) return;
+        if (!Object.prototype.hasOwnProperty.call(allowed, choice.value)) return;
+        var label = typeof choice.name === 'string' && choice.name ? choice.name : choice.value;
+        list.push({ value: choice.value, modalZh: label, modalEn: label });
+      });
+      return list.length > 1 ? list : [];
+    }
+    return [];
   }
 
   function applyInlineCodexTuning(nextModel, nextEffort) {
@@ -1206,6 +1306,27 @@
     els.planModelRefresh = planModelRefresh;
     settings.appendChild(modelGroup);
 
+    var modeGroup = make('div', 'ob-executor-switch-field');
+    modeGroup.id = 'ob-executor-switch-mode-group';
+    modeGroup.hidden = true;
+    var modeLabel = make('label', '', t('执行模式', 'Execution mode'));
+    modeLabel.htmlFor = 'ob-executor-switch-mode';
+    var modeSelect = make('select', 'ob-executor-switch-select');
+    modeSelect.id = 'ob-executor-switch-mode';
+    modeSelect.dataset.executorSwitchMode = 'true';
+    modeSelect.addEventListener('change', function () {
+      modeDraft = String(modeSelect.value || '');
+      modeDirty = true;
+      actionError = '';
+      actionNotice = '';
+      render();
+    });
+    modeGroup.appendChild(modeLabel);
+    modeGroup.appendChild(modeSelect);
+    settings.appendChild(modeGroup);
+    els.modeGroup = modeGroup;
+    els.modeSelect = modeSelect;
+
     var effortGroup = make('div', 'ob-executor-switch-field');
     effortGroup.id = 'ob-executor-switch-effort-group';
     effortGroup.hidden = true;
@@ -1220,6 +1341,7 @@
       opt.textContent = t(item.modalZh, item.modalEn);
       effortSelect.appendChild(opt);
     });
+    effortSelect.dataset.renderKey = 'agent:codex|appserver|' + JSON.stringify(CODEX_EFFORT_OPTIONS);
     effortSelect.addEventListener('change', function () {
       effortDraft = String(effortSelect.value || '');
       effortDirty = true;
@@ -2701,17 +2823,57 @@
       els.apiModelSelect.removeAttribute('aria-describedby');
       els.apiModelSelect.removeAttribute('aria-busy');
     }
-    var showEffort = !!(row && row.id === 'agent:codex' && selectedTransport === 'appserver');
+    var acpConfig = isBoundAcpSelection(row, selectedTransport) ? currentAcpConfiguration() : null;
+    var modeChoices = modeOptionsFor(row, selectedTransport, acpConfig);
+    var showMode = modeChoices.length > 0;
+    if (els.modeGroup && els.modeSelect) {
+      els.modeGroup.hidden = !showMode;
+      if (showMode) {
+        var modeSig = row.id + '|' + selectedTransport + '|' + JSON.stringify(modeChoices);
+        if (els.modeSelect.dataset.renderKey !== modeSig) {
+          var modeNodes = root.document.createDocumentFragment();
+          modeChoices.forEach(function (item) {
+            var opt = root.document.createElement('option');
+            opt.value = item.value;
+            opt.textContent = t(item.modalZh, item.modalEn);
+            modeNodes.appendChild(opt);
+          });
+          els.modeSelect.replaceChildren(modeNodes);
+          els.modeSelect.dataset.renderKey = modeSig;
+        }
+        var effectiveMode = modeChoices.some(function (item) { return item.value === modeDraft; }) ? modeDraft : '';
+        if (els.modeSelect.value !== effectiveMode) els.modeSelect.value = effectiveMode;
+        els.modeSelect.disabled = actionBusy || loading;
+      } else {
+        els.modeSelect.disabled = true;
+      }
+    }
+    var effortChoices = effortOptionsFor(row, selectedTransport, acpConfig);
+    var showEffort = effortChoices.length > 0;
     if (els.effortGroup && els.effortSelect) {
       els.effortGroup.hidden = !showEffort;
       if (showEffort) {
-        if (els.effortSelect.value !== effortDraft) els.effortSelect.value = effortDraft;
+        var effortSig = row.id + '|' + selectedTransport + '|' + JSON.stringify(effortChoices);
+        if (els.effortSelect.dataset.renderKey !== effortSig) {
+          var effortNodes = root.document.createDocumentFragment();
+          effortChoices.forEach(function (item) {
+            var opt = root.document.createElement('option');
+            opt.value = item.value;
+            opt.textContent = t(item.modalZh, item.modalEn);
+            effortNodes.appendChild(opt);
+          });
+          els.effortSelect.replaceChildren(effortNodes);
+          els.effortSelect.dataset.renderKey = effortSig;
+        }
+        var effectiveEffort = effortChoices.some(function (item) { return item.value === effortDraft; }) ? effortDraft : '';
+        if (els.effortSelect.value !== effectiveEffort) els.effortSelect.value = effectiveEffort;
         els.effortSelect.disabled = actionBusy || loading;
       } else {
         els.effortSelect.disabled = true;
       }
     }
-    els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden && (!els.effortGroup || els.effortGroup.hidden);
+    els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden &&
+      (!els.modeGroup || els.modeGroup.hidden) && (!els.effortGroup || els.effortGroup.hidden);
   }
 
   function renderAcpConfiguration() {
@@ -2757,6 +2919,8 @@
       'The ACP session is not initialized. Initialization opens the bound executor without a prompt.');
     else if (configuration.modelConfiguration === 'ambiguous') statusText = t('ACP 暴露了多个模型设置，当前无法安全确定要用哪一个。',
       'ACP exposes multiple model settings, so the model control cannot identify one safely.');
+    else if (configuration.modelConfiguration === 'readonly') statusText = t('当前模型由执行器预设，只读显示。',
+      'The current model is preset by the executor and shown read-only.');
     else if (configuration.modelConfiguration !== 'available' || !options.length) statusText = t('ACP 会话没有提供可验证的模型选项；此处不会猜测或补造选项。',
       'The ACP session did not provide a selectable model option. No options are guessed or added here.');
     else if (!currentAcpModelValue()) statusText = t('请选择 ACP 实际提供的模型。保存后，下次任务会重新握手确认。',
@@ -3203,6 +3367,9 @@
     if (!preserveDraft || !effortDirty) {
       effortDraft = currentSavedEffort(activeBot(), binding);
     }
+    if (!preserveDraft || !modeDirty) {
+      modeDraft = currentSavedMode(activeBot(), binding);
+    }
   }
 
   function loadData(token, requestedBotId, preserveDraft) {
@@ -3324,6 +3491,9 @@
     effortDraft = currentSavedEffort(bot);
     effortDirty = false;
     if (els.effortSelect) els.effortSelect.value = effortDraft;
+    modeDraft = currentSavedMode(bot);
+    modeDirty = false;
+    if (els.modeSelect) els.modeSelect.value = modeDraft;
     apiSourceDraft = '';
     var nextApiIdentity = apiBotSettingsIdentity(bot);
     invalidateApiModelRequests(apiModelIdentityKey !== nextApiIdentity || !!expectedOwner);
@@ -3688,6 +3858,13 @@
     var transport = row.kind === 'native' ? selectedTransport : '';
     if (row.id !== binding.executorId || transport !== String(binding.transport || '')) return;
     var isCodexAppServer = row.id === 'agent:codex' && transport === 'appserver';
+    var acpConfigBeforeSave = isAcpSelection(row, transport) ? currentAcpConfiguration() : null;
+    var effortChoices = effortOptionsFor(row, transport, acpConfigBeforeSave);
+    var modeChoices = modeOptionsFor(row, transport, acpConfigBeforeSave);
+    var supportsEffort = effortChoices.length > 0 && !!(els.effortSelect && els.effortGroup && !els.effortGroup.hidden);
+    var supportsMode = modeChoices.length > 0 && !!(els.modeSelect && els.modeGroup && !els.modeGroup.hidden);
+    var selectedEffortValue = supportsEffort ? String(els.effortSelect.value || '') : '';
+    var selectedModeValue = supportsMode ? String(els.modeSelect.value || '') : '';
     var codexHomeChanged = isCodexAppServer && codexHomeSelectionKey !== currentCodexHomeBindingKey();
     var planContext = isCodexAppServer && codexHomeChanged ? null : planContextForSelection(row, transport);
     var planCache = planModelCacheFor(planContext);
@@ -3724,8 +3901,12 @@
     };
     if (transport) request.transport = transport;
     if (model || (row.kind === 'native' && !isAcpSelection(row, transport) && modelSupports(row, transport))) request.model = model;
-    if (isCodexAppServer && els.effortSelect) {
-      request.reasoningEffort = String(els.effortSelect.value || '');
+    var allowedEffortValues = { '': true, off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true, ultra: true };
+    if (supportsEffort && Object.prototype.hasOwnProperty.call(allowedEffortValues, selectedEffortValue)) {
+      request.reasoningEffort = selectedEffortValue;
+    }
+    if (supportsMode) {
+      request.executionMode = selectedModeValue;
     }
     if (row.kind === 'api' && apiContext?.providerId) request.providerId = apiContext.providerId;
 
@@ -3739,9 +3920,13 @@
           codexHomeDirty = false;
           codexHomeSelectionKey = result.binding.codexHomeId ? ('id:' + result.binding.codexHomeId) : 'default';
           modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
-          if (isCodexAppServer) {
+          if (Object.prototype.hasOwnProperty.call(finalRequest, 'reasoningEffort')) {
             effortDraft = String(finalRequest.reasoningEffort || '');
             effortDirty = false;
+          }
+          if (Object.prototype.hasOwnProperty.call(finalRequest, 'executionMode')) {
+            modeDraft = String(finalRequest.executionMode || '');
+            modeDirty = false;
           }
           var current = activeBot();
           if (current) {
@@ -3752,9 +3937,15 @@
             } else if (row.kind === 'native') {
               current.agent = current.agent || { id: result.binding.executorId.slice(6), transport: result.binding.transport || '' };
               current.agent.model = String(result.binding.model || '');
-              if (isCodexAppServer) {
+              if (Object.prototype.hasOwnProperty.call(finalRequest, 'reasoningEffort')) {
                 if (finalRequest.reasoningEffort) current.agent.reasoningEffort = finalRequest.reasoningEffort;
                 else delete current.agent.reasoningEffort;
+              }
+              if (Object.prototype.hasOwnProperty.call(finalRequest, 'executionMode')) {
+                if (finalRequest.executionMode) current.agent.executionMode = finalRequest.executionMode;
+                else delete current.agent.executionMode;
+              }
+              if (isCodexAppServer) {
                 if (result.binding.codexHomeId) current.agent.codexHomeId = result.binding.codexHomeId;
                 else delete current.agent.codexHomeId;
               }
@@ -3871,20 +4062,27 @@
     var targetTransport = row.kind === 'native' ? selectedTransport : '';
     if (row.id !== binding.executorId || targetTransport !== String(binding.transport || '')) return false;
     var isCodexAppServer = row.id === 'agent:codex' && targetTransport === 'appserver';
+    var acpConfig = isAcpSelection(row, targetTransport) ? currentAcpConfiguration() : null;
+    var effortChoices = effortOptionsFor(row, targetTransport, acpConfig);
+    var modeChoices = modeOptionsFor(row, targetTransport, acpConfig);
+    var supportsEffort = effortChoices.length > 0 && !!(els.effortSelect && els.effortGroup && !els.effortGroup.hidden);
+    var supportsMode = modeChoices.length > 0 && !!(els.modeSelect && els.modeGroup && !els.modeGroup.hidden);
     var codexHomeChanged = isCodexAppServer && codexHomeSelectionKey !== currentCodexHomeBindingKey();
-    var effortChanged = isCodexAppServer && currentSavedEffort(activeBot(), binding) !== String(effortDraft || '');
+    var effortChanged = supportsEffort && currentSavedEffort(activeBot(), binding) !== String(els.effortSelect.value || '');
+    var modeChanged = supportsMode && currentSavedMode(activeBot(), binding) !== String(els.modeSelect.value || '');
     var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
     var planContext = isCodexAppServer && codexHomeChanged ? null : planContextForSelection(row, targetTransport);
     if (planContext) {
       var planCache = planModelCacheFor(planContext);
       var planModel = String(els.planModelSelect && els.planModelSelect.value || '');
       if (planContext.authKind !== 'chatgpt-plan' || !planContext.enabled || !planModelIsAvailable(planCache, planModel)) return false;
-      return !(sameBinding && String(binding.model || '') === planModel && !effortChanged);
+      return !(sameBinding && String(binding.model || '') === planModel && !effortChanged && !modeChanged);
     }
     if (isAcpSelection(row, targetTransport)) {
       if (!sameBinding) return true;
       var acpModel = currentAcpModelValue();
-      return !!acpModel && String(binding.model || '') !== acpModel;
+      var acpModelChanged = !!acpModel && String(binding.model || '') !== acpModel;
+      return acpModelChanged || effortChanged || modeChanged;
     }
     if (row.kind === 'api') {
       var apiContext = apiModelContextFor(row);
@@ -3896,7 +4094,7 @@
     }
     var supports = row && modelSupports(row, selectedTransport);
     var model = supports ? String(els.model.value || '').trim() : '';
-    var noChange = sameBinding && (!supports || String(binding.model || '') === model) && !codexHomeChanged && !effortChanged;
+    var noChange = sameBinding && (!supports || String(binding.model || '') === model) && !codexHomeChanged && !effortChanged && !modeChanged;
     return !(row.kind === 'api' && supports && !model) && !noChange;
   }
 

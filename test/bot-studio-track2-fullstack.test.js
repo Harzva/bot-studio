@@ -886,6 +886,59 @@ test('Track 2 (4.3): Live loopback L4 published.chat@1 (/v1/models, /v1/chat/com
   const sseText = await sseRes.text();
   assert.ok(sseText.includes('BOT_ECHO:Stream test'));
   assert.ok(sseText.includes('data: [DONE]'));
+
+  // Standard OpenAI sampling parameters + bot:<botId> model alias + daily quota enforcement
+  const aliasRes = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${fullGrant.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: 'bot:support',
+      temperature: 0.7,
+      top_p: 0.9,
+      max_tokens: 512,
+      presence_penalty: 0,
+      frequency_penalty: 0,
+      user: 'friend-a',
+      stop: ['END'],
+      messages: [{ role: 'user', content: 'Alias and params test' }],
+    }),
+  });
+  assert.equal(aliasRes.status, 200);
+  const aliasJson = await aliasRes.json();
+  assert.equal(aliasJson.choices[0].message.content, 'BOT_ECHO:Alias and params test');
+
+  const badBotRes = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${fullGrant.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'bot:other-bot', messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(badBotRes.status, 404);
+
+  const badTempRes = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${fullGrant.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: pubId, temperature: 9, messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(badTempRes.status, 400);
+  assert.equal((await badTempRes.json()).error.code, 'unsupported_parameter');
+
+  const cappedGrant = await manager.grant({ publicationId: pubId, name: 'Capped Friend', readOnly: false, requestsPerMinute: 60, dailyRequestLimit: 1 });
+  const okOnce = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cappedGrant.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'bot:support', messages: [{ role: 'user', content: 'Quota 1' }] }),
+  });
+  assert.equal(okOnce.status, 200);
+
+  const overQuota = await fetch(`${baseUrl}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${cappedGrant.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'bot:support', messages: [{ role: 'user', content: 'Quota 2' }] }),
+  });
+  assert.equal(overQuota.status, 429);
+  const overBody = await overQuota.json();
+  assert.equal(overBody.error.type, 'rate_limit_error');
+  assert.equal(overBody.error.code, 'DAILY_QUOTA_EXCEEDED');
 });
 
 test('Track 2 (3.3/3.4): Real Chromium Playwright UI integration covers stale auto-refresh, cancel, Codex D24/D25, L2 switches, and SHA-256 receipt', { timeout: 30000 }, async t => {

@@ -29,13 +29,15 @@ function nativeCapabilities(spec, transport) {
     tools: 'native-policy', mcp: 'native-config', resume: 'native-thread-resume', cancel: 'turn-interrupt-and-process-stop',
     authentication: 'native-config', protocolVerification: 'unprobed'
   };
-  const cliModel = spec.id === 'codex' || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
+  const cliModel = ['codex', 'grok'].includes(spec.id) || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
   const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
   const mcp = builtin.agentMcpStrategy(spec, transport);
   return {
     modelSelection: transport === 'acp' ? 'acp-config-if-negotiated' : cliModel ? 'cli-flag' : 'native-default',
     modelSelectionSupported: transport === 'cli' && cliModel,
     modelDiscovery: transport === 'acp' ? 'session-observation' : 'unavailable',
+    modeSelectionSupported: transport === 'acp' || (transport === 'cli' && ['grok', 'zcode'].includes(spec.id)),
+    effortSelectionSupported: transport === 'acp' || (transport === 'cli' && ['pi', 'grok'].includes(spec.id)),
     tools: 'native-policy', mcp,
     resume: sessions ? 'acp-load-if-negotiated' : 'none',
     cancel: transport === 'acp' ? 'session-cancel-and-process-stop' : 'process-stop',
@@ -53,8 +55,23 @@ function aguiCapabilities() {
     tools: 'unsupported', mcp: 'none', resume: 'none', cancel: 'unsupported',
     authentication: 'host-connection', protocolVerification: 'unprobed' };
 }
+function supportedEffortsFor(id, transport) {
+  if (id === 'codex' && transport === 'appserver') return ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  if (id === 'pi' && transport === 'cli') return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  if (id === 'grok' && transport === 'cli') return ['low', 'medium', 'high', 'xhigh', 'max'];
+  if (transport === 'acp') return ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
+  return null;
+}
+
+function supportedModesFor(id, transport) {
+  if (id === 'grok' && transport === 'cli') return ['default', 'plan', 'accept-edits', 'auto', 'turbo'];
+  if (id === 'zcode' && transport === 'cli') return ['plan', 'build', 'edit', 'guarded'];
+  if (transport === 'acp') return 'acp-dynamic';
+  return null;
+}
+
 function requestCopy(value) {
-  const allowed = ['executorId', 'model', 'transport', 'codexHomeId', 'codexHomeMode', 'reasoningEffort'];
+  const allowed = ['executorId', 'model', 'transport', 'codexHomeId', 'codexHomeMode', 'reasoningEffort', 'executionMode'];
   if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
     typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
     throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数包含未知或无效字段');
@@ -62,7 +79,7 @@ function requestCopy(value) {
   const result = {};
   for (const key of allowed) {
     if (!Object.hasOwn(value, key) || value[key] === undefined) continue;
-    if (typeof value[key] !== 'string' || /[\u0000-\u001f\u007f]/.test(value[key]) || value[key].length > (key === 'model' ? 120 : 100)) {
+    if (typeof value[key] !== 'string' || /[\u0000-\u001f\u007f]/.test(value[key]) || value[key].length > (key === 'model' ? 256 : 100)) {
       throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数必须是有效文本');
     }
     result[key] = value[key];
@@ -70,7 +87,8 @@ function requestCopy(value) {
   if (!result.executorId || result.executorId !== result.executorId.trim()) throw fail('EXECUTOR_REQUEST_INVALID', '请选择执行器');
   if (result.codexHomeId !== undefined && result.codexHomeId !== '' && !/^[a-f0-9]{12}$/.test(result.codexHomeId)) throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号标识无效');
   if (result.codexHomeMode !== undefined && result.codexHomeMode !== 'default') throw fail('EXECUTOR_REQUEST_INVALID', 'Codex 账号模式无效');
-  if (result.reasoningEffort !== undefined && !['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(result.reasoningEffort)) throw fail('EXECUTOR_REQUEST_INVALID', '推理深度无效');
+  if (result.reasoningEffort !== undefined && !['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(result.reasoningEffort)) throw fail('EXECUTOR_REQUEST_INVALID', '推理深度无效');
+  if (result.executionMode !== undefined && result.executionMode !== '' && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(result.executionMode)) throw fail('EXECUTOR_REQUEST_INVALID', '执行模式无效');
   return result;
 }
 
@@ -79,7 +97,7 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
   if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
   const b = bot.executorBinding;
   const invalid = () => { throw fail('EXECUTOR_BINDING_INVALID', 'Bot 的执行器绑定缺失或冲突，请先核查配置'); };
-  const modelText = value => typeof value === 'string' && value.length <= 120 && !/[\u0000-\u001f\u007f]/.test(value);
+  const modelText = value => typeof value === 'string' && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
   if (bot.agent != null && (typeof bot.agent !== 'object' || Array.isArray(bot.agent) || !bot.agent.id)) invalid();
   const saved = b !== undefined;
   if (saved && (!b || b.schema !== 1 || typeof b.executorId !== 'string' || !modelText(b.model) ||
@@ -269,7 +287,8 @@ class ExecutorCatalog {
     if (!['create', 'switch', 'run'].includes(purpose)) throw fail('EXECUTOR_REQUEST_INVALID', '执行器预检用途无效');
     const description = this.describe(input.executorId);
     if ((input.codexHomeId !== undefined || input.codexHomeMode !== undefined) && input.executorId !== 'agent:codex') throw fail('CODEX_HOME_UNSUPPORTED', '只有 Codex 支持账号目录');
-    if (input.reasoningEffort && input.executorId !== 'agent:codex') throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持推理深度设置');
+    if (input.reasoningEffort && !input.executorId.startsWith('agent:')) throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持推理深度设置');
+    if (input.executionMode && !input.executorId.startsWith('agent:')) throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持执行模式设置');
     let bound;
     if (purpose === 'run' && bot) {
       bound = this.bindingForBot(bot);
@@ -320,7 +339,13 @@ class ExecutorCatalog {
     }
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
-    if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
+    if (model) {
+      if (transport === 'acp') {
+        if (Buffer.byteLength(model, 'utf8') > 256 || /[\u0000-\u001f\u007f]/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
+      } else if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) {
+        throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
+      }
+    }
     signal?.throwIfAborted();
     const openCode = id === 'opencode' && !spec.adapter ? this.resolveOpenCodeRuntime?.({ transport, bot, sessionKey, exactSessionKey }) : null;
     const selectedBinary = transport === 'appserver' ? codexAppServerBinary(this.env) : openCode?.path;
@@ -352,16 +377,25 @@ class ExecutorCatalog {
       const currentHome = validateCodexHome(await this.resolveCodexHome(homeId));
       if (JSON.stringify(currentHome) !== JSON.stringify(codexHome)) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
     }
-    const reasoningEffort = id === 'codex' && transport === 'appserver'
-      ? (input.reasoningEffort !== undefined ? input.reasoningEffort : (bot?.agent?.reasoningEffort || ''))
-      : '';
-    if (input.reasoningEffort && (id !== 'codex' || transport !== 'appserver')) {
+    const allowedEfforts = supportedEffortsFor(id, transport);
+    if (input.reasoningEffort && (!allowedEfforts || !allowedEfforts.includes(input.reasoningEffort))) {
       throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持推理深度设置');
     }
+    const allowedModes = supportedModesFor(id, transport);
+    if (input.executionMode && (!allowedModes || (allowedModes !== 'acp-dynamic' && !allowedModes.includes(input.executionMode)))) {
+      throw fail('EXECUTOR_REQUEST_INVALID', '当前执行器不支持执行模式设置');
+    }
+    const reasoningEffort = allowedEfforts
+      ? (input.reasoningEffort !== undefined ? input.reasoningEffort : (bot?.agent?.reasoningEffort || ''))
+      : '';
+    const executionMode = allowedModes
+      ? (input.executionMode !== undefined ? input.executionMode : (bot?.agent?.executionMode || ''))
+      : '';
     return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
       agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model,
         ...(codexHome ? { codexHomeId: codexHome.id } : {}),
-        ...(reasoningEffort ? { reasoningEffort } : {}) },
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(executionMode ? { executionMode } : {}) },
       ...(codexHome ? { codexHome } : {}),
       ...(defaultCodexHome ? { codexHomeMode: 'default' } : {}),
       model: id, capabilities, executableIdentity,

@@ -1657,7 +1657,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               <input type="checkbox" id="bot-service-openai-enabled" data-bot-service-action data-action="configure-openai" data-disabled-state="true" aria-describedby="bot-service-openai-note" disabled>
               <span data-i18n-zh="启用 OpenAI Chat 兼容接口 (/v1/chat/completions)" data-i18n-en="Enable OpenAI Chat compatibility (/v1/chat/completions)">启用 OpenAI Chat 兼容接口 (/v1/chat/completions)</span>
             </label>
-            <span class="bot-service-field-note" id="bot-service-openai-note" data-i18n-zh="通过 model=&lt;发布ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端及飞书网关。" data-i18n-en="Supports standard OpenAI clients and Feishu gateways with model=&lt;publicationId&gt; and Bearer token.">通过 model=&lt;发布ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端及飞书网关。</span>
+            <span class="bot-service-field-note" id="bot-service-openai-note" data-i18n-zh="通过 model=&lt;发布ID&gt; 或 model=bot:&lt;BOT ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端，便于分享给好友或接入飞书。" data-i18n-en="Supports standard OpenAI clients and Feishu gateways via model=&lt;publicationId&gt; or model=bot:&lt;botId&gt; with a Bearer token.">通过 model=&lt;发布ID&gt; 或 model=bot:&lt;BOT ID&gt; 与 Bearer 令牌兼容标准 OpenAI 客户端，便于分享给好友或接入飞书。</span>
           </div>
           <div class="bot-service-agui-row" id="bot-service-autostart-row">
             <span class="bot-service-field-note" id="bot-service-autostart-status" data-i18n-zh="自动启动：未设置" data-i18n-en="Auto-start: Not set">自动启动：未设置</span>
@@ -1711,6 +1711,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <p class="bot-service-token-status" id="bot-service-token-status" role="status" aria-live="polite"></p>
           <div class="bot-service-token-actions">
             <button type="button" class="btn" id="bot-service-token-copy" data-bot-service-action data-action="copy-token" data-i18n-zh="复制令牌" data-i18n-en="Copy token">复制令牌</button>
+            <button type="button" class="btn" id="bot-service-token-copy-openai" data-bot-service-action data-action="copy-token-openai" hidden data-i18n-zh="复制 OpenAI 接入配置" data-i18n-en="Copy OpenAI config">复制 OpenAI 接入配置</button>
             <button type="button" class="btn primary" id="bot-service-token-close" data-bot-service-action data-action="close-token" data-i18n-zh="关闭并清除" data-i18n-en="Close and clear">关闭并清除</button>
           </div>
         </dialog>
@@ -3433,7 +3434,7 @@ function fixedExecutorBindingFor(b){
 function executorShortName(id){
   if (!id) return '';
   var key = id.indexOf('agent:') === 0 ? id.slice(6) : id;
-  var names = { dsh:'DeepSeek Harness', pi:'Pi Agent', legacy:'Bot Studio', codex:'Codex', claude:'Claude', gemini:'Gemini', kimi:'Kimi', qwen:'Qwen', grok:'Grok', agy:'Antigravity', opencode:'OpenCode', 'cursor-agent':'Cursor', goose:'Goose', copilot:'Copilot', amp:'Amp', aider:'Aider', codebuddy:'CodeBuddy', workbuddy:'WorkBuddy', cline:'Cline' };
+  var names = { dsh:'DeepSeek Harness', pi:'Pi Agent', legacy:'Bot Studio', codex:'Codex', claude:'Claude', gemini:'Gemini', kimi:'Kimi', qwen:'Qwen', grok:'Grok', agy:'Antigravity', opencode:'OpenCode', 'cursor-agent':'Cursor', goose:'Goose', copilot:'Copilot', amp:'Amp', aider:'Aider', codebuddy:'CodeBuddy', workbuddy:'WorkBuddy', cline:'Cline', hermes:'Hermes', openclaw:'OpenClaw', zcode:'ZCode', muse:'Muse Code' };
   return names[key] || key.replace(/[-_]/g, ' ');
 }
 function fixedExecutorTransportLabel(transport){
@@ -5741,16 +5742,29 @@ function renderRecentProjectsMenu(){
       menu.appendChild(btn);
     });
   }
-  if (window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function'){
+  var hasCollab = !!(window.OpenBotProjectCollaboration && bridge);
+  var hasDiscovery = !!(window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function');
+  if (hasCollab || hasDiscovery){
     var footer = document.createElement('div');
     footer.className = 'recent-projects-footer';
-    var scanBtn = document.createElement('button');
-    scanBtn.type = 'button';
-    scanBtn.className = 'more-item';
-    scanBtn.id = 'btn-recent-projects-scan';
-    scanBtn.setAttribute('role', 'menuitem');
-    scanBtn.textContent = tr('管理或扫描本机目录…', 'Scan or manage folders…');
-    footer.appendChild(scanBtn);
+    if (hasCollab){
+      var collabBtn = document.createElement('button');
+      collabBtn.type = 'button';
+      collabBtn.className = 'more-item';
+      collabBtn.id = 'btn-recent-projects-collab';
+      collabBtn.setAttribute('role', 'menuitem');
+      collabBtn.textContent = tr('打开工程协作', 'Open project collaboration');
+      footer.appendChild(collabBtn);
+    }
+    if (hasDiscovery){
+      var scanBtn = document.createElement('button');
+      scanBtn.type = 'button';
+      scanBtn.className = 'more-item';
+      scanBtn.id = 'btn-recent-projects-scan';
+      scanBtn.setAttribute('role', 'menuitem');
+      scanBtn.textContent = tr('管理或扫描本机目录…', 'Scan or manage folders…');
+      footer.appendChild(scanBtn);
+    }
     menu.appendChild(footer);
   }
   if (savedFocus){
@@ -6072,6 +6086,16 @@ function renderHeader(){
       }
     });
     recentProjMenu.addEventListener('click', function(e){
+      var collabItem = e.target.closest('#btn-recent-projects-collab');
+      if (collabItem){
+        setRecentProjectsMenu(false, false);
+        syncProjectCollaboration();
+        setProjectCollaborationOpen(true);
+        if (projectCollaborationController){
+          projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'), { botId: state.activeId || undefined });
+        }
+        return;
+      }
       var scanItem = e.target.closest('#btn-recent-projects-scan');
       if (scanItem){
         setRecentProjectsMenu(false, false);
@@ -14700,7 +14724,7 @@ function syncBotRightPane(){
   var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var narrowLinkedPane=experiment&&window.matchMedia?.('(max-width: 1000px)').matches===true;
-  var visible=!projectCollaborationOpen&&(experiment
+  var visible=!(typeof projectCollaborationOpen!=='undefined'&&projectCollaborationOpen)&&(experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||(!narrowLinkedPane&&botPaneDismissed!==context))
     : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context)));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
@@ -14834,7 +14858,11 @@ function setProjectCollaborationOpen(value){
   document.body.classList.toggle('opc-native-engineering-open',projectCollaborationOpen);
   var mount=document.getElementById('project-collaboration-engineering'), entry=document.getElementById('project-collaboration-entry');
   if(mount)mount.hidden=!projectCollaborationOpen;
-  if(entry){entry.hidden=!projectCollaborationOpen&&projectCollaborationNavView!=='projects';entry.textContent=projectCollaborationOpen?tr('返回工程视图','Back to projects'):tr('工程协作','Project collaboration');}
+  if(entry){
+    var focusedMode=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
+    entry.hidden=!projectCollaborationOpen&&projectCollaborationNavView!=='projects';
+    entry.textContent=projectCollaborationOpen?(focusedMode?tr('返回对话','Back to chat'):tr('返回工程视图','Back to projects')):tr('工程协作','Project collaboration');
+  }
   if(projectCollaborationOpen){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.setCollaborationOpen==='function'){
     unifiedWorkspaceController.setCollaborationOpen(projectCollaborationOpen);
@@ -14877,11 +14905,17 @@ function syncProjectCollaboration(){
       onOpenProjectThread:function(projectId){
         setProjectCollaborationOpen(false);
         if(unifiedWorkspaceController&&projectId){
-          unifiedWorkspaceController.setView('projects');
+          if(normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='views')unifiedWorkspaceController.setView('projects');
           unifiedWorkspaceController.openProjectThread(projectId);
         }
       },
-      onNavigate:function(target){setProjectCollaborationOpen(false);if(unifiedWorkspaceController&&target.projectId){unifiedWorkspaceController.setView('projects');unifiedWorkspaceController.open({type:'Project',id:target.projectId});}},
+      onNavigate:function(target){
+        setProjectCollaborationOpen(false);
+        if(unifiedWorkspaceController&&target.projectId){
+          if(normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='views')unifiedWorkspaceController.setView('projects');
+          unifiedWorkspaceController.open({type:'Project',id:target.projectId});
+        }
+      },
       onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId,botId:state.activeId||undefined});},
       onOpenBot:function(botId){setProjectCollaborationOpen(false);selectVisibleBot(botId);}
     });
@@ -15149,7 +15183,7 @@ function isApiCreationExecutor(executor){
 }
 function isCustomCreationExecutor(executor){
   if (!executor || executor.id.indexOf('agent:') !== 0) return false;
-  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
+  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','workbuddy','cline','hermes','openclaw','zcode','muse'].indexOf(executor.id.slice(6)) < 0;
 }
 function isAguiCreationExecutor(executor){ return !!executor && (executor.kind === 'agui' || /^agui:[a-f0-9]{16}$/.test(executor.id)); }
 function codexHomeOptionKeyForCreation(item){

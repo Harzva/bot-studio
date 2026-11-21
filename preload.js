@@ -294,6 +294,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   getExecutorConfiguration: (botId) => ipcRenderer.invoke('executors:configuration', botId),
   initializeExecutor: (request) => ipcRenderer.invoke('executors:initialize', request),
   authenticateExecutor: (request) => ipcRenderer.invoke('executors:authenticate', request),
+  configureExecutor: (request) => ipcRenderer.invoke('executors:configure', request),
   switchExecutor: (request) => ipcRenderer.invoke('executors:switch', request),
   stopExecutor: (botId) => ipcRenderer.invoke('executors:stop', botId),
   resolveExecutor: (request) => ipcRenderer.invoke('executors:resolve', request),

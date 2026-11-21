@@ -10,8 +10,8 @@
   };
   var executorBrands = {
     dsh: 'dsh', pi: 'pi', legacy: 'legacy', codex: 'codex', claude: 'claude', gemini: 'gemini', kimi: 'kimi', qwen: 'qwen',
-    grok: 'grok', agy: 'agy', opencode: 'opencode', 'cursor-agent': 'cursor-agent', goose: 'goose', copilot: 'copilot',
-    amp: 'amp', aider: 'aider', codebuddy: 'codebuddy', cline: 'cline'
+    grok: 'grok', agy: 'agy', opencode: 'opencode', muse: 'muse', 'cursor-agent': 'cursor-agent', goose: 'goose', copilot: 'copilot',
+    amp: 'amp', aider: 'aider', codebuddy: 'codebuddy', workbuddy: 'workbuddy', hermes: 'hermes', openclaw: 'openclaw', zcode: 'zcode', cline: 'cline'
   };
   var relationLabels = {
     bot_owns_project: ['负责项目', 'Owns project'],
@@ -198,7 +198,8 @@
     var openBot = options.openBot || function () {};
     var openBotSettings = options.openBotSettings || function () {};
     var onViewChange = options.onViewChange || function () {};
-    var onSelectCollaborationProject = typeof options.onSelectCollaborationProject === 'function' ? options.onSelectCollaborationProject : function () {};
+    var hasCollaborationEntry = typeof options.onSelectCollaborationProject === 'function';
+    var onSelectCollaborationProject = hasCollaborationEntry ? options.onSelectCollaborationProject : function () {};
     var onExitCollaboration = typeof options.onExitCollaboration === 'function' ? options.onExitCollaboration : function () {};
     var onOpenImportedHistorySettings = typeof options.onOpenImportedHistorySettings === 'function' ? options.onOpenImportedHistorySettings : null;
     var showLegacyContent = options.showLegacyContent || function () {};
@@ -2004,9 +2005,11 @@
         kimi: ['Kimi', 'agent-logos/kimi.svg'],
         pi: ['Pi', 'agent-logos/pi.svg'],
         opencode: ['OpenCode', 'agent-logos/opencode.svg'],
+        muse: ['Muse Code', 'agent-logos/muse.svg'],
         codebuddy: ['CodeBuddy', 'agent-logos/codebuddy.svg'],
         workbuddy: ['WorkBuddy', 'agent-hud/workbuddy-light.png'],
         hermes: ['Hermes', 'agent-hud/hermes-light.png'],
+        openclaw: ['OpenClaw', 'agent-hud/openclaw-light.png'],
         zcode: ['ZCode', 'agent-hud/zcode-light.png'],
         dsh: ['DeepSeek Harness', 'agent-logos/dsh.svg'],
         gemini: ['Gemini CLI', 'agent-logos/gemini.svg'],
@@ -3648,6 +3651,14 @@
       var relationships = appendProjectRelationshipsAction(actions);
       scan.dataset.ouwAssociationFocus = scan.dataset.ouwAction;
       if (relationships) relationships.dataset.ouwAssociationFocus = relationships.dataset.ouwAction;
+      if (typeof hasCollaborationEntry !== 'undefined' && hasCollaborationEntry && typeof onSelectCollaborationProject === 'function') {
+        var collab = button(tr('工程协作', 'Project collaboration'), 'ouw-small-action', function () {
+          onSelectCollaborationProject('');
+        });
+        collab.dataset.ouwAction = 'project-collaboration';
+        collab.dataset.ouwAssociationFocus = 'project-collaboration';
+        actions.appendChild(collab);
+      }
       host.appendChild(actions);
       return true;
     }
@@ -10764,32 +10775,102 @@
       filters.setAttribute('role', 'tablist');
       filters.setAttribute('aria-label', tr('按 Agent 筛选会话', 'Filter sessions by Agent'));
       var filterButtons = [];
-      [
-        { id: 'all', label: tr('全部', 'All') },
-        { id: 'dsh', label: 'DSH' },
-        { id: 'codex', label: 'Codex' },
-        { id: 'kimi', label: 'Kimi' },
-        { id: 'claude', label: 'Claude Code' },
-        { id: 'gemini', label: 'Gemini' },
-        { id: 'agy', label: 'Antigravity' }
-      ].forEach(function (chip) {
-        var btn = button(chip.label, 'ouw-agent-filter-chip' + (activeFilter === chip.id ? ' is-active' : ''), function () {
-          projectSessionsFilter.set(String(projectId), chip.id);
-          fillList();
-          filterButtons.forEach(function (entry) {
-            var on = entry.id === chip.id;
-            entry.btn.classList.toggle('is-active', on);
-            entry.btn.setAttribute('aria-selected', on ? 'true' : 'false');
-            entry.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-          });
+      var renderedFilterSignature = '';
+      var chipLabelOverrides = {
+        all: tr('全部', 'All'),
+        dsh: 'DSH',
+        codex: 'Codex',
+        kimi: 'Kimi',
+        claude: 'Claude Code',
+        gemini: 'Gemini',
+        pi: 'Pi CLI',
+        opencode: 'OpenCode',
+        codebuddy: 'CodeBuddy',
+        hermes: 'Hermes',
+        muse: 'Muse Code',
+        openclaw: 'OpenClaw',
+        zcode: 'ZCode',
+        grok: 'Grok',
+        qwen: 'Qwen',
+        workbuddy: 'WorkBuddy',
+        agy: 'Antigravity'
+      };
+      function syncFilterButtons(currentFilterId) {
+        filterButtons.forEach(function (entry) {
+          var on = entry.id === currentFilterId;
+          entry.btn.classList.toggle('is-active', on);
+          entry.btn.setAttribute('aria-selected', on ? 'true' : 'false');
+          entry.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
-        btn.setAttribute('role', 'tab');
-        btn.dataset.ouwAgentFilterOption = chip.id;
-        btn.setAttribute('aria-selected', activeFilter === chip.id ? 'true' : 'false');
-        btn.setAttribute('aria-pressed', activeFilter === chip.id ? 'true' : 'false');
-        filterButtons.push({ id: chip.id, btn: btn });
-        filters.appendChild(btn);
-      });
+      }
+      function collectFilterChips(studioAll, nativeAll) {
+        var chips = [];
+        var seen = Object.create(null);
+        function pushChip(rawId, fallbackLabel) {
+          var id = String(rawId || '').trim().toLowerCase();
+          if (!id || seen[id]) return;
+          seen[id] = true;
+          var ident = typeof runtimeIdentity === 'function' ? runtimeIdentity(id) : null;
+          var label = chipLabelOverrides[id] || fallbackLabel || (ident && ident.id ? ident.label : id.toUpperCase());
+          chips.push({ id: id, label: label });
+        }
+        [
+          { id: 'all', label: tr('全部', 'All') },
+          { id: 'dsh', label: 'DSH' },
+          { id: 'codex', label: 'Codex' },
+          { id: 'kimi', label: 'Kimi' },
+          { id: 'claude', label: 'Claude Code' },
+          { id: 'gemini', label: 'Gemini' }
+        ].forEach(function (base) { pushChip(base.id, base.label); });
+        var choicesCache = typeof projectExecutorChoicesCache !== 'undefined' ? projectExecutorChoicesCache : null;
+        if (choicesCache && Array.isArray(choicesCache.choices)) {
+          choicesCache.choices.forEach(function (choice) {
+            if (!choice || choice.available === false) return;
+            var cid = String(choice.id || '');
+            if (cid === 'codex-appserver') { pushChip('codex', 'Codex'); return; }
+            if (cid === 'default') return;
+            if (cid.indexOf('agent:') === 0) {
+              var shortId = cid.slice(6).toLowerCase();
+              pushChip(shortId, choice.label || shortId);
+            }
+          });
+        }
+        (studioAll || []).forEach(function (item) {
+          if (item && item.adapterId) pushChip(item.adapterId);
+        });
+        (nativeAll || []).forEach(function (item) {
+          if (item && item.adapterId) pushChip(item.adapterId);
+        });
+        var active = projectSessionsFilter.get(String(projectId)) || 'all';
+        if (!seen[active]) pushChip(active);
+        return chips;
+      }
+      function renderFilterChips(studioAll, nativeAll) {
+        var currentFilter = projectSessionsFilter.get(String(projectId)) || 'all';
+        var chips = collectFilterChips(studioAll, nativeAll);
+        var sig = chips.map(function (c) { return c.id + ':' + c.label; }).join('|');
+        if (sig === renderedFilterSignature) {
+          syncFilterButtons(currentFilter);
+          return;
+        }
+        renderedFilterSignature = sig;
+        filterButtons = [];
+        filters.replaceChildren();
+        chips.forEach(function (chip) {
+          var btn = button(chip.label, 'ouw-agent-filter-chip' + (currentFilter === chip.id ? ' is-active' : ''), function () {
+            projectSessionsFilter.set(String(projectId), chip.id);
+            fillList();
+            syncFilterButtons(chip.id);
+          });
+          btn.setAttribute('role', 'tab');
+          btn.dataset.ouwAgentFilterOption = chip.id;
+          btn.setAttribute('aria-selected', currentFilter === chip.id ? 'true' : 'false');
+          btn.setAttribute('aria-pressed', currentFilter === chip.id ? 'true' : 'false');
+          filterButtons.push({ id: chip.id, btn: btn });
+          filters.appendChild(btn);
+        });
+      }
+      filters._refreshChips = function () { if (panel.isConnected) fillList(); };
       head.appendChild(filters);
       panel.appendChild(head);
       var list = el('div', 'ouw-project-sessions-list');
@@ -10845,7 +10926,7 @@
         var sessionsMode = readNativeSessionsMode();
         syncModeButtons(sessionsMode);
         list.replaceChildren();
-        var studioRows = ((cached && Array.isArray(cached.studioThreads) && cached.studioThreads.length)
+        var allStudioRows = (cached && Array.isArray(cached.studioThreads) && cached.studioThreads.length)
           ? cached.studioThreads
           : (snapshot && snapshot.threads || []).filter(function (t) {
               return t && !t.deletedAt && !t.archivedAt && String(projectIdForThread(t, snapshot && snapshot.tasks)) === String(projectId) &&
@@ -10853,9 +10934,12 @@
             }).map(function (t) {
               return { kind: 'studio-thread', threadId: t.id, title: t.title || tr('项目会话', 'Project session'),
                 adapterId: threadAdapterId(t), updatedAt: t.updatedAt || t.createdAt, entity: t };
-            }))
+            });
+        var allNativeRows = cached && Array.isArray(cached.nativeSessions) ? cached.nativeSessions : [];
+        renderFilterChips(allStudioRows, allNativeRows);
+        var studioRows = allStudioRows
           .filter(function (item) { return filterId === 'all' || item.adapterId === filterId; });
-        var nativeRows = (cached && Array.isArray(cached.nativeSessions) ? cached.nativeSessions : [])
+        var nativeRows = allNativeRows
           .filter(function (item) { return filterId === 'all' || String(item.adapterId || '').toLowerCase() === filterId; });
 
         studioRows.slice(0, 15).forEach(function (item) {
@@ -10915,6 +10999,18 @@
 
       fillList();
       container.appendChild(panel);
+      if (typeof projectExecutorChoicesCache !== 'undefined' &&
+          (!projectExecutorChoicesCache || !projectExecutorChoicesCache.choices.length || projectExecutorChoicesCache.scopeKey !== currentScope.spaceId + ':' + currentScope.scopeRevision) &&
+          typeof bridge?.unifiedWorkspaceThreadExecutors === 'function' && !projectExecutorChoicesCache.loading) {
+        projectExecutorChoicesCache.loading = true;
+        var execScopeKey = currentScope.spaceId + ':' + currentScope.scopeRevision;
+        Promise.resolve(bridge.unifiedWorkspaceThreadExecutors(currentScope)).then(function (res) {
+          projectExecutorChoicesCache.loading = false;
+          if (stopped || !res || res.ok !== true || !sameScope(currentScope, getCurrentScope())) return;
+          projectExecutorChoicesCache = { scopeKey: execScopeKey, choices: res.choices || [], loading: false, promise: null };
+          if (panel.isConnected) fillList();
+        }).catch(function () { projectExecutorChoicesCache.loading = false; });
+      }
       var initialCached = projectSessionsCache.get(cacheKey);
       if (typeof bridge?.projectConversationSessions === 'function' && (!initialCached || Date.now() - initialCached.at > 4000)) {
         Promise.resolve(bridge.projectConversationSessions({
@@ -13443,7 +13539,12 @@
             projectExecutorChoicesCache.loading = false;
             if (!res || res.ok !== true || !sameScope(currentScope, getCurrentScope())) return;
             projectExecutorChoicesCache = { scopeKey: scopeKey, choices: res.choices || [], loading: false, promise: null };
-            if (currentPage() === page) applyChoices(projectExecutorChoicesCache.choices);
+            if (currentPage() === page) {
+              applyChoices(projectExecutorChoicesCache.choices);
+              var filterEl = page && page.body && typeof page.body.querySelector === 'function'
+                ? page.body.querySelector('[data-ouw-agent-filter]') : null;
+              if (filterEl && typeof filterEl._refreshChips === 'function') filterEl._refreshChips();
+            }
           }).catch(function () { projectExecutorChoicesCache.loading = false; });
         }
       }

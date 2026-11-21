@@ -27,7 +27,8 @@
     amp: 'amp.svg',
     aider: 'aider.png',
     codebuddy: 'codebuddy.svg',
-    cline: 'cline.svg'
+    cline: 'cline.svg',
+    muse: 'muse.svg'
   };
 
   function t(zh, en, params) {
@@ -51,8 +52,10 @@
 
   var nativeIds = [
     'codex', 'claude', 'gemini', 'kimi', 'qwen', 'grok', 'agy', 'pi',
-    'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'workbuddy', 'cline'
+    'opencode', 'cursor-agent', 'goose', 'copilot', 'amp', 'aider', 'codebuddy', 'workbuddy', 'cline',
+    'hermes', 'openclaw', 'zcode', 'muse'
   ];
+  var hudArtBrands = ['workbuddy', 'hermes', 'openclaw', 'zcode'];
 
   function createLogo(executor, containerClass) {
     var wrap = root.document.createElement('span');
@@ -73,13 +76,14 @@
     image.height = 24;
     image.decoding = 'async';
     var darkSource = null;
-    if (logoBrand(executor) === 'workbuddy') {
+    var hudBrand = logoBrand(executor);
+    if (hudArtBrands.indexOf(hudBrand) >= 0) {
       var picture = root.document.createElement('picture');
       darkSource = root.document.createElement('source');
       darkSource.media = '(prefers-color-scheme: dark)';
-      darkSource.srcset = 'assets/agent-hud/workbuddy-dark.png';
+      darkSource.srcset = 'assets/agent-hud/' + hudBrand + '-dark.png';
       picture.appendChild(darkSource);
-      image.src = 'assets/agent-hud/workbuddy-light.png';
+      image.src = 'assets/agent-hud/' + hudBrand + '-light.png';
       picture.appendChild(image);
       wrap.appendChild(picture);
     } else {

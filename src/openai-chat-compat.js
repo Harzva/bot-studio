@@ -16,7 +16,11 @@ const MESSAGE_FIELDS = new Set(['role', 'content']);
 const ASSISTANT_MESSAGE_FIELDS = new Set(['role', 'content', 'reasoning_content']);
 const TEXT_PART_FIELDS = new Set(['type', 'text']);
 const STREAM_OPTIONS_FIELDS = new Set(['include_usage']);
-const REQUEST_FIELDS = new Set(['model', 'messages', 'stream', 'stream_options', 'n', 'tools', 'tool_choice']);
+const REQUEST_FIELDS = new Set([
+  'model', 'messages', 'stream', 'stream_options', 'n', 'tools', 'tool_choice',
+  'temperature', 'top_p', 'max_tokens', 'max_completion_tokens',
+  'presence_penalty', 'frequency_penalty', 'user', 'stop',
+]);
 
 class OpenAICompatError extends Error {
   constructor(status, code, message) {
@@ -91,6 +95,37 @@ function normalizeMessages(messages) {
   return Object.freeze(normalized);
 }
 
+function validateOptionalSamplingParams(value) {
+  const finiteIn = (field, min, max) => {
+    const raw = value[field];
+    if (raw === undefined || raw === null) return;
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < min || raw > max) {
+      fail(400, 'unsupported_parameter', `${field} must be a number between ${min} and ${max}.`);
+    }
+  };
+  finiteIn('temperature', 0, 2);
+  finiteIn('top_p', 0, 1);
+  finiteIn('presence_penalty', -2, 2);
+  finiteIn('frequency_penalty', -2, 2);
+  for (const field of ['max_tokens', 'max_completion_tokens']) {
+    const raw = value[field];
+    if (raw !== undefined && raw !== null && (!Number.isInteger(raw) || raw < 1 || raw > 131072)) {
+      fail(400, 'unsupported_parameter', `${field} must be an integer between 1 and 131072.`);
+    }
+  }
+  if (value.user !== undefined && value.user !== null) {
+    if (typeof value.user !== 'string' || value.user.length > 128 || !utf8(value.user) || /[\x00-\x1f\x7f]/.test(value.user)) {
+      fail(400, 'unsupported_parameter', 'user must be a valid short identifier string.');
+    }
+  }
+  if (value.stop !== undefined && value.stop !== null) {
+    const validStopStr = s => typeof s === 'string' && s.length <= 64 && utf8(s) && !s.includes('\0');
+    const ok = validStopStr(value.stop)
+      || (Array.isArray(value.stop) && value.stop.length <= 4 && value.stop.every(validStopStr));
+    if (!ok) fail(400, 'unsupported_parameter', 'stop must be a string or an array of up to 4 short strings.');
+  }
+}
+
 /**
  * Validate and normalize an OpenAI Chat Completions text-only request for `published.chat@1`.
  *
@@ -98,7 +133,7 @@ function normalizeMessages(messages) {
  */
 function normalizeOpenAIChatRequest(value) {
   if (!exact(value, REQUEST_FIELDS)) fail(400, 'unsupported_parameter', 'The request contains an unsupported field.');
-  if (typeof value.model !== 'string' || !value.model || value.model.length > 80) {
+  if (typeof value.model !== 'string' || !value.model || value.model.length > 128 || /[\x00-\x1f\x7f]/.test(value.model)) {
     fail(400, 'invalid_model', 'model must be an authorized publication ID.');
   }
   if (value.stream !== undefined && typeof value.stream !== 'boolean') fail(400, 'invalid_stream', 'stream must be boolean.');
@@ -115,6 +150,7 @@ function normalizeOpenAIChatRequest(value) {
   if (value.tool_choice !== undefined && value.tool_choice !== 'none') {
     fail(400, 'unsupported_tools', 'Only tool_choice="none" is supported.');
   }
+  validateOptionalSamplingParams(value);
   return Object.freeze({
     model: value.model,
     messages: normalizeMessages(value.messages),
@@ -329,7 +365,7 @@ async function writeChunk(res, value, context) {
  * @param {{ server: import('node:http').Server }} botServer
  * @param {{ service: object, getOpenAIChatConfig?: () => { enabled?: boolean, observationTimeoutMs?: number, pollIntervalMs?: number } }} options
  */
-function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig } = {}) {
+function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig, isDailyQuotaExceeded } = {}) {
   const httpServer = botServer?.server;
   if (!httpServer || typeof httpServer.listeners !== 'function') {
     throw new TypeError('attachOpenAIChatCompat requires botServer.server');
@@ -381,10 +417,13 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig } = {}
     }
     const grant = findMatchingGrant(service, token);
     const parsed = normalizeOpenAIChatRequest(await readJson(req));
-    if (grant.publicationId !== parsed.model || !hasChatGrantScopes(grant)) {
+    const publications = Array.isArray(service?.config?.publications) ? service.config.publications : [];
+    const matchedPublication = publications.find(pub => pub?.id === grant.publicationId) || null;
+    const isBotAlias = Boolean(matchedPublication?.botId && parsed.model === 'bot:' + matchedPublication.botId);
+    if ((grant.publicationId !== parsed.model && !isBotAlias) || !hasChatGrantScopes(grant)) {
       fail(404, 'model_not_found', 'The requested model is not available.');
     }
-    const ctx = service.authorize(parsed.model, token);
+    const ctx = service.authorize(grant.publicationId, token);
     const text = assembleSubmissionText(parsed.messages);
     if (Buffer.byteLength(text) > MAX_SUBMIT_TEXT_CHARS) {
       fail(413, 'input_too_large', `Chat prompt must be at most ${MAX_SUBMIT_TEXT_CHARS} bytes.`);
@@ -393,7 +432,7 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig } = {}
     const requestId = suppliedKey
       ? 'chat_' + createHash('sha256').update(grant.id + ':' + suppliedKey).digest('hex').slice(0, 32)
       : 'chat_' + randomUUID().replace(/-/g, '');
-    const conversationId = 'openai_' + createHash('sha256').update(grant.id + ':' + parsed.model).digest('hex').slice(0, 24);
+    const conversationId = 'openai_' + createHash('sha256').update(grant.id + ':' + grant.publicationId).digest('hex').slice(0, 24);
 
     let submitted;
     try {
@@ -401,6 +440,12 @@ function attachOpenAIChatCompat(botServer, { service, getOpenAIChatConfig } = {}
     } catch (error) {
       if (error?.code === 'REQUEST_CONFLICT') {
         fail(409, 'idempotency_conflict', 'Idempotency-Key was already used with different request content.');
+      }
+      if (error?.status === 429) {
+        if (typeof isDailyQuotaExceeded === 'function' && isDailyQuotaExceeded(grant.id)) {
+          fail(429, 'DAILY_QUOTA_EXCEEDED', 'Daily request quota exceeded for this credential.');
+        }
+        fail(429, 'rate_limit_exceeded', 'Rate limit or queue limit exceeded.');
       }
       throw error;
     }

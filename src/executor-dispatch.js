@@ -109,6 +109,8 @@ class ExecutorDispatch {
     };
     guard();
     return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity,
+      ...(prepared.agent?.reasoningEffort && options.reasoningEffort === undefined ? { reasoningEffort: prepared.agent.reasoningEffort } : {}),
+      ...(prepared.agent?.executionMode && options.executionMode === undefined ? { executionMode: prepared.agent.executionMode } : {}),
       ...(prepared.openCodeRuntimeResolved ? { openCodeRuntimeResolved: true } : {}),
       ...(prepared.openCodeEnvironment ? { openCodeEnvironment: prepared.openCodeEnvironment,
         env: { ...(options.env || process.env), ...prepared.openCodeEnvironment } } : {}),

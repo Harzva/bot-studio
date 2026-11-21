@@ -29,6 +29,8 @@ const CATALOG = Object.freeze([
   ['cline', 'Cline', '.cline', null],
   ['hermespet', 'HermesPet', '.hermespet', null],
   ['harvis', 'Harvis', '.harvis', null],
+  ['openclaw', 'OpenClaw', '.openclaw', null],
+  ['muse', 'Muse Code', '.muse', null],
 ].map(([runtime,label,directory,reader]) => Object.freeze({runtime,label,directory,reader})));
 function defaultAgentHomes(env = process.env, home = os.homedir()) {
   if (env.OPENBOT_AGENT_HISTORY_SOURCES !== undefined) {

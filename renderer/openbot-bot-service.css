@@ -222,7 +222,7 @@
 #set-panel-apps .bot-service-addresses{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
 #set-panel-apps .bot-service-address{
   display:grid;
-  grid-template-columns:34px minmax(0,1fr) auto;
+  grid-template-columns:minmax(56px,max-content) minmax(0,1fr) auto;
   align-items:center;
   gap:6px;
   min-width:0;
@@ -301,7 +301,7 @@
 #set-panel-apps .bot-service-caller .bot-service-confirm{margin-left:auto}
 #set-panel-apps .bot-service-grant-form{
   display:grid;
-  grid-template-columns:minmax(115px,1.1fr) minmax(125px,1fr) 78px 94px auto;
+  grid-template-columns:minmax(100px,1.1fr) minmax(115px,1fr) 74px 86px 90px auto;
   align-items:end;
   gap:7px;
   margin-top:5px;
@@ -348,10 +348,10 @@
 .bot-service-token-dialog p{margin:7px 0;color:var(--settings-muted,var(--text-3));font-size:12px;line-height:1.55}
 .bot-service-token-dialog label{display:grid;gap:5px;margin-top:12px;color:var(--text-2);font-size:12px}
 .bot-service-token-dialog input{width:100%;min-width:0;min-height:34px;padding:6px 8px;border:1px solid var(--settings-line,var(--border-soft));border-radius:7px;background:var(--settings-control,var(--mac-control));color:var(--text);font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
-.bot-service-token-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.bot-service-token-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px}
 .bot-service-token-actions .btn{min-height:30px;padding:5px 10px;font-size:12px}
 .bot-service-token-status{min-height:16px;margin:6px 0 0!important}
-@media(max-width:900px){
+@media(max-width:1080px){
   #set-panel-apps .bot-service-grant-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   #set-panel-apps .bot-service-grant-form>.btn{justify-self:start}
 }

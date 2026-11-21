@@ -227,13 +227,32 @@ CATALOG.push({ id: 'codebuddy', name: 'CodeBuddy Code', vendor: 'Tencent', bin: 
   defaultTransport: 'acp' });
 CATALOG.push({ id: 'workbuddy', name: 'WorkBuddy', vendor: 'Tencent', bin: 'workbuddy',
   desc: '使用 WorkBuddy App 配套执行器和原生登录，通过 ACP 执行任务',
-  site: 'https://www.workbuddy.cn', cli: null, acp: { args: ['--acp'] }, defaultTransport: 'acp' });
+  site: 'https://www.workbuddy.cn', cli: null, acp: { args: ['--acp'] }, defaultTransport: 'acp',
+  acpNote: '本机 WorkBuddy 5.8.3 独立 ACP 存在已知断连兼容边界，建议优先使用独立 CodeBuddy Code' });
 
 Object.assign(CATALOG.find(spec => spec.id === 'kimi'), { acp: { args: ['acp'] },
   desc: 'Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口', acpNote: 'kimi acp；登录及能力以已安装版本实际回包为准' });
 CATALOG.push({ id: 'cline', name: 'Cline', vendor: 'Cline', bin: 'cline',
   desc: 'Cline CLI，通过公开 ACP 接入', site: 'https://docs.cline.bot/cline-cli', cli: null,
   acp: { args: ['--acp'] }, defaultTransport: 'acp' });
+
+CATALOG.push({ id: 'hermes', name: 'Hermes Agent', vendor: 'Nous Research', bin: 'hermes',
+  desc: 'Hermes 本机智能体，通过公开 ACP 接入', site: 'https://github.com/NousResearch/hermes-agent',
+  cli: null, acp: { args: ['acp'] }, defaultTransport: 'acp',
+  acpNote: 'hermes acp；支持会话恢复、模型与权限模式切换' });
+CATALOG.push({ id: 'openclaw', name: 'OpenClaw', vendor: 'OpenClaw', bin: 'openclaw',
+  desc: 'OpenClaw Gateway 桥接智能体，通过公开 ACP 接入', site: 'https://openclaw.ai',
+  cli: null, acp: { args: ['acp'] }, defaultTransport: 'acp',
+  acpNote: 'openclaw acp；需本机 OpenClaw Gateway 在运行（默认 127.0.0.1:19001）' });
+CATALOG.push({ id: 'zcode', name: 'ZCode', vendor: 'Zhipu AI', bin: 'zcode-agent',
+  desc: 'ZCode 本地执行适配器（zcode-agent），支持 plan/build/edit/guarded 模式与原生续聊',
+  site: 'https://zcode.z.ai',
+  cli: { args: ['run', '--json', '--task', '{prompt}'], stdin: false },
+  acp: null, defaultTransport: 'cli' });
+CATALOG.push({ id: 'muse', name: 'Muse Code', vendor: 'Muse', bin: 'muse',
+  desc: 'Muse Code 本机智能体，通过公开 ACP 接入', site: 'https://muse.dev',
+  cli: null, acp: { args: ['acp'] }, defaultTransport: 'acp',
+  acpNote: 'muse acp；支持会话恢复、多模型目录与权限模式切换' });
 
 Object.assign(CATALOG.find(spec => spec.id === 'copilot'), { acp: { args: ['--acp', '--stdio'] },
   acpNote: '公开预览 ACP；须核实已安装版本与握手' });
@@ -405,6 +424,7 @@ function extractEventText(o) {
   if (o.type === 'message' && o.role === 'assistant' && typeof o.content === 'string') return o.content;
 
   // 通用兜底
+  if (o.type === 'text' && o.part && typeof o.part.text === 'string') return o.part.text;
   if (o.type === 'text' && typeof o.text === 'string') return o.text;
   if (typeof o.delta === 'string') return o.delta;
   if (o.type === 'content_block_delta' && o.delta && typeof o.delta.text === 'string') return o.delta.text;
@@ -1050,17 +1070,55 @@ class AcpClient {
   }
   async configureModel(sessionId, model, timeoutMs) {
     if (!model) return this.snapshot();
-    const candidates = this.snapshot().session.configOptions?.filter(option => option.category === 'model' && option.type === 'select') || [];
-    if (candidates.length !== 1 || !candidates[0].options.some(choice => choice.value === model)) {
-      throw Object.assign(new Error('智能体当前会话未提供唯一明确的模型选项'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
+    const snap = this.snapshot();
+    const candidates = snap.session.configOptions?.filter(option => option.category === 'model' && option.type === 'select') || [];
+    if (candidates.length === 1 && candidates[0].options.some(choice => choice.value === model)) {
+      const option = candidates[0];
+      if (option.currentValue === model && this.sessionId === sessionId && !this.closed) return snap;
+      const state = await this.configureSession({ sessionId, configId: option.id, value: model }, timeoutMs);
+      if (!state.session.configOptions?.some(item => item.id === option.id && item.currentValue === model)) {
+        throw Object.assign(new Error('智能体未确认所选模型，未发送任务'), { code: 'ACP_MODEL_UNCONFIRMED' });
+      }
+      return state;
     }
-    const option = candidates[0];
-    if (option.currentValue === model && this.sessionId === sessionId && !this.closed) return this.snapshot();
-    const state = await this.configureSession({ sessionId, configId: option.id, value: model }, timeoutMs);
-    if (!state.session.configOptions?.some(item => item.id === option.id && item.currentValue === model)) {
-      throw Object.assign(new Error('智能体未确认所选模型，未发送任务'), { code: 'ACP_MODEL_UNCONFIRMED' });
+    if (candidates.length === 0 && snap.session.models?.currentModelId === model && this.sessionId === sessionId && !this.closed) {
+      return snap;
     }
-    return state;
+    throw Object.assign(new Error('智能体当前会话未提供唯一明确的模型选项'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
+  }
+  async configureMode(sessionId, modeId, timeoutMs) {
+    if (!modeId) return this.snapshot();
+    const snap = this.snapshot();
+    const candidates = snap.session.configOptions?.filter(option => option.category === 'mode' && option.type === 'select') || [];
+    if (candidates.length === 1 && candidates[0].options.some(choice => choice.value === modeId)) {
+      const option = candidates[0];
+      if (option.currentValue === modeId && this.sessionId === sessionId && !this.closed) return snap;
+      const state = await this.configureSession({ sessionId, configId: option.id, value: modeId }, timeoutMs);
+      if (!state.session.configOptions?.some(item => item.id === option.id && item.currentValue === modeId)) {
+        throw Object.assign(new Error('智能体未确认所选执行模式'), { code: 'ACP_MODE_UNCONFIRMED' });
+      }
+      return state;
+    }
+    if (snap.session.modes?.availableModes?.some(mode => mode.id === modeId)) {
+      if (snap.session.modes.currentModeId === modeId && this.sessionId === sessionId && !this.closed) return snap;
+      return await this.configureSession({ sessionId, modeId }, timeoutMs);
+    }
+    throw Object.assign(new Error('智能体当前会话不支持所选执行模式'), { code: 'ACP_MODE_SELECTION_UNSUPPORTED' });
+  }
+  async configureEffort(sessionId, effort, timeoutMs) {
+    if (!effort) return this.snapshot();
+    const snap = this.snapshot();
+    const candidates = snap.session.configOptions?.filter(option => option.category === 'thought_level' && option.type === 'select') || [];
+    if (candidates.length === 1 && candidates[0].options.some(choice => choice.value === effort)) {
+      const option = candidates[0];
+      if (option.currentValue === effort && this.sessionId === sessionId && !this.closed) return snap;
+      const state = await this.configureSession({ sessionId, configId: option.id, value: effort }, timeoutMs);
+      if (!state.session.configOptions?.some(item => item.id === option.id && item.currentValue === effort)) {
+        throw Object.assign(new Error('智能体未确认所选思考深度'), { code: 'ACP_EFFORT_UNCONFIRMED' });
+      }
+      return state;
+    }
+    throw Object.assign(new Error('智能体当前会话不支持所选思考深度'), { code: 'ACP_EFFORT_SELECTION_UNSUPPORTED' });
   }
   async prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
@@ -1117,7 +1175,7 @@ function composePrompt(messages) {
 
 /* ---------------------------- 执行 ---------------------------- */
 
-function buildCliArgs(spec, prompt) {
+function buildCliArgs(spec, prompt, cwd) {
   const tpl = (spec.cli && spec.cli.args) || [];
   const useStdin = !!(spec.cli && spec.cli.stdin);
   const args = [];
@@ -1128,7 +1186,42 @@ function buildCliArgs(spec, prompt) {
     }
     args.push(a);
   });
+  if (spec?.id === 'zcode' && args[0] === 'run' && !args.includes('--cwd')) {
+    args.splice(1, 0, '--cwd', path.resolve(cwd || process.cwd()));
+  }
   return args;
+}
+
+const GROK_PERMISSION_MODES = Object.freeze({
+  default: 'default',
+  'accept-edits': 'acceptEdits',
+  auto: 'auto',
+  turbo: 'bypassPermissions',
+  plan: 'plan'
+});
+
+function appendExecutionOptionArgs(args, spec, opts) {
+  const effort = typeof opts?.reasoningEffort === 'string' ? opts.reasoningEffort.trim().toLowerCase() : '';
+  const mode = typeof opts?.executionMode === 'string' ? opts.executionMode.trim().toLowerCase() : '';
+  if (effort) {
+    if (spec.id === 'pi') {
+      if (!['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('Pi 思考深度无效');
+      args.push('--thinking', effort);
+    } else if (spec.id === 'grok') {
+      if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('Grok 推理深度无效');
+      args.push('--reasoning-effort', effort);
+    }
+  }
+  if (mode) {
+    if (spec.id === 'grok') {
+      const mapped = GROK_PERMISSION_MODES[mode];
+      if (!mapped) throw new Error('Grok 执行模式无效');
+      args.push('--permission-mode', mapped);
+    } else if (spec.id === 'zcode') {
+      if (!['plan', 'build', 'edit', 'guarded'].includes(mode)) throw new Error('ZCode 执行模式无效');
+      args.push('--mode', mode);
+    }
+  }
 }
 
 // Dispatch authority must be decided synchronously at the actual boundary,
@@ -1212,6 +1305,12 @@ async function runAgent(opts) {
       const sessionId = await client.newSession(cwd, timeoutMs);
       checkBeforeExecute(o);
       await client.configureModel(sessionId, o.model, timeoutMs);
+      if (o.executionMode) {
+        await client.configureMode(sessionId, o.executionMode, timeoutMs);
+      }
+      if (o.reasoningEffort) {
+        await client.configureEffort(sessionId, o.reasoningEffort, timeoutMs);
+      }
       checkBeforeExecute(o);
       const result = await client.prompt(sessionId, prompt, timeoutMs);
       if (signal && signal.aborted) throw new Error('已停止');
@@ -1226,21 +1325,22 @@ async function runAgent(opts) {
   }
 
   if (!spec.cli) throw new Error(spec.name + ' 没有配置 CLI 方式');
-  const args = buildCliArgs(spec, prompt);
+  const args = buildCliArgs(spec, prompt, cwd);
   if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) {
     require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
   }
   appendMcpArgs(args, spec, mcpServers, o.macComputerSessionIdentity);
-  const modelFlag = spec.id === 'codex' ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
+  const modelFlag = ['codex', 'grok'].includes(spec.id) ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
   if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
   if (modelFlag && o.model !== undefined && o.model !== null) {
-    if (typeof o.model !== 'string') throw new Error('Codex 模型名无效');
+    if (typeof o.model !== 'string') throw new Error('模型名无效');
     const model = o.model.trim();
     if (model) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw new Error('Codex 模型名无效');
       args.push(modelFlag, model);
     }
   }
+  appendExecutionOptionArgs(args, spec, o);
   const useStdin = !!spec.cli.stdin;
   const textOutput = spec.cli.output === 'text';
   const formatIdx = args.indexOf('--output-format');
@@ -1360,6 +1460,9 @@ async function runAgent(opts) {
         }
       }
       if (spec.id === 'pi') {
+        if (obj.type === 'session' && typeof obj.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(obj.id)) {
+          nativeSessionId = obj.id;
+        }
         // Pi --mode json emits native agent events, and can exit zero even
         // when its final assistant message records a provider failure.
         const message = ['message_end', 'turn_end'].includes(obj.type) ? obj.message
@@ -1379,6 +1482,10 @@ async function runAgent(opts) {
           const final = message.content.filter(item => item?.type === 'text' && typeof item.text === 'string').map(item => item.text).join('');
           if (final) { emit(final); return; }
         }
+      }
+      if (spec.id === 'zcode' && !nativeSessionId) {
+        const sid = obj.session_id || obj.conversation_id || obj.sessionID;
+        if (typeof sid === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(sid)) nativeSessionId = sid;
       }
       if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true) || (spec.id === 'gemini' && obj.error)) {
         const errObj = obj.error && typeof obj.error === 'object' ? obj.error : null;
