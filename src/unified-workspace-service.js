@@ -15,6 +15,14 @@ const { projectSessionExecution, projectSessionSummary } = require('./session-ex
 const { sha, botAssetToken, sessionIdentity, projectAgentSessionThreadId, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
 const { localDocumentRefs, parseLocalKnowledgeSource } = require('./knowledge-context');
 const {
+  validateLivingBriefContent,
+  resolveFallbackHomeContext,
+  scanLocalAgentHomesFallback,
+  readProjectDistillationInputs,
+  distillProjectLivingBrief,
+  formatUntrustedBriefMessage
+} = require('./project-living-brief');
+const {
   RECEIPT_ACTION,
   RECEIPT_EVIDENCE_KIND,
   RECEIPT_PROTOCOL_VERSION,
@@ -348,6 +356,15 @@ class UnifiedWorkspaceService {
         if (!message.resultRef) return true;
         const source = this.thread(spaceId, message.resultRef.threadId);
         return this.transcripts.read({ spaceId, threadId: source.id }).messages.some(item => item.id === message.resultRef.messageId && item.runId === message.resultRef.runId && !item.resultRef);
+      }
+      if (sourceRef?.sourceType === 'project-living-brief') {
+        if (sourceRef.storeId !== spaceId) return false;
+        const briefId = String(sourceRef.nativeId || '').split(':rev:')[0];
+        if (!briefId) return false;
+        const brief = this.read(spaceId, 'ProjectLivingBrief', briefId);
+        if (!brief || brief.deletedAt || brief.archivedAt) return false;
+        const project = this.read(spaceId, 'Project', brief.projectId);
+        return Boolean(project && !project.deletedAt && !project.archivedAt);
       }
       if (sourceRef?.sourceType === 'legacy-message') {
         const thread = this.thread(spaceId, sourceRef.storeId);
@@ -1288,6 +1305,13 @@ class UnifiedWorkspaceService {
     return { ...result, duplicate };
   }
   threadForExecution(thread) {
+    if (thread.switchedExecutionBinding) {
+      return {
+        ...thread,
+        executionChoice: thread.switchedExecutionChoice || thread.switchedExecutionBinding.choiceId,
+        executionBinding: clone(thread.switchedExecutionBinding)
+      };
+    }
     if (thread.pendingExecutionBinding == null) return thread;
     return { ...thread, executionBinding: tunedThreadBinding(thread.executionBinding, thread.pendingExecutionBinding) };
   }
@@ -1320,9 +1344,14 @@ class UnifiedWorkspaceService {
       return cloned;
     }
     this.validateThreadProject(spaceId, thread);
-    if (thread.botRef?.id !== stableId('threadexec', spaceId, thread.id) ||
-        this.botId(spaceId, thread.botRef) !== 'thread_exec_' + thread.id) {
+    const isSwitchedProjectThread = Boolean(thread.switchedExecutionBinding);
+    if (!isSwitchedProjectThread &&
+        (thread.botRef?.id !== stableId('threadexec', spaceId, thread.id) ||
+         this.botId(spaceId, thread.botRef) !== 'thread_exec_' + thread.id)) {
       fail('EXECUTOR_FIXED_BINDING', '工程会话的执行配置不能替换已有 BOT 的绑定');
+    }
+    if (isSwitchedProjectThread) {
+      this.botId(spaceId, thread.botRef);
     }
     if (typeof this.resolveThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置解析器不可用');
     const bot = this.resolveThreadExecution({ spaceId, binding: clone(thread.executionBinding), thread: clone(thread) });
@@ -1334,7 +1363,8 @@ class UnifiedWorkspaceService {
     const bot = this.resolveBoundThreadBot(spaceId, thread);
     const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
     let sessionConfigIdentity = descriptor.configIdentity;
-    if (descriptor.adapterId === 'codex' && descriptor.transport === 'appserver' &&
+    if (!frozenThread.switchedExecutionBinding &&
+        descriptor.adapterId === 'codex' && descriptor.transport === 'appserver' &&
         thread.executionBinding?.model !== frozenThread.executionBinding?.model) {
       // Only the fixed project Thread's model changed. Reproduce its original
       // link fingerprint while keeping the tuned config for dispatch/guards.
@@ -1345,6 +1375,289 @@ class UnifiedWorkspaceService {
       sessionConfigIdentity = frozen.configIdentity;
     }
     return { thread, bot, descriptor, sessionConfigIdentity };
+  }
+  livingBriefId(spaceId, projectId) {
+    return stableId('brief', spaceId, projectId);
+  }
+  getProjectLivingBrief({ spaceId, projectId }) {
+    this.selection(spaceId);
+    const project = this.read(spaceId, 'Project', projectId);
+    if (project.deletedAt || project.archivedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+    try {
+      const brief = this.read(spaceId, 'ProjectLivingBrief', this.livingBriefId(spaceId, projectId));
+      if (!brief || brief.deletedAt || brief.archivedAt) return null;
+      return brief;
+    } catch (error) {
+      if (error.code === 'NOT_FOUND') return null;
+      throw error;
+    }
+  }
+  async collectProjectSessionIdSets(spaceId, projectId) {
+    const validProjectSessionIds = new Set();
+    const crossProjectSessionIds = new Set();
+    const briefs = this.repository.listEntities({ spaceId, type: 'ProjectLivingBrief' }).filter(b => b && !b.deletedAt && !b.archivedAt);
+    for (const brief of briefs) {
+      if (brief.projectId === projectId) continue;
+      for (const sid of brief.sessionBacklinks || []) {
+        if (typeof sid === 'string' && sid) crossProjectSessionIds.add(sid);
+      }
+    }
+    const threads = this.repository.listEntities({ spaceId, type: 'Thread' }).filter(t => t && !t.deletedAt && !t.archivedAt);
+    for (const t of threads) {
+      if (t.primaryProjectId === projectId) validProjectSessionIds.add(t.id);
+      else if (t.primaryProjectId) crossProjectSessionIds.add(t.id);
+    }
+    if (spaceId === 'personal') {
+      const canon = p => {
+        if (typeof p !== 'string' || !path.isAbsolute(p)) return null;
+        try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); }
+      };
+      const targetRoots = new Set(
+        this.projectRoots(spaceId, projectId).map(rootId => {
+          try {
+            const root = this.root(spaceId, rootId);
+            return root.hostId === 'local' ? canon(root.canonicalPath) : null;
+          } catch (_) { return null; }
+        }).filter(Boolean)
+      );
+      const scanReader = async readerFn => {
+        if (typeof readerFn !== 'function') return;
+        try {
+          const srcRes = await readerFn.call(this, { spaceId: 'personal', scopeRevision: 0, action: 'sources' });
+          const sources = Array.isArray(srcRes?.sources) ? srcRes.sources : [];
+          for (const src of sources) {
+            const projRes = await readerFn.call(this, { spaceId: 'personal', scopeRevision: 0, action: 'projects', sourceId: src.id, limit: 200 }).catch(() => null);
+            for (const proj of projRes?.projects || []) {
+              const roots = (Array.isArray(proj.roots) ? proj.roots : [proj.cwd].filter(Boolean)).map(canon).filter(Boolean);
+              const matchesTarget = roots.some(r => targetRoots.has(r));
+              const thrRes = await readerFn.call(this, { spaceId: 'personal', scopeRevision: 0, action: 'threads', sourceId: src.id, projectId: proj.id, limit: 200 }).catch(() => null);
+              for (const item of thrRes?.items || []) {
+                const targetSet = matchesTarget ? validProjectSessionIds : crossProjectSessionIds;
+                if (item.id) {
+                  targetSet.add(item.id);
+                  if (String(item.id).includes(':thread:')) {
+                    targetSet.add(String(item.id).split(':thread:').pop());
+                  }
+                }
+                if (item.nativeId) targetSet.add(item.nativeId);
+              }
+            }
+          }
+        } catch (_) {}
+      };
+      const fallbackCtx = resolveFallbackHomeContext(this, targetRoots);
+      if (!fallbackCtx.skipHostEnvReaders) {
+        await scanReader(this.readCodexHistory);
+        await scanReader(this.readAgentHistory);
+      }
+      if (!fallbackCtx.managedVault && (fallbackCtx.siblingHomes.length > 0 || !this.readCodexHistory || !this.readAgentHistory || (validProjectSessionIds.size === 0 && crossProjectSessionIds.size === 0))) {
+        for (const row of scanLocalAgentHomesFallback({ workspace: this, rootPaths: targetRoots, includeAllProjects: true })) {
+          const targetSet = row.matchesTarget ? validProjectSessionIds : crossProjectSessionIds;
+          if (row.threadId) targetSet.add(row.threadId);
+          if (row.nativeId) targetSet.add(row.nativeId);
+        }
+      }
+    }
+    return { validProjectSessionIds, crossProjectSessionIds };
+  }
+  async saveProjectLivingBrief({ spaceId, scopeRevision, operationId, projectId, content, expectedRevision, editedByUser = true, sessionBacklinks = null, sourceEngines = null, redactions = 0, trigger = 'manual' }) {
+    this.selection(spaceId);
+    if (typeof projectId !== 'string' || !projectId) fail('UW_INVALID_INPUT', '缺少工程标识');
+    if (typeof operationId !== 'string' || !operationId || operationId.length > 200 || operationId.includes('\0')) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
+    const project = this.read(spaceId, 'Project', projectId);
+    if (project.deletedAt || project.archivedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+
+    const requestDigest = sha(['saveProjectLivingBrief', projectId, String(content ?? ''), expectedRevision ?? null, Boolean(editedByUser)]);
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      if (prior.operationMetadata?.requestDigest !== requestDigest) {
+        fail('OPERATION_CONFLICT', '操作标识已用于另一工程活大脑请求');
+      }
+      const saved = prior.results?.find(r => r.entity?.type === 'ProjectLivingBrief')?.entity || this.getProjectLivingBrief({ spaceId, projectId });
+      return { brief: saved, entity: saved, duplicate: true };
+    }
+
+    const sessionSets = editedByUser ? await this.collectProjectSessionIdSets(spaceId, projectId) : {};
+    const validated = validateLivingBriefContent(content, {
+      enforceMinBytes: true,
+      validProjectSessionIds: sessionSets.validProjectSessionIds || null,
+      crossProjectSessionIds: sessionSets.crossProjectSessionIds || null
+    });
+
+    const existing = this.getProjectLivingBrief({ spaceId, projectId });
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+      fail('UW_INVALID_INPUT', '保存工程活大脑必须提供有效的版本号 expectedRevision');
+    }
+    if (existing ? existing.revision !== expectedRevision : expectedRevision !== 0) {
+      fail('REVISION_CONFLICT', '工程活大脑版本已变更，请重新读取后保存');
+    }
+    const casRev = expectedRevision;
+
+    const nowIso = new Date().toISOString();
+    const briefId = this.livingBriefId(spaceId, projectId);
+    const briefEntity = {
+      type: 'ProjectLivingBrief',
+      id: briefId,
+      projectId,
+      content: validated.content,
+      byteLength: validated.byteLength,
+      contentDigest: validated.contentDigest,
+      editedByUser: Boolean(editedByUser),
+      sessionBacklinks: Array.isArray(sessionBacklinks) && sessionBacklinks.length
+        ? [...new Set(sessionBacklinks)].slice(0, 100)
+        : validated.sessionBacklinks,
+      sourceEngines: Array.isArray(sourceEngines) && sourceEngines.length
+        ? [...new Set(sourceEngines)].slice(0, 32)
+        : (existing?.sourceEngines || []),
+      redactions: Number(redactions || 0) + validated.redactions,
+      trigger: String(trigger || (editedByUser ? 'manual' : 'on-demand')).slice(0, 64),
+      distilledAt: editedByUser ? (existing?.distilledAt || nowIso) : nowIso,
+      lastEditedAt: editedByUser ? nowIso : (existing?.lastEditedAt || null)
+    };
+    const result = this.write(spaceId, operationId, [
+      { kind: 'put', entity: briefEntity, expectedRevision: casRev },
+      {
+        kind: 'activity',
+        event: {
+          action: editedByUser ? 'project_living_brief_edited' : 'project_living_brief_distilled',
+          objectRef: { type: 'Project', id: projectId },
+          evidence: { kind: 'explicit-owner-action', operationId, briefId, contentDigest: validated.contentDigest }
+        }
+      }
+    ], { requestDigest });
+    const saved = result.results[0].entity;
+    return { brief: saved, entity: saved, duplicate: false };
+  }
+  async distillProjectLivingBriefAction({ spaceId, scopeRevision, operationId, projectId, trigger = 'on-demand', projectConversationService = null }) {
+    this.selection(spaceId);
+    if (typeof projectId !== 'string' || !projectId) fail('UW_INVALID_INPUT', '缺少工程标识');
+    if (typeof operationId !== 'string' || !operationId || operationId.length > 200 || operationId.includes('\0')) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
+    const requestDigest = sha(['distillProjectLivingBrief', projectId, String(trigger || 'on-demand')]);
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      if (prior.operationMetadata?.requestDigest !== requestDigest) {
+        fail('OPERATION_CONFLICT', '操作标识已用于另一工程活大脑蒸馏请求');
+      }
+      const saved = prior.results?.find(r => r.entity?.type === 'ProjectLivingBrief')?.entity || this.getProjectLivingBrief({ spaceId, projectId });
+      return { brief: saved, entity: saved, duplicate: true };
+    }
+    const inputs = await readProjectDistillationInputs({
+      workspace: this,
+      projectConversationService,
+      spaceId,
+      scopeRevision,
+      projectId
+    });
+    const distilled = distillProjectLivingBrief(inputs);
+    const existing = this.getProjectLivingBrief({ spaceId, projectId });
+    const nowIso = new Date().toISOString();
+    const briefId = this.livingBriefId(spaceId, projectId);
+    const briefEntity = {
+      type: 'ProjectLivingBrief',
+      id: briefId,
+      projectId,
+      content: distilled.content,
+      byteLength: distilled.byteLength,
+      contentDigest: distilled.contentDigest,
+      editedByUser: false,
+      sessionBacklinks: [...new Set(distilled.sessionBacklinks || [])].slice(0, 100),
+      sourceEngines: [...new Set(distilled.sourceEngines || [])].slice(0, 32),
+      redactions: Number(distilled.redactions || 0),
+      trigger: String(trigger || 'on-demand').slice(0, 64),
+      distilledAt: nowIso,
+      lastEditedAt: existing?.lastEditedAt || null
+    };
+    const result = this.write(spaceId, operationId, [
+      { kind: 'put', entity: briefEntity, expectedRevision: existing ? existing.revision : 0 },
+      {
+        kind: 'activity',
+        event: {
+          action: 'project_living_brief_distilled',
+          objectRef: { type: 'Project', id: projectId },
+          evidence: { kind: 'explicit-owner-action', operationId, briefId, contentDigest: distilled.contentDigest }
+        }
+      }
+    ], { requestDigest });
+    const saved = result.results[0].entity;
+    return { brief: saved, entity: saved, duplicate: false };
+  }
+  shouldMountLivingBrief(spaceId, thread, descriptor, brief, previousNativeLink, currentRunId = null) {
+    if (!thread?.primaryProjectId || !brief || brief.deletedAt || brief.archivedAt || brief.projectId !== thread.primaryProjectId) {
+      return { mount: false, crossEngineSwitch: false };
+    }
+    const projectRuns = this.repository.listEntities({ spaceId, type: 'Run' })
+      .filter(r => r.projectRef?.id === thread.primaryProjectId && r.id !== currentRunId);
+    const threadRuns = this.projectRunOrder(spaceId, projectRuns.filter(r => r.threadId === thread.id))
+      .sort((a, b) => (a.createdRevision || 0) - (b.createdRevision || 0));
+    const lastThreadRun = threadRuns.at(-1) || null;
+    const crossEngineSwitch = Boolean(
+      (lastThreadRun && lastThreadRun.adapterId !== descriptor.adapterId) ||
+      projectRuns.some(r => r.adapterId && r.adapterId !== descriptor.adapterId) ||
+      brief.sourceEngines?.some(e => e !== descriptor.adapterId)
+    );
+    const isStatefulNative = Boolean(
+      (descriptor.transport === 'appserver' && previousNativeLink) ||
+      (descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi')
+    );
+    if (isStatefulNative && lastThreadRun && lastThreadRun.adapterId === descriptor.adapterId) {
+      const targetSourceId = `${brief.id}:rev:${brief.revision}`;
+      const alreadyMountedThisRev = this.repository.listEntities({ spaceId, type: 'ContextSnapshot' }).some(snap =>
+        snap.runId === lastThreadRun.id &&
+        Array.isArray(snap.items) &&
+        snap.items.some(it =>
+          it.sourceKind === 'project-living-brief' &&
+          it.sourceRef?.nativeId === targetSourceId &&
+          it.briefRevision === brief.revision
+        )
+      );
+      if (alreadyMountedThisRev) return { mount: false, crossEngineSwitch: false };
+    }
+    return { mount: true, crossEngineSwitch };
+  }
+  switchProjectThreadExecution({ spaceId, operationId, threadId, executionChoice }) {
+    if (typeof threadId !== 'string' || !threadId || threadId.length > 200 || threadId.includes('\0')) {
+      fail('UW_INVALID_INPUT', '缺少会话标识');
+    }
+    if (typeof executionChoice !== 'string' || !executionChoice.trim() || executionChoice.length > 200 || executionChoice.includes('\0')) {
+      fail('UW_INVALID_INPUT', '缺少目标执行引擎');
+    }
+    const choice = executionChoice.trim();
+    const requestDigest = sha(['switchThreadExecution', threadId, choice]);
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    if (prior) {
+      if (prior.operationMetadata?.requestDigest !== requestDigest) {
+        fail('OPERATION_CONFLICT', '操作标识已用于另一执行引擎切换请求');
+      }
+      const saved = prior.results?.find(r => r.entity?.type === 'Thread')?.entity || this.thread(spaceId, threadId);
+      return { entity: saved, duplicate: true };
+    }
+    const thread = this.thread(spaceId, threadId);
+    if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '仅工程内会话支持切换执行引擎');
+    this.validateThreadProject(spaceId, thread);
+    if (this.threadRuns.has(spaceId + ':' + thread.id)) fail('UW_THREAD_BUSY', '会话正在执行，待其结束后再切换执行引擎');
+    if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+    const binding = this.bindThreadExecution({ spaceId, executionChoice: choice, threadId: thread.id });
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) {
+      fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
+    }
+    const updated = {
+      ...fields(thread),
+      switchedExecutionChoice: choice,
+      switchedExecutionBinding: clone(binding),
+      switchedAt: new Date().toISOString()
+    };
+    const result = this.write(spaceId, operationId, [
+      { kind: 'put', entity: updated, expectedRevision: thread.revision },
+      {
+        kind: 'activity',
+        event: {
+          action: 'thread_execution_switched',
+          objectRef: reference(thread),
+          evidence: { kind: 'explicit-owner-action', operationId, threadId: thread.id, executionChoice: choice, adapterId: binding.adapterId || null }
+        }
+      }
+    ], { requestDigest });
+    return { entity: result.results[0].entity, duplicate: false };
   }
   messages(spaceId, thread) {
     if (thread.messageSourceRef.sourceType === 'unified-thread') return this.transcripts.read({ spaceId, threadId: thread.id }).messages.map(message => {
@@ -1526,10 +1839,23 @@ class UnifiedWorkspaceService {
         runs: this.projectRunOrder(spaceId, currentRuns), threads: currentThreads, activities, contextSnapshots: currentSnapshots, taskReceipt };
     }
     snapshots = snapshots.map(snapshot => this.repository.getEntity({ spaceId, ref: reference(snapshot) }));
-    const extra = ref.type === 'Thread' ? { messages: this.messages(spaceId, entity), draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null } : {};
+    const extra = ref.type === 'Thread' ? {
+      messages: this.messages(spaceId, entity),
+      draft: this.transcripts.read({ spaceId, threadId: ref.id }).drafts.text || null,
+      ...(entity.primaryProjectId ? {
+        livingBrief: (() => {
+          try { return this.getProjectLivingBrief({ spaceId, projectId: entity.primaryProjectId }); }
+          catch (_) { return null; }
+        })()
+      } : {})
+    } : {};
     let projectThreads = null;
     if (ref.type === 'Project') {
       extra.executionUsage = summarizeRunUsage(runs);
+      extra.livingBrief = (() => {
+        try { return this.getProjectLivingBrief({ spaceId, projectId: ref.id }); }
+        catch (_) { return null; }
+      })();
       // Re-read after the file evidence awaits. Historical runs remain on the
       // project, but only current membership makes a session a navigation link.
       relations = readRelations();
@@ -2038,6 +2364,44 @@ class UnifiedWorkspaceService {
         }
         if (commands.length) this.write(spaceId, operationId, commands);
         return reply({ results });
+      }
+      case 'switchThreadExecution':
+      case 'setThreadExecution':
+      case 'updateThreadExecution': {
+        return reply(this.switchProjectThreadExecution({
+          spaceId,
+          operationId,
+          threadId: input.threadId,
+          executionChoice: input.executionChoice
+        }));
+      }
+      case 'distillLivingBrief':
+      case 'generateLivingBrief':
+      case 'distillProjectLivingBrief':
+      case 'projectLivingBrief': {
+        return this.distillProjectLivingBriefAction({
+          spaceId,
+          scopeRevision,
+          operationId,
+          projectId: input.projectId,
+          trigger: input.trigger || 'on-demand'
+        }).then(res => reply(res));
+      }
+      case 'saveLivingBrief':
+      case 'updateLivingBrief':
+      case 'putLivingBrief':
+      case 'saveProjectLivingBrief': {
+        const content = input.markdown ?? input.content ?? input.text;
+        return this.saveProjectLivingBrief({
+          spaceId,
+          scopeRevision,
+          operationId,
+          projectId: input.projectId,
+          content,
+          expectedRevision: input.expectedRevision,
+          editedByUser: true,
+          trigger: 'manual'
+        }).then(res => reply(res));
       }
       case 'listBotWaits': {
         // M12 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：跨 BOT 等待列表（对齐上游 list_waits）。
@@ -2599,8 +2963,8 @@ class UnifiedWorkspaceService {
     if (thread.creationRequest?.historySource && root?.locatorRevision !== thread.creationRequest.historySource.locatorRevision) {
       fail('UW_ROOT_CHANGED', '原工作目录绑定已变化，请重新选择历史与工程');
     }
-    const kimiSource = thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
-    if (kimiSource && (descriptor.adapterId !== 'kimi' || descriptor.transport !== 'acp' || !root || root.hostId !== 'local' ||
+    const kimiSource = descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
+    if (kimiSource && (descriptor.transport !== 'acp' || !root || root.hostId !== 'local' ||
         root.canonicalPath !== kimiSource.cwd || root.locatorRevision !== kimiSource.locatorRevision)) {
       fail('UW_NATIVE_SOURCE_CHANGED', '原 Kimi 会话的执行器或授权目录已变化');
     }
@@ -3314,15 +3678,29 @@ class UnifiedWorkspaceService {
         ? thread.historyHandoff?.sourceSnapshotRef?.messageId : null;
       // A native persistent session already owns its history. Submit this turn's
       // explicit input/context only, and record exactly that submitted manifest.
-      const kimiSource = thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
+      const kimiSource = descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
       const messages = descriptor.transport === 'appserver' || kimiSource
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
           (message.kind === 'history-handoff' && message.id === historySnapshotId)) : allMessages;
       const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
       const marketKnowledge = this.getMarketKnowledge?.({ spaceId, bot, query, includeLocal: !runtime.task?.parentWorkTaskId && !thread.primaryProjectId });
       runtime.marketKnowledgeLocalRefs = localDocumentRefs(marketKnowledge);
+      let livingBriefPayload = null;
+      if (thread.primaryProjectId) {
+        try {
+          const brief = this.getProjectLivingBrief({ spaceId, projectId: thread.primaryProjectId });
+          const mountPlan = this.shouldMountLivingBrief(spaceId, thread, descriptor, brief, previousNativeLink, runId);
+          if (mountPlan.mount && brief) {
+            livingBriefPayload = {
+              ...brief,
+              crossEngineSwitch: mountPlan.crossEngineSwitch,
+              promptText: formatUntrustedBriefMessage(brief)
+            };
+          }
+        } catch (_) {}
+      }
       const assembleForRun = (visibleMessages, contextOptions) => assembleManifest({
-        spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge
+        spaceId, thread, botRef: thread.botRef, bot, messages: visibleMessages, task: runtime.task, fileItems: contextItems, contextOptions, marketKnowledge, livingBrief: livingBriefPayload
       });
       // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 context-compaction——提交上下文超预算时
       // 确定性折叠旧消息（原文保留在会话存储，仅压缩提交给执行器的部分）。
@@ -3346,7 +3724,7 @@ class UnifiedWorkspaceService {
         contextBudget.estimatedAfter = estimatedBefore;
         runtime.contextBudget = contextBudget;
         if (estimatedBefore > budgetPlan.triggerTokens && descriptor.transport !== 'appserver') {
-          const emptyManifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: [], task: runtime.task, fileItems: contextItems, contextOptions });
+          const emptyManifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: [], task: runtime.task, fileItems: contextItems, contextOptions, livingBrief: livingBriefPayload });
           const fixedOverhead = estimateMessagesTokens(emptyManifest.messages);
           const currentUser = [...messages].reverse().find(message => message && message.role === 'user');
           const currentUserTokens = currentUser ? estimateMessagesTokens([currentUser]) : 0;

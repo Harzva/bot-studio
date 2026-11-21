@@ -284,6 +284,8 @@
     var projectExecutorChoicesCache = { scopeKey: '', choices: [], loading: false, promise: null };
     var projectSessionsFilter = new Map();
     var projectSessionsCache = new Map();
+    var projectLivingBriefCache = new Map();
+    var projectLivingBriefDrafts = new Map();
     var composerSelectionTimer = 0;
     var composerDraftEpochs = new Map();
     var composerInputRevision = 0;
@@ -8260,6 +8262,7 @@
         chatActions.appendChild(chatError);
       }
       page.body.appendChild(chatActions);
+      renderProjectLivingBriefPanel(page, detail, String(project.id));
       var sessionsSection = sectionBlock(tr('会话', 'Sessions'));
       sessionsSection.dataset.ouwProjectSection = 'sessions';
       if (!linkedThreads.length) sessionsSection.appendChild(el('div', 'ouw-subtle-empty', tr('此工程还没有会话。', 'This project has no sessions yet.')));
@@ -9981,15 +9984,84 @@
         .forEach(paintProjectMessageAuthor);
     }
 
+    function threadChoiceOf(thread) {
+      if (!thread) return 'default';
+      return thread.switchedExecutionChoice || (thread.executionBinding && thread.executionBinding.choiceId) || 'default';
+    }
+
     function threadAdapterId(thread) {
       if (!thread) return 'dsh';
-      if (thread.executionBinding && thread.executionBinding.adapterId) return String(thread.executionBinding.adapterId).toLowerCase();
-      var execId = String(thread.executionBinding && thread.executionBinding.executorId || '');
+      var binding = thread.switchedExecutionBinding || thread.executionBinding;
+      if (binding && binding.adapterId) return String(binding.adapterId).toLowerCase();
+      var execId = String(binding && binding.executorId || '');
       if (execId === 'dsh') return 'dsh';
       if (execId.indexOf('agent:') === 0) return execId.slice(6).toLowerCase() || 'dsh';
+      var choice = String(thread.switchedExecutionChoice || (binding && binding.choiceId) || '');
+      if (choice === 'codex-appserver' || choice.indexOf('codex-home:') === 0) return 'codex';
+      if (choice.indexOf('agent:') === 0) return choice.slice(6).toLowerCase() || 'dsh';
+      if (choice === 'default') return 'dsh';
       if (thread.nativeContinuation && thread.nativeContinuation.adapterId) return String(thread.nativeContinuation.adapterId).toLowerCase();
       if (thread.historyHandoff && thread.historyHandoff.sourceRuntime) return String(thread.historyHandoff.sourceRuntime).toLowerCase();
       return 'dsh';
+    }
+
+    function syncThreadExecutionControls(page, choiceValue) {
+      var inlineSel = page && page.body && page.body.querySelector('[data-ouw-thread-executor="true"]');
+      if (inlineSel && Array.from(inlineSel.options).some(function (o) { return o.value === choiceValue; })) {
+        inlineSel.value = choiceValue;
+      }
+      if (projectDispatchSelect && (!page || currentPage() === page) &&
+          Array.from(projectDispatchSelect.options).some(function (o) { return o.value === choiceValue; })) {
+        projectDispatchSelect.value = choiceValue;
+      }
+    }
+
+    function switchActiveThreadExecutor(page, nextChoice, triggerStatusEl) {
+      var entity = page && page.detail && page.detail.entity;
+      if (!entity) return Promise.resolve(false);
+      var prevChoice = threadChoiceOf(entity);
+      var scope = getCurrentScope();
+      if (!scope || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') {
+        syncThreadExecutionControls(page, prevChoice);
+        return Promise.resolve(false);
+      }
+      if (nextChoice === prevChoice) {
+        syncThreadExecutionControls(page, prevChoice);
+        return Promise.resolve(true);
+      }
+      var inlineSel = page.body && page.body.querySelector('[data-ouw-thread-executor="true"]');
+      if (inlineSel) inlineSel.disabled = true;
+      if (projectDispatchSelect && currentPage() === page) projectDispatchSelect.disabled = true;
+      return Promise.resolve(bridge.unifiedWorkspaceCommand({
+        spaceId: scope.spaceId,
+        scopeRevision: scope.scopeRevision,
+        action: 'switchThreadExecution',
+        threadId: String(entity.id),
+        executionChoice: nextChoice,
+        operationId: makeOperationId()
+      })).then(function (res) {
+        if (!res || res.ok !== true || !res.entity) {
+          throw commandError(res, tr('切换执行引擎失败。', 'Could not switch execution engine.'));
+        }
+        if (page && page.detail) page.detail.entity = res.entity;
+        var projectId = projectIdForThread(res.entity, snapshot && snapshot.tasks);
+        if (projectId) projectSessionsCache.delete(scope.spaceId + ':' + String(projectId));
+        var committed = threadChoiceOf(res.entity);
+        syncThreadExecutionControls(page, committed);
+        if (composerStatus) showStatus(composerStatus, '', '');
+        setCommandStatus('', '');
+        return true;
+      }).catch(function (err) {
+        syncThreadExecutionControls(page, prevChoice);
+        var msg = messageForError(err, tr('切换执行引擎失败。', 'Could not switch execution engine.'));
+        if (triggerStatusEl) showStatus(triggerStatusEl, msg, 'error', errorDetailFor(err));
+        else if (composerStatus) showStatus(composerStatus, msg, 'error', errorDetailFor(err));
+        setCommandStatus(msg, 'error', errorDetailFor(err));
+        return false;
+      }).finally(function () {
+        if (inlineSel && inlineSel.isConnected) inlineSel.disabled = false;
+        if (projectDispatchSelect && projectDispatchSelect.isConnected) projectDispatchSelect.disabled = false;
+      });
     }
 
     function renderInProjectAgentSessions(container, projectId, currentThread) {
@@ -10009,7 +10081,10 @@
         { id: 'all', label: tr('全部', 'All') },
         { id: 'dsh', label: 'DSH' },
         { id: 'codex', label: 'Codex' },
-        { id: 'kimi', label: 'Kimi' }
+        { id: 'kimi', label: 'Kimi' },
+        { id: 'claude', label: 'Claude Code' },
+        { id: 'gemini', label: 'Gemini' },
+        { id: 'agy', label: 'Antigravity' }
       ].forEach(function (chip) {
         var btn = button(chip.label, 'ouw-agent-filter-chip' + (activeFilter === chip.id ? ' is-active' : ''), function () {
           projectSessionsFilter.set(String(projectId), chip.id);
@@ -10112,6 +10187,185 @@
       }
     }
 
+    function utf8ByteLength(value) {
+      if (typeof TextEncoder === 'function') return new TextEncoder().encode(String(value || '')).length;
+      return unescape(encodeURIComponent(String(value || ''))).length;
+    }
+
+    function renderProjectLivingBriefPanel(page, detail, projectId) {
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      var cacheKey = currentScope.spaceId + ':' + String(projectId);
+      var brief = (detail && detail.livingBrief) || projectLivingBriefCache.get(cacheKey) || null;
+      if (detail && detail.livingBrief) projectLivingBriefCache.set(cacheKey, detail.livingBrief);
+
+      var panel = el('section', 'ouw-living-brief');
+      panel.dataset.ouwLivingBrief = String(projectId);
+
+      var head = el('div', 'ouw-living-brief-head');
+      var titleGroup = el('div', 'ouw-living-brief-title-group');
+      titleGroup.appendChild(el('span', 'ouw-living-brief-title', tr('工程活大脑 · Project Living Brief', 'Project Living Brief')));
+      var metaPill = el('span', 'ouw-living-brief-meta', '');
+      titleGroup.appendChild(metaPill);
+      head.appendChild(titleGroup);
+
+      var actions = el('div', 'ouw-living-brief-actions');
+      var distillBtn = button(brief ? tr('重新蒸馏', 'Re-distill') : tr('蒸馏', 'Distill'), 'ouw-inline-action ouw-living-brief-distill', null);
+      distillBtn.dataset.ouwLivingBriefDistill = String(projectId);
+      var saveBtn = button(tr('保存', 'Save'), 'ouw-inline-action ouw-living-brief-save', null);
+      saveBtn.dataset.ouwLivingBriefSave = String(projectId);
+      actions.appendChild(distillBtn);
+      actions.appendChild(saveBtn);
+      head.appendChild(actions);
+      panel.appendChild(head);
+
+      var statusNode = el('div', 'ouw-living-brief-status');
+      statusNode.hidden = true;
+      panel.appendChild(statusNode);
+
+      var preview = el('pre', 'ouw-living-brief-preview');
+      preview.dataset.ouwLivingBriefPreview = String(projectId);
+      panel.appendChild(preview);
+
+      var editor = el('textarea', 'ouw-living-brief-editor');
+      editor.dataset.ouwLivingBriefEditor = String(projectId);
+      editor.rows = 6;
+      editor.setAttribute('aria-label', tr('编辑工程活大脑（2–4 KB）', 'Edit Project Living Brief (2–4 KB)'));
+      editor.placeholder = tr('点击「蒸馏」从多引擎历史、仓库规则与 Git 状态生成 2–4 KB 工程活大脑，或直接编辑以下必填章节：Current Goal / Decided Architecture Decisions / Pending TODOs / Hard Redlines…', 'Click Distill to generate a 2–4 KB Living Brief from multi-engine turns, repo rules, and Git state…');
+      panel.appendChild(editor);
+
+      var backlinksWrap = el('div', 'ouw-living-brief-backlinks');
+      panel.appendChild(backlinksWrap);
+
+      function syncPanel(nextBrief, preserveDraft) {
+        if (nextBrief) {
+          brief = nextBrief;
+          projectLivingBriefCache.set(cacheKey, nextBrief);
+        }
+        var draftVal = projectLivingBriefDrafts.get(cacheKey);
+        var activeText = preserveDraft && typeof draftVal === 'string'
+          ? draftVal
+          : (brief && typeof brief.content === 'string' ? brief.content : '');
+        if (!preserveDraft || typeof draftVal !== 'string') {
+          editor.value = activeText;
+        } else if (editor.value !== draftVal) {
+          editor.value = draftVal;
+        }
+        var previewText = brief && typeof brief.content === 'string' ? brief.content : '';
+        preview.textContent = previewText;
+        preview.hidden = !previewText;
+        var hasContent = Boolean(activeText || previewText);
+        editor.hidden = !hasContent;
+        saveBtn.hidden = !hasContent;
+
+        var bytes = utf8ByteLength(editor.value);
+        var revLabel = brief ? ('v' + String(brief.revision || 1)) : tr('未生成', 'Not generated');
+        metaPill.textContent = revLabel + ' · ' + String(bytes) + ' / 4096 B';
+        metaPill.classList.toggle('is-over', bytes > 4096);
+        metaPill.classList.toggle('is-under', bytes > 0 && bytes < 2048);
+
+        backlinksWrap.replaceChildren();
+        var links = brief && Array.isArray(brief.sessionBacklinks) ? brief.sessionBacklinks : [];
+        if (links.length) {
+          backlinksWrap.appendChild(el('span', 'ouw-living-brief-backlinks-label', tr('Session ID 回链：', 'Session IDs: ')));
+          links.slice(0, 8).forEach(function (sid) {
+            var chip = el('span', 'ouw-living-brief-backlink', String(sid));
+            chip.dataset.ouwBriefBacklink = String(sid);
+            backlinksWrap.appendChild(chip);
+          });
+        }
+        backlinksWrap.hidden = !links.length;
+      }
+
+      editor.addEventListener('input', function () {
+        projectLivingBriefDrafts.set(cacheKey, editor.value);
+        var bytes = utf8ByteLength(editor.value);
+        var revLabel = brief ? ('v' + String(brief.revision || 1)) : tr('草稿', 'Draft');
+        metaPill.textContent = revLabel + ' · ' + String(bytes) + ' / 4096 B';
+        metaPill.classList.toggle('is-over', bytes > 4096);
+        metaPill.classList.toggle('is-under', bytes > 0 && bytes < 2048);
+      });
+
+      function showBriefStatus(text, isError) {
+        statusNode.textContent = String(text || '');
+        statusNode.hidden = !text;
+        statusNode.classList.toggle('is-error', Boolean(isError));
+      }
+
+      distillBtn.addEventListener('click', function () {
+        var scope = getCurrentScope();
+        if (!scope || !bridge) return;
+        distillBtn.disabled = true;
+        saveBtn.disabled = true;
+        showBriefStatus(tr('正在蒸馏多引擎上下文…', 'Distilling multi-engine context…'), false);
+        var call = typeof bridge.projectLivingBriefDistill === 'function'
+          ? bridge.projectLivingBriefDistill({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: String(projectId), operationId: makeOperationId(), trigger: 'on-demand' })
+          : bridge.unifiedWorkspaceCommand({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, action: 'distillLivingBrief', projectId: String(projectId), operationId: makeOperationId(), trigger: 'on-demand' });
+        Promise.resolve(call).then(function (res) {
+          if (!res || res.ok !== true || !(res.brief || res.livingBrief)) {
+            throw commandError(res, tr('未能蒸馏工程活大脑。', 'Could not distill Project Living Brief.'));
+          }
+          var next = res.brief || res.livingBrief;
+          projectLivingBriefDrafts.delete(cacheKey);
+          if (page && page.detail) page.detail.livingBrief = next;
+          syncPanel(next, false);
+          showBriefStatus(tr('已蒸馏 v' + String(next.revision || 1) + '（' + String(next.byteLength || utf8ByteLength(next.content)) + ' B）', 'Distilled v' + String(next.revision || 1)), false);
+        }).catch(function (err) {
+          showBriefStatus(messageForError(err, tr('蒸馏失败，请稍后重试。', 'Distill failed.')), true);
+        }).finally(function () {
+          if (distillBtn.isConnected) distillBtn.disabled = false;
+          if (saveBtn.isConnected) saveBtn.disabled = false;
+        });
+      });
+
+      saveBtn.addEventListener('click', function () {
+        var scope = getCurrentScope();
+        if (!scope || !bridge) return;
+        var text = String(editor.value || '');
+        var bytes = utf8ByteLength(text);
+        if (bytes > 4096) {
+          showBriefStatus(tr('当前 ' + bytes + ' 字节超过 4096 字节上限，请精简后再保存。', 'Brief exceeds 4096-byte budget (' + bytes + ' B).'), true);
+          return;
+        }
+        distillBtn.disabled = true;
+        saveBtn.disabled = true;
+        showBriefStatus(tr('正在保存…', 'Saving…'), false);
+        var expectedRev = brief && Number.isSafeInteger(brief.revision) ? brief.revision : 0;
+        var call = typeof bridge.projectLivingBriefSave === 'function'
+          ? bridge.projectLivingBriefSave({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: String(projectId), markdown: text, content: text, expectedRevision: expectedRev, operationId: makeOperationId() })
+          : bridge.unifiedWorkspaceCommand({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, action: 'saveLivingBrief', projectId: String(projectId), markdown: text, content: text, expectedRevision: expectedRev, operationId: makeOperationId() });
+        Promise.resolve(call).then(function (res) {
+          if (!res || res.ok !== true || !(res.brief || res.livingBrief)) {
+            throw commandError(res, tr('未能保存工程活大脑。', 'Could not save Project Living Brief.'));
+          }
+          var next = res.brief || res.livingBrief;
+          projectLivingBriefDrafts.delete(cacheKey);
+          if (page && page.detail) page.detail.livingBrief = next;
+          syncPanel(next, false);
+          showBriefStatus(tr('已保存 v' + String(next.revision || 1) + '（' + String(next.byteLength || utf8ByteLength(next.content)) + ' B）', 'Saved v' + String(next.revision || 1)), false);
+        }).catch(function (err) {
+          showBriefStatus(messageForError(err, tr('保存失败，请检查必填章节与 Session ID 回链。', 'Save failed.')), true);
+        }).finally(function () {
+          if (distillBtn.isConnected) distillBtn.disabled = false;
+          if (saveBtn.isConnected) saveBtn.disabled = false;
+        });
+      });
+
+      syncPanel(brief, true);
+      page.body.appendChild(panel);
+
+      if (!brief && bridge && typeof bridge.projectLivingBriefGet === 'function') {
+        Promise.resolve(bridge.projectLivingBriefGet({
+          spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, projectId: String(projectId)
+        })).then(function (res) {
+          if (stopped || !res || res.ok !== true || !(res.brief || res.livingBrief)) return;
+          var fetched = res.brief || res.livingBrief;
+          if (page && page.detail) page.detail.livingBrief = fetched;
+          if (panel.isConnected) syncPanel(fetched, true);
+        }).catch(function () {});
+      }
+    }
+
     function renderProjectSessionCollaboration(page, detail, projectId, task, participant) {
       var thread = detail.entity;
       var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === projectId; });
@@ -10144,6 +10398,43 @@
         if (metadata.length) context.appendChild(el('span', '', ' · ' + metadata.join(' · ')));
       }
       page.body.appendChild(context);
+
+      var executorBar = el('div', 'ouw-thread-executor-row');
+      executorBar.appendChild(el('span', 'ouw-thread-executor-label', tr('当前执行引擎：', 'Execution engine: ')));
+      var executorSelect = el('select', 'ouw-thread-executor-select');
+      executorSelect.dataset.ouwThreadExecutor = 'true';
+      executorSelect.setAttribute('aria-label', tr('选择执行引擎', 'Select execution engine'));
+      [
+        { id: 'default', label: tr('默认 DSH', 'Default DSH') },
+        { id: 'codex-appserver', label: tr('Codex (原生)', 'Codex') },
+        { id: 'agent:kimi', label: 'Kimi' },
+        { id: 'agent:gemini', label: 'Gemini' }
+      ].forEach(function (item) {
+        var opt = el('option', '', item.label);
+        opt.value = item.id;
+        executorSelect.appendChild(opt);
+      });
+      var activeChoice = threadChoiceOf(thread);
+      if (!Array.from(executorSelect.options).some(function (o) { return o.value === activeChoice; })) {
+        var customOpt = el('option', '', executionChoiceDisplayLabel(activeChoice, activeChoice));
+        customOpt.value = activeChoice;
+        executorSelect.appendChild(customOpt);
+      }
+      executorSelect.value = activeChoice;
+      executorSelect.addEventListener('change', function () {
+        var nextChoice = executorSelect.value;
+        if (projectPendingNativeResume && projectPendingNativeResume.continuationKind !== 'history') {
+          var wantAdapter = projectPendingNativeResume.adapterId === 'kimi' ? 'agent:kimi' : 'codex-appserver';
+          if (nextChoice !== wantAdapter) {
+            projectPendingNativeResume = null;
+            syncProjectResumeChip();
+          }
+        }
+        switchActiveThreadExecutor(page, nextChoice, composerStatus);
+      });
+      executorBar.appendChild(executorSelect);
+      page.body.appendChild(executorBar);
+
       var tools = el('div', 'ouw-project-session-actions');
       var current = button(tr('在此会话继续', 'Continue in this session'), 'ouw-inline-action', function () {
         focusThreadComposer(page);
@@ -10168,6 +10459,7 @@
       page.body.appendChild(tools);
       var note = participant ? tr('参与 Bot：', 'Participating Bot: ') + safeName(participant) + ' · ' : '';
       page.body.appendChild(el('div', 'ouw-source-note', note + tr('在这里以你的身份发消息，当前执行者会沿用本会话继续。', 'Send here as yourself to continue with this session’s executor.')));
+      renderProjectLivingBriefPanel(page, detail, projectId);
       renderInProjectAgentSessions(page.body, projectId, thread);
     }
 
@@ -12097,19 +12389,27 @@
       [
         { id: 'default', label: tr('默认 DSH', 'Default DSH') },
         { id: 'codex-appserver', label: tr('原生续跑 Codex', 'Codex (Native)') },
-        { id: 'agent:kimi', label: tr('切 Kimi', 'Switch to Kimi') }
+        { id: 'agent:kimi', label: tr('切 Kimi', 'Switch to Kimi') },
+        { id: 'agent:gemini', label: tr('切 Gemini', 'Switch to Gemini') }
       ].forEach(function (item) {
         var opt = el('option', '', item.label);
         opt.value = item.id;
         projectDispatchSelect.appendChild(opt);
       });
       projectDispatchSelect.addEventListener('change', function () {
+        var nextChoice = projectDispatchSelect.value;
         if (projectPendingNativeResume && projectPendingNativeResume.continuationKind !== 'history') {
           var wantAdapter = projectPendingNativeResume.adapterId === 'kimi' ? 'agent:kimi' : 'codex-appserver';
-          if (projectDispatchSelect.value !== wantAdapter) {
+          if (nextChoice !== wantAdapter) {
             projectPendingNativeResume = null;
             syncProjectResumeChip();
           }
+        }
+        var active = currentPage();
+        if (active && active.ref.type === 'Thread' && active.detail && active.detail.entity &&
+            projectIdForThread(active.detail.entity, snapshot && snapshot.tasks) &&
+            !projectPendingNativeResume) {
+          switchActiveThreadExecutor(active, nextChoice, composerStatus);
         }
       });
       top.appendChild(projectDispatchSelect);
@@ -12339,7 +12639,7 @@
         return;
       }
       projectDispatchSelect.hidden = false;
-      var threadChoiceId = (entity.executionBinding && entity.executionBinding.choiceId) || 'default';
+      var threadChoiceId = threadChoiceOf(entity);
       var currentScope = getCurrentScope();
       var scopeKey = currentScope ? (currentScope.spaceId + ':' + currentScope.scopeRevision) : '';
       var applyChoices = function (choices) {
@@ -12350,11 +12650,13 @@
         merged.set('default', { id: 'default', label: tr('默认 DSH', 'Default DSH'), available: true });
         merged.set('codex-appserver', { id: 'codex-appserver', label: tr('原生续跑 Codex', 'Codex (Native)'), available: true });
         merged.set('agent:kimi', { id: 'agent:kimi', label: tr('切 Kimi', 'Switch to Kimi'), available: true });
+        merged.set('agent:gemini', { id: 'agent:gemini', label: tr('切 Gemini', 'Switch to Gemini'), available: true });
         (Array.isArray(choices) ? choices : []).forEach(function (c) {
           if (!c || !c.id || c.id === 'codex-homes-unavailable') return;
           var label = c.id === 'default' ? tr('默认 DSH', 'Default DSH')
             : c.id === 'codex-appserver' ? tr('原生续跑 Codex', 'Codex (Native)')
             : c.id === 'agent:kimi' ? tr('切 Kimi', 'Switch to Kimi')
+            : c.id === 'agent:gemini' ? tr('切 Gemini', 'Switch to Gemini')
             : String(executionChoiceDisplayLabel(c.id, c.label || c.id));
           merged.set(String(c.id), { id: String(c.id), label: label, available: c.available !== false, reason: c.reason });
         });
@@ -12467,7 +12769,7 @@
       var page = currentPage();
       var entity = page && page.detail && page.detail.entity;
       var projectId = page && page.ref.type === 'Thread' && entity ? projectIdForThread(entity, snapshot && snapshot.tasks) : '';
-      var currentChoiceId = (entity && entity.executionBinding && entity.executionBinding.choiceId) || 'default';
+      var currentChoiceId = threadChoiceOf(entity);
       var selectedChoice = (projectId && projectDispatchSelect && !projectDispatchSelect.hidden && projectDispatchSelect.value)
         ? projectDispatchSelect.value : currentChoiceId;
       var resumeTarget = (projectId && projectPendingNativeResume && String(projectPendingNativeResume.projectId) === String(projectId))

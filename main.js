@@ -5022,8 +5022,9 @@ async function prewarmUnifiedWorkspaceThread(request = {}) {
   assertExecutorExecutable(prepared.executableIdentity);
   const warmIdentity = { spaceId: request.spaceId, threadId: request.threadId, botRefId: thread.botRef?.id,
     sessionIdentitySha256: request.sessionIdentity?.identitySha256 };
+  const codexContinuation = thread.nativeContinuation && (!thread.nativeContinuation.adapterId || thread.nativeContinuation.adapterId === 'codex') ? thread.nativeContinuation : null;
   const common = { botId: bot.id, bin: prepared.executableIdentity.path, cwd: request.cwd,
-    previousLink: request.previousLink || null, continuation: thread.nativeContinuation || null,
+    previousLink: request.previousLink || null, continuation: codexContinuation,
     model: binding.model || bot.agent?.model, warmIdentity, visible: request.visible === true };
   if (prepared.codexHome) return codexHomesRuntime().prewarmThread({ ...common, codexHome: prepared.codexHome,
     codexHomeIdentity: binding.codexHomeIdentity });
@@ -5085,7 +5086,7 @@ async function getUnifiedWorkspaceService() {
         ? { previousDigest: thread.executionBinding.capabilityDigest, currentDigest: modelCapability.digest,
           modelId: api.model, previousSource: thread.executionBinding.modelCapability?.source || 'unknown',
           currentSource: modelCapability.source, observedAt: modelCapability.observedAt } : null;
-      if (thread?.kind === 'chat') {
+      if (thread?.kind === 'chat' && !thread?.executionBinding) {
         const driverId = agentDriver.describeAgentDriver(bot.harness || undefined).id;
         if (thread.primaryProjectId) {
           if (native || driverId !== 'dsh' || !api?.apiKey || !api?.model || api.model === 'custom') {
@@ -5227,8 +5228,10 @@ async function getUnifiedWorkspaceService() {
           const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
           beforeThreadNative();
           if (binding.transport === 'appserver') {
+            const codexContinuation = options.thread.nativeContinuation && (!options.thread.nativeContinuation.adapterId || options.thread.nativeContinuation.adapterId === 'codex')
+              ? options.thread.nativeContinuation : null;
             const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
-              continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null };
+              continuation: codexContinuation, previousLink: options.previousNativeLink || null };
             if (threadOptions.continuation?.vaultAgentConnectionId) {
               threadOptions.beforeTurnStart = () => getVaultAgentConnections().assertContinuation(threadOptions.continuation);
             }
@@ -5242,7 +5245,7 @@ async function getUnifiedWorkspaceService() {
               codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
             return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
           }
-          const kimiSource = options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
+          const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
           const nativeResume = kimiSource ? {
             nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
             verifyNativeResume: ({ cwd }) => {
@@ -12164,6 +12167,9 @@ function registerIpc() {
       agentFilter: input.agentFilter,
     });
   }));
+  handle('project-living-brief:get', (_event, input) => unifiedReply(input, async () => (await getProjectConversationService()).getLivingBrief(input)));
+  handle('project-living-brief:distill', (_event, input) => unifiedReply(input, async () => (await getProjectConversationService()).distillLivingBrief(input)));
+  handle('project-living-brief:save', (_event, input) => unifiedReply(input, async () => (await getProjectConversationService()).saveLivingBrief(input)));
   handle('unified-workspace:thread-executors', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);
     const result = await threadExecutionProfiles().catalog();

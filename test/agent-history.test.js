@@ -8,7 +8,7 @@ const {makeAgentFixture}=require('./agent-history-fixtures');
 function root(t){const p=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-history-owned-')));t.after(()=>fs.rmSync(p,{recursive:true,force:true}));return p;}
 function snapshot(dir){const result={};function visit(p){for(const e of fs.readdirSync(p,{withFileTypes:true})){const f=path.join(p,e.name);if(e.isDirectory())visit(f);else result[path.relative(dir,f)]=crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');}}visit(dir);return result;}
 function setup(t,runtime='workbuddy'){const f=makeAgentFixture(root(t),runtime);const adapter=createAgentHistoryAdapter({homes:[f.source]});const source=adapter.discoverSources()[0];const catalog=adapter.listProjects(source.id);const thread=adapter.listThreads(source.id,{projectId:catalog.projects[0].id}).items[0];return {...f,adapter,source,catalog,thread};}
-for(const runtime of ['workbuddy','codebuddy','kimi','pi','claude','hermes','zcode','opencode'])test(runtime+': native visible messages retain role/source/project, no private internals or source writes',t=>{
+for(const runtime of ['workbuddy','codebuddy','kimi','pi','claude','hermes','zcode','opencode','gemini','agy'])test(runtime+': native visible messages retain role/source/project, no private internals or source writes',t=>{
  const f=setup(t,runtime),before=snapshot(f.home),page=f.adapter.readThread(f.source.id,f.thread.id);
  assert.equal(f.source.status,'available');assert.equal(f.source.capabilities.resume,false);assert.equal(f.source.capabilities.handoff,true);
  assert.equal(f.thread.sourceType,runtime);assert.equal(f.catalog.projects[0].membershipSource,'native-cwd');
@@ -38,7 +38,7 @@ test('metadata detection never promises browse for unsupported native format',t=
  const home=root(t),adapter=createAgentHistoryAdapter({homes:[{runtime:'cursor-agent',path:home}]});const source=adapter.discoverSources()[0];assert.equal(source.status,'unsupported');assert.equal(source.capabilities.browse,false);assert.equal(source.capabilities.handoff,false);assert.throws(()=>adapter.listProjects(source.id),{code:'AGENT_HISTORY_UNSUPPORTED_FORMAT'});
 });
 test('source registry includes named agents and supports only host absolute overrides',t=>{
- const rows=defaultAgentHomes({},'/owned');for(const name of ['codex','workbuddy','kimi','codebuddy','pi','hermes','zcode','opencode'])assert(rows.some(r=>r.runtime===name));
+ const rows=defaultAgentHomes({},'/owned');for(const name of ['codex','workbuddy','kimi','codebuddy','pi','hermes','zcode','opencode','gemini','agy'])assert(rows.some(r=>r.runtime===name));
  assert.throws(()=>defaultAgentHomes({OPENBOT_AGENT_HISTORY_SOURCES:'[{"runtime":"kimi","path":"relative"}]'}),{code:'AGENT_HISTORY_INVALID_SOURCES'});
  const custom=defaultAgentHomes({OPENBOT_AGENT_HISTORY_SOURCES:'[{"runtime":"kimi","path":"/owned/kimi"}]'});assert.equal(custom.length,1);assert.equal(custom[0].reader,'kimi');
 });

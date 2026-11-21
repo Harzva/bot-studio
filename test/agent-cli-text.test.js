@@ -94,3 +94,23 @@ test('Codex native session receipt survives an actual child failure without maki
   x.spec.id = 'codex';
   await assert.rejects(x.run(), error => error.nativeEvidence?.sessionId === 'failed-native-thread' && /code 2/.test(error.message));
 });
+
+test('Gemini CLI parses pretty-printed JSON response field and reports JSON error cleanly', async t => {
+  const gemOkSpec = structuredClone(getSpec('gemini'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-gemini-cli-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const okFile = path.join(dir, 'gem-ok.cjs');
+  fs.writeFileSync(okFile, 'process.stdout.write(JSON.stringify({ session_id: "g1", response: "Gemini parsed response", stats: { models: {} } }, null, 2));');
+  gemOkSpec.cli.args = [okFile, ...gemOkSpec.cli.args];
+  const res = await runAgent({ spec: gemOkSpec, bin: process.execPath, cwd: dir, prompt: 'hello', timeoutMs: 5000 });
+  assert.equal(res.text, 'Gemini parsed response');
+
+  const gemErrSpec = structuredClone(getSpec('gemini'));
+  const errFile = path.join(dir, 'gem-err.cjs');
+  fs.writeFileSync(errFile, 'process.stdout.write(JSON.stringify({ error: { type: "QuotaError", message: "Gemini quota exceeded" } }, null, 2));');
+  gemErrSpec.cli.args = [errFile, ...gemErrSpec.cli.args];
+  await assert.rejects(
+    runAgent({ spec: gemErrSpec, bin: process.execPath, cwd: dir, prompt: 'hello', timeoutMs: 5000 }),
+    /Gemini quota exceeded/
+  );
+});

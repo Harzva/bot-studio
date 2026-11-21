@@ -81,7 +81,7 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
     // SQLite may write SHM reader marks even with readOnly:true. It only opens
     // these owned copies; the source directory is never opened by SQLite.
     db = new DatabaseSync(copy, { readOnly: true, enableExtensions: false });
-    db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=100; BEGIN');
+    db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA cell_size_check=ON; PRAGMA busy_timeout=100; BEGIN');
     if (maxVersion !== null) {
       const migration = db.prepare('SELECT MAX(version) AS version, MIN(success) AS success FROM _sqlx_migrations').get();
       if (!migration || !migration.version || migration.version > maxVersion || migration.success !== 1) fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');

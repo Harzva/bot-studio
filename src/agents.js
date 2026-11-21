@@ -401,6 +401,9 @@ function extractEventText(o) {
   if (o.type === 'item.completed' && o.item && o.item.type === 'agent_message') return o.item.text || '';
   if (o.msg && o.msg.type === 'agent_message') return o.msg.message || '';
 
+  // Gemini CLI --output-format stream-json message chunk
+  if (o.type === 'message' && o.role === 'assistant' && typeof o.content === 'string') return o.content;
+
   // 通用兜底
   if (o.type === 'text' && typeof o.text === 'string') return o.text;
   if (typeof o.delta === 'string') return o.delta;
@@ -414,6 +417,7 @@ function extractFinalText(o) {
   if (!o || typeof o !== 'object') return '';
   if (o.type === 'result' && typeof o.result === 'string') return o.result;
   if (o.type === 'result' && o.result && typeof o.result.text === 'string') return o.result.text;
+  if (typeof o.response === 'string' && !o.error) return o.response;
   return '';
 }
 
@@ -1233,6 +1237,8 @@ async function runAgent(opts) {
   }
   const useStdin = !!spec.cli.stdin;
   const textOutput = spec.cli.output === 'text';
+  const formatIdx = args.indexOf('--output-format');
+  const singleJsonOutput = spec.id === 'gemini' && !textOutput && formatIdx >= 0 && args[formatIdx + 1] === 'json';
   onStatus('CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
@@ -1307,8 +1313,9 @@ async function runAgent(opts) {
           if (final) { emit(final); return; }
         }
       }
-      if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true)) {
-        const detail = (typeof obj.message === 'string' && obj.message) || (obj.error && obj.error.message) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
+      if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true) || (spec.id === 'gemini' && obj.error)) {
+        const errObj = obj.error && typeof obj.error === 'object' ? obj.error : null;
+        const detail = (typeof obj.message === 'string' && obj.message) || (errObj && errObj.message) || (typeof obj.error === 'string' && obj.error) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
         if (detail && !protocolError) {
           protocolError = redactAgentError(detail);
           if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
@@ -1320,6 +1327,27 @@ async function runAgent(opts) {
       const final = extractFinalText(obj);
       if (final && !text.trim()) emit(final);
     };
+    const takeSingleJsonDocument = (raw) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      let parsed = null;
+      try { parsed = JSON.parse(trimmed); } catch (_) { parsed = null; }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (parsed.error) {
+          const detail = (typeof parsed.error === 'string' && parsed.error) ||
+            (typeof parsed.error?.message === 'string' && parsed.error.message) ||
+            (typeof parsed.error?.type === 'string' && parsed.error.type) ||
+            '智能体报告执行失败';
+          protocolError = redactAgentError(detail);
+          if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
+          return;
+        }
+        const body = typeof parsed.response === 'string' ? parsed.response : extractFinalText(parsed) || extractEventText(parsed);
+        if (body) emit(body);
+        return;
+      }
+      for (const line of trimmed.split(/\r?\n/)) take(line);
+    };
     child.stdin.on('error', (e) => { if (!finished) done(new Error('智能体输入失败：' + e.message)); });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
@@ -1329,6 +1357,11 @@ async function runAgent(opts) {
         // arbitrary JSON, whitespace and UTF-8 chunks as text in that mode;
         // only explicitly marked adapters bypass the NDJSON parser.
         if (textOutput) { emit(chunk); return; }
+        if (singleJsonOutput) {
+          buf += chunk;
+          if (Buffer.byteLength(buf) > maxOutputBytes) throw new Error('智能体输出超过上限');
+          return;
+        }
         buf += chunk;
         let index;
         while ((index = buf.indexOf('\n')) >= 0) {
@@ -1344,7 +1377,10 @@ async function runAgent(opts) {
     child.on('error', (e) => done(new Error('启动失败：' + e.message)));
     child.on('close', (code) => {
       if (finished) return;
-      try { if (buf.trim()) take(buf); } catch (e) { done(e); return; }
+      try {
+        if (singleJsonOutput) takeSingleJsonDocument(buf);
+        else if (buf.trim()) take(buf);
+      } catch (e) { done(e); return; }
       if (protocolError || code !== 0) {
         const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
         const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
