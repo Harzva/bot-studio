@@ -215,3 +215,127 @@ test('20x consecutive send / interrupt / channel-switch runs with zero false loc
   }
   assert.equal(gateway.requests, expectedRequests, 'Total requests must strictly match explicit runs');
 });
+
+test('renderer pendingFinalizedInBot prevents duplicate .msg.bot.streaming bubble when finalized message is already in bot.messages', () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const htmlSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+
+  const guardStart = htmlSrc.indexOf('function pendingFinalizedInBot(bot, cur){');
+  const guardEnd = htmlSrc.indexOf('function appendToolUi(b, target){', guardStart);
+  assert.ok(guardStart > 0 && guardEnd > guardStart, 'must locate pendingFinalizedInBot and ensurePendingUi in renderer/index.html');
+
+  const deltaStart = htmlSrc.indexOf('  bridge.onDelta(function(p){');
+  const deltaEnd = htmlSrc.indexOf('  bridge.onDone(function(p){', deltaStart);
+  assert.ok(deltaStart > 0 && deltaEnd > deltaStart, 'must locate bridge.onDelta in renderer/index.html');
+
+  function makeNode(tag, className) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: className || '',
+      textContent: '',
+      children: [],
+      parentNode: null,
+      get isConnected() { return this.parentNode !== null; },
+      appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx >= 0) this.children.splice(idx, 1);
+        child.parentNode = null;
+      },
+      remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+      querySelector(sel) {
+        if (sel === '.msg-body') return this.children.find(c => /\bmsg-body\b/.test(c.className)) || null;
+        return null;
+      }
+    };
+    return node;
+  }
+
+  const messagesBox = makeNode('div', 'messages');
+  let activeBotObj = null;
+  let pendingObj = null;
+  let onDeltaHandler = null;
+  let clearedStatus = false;
+
+  const ctx = {
+    document: { createElement: tag => makeNode(tag, '') },
+    $: sel => sel === '#messages' ? messagesBox : null,
+    state: { activeId: 'bot_auto_length', showProgress: true },
+    activeBot: () => activeBotObj,
+    botById: id => activeBotObj && activeBotObj.id === id ? activeBotObj : null,
+    pendingFromEvent: p => pendingObj && p && pendingObj.id === p.streamId ? pendingObj : null,
+    pendingStatusFeedback: () => ({ required: false, text: '' }),
+    clearPendingStatus: () => { clearedStatus = true; },
+    renderPendingStatus: () => {},
+    refreshBoard: () => {},
+    scrollChat: () => {},
+    appendTyping: () => {
+      const t = makeNode('div', 'typing');
+      messagesBox.appendChild(t);
+      return t;
+    },
+    appendMsg: (role, text) => {
+      const m = makeNode('div', 'msg ' + role);
+      const b = makeNode('div', 'msg-body uw-thread-markdown');
+      b.textContent = text;
+      m.appendChild(b);
+      messagesBox.appendChild(m);
+      return m;
+    },
+    bridge: {
+      onDelta: fn => { onDeltaHandler = fn; }
+    }
+  };
+
+  vm.runInNewContext(htmlSrc.slice(guardStart, guardEnd), ctx);
+  vm.runInNewContext(htmlSrc.slice(deltaStart, deltaEnd), ctx);
+
+  // Case 1: bot.messages already holds msg_executor_<streamId> when renderChat calls ensurePendingUi
+  const streamId = 'run_123';
+  const finalizedBubble = makeNode('div', 'msg bot');
+  const finalizedBody = makeNode('div', 'msg-body uw-thread-markdown');
+  finalizedBody.textContent = '缩短请求后发送';
+  finalizedBubble.appendChild(finalizedBody);
+  messagesBox.appendChild(finalizedBubble);
+
+  const staleTyping = makeNode('div', 'typing');
+  messagesBox.appendChild(staleTyping);
+
+  activeBotObj = {
+    id: 'bot_auto_length',
+    messages: [{ id: 'msg_executor_' + streamId, role: 'bot', text: '缩短请求后发送', runId: streamId }]
+  };
+  pendingObj = { id: streamId, botId: 'bot_auto_length', text: '缩短请求后发送', node: null, typing: staleTyping };
+
+  ctx.ensurePendingUi(pendingObj);
+  assert.equal(pendingObj.node, null);
+  assert.equal(pendingObj.typing, null);
+  assert.equal(clearedStatus, true);
+  assert.equal(messagesBox.children.filter(c => /\bmsg\b/.test(c.className) && /\bbot\b/.test(c.className)).length, 1);
+  assert.equal(messagesBox.children.filter(c => /\bstreaming\b/.test(c.className)).length, 0);
+
+  // Late onDelta for the same finalized streamId also skips creating a duplicate streaming bubble
+  onDeltaHandler({ streamId, botId: 'bot_auto_length', text: ' trailing' });
+  assert.equal(pendingObj.node, null);
+  assert.equal(messagesBox.children.filter(c => /\bstreaming\b/.test(c.className)).length, 0);
+
+  // Case 2: msg_executor_failure_<streamId> also blocks duplicate streaming bubble
+  const failStreamId = 'run_fail_456';
+  activeBotObj = {
+    id: 'bot_auto_length',
+    messages: [{ id: 'msg_executor_failure_' + failStreamId, role: 'error', error: true, text: 'failed' }]
+  };
+  pendingObj = { id: failStreamId, botId: 'bot_auto_length', text: 'partial', node: null, typing: null };
+  ctx.ensurePendingUi(pendingObj);
+  assert.equal(pendingObj.node, null);
+  assert.equal(messagesBox.children.filter(c => /\bstreaming\b/.test(c.className)).length, 0);
+
+  // Case 3: In-flight stream without finalized message still renders streaming bubble normally
+  const liveStreamId = 'run_live_789';
+  activeBotObj = { id: 'bot_auto_length', messages: [] };
+  pendingObj = { id: liveStreamId, botId: 'bot_auto_length', text: 'streaming chunk', node: null, typing: null };
+  ctx.ensurePendingUi(pendingObj);
+  assert.ok(pendingObj.node);
+  assert.equal(messagesBox.children.filter(c => /\bstreaming\b/.test(c.className)).length, 1);
+});

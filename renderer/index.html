@@ -2629,7 +2629,7 @@ var pendingSpaceBotId = null;
 var moreMenuOpen = false;
 var moreMenuContextKey = '';
 var recentProjectsMenuOpen = false;
-var recentProjectsCache = { projects: [], updatedAt: null, loading: false, opening: false };
+var recentProjectsCache = { projects: [], updatedAt: null, loading: false, opening: false, lastError: null };
 // Hidden-space is a sidebar presentation preference. It never changes the
 // scope projection or the active conversation, so a Bot can remain open even
 // after its row is tucked away.
@@ -5656,11 +5656,41 @@ function shortRecentPath(p){
 function renderRecentProjectsMenu(){
   var menu = $('#recent-projects-menu');
   if (!menu) return;
+  var active = document.activeElement;
+  var savedFocus = null;
+  if (recentProjectsMenuOpen && active && typeof menu.contains === 'function' && menu.contains(active)){
+    savedFocus = {
+      id: active.id || '',
+      projectId: active.dataset && active.dataset.recentProjectId || '',
+      projectPath: active.dataset && active.dataset.recentProjectPath || '',
+      index: active.dataset && active.dataset.recentProjectIndex !== undefined ? Number(active.dataset.recentProjectIndex) : -1
+    };
+  }
   menu.replaceChildren();
   var head = document.createElement('div');
   head.className = 'recent-projects-menu-head';
   head.textContent = tr('最近活跃工程', 'Recent active projects');
   menu.appendChild(head);
+  if (recentProjectsCache.lastError){
+    var errBox = document.createElement('div');
+    errBox.className = 'recent-projects-error';
+    errBox.setAttribute('role', 'status');
+    var errMsg = document.createElement('div');
+    errMsg.textContent = recentProjectsCache.lastError.message;
+    errBox.appendChild(errMsg);
+    if (recentProjectsCache.lastError.detail){
+      var errDetails = document.createElement('details');
+      errDetails.className = 'owld-error-details';
+      var errSummary = document.createElement('summary');
+      errSummary.textContent = tr('查看技术详情', 'Technical details');
+      var errCode = document.createElement('code');
+      errCode.textContent = recentProjectsCache.lastError.detail;
+      errDetails.appendChild(errSummary);
+      errDetails.appendChild(errCode);
+      errBox.appendChild(errDetails);
+    }
+    menu.appendChild(errBox);
+  }
   var items = Array.isArray(recentProjectsCache.projects) ? recentProjectsCache.projects : [];
   if (!items.length){
     var empty = document.createElement('div');
@@ -5714,6 +5744,19 @@ function renderRecentProjectsMenu(){
     footer.appendChild(scanBtn);
     menu.appendChild(footer);
   }
+  if (savedFocus){
+    var candidates = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function(btn){ return !btn.disabled; });
+    var target = null;
+    if (savedFocus.id) target = candidates.find(function(btn){ return btn.id === savedFocus.id; }) || null;
+    if (!target && savedFocus.projectId) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectId === savedFocus.projectId; }) || null;
+    if (!target && savedFocus.projectPath) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectPath === savedFocus.projectPath; }) || null;
+    if (!target && savedFocus.index >= 0){
+      var itemButtons = candidates.filter(function(btn){ return btn.dataset && btn.dataset.recentProjectIndex !== undefined; });
+      if (itemButtons.length) target = itemButtons[Math.min(savedFocus.index, itemButtons.length - 1)] || null;
+    }
+    if (!target) target = candidates[0] || null;
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  }
 }
 function refreshRecentProjectsCache(){
   if (state.botMode === 'space') return Promise.resolve();
@@ -5734,6 +5777,7 @@ function openRecentProjectEntry(proj){
   if (!proj || recentProjectsCache.opening) return;
   if (!window.OpenBotLocalDiscovery || typeof window.OpenBotLocalDiscovery.openRecentProject !== 'function') return;
   recentProjectsCache.opening = true;
+  recentProjectsCache.lastError = null;
   setRecentProjectsMenu(false, false);
   window.OpenBotLocalDiscovery.openRecentProject({
     scope: unifiedWorkspaceScope(),
@@ -5742,6 +5786,7 @@ function openRecentProjectEntry(proj){
     name: proj.name || undefined
   }).then(function(res){
     recentProjectsCache.opening = false;
+    recentProjectsCache.lastError = null;
     var ref = res && (res.threadRef || (res.threadId ? { type: 'Thread', id: res.threadId } : null));
     if (ref && unifiedWorkspaceController && typeof unifiedWorkspaceController.open === 'function'){
       unifiedWorkspaceController.open(ref);
@@ -5750,12 +5795,15 @@ function openRecentProjectEntry(proj){
   }).catch(function(err){
     recentProjectsCache.opening = false;
     var fallback = tr('暂时无法打开该工程，请先在设置中检查模型连接。', 'Could not open this project. Check your model connection in Settings.');
-    var msg = (window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.errorText === 'function')
-      ? window.OpenBotLocalDiscovery.errorText(err, fallback)
-      : (err && err.message ? String(err.message) : tr('暂时无法打开该工程。', 'Could not open this project right now.'));
-    if (/^Error invoking remote method\s+['"][^'"]+['"]\s*:/i.test(msg) || /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/.test(msg) || /^[A-Z][A-Z0-9_]{2,}$/.test(msg.trim())) {
-      msg = fallback;
-    }
+    var ld = window.OpenBotLocalDiscovery;
+    var msg = (ld && typeof ld.errorText === 'function')
+      ? ld.errorText(err, fallback)
+      : fallback;
+    var detail = (ld && typeof ld.errorDetailText === 'function')
+      ? ld.errorDetailText(err)
+      : '';
+    recentProjectsCache.lastError = detail ? { message: msg, detail: detail } : null;
+    if (recentProjectsMenuOpen) renderRecentProjectsMenu();
     toast(msg);
   });
 }
@@ -6841,8 +6889,27 @@ function appendTyping(){
   return d;
 }
 
+function pendingFinalizedInBot(bot, cur){
+  if (!bot || !Array.isArray(bot.messages) || !cur || !cur.id) return false;
+  var execId = 'msg_executor_' + cur.id;
+  var failId = 'msg_executor_failure_' + cur.id;
+  return bot.messages.some(function(m){
+    return m && (m.role === 'bot' || m.role === 'error') &&
+      (m.id === execId || m.id === failId || (m.runId && m.runId === cur.id));
+  });
+}
+
 function ensurePendingUi(cur){
-  if (!cur || !activeBot() || cur.botId !== activeBot().id) return;
+  var bot = activeBot();
+  if (!cur || !bot || cur.botId !== bot.id) return;
+  if (pendingFinalizedInBot(bot, cur)){
+    if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+    cur.typing = null;
+    if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+    cur.node = null;
+    clearPendingStatus(cur);
+    return;
+  }
   var feedback = pendingStatusFeedback(cur);
   if (feedback.required && cur.typing){
     if (cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
@@ -17566,6 +17633,14 @@ function wireBridge(){
     cur.text += String(p.text || '');
     refreshBoard();
     if (state.activeId !== cur.botId) return;
+    if (pendingFinalizedInBot(botById(cur.botId), cur)){
+      if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+      cur.typing = null;
+      if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+      cur.node = null;
+      clearPendingStatus(cur);
+      return;
+    }
     ensurePendingUi(cur);
     if (!cur.node){
       if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);

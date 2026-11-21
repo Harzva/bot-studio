@@ -49,20 +49,56 @@
     DA_SCOPE_DENIED: ['当前工作空间授权已失效，请刷新后重试。', 'Workspace authorization is no longer valid. Refresh and try again.'],
     DA_PLAN_CONFLICT: ['此配置已冻结另一份应用计划，请刷新状态后核对。', 'This profile already froze a different plan. Refresh and review.'],
     PC_MODEL_REQUIRED: ['请先为当前空间配置可用的本地模型连接（如 DeepSeek Flash）。', 'Connect a usable local model (such as DeepSeek Flash) for this space first.'],
+    PC_FAILED: ['工程会话操作未能完成，请重试或查看技术详情。', 'The project conversation action failed. Retry or check technical details.'],
+    PC_HISTORY_READ_FAILED: ['未能读取该工程的历史会话记录，请重试。', 'Could not read project session history. Please retry.'],
     UW_INVALID_SCOPE: ['当前工作空间状态已过期，请刷新后重试。', 'The workspace scope is stale. Refresh and try again.'],
+    UW_INVALID_INPUT: ['提交的参数格式无效，请检查输入后再试。', 'The submitted input is invalid. Check your fields and try again.'],
     UW_ROOT_REPLACED: ['目录身份已变化，请重新选择或扫描该目录。', 'The folder identity changed. Choose or scan the folder again.'],
+    UW_RECOVERY_RUN_MISSING: ['缺少对应运行记录，请核对历史列表后再决定是否重新发起。', 'The run metadata is missing. Inspect the history list before starting a new turn.'],
+    UW_FAILED: ['工作空间操作未能完成，请查看技术详情或重试。', 'The workspace operation failed. Check technical details or retry.'],
+    UW_INVALID_ACTION: ['不支持该工作空间操作，请刷新页面后重试。', 'This workspace action is not supported. Refresh and retry.'],
+    UW_STOP_PENDING: ['正在停止当前运行，请稍候片刻后再试。', 'Stopping the active run. Try again shortly.'],
+    UW_EXECUTION_FAILED: ['执行过程未能完成，请查看技术详情后决定是否继续。', 'Execution did not complete. Review technical details before continuing.'],
+    UW_EXECUTION_UPDATE_FAILED: ['更新执行状态失败，请刷新当前会话后再试。', 'Failed to update execution state. Refresh this thread and retry.'],
+    UW_INPUT_WRITE_FAILED: ['未能写入输入内容，请检查目录状态后重试。', 'Could not write input. Check folder state and retry.'],
+    UW_CONTINUATION_FAILED: ['接续会话未能建立，请刷新后重新选择。', 'Could not start the continuation thread. Refresh and choose again.'],
+    UW_PERSISTENCE_FAILED: ['工作空间数据保存失败，请检查磁盘空间与权限后重试。', 'Failed to save workspace data. Check disk space and permissions, then retry.'],
+    UW_RETURN_FAILED: ['结果回传未能完成，请核对执行记录后手动修复。', 'Result return did not complete. Inspect the run record and repair if needed.'],
+    UW_RETURN_INTERRUPTED: ['结果回传被中断，请核对执行记录后手动修复。', 'Result return was interrupted. Inspect the run record before repairing.'],
+    UW_OUTPUT_MISSING: ['执行输出正文缺失，请先恢复归档记录。', 'The execution output body is missing. Restore the archive record first.'],
+    UW_OUTPUT_CORRUPT: ['执行输出正文已损坏，请先恢复归档记录。', 'The execution output body is corrupt. Restore the archive record first.'],
+    UW_INTERRUPTED_BEFORE_DISPATCH: ['执行在派发前被中断，未产生外部更改，可安全重发。', 'Execution was interrupted before dispatch. No side effects occurred; safe to resend.'],
+    UW_INTERRUPTED_OUTCOME_UNKNOWN: ['执行在派发后中断，结果尚未确认；请先核对执行记录。', 'Execution was interrupted after dispatch and the outcome is unconfirmed. Review the run record first.'],
+    UW_IMPORTED_HISTORY_SCOPE_DENIED: ['当前空间无权访问该导入历史，请在个人空间查看。', 'This space cannot access the imported history. Open it in your personal space.'],
     AGENT_HISTORY_SOURCE_CHANGED: ['本机 Agent 历史目录在读取时发生变化，请重试。', 'The local agent history changed while reading. Retry shortly.'],
     AGENT_HISTORY_UNSAFE_SOURCE: ['该历史目录未通过本机安全校验（如符号链接或权限异常），已跳过读取。', 'This history folder failed local safety checks and was skipped.'],
+    AGENT_HISTORY_INVALID_CURSOR: ['历史分页位置已失效，请刷新列表后重新浏览。', 'The history page cursor is no longer valid. Refresh and try again.'],
+    AGENT_HISTORY_UNSUPPORTED_SCHEMA: ['该 Agent 的本地历史版本暂不兼容，请更新 Bot Studio 后重试。', 'This local agent history version is not supported yet. Update Bot Studio and retry.'],
     CODEX_HISTORY_SOURCE_CHANGED: ['Codex 历史目录正在更新，请稍后重试。', 'Codex history is updating. Retry shortly.'],
+    CODEX_HISTORY_UNSUPPORTED_SCHEMA: ['此历史来源的数据格式暂不兼容，请更新 Bot Studio 后重试。', 'This history format is not supported yet. Update Bot Studio and retry.'],
+    CODEX_HISTORY_UNAVAILABLE: ['暂时无法读取该 Codex 历史来源，请检查目录权限或稍后重试。', 'Could not read this Codex history source right now. Check folder access or retry.'],
     BOT_BUSY: ['当前 Bot 仍有任务进行中，请等待完成或先停止后再试。', 'This Bot already has a task running. Wait for it to finish or stop it first.'],
     EXECUTOR_BUSY: ['执行器正忙，请等待当前轮次结束或先停止后再继续。', 'The executor is busy. Wait for the current turn to finish or stop it first.'],
     EXECUTOR_OUTCOME_UNKNOWN: ['上一轮执行结果尚未确认，已暂停自动继续；请先核对执行记录。', 'The previous execution outcome is unconfirmed. Review the run record before continuing.'],
+    EXECUTOR_DISPATCH_CONFLICT: ['检测到并发派发冲突，请刷新状态后确认是否需要再次发送。', 'A concurrent dispatch conflict occurred. Refresh and confirm before sending again.'],
+    EXECUTOR_STALE_REVISION: ['配置版本已更新，请刷新当前视图后再操作。', 'The configuration revision changed. Refresh this view and try again.'],
+    EXECUTOR_DRAIN_PENDING: ['当前执行器正在收尾，请稍候再试。', 'The executor is draining an active run. Try again shortly.'],
+    EXECUTOR_FAILED: ['执行器运行失败，请查看技术详情或切换其他通道。', 'Executor run failed. Check technical details or switch channels.'],
+    OPERATION_CONFLICT: ['该操作已被其他变更覆盖，请刷新后核对最新状态。', 'This action conflicted with a newer change. Refresh and verify the latest state.'],
+    REVISION_CONFLICT: ['页面状态已更新，请刷新后再试。', 'The state changed elsewhere. Refresh and try again.'],
+    STALE_REVISION: ['页面状态已过期，请刷新后再试。', 'This view is out of date. Refresh and try again.'],
     CODEX_TURN_FAILED: ['Codex 本轮未能完成，请检查账号状态或切换其他执行通道后重试。', 'The Codex turn did not complete. Check account status or switch channels and retry.'],
     CODEX_PROCESS_EXITED: ['Codex 进程意外退出，请重试或切换其他执行通道。', 'The Codex process exited unexpectedly. Retry or switch channels.'],
     CODEX_PROTOCOL_INVALID: ['Codex 通信响应异常，请重试或更新客户端后再试。', 'The Codex protocol response was invalid. Retry or update Bot Studio.'],
     CODEX_TURN_TIMEOUT: ['Codex 本轮等待超时，请稍后重试或拆分任务。', 'The Codex turn timed out. Retry shortly or split the task.'],
+    CODEX_HOME_REQUIRED: ['请先选择或配置有效的 Codex Home 目录。', 'Select or configure a valid Codex Home folder first.'],
+    CODEX_HOME_UNAVAILABLE: ['当前 Codex Home 目录不可用，请检查权限或路径后再试。', 'The selected Codex Home folder is unavailable. Check access or path and retry.'],
+    CODEX_HOME_CHANGED: ['Codex Home 配置已变化，请核对后重试。', 'The Codex Home configuration changed. Review and retry.'],
+    CODEX_THREAD_BUSY: ['该会话正由另一处 Codex 持有，请稍后再试或新建分支会话。', 'This thread is active in another Codex client. Wait or fork a new thread.'],
     STREAM_INCOMPLETE: ['模型输出在中途中断，请核对已生成内容后再手动继续。', 'The model stream ended unexpectedly. Review any partial output before continuing.'],
     MODEL_OUTPUT_LIMIT: ['回复达到长度上限，请缩短请求或分步继续。', 'The reply reached its length limit. Shorten the prompt or continue in smaller steps.'],
+    CONTEXT_WINDOW_EXCEEDED: ['模型上下文已超出上限，请开启新会话或精简上下文后继续。', 'Model context window exceeded. Start a fresh session or trim context to continue.'],
+    CONTEXT_BUDGET_EXCEEDED: ['提交的上下文超出空间预算，请精简附件或片段后重试。', 'Submitted context exceeded the budget. Trim attachments or snippets and retry.'],
     UW_WORKTREE_BUSY: ['当前工作树已有写入任务正在执行，请等待完成后再继续。', 'Another write task is already active on this worktree. Wait for it to finish before continuing.'],
     UW_ROOT_ESCAPE: ['目标路径超出了已授权的工程根目录，已拒绝访问。', 'The target path is outside the authorized project root and was blocked.'],
     UW_SCOPE_REVOKED: ['该空间或目录的访问授权已撤销，请重新确认授权后再操作。', 'Access for this space or folder was revoked. Reauthorize before continuing.'],
@@ -75,33 +111,117 @@
     DISCOVERY_ROOT_CHANGED: ['扫描目录已移动或替换，请重新选择目录。', 'The selected scan folder moved or was replaced. Choose it again.'],
     DISCOVERY_SCAN_STALE: ['当前扫描结果已过期，请重新扫描后再试。', 'The scan snapshot is stale. Scan again and retry.'],
     DISCOVERY_INVALID_INPUT: ['提交的工程或路径参数无效，请核对后重试。', 'The submitted project or path input is invalid. Check and retry.'],
+    DISCOVERY_INVALID_ACTION: ['不支持此本机发现操作，请刷新面板后重试。', 'This local discovery action is not supported. Refresh the panel and retry.'],
+    DISCOVERY_EMPTY: ['尚未发现可导入的工程，请先选择包含工程的目录。', 'No importable projects were found. Select a folder containing a project first.'],
+    DISCOVERY_TOO_LARGE: ['扫描范围超出单次上限，请缩小所选目录后重试。', 'The scan exceeded size limits. Narrow the selected folders and retry.'],
+    DISCOVERY_AGENT_SELECTION: ['所选智能体来源配置无效，请重新勾选后重试。', 'The selected agent source configuration is invalid. Reselect and retry.'],
+    DISCOVERY_STATE_DAMAGED: ['本机发现状态记录已损坏，请重新扫描目录。', 'The local discovery state file is damaged. Scan the folders again.'],
+    DISCOVERY_INVALID_IMPORT: ['所选工程导入配置无效，请核对工作树与目标工程。', 'The project import selection is invalid. Review worktrees and destination.'],
+    DISCOVERY_IMPORT_RECEIPT_DAMAGED: ['工程导入回执损坏，请刷新状态后核对已导入工程。', 'The project import receipt is damaged. Refresh state to verify imported projects.'],
+    DISCOVERY_IMPORT_EXISTS: ['所选工程或工作树已导入当前空间，无需重复导入。', 'The selected project or worktree is already imported in this space.'],
     DISCOVERY_APPLY_PENDING: ['请先继续完成已开始的初始化；已创建的对象会被复用。', 'Complete the in-progress initialization first; existing items will be reused.'],
     DISCOVERY_SCOPE: ['请在个人空间打开本机发现。', 'Open local discovery in the personal workspace.'],
     DISCOVERY_CLOSING: ['发现服务正在退出，请稍后再试。', 'Local discovery is closing. Try again shortly.'],
     DISCOVERY_HOST_REQUIRED: ['工作空间或项目会话服务暂不可用，请刷新后再试。', 'Workspace or project conversation service is unavailable. Refresh and try again.'],
     DISCOVERY_FAILED: ['本机发现操作未能完成，请查看技术详情或重试。', 'Local discovery could not complete this action. Check technical details or retry.'],
+    ROOT_ACCESS_DENIED: ['没有权限访问该工程目录，请检查系统文件夹权限。', 'Access to this project folder was denied. Check folder permissions.'],
+    ROOT_OFFLINE: ['工程目录当前不可访问（可能已移动、卸载或删除）。', 'This project folder is currently offline or unavailable.'],
+    INDEX_FAILED: ['目录索引建立失败，请检查目录权限后重试。', 'Folder indexing failed. Check folder permissions and retry.'],
+    NOT_FOUND: ['未找到请求的资源或记录，请刷新后重试。', 'The requested resource was not found. Refresh and retry.'],
+    PARTICIPATION_TIMEOUT: ['等待协作者或子任务响应超时，请稍后重试。', 'Timed out waiting for collaborator or subtask response. Retry shortly.'],
+    DSH_RUNTIME_ERROR: ['本机运行时执行出现异常，请查看技术详情或重试。', 'Local runtime encountered an error. Check technical details or retry.'],
+    DSH_PLUGIN_ERROR: ['插件执行出现异常，请检查插件配置或查看技术详情。', 'A plugin encountered an error. Check plugin settings or technical details.'],
+    NO_KEY: ['请先配置可用的模型连接密钥。', 'Configure a usable model provider key first.'],
+    NO_TOKEN: ['缺少认证凭据，请先登录或配置访问令牌。', 'Missing authentication token. Sign in or configure credentials first.'],
+    BAD_RESPONSE: ['服务返回了无法解析的响应，请稍后重试。', 'The service returned an unreadable response. Retry shortly.'],
+    NO_MESSAGES: ['当前没有可处理的消息内容。', 'There are no messages to process.'],
+    INVALID_URL: ['模型接口地址格式无效，请在设置中核对。', 'The model endpoint URL is invalid. Check provider settings.'],
+    INVALID_RESPONSE: ['模型接口返回格式异常，请稍后重试或切换通道。', 'The model endpoint returned an invalid response. Retry or switch channels.'],
+    RESPONSE_TOO_LARGE: ['模型返回内容超出大小限制，请精简请求后重试。', 'The model response exceeded the size limit. Trim the request and retry.'],
+    UPSTREAM_UNAVAILABLE: ['模型服务暂时不可用，请稍后重试或切换通道。', 'The upstream model service is temporarily unavailable. Retry or switch channels.'],
+    BUDGET_EXPIRED: ['当前请求预算已到期，请重新发起任务。', 'The request budget expired. Start a new turn.'],
+    NETWORK_ERROR: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
+    SCOPED_PATH_DENIED: ['目标路径超出了当前授权目录范围，已拒绝访问。', 'The target path is outside the authorized folder scope and was blocked.'],
+    SCOPED_PATH_CHANGED: ['文件或目录在读写期间发生了变化，请刷新后重试。', 'The file or folder changed during access. Refresh and retry.'],
+    SCOPED_AUTHORITY_REVOKED: ['当前目录读取权限已撤销，请重新确认授权。', 'Folder access authority was revoked. Reauthorize to continue.'],
+    FS_NOT_REGULAR_FILE: ['目标路径不是普通文件，无法按文件读取或编辑。', 'The target path is not a regular file.'],
+    FS_TOO_LARGE: ['文件体积超出允许读取的上限。', 'The file exceeds the maximum allowed size.'],
+    FS_STALE_VERSION: ['文件在编辑前已被外部修改，请重新读取最新版本后再试。', 'The file was modified externally. Reload the latest version and retry.'],
+    FS_NOT_OBSERVED: ['请先读取该文件后再尝试修改。', 'Read the file before attempting to modify it.'],
     SCOPE_DENIED: ['当前操作缺少该工作空间或目录的授权，请检查权限设置。', 'This action is not authorized for the current space or folder.'],
     PERMISSION_DENIED: ['当前会话权限不足，已阻止越权操作。', 'Insufficient permissions for this operation; the action was blocked.'],
     TIMEOUT: ['请求等待超时，请检查网络或服务状态后重试。', 'The request timed out. Check your connection or service status and retry.'],
     NETWORK: ['网络请求失败，请检查本机网络与模型服务连接。', 'Network request failed. Check your connection and provider status.'],
-    ABORTED: ['操作已取消。', 'Operation canceled.']
+    ABORTED: ['操作已取消。', 'Operation canceled.'],
+    ABORT_ERR: ['操作已取消。', 'Operation canceled.'],
+    ECONNREFUSED: ['无法连接到目标服务（连接被拒绝），请确认服务是否已启动或地址是否正确。', 'Could not connect to the target service (connection refused). Check that the service is running and the address is correct.'],
+    ECONNRESET: ['连接在传输过程中被重置，请检查网络后重试。', 'The connection was reset during transfer. Check your network and retry.'],
+    ECONNABORTED: ['连接被中途中止，请检查网络后重试。', 'The connection was aborted. Check your network and retry.'],
+    ENOTFOUND: ['无法解析服务地址，请检查域名拼写、网络或 DNS 设置。', 'Could not resolve the service host address. Check the URL, network, or DNS settings.'],
+    EAI_AGAIN: ['域名解析暂时失败，请检查网络连接后稍后重试。', 'Temporary address resolution failure. Check your network and retry shortly.'],
+    EAI_NONAME: ['无法识别目标主机名，请检查服务地址配置。', 'Unknown host name. Check the configured service address.'],
+    ETIMEDOUT: ['连接或请求超时，请检查网络及服务响应状态后重试。', 'Connection or request timed out. Check your network and service status, then retry.'],
+    EHOSTUNREACH: ['无法访问目标主机，请检查网络路由或代理设置。', 'Target host is unreachable. Check your network route or proxy settings.'],
+    ENETUNREACH: ['当前网络不可达，请检查网络连接状态。', 'Network is unreachable. Check your internet or local network connection.'],
+    EADDRINUSE: ['本地端口已被占用，请关闭冲突服务或更换端口后重试。', 'The local port is already in use. Stop the conflicting service or use another port.'],
+    EADDRNOTAVAIL: ['所选网络地址在当前设备上不可用，请检查配置。', 'The requested network address is not available on this device.'],
+    EPIPE: ['通信管道已断开，请重试当前操作。', 'The communication pipe closed unexpectedly. Please retry.'],
+    ENOTCONN: ['通信连接尚未建立或已断开，请重连后再试。', 'The socket is not connected. Reconnect and try again.'],
+    ESHUTDOWN: ['通信通道已关闭，无法继续发送数据。', 'The communication channel was shut down.'],
+    EPROTO: ['网络协议或安全握手失败，请检查服务协议与 TLS 配置。', 'Protocol or handshake error. Check service protocol and TLS configuration.'],
+    UND_ERR_CONNECT_TIMEOUT: ['连接上游服务超时，请检查网络或代理设置后重试。', 'Timed out connecting to upstream service. Check network or proxy settings and retry.'],
+    UND_ERR_HEADERS_TIMEOUT: ['等待服务响应头超时，请稍后重试。', 'Timed out waiting for response headers. Retry shortly.'],
+    UND_ERR_SOCKET: ['底层网络连接异常关闭，请重试。', 'Underlying network socket closed unexpectedly. Please retry.'],
+    ENOENT: ['找不到目标文件、命令或目录，请确认路径或工具是否已安装。', 'Target file, command, or folder was not found. Check the path or installation.'],
+    EACCES: ['系统拒绝访问该文件或目录，请检查读写权限。', 'Access denied by the system. Check file or folder permissions.'],
+    EPERM: ['当前操作缺少系统权限，请在系统设置中授权后再试。', 'Operation not permitted by the system. Grant permissions and retry.'],
+    EISDIR: ['目标路径是一个目录而非文件，请核对选择。', 'Expected a file, but the target path is a folder.'],
+    ENOTDIR: ['路径中的某一段不是目录，请核对路径格式。', 'Part of the path is not a folder. Check the path.'],
+    EEXIST: ['目标文件或目录已存在，无法重复创建。', 'The target file or folder already exists.'],
+    EBUSY: ['目标资源正被占用，请稍候片刻后再试。', 'The resource is currently busy. Try again shortly.'],
+    EMFILE: ['本进程打开的文件句柄过多，请关闭部分任务或重启应用后重试。', 'Too many open files in this process. Close some tasks or restart the app.'],
+    ENFILE: ['系统打开的文件句柄已达上限，请关闭部分应用后重试。', 'System open-file limit reached. Close other apps and retry.'],
+    ENOSPC: ['磁盘可用空间不足，请清理空间后再试。', 'Not enough disk space available. Free up space and retry.'],
+    EROFS: ['目标磁盘或目录为只读状态，无法写入。', 'The target disk or folder is read-only and cannot be written.'],
+    EXDEV: ['无法跨磁盘卷直接移动该项，请改为复制或选择同卷目录。', 'Cannot move across different disk volumes directly.'],
+    ELOOP: ['路径中存在循环符号链接，已停止访问。', 'Too many symbolic link levels detected in the path.'],
+    ENAMETOOLONG: ['文件或目录路径过长，请缩短名称后重试。', 'The file or folder path is too long.'],
+    ENOTEMPTY: ['目录非空，无法直接移除。', 'The folder is not empty.'],
+    EINVAL: ['传入参数或路径格式无效，请核对后重试。', 'Invalid argument or path format. Check and retry.'],
+    EIO: ['磁盘或设备读写发生 I/O 异常，请检查设备连接后重试。', 'An input/output error occurred. Check the disk or device connection and retry.'],
+    ENOMEM: ['可用内存不足，请关闭部分任务后重试。', 'Not enough memory available. Close some tasks and retry.'],
+    EAGAIN: ['系统资源暂时不可用，请稍后再试。', 'Resource temporarily unavailable. Try again shortly.'],
+    EWOULDBLOCK: ['操作暂时阻塞，请稍后再试。', 'Operation would block temporarily. Try again shortly.'],
+    ESRCH: ['对应的后台进程已不存在，请刷新状态后再试。', 'The target process no longer exists. Refresh state and retry.'],
+    EOF: ['数据流意外结束，请重试。', 'Unexpected end of stream. Please retry.'],
+    OOM: ['内存不足，请关闭部分任务或精简输入后重试。', 'Out of memory. Close some tasks or trim input and retry.']
   };
 
-  function isIpcWrappedError(value) {
-    return /^Error invoking remote method\s+['"][^'"]+['"]\s*:/i.test(String(value || '').trim());
-  }
+  var SAFE_PROSE_ACRONYMS = new Set([
+    'HTTP', 'HTTPS', 'API', 'JSON', 'JSONL', 'YAML', 'TOML', 'XML', 'CSV',
+    'HTML', 'CSS', 'SVG', 'PNG', 'PDF', 'URL', 'URI', 'CLI', 'GUI', 'SDK',
+    'IDE', 'SSH', 'TLS', 'SSL', 'DNS', 'TCP', 'UDP', 'IPC', 'MCP', 'RPC',
+    'SSE', 'SQL', 'UTF', 'ASCII', 'JWT', 'RSA', 'PEM', 'UUID', 'DSH', 'BOT',
+    'CPU', 'GPU', 'RAM', 'PID', 'UID', 'GID', 'SHA', 'SHA256', 'MD5', 'SSO',
+    'MFA', 'OTP', 'PIN', 'DAG', 'SOP', 'ACP'
+  ]);
 
   function stripErrorEnvelope(value) {
     var current = String(value || '').trim();
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < 6; i++) {
       var next = current
         .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
-        .replace(/^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError)\s*:\s*/i, '')
+        .replace(/^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|AggregateError)\s*:\s*/, '')
         .trim();
       if (next === current) break;
       current = next;
     }
     return current;
+  }
+
+  function isEnvelopeWrapped(value) {
+    var trimmed = String(value || '').trim();
+    return !!trimmed && stripErrorEnvelope(trimmed) !== trimmed;
   }
 
   function isRawCodeToken(value) {
@@ -111,12 +231,27 @@
   function extractRawCodeTokens(value) {
     var stripped = stripErrorEnvelope(value);
     if (!stripped) return [];
-    var matches = stripped.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) || [];
-    var prefixMatch = stripped.match(/^([A-Z][A-Z0-9_]{3,})\s*[:：]/);
-    var prefixToken = prefixMatch ? prefixMatch[1] : '';
-    return matches.filter(function (token) {
-      return Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, token) || token.indexOf('_') >= 0 || token === prefixToken;
-    });
+    var re = /\b[A-Z][A-Z0-9_]{2,}\b/g;
+    var tokens = [];
+    var match;
+    while ((match = re.exec(stripped)) !== null) {
+      var token = match[0];
+      var after = stripped.slice(match.index + token.length);
+      var isColonPrefixed = /^\s*[:：]/.test(after);
+      var isFilenameWithExt = /^\.[A-Za-z0-9]{1,8}\b/.test(after);
+      if (isFilenameWithExt && !isColonPrefixed && !Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, token)) {
+        continue;
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, token) ||
+        isColonPrefixed ||
+        token.indexOf('_') >= 0 ||
+        !SAFE_PROSE_ACRONYMS.has(token)
+      ) {
+        tokens.push(token);
+      }
+    }
+    return tokens;
   }
 
   function hasRawCodeLeak(value) {
@@ -152,9 +287,10 @@
     if (value && typeof value === 'object') {
       var code = typeof value.code === 'string' ? value.code.trim() : '';
       var msg = typeof value.message === 'string' ? value.message.trim() : '';
+      var rawMsg = typeof value.rawMessage === 'string' ? value.rawMessage.trim() : '';
       var err = typeof value.error === 'string' ? value.error.trim() : '';
       var mapped = (Object.prototype.hasOwnProperty.call(HUMAN_DISCOVERY_ERRORS, code) ? HUMAN_DISCOVERY_ERRORS[code] : null) ||
-        mapTextToken(msg) || mapTextToken(err);
+        mapTextToken(msg) || mapTextToken(rawMsg) || mapTextToken(err);
       if (mapped) return tr(mapped[0], mapped[1]);
       var strippedMsg = stripErrorEnvelope(msg);
       if (strippedMsg && !hasRawCodeLeak(strippedMsg)) return strippedMsg;
@@ -166,23 +302,42 @@
 
   function errorDetailText(value) {
     if (!value) return '';
-    if (typeof value === 'string') return (hasRawCodeLeak(value) || isIpcWrappedError(value)) ? value.trim() : '';
+    if (typeof value === 'string') return (hasRawCodeLeak(value) || isEnvelopeWrapped(value)) ? value.trim() : '';
     if (typeof value === 'object') {
       var parts = [];
       var code = value.code ? String(value.code).trim() : '';
-      var msg = typeof value.message === 'string' ? value.message.trim() : '';
-      var err = typeof value.error === 'string' ? value.error.trim() : '';
+      var rawMsg = typeof value.rawMessage === 'string' && value.rawMessage.trim()
+        ? value.rawMessage.trim()
+        : (typeof value.message === 'string' ? value.message.trim() : '');
+      var rawErr = typeof value.error === 'string' ? value.error.trim() : '';
       if (code) parts.push(tr('错误码：', 'Code: ') + code);
-      if (msg && (!code || msg !== code) && (hasRawCodeLeak(msg) || isIpcWrappedError(msg) || code)) {
-        parts.push(msg);
-      } else if (err && (!code || err !== code)) {
-        parts.push(err);
+      if (rawMsg && (!code || rawMsg !== code) && (code || value.rawMessage || hasRawCodeLeak(rawMsg) || isEnvelopeWrapped(rawMsg) || value.detail || value.recoveryAction)) {
+        parts.push(rawMsg);
+      } else if (rawErr && (!code || rawErr !== code) && (code || hasRawCodeLeak(rawErr) || isEnvelopeWrapped(rawErr) || value.detail || value.recoveryAction)) {
+        parts.push(rawErr);
       }
-      if (value.detail && String(value.detail).trim() !== msg) parts.push(String(value.detail).trim());
+      if (value.detail) {
+        var detailStr = String(value.detail).trim();
+        if (detailStr && detailStr !== rawMsg && detailStr !== rawErr && detailStr !== parts.join(' · ')) {
+          parts.push(detailStr);
+        }
+      }
       if (value.path) parts.push(String(value.path));
+      if (value.recoveryAction) parts.push(tr('恢复建议：', 'Recovery: ') + String(value.recoveryAction));
       return parts.join(' · ');
     }
     return '';
+  }
+
+  function normalizeErrorPair(error, fallback) {
+    if (!error) return { message: '', detail: '' };
+    if (typeof error === 'string') {
+      return { message: errorText(error, fallback), detail: errorDetailText(error) };
+    }
+    return {
+      message: errorText(error, fallback),
+      detail: errorDetailText(error) || (error && error.detail ? String(error.detail).trim() : '')
+    };
   }
 
   function renderDetailsNode(detail) {
@@ -204,6 +359,7 @@
     if (result.ok === false || requireOk && result.ok !== true) {
       var err = new Error(errorText(result, tr('本机发现服务未确认此操作。', 'The local discovery service did not confirm this action.')));
       if (result.code) err.code = String(result.code);
+      if (result.rawMessage || result.message) err.rawMessage = String(result.rawMessage || result.message);
       err.detail = errorDetailText(result);
       throw err;
     }
@@ -229,7 +385,9 @@
     }).catch(function (err) {
       var normalized = new Error(errorText(err, tr('本机发现服务暂未完成此操作，请查看技术详情或重试。', 'Local discovery could not complete this action. Check technical details or retry.')));
       if (err && err.code) normalized.code = String(err.code);
-      normalized.detail = errorDetailText(err) || (err && err.detail) || (err && err.message ? String(err.message) : '');
+      if (err && typeof err === 'object' && (err.rawMessage || err.message)) normalized.rawMessage = String(err.rawMessage || err.message);
+      else if (typeof err === 'string') normalized.rawMessage = err;
+      normalized.detail = errorDetailText(err) || (err && err.detail ? String(err.detail).trim() : '') || '';
       throw normalized;
     }).then(function (result) {
       return validateResponse(result, scope, action !== 'state');
@@ -398,7 +556,9 @@
     this.lastAction = '';
     this.operationIds = Object.create(null);
     this.actionError = '';
+    this.actionErrorDetail = '';
     this.stateError = '';
+    this.stateErrorDetail = '';
     this.stateLoaded = false;
     this.stateLoading = true;
     this.stateRequest = 0;
@@ -412,7 +572,9 @@
     this.closed = false;
     this.projectPreview = null;
     this.projectPreviewError = '';
+    this.projectPreviewDetail = '';
     this.projectImportError = '';
+    this.projectImportErrorDetail = '';
     this.projectImportDraft = new Map();
     this.projectImportRequest = null;
     this.projectImportReceipt = null;
@@ -431,6 +593,60 @@
       : null;
     this.mount();
   }
+
+  DiscoveryDialog.prototype.setActionError = function (error, fallback) {
+    var pair = normalizeErrorPair(error, fallback);
+    this.actionError = pair.message;
+    this.actionErrorDetail = pair.detail;
+  };
+
+  DiscoveryDialog.prototype.clearActionError = function () {
+    this.actionError = '';
+    this.actionErrorDetail = '';
+  };
+
+  DiscoveryDialog.prototype.setStateError = function (error, fallback) {
+    var pair = normalizeErrorPair(error, fallback);
+    this.stateError = pair.message;
+    this.stateErrorDetail = pair.detail;
+  };
+
+  DiscoveryDialog.prototype.clearStateError = function () {
+    this.stateError = '';
+    this.stateErrorDetail = '';
+  };
+
+  DiscoveryDialog.prototype.setProjectPreviewError = function (error, fallback) {
+    var pair = normalizeErrorPair(error, fallback);
+    this.projectPreviewError = pair.message;
+    this.projectPreviewDetail = pair.detail;
+  };
+
+  DiscoveryDialog.prototype.clearProjectPreviewError = function () {
+    this.projectPreviewError = '';
+    this.projectPreviewDetail = '';
+  };
+
+  DiscoveryDialog.prototype.setProjectImportError = function (error, fallback) {
+    var pair = normalizeErrorPair(error, fallback);
+    this.projectImportError = pair.message;
+    this.projectImportErrorDetail = pair.detail;
+  };
+
+  DiscoveryDialog.prototype.clearProjectImportError = function () {
+    this.projectImportError = '';
+    this.projectImportErrorDetail = '';
+  };
+
+  DiscoveryDialog.prototype.activeErrorDetail = function () {
+    if (this.projectImportError) return this.projectImportErrorDetail || '';
+    if (this.actionError) return this.actionErrorDetail || '';
+    if (this.stateError) return this.stateErrorDetail || '';
+    if (this.stateLoading || this.stopPending) return '';
+    if (!this.isRunning() && ['scan', 'analyze', 'apply', 'previewProjects', 'importProjects'].indexOf(this.localAction) >= 0) return '';
+    if (this.projectImportReceipt || this.state.status === 'cancelled') return '';
+    return this.state.error ? errorDetailText(this.state.error) : '';
+  };
 
   DiscoveryDialog.prototype.mount = function () {
     var self = this;
@@ -509,15 +725,15 @@
     }
     if (this.state.inventory?.id !== result.inventory?.id) {
       this.projectPreview = null;
-      this.projectPreviewError = '';
-      this.projectImportError = '';
+      this.clearProjectPreviewError();
+      this.clearProjectImportError();
       this.projectImportDraft.clear();
       this.projectImportRequest = null;
       this.projectImportReceipt = null;
     }
     this.state = stateObject(result);
     this.stateLoaded = true;
-    this.stateError = '';
+    this.clearStateError();
     if (!this.isRunning()) this.stopPending = false;
     if (this.state.proposal) {
       if (!this.draftProposal || this.state.applyStarted === true || action === 'analyze' || action === 'import') {
@@ -539,7 +755,7 @@
     var ticket = ++this.stateRequest;
     if (!poll) {
       this.stateLoading = true;
-      this.stateError = '';
+      this.clearStateError();
       this.render();
     }
     function isCurrent() { return !self.closed && ticket === self.stateRequest; }
@@ -550,11 +766,11 @@
       if (!isCurrent()) return false;
       self.ensureScope();
       self.syncState(result, 'state');
-      if (!poll) self.actionError = '';
+      if (!poll) self.clearActionError();
       self.releaseCompletedOperation();
       return true;
     }).catch(function (error) {
-      if (isCurrent()) self.stateError = errorText(error, poll
+      if (isCurrent()) self.setStateError(error, poll
         ? tr('无法更新扫描进度。', 'Unable to refresh discovery progress.')
         : tr('无法读取扫描状态。', 'Unable to read discovery state.'));
       return false;
@@ -592,12 +808,12 @@
   DiscoveryDialog.prototype.runAction = function (action, input, options) {
     var self = this;
     options = options || {};
-    try { this.ensureScope(); } catch (error) { this.actionError = error.message; this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.setActionError(error); this.render(); return Promise.resolve(false); }
     if (this.isBusy()) return Promise.resolve(false);
     if (!this.operationIds[action] || options.newOperation) this.operationIds[action] = operationId();
     this.localAction = action;
     this.lastAction = action;
-    this.actionError = '';
+    this.clearActionError();
     this.exportReceipt = null;
     this.render();
     return invoke(action, Object.assign({ operationId: this.operationIds[action] }, input || {}), this.scope).then(function (result) {
@@ -622,15 +838,13 @@
       if (action === 'export' || action === 'chooseRoots' || busyStatuses.indexOf(String(self.state.status || '')) < 0 && self.state.status !== 'failed') {
         self.operationIds[action] = '';
       }
-      self.actionError = '';
+      self.clearActionError();
       return true;
     }).catch(function (error) {
       if (!self.closed) {
-        self.actionError = errorText(error, tr('操作失败，请检查状态后重试。', 'The operation failed. Check the status, then retry.'));
-        self.actionErrorDetail = errorDetailText(error) || (error && error.detail) || '';
-        if (self.state.status === 'failed' && self.state.error) {
-          self.actionError = errorText(self.state.error, self.actionError);
-          self.actionErrorDetail = errorDetailText(self.state.error) || self.actionErrorDetail;
+        self.setActionError(error, tr('操作失败，请检查状态后重试。', 'The operation failed. Check the status, then retry.'));
+        if (['scan', 'analyze', 'apply'].indexOf(action) >= 0 && self.state.status === 'failed' && self.state.error) {
+          self.setActionError(self.state.error, self.actionError);
         }
       }
       return false;
@@ -659,8 +873,7 @@
     if (this.closed || this.isBusy() || !this.canReviewProjects() || !currentWorkspaceMatches(this.options) ||
         this.projectPreview || this.projectPreviewError && !retry) return;
     var scanId = this.state.inventory.id;
-    this.projectPreviewError = '';
-    this.projectPreviewDetail = '';
+    this.clearProjectPreviewError();
     this.localAction = 'previewProjects';
     this.render();
     return invoke('previewProjects', {}, this.scope).then(function (result) {
@@ -672,8 +885,7 @@
       self.projectPreview = result;
     }).catch(function (error) {
       if (!self.closed) {
-        self.projectPreviewError = errorText(error);
-        self.projectPreviewDetail = errorDetailText(error) || (error && error.detail) || '';
+        self.setProjectPreviewError(error);
       }
     }).finally(function () {
       if (self.closed) return;
@@ -705,7 +917,7 @@
   DiscoveryDialog.prototype.importProjects = function () {
     var self = this;
     if (!this.projectPreview || this.isBusy()) return Promise.resolve(false);
-    try { this.ensureScope(); } catch (error) { this.projectImportError = error.message; this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.setProjectImportError(error); this.render(); return Promise.resolve(false); }
     var entries = [];
     for (var project of this.projectPreview.projects) {
       var draft = choiceFor(this, project.id);
@@ -713,7 +925,7 @@
       var selected = project.roots.filter(function (row) { return draft.paths.has(row.path); });
       var targets = projectImportTargets(project, selected);
       if (targets.conflict || targets.needsChoice && !draft.targetId) {
-        this.projectImportError = tr('请核对所选工作树和目标工程。', 'Review the selected worktrees and their destination.');
+        this.setProjectImportError(tr('请核对所选工作树和目标工程。', 'Review the selected worktrees and their destination.'));
         this.render();
         var invalidProject = Array.from(this.dialog.querySelectorAll('[data-owld-import-project]')).find(function (item) {
           return item.dataset.owldImportProject === project.id;
@@ -728,7 +940,7 @@
       entries.push(entry);
     }
     if (!entries.length) {
-      this.projectImportError = tr('请至少选择一份要导入的工作树。', 'Select at least one worktree to import.');
+      this.setProjectImportError(tr('请至少选择一份要导入的工作树。', 'Select at least one worktree to import.'));
       this.render();
       this.dialog.querySelector('input[data-owld-import-root]:not(:disabled)')?.focus();
       return Promise.resolve(false);
@@ -739,8 +951,8 @@
       this.projectImportRequest = { signature: signature, id: operationId() };
     }
     this.localAction = 'importProjects';
-    this.actionError = '';
-    this.projectImportError = '';
+    this.clearActionError();
+    this.clearProjectImportError();
     this.render();
     var requestId = this.projectImportRequest.id;
     var requested = entries.map(function (entry) { return JSON.stringify([entry.projectId, entry.rootPaths.slice().sort()]); }).sort();
@@ -761,7 +973,7 @@
       self.projectPreview = null;
       return true;
     }).catch(function (error) {
-      if (!self.closed) self.projectImportError = errorText(error);
+      if (!self.closed) self.setProjectImportError(error);
       return false;
     }).finally(function () {
       if (self.closed) return;
@@ -792,22 +1004,22 @@
   DiscoveryDialog.prototype.cancel = function () {
     var self = this;
     if (this.stopPending || !this.isRunning()) return Promise.resolve(false);
-    try { this.ensureScope(); } catch (error) { this.actionError = error.message; this.render(); return Promise.resolve(false); }
+    try { this.ensureScope(); } catch (error) { this.setActionError(error); this.render(); return Promise.resolve(false); }
     this.stopPending = true;
     this.stopRequest = true;
     this.stateRequest++;
     this.polling = false;
-    this.actionError = '';
+    this.clearActionError();
     this.render();
     return invoke('cancel', { operationId: this.operationIds[this.localAction || this.lastAction] || '' }, this.scope).then(function (result) {
       if (self.closed) return false;
       self.ensureScope();
       if (result.status || result.roots || result.inventory || result.proposal) self.syncState(result, 'cancel');
-      self.actionError = '';
+      self.clearActionError();
       self.render();
       return true;
     }).catch(function (error) {
-      if (!self.closed) { self.stopPending = false; self.actionError = errorText(error, tr('停止请求未确认；操作仍可能在运行。', 'Stop was not confirmed; the operation may still be running.')); self.render(); }
+      if (!self.closed) { self.stopPending = false; self.setActionError(error, tr('停止请求未确认；操作仍可能在运行。', 'Stop was not confirmed; the operation may still be running.')); self.render(); }
       return false;
     }).finally(function () {
       self.stopRequest = false;
@@ -854,6 +1066,10 @@
   DiscoveryDialog.prototype.close = function () {
     if (this.closed) return;
     this.closed = true;
+    this.clearActionError();
+    this.clearStateError();
+    this.clearProjectPreviewError();
+    this.clearProjectImportError();
     if (this.pollTimer) root.clearTimeout(this.pollTimer);
     if (typeof this._unsubBg === 'function') { try { this._unsubBg(); } catch (_) {} this._unsubBg = null; }
     root.document.removeEventListener('keydown', this._onKeyDown, true);
@@ -1039,7 +1255,7 @@
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     if (this.statusDetailsMount) {
       this.statusDetailsMount.replaceChildren();
-      var activeDetail = this.actionErrorDetail || (this.state.error ? errorDetailText(this.state.error) : '');
+      var activeDetail = this.activeErrorDetail();
       var detailNode = renderDetailsNode(activeDetail);
       if (detailNode) this.statusDetailsMount.appendChild(detailNode);
     }
@@ -1317,7 +1533,7 @@
           if (input.checked) choice.paths.add(item.path);
           else choice.paths.delete(item.path);
           choice.targetId = '';
-          self.projectImportError = '';
+          self.clearProjectImportError();
           self.render();
         });
         row.append(input, label);
@@ -1564,6 +1780,7 @@
     backgroundRefresh: backgroundRefresh,
     continueHistory: continueHistory,
     continueNative: continueNative,
-    errorText: errorText
+    errorText: errorText,
+    errorDetailText: errorDetailText
   };
 })(window);

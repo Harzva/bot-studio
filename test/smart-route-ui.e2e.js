@@ -431,7 +431,9 @@ fs.writeFileSync(path.join(binDir, 'magpie'), magpieStub, { mode: 0o700 });
       assert.equal(await input.inputValue(), '输出长度回归夹具');
       await input.fill('缩短请求后发送');
       await page.locator('#btn-send').click();
-      await page.locator('.msg.bot .msg-body', { hasText: '缩短请求后发送' }).waitFor({ state: 'visible', timeout: 15000 });
+      const replyBody = page.locator('.msg.bot:not(.streaming) .msg-body', { hasText: '缩短请求后发送' });
+      await replyBody.waitFor({ state: 'visible', timeout: 15000 });
+      assert.equal(await page.locator('.msg.bot .msg-body', { hasText: '缩短请求后发送' }).count(), 1);
       assert.equal(await page.locator('#executor-review-open').isVisible(), false);
       const changedRoute = await page.evaluate(async () => {
         const result = await window.grokbot.smartRouteAction({ action: 'apply-route', botId: 'bot_auto_length', routeKind: 'dsh-backstop' });
