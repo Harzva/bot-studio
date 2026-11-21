@@ -5246,11 +5246,27 @@ async function getUnifiedWorkspaceService() {
             return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
           }
           const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
+          const claudeSource = descriptor.adapterId === 'claude' && options.thread.nativeContinuation?.adapterId === 'claude' ? options.thread.nativeContinuation : null;
+          const claudePreviousSessionId = !claudeSource && descriptor.adapterId === 'claude' && descriptor.transport === 'cli' &&
+            options.previousNativeLink?.adapterId === 'claude' && options.previousNativeLink?.canResume === true &&
+            typeof options.previousNativeLink?.nativeSessionId === 'string'
+            ? options.previousNativeLink.nativeSessionId : null;
           const nativeResume = kimiSource ? {
             nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
             verifyNativeResume: ({ cwd }) => {
               beforeThreadNative();
               require('./src/kimi-native-session').assertKimiNativeSource(kimiSource, { cwd });
+            },
+          } : claudeSource ? {
+            nativeResume: { sessionId: claudeSource.nativeThreadId, cwd: options.cwd },
+            verifyNativeResume: ({ cwd }) => {
+              beforeThreadNative();
+              require('./src/claude-native-session').assertClaudeNativeSource(claudeSource, { cwd });
+            },
+          } : claudePreviousSessionId ? {
+            nativeResume: { sessionId: claudePreviousSessionId, cwd: options.cwd },
+            verifyNativeResume: () => {
+              beforeThreadNative();
             },
           } : {};
           return nativeDispatch(agentRuntime.run({ ...nativeOptions, ...nativeResume, bin: prepared.executableIdentity.path,

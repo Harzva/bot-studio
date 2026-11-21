@@ -8,13 +8,24 @@ const focus = key => h.page.locator(`[data-pw-focus="${key}"]`);
 async function selectEngineering(projectId) {
   // A settled needs_user watch restores read-only metadata; the presentation
   // bridge may still require the visible user opt-in after normal restart.
-  const picker = h.page.locator('[data-opc-focus="project-picker"]');
-  if (!await picker.isVisible()) await h.page.locator('#project-collaboration-entry').click();
+  const refresh = h.page.locator('#project-collaboration-engineering [data-opc-focus="refresh"]');
+  if (!await refresh.isVisible()) await h.page.locator('#project-collaboration-entry').click();
   const enable = h.page.locator('#project-collaboration-engineering [data-opc-focus="enable-collaboration"]');
   if (await enable.isVisible()) await enable.click();
-  await picker.waitFor({ state: 'visible' });
-  if (await picker.inputValue() !== projectId) await picker.selectOption(projectId);
-  await h.page.waitForFunction(id => document.querySelector('.pw-root')?.dataset.pwProjectId === id, projectId);
+  await refresh.waitFor({ state: 'visible' });
+  if (await h.page.locator(`.opc-engineering[data-opc-selected-project-id="${projectId}"]`).count() === 0) {
+    const sidebarProject = h.page.locator(`[data-ouw-collab-project="${projectId}"]`);
+    if (await sidebarProject.isVisible()) await sidebarProject.click();
+    else {
+      const overviewBtn = h.page.locator('[data-ouw-collab-overview="true"]');
+      if (await overviewBtn.isVisible()) await overviewBtn.click();
+      const overviewLink = h.page.locator(`[data-opc-focus="overview-${projectId}"]`);
+      await overviewLink.waitFor({ state: 'visible' });
+      await overviewLink.click();
+    }
+  }
+  await h.page.waitForFunction(id => document.querySelector('.opc-engineering')?.dataset.opcSelectedProjectId === id &&
+    document.querySelector('.pw-root')?.dataset.pwProjectId === id, projectId);
 }
 async function openForm(projectId) {
   await selectEngineering(projectId);
@@ -127,7 +138,7 @@ async function runBoundaryAcceptance() {
   const gammaTasks = [];
   for (const label of ['A: bounded draft analysis', 'B: dependent review analysis']) gammaTasks.push((await h.workspaceCommand(scope, 'createTask', { primaryProjectId: gamma.id, ownerBotRef: h.seeded.refs[h.leadId], goal: label, acceptanceCriteria: 'Explicit human review of original evidence.' })).entity);
   await selectEngineering(h.seeded.alpha.id); await h.page.locator('[data-opc-focus="refresh"]').click();
-  await h.waitForPage(async () => h.page.locator(`[data-opc-focus="project-picker"] option[value="${gamma.id}"]`).count(), 'new real project is selectable', 15000);
+  await h.waitForPage(async () => h.page.locator(`[data-ouw-collab-project="${gamma.id}"]`).count(), 'new real project is selectable', 15000);
   const bounded = await authorize(gamma.id, { mode: 'advance', objective: 'Validate a strict request cap without bypassing original human acceptance. ' + 'Keep each approved step and its original evidence verifiable. '.repeat(12), tasks: gammaTasks, cap: 1 });
   assert.deepEqual(bounded.budget.rootLimits, { modelRequests: 1, toolCalls: 64 });
   await h.waitForPage(async () => { const w = (await h.watchState(gamma.id)).watch; return w.status === 'needs_user' && w.budget.modelRequests === 1 && w; }, 'real model budget stops descendants', 45000, 250);

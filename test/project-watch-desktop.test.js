@@ -128,3 +128,27 @@ test('desktop timer routes an actual watch message through one shared notificati
   f.make(); await f.desktop.restore(); await new Promise(resolve => setTimeout(resolve, 80));
   assert.deepEqual(notifications.inbox(), inbox); assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, FILE))).receipts).length, 2);
 });
+
+test('personal space watch state returns unavailableReason without throwing TA_SPACE_REQUIRED while create stays rejected', async t => {
+  const f = await desktopFixture(t);
+  f.workspace.state({ spaceId: 'personal', scopeRevision: 0 });
+  const personalProject = f.workspace.command({
+    action: 'createProject', spaceId: 'personal', scopeRevision: 0, operationId: 'personal-watch-proj', name: 'Personal Repo'
+  }).entity;
+  await f.facade.enable(true);
+  const selection = { spaceId: 'personal', projectId: personalProject.id, scopeRevision: 0 };
+  const watchState = await f.desktop.state(selection);
+  assert.equal(watchState.watch, null);
+  assert.deepEqual(watchState.bots, []);
+  assert.deepEqual(watchState.tasks, []);
+  assert.equal(watchState.unavailableReason, '持续关注（Supervisor Watch）仅在团队空间可用。');
+  const origGetBot = f.workspace.getBot;
+  f.workspace.getBot = input => input.spaceId === 'personal'
+    ? { ...f.bots[0], workspaceInstanceId: 'personal:' + input.botId, workspaceInstanceRevision: 0 }
+    : origGetBot(input);
+  await assert.rejects(() => f.desktop.command({
+    action: 'create', ...selection, supervisorBotId: 'lead', mode: 'observe', objective: 'Personal watch disallowed',
+    taskIds: [], memberBotIds: [], intervalMs: 30, restartAllowed: false
+  }), { code: 'TA_SPACE_REQUIRED' });
+  assert.equal(f.workspace.repository.listEntities({ spaceId: 'personal', type: 'ProjectWatch' }).length, 0);
+});

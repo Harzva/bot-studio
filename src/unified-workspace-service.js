@@ -832,6 +832,9 @@ class UnifiedWorkspaceService {
   async kimiHistoryExecutionSource(input) {
     return this.agentHistoryService(input.spaceId).kimiExecutionSource(input);
   }
+  async claudeHistoryExecutionSource(input) {
+    return this.agentHistoryService(input.spaceId).claudeExecutionSource(input);
+  }
   codexHistoryService(spaceId) {
     return this.historyService(spaceId, 'codexHistory', 'CODEX_HISTORY_SCOPE_DENIED', () => this.codexHistoryOptions);
   }
@@ -1597,7 +1600,8 @@ class UnifiedWorkspaceService {
     );
     const isStatefulNative = Boolean(
       (descriptor.transport === 'appserver' && previousNativeLink) ||
-      (descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi')
+      (descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi') ||
+      (descriptor.adapterId === 'claude' && (thread.nativeContinuation?.adapterId === 'claude' || previousNativeLink))
     );
     if (isStatefulNative && lastThreadRun && lastThreadRun.adapterId === descriptor.adapterId) {
       const targetSourceId = `${brief.id}:rev:${brief.revision}`;
@@ -2968,6 +2972,11 @@ class UnifiedWorkspaceService {
         root.canonicalPath !== kimiSource.cwd || root.locatorRevision !== kimiSource.locatorRevision)) {
       fail('UW_NATIVE_SOURCE_CHANGED', '原 Kimi 会话的执行器或授权目录已变化');
     }
+    const claudeSource = descriptor.adapterId === 'claude' && thread.nativeContinuation?.adapterId === 'claude' ? thread.nativeContinuation : null;
+    if (claudeSource && (descriptor.transport !== 'cli' || !root || root.hostId !== 'local' ||
+        root.canonicalPath !== claudeSource.cwd || root.locatorRevision !== claudeSource.locatorRevision)) {
+      fail('UW_NATIVE_SOURCE_CHANGED', '原 Claude Code 会话的执行器或授权目录已变化');
+    }
     this.assertVaultContinuation(thread, root);
     if (root?.hostId !== undefined && root.hostId !== 'local') fail('UW_REMOTE_UNSUPPORTED', '当前执行入口不支持远端目录');
     // No directory mutation occurs here. A private thread working directory is
@@ -3030,7 +3039,7 @@ class UnifiedWorkspaceService {
       runtimeKind: descriptor.transport || descriptor.adapterId,
       cwdIdentity,
       bindingSource: binding ? 'workspace-thread-fixed-binding' : 'workspace-thread-bot',
-      resumePolicy: descriptor.transport === 'appserver' || thread.nativeContinuation?.adapterId === 'kimi'
+      resumePolicy: descriptor.transport === 'appserver' || thread.nativeContinuation?.adapterId === 'kimi' || thread.nativeContinuation?.adapterId === 'claude'
         ? 'require-native-resume' : 'explicit-new',
       contextPolicyRevision: 'unified-workspace-thread/1',
       authorityRevision,
@@ -3671,15 +3680,18 @@ class UnifiedWorkspaceService {
       const contextItems = await this.selectedContext(runtime);
       this.guard(runtime);
       const allMessages = this.messages(spaceId, thread);
-      const previousNativeLink = descriptor.transport === 'appserver' ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
-        .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, link))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null;
+      const previousNativeLink = (descriptor.transport === 'appserver' || (descriptor.adapterId === 'claude' && descriptor.transport === 'cli'))
+        ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+          .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, link))
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null;
       const historySnapshotId = thread.creationRequest?.historySource && !previousNativeLink
         ? thread.historyHandoff?.sourceSnapshotRef?.messageId : null;
       // A native persistent session already owns its history. Submit this turn's
       // explicit input/context only, and record exactly that submitted manifest.
       const kimiSource = descriptor.adapterId === 'kimi' && thread.nativeContinuation?.adapterId === 'kimi' ? thread.nativeContinuation : null;
-      const messages = descriptor.transport === 'appserver' || kimiSource
+      const claudeSource = descriptor.adapterId === 'claude' && thread.nativeContinuation?.adapterId === 'claude' ? thread.nativeContinuation : null;
+      const claudeStatefulResume = Boolean(claudeSource || (descriptor.adapterId === 'claude' && descriptor.transport === 'cli' && previousNativeLink?.canResume === true));
+      const messages = descriptor.transport === 'appserver' || kimiSource || claudeStatefulResume
         ? allMessages.filter(message => (message.runId === runId && message.role === 'user') ||
           (message.kind === 'history-handoff' && message.id === historySnapshotId)) : allMessages;
       const query = messages.findLast(message => message.runId === runId && message.role === 'user')?.text;
@@ -3849,6 +3861,10 @@ class UnifiedWorkspaceService {
             result.cwd !== runtime.cwd || result.resumed !== true || !['loaded', 'reused'].includes(result.sessionMode))) {
           fail('UW_RECEIPT_IDENTITY_MISMATCH', 'Kimi 没有确认原会话或工作目录，未发送任务');
         }
+        if (claudeSource && (result.sessionEvidence !== 'claude-cli-resume' || result.sessionId !== claudeSource.nativeThreadId ||
+            result.cwd !== runtime.cwd || result.resumed !== true || !['loaded', 'reused'].includes(result.sessionMode))) {
+          fail('UW_RECEIPT_IDENTITY_MISMATCH', 'Claude Code 没有确认原会话或工作目录，未发送任务');
+        }
         if (!result.sessionId) {
           this.guard(runtime);
           this.updateRun(runtime, { nativeSessionId: null, nativeSessionMode: result.sessionMode,
@@ -3871,15 +3887,22 @@ class UnifiedWorkspaceService {
           .filter(value => value.threadId === threadId && value.id !== linkId &&
             value.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, value))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        const claudeCanResume = descriptor.adapterId === 'claude' && descriptor.transport === 'cli' &&
+          Boolean(result.sessionId) && ['claude-cli-init', 'claude-cli-resume'].includes(result.sessionEvidence);
         if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
-          nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
+          nativeSessionId: result.sessionId || null, identity: runtime.identity,
+          canResume: (['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId)) || claudeCanResume,
           ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity || null, sourceNativeThreadId: result.sourceThreadId || null } : {}),
           ...(kimiSource ? { sourceNativeThreadId: kimiSource.nativeThreadId, sessionScopeId: kimiSource.sourceId } : {}),
-          continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : kimiSource ? 'native-resume' : previousLink ? 'openbot-submitted-context' : 'new',
+          ...(claudeSource ? { sourceNativeThreadId: claudeSource.nativeThreadId, sessionScopeId: claudeSource.sourceId } : {}),
+          continuedFromLinkId: previousLink?.id || null,
+          continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode
+            : (kimiSource || (descriptor.adapterId === 'claude' && result.resumed === true)) ? 'native-resume'
+            : previousLink ? 'openbot-submitted-context' : 'new',
           evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });
         this.updateRun(runtime, { nativeSessionLinkId: link.id, nativeSessionId: result.sessionId || null,
           nativeSessionMode: result.sessionMode, modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-known');
-        if (kimiSource) runtime.nativeSourceConfirmed = true;
+        if (kimiSource || claudeSource) runtime.nativeSourceConfirmed = true;
       };
       const onDispatch = evidence => {
         this.guard(runtime);
@@ -3937,6 +3960,9 @@ class UnifiedWorkspaceService {
             event: { action: 'executor_model_observed', objectRef: { type: 'Run', id: runId }, runRef: { type: 'Run', id: runId }, evidence: { kind: 'protocol-receipt', ...model } } });
         }
       });
+      if (claudeSource && !runtime.nativeSourceConfirmed) {
+        fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Claude Code 会话的恢复回执');
+      }
       this.recordNativeTerminal(runtime, result);
       this.guard(runtime);
       if (!runtime.sent) fail('UW_MISSING_DISPATCH_RECEIPT', '执行通道没有提交回执');

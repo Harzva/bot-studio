@@ -641,8 +641,14 @@ function redactMcpSecrets(message, servers) {
   return result;
 }
 
+const CLAUDE_SESSION_UUID_RE = /^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$/;
+
 function kimiNativeResumeUnverified() {
   return Object.assign(new Error('未能核对原 Kimi 会话，未发送本轮任务'), { code: 'KIMI_NATIVE_RESUME_UNVERIFIED' });
+}
+
+function claudeNativeResumeUnverified() {
+  return Object.assign(new Error('未能核对原 Claude Code 会话，未发送本轮任务'), { code: 'CLAUDE_NATIVE_RESUME_UNVERIFIED' });
 }
 
 class AcpClient {
@@ -1239,7 +1245,26 @@ async function runAgent(opts) {
   const textOutput = spec.cli.output === 'text';
   const formatIdx = args.indexOf('--output-format');
   const singleJsonOutput = spec.id === 'gemini' && !textOutput && formatIdx >= 0 && args[formatIdx + 1] === 'json';
-  onStatus('CLI 一次性运行；上下文由本次提示词提供');
+  const resolveRealCwd = value => {
+    try { return fs.realpathSync(path.resolve(value)); }
+    catch { return path.resolve(value); }
+  };
+  const expectedCwd = resolveRealCwd(cwd);
+  const claudeNativeResume = o.nativeResume !== undefined && o.nativeResume !== null ? o.nativeResume : null;
+  if (claudeNativeResume) {
+    let resumeCwd = null;
+    if (typeof claudeNativeResume.cwd === 'string' && path.isAbsolute(claudeNativeResume.cwd) && !claudeNativeResume.cwd.includes('\0')) {
+      resumeCwd = resolveRealCwd(claudeNativeResume.cwd);
+    }
+    if (spec.id !== 'claude' ||
+        typeof claudeNativeResume.sessionId !== 'string' ||
+        !CLAUDE_SESSION_UUID_RE.test(claudeNativeResume.sessionId) ||
+        !resumeCwd || resumeCwd !== expectedCwd) {
+      throw claudeNativeResumeUnverified();
+    }
+    args.push('--resume', claudeNativeResume.sessionId);
+  }
+  onStatus(claudeNativeResume ? 'Claude Code 原生续接会话…' : 'CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
     try { checkBeforeExecute(o);
@@ -1252,17 +1277,32 @@ async function runAgent(opts) {
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd, o.processOwner);
     let buf = '', text = '', errBuf = '', protocolError = '', protocolErrorCode = '', outputBytes = 0;
-    let nativeSessionId = null, usage = null;
+    let nativeSessionId = null, observedCwd = null, usage = null;
     let finished = false;
     const done = (err) => {
       if (finished) return;
       finished = true;
+      if (spec.id === 'claude' && claudeNativeResume && !err) {
+        if (nativeSessionId !== claudeNativeResume.sessionId || (observedCwd && observedCwd !== expectedCwd)) {
+          err = claudeNativeResumeUnverified();
+        }
+      }
       if (err && mcpServers.length) err.message = redactMcpSecrets(err.message, mcpServers);
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
       stopOwnedChild(child, o.killGraceMs || 300).then(() => {
-        const nativeEvidence = { transport, sessionId: nativeSessionId, resumed: false, sessionMode: 'oneshot',
-          ...(nativeSessionId ? { sessionEvidence: 'codex-thread-started' } : {}), ...(usage ? { usage } : {}) };
+        const nativeEvidence = spec.id === 'claude'
+          ? (claudeNativeResume
+            ? (!err
+              ? { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: true, sessionMode: 'loaded',
+                sessionEvidence: 'claude-cli-resume', ...(usage ? { usage } : {}) }
+              : { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: false, sessionMode: 'oneshot',
+                ...(usage ? { usage } : {}) })
+            : { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: false,
+              sessionMode: nativeSessionId ? 'new' : 'oneshot',
+              ...(nativeSessionId ? { sessionEvidence: 'claude-cli-init' } : {}), ...(usage ? { usage } : {}) })
+          : { transport, sessionId: nativeSessionId, resumed: false, sessionMode: 'oneshot',
+            ...(nativeSessionId ? { sessionEvidence: 'codex-thread-started' } : {}), ...(usage ? { usage } : {}) };
         if (err) { if (nativeSessionId) err.nativeEvidence = nativeEvidence; reject(err); }
         else resolve({ text, model: spec.name + ' · CLI', ...nativeEvidence });
       }, reject);
@@ -1291,6 +1331,33 @@ async function runAgent(opts) {
       if (spec.id === 'codex' && obj.type === 'turn.completed' && obj.usage && typeof obj.usage === 'object') {
         const observed = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0).map(key => [key, obj.usage[key]]));
         if (Object.keys(observed).length) usage = { ...observed, evidence: 'codex-turn-completed' };
+      }
+      if (spec.id === 'claude' && ((obj.type === 'system' && obj.subtype === 'init') || obj.type === 'result')) {
+        if (typeof obj.session_id === 'string' && obj.session_id) {
+          if (!CLAUDE_SESSION_UUID_RE.test(obj.session_id)) {
+            if (claudeNativeResume) throw claudeNativeResumeUnverified();
+          } else {
+            if (nativeSessionId && nativeSessionId !== obj.session_id) {
+              throw claudeNativeResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting native session identities');
+            }
+            nativeSessionId = obj.session_id;
+          }
+        }
+        if (obj.type === 'system' && obj.subtype === 'init' && typeof obj.cwd === 'string' && path.isAbsolute(obj.cwd) && !obj.cwd.includes('\0')) {
+          const resolvedObservedCwd = resolveRealCwd(obj.cwd);
+          if (observedCwd && observedCwd !== resolvedObservedCwd) {
+            throw claudeNativeResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting working directories');
+          }
+          observedCwd = resolvedObservedCwd;
+        }
+        if (obj.type === 'result' && obj.usage && typeof obj.usage === 'object') {
+          const observedUsage = Object.fromEntries(
+            ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens']
+              .filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0)
+              .map(key => [key, obj.usage[key]])
+          );
+          if (Object.keys(observedUsage).length) usage = { ...observedUsage, evidence: 'claude-result' };
+        }
       }
       if (spec.id === 'pi') {
         // Pi --mode json emits native agent events, and can exit zero even
@@ -1420,6 +1487,7 @@ module.exports = {
   readAcpUpdate,
   checkBeforeExecute,
   kimiNativeResumeUnverified,
+  claudeNativeResumeUnverified,
   normalizeMcpServers,
   agentMcpStrategy,
   assertMcpSupport,

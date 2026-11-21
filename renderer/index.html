@@ -14700,9 +14700,9 @@ function syncBotRightPane(){
   var context=botPaneContextKey(),focused=normalizeSidebarNavigationMode(state.sidebarNavigationMode)==='focused';
   var experiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   var narrowLinkedPane=experiment&&window.matchMedia?.('(max-width: 1000px)').matches===true;
-  var visible=experiment
+  var visible=!projectCollaborationOpen&&(experiment
     ? state.view==='chat'&&(state.configOpen||botPaneRequested||(!narrowLinkedPane&&botPaneDismissed!==context))
-    : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context));
+    : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&botPaneDismissed!==context)));
   botPaneTab=normalizeBotPaneTab(botPaneTab);
   if(botPaneTab==='dsh'&&state.botMode==='space')botPaneTab='sessions';
   pane.hidden=!visible;pane.dataset.activeTab=experiment?(state.configOpen?'profile':'experiment'):(state.configOpen?'profile':botPaneTab);
@@ -14836,29 +14836,75 @@ function setProjectCollaborationOpen(value){
   if(mount)mount.hidden=!projectCollaborationOpen;
   if(entry){entry.hidden=!projectCollaborationOpen&&projectCollaborationNavView!=='projects';entry.textContent=projectCollaborationOpen?tr('返回工程视图','Back to projects'):tr('工程协作','Project collaboration');}
   if(projectCollaborationOpen){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
+  if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.setCollaborationOpen==='function'){
+    unifiedWorkspaceController.setCollaborationOpen(projectCollaborationOpen);
+  }
+  syncBotRightPane();
 }
 function syncProjectCollaboration(){
   if(!bridge||!window.OpenBotProjectCollaboration)return;
   if(!projectCollaborationController){
-    projectCollaborationController=window.OpenBotProjectCollaboration.create({bridge:bridge,getScope:unifiedWorkspaceScope,
+    projectCollaborationController=window.OpenBotProjectCollaboration.create({
+      bridge:bridge,
+      getScope:unifiedWorkspaceScope,
+      hostManagedNav:true,
+      getWorkspaceContext:function(){
+        return unifiedWorkspaceController&&typeof unifiedWorkspaceController.getWorkspaceSummary==='function'
+          ? unifiedWorkspaceController.getWorkspaceSummary()
+          : null;
+      },
+      onSelectionChange:function(selection){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.setCollaborationProject==='function'){
+          unifiedWorkspaceController.setCollaborationProject(selection&&selection.projectId||'');
+        }
+      },
+      onScanProjects:function(){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openLocalDiscovery==='function'){
+          unifiedWorkspaceController.openLocalDiscovery();
+        }
+      },
+      onImportSessions:function(){
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openImportedHistory==='function'){
+          unifiedWorkspaceController.openImportedHistory();
+        }
+      },
+      onOpenRelationships:function(){
+        setProjectCollaborationOpen(false);
+        if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.openRelationships==='function'){
+          unifiedWorkspaceController.openRelationships();
+        }
+      },
+      onOpenProjectThread:function(projectId){
+        setProjectCollaborationOpen(false);
+        if(unifiedWorkspaceController&&projectId){
+          unifiedWorkspaceController.setView('projects');
+          unifiedWorkspaceController.openProjectThread(projectId);
+        }
+      },
       onNavigate:function(target){setProjectCollaborationOpen(false);if(unifiedWorkspaceController&&target.projectId){unifiedWorkspaceController.setView('projects');unifiedWorkspaceController.open({type:'Project',id:target.projectId});}},
-      onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId});},
+      onOpenProjectWatch:function(target){setProjectCollaborationOpen(true);if(projectCollaborationController&&target&&target.projectId)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:target.projectId,botId:state.activeId||undefined});},
       onOpenBot:function(botId){setProjectCollaborationOpen(false);selectVisibleBot(botId);}
+    });
+    window.addEventListener('openbot:projects-updated',function(){
+      if(!projectCollaborationController)return;
+      if(typeof projectCollaborationController.refresh==='function')projectCollaborationController.refresh();
+      else if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     });
     var entry=document.getElementById('project-collaboration-entry');
     if(entry)entry.addEventListener('click',function(){
       setProjectCollaborationOpen(!projectCollaborationOpen);
-      if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+      if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     });
   }
   var scope=unifiedWorkspaceScope(),key=scope.spaceId+'|'+scope.scopeRevision+'|'+state.botMode;
   if(key!==projectCollaborationKey){
     projectCollaborationKey=key;projectCollaborationController.handleScopeChange();
-    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
   }
   var botKey=key+'|'+String(state.activeId||'');
   if(botKey!==projectCollaborationBotKey){
     projectCollaborationBotKey=botKey;
+    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{botId:state.activeId||undefined});
     projectCollaborationController.mountChatCard(document.getElementById('project-collaboration-chat-card'),{botId:state.activeId||undefined});
   }
 }
@@ -14885,6 +14931,14 @@ function initUnifiedWorkspace(){
     historyMount:document.getElementById('set-imported-history-mount'),
     associationsMount:document.getElementById('bot-associations-panel'),
     onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
+    onOpenImportedHistorySettings:function(){openSettings('data');},
+    onSelectCollaborationProject:function(projectId){
+      if(!projectCollaborationController)return;
+      setProjectCollaborationOpen(true);
+      if(typeof projectCollaborationController.selectProject==='function')projectCollaborationController.selectProject(projectId||'');
+      else projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:projectId||'',botId:state.activeId||undefined});
+    },
+    onExitCollaboration:function(){setProjectCollaborationOpen(false);},
     onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
       if (!visible) leaveSidebarChat();

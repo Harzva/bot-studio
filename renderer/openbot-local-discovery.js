@@ -902,6 +902,9 @@
       self.clearActionError();
       self.clearProjectImportError();
       self.clearStateError();
+      if ((action === 'apply' || action === 'import') && typeof root.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
+        try { root.dispatchEvent(new root.CustomEvent('openbot:projects-updated', { detail: { reason: 'discovery-' + action } })); } catch (_) {}
+      }
       return true;
     }).catch(function (error) {
       if (!self.closed) {
@@ -1039,6 +1042,9 @@
       self.projectImportDraft.clear();
       self.projectImportRequest = null;
       self.projectPreview = null;
+      if (typeof root.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
+        try { root.dispatchEvent(new root.CustomEvent('openbot:projects-updated', { detail: { reason: 'projects-imported', projects: result.projects } })); } catch (_) {}
+      }
       return true;
     }).catch(function (error) {
       if (!self.closed) self.setProjectImportError(error);
@@ -1655,7 +1661,11 @@
     this.projectImportReceipt.projects.forEach(function (project) {
       var row = el('li', 'owld-root-row');
       row.appendChild(el('strong', '', project.name));
-      project.roots.forEach(function (item) { row.appendChild(el('span', '', item.path)); });
+      project.roots.forEach(function (item) {
+        var pathNode = el('span', '', item.path);
+        pathNode.title = item.path || '';
+        row.appendChild(pathNode);
+      });
       var actions = el('div', 'owld-root-actions');
       if (typeof self.options.onProjectImported === 'function') {
         var open = button(tr('打开工程', 'Open project'), 'owld-secondary', function () {

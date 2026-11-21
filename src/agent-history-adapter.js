@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 const { CATALOG } = require('./agent-history-catalog');
 const { effectiveKimiCodeHome, locateKimiNativeSource } = require('./kimi-native-session');
+const { effectiveClaudeConfigDir, locateClaudeNativeSource } = require('./claude-native-session');
 const { createCodexHistoryAdapter, readOnlyFiles: { safeRead, ownedFile, stamp, openDb } } = require('./codex-history/index.cjs');
 const { redactSecrets } = require('./secret-redactor');
 
@@ -297,7 +298,8 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       discover: true,
       browse: Boolean(s.reader),
       handoff: Boolean(s.reader),
-      resume: s.reader === 'kimi' && s.home === effectiveKimiCodeHome() && ['available', 'partial'].includes(extra.status)
+      resume: ((s.reader === 'kimi' && s.home === effectiveKimiCodeHome()) ||
+        (s.reader === 'claude' && s.home === effectiveClaudeConfigDir())) && ['available', 'partial'].includes(extra.status)
     },
     ...extra
   });
@@ -305,8 +307,9 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
   function inspectThread(id, threadId) {
     if (id.startsWith('codex-source-')) return codex.inspectThread(id, threadId);
     const source = sourceFor(id);
-    if (source.reader !== 'kimi') fail('AGENT_HISTORY_UNSUPPORTED_FORMAT');
-    return { readOnly: true, nativeSource: locateKimiNativeSource({ home: source.home, sourceId: id, threadId }) };
+    if (source.reader === 'kimi') return { readOnly: true, nativeSource: locateKimiNativeSource({ home: source.home, sourceId: id, threadId }) };
+    if (source.reader === 'claude') return { readOnly: true, nativeSource: locateClaudeNativeSource({ home: source.home, sourceId: id, threadId }) };
+    fail('AGENT_HISTORY_UNSUPPORTED_FORMAT');
   }
 
   function database(s, relative, shape, fn) {

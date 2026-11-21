@@ -210,7 +210,9 @@
       if (!context || destroyed) return;
       if (!hasStateApi()) { state.loading = false; state.unsupported = true; state.error = ''; render(); return; }
       var ticket = nowTicket(), epoch = ++readEpoch, scope;
-      state.loading = true; state.error = ''; render();
+      if (!state.data && !state.watch || state.readFailed) {
+        state.loading = true; state.error = ''; render();
+      }
       try {
         scope = scopeForCall();
         var reply = await bridge.projectWatchState({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: context.projectId });
@@ -514,9 +516,10 @@
       if (state.loading && !watch && !state.showForm) { wrap.append(el('p', 'pw-muted', tr('正在读取关注状态…', 'Loading watch state…'))); return wrap; }
       if (!watch) {
         var empty = el('div', 'pw-summary-row');
-        var copy = el('div', 'pw-summary-copy'); copy.append(el('strong', '', state.readFailed ? tr('关注状态暂不可用', 'Watch state unavailable') : tr('Supervisor 持续关注', 'Supervisor project watch')), el('span', '', state.readFailed ? tr('读取失败前不会假定关注已关闭。', 'The watch is not assumed off when its state cannot be read.') : state.loading ? tr('正在核对工程状态…', 'Checking project state…') : tr('当前工程尚未开启关注。', 'This project is not being watched.')));
+        var unavailableReason = !state.readFailed && !state.loading && state.data && state.data.unavailableReason ? String(state.data.unavailableReason) : '';
+        var copy = el('div', 'pw-summary-copy'); copy.append(el('strong', '', state.readFailed ? tr('关注状态暂不可用', 'Watch state unavailable') : tr('Supervisor 持续关注', 'Supervisor project watch')), el('span', '', state.readFailed ? tr('读取失败前不会假定关注已关闭。', 'The watch is not assumed off when its state cannot be read.') : state.loading ? tr('正在核对工程状态…', 'Checking project state…') : unavailableReason || tr('当前工程尚未开启关注。', 'This project is not being watched.')));
         var start = makeButton(tr('开启', 'Start'), 'pw-button pw-primary', function () { state.showForm = true; state.error = ''; draft = draftForContext(); render(); }, 'open-watch-form');
-        start.disabled = state.loading || state.readFailed || !hasCommandApi() || state.busy; empty.append(copy, start);
+        start.disabled = state.loading || state.readFailed || !hasCommandApi() || state.busy || Boolean(state.data && state.data.unavailableReason); empty.append(copy, start);
         if (state.readFailed) empty.append(makeButton(tr('重试读取', 'Retry'), 'pw-button', refresh, 'retry-watch-state'));
         wrap.append(empty);
       } else {

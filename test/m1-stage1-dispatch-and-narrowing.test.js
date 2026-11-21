@@ -663,9 +663,10 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
   });
   t.after(async () => { await codexHistorySvc.close(); });
 
-  // Seed agent-history style Kimi + Claude projects using real { projects: [{ roots: [...] }] } shape
+  // Seed agent-history style Kimi + Claude + Gemini projects using real { projects: [{ roots: [...] }] } shape
   const kimiSourceId = 'kimi-source-test';
   const claudeSourceId = 'claude-source-test';
+  const geminiSourceId = 'gemini-source-test';
   const service = new UnifiedWorkspaceService({
     dir: path.join(dir, 'ws'),
     getSnapshot: () => ({ bots: [{ id: 'jarvis', name: 'Jarvis' }], spaces: [], instances: [], legacyTasks: [] }),
@@ -685,7 +686,8 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
         sources: [
           ...codexAdapter.discoverSources(),
           { id: kimiSourceId, sourceType: 'kimi', runtime: 'kimi' },
-          { id: claudeSourceId, sourceType: 'claude', runtime: 'claude' }
+          { id: claudeSourceId, sourceType: 'claude', runtime: 'claude' },
+          { id: geminiSourceId, sourceType: 'gemini', runtime: 'gemini' }
         ]
       };
     }
@@ -703,7 +705,14 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
     if (req.sourceId === claudeSourceId) {
       if (req.action === 'projects') return { projects: [{ id: 'cp1', roots: [realRoot] }] };
       if (req.action === 'threads' && req.projectId === 'cp1') {
-        return { items: [{ id: 'claude-thr-1', title: 'Claude Session 1', cwd: realRoot, updatedAt: '2026-11-21T01:00:00Z' }] };
+        return { items: [{ id: 'claude-thr-1', title: 'Claude Session 1', cwd: realRoot, updatedAt: '2026-11-21T01:30:00Z' }] };
+      }
+      return { items: [] };
+    }
+    if (req.sourceId === geminiSourceId) {
+      if (req.action === 'projects') return { projects: [{ id: 'gp1', roots: [realRoot] }] };
+      if (req.action === 'threads' && req.projectId === 'gp1') {
+        return { items: [{ id: 'gemini-thr-1', title: 'Gemini Session 1', cwd: realRoot, updatedAt: '2026-11-21T01:00:00Z' }] };
       }
       return { items: [] };
     }
@@ -726,8 +735,10 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
   assert.ok(ids.some(id => id.endsWith(':t_unassigned')), 'unassigned Codex CLI session found');
   assert.ok(ids.includes('kimi-thr-1'), 'Kimi session found via proj.roots');
   assert.ok(ids.includes('claude-thr-1'), 'Claude session found via proj.roots');
+  assert.ok(ids.includes('gemini-thr-1'), 'Gemini session found via proj.roots');
   assert.equal(allRes.nativeSessions.find(s => s.threadId === 'kimi-thr-1').nativeResumeSupported, true);
-  assert.equal(allRes.nativeSessions.find(s => s.threadId === 'claude-thr-1').nativeResumeSupported, false);
+  assert.equal(allRes.nativeSessions.find(s => s.threadId === 'claude-thr-1').nativeResumeSupported, true);
+  assert.equal(allRes.nativeSessions.find(s => s.threadId === 'gemini-thr-1').nativeResumeSupported, false);
 
   const codexOnly = await conv.listProjectSessions({ ...scope, projectId: proj.id, agentFilter: 'codex' });
   assert.ok(codexOnly.nativeSessions.length >= 2);
@@ -795,6 +806,11 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
         const walk = n => {
           for (const c of (n.children || [])) {
             if (sel === '[data-ouw-project-native-session]' && c.dataset?.ouwProjectNativeSession) out.push(c);
+            else if (sel === '[data-ouw-native-sessions-expand]' && c.dataset?.ouwNativeSessionsExpand) out.push(c);
+            else if (sel === '[data-ouw-native-sessions-mode]' && c.dataset?.ouwNativeSessionsMode) out.push(c);
+            else if (sel === '[data-ouw-native-hidden-hint]' && c.dataset?.ouwNativeHiddenHint) out.push(c);
+            else if (sel === '[data-ouw-native-sessions-show-agent]' && c.dataset?.ouwNativeSessionsShowAgent) out.push(c);
+            else if (sel === '[data-ouw-agent-filter-option]' && c.dataset?.ouwAgentFilterOption) out.push(c);
             walk(c);
           }
         };
@@ -808,10 +824,15 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
   let resolveSessions;
   const sessionsPromise = new Promise(r => { resolveSessions = r; });
   const container = makeNode('div');
+  const storageMap = new Map();
   const uwCtx = {
     getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
     projectSessionsFilter: new Map(),
     projectSessionsCache: new Map(),
+    localStorage: {
+      getItem: k => storageMap.has(k) ? storageMap.get(k) : null,
+      setItem: (k, v) => storageMap.set(k, String(v))
+    },
     el: (tag, cls, text) => { const n = makeNode(tag, cls); if (text) n.textContent = text; return n; },
     button: (label, cls, onClick) => { const n = makeNode('button', cls); n.textContent = label; n.onClick = onClick; return n; },
     tr: (_zh, en) => en,
@@ -820,7 +841,7 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
     threadAdapterId: () => 'dsh',
     openEntity() {},
     projectPendingNativeResume: null,
-    projectDispatchSelect: null,
+    projectDispatchSelect: { options: [{ value: 'agent:claude' }, { value: 'agent:kimi' }, { value: 'codex-appserver' }], value: 'default' },
     syncProjectResumeChip() {},
     composerInput: null,
     stopped: false,
@@ -835,13 +856,44 @@ test('M1 Fix B: listProjectSessions discovers Codex (assigned + unassigned + sym
   resolveSessions({ ok: true, studioThreads: [], nativeSessions: allRes.nativeSessions });
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
-  const renderedNative = container.querySelectorAll('[data-ouw-project-native-session]');
-  assert.equal(renderedNative.length, allRes.nativeSessions.length, 'fillList() must see updated cache after async resolution');
-  const claudeBtn = renderedNative.find(n => n.dataset.ouwProjectSessionAgent === 'claude');
+  // Default compact mode caps external sessions at 3 and renders an inline expand button when > 3 exist
+  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 3, 'compact mode limits external native sessions to 3');
+  const expandBtn = container.querySelectorAll('[data-ouw-native-sessions-expand]')[0];
+  assert.ok(expandBtn, 'compact mode must show inline expand button when >3 external sessions exist');
+  expandBtn.onClick();
+  assert.equal(storageMap.get('openbot:project-native-sessions-mode'), 'all');
+  const renderedAll = container.querySelectorAll('[data-ouw-project-native-session]');
+  assert.equal(renderedAll.length, allRes.nativeSessions.length, 'all mode shows up to 12 external sessions');
+
+  // Verify Claude Code is native resume (mode=resume -> agent:claude) while Gemini stays history/execute
+  const claudeBtn = renderedAll.find(n => n.dataset.ouwProjectSessionAgent === 'claude');
   assert.ok(claudeBtn);
   claudeBtn.onClick();
+  assert.equal(uwCtx.projectPendingNativeResume.continuationKind, 'native');
+  assert.equal(uwCtx.projectPendingNativeResume.mode, 'resume');
+  assert.equal(uwCtx.projectDispatchSelect.value, 'agent:claude');
+
+  const geminiBtn = renderedAll.find(n => n.dataset.ouwProjectSessionAgent === 'gemini');
+  assert.ok(geminiBtn);
+  geminiBtn.onClick();
   assert.equal(uwCtx.projectPendingNativeResume.continuationKind, 'history');
   assert.equal(uwCtx.projectPendingNativeResume.mode, 'execute');
+
+  // Verify hidden mode suppresses all external sessions and shows one-click restore on agent chip selection
+  const hideBtn = container.querySelectorAll('[data-ouw-native-sessions-mode]').find(b => b.dataset.ouwNativeSessionsMode === 'hidden');
+  assert.ok(hideBtn);
+  hideBtn.onClick();
+  assert.equal(storageMap.get('openbot:project-native-sessions-mode'), 'hidden');
+  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 0, 'hidden mode must render 0 external sessions');
+  const claudeChip = container.querySelectorAll('[data-ouw-agent-filter-option]').find(b => b.dataset.ouwAgentFilterOption === 'claude');
+  assert.ok(claudeChip);
+  claudeChip.onClick();
+  assert.equal(container.querySelectorAll('[data-ouw-native-hidden-hint]').length, 1);
+  const showAgentBtn = container.querySelectorAll('[data-ouw-native-sessions-show-agent]')[0];
+  assert.ok(showAgentBtn);
+  showAgentBtn.onClick();
+  assert.equal(storageMap.get('openbot:project-native-sessions-mode'), 'compact');
+  assert.equal(container.querySelectorAll('[data-ouw-project-native-session]').length, 1);
 });
 
 test('M1 Fix C: native-agent bot_owns_project Owner BOTs open executable kind=task Threads and fail-fast on unconfigured DSH model while preserving 49 BOTs', async t => {
@@ -1215,4 +1267,228 @@ test('M1 Fix E: UI resolveProjectPrincipalBot prefers thread participatingBotRef
   // index.html getLegacyState exposes hiddenBotIds
   const indexHtml = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   assert.match(indexHtml, /getLegacyState:function\(\)\{return \{activeBotId:state\.activeId,botId:state\.activeId,primaryBotId:state\.primaryBotId,hiddenBotIds:Array\.isArray\(state\.hiddenBotIds\)\?state\.hiddenBotIds:\[\],bots:state\.bots\};\}/);
+});
+
+test('Stage 2 #58 UI: renderBotAgentDispatchStrip shows 1 BOT -> 3 Agents (Codex/Claude/Kimi) with SVG logos, arrows, statuses, collapse/expand, and Thread/Run navigation', async () => {
+  const uwSource = fs.readFileSync(path.join(__dirname, '../renderer/openbot-unified-workspace.js'), 'utf8');
+  const stripStart = uwSource.indexOf('    function renderBotAgentDispatchStrip(');
+  const sessionsStart = uwSource.indexOf('    function renderInProjectAgentSessions(', stripStart);
+  const sessionsEnd = uwSource.indexOf('    function renderProjectSessionCollaboration(', sessionsStart);
+  assert.ok(stripStart >= 0 && sessionsStart > stripStart && sessionsEnd > sessionsStart);
+
+  const makeNode = (tag, cls = '') => ({
+    tagName: tag.toUpperCase(),
+    className: cls,
+    children: [],
+    dataset: {},
+    attributes: {},
+    listeners: {},
+    isConnected: true,
+    hidden: false,
+    textContent: '',
+    title: '',
+    classList: {
+      toggle(name, force) {
+        const parts = new Set(String(this.className || '').split(/\s+/).filter(Boolean));
+        if (force) parts.add(name);
+        else parts.delete(name);
+        this.className = Array.from(parts).join(' ');
+      }
+    },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    appendChild(child) { this.children.push(child); return child; },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, fn) {
+      if (!this.listeners[type]) this.listeners[type] = [];
+      this.listeners[type].push(fn);
+    },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = n => {
+        for (const c of (n.children || [])) {
+          const classes = String(c.className || '').split(/\s+/);
+          if (sel === '[data-ouw-agent-dispatch-strip]' && c.dataset?.ouwAgentDispatchStrip) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-summary]' && c.dataset?.ouwAgentDispatchSummary) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-toggle]' && c.dataset?.ouwAgentDispatchToggle) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-list]' && c.dataset?.ouwAgentDispatchList) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-row]' && c.dataset?.ouwAgentDispatchRow) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-run]' && c.dataset?.ouwAgentDispatchRun) out.push(c);
+          else if (sel === '[data-ouw-agent-dispatch-expand]' && c.dataset?.ouwAgentDispatchExpand) out.push(c);
+          else if (sel === '[data-ouw-project-native-session]' && c.dataset?.ouwProjectNativeSession) out.push(c);
+          else if (sel === 'img' && c.tagName === 'IMG') out.push(c);
+          else if (sel.startsWith('.') && classes.includes(sel.slice(1))) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  });
+
+  const opened = [];
+  const runtimeIdentity = adapter => {
+    const id = String(adapter || 'dsh').toLowerCase();
+    const labels = { codex: 'Codex', claude: 'Claude Code', kimi: 'Kimi', gemini: 'Gemini', agy: 'Antigravity', dsh: 'Bot Studio' };
+    return { id, label: labels[id] || id.toUpperCase(), icon: `agent-logos/${id}.svg` };
+  };
+  const historySourceIcon = (identity, cls) => {
+    const img = makeNode('img', cls || '');
+    img.src = 'assets/' + identity.icon;
+    return img;
+  };
+  const botSpeakerAvatar = (bot, cls) => {
+    const span = makeNode('span', cls || 'ouw-message-avatar');
+    span.dataset.botId = String(bot?.botId || bot?.id || '');
+    return span;
+  };
+
+  const jarvis = { id: 'personal:bot_jarvis', botId: 'bot_jarvis', name: 'Jarvis' };
+  const snapshot = {
+    bots: [jarvis],
+    roots: [{ id: 'root_1', projectId: 'proj_1', name: 'OpenBot', rootPath: '/tmp/openbot' }],
+    tasks: [
+      { id: 'task_codex', primaryProjectId: 'proj_1', goal: 'Implement auth guard', ownerBotRef: { type: 'BotInstanceRef', id: 'personal:bot_jarvis' }, status: 'running' },
+      { id: 'task_claude', primaryProjectId: 'proj_1', goal: 'Review edge cases', ownerBotRef: { type: 'BotInstanceRef', id: 'personal:bot_jarvis' }, status: 'awaiting_review' },
+      { id: 'task_kimi', primaryProjectId: 'proj_1', goal: 'Trace CLI resume', ownerBotRef: { type: 'BotInstanceRef', id: 'personal:bot_jarvis' }, status: 'completed' }
+    ],
+    runs: [
+      { id: 'run_codex', threadId: 't_codex', taskRef: { type: 'WorkTask', id: 'task_codex' }, rootId: 'root_1', status: 'running', startedAt: '2026-11-21T10:00:00Z' },
+      { id: 'run_claude', threadId: 't_claude', taskRef: { type: 'WorkTask', id: 'task_claude' }, rootId: 'root_1', status: 'done', endedAt: '2026-11-21T09:50:00Z', returnSummary: 'Waiting on review', error: { code: 'UW_WORKTREE_BUSY' } },
+      { id: 'run_kimi', threadId: 't_kimi', taskRef: { type: 'WorkTask', id: 'task_kimi' }, rootId: 'root_1', status: 'done', returnStatus: 'returned', continuationMode: 'native-resume', returnSummary: 'Returned resume proof', endedAt: '2026-11-21T09:40:00Z' }
+    ],
+    threads: [
+      { id: 't_plain_empty', primaryProjectId: 'proj_empty', messageSourceRef: { sourceType: 'unified-thread', sourceId: 'thread:t_plain_empty' }, executor: { adapterId: 'dsh' } },
+      { id: 't_codex', primaryProjectId: 'proj_1', taskId: 'task_codex', messageSourceRef: { sourceType: 'unified-thread', sourceId: 'thread:t_codex' }, executor: { adapterId: 'codex' } },
+      { id: 't_claude', primaryProjectId: 'proj_1', taskId: 'task_claude', messageSourceRef: { sourceType: 'unified-thread', sourceId: 'thread:t_claude' }, executor: { adapterId: 'claude' } },
+      { id: 't_kimi', primaryProjectId: 'proj_1', taskId: 'task_kimi', nativeContinuation: { sourceThreadId: 'kimi-native-1' }, messageSourceRef: { sourceType: 'unified-thread', sourceId: 'thread:t_kimi' }, executor: { adapterId: 'kimi' } }
+    ]
+  };
+
+  const ctx = {
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    snapshot,
+    dispatchCollapsedByProject: new Map(),
+    dispatchExpandedByProject: new Map(),
+    projectSessionsFilter: new Map(),
+    projectSessionsCache: new Map(),
+    getLegacyState: () => ({ bots: [{ id: 'bot_jarvis', name: 'Jarvis' }], primaryBotId: 'bot_jarvis' }),
+    resolveProjectPrincipalBot: () => jarvis,
+    projectIdForThread: t => t.primaryProjectId,
+    taskForThread: (t, tasks) => tasks.find(x => x.id === t.taskId) || null,
+    threadWorkbenchLatestRun: runs => runs[runs.length - 1] || null,
+    threadAdapterId: t => t.executor?.adapterId || 'dsh',
+    rootById: id => snapshot.roots.find(r => r.id === id) || null,
+    safeName: x => x?.name || '',
+    runtimeIdentity,
+    historySourceIcon,
+    botSpeakerAvatar,
+    el: (tag, cls, text) => { const n = makeNode(tag, cls); if (text != null) n.textContent = String(text); return n; },
+    button: (label, cls, onClick) => { const n = makeNode('button', cls); n.textContent = label; n.onClick = onClick; return n; },
+    tr: (_zh, en) => en,
+    openEntity: target => opened.push(target),
+    stopped: false,
+    sameScope: () => true,
+    bridge: {
+      projectConversationSessions: async () => ({
+        ok: true,
+        studioThreads: [
+          { threadId: 't_claude', title: 'Review edge cases', adapterId: 'claude', active: false, updatedAt: '2026-11-21T09:50:00Z' }
+        ],
+        nativeSessions: [
+          { sourceId: 'src_claude', threadId: 'uuid-1', adapterId: 'claude', title: 'Claude local fix', updatedAt: '2026-11-21T09:30:00Z' }
+        ]
+      })
+    },
+    Array, Date, Map, Set, String, Object, Promise
+  };
+  vm.createContext(ctx);
+  vm.runInContext(uwSource.slice(stripStart, sessionsEnd), ctx);
+
+  // 1) Plain default chat-only project renders no strip
+  const emptyContainer = makeNode('div');
+  ctx.renderBotAgentDispatchStrip(emptyContainer, 'proj_empty', null);
+  assert.equal(emptyContainer.querySelectorAll('[data-ouw-agent-dispatch-strip]').length, 0);
+
+  // 2) Active multi-agent project renders BOT + 3 agents (Codex -> Running, Claude <- Awaiting review, Kimi <-> Returned + Native resume)
+  const container = makeNode('div');
+  ctx.renderBotAgentDispatchStrip(container, 'proj_1', snapshot.threads[1]);
+  const strip = container.querySelectorAll('[data-ouw-agent-dispatch-strip]')[0];
+  assert.ok(strip);
+  const summaryText = strip.querySelectorAll('.ouw-agent-dispatch-summary-text')[0];
+  assert.match(summaryText.textContent, /3 agent\(s\) collaborating/);
+  assert.match(summaryText.textContent, /Running 1/);
+  assert.match(summaryText.textContent, /Awaiting review 1/);
+  assert.match(summaryText.textContent, /Returned 1/);
+
+  const summaryLogos = strip.querySelectorAll('.ouw-agent-dispatch-summary-logo').map(img => img.src);
+  assert.deepEqual(summaryLogos, [
+    'assets/agent-logos/codex.svg',
+    'assets/agent-logos/claude.svg',
+    'assets/agent-logos/kimi.svg'
+  ]);
+
+  const rows = strip.querySelectorAll('[data-ouw-agent-dispatch-row]');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].dataset.agentId, 'codex');
+  assert.equal(rows[0].dataset.dispatchStatus, 'running');
+  assert.equal(rows[0].dataset.dispatchArrow, '→');
+  assert.equal(rows[0].attributes['aria-current'], 'true');
+
+  assert.equal(rows[1].dataset.agentId, 'claude');
+  assert.equal(rows[1].dataset.dispatchStatus, 'awaiting_review');
+  assert.equal(rows[1].dataset.dispatchArrow, '←');
+  assert.ok(rows[1].querySelectorAll('.ouw-agent-dispatch-badge').some(b => b.textContent === 'Waiting worktree'));
+
+  assert.equal(rows[2].dataset.agentId, 'kimi');
+  assert.equal(rows[2].dataset.dispatchStatus, 'returned');
+  assert.equal(rows[2].dataset.dispatchArrow, '⇄');
+  assert.ok(rows[2].querySelectorAll('.ouw-agent-dispatch-badge').some(b => b.textContent === 'Native resume'));
+
+  // Collapse toggle flips list.hidden and aria-expanded
+  const toggleBtn = strip.querySelectorAll('[data-ouw-agent-dispatch-toggle]')[0];
+  const listEl = strip.querySelectorAll('[data-ouw-agent-dispatch-list]')[0];
+  assert.equal(toggleBtn.attributes['aria-expanded'], 'true');
+  assert.equal(listEl.hidden, false);
+  toggleBtn.onClick();
+  assert.equal(toggleBtn.attributes['aria-expanded'], 'false');
+  assert.equal(listEl.hidden, true);
+  toggleBtn.onClick();
+  assert.equal(listEl.hidden, false);
+
+  // Clicking row opens Thread; clicking Run button calls stopPropagation & opens Run
+  rows[1].listeners.click[0]();
+  assert.deepEqual({ ...opened.at(-1) }, { type: 'Thread', id: 't_claude' });
+  let stoppedProp = false;
+  const claudeRunBtn = rows[1].querySelectorAll('[data-ouw-agent-dispatch-run]')[0];
+  claudeRunBtn.onClick({ stopPropagation() { stoppedProp = true; } });
+  assert.equal(stoppedProp, true);
+  assert.deepEqual({ ...opened.at(-1) }, { type: 'Run', id: 'run_claude' });
+
+  // 3) >5 lanes shows expand button & expands all lanes
+  for (let i = 0; i < 3; i++) {
+    const tid = `t_extra_${i}`;
+    snapshot.threads.push({
+      id: tid,
+      primaryProjectId: 'proj_1',
+      taskId: `task_extra_${i}`,
+      messageSourceRef: { sourceType: 'unified-thread', sourceId: `thread:${tid}` },
+      executor: { adapterId: 'gemini' }
+    });
+    snapshot.tasks.push({ id: `task_extra_${i}`, primaryProjectId: 'proj_1', goal: `Extra ${i}`, status: 'completed' });
+  }
+  const containerMany = makeNode('div');
+  ctx.renderBotAgentDispatchStrip(containerMany, 'proj_1', null);
+  assert.equal(containerMany.querySelectorAll('[data-ouw-agent-dispatch-row]').length, 5);
+  const expandMany = containerMany.querySelectorAll('[data-ouw-agent-dispatch-expand]')[0];
+  assert.ok(expandMany);
+  expandMany.onClick();
+  assert.equal(containerMany.querySelectorAll('[data-ouw-agent-dispatch-row]').length, 6);
+
+  // 4) renderInProjectAgentSessions also renders 14x14 agent SVG logos on Studio + Native rows
+  const sessContainer = makeNode('div');
+  ctx.renderInProjectAgentSessions(sessContainer, 'proj_1', null);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  const badgeLogos = sessContainer.querySelectorAll('.ouw-project-session-agent-logo').map(img => img.src);
+  assert.deepEqual(badgeLogos, ['assets/agent-logos/claude.svg', 'assets/agent-logos/claude.svg']);
 });

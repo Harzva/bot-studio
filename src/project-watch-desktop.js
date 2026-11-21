@@ -53,6 +53,9 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
     const current = service.state(input);
     try { return { ...current, ...await host.options(input) }; }
     catch (error) {
+      if (error.code === 'TA_SPACE_REQUIRED') {
+        return { ...current, bots: [], tasks: [], unavailableReason: '持续关注（Supervisor Watch）仅在团队空间可用。' };
+      }
       if (error.code !== 'PC_DISABLED') throw error;
       return { ...current, bots: [], tasks: [], unavailableReason: '请先打开工程协作，再配置关注。' };
     }
