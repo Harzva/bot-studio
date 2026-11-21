@@ -23,20 +23,31 @@ const xdgCache = path.join(runBase, 'xdg-cache');
 const tmpDir = path.join(runBase, 'tmp');
 const shotsDir = path.join(runBase, 'screenshots');
 const discoveredRepo = path.join(runBase, 'projects', 'alpha-project');
+const offlineRepo = path.join(runBase, 'projects', 'beta-offline-project');
 const claudeHome = path.join(userHome, '.claude');
 const claudeProjectsDir = path.join(claudeHome, 'projects', 'alpha-project');
 
-for (const dir of [runBase, userData, userHome, xdgData, xdgConfig, xdgCache, tmpDir, shotsDir, discoveredRepo, claudeProjectsDir]) {
+for (const dir of [runBase, userData, userHome, xdgData, xdgConfig, xdgCache, tmpDir, shotsDir, discoveredRepo, offlineRepo, claudeProjectsDir]) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 }
 
 fs.writeFileSync(path.join(discoveredRepo, 'package.json'), JSON.stringify({ name: 'Alpha Stage0 Project' }));
 fs.writeFileSync(path.join(discoveredRepo, 'README.md'), '# Alpha Stage0 Project\n');
+fs.writeFileSync(path.join(offlineRepo, 'package.json'), JSON.stringify({ name: 'Beta Offline Project' }));
+fs.writeFileSync(path.join(offlineRepo, 'README.md'), '# Beta Offline Project\n');
 fs.writeFileSync(
   path.join(claudeProjectsDir, 'session-alpha-1.jsonl'),
   [
     JSON.stringify({ type: 'session', sessionId: 'session-alpha-1', cwd: discoveredRepo, timestamp: new Date().toISOString() }),
     JSON.stringify({ type: 'user', sessionId: 'session-alpha-1', uuid: 'u1', timestamp: new Date().toISOString(), message: { role: 'user', content: 'Review stage 0 entry' } })
+  ].join('\n') + '\n',
+  { mode: 0o600 }
+);
+fs.writeFileSync(
+  path.join(claudeProjectsDir, 'session-beta-1.jsonl'),
+  [
+    JSON.stringify({ type: 'session', sessionId: 'session-beta-1', cwd: offlineRepo, timestamp: new Date(Date.now() - 1000).toISOString() }),
+    JSON.stringify({ type: 'user', sessionId: 'session-beta-1', uuid: 'u2', timestamp: new Date(Date.now() - 1000).toISOString(), message: { role: 'user', content: 'Review offline project lifecycle' } })
   ].join('\n') + '\n',
   { mode: 0o600 }
 );
@@ -183,14 +194,58 @@ Object.assign(env, {
     const extraBots = uniqueRenderedBotIds.filter(id => !id.startsWith('bot_resident_') && id !== 'bot_primary_jarvis' && id !== 'bot_meeting_presenter_anxiaoxin');
     assert.equal(uniqueRenderedBotIds.length, 49, 'All 49 unique resident BOTs must be rendered; extra=' + JSON.stringify(extraBots));
 
-    // Wait for startup background discovery (1500ms delay) to surface alpha-project automatically
+    // Wait for startup background discovery (1500ms delay) to surface alpha-project and beta-offline-project automatically
     await until(async () => {
       const res = await page.evaluate(() => window.grokbot.localDiscovery('recentProjects', { scope: { spaceId: 'personal', scopeRevision: 0 }, limit: 8 }));
-      return res?.ok && Array.isArray(res.projects) && res.projects.some(p => p.canonicalPath === discoveredRepo);
-    }, 'Background discovery surfaced alpha-project automatically', 15000);
+      return res?.ok && Array.isArray(res.projects)
+        && res.projects.some(p => p.canonicalPath === discoveredRepo)
+        && res.projects.some(p => p.canonicalPath === offlineRepo);
+    }, 'Background discovery surfaced alpha-project and beta-offline-project automatically', 15000);
 
     // Ensure foreground discovery job remained idle & DiscoveryDialog never auto-opened
     assert.equal(await page.locator('.owld-dialog').count(), 0, 'DiscoveryDialog must stay closed during background discovery');
+
+    // BUG-FOCUS-HEADER-2: focus on #btn-recent-projects survives __openbotApplyRemoteState / renderHeader()
+    await page.locator('#btn-recent-projects').focus();
+    const triggerFocusAfterSync = await page.evaluate(async () => {
+      const st = await window.grokbot.loadState();
+      window.__openbotApplyRemoteState(st);
+      return { id: document.activeElement?.id || '', tag: document.activeElement?.tagName || '' };
+    });
+    assert.equal(triggerFocusAfterSync.id, 'btn-recent-projects', 'BUG-FOCUS-HEADER-2: #btn-recent-projects focus must survive renderHeader()');
+
+    // BUG-FOCUS-HEADER-1: open #recent-projects-menu via keyboard, focus item, trigger __openbotApplyRemoteState, confirm menu stays open and focus stays on item
+    await page.keyboard.press('Enter');
+    await page.locator('#recent-projects-menu:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    await page.keyboard.press('ArrowDown');
+    const beforeSyncFocus = await page.evaluate(() => {
+      const el = document.activeElement;
+      const menu = document.querySelector('#recent-projects-menu');
+      return {
+        inMenu: !!(menu && el && menu.contains(el)),
+        path: el?.dataset?.recentProjectPath || '',
+        id: el?.id || ''
+      };
+    });
+    assert.equal(beforeSyncFocus.inMenu, true, 'Keyboard navigation must focus an item inside #recent-projects-menu');
+    const afterSyncFocus = await page.evaluate(async () => {
+      const st = await window.grokbot.loadState();
+      window.__openbotApplyRemoteState(st);
+      const el = document.activeElement;
+      const menu = document.querySelector('#recent-projects-menu');
+      return {
+        menuVisible: !!(menu && !menu.classList.contains('hidden')),
+        inMenu: !!(menu && el && menu.contains(el)),
+        path: el?.dataset?.recentProjectPath || '',
+        id: el?.id || ''
+      };
+    });
+    assert.equal(afterSyncFocus.menuVisible, true, 'BUG-FOCUS-HEADER-1: #recent-projects-menu must stay open across renderHeader()');
+    assert.equal(afterSyncFocus.inMenu, true, 'BUG-FOCUS-HEADER-1: active item focus must stay inside #recent-projects-menu');
+    assert.equal(afterSyncFocus.path, beforeSyncFocus.path);
+    assert.equal(afterSyncFocus.id, beforeSyncFocus.id);
+    await page.keyboard.press('Escape');
+    await page.locator('#recent-projects-menu.hidden').waitFor({ state: 'attached', timeout: 5000 });
 
     // 2-Click Entry Test from cold-start chat:
     // Click 1: #btn-recent-projects
@@ -301,6 +356,37 @@ Object.assign(env, {
     assert.doesNotMatch(causeText, /\bBOT_BUSY\b/, 'Primary error banner must show human-readable copy, not raw error code');
     assert.match(causeText, /当前任务仍在进行中|A task is still running/);
     assert.match(detailText, /BOT_BUSY/, 'Technical details disclosure preserves exact errorCode');
+
+    // BUG-LASTERROR-1: delete offlineRepo on disk, trigger DISCOVERY_PROJECT_OFFLINE, reopen menu, wait 350ms for refreshRecentProjectsCache(), verify error stays visible until dismissed
+    await page.locator('#btn-recent-projects').click();
+    await page.locator('#recent-projects-menu:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    const offlineItem = page.locator('#recent-projects-menu [data-recent-project-path="' + offlineRepo + '"]');
+    await offlineItem.waitFor({ state: 'visible', timeout: 5000 });
+    fs.rmSync(offlineRepo, { recursive: true, force: true });
+    await offlineItem.click();
+    await page.locator('#recent-projects-menu.hidden').waitFor({ state: 'attached', timeout: 5000 });
+    await page.waitForTimeout(150);
+
+    await page.locator('#btn-recent-projects').click();
+    await page.locator('#recent-projects-menu:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(350);
+    assert.equal(await page.locator('#recent-projects-menu .recent-projects-error').count(), 1, 'BUG-LASTERROR-1: .recent-projects-error must stay visible after reopen refresh settles');
+    const menuErrText = await page.locator('#recent-projects-menu .recent-projects-error > div').first().innerText();
+    assert.doesNotMatch(menuErrText, /\bDISCOVERY_PROJECT_OFFLINE\b/);
+    const menuErrDetails = page.locator('#recent-projects-menu .recent-projects-error details');
+    assert.equal(await menuErrDetails.count(), 1);
+    await menuErrDetails.locator('summary').click();
+    assert.match(await menuErrDetails.innerText(), /DISCOVERY_PROJECT_OFFLINE/);
+
+    // Dismissing menu clears the inspected open error
+    await page.keyboard.press('Escape');
+    await page.locator('#recent-projects-menu.hidden').waitFor({ state: 'attached', timeout: 5000 });
+    await page.locator('#btn-recent-projects').click();
+    await page.locator('#recent-projects-menu:not(.hidden)').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('#recent-projects-menu .recent-projects-error').count(), 0, 'Dismissing menu must clear inspected open error');
+    await page.keyboard.press('Escape');
+    await page.locator('#recent-projects-menu.hidden').waitFor({ state: 'attached', timeout: 5000 });
 
     // Verify 49 resident BOTs, >= 1,534 messages, and 4 Vaults bit-for-bit preserved
     const finalState = await page.evaluate(() => window.grokbot.loadState());

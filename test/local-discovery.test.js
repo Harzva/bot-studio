@@ -599,3 +599,144 @@ test('renderRecentProjectsMenu preserves focused item across async refreshRecent
   await p;
   assert.equal(ctx.recentProjectsCache.lastError, null);
 });
+
+test('BUG-LASTERROR-1: openRecentProject failure preserves empty-detail errors and survives menu-reopen refresh until dismissed', async () => {
+  const fsSync = require('node:fs');
+  const vm = require('node:vm');
+  const ldSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/openbot-local-discovery.js'), 'utf8');
+  const htmlSrc = fsSync.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  const fnStart = htmlSrc.indexOf('function renderRecentProjectsMenu(){');
+  const fnEnd = htmlSrc.indexOf('function captureMoreMenu(){', fnStart);
+  assert.ok(fnStart > 0 && fnEnd > fnStart);
+
+  const doc = { activeElement: null, body: { tagName: 'BODY' } };
+  function makeEl(tag) {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      title: '',
+      id: '',
+      disabled: false,
+      dataset: {},
+      attributes: {},
+      children: [],
+      classList: {
+        _set: new Set(['hidden']),
+        toggle(cls, force) {
+          if (force === undefined) {
+            if (this._set.has(cls)) this._set.delete(cls);
+            else this._set.add(cls);
+          } else if (force) this._set.add(cls);
+          else this._set.delete(cls);
+        },
+        contains(cls) { return this._set.has(cls); }
+      },
+      setAttribute(k, v) { this.attributes[k] = v; },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...args) { this.children = args; },
+      contains(target) {
+        if (target === this) return true;
+        return this.children.some(c => c === target || (typeof c.contains === 'function' && c.contains(target)));
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = n => {
+          for (const c of n.children || []) {
+            if (sel === 'button:not(:disabled)' && c.tagName === 'BUTTON' && !c.disabled) out.push(c);
+            walk(c);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      focus() { doc.activeElement = this; }
+    };
+    return node;
+  }
+  doc.createElement = makeEl;
+  const menuNode = makeEl('div');
+  const triggerNode = makeEl('button');
+  const toasts = [];
+  let recentProjectsBehaviour = async () => ({ ok: true, projects: [] });
+  let openRecentBehaviour = async () => { throw new Error('Plain failure without detail'); };
+  const win = {
+    document: doc,
+    api: {
+      localDiscovery: async (action, input) => {
+        if (action === 'recentProjects') return recentProjectsBehaviour(input);
+        if (action === 'openRecentProject') return openRecentBehaviour(input);
+        return { ok: true };
+      }
+    }
+  };
+  vm.runInNewContext(ldSrc, { window: win, Object, Array, String, Number, Boolean, Error, Promise, Math, JSON, Date, Set, Map, RegExp });
+
+  const ctx = {
+    window: win,
+    document: doc,
+    $: sel => sel === '#recent-projects-menu' ? menuNode : sel === '#btn-recent-projects' ? triggerNode : null,
+    tr: zh => zh,
+    state: { botMode: 'all' },
+    recentProjectsMenuOpen: false,
+    moreMenuOpen: false,
+    setMoreMenu: () => {},
+    recentProjectsCache: { projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }], updatedAt: null, loading: false, opening: false, lastError: null },
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    unifiedWorkspaceController: null,
+    toast: msg => toasts.push(msg),
+    shortRecentPath: p => p
+  };
+  vm.runInNewContext(htmlSrc.slice(fnStart, fnEnd), ctx);
+
+  // 1. Error with empty errorDetailText must still populate lastError (source: 'open')
+  const origErrorDetailText = win.OpenBotLocalDiscovery.errorDetailText;
+  win.OpenBotLocalDiscovery.errorDetailText = () => '';
+  ctx.setRecentProjectsMenu(true, false);
+  await new Promise(r => setImmediate(r));
+  ctx.openRecentProjectEntry({ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.message, 'Plain failure without detail');
+  assert.equal(ctx.recentProjectsCache.lastError?.detail, '');
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open');
+  win.OpenBotLocalDiscovery.errorDetailText = origErrorDetailText;
+
+  // 2. Reopening menu triggers refreshRecentProjectsCache(), which must NOT wipe source === 'open' error
+  openRecentBehaviour = async () => {
+    const e = new Error('工程目录当前不可访问或已被替换');
+    e.code = 'DISCOVERY_PROJECT_OFFLINE';
+    throw e;
+  };
+  ctx.openRecentProjectEntry({ canonicalPath: '/tmp/deleted-repo', name: 'deleted-repo' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open');
+  assert.match(ctx.recentProjectsCache.lastError?.detail || '', /DISCOVERY_PROJECT_OFFLINE/);
+
+  let resolveReopenRefresh;
+  recentProjectsBehaviour = () => new Promise(resolve => { resolveReopenRefresh = resolve; });
+  ctx.setRecentProjectsMenu(true, false);
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'));
+  await new Promise(r => setImmediate(r));
+  resolveReopenRefresh({ ok: true, projects: [{ canonicalPath: '/tmp/deleted-repo', name: 'deleted-repo', online: false }] });
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'open', 'refreshRecentProjectsCache must not wipe open error');
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'), 'error banner must remain rendered after refresh resolves');
+
+  // 3. Explicit menu dismissal clears source === 'open' error
+  ctx.setRecentProjectsMenu(false, false);
+  assert.equal(ctx.recentProjectsCache.lastError, null);
+
+  // 4. refreshRecentProjectsCache() rejection records sanitized source === 'list' error, cleared on next clean refresh
+  recentProjectsBehaviour = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:9'); };
+  ctx.setRecentProjectsMenu(true, false);
+  await new Promise(r => setImmediate(r));
+  assert.equal(ctx.recentProjectsCache.lastError?.source, 'list');
+  assert.doesNotMatch(ctx.recentProjectsCache.lastError?.message || '', /ECONNREFUSED/);
+  assert.match(ctx.recentProjectsCache.lastError?.detail || '', /ECONNREFUSED/);
+  assert.ok(menuNode.children.some(c => c.className === 'recent-projects-error'));
+
+  recentProjectsBehaviour = async () => ({ ok: true, projects: [{ projectId: 'p1', canonicalPath: '/tmp/p1', name: 'P1', online: true }] });
+  await ctx.refreshRecentProjectsCache();
+  assert.equal(ctx.recentProjectsCache.lastError, null);
+});

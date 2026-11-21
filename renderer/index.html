@@ -5745,18 +5745,32 @@ function renderRecentProjectsMenu(){
     menu.appendChild(footer);
   }
   if (savedFocus){
-    var candidates = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function(btn){ return !btn.disabled; });
-    var target = null;
-    if (savedFocus.id) target = candidates.find(function(btn){ return btn.id === savedFocus.id; }) || null;
-    if (!target && savedFocus.projectId) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectId === savedFocus.projectId; }) || null;
-    if (!target && savedFocus.projectPath) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectPath === savedFocus.projectPath; }) || null;
-    if (!target && savedFocus.index >= 0){
-      var itemButtons = candidates.filter(function(btn){ return btn.dataset && btn.dataset.recentProjectIndex !== undefined; });
-      if (itemButtons.length) target = itemButtons[Math.min(savedFocus.index, itemButtons.length - 1)] || null;
-    }
-    if (!target) target = candidates[0] || null;
+    var target = findRecentProjectsMenuFocusTarget(menu, savedFocus);
     if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
   }
+}
+function findRecentProjectsMenuFocusTarget(menu, savedFocus){
+  if (!menu || !savedFocus) return null;
+  var candidates = Array.prototype.filter.call(menu.querySelectorAll('button:not(:disabled)'), function(btn){ return !btn.disabled; });
+  var target = null;
+  if (savedFocus.id) target = candidates.find(function(btn){ return btn.id === savedFocus.id; }) || null;
+  if (!target && savedFocus.projectId) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectId === savedFocus.projectId; }) || null;
+  if (!target && savedFocus.projectPath) target = candidates.find(function(btn){ return btn.dataset && btn.dataset.recentProjectPath === savedFocus.projectPath; }) || null;
+  if (!target && savedFocus.index >= 0){
+    var itemButtons = candidates.filter(function(btn){ return btn.dataset && btn.dataset.recentProjectIndex !== undefined; });
+    if (itemButtons.length) target = itemButtons[Math.min(savedFocus.index, itemButtons.length - 1)] || null;
+  }
+  return target || candidates[0] || null;
+}
+function recentProjectsErrorRecord(err, fallback, source){
+  var ld = window.OpenBotLocalDiscovery;
+  var msg = (ld && typeof ld.errorText === 'function')
+    ? ld.errorText(err, fallback)
+    : fallback;
+  var detail = (ld && typeof ld.errorDetailText === 'function')
+    ? ld.errorDetailText(err)
+    : '';
+  return { message: msg, detail: detail || '', source: source || 'open' };
 }
 function refreshRecentProjectsCache(){
   if (state.botMode === 'space') return Promise.resolve();
@@ -5765,12 +5779,18 @@ function refreshRecentProjectsCache(){
   if (recentProjectsMenuOpen) renderRecentProjectsMenu();
   return window.OpenBotLocalDiscovery.recentProjects({ scope: unifiedWorkspaceScope(), limit: 8 }).then(function(res){
     recentProjectsCache.loading = false;
-    recentProjectsCache.lastError = null;
+    if (recentProjectsCache.lastError && recentProjectsCache.lastError.source !== 'open'){
+      recentProjectsCache.lastError = null;
+    }
     if (res && Array.isArray(res.projects)) recentProjectsCache.projects = res.projects;
     if (res && res.updatedAt) recentProjectsCache.updatedAt = res.updatedAt;
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();
-  }).catch(function(){
+  }).catch(function(err){
     recentProjectsCache.loading = false;
+    var fallback = tr('暂时无法刷新最近工程列表，请稍后重试。', 'Could not refresh recent projects right now. Try again shortly.');
+    if (!recentProjectsCache.lastError || recentProjectsCache.lastError.source !== 'open'){
+      recentProjectsCache.lastError = recentProjectsErrorRecord(err, fallback, 'list');
+    }
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();
   });
 }
@@ -5796,24 +5816,22 @@ function openRecentProjectEntry(proj){
   }).catch(function(err){
     recentProjectsCache.opening = false;
     var fallback = tr('暂时无法打开该工程，请先在设置中检查模型连接。', 'Could not open this project. Check your model connection in Settings.');
-    var ld = window.OpenBotLocalDiscovery;
-    var msg = (ld && typeof ld.errorText === 'function')
-      ? ld.errorText(err, fallback)
-      : fallback;
-    var detail = (ld && typeof ld.errorDetailText === 'function')
-      ? ld.errorDetailText(err)
-      : '';
-    recentProjectsCache.lastError = detail ? { message: msg, detail: detail } : null;
+    var record = recentProjectsErrorRecord(err, fallback, 'open');
+    recentProjectsCache.lastError = record;
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();
-    toast(msg);
+    toast(record.message);
   });
 }
 function setRecentProjectsMenu(open, focusFirst){
   var menu = $('#recent-projects-menu');
   var trigger = $('#btn-recent-projects');
+  var wasOpen = recentProjectsMenuOpen;
   recentProjectsMenuOpen = !!(open && menu && trigger);
   if (recentProjectsMenuOpen && moreMenuOpen) setMoreMenu(false, false);
   if (!menu || !trigger) return;
+  if (!recentProjectsMenuOpen && wasOpen && recentProjectsCache.lastError && recentProjectsCache.lastError.source === 'open'){
+    recentProjectsCache.lastError = null;
+  }
   if (recentProjectsMenuOpen){
     renderRecentProjectsMenu();
     refreshRecentProjectsCache();
@@ -5843,6 +5861,46 @@ function restoreMoreMenu(saved){
     (item || $('#btn-more')).focus({preventScroll:true});
   } else if (saved.focusTrigger) $('#btn-more').focus({preventScroll:true});
 }
+function captureRecentProjectsMenu(){
+  var menu = $('#recent-projects-menu'), trigger = $('#btn-recent-projects'), active = document.activeElement;
+  if (!recentProjectsMenuOpen || state.botMode === 'space' || !menu || menu.classList.contains('hidden')) return null;
+  var inMenu = !!(active && typeof menu.contains === 'function' && menu.contains(active));
+  var focusTarget = null;
+  if (inMenu){
+    focusTarget = {
+      id: active.id || '',
+      projectId: active.dataset && active.dataset.recentProjectId || '',
+      projectPath: active.dataset && active.dataset.recentProjectPath || '',
+      index: active.dataset && active.dataset.recentProjectIndex !== undefined ? Number(active.dataset.recentProjectIndex) : -1
+    };
+  }
+  return {
+    focusItem: inMenu,
+    focusTarget: focusTarget,
+    focusTrigger: !!(trigger && active === trigger)
+  };
+}
+function restoreRecentProjectsMenu(saved){
+  if (!saved) return;
+  var menu = $('#recent-projects-menu');
+  var trigger = $('#btn-recent-projects');
+  if (!menu || !trigger || state.botMode === 'space'){
+    recentProjectsMenuOpen = false;
+    return;
+  }
+  recentProjectsMenuOpen = true;
+  if (moreMenuOpen) setMoreMenu(false, false);
+  renderRecentProjectsMenu();
+  menu.classList.remove('hidden');
+  trigger.setAttribute('aria-expanded', 'true');
+  if (document.activeElement !== document.body) return;
+  if (saved.focusItem && saved.focusTarget){
+    var target = findRecentProjectsMenuFocusTarget(menu, saved.focusTarget) || trigger;
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  } else if (saved.focusTrigger){
+    trigger.focus({ preventScroll: true });
+  }
+}
 
 function remoteBotStatusFor(bot){
   if(!bot||bot.executionLocation!=='node'||!window.OpenBotDesktop||typeof window.OpenBotDesktop.remoteStatusForBot!=='function')return null;
@@ -5863,10 +5921,11 @@ function renderHeader(){
   var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   var savedSpacePicker=captureSpaceModePicker();
-  var pickerOpenerId=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id)?document.activeElement.id:'';
+  var pickerOpenerId=document.activeElement&&/^(space-mode-trigger|btn-more|btn-recent-projects)$/.test(document.activeElement.id)?document.activeElement.id:'';
   var savedMoreMenu=captureMoreMenu();
   if (moreMenuOpen && !savedMoreMenu) setMoreMenu(false, false);
-  if (recentProjectsMenuOpen) recentProjectsMenuOpen = false;
+  var savedRecentProjectsMenu=captureRecentProjectsMenu();
+  if (recentProjectsMenuOpen && !savedRecentProjectsMenu) setRecentProjectsMenu(false, false);
   var b = activeBot();
   if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
@@ -6183,6 +6242,7 @@ function renderHeader(){
   });
   restoreMoreMenu(savedMoreMenu);
   restoreSpaceModePicker(savedSpacePicker);
+  restoreRecentProjectsMenu(savedRecentProjectsMenu);
   if(pickerOpenerId&&document.activeElement===document.body){var pickerOpener=document.getElementById(pickerOpenerId)||$('#space-mode-trigger')||$('#btn-more');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 
@@ -14364,6 +14424,7 @@ function onInlineSelection(selection){
 }
 function renderSpaceModeEmptyHeader(){
   if (moreMenuOpen) setMoreMenu(false, false);
+  if (recentProjectsMenuOpen) setRecentProjectsMenu(false, false);
   var savedSpacePicker=captureSpaceModePicker();
   var pickerOpenerFocused=document.activeElement&&/^(space-mode-trigger|btn-more)$/.test(document.activeElement.id);
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';

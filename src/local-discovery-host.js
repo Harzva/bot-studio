@@ -64,6 +64,7 @@ class LocalDiscoveryHost {
       this.controller?.abort();
       this.backgroundController?.abort();
       this.backgroundEpoch++;
+      this.lastBackgroundAt = 0;
       this.data = { status: 'idle', roots: this.data.roots, agentAccessRevision: revision, inventory: null, proposal: null };
       this.save();
     }
@@ -89,6 +90,7 @@ class LocalDiscoveryHost {
     if (JSON.stringify(selected) !== JSON.stringify(this.selectedAgents().sort())) {
       this.backgroundController?.abort();
       this.backgroundEpoch++;
+      this.lastBackgroundAt = 0;
       this.data = { status:'idle', roots:this.data.roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:selected, inventory:null, proposal:null };
       this.save();
     }
@@ -108,6 +110,7 @@ class LocalDiscoveryHost {
     this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
     this.backgroundController?.abort();
     this.backgroundEpoch++;
+    this.lastBackgroundAt = 0;
     this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
   }
   async verifyRoots(roots = this.data.roots) {
@@ -132,6 +135,8 @@ class LocalDiscoveryHost {
     if (this.job) fail('DISCOVERY_BUSY', '已有本机操作正在进行');
     const selection = clone(input);
     const inventory = this.projectImportScan(scope, selection?.scanId);
+    this.backgroundController?.abort();
+    this.backgroundEpoch++;
     const controller = new AbortController();
     this.controller = controller;
     const guard = () => {
@@ -209,6 +214,8 @@ class LocalDiscoveryHost {
   }
   begin(scope, status, work) {
     this.guard(scope); if (this.warning) fail('DISCOVERY_STATE_DAMAGED',this.warning); if (this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
+    this.backgroundController?.abort();
+    this.backgroundEpoch++;
     const controller = new AbortController(); this.controller = controller;
     this.data.status=status; this.data.error=null; this.data.progress={phase:status,completed:0}; this.save();
     this.job=Promise.resolve().then(async()=>{ await this.verifyRoots(); this.guard(scope); await work(controller.signal); this.guard(scope); if(controller.signal.aborted) fail('ABORTED','操作已停止'); }).catch(error=>{
@@ -386,6 +393,9 @@ class LocalDiscoveryHost {
     const selectedAgentsSnapshot = JSON.stringify(this.selectedAgents());
     const staleReason = () => {
       if (this.closing) return 'aborted';
+      if (this.job !== null || (this.data.applyStarted && this.data.application?.status !== 'complete')) {
+        return 'busy';
+      }
       if (
         this.backgroundEpoch !== epoch ||
         JSON.stringify(this.data.roots || []) !== rootsSnapshot ||
