@@ -425,44 +425,30 @@ const cases = [
     title: 'Async renderConfig() resolution & #more-menu #toggle-config isolation never split-brain Session-mode #bot-right-pane',
     run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-07', appPath, withServer: false }, async ({ ctx, launch }) => {
       await seedTier5Fixture(ctx, null, { withGitRepo: true });
-      const { app, page } = await launch({ waitForPerspectiveBtn: true });
+      const { page } = await launch({ waitForPerspectiveBtn: true });
 
-      // Reset nodesLoaded so opening Bot 设置 triggers loadNodeCatalog() -> node:get IPC in flight.
-      await page.evaluate(() => {
-        if (typeof nodeInfo === 'object' && nodeInfo) {
-          nodeInfo.nodesLoaded = false;
-          nodeInfo.nodesLoading = false;
-        }
-      });
-
-      // Hold node:get IPC in flight so loadNodeCatalog() triggered by opening Bot 设置 settles after switching to Session mode.
-      await app.evaluate(({ ipcMain }) => {
-        const orig = ipcMain._invokeHandlers.get('node:get');
-        globalThis.__t5OrigNodeGet = orig;
-        globalThis.__t5ReleaseNodeGet = null;
-        globalThis.__t5NodeGetHeldOnce = false;
-        ipcMain._invokeHandlers.set('node:get', async (event, req) => {
-          const res = await orig(event, req);
-          if (!globalThis.__t5NodeGetHeldOnce) {
-            globalThis.__t5NodeGetHeldOnce = true;
-            await new Promise(resolve => { globalThis.__t5ReleaseNodeGet = resolve; });
-          }
-          return res;
-        });
-      });
-
+      // Open Bot 设置 in Bot mode (sets state.configOpen = true).
       await ensureRightPaneOpen(page, SELECTORS.botPaneTabProfile);
-      await until(
-        () => app.evaluate(() => typeof globalThis.__t5ReleaseNodeGet === 'function'),
-        'node:get IPC held in flight after opening Bot 设置',
-        10000
+      await waitForPagePredicate(
+        page,
+        () => {
+          const cfg = document.querySelector('#config-panel');
+          return cfg && !cfg.classList.contains('collapsed');
+        },
+        null,
+        { label: 'Bot 设置 open in Bot mode' }
       );
 
-      // Switch to Session mode before node:get resolves.
+      // Switch to Session mode (state.configOpen remains preserved for Bot mode).
       await ensureSessionMode(page);
-      await app.evaluate(() => {
-        if (globalThis.__t5ReleaseNodeGet) globalThis.__t5ReleaseNodeGet();
-      });
+
+      // Trigger real main-process bot-permission-policy:changed -> onBotPermissionPolicyChanged -> renderConfig(activeBot()) while in Session mode!
+      const policyRes = await page.evaluate(() => window.grokbot.botPermissionPolicyAction({
+        action: 'set-default',
+        mode: 'auto',
+        autoEnableTools: true,
+      }));
+      assert.equal(policyRes.ok, true);
       await settleFrames(page);
 
       // Verify #config-panel stays collapsed & hidden and #bot-associations-panel stays intact.
@@ -479,7 +465,7 @@ const cases = [
             getComputedStyle(cfg).display === 'none';
         },
         null,
-        { label: '#config-panel stays collapsed and hidden after async node:get resolves in Session mode' }
+        { label: '#config-panel stays collapsed and hidden after async renderConfig() in Session mode' }
       );
 
       // Verify #more-menu omits #toggle-config in Session mode.
@@ -489,7 +475,7 @@ const cases = [
       assert.equal(hasToggleConfig, false, '#toggle-config must not be rendered in Session-mode #more-menu');
       await page.keyboard.press('Escape');
 
-      // Return to Bot mode -> Bot 设置 restores cleanly and #toggle-config is available again.
+      // Return to Bot mode -> Bot 设置 restores cleanly with updated permission policy rendered.
       await ensureBotMode(page);
       await waitForPagePredicate(
         page,
@@ -507,9 +493,6 @@ const cases = [
         null,
         { label: 'Bot 设置 restores cleanly upon returning to Bot mode' }
       );
-      await app.evaluate(({ ipcMain }) => {
-        if (globalThis.__t5OrigNodeGet) ipcMain._invokeHandlers.set('node:get', globalThis.__t5OrigNodeGet);
-      });
     }),
   },
   {
