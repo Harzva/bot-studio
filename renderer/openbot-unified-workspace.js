@@ -12383,7 +12383,7 @@
         }
         var filePage = currentPage();
         if (filePage && filePage.ref.type === 'FileRef' && ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
-            (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) loadFilePage(filePage);
+            (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) refreshLiveFilePage(filePage);
         var suspendedBotFilePage = modeCenterState.bots.centerKind === 'file' && modeCenterState.bots.pageKey
           ? pageCache.get(modeCenterState.bots.pageKey)
           : null;
