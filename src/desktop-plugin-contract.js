@@ -144,8 +144,14 @@ function validateManifest(raw) {
   fields(m.contributions, ['tools', 'actions', 'settings', 'panels']);
   const methods = new Set();
   for (const kind of ['tools', 'actions', 'settings', 'panels']) list(m.contributions[kind], 64, c => {
-    fields(c, ['id', 'title', 'method', 'description', 'input', 'capabilities'], ['id', 'title', 'method', 'input', 'capabilities']);
+    fields(c, ['id', 'title', 'method', 'description', 'input', 'capabilities', 'visibility'], ['id', 'title', 'method', 'input', 'capabilities']);
     id(c.id); id(c.method); text(c.title); if (c.description !== undefined) text(c.description, 1200);
+    if (c.visibility !== undefined) {
+      if (!Array.isArray(c.visibility) || !c.visibility.length || c.visibility.length > 2 ||
+          c.visibility.some(v => !['model', 'app'].includes(v)) || new Set(c.visibility).size !== c.visibility.length) {
+        fail('Invalid contribution visibility');
+      }
+    }
     schema(c.input); if (c.input.type !== 'object') fail('Contribution input must be an object');
     list(c.capabilities, 64, x => { id(x); if (!m.capabilities.includes(x)) fail('Contribution uses an undeclared capability'); return x; });
     // One command identity across surfaces prevents ambiguous authorization.

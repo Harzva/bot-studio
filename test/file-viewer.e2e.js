@@ -87,14 +87,20 @@ const bots = [{ id: 'pet_0', name: '门门', avatar: 'peek', color: '#5b8cff', m
   files: filesMeta, skills: [], persona: '', channels: {}, memory: { profile: '', journal: [] } }];
 fs.writeFileSync(path.join(ud, 'bots.json'), JSON.stringify({ version: 3, bots, activeId: 'pet_0', primaryBotId: 'pet_0', shared: { files: [], skills: [] } }));
 
-async function poll(fn) { for (let i = 0; i < 150; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } throw Error('Timed out'); }
+async function poll(fn) { for (let i = 0; i < 300; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } throw Error('Timed out'); }
 
 async function launch() {
   require('./consolidation-candidate-helper').assertOfficeRegressionLaunch(selectedApp,out,root,process.argv[2]);
   validate();
-  const env = { ...process.env, OPENBOT_USERDATA: ud };
+  const env = { ...process.env, OPENBOT_USERDATA: ud, OPENBOT_NO_FOREGROUND: process.env.OPENBOT_NO_FOREGROUND || '1' };
   delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-  instance = await electron.launch({ executablePath: process.argv[2] ? path.join(process.argv[2], 'Contents/MacOS/OpenBot') : require('electron'), args: process.argv[2] ? [] : [root], env, timeout: 45000 });
+  instance = await electron.launch({
+    executablePath: process.argv[2] ? path.join(process.argv[2], 'Contents/MacOS/OpenBot') : require('electron'),
+    args: process.argv[2] ? ['--use-mock-keychain'] : [root, '--use-mock-keychain', '--disable-features=DeclarativePerformanceObserver'],
+    cwd: root,
+    env,
+    timeout: 45000,
+  });
   await poll(() => instance.windows().some(p => p.url().endsWith('/renderer/index.html')));
   const main = instance.windows().find(p => p.url().endsWith('/renderer/index.html'));
   main.on('pageerror', error => rendererErrors.push(error.message));

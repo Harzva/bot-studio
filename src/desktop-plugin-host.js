@@ -20,7 +20,7 @@ async function drainDesktopPluginHost(resources){
 }
 
 async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTerminalScope,resolveBot,nativeCaptureOptions,nativeBotBarOptions,nasEntry,
-  execPath=process.execPath,fetch,assertOpen=()=>{},assertUnreferenced=()=>{},approve,onChanged=()=>{},openScreenHost,algorithmLab}){
+  execPath=process.execPath,fetch,assertOpen=()=>{},assertUnreferenced=()=>{},approve,onChanged=()=>{},openScreenHost,algorithmLab,fileBroker=null}){
   if(typeof approve!=='function')throw failure('Desktop plugin approval surface is required');
   let manager;const pendingApprovals=new Set();
   // The app ships its existing Node runtime. Do not assume Electron's own Node
@@ -116,7 +116,7 @@ async function createDesktopPluginHost({home,trust,nativeTerminal,resolveTermina
       guard();return manager.service.invoke('nas','nas.'+method,input,{scope,guard,signal:options.signal,capabilities:[nasProtocol.capabilities[method]]});
     }
   };
-  return {manager,terminal,capturePlugin,computer,nas,algorithm,host,contributions,perform,importLocal,
+  return {manager,terminal,capturePlugin,computer,nas,algorithm,host,contributions,fileBroker,perform,importLocal,
     refreshBotbarCollaboration:()=>botbar.native?.invalidateCollaboration(),
     async start(){return manager.start();},
     async close(){for(const controller of pendingApprovals)controller.abort();await drainDesktopPluginHost([()=>contributions.close(),()=>algorithm.close(),()=>computer.close(),()=>manager.close(),()=>botbar.close(),()=>capture.close(),()=>nativeTerminal.close()]);}
@@ -131,6 +131,6 @@ function unavailableDesktopPluginHost(error){
   const status=id=>({id,name:id,installed:false,enabled:false,enabledIntent:false,state:'failed',version:null,availableVersion:null,previousVersion:null,capabilities:[],busy:false,changing:false,error:message,message,downloadAvailable:false});
   const manager={list:()=>({hostApi:HOST_API_VERSION,plugins:['desktop-capture','superterminal','botbar','nas','mac-computer'].map(status),refreshError:message}),status,refresh:fail,prepare:fail,commit:fail,discard:()=>{},cancelDownload:()=>{},busy:()=>false};
   return {manager,terminal:{status:()=>({...status('superterminal'),settings:{rows:24,cols:100,defaultLauncher:'shell'},launchers:[],activeTerminals:0}),install:fail,enable:fail,disable:fail,configure:fail,invoke:fail,disposeBot:async()=>{},isBusy:()=>false,close:async()=>{}},
-    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},computer:{status:()=>status('mac-computer'),invoke:fail,closeTurn:async()=>{},close:async()=>{},busy:false},nas:{status:()=>status('nas'),invoke:fail},algorithm:{status:()=>status('algorithm-lab'),isEnabled:()=>false,close:async()=>{}},contributions:{list:()=>[],invoke:fail},importLocal:fail,perform:fail,start:async()=>[],close:async()=>{}};
+    capturePlugin:{status:()=>status('desktop-capture'),busy:()=>false,backend:fail,demoRuntime:fail,download:fail,importFile:fail,cancelDownload:()=>{},setEnabled:fail,uninstall:fail,instance:null},computer:{status:()=>status('mac-computer'),invoke:fail,closeTurn:async()=>{},close:async()=>{},busy:false},nas:{status:()=>status('nas'),invoke:fail},algorithm:{status:()=>status('algorithm-lab'),isEnabled:()=>false,close:async()=>{}},contributions:{list:()=>[],invoke:fail,readDetail:fail,abortView:()=>0,revokeBot:()=>0},fileBroker:null,importLocal:fail,perform:fail,start:async()=>[],close:async()=>{}};
 }
 module.exports={createDesktopPluginHost,unavailableDesktopPluginHost,drainDesktopPluginHost};

@@ -80,6 +80,39 @@ body {
   color: var(--fv-error);
   font-size: 12px;
 }
+.fv-feedback[data-tone="ok"]:not(:empty) {
+  color: var(--fv-accent);
+}
+.fv-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px 18px;
+  gap: 10px;
+}
+.fv-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.fv-btn-primary {
+  border-color: var(--fv-accent);
+  color: var(--fv-accent);
+  font-weight: 600;
+}
+textarea.fv-editor {
+  flex: 1;
+  min-height: 220px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--fv-line);
+  border-radius: 10px;
+  background: var(--fv-panel);
+  color: var(--fv-text);
+  font: 13px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+  resize: none;
+}
 .fv-placeholder, .fv-note {
   margin: 40px auto;
   max-width: 520px;

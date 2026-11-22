@@ -259,6 +259,7 @@ test('a raw private result is omitted from transport and disk; uncertain effects
   assert.equal(done.status, 'completed');
   assert.equal(done.resultOmitted, true);
   assert.equal(Object.hasOwn(done, 'result'), false);
+  assert.equal(Object.hasOwn(done, 'detailHandle'), false);
   assert.doesNotMatch(fs.readFileSync(path.join(deps.directory, input.requestId + '.json'), 'utf8'), /private\/runtime/);
   finishNormally = false;
   const other = await service.invoke(request());
@@ -424,4 +425,37 @@ test('aborting a caller cancels pending approval and keeps post-effect uncertain
   assert.equal(unknown.status, 'unknown');
   assert.equal(unknown.code, 'ABORTED');
   assert.equal(effects, 1);
+});
+
+test('oversized public workbench result exposes scoped paginated readResultDetail without spilling across scopes', async t => {
+  const bigRows = Array.from({ length: 400 }, (_, index) => ({ index, text: 'public-row-' + 'x'.repeat(120) }));
+  const { service } = fixture(t, {
+    execute: async options => {
+      assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+      options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+      return { ...options, ok: true, data: { rows: bigRows } };
+    },
+  });
+  const scope = caller();
+  const input = request();
+  const accepted = await service.invoke(input, scope);
+  const done = await terminal(service, accepted.requestId, scope);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.resultOmitted, true);
+  assert.ok(done.detailHandle);
+
+  let assembled = '';
+  let offset = 0;
+  for (;;) {
+    const page = service.readResultDetail(done.detailHandle, scope, { offset, limit: 16384 });
+    assembled += page.chunk;
+    offset = page.nextOffset;
+    if (!page.hasMore) break;
+  }
+  const parsed = JSON.parse(assembled);
+  assert.equal(parsed.rows.length, 400);
+  assert.throws(
+    () => service.readResultDetail(done.detailHandle, caller({ consumerBotId: 'native_other' })),
+    { code: 'DETAIL_SCOPE_DENIED' }
+  );
 });

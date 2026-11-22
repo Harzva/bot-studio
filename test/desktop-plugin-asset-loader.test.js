@@ -96,4 +96,46 @@ test('reruns only a failed script suffix after the same plugin is enabled again'
   assert.equal(await resume, true);
   assert.deepEqual(loaded.slice(-5),
     ['/3/theme.css', '/3/runtime.js', '/4/theme.css', '/4/runtime.js', '/4/surface.js']);
+
+  // fresh: true bypasses cached descriptor so local edits appear on reopen
+  let inspectCalls = 0;
+  let currentVersion = '1.0.0';
+  const freshWindow = {
+    grokbot: {
+      async desktopPluginRendererAssets(id) {
+        inspectCalls++;
+        const prefix = 'openbot-desktop-assets://' + id + '/5/';
+        return {
+          ok: true,
+          bundle: {
+            version: currentVersion,
+            epoch: 5,
+            releaseDigest: 'c'.repeat(64),
+            styles: [prefix + 'theme.css'],
+            scripts: [],
+          },
+        };
+      },
+    },
+    document: {
+      createElement() { return new Asset(); },
+      head: {
+        appendChild(asset) {
+          elements.add(asset);
+          queueMicrotask(() => asset.dispatchEvent(new Event('load')));
+        },
+      },
+    },
+  };
+  runInNewContext(source, { window: freshWindow, URL });
+  const freshAssets = freshWindow.OpenBotDesktopPluginAssets;
+  assert.equal(await freshAssets.load('superterminal'), true);
+  assert.equal(inspectCalls, 1);
+  assert.equal(await freshAssets.load('superterminal'), true);
+  assert.equal(inspectCalls, 1);
+  assert.equal(await freshAssets.load('superterminal', { fresh: true }), true);
+  assert.equal(inspectCalls, 2);
+  freshAssets.invalidate('superterminal');
+  assert.equal(await freshAssets.available('superterminal'), true);
+  assert.equal(inspectCalls, 3);
 });

@@ -12,6 +12,17 @@ openbot-inline-a2ui,
   --a2ui-checkbox-label-font-weight: 400;
 }
 
+openbot-inline-a2ui {
+  max-height: var(--ob-inline-card-max-height, 800px);
+  overflow-y: auto;
+}
+
+openbot-inline-a2ui[data-height-fallback="true"] {
+  min-height: var(--ob-inline-card-fallback-height, 150px);
+  height: var(--ob-inline-card-fallback-height, 150px);
+  overflow: auto;
+}
+
 #bot-pages-panel:not([hidden]) {
   box-sizing: border-box;
   flex: 0 1 auto;

@@ -3284,7 +3284,7 @@ async function initializeDesktopPlugins() {
     nasNavigation=require('./src/desktop-plugin-nas-navigation').createNasNavigation({assertOpen:assertExecutionOpen,
       send:(channel,payload)=>{if(!win||win.isDestroyed())throw new Error('请在 Bot Studio 窗口中打开 NAS 应用。');sendWorkbench(channel,payload);}});
     desktopPluginHost=await createDesktopPluginHost({home:app.getPath('userData'),trust:require('./src/desktop-plugin-trust.json'),
-      nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,
+      nativeTerminal:nativeSuperterminalHost(),resolveTerminalScope:superterminalScope,fileBroker:getOpaqueFileBroker(),
       nasEntry:{resolveScope:scope=>nasContext().resolveScope(scope),overview:()=>nasContext().overview(),navigate:(intent,options)=>nasNavigation.navigate(intent,options)},
       nativeBotBarOptions:{BrowserWindow,screen,ipcMain,root:__dirname,dir:app.getPath('userData'),language:appearance.activeLanguage,
         getView:()=>botbarView(currentState,board?board.tasks:[],streams,approvals,companionOutcomes),openMain:openCompanionBot,
@@ -3595,6 +3595,17 @@ let vaultCache = null;
 let viewerWindow = null;
 let viewerPayload = null;
 const viewerTokens = fileViewerLib.createTokenStore();
+const uiModelContext = require('./src/ui-model-context').createUiModelContextStore();
+let opaqueFileBroker = null;
+function getOpaqueFileBroker() {
+  if (!opaqueFileBroker && store) {
+    opaqueFileBroker = require('./src/opaque-file-broker').createOpaqueFileBroker({
+      store,
+      botExists: id => Boolean(botById(id)),
+    });
+  }
+  return opaqueFileBroker;
+}
 
 // All model entrypoints receive directory and machine metadata from this
 // process, never from renderer-supplied claims or another Bot's private state.
@@ -4067,15 +4078,25 @@ function notifyWorkbenchChange(channel, payload) {
 // payload 发给渲染层，绝不含真实路径；路径只存在令牌表里。
 function presentFileToViewer(resolved, context) {
   viewerTokens.revokeAll();
+  const broker = getOpaqueFileBroker();
+  broker?.revokeView('file-viewer');
   const token = viewerTokens.issue({ botId: resolved.botId, name: resolved.name });
+  const writable = ['markdown', 'text', 'html'].includes(resolved.kind) && resolved.size <= 10 * 1024 * 1024;
+  const opaqueHandle = broker
+    ? broker.issue({ viewId: 'file-viewer', botId: resolved.botId, name: resolved.name, writable })
+    : null;
   const payload = {
     viewUrl: fileViewerLib.buildViewUrl(token, resolved.name),
+    ...(opaqueHandle ? {
+      resourceUri: opaqueHandle.uri,
+      hostContext: { resources: { read: true, write: opaqueHandle.capabilities.write, maxBytes: opaqueHandle.maxBytes } },
+    } : {}),
     name: resolved.name, kind: resolved.kind, mime: resolved.mime, size: resolved.size,
     botName: (context && context.botName) || '', ts: Date.now()
   };
   viewerPayload = payload;
   if (viewerWindow && !viewerWindow.isDestroyed()) {
-    viewerWindow.show(); viewerWindow.focus();
+    if (process.env.OPENBOT_NO_FOREGROUND !== '1') { viewerWindow.show(); viewerWindow.focus(); }
     viewerWindow.webContents.send('viewer:open', payload);
     return payload;
   }
@@ -4092,11 +4113,12 @@ function presentFileToViewer(resolved, context) {
   viewerWindow = w;
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
-  w.once('ready-to-show', () => w.show());
+  w.once('ready-to-show', () => { if (process.env.OPENBOT_NO_FOREGROUND !== '1') w.show(); });
   w.webContents.on('did-finish-load', () => { if (viewerPayload && !w.isDestroyed()) w.webContents.send('viewer:open', viewerPayload); });
   w.on('closed', () => {
     if (viewerWindow !== w) return;
     viewerWindow = null; viewerPayload = null; viewerTokens.revokeAll();
+    getOpaqueFileBroker()?.revokeView('file-viewer');
   });
   w.loadFile(path.join(__dirname, 'renderer', 'file-viewer.html'), { query: { uiLanguage: appearance.activeLanguage } });
   return payload;
@@ -5720,6 +5742,7 @@ function saveRendererState(incoming) {
   normalizePrimary(state);
   state.hiddenBotIds = normalizeHiddenBotIds({ ...state,
     hiddenBotIds: Object.hasOwn(incoming, 'hiddenBotIds') ? incoming.hiddenBotIds : currentState.hiddenBotIds });
+  const previousBotIds = (currentState.bots || []).map(bot => bot?.id).filter(Boolean);
   const result = store.save(state);
   if (result.ok) {
     memorySummaryReceipts.committed(summaryAdmission.receiptIds);
@@ -5733,6 +5756,13 @@ function saveRendererState(incoming) {
     afterCommit(() => {
       const alive = new Set(state.bots.map(bot => bot.id));
       for (const id of Array.from(screenManager.sessions.keys())) if (!alive.has(id)) screens.close(id);
+      for (const prevId of previousBotIds) {
+        if (!alive.has(prevId)) {
+          try { uiModelContext.clearBot(prevId); } catch (_) {}
+          try { getOpaqueFileBroker()?.revokeBot(prevId); } catch (_) {}
+          try { desktopPluginHost?.contributions?.revokeBot?.(prevId); } catch (_) {}
+        }
+      }
     });
     // A successful tools toggle increments the authoritative revision. Return
     // it through the existing state channel so the next explicit toggle can
@@ -7837,7 +7867,13 @@ async function runAgentChat(event, streamId, r, turn) {
     (r.sourceMessageId === undefined || message.id === r.sourceMessageId))?.text;
   const knowledgeReference = marketKnowledgeContext.lookup({ bot: liveForSession, spaceId: 'personal',
     query, includeLocal: r.includeLocalKnowledge !== false });
-  const messages = knowledgeReference ? insertKnowledgeMessage(history, knowledgeReference.message, query) : history;
+  const uiContextMsg = !r.botPageAdoption && r.includeLocalKnowledge !== false
+    ? uiModelContext.buildContextMessage(botId)
+    : null;
+  const messagesWithUi = uiContextMsg
+    ? insertKnowledgeMessage(history, { role: 'user', content: uiContextMsg.text }, query)
+    : history;
+  const messages = knowledgeReference ? insertKnowledgeMessage(messagesWithUi, knowledgeReference.message, query) : messagesWithUi;
   const run = { id: streamId, botId, hostId: executionHost.describe().id, engine: spec.id + ':' + transport };
   toolHistory.begin({ ...run, model: r.agent.model });
   controller.botId = botId;
@@ -8419,6 +8455,10 @@ function launchDesktopChat(event, r, bot, turn) {
     const knowledgeReference = !r.agent?.id || r.computerUse
       ? marketKnowledgeContext.lookup({ bot, spaceId: 'personal', query: taskText, includeLocal: r.includeLocalKnowledge !== false }) : null;
     r = { ...r, knowledgeReference };
+    if (!r.agent?.id && !r.computerUse && !r.botPageAdoption && r.includeLocalKnowledge !== false) {
+      const uiContextMsg = uiModelContext.buildContextMessage(bot.id);
+      if (uiContextMsg) r = { ...r, messages: insertKnowledgeMessage(r.messages, { role: 'user', content: uiContextMsg.text }, taskText) };
+    }
     if (knowledgeReference) r.messages = insertKnowledgeMessage(r.messages, knowledgeReference.message, taskText);
     // This is the local desktop chat path, not external Feishu gateway,
     // team rooms, or a shared multi-Bot history. Keep supplied facts scoped.
@@ -13666,6 +13706,29 @@ function registerIpc() {
   handle('bot-pages:review', (_event, input) => input?.action === 'adopt'
     ? prepareBotPageReviewAdoption(input.ownerBotId, input.pageId, input.revision, input.commentIds).then(() => ({ ok: true }))
     : localBotPageReview().handle(input));
+  const uiModelContextHandle = (channel, fn) => handle(channel, (event, req) => {
+    try {
+      if (!win || win.isDestroyed() || event.senderFrame !== win.webContents.mainFrame) {
+        throw Object.assign(new Error('拒绝非工作台窗口的 UI 上下文请求'), { code: 'UI_MODEL_CONTEXT_FORBIDDEN' });
+      }
+      assertExecutionOpen();
+      return { ok: true, ...fn(req || {}) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'UI_MODEL_CONTEXT_FAILED', message: error.message };
+    }
+  });
+  uiModelContextHandle('ui-model-context:update', req => {
+    if (!botById(req?.botId)) throw Object.assign(new Error('找不到这个机器人'), { code: 'BOT_NOT_FOUND' });
+    return uiModelContext.update(req);
+  });
+  uiModelContextHandle('ui-model-context:list', req => {
+    if (!botById(req?.botId)) throw Object.assign(new Error('找不到这个机器人'), { code: 'BOT_NOT_FOUND' });
+    return { views: uiModelContext.list(req.botId) };
+  });
+  uiModelContextHandle('ui-model-context:clear', req => {
+    if (!botById(req?.botId)) throw Object.assign(new Error('找不到这个机器人'), { code: 'BOT_NOT_FOUND' });
+    return req?.viewId !== undefined ? uiModelContext.clear(req.botId, req.viewId) : uiModelContext.clearBot(req.botId);
+  });
   handle('llm:steer', (event, req) => acceptDesktopChat(event, req, true));
   handle('llm:primary-inbox', (event, input) => receivePrimaryInbox(event, input));
   handle('llm:primary-inbox-open', event => { openPrimaryInbox(event); return { ok: true }; });
@@ -13854,12 +13917,15 @@ function registerIpc() {
     return { ok: true, name: resolved.name, kind: resolved.kind };
   });
 
-  // 下面三个只认查看窗口自己的请求（companion 同款发送方校验）。
-  const viewerHandle = (channel, fn) => handle(channel, (event) => {
-    if (!viewerWindow || viewerWindow.isDestroyed() || event.sender !== viewerWindow.webContents) {
+  // 下面几个只认查看窗口自己的请求（companion 同款发送方校验）。
+  const viewerHandle = (channel, fn) => ipcMain.handle(channel, (event, req) => {
+    if (unifiedProfileShutdownFence || executionClosing || profileWriteBlocked) assertExecutionOpen();
+    if (!viewerWindow || viewerWindow.isDestroyed() ||
+        event.sender !== viewerWindow.webContents ||
+        event.senderFrame !== viewerWindow.webContents.mainFrame) {
       throw new Error('拒绝非文件查看窗口的请求');
     }
-    return fn();
+    return fn(req);
   });
   viewerHandle('viewer:reveal', () => {
     const entry = viewerFileByToken();
@@ -13875,6 +13941,60 @@ function registerIpc() {
     } catch (_) {}
     return { ok: false, code: 'VIEWER_SYSTEM_OPEN_FAILED',
       message: uiText('无法用系统应用打开这个文件。请检查文件与默认应用后重试。', 'Could not open this file. Check the file and its default app, then try again.') };
+  });
+  viewerHandle('viewer:resource-read', req => {
+    try {
+      assertExecutionOpen();
+      const broker = getOpaqueFileBroker();
+      if (!broker) return { ok: false, code: 'FILE_BROKER_UNAVAILABLE', message: '文件代理尚未就绪' };
+      return { ok: true, ...broker.read(req?.uri, { viewId: 'file-viewer', encoding: req?.encoding || 'utf8' }) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'FILE_READ_FAILED', message: error.message };
+    }
+  });
+  viewerHandle('viewer:resource-write', req => {
+    try {
+      assertExecutionOpen();
+      const broker = getOpaqueFileBroker();
+      if (!broker) return { ok: false, code: 'FILE_BROKER_UNAVAILABLE', message: '文件代理尚未就绪' };
+      const written = broker.write(req?.uri, {
+        viewId: 'file-viewer',
+        text: req?.text,
+        blob: req?.blob,
+        expectedRev: req?.expectedRev,
+      });
+      const entry = viewerFileByToken();
+      if (entry && entry.name === written.name) {
+        if (viewerPayload && viewerPayload.name === written.name) {
+          viewerPayload = { ...viewerPayload, size: written.size, ts: Date.now() };
+        }
+        const targetBot = botById(entry.botId);
+        if (targetBot) {
+          const updatedText = typeof req?.text === 'string' && written.size <= 512 * 1024 ? req.text : undefined;
+          const nextState = {
+            ...currentState,
+            bots: currentState.bots.map(row => row.id !== entry.botId ? row : {
+              ...row,
+              files: (row.files || []).map(f => {
+                if (!f || f.name !== written.name) return f;
+                const nextFile = { ...f, size: written.size, ts: Date.now() };
+                if (updatedText !== undefined) nextFile.content = updatedText;
+                else delete nextFile.content;
+                return nextFile;
+              }),
+            }),
+          };
+          const saved = store.save(nextState);
+          if (saved?.ok) {
+            replaceCurrentState(nextState);
+            sendWorkbench('state:changed', nextState);
+          }
+        }
+      }
+      return { ok: true, ...written };
+    } catch (error) {
+      return { ok: false, code: error.code || 'FILE_WRITE_FAILED', message: error.message };
+    }
   });
 
   handle('space:reveal', (_e, botId) => {

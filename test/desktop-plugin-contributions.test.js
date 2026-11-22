@@ -46,3 +46,75 @@ test('BOT dependency binds scope and the renderer rejects caller-supplied cwd',a
   const result=await desktopPluginContributionAction({action:'invoke',input:{pluginId:'example',contributionId:'example.panels',botId:'owned',input:{}}},options);assert.equal(result.result,'1.0.0');
   await assert.rejects(desktopPluginContributionAction({action:'invoke',input:{pluginId:'example',contributionId:'example.panels',botId:'owned',cwd:'/other',input:{}}},options));
 });
+
+test('app-only visibility hides helpers from model while allowing app calls, 4-concurrency cap, abort-view, and 1 MiB read-detail',async t=>{
+  const f=await fixture(t);
+  let releasePending;
+  const pendingPromise=new Promise(r=>{releasePending=r;});
+  const code=`
+    let hold;
+    exports.createPlugin=async()=>({
+      invoke:async(method,input)=>{
+        if(method==='big')return {rows:Array.from({length:20},(_,i)=>({i,text:'x'.repeat(200)}))};
+        if(method==='slow')return new Promise(()=>{});
+        return {method,input};
+      },
+      close:async()=>{}
+    });
+  `;
+  const manifest={contributions:{
+    tools:[
+      {id:'example.model',title:'Model',method:'ok',input:emptyInput,capabilities:['example.read'],visibility:['model','app']},
+      {id:'example.helper',title:'App Helper',method:'ok',input:emptyInput,capabilities:['example.read'],visibility:['app']},
+      {id:'example.big',title:'Big Output',method:'big',input:emptyInput,capabilities:['example.read'],visibility:['app']},
+      {id:'example.slow',title:'Slow Call',method:'slow',input:emptyInput,capabilities:['example.read'],visibility:['app']}
+    ],
+    actions:[],settings:[],panels:[]
+  }};
+  const a=f.archive('1.0.0',{manifest,code});
+  const store=await openDesktopPluginStore({home:f.home,keys:f.keys});
+  store.acceptCatalog(f.sign([a.release]));
+  const service=createDesktopPluginService({store,authorize:async()=>true});
+  f.cleanup.push(()=>service.close());
+  const admitted=await service.admit({publisher:'test-publisher',channel:'stable',id:'example',version:'1.0.0',sourcePath:a.file});
+  await service.activate(service.proposal('example',admitted.target),{enabled:true});
+  const api=createDesktopPluginContributions({getService:()=>service,maxPersistedBytes:512,maxConcurrentPerView:4});
+  f.cleanup.push(()=>api.close());
+  const scope={botId:'owned',cwd:f.root};
+
+  const modelDep=createDesktopPluginDependency({host:()=>api,scope:()=>scope,guard:()=>{},approve:()=>true});
+  const modelList=await modelDep({operation:'list'});
+  assert.deepEqual(modelList.contributions.map(c=>c.id),['example.model']);
+  await assert.rejects(modelDep({operation:'invoke',pluginId:'example',contributionId:'example.helper',json:'{}'}),{code:'DESKTOP_PLUGIN_APP_ONLY'});
+
+  const uiOptions={contributions:api,resolveScope:id=>({botId:id,cwd:f.root}),listBots:()=>[{id:'owned',name:'Owned'}],approve:()=>true,assertOpen:()=>{}};
+  const appList=await desktopPluginContributionAction({action:'list',input:{pluginId:'example'}},uiOptions);
+  assert.equal(appList.contributions.length,4);
+  const helperRes=await desktopPluginContributionAction({action:'invoke',input:{pluginId:'example',contributionId:'example.helper',botId:'owned',input:{},viewId:'plugin-panel:example'}},uiOptions);
+  assert.equal(helperRes.result.method,'ok');
+
+  const bigRes=await desktopPluginContributionAction({action:'invoke',input:{pluginId:'example',contributionId:'example.big',botId:'owned',input:{},viewId:'plugin-panel:example'}},uiOptions);
+  assert.equal(bigRes.result.resultOmitted,true);
+  assert.ok(bigRes.result.detailHandle);
+  const page=await desktopPluginContributionAction({action:'read-detail',input:{detailHandle:bigRes.result.detailHandle,botId:'owned',pluginId:'example',offset:0,limit:1024}},uiOptions);
+  assert.ok(page.detail.chunk.length>0);
+  await assert.rejects(desktopPluginContributionAction({action:'read-detail',input:{detailHandle:bigRes.result.detailHandle,botId:'other-bot',pluginId:'example'}},uiOptions),{code:'DETAIL_SCOPE_DENIED'});
+
+  // 4 concurrent calls on the same viewId are allowed; 5th fails; abort-view aborts all 4
+  const gates=[];
+  const slowCalls=Array.from({length:4},()=>desktopPluginContributionAction({
+    action:'invoke',
+    input:{pluginId:'example',contributionId:'example.slow',botId:'owned',input:{},viewId:'plugin-panel:slow'}
+  },{...uiOptions,approve:({signal})=>new Promise((_res,rej)=>{gates.push({signal});signal.addEventListener('abort',()=>rej(signal.reason),{once:true});})}).catch(e=>e));
+  await new Promise(r=>setTimeout(r,20));
+  assert.equal(gates.length,4);
+  await assert.rejects(desktopPluginContributionAction({
+    action:'invoke',
+    input:{pluginId:'example',contributionId:'example.slow',botId:'owned',input:{},viewId:'plugin-panel:slow'}
+  },uiOptions),{code:'VIEW_CONCURRENCY_LIMIT'});
+  const aborted=await desktopPluginContributionAction({action:'abort-view',input:{viewId:'plugin-panel:slow'}},uiOptions);
+  assert.equal(aborted.aborted,4);
+  const settled=await Promise.all(slowCalls);
+  assert.ok(settled.every(err=>err?.code==='VIEW_CLOSED_ABORTED'));
+  releasePending?.();
+});

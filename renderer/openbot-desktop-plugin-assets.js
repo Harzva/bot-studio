@@ -6,10 +6,11 @@
   const loaded = new Map();
   const subscribers = new Set();
 
-  function inspect(id) {
+  function inspect(id, options) {
     if (!ids.has(id) || typeof root.grokbot?.desktopPluginRendererAssets !== 'function') {
       return Promise.resolve(null);
     }
+    if (options && options.fresh === true) descriptors.delete(id);
     if (descriptors.has(id)) return descriptors.get(id);
     const request = Promise.resolve().then(() => root.grokbot.desktopPluginRendererAssets(id))
       .then(result => result?.ok === true ? result.bundle : null)
@@ -52,8 +53,8 @@
       (instance.scriptCount > 0 || !!instance.scripts);
   }
 
-  async function load(id) {
-    const descriptor = inspect(id);
+  async function load(id, options) {
+    const descriptor = inspect(id, options);
     const bundle = await descriptor;
     if (!bundle || descriptors.get(id) !== descriptor) return false;
     let instance = loaded.get(id);
@@ -141,6 +142,10 @@
   root.OpenBotDesktopPluginAssets = Object.freeze({
     available,
     load,
+    invalidate(id) {
+      if (id) descriptors.delete(id);
+      else descriptors.clear();
+    },
     async needsReopen(id) {
       const bundle = await inspect(id);
       return !!bundle && hasOtherScriptVersion(loaded.get(id), bundle);

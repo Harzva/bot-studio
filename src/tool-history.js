@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { modes: approvalModes } = require('./bot-approval-policy');
 const { emptyAccounting, normalizeUsage, readAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
+const { MAX_PERSISTED_RESULT_BYTES } = require('./result-payload-guard');
 
 function externalFields(value) {
   const fields = {};
@@ -117,6 +118,10 @@ class ToolHistory {
     }
     if (event.ok != null) e.ok = !!event.ok;
     if (event.args) e.args = event.name === 'terminal_manage' ? cleanArgs({ operation: event.args.operation }) : cleanArgs(event.args);
+    if (Buffer.byteLength(JSON.stringify(e), 'utf8') > MAX_PERSISTED_RESULT_BYTES) {
+      delete e.args;
+      e.payloadTruncated = true;
+    }
     this.data.events.push(e); this.persist(); return e;
   }
   recordApprovalDecision(receipt) {

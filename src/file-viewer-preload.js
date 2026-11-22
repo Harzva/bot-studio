@@ -11,5 +11,7 @@ contextBridge.exposeInMainWorld('openbotViewer', {
     ipcRenderer.on('viewer:open', (_event, payload) => cb(payload));
   },
   reveal: () => ipcRenderer.invoke('viewer:reveal'),
-  systemOpen: () => ipcRenderer.invoke('viewer:system-open')
+  systemOpen: () => ipcRenderer.invoke('viewer:system-open'),
+  readResource: (uri, encoding = 'utf8') => ipcRenderer.invoke('viewer:resource-read', { uri, encoding }),
+  writeResource: input => ipcRenderer.invoke('viewer:resource-write', input)
 });

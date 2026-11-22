@@ -10,17 +10,42 @@
   const $ = (sel) => document.querySelector(sel);
   const el = {
     icon: $('#fv-icon'), name: $('#fv-name'), meta: $('#fv-meta'),
-    toggle: $('#fv-toggle'), reveal: $('#fv-reveal'), system: $('#fv-system'),
+    edit: $('#fv-edit'), toggle: $('#fv-toggle'), reveal: $('#fv-reveal'), system: $('#fv-system'),
     body: $('#fv-body'), foot: $('#fv-foot'), feedback: $('#fv-feedback')
   };
   const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: 'FILE' };
   const KIND_LABELS = { markdown: 'Markdown', html: tr("HTML（脚本不执行）", "HTML (scripts disabled)"), image: tr("图片", "Image"), video: tr("视频", "Video"), audio: tr("音频", "Audio"), text: tr("文本", "Text"), pdf: tr("PDF（不预览）", "PDF (no preview)"), unknown: tr("未知类型（不预览）", "Unknown type (no preview)") };
   const BIG_TEXT_BYTES = 1024 * 1024;
 
-  let current = null;   // 主进程推送的 { viewUrl, name, kind, mime, size, botName, ts }
+  let current = null;   // 主进程推送的 { viewUrl, resourceUri?, hostContext?, name, kind, mime, size, botName, ts }
   let showingSource = false;
+  let editing = false;
+  let editRev = '';
   let renderEpoch = 0;
   let pendingRead = null;
+
+  function canEditItem(item) {
+    return Boolean(
+      item &&
+      item.resourceUri &&
+      item.hostContext?.resources?.write === true &&
+      ['markdown', 'text', 'html'].includes(item.kind) &&
+      item.size <= BIG_TEXT_BYTES &&
+      window.openbotViewer &&
+      typeof window.openbotViewer.readResource === 'function' &&
+      typeof window.openbotViewer.writeResource === 'function'
+    );
+  }
+
+  function setFeedback(text, tone = 'error') {
+    if (!text) {
+      el.feedback.textContent = '';
+      el.feedback.removeAttribute('data-tone');
+      return;
+    }
+    el.feedback.dataset.tone = tone;
+    el.feedback.textContent = text;
+  }
 
   function beginRender() {
     if (pendingRead) pendingRead.abort();
@@ -134,6 +159,8 @@
     if (!current) return;
     const read = beginRender();
     const item = read.item;
+    editing = false;
+    editRev = '';
     setMode(false, item.kind);
     el.body.replaceChildren();
     el.body.removeAttribute('aria-busy');
@@ -145,6 +172,10 @@
     el.meta.textContent = parts.filter(Boolean).join(' · ');
     el.reveal.disabled = false;
     el.system.disabled = false;
+    if (el.edit) {
+      el.edit.hidden = !canEditItem(item);
+      el.edit.removeAttribute('aria-busy');
+    }
 
     // 大文本提示；PDF/未知类型不预览。
     el.toggle.hidden = true;
@@ -180,6 +211,95 @@
       el.body.removeAttribute('aria-busy');
       showReadError();
     }
+  }
+
+  function renderEditor(item, text, rev) {
+    editing = true;
+    editRev = rev;
+    if (el.edit) el.edit.hidden = true;
+    el.toggle.hidden = true;
+    el.foot.hidden = true;
+    const wrap = div('fv-editor-wrap');
+    const bar = div('fv-editor-bar');
+    const save = document.createElement('button');
+    save.id = 'fv-save';
+    save.type = 'button';
+    save.className = 'fv-btn fv-btn-primary';
+    save.textContent = tr('保存', 'Save');
+    const cancel = document.createElement('button');
+    cancel.id = 'fv-cancel';
+    cancel.type = 'button';
+    cancel.className = 'fv-btn';
+    cancel.textContent = tr('取消', 'Cancel');
+    const textarea = document.createElement('textarea');
+    textarea.id = 'fv-editor';
+    textarea.className = 'fv-editor';
+    textarea.value = String(text ?? '');
+    textarea.setAttribute('aria-label', item.name || tr('编辑文件', 'Edit file'));
+    save.addEventListener('click', async () => {
+      if (current !== item || !editing || save.disabled) return;
+      save.disabled = cancel.disabled = true;
+      save.setAttribute('aria-busy', 'true');
+      setFeedback('');
+      try {
+        const res = await window.openbotViewer.writeResource({
+          uri: item.resourceUri,
+          text: textarea.value,
+          expectedRev: editRev,
+        });
+        if (current !== item) return;
+        if (!res?.ok) {
+          setFeedback(
+            res?.code === 'FILE_CONFLICT'
+              ? tr('文件已被其他操作修改，请重新打开后再保存。', 'File changed elsewhere. Reopen before saving.')
+              : res?.message || tr('保存失败，请重试。', 'Save failed. Try again.')
+          );
+          return;
+        }
+        current = { ...current, size: res.size };
+        editing = false;
+        editRev = '';
+        await render();
+        setFeedback(tr('已保存', 'Saved'), 'ok');
+      } catch {
+        if (current === item) setFeedback(tr('保存失败，请重试。', 'Save failed. Try again.'));
+      } finally {
+        save.disabled = cancel.disabled = false;
+        save.removeAttribute('aria-busy');
+      }
+    });
+    cancel.addEventListener('click', () => {
+      if (current !== item) return;
+      setFeedback('');
+      render();
+    });
+    bar.append(save, cancel);
+    wrap.append(bar, textarea);
+    el.body.replaceChildren(wrap);
+    textarea.focus();
+  }
+
+  if (el.edit) {
+    el.edit.addEventListener('click', async () => {
+      const item = current;
+      if (!canEditItem(item) || editing || el.edit.hasAttribute('aria-busy')) return;
+      const read = beginRender();
+      el.edit.setAttribute('aria-busy', 'true');
+      setFeedback('');
+      try {
+        const res = await window.openbotViewer.readResource(item.resourceUri, 'utf8');
+        if (!isCurrent(read)) return;
+        if (!res?.ok) {
+          setFeedback(res?.message || tr('无法读取可编辑内容。', 'Could not load editable content.'));
+          return;
+        }
+        renderEditor(item, res.text, res.rev);
+      } catch {
+        if (isCurrent(read)) setFeedback(tr('无法读取可编辑内容。', 'Could not load editable content.'));
+      } finally {
+        if (isCurrent(read)) el.edit.removeAttribute('aria-busy');
+      }
+    });
   }
 
   el.toggle.addEventListener('click', async () => {
@@ -237,8 +357,8 @@
     window.openbotViewer.onOpen((payload) => {
       if (!payload || !payload.viewUrl) return;
       current = payload;
-      el.feedback.textContent = '';
-      for (const control of [el.toggle, el.reveal, el.system]) control.removeAttribute('aria-busy');
+      setFeedback('');
+      for (const control of [el.edit, el.toggle, el.reveal, el.system]) control?.removeAttribute('aria-busy');
       render();
     });
   }

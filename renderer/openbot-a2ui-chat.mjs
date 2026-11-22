@@ -1,6 +1,11 @@
 import { catalogId } from 'a2page/catalog';
 import { mountPage } from 'a2page/renderer';
+import viewGuardrails from '../src/view-guardrails.js';
 import './openbot-pages.mjs';
+
+if (typeof window !== 'undefined') {
+  window.OpenBotViewGuardrails = Object.freeze({ ...viewGuardrails });
+}
 
 const block = /(?:^|\r?\n)```a2ui[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/;
 const fence = /(?:^|\n)[ \t]*(?:```|~~~)/;
@@ -13,7 +18,54 @@ class InlineSurface extends HTMLElement {
     try {
       this.dispose = mountPage(this, { surface: this.surface });
       this.dataset.ready = 'true';
+      this._guardDispose = viewGuardrails.bindInlineCardHeightGuard(this, {
+        fallbackPx: 150,
+        maxPx: 800,
+        settleMs: 100,
+      });
+      const syncer = viewGuardrails.createSilentContextSync({
+        send: payload => window.grokbot?.updateUiModelContext?.(payload),
+        debounceMs: 80,
+      });
+      const emitState = () => {
+        if (!this.botId || !this.messageId || typeof window.grokbot?.updateUiModelContext !== 'function') return;
+        syncer.schedule(() => {
+          const items = viewGuardrails.collectA2uiCheckboxes(this);
+          if (!items.length) return null;
+          const checked = items.filter(i => i.checked).map(i => i.label);
+          const unchecked = items.filter(i => !i.checked).map(i => i.label);
+          const titleNode = this.querySelector('.caption, h3, h4');
+          const title = titleNode?.textContent?.trim()?.slice(0, 160) || 'A2UI 清单';
+          return {
+            botId: this.botId,
+            viewId: 'a2ui:' + this.messageId,
+            source: 'a2ui',
+            title,
+            content: [{
+              type: 'text',
+              text: `${title}：已勾选 ${checked.length}/${items.length}（${checked.join('、') || '无'}）`,
+            }],
+            structuredContent: {
+              kind: 'a2ui-checklist',
+              messageId: this.messageId,
+              total: items.length,
+              checked,
+              unchecked,
+            },
+          };
+        });
+      };
+      const onInteract = () => queueMicrotask(emitState);
+      this.addEventListener('change', onInteract);
+      this._contextDispose = () => {
+        this.removeEventListener('change', onInteract);
+        syncer.dispose();
+      };
     } catch {
+      this._contextDispose?.();
+      this._contextDispose = undefined;
+      this._guardDispose?.();
+      this._guardDispose = undefined;
       this.removeAttribute('data-ready');
     }
   }
@@ -21,6 +73,10 @@ class InlineSurface extends HTMLElement {
   disconnectedCallback() {
     queueMicrotask(() => {
       if (this.isConnected) return;
+      this._contextDispose?.();
+      this._contextDispose = undefined;
+      this._guardDispose?.();
+      this._guardDispose = undefined;
       this.dispose?.();
       this.dispose = undefined;
     });

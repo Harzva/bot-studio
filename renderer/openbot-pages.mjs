@@ -1,6 +1,7 @@
 import { catalogId } from 'a2page/catalog';
 import { mountPage } from 'a2page/renderer';
 import replyFormat from '../src/bot-page-reply.js';
+import viewGuardrails from '../src/view-guardrails.js';
 
 const { readPageReply } = replyFormat;
 
@@ -594,7 +595,49 @@ function mountConsole({ root, bridge, tr, openPane, submit, onReferences, review
         root.append(meta);
         const surface = element(doc, 'div', 'ob-page-surface');
         root.append(surface);
-        try { dispose = mountPage(surface, activePage); }
+        try {
+          const unmount = mountPage(surface, activePage);
+          const pageSnapshot = activePage;
+          const targetBotId = botId;
+          const syncer = viewGuardrails.createSilentContextSync({
+            send: payload => window.grokbot?.updateUiModelContext?.(payload),
+            debounceMs: 80,
+          });
+          const emitPageState = () => {
+            if (!targetBotId || !pageSnapshot?.id || typeof window.grokbot?.updateUiModelContext !== 'function') return;
+            syncer.schedule(() => {
+              const items = viewGuardrails.collectA2uiCheckboxes(surface);
+              if (!items.length) return null;
+              const checked = items.filter(i => i.checked).map(i => i.label);
+              const unchecked = items.filter(i => !i.checked).map(i => i.label);
+              return {
+                botId: targetBotId,
+                viewId: 'a2page:' + pageSnapshot.id,
+                source: 'a2page',
+                title: String(pageSnapshot.title || 'Page').slice(0, 160),
+                content: [{
+                  type: 'text',
+                  text: `${pageSnapshot.title}（第 ${pageSnapshot.revision} 版）：已勾选 ${checked.length}/${items.length}（${checked.join('、') || '无'}）`,
+                }],
+                structuredContent: {
+                  kind: 'a2page-checklist',
+                  pageId: pageSnapshot.id,
+                  revision: pageSnapshot.revision,
+                  total: items.length,
+                  checked,
+                  unchecked,
+                },
+              };
+            });
+          };
+          const onPageChange = () => queueMicrotask(emitPageState);
+          surface.addEventListener('change', onPageChange);
+          dispose = () => {
+            surface.removeEventListener('change', onPageChange);
+            syncer.dispose();
+            unmount();
+          };
+        }
         catch (_) { surface.textContent = tr('此页面无法显示。', 'This page cannot be displayed.'); }
         if (typeof bridge.reviewBotPage === 'function') {
           const section = element(doc, 'section', 'ob-page-review');

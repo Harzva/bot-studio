@@ -19,12 +19,24 @@ async function desktopPluginContributionAction(raw,{contributions,resolveScope,l
   assertOpen();const request=plain(raw);canonical(request);fields(request,['action','input']);const input=request.input;
   if(request.action==='list'){
     fields(input,['pluginId']);if(typeof input.pluginId!=='string')throw new Error('Invalid plugin id');
-    return {contributions:contributions.list().filter(c=>c.pluginId===input.pluginId),bots:listBots()};
+    return {contributions:contributions.list({caller:'app'}).filter(c=>c.pluginId===input.pluginId),bots:listBots()};
+  }
+  if(request.action==='read-detail'){
+    fields(input,['detailHandle','botId','pluginId','offset','limit'],['detailHandle','botId','pluginId']);
+    if(typeof input.pluginId!=='string'||typeof input.botId!=='string')throw new Error('Invalid detail request');
+    const bound=resolveScope(input.botId);
+    assertOpen();
+    return {detail:contributions.readDetail(input.detailHandle,{scope:{botId:bound.botId,pluginId:input.pluginId},offset:input.offset,limit:input.limit})};
+  }
+  if(request.action==='abort-view'){
+    fields(input,['viewId']);
+    return {aborted:typeof contributions.abortView==='function'?contributions.abortView(input.viewId):0};
   }
   if(request.action!=='invoke')throw new Error('Unsupported plugin contribution action');
-  fields(input,['pluginId','contributionId','botId','input']);
+  fields(input,['pluginId','contributionId','botId','input','viewId'],['pluginId','contributionId','botId','input']);
   const bound=resolveScope(input.botId);
-  return {result:await contributions.invoke({pluginId:input.pluginId,contributionId:input.contributionId,input:input.input},{scope:bound,approve,
+  return {result:await contributions.invoke({pluginId:input.pluginId,contributionId:input.contributionId,input:input.input},{scope:bound,approve,caller:'app',
+    ...(input.viewId!==undefined?{viewId:input.viewId}:{}),
     guard:()=>{assertOpen();if(canonical(bound)!==canonical(resolveScope(input.botId)))throw new Error('BOT workspace changed');}})};
 }
 module.exports={desktopPluginAction,desktopPluginContributionAction};

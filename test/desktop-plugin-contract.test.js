@@ -17,6 +17,19 @@ test('manifest rejects code injection surfaces, extra fields, unsafe paths, addo
   const m=f.manifest();m.contributions.tools[0].capabilities=['undeclared.write'];assert.throws(()=>c.validateManifest(m));
   const duplicate=f.manifest();duplicate.contributions.panels.push({...duplicate.contributions.tools[0]});assert.throws(()=>c.validateManifest(duplicate));
 });
+test('manifest supports visibility allowlist and rejects invalid visibility declarations', () => {
+  const validAppOnly = f.manifest();
+  validAppOnly.contributions.tools[0].visibility = ['app'];
+  assert.equal(c.validateManifest(validAppOnly).contributions.tools[0].visibility[0], 'app');
+  const validBoth = f.manifest();
+  validBoth.contributions.tools[0].visibility = ['model', 'app'];
+  assert.deepEqual(c.validateManifest(validBoth).contributions.tools[0].visibility, ['model', 'app']);
+  for (const bad of [[], ['unknown'], ['app', 'app'], ['model', 'app', 'extra'], 'app']) {
+    const mutated = f.manifest();
+    mutated.contributions.tools[0].visibility = bad;
+    assert.throws(() => c.validateManifest(mutated));
+  }
+});
 test('canonical serialization rejects getters/prototype tricks and canonicalizes field order', () => {
   let read=false;const x={get value(){read=true;return 'bad'}};assert.throws(()=>c.canonical(x));assert.equal(read,false);
   assert.throws(()=>c.canonical(JSON.parse('{"__proto__":{}}')));assert.throws(()=>c.canonical({[Symbol('bad')]:1}));assert.throws(()=>c.canonical([,1]));

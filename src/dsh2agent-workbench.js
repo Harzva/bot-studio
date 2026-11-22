@@ -7,6 +7,7 @@ const { assertNoSecretLiterals, redactSecrets } = require('./deepseek-l2-tools')
 const { executorBindingFromBot } = require('./executor-catalog');
 const { validBotId, writeJson } = require('./persistence');
 const { checkAbort, failure, invalidExtraValue, validateExtraSchema } = require('./tools');
+const { MAX_APP_DETAIL_BYTES, createAppDetailStore } = require('./result-payload-guard');
 
 const SCHEMA = 'openbot.dsh2agent/1';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -30,7 +31,7 @@ function title(value) {
   return typeof value === 'string' && value.trim() && value.length <= 300 && !/[\x00-\x1f\x7f\p{Bidi_Control}]/u.test(value);
 }
 
-function boundedJson(value) {
+function boundedJson(value, limit = JSON_LIMIT) {
   const text = JSON.stringify(value, (key, item) => {
     if ((typeof item === 'object' && item !== null && !Array.isArray(item) && !plain(item)) ||
         ['undefined', 'function', 'symbol', 'bigint'].includes(typeof item) ||
@@ -39,7 +40,7 @@ function boundedJson(value) {
     }
     return item;
   });
-  if (!text || Buffer.byteLength(text) > JSON_LIMIT) throw failure('工作台数据超过大小上限。', 'INVALID_ARGUMENT');
+  if (!text || Buffer.byteLength(text) > limit) throw failure('工作台数据超过大小上限。', 'INVALID_ARGUMENT');
   const parsed = JSON.parse(text);
   assertNoSecretLiterals(parsed, 'workbench');
   if (redactSecrets(text) !== text) throw failure('工作台数据包含私有内容。', 'INVALID_ARGUMENT');
@@ -105,11 +106,17 @@ function selectAction(view, request) {
   return action;
 }
 
-function projectResult(data) {
+function projectResult(data, detailScope = null, detailStore = null) {
   if (data === undefined) return {};
   try {
-    const result = boundedJson(data);
+    const result = boundedJson(data, MAX_APP_DETAIL_BYTES);
     if (Buffer.byteLength(JSON.stringify(result, null, 2)) <= JSON_LIMIT) return { result };
+    if (detailStore && detailScope) {
+      const stored = detailStore.put(result, { scope: detailScope });
+      if (stored) {
+        return { resultOmitted: true, detailHandle: stored.handle, byteLength: stored.byteLength };
+      }
+    }
     return { resultOmitted: true };
   }
   catch (_) { return { resultOmitted: true }; }
@@ -137,6 +144,7 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
     throw failure('工作台需要本机宿主。', 'DSH2AGENT_INVALID_HOST');
   }
   const active = new Map();
+  const detailStore = createAppDetailStore();
   let closed = false;
 
   function ready(signal, guard) {
@@ -186,8 +194,16 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
         throw new Error('Invalid receipt data');
       }
       const { schema, botId, consumerBotId, workbenchRevision, panelId, actionId, status, updatedAt } = receipt;
+      const receiptDetailScope = consumerBotId ? { consumerBotId, providerBotId: botId } : { owner: true, providerBotId: botId };
       const outcome = status === 'completed'
-        ? (receipt.resultOmitted === true ? { resultOmitted: true } : projectResult(receipt.result))
+        ? (receipt.resultOmitted === true
+          ? {
+            resultOmitted: true,
+            ...(typeof receipt.detailHandle === 'string' && detailStore.has(receipt.detailHandle, { scope: receiptDetailScope })
+              ? { detailHandle: receipt.detailHandle, ...(Number.isSafeInteger(receipt.byteLength) ? { byteLength: receipt.byteLength } : {}) }
+              : {}),
+          }
+          : projectResult(receipt.result))
         : status === 'accepted' ? {} : { code: codeOf(receipt) };
       return { requestDigest: record.requestDigest, receipt: { schema, requestId, botId, workbenchRevision,
         panelId, actionId, status, updatedAt, ...outcome,
@@ -272,7 +288,10 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
       });
       if (result?.ok === true && effect && result.botId === request.botId &&
           result.workbenchRevision === request.workbenchRevision && result.panelId === request.panelId && result.actionId === request.actionId) {
-        return { status: 'completed', ...projectResult(result.data) };
+        const detailScope = scope
+          ? { consumerBotId: scope.consumerBotId, providerBotId: scope.providerBotId }
+          : { owner: true, providerBotId: request.botId };
+        return { status: 'completed', ...projectResult(result.data, detailScope, detailStore) };
       }
       checkAbort(signal);
       const code = codeOf({ code: result?.code });
@@ -336,14 +355,33 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
     return receipt;
   }
 
+  function readResultDetail(detailHandle, callerScope, { offset, limit, providerBotId } = {}) {
+    const scope = normalizeScope(callerScope);
+    ready(scope?.signal, scope?.guard);
+    if (scope) {
+      return detailStore.read(detailHandle, {
+        scope: { consumerBotId: scope.consumerBotId, providerBotId: scope.providerBotId },
+        offset,
+        limit,
+      });
+    }
+    if (!validBotId(providerBotId)) throw failure('需要明确的 Bot ID。', 'INVALID_ARGUMENT');
+    return detailStore.read(detailHandle, {
+      scope: { owner: true, providerBotId },
+      offset,
+      limit,
+    });
+  }
+
   async function close() {
     closed = true;
+    detailStore.clear();
     const pending = [...active.values()];
     for (const { controller } of pending) controller.abort();
     await Promise.allSettled(pending.map(({ run }) => run));
   }
 
-  return { list, invoke, status, close, isBusy: () => active.size > 0 };
+  return { list, invoke, status, readResultDetail, close, isBusy: () => active.size > 0 };
 }
 
 module.exports = { createDsh2AgentWorkbench };

@@ -1,37 +1,60 @@
 'use strict';
 const {plain,canonical,fields,validateValue}=require('./desktop-plugin-contract');
-const fail=message=>Object.assign(new Error(message),{code:'DESKTOP_PLUGIN_CONTRIBUTION'});
+const {MAX_PERSISTED_RESULT_BYTES,createAppDetailStore,guardPersistedResult}=require('./result-payload-guard');
+const {createViewCallLimiter}=require('./view-call-limiter');
+const fail=(message,code='DESKTOP_PLUGIN_CONTRIBUTION')=>Object.assign(new Error(message),{code});
+const VISIBILITY_CALLERS=new Set(['all','model','app']);
+const effectiveVisibility=item=>Array.isArray(item?.visibility)&&item.visibility.length?[...item.visibility]:['model','app'];
 // These existing operations need richer host-owned evidence (images, native
 // recording jobs, or the exact command being rerun). Keep their dedicated flows.
 const managedBy=item=>item.pluginId==='desktop-capture'&&['capture.applications','capture.screenshot','capture.record','capture.demo-prepare','capture.voices','capture.narrate'].includes(item.id)
   ?'app_observe / app_demo':item.pluginId==='superterminal'&&item.id==='terminal.rerun'?'terminal_manage':null;
-function createDesktopPluginContributions({getService,assertOpen=()=>{}}){
-  const pending=new Set();let closing=false;
-  function list(){assertOpen();return getService().contributions().map(item=>({...item,managedBy:managedBy(item)}));}
-  async function invoke(raw,{scope,signal,guard=()=>{},approve}={}){
+function createDesktopPluginContributions({getService,assertOpen=()=>{},maxConcurrentPerView=4,maxPersistedBytes=MAX_PERSISTED_RESULT_BYTES,detailStore:providedDetailStore}={}){
+  const pending=new Set(),detailStore=providedDetailStore||createAppDetailStore(),viewLimiter=createViewCallLimiter({maxConcurrentPerView});let closing=false;
+  function list({caller='all'}={}){
+    assertOpen();
+    if(!VISIBILITY_CALLERS.has(caller))throw fail('Unsupported contribution caller');
+    return getService().contributions().flatMap(item=>{
+      const visibility=effectiveVisibility(item);
+      if(caller!=='all'&&!visibility.includes(caller))return [];
+      return [{...item,visibility,managedBy:managedBy(item)}];
+    });
+  }
+  async function invoke(raw,{scope,signal,guard=()=>{},approve,caller='all',viewId}={}){
     if(closing)throw fail('Plugin host is closing');
-    const controller=new AbortController();pending.add(controller);signal=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
+    if(!VISIBILITY_CALLERS.has(caller))throw fail('Unsupported contribution caller');
+    let lease=null;
+    const controller=new AbortController();pending.add(controller);
     try{
+    lease=viewId!==undefined?viewLimiter.acquire(viewId,{signal}):null;
+    const activeSignal=lease?AbortSignal.any([lease.signal,controller.signal]):signal?AbortSignal.any([signal,controller.signal]):controller.signal;
     const request=plain(raw);canonical(request);fields(request,['pluginId','contributionId','input']);
     if(!scope?.botId||typeof approve!=='function')throw fail('Plugin invocation needs a bound BOT and approval surface');
     const scopeSnapshot=JSON.parse(canonical(scope)),service=getService();
-    const item=list().find(c=>c.pluginId===request.pluginId&&c.id===request.contributionId);
-    if(!item||item.managedBy)throw fail(item?.managedBy?'请使用 '+item.managedBy+' 的专用操作入口。':'Plugin contribution is unavailable');
+    const item=list({caller:'all'}).find(c=>c.pluginId===request.pluginId&&c.id===request.contributionId);
+    if(!item)throw fail('Plugin contribution is unavailable');
+    if(caller==='model'&&!item.visibility.includes('model'))throw fail('此插件功能仅限界面视图按需调用，不对模型暴露。','DESKTOP_PLUGIN_APP_ONLY');
+    if(caller==='app'&&!item.visibility.includes('app'))throw fail('此插件功能仅限模型侧调用。','DESKTOP_PLUGIN_MODEL_ONLY');
+    if(item.managedBy)throw fail('请使用 '+item.managedBy+' 的专用操作入口。');
     const input=validateValue(item.input,request.input),binding=service.binding(item.pluginId);
     const check=()=>{
-      assertOpen();signal?.throwIfAborted();guard();
+      assertOpen();activeSignal?.throwIfAborted();guard();
       const current=service.binding(item.pluginId);
       if(current.epoch!==binding.epoch||current.releaseDigest!==binding.releaseDigest||canonical(scope)!==canonical(scopeSnapshot))throw fail('Plugin version or BOT scope changed while awaiting approval');
     };
     check();
     const accepted=await approve({pluginId:item.pluginId,contributionId:item.id,title:item.title,kind:item.kind,
-      version:binding.record.release.manifest.version,releaseDigest:binding.releaseDigest,capabilities:item.capabilities,input,signal});
+      version:binding.record.release.manifest.version,releaseDigest:binding.releaseDigest,capabilities:item.capabilities,input,signal:activeSignal});
     check();if(accepted!==true&&accepted?.ok!==true)throw fail('插件操作未获批准。');
-    const output=await service.invoke(item.pluginId,item.id,input,{scope:scopeSnapshot,signal,guard:check,capabilities:item.capabilities});
-    check();return plain(output);
-    }finally{pending.delete(controller);}
+    const output=await service.invoke(item.pluginId,item.id,input,{scope:scopeSnapshot,signal:activeSignal,guard:check,capabilities:item.capabilities});
+    check();
+    return guardPersistedResult(plain(output),{maxBytes:maxPersistedBytes,detailStore,scope:{botId:scopeSnapshot.botId,pluginId:item.pluginId}}).persisted;
+    }finally{pending.delete(controller);lease?.release();}
   }
-  return {list,invoke,close(){closing=true;for(const c of pending)c.abort();}};
+  function readDetail(handle,{scope,offset,limit}={}){assertOpen();return detailStore.read(handle,{scope,offset,limit});}
+  function abortView(viewId){return viewLimiter.abortView(viewId);}
+  function revokeBot(botId){return detailStore.revokeBot(botId);}
+  return {list,invoke,readDetail,abortView,revokeBot,close(){closing=true;for(const c of pending)c.abort();viewLimiter.close();detailStore.clear();}};
 }
 function createDesktopPluginTools({RISK,failure}){
   return [{name:'desktop_plugin',title:'桌面插件功能',risk:RISK.confirm,delegatedSettings:true,
@@ -44,14 +67,14 @@ function createDesktopPluginDependency({host,scope,guard,approve,signal,allowPlu
     fields(input,['operation','pluginId','contributionId','json'],['operation']);
     const currentSignal=signal&&context.signal?AbortSignal.any([signal,context.signal]):signal||context.signal;
     currentSignal?.throwIfAborted();guard();const bound=scope();
-    if(input.operation==='list'){fields(input,['operation']);return {contributions:host().list().filter(item=>allowPlugin(item.pluginId))};}
+    if(input.operation==='list'){fields(input,['operation']);return {contributions:host().list({caller:'model'}).filter(item=>allowPlugin(item.pluginId))};}
     if(input.operation!=='invoke'||typeof input.json!=='string'||Buffer.byteLength(input.json)>65536)throw fail('Invalid plugin invocation');
     if(!allowPlugin(input.pluginId))throw fail('请从应用入口使用这个插件。');
     let args;try{args=JSON.parse(input.json);}catch{throw fail('插件参数必须是 JSON 对象。');}
-    return host().invoke({pluginId:input.pluginId,contributionId:input.contributionId,input:args},{scope:bound,signal:currentSignal,
+    return host().invoke({pluginId:input.pluginId,contributionId:input.contributionId,input:args},{scope:bound,signal:currentSignal,caller:'model',
       guard:()=>{guard();if(canonical(bound)!==canonical(scope()))throw fail('BOT workspace changed');},
       approve:details=>{const {signal:ignored,...safe}=details;return approve({id:context.callId,name:'desktop_plugin',title:details.title,
         risk:'confirm',desc:'运行已核验版本中声明的插件功能。',summary:details.title,args:safe,signal:currentSignal});}});
   };
 }
-module.exports={createDesktopPluginContributions,createDesktopPluginTools,createDesktopPluginDependency};
+module.exports={createDesktopPluginContributions,createDesktopPluginTools,createDesktopPluginDependency,effectiveVisibility};

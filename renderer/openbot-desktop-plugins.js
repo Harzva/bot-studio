@@ -175,15 +175,89 @@
     return item;
   }
 
+  var panelFrameLru = null;
+
+  function panelViewId(pluginId) {
+    return 'plugin-panel:' + String(pluginId || 'unknown');
+  }
+
+  function abortPluginPanelView(pluginId) {
+    if (!pluginId) return;
+    contributionCall('abort-view', { viewId: panelViewId(pluginId) }).catch(function () {});
+  }
+
+  function evictContributionPanel(pluginId, panel) {
+    if (!panel) return;
+    if (panel.invoking) abortPluginPanelView(pluginId);
+    panel.expanded = false;
+    panel.loaded = false;
+    panel.contributions = [];
+    panel.bots = [];
+    panel.resultText = '';
+    panel.hasResult = false;
+    panel.detailHandle = '';
+    panel.detailPluginId = '';
+    panel.detailBotId = '';
+    panel.detailOffset = 0;
+    panel.detailHasMore = false;
+    panel.detailLoading = false;
+    panel.detailText = '';
+    panel.detailError = '';
+  }
+
+  function createLocalHiddenFrameLru(maxHidden, onEvict) {
+    var visible = new Map();
+    var hidden = new Map();
+    return {
+      show: function (id, entry) {
+        hidden.delete(id);
+        visible.delete(id);
+        visible.set(id, entry);
+      },
+      hide: function (id, entry) {
+        visible.delete(id);
+        hidden.delete(id);
+        hidden.set(id, entry);
+        while (hidden.size > maxHidden) {
+          var oldest = hidden.keys().next().value;
+          var oldEntry = hidden.get(oldest);
+          hidden.delete(oldest);
+          if (typeof onEvict === 'function') {
+            try { onEvict(oldest, oldEntry); } catch (_) {}
+          }
+        }
+      },
+      close: function (id) {
+        var entry = visible.has(id) ? visible.get(id) : hidden.get(id);
+        var existed = visible.delete(id) || hidden.delete(id);
+        if (existed && typeof onEvict === 'function') {
+          try { onEvict(id, entry); } catch (_) {}
+        }
+      }
+    };
+  }
+
+  function ensurePanelFrameLru() {
+    if (panelFrameLru) return panelFrameLru;
+    var guardrails = root.OpenBotViewGuardrails;
+    panelFrameLru = guardrails && typeof guardrails.createHiddenFrameLru === 'function'
+      ? guardrails.createHiddenFrameLru({ maxHidden: 5, onEvict: evictContributionPanel })
+      : createLocalHiddenFrameLru(5, evictContributionPanel);
+    return panelFrameLru;
+  }
+
   function contributionPanel(plugin) {
     var id = String(plugin.id || '');
     var version = typeof plugin.version === 'string' ? plugin.version : '';
     var panel = state.contributionPanels[id];
     if (!panel || panel.version !== version) {
+      if (panel && panelFrameLru) panelFrameLru.close(id);
       panel = state.contributionPanels[id] = {
         version: version, expanded: false, loaded: false, loading: false, invoking: false,
         contributions: [], bots: [], contributionId: '', botId: '', paramsText: '{}',
-        resultText: '', hasResult: false, message: '', error: '', loadError: '', blockedInvocationKey: ''
+        resultText: '', hasResult: false, message: '', error: '', loadError: '', blockedInvocationKey: '',
+        detailHandle: '', detailPluginId: '', detailBotId: '', detailOffset: 0, detailHasMore: false,
+        detailLoading: false, detailText: '', detailError: ''
       };
     }
     return panel;
@@ -300,7 +374,14 @@
     details.appendChild(summary);
     details.addEventListener('toggle', function () {
       panel.expanded = details.open;
-      if (details.open) loadContributions(plugin.id);
+      var lru = ensurePanelFrameLru();
+      if (details.open) {
+        lru.show(plugin.id, panel);
+        loadContributions(plugin.id);
+      } else {
+        if (panel.invoking) abortPluginPanelView(plugin.id);
+        lru.hide(plugin.id, panel);
+      }
     });
 
     var body = node('div', 'desktop-plugin-contribution-body');
@@ -443,6 +524,27 @@
           result.setAttribute('role', 'status');
           result.setAttribute('aria-live', 'polite');
           body.appendChild(result);
+          if (panel.detailHandle) {
+            if (panel.detailError) {
+              var detailError = node('p', 'desktop-plugin-contribution-error', panel.detailError);
+              detailError.setAttribute('role', 'status');
+              body.appendChild(detailError);
+            }
+            if (panel.detailText) {
+              var detailResult = node('pre', 'desktop-plugin-result desktop-plugin-detail-result', panel.detailText);
+              body.appendChild(detailResult);
+            }
+            if (panel.detailHasMore) {
+              var loadDetailBtn = contributionButton(
+                panel.detailLoading ? tr('正在加载明细…', 'Loading details…') :
+                  (panel.detailText ? tr('继续加载明细', 'Load more details') : tr('加载完整明细', 'Load full details')),
+                'load-detail',
+                String(plugin.id || '')
+              );
+              loadDetailBtn.disabled = !!panel.detailLoading;
+              body.appendChild(loadDetailBtn);
+            }
+          }
         }
       }
     }
@@ -450,9 +552,69 @@
     return details;
   }
 
-  function setContributionResult(panel, value) {
+  function setContributionResult(panel, value, pluginId, botId) {
     panel.resultText = formatJson(value);
     panel.hasResult = true;
+    if (value && typeof value === 'object' && value.resultOmitted === true && typeof value.detailHandle === 'string') {
+      panel.detailHandle = value.detailHandle;
+      panel.detailPluginId = pluginId || '';
+      panel.detailBotId = botId || '';
+      panel.detailOffset = 0;
+      panel.detailHasMore = true;
+      panel.detailLoading = false;
+      panel.detailText = '';
+      panel.detailError = '';
+    } else {
+      panel.detailHandle = '';
+      panel.detailPluginId = '';
+      panel.detailBotId = '';
+      panel.detailOffset = 0;
+      panel.detailHasMore = false;
+      panel.detailLoading = false;
+      panel.detailText = '';
+      panel.detailError = '';
+    }
+  }
+
+  function loadContributionDetail(pluginId) {
+    var plugin = state.plugins.find(function (item) { return item && item.id === pluginId; });
+    if (!plugin) return Promise.resolve(false);
+    var panel = contributionPanel(plugin);
+    if (!panel.detailHandle || !panel.detailHasMore || panel.detailLoading) return Promise.resolve(false);
+    panel.detailLoading = true;
+    panel.detailError = '';
+    render();
+    var targetHandle = panel.detailHandle;
+    return contributionCall('read-detail', {
+      detailHandle: targetHandle,
+      botId: panel.detailBotId,
+      pluginId: panel.detailPluginId || pluginId,
+      offset: panel.detailOffset || 0,
+      limit: 65536
+    }).then(function (response) {
+      if (panel.detailHandle !== targetHandle) return false;
+      var detail = response && response.detail;
+      if (!detail || typeof detail.chunk !== 'string') throw new Error(tr('明细数据格式无效。', 'Invalid detail response.'));
+      var next = (panel.detailText || '') + detail.chunk;
+      if (next.length > 524288) {
+        panel.detailText = next.slice(0, 524288) + '\n' + tr('[界面显示已达上限]', '[Display limit reached]');
+        panel.detailHasMore = false;
+      } else {
+        panel.detailText = next;
+        panel.detailOffset = detail.nextOffset;
+        panel.detailHasMore = !!detail.hasMore;
+      }
+      return true;
+    }).catch(function (error) {
+      if (panel.detailHandle === targetHandle) {
+        panel.detailError = safeError(error, tr('无法读取完整明细。', 'Could not load full details.'));
+      }
+      return false;
+    }).then(function (ok) {
+      if (panel.detailHandle === targetHandle) panel.detailLoading = false;
+      render();
+      return ok;
+    });
   }
 
   function invokeContribution(pluginId) {
@@ -482,19 +644,22 @@
     render();
     // The host presents the approval dialog and binds the selected plugin
     // version and BOT scope. This renderer sends this request exactly once.
+    var targetBotId = panel.botId;
     return contributionCall('invoke', {
       pluginId: pluginId,
       contributionId: contribution.id,
-      botId: panel.botId,
-      input: parsed.value
+      botId: targetBotId,
+      input: parsed.value,
+      viewId: panelViewId(pluginId)
     }).then(function (response) {
       panel.message = tr('插件功能已完成。', 'Plugin feature completed.');
       panel.loadError = '';
-      setContributionResult(panel, response.result);
+      setContributionResult(panel, response.result, pluginId, targetBotId);
       return true;
     }).catch(function (error) {
       panel.error = safeError(error, tr('插件功能未完成。', 'The plugin feature did not complete.'));
-      panel.blockedInvocationKey = requestKey;
+      var abortedByViewClose = error && (error.code === 'VIEW_CLOSED_ABORTED' || /视图已关闭|VIEW_CLOSED_ABORTED/.test(String(error.message || '')));
+      if (!abortedByViewClose) panel.blockedInvocationKey = requestKey;
       panel.message = '';
       return false;
     }).then(function (result) {
@@ -1680,6 +1845,7 @@
       var contributionPluginId = contributionTarget.dataset.pluginId || '';
       if (contributionOperation === 'load-contributions') loadContributions(contributionPluginId);
       else if (contributionOperation === 'invoke-contribution') invokeContribution(contributionPluginId);
+      else if (contributionOperation === 'load-detail') loadContributionDetail(contributionPluginId);
       else if (contributionOperation === 'open-terminal-entry') {
         var terminalSection = doc.getElementById('superterminal-section');
         if (terminalSection) {
@@ -1881,6 +2047,14 @@
           if ((!panel || !panel.hidden) && !state.loading) readList().catch(function () {});
         });
       } catch (_) { state.unsubscribe = null; }
+    }
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('pagehide', function () {
+        Object.keys(state.contributionPanels).forEach(function (pluginId) {
+          var currentPanel = state.contributionPanels[pluginId];
+          if (currentPanel && currentPanel.invoking) abortPluginPanelView(pluginId);
+        });
+      });
     }
     return true;
   }
