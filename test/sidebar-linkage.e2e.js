@@ -753,7 +753,11 @@ async function runJarvisAttentionChecks() {
       assert(scrollState.clientHeight > 0);
       assert(scrollState.scrollHeight > scrollState.clientHeight);
       assert.equal(scrollState.scrollWidth, scrollState.clientWidth);
+      const more = narrowPanel.locator('[data-jarvis-attention-more]');
+      assert.match(await more.innerText(), /Show more/);
       await addScreenshot('jarvis-attention-narrow-dark');
+      await more.click();
+      assert((await narrowPanel.locator('.ouw-attention-body').evaluate(body => body.scrollTop)) > 0);
       await narrowPanel.locator('[data-attention-filter="input"]').click();
       assert.equal(await narrowRows.count(), 13);
       const last = narrowRows.and(narrowPanel.locator('[data-jarvis-attention-target="' + lastTask.id + '"]'));
