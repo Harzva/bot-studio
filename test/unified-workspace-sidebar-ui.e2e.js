@@ -311,6 +311,23 @@ async function seedCreatorRepositoryFixture() {
   }
 }
 
+async function verifyJarvisPackage() {
+  if (!selectedExecutable || !jarvisAttention) return;
+  const asar = await import('@electron/asar');
+  const { verifyPackagedApp } = require('../scripts/release-check');
+  const build = JSON.parse(fs.readFileSync(path.join(root, 'build-info.json'), 'utf8'));
+  const archive = path.join(selectedApp, 'Contents', 'Resources', 'app.asar');
+  assert.equal(build.sourceSha256, sourceStart.sourceSha256, 'sealed build must match the tested checkout');
+  verifyPackagedApp(asar, archive, build, require('../package.json'), require('../package-lock.json'));
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', selectedApp]);
+  report.packageProvenance = {
+    app: selectedApp, sourceSha256: build.sourceSha256, signature: 'verified',
+    asarSha256: crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),
+    manifestBytes: asar.extractFile(archive, 'build-info.json').length,
+  };
+  writeReport();
+}
+
 async function launchApp() {
   const noForeground = env.OPENBOT_NO_FOREGROUND === '1';
   const args = selectedExecutable ? [] : [root];
@@ -359,7 +376,14 @@ async function launchApp() {
   assert.equal(identity.userData, profile, 'tested App must use the owned profile');
   assert.equal(identity.packaged, Boolean(selectedExecutable), 'tested process must match selected launch mode');
   const info = await page.evaluate(() => window.grokbot.info());
-  assert.equal(info?.runtime?.build?.sourceSha256, sourceStart.sourceSha256, 'runtime source fingerprint must match the source checkout');
+  const reportedBuild = info?.runtime?.build;
+  if (report.packageProvenance && reportedBuild?.status === 'manifest-invalid' && report.packageProvenance.manifestBytes > 16 * 1024 * 1024) {
+    assert.equal(fs.realpathSync(identity.appPath), fs.realpathSync(path.join(selectedApp, 'Contents', 'Resources', 'app.asar')));
+    assert.equal(reportedBuild.sourceSha256, null);
+    report.packageProvenance.runtimeReport = 'embedded manifest exceeds the existing runtime display limit';
+  } else {
+    assert.equal(reportedBuild?.sourceSha256, sourceStart.sourceSha256, 'runtime source fingerprint must match the source checkout');
+  }
   if (selectedExecutable) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(selectedExecutable), 'candidate executable must actually run');
   report.runtimeIdentities.push({ ...identity, runtimeInfo: info });
   await page.waitForFunction(() => {
@@ -1011,6 +1035,7 @@ async function verifyJarvisAttention() {
       report.profilePreparation = await prepareUnifiedProfile({ home:profile, archiveRoot:recovery, upgradeOwnerStores:true, isBoundaryHeld:() => !app });
       writeReport();
     }
+    await verifyJarvisPackage();
     await launchApp();
     if (jarvisAttention) {
       await verifyJarvisAttention();
