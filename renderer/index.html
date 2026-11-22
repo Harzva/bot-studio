@@ -1055,6 +1055,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <button type="button" role="menuitem" data-sidebar-create="group-by-harness" data-i18n-zh="按身体 (Harness) 自动分组" data-i18n-en="Group by Harness body">按身体 (Harness) 自动分组</button>
       </div>
     </div>
+    <button type="button" id="btn-jarvis-attention" class="ob-rail-action" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="jarvis-attention-dialog" aria-label="需我处理" title="需我处理">
+      <svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-7h10l3 7v5H4z M4 13h5l1.5 2h3L15 13h5"/></svg>
+      <span class="ouw-attention-badge" data-jarvis-attention-count aria-hidden="true" hidden></span>
+    </button>
     <div class="ob-rail-spacer" aria-hidden="true"></div>
     <div class="ob-rail-divider ob-rail-bottom-divider" role="presentation" aria-hidden="true"></div>
     <div id="rail-custom-shortcuts" class="ob-rail-shortcuts-slot" role="group" aria-label="侧边栏快捷入口" data-i18n-aria-label-zh="侧边栏快捷入口" data-i18n-aria-label-en="Left rail shortcuts">
@@ -1068,6 +1072,14 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div id="ob-sidebar-account"></div>
     </div>
   </nav>
+  <dialog id="jarvis-attention-dialog" aria-labelledby="jarvis-attention-title">
+    <header class="ouw-attention-header">
+      <h2 id="jarvis-attention-title" data-i18n-zh="需我处理" data-i18n-en="Needs my attention">需我处理</h2>
+      <form method="dialog"><button class="ouw-small-action" data-i18n-zh="关闭" data-i18n-en="Close" autofocus>关闭</button></form>
+    </header>
+    <ul data-jarvis-attention-list class="ouw-attention-list"></ul>
+    <p data-jarvis-attention-empty class="ouw-attention-empty" role="status" hidden></p>
+  </dialog>
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
     <div id="sidebar-bot-searchbar" hidden><input type="search" id="sidebar-bot-search" aria-label="搜索 Bot 或分组" placeholder="搜索 Bot 或分组" data-i18n-placeholder-zh="搜索 Bot 或分组" data-i18n-placeholder-en="Search Bots or groups" data-i18n-aria-label-zh="搜索 Bot 或分组" data-i18n-aria-label-en="Search Bots or groups"><button type="button" id="sidebar-search-close" aria-label="关闭搜索" data-i18n-aria-label-zh="关闭搜索" data-i18n-aria-label-en="Close search">×</button></div>
@@ -15052,10 +15064,40 @@ function unifiedWorkspaceScope(){
   if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
   return {spaceId:id,scopeRevision:unifiedScopeRevision};
 }
+function openWorkspaceAttentionApproval(approvalId, runId){
+  if (state.botMode === 'space') return false;
+  var bot = activeBot();
+  if (!bot) return false;
+  var matches = [];
+  state.bots.forEach(function(owner){
+    if (owner.id !== bot.id && !(state.orgMinimal === true && state.primaryBotId === bot.id)) return;
+    (toolApprovalsByBot[owner.id] || []).forEach(function(req){
+      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending') {
+        matches.push(owner.id);
+      }
+    });
+  });
+  if (matches.length !== 1) return false;
+  leaveSidebarChat();
+  if (projectCollaborationOpen) setProjectCollaborationOpen(false);
+  if (document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
+  if (state.view !== 'chat') {
+    state.view = 'chat';
+    renderAll();
+  } else renderChat();
+  var card = Array.from(document.querySelectorAll('#messages .tool-approval-card.pending')).find(function(node){
+    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === matches[0];
+  });
+  if (!card) return false;
+  card.tabIndex = -1;
+  card.scrollIntoView({ block: 'nearest' });
+  card.focus({ preventScroll: true });
+  return true;
+}
 function initUnifiedWorkspace(){
   if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
-    bridge:bridge,getScope:unifiedWorkspaceScope,
+    bridge:bridge,getScope:unifiedWorkspaceScope,openWorkspaceApproval:openWorkspaceAttentionApproval,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
     getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,hiddenBotIds:Array.isArray(state.hiddenBotIds)?state.hiddenBotIds:[],bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},

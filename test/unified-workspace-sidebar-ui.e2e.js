@@ -36,6 +36,7 @@ if (selectedApp) {
 const nonce = crypto.randomBytes(8).toString('hex');
 const focusedGroups = process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1';
 const associationsCloseout = process.env.OPENBOT_BOT_ASSOCIATIONS_ONLY === '1';
+const jarvisAttention = process.env.OPENBOT_JARVIS_ATTENTION_UI_ONLY === '1';
 let groupProvider, groupProviderUrl;
 const groupRequests = [];
 async function startGroupProvider() {
@@ -123,7 +124,7 @@ const legacyTasks = [
   { id: legacyIds.unknown, botId: botIds[0], status: 'done', title: '历史任务：来源未记录', instruction: 'Owned UI fixture', createdAt: 5, endedAt: 6 }
 ];
 const initialState = {
-  bots, activeId: botIds[0], primaryBotId: botIds[0], configOpen: false, botMode: 'all', activeSpaceId: '', view: 'chat',
+  bots, activeId: botIds[0], primaryBotId: botIds[0], configOpen: false, botMode: jarvisAttention ? 'jarvis' : 'all', activeSpaceId: '', view: 'chat',
   sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', showProgress: true, showToolDetails: false,
   showBotInteractions: true, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid', boardDrafts: {},
   shared: { files: [], skills: [] }
@@ -138,10 +139,11 @@ const secretEnv = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHRO
 for (const key of Object.keys(env)) {
   if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretEnv.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
 }
-const noForeground = associationsCloseout || process.env.OPENBOT_NO_FOREGROUND === '1';
+const noForeground = associationsCloseout || jarvisAttention || process.env.OPENBOT_NO_FOREGROUND === '1';
 Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
   TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]',
   ...(noForeground ? { OPENBOT_NO_FOREGROUND: '1' } : {}) });
+if (jarvisAttention) Object.assign(env, { OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]' });
 if (associationsCloseout) Object.assign(env, {
   HOME: xdgData, USERPROFILE: xdgData, OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]'
 });
@@ -194,6 +196,20 @@ async function seedCreatorRepositoryFixture() {
     const rootIds = {};
     const rootsHome = path.join(profile, 'fixture-bot-roots');
     fs.mkdirSync(rootsHome, { mode: 0o700 });
+    if (jarvisAttention) {
+      const scope = { spaceId: 'personal', scopeRevision: 1 };
+      const worker = service.botReference('personal', botIds[1]);
+      const task = service.command({ ...scope, action: 'createTask', operationId: operationId('fixture-jarvis-task'),
+        goal: '请确认试运行时间', ownerBotRef: worker }).entity;
+      const thread = service.command({ ...scope, action: 'createThread', operationId: operationId('fixture-jarvis-thread'),
+        taskId: task.id, botRef: worker, title: '试运行协调' }).entity;
+      const updated = service.command({ ...scope, action: 'updateTask', operationId: operationId('fixture-jarvis-input'),
+        id: task.id, expectedRevision: task.revision, patch: { status: 'waiting_input' } });
+      assert.equal(updated.ok, true);
+      const summary = service.state(scope).sessionSummaries[thread.id];
+      assert.equal(summary.attention.some(item => item.kind === 'waiting_input' && item.requiresUser), true);
+      report.jarvisFixture = { taskId: task.id, threadId: thread.id };
+    }
     const alphaRef = service.botReference('personal', botIds[0]);
     const alphaThread = service.command({ spaceId: 'personal', scopeRevision: 1,
       operationId: operationId('fixture-same-title-session-alpha'), action: 'createThread',
@@ -862,15 +878,68 @@ async function verifyBotAssociationsCloseout() {
   record('Ending the only project link shows a focusable empty state; files stay independently bound in the narrow dark window');
 }
 
+async function verifyJarvisAttention() {
+  const { taskId } = report.jarvisFixture;
+  const entry = page.locator('#btn-jarvis-attention');
+  const badge = entry.locator('[data-jarvis-attention-count]');
+  const dialog = page.getByRole('dialog', { name: '需我处理' });
+  await page.waitForFunction(() => document.body.dataset.jarvisMode === 'true');
+  await page.locator('#sidebar').waitFor({ state: 'hidden' });
+  await badge.waitFor({ state: 'visible' });
+  assert.equal(await badge.innerText(), '1');
+  await entry.click();
+  await dialog.waitFor();
+  const item = dialog.locator('[data-jarvis-attention-target="' + taskId + '"]');
+  assert.match(await item.innerText(), /请确认试运行时间/);
+  assert.match(await item.innerText(), /验收 BOT 乙/);
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    const name = 'jarvis-attention-native-' + theme + '.png';
+    await page.screenshot({ path: path.join(evidence, name), animations: 'disabled' });
+    report.screenshots.push({ name, surface: 'Jarvis workspace attention dialog' });
+  }
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'btn-jarvis-attention' &&
+    document.activeElement.getAttribute('aria-expanded') === 'false');
+  record('Jarvis rail lists the current worker action without completed legacy history and returns focus on Escape');
+  await entry.click();
+  await item.click();
+  await page.locator('[data-ouw-page-ref="WorkTask:' + taskId + '"]').waitFor({ state: 'visible' });
+  record('Jarvis opens the original worker WorkTask from the authorized workspace');
+  const scope = await scopedState();
+  const task = scope.tasks.find(task => task.id === taskId);
+  const updated = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: scope.scopeRevision,
+    action: 'updateTask', operationId: operationId('fixture-jarvis-resolved'), id: taskId, expectedRevision: task.revision,
+    patch: { status: 'ready' } });
+  assert.equal(updated?.ok, true, JSON.stringify(updated));
+  await badge.waitFor({ state: 'hidden' });
+  await entry.click();
+  assert.match(await dialog.locator('[data-jarvis-attention-empty]').innerText(), /当前空间没有/);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  record('Confirmed task status clears the badge and shows the empty state');
+}
+
 (async () => {
   try {
     if (focusedGroups) await startGroupProvider();
     await seedCreatorRepositoryFixture();
-    if (associationsCloseout) {
+    if (associationsCloseout || jarvisAttention) {
       report.profilePreparation = await prepareUnifiedProfile({ home:profile, archiveRoot:recovery, upgradeOwnerStores:true, isBoundaryHeld:() => !app });
       writeReport();
     }
     await launchApp();
+    if (jarvisAttention) {
+      await verifyJarvisAttention();
+      assert.deepEqual(report.pageErrors, []);
+      await closeApp();
+      assert.equal(fingerprint(root).sourceSha256, report.sourceFingerprint.start);
+      report.focusedRunOnly = 'native Jarvis attention rail, original worker WorkTask, and live status update';
+      report.ok = true;
+      report.status = 'passed';
+      return;
+    }
     if (associationsCloseout) {
       await verifyBotAssociationsCloseout();
       assert.deepEqual(report.pageErrors, []);

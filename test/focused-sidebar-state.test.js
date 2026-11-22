@@ -183,7 +183,7 @@ test('focused personal Sessions offers scan and graph during association loading
 function navigationFixture() {
   const control = { prefs: { sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown', sidebarNavigationMode: 'focused' }, calls: [] };
   const context = vm.createContext({ VIEWS: ['bots', 'projects', 'files'], snapshot: { preferences: { navigationView: 'files' } }, view: 'files', lastNavigationMode: '', lastExperimentEnabled: null, navigationMount: {}, scope: { spaceId: 'personal', scopeRevision: '1' }, viewInteractionRevision: 0, navStatus: '', getScope: () => ({ spaceId: 'personal', scopeRevision: 1 }), getSidebarPreferences: () => control.prefs,
-    setSwitcherState() {}, renderSidebar() {}, restoreLegacyComposerSelectionSoon() {}, savePreferences(patch) { control.calls.push(plain(patch)); }, syncCentralRootTreeProjection() {}, currentPage: () => null, renderContext() {}, syncBotAssociations() {}, saveExperimentPreferencePatch() {}, syncExperimentPreferenceState() {} });
+    setSwitcherState() {}, renderSidebar() {}, restoreLegacyComposerSelectionSoon() {}, savePreferences(patch) { control.calls.push(plain(patch)); }, syncCentralRootTreeProjection() {}, currentPage: () => null, renderContext() {}, syncBotAssociations() {}, renderWorkspaceAttention() {}, saveExperimentPreferencePatch() {}, syncExperimentPreferenceState() {} });
   vm.runInContext(functions(unified, ['getCurrentScope', 'sameScope', 'prefs', 'experimentEnabled', 'focusedNavigation', 'sidebarViews', 'ensureVisibleView', 'syncSidebarPreferences']), context); return { control, context };
 }
 test('focused navigation preserves advanced selected view and restores it when opted in', () => {

@@ -21,17 +21,21 @@ process.env.TMPDIR = tmpRoot;
 const profile = fs.mkdtempSync(path.join(tmpRoot, 'profile-'));
 const playwright = require(path.join(W, 'node_modules/playwright-core'));
 const { UnifiedWorkspaceService } = require(path.join(W, 'src/unified-workspace-service'));
+const jarvisOnly = process.env.OPENBOT_JARVIS_ATTENTION_ONLY === '1';
 const scope = { spaceId: 'personal', scopeRevision: 1 };
+const secondScope = { spaceId: 'isolated-attention-team', scopeRevision: 2 };
 const snapshot = { bots: [
   { id: 'session-owner', name: 'Lighthouse', persona: '', memory: {}, skills: [], files: [] },
   { id: 'session-helper', name: 'Tern', persona: '', memory: {}, skills: [], files: [] }
-], spaces: [], instances: [], legacyTasks: [] };
+], spaces: [{ id: secondScope.spaceId, name: 'Isolated team', memberBotIds: ['session-owner'] }], instances: [], legacyTasks: [] };
 const clone = value => structuredClone(value);
 const operations = [];
 let operationN = 0;
 const operation = () => 'session-ui-' + (++operationN);
 let service, browser, page, holdNextState = false, releaseHeldState = null, holdDetailId = '', releaseHeldDetail = null;
 const reports = [], screenshots = [], browserErrors = [], externalRequests = [], hostCalls = [];
+const attentionApprovalId = 'approval-jarvis-rehearsal';
+let resolveAttentionApproval, attentionApprovalDone, runningChildDone, runningChildDispatched, relayWorkspaceEvent;
 const addScreenshot = async name => {
   const filename = path.join(E, name + '.png');
   await page.screenshot({ path: filename, animations: 'disabled', fullPage: false });
@@ -111,7 +115,7 @@ async function seed() {
 }
 childTasks = [];
 
-async function setupPage(lang, width, dark) {
+async function setupPage(lang, width, dark, jarvis = false) {
   if (page && !page.isClosed()) await page.close();
   page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: dark ? 'dark' : 'light' });
   page.setDefaultTimeout(10000);
@@ -160,13 +164,14 @@ async function setupPage(lang, width, dark) {
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-markdown.js') });
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-session-execution-view.js') });
   await page.addScriptTag({ path: path.join(W, 'renderer/openbot-unified-workspace.js') });
-  await page.evaluate(({ lang, dark, scope }) => {
+  await page.evaluate(({ lang, dark, scope, jarvis }) => {
     document.documentElement.lang = lang;
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     document.body.classList.add('desktop');
     document.body.dataset.theme = dark ? 'dark' : 'light';
     document.body.dataset.view = 'chat';
-    document.body.dataset.botMode = 'all';
+    document.body.dataset.botMode = jarvis ? 'jarvis' : 'all';
+    if (jarvis) document.body.dataset.jarvisMode = 'true';
     const configPanel = document.querySelector('#config-panel');
     if (configPanel) configPanel.classList.add('collapsed'); // Mirrors renderConfig() with the native default configOpen=false.
     const orgDrawer = document.querySelector('#org-drawer');
@@ -239,10 +244,10 @@ async function setupPage(lang, width, dark) {
         }
       }
     });
-  }, { lang, dark, scope });
-  await page.locator('.ouw-switcher-tab').first().waitFor();
+  }, { lang, dark, scope, jarvis });
+  await page.locator('.ouw-switcher-tab').first().waitFor({ state: jarvis ? 'attached' : 'visible' });
   await page.evaluate(() => controller.refresh());
-  await page.evaluate(() => controller.setView('projects'));
+  if (!jarvis) await page.evaluate(() => controller.setView('projects'));
 }
 async function open(entity) {
   await page.evaluate(entity => controller.open({ type: entity.type, id: entity.id }), entity);
@@ -579,12 +584,132 @@ async function runInteractionChecks() {
     assert((await page.locator('.ouw-file-content:visible').innerText()).includes('SESSION_FILE_NAVIGATION_FIXTURE'));
   });
 }
+
+async function runJarvisAttentionChecks() {
+  const owner = service.botReference(scope.spaceId, 'session-owner');
+  const worker = service.botReference(scope.spaceId, 'session-helper');
+  const parallelWorker = service.botReference(scope.spaceId, 'session-observer');
+  const task = runCommand('createTask', { goal: 'Review the rollout rehearsal', ownerBotRef: owner }).entity;
+  const thread = runCommand('createThread', { title: 'Rollout rehearsal', taskId: task.id, botRef: owner }).entity;
+  const delegate = (goal, assigneeBotRef = worker) => runCommand('delegateTask', { taskId: task.id, goal, assigneeBotRef, returnThreadId: thread.id });
+  const reviewRun = await sendRun(thread, 'Rehearsal findings');
+  assert.equal(reviewRun.status, 'done');
+  const pending = delegate('Approve the rehearsal handoff');
+  const needsInput = delegate('Clarify the deployment window');
+  const running = delegate('Collect baseline timings', parallelWorker);
+  assert(runCommand('updateTask', { id: needsInput.entity.id, expectedRevision: needsInput.entity.revision, patch: { status: 'waiting_input' } }).ok);
+  const waiting = runCommand('createThread', { title: 'Wait for a scheduled Bot reply', botRef: worker }).entity;
+  assert(runCommand('scheduleThreadContinuation', { threadId: waiting.id, reason: 'bot-message' }).ok);
+  let finishAttentionApproval, finishRunningChild;
+  attentionApprovalDone = new Promise(resolve => { finishAttentionApproval = resolve; });
+  runningChildDone = new Promise(resolve => { finishRunningChild = resolve; });
+  const pendingRunId = runCommand('sendThread', { threadId: pending.thread.id, text: 'FIXTURE_JARVIS_APPROVAL' }).runId;
+  const runningRunId = runCommand('sendThread', { threadId: running.thread.id, text: 'FIXTURE_JARVIS_RUNNING' }).runId;
+
+  try {
+    await waitFor(() => !!resolveAttentionApproval && runningChildDispatched, 'native approval pending and child executing');
+    const hostSnapshot = service.state(scope);
+    for (const expectedThread of [thread, pending.thread]) {
+      assert(hostSnapshot.sessionSummaries[expectedThread.id].attention.some(item =>
+        item.kind === 'approval' && item.target?.approvalId === attentionApprovalId && item.target?.ref?.id === pendingRunId),
+      'both authorized summaries carry the same approval evidence');
+    }
+    for (const expectedThread of [thread, needsInput.thread]) {
+      assert(hostSnapshot.sessionSummaries[expectedThread.id].attention.some(item =>
+        item.kind === 'waiting_input' && item.target?.ref?.id === needsInput.entity.id),
+      'both authorized summaries carry the same input request');
+    }
+    assert.equal(hostSnapshot.sessionSummaries[thread.id].status, 'awaiting_review');
+    assert.equal(hostSnapshot.sessionSummaries[running.thread.id].status, 'running');
+    assert(hostSnapshot.botWaits.some(item => item.threadId === waiting.id));
+
+    await setupPage('zh', 1440, false, true);
+    relayWorkspaceEvent = event => page.evaluate(event => __listeners.forEach(listener => listener(event)), event)
+      .catch(error => browserErrors.push('Workspace event delivery: ' + error.message));
+    const entry = page.locator('#app-rail #btn-jarvis-attention');
+    const count = entry.locator('[data-jarvis-attention-count]');
+    const dialog = page.locator('#jarvis-attention-dialog');
+    const rows = dialog.locator('[data-jarvis-attention-kind]');
+    const item = (kind, id) => dialog.locator('[data-jarvis-attention-kind="' + kind + '"][data-jarvis-attention-target="' + id + '"]');
+    const waitCount = number => waitFor(async () => await count.isVisible() && await count.textContent() === String(number), 'Jarvis attention count ' + number);
+    const approval = item('approval', pendingRunId);
+    const input = item('waiting_input', needsInput.entity.id);
+    const review = item('awaiting_review', task.id);
+
+    await check('Jarvis rail shows three deduplicated human actions while the sidebar is hidden', async () => {
+      assert.equal(await page.locator('body').getAttribute('data-bot-mode'), 'jarvis');
+      assert.equal(await page.locator('body').getAttribute('data-jarvis-mode'), 'true');
+      assert.equal(await page.locator('#sidebar').isVisible(), false);
+      await entry.waitFor();
+      await waitCount(3);
+      assert.equal(await dialog.isVisible(), false);
+      await addScreenshot('jarvis-attention-closed');
+      await entry.click();
+      await dialog.waitFor();
+      assert.equal(await rows.count(), 3);
+      for (const row of [approval, input, review]) assert.equal(await row.count(), 1);
+      for (const id of [runningRunId, running.entity.id, waiting.id]) {
+        assert.equal(await dialog.locator('[data-jarvis-attention-target="' + id + '"]').count(), 0);
+      }
+      await addScreenshot('jarvis-attention-open');
+    });
+    await check('Jarvis links to the original Run and focuses its exact approval record', async () => {
+      await approval.click();
+      await dialog.waitFor({ state: 'hidden' });
+      await waitFor(async () => (await currentRef())?.type === 'Run' && (await currentRef())?.id === pendingRunId, 'original approval Run');
+      await waitFor(() => page.evaluate(id => document.activeElement?.dataset?.ouwSessionApprovalId === id, attentionApprovalId), 'original approval record focus');
+    });
+    await check('Jarvis count updates when the host confirms approval resolution', async () => {
+      await entry.click();
+      await approval.waitFor();
+      resolveAttentionApproval();
+      await waitCount(2);
+      assert.equal(await approval.count(), 0);
+      assert.equal(await rows.count(), 2);
+      await input.click();
+      await waitFor(async () => (await currentRef())?.type === 'WorkTask' && (await currentRef())?.id === needsInput.entity.id, 'original input task');
+      await entry.click();
+      await review.click();
+      await waitFor(async () => (await currentRef())?.type === 'WorkTask' && (await currentRef())?.id === task.id, 'original review task');
+    });
+    await check('Jarvis clears old attention while the authorized next space snapshot is pending', async () => {
+      await entry.click();
+      await dialog.waitFor();
+      holdNextState = true;
+      releaseHeldState = null;
+      await page.evaluate(next => { __scope = next; controller.handleScopeChange(); }, secondScope);
+      await waitFor(() => !!releaseHeldState, 'next space snapshot captured');
+      try {
+        await dialog.waitFor({ state: 'hidden' });
+        await waitFor(async () => (await rows.count()) === 0, 'old attention rows cleared');
+        assert.equal(await count.isVisible(), false);
+        assert.equal(await currentRef(), null);
+        assert.deepEqual(hostCalls.filter(call => call.method === 'state').at(-1).input, secondScope);
+      } finally {
+        releaseHeldState();
+      }
+      await entry.waitFor();
+      assert.equal(await count.isVisible(), false);
+      await entry.click();
+      await dialog.locator('[data-jarvis-attention-empty]').waitFor();
+      assert.equal(await rows.count(), 0);
+    });
+  } finally {
+    relayWorkspaceEvent = null;
+    finishAttentionApproval();
+    finishRunningChild();
+    await Promise.all([service.active.get(pendingRunId)?.promise, service.active.get(runningRunId)?.promise]);
+  }
+}
+
 (async () => {
+  if (jarvisOnly) snapshot.bots.push({ id: 'session-observer', name: 'Piper', persona: '', memory: {}, skills: [], files: [] });
   service = new UnifiedWorkspaceService({
     dir: path.join(profile, 'workspace'),
     getSnapshot: () => clone(snapshot),
     getBot: ({ botId }) => clone(snapshot.bots.find(bot => bot.id === botId)),
     getLegacyMessages: () => [],
+    onChanged: event => relayWorkspaceEvent?.(event),
     describeExecution: () => ({ adapterId: 'isolated-session-ui', hostId: 'local', transport: 'cli', configIdentity: 'session-fixture', spec: { cli: {} } }),
     execute: async input => {
       input.beforeExecute();
@@ -592,30 +717,45 @@ async function runInteractionChecks() {
       if (text.includes('FIXTURE_FAIL_BEFORE_DISPATCH')) throw Object.assign(new Error('Fixture failed before dispatch'), { code: 'FIXTURE_FAILURE' });
       input.onDispatch();
       if (text.includes('FIXTURE_UNKNOWN_AFTER_DISPATCH')) throw Object.assign(new Error('Fixture outcome is unknown'), { code: 'FIXTURE_UNKNOWN', outcomeUnknown: true });
+      if (text === 'FIXTURE_JARVIS_APPROVAL') {
+        input.onApproval({ phase: 'pending', approvalId: attentionApprovalId, title: 'Approve rehearsal handoff' });
+        resolveAttentionApproval = () => input.onApproval({ phase: 'resolved', approvalId: attentionApprovalId, decision: 'allowed' });
+        await attentionApprovalDone;
+      }
+      if (text === 'FIXTURE_JARVIS_RUNNING') {
+        runningChildDispatched = true;
+        await runningChildDone;
+      }
       return { text: 'Recorded fixture result for: ' + text, transport: 'cli', sessionMode: 'oneshot', usage: { input_tokens: 8, output_tokens: 6, total_tokens: 14 } };
     },
     fileOptions: { watch: false, rescanIntervalMs: 60000 }
   });
   await service.files.ready();
   service.state(scope);
-  await seed();
   browser = await playwright.chromium.launch({ executablePath: process.env.OPENBOT_TEST_CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     headless: true, args: ['--disable-background-networking'], chromiumSandbox: true });
-  await setupPage('zh', 1440, false);
-  await open(mainThread);
-  await page.locator('[data-ouw-session-view="execution"]:visible').click();
-  await page.locator('.uw-session-chart-scroll:visible').waitFor();
-  if (!process.env.OPENBOT_LINKAGE_INTERACTIONS_ONLY) await captureEightViews();
-  const expandedRun = process.env.OPENBOT_LINKAGE_INTERACTIONS_ONLY ? null : await captureExpandedRun();
-  await runInteractionChecks();
-  await runLinkageChecks();
-
-  await setupPage('en', 980, true);
-  await open(mainThread);
-  await page.locator('[data-ouw-session-view="execution"]:visible').click();
-  const tree = page.locator('.uw-session-task-group');
-  assert.equal(await tree.count(), 6, 'primary and five delegated task groups');
-  const result = { scope: 'production renderer with full index DOM/styles, real isolated UnifiedWorkspaceService/store/transcripts, controlled in-process executor; never starts Electron, formal App, live provider, real Home or GUI', runIds: Object.fromEntries(Object.entries(runRecords).map(([key, run]) => [key, run.id])),
+  let expandedRun = null;
+  if (jarvisOnly) {
+    await runJarvisAttentionChecks();
+  } else {
+    await seed();
+    await setupPage('zh', 1440, false);
+    await open(mainThread);
+    await page.locator('[data-ouw-session-view="execution"]:visible').click();
+    await page.locator('.uw-session-chart-scroll:visible').waitFor();
+    if (!process.env.OPENBOT_LINKAGE_INTERACTIONS_ONLY) {
+      await captureEightViews();
+      expandedRun = await captureExpandedRun();
+    }
+    await runInteractionChecks();
+    await runLinkageChecks();
+    await setupPage('en', 980, true);
+    await open(mainThread);
+    await page.locator('[data-ouw-session-view="execution"]:visible').click();
+    const tree = page.locator('.uw-session-task-group');
+    assert.equal(await tree.count(), 6, 'primary and five delegated task groups');
+  }
+  const result = { scope: 'production renderer with full index DOM/styles, real isolated UnifiedWorkspaceService/store/transcripts, controlled in-process executor; never starts Electron, formal App, live provider, real Home or GUI', mode: jarvisOnly ? 'jarvis-attention' : 'sidebar-linkage', runIds: Object.fromEntries(Object.entries(runRecords || {}).map(([key, run]) => [key, run.id])),
     childTaskIds: childTasks.map(item => item.task.id), screenshots, geometry: E, source: ['renderer/openbot-unified-workspace.js', 'renderer/openbot-session-execution-view.js','renderer/openbot-unified-workspace.css','renderer/openbot-session-execution.css','renderer/index.html','src/session-execution-projection.js','src/unified-workspace-service.js'].map(file => ({ file, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(W, file))).digest('hex') })),
     harnessSha256: crypto.createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
     shellSimulation: { configPanel: 'collapsed to match native renderConfig() with default configOpen=false', projectCollaboration: 'onViewChange shell effects mirrored from renderer/index.html; the module is not loaded, so syncProjectCollaboration() follows its native early return', organizationDrawer: 'closed to match the native first render' },

@@ -198,6 +198,7 @@
     var openBot = options.openBot || function () {};
     var openBotSettings = options.openBotSettings || function () {};
     var onViewChange = options.onViewChange || function () {};
+    var openWorkspaceApproval = options.openWorkspaceApproval || function () { return false; };
     var hasCollaborationEntry = typeof options.onSelectCollaborationProject === 'function';
     var onSelectCollaborationProject = hasCollaborationEntry ? options.onSelectCollaborationProject : function () {};
     var onExitCollaboration = typeof options.onExitCollaboration === 'function' ? options.onExitCollaboration : function () {};
@@ -1874,6 +1875,7 @@
       syncCentralRootTreeProjection(currentPage());
       renderContext();
       syncBotAssociations();
+      renderWorkspaceAttention();
       return changed;
     }
 
@@ -2499,6 +2501,7 @@
     }
 
     function renderSidebarInternal() {
+      renderWorkspaceAttention();
       renderImportedHistory();
       syncBotAssociations();
       if (!listMount) return;
@@ -5855,6 +5858,158 @@
       if (runState && String(runState.status) === 'failed') return { key: 'failed', label: tr('失败', 'Failed'), detail: runState.errorCode ? String(runState.errorCode) : '' };
       if (threadPendingMemoryProposals(thread).length > 0) return { key: 'memory', label: tr('记忆待审', 'Memory review') };
       return null;
+    }
+
+    // The rail only projects host-confirmed workspace attention. Scope, refresh, and
+    // navigation stay with the same controller that owns the session summaries.
+    var attentionMode = '';
+    var attentionRenderKey = '';
+    var unbindWorkspaceAttention = null;
+
+    function readWorkspaceAttention() {
+      var rows = new Map();
+      var current = getCurrentScope();
+      if (!current || !snapshot || !sameScope(scope, current) ||
+          String(snapshot.spaceId) !== current.spaceId ||
+          String(snapshot.scopeRevision) !== String(current.scopeRevision)) return rows;
+      var tasks = new Map((snapshot.tasks || []).map(function (task) { return [String(task.id), task]; }));
+      var runs = new Map((snapshot.runs || []).map(function (run) { return [String(run.id), run]; }));
+      var threads = new Map((snapshot.threads || []).map(function (thread) { return [String(thread.id), thread]; }));
+      Object.values(snapshot.sessionSummaries || {}).forEach(function (summary) {
+        if (!summary) return;
+        (Array.isArray(summary.attention) ? summary.attention : []).forEach(function (item) {
+          if (!item || item.requiresUser !== true || !item.target) return;
+          var target = item.target;
+          var ref = normalizeRef(target.ref || target);
+          if (!ref || ['Run', 'WorkTask', 'Thread'].indexOf(ref.type) < 0) return;
+          var run = ref.type === 'Run' ? runs.get(ref.id) : null;
+          var threadId = String(run && run.threadId || summary.threadId || '');
+          var thread = threads.get(threadId);
+          var taskRef = run && normalizeRef(run.taskRef);
+          var taskId = ref.type === 'WorkTask' ? ref.id : taskRef && taskRef.type === 'WorkTask' ? taskRef.id
+            : (summary.latestRunId === ref.id || ref.type === 'Thread' ? summary.taskId : '');
+          var task = tasks.get(String(taskId || ''));
+          if (task && (task.archivedAt || task.deletedAt)) return;
+          var kind = String(item.kind || summary.status || '');
+          // Imported completed legacy tasks have a synthetic review status in the
+          // workspace history. Only explicit legacy review belongs in the inbox.
+          if (kind === 'awaiting_review' && thread?.kind === 'legacy-task' && task?.sourceStatus === 'done') return;
+          var unknown = item.outcomeUnknown === true;
+          var key = JSON.stringify([kind, unknown, ref.type, ref.id, target.approvalId || '']);
+          // A parent summary and the delegated worker summary may refer to the
+          // same human action. Different approval IDs and unknown Runs stay distinct.
+          var taskAction = task && (kind === 'waiting_input' || kind === 'awaiting_review');
+          if (taskAction) key = JSON.stringify([kind, taskId]);
+          if (rows.has(key)) return;
+          var destination = taskAction && kind === 'awaiting_review' ? { type: 'WorkTask', id: String(taskId) } : target;
+          var owner = (run && run.executorBotRef) || (task && (task.assigneeBotRef || task.ownerBotRef))
+            || (thread && thread.botRef) || summary.botRef;
+          rows.set(key, {
+            key: key, kind: kind, unknown: unknown, target: destination, threadId: threadId,
+            title: String(task && (task.goal || task.title) || (thread && thread.title) || summary.taskTitle || '').trim(),
+            bot: sessionBotLabel(owner),
+            request: String(item.title || '').trim(),
+          });
+        });
+      });
+      return rows;
+    }
+
+    function renderWorkspaceAttention() {
+      var entry = document.getElementById('btn-jarvis-attention');
+      var dialog = document.getElementById('jarvis-attention-dialog');
+      if (!entry || !dialog) return;
+      var mode = document.body.dataset.botMode || '';
+      var ready = !!snapshot && sameScope(scope, getCurrentScope()) && (mode === 'jarvis' || focusedNavigation());
+      if (dialog.open && (!ready || mode !== attentionMode)) dialog.close();
+      attentionMode = mode;
+      var attentionRows = ready ? readWorkspaceAttention() : new Map();
+      var count = attentionRows.size;
+      var badge = entry.querySelector('[data-jarvis-attention-count]');
+      entry.hidden = !ready;
+      badge.hidden = count === 0;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      var label = count ? tr('需我处理，' + count + ' 项', 'Needs my attention, ' + count + (count === 1 ? ' item' : ' items'))
+        : tr('需我处理', 'Needs my attention');
+      entry.setAttribute('aria-label', label);
+      entry.title = label;
+      entry.setAttribute('aria-expanded', dialog.open ? 'true' : 'false');
+      var list = dialog.querySelector('[data-jarvis-attention-list]');
+      var empty = dialog.querySelector('[data-jarvis-attention-empty]');
+      if (!ready) {
+        list.replaceChildren();
+        empty.textContent = '';
+      }
+      if (!dialog.open) return;
+      var priority = { approval: 0, waiting_input: 1, awaiting_review: 2, needs_review: 3 };
+      var rows = Array.from(attentionRows.values()).sort(function (a, b) {
+        return (priority[a.kind] ?? 4) - (priority[b.kind] ?? 4);
+      });
+      var renderKey = JSON.stringify(rows) + label;
+      if (renderKey === attentionRenderKey) return;
+      attentionRenderKey = renderKey;
+      var focusedKey = list.contains(document.activeElement) && document.activeElement.dataset.jarvisAttentionKey;
+      var scroll = list.scrollTop;
+      list.replaceChildren();
+      var focusTarget = null;
+      rows.forEach(function (row) {
+        var container = el('li', '');
+        var control = button('', 'ouw-attention-item', function () {
+          // Re-resolve the item at the instant of opening, including any scope change.
+          var latest = readWorkspaceAttention().get(row.key);
+          if (!latest || (mode !== 'jarvis' && !focusedNavigation()) || mode !== (document.body.dataset.botMode || '')) {
+            renderWorkspaceAttention();
+            return;
+          }
+          dialog.close();
+          var approvalRef = normalizeRef(latest.target.ref || latest.target);
+          if (latest.kind === 'approval' && latest.target.approvalId && approvalRef?.type === 'Run' &&
+              openWorkspaceApproval(latest.target.approvalId, approvalRef.id)) return;
+          navigateSessionTarget(latest.target, { type: 'Thread', id: latest.threadId });
+        });
+        control.dataset.jarvisAttentionKind = row.kind;
+        control.dataset.jarvisAttentionKey = row.key;
+        control.dataset.jarvisAttentionTarget = (normalizeRef(row.target.ref || row.target) || {}).id || '';
+        var status = row.unknown ? tr('结果待核查', 'Outcome needs verification') : sessionStatusLabel(row.kind);
+        var heading = row.title || row.request || status;
+        control.appendChild(el('span', 'ouw-attention-task', heading));
+        var context = [row.bot, status, row.request !== heading ? row.request : ''].filter(Boolean).join(' · ');
+        control.appendChild(el('span', 'ouw-attention-meta', context));
+        container.appendChild(control);
+        list.appendChild(container);
+        if (row.key === focusedKey) focusTarget = control;
+      });
+      list.hidden = !count;
+      empty.hidden = count > 0;
+      empty.textContent = count ? '' : tr('当前空间没有需要你处理的事项。', 'Nothing in this space needs your attention.');
+      list.scrollTop = scroll;
+      if (focusedKey) (focusTarget || dialog.querySelector('form button')).focus({ preventScroll: true });
+    }
+
+    function bindWorkspaceAttention() {
+      var entry = document.getElementById('btn-jarvis-attention');
+      var dialog = document.getElementById('jarvis-attention-dialog');
+      if (!entry || !dialog) return;
+      function showAttention() {
+        if (entry.hidden || dialog.open) return;
+        dialog.showModal();
+        attentionRenderKey = '';
+        renderWorkspaceAttention();
+      }
+      function clearAttention() {
+        if (dialog.open) return;
+        entry.setAttribute('aria-expanded', 'false');
+        dialog.querySelector('[data-jarvis-attention-list]').replaceChildren();
+      }
+      entry.addEventListener('click', showAttention);
+      dialog.addEventListener('close', clearAttention);
+      unbindWorkspaceAttention = function () {
+        entry.removeEventListener('click', showAttention);
+        dialog.removeEventListener('close', clearAttention);
+        if (dialog.open) dialog.close();
+        entry.hidden = true;
+        clearAttention();
+      };
     }
 
     function sessionSummaryFor(thread) {
@@ -13981,6 +14136,7 @@
       scope = getCurrentScope();
       started = true;
       bindSidebarObservers();
+      bindWorkspaceAttention();
       if (bridge && typeof bridge.onVaultHistoryTarget === 'function' &&
           typeof bridge.finishVaultHistoryTarget === 'function' && typeof bridge.vaultHistoryTargetReady === 'function') {
         vaultTargetUnsubscribe = bridge.onVaultHistoryTarget(receiveVaultHistoryTarget);
@@ -14039,6 +14195,7 @@
 
     function destroy() {
       stopped = true;
+      if (unbindWorkspaceAttention) unbindWorkspaceAttention();
       if (pendingVaultTarget) finishVaultTarget(pendingVaultTarget, false, 'VAULT_TARGET_SUPERSEDED');
       if (typeof vaultTargetUnsubscribe === 'function') vaultTargetUnsubscribe();
       if (typeof vaultReturnUnsubscribe === 'function') vaultReturnUnsubscribe();
