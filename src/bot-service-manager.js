@@ -248,7 +248,7 @@ class BotServiceManager {
     const list = Array.isArray(viewProfiles) ? viewProfiles : rawProfiles;
     return list.map(profile => {
       const baseUrl = normalizeBillingBaseUrl(profile?.baseUrl);
-      const keyPresent = Boolean(profile?.keyPresent ?? profile?.apiKey);
+      const keyPresent = Boolean(profile?.hasKey ?? profile?.keyPresent ?? profile?.apiKey);
       return {
         id: profile.id,
         name: profile.name || profile.id,

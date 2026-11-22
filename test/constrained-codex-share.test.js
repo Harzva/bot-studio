@@ -671,3 +671,56 @@ test('BotServiceManager constrained Codex lifecycle: REST, OpenAI compat, concur
   assert.equal(restored.running, true);
   assert.equal(restored.publications[0].shareMode, 'constrained');
 });
+
+test('availableBillingProfiles honors Config.view().hasKey without leaking apiKey', options, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-billing-cfg-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-billing-svc-'));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const cfg = new Config(dir);
+  const rawSecret = 'sk-real-config-view-secret-abc987';
+  assert.equal(cfg.upsertProfile({
+    id: 'billing-keyed',
+    name: 'Keyed Billing Profile',
+    baseUrl: 'https://billing.example.com/v1',
+    model: 'gpt-5.4',
+    apiKey: rawSecret,
+  }).ok, true);
+  assert.equal(cfg.upsertProfile({
+    id: 'billing-empty',
+    name: 'Empty Billing Profile',
+    baseUrl: 'https://billing.example.com/v1',
+    clearKey: true,
+  }).ok, true);
+
+  const mgr = new BotServiceManager({
+    home,
+    getState: () => ({ bots: [] }),
+    config: cfg,
+  });
+  t.after(() => mgr.close());
+
+  const status = mgr.status();
+  const keyed = status.billingProfiles.find(p => p.id === 'billing-keyed');
+  const empty = status.billingProfiles.find(p => p.id === 'billing-empty');
+  assert.deepEqual(keyed, {
+    id: 'billing-keyed',
+    name: 'Keyed Billing Profile',
+    model: 'gpt-5.4',
+    baseUrl: 'https://billing.example.com/v1',
+    keyPresent: true,
+    ready: true,
+  });
+  assert.deepEqual(empty, {
+    id: 'billing-empty',
+    name: 'Empty Billing Profile',
+    model: '',
+    baseUrl: 'https://billing.example.com/v1',
+    keyPresent: false,
+    ready: false,
+  });
+  assert.equal(JSON.stringify(status).includes(rawSecret), false);
+});
