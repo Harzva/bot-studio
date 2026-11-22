@@ -66,9 +66,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-constrained-codex-share-20261122",
-  "uiSourceCommit": "d27326f024cbc704184298f599b9c4ba221d1d16",
-  "kernelSourceCommit": "d27326f024cbc704184298f599b9c4ba221d1d16",
-  "installedSourceSha256": "7c9b1c8a4bcffe7180a174cdd164f252dc690d5e2b69efcc5e830f2b7b79b87a"
+  "uiSourceCommit": "dffcec532538aef103f5c497ec7d54c5c6325b4a",
+  "kernelSourceCommit": "dffcec532538aef103f5c497ec7d54c5c6325b4a",
+  "installedSourceSha256": "8d5ab2c23516eed97447a4e0275d2d3ad94c4e0636bef786dbb86ae4b79c0639"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.

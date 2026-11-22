@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-constrained-codex-share-20261122",
-  "uiSourceCommit": "d27326f024cbc704184298f599b9c4ba221d1d16",
-  "kernelSourceCommit": "d27326f024cbc704184298f599b9c4ba221d1d16",
-  "installedSourceSha256": "7c9b1c8a4bcffe7180a174cdd164f252dc690d5e2b69efcc5e830f2b7b79b87a",
+  "uiSourceCommit": "dffcec532538aef103f5c497ec7d54c5c6325b4a",
+  "kernelSourceCommit": "dffcec532538aef103f5c497ec7d54c5c6325b4a",
+  "installedSourceSha256": "8d5ab2c23516eed97447a4e0275d2d3ad94c4e0636bef786dbb86ae4b79c0639",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "dcdc182f8e2b535cb22415a1dbe4d46c77e55dfa733ae008c4887e0c9d2f1cb7",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
