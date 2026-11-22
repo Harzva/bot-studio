@@ -1097,11 +1097,12 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       </div>
     </section>
     <div class="ouw-attention-filters" role="group" aria-label="按事项类型筛选" data-i18n-aria-label-zh="按事项类型筛选" data-i18n-aria-label-en="Filter by attention type" data-jarvis-attention-filters hidden></div>
-    <div class="ouw-attention-body">
+    <div class="ouw-attention-body" id="jarvis-attention-content">
       <ul data-jarvis-attention-list class="ouw-attention-list"></ul>
       <ul data-jarvis-review-receipts class="ouw-attention-list" aria-label="审阅记录" data-i18n-aria-label-zh="审阅记录" data-i18n-aria-label-en="Review receipts" hidden></ul>
       <p data-jarvis-attention-empty class="ouw-attention-empty" role="status" hidden></p>
     </div>
+    <button type="button" class="ouw-attention-more" data-jarvis-attention-more aria-controls="jarvis-attention-content" hidden></button>
   </section>
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>

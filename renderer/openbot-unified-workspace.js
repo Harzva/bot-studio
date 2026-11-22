@@ -6199,6 +6199,23 @@
       var entry = document.getElementById('btn-jarvis-attention');
       var panel = document.getElementById('jarvis-attention-dialog');
       if (!entry || !panel) return;
+      var body = panel.querySelector('.ouw-attention-body');
+      var more = panel.querySelector('[data-jarvis-attention-more]');
+      function syncMore() {
+        var overflow = body.scrollHeight - body.clientHeight - more.offsetHeight > 2;
+        more.hidden = !panel.matches(':popover-open') || !overflow;
+        if (more.hidden) return;
+        var atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+        more.dataset.position = atEnd ? 'end' : 'more';
+        more.textContent = atEnd ? tr('↑ 返回顶部', '↑ Back to top') : tr('↓ 查看更多', '↓ Show more');
+      }
+      function scrollFurther() {
+        body.scrollTop = more.dataset.position === 'end' ? 0 : body.scrollTop + Math.max(48, body.clientHeight - 32);
+      }
+      var attentionResize = new ResizeObserver(syncMore);
+      attentionResize.observe(body);
+      body.addEventListener('scroll', syncMore, { passive: true });
+      more.addEventListener('click', scrollFurther);
       function placePanel() {
         var railItem = entry.getBoundingClientRect();
         var topLimit = Math.max(12, window.innerHeight - 392);
@@ -6214,6 +6231,7 @@
       }
       function togglePanel(event) {
         renderWorkspaceAttention();
+        syncMore();
         if (event.newState === 'open') requestJarvisReview('jarvisReviewState');
         else {
           clearTimeout(jarvisReview.timer);
@@ -6248,6 +6266,9 @@
         panel.removeEventListener('beforetoggle', preparePanel);
         panel.removeEventListener('toggle', togglePanel);
         panel.removeEventListener('click', useReviewControls);
+        attentionResize.disconnect();
+        body.removeEventListener('scroll', syncMore);
+        more.removeEventListener('click', scrollFurther);
         clearJarvisReview();
         window.removeEventListener('resize', resizePanel);
         if (panel.matches(':popover-open')) panel.hidePopover();
