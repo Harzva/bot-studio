@@ -67,9 +67,9 @@ const LIMIT = 8 * 1024 * 1024;
 // Jarvis inbox, review consent and receipts verified in isolated Electron light/dark.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-jarvis-delivery-review-20261122",
-  "uiSourceCommit": "0e90d769fed9dad5315e134b0c803e579e327397",
-  "kernelSourceCommit": "0e90d769fed9dad5315e134b0c803e579e327397",
-  "installedSourceSha256": "8ecb223a6fbb7917b17026c773cf2ebf6a59ef5223537a9b8290a2835893e2e0"
+  "uiSourceCommit": "80dc4bea4e20e4174da64a61c897043fbb4928dc",
+  "kernelSourceCommit": "80dc4bea4e20e4174da64a61c897043fbb4928dc",
+  "installedSourceSha256": "3cf34dbf65cd5d5b6afbf81df23507e15e3ca162adb3787bebc637e6e2be84ca"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
