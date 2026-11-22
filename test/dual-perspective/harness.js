@@ -249,7 +249,7 @@ function buildIsolatedEnv({
       /^(OPENBOT_|GROKBOT_)/.test(key) ||
       /^(HTTP|HTTPS|ALL|NO)_PROXY$/i.test(key) ||
       sensitive.test(key) ||
-      ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)
+      ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CODEX_THREAD_ID', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)
     ) {
       delete env[key];
     }

@@ -60,6 +60,7 @@ const BOT_SERVICE_ADMISSION = Symbol('openbot.botServiceAdmission');
 const continuationAdmissions = new WeakSet();
 const BOT_SERVICE_CONTINUATION = Symbol('openbot.workspaceContinuation');
 const THREAD_INPUT_AUTHOR = Symbol('openbot.threadInputAuthor');
+const WORKTREE_RESERVATION = Symbol('openbot.worktreeReservation');
 const CANCEL_RECEIPT_SCHEMA = 'openbot.bot-service.cancel-receipt/1';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
@@ -936,7 +937,7 @@ class UnifiedWorkspaceService {
     if (typeof nativeThreadId !== 'string' || !nativeThreadId.trim() || nativeThreadId.includes('\0')) return null;
     let matches;
     try {
-      matches = this.repository.findThreadsByNativeThreadId({ spaceId, nativeThreadId });
+      matches = this.repository.findThreadsByNativeThreadId({ spaceId, nativeThreadId, includeForkSources: false });
     } catch (_) {
       return null;
     }
@@ -2139,7 +2140,7 @@ class UnifiedWorkspaceService {
     }
     return { ok: true, spaceId, scopeRevision, task: this.codexSubagents.cancel(input.taskId) };
   }
-  command(input, { desktopSender, senderBotRef, historySource, senderRunId, delegationContext, autoOpenbotMcp = false } = {}) {
+  command(input, { desktopSender, senderBotRef, historySource, senderRunId, delegationContext, autoOpenbotMcp = false, worktreeReservation = null } = {}) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
     if (['creator', 'createdBy', 'actorRef', 'author'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '署名只能由宿主记录');
@@ -2604,6 +2605,9 @@ class UnifiedWorkspaceService {
         } else if (action === 'sendThread' && senderBotRef) {
           this.botId(spaceId, senderBotRef);
           input = { ...input, [THREAD_INPUT_AUTHOR]: { kind: 'bot', botRef: clone(senderBotRef) } };
+        }
+        if (worktreeReservation) {
+          input = { ...input, [WORKTREE_RESERVATION]: worktreeReservation };
         }
         return this.botService ? this.admitBotServiceStart(input) : this.start(input);
       }
@@ -3232,7 +3236,8 @@ class UnifiedWorkspaceService {
     const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
     const readOnly = !root || thread.discussionOnly === true || thread.kind === 'chat' || descriptor.transport === 'api';
     if (admissionChecks && root && !readOnly) {
-      this.worktreeLockRegistry.assertAvailable({ realCwd: cwd, rootId: root.id, threadId, readOnly: false });
+      const excludeOwnerId = input?.[WORKTREE_RESERVATION]?.ownerId || null;
+      this.worktreeLockRegistry.assertAvailable({ realCwd: cwd, rootId: root.id, threadId, readOnly: false, excludeOwnerId });
       const overlaps = candidate => typeof candidate === 'string' && (candidate === cwd ||
         candidate.startsWith(cwd + path.sep) || cwd.startsWith(candidate + path.sep));
       const isWriteRun = other => other.writeCapable === true ||
@@ -3268,7 +3273,8 @@ class UnifiedWorkspaceService {
       ownerRef: 'workspace:owner:' + sha(this.dir).slice(0, 32), operationId,
       startInput: { ...clone(input), operationId,
         ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
-        ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}) },
+        ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}),
+        ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) },
       requestId: input.operationId + ':bot-service' };
   }
 
@@ -3547,7 +3553,8 @@ class UnifiedWorkspaceService {
     const { admitUnifiedWorkspaceThread } = require('./bot-service-workspace-admission');
     return admitUnifiedWorkspaceThread({ service: this, config: this.botService, input: { ...clone(input),
       ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
-      ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}) } });
+      ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}),
+      ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) } });
   }
 
   start(input) {
@@ -3595,8 +3602,10 @@ class UnifiedWorkspaceService {
         ownerId: runId,
         threadId,
         readOnly: false,
+        excludeOwnerId: input?.[WORKTREE_RESERVATION]?.ownerId || null,
       });
     }
+    try { input?.[WORKTREE_RESERVATION]?.release?.(); } catch (_) {}
     const initialRun = { type: 'Run', id: runId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
       taskRef: task ? reference(task) : null, projectRef: projectId ? { type: 'Project', id: projectId } : null,
       executorBotRef: thread.botRef, status: 'queued', requestedModel: descriptor.requestedModel || null, resolvedModel: descriptor.resolvedModel || null,
@@ -3680,8 +3689,7 @@ class UnifiedWorkspaceService {
     runtime.promise = work;
     const tail = work.catch(() => {}); this.executionQueues.set(queueKey, tail);
     tail.finally(() => {
-      try { runtime.worktreeLease?.release(); } catch (_) {}
-      this.active.delete(runId); if (this.threadRuns.get(lane) === runId) this.threadRuns.delete(lane);
+      this.releaseRuntime(runtime);
       if (this.executionQueues.get(queueKey) === tail) this.executionQueues.delete(queueKey);
       // M15：Run 结算即封存本次证据集。必须早于续办派发，否则下一轮 Run 会
       // 混入本次锚点；自动封存失败只表现为 unsealed/stale，不影响结算。
@@ -3962,7 +3970,8 @@ class UnifiedWorkspaceService {
         rootId: runtime.root?.id || thread.rootId || null,
         cwd: runtime.cwd,
       });
-      const parentNativeThreadId = previousNativeLink?.nativeSessionId || thread.nativeContinuation?.nativeThreadId || null;
+      const parentNativeThreadId = previousNativeLink?.nativeSessionId ||
+        (thread.nativeContinuation?.mode !== 'fork' ? thread.nativeContinuation?.nativeThreadId : null) || null;
       let openbotMcp = null;
       if (thread.openbotMcpEnabled === true) {
         this.assertAgentMcpSupported({ spaceId, thread, bot, descriptor });
@@ -4331,8 +4340,16 @@ class UnifiedWorkspaceService {
       } catch (persistError) { runtime.persistenceError = persistError.code || 'UW_PERSISTENCE_FAILED'; }
     } finally {
       try { delegationLease?.revoke(); } catch (_) {}
+      this.releaseRuntime(runtime);
       try { this.changed(spaceId); } catch (_) {}
     }
+  }
+  releaseRuntime(runtime) {
+    if (!runtime) return;
+    try { runtime.worktreeLease?.release(); } catch (_) {}
+    if (this.active.get(runtime.runId) === runtime) this.active.delete(runtime.runId);
+    const lane = runtime.spaceId + ':' + runtime.threadId;
+    if (this.threadRuns.get(lane) === runtime.runId) this.threadRuns.delete(lane);
   }
   async close({ timeoutMs = 10000 } = {}) {
     if (this.closed) return;

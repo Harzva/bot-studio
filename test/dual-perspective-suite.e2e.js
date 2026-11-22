@@ -20,6 +20,7 @@ const perspectivesSpec = require('./dual-perspective-perspectives.e2e');
 const rightPaneSpec = require('./dual-perspective-right-pane.e2e');
 const bidirectionalSpec = require('./dual-perspective-bidirectional.e2e');
 const matrixScenariosSpec = require('./dual-perspective-matrix-scenarios.e2e');
+const tier5Spec = require('./dual-perspective-tier5.e2e');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -28,6 +29,7 @@ const ALL_SPECS = [
   rightPaneSpec,
   bidirectionalSpec,
   matrixScenariosSpec,
+  tier5Spec,
 ];
 
 function collectAllCases() {
@@ -150,7 +152,7 @@ async function main() {
       if (flags.caseFilter && !flags.caseFilter.has(c.id)) return false;
       return true;
     });
-    const byTier = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const byTier = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     const bySpec = {};
     for (const c of filtered) {
       byTier[c.tier] = (byTier[c.tier] || 0) + 1;

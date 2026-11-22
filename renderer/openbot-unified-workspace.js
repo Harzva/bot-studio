@@ -328,6 +328,7 @@
     var rightPaneRenderedContextKey = '';
     var worktreeChangesCache = new Map();
     var worktreeChangesRequests = new Map();
+    var worktreeChangesSeq = 0;
     var sessionSubagentsCache = new Map();
     var sessionSubagentFetchSeq = 0;
     var sessionSubagentDetailCache = new Map();
@@ -6234,17 +6235,53 @@
       };
     }
 
-    function restoreLegacyComposerSelection() {
+    function restoreLegacyComposerSelection(expectedSeq, selectionAtSchedule, wasTouched) {
+      if (stopped || view !== 'bots') return;
+      if (expectedSeq !== undefined && perspectiveSwitchSeq !== expectedSeq) return;
+      if (modeCenterState.bots.centerKind === 'file') return;
+      if (typeof wasTouched === 'function' && wasTouched()) return;
       var input = document.querySelector('#chat-input');
       var saved = legacyComposerSelection;
       if (!input || !saved || String(input.value || '') !== saved.value) return;
+      if (input.closest && input.closest('.hidden, [hidden]')) return;
+      if (typeof input.getClientRects === 'function' && input.getClientRects().length === 0) return;
+      if (selectionAtSchedule && typeof input.selectionStart === 'number' &&
+          (input.selectionStart !== selectionAtSchedule.start || input.selectionEnd !== selectionAtSchedule.end)) {
+        return;
+      }
       try { input.setSelectionRange(saved.start, saved.end, saved.direction); } catch (error) {}
       input.scrollTop = saved.scrollTop;
     }
 
     function restoreLegacyComposerSelectionSoon() {
+      var expectedSeq = perspectiveSwitchSeq;
+      var input = document.querySelector('#chat-input');
+      var touched = false;
+      var selectionAtSchedule = input && typeof input.selectionStart === 'number'
+        ? { start: input.selectionStart, end: input.selectionEnd }
+        : null;
+      var onIntent = function () { touched = true; };
+      var events = ['pointerdown', 'mousedown', 'keydown', 'input', 'select'];
+      if (input && typeof input.addEventListener === 'function') {
+        events.forEach(function (name) { input.addEventListener(name, onIntent, true); });
+      }
+      var cleanup = function () {
+        if (input && typeof input.removeEventListener === 'function') {
+          events.forEach(function (name) { input.removeEventListener(name, onIntent, true); });
+        }
+      };
       root.requestAnimationFrame(function () {
-        root.requestAnimationFrame(restoreLegacyComposerSelection);
+        if (stopped || view !== 'bots' || perspectiveSwitchSeq !== expectedSeq || modeCenterState.bots.centerKind === 'file') {
+          cleanup();
+          return;
+        }
+        root.requestAnimationFrame(function () {
+          try {
+            restoreLegacyComposerSelection(expectedSeq, selectionAtSchedule, function () { return touched; });
+          } finally {
+            cleanup();
+          }
+        });
       });
     }
 
@@ -12253,10 +12290,35 @@
     }
 
     function invalidateWorktreeChangesForRoot(rootId) {
-      if (!rootId) { worktreeChangesCache.clear(); return; }
+      if (!rootId) {
+        worktreeChangesCache.clear();
+        worktreeChangesRequests.forEach(function (entry) { if (entry) entry.dirty = true; });
+        return;
+      }
       var suffix = '|' + String(rootId);
       Array.from(worktreeChangesCache.keys()).forEach(function (key) {
         if (String(key).endsWith(suffix)) worktreeChangesCache.delete(key);
+      });
+      worktreeChangesRequests.forEach(function (entry, key) {
+        if (entry && String(key).endsWith(suffix)) entry.dirty = true;
+      });
+    }
+
+    function markSuspendedSessionPagesDirty(opts) {
+      var threadOnly = Boolean(opts && opts.threadOnly);
+      var targetThreadId = opts && opts.threadId ? String(opts.threadId) : '';
+      var activePage = currentPage();
+      var keys = new Set();
+      if (modeCenterState.sessions.activePageKey) keys.add(modeCenterState.sessions.activePageKey);
+      (modeCenterState.sessions.backStack || []).forEach(function (k) { if (k) keys.add(k); });
+      (backStack || []).forEach(function (k) { if (k) keys.add(k); });
+      keys.forEach(function (key) {
+        var page = pageCache.get(key);
+        if (!page) return;
+        if (activePage === page && contentRoot && !contentRoot.hidden && view === 'projects') return;
+        if (threadOnly && page.ref && page.ref.type !== 'Thread' && page.ref.type !== 'WorkTask') return;
+        if (targetThreadId && page.ref && page.ref.type === 'Thread' && String(page.ref.id) !== targetThreadId) return;
+        page.needsRefresh = true;
       });
     }
 
@@ -12304,21 +12366,12 @@
         var transcriptPage = currentPage();
         if (transcriptPage && contentRoot && !contentRoot.hidden && (transcriptPage.ref.type === 'Thread' || transcriptPage.ref.type === 'WorkTask')) {
           loadDetail(transcriptPage, { silent: !!(transcriptPage.detail) });
-        } else {
-          var suspendedKey = modeCenterState.sessions.activePageKey;
-          var suspendedPage = suspendedKey && pageCache.get(suspendedKey);
-          if (suspendedPage && (suspendedPage.ref.type === 'Thread' || suspendedPage.ref.type === 'WorkTask')) {
-            suspendedPage.needsRefresh = true;
-          }
         }
+        markSuspendedSessionPagesDirty({ threadOnly: true, threadId: event.threadId });
         return;
       }
-      // Mark suspended session pages dirty when background metadata/run events arrive in Bot mode.
-      if (!contentRoot || contentRoot.hidden || view !== 'projects') {
-        var bgKey = modeCenterState.sessions.activePageKey;
-        var bgPage = bgKey && pageCache.get(bgKey);
-        if (bgPage) bgPage.needsRefresh = true;
-      }
+      // Mark suspended session pages dirty when background metadata/run events arrive in Bot mode or while navigated deeper.
+      markSuspendedSessionPagesDirty();
       refresh();
     }
 
@@ -12437,10 +12490,35 @@
     function fetchWorktreeChangesForRoot(rootId, expectedCtx) {
       if (!bridge || typeof bridge.unifiedWorkspaceWorktreeChanges !== 'function' || !rootId) return;
       var cacheKey = expectedCtx.spaceId + '|' + String(expectedCtx.scopeRevision) + '|' + String(rootId);
-      if (worktreeChangesRequests.has(cacheKey)) return;
+      var inFlight = worktreeChangesRequests.get(cacheKey);
+      if (inFlight) {
+        inFlight.latestCtx = expectedCtx;
+        return;
+      }
+      var token = ++worktreeChangesSeq;
+      var requestState = { token: token, dirty: false, latestCtx: expectedCtx };
+      worktreeChangesRequests.set(cacheKey, requestState);
       var settleWorktree = function (cachedEntry) {
+        var currentInFlight = worktreeChangesRequests.get(cacheKey);
+        if (!currentInFlight || currentInFlight.token !== token) return;
         worktreeChangesRequests.delete(cacheKey);
         if (stopped || !sameScope({ spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision }, getCurrentScope())) return;
+        if (currentInFlight.dirty) {
+          worktreeChangesCache.delete(cacheKey);
+          var currentCtx = currentRightPaneContext();
+          if (currentCtx.mode === 'sessions' && currentCtx.visible && currentCtx.tab === 'files') {
+            var currentAnchor = getSessionAnchor();
+            var currentResolved = sessionAuthorizedGroupsForAnchor(currentAnchor);
+            var displaysRoot = (currentResolved.groups || []).some(function (g) {
+              return (g.roots || []).some(function (r) { return r && String(r.id) === String(rootId); });
+            });
+            if (displaysRoot || sameRightPaneContext(currentInFlight.latestCtx || expectedCtx)) {
+              fetchWorktreeChangesForRoot(rootId, currentCtx);
+              return;
+            }
+          }
+          return;
+        }
         worktreeChangesCache.set(cacheKey, cachedEntry);
         var currentCtx = currentRightPaneContext();
         if (currentCtx.mode !== 'sessions' || !currentCtx.visible || currentCtx.tab !== 'files') return;
@@ -12455,7 +12533,7 @@
         });
         if (displaysRoot) renderSessionRightPane(currentCtx, 'files');
       };
-      var req = Promise.resolve(bridge.unifiedWorkspaceWorktreeChanges({
+      Promise.resolve(bridge.unifiedWorkspaceWorktreeChanges({
         spaceId: expectedCtx.spaceId,
         scopeRevision: expectedCtx.scopeRevision,
         rootId: String(rootId)
@@ -12464,7 +12542,6 @@
       }).catch(function (error) {
         settleWorktree({ ok: false, message: messageForError(error) });
       });
-      worktreeChangesRequests.set(cacheKey, req);
     }
 
     function gitStatusLabel(entry) {

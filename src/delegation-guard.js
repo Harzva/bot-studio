@@ -301,13 +301,13 @@ class WorktreeLockRegistry {
     }
   }
 
-  acquire({ realCwd, cwd, rootId = null, ownerKind = 'run', ownerId = crypto.randomUUID(), threadId = null, readOnly = false } = {}) {
+  acquire({ realCwd, cwd, rootId = null, ownerKind = 'run', ownerId = crypto.randomUUID(), threadId = null, readOnly = false, excludeOwnerId = null } = {}) {
     const target = this.canonicalize(realCwd || cwd);
     const leaseId = 'wtlock_' + crypto.randomUUID();
     if (readOnly) {
       return { leaseId, realCwd: target, rootId, ownerKind, ownerId, threadId, readOnly: true, release() {} };
     }
-    this.assertAvailable({ realCwd: target, rootId, threadId, readOnly: false });
+    this.assertAvailable({ realCwd: target, rootId, threadId, readOnly: false, excludeOwnerId });
     const lease = {
       leaseId,
       realCwd: target,

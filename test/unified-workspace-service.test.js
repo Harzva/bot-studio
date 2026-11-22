@@ -2600,3 +2600,261 @@ test('projectAgentSessionThreadId accepts both hash thread IDs and custom/seeded
   assert.equal(projectAgentSessionThreadId(`desktop:thread_exec_-leading-dash:unified:${sha64}`), null);
   assert.equal(projectAgentSessionThreadId(`desktop:thread_exec_session-s1:unified:short`), null);
 });
+
+test('forked Codex continuation Turn 1 openbot_dispatch succeeds for new N1 and rejects pre-fork N0 and N_other', { timeout: 15000 }, async t => {
+  const { randomUUID } = require('node:crypto');
+  const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+  const { InMemoryTransport } = require('@modelcontextprotocol/sdk/inMemory.js');
+  const { CliBridge } = require('../src/cli-bridge');
+  const { createOpenBotMcpServer } = require('../src/cli-bridge-mcp');
+  const { DelegationRegistry } = require('../src/delegation-guard');
+
+  const n0 = randomUUID();
+  const n1 = randomUUID();
+  const nOther = randomUUID();
+  const delegationRegistry = new DelegationRegistry();
+  let bridge = null;
+  let turn1Results = null;
+
+  const f = await fixture(t, {
+    transport: 'appserver',
+    serviceOptions: {
+      delegationRegistry,
+      bindThreadExecution: ({ executionChoice, threadId }) => ({
+        choice: executionChoice,
+        executorId: 'agent:codex',
+        transport: 'appserver',
+        threadId,
+      }),
+      resolveThreadExecution: ({ binding, thread }) => ({
+        id: 'thread_exec_' + thread.id,
+        name: 'codex',
+        agent: { id: 'codex', transport: binding.transport, model: 'gpt-5' },
+      }),
+      describeExecution: () => ({
+        adapterId: 'codex',
+        hostId: 'local',
+        transport: 'appserver',
+        configIdentity: 'codex-fork-test',
+        requestedModel: 'gpt-5',
+        resolvedModel: 'gpt-5',
+        providerId: 'openai',
+        spec: { id: 'codex', name: 'Codex', appserver: {}, adapter: { capabilities: { sessions: 'appserver', mcp: 'codex-cli' } } },
+      }),
+      execute: async input => {
+        input.beforeExecute();
+        // Simulate CodexAppServerClient.attach({ mode: 'fork', threadId: n0 }) returning new session n1 mid-Turn 1.
+        await input.onSession({
+          transport: 'appserver',
+          sessionId: n1,
+          sourceThreadId: n0,
+          sessionMode: 'fork',
+          environmentIdentity: 'env-fork-1',
+          sessionEvidence: 'codex-app-server-thread-response',
+          adapterState: { capabilities: { loadSession: true }, session: { id: n1 } },
+        });
+        input.onDispatch();
+
+        const authTok = fs.readFileSync(path.join(bridge.home, 'token'), 'utf8').trim();
+        const callDispatch = async (codexThreadId, requestId) => {
+          const server = createOpenBotMcpServer({
+            codexThreadId,
+            delegationToken: input.openbotMcp.token,
+            client: {
+              async call(method, route, body, opts = {}) {
+                const res = await fetch(`http://127.0.0.1:${bridge.status().port}${route}`, {
+                  method,
+                  headers: {
+                    Authorization: `Bearer ${authTok}`,
+                    'content-type': 'application/json',
+                    ...(opts.headers || {}),
+                  },
+                  ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+                });
+                const json = await res.json();
+                if (!res.ok) {
+                  throw Object.assign(new Error(json.error || json.code || 'HTTP_' + res.status), { code: json.code, status: res.status });
+                }
+                return json;
+              },
+            },
+          });
+          const client = new Client({ name: 'fork-turn1-test', version: '1.0.0' });
+          const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+          await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+          try {
+            return await client.callTool({ name: 'openbot_dispatch', arguments: { bot: 'Worker B', text: 'fork turn 1 child', requestId } });
+          } finally {
+            await client.close();
+            await server.close();
+          }
+        };
+
+        // 1. Pre-fork N0 must fail with DELEGATION_PARENT_MISMATCH.
+        const resN0 = await callDispatch(n0, randomUUID());
+        // 2. Unrelated N_other must fail with DELEGATION_PARENT_MISMATCH.
+        const resNOther = await callDispatch(nOther, randomUUID());
+        // 3. Newly forked N1 must succeed on Turn 1 before Turn 1 completes!
+        const resN1 = await callDispatch(n1, randomUUID());
+        turn1Results = { resN0, resNOther, resN1 };
+
+        return {
+          transport: 'appserver',
+          sessionId: n1,
+          sourceThreadId: n0,
+          sessionMode: 'fork',
+          turnId: 'turn-fork-1',
+          nativeTurnStatus: 'completed',
+          environmentIdentity: 'env-fork-1',
+          sessionEvidence: 'codex-app-server-thread-response',
+          text: 'FORK_TURN_1_DONE',
+        };
+      },
+    },
+  });
+
+  const { ExternalExecutor } = require('../src/external-executor');
+  class OkExecutor extends ExternalExecutor {
+    async execute() { return { text: 'SUBAGENT_OK', stop: 'done', usage: { total_tokens: 1 } }; }
+  }
+  bridge = new CliBridge({
+    home: f.home,
+    getState: () => ({ version: 6, primaryBotId: 'b1', bots: f.snapshot.bots.map(b => ({ ...b, providerId: 'openai', model: 'gpt-5', harness: 'dsh', executionLocation: 'local' })) }),
+    config: { effective: () => ({ apiKey: 'x', baseUrl: 'http://127.0.0.1:1/v1', model: 'gpt-5' }) },
+    availabilityForBot: () => '',
+    loadExecutor: () => OkExecutor,
+    delegationRegistry,
+    resolveStudioThreadByNativeId: nid => f.service.resolveDelegationChainByNativeThreadId(nid),
+  });
+  t.after(() => bridge.close());
+  await bridge.start();
+
+  const proj = f.command('createProject', 'proj-fork', { name: 'Fork Project' }).entity;
+  const rootEntity = await f.index();
+  f.command('relate', 'rel-fork', {
+    subjectRef: ref(proj),
+    predicate: 'project_binds_root',
+    objectRef: ref(rootEntity),
+  });
+
+  const forkThread = f.command('createThread', 'create-fork-thread', {
+    title: 'Forked Codex Thread',
+    primaryProjectId: proj.id,
+    rootId: rootEntity.id,
+    nativeContinuation: {
+      adapterId: 'codex',
+      mode: 'fork',
+      nativeThreadId: n0,
+      cwd: f.root,
+    },
+    executionChoice: 'agent:codex',
+    openbotMcpEnabled: true,
+  }).entity;
+
+  const run = await f.execute(forkThread, 'fork-turn-1', 'run forked turn 1');
+  completed(run);
+  assert.ok(turn1Results);
+  assert.equal(turn1Results.resN0.isError, true, 'pre-fork N0 must be rejected on Turn 1');
+  assert.match(turn1Results.resN0.content[0].text, /不匹配|DELEGATION_PARENT_MISMATCH/);
+  assert.equal(turn1Results.resNOther.isError, true, 'unrelated N_other must be rejected on Turn 1');
+  assert.match(turn1Results.resNOther.content[0].text, /不匹配|DELEGATION_PARENT_MISMATCH/);
+  assert.notEqual(turn1Results.resN1.isError, true, 'newly forked N1 must succeed on Turn 1');
+  const parsedN1 = JSON.parse(turn1Results.resN1.content[0].text);
+  assert.equal(parsedN1.task.studioThreadId, forkThread.id);
+  assert.equal(parsedN1.task.delegationDepth, 2);
+});
+
+test('UnifiedWorkspaceService releases worktreeLease and threadRuns before onChanged and runtime.promise settle', { timeout: 15000 }, async t => {
+  const f = await fixture(t, {
+    transport: 'acp',
+    serviceOptions: {
+      bindThreadExecution: ({ executionChoice, threadId }) => ({
+        choice: executionChoice,
+        executorId: 'agent:opencode',
+        transport: 'acp',
+        threadId,
+      }),
+      resolveThreadExecution: ({ binding, thread }) => ({
+        id: 'thread_exec_' + thread.id,
+        name: 'opencode',
+        agent: { id: 'opencode', transport: binding.transport, model: 'm' },
+      }),
+      describeExecution: () => ({
+        adapterId: 'opencode',
+        hostId: 'local',
+        transport: 'acp',
+        configIdentity: 'opencode-release-timing',
+        requestedModel: 'm',
+        resolvedModel: 'm',
+        providerId: 'p',
+        spec: { id: 'opencode', name: 'OpenCode', acp: {}, adapter: { capabilities: { sessions: 'acp-load', mcp: 'acp' } } },
+      }),
+    },
+  });
+  const proj = f.command('createProject', 'proj-release-timing', { name: 'Proj Timing' }).entity;
+  const rootEntity = await f.index();
+  f.command('relate', 'rel-release-timing', {
+    subjectRef: ref(proj),
+    predicate: 'project_binds_root',
+    objectRef: ref(rootEntity),
+  });
+  const thread = f.command('createThread', 't-release-timing', {
+    title: 't-release-timing',
+    primaryProjectId: proj.id,
+    rootId: rootEntity.id,
+    executionChoice: 'agent:opencode',
+  }).entity;
+
+  let observedInChanged = null;
+  let observedInThen = null;
+  const origChanged = f.service.changed;
+  let sawRunning = false;
+  f.service.changed = spaceId => {
+    origChanged.call(f.service, spaceId);
+    const run = f.service.repository.listEntities({ spaceId, type: 'Run' }).find(r => r.threadId === thread.id);
+    if (run?.status === 'running') sawRunning = true;
+    if (sawRunning && run?.status === 'done' && !observedInChanged) {
+      observedInChanged = {
+        lockSize: f.service.worktreeLockRegistry.size,
+        threadRunsSize: f.service.threadRuns.size,
+        activeSize: f.service.active.size,
+      };
+      // Immediately mutate thread MCP setting synchronously inside onChanged without setImmediate.
+      const mcpToggle = f.service.command({
+        ...scope,
+        action: 'setThreadMcpEnabled',
+        operationId: 'mcp-sync-in-changed',
+        threadId: thread.id,
+        enabled: true,
+      });
+      observedInChanged.mcpEnabled = mcpToggle.thread.openbotMcpEnabled;
+    }
+  };
+
+  const started = f.command('sendThread', 'run-timing-1', { threadId: thread.id, text: 'turn 1' });
+  const runtimePromise = f.service.active.get(started.runId).promise;
+  await runtimePromise.then(() => {
+    observedInThen = {
+      lockSize: f.service.worktreeLockRegistry.size,
+      threadRunsSize: f.service.threadRuns.size,
+      activeSize: f.service.active.size,
+    };
+    // Immediately re-acquire worktree via start() in the very first .then() microtask.
+    const started2 = f.command('sendThread', 'run-timing-2', { threadId: thread.id, text: 'turn 2' });
+    observedInThen.secondRunId = started2.runId;
+  });
+
+  assert.deepEqual(observedInChanged, {
+    lockSize: 0,
+    threadRunsSize: 0,
+    activeSize: 0,
+    mcpEnabled: true,
+  });
+  assert.equal(observedInThen.lockSize, 0);
+  assert.equal(observedInThen.threadRunsSize, 0);
+  assert.equal(observedInThen.activeSize, 0);
+  assert.ok(observedInThen.secondRunId);
+
+  const run2 = await f.settle(observedInThen.secondRunId);
+  completed(run2);
+});

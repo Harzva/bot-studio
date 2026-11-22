@@ -14301,10 +14301,12 @@ function openBotRightPane(tab,openerId){
   botPaneDismissed='';
   delete dismissedMap[botPaneContextKey()];
   tabByMode[inSessionMode?'sessions':'bots']=tab;
-  if(!inSessionMode&&tab!=='profile')botPaneTab=tab;
+  if(!inSessionMode){
+    if(tab!=='profile')botPaneTab=tab;
+    state.configOpen=tab==='profile';
+    if(state.configOpen&&activeBot())renderConfig();
+  }
   if(openerId)botPaneOpenerId=openerId;
-  state.configOpen=!inSessionMode&&tab==='profile';
-  if(state.configOpen&&activeBot())renderConfig();
   syncBotRightPane();save();
   if(requestedTab==='workbench'){
     var workbench=$('#bot-workbench-panel');
@@ -14320,8 +14322,17 @@ function openBotRightPane(tab,openerId){
 function closeBotRightPane(){
   try { window.__openbotUserDismissedDrawerForTurn = true; } catch (_) {}
   var dismissedMap=(window.__openbotPaneDismissedMap||(window.__openbotPaneDismissedMap=Object.create(null)));
+  var inSessionModeClose=(document.body&&document.body.dataset&&document.body.dataset.ouwView)==='projects';
   var context=botPaneContextKey();
-  botPaneRequested=false;botPaneDismissed=context;dismissedMap[context]=true;state.configOpen=false;syncBotRightPane();save();
+  botPaneRequested=false;botPaneDismissed=context;dismissedMap[context]=true;
+  if(!inSessionModeClose){
+    state.configOpen=false;
+    var tabByModeClose=window.__openbotPaneTabByMode;
+    if(tabByModeClose&&tabByModeClose.bots==='profile'){
+      tabByModeClose.bots=(botPaneTab&&botPaneTab!=='profile')?normalizeBotPaneTab(botPaneTab,false):'sessions';
+    }
+  }
+  syncBotRightPane();save();
   var opener;
   if(botPaneOpenerId.indexOf('bot-relations:')===0){
     var openerBotId=botPaneOpenerId.slice('bot-relations:'.length);
@@ -14429,16 +14440,21 @@ function syncBotRightPane(){
   var visible=inSessionMode
     ? !dismissed
     : !!b&&state.view==='chat'&&(state.configOpen||botPaneRequested||(focused&&!dismissed));
-  if(!inSessionMode&&!state.configOpen&&botPaneTab&&tabByMode.bots!==botPaneTab){
+  if(!inSessionMode&&!state.configOpen&&botPaneTab&&botPaneTab!=='profile'&&tabByMode.bots!==botPaneTab){
     tabByMode.bots=normalizeBotPaneTab(botPaneTab,false);
   }
   var activeTab=inSessionMode
     ? normalizeBotPaneTab(tabByMode.sessions,true)
     : (state.configOpen?'profile':normalizeBotPaneTab(tabByMode.bots,false));
+  if(!inSessionMode&&!state.configOpen&&activeTab==='profile'){
+    activeTab=(botPaneTab&&botPaneTab!=='profile')?normalizeBotPaneTab(botPaneTab,false):'sessions';
+    if(activeTab==='profile')activeTab='sessions';
+    tabByMode.bots=activeTab;
+  }
   if(!inSessionMode&&activeTab==='dsh'&&state.botMode==='space'){
     activeTab='sessions';tabByMode.bots='sessions';
   }
-  if(!inSessionMode)botPaneTab=activeTab;
+  if(!inSessionMode&&activeTab!=='profile')botPaneTab=activeTab;
   pane.hidden=!visible;
   pane.dataset.activeTab=activeTab;
   pane.dataset.perspectiveMode=inSessionMode?'sessions':'bots';
@@ -14657,7 +14673,7 @@ function initUnifiedWorkspace(){
     historyMount:document.getElementById('set-imported-history-mount'),
     associationsMount:document.getElementById('bot-associations-panel'),
     onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
-    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(typeof syncBotRightPane==='function')syncBotRightPane();},
+    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(activeBot())renderHeader();else if(state.botMode==='space'||view==='projects')renderSpaceModeEmptyHeader();if(typeof syncBotRightPane==='function')syncBotRightPane();},
     showLegacyContent:function(visible){
       if (!visible) {
         leaveSidebarChat();

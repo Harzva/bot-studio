@@ -462,6 +462,7 @@ async function seedUnifiedWorkspace(profile, {
         action: 'createTask',
         ownerBotRef: service.botReference(spaceId, t.ownerBotId),
         goal: t.goal,
+        ...(t.acceptanceCriteria ? { acceptanceCriteria: t.acceptanceCriteria } : {}),
         ...(proj ? { primaryProjectId: proj.id } : {}),
       }).entity;
       created.tasks[t.key || ent.id] = ent;

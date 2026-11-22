@@ -419,3 +419,128 @@ test('withProjectAgentDelegation auto-enables openbotMcpEnabled for MCP-capable 
   assert.equal(service.thread('personal', cxOffRes.threadId).openbotMcpEnabled, false);
   await service.active.get(cxOffRes.runId)?.promise;
 });
+
+test('concurrent withProjectAgentDelegation project-run race persists zero orphaned WorkTask/Thread and preserves requestId idempotency', { timeout: 15000 }, async t => {
+  const { withProjectAgentDelegation } = require('../src/local-agent-tools');
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const { WorktreeLockRegistry } = require('../src/delegation-guard');
+
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-project-run-race-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+
+  const lockRegistry = new WorktreeLockRegistry();
+  let releaseExec;
+  const execGate = new Promise(resolve => { releaseExec = resolve; });
+  const snapshot = { bots: [{ id: 'b1', name: 'Owner', persona: 'owner', memory: { profile: '', journal: [] }, skills: [], files: [] }] };
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(home, 'profile'),
+    worktreeLockRegistry: lockRegistry,
+    getSnapshot: () => structuredClone(snapshot),
+    getBot: ({ botId }) => structuredClone(snapshot.bots.find(b => b.id === botId)),
+    getLegacyMessages: () => [],
+    bindThreadExecution: ({ executionChoice, threadId }) => ({
+      choice: executionChoice,
+      executorId: 'agent:opencode',
+      transport: 'acp',
+      threadId,
+    }),
+    resolveThreadExecution: ({ binding, thread }) => {
+      const id = binding.executorId.slice(6);
+      return { id: 'thread_exec_' + thread.id, name: id, agent: { id, transport: binding.transport, model: 'm' } };
+    },
+    describeExecution: () => ({
+      adapterId: 'opencode',
+      hostId: 'local',
+      transport: 'acp',
+      configIdentity: 'opencode-race',
+      requestedModel: 'm',
+      resolvedModel: 'm',
+      providerId: 'p',
+      spec: { id: 'opencode', name: 'OpenCode', acp: {}, adapter: { capabilities: { sessions: 'acp-load', mcp: 'acp' } } },
+    }),
+    execute: async input => {
+      input.beforeExecute();
+      await input.onSession({ transport: 'acp', sessionId: 'ses-1', sessionMode: 'created', adapterState: { capabilities: { loadSession: true } } });
+      input.onDispatch();
+      await execGate;
+      return { transport: 'acp', sessionId: 'ses-1', sessionMode: 'created', text: 'RACE_WINNER_DONE' };
+    },
+    fileOptions: { watch: false, rescanIntervalMs: 60000 },
+  });
+  await service.files.ready();
+  t.after(async () => { releaseExec?.(); if (!service.closed) await service.close(); });
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  service.state(scope);
+  const proj = service.command({ ...scope, action: 'createProject', operationId: 'p-race', name: 'ProjRace' }).entity;
+  const rootEntity = service.bindRoot({ ...scope, operationId: 'r-race' }, repo).entity;
+  service.command({
+    ...scope,
+    action: 'relate',
+    operationId: 'rel-race',
+    subjectRef: { type: 'Project', id: proj.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+  const ownerRef = service.botReference('personal', 'b1');
+  const task = service.command({ ...scope, action: 'createTask', operationId: 't-race', goal: 'Race', ownerBotRef: ownerRef, primaryProjectId: proj.id }).entity;
+
+  // Yield one async microtask in guard() to widen the concurrent race window.
+  const wrapped = withProjectAgentDelegation(async () => ({ ok: true }), {
+    botId: 'b1',
+    getWorkspace: async () => service,
+    worktreeLockRegistry: lockRegistry,
+    guard: async () => { await Promise.resolve(); },
+  });
+
+  const beforeTasks = service.repository.listEntities({ spaceId: 'personal', type: 'WorkTask' }).length;
+  const beforeThreads = service.repository.listEntities({ spaceId: 'personal', type: 'Thread' }).length;
+
+  const p1 = wrapped({
+    operation: 'project-run',
+    agentId: 'opencode',
+    prompt: 'winner task',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-race-1' },
+  });
+  const p2 = wrapped({
+    operation: 'project-run',
+    agentId: 'opencode',
+    prompt: 'loser task',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-race-2' },
+  });
+
+  const [r1, r2] = await Promise.allSettled([p1, p2]);
+  assert.equal(r1.status, 'fulfilled');
+  assert.equal(r2.status, 'rejected');
+  assert.equal(r2.reason?.code, 'UW_WORKTREE_BUSY');
+
+  const afterTasks = service.repository.listEntities({ spaceId: 'personal', type: 'WorkTask' }).length;
+  const afterThreads = service.repository.listEntities({ spaceId: 'personal', type: 'Thread' }).length;
+  assert.equal(afterTasks - beforeTasks, 1, 'loser must NOT persist an orphaned WorkTask');
+  assert.equal(afterThreads - beforeThreads, 2, 'only winner child thread + return thread may be persisted');
+
+  // Idempotent retry of winner requestId while winner is active must succeed with duplicate: true.
+  const winnerDup = await wrapped({
+    operation: 'project-run',
+    agentId: 'opencode',
+    prompt: 'winner task',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-race-1' },
+  });
+  assert.equal(winnerDup.duplicate, true);
+  assert.equal(winnerDup.runId, r1.value.runId);
+
+  // Settle winner, then retrying loser's requestId must succeed cleanly.
+  releaseExec();
+  await service.active.get(r1.value.runId)?.promise;
+  const loserRetry = await wrapped({
+    operation: 'project-run',
+    agentId: 'opencode',
+    prompt: 'loser task',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-race-2' },
+  });
+  assert.equal(loserRetry.ok, true);
+  assert.equal(loserRetry.duplicate, false);
+  await service.active.get(loserRetry.runId)?.promise;
+});

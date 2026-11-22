@@ -560,7 +560,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
       return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, type).map(row => JSON.parse(row.body))
         .filter(entity => (includeArchived || !entity.archivedAt) && (includeDeleted || !entity.deletedAt) && visible(spaceId, entity)).map(entity => present(spaceId, entity));
     },
-    findThreadsByNativeThreadId({ spaceId = 'personal', nativeThreadId } = {}) {
+    findThreadsByNativeThreadId({ spaceId = 'personal', nativeThreadId, includeForkSources = true } = {}) {
       scope(spaceId); string(nativeThreadId, 'nativeThreadId', 512);
       const byId = new Map();
       const collect = thread => {
@@ -569,11 +569,13 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
       };
       for (const row of db.prepare('SELECT body FROM entities WHERE space_id=? AND type=?').all(spaceId, 'Thread')) {
         const thread = JSON.parse(row.body);
-        if (!thread.deletedAt && thread.nativeContinuation?.nativeThreadId === nativeThreadId) collect(thread);
+        if (!thread.deletedAt && thread.nativeContinuation?.nativeThreadId === nativeThreadId &&
+            (includeForkSources || thread.nativeContinuation?.mode !== 'fork')) collect(thread);
       }
       for (const row of db.prepare('SELECT body FROM entities WHERE space_id=? AND type=?').all(spaceId, 'NativeSessionLink')) {
         const link = JSON.parse(row.body);
-        if (!link.deletedAt && (link.nativeSessionId === nativeThreadId || link.sourceNativeThreadId === nativeThreadId) && visible(spaceId, link)) {
+        if (!link.deletedAt && (link.nativeSessionId === nativeThreadId ||
+            (includeForkSources && link.sourceNativeThreadId === nativeThreadId)) && visible(spaceId, link)) {
           collect(raw(spaceId, { type: 'Thread', id: link.threadId }));
         }
       }

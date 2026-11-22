@@ -5109,7 +5109,8 @@ async function getUnifiedWorkspaceService() {
               runId: options.runId,
               cwd: options.cwd,
               descriptor,
-              parentNativeThreadId: options.previousNativeLink?.nativeSessionId || options.thread.nativeContinuation?.nativeThreadId || null,
+              parentNativeThreadId: options.previousNativeLink?.nativeSessionId ||
+                (options.thread.nativeContinuation?.mode !== 'fork' ? options.thread.nativeContinuation?.nativeThreadId : null) || null,
               userDataDir: app.getPath('userData'),
               command: launch.command,
               mcpBinPath: launch.mcpBinPath,

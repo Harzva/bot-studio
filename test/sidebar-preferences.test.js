@@ -242,3 +242,25 @@ test('layout preference round-trips while old archives preserve receiver layout'
   const invalid = copy(archive); invalid.preferences.sidebarNavigationMode = 'invented';
   assert.equal(validateProfile(invalid).ok, false);
 });
+
+test('store.save({ sidebarViews: ["files"] }) and settingsUpdate normalize legacy files views to valid 2-state views', async t => {
+  const f = fixture(t);
+  const savedFilesOnly = f.store.save({ ...f.initial, sidebarViews: ['files'] });
+  assert.equal(savedFilesOnly.ok, true);
+  assert.deepEqual(f.store.load().sidebarViews, ['bots']);
+
+  const savedProjectsAndFiles = f.store.save({ ...f.initial, sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown' });
+  assert.equal(savedProjectsAndFiles.ok, true);
+  assert.deepEqual(f.store.load().sidebarViews, ['projects']);
+  assert.equal(f.store.load().sidebarSwitchStyle, 'dropdown');
+
+  f.state = f.store.load();
+  const owner = f.deps();
+  await owner.settingsUpdate({
+    target: 'preferences',
+    expectedRevision: f.state.settingsPreferencesRevision,
+    patch: { sidebarViews: ['files'], sidebarSwitchStyle: 'dropdown' },
+  });
+  assert.deepEqual(new Store(f.home).load().sidebarViews, ['bots']);
+  assert.equal(new Store(f.home).load().sidebarSwitchStyle, 'dropdown');
+});

@@ -327,9 +327,16 @@ class AgentRuntime {
       } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
+      const baseEnv = launch ? launch.env : (opts.env || process.env);
+      const clientEnv = spec.id === 'codex' ? baseEnv : (() => {
+        if (!Object.prototype.hasOwnProperty.call(baseEnv, 'CODEX_THREAD_ID') && baseEnv.CODEX_THREAD_ID === undefined) return baseEnv;
+        const copy = { ...baseEnv };
+        delete copy.CODEX_THREAD_ID;
+        return copy;
+      })();
       const client = new this.Client({ ...this.clientOptions, ...opts, bin: launch?.command || bin, cwd,
         args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
-        ...(launch ? { env: launch.env } : {}), onUpdate, onPermission, mcpServers });
+        env: clientEnv, onUpdate, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null, mcpTransportKey, authentication: 'unknown' };
       this.sessions.set(sessionKey, state);
     } else {

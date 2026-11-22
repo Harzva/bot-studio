@@ -229,50 +229,62 @@ function withProjectAgentDelegation(invoke, {
     const realCwd = fs.realpathSync(root.path);
     const predictedThreadId = 'thread_' + sha([operationId + ':thread']).slice(0, 40);
     const existingOp = workspace.repository.getOperation({ spaceId: scope.spaceId, operationId });
+    const lockRegistry = worktreeLockRegistry || workspace.worktreeLockRegistry;
     let nextDelegationContext = {
       ...activeCtx,
       chain: activeCtx.chain,
     };
-    if (!existingOp) {
-      const nextChain = assertCanDelegate({
-        chain: activeCtx.chain,
-        targetNode: { kind: 'session', id: predictedThreadId, adapterId: request.agentId, rootId, cwd: realCwd },
-        maxDepth,
-      });
-      const lockRegistry = worktreeLockRegistry || workspace.worktreeLockRegistry;
-      if (lockRegistry) {
-        lockRegistry.assertAvailable({ realCwd, rootId, threadId: predictedThreadId, readOnly: false });
+    let reservationLease = null;
+    try {
+      if (!existingOp) {
+        const nextChain = assertCanDelegate({
+          chain: activeCtx.chain,
+          targetNode: { kind: 'session', id: predictedThreadId, adapterId: request.agentId, rootId, cwd: realCwd },
+          maxDepth,
+        });
+        if (lockRegistry) {
+          reservationLease = lockRegistry.acquire({
+            realCwd,
+            rootId,
+            ownerKind: 'local-agent-project-prepare',
+            ownerId: operationId,
+            threadId: predictedThreadId,
+            readOnly: false,
+          });
+        }
+        nextDelegationContext = {
+          ...activeCtx,
+          chain: nextChain,
+          depth: nextChain.length,
+          rootId,
+          cwd: realCwd,
+          originBotId: botId,
+          originAdapterId: request.agentId,
+          parentThreadRef: activeCtx.parentThreadId
+            ? { kind: 'thread', id: activeCtx.parentThreadId, spaceId: activeCtx.spaceId || 'personal' }
+            : { kind: 'bot', id: botId },
+        };
       }
-      nextDelegationContext = {
-        ...activeCtx,
-        chain: nextChain,
-        depth: nextChain.length,
-        rootId,
-        cwd: realCwd,
-        originBotId: botId,
-        originAdapterId: request.agentId,
-        parentThreadRef: activeCtx.parentThreadId
-          ? { kind: 'thread', id: activeCtx.parentThreadId, spaceId: activeCtx.spaceId || 'personal' }
-          : { kind: 'bot', id: botId },
-      };
+      const explicitMcp = request.openbotMcpEnabled !== undefined
+        ? request.openbotMcpEnabled
+        : request.projectTask?.openbotMcpEnabled;
+      if (explicitMcp !== undefined && typeof explicitMcp !== 'boolean') {
+        throw fail('LOCAL_AGENT_PROJECT_ARGS', 'openbotMcpEnabled 必须是布尔值');
+      }
+      await guard();
+      const child = workspace.command({ ...scope, action: 'delegateTask', operationId, taskId,
+        rootId, goal: request.prompt, executionChoice: 'agent:' + request.agentId,
+        ...(explicitMcp !== undefined ? { openbotMcpEnabled: explicitMcp } : {}) },
+      { delegationContext: nextDelegationContext, autoOpenbotMcp: explicitMcp === undefined });
+      await guard();
+      const result = await workspace.command({ ...scope, action: 'sendThread', operationId: operationId + ':send',
+        threadId: child.thread.id, text: request.prompt }, { senderBotRef: owner, worktreeReservation: reservationLease });
+      return { ok: true, operationId, projectId: task.primaryProjectId, taskId: child.entity.id,
+        threadId: child.thread.id, returnThreadId: child.returnThreadId, runId: result.runId,
+        status: result.status || 'submitted', duplicate: result.duplicate === true };
+    } finally {
+      try { reservationLease?.release(); } catch (_) {}
     }
-    const explicitMcp = request.openbotMcpEnabled !== undefined
-      ? request.openbotMcpEnabled
-      : request.projectTask?.openbotMcpEnabled;
-    if (explicitMcp !== undefined && typeof explicitMcp !== 'boolean') {
-      throw fail('LOCAL_AGENT_PROJECT_ARGS', 'openbotMcpEnabled 必须是布尔值');
-    }
-    await guard();
-    const child = workspace.command({ ...scope, action: 'delegateTask', operationId, taskId,
-      rootId, goal: request.prompt, executionChoice: 'agent:' + request.agentId,
-      ...(explicitMcp !== undefined ? { openbotMcpEnabled: explicitMcp } : {}) },
-    { delegationContext: nextDelegationContext, autoOpenbotMcp: explicitMcp === undefined });
-    await guard();
-    const result = await workspace.command({ ...scope, action: 'sendThread', operationId: operationId + ':send',
-      threadId: child.thread.id, text: request.prompt }, { senderBotRef: owner });
-    return { ok: true, operationId, projectId: task.primaryProjectId, taskId: child.entity.id,
-      threadId: child.thread.id, returnThreadId: child.returnThreadId, runId: result.runId,
-      status: result.status || 'submitted', duplicate: result.duplicate === true };
   };
 }
 
