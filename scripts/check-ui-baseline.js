@@ -64,11 +64,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
+// Jarvis inbox, review consent and receipts verified in isolated Electron light/dark.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-agent-capabilities-polish-20261122",
-  "uiSourceCommit": "38c15aa58928b573d6af928bafdfd29d33b05eab",
-  "kernelSourceCommit": "38c15aa58928b573d6af928bafdfd29d33b05eab",
-  "installedSourceSha256": "0e4b3a59f387e5c006ed0a2be703167e97a6b63b44e10166ee50dc5b26c2d6c5"
+  "id": "bot-studio-1.0.33-jarvis-delivery-review-20261122",
+  "uiSourceCommit": "0e90d769fed9dad5315e134b0c803e579e327397",
+  "kernelSourceCommit": "0e90d769fed9dad5315e134b0c803e579e327397",
+  "installedSourceSha256": "8ecb223a6fbb7917b17026c773cf2ebf6a59ef5223537a9b8290a2835893e2e0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
