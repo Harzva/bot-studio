@@ -39,6 +39,7 @@ const associationsCloseout = process.env.OPENBOT_BOT_ASSOCIATIONS_ONLY === '1';
 const jarvisAttention = process.env.OPENBOT_JARVIS_ATTENTION_UI_ONLY === '1';
 let groupProvider, groupProviderUrl;
 const groupRequests = [];
+const jarvisRequests = [];
 async function startGroupProvider() {
   groupProvider = http.createServer(async (request, response) => {
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions' ||
@@ -52,7 +53,18 @@ async function startGroupProvider() {
       const payload = JSON.parse(body);
       assert.equal(payload.model, 'no-provider-ui-fixture');
       assert.equal(payload.tools, undefined);
-      const roster = JSON.parse(payload.messages.at(-1).content).bots;
+      const input = JSON.parse(payload.messages.at(-1).content);
+      if (jarvisAttention) {
+        assert.equal(Array.isArray(input.criteria), true);
+        assert.equal(input.output, '试运行安排已写明确认时间：周三上午十点。');
+        jarvisRequests.push(input.title);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content:
+          JSON.stringify({ decision: 'pass', reason: '交付原文给出可核对的试运行时间。',
+            quotes: [{ criterion: 0, quote: '周三上午十点' }] }) } }] }));
+        return;
+      }
+      const roster = input.bots;
       assert.deepEqual(roster.map(bot => bot.name), bots.map(bot => bot.name));
       groupRequests.push(roster.map(bot => bot.id));
       const groups = [{ name: '指挥组', botIds: [roster[0].id] }, { name: '产品设计', botIds: [roster[1].id] }];
@@ -143,8 +155,7 @@ const noForeground = associationsCloseout || jarvisAttention || process.env.OPEN
 Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
   TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]',
   ...(noForeground ? { OPENBOT_NO_FOREGROUND: '1' } : {}) });
-if (jarvisAttention) Object.assign(env, { OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]' });
-if (associationsCloseout) Object.assign(env, {
+if (associationsCloseout || jarvisAttention) Object.assign(env, {
   HOME: xdgData, USERPROFILE: xdgData, OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]'
 });
 
@@ -166,8 +177,14 @@ async function seedCreatorRepositoryFixture() {
     getSnapshot: () => structuredClone(snapshot),
     getBot: ({ botId }) => structuredClone(bots.find(item => item.id === botId) || null),
     getLegacyMessages: () => [],
-    describeExecution: () => ({ adapterId: 'fixture-only', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null }),
-    execute: async () => { throw new Error('UI acceptance fixture must never execute a task'); },
+    describeExecution: () => jarvisAttention
+      ? { adapterId: 'fixture-cli', hostId: 'local', transport: 'cli', configIdentity: 'fixture', requestedModel: 'fixture', spec: { cli: {} } }
+      : { adapterId: 'fixture-only', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null },
+    execute: async input => {
+      assert(jarvisAttention, 'only the isolated Jarvis fixture can produce completed execution evidence');
+      input.beforeExecute(); input.onDispatch();
+      return { text: '试运行安排已写明确认时间：周三上午十点。', transport: 'cli', sessionMode: 'oneshot' };
+    },
     fileOptions: { watch: false, rescanIntervalMs: 60000 }
   });
   try {
@@ -208,7 +225,20 @@ async function seedCreatorRepositoryFixture() {
       assert.equal(updated.ok, true);
       const summary = service.state(scope).sessionSummaries[thread.id];
       assert.equal(summary.attention.some(item => item.kind === 'waiting_input' && item.requiresUser), true);
-      report.jarvisFixture = { taskId: task.id, threadId: thread.id };
+      const delivered = [];
+      for (const label of ['试运行安排', '上线交接']) {
+        const item = service.command({ ...scope, action: 'createTask', operationId: operationId('fixture-jarvis-delivery'),
+          goal: label, acceptanceCriteria: '交付明确提出试运行时间', ownerBotRef: worker }).entity;
+        const conversation = service.command({ ...scope, action: 'createThread', operationId: operationId('fixture-jarvis-delivery-thread'),
+          taskId: item.id, botRef: worker, title: label }).entity;
+        const { runId } = service.command({ ...scope, action: 'sendThread', operationId: operationId('fixture-jarvis-delivery-run'),
+          threadId: conversation.id, text: '准备试运行安排' });
+        await service.active.get(runId)?.promise;
+        const run = service.read(scope.spaceId, 'Run', runId);
+        assert.equal(run.status, 'done');
+        delivered.push({ taskId: item.id, runId, messageId: run.outputMessageId });
+      }
+      report.jarvisFixture = { taskId: task.id, threadId: thread.id, delivered };
     }
     const alphaRef = service.botReference('personal', botIds[0]);
     const alphaThread = service.command({ spaceId: 'personal', scopeRevision: 1,
@@ -886,9 +916,11 @@ async function verifyJarvisAttention() {
   await page.waitForFunction(() => document.body.dataset.jarvisMode === 'true');
   await page.locator('#sidebar').waitFor({ state: 'hidden' });
   await badge.waitFor({ state: 'visible' });
-  assert.equal(await badge.innerText(), '1');
+  assert.equal(await badge.innerText(), '3');
   await entry.click();
   await dialog.waitFor();
+  await dialog.locator('[data-jarvis-review-start]:enabled').waitFor();
+  assert.match(await dialog.locator('[data-jarvis-review-start]').innerText(), /一键帮我审阅.*2/);
   const item = dialog.locator('[data-jarvis-attention-target="' + taskId + '"]');
   assert.match(await item.innerText(), /请确认试运行时间/);
   assert.match(await item.innerText(), /验收 BOT 乙/);
@@ -913,17 +945,58 @@ async function verifyJarvisAttention() {
     action: 'updateTask', operationId: operationId('fixture-jarvis-resolved'), id: taskId, expectedRevision: task.revision,
     patch: { status: 'ready' } });
   assert.equal(updated?.ok, true, JSON.stringify(updated));
-  await badge.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-attention-count]')?.textContent === '2');
   await entry.click();
-  assert.match(await dialog.locator('[data-jarvis-attention-empty]').innerText(), /当前空间没有/);
+  await dialog.locator('[data-jarvis-review-start]:enabled').click();
+  const resultSummary = dialog.locator('[data-jarvis-review-results]');
+  await page.waitForFunction(() => /审阅记录.*2/.test(document.querySelector('[data-jarvis-review-results]')?.textContent || ''));
+  assert.equal(jarvisRequests.length, 2);
+  const [first, second] = report.jarvisFixture.delivered;
+  const checkTask = async id => (await scopedState()).tasks.find(row => row.id === id);
+  assert.equal((await checkTask(first.taskId)).status, 'awaiting_review');
+  assert.equal((await checkTask(second.taskId)).status, 'awaiting_review');
+  await resultSummary.click();
+  assert.match(await dialog.locator('[data-review-run="' + first.runId + '"]').innerText(), /建议通过/);
+  await dialog.locator('[data-review-run="' + first.runId + '"]').click();
+  await page.locator('[data-ouw-page-ref="Run:' + first.runId + '"]').waitFor({ state: 'visible' });
+  record('One click uses the configured primary Bot and creates two advisory receipts, each opening the exact original Run');
+
+  const latest = await checkTask(first.taskId);
+  const amended = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: (await scopedState()).scopeRevision,
+    action: 'updateTask', operationId: operationId('fixture-review-revised'), id: latest.id, expectedRevision: latest.revision,
+    patch: { goal: '试运行安排（更新后）' } });
+  assert.equal(amended?.ok, true, JSON.stringify(amended));
+  await entry.click();
+  const settings = dialog.locator('[data-jarvis-review-settings]');
+  await settings.click();
+  const consent = dialog.locator('[data-jarvis-review-consent]');
+  assert.match(await consent.innerText(), /当前 Vault 的个人空间/);
+  await page.screenshot({ path: path.join(evidence, 'jarvis-hosting-consent-dark.png'), animations: 'disabled' });
+  await consent.locator('[data-jarvis-review-cancel]').click();
+  await consent.waitFor({ state: 'hidden' });
+  assert.equal(jarvisRequests.length, 2);
+  await settings.click();
+  await consent.locator('[data-jarvis-review-confirm]').click();
+  await until(async () => (await checkTask(first.taskId))?.status === 'completed', 'hosted acceptance of the newest verified delivery', 12000);
+  assert.equal(jarvisRequests.length, 3);
+  assert.equal((await checkTask(second.taskId)).status, 'awaiting_review');
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-attention-count]')?.textContent === '1');
+  await page.waitForFunction(() => /审阅记录.*3/.test(document.querySelector('[data-jarvis-review-results]')?.textContent || ''));
+  await resultSummary.click();
+  assert.match(await dialog.locator('[data-review-run="' + first.runId + '"]').first().innerText(), /已托管验收/);
+  await page.screenshot({ path: path.join(evidence, 'jarvis-hosting-receipts-dark.png'), animations: 'disabled' });
+  await settings.click();
+  await consent.locator('[data-jarvis-review-confirm]').click();
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-review-settings]')?.textContent === '托管');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  record('Confirmed task status clears the badge and shows the empty state');
+  record('Hosting requires explicit consent, completes only an eligible revised delivery, records it, and can be stopped');
+  report.jarvisRequests = jarvisRequests.slice();
 }
 
 (async () => {
   try {
-    if (focusedGroups) await startGroupProvider();
+    if (focusedGroups || jarvisAttention) await startGroupProvider();
     await seedCreatorRepositoryFixture();
     if (associationsCloseout || jarvisAttention) {
       report.profilePreparation = await prepareUnifiedProfile({ home:profile, archiveRoot:recovery, upgradeOwnerStores:true, isBoundaryHeld:() => !app });

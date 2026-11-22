@@ -628,8 +628,9 @@ async function runJarvisAttentionChecks() {
       .catch(error => browserErrors.push('Workspace event delivery: ' + error.message));
     const entry = page.locator('#app-rail #btn-jarvis-attention');
     const count = entry.locator('[data-jarvis-attention-count]');
-    const dialog = page.locator('#jarvis-attention-dialog');
+    const dialog = page.locator('#jarvis-attention-dialog[popover="auto"]');
     const rows = dialog.locator('[data-jarvis-attention-kind]');
+    const filter = kind => dialog.locator('[data-attention-filter="' + kind + '"]');
     const item = (kind, id) => dialog.locator('[data-jarvis-attention-kind="' + kind + '"][data-jarvis-attention-target="' + id + '"]');
     const waitCount = number => waitFor(async () => await count.isVisible() && await count.textContent() === String(number), 'Jarvis attention count ' + number);
     const approval = item('approval', pendingRunId);
@@ -646,12 +647,40 @@ async function runJarvisAttentionChecks() {
       await addScreenshot('jarvis-attention-closed');
       await entry.click();
       await dialog.waitFor();
-      assert.equal(await rows.count(), 3);
+      await waitFor(async () => await rows.count() === 3, 'initial inbox results rendered');
       for (const row of [approval, input, review]) assert.equal(await row.count(), 1);
       for (const id of [runningRunId, running.entity.id, waiting.id]) {
         assert.equal(await dialog.locator('[data-jarvis-attention-target="' + id + '"]').count(), 0);
       }
       await addScreenshot('jarvis-attention-open');
+    });
+    await check('Jarvis inbox filters retain keyboard focus, and Escape and outside click dismiss the panel', async () => {
+      await waitFor(async () => await entry.getAttribute('aria-expanded') === 'true', 'open inbox aria state');
+      assert.equal(await filter('all').getAttribute('aria-pressed'), 'true');
+      for (const [kind, total] of [['all', '3'], ['approval', '1'], ['input', '1'], ['review', '1']]) {
+        assert.equal(await filter(kind).locator('span').textContent(), total);
+      }
+      await filter('input').focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await filter('input').getAttribute('aria-pressed'), 'true');
+      assert.equal(await rows.count(), 1);
+      assert.equal(await input.isVisible(), true);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.attentionFilter), 'input');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await waitFor(() => page.evaluate(() => document.activeElement?.id === 'btn-jarvis-attention'), 'Escape restores rail focus');
+      await waitFor(async () => await entry.getAttribute('aria-expanded') === 'false', 'closed inbox aria state');
+      await entry.press('Enter');
+      await waitFor(async () => await filter('all').getAttribute('aria-pressed') === 'true', 'reopened inbox resets the filter');
+      assert.equal(await rows.count(), 3);
+      const canvas = page.locator('#main');
+      const canvasBox = await canvas.boundingBox();
+      const inboxBox = await dialog.boundingBox();
+      assert(canvasBox && inboxBox && canvasBox.x + canvasBox.width > inboxBox.x + inboxBox.width + 24);
+      await page.mouse.click(canvasBox.x + canvasBox.width - 24, canvasBox.y + canvasBox.height / 2);
+      await dialog.waitFor({ state: 'hidden' });
+      await entry.click();
+      await approval.waitFor();
     });
     await check('Jarvis links to the original Run and focuses its exact approval record', async () => {
       await approval.click();
@@ -666,6 +695,8 @@ async function runJarvisAttentionChecks() {
       await waitCount(2);
       assert.equal(await approval.count(), 0);
       assert.equal(await rows.count(), 2);
+      assert.equal(await filter('approval').count(), 0);
+      assert.equal(await filter('all').locator('span').textContent(), '2');
       await input.click();
       await waitFor(async () => (await currentRef())?.type === 'WorkTask' && (await currentRef())?.id === needsInput.entity.id, 'original input task');
       await entry.click();
@@ -693,6 +724,41 @@ async function runJarvisAttentionChecks() {
       await entry.click();
       await dialog.locator('[data-jarvis-attention-empty]').waitFor();
       assert.equal(await rows.count(), 0);
+    });
+    await check('Jarvis keeps a long inbox within a resized narrow viewport and can open its last item', async () => {
+      relayWorkspaceEvent = null;
+      let lastTask;
+      for (let index = 1; index <= 12; index++) {
+        const child = delegate('Need a reply for rehearsal checkpoint ' + index + ' covering the maintenance schedule and regional handoff windows').entity;
+        const result = runCommand('updateTask', { id: child.id, expectedRevision: child.revision, patch: { status: 'waiting_input' } });
+        assert(result.ok);
+        lastTask = child;
+      }
+      await setupPage('en', 980, true, true);
+      const narrowEntry = page.locator('#app-rail #btn-jarvis-attention');
+      const narrowPanel = page.locator('#jarvis-attention-dialog[popover="auto"]');
+      const narrowRows = narrowPanel.locator('[data-jarvis-attention-kind]');
+      assert.equal(await narrowEntry.locator('[data-jarvis-attention-count]').textContent(), '14');
+      await narrowEntry.click();
+      await waitFor(async () => await narrowRows.count() === 14, 'all long inbox results rendered');
+      await page.setViewportSize({ width: 360, height: 440 });
+      await waitFor(async () => {
+        const box = await narrowPanel.boundingBox();
+        const listHeight = await narrowPanel.locator('.ouw-attention-body').evaluate(body => body.clientHeight);
+        return box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 360 && box.y + box.height <= 440 && listHeight >= 100;
+      }, 'inbox fits narrow viewport after resize');
+      const scrollState = await narrowPanel.locator('.ouw-attention-body').evaluate(body => ({
+        clientHeight: body.clientHeight, scrollHeight: body.scrollHeight, clientWidth: body.clientWidth, scrollWidth: body.scrollWidth,
+      }));
+      assert(scrollState.clientHeight > 0);
+      assert(scrollState.scrollHeight > scrollState.clientHeight);
+      assert.equal(scrollState.scrollWidth, scrollState.clientWidth);
+      await addScreenshot('jarvis-attention-narrow-dark');
+      await narrowPanel.locator('[data-attention-filter="input"]').click();
+      assert.equal(await narrowRows.count(), 13);
+      const last = narrowRows.and(narrowPanel.locator('[data-jarvis-attention-target="' + lastTask.id + '"]'));
+      await last.click();
+      await waitFor(async () => (await currentRef())?.type === 'WorkTask' && (await currentRef())?.id === lastTask.id, 'last item remains actionable');
     });
   } finally {
     relayWorkspaceEvent = null;

@@ -5863,15 +5863,176 @@
     // The rail only projects host-confirmed workspace attention. Scope, refresh, and
     // navigation stay with the same controller that owns the session summaries.
     var attentionMode = '';
+    var attentionFilter = 'all';
     var attentionRenderKey = '';
+    var attentionSource = null;
+    var attentionProjection = null;
     var unbindWorkspaceAttention = null;
+    var jarvisReview = { current: null, state: null, busy: '', notice: '', error: false, consent: false,
+      results: false, unsupported: false, ticket: 0, timer: 0 };
+
+    function clearJarvisReview() {
+      clearTimeout(jarvisReview.timer);
+      Object.assign(jarvisReview, { current: null, state: null, busy: '', notice: '', error: false,
+        consent: false, results: false, unsupported: false, ticket: jarvisReview.ticket + 1, timer: 0 });
+    }
+
+    function requestJarvisReview(action, patch) {
+      var current = getCurrentScope();
+      var reading = action === 'jarvisReviewState';
+      if (!current || current.spaceId !== 'personal' || document.body.dataset.botMode !== 'jarvis' ||
+          jarvisReview.unsupported || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') return;
+      if (jarvisReview.busy && (reading || jarvisReview.busy !== 'jarvisReviewState')) return;
+      if (!sameScope(jarvisReview.current, current)) clearJarvisReview();
+      jarvisReview.current = current;
+      var ticket = ++jarvisReview.ticket;
+      jarvisReview.busy = action;
+      if (!reading) { jarvisReview.notice = ''; jarvisReview.error = false; }
+      var panel = document.getElementById('jarvis-attention-dialog');
+      var isCurrent = function () {
+        return ticket === jarvisReview.ticket && sameScope(current, getCurrentScope()) && document.body.dataset.botMode === 'jarvis';
+      };
+      renderWorkspaceAttention();
+      Promise.resolve().then(function () {
+        if (!isCurrent()) return;
+        return bridge.unifiedWorkspaceCommand(Object.assign({ action: action, spaceId: current.spaceId,
+          scopeRevision: current.scopeRevision, operationId: makeOperationId() }, patch || {}));
+      }).then(function (reply) {
+        if (!isCurrent()) return;
+        if (!validResponse(reply, current) || !reply.jarvisReview) {
+          if (reading && (reply?.error?.code || reply?.code) === 'UW_INVALID_INPUT') { jarvisReview.unsupported = true; return; }
+          throw reply?.error || new Error(tr('暂时无法读取审阅状态。', 'Review status is temporarily unavailable.'));
+        }
+        var wasRunning = jarvisReview.state?.running === true;
+        jarvisReview.state = reply.jarvisReview;
+        if (reading && jarvisReview.error) { jarvisReview.notice = ''; jarvisReview.error = false; }
+        if (reading && wasRunning && !jarvisReview.state.running) {
+          jarvisReview.notice = tr('审阅已结束，可以查看逐项回执。', 'Review finished. Per-item receipts are available.');
+        }
+        if (!reading) {
+          jarvisReview.consent = false;
+          if (action === 'setJarvisReviewHosting') jarvisReview.notice = patch.enabled
+            ? tr('贾维斯已开始托管审阅。', 'Jarvis review delegation is on.')
+            : tr('已停止托管。', 'Review delegation is off.');
+          else jarvisReview.notice = tr('已交给贾维斯，审阅记录会逐项更新。', 'Sent to Jarvis. Receipts will update as reviews finish.');
+        }
+      }).catch(function (error) {
+        if (!isCurrent()) return;
+        jarvisReview.notice = messageForError(error, tr('贾维斯暂未接手，请稍后再试。', 'Jarvis did not take over. Try again shortly.'));
+        jarvisReview.error = true;
+      }).finally(function () {
+        if (!isCurrent()) return;
+        jarvisReview.busy = '';
+        renderWorkspaceAttention();
+        var open = panel?.matches(':popover-open');
+        if (open && action === 'setJarvisReviewHosting' && !jarvisReview.consent &&
+            (document.activeElement === document.body || panel.contains(document.activeElement))) {
+          panel.querySelector('[data-jarvis-review-settings]').focus({ preventScroll: true });
+        }
+        clearTimeout(jarvisReview.timer);
+        if (open && jarvisReview.state?.running) {
+          jarvisReview.timer = setTimeout(function () { requestJarvisReview('jarvisReviewState'); }, 1600);
+        }
+      });
+    }
+
+    function renderJarvisReview(panel, enabled) {
+      var controls = panel.querySelector('[data-jarvis-review-controls]');
+      var receiptList = panel.querySelector('[data-jarvis-review-receipts]');
+      if (!controls || !receiptList) return false;
+      var state = jarvisReview.state;
+      controls.hidden = !enabled || jarvisReview.unsupported || (!state && !jarvisReview.notice);
+      if (controls.hidden) {
+        receiptList.hidden = true;
+        receiptList.replaceChildren();
+        return false;
+      }
+      var busy = !!jarvisReview.busy && jarvisReview.busy !== 'jarvisReviewState';
+      var count = Math.max(0, Number(state?.eligibleCount) || 0);
+      var available = state?.available === true;
+      var hosting = state?.enabled === true;
+      var running = state?.running === true || jarvisReview.busy === 'startJarvisReview';
+      var start = controls.querySelector('[data-jarvis-review-start]');
+      start.disabled = !available || !count || busy || running;
+      start.textContent = running ? tr('正在审阅…', 'Reviewing…') : tr('一键帮我审阅', 'Ask Jarvis to review') + (count ? ' · ' + count : '');
+      var settings = controls.querySelector('[data-jarvis-review-settings]');
+      settings.textContent = hosting ? tr('托管已开启', 'Delegation on') : tr('托管', 'Delegation');
+      settings.disabled = busy || (!available && !hosting);
+      settings.setAttribute('aria-expanded', jarvisReview.consent ? 'true' : 'false');
+      controls.querySelector('[data-jarvis-review-consent]').hidden = !jarvisReview.consent;
+      var confirm = controls.querySelector('[data-jarvis-review-confirm]');
+      confirm.textContent = hosting ? tr('停止托管', 'Stop delegation') : tr('授权托管', 'Allow delegation');
+      confirm.disabled = busy;
+      var consentCopy = controls.querySelector('[data-jarvis-review-consent] p');
+      var description = hosting
+        ? tr('贾维斯正在当前 Vault 的个人空间托管验收。你可以随时停止托管。', 'Jarvis is reviewing deliveries in this Vault’s Personal space. You can stop delegation at any time.')
+        : tr('授权贾维斯在当前 Vault 的个人空间按原验收标准核对交付。符合条件的结果会记为完成，每次决定都有回执。',
+          'Allow Jarvis to review deliveries in this Vault’s Personal space against the original criteria. Eligible passes are recorded as completed, with a receipt for each decision.');
+      if (consentCopy.textContent !== description) consentCopy.textContent = description;
+      var note = controls.querySelector('[data-jarvis-review-status]');
+      var status = jarvisReview.error ? jarvisReview.notice : running
+        ? tr('贾维斯正在核对原任务的验收标准和交付。', 'Jarvis is checking the delivery against the original criteria.')
+        : !available ? tr('批量审阅需要主 Bot 使用可用的本地 API 配置。', 'Bulk review requires an available local API configuration for the primary Bot.') : jarvisReview.notice;
+      note.hidden = !status;
+      note.dataset.error = String(jarvisReview.error);
+      if (note.textContent !== status) note.textContent = status;
+
+      var receipts = Array.isArray(state?.receipts) ? state.receipts : [];
+      var results = controls.querySelector('[data-jarvis-review-results]');
+      results.hidden = !receipts.length;
+      results.textContent = jarvisReview.results ? tr('返回待办', 'Back to inbox') : tr('审阅记录', 'Review receipts') + ' · ' + receipts.length;
+      var showing = jarvisReview.results && receipts.length > 0;
+      results.setAttribute('aria-pressed', showing ? 'true' : 'false');
+      receiptList.hidden = !showing;
+      if (!showing) { receiptList.replaceChildren(); receiptList.reviewKey = ''; return false; }
+      var receiptKey = JSON.stringify(receipts) + tr('中', 'en');
+      if (receiptList.reviewKey === receiptKey) return true;
+      receiptList.reviewKey = receiptKey;
+      var focused = receiptList.contains(document.activeElement) && document.activeElement.dataset.reviewRun;
+      var focusTarget = null;
+      receiptList.replaceChildren();
+      var outcomes = {
+        pass: tr('建议通过', 'Pass recommended'), needs_user: tr('请人工核对', 'Human review needed'),
+        accepted: tr('已托管验收', 'Accepted by Jarvis'), failed: tr('审阅失败', 'Review failed'),
+        interrupted: tr('审阅结果待核查', 'Review outcome unconfirmed'),
+      };
+      receipts.forEach(function (receipt) {
+        var row = el('li', 'ouw-attention-receipt');
+        var control = button('', 'ouw-attention-item', function () {
+          if (!sameScope(jarvisReview.current, getCurrentScope()) || document.body.dataset.botMode !== 'jarvis') return;
+          panel.hidePopover();
+          navigateSessionTarget({ type: 'Run', id: String(receipt.runId) });
+        });
+        control.dataset.reviewRun = receipt.runId;
+        var copy = el('span', 'ouw-attention-copy');
+        copy.appendChild(el('span', 'ouw-attention-task', receipt.taskTitle || tr('任务交付', 'Task delivery')));
+        if (receipt.reason) copy.appendChild(el('span', 'ouw-attention-meta', receipt.reason));
+        var quote = Array.isArray(receipt.quotes) ? receipt.quotes[0]?.quote : '';
+        if (quote) copy.appendChild(el('span', 'ouw-attention-proof', tr('「' + quote + '」', '“' + quote + '”')));
+        control.appendChild(copy);
+        control.appendChild(el('span', 'ouw-attention-kind', outcomes[receipt.status] || tr('待核查', 'Check')));
+        var arrow = el('span', 'ouw-attention-arrow', '›');
+        arrow.setAttribute('aria-hidden', 'true');
+        control.appendChild(arrow);
+        row.appendChild(control);
+        receiptList.appendChild(row);
+        if (String(receipt.runId) === focused) focusTarget = control;
+      });
+      if (focused) (focusTarget || results).focus({ preventScroll: true });
+      return true;
+    }
 
     function readWorkspaceAttention() {
-      var rows = new Map();
       var current = getCurrentScope();
       if (!current || !snapshot || !sameScope(scope, current) ||
           String(snapshot.spaceId) !== current.spaceId ||
-          String(snapshot.scopeRevision) !== String(current.scopeRevision)) return rows;
+          String(snapshot.scopeRevision) !== String(current.scopeRevision)) {
+        attentionSource = null;
+        attentionProjection = null;
+        return new Map();
+      }
+      if (snapshot === attentionSource) return attentionProjection;
+      var rows = new Map();
       var tasks = new Map((snapshot.tasks || []).map(function (task) { return [String(task.id), task]; }));
       var runs = new Map((snapshot.runs || []).map(function (run) { return [String(run.id), run]; }));
       var threads = new Map((snapshot.threads || []).map(function (thread) { return [String(thread.id), thread]; }));
@@ -5912,16 +6073,27 @@
           });
         });
       });
+      attentionSource = snapshot;
+      attentionProjection = rows;
       return rows;
+    }
+
+    function attentionCategory(row) {
+      if (row.kind === 'approval') return 'approval';
+      if (row.kind === 'waiting_input') return 'input';
+      if (row.kind === 'awaiting_review') return 'review';
+      return 'issue';
     }
 
     function renderWorkspaceAttention() {
       var entry = document.getElementById('btn-jarvis-attention');
-      var dialog = document.getElementById('jarvis-attention-dialog');
-      if (!entry || !dialog) return;
+      var panel = document.getElementById('jarvis-attention-dialog');
+      if (!entry || !panel) return;
       var mode = document.body.dataset.botMode || '';
       var ready = !!snapshot && sameScope(scope, getCurrentScope()) && (mode === 'jarvis' || focusedNavigation());
-      if (dialog.open && (!ready || mode !== attentionMode)) dialog.close();
+      if ((!ready || mode !== attentionMode) && panel.matches(':popover-open')) panel.hidePopover();
+      var reviewEnabled = ready && mode === 'jarvis' && getCurrentScope()?.spaceId === 'personal';
+      if (jarvisReview.current && (!reviewEnabled || !sameScope(jarvisReview.current, getCurrentScope()))) clearJarvisReview();
       attentionMode = mode;
       var attentionRows = ready ? readWorkspaceAttention() : new Map();
       var count = attentionRows.size;
@@ -5933,35 +6105,64 @@
         : tr('需我处理', 'Needs my attention');
       entry.setAttribute('aria-label', label);
       entry.title = label;
-      entry.setAttribute('aria-expanded', dialog.open ? 'true' : 'false');
-      var list = dialog.querySelector('[data-jarvis-attention-list]');
-      var empty = dialog.querySelector('[data-jarvis-attention-empty]');
-      if (!ready) {
+      var open = panel.matches(':popover-open');
+      entry.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var list = panel.querySelector('[data-jarvis-attention-list]');
+      if (!open) {
         list.replaceChildren();
-        empty.textContent = '';
+        return;
       }
-      if (!dialog.open) return;
-      var priority = { approval: 0, waiting_input: 1, awaiting_review: 2, needs_review: 3 };
-      var rows = Array.from(attentionRows.values()).sort(function (a, b) {
-        return (priority[a.kind] ?? 4) - (priority[b.kind] ?? 4);
-      });
-      var renderKey = JSON.stringify(rows) + label;
+      var showingReview = renderJarvisReview(panel, reviewEnabled);
+      var byKind = { all: count, approval: 0, input: 0, review: 0, issue: 0 };
+      var items = Array.from(attentionRows.values());
+      items.forEach(function (row) { byKind[attentionCategory(row)]++; });
+      if (!byKind[attentionFilter]) attentionFilter = 'all';
+      var renderKey = JSON.stringify(items) + label + attentionFilter + showingReview;
       if (renderKey === attentionRenderKey) return;
       attentionRenderKey = renderKey;
-      var focusedKey = list.contains(document.activeElement) && document.activeElement.dataset.jarvisAttentionKey;
-      var scroll = list.scrollTop;
-      list.replaceChildren();
+
+      var filters = panel.querySelector('[data-jarvis-attention-filters]');
+      var body = panel.querySelector('.ouw-attention-body');
+      var empty = panel.querySelector('[data-jarvis-attention-empty]');
+      var total = panel.querySelector('[data-jarvis-attention-total]');
+      var focusedKey = document.activeElement.dataset.jarvisAttentionKey;
+      var focusedFilter = document.activeElement.dataset.attentionFilter;
       var focusTarget = null;
-      rows.forEach(function (row) {
+      var scroll = body.scrollTop;
+      var filterLabels = {
+        all: tr('全部', 'All'), approval: tr('审批', 'Approvals'), input: tr('回复', 'Replies'),
+        review: tr('验收', 'Reviews'), issue: tr('核查', 'Check'),
+      };
+      var kinds = Object.keys(byKind).filter(function (kind) { return byKind[kind] > 0; });
+      filters.hidden = showingReview || kinds.length < 3;
+      filters.replaceChildren();
+      if (!filters.hidden) kinds.forEach(function (kind) {
+        var control = button(filterLabels[kind], 'ouw-attention-filter', function () {
+          attentionFilter = kind;
+          body.scrollTop = 0;
+          renderWorkspaceAttention();
+        });
+        control.dataset.attentionFilter = kind;
+        control.setAttribute('aria-pressed', kind === attentionFilter ? 'true' : 'false');
+        control.appendChild(el('span', '', String(byKind[kind])));
+        filters.appendChild(control);
+        if (kind === focusedFilter) focusTarget = control;
+      });
+      total.textContent = count ? tr(count + ' 项', String(count)) : '';
+      var visible = items.filter(function (row) { return attentionFilter === 'all' || attentionCategory(row) === attentionFilter; });
+      visible.sort(function (a, b) { return kinds.indexOf(attentionCategory(a)) - kinds.indexOf(attentionCategory(b)); });
+      list.replaceChildren();
+      visible.forEach(function (row) {
         var container = el('li', '');
         var control = button('', 'ouw-attention-item', function () {
           // Re-resolve the item at the instant of opening, including any scope change.
+          var currentMode = document.body.dataset.botMode || '';
           var latest = readWorkspaceAttention().get(row.key);
-          if (!latest || (mode !== 'jarvis' && !focusedNavigation()) || mode !== (document.body.dataset.botMode || '')) {
+          if (!latest || (currentMode !== 'jarvis' && !focusedNavigation()) || mode !== currentMode) {
             renderWorkspaceAttention();
             return;
           }
-          dialog.close();
+          panel.hidePopover();
           var approvalRef = normalizeRef(latest.target.ref || latest.target);
           if (latest.kind === 'approval' && latest.target.approvalId && approvalRef?.type === 'Run' &&
               openWorkspaceApproval(latest.target.approvalId, approvalRef.id)) return;
@@ -5970,45 +6171,88 @@
         control.dataset.jarvisAttentionKind = row.kind;
         control.dataset.jarvisAttentionKey = row.key;
         control.dataset.jarvisAttentionTarget = (normalizeRef(row.target.ref || row.target) || {}).id || '';
-        var status = row.unknown ? tr('结果待核查', 'Outcome needs verification') : sessionStatusLabel(row.kind);
+        var status = row.unknown ? tr('结果待核查', 'Check outcome') : sessionStatusLabel(row.kind);
         var heading = row.title || row.request || status;
-        control.appendChild(el('span', 'ouw-attention-task', heading));
-        var context = [row.bot, status, row.request !== heading ? row.request : ''].filter(Boolean).join(' · ');
-        control.appendChild(el('span', 'ouw-attention-meta', context));
+        var copy = el('span', 'ouw-attention-copy');
+        copy.appendChild(el('span', 'ouw-attention-task', heading));
+        var context = [row.bot, row.request !== heading ? row.request : ''].filter(Boolean).join(' · ');
+        if (context) copy.appendChild(el('span', 'ouw-attention-meta', context));
+        control.appendChild(copy);
+        var type = el('span', 'ouw-attention-kind', status);
+        type.dataset.kind = attentionCategory(row);
+        control.appendChild(type);
+        var arrow = el('span', 'ouw-attention-arrow', '›');
+        arrow.setAttribute('aria-hidden', 'true');
+        control.appendChild(arrow);
         container.appendChild(control);
         list.appendChild(container);
         if (row.key === focusedKey) focusTarget = control;
       });
-      list.hidden = !count;
-      empty.hidden = count > 0;
-      empty.textContent = count ? '' : tr('当前空间没有需要你处理的事项。', 'Nothing in this space needs your attention.');
-      list.scrollTop = scroll;
-      if (focusedKey) (focusTarget || dialog.querySelector('form button')).focus({ preventScroll: true });
+      list.hidden = showingReview || !visible.length;
+      empty.hidden = showingReview || visible.length > 0;
+      empty.textContent = visible.length ? '' : tr('当前空间没有需要你处理的事项。', 'Nothing in this space needs your attention.');
+      body.scrollTop = scroll;
+      if (focusedKey || focusedFilter) (focusTarget || panel.querySelector('[data-jarvis-attention-close]')).focus({ preventScroll: true });
     }
 
     function bindWorkspaceAttention() {
       var entry = document.getElementById('btn-jarvis-attention');
-      var dialog = document.getElementById('jarvis-attention-dialog');
-      if (!entry || !dialog) return;
-      function showAttention() {
-        if (entry.hidden || dialog.open) return;
-        dialog.showModal();
+      var panel = document.getElementById('jarvis-attention-dialog');
+      if (!entry || !panel) return;
+      function placePanel() {
+        var railItem = entry.getBoundingClientRect();
+        var topLimit = Math.max(12, window.innerHeight - 392);
+        panel.style.setProperty('--attention-left', Math.round(railItem.right + 9) + 'px');
+        panel.style.setProperty('--attention-top', Math.max(12, Math.min(Math.round(railItem.top), topLimit)) + 'px');
+      }
+      function preparePanel(event) {
+        if (event.newState !== 'open') return;
+        if (entry.hidden) { event.preventDefault(); return; }
+        attentionFilter = 'all';
         attentionRenderKey = '';
+        placePanel();
+      }
+      function togglePanel(event) {
         renderWorkspaceAttention();
+        if (event.newState === 'open') requestJarvisReview('jarvisReviewState');
+        else {
+          clearTimeout(jarvisReview.timer);
+          jarvisReview.consent = false;
+          jarvisReview.results = false;
+        }
       }
-      function clearAttention() {
-        if (dialog.open) return;
-        entry.setAttribute('aria-expanded', 'false');
-        dialog.querySelector('[data-jarvis-attention-list]').replaceChildren();
+      function useReviewControls(event) {
+        var control = event.target.closest('button');
+        if (control?.matches('[data-jarvis-review-start]')) requestJarvisReview('startJarvisReview');
+        else if (control?.matches('[data-jarvis-review-settings]')) {
+          jarvisReview.consent = !jarvisReview.consent;
+          renderWorkspaceAttention();
+        } else if (control?.matches('[data-jarvis-review-cancel]')) {
+          jarvisReview.consent = false;
+          renderWorkspaceAttention();
+          panel.querySelector('[data-jarvis-review-settings]').focus({ preventScroll: true });
+        } else if (control?.matches('[data-jarvis-review-confirm]')) {
+          requestJarvisReview('setJarvisReviewHosting', { enabled: jarvisReview.state?.enabled !== true });
+        } else if (control?.matches('[data-jarvis-review-results]')) {
+          jarvisReview.results = !jarvisReview.results;
+          panel.querySelector('.ouw-attention-body').scrollTop = 0;
+          renderWorkspaceAttention();
+        }
       }
-      entry.addEventListener('click', showAttention);
-      dialog.addEventListener('close', clearAttention);
+      function resizePanel() { if (panel.matches(':popover-open')) placePanel(); }
+      panel.addEventListener('beforetoggle', preparePanel);
+      panel.addEventListener('toggle', togglePanel);
+      panel.addEventListener('click', useReviewControls);
+      window.addEventListener('resize', resizePanel);
       unbindWorkspaceAttention = function () {
-        entry.removeEventListener('click', showAttention);
-        dialog.removeEventListener('close', clearAttention);
-        if (dialog.open) dialog.close();
+        panel.removeEventListener('beforetoggle', preparePanel);
+        panel.removeEventListener('toggle', togglePanel);
+        panel.removeEventListener('click', useReviewControls);
+        clearJarvisReview();
+        window.removeEventListener('resize', resizePanel);
+        if (panel.matches(':popover-open')) panel.hidePopover();
         entry.hidden = true;
-        clearAttention();
+        entry.setAttribute('aria-expanded', 'false');
       };
     }
 
@@ -14127,6 +14371,7 @@
         return;
       }
       refresh();
+      if (document.getElementById('jarvis-attention-dialog')?.matches(':popover-open')) requestJarvisReview('jarvisReviewState');
     }
 
     function start() {
