@@ -77,7 +77,7 @@ async function seedTier5Fixture(ctx, serverInfo, {
 
   const ws = await seedUnifiedWorkspace(ctx.profile, {
     bots: botList,
-    projects: [{ key: 'proj1', name: 'Tier 5 工程' }],
+    projects: [{ key: 'proj1', name: 'Tier 5 工程', ownerBotId: 'bot-a' }],
     roots: repo ? [{ key: 'root1', dir: repo.worktreeDir, projectKey: 'proj1', ownerBotId: 'bot-a' }] : [],
     tasks: [{ key: 'task1', ownerBotId: 'bot-a', goal: 'Tier 5 任务', projectKey: 'proj1', ...(acceptanceCriteria ? { acceptanceCriteria } : {}) }],
     threads: threads || [
@@ -427,11 +427,20 @@ const cases = [
       await seedTier5Fixture(ctx, null, { withGitRepo: true });
       const { app, page } = await launch({ waitForPerspectiveBtn: true });
 
+      // Reset nodesLoaded so opening Bot 设置 triggers loadNodeCatalog() -> node:get IPC in flight.
+      await page.evaluate(() => {
+        if (typeof nodeInfo === 'object' && nodeInfo) {
+          nodeInfo.nodesLoaded = false;
+          nodeInfo.nodesLoading = false;
+        }
+      });
+
       // Hold node:get IPC in flight so loadNodeCatalog() triggered by opening Bot 设置 settles after switching to Session mode.
       await app.evaluate(({ ipcMain }) => {
         const orig = ipcMain._invokeHandlers.get('node:get');
         globalThis.__t5OrigNodeGet = orig;
         globalThis.__t5ReleaseNodeGet = null;
+        globalThis.__t5NodeGetHeldOnce = false;
         ipcMain._invokeHandlers.set('node:get', async (event, req) => {
           const res = await orig(event, req);
           if (!globalThis.__t5NodeGetHeldOnce) {
