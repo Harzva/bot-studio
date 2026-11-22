@@ -2858,3 +2858,84 @@ test('UnifiedWorkspaceService releases worktreeLease and threadRuns before onCha
   const run2 = await f.settle(observedInThen.secondRunId);
   completed(run2);
 });
+
+test('R2 Iter 2 Blocking: start_task succeeds across Hop 1 -> Hop 2 -> Hop 3 inside a Project with an attached RootBinding, blocks Hop 4 with DELEGATION_DEPTH_EXCEEDED, and still blocks native codex cycle', { timeout: 15000 }, async t => {
+  const f = await fixture(t, {
+    serviceOptions: {
+      describeExecution: ({ thread }) => {
+        const execId = thread?.executionBinding?.executorId || 'dsh';
+        if (execId.startsWith('agent:')) {
+          return { adapterId: execId.slice(6), transport: 'appserver', hostId: 'local', configIdentity: 'native:' + execId };
+        }
+        return { adapterId: 'dsh', transport: 'api', hostId: 'local', configIdentity: 'api:dsh' };
+      },
+    },
+    execute: async (input) => {
+      input.beforeExecute(); input.onDispatch();
+      const userTurns = input.messages.filter(m => m.role === 'user');
+      const current = String(userTurns[userTurns.length - 1]?.content ?? userTurns[userTurns.length - 1]?.text ?? '');
+      if (current.startsWith('HOP1')) {
+        const started = input.tools.handle('start_task', { title: 'Hop 2 Task', brief: 'HOP2' }, { callId: 'hop1' });
+        return { text: 'HOP1_OK:' + started.thread.id, transport: 'api' };
+      }
+      if (current.startsWith('HOP2')) {
+        const started = input.tools.handle('start_task', { title: 'Hop 3 Task', brief: 'HOP3' }, { callId: 'hop2' });
+        return { text: 'HOP2_OK:' + started.thread.id, transport: 'api' };
+      }
+      if (current.startsWith('HOP3')) {
+        let depthErr = null;
+        try {
+          input.tools.handle('start_task', { title: 'Hop 4 Blocked', brief: 'HOP4' }, { callId: 'hop3' });
+        } catch (err) {
+          depthErr = err;
+        }
+        assert.equal(depthErr?.code, 'DELEGATION_DEPTH_EXCEEDED', 'Hop 3 -> Hop 4 must fail with DELEGATION_DEPTH_EXCEEDED');
+        return { text: 'HOP3_DEPTH_BLOCKED', transport: 'api' };
+      }
+      return { text: 'DONE', transport: 'api' };
+    },
+  });
+  f.service.bindThreadExecution = ({ executionChoice }) => ({
+    label: 'exec',
+    executorId: executionChoice === 'agent:codex' ? 'agent:codex' : 'dsh',
+    choice: executionChoice || 'default',
+  });
+  f.service.resolveThreadExecution = ({ thread }) => ({ id: 'thread_exec_' + thread.id });
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const project = f.command('createProject', 'r2-root-proj', { name: 'Rooted Project' }).entity;
+  const rootEntity = f.service.bindRoot({ ...scope, operationId: 'r2-bind-root' }, f.root).entity;
+  f.command('relate', 'r2-rel-root', {
+    subjectRef: { type: 'Project', id: project.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+
+  // Hop 1 main dsh thread on the rooted project.
+  const hop1 = f.command('botStartThread', 'r2-hop1', {
+    botRef: f.bot('b1'),
+    primaryProjectId: project.id,
+    rootId: rootEntity.id,
+    title: 'Hop 1 Main',
+  }).entity;
+  const run1 = f.command('sendThread', 'r2-run-hop1', { threadId: hop1.id, text: 'HOP1' });
+  completed(await f.settle(run1.runId));
+
+  for (let i = 0; i < 60 && f.calls.length < 3; i++) await tick();
+  assert.equal(f.calls.length, 3, 'Hop 1 -> Hop 2 -> Hop 3 must all execute on rooted project');
+  const hop2 = f.service.read('personal', 'Thread', f.calls[1].threadId);
+  const hop3 = f.service.read('personal', 'Thread', f.calls[2].threadId);
+  assert.equal(hop2.delegationChain.length, 2);
+  assert.equal(hop3.delegationChain.length, 3);
+  const hop3Runs = f.service.repository.listEntities({ spaceId: 'personal', type: 'Run' }).filter(r => r.threadId === hop3.id);
+  completed(await f.settle(hop3Runs[0].id));
+
+  // Native adapter (codex) on the same rootId must still fail with DELEGATION_CYCLE_FORBIDDEN.
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'botStartThread', operationId: 'r2-codex-cycle', botRef: f.bot('b1'), primaryProjectId: project.id, rootId: rootEntity.id, executionChoice: 'agent:codex', title: 'Codex Cycle' },
+      { delegationContext: { chain: [{ kind: 'session', id: 'codex-anc', adapterId: 'codex', rootId: rootEntity.id, cwd: fs.realpathSync(f.root) }], parentThreadId: 'codex-anc' } }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+});

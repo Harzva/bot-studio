@@ -418,6 +418,141 @@ const cases = [
       );
     }),
   },
+  {
+    id: 'T5-07',
+    tier: 5,
+    area: 'E4',
+    title: 'Async renderConfig() resolution & #more-menu #toggle-config isolation never split-brain Session-mode #bot-right-pane',
+    run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-07', appPath, withServer: false }, async ({ ctx, launch }) => {
+      await seedTier5Fixture(ctx, null, { withGitRepo: true });
+      const { app, page } = await launch({ waitForPerspectiveBtn: true });
+
+      // Hold node:get IPC in flight so loadNodeCatalog() triggered by opening Bot 设置 settles after switching to Session mode.
+      await app.evaluate(({ ipcMain }) => {
+        const orig = ipcMain._invokeHandlers.get('node:get');
+        globalThis.__t5OrigNodeGet = orig;
+        globalThis.__t5ReleaseNodeGet = null;
+        ipcMain._invokeHandlers.set('node:get', async (event, req) => {
+          const res = await orig(event, req);
+          if (!globalThis.__t5NodeGetHeldOnce) {
+            globalThis.__t5NodeGetHeldOnce = true;
+            await new Promise(resolve => { globalThis.__t5ReleaseNodeGet = resolve; });
+          }
+          return res;
+        });
+      });
+
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabProfile);
+      await until(
+        () => app.evaluate(() => typeof globalThis.__t5ReleaseNodeGet === 'function'),
+        'node:get IPC held in flight after opening Bot 设置',
+        10000
+      );
+
+      // Switch to Session mode before node:get resolves.
+      await ensureSessionMode(page);
+      await app.evaluate(() => {
+        if (globalThis.__t5ReleaseNodeGet) globalThis.__t5ReleaseNodeGet();
+      });
+      await settleFrames(page);
+
+      // Verify #config-panel stays collapsed & hidden and #bot-associations-panel stays intact.
+      await waitForPagePredicate(
+        page,
+        () => {
+          const pane = document.querySelector('#bot-right-pane');
+          const cfg = document.querySelector('#config-panel');
+          const assoc = document.querySelector('#bot-associations-panel');
+          return pane && !pane.hidden &&
+            pane.dataset.perspectiveMode === 'sessions' &&
+            assoc && assoc.hidden === false &&
+            cfg && cfg.classList.contains('collapsed') &&
+            getComputedStyle(cfg).display === 'none';
+        },
+        null,
+        { label: '#config-panel stays collapsed and hidden after async node:get resolves in Session mode' }
+      );
+
+      // Verify #more-menu omits #toggle-config in Session mode.
+      await page.locator('#btn-more').click();
+      await page.locator('#more-menu').waitFor({ state: 'visible', timeout: 5000 });
+      const hasToggleConfig = await page.evaluate(() => Boolean(document.querySelector('#toggle-config')));
+      assert.equal(hasToggleConfig, false, '#toggle-config must not be rendered in Session-mode #more-menu');
+      await page.keyboard.press('Escape');
+
+      // Return to Bot mode -> Bot 设置 restores cleanly and #toggle-config is available again.
+      await ensureBotMode(page);
+      await waitForPagePredicate(
+        page,
+        () => {
+          const pane = document.querySelector('#bot-right-pane');
+          const cfg = document.querySelector('#config-panel');
+          const assoc = document.querySelector('#bot-associations-panel');
+          return pane && !pane.hidden &&
+            pane.dataset.perspectiveMode === 'bots' &&
+            pane.dataset.activeTab === 'profile' &&
+            cfg && !cfg.classList.contains('collapsed') &&
+            getComputedStyle(cfg).display !== 'none' &&
+            assoc && assoc.hidden === true;
+        },
+        null,
+        { label: 'Bot 设置 restores cleanly upon returning to Bot mode' }
+      );
+      await app.evaluate(({ ipcMain }) => {
+        if (globalThis.__t5OrigNodeGet) ipcMain._invokeHandlers.set('node:get', globalThis.__t5OrigNodeGet);
+      });
+    }),
+  },
+  {
+    id: 'T5-08',
+    tier: 5,
+    area: 'E3',
+    title: 'Suspended Bot-mode FileRef preview marks dirty on background files event and reloads fresh content on return to Bot mode',
+    run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-08', appPath, withServer: false }, async ({ ctx, launch }) => {
+      const { ws, repo } = await seedTier5Fixture(ctx, null, { withGitRepo: true });
+      const { app, page } = await launch({ waitForPerspectiveBtn: true });
+
+      // Open Bot mode Files tab and open README.md as a Bot FileRef preview.
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const rootNode = page.locator(SELECTORS.botRightPane).locator(SELECTORS.projectFolderRoot(ws.created.roots.root1.id));
+      await rootNode.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await rootNode.evaluate(n => n.open))) await rootNode.locator(':scope > summary').click();
+      const readme = rootNode.locator(SELECTORS.treeFileItem).filter({ hasText: 'README.md' }).first();
+      await readme.waitFor({ state: 'visible', timeout: 10000 });
+      await readme.click();
+      await page.locator(SELECTORS.ouwFileContent).waitFor({ state: 'visible', timeout: 10000 });
+      await waitForPagePredicate(
+        page,
+        () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('# Tier 5 Repo'),
+        null,
+        { label: 'initial Bot FileRef README.md content loaded' }
+      );
+
+      // Switch to Session mode, update README.md on disk, and deliver background files event.
+      await openSessionThread(page, 'session-s1');
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_08_BACKGROUND_UPDATED\n');
+      const rootId = ws.created.roots.root1.id;
+      await app.evaluate(({ BrowserWindow }, rid) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          win.webContents.send('unified-workspace:changed', {
+            spaceId: 'personal',
+            source: 'files',
+            fileEvent: { rootId: rid, type: 'dirty', changed: true },
+          });
+        }
+      }, rootId);
+      await settleFrames(page);
+
+      // Return to Bot mode -> suspended Bot FileRef reloads and displays updated disk content.
+      await ensureBotMode(page);
+      await waitForPagePredicate(
+        page,
+        () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('T5_08_BACKGROUND_UPDATED'),
+        null,
+        { label: 'resumed Bot FileRef preview reloaded updated README.md content', timeoutMs: 12000 }
+      );
+    }),
+  },
 ];
 
 if (require.main === module) {

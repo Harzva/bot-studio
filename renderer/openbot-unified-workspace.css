@@ -399,6 +399,8 @@ body[data-chat-focus='true'] #bot-right-pane { display:none!important; }
   padding:13px 14px 20px;
 }
 #bot-right-pane #config-panel.collapsed { display:none!important; }
+#bot-right-pane[data-perspective-mode="sessions"] #config-panel,
+body[data-ouw-view="projects"] #bot-right-pane #config-panel { display:none!important; }
 @media (max-width:1100px) {
   #bot-right-pane { flex-basis:250px; }
 }

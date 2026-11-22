@@ -5772,7 +5772,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-rpa" role="menuitem">'+tr("应用专精 (App Use)", "App Use (RPA)")+'</button>')
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
+    + (state.botMode === 'space' || inSessionHeaderMode ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   var codexAccountPill = $('#bot-codex-account-pill');
@@ -5842,6 +5842,7 @@ function renderHeader(){
   });
   var toggleConfig=$('#toggle-config');
   if (toggleConfig) toggleConfig.addEventListener('click', function(){
+    if ((document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects') return;
     if(document.body.dataset.chatFocus==='true'){window.OpenBotChatLayout.exitFocus();state.configOpen=true;}
     else state.configOpen = !state.configOpen;
     setMoreMenu(false, false);
@@ -9045,13 +9046,18 @@ function botProfileSourceHtml(source){
 }
 
 function renderConfig(){
+  var p = $('#config-panel');
+  var inSessionMode = (document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects';
+  var b = activeBot();
+  if (!b) {
+    if (p) p.classList.add('collapsed');
+    return;
+  }
   if(bridge&&typeof bridge.nodeGet==='function'&&nodeInfo&&!nodeInfo.nodesLoaded&&!nodeInfo.nodesLoading)loadNodeCatalog(undefined,{quiet:true});
   if(bridge&&typeof bridge.nodeExecutionStatus==='function'&&nodeInfo&&!nodeInfo.execution&&!nodeInfo.executionLoading)loadNodeExecution().catch(function(){});
-  var b = activeBot();
   var aguiBot = isAguiBot(b);
   clearNativeComputerChoice();
-  var p = $('#config-panel');
-  p.classList.toggle('collapsed', !state.configOpen);
+  p.classList.toggle('collapsed', !state.configOpen || inSessionMode || state.botMode === 'space');
   p.classList.toggle('agui-executor', aguiBot);
   var swatches = COLORS.map(function(c,index){
     return '<button type="button" class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+("\" aria-label=\"" + tr("选择", "Select "))+COLOR_LABELS[index]+'" aria-pressed="'+(c===b.color)+'"></button>';
@@ -14158,6 +14164,18 @@ function renderSpaceModeEmptyHeader(){
   restoreSpaceModePicker(savedSpacePicker);
   if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
+function renderSessionModeEmptyHeader(){
+  if (moreMenuOpen) setMoreMenu(false, false);
+  $('#bot-header').innerHTML='<div class="header-identity"><div class="hd-identity"><div class="hd-name">'+tr("Session 模式", "Session mode")+'</div><span class="badge">'+tr("工程与原生会话", "Projects & native sessions")+'</span></div></div><div class="header-spacer"></div><div class="header-actions">'
+    + '<button type="button" class="btn" id="btn-bot-sessions" aria-controls="bot-right-pane">'+tr('Bot','Bot')+'</button>'
+    + '<button type="button" class="btn" id="btn-bot-files" aria-controls="bot-right-pane">'+tr('文件','Files')+'</button>'
+    + '<button class="btn" id="btn-organize" title="'+tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit")+'">'+tr("工作区", "Workspace")+'</button></div>';
+  var emptyPaneSessions=$('#btn-bot-sessions'),emptyPaneFiles=$('#btn-bot-files');
+  if(emptyPaneSessions)emptyPaneSessions.addEventListener('click',function(){openBotRightPane('session-bots',this.id);});
+  if(emptyPaneFiles)emptyPaneFiles.addEventListener('click',function(){openBotRightPane('files',this.id);});
+  var orgBtn=$('#btn-organize');
+  if(orgBtn)orgBtn.addEventListener('click',openOrgDrawer);
+}
 function syncSpaceInline(projection){
   var chatView=$('#chat-view'),spaceView=$('#space-view'),boardView=$('#board-view'),config=$('#config-panel'),panel=$('#chat-panel');
   if (state.botMode !== 'space'){
@@ -14165,7 +14183,7 @@ function syncSpaceInline(projection){
     if (chatView) chatView.classList.toggle('hidden',state.view!=='chat');
     if (spaceView) spaceView.classList.toggle('hidden',state.view!=='space');
     if (boardView) boardView.classList.toggle('hidden',state.view!=='board');
-    if (config) config.classList.toggle('collapsed',!state.configOpen);
+    if (config) config.classList.toggle('collapsed',!state.configOpen || ((document.body&&document.body.dataset&&document.body.dataset.ouwView)==='projects'));
     return;
   }
   state.view='chat';
@@ -14673,7 +14691,7 @@ function initUnifiedWorkspace(){
     historyMount:document.getElementById('set-imported-history-mount'),
     associationsMount:document.getElementById('bot-associations-panel'),
     onOpenHistory:function(){if(!$('#set-mask').classList.contains('hidden'))closeSettings();},
-    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(activeBot())renderHeader();else if(state.botMode==='space'||view==='projects')renderSpaceModeEmptyHeader();if(typeof syncBotRightPane==='function')syncBotRightPane();},
+    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(activeBot())renderHeader();else if(state.botMode==='space')renderSpaceModeEmptyHeader();else if(view==='projects')renderSessionModeEmptyHeader();else{var bh=$('#bot-header');if(bh)bh.innerHTML='';}if(typeof syncBotRightPane==='function')syncBotRightPane();},
     showLegacyContent:function(visible){
       if (!visible) {
         leaveSidebarChat();

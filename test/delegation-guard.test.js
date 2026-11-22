@@ -313,3 +313,61 @@ test('assertCanDelegate detects Omini A2 cycles across differing rootIds with sy
   unregister();
   assert.equal(locks.hasOverlap(sub), false);
 });
+
+test('assertCanDelegate exempts read-only API adapters (dsh, pi, legacy, default) from (adapterId, rootId/cwd) cycle while enforcing depth=3 and native cycles', () => {
+  // Hop 1 -> Hop 2 -> Hop 3 succeed for dsh on the same rootId and cwd.
+  const hop1 = assertCanDelegate({
+    chain: [],
+    targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  const hop2 = assertCanDelegate({
+    chain: hop1,
+    targetNode: { kind: 'session', id: 'thread-2', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  const hop3 = assertCanDelegate({
+    chain: hop2,
+    targetNode: { kind: 'session', id: 'thread-3', adapterId: 'default', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  assert.equal(hop3.length, 3);
+
+  // Hop 3 -> Hop 4 still hits MAX_DELEGATION_DEPTH = 3.
+  assert.throws(
+    () => assertCanDelegate({
+      chain: hop3,
+      targetNode: { kind: 'session', id: 'thread-4', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    }),
+    { code: 'DELEGATION_DEPTH_EXCEEDED' }
+  );
+
+  // Exact (kind, id) re-entry still blocked even for dsh.
+  assert.throws(
+    () => assertCanDelegate({
+      chain: hop2,
+      targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    }),
+    { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+  );
+
+  // pi / legacy / api:* also exempt from (adapterId, rootId/cwd) cycle rule.
+  const piHop = assertCanDelegate({
+    chain: [{ kind: 'session', id: 't-pi-1', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' }],
+    targetNode: { kind: 'session', id: 't-pi-2', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  assert.equal(piHop.length, 2);
+  const legacyHop = assertCanDelegate({
+    chain: [{ kind: 'session', id: 't-leg-1', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a' }],
+    targetNode: { kind: 'session', id: 't-leg-2', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  assert.equal(legacyHop.length, 2);
+
+  // Native worktree-capable adapters (codex, claude, opencode) still reject same (adapterId, rootId/cwd).
+  for (const nativeId of ['codex', 'claude', 'opencode']) {
+    assert.throws(
+      () => assertCanDelegate({
+        chain: [{ kind: 'session', id: `t-${nativeId}-1`, adapterId: nativeId, rootId: 'root-1', cwd: '/tmp/repo-a' }],
+        targetNode: { kind: 'session', id: `t-${nativeId}-2`, adapterId: nativeId, rootId: 'root-1', cwd: '/tmp/repo-a' },
+      }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+  }
+});

@@ -1930,7 +1930,11 @@ test('R1 Blocking Bug 1: Bot 设置 (profile) right-pane never split-brains acro
     botHasAgent: () => false,
     executorIdForBot: () => 'dsh',
     runtimeDriverInfo: { id: 'dsh' },
-    renderConfig() {},
+    renderConfig() {
+      const p = document.querySelector('#config-panel');
+      const inSes = (document.body.dataset.ouwView || 'bots') === 'projects';
+      p.classList.toggle('collapsed', !state.configOpen || inSes || state.botMode === 'space');
+    },
     save() {},
     personalPageBotId: () => state.activeId,
     botPaneRequested: false,
@@ -2323,4 +2327,297 @@ test('R1 Gap 3 & Gap 4: dropdown switcher, multi-root/Project/WorkTask right-pan
     assert(codexErr);
     assert.equal(codexErr.textContent, 'CODEX_SUBAGENT_READ_FAILED');
   }
+});
+
+test('R1 Iter 2 Blocking: real renderConfig() + loadNodeCatalog() preserves collapsed #config-panel in Session mode and restores on return to Bot mode', async () => {
+  const document = documentPort();
+  const byId = new Map();
+  const makeEl = (tag, id) => {
+    const el = document.createElement(tag);
+    if (id) { el.id = id; el.setAttribute('id', id); byId.set(id, el); }
+    el.getClientRects = () => (el.hidden ? [] : [{ width: 20, height: 20 }]);
+    el.prepend = () => {};
+    el.querySelectorAll = () => [];
+    el.querySelector = () => null;
+    return el;
+  };
+  const pane = makeEl('aside', 'bot-right-pane');
+  const paneHeader = makeEl('div', '');
+  const tablist = makeEl('div', '');
+  tablist.setAttribute('role', 'tablist');
+  const tabs = ['sessions', 'files', 'knowledge', 'dsh', 'profile', 'session-bots', 'session-settings'].map(t => {
+    const tab = makeEl('button', 'bot-pane-tab-' + t);
+    tab.dataset.botPaneTab = t;
+    tab.setAttribute('data-bot-pane-tab', t);
+    tab.setAttribute('role', 'tab');
+    tablist.appendChild(tab);
+    return tab;
+  });
+  paneHeader.appendChild(tablist);
+  paneHeader.appendChild(makeEl('button', 'bot-pane-close'));
+  const related = makeEl('div', 'bot-associations-panel');
+  const config = makeEl('div', 'config-panel');
+  config.classList.add('collapsed');
+  const dshPanel = makeEl('div', 'bot-dsh-capabilities-panel');
+  const knowledgePanel = makeEl('div', 'bot-knowledge-panel');
+  const pagesPanel = makeEl('div', 'bot-pages-panel');
+  const workbenchPanel = makeEl('div', 'bot-workbench-panel');
+  const appRpaPanel = makeEl('div', 'bot-app-rpa-panel');
+  const setMask = makeEl('div', 'set-mask'); setMask.classList.add('hidden');
+  pane.append(paneHeader, related, config, dshPanel, knowledgePanel, pagesPanel, workbenchPanel, appRpaPanel);
+  document.body.append(pane, setMask);
+  document.querySelector = sel => {
+    if (sel.startsWith('#')) return byId.get(sel.slice(1)) || null;
+    if (sel === '.bot-pane-header > [role="tablist"]') return tablist;
+    return document.body.querySelector(sel);
+  };
+  document.querySelectorAll = sel => {
+    if (sel === '[data-bot-pane-tab]') return tabs;
+    return document.body.querySelectorAll(sel);
+  };
+
+  const nodeGetDeferred = deferred();
+  const state = {
+    activeId: 'bot-a',
+    primaryBotId: 'bot-a',
+    botMode: 'all',
+    view: 'chat',
+    configOpen: false,
+    sidebarNavigationMode: 'focused',
+    bots: [{ id: 'bot-a', name: 'Bot A', color: '#4f7df3', avatar: 'orbit', model: 'deepseek-chat', persona: '', temperature: 0.7 }],
+  };
+  const windowObj = {
+    matchMedia: null,
+    dispatchEvent() {},
+    CustomEvent: function (n, d) { this.type = n; this.detail = d && d.detail; },
+    OpenBotInspector: { capture: () => ({}), mount() {} },
+    OpenBotAvatars: { picker: () => '', meta: { orbit: { desc: '' } }, normalize: () => 'orbit', revealSelection() {} },
+  };
+  const ctx = vm.createContext({
+    document,
+    window: windowObj,
+    state,
+    bridge: {
+      nodeGet: () => nodeGetDeferred.promise,
+    },
+    nodeInfo: { nodesLoaded: false, nodesLoading: false, nodesRequest: 0, execution: true, executionLoading: false, nodes: [], cfg: null, defaultNodeId: '', selectedNodeId: '' },
+    tr: (zh, en) => en || zh,
+    esc: s => String(s ?? ''),
+    $: sel => {
+      if (sel.startsWith('#')) return byId.get(sel.slice(1)) || makeEl('div', '');
+      return document.querySelector(sel);
+    },
+    activeBot: () => state.bots.find(b => b.id === state.activeId) || null,
+    unifiedWorkspaceScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    normalizeSidebarNavigationMode: v => v || 'focused',
+    isAguiBot: () => false,
+    clearNativeComputerChoice() {},
+    syncNativeBrowserChoice() {},
+    refreshActiveComputerCapabilities: null,
+    screenWorkspaceHtml: () => '',
+    screenStateLabel: () => 'ready',
+    screenFor: () => null,
+    sidebarIdentityById: new Map(),
+    botProfileSourceHtml: () => '',
+    botTagsEditorHtml: () => '',
+    botHasAgent: () => false,
+    usesPersistentAgentSession: () => false,
+    renderNodeHostSelector() {},
+    isCodexCli: () => false,
+    fixedExecutorBindingFor: () => ({ executorId: 'dsh', transport: null }),
+    executorShortName: () => 'DSH',
+    COLORS: ['#4f7df3'],
+    COLOR_LABELS: ['Blue'],
+    MODELS: [{ id: 'deepseek-chat', label: 'DeepSeek' }],
+    modelOptionValue: m => m || 'deepseek-chat',
+    isKnownModel: () => true,
+    safeColor: c => c || '#4f7df3',
+    avatarOptsForBot: () => ({}),
+    botLive: () => true,
+    providerForBot: () => ({ apiKeyMasked: 'sk-***' }),
+    modelLabel: m => m,
+    renderBotProviderSection: () => '',
+    botPermissionPolicySnapshot: null,
+    botNodeLocationHtml: () => '',
+    runtimeHealthHtml: () => '',
+    personalitySectionHtml: () => '',
+    channelRow: () => '',
+    fillPermissionCatalog() {},
+    inspectBotBlueprintUpdate: () => null,
+    showSelectedNode() {},
+    executorIdForBot: () => 'dsh',
+    runtimeDriverInfo: { id: 'dsh' },
+    loadChannelAccess() {},
+    bindScreenWorkspace() {},
+    loadRuntimeHealth() {},
+    save() {},
+    personalPageBotId: () => state.activeId,
+    botPaneRequested: false,
+    botPaneDismissed: '',
+    botPaneInitialized: false,
+    botPaneTab: 'sessions',
+    botPaneOpenerId: '',
+    executorReviewEpoch: 0,
+    executorReviewKey: '',
+    executorReviewRunId: '',
+    botDshPaneKey: '',
+    botDshPaneEpoch: 0,
+    botDshMarketUrl: '',
+    botDshPaneBridge: {},
+    botShortcutsController: null,
+    botWorkbenchController: null,
+    botAppRpaController: null,
+    botKnowledgeController: null,
+    botPagesController: null,
+    unifiedWorkspaceController: { getSessionAnchor: () => ({ key: 'Thread:t-1' }), syncRightPane() {} },
+    JSON, Object, Array, String, Set, Map, Promise, Number, parseInt, parseFloat, Boolean,
+  });
+  vm.runInContext(functions(index, [
+    'renderConfig', 'loadNodeCatalog',
+    'botPaneContextKey', 'normalizeBotPaneTab', 'botSupportsDshPane',
+    'syncBotDshPane', 'openBotRightPane', 'closeBotRightPane', 'syncExecutorReview', 'syncBotRightPane',
+  ]), ctx);
+
+  // 1. Open Bot 设置 in Bot mode -> triggers loadNodeCatalog() in flight.
+  document.body.dataset.ouwView = 'bots';
+  ctx.openBotRightPane('profile', 'btn-more');
+  assert.equal(state.configOpen, true);
+  assert.equal(config.classList.contains('collapsed'), false);
+
+  // 2. Switch to Session mode before bridge.nodeGet() settles.
+  document.body.dataset.ouwView = 'projects';
+  ctx.syncBotRightPane();
+  assert.equal(pane.dataset.perspectiveMode, 'sessions');
+  assert.equal(pane.dataset.activeTab, 'files');
+  assert.equal(related.hidden, false);
+  assert.equal(config.classList.contains('collapsed'), true);
+
+  // 3. bridge.nodeGet() resolves while in Session mode -> calls REAL renderConfig().
+  nodeGetDeferred.resolve({ nodes: [], defaultNodeId: '', id: '' });
+  await turn();
+  await turn();
+  assert.equal(config.classList.contains('collapsed'), true, 'real renderConfig() must keep #config-panel collapsed in Session mode');
+  assert.equal(related.hidden, false);
+  assert.equal(pane.dataset.perspectiveMode, 'sessions');
+
+  // 4. Async permission policy change calls renderConfig() while still in Session mode -> still collapsed.
+  ctx.renderConfig();
+  assert.equal(config.classList.contains('collapsed'), true, 'subsequent renderConfig() in Session mode must stay collapsed');
+
+  // 5. Return to Bot mode -> Bot 设置 restores cleanly.
+  document.body.dataset.ouwView = 'bots';
+  ctx.syncBotRightPane();
+  assert.equal(pane.dataset.perspectiveMode, 'bots');
+  assert.equal(pane.dataset.activeTab, 'profile');
+  assert.equal(config.classList.contains('collapsed'), false, 'returning to Bot mode restores Bot 设置');
+  assert.equal(related.hidden, true);
+});
+
+test('R1 Iter 2 Medium & Low 1: #toggle-config omitted/guarded in Session mode and onViewChange renders neutral Session header when activeBot is null', () => {
+  // Part A: #toggle-config omitted when inSessionHeaderMode and click handler guarded
+  const renderHeaderSrc = productionFunction(index, 'renderHeader');
+  assert(renderHeaderSrc.includes("state.botMode === 'space' || inSessionHeaderMode ? '' : '<button class=\"more-item\" id=\"toggle-config\""),
+    'renderHeader must omit #toggle-config when inSessionHeaderMode is true');
+  assert(renderHeaderSrc.includes("if ((document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects') return;"),
+    'toggle-config click handler must guard against Session mode');
+
+  // Part B: onViewChange('projects') in all mode with activeBot() === null renders neutral Session header (not Space mode)
+  const initIdx = index.indexOf('function initUnifiedWorkspace()');
+  assert(initIdx >= 0);
+  const onViewMatch = index.slice(initIdx, initIdx + 2500).match(/onViewChange:(function\([^)]*\)\{[\s\S]*?\}),\n\s*showLegacyContent:/);
+  assert(onViewMatch);
+  const document = documentPort();
+  document.body.dataset.ouwView = 'bots';
+  const botHeader = document.createElement('div');
+  botHeader.id = 'bot-header';
+  const calls = { header: 0, spaceEmpty: 0, sessionEmpty: 0 };
+  const ctx = vm.createContext({
+    document,
+    state: { botMode: 'all', view: 'chat' },
+    projectCollaborationNavView: 'bots',
+    leaveSidebarChat() {},
+    setProjectCollaborationOpen() {},
+    syncProjectCollaboration() {},
+    activeBot: () => null,
+    $: sel => (sel === '#bot-header' ? botHeader : null),
+    renderHeader() { calls.header += 1; },
+    renderSpaceModeEmptyHeader() { calls.spaceEmpty += 1; },
+    renderSessionModeEmptyHeader() { calls.sessionEmpty += 1; botHeader.innerHTML = 'Session mode'; },
+    syncBotRightPane() {},
+  });
+  const onViewChange = vm.runInContext('(' + onViewMatch[1] + ')', ctx);
+  onViewChange('projects', {});
+  assert.equal(calls.spaceEmpty, 0, 'all mode with no bots must NOT call renderSpaceModeEmptyHeader');
+  assert.equal(calls.sessionEmpty, 1, 'all mode with no bots must call renderSessionModeEmptyHeader');
+  assert.equal(botHeader.innerHTML, 'Session mode');
+
+  // Returning to bots clears empty header instead of leaving Session header text
+  onViewChange('bots', {});
+  assert.equal(botHeader.innerHTML, '');
+
+  // In space mode, space empty header still applies
+  ctx.state.botMode = 'space';
+  onViewChange('projects', {});
+  assert.equal(calls.spaceEmpty, 1);
+});
+
+test('R1 Iter 2 Low 2: suspended Bot FileRef preview marks needsRefresh on background files event and reloads on return to Bot mode', () => {
+  const f = perspectiveRightPaneFixture({ sessionTab: 'files' });
+  const loadedPages = [];
+  f.context.loadFilePage = page => { loadedPages.push(page.key); };
+  f.context.loadDetail = () => {};
+  f.context.refreshContextOrigin = () => {};
+  f.context.handleFileWorkspaceEvent = () => 'changed';
+  f.context.invalidateWorktreeChangesForRoot = () => {};
+  f.context.syncBotAssociations = () => {};
+  f.context.refresh = () => {};
+  f.context.markSuspendedSessionPagesDirty = () => {};
+  f.context.showWorkspace = () => {};
+  f.context.showPage = () => {};
+  f.context.clearSessionEmptyState = () => {};
+  f.context.renderSidebar = () => {};
+  f.context.updateSidebarCurrent = () => {};
+  f.context.saveBotCenterSnapshot = () => {};
+  f.context.saveSessionCenterSnapshot = () => {};
+  f.context.resetBotAssociationsOnExit = () => {};
+  f.context.captureLegacyComposerSelection = () => {};
+  f.context.restoreLegacyComposerSelectionSoon = () => {};
+  f.context.persistViewPreference = () => {};
+  f.context.renderSessionEmptyState = () => {};
+  f.context.experimentEnabled = () => false;
+  f.context.sidebarViews = () => ['bots', 'projects'];
+  f.context.rightPaneVisibleState = false;
+  f.context.perspectiveSwitchSeq = 0;
+  f.context.rightPaneRenderGen = 0;
+  f.context.experimentRenderEpoch = 0;
+  f.context.viewInteractionRevision = 0;
+  f.context.navStatus = '';
+  f.context.associationStatus = 'idle';
+  f.context.associationEpoch = 0;
+  f.context.rightPaneRenderedContextKey = '';
+  f.context.listMount = null;
+  f.context.backStack = [];
+  f.context.lastSessionRefBySpace = new Map();
+  f.context.snapshot = { threads: [] };
+  f.context.getCurrentScope = () => ({ spaceId: 'personal', scopeRevision: 1 });
+  vm.runInContext(functions(unified, ['refreshLiveFilePage', 'handleWorkspaceEvent', 'setView']), f.context);
+
+  // Bot mode has FileRef open in modeCenterState.bots, currently switched to Session mode.
+  const botFilePage = f.context.getPage({ type: 'FileRef', id: 'file-bot-1', rootId: 'root-1' });
+  const sessionThreadPage = f.context.getPage({ type: 'Thread', id: 't-1' });
+  f.context.modeCenterState.bots = { activeBotId: 'bot-a', centerKind: 'file', pageKey: botFilePage.key };
+  f.context.modeCenterState.sessions = { activePageKey: sessionThreadPage.key, backStack: [] };
+  f.context.view = 'projects';
+  f.context.currentPageKey = sessionThreadPage.key;
+  f.context.contentRoot.hidden = false;
+
+  // Background files event for root-1 arrives while in Session mode.
+  f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'files', fileEvent: { rootId: 'root-1', type: 'dirty', changed: true } });
+  assert.equal(botFilePage.needsRefresh, true, 'suspended Bot FileRef must be marked needsRefresh');
+  assert.deepEqual(loadedPages, [], 'must not reload suspended Bot FileRef while still in Session mode');
+
+  // Switch back to Bot mode -> resumes FileRef and triggers loadFilePage!
+  f.context.setView('bots');
+  assert.equal(botFilePage.needsRefresh, false);
+  assert.deepEqual(loadedPages, [botFilePage.key], 'returning to Bot mode must reload dirty FileRef preview');
 });

@@ -10,6 +10,10 @@ const DELEGATION_TOKEN_PREFIX = 'obdel_';
 const DELEGATION_TOKEN_RE = /^obdel_[A-Za-z0-9_-]{43}$/;
 const ALLOWED_NODE_KINDS = new Set(['bot', 'session', 'subagent', 'thread', 'codex-thread', 'local-agent']);
 const SESSION_LIKE_KINDS = new Set(['session', 'thread', 'codex-thread', 'local-agent']);
+const READ_ONLY_API_ADAPTER_IDS = new Set(['dsh', 'pi', 'legacy', 'default']);
+function isReadOnlyApiAdapterId(adapterId) {
+  return typeof adapterId === 'string' && (READ_ONLY_API_ADAPTER_IDS.has(adapterId) || adapterId.startsWith('api:'));
+}
 const VOLATILE_OPENBOT_MCP_ENV = new Set([
   'OPENBOT_DELEGATION_TOKEN',
   'OPENBOT_CLI_BRIDGE_PORT',
@@ -137,7 +141,7 @@ function assertCanDelegate({ chain = [], targetNode, maxDepth = MAX_DELEGATION_D
       { target, conflictingAncestor: exactReentry, chain: normalizedChain }
     );
   }
-  if (SESSION_LIKE_KINDS.has(target.kind) && target.adapterId) {
+  if (SESSION_LIKE_KINDS.has(target.kind) && target.adapterId && !isReadOnlyApiAdapterId(target.adapterId)) {
     const sameAdapterSession = normalizedChain.find(entry => {
       if (!SESSION_LIKE_KINDS.has(entry.kind) || entry.adapterId !== target.adapterId) return false;
       if (target.rootId && entry.rootId && entry.rootId === target.rootId) return true;

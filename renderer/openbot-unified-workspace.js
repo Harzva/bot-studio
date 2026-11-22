@@ -6204,6 +6204,11 @@
           backStack = [];
           showWorkspace(true);
           showPage(botFilePage, { resume: true });
+          if (botFilePage.needsRefresh) {
+            botFilePage.needsRefresh = false;
+            if (botFilePage.ref && botFilePage.ref.type === 'FileRef') refreshLiveFilePage(botFilePage);
+            else loadDetail(botFilePage);
+          }
         } else {
           currentPageKey = '';
           backStack = [];
@@ -6960,6 +6965,34 @@
       if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
       if (page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) return loadFilePreview(page, page.ref);
       return loadFileReference(page);
+    }
+
+    function refreshLiveFilePage(page) {
+      if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
+      var currentScope = getCurrentScope();
+      if (currentScope && page.ref.rootId && page.ref.sourceRevision === undefined && page.ref.historicalText === undefined &&
+          bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
+        var ticket = ++detailEpoch;
+        page.epoch = ticket; page.loading = true; page.error = '';
+        renderPage(page);
+        return Promise.resolve(bridge.unifiedWorkspaceResolveFile({
+          spaceId: currentScope.spaceId,
+          rootId: String(page.ref.rootId),
+          fileId: String(page.ref.id),
+          scopeRevision: currentScope.scopeRevision
+        })).then(function (resolved) {
+          if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+          if (!validResponse(resolved, currentScope) || resolved.identityVerified !== true) {
+            return loadFilePage(page);
+          }
+          page.ref.revision = resolved.revision;
+          page.ref.relativePath = resolved.relativePath || page.ref.relativePath;
+          return loadFilePreview(page, Object.assign({}, resolved, { line: page.ref.line }));
+        }).catch(function () {
+          if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) return loadFilePage(page);
+        });
+      }
+      return loadFilePage(page);
     }
 
     function loadFileReference(page) {
@@ -12351,6 +12384,14 @@
         var filePage = currentPage();
         if (filePage && filePage.ref.type === 'FileRef' && ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
             (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) loadFilePage(filePage);
+        var suspendedBotFilePage = modeCenterState.bots.centerKind === 'file' && modeCenterState.bots.pageKey
+          ? pageCache.get(modeCenterState.bots.pageKey)
+          : null;
+        if (suspendedBotFilePage && suspendedBotFilePage !== filePage &&
+            ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
+            (!changedRootId || String(suspendedBotFilePage.ref && (suspendedBotFilePage.ref.rootId || suspendedBotFilePage.ref.id) || '') === String(changedRootId))) {
+          suspendedBotFilePage.needsRefresh = true;
+        }
         return;
       }
       if (view === 'projects') {
