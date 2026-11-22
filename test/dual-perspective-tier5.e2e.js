@@ -43,6 +43,8 @@ async function seedTier5Fixture(ctx, serverInfo, {
   extraStoreState = {},
   extraPrefs = {},
   threads = null,
+  runs = [],
+  contextSnapshots = [],
   withShims = false,
   acceptanceCriteria = '',
 } = {}) {
@@ -84,6 +86,8 @@ async function seedTier5Fixture(ctx, serverInfo, {
       { id: 'session-s1', title: 'Session S1', botId: 'bot-a', taskKey: 'task1', projectKey: 'proj1', rootKey: repo ? 'root1' : undefined },
       { id: 'session-s2', title: 'Session S2', botId: 'bot-b', projectKey: 'proj1', rootKey: repo ? 'root1' : undefined },
     ],
+    runs,
+    contextSnapshots,
     preferences: {
       codexHistoryEnabled: Boolean(withNativeCodex),
       agentHistoryEnabled: false,
@@ -739,6 +743,181 @@ const cases = [
         },
         null,
         { label: 'reopened cached FileRef after goBack() shows updated disk content without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
+    }),
+  },
+  {
+    id: 'T5-11',
+    tier: 5,
+    area: 'E3',
+    title: 'Switching between historical context snapshot FileRef and live FileRef on the same fileId reconciles revision without FILE_REVISION_CHANGED',
+    run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-11', appPath, withServer: false }, async ({ ctx, launch }) => {
+      const { ws, repo } = await seedTier5Fixture(ctx, null, {
+        withGitRepo: true,
+        runs: [{ id: 'run-hist-1', threadId: 'session-s1', status: 'done' }],
+        contextSnapshots: [{
+          id: 'snap-hist-1',
+          runId: 'run-hist-1',
+          completeness: 'partial',
+          items: [{
+            sourceKind: 'file_fragment',
+            filePath: 'README.md',
+            rootKey: 'root1',
+            inclusion: 'submitted',
+            truncated: false,
+            text: 'T5_11_HIST_V1_EXCERPT',
+            range: { startLine: 1, endLine: 1 },
+          }],
+        }],
+      });
+      const { page } = await launch({ waitForPerspectiveBtn: true });
+      const rootId = ws.created.roots.root1.id;
+
+      // 1. Open Session S1 -> expand technical/context snapshot -> click "验证并预览文件" (historical FileRef without revision).
+      await openSessionThread(page, 'session-s1');
+      const technical = page.locator('.ouw-page:not([hidden]) details.uw-thread-technical');
+      await technical.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await technical.evaluate(n => n.open))) await technical.locator(':scope > summary').click();
+      const snapDisclosure = technical.locator('details.ouw-context-snapshot').first();
+      await snapDisclosure.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await snapDisclosure.evaluate(n => n.open))) await snapDisclosure.locator(':scope > summary').click();
+      const itemDisclosure = snapDisclosure.locator('details.ouw-context-item').first();
+      await itemDisclosure.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await itemDisclosure.evaluate(n => n.open))) await itemDisclosure.locator(':scope > summary').click();
+      const verifyBtn = itemDisclosure.locator('.ouw-context-item-body button.ouw-link-button').first();
+      await verifyBtn.waitFor({ state: 'visible', timeout: 10000 });
+      await verifyBtn.click();
+
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error')) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('# Tier 5 Repo');
+        },
+        null,
+        { label: 'initial historical FileRef preview loaded README.md', timeoutMs: 10000 }
+      );
+
+      // Find README.md fileId via workspace tree API for reindex polling
+      const st1 = await workspaceState(page);
+      const tree1 = await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceFileTree(input),
+        { spaceId: 'personal', rootId, scopeRevision: st1.scopeRevision }
+      );
+      const readmeEntry = (tree1.items || []).find(item => item.relativePath === 'README.md');
+      assert.ok(readmeEntry, 'README.md must exist in workspace tree');
+      const fileId = String(readmeEntry.fileId);
+      const rev1 = readmeEntry.revision;
+
+      // 2. Direction 1 (Historical -> disk edit -> Live): goBack, edit README.md, reindex, open README.md from right-pane Files tab.
+      await page.locator(SELECTORS.ouwBackButton).click();
+      await page.locator(SELECTORS.ouwPageByRef('Thread:session-s1')).waitFor({ state: 'visible', timeout: 10000 });
+
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_11_LIVE_V2\n');
+      await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceReindex(input),
+        { spaceId: 'personal', rootId, scopeRevision: st1.scopeRevision }
+      );
+      let rev2 = rev1;
+      await until(async () => {
+        const stNow = await workspaceState(page);
+        const res = await page.evaluate(
+          input => window.grokbot.unifiedWorkspaceResolveFile(input),
+          { spaceId: 'personal', rootId, fileId, scopeRevision: stNow.scopeRevision }
+        );
+        if (res && res.ok && res.revision !== rev1) {
+          rev2 = res.revision;
+          return true;
+        }
+        return false;
+      }, 'README.md revision advanced to v2 after historical preview', 10000);
+
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const rootNode = page.locator(SELECTORS.botRightPane).locator(SELECTORS.projectFolderRoot(rootId));
+      await rootNode.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await rootNode.evaluate(n => n.open))) await rootNode.locator(':scope > summary').click();
+      const readmeTreeItem = rootNode.locator(SELECTORS.treeFileItem).filter({ hasText: 'README.md' }).first();
+      await readmeTreeItem.waitFor({ state: 'visible', timeout: 10000 });
+      await readmeTreeItem.click();
+
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error')) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('T5_11_LIVE_V2');
+        },
+        null,
+        { label: 'Historical -> Live opens updated v2 content without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
+
+      // 3. Direction 2 (Live -> disk edit -> Historical): goBack to Thread:session-s1, edit README.md to v3, reindex, re-click "验证并预览文件".
+      await page.locator(SELECTORS.ouwBackButton).click();
+      await page.locator(SELECTORS.ouwPageByRef('Thread:session-s1')).waitFor({ state: 'visible', timeout: 10000 });
+
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_11_LIVE_V3\n');
+      const st2 = await workspaceState(page);
+      await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceReindex(input),
+        { spaceId: 'personal', rootId, scopeRevision: st2.scopeRevision }
+      );
+      await until(async () => {
+        const stNow = await workspaceState(page);
+        const res = await page.evaluate(
+          input => window.grokbot.unifiedWorkspaceResolveFile(input),
+          { spaceId: 'personal', rootId, fileId, scopeRevision: stNow.scopeRevision }
+        );
+        return res && res.ok && res.revision !== rev2;
+      }, 'README.md revision advanced to v3 after live preview', 10000);
+
+      const technical2 = page.locator('.ouw-page:not([hidden]) details.uw-thread-technical');
+      await technical2.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await technical2.evaluate(n => n.open))) await technical2.locator(':scope > summary').click();
+      const snap2 = technical2.locator('details.ouw-context-snapshot').first();
+      if (!(await snap2.evaluate(n => n.open))) await snap2.locator(':scope > summary').click();
+      const item2 = snap2.locator('details.ouw-context-item').first();
+      if (!(await item2.evaluate(n => n.open))) await item2.locator(':scope > summary').click();
+      const verifyBtn2 = item2.locator('.ouw-context-item-body button.ouw-link-button').first();
+      await verifyBtn2.waitFor({ state: 'visible', timeout: 10000 });
+      await verifyBtn2.click();
+
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error')) return false;
+          const emptyNotice = String(active.querySelector('.ouw-page-empty')?.innerText || '');
+          const excerpt = String(active.querySelector('.ouw-file-content')?.innerText || '');
+          return emptyNotice.length > 0 && excerpt.includes('T5_11_HIST_V1_EXCERPT');
+        },
+        null,
+        { label: 'Live -> disk edit -> Historical renders saved historical context excerpt without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
+
+      // 4. Stale Historical -> Live: goBack, click README.md in right-pane Files -> renders live v3 content cleanly without stale historical excerpt.
+      await page.locator(SELECTORS.ouwBackButton).click();
+      await page.locator(SELECTORS.ouwPageByRef('Thread:session-s1')).waitFor({ state: 'visible', timeout: 10000 });
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const rootNode2 = page.locator(SELECTORS.botRightPane).locator(SELECTORS.projectFolderRoot(rootId));
+      await rootNode2.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await rootNode2.evaluate(n => n.open))) await rootNode2.locator(':scope > summary').click();
+      const readmeTreeItem2 = rootNode2.locator(SELECTORS.treeFileItem).filter({ hasText: 'README.md' }).first();
+      await readmeTreeItem2.waitFor({ state: 'visible', timeout: 10000 });
+      await readmeTreeItem2.click();
+
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error') || active.querySelector('.ouw-page-empty')) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('T5_11_LIVE_V3');
+        },
+        null,
+        { label: 'Stale Historical -> Live opens live v3 content cleanly', timeoutMs: 12000 }
       );
       assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
     }),

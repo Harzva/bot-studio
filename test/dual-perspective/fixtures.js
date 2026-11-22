@@ -380,6 +380,7 @@ async function seedUnifiedWorkspace(profile, {
   runs = [],
   relations = [],
   roots = [],
+  contextSnapshots = [],
   preferences = null,
   spaceId = 'personal',
 } = {}) {
@@ -629,6 +630,37 @@ async function seedUnifiedWorkspace(profile, {
         subjectRef: rel.subjectRef,
         predicate: rel.predicate,
         objectRef: rel.objectRef,
+      });
+    }
+
+    for (const snap of contextSnapshots) {
+      const resolvedItems = [];
+      for (const item of (snap.items || [])) {
+        if (item.filePath) {
+          const rootEnt = item.rootKey ? created.roots[item.rootKey] : Object.values(created.roots)[0];
+          const tree = await service.files.tree({ spaceId, rootId: rootEnt.id, scopeRevision: 1 });
+          const match = (tree.items || []).find(entry => entry.relativePath === item.filePath);
+          if (!match) throw new Error(`seedUnifiedWorkspace: unknown filePath "${item.filePath}" for contextSnapshot "${snap.id}"`);
+          const { filePath, rootKey, ...rest } = item;
+          resolvedItems.push({
+            ...rest,
+            sourceRef: { sourceType: 'file', storeId: rootEnt.id, nativeId: String(match.fileId) },
+            sourceRevision: item.sourceRevision !== undefined ? item.sourceRevision : match.revision,
+          });
+        } else {
+          resolvedItems.push(item);
+        }
+      }
+      service.repository.appendContextSnapshot({
+        spaceId,
+        operationId: `seed-snapshot-${snap.id}`,
+        actorRef,
+        snapshot: {
+          id: snap.id,
+          runId: snap.runId,
+          completeness: snap.completeness || 'partial',
+          items: resolvedItems,
+        },
       });
     }
 

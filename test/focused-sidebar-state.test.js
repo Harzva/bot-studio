@@ -2982,3 +2982,227 @@ test('R1 Iter 4 Medium: reopening cached live FileRef without revision after clo
   f.context.closeWorkspacePage();
   assert.equal(f.mount.dataset.mode, 'files', 'syncRightPane via closeWorkspacePage must keep Bot mode files tab instead of falling back to sessions/experiment');
 });
+
+test('R1 Iter 6 Medium: switching between historical snapshot FileRef and live or pinned FileRef on same fileId avoids pageCache collision', async t => {
+  const { UnifiedFileService } = require('../src/unified-file-service');
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-r1-hist-live-fileref-')));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const repoDir = path.join(tmpDir, 'repo');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'shared.md'), 'v1_initial_content\n');
+
+  const svc = new UnifiedFileService({
+    dir: path.join(tmpDir, 'svc'),
+    authorizeRoot: (spaceId, rootId) => ({ id: rootId, spaceId, hostId: 'local', path: repoDir, revision: 1, status: 'online' }),
+    watch: false,
+    rescanIntervalMs: 60000,
+  });
+  await svc.ready();
+  t.after(() => svc.close());
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const tree1 = await svc.tree({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const fileItem = tree1.items.find(file => file.relativePath === 'shared.md');
+  assert.ok(fileItem);
+  const fileId = String(fileItem.fileId);
+  const rev1 = fileItem.revision;
+
+  const f = perspectiveRightPaneFixture({ sessionTab: 'files' });
+  let failDetailOnce = false;
+  f.context.bridge.unifiedWorkspaceResolveFile = async req => {
+    const resolved = await svc.resolve({ spaceId: req.spaceId, rootId: req.rootId, fileId: req.fileId, scopeRevision: req.scopeRevision });
+    return { ok: true, spaceId: req.spaceId, scopeRevision: 1, ...resolved };
+  };
+  f.context.bridge.unifiedWorkspacePreview = async req => {
+    const preview = await svc.preview({ spaceId: req.spaceId, rootId: req.rootId, fileId: req.fileId, expectedRevision: req.expectedRevision, scopeRevision: req.scopeRevision });
+    return { ok: true, spaceId: req.spaceId, scopeRevision: 1, file: preview };
+  };
+  f.context.bridge.unifiedWorkspaceDetail = async req => {
+    if (req.ref && req.ref.type === 'FileRef') {
+      if (failDetailOnce) {
+        failDetailOnce = false;
+        throw new Error('TRANSIENT_DETAIL_ERROR');
+      }
+      const resolved = await svc.resolve({ spaceId: req.spaceId, rootId: req.ref.rootId || 'root-1', fileId: req.ref.id, scopeRevision: req.scopeRevision });
+      return {
+        ok: true,
+        spaceId: req.spaceId,
+        scopeRevision: 1,
+        entity: { type: 'FileRef', id: req.ref.id, rootId: req.ref.rootId || 'root-1' },
+        fileLocation: { ...resolved, identityVerified: true },
+        relations: [],
+        activities: [],
+        runs: [],
+        contextSnapshots: [],
+      };
+    }
+    return { ok: true, spaceId: req.spaceId, scopeRevision: 1, entity: { type: req.ref.type, id: req.ref.id, title: 'Session t-1' }, runs: [], threads: [], relations: [], activities: [], contextSnapshots: [] };
+  };
+  f.context.handleFileWorkspaceEvent = () => 'changed';
+  f.context.invalidateWorktreeChangesForRoot = () => {};
+  f.context.refreshContextOrigin = () => {};
+  f.context.syncBotAssociations = () => {};
+  f.context.refresh = () => {};
+  f.context.clearFileParticipation = () => {};
+  f.context.syncFileParticipation = () => {};
+  f.context.applySessionLocator = () => {};
+  f.context.experimentEnabled = () => false;
+  f.context.renderFilePage = page => {
+    const file = page.file || {};
+    const result = file.result || {};
+    const hasPreview = typeof result.text === 'string' || typeof result.content === 'string' || typeof result.body === 'string';
+    const pre = f.document.createElement('pre');
+    if (!hasPreview && file.historicalChanged) {
+      pre.textContent = 'HISTORICAL_CHANGED:' + (file.historicalText || page.ref.historicalText || '');
+    } else {
+      pre.textContent = (file.historicalChanged ? 'STALE_FLAG:' : '') + (result.text || file.text || '');
+    }
+    page.body.appendChild(pre);
+  };
+  f.context.renderEntityPage = () => {};
+  f.context.renderCodexHistoryPage = () => {};
+  f.context.renderProjectRelationships = () => {};
+  f.context.rememberThreadFocus = () => {};
+  f.context.restoreThreadFocus = () => {};
+  f.context.rememberReceiptFocus = () => {};
+  f.context.restoreReceiptFocus = () => {};
+  f.context.rememberThreadSubviewScroll = () => {};
+  f.context.restoreThreadSubviewScroll = () => {};
+  f.context.rememberPageScroll = () => {};
+  f.context.restorePageScroll = () => {};
+  f.context.loadThreadTaskDetail = () => Promise.resolve();
+  f.context.warmThreadFor = () => {};
+  f.context.renderContext = () => {};
+  f.context.contextPage = () => null;
+  f.context.hydrateComposer = () => {};
+  f.context.setSwitcherState = () => {};
+  f.context.syncExperimentAssociations = () => {};
+  f.context.resetBotAssociationsOnExit = () => {};
+  f.context.renderSidebar = () => {};
+  f.context.composerInputRevision = 0;
+  f.context.composerState = { threadId: '', drafts: new Map() };
+  f.context.composerDraftRevisions = new Map();
+  f.context.composerPersistedRevisions = new Map();
+  f.context.lastSessionRefBySpace = new Map();
+  f.context.snapshot = { threads: [{ id: 't-1', title: 'Session t-1', kind: 'task' }] };
+  f.context.getCurrentScope = () => ({ spaceId: 'personal', scopeRevision: 1 });
+  vm.runInContext(functions(unified, [
+    'openEntity', 'getPage', 'loadFilePage', 'refreshLiveFilePage', 'loadFileReference',
+    'loadFilePreview', 'loadDetail', 'silentRefreshPage', 'renderPage', 'goBack',
+    'closeWorkspacePage', 'markSuspendedSessionPagesDirty', 'handleWorkspaceEvent', 'setView',
+  ]), f.context);
+
+  // (a1) Fresh Historical -> disk edit -> Live on same fileId
+  f.context.openEntity({ type: 'Thread', id: 't-1' });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  f.context.openEntity({
+    type: 'FileRef',
+    id: fileId,
+    rootId: 'root-1',
+    sourceRevision: rev1,
+    sourceRange: { startLine: 1, endLine: 1 },
+    historicalText: 'v1_initial_excerpt',
+    historicalTruncated: true,
+    line: 1,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const filePage = f.context.pageCache.get('FileRef:' + fileId);
+  assert.ok(filePage);
+  assert.equal(filePage.error, '');
+  assert.equal(filePage.ref.revision, undefined, 'historical loadFileReference must not stamp live revision onto historical page.ref');
+  assert.match(filePage.body.textContent, /v1_initial_content/);
+
+  f.context.goBack();
+  fs.writeFileSync(path.join(repoDir, 'shared.md'), 'v2_live_after_hist\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const rev2 = (await svc.resolve({ spaceId: 'personal', rootId: 'root-1', fileId, scopeRevision: 1 })).revision;
+  assert.notEqual(rev2, rev1);
+
+  f.context.openEntity({ type: 'FileRef', id: fileId, rootId: 'root-1' });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(filePage.error, '', 'Historical -> disk edit -> Live must not fail with FILE_REVISION_CHANGED');
+  assert.match(filePage.body.textContent, /v2_live_after_hist/);
+  assert.equal(filePage.ref.sourceRevision, undefined);
+  assert.equal(filePage.ref.sourceRange, undefined);
+  assert.equal(filePage.ref.historicalText, undefined);
+  assert.equal(filePage.ref.historicalTruncated, undefined);
+  assert.equal(filePage.ref.line, undefined);
+  assert.notEqual(filePage.file && filePage.file.historicalChanged, true);
+
+  // (a2) Already-stale Historical -> Live on same fileId
+  f.context.goBack();
+  fs.writeFileSync(path.join(repoDir, 'shared.md'), 'v3_already_stale_before_hist\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const rev3 = (await svc.resolve({ spaceId: 'personal', rootId: 'root-1', fileId, scopeRevision: 1 })).revision;
+
+  f.context.openEntity({
+    type: 'FileRef',
+    id: fileId,
+    rootId: 'root-1',
+    sourceRevision: rev1,
+    historicalText: 'v1_stale_excerpt',
+    historicalTruncated: false,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(filePage.error, '');
+  assert.equal(filePage.file && filePage.file.historicalChanged, true);
+  assert.match(filePage.body.textContent, /HISTORICAL_CHANGED:v1_stale_excerpt/);
+
+  f.context.goBack();
+  f.context.openEntity({ type: 'FileRef', id: fileId, rootId: 'root-1' });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(filePage.error, '');
+  assert.notEqual(filePage.file && filePage.file.historicalChanged, true);
+  assert.doesNotMatch(filePage.body.textContent, /HISTORICAL_CHANGED|STALE_FLAG/);
+  assert.match(filePage.body.textContent, /v3_already_stale_before_hist/);
+
+  // (b) Live -> disk edit -> Historical on same fileId (and Retry recovery)
+  f.context.goBack();
+  fs.writeFileSync(path.join(repoDir, 'shared.md'), 'v4_after_live_before_hist\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const rev4 = (await svc.resolve({ spaceId: 'personal', rootId: 'root-1', fileId, scopeRevision: 1 })).revision;
+
+  failDetailOnce = true;
+  f.context.openEntity({
+    type: 'FileRef',
+    id: fileId,
+    rootId: 'root-1',
+    sourceRevision: rev3,
+    historicalText: 'v3_historical_citation',
+    historicalTruncated: false,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.match(filePage.error, /TRANSIENT_DETAIL_ERROR/);
+  const retryBtn = filePage.body.querySelector('.ouw-inline-action');
+  assert.ok(retryBtn, 'expected Retry button on transient error');
+  retryBtn.events.click[0]();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(filePage.error, '', 'Retry on historical FileRef must recover cleanly');
+  assert.equal(filePage.file && filePage.file.historicalChanged, true);
+  assert.match(filePage.body.textContent, /HISTORICAL_CHANGED:v3_historical_citation/);
+
+  // (c) Historical -> explicit pinned revision clears historical fields and honors pinned revision
+  f.context.goBack();
+  f.context.openEntity({
+    type: 'FileRef',
+    id: fileId,
+    rootId: 'root-1',
+    revision: rev4,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(filePage.error, '');
+  assert.equal(filePage.ref.sourceRevision, undefined);
+  assert.equal(filePage.ref.historicalText, undefined);
+  assert.notEqual(filePage.file && filePage.file.historicalChanged, true);
+  assert.match(filePage.body.textContent, /v4_after_live_before_hist/);
+
+  f.context.goBack();
+  f.context.openEntity({
+    type: 'FileRef',
+    id: fileId,
+    rootId: 'root-1',
+    revision: rev3,
+  });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.match(filePage.error, /FILE_REVISION_CHANGED/, 'stale explicit pinned revision must fail with FILE_REVISION_CHANGED');
+  assert.equal(filePage.ref.sourceRevision, undefined);
+});

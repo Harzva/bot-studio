@@ -6934,7 +6934,7 @@
       showPage(page);
       if (verifiedHistory) return;
       if (ref.type === 'FileRef') {
-        var liveFileWithoutPinnedRevision = (!inputRef || (inputRef.revision === undefined && inputRef.sourceRevision === undefined && inputRef.historicalText === undefined)) &&
+        var liveFileWithoutPinnedRevision = (!inputRef || ((inputRef.revision === undefined || inputRef.revision === null) && inputRef.sourceRevision === undefined && inputRef.historicalText === undefined)) &&
           page.ref.sourceRevision === undefined && page.ref.historicalText === undefined;
         if (liveFileWithoutPinnedRevision) refreshLiveFilePage(page);
         else loadFilePage(page);
@@ -6959,20 +6959,35 @@
         pageCache.set(key, { key: key, ref: pageRef, node: article, body: body, detail: null, loading: false, error: '', file: null, epoch: 0 });
       } else if (ref.type === 'FileRef' && metadata) {
         var existing = pageCache.get(key);
+        var incomingHistorical = metadata.sourceRevision !== undefined || metadata.historicalText !== undefined;
+        if (metadata.revision === undefined || metadata.revision === null) delete existing.ref.revision;
+        if (incomingHistorical) {
+          ['sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
+            if (metadata[fieldName] === undefined) delete existing.ref[fieldName];
+          });
+        } else {
+          delete existing.ref.sourceRevision;
+          delete existing.ref.sourceRange;
+          delete existing.ref.historicalText;
+          delete existing.ref.historicalTruncated;
+        }
+        if (metadata.line === undefined) delete existing.ref.line;
         ['rootId', 'revision', 'line', 'relativePath', 'hostId', 'sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
           if (metadata[fieldName] !== undefined) existing.ref[fieldName] = metadata[fieldName];
         });
-        if (metadata.revision === undefined && metadata.sourceRevision === undefined && metadata.historicalText === undefined &&
-            existing.ref.sourceRevision === undefined && existing.ref.historicalText === undefined) {
-          delete existing.ref.revision;
-        }
+        existing.fileLocation = null;
+        existing.detail = null;
+        existing.file = null;
       }
       return pageCache.get(key);
     }
 
     function loadFilePage(page) {
       if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
-      if (page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) return loadFilePreview(page, page.ref);
+      if (page.ref.sourceRevision === undefined && page.ref.historicalText === undefined &&
+          page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) {
+        return loadFilePreview(page, page.ref);
+      }
       return loadFileReference(page);
     }
 
@@ -7013,7 +7028,7 @@
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve();
       var ticket = ++detailEpoch;
-      page.epoch = ticket; page.loading = true; page.error = '';
+      page.epoch = ticket; page.loading = true; page.error = ''; page.fileLocation = null;
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
@@ -7053,7 +7068,9 @@
           return;
         }
         page.ref.rootId = String(location.rootId);
-        page.ref.revision = location.revision;
+        if (page.ref.sourceRevision === undefined && page.ref.historicalText === undefined) {
+          page.ref.revision = location.revision;
+        }
         page.ref.relativePath = location.relativePath || page.ref.relativePath;
         page.file = Object.assign({}, location, { identityVerified: true, line: page.ref.line });
         loadFilePreview(page, page.file);
