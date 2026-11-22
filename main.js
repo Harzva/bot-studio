@@ -11882,13 +11882,13 @@ function registerIpc() {
         throw Object.assign(new Error('包含不支持的创建字段。'), { code: 'INVALID_ARGUMENT' });
       }
       const name = typeof input.name === 'string' ? input.name.trim() : '';
-      if (!name || name.length > 80) {
-        throw Object.assign(new Error('请输入 1–80 个字符的共享 Bot 名称。'), { code: 'INVALID_ARGUMENT' });
+      if (!name || name.length > 40) {
+        throw Object.assign(new Error('请输入 1–40 个字符的共享 Bot 名称。'), { code: 'INVALID_ARGUMENT' });
       }
       if (input.persona !== undefined && (typeof input.persona !== 'string' || input.persona.length > 8000)) {
         throw Object.assign(new Error('角色设定过长或格式无效（最多 8000 字符）。'), { code: 'INVALID_ARGUMENT' });
       }
-      if (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 160)) {
+      if (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 120)) {
         throw Object.assign(new Error('模型名称格式无效。'), { code: 'INVALID_ARGUMENT' });
       }
       const persona = typeof input.persona === 'string' ? input.persona.trim() : '';
@@ -11906,7 +11906,6 @@ function registerIpc() {
       const created = await trackExecution(botCreation.create({
         name,
         executorId: 'agent:codex',
-        transport: 'cli',
         ...(model ? { model } : {}),
         ...(persona ? { persona } : {}),
       }));

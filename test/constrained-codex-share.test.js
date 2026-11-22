@@ -11,6 +11,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const { Config } = require('../src/config');
 const { BotServiceManager } = require('../src/bot-service-manager');
+const { BotCreationService } = require('../src/bot-creation-service');
+const builtinAgents = require('../src/agents');
 const {
   normalizeAgentPolicy,
   detectSandboxBackends,
@@ -723,4 +725,78 @@ test('availableBillingProfiles honors Config.view().hasKey without leaking apiKe
     ready: false,
   });
   assert.equal(JSON.stringify(status).includes(rawSecret), false);
+});
+
+test('one-click Codex creation without transport succeeds via BotCreationService and publishes as constrained', options, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-oneclick-cfg-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-oneclick-svc-'));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const cfg = new Config(dir);
+  assert.equal(cfg.upsertProfile({
+    id: 'billing-oneclick',
+    name: 'One-click Billing',
+    baseUrl: 'https://billing.example.com/v1',
+    model: 'gpt-5.4',
+    apiKey: 'sk-oneclick-billing-key-123456',
+  }).ok, true);
+
+  let state = { version: 6, primaryBotId: '', activeId: '', bots: [] };
+  const fakeRuntime = {
+    ...builtinAgents,
+    detectAgents: async () => [{ id: 'codex', installed: true, path: '/bin/sh', version: '0.165.0' }],
+  };
+  const creation = new BotCreationService({
+    runtime: fakeRuntime,
+    env: { ...process.env, OPENBOT_CODEX_APP_SERVER_BIN: '/bin/sh' },
+    getState: () => state,
+    commitState: next => {
+      state = next;
+      return { ok: true };
+    },
+  });
+
+  const created = await creation.create({
+    name: '共享版 Codex 评审',
+    executorId: 'agent:codex',
+    model: 'gpt-5.4',
+    persona: '只读静态审查',
+  });
+  assert.equal(created.ok, true);
+  const createdBot = state.bots.find(b => b.id === created.botId);
+  assert.equal(createdBot?.agent?.id, 'codex');
+
+  const fakeRunner = {
+    detectBackends: () => ({
+      seatbelt: { id: 'seatbelt', label: 'macOS Seatbelt (sandbox-exec)', installed: true, available: true, bin: '/usr/bin/sandbox-exec', reason: '' },
+      docker: { id: 'docker', label: 'Docker Container', installed: false, available: false, bin: '', reason: 'no docker' },
+      'apple-container': { id: 'apple-container', label: 'Apple Container', installed: false, available: false, bin: '', reason: 'no container' },
+    }),
+    resolveCodexCommand: () => ({ path: '/bin/sh', runtimeBinary: '/bin/sh' }),
+  };
+  const mgr = new BotServiceManager({
+    home,
+    getState: () => state,
+    config: cfg,
+    constrainedRunner: fakeRunner,
+  });
+  t.after(() => mgr.close());
+
+  const pubStatus = await mgr.publish({
+    botId: created.botId,
+    agentPolicy: {
+      mode: 'constrained',
+      billingProfileId: 'billing-oneclick',
+      sandboxBackend: 'seatbelt',
+      sandboxMode: 'read-only',
+      maxTurnTimeoutSec: 180,
+      maxConcurrent: 2,
+    },
+  });
+  assert.equal(pubStatus.publications.length, 1);
+  assert.equal(pubStatus.publications[0].shareMode, 'constrained');
+  assert.equal(pubStatus.publications[0].botId, created.botId);
 });
