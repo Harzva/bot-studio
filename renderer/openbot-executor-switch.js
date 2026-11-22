@@ -55,6 +55,23 @@
     { value: 'xhigh', modalZh: '超高 · Extra High', modalEn: 'Extra High' },
     { value: 'max', modalZh: '极高 · Max', modalEn: 'Max' }
   ];
+  var CLAUDE_EFFORT_OPTIONS = [
+    { value: '', modalZh: '默认 (Claude Code 配置)', modalEn: 'Default (from Claude Code)' },
+    { value: 'low', modalZh: '低 · Low', modalEn: 'Low' },
+    { value: 'medium', modalZh: '中 · Medium', modalEn: 'Medium' },
+    { value: 'high', modalZh: '高 · High', modalEn: 'High' },
+    { value: 'xhigh', modalZh: '超高 · Extra High', modalEn: 'Extra High' },
+    { value: 'max', modalZh: '极高 · Max', modalEn: 'Max' }
+  ];
+  var CLAUDE_MODE_OPTIONS = [
+    { value: '', modalZh: '默认 (Claude Code 配置)', modalEn: 'Default (from Claude Code)' },
+    { value: 'default', modalZh: '标准 manual (default)', modalEn: 'Manual (default)' },
+    { value: 'plan', modalZh: '规划 (plan)', modalEn: 'Plan' },
+    { value: 'accept-edits', modalZh: '自动接受修改 (accept-edits)', modalEn: 'Accept edits' },
+    { value: 'auto', modalZh: '全自动 (auto)', modalEn: 'Auto' },
+    { value: 'dont-ask', modalZh: '静默拒绝越权 (dont-ask)', modalEn: 'Deny unapproved (dont-ask)' },
+    { value: 'turbo', modalZh: '极速 (turbo / bypassPermissions)', modalEn: 'Bypass permissions (turbo)' }
+  ];
   var GROK_EFFORT_OPTIONS = [
     { value: '', modalZh: '默认 (Grok 配置)', modalEn: 'Default (from Grok)' },
     { value: 'low', modalZh: '低 · Low', modalEn: 'Low' },
@@ -69,6 +86,7 @@
     { value: 'plan', modalZh: '规划 (plan)', modalEn: 'Plan' },
     { value: 'accept-edits', modalZh: '自动接受修改 (accept-edits)', modalEn: 'Accept edits' },
     { value: 'auto', modalZh: '全自动 (auto)', modalEn: 'Auto' },
+    { value: 'dont-ask', modalZh: '静默拒绝越权 (dont-ask)', modalEn: 'Deny unapproved (dont-ask)' },
     { value: 'turbo', modalZh: '极速 (turbo)', modalEn: 'Turbo' }
   ];
   var ZCODE_MODE_OPTIONS = [
@@ -538,6 +556,7 @@
 
   function modeOptionsFor(row, transport, acpConfig) {
     if (!row || row.kind !== 'native') return [];
+    if (row.id === 'agent:claude' && transport === 'cli') return CLAUDE_MODE_OPTIONS;
     if (row.id === 'agent:grok' && transport === 'cli') return GROK_MODE_OPTIONS;
     if (row.id === 'agent:zcode' && transport === 'cli') return ZCODE_MODE_OPTIONS;
     if (isBoundAcpSelection(row, transport) && acpConfig && acpConfig.initialized === true &&
@@ -560,6 +579,7 @@
   function effortOptionsFor(row, transport, acpConfig) {
     if (!row || row.kind !== 'native') return [];
     if (row.id === 'agent:codex' && transport === 'appserver') return CODEX_EFFORT_OPTIONS;
+    if (row.id === 'agent:claude' && transport === 'cli') return CLAUDE_EFFORT_OPTIONS;
     if (row.id === 'agent:pi' && transport === 'cli') return PI_EFFORT_OPTIONS;
     if (row.id === 'agent:grok' && transport === 'cli') return GROK_EFFORT_OPTIONS;
     if (isBoundAcpSelection(row, transport) && acpConfig && acpConfig.initialized === true &&
@@ -2626,6 +2646,29 @@
       : t('刷新模型列表', 'Refresh the model list'));
   }
 
+  function nativeModelPlaceholder(row, transport) {
+    if (row && row.id === 'agent:codex' && transport === 'appserver') {
+      return t('留空沿用 Home 默认模型', 'Leave empty for the Home default');
+    }
+    if (row && row.id === 'agent:claude' && transport === 'cli') {
+      return t('留空默认 · sonnet / opus / 模型 ID', 'Default · sonnet / opus / model ID');
+    }
+    if (row && row.id === 'agent:pi' && transport === 'cli') {
+      return t('留空默认 · provider/model-id 或模型名', 'Default · provider/model-id or model');
+    }
+    return t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model');
+  }
+
+  function nativeModelTitle(row, transport) {
+    if (row && row.id === 'agent:claude' && transport === 'cli') {
+      return t('留空使用 Claude Code 默认模型；可填写 sonnet、opus 或模型 ID', 'Leave empty for Claude Code default, or enter sonnet, opus, or a model ID');
+    }
+    if (row && row.id === 'agent:pi' && transport === 'cli') {
+      return t('留空使用 Pi 默认模型；可填写 provider/model-id 或模型名', 'Leave empty for Pi default, or enter provider/model-id or a model name');
+    }
+    return '';
+  }
+
   function renderSettings() {
     var row = selectedRow();
     var transports = transportKeys(row);
@@ -2770,9 +2813,8 @@
         els.model.required = required;
         els.model.placeholder = required
           ? t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration')
-          : (row.id === 'agent:codex' && selectedTransport === 'appserver'
-            ? t('留空沿用 Home 默认模型', 'Leave empty for the Home default')
-            : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model'));
+          : nativeModelPlaceholder(row, selectedTransport);
+        els.model.title = required ? '' : nativeModelTitle(row, selectedTransport);
         els.model.setAttribute('aria-required', required ? 'true' : 'false');
         els.model.disabled = actionBusy || loading;
       }
@@ -2815,6 +2857,7 @@
       els.planModelState.hidden = true;
       els.planModelRefresh.hidden = true;
       els.model.required = false;
+      els.model.title = '';
       els.model.removeAttribute('aria-required');
       els.model.disabled = true;
       els.apiModelSelect.disabled = true;

@@ -29,15 +29,15 @@ function nativeCapabilities(spec, transport) {
     tools: 'native-policy', mcp: 'native-config', resume: 'native-thread-resume', cancel: 'turn-interrupt-and-process-stop',
     authentication: 'native-config', protocolVerification: 'unprobed'
   };
-  const cliModel = ['codex', 'grok'].includes(spec.id) || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
+  const cliModel = ['codex', 'claude', 'pi', 'grok'].includes(spec.id) || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
   const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
   const mcp = builtin.agentMcpStrategy(spec, transport);
   return {
     modelSelection: transport === 'acp' ? 'acp-config-if-negotiated' : cliModel ? 'cli-flag' : 'native-default',
     modelSelectionSupported: transport === 'cli' && cliModel,
     modelDiscovery: transport === 'acp' ? 'session-observation' : 'unavailable',
-    modeSelectionSupported: transport === 'acp' || (transport === 'cli' && ['grok', 'zcode'].includes(spec.id)),
-    effortSelectionSupported: transport === 'acp' || (transport === 'cli' && ['pi', 'grok'].includes(spec.id)),
+    modeSelectionSupported: transport === 'acp' || (transport === 'cli' && ['claude', 'grok', 'zcode'].includes(spec.id)),
+    effortSelectionSupported: transport === 'acp' || (transport === 'cli' && ['claude', 'pi', 'grok'].includes(spec.id)),
     tools: 'native-policy', mcp,
     resume: sessions ? 'acp-load-if-negotiated' : 'none',
     cancel: transport === 'acp' ? 'session-cancel-and-process-stop' : 'process-stop',
@@ -57,6 +57,7 @@ function aguiCapabilities() {
 }
 function supportedEffortsFor(id, transport) {
   if (id === 'codex' && transport === 'appserver') return ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  if (id === 'claude' && transport === 'cli') return ['low', 'medium', 'high', 'xhigh', 'max'];
   if (id === 'pi' && transport === 'cli') return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
   if (id === 'grok' && transport === 'cli') return ['low', 'medium', 'high', 'xhigh', 'max'];
   if (transport === 'acp') return ['default', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -64,7 +65,8 @@ function supportedEffortsFor(id, transport) {
 }
 
 function supportedModesFor(id, transport) {
-  if (id === 'grok' && transport === 'cli') return ['default', 'plan', 'accept-edits', 'auto', 'turbo'];
+  if (id === 'claude' && transport === 'cli') return ['default', 'plan', 'accept-edits', 'auto', 'dont-ask', 'turbo'];
+  if (id === 'grok' && transport === 'cli') return ['default', 'plan', 'accept-edits', 'auto', 'dont-ask', 'turbo'];
   if (id === 'zcode' && transport === 'cli') return ['plan', 'build', 'edit', 'guarded'];
   if (transport === 'acp') return 'acp-dynamic';
   return null;

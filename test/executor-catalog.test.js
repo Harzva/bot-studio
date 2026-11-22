@@ -176,12 +176,12 @@ test('model override uses implemented CLI flags or requires live ACP config conf
   const custom = { id: 'owned-cli', name: 'Owned CLI', bin: 'owned-cli', cli: { args: ['-p'], stdin: true }, acp: null,
     adapter: { capabilities: { models: 'cli-flag', sessions: 'oneshot', mcp: 'none' }, modelFlag: '--model' } };
   const x = fixture(t, [custom]);
-  for (const executorId of ['agent:codex', 'agent:owned-cli']) {
+  for (const executorId of ['agent:codex', 'agent:claude', 'agent:pi', 'agent:owned-cli']) {
     const result = await x.catalog.preflight({ executorId, model: 'provider/model-v1' });
     assert.equal(result.agent.model, 'provider/model-v1');
     assert.equal(result.capabilities.modelSelectionSupported, true);
   }
-  for (const executorId of ['agent:claude', 'agent:pi']) {
+  for (const executorId of ['agent:gemini', 'agent:aider']) {
     await assert.rejects(x.catalog.preflight({ executorId, model: 'm' }), { code: 'BOT_EXECUTOR_MODEL_UNSUPPORTED' });
   }
   for (const executorId of ['agent:kimi', 'agent:opencode']) {

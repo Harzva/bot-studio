@@ -5,7 +5,15 @@ const path = require('path');
 const crypto = require('crypto');
 const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { AcpClient, runAgent, findBin, agentLaunch, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
-  kimiNativeResumeUnverified, claudeNativeResumeUnverified, createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
+  kimiNativeResumeUnverified, claudeNativeResumeUnverified, cliNativeResumeUnverified,
+  isSupportedCliNativeResumeAgent, isValidCliNativeSessionId,
+  createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
+
+const resumeErrorFor = (specId) => {
+  if (specId === 'claude') return claudeNativeResumeUnverified();
+  if (specId === 'kimi') return kimiNativeResumeUnverified();
+  return cliNativeResumeUnverified(specId);
+};
 
 const stopped = () => new Error('已停止');
 const openCodeSessionUnavailable = () => Object.assign(new Error('无法用原 OpenCode 版本续接此会话。请恢复原执行器，或明确新建会话。'), { code: 'OPENCODE_SESSION_RUNTIME_UNAVAILABLE' });
@@ -132,20 +140,20 @@ class AgentRuntime {
       const { sessionId, cwd } = opts.nativeResume || {};
       const guard = opts.beforeExecute, verify = opts.verifyNativeResume;
       const transport = opts.transport === 'acp' ? 'acp' : opts.transport === 'cli' ? 'cli' : (opts.spec?.defaultTransport || (opts.spec?.cli ? 'cli' : 'acp'));
-      const claudeCliResume = opts.spec?.id === 'claude' && transport === 'cli';
-      const kimiAcpResume = opts.spec?.id === 'kimi' && transport === 'acp';
-      if (oneShot || action !== 'prompt' || (!claudeCliResume && !kimiAcpResume)) {
-        return Promise.reject(claudeCliResume ? claudeNativeResumeUnverified() : kimiNativeResumeUnverified());
+      const specId = opts.spec?.id;
+      const cliResume = transport === 'cli' && isSupportedCliNativeResumeAgent(specId);
+      const kimiAcpResume = specId === 'kimi' && transport === 'acp';
+      if (oneShot || action !== 'prompt' || (!cliResume && !kimiAcpResume)) {
+        return Promise.reject(resumeErrorFor(specId));
       }
       if (kimiAcpResume && (opts.spec.adapter?.capabilities.sessions === 'oneshot' ||
           typeof verify !== 'function' || typeof sessionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(sessionId) ||
           typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0'))) {
         return Promise.reject(kimiNativeResumeUnverified());
       }
-      if (claudeCliResume && (typeof verify !== 'function' || typeof sessionId !== 'string' ||
-          !/^[A-Fa-f0-9]{8}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}-[A-Fa-f0-9]{12}$/.test(sessionId) ||
+      if (cliResume && (typeof verify !== 'function' || !isValidCliNativeSessionId(specId, sessionId) ||
           typeof cwd !== 'string' || !path.isAbsolute(cwd) || cwd.includes('\0'))) {
-        return Promise.reject(claudeNativeResumeUnverified());
+        return Promise.reject(resumeErrorFor(specId));
       }
       const nativeResume = Object.freeze({ sessionId, cwd });
       opts = { ...opts, nativeResume, beforeExecute: () => {
@@ -224,6 +232,10 @@ class AgentRuntime {
     if (nativeResume) {
       if (spec.id === 'claude') {
         if (transport !== 'cli' || nativeResume.cwd !== cwd) throw claudeNativeResumeUnverified();
+      } else if (isSupportedCliNativeResumeAgent(spec.id)) {
+        let resumeCwd = '';
+        try { resumeCwd = fs.realpathSync(path.resolve(nativeResume.cwd)); } catch {}
+        if (transport !== 'cli' || !resumeCwd || resumeCwd !== cwd) throw cliNativeResumeUnverified(spec.id);
       } else if (transport !== 'acp' || nativeResume.cwd !== cwd) {
         throw kimiNativeResumeUnverified();
       }
@@ -268,11 +280,17 @@ class AgentRuntime {
     let state = this.sessions.get(sessionKey);
     const saved = this.saved[sessionKey];
     if (nativeResume) {
+      const expectedResumeCwd = isSupportedCliNativeResumeAgent(spec.id) && spec.id !== 'claude'
+        ? (() => { try { return fs.realpathSync(path.resolve(nativeResume.cwd)); } catch { return ''; } })()
+        : nativeResume.cwd;
       if ((saved && (saved.provider !== provider || saved.cwd !== cwd || saved.sessionId !== nativeResume.sessionId)) ||
           (state && (state.provider !== provider || state.cwd !== cwd ||
-            (state.sessionId && (!state.nativeResume || state.sessionId !== nativeResume.sessionId))))) throw kimiNativeResumeUnverified();
+            (state.sessionId && (!state.nativeResume || state.sessionId !== nativeResume.sessionId)))) ||
+          expectedResumeCwd !== cwd) {
+        throw resumeErrorFor(spec.id);
+      }
     } else if (saved?.nativeResume || state?.nativeResume) {
-      throw kimiNativeResumeUnverified();
+      throw resumeErrorFor(spec.id);
     }
     const pinOpenCode = spec.id === 'opencode' && transport === 'acp' && !oneShot && spec.adapter?.capabilities.sessions !== 'oneshot';
     if (pinOpenCode && saved && Object.hasOwn(saved, 'openCodeExecutable') &&
@@ -297,7 +315,7 @@ class AgentRuntime {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
       if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
-      if (!(spec.id === 'claude' && nativeResume) && typeof opts.onSession === 'function') {
+      if (!(isSupportedCliNativeResumeAgent(spec.id) && nativeResume) && typeof opts.onSession === 'function') {
         await opts.onSession({ sessionId: null, provider, cwd, transport, resumed: false, sessionMode: 'oneshot' });
       }
       beforeExecute(opts);

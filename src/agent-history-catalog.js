@@ -17,7 +17,7 @@ const CATALOG = Object.freeze([
   ['opencode', 'OpenCode', '.local/share/opencode', 'opencode'],
   ['cursor-agent', 'Cursor', '.cursor', null],
   ['gemini', 'Gemini', '.gemini', 'gemini'],
-  ['grok', 'Grok', '.grok', null],
+  ['grok', 'Grok', '.grok', 'grok'],
   ['dsh', 'DSH', '.dsh', null],
   ['qwen', 'Qwen', '.qwen', null],
   ['agy', 'Antigravity', '.gemini/antigravity-cli', 'agy'],

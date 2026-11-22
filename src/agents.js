@@ -671,6 +671,67 @@ function claudeNativeResumeUnverified() {
   return Object.assign(new Error('未能核对原 Claude Code 会话，未发送本轮任务'), { code: 'CLAUDE_NATIVE_RESUME_UNVERIFIED' });
 }
 
+const CLI_NATIVE_RESUME_SPECS = Object.freeze({
+  claude: Object.freeze({
+    label: 'Claude Code',
+    flag: '--resume',
+    initEvidence: 'claude-cli-init',
+    resumeEvidence: 'claude-cli-resume',
+    validId: id => typeof id === 'string' && CLAUDE_SESSION_UUID_RE.test(id)
+  }),
+  pi: Object.freeze({
+    label: 'Pi CLI',
+    flag: '--session',
+    initEvidence: 'pi-cli-init',
+    resumeEvidence: 'pi-cli-resume',
+    validId: id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !id.startsWith('-')
+  }),
+  zcode: Object.freeze({
+    label: 'ZCode',
+    flag: '--resume',
+    initEvidence: 'zcode-cli-init',
+    resumeEvidence: 'zcode-cli-resume',
+    validId: id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(id) && !id.startsWith('-') && !id.includes('..')
+  }),
+  grok: Object.freeze({
+    label: 'Grok Build',
+    flag: '--resume',
+    initEvidence: 'grok-cli-init',
+    resumeEvidence: 'grok-cli-resume',
+    validId: id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(id) && !id.startsWith('-') && !id.includes('..')
+  }),
+  codex: Object.freeze({
+    label: 'Codex CLI',
+    flag: null,
+    initEvidence: 'codex-thread-started',
+    resumeEvidence: 'codex-cli-resume',
+    validId: id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !id.startsWith('-')
+  })
+});
+
+function isSupportedCliNativeResumeAgent(specId) {
+  return typeof specId === 'string' && Object.hasOwn(CLI_NATIVE_RESUME_SPECS, specId);
+}
+
+function isValidCliNativeSessionId(specId, sessionId) {
+  return isSupportedCliNativeResumeAgent(specId) && CLI_NATIVE_RESUME_SPECS[specId].validId(sessionId);
+}
+
+function cliNativeResumeUnverified(specId) {
+  if (specId === 'claude') return claudeNativeResumeUnverified();
+  const label = CLI_NATIVE_RESUME_SPECS[specId]?.label || specId || 'CLI';
+  return Object.assign(new Error(`未能核对原 ${label} 会话，未发送本轮任务`), {
+    code: 'NATIVE_RESUME_UNVERIFIED'
+  });
+}
+
+function openClawGatewayUnavailableError(detail) {
+  return Object.assign(
+    new Error('OpenClaw Gateway 未启动或无法连接（默认 127.0.0.1:19001），请先启动 OpenClaw Gateway 后重试'),
+    { code: 'OPENCLAW_GATEWAY_UNAVAILABLE', ...(detail ? { detail } : {}) }
+  );
+}
+
 class AcpClient {
   constructor(opts) {
     const o = opts || {};
@@ -680,6 +741,10 @@ class AcpClient {
     this.args = o.args || [];
     this.strictLoadSessionIdentity = o.spec?.id === 'opencode';
     this.kimiNativeSession = o.spec?.id === 'kimi';
+    this.isOpenClaw = o.spec?.id === 'openclaw';
+    this.initialized = false;
+    this.callerClosed = false;
+    this.closeError = null;
     this.cwd = path.resolve(o.cwd || process.cwd());
     this.env = o.env || process.env;
     this.mcpServers = normalizeMcpServers(o.mcpServers);
@@ -758,10 +823,14 @@ class AcpClient {
       child.once('spawn', () => { this.started = true; resolve(true); });
       child.on('error', (e) => {
         const err = new Error('ACP 进程起不来：' + e.message);
-        this.close(err).catch(() => {});
+        this.close(err, { internal: true }).catch(() => {});
         reject(err);
       });
-      child.stdin.on('error', (e) => this.close(new Error('ACP 输入通道已关闭：' + e.message)).catch(() => {}));
+      child.stdin.on('error', (e) => {
+        const err = this.maybeOpenClawGatewayError(e.message, { preInitializeEof: true }) ||
+          new Error('ACP 输入通道已关闭：' + e.message);
+        this.close(err, { internal: true }).catch(() => {});
+      });
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk) => this.feed(chunk));
       child.stderr.setEncoding('utf8');
@@ -769,14 +838,29 @@ class AcpClient {
       this.exitPromise = new Promise((done) => child.once('close', (code, signal) => {
         this.closed = true;
         const tail = redactMcpSecrets(this.stderr.trim().split('\n').slice(-2).join(' '), this.mcpServers);
-        const err = new Error('ACP 进程退出（code ' + code + (signal ? ', ' + signal : '') + '）' + (tail ? '：' + tail : ''));
+        const baseErr = new Error('ACP 进程退出（code ' + code + (signal ? ', ' + signal : '') + '）' + (tail ? '：' + tail : ''));
+        const err = this.maybeOpenClawGatewayError(baseErr.message, { preInitializeEof: true }) || baseErr;
         this.failAll(err);
         this.cancelPermissions();
-        this.close(err).catch(() => {});
+        this.close(err, { internal: true }).catch(() => {});
         if (!this.started) reject(err);
         done();
       }));
     });
+  }
+
+  maybeOpenClawGatewayError(rawMessage, { preInitializeEof = false } = {}) {
+    if (!this.isOpenClaw) return null;
+    const stderrTail = redactMcpSecrets(this.stderr.trim().split('\n').slice(-2).join(' '), this.mcpServers);
+    const combined = [this.stderr, rawMessage].filter(Boolean).join('\n');
+    const gatewayPattern = /(?:econnrefused|connection\s+refused|gateway.*(?:unavailable|unreachable|not\s+running|closed|offline|failed|error|connect)|(?:127\.0\.0\.1|localhost):19001|\b19001\b|acp\s+bridge\s+failed|websocket.*(?:closed|failed|error)|econnreset|enetunreach|ehostunreach)/i;
+    if (gatewayPattern.test(combined)) {
+      return openClawGatewayUnavailableError(stderrTail || redactMcpSecrets(rawMessage, this.mcpServers));
+    }
+    if (preInitializeEof && !this.initialized && !this.callerClosed) {
+      return openClawGatewayUnavailableError(stderrTail || redactMcpSecrets(rawMessage, this.mcpServers));
+    }
+    return null;
   }
 
   feed(chunk) {
@@ -805,8 +889,12 @@ class AcpClient {
       if (pending) {
         this.pending.delete(msg.id);
         clearTimeout(pending.timer);
-        if (msg.error) pending.reject(Object.assign(new Error(redactMcpSecrets(msg.error.message || 'ACP 调用失败', this.mcpServers)),
-          Number.isSafeInteger(msg.error.code) ? { rpcCode: msg.error.code } : {}));
+        if (msg.error) {
+          const message = redactMcpSecrets(msg.error.message || 'ACP 调用失败', this.mcpServers);
+          const gwErr = this.maybeOpenClawGatewayError(message);
+          pending.reject(gwErr || Object.assign(new Error(message),
+            Number.isSafeInteger(msg.error.code) ? { rpcCode: msg.error.code } : {}));
+        }
         else pending.resolve(msg.result);
       }
       return;
@@ -959,7 +1047,11 @@ class AcpClient {
   }
 
   request(method, params, timeoutMs) {
-    if (this.closed || !this.started) return Promise.reject(new Error('ACP 服务未运行'));
+    if (this.closed || !this.started) {
+      return Promise.reject(this.closeError?.code === 'OPENCLAW_GATEWAY_UNAVAILABLE'
+        ? this.closeError
+        : (this.maybeOpenClawGatewayError('ACP 服务未运行', { preInitializeEof: this.closed && !this.callerClosed }) || new Error('ACP 服务未运行')));
+    }
     if (this.pending.size >= 128) return Promise.reject(new Error('ACP 请求过多'));
     const id = this.seq++;
     return new Promise((resolve, reject) => {
@@ -967,13 +1059,15 @@ class AcpClient {
         const pending = this.pending.get(id);
         if (!pending) return;
         this.pending.delete(id);
-        const err = new Error('ACP 调用超时：' + method);
+        const baseErr = new Error('ACP 调用超时：' + method);
+        const err = this.maybeOpenClawGatewayError(baseErr.message) || baseErr;
         reject(err);
         this.close(err).catch(() => {});
       }, timeoutMs || 180000);
       this.pending.set(id, { resolve, reject, timer });
       if (!this.write({ jsonrpc: '2.0', id, method, params: params || {} })) {
-        this.failAll(new Error('ACP 输入通道不可用'));
+        const err = this.maybeOpenClawGatewayError('ACP 输入通道不可用', { preInitializeEof: true }) || new Error('ACP 输入通道不可用');
+        this.failAll(err);
       }
     });
   }
@@ -987,13 +1081,23 @@ class AcpClient {
 
   async initialize(timeoutMs) {
     await this.prepareHostTools();
-    const res = await this.request('initialize', {
-      protocolVersion: 1,
-      clientInfo: { name: 'openbot', version: require('../package.json').version },
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: !!this.hostTools }, terminal: !!this.hostTools,
-        session: { configOptions: { boolean: {} } } }
-    }, timeoutMs || 20000);
+    let res;
+    try {
+      res = await this.request('initialize', {
+        protocolVersion: 1,
+        clientInfo: { name: 'openbot', version: require('../package.json').version },
+        clientCapabilities: { fs: { readTextFile: true, writeTextFile: !!this.hostTools }, terminal: !!this.hostTools,
+          session: { configOptions: { boolean: {} } } }
+      }, timeoutMs || 20000);
+    } catch (error) {
+      if (error?.code !== 'OPENCLAW_GATEWAY_UNAVAILABLE') {
+        const gwErr = this.maybeOpenClawGatewayError(error?.message, { preInitializeEof: this.closed && !this.callerClosed });
+        if (gwErr) throw gwErr;
+      }
+      throw error;
+    }
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
+    this.initialized = true;
     this.acpState.applyInitialize(res);
     this.sessionEpoch++;
     this.sessionId = null;
@@ -1142,7 +1246,9 @@ class AcpClient {
     this.hostTools?.cancel();
     if (sessionId) this.notify('session/cancel', { sessionId });
   }
-  close(err) {
+  close(err, opts = {}) {
+    if (!opts.internal) this.callerClosed = true;
+    if (err && !this.closeError) this.closeError = err;
     if (this.closePromise) return this.closePromise;
     this.cancelPermissions();
     this.closed = true;
@@ -1192,10 +1298,20 @@ function buildCliArgs(spec, prompt, cwd) {
   return args;
 }
 
+const CLAUDE_PERMISSION_MODES = Object.freeze({
+  default: 'manual',
+  plan: 'plan',
+  'accept-edits': 'acceptEdits',
+  auto: 'auto',
+  'dont-ask': 'dontAsk',
+  turbo: 'bypassPermissions'
+});
+
 const GROK_PERMISSION_MODES = Object.freeze({
   default: 'default',
   'accept-edits': 'acceptEdits',
   auto: 'auto',
+  'dont-ask': 'dontAsk',
   turbo: 'bypassPermissions',
   plan: 'plan'
 });
@@ -1204,7 +1320,10 @@ function appendExecutionOptionArgs(args, spec, opts) {
   const effort = typeof opts?.reasoningEffort === 'string' ? opts.reasoningEffort.trim().toLowerCase() : '';
   const mode = typeof opts?.executionMode === 'string' ? opts.executionMode.trim().toLowerCase() : '';
   if (effort) {
-    if (spec.id === 'pi') {
+    if (spec.id === 'claude') {
+      if (!['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('Claude Code 推理深度无效');
+      args.push('--effort', effort);
+    } else if (spec.id === 'pi') {
       if (!['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(effort)) throw new Error('Pi 思考深度无效');
       args.push('--thinking', effort);
     } else if (spec.id === 'grok') {
@@ -1213,7 +1332,11 @@ function appendExecutionOptionArgs(args, spec, opts) {
     }
   }
   if (mode) {
-    if (spec.id === 'grok') {
+    if (spec.id === 'claude') {
+      const mapped = CLAUDE_PERMISSION_MODES[mode];
+      if (!mapped) throw new Error('Claude Code 执行模式无效');
+      args.push('--permission-mode', mapped);
+    } else if (spec.id === 'grok') {
       const mapped = GROK_PERMISSION_MODES[mode];
       if (!mapped) throw new Error('Grok 执行模式无效');
       args.push('--permission-mode', mapped);
@@ -1325,46 +1448,57 @@ async function runAgent(opts) {
   }
 
   if (!spec.cli) throw new Error(spec.name + ' 没有配置 CLI 方式');
-  const args = buildCliArgs(spec, prompt, cwd);
-  if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) {
-    require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
-  }
-  appendMcpArgs(args, spec, mcpServers, o.macComputerSessionIdentity);
-  const modelFlag = ['codex', 'grok'].includes(spec.id) ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
-  if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
-  if (modelFlag && o.model !== undefined && o.model !== null) {
-    if (typeof o.model !== 'string') throw new Error('模型名无效');
-    const model = o.model.trim();
-    if (model) {
-      if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw new Error('Codex 模型名无效');
-      args.push(modelFlag, model);
-    }
-  }
-  appendExecutionOptionArgs(args, spec, o);
-  const useStdin = !!spec.cli.stdin;
-  const textOutput = spec.cli.output === 'text';
-  const formatIdx = args.indexOf('--output-format');
-  const singleJsonOutput = spec.id === 'gemini' && !textOutput && formatIdx >= 0 && args[formatIdx + 1] === 'json';
   const resolveRealCwd = value => {
     try { return fs.realpathSync(path.resolve(value)); }
     catch { return path.resolve(value); }
   };
   const expectedCwd = resolveRealCwd(cwd);
-  const claudeNativeResume = o.nativeResume !== undefined && o.nativeResume !== null ? o.nativeResume : null;
-  if (claudeNativeResume) {
+  const rawNativeResume = o.nativeResume !== undefined && o.nativeResume !== null ? o.nativeResume : null;
+  const resumeSpec = CLI_NATIVE_RESUME_SPECS[spec.id] || null;
+  let cliResume = null;
+  if (rawNativeResume) {
+    if (!resumeSpec || typeof rawNativeResume !== 'object' || Array.isArray(rawNativeResume)) {
+      throw cliNativeResumeUnverified(spec.id);
+    }
     let resumeCwd = null;
-    if (typeof claudeNativeResume.cwd === 'string' && path.isAbsolute(claudeNativeResume.cwd) && !claudeNativeResume.cwd.includes('\0')) {
-      resumeCwd = resolveRealCwd(claudeNativeResume.cwd);
+    if (typeof rawNativeResume.cwd === 'string' && path.isAbsolute(rawNativeResume.cwd) && !rawNativeResume.cwd.includes('\0')) {
+      try {
+        const resolved = fs.realpathSync(path.resolve(rawNativeResume.cwd));
+        if (fs.statSync(resolved).isDirectory()) resumeCwd = resolved;
+      } catch {}
     }
-    if (spec.id !== 'claude' ||
-        typeof claudeNativeResume.sessionId !== 'string' ||
-        !CLAUDE_SESSION_UUID_RE.test(claudeNativeResume.sessionId) ||
-        !resumeCwd || resumeCwd !== expectedCwd) {
-      throw claudeNativeResumeUnverified();
+    if (!resumeSpec.validId(rawNativeResume.sessionId) || !resumeCwd || resumeCwd !== expectedCwd) {
+      throw cliNativeResumeUnverified(spec.id);
     }
-    args.push('--resume', claudeNativeResume.sessionId);
+    cliResume = Object.freeze({ sessionId: rawNativeResume.sessionId, cwd: resumeCwd });
   }
-  onStatus(claudeNativeResume ? 'Claude Code 原生续接会话…' : 'CLI 一次性运行；上下文由本次提示词提供');
+  const args = (spec.id === 'codex' && cliResume)
+    ? ['exec', 'resume', '--json', '--skip-git-repo-check']
+    : buildCliArgs(spec, prompt, cwd);
+  if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) {
+    require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
+  }
+  appendMcpArgs(args, spec, mcpServers, o.macComputerSessionIdentity);
+  const modelFlag = ['codex', 'claude', 'pi', 'grok'].includes(spec.id) ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
+  if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
+  if (modelFlag && o.model !== undefined && o.model !== null) {
+    if (typeof o.model !== 'string') throw new Error('模型名无效');
+    const model = o.model.trim();
+    if (model) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw new Error('模型名无效');
+      args.push(modelFlag, model);
+    }
+  }
+  appendExecutionOptionArgs(args, spec, o);
+  if (cliResume) {
+    if (spec.id === 'codex') args.push(cliResume.sessionId, '-');
+    else args.push(resumeSpec.flag, cliResume.sessionId);
+  }
+  const useStdin = !!spec.cli.stdin;
+  const textOutput = spec.cli.output === 'text';
+  const formatIdx = args.indexOf('--output-format');
+  const singleJsonOutput = spec.id === 'gemini' && !textOutput && formatIdx >= 0 && args[formatIdx + 1] === 'json';
+  onStatus(cliResume ? `${spec.name} 原生续接会话…` : 'CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
     try { checkBeforeExecute(o);
@@ -1382,9 +1516,13 @@ async function runAgent(opts) {
     const done = (err) => {
       if (finished) return;
       finished = true;
-      if (spec.id === 'claude' && claudeNativeResume && !err) {
-        if (nativeSessionId !== claudeNativeResume.sessionId || (observedCwd && observedCwd !== expectedCwd)) {
-          err = claudeNativeResumeUnverified();
+      if (cliResume && !err) {
+        if (spec.id === 'claude') {
+          if (nativeSessionId !== cliResume.sessionId || (observedCwd && observedCwd !== expectedCwd)) {
+            err = claudeNativeResumeUnverified();
+          }
+        } else if (observedCwd && observedCwd !== expectedCwd) {
+          err = cliNativeResumeUnverified(spec.id);
         }
       }
       if (err && mcpServers.length) err.message = redactMcpSecrets(err.message, mcpServers);
@@ -1392,7 +1530,7 @@ async function runAgent(opts) {
       if (signal) signal.removeEventListener('abort', onAbort);
       stopOwnedChild(child, o.killGraceMs || 300).then(() => {
         const nativeEvidence = spec.id === 'claude'
-          ? (claudeNativeResume
+          ? (cliResume
             ? (!err
               ? { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: true, sessionMode: 'loaded',
                 sessionEvidence: 'claude-cli-resume', ...(usage ? { usage } : {}) }
@@ -1401,8 +1539,15 @@ async function runAgent(opts) {
             : { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: false,
               sessionMode: nativeSessionId ? 'new' : 'oneshot',
               ...(nativeSessionId ? { sessionEvidence: 'claude-cli-init' } : {}), ...(usage ? { usage } : {}) })
-          : { transport, sessionId: nativeSessionId, resumed: false, sessionMode: 'oneshot',
-            ...(nativeSessionId ? { sessionEvidence: 'codex-thread-started' } : {}), ...(usage ? { usage } : {}) };
+          : (cliResume
+            ? (!err
+              ? { transport, sessionId: nativeSessionId || cliResume.sessionId, cwd: expectedCwd, resumed: true, sessionMode: 'loaded',
+                sessionEvidence: resumeSpec.resumeEvidence, ...(usage ? { usage } : {}) }
+              : { transport, sessionId: nativeSessionId, cwd: expectedCwd, resumed: false, sessionMode: 'oneshot',
+                ...(usage ? { usage } : {}) })
+            : { transport, sessionId: nativeSessionId, resumed: false, sessionMode: 'oneshot',
+              ...(nativeSessionId ? { sessionEvidence: resumeSpec?.initEvidence || 'codex-thread-started' } : {}),
+              ...(usage ? { usage } : {}) });
         if (err) { if (nativeSessionId) err.nativeEvidence = nativeEvidence; reject(err); }
         else resolve({ text, model: spec.name + ' · CLI', ...nativeEvidence });
       }, reject);
@@ -1416,6 +1561,20 @@ async function runAgent(opts) {
       if (outputBytes > maxOutputBytes) throw new Error('智能体输出超过上限');
       text += chunk; onDelta(chunk);
     };
+    const acceptCliSessionId = (sid, conflictMessage) => {
+      if (sid === undefined || sid === null || sid === '') return;
+      if (!resumeSpec?.validId(sid)) {
+        if (cliResume) throw cliNativeResumeUnverified(spec.id);
+        return;
+      }
+      if (cliResume && sid !== cliResume.sessionId) {
+        throw cliNativeResumeUnverified(spec.id);
+      }
+      if (nativeSessionId && nativeSessionId !== sid) {
+        throw cliResume ? cliNativeResumeUnverified(spec.id) : new Error(conflictMessage);
+      }
+      nativeSessionId = sid;
+    };
     const take = (raw) => {
       const line = raw.trim();
       if (!line) return;
@@ -1424,9 +1583,8 @@ async function runAgent(opts) {
       if (!obj) { emit(line + '\n'); return; }
       // Only this known native event is session evidence. Arbitrary model text,
       // JSON examples and other CLI providers cannot populate these fields.
-      if (spec.id === 'codex' && obj.type === 'thread.started' && typeof obj.thread_id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(obj.thread_id)) {
-        if (nativeSessionId && nativeSessionId !== obj.thread_id) throw new Error('Codex returned conflicting native thread identities');
-        nativeSessionId = obj.thread_id;
+      if (spec.id === 'codex' && obj.type === 'thread.started') {
+        acceptCliSessionId(obj.thread_id, 'Codex returned conflicting native thread identities');
       }
       if (spec.id === 'codex' && obj.type === 'turn.completed' && obj.usage && typeof obj.usage === 'object') {
         const observed = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0).map(key => [key, obj.usage[key]]));
@@ -1435,10 +1593,10 @@ async function runAgent(opts) {
       if (spec.id === 'claude' && ((obj.type === 'system' && obj.subtype === 'init') || obj.type === 'result')) {
         if (typeof obj.session_id === 'string' && obj.session_id) {
           if (!CLAUDE_SESSION_UUID_RE.test(obj.session_id)) {
-            if (claudeNativeResume) throw claudeNativeResumeUnverified();
+            if (cliResume) throw claudeNativeResumeUnverified();
           } else {
             if (nativeSessionId && nativeSessionId !== obj.session_id) {
-              throw claudeNativeResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting native session identities');
+              throw cliResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting native session identities');
             }
             nativeSessionId = obj.session_id;
           }
@@ -1446,7 +1604,7 @@ async function runAgent(opts) {
         if (obj.type === 'system' && obj.subtype === 'init' && typeof obj.cwd === 'string' && path.isAbsolute(obj.cwd) && !obj.cwd.includes('\0')) {
           const resolvedObservedCwd = resolveRealCwd(obj.cwd);
           if (observedCwd && observedCwd !== resolvedObservedCwd) {
-            throw claudeNativeResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting working directories');
+            throw cliResume ? claudeNativeResumeUnverified() : new Error('Claude Code returned conflicting working directories');
           }
           observedCwd = resolvedObservedCwd;
         }
@@ -1460,8 +1618,20 @@ async function runAgent(opts) {
         }
       }
       if (spec.id === 'pi') {
-        if (obj.type === 'session' && typeof obj.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(obj.id)) {
-          nativeSessionId = obj.id;
+        if (obj.type === 'session') {
+          acceptCliSessionId(obj.id, 'Pi returned conflicting native session identities');
+          if (obj.cwd !== undefined) {
+            if (typeof obj.cwd !== 'string' || !path.isAbsolute(obj.cwd) || obj.cwd.includes('\0')) {
+              if (cliResume) throw cliNativeResumeUnverified('pi');
+            } else {
+              const resolvedObservedCwd = resolveRealCwd(obj.cwd);
+              if (cliResume && resolvedObservedCwd !== expectedCwd) throw cliNativeResumeUnverified('pi');
+              if (observedCwd && observedCwd !== resolvedObservedCwd) {
+                throw cliResume ? cliNativeResumeUnverified('pi') : new Error('Pi returned conflicting working directories');
+              }
+              observedCwd = resolvedObservedCwd;
+            }
+          }
         }
         // Pi --mode json emits native agent events, and can exit zero even
         // when its final assistant message records a provider failure.
@@ -1483,9 +1653,11 @@ async function runAgent(opts) {
           if (final) { emit(final); return; }
         }
       }
-      if (spec.id === 'zcode' && !nativeSessionId) {
-        const sid = obj.session_id || obj.conversation_id || obj.sessionID;
-        if (typeof sid === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(sid)) nativeSessionId = sid;
+      if (spec.id === 'zcode') {
+        acceptCliSessionId(obj.session_id || obj.conversation_id || obj.sessionID, 'ZCode returned conflicting native session identities');
+      }
+      if (spec.id === 'grok') {
+        acceptCliSessionId(obj.session_id || obj.sessionId || obj.params?.sessionId, 'Grok returned conflicting native session identities');
       }
       if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true) || (spec.id === 'gemini' && obj.error)) {
         const errObj = obj.error && typeof obj.error === 'object' ? obj.error : null;
@@ -1595,6 +1767,10 @@ module.exports = {
   checkBeforeExecute,
   kimiNativeResumeUnverified,
   claudeNativeResumeUnverified,
+  cliNativeResumeUnverified,
+  isSupportedCliNativeResumeAgent,
+  isValidCliNativeSessionId,
+  openClawGatewayUnavailableError,
   normalizeMcpServers,
   agentMcpStrategy,
   assertMcpSupport,

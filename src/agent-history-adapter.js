@@ -208,12 +208,57 @@ function geminiContentText(record) {
   };
 }
 
+function grokRawText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter(c => c && c.synthetic !== true && c.ignored !== true && ['text', 'input_text', 'output_text'].includes(c.type) && typeof c.text === 'string')
+    .map(c => c.text)
+    .join('\n');
+}
+
+function isGrokContextPreamble(record) {
+  if (record.type !== 'user' || record.prompt_index !== undefined) return false;
+  if (Array.isArray(record.content) && record.content.some(c => c && !['text', 'input_text', 'output_text'].includes(c.type))) return false;
+  return /^\s*<user_info>[\s\S]*?<\/user_info>(?:\s*<rules>[\s\S]*?<\/rules>)?\s*$/.test(grokRawText(record.content));
+}
+
+function unwrapGrokUserQuery(type, content) {
+  if (type !== 'user') return content;
+  const unwrap = value => {
+    if (typeof value !== 'string') return value;
+    const match = value.match(/^\s*<user_query>\r?\n?([\s\S]*?)\r?\n?<\/user_query>\s*$/);
+    return match ? match[1] : value;
+  };
+  if (typeof content === 'string') return unwrap(content);
+  if (!Array.isArray(content)) return content;
+  return content.map(part => part && typeof part === 'object' && typeof part.text === 'string'
+    ? { ...part, text: unwrap(part.text) }
+    : part);
+}
+
 function message(record, reader, index) {
   let m, meta = {};
   if (reader === 'buddy' && record.type === 'message') m = record;
   if (reader === 'kimi' && record.type === 'agent.message.appended') { m = record.message?.message; meta = record.message?.meta || {}; }
   if (reader === 'pi' && record.type === 'message') m = record.message;
   if (reader === 'claude' && ['user', 'assistant'].includes(record.type) && !record.isMeta && !record.isSidechain) m = record.message;
+  if (reader === 'grok') {
+    if (!record || typeof record !== 'object' || Array.isArray(record) || record.synthetic_reason || record.synthetic === true || record.isMeta === true) return null;
+    if (!['user', 'assistant'].includes(record.type)) return null;
+    if (isGrokContextPreamble(record)) return null;
+    const body = contentText(unwrapGrokUserQuery(record.type, record.content));
+    if (!body.text && !body.omitted) return null;
+    const model = text(record.model_id || record.model);
+    return {
+      id: text(record.id || record.uuid, 1024) || 'record-' + index,
+      kind: record.type,
+      ...body,
+      timestamp: iso(record.timestamp || record.time || record.created_at),
+      model,
+      modelEvidence: model ? 'message-metadata' : 'unknown'
+    };
+  }
   if (reader === 'gemini') {
     if (!record || record.$set || ['info', 'error', 'session', 'main'].includes(record.type) || ['main', 'session'].includes(record.kind)) return null;
     const role = record.type === 'user' ? 'user' : ['gemini', 'model', 'assistant'].includes(record.type) ? 'assistant' : null;
@@ -544,6 +589,58 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
           warnings.push(e.code || 'AGENT_HISTORY_INDEX_UNAVAILABLE');
         }
       }
+    } else if (s.reader === 'grok') {
+      const sessionsRoot = path.join(s.home, 'sessions');
+      const files = entries(
+        s.home,
+        'sessions',
+        2,
+        f => path.basename(f) === 'summary.json' && path.relative(sessionsRoot, f).split(path.sep).length === 3,
+        budget
+      );
+      for (const file of files) {
+        try {
+          const summaryStat = checked(s.home, file);
+          budget.bytes += summaryStat.size;
+          if (budget.bytes > MAX_BYTES) { budget.partial = true; break; }
+          const summary = json(s.home, file);
+          if (!summary || typeof summary !== 'object' || Array.isArray(summary)) fail('AGENT_HISTORY_INVALID_JSON');
+          const sessionDir = path.dirname(file);
+          const native = path.basename(sessionDir);
+          if (!native || native === '.' || native === '..' || /[/\\]/.test(native) || typeof summary.info?.id !== 'string' || summary.info.id !== native) {
+            fail('AGENT_HISTORY_IDENTITY_MISMATCH');
+          }
+          const chatFile = path.join(sessionDir, 'chat_history.jsonl');
+          let hasChat = false;
+          try { fs.lstatSync(chatFile); hasChat = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+          let chatStat = null;
+          let records = [];
+          const summaryTitle = [summary.generated_title, summary.session_summary].find(v => typeof v === 'string' && v.trim());
+          const summaryModel = text(summary.current_model_id || summary.model_id || summary.model);
+          if (hasChat) {
+            chatStat = checked(s.home, chatFile);
+            if (chatStat.size > 0 && (!summaryTitle || !summaryModel)) {
+              records = scanHeader(s.home, chatFile, budget);
+            }
+          }
+          const first = records.map((r, i) => message(r, 'grok', i)).find(m => m?.kind === 'user');
+          const modelMsg = records.find(r => typeof (r?.model_id || r?.model) === 'string' && (r.model_id || r.model));
+          const rawTitle = summaryTitle || first?.text || 'Grok conversation';
+          push(native, {
+            cwd: canonicalCwd(text(summary.info?.cwd, 8192)),
+            title: redactField(rawTitle, 160).text || 'Grok conversation',
+            createdAt: iso(summary.created_at || summaryStat.birthtimeMs),
+            updatedAt: iso(summary.updated_at || summary.last_active_at || (chatStat ? chatStat.mtimeMs : summaryStat.mtimeMs)),
+            archived: summary.archived === true,
+            model: summaryModel || text(modelMsg?.model_id || modelMsg?.model),
+            _summaryFile: file
+          }, hasChat ? chatFile : null);
+        } catch (e) {
+          if (e.code === 'AGENT_HISTORY_IDENTITY_MISMATCH') throw e;
+          budget.partial = true;
+          warnings.push(e.code || 'AGENT_HISTORY_FILE_UNAVAILABLE');
+        }
+      }
     }
 
     const projects = new Map();
@@ -603,7 +700,7 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     };
   }
 
-  const clean = t => { const { _file, _preview, ...row } = t; return row; };
+  const clean = t => { const { _file, _preview, _summaryFile, ...row } = t; return row; };
 
   function pageOf(items, scope, { cursor, limit = 30 } = {}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) fail('AGENT_HISTORY_INVALID_ARGUMENT');
@@ -672,7 +769,37 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     let revision;
     let reason = null;
 
-    if (thread._file) {
+    if (s.reader === 'grok') {
+      const summaryStat = checked(s.home, thread._summaryFile);
+      const summaryDoc = json(s.home, thread._summaryFile);
+      if (!summaryDoc || typeof summaryDoc !== 'object' || Array.isArray(summaryDoc)) fail('AGENT_HISTORY_INVALID_JSON');
+      if (typeof summaryDoc.info?.id !== 'string' || summaryDoc.info.id !== thread.nativeId) fail('AGENT_HISTORY_IDENTITY_MISMATCH');
+      if (thread._file) {
+        const st = checked(s.home, thread._file);
+        revision = stamp(summaryStat) + '|' + stamp(st);
+        if (st.size > MAX_BYTES) fail('AGENT_HISTORY_SOURCE_TOO_LARGE');
+        const raw = read(s.home, thread._file);
+        const lines = raw.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          if (!lines[i].trim()) continue;
+          let r;
+          try { r = JSON.parse(lines[i]); } catch { partial = true; continue; }
+          const m = message(r, 'grok', i);
+          if (m) {
+            records.push(m);
+            if (m.truncated || m.omitted) partial = true;
+          }
+        }
+        if (stamp(checked(s.home, thread._file)) !== stamp(st)) fail('AGENT_HISTORY_SOURCE_CHANGED');
+      } else {
+        const chatFile = path.join(path.dirname(thread._summaryFile), 'chat_history.jsonl');
+        let chatExists = false;
+        try { fs.lstatSync(chatFile); chatExists = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        if (chatExists) fail('AGENT_HISTORY_SOURCE_CHANGED');
+        revision = stamp(summaryStat);
+      }
+      if (stamp(checked(s.home, thread._summaryFile)) !== stamp(summaryStat)) fail('AGENT_HISTORY_SOURCE_CHANGED');
+    } else if (thread._file) {
       const st = checked(s.home, thread._file);
       revision = stamp(st);
       if (st.size > MAX_BYTES) fail('AGENT_HISTORY_SOURCE_TOO_LARGE');
