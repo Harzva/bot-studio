@@ -5691,7 +5691,12 @@ function renderHeader(){
   var savedMoreMenu=captureMoreMenu();
   if (moreMenuOpen && !savedMoreMenu) setMoreMenu(false, false);
   var b = activeBot();
-  if (!b){ renderSpaceModeEmptyHeader(); return; }
+  if (!b){
+    if (state.botMode === 'space') renderSpaceModeEmptyHeader();
+    else if ((document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects') renderSessionModeEmptyHeader();
+    else { var bh = $('#bot-header'); if (bh) bh.innerHTML = ''; }
+    return;
+  }
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var remoteStatus = remoteBotStatusFor(b);
@@ -14801,6 +14806,7 @@ function renderAll(){
   }
   else {
     if (moreMenuOpen) setMoreMenu(false, false);
+    renderHeader();
     window.OpenBotChatLayout.beforeChatRender(null);
   }
   updateActiveBusy();

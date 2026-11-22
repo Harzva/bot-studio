@@ -314,60 +314,85 @@ test('assertCanDelegate detects Omini A2 cycles across differing rootIds with sy
   assert.equal(locks.hasOverlap(sub), false);
 });
 
-test('assertCanDelegate exempts read-only API adapters (dsh, pi, legacy, default) from (adapterId, rootId/cwd) cycle while enforcing depth=3 and native cycles', () => {
-  // Hop 1 -> Hop 2 -> Hop 3 succeed for dsh on the same rootId and cwd.
+test('assertCanDelegate exempts only explicit readOnlyApiSession=true sessions from (adapterId, rootId/cwd) cycle and never bare adapterId strings (R2 Iter3)', () => {
+  // Hop 1 -> Hop 2 -> Hop 3 succeed for explicit readOnlyApiSession: true on the same rootId and cwd.
   const hop1 = assertCanDelegate({
     chain: [],
-    targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
   });
   const hop2 = assertCanDelegate({
     chain: hop1,
-    targetNode: { kind: 'session', id: 'thread-2', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    targetNode: { kind: 'session', id: 'thread-2', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
   });
   const hop3 = assertCanDelegate({
     chain: hop2,
-    targetNode: { kind: 'session', id: 'thread-3', adapterId: 'default', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    targetNode: { kind: 'session', id: 'thread-3', adapterId: 'default', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
   });
   assert.equal(hop3.length, 3);
+  assert.equal(hop1[0].readOnlyApiSession, true);
 
   // Hop 3 -> Hop 4 still hits MAX_DELEGATION_DEPTH = 3.
   assert.throws(
     () => assertCanDelegate({
       chain: hop3,
-      targetNode: { kind: 'session', id: 'thread-4', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+      targetNode: { kind: 'session', id: 'thread-4', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
     }),
     { code: 'DELEGATION_DEPTH_EXCEEDED' }
   );
 
-  // Exact (kind, id) re-entry still blocked even for dsh.
+  // Exact (kind, id) re-entry still blocked even with readOnlyApiSession: true.
   assert.throws(
     () => assertCanDelegate({
       chain: hop2,
-      targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a' },
+      targetNode: { kind: 'session', id: 'thread-1', adapterId: 'dsh', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
     }),
     { code: 'DELEGATION_CYCLE_FORBIDDEN' }
   );
 
-  // pi / legacy / api:* also exempt from (adapterId, rootId/cwd) cycle rule.
-  const piHop = assertCanDelegate({
-    chain: [{ kind: 'session', id: 't-pi-1', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' }],
-    targetNode: { kind: 'session', id: 't-pi-2', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  // Explicit readOnlyApiSession: true works for API pi / legacy too.
+  const piApiHop = assertCanDelegate({
+    chain: [{ kind: 'session', id: 't-pi-api-1', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true }],
+    targetNode: { kind: 'session', id: 't-pi-api-2', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
   });
-  assert.equal(piHop.length, 2);
-  const legacyHop = assertCanDelegate({
-    chain: [{ kind: 'session', id: 't-leg-1', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a' }],
-    targetNode: { kind: 'session', id: 't-leg-2', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  assert.equal(piApiHop.length, 2);
+  const legacyApiHop = assertCanDelegate({
+    chain: [{ kind: 'session', id: 't-leg-1', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true }],
+    targetNode: { kind: 'session', id: 't-leg-2', adapterId: 'legacy', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true },
   });
-  assert.equal(legacyHop.length, 2);
+  assert.equal(legacyApiHop.length, 2);
 
-  // Native worktree-capable adapters (codex, claude, opencode) still reject same (adapterId, rootId/cwd).
-  for (const nativeId of ['codex', 'claude', 'opencode']) {
+  // Read-only API pi ancestor does not falsely collide with first native pi session, while a second native pi session is blocked.
+  const firstNativePi = assertCanDelegate({
+    chain: [{ kind: 'session', id: 't-pi-api-1', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a', readOnlyApiSession: true }],
+    targetNode: { kind: 'session', id: 't-pi-cli-1', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' },
+  });
+  assert.equal(firstNativePi.length, 2);
+  assert.throws(
+    () => assertCanDelegate({
+      chain: firstNativePi,
+      targetNode: { kind: 'session', id: 't-pi-cli-2', adapterId: 'pi', rootId: 'root-1', cwd: '/tmp/repo-a' },
+    }),
+    { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+  );
+
+  // Without explicit readOnlyApiSession: true, bare adapterId strings (including pi, dsh, legacy, default, api:evil, codex, claude, opencode) MUST trigger cycle detection!
+  for (const bareId of ['pi', 'dsh', 'legacy', 'default', 'api:evil', 'codex', 'claude', 'opencode']) {
     assert.throws(
       () => assertCanDelegate({
-        chain: [{ kind: 'session', id: `t-${nativeId}-1`, adapterId: nativeId, rootId: 'root-1', cwd: '/tmp/repo-a' }],
-        targetNode: { kind: 'session', id: `t-${nativeId}-2`, adapterId: nativeId, rootId: 'root-1', cwd: '/tmp/repo-a' },
+        chain: [{ kind: 'session', id: `t-${bareId}-1`, adapterId: bareId, rootId: 'root-1', cwd: '/tmp/repo-a' }],
+        targetNode: { kind: 'session', id: `t-${bareId}-2`, adapterId: bareId, rootId: 'root-1', cwd: '/tmp/repo-a' },
       }),
-      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' },
+      `bare adapterId=${bareId} without readOnlyApiSession=true must be rejected`
     );
   }
+
+  // Non-boolean readOnlyApiSession fails validation.
+  assert.throws(
+    () => assertCanDelegate({
+      chain: [],
+      targetNode: { kind: 'session', id: 't-bad', adapterId: 'dsh', readOnlyApiSession: 'true' },
+    }),
+    { code: 'DELEGATION_INVALID_NODE' }
+  );
 });

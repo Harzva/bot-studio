@@ -8,6 +8,7 @@ const path = require('node:path');
 
 const {
   LOCAL_AGENT_TOOL_NAMES,
+  withProjectAgentDelegation,
   createLocalAgentDependency,
   sanitizedEnv
 } = require('../src/local-agent-tools');
@@ -543,4 +544,57 @@ test('concurrent withProjectAgentDelegation project-run race persists zero orpha
   assert.equal(loserRetry.ok, true);
   assert.equal(loserRetry.duplicate, false);
   await service.active.get(loserRetry.runId)?.promise;
+});
+
+test('R2 Iter 3 Blocking: agent:pi rejects with DELEGATION_CYCLE_FORBIDDEN in both withProjectAgentDelegation and createLocalAgentDependency', async t => {
+  const { runWithDelegationContext } = require('../src/delegation-guard');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-pi-cycle-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+
+  const piAncestorChain = [
+    { kind: 'session', id: 'thread_pi_ancestor', adapterId: 'pi', rootId: 'root-1', cwd: repo },
+    { kind: 'bot', id: 'bot-a' },
+  ];
+
+  // 1. withProjectAgentDelegation({ operation: 'project-run', agentId: 'pi', projectTask })
+  const workspace = {
+    botReference: (spaceId, botId) => ({ type: 'BotInstanceRef', id: botId }),
+    botId: (spaceId, ref) => ref.id,
+    read: () => ({ id: 'task-1', ownerBotRef: { id: 'bot-a' }, primaryProjectId: 'proj-1' }),
+    root: () => ({ id: 'root-1', path: repo }),
+    repository: { getOperation: () => null },
+    command: () => { throw new Error('delegateTask should not be reached on pi cycle'); },
+  };
+  const wrapped = withProjectAgentDelegation(async () => ({ ok: true }), {
+    botId: 'bot-a',
+    getWorkspace: async () => workspace,
+    delegationContext: { chain: piAncestorChain, parentThreadId: 'thread_pi_ancestor' },
+  });
+  await assert.rejects(
+    wrapped({
+      operation: 'project-run',
+      agentId: 'pi',
+      prompt: 're-enter pi',
+      projectTask: { taskId: 'task-1', rootId: 'root-1', requestId: 'req-pi-cycle' },
+    }),
+    { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+  );
+
+  // 2. createLocalAgentDependency({ agentId: 'pi' })
+  const fakeAgents = [{ id: 'pi', name: 'Pi', vendor: 'Earendil', installed: true, version: '1.0', transports: { cli: true, acp: false }, path: '/usr/local/bin/pi' }];
+  const invoke = createLocalAgentDependency({
+    botId: 'bot-a',
+    cwdProvider: () => repo,
+    detectAgentsImpl: async () => fakeAgents,
+    getSpecImpl: () => ({ id: 'pi', name: 'Pi', cli: { args: ['-p', '--mode', 'json'], stdin: true } }),
+    runAgentImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
+  });
+  await runWithDelegationContext({ rootId: 'root-1', cwd: repo, chain: piAncestorChain }, async () => {
+    await assert.rejects(
+      invoke({ operation: 'run', agentId: 'pi', prompt: 're-enter local pi' }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+  });
 });

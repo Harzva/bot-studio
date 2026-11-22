@@ -63,6 +63,12 @@ const THREAD_INPUT_AUTHOR = Symbol('openbot.threadInputAuthor');
 const WORKTREE_RESERVATION = Symbol('openbot.worktreeReservation');
 const CANCEL_RECEIPT_SCHEMA = 'openbot.bot-service.cancel-receipt/1';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+function isReadOnlyApiBinding(binding) {
+  if (!binding || typeof binding !== 'object') return false;
+  const executorId = typeof binding.executorId === 'string' ? binding.executorId : '';
+  if (!executorId || executorId.startsWith('agent:') || executorId.startsWith('agui:')) return false;
+  return binding.transport == null || binding.transport === 'api';
+}
 const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
 const unresolvedRun = run => Boolean(run && (run.outcomeUnknown === true ||
   (run.status === 'needs_review' && run.outcomeUnknown !== false)));
@@ -885,17 +891,33 @@ class UnifiedWorkspaceService {
     }
     return null;
   }
+  isUnresolvedWriteRun(spaceId, other) {
+    if (!other || !unresolvedRun(other)) return false;
+    if (other.writeCapable === true) return true;
+    if (other.writeCapable === false) return false;
+    if (other.directDelegation) return true;
+    if (!other.rootId) return false;
+    if (other.adapterId === 'dsh' || other.adapterId === 'legacy') return false;
+    if (other.adapterId === 'pi') {
+      if (other.transport === 'api') return false;
+      if (other.transport && other.transport !== 'api') return true;
+      try {
+        const th = other.threadId ? this.repository.getEntity({ spaceId, ref: { type: 'Thread', id: other.threadId } }) : null;
+        if (th?.executionBinding?.executorId?.startsWith('agent:')) return true;
+        if (th?.executionBinding && isReadOnlyApiBinding(th.executionBinding)) return false;
+      } catch (_) {}
+      return true;
+    }
+    return true;
+  }
   findUnresolvedWriteRunConflict({ realCwd, excludeOwnerId = null } = {}) {
     if (this.closed || this.closing || !realCwd) return null;
-    const isWriteRun = other => other.writeCapable === true ||
-      (other.writeCapable !== false && (other.directDelegation ||
-        Boolean(other.rootId && !['dsh', 'pi', 'legacy'].includes(other.adapterId))));
     for (const spaceId of this.seenSpaces) {
       try {
         const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
         for (const other of runs) {
           if (excludeOwnerId && other.id === excludeOwnerId) continue;
-          if (!unresolvedRun(other) || !isWriteRun(other)) continue;
+          if (!this.isUnresolvedWriteRun(spaceId, other)) continue;
           if (other.cwd && pathsOverlap(other.cwd, realCwd)) {
             return { ownerId: other.id, threadId: other.threadId || null, spaceId };
           }
@@ -914,6 +936,9 @@ class UnifiedWorkspaceService {
       (thread?.executionBinding?.executorId?.startsWith('agent:') ? thread.executionBinding.executorId.slice(6) : null) ||
       thread?.nativeContinuation?.adapterId ||
       null;
+    const readOnlyApiSession = descriptor?.transport
+      ? descriptor.transport === 'api' && !thread?.executionBinding?.executorId?.startsWith('agent:')
+      : isReadOnlyApiBinding(thread?.executionBinding);
     const effectiveRootId = rootId || thread?.rootId || null;
     const effectiveCwd = cwd || this.resolveRootCanonicalCwd(spaceId, effectiveRootId);
     const currentNode = normalizeDelegationNode({
@@ -922,6 +947,7 @@ class UnifiedWorkspaceService {
       ...(adapterId ? { adapterId } : {}),
       ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+      ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
     });
     if (!base.length) return Object.freeze([currentNode]);
     const tail = base[base.length - 1];
@@ -2270,6 +2296,7 @@ class UnifiedWorkspaceService {
           const adapterId = binding?.executorId?.startsWith('agent:')
             ? binding.executorId.slice(6)
             : (binding?.choice || binding?.executorId || null);
+          const readOnlyApiSession = isReadOnlyApiBinding(binding);
           delegationChain = [...assertCanDelegate({
             chain: delegationContext.chain,
             targetNode: {
@@ -2278,6 +2305,7 @@ class UnifiedWorkspaceService {
               ...(adapterId ? { adapterId } : {}),
               ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
               ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+              ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
             },
             maxDepth: MAX_DELEGATION_DEPTH,
           })];
@@ -2357,6 +2385,7 @@ class UnifiedWorkspaceService {
           const adapterId = binding?.executorId?.startsWith('agent:')
             ? binding.executorId.slice(6)
             : (binding?.choice || binding?.executorId || null);
+          const readOnlyApiSession = isReadOnlyApiBinding(binding);
           delegationChain = [...assertCanDelegate({
             chain: delegationContext.chain,
             targetNode: {
@@ -2365,6 +2394,7 @@ class UnifiedWorkspaceService {
               ...(adapterId ? { adapterId } : {}),
               ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
               ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+              ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
             },
             maxDepth: MAX_DELEGATION_DEPTH,
           })];
@@ -2819,9 +2849,17 @@ class UnifiedWorkspaceService {
     const directAdapterId = direct
       ? (binding?.executorId?.startsWith('agent:') ? binding.executorId.slice(6) : (binding?.choice || binding?.executorId || null))
       : null;
+    const directReadOnlyApi = direct && isReadOnlyApiBinding(binding);
     const directCwd = direct ? this.resolveRootCanonicalCwd(spaceId, input.rootId) : null;
     const targetNode = direct
-      ? normalizeDelegationNode({ kind: 'session', id: threadId, ...(directAdapterId ? { adapterId: directAdapterId } : {}), rootId: input.rootId, ...(directCwd ? { cwd: directCwd } : {}) })
+      ? normalizeDelegationNode({
+          kind: 'session',
+          id: threadId,
+          ...(directAdapterId ? { adapterId: directAdapterId } : {}),
+          rootId: input.rootId,
+          ...(directCwd ? { cwd: directCwd } : {}),
+          ...(directReadOnlyApi ? { readOnlyApiSession: true } : {}),
+        })
       : normalizeDelegationNode({ kind: 'bot', id: this.botId(spaceId, assigneeBotRef) });
     let childChain;
     if (baseChain !== null) {
@@ -3240,11 +3278,8 @@ class UnifiedWorkspaceService {
       this.worktreeLockRegistry.assertAvailable({ realCwd: cwd, rootId: root.id, threadId, readOnly: false, excludeOwnerId });
       const overlaps = candidate => typeof candidate === 'string' && (candidate === cwd ||
         candidate.startsWith(cwd + path.sep) || cwd.startsWith(candidate + path.sep));
-      const isWriteRun = other => other.writeCapable === true ||
-        (other.writeCapable !== false && (other.directDelegation ||
-          Boolean(other.rootId && !['dsh', 'pi', 'legacy'].includes(other.adapterId))));
       if (this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
-            .some(other => overlaps(other.cwd) && unresolvedRun(other) && isWriteRun(other))) {
+            .some(other => overlaps(other.cwd) && this.isUnresolvedWriteRun(spaceId, other))) {
         fail('UW_WORKTREE_BUSY', '工作目录有正在执行或结果未知的任务，请等待核对或使用独立工作树');
       }
     }

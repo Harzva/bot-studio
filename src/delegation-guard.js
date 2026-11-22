@@ -10,10 +10,6 @@ const DELEGATION_TOKEN_PREFIX = 'obdel_';
 const DELEGATION_TOKEN_RE = /^obdel_[A-Za-z0-9_-]{43}$/;
 const ALLOWED_NODE_KINDS = new Set(['bot', 'session', 'subagent', 'thread', 'codex-thread', 'local-agent']);
 const SESSION_LIKE_KINDS = new Set(['session', 'thread', 'codex-thread', 'local-agent']);
-const READ_ONLY_API_ADAPTER_IDS = new Set(['dsh', 'pi', 'legacy', 'default']);
-function isReadOnlyApiAdapterId(adapterId) {
-  return typeof adapterId === 'string' && (READ_ONLY_API_ADAPTER_IDS.has(adapterId) || adapterId.startsWith('api:'));
-}
 const VOLATILE_OPENBOT_MCP_ENV = new Set([
   'OPENBOT_DELEGATION_TOKEN',
   'OPENBOT_CLI_BRIDGE_PORT',
@@ -75,11 +71,15 @@ function normalizeDelegationNode(node) {
   const cwd = rawCwd ? canonicalizePath(rawCwd) : null;
   const nativeThreadId = cleanOptionalString(node.nativeThreadId, 240);
   const botId = cleanOptionalString(node.botId, 240);
+  if (node.readOnlyApiSession !== undefined && typeof node.readOnlyApiSession !== 'boolean') {
+    throw guardError('DELEGATION_INVALID_NODE', '委派节点 readOnlyApiSession 必须是布尔值。');
+  }
   if (adapterId) normalized.adapterId = adapterId;
   if (rootId) normalized.rootId = rootId;
   if (cwd) normalized.cwd = cwd;
   if (nativeThreadId) normalized.nativeThreadId = nativeThreadId;
   if (botId) normalized.botId = botId;
+  if (node.readOnlyApiSession === true) normalized.readOnlyApiSession = true;
   return Object.freeze(normalized);
 }
 
@@ -141,9 +141,9 @@ function assertCanDelegate({ chain = [], targetNode, maxDepth = MAX_DELEGATION_D
       { target, conflictingAncestor: exactReentry, chain: normalizedChain }
     );
   }
-  if (SESSION_LIKE_KINDS.has(target.kind) && target.adapterId && !isReadOnlyApiAdapterId(target.adapterId)) {
+  if (SESSION_LIKE_KINDS.has(target.kind) && target.adapterId && target.readOnlyApiSession !== true) {
     const sameAdapterSession = normalizedChain.find(entry => {
-      if (!SESSION_LIKE_KINDS.has(entry.kind) || entry.adapterId !== target.adapterId) return false;
+      if (!SESSION_LIKE_KINDS.has(entry.kind) || entry.readOnlyApiSession === true || entry.adapterId !== target.adapterId) return false;
       if (target.rootId && entry.rootId && entry.rootId === target.rootId) return true;
       if (target.cwd && entry.cwd && pathsOverlap(entry.cwd, target.cwd)) return true;
       return false;

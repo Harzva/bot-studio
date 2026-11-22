@@ -2939,3 +2939,136 @@ test('R2 Iter 2 Blocking: start_task succeeds across Hop 1 -> Hop 2 -> Hop 3 ins
     code('DELEGATION_CYCLE_FORBIDDEN')
   );
 });
+
+test('R2 Iter 3 Blocking: agent:pi (transport=cli) is NEVER exempted from (adapterId, rootId/cwd) cycle or write-run conflict, while real ThreadExecutionProfiles dsh start_task allows Hop 1->2->3', { timeout: 15000 }, async t => {
+  const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  const config = {
+    effective: () => ({ profileId: '', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-test', model: 'deepseek-chat' }),
+    effectiveDefault: () => ({ profileId: '', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'sk-test', model: 'deepseek-chat' }),
+    view: () => ({ profiles: [] }),
+  };
+  const executorCatalog = new ExecutorCatalog({ env: { PATH: '' } });
+  const profiles = new ThreadExecutionProfiles({ config, executorCatalog, getDefaultModel: () => 'deepseek-chat' });
+
+  const f = await fixture(t, {
+    serviceOptions: {
+      bindThreadExecution: ({ executionChoice }) => profiles.bind({ executionChoice: executionChoice || 'default' }),
+      resolveThreadExecution: ({ binding, thread }) => profiles.resolve({ binding, thread }),
+      describeExecution: ({ bot, thread }) => {
+        const execId = thread?.executionBinding?.executorId || (bot?.agent?.id ? 'agent:' + bot.agent.id : 'dsh');
+        if (execId.startsWith('agent:')) {
+          const adapterId = execId.slice(6);
+          return { adapterId, transport: thread?.executionBinding?.transport || 'cli', hostId: 'local', configIdentity: 'native:' + execId };
+        }
+        return { adapterId: 'dsh', transport: 'api', hostId: 'local', configIdentity: 'api:dsh' };
+      },
+    },
+    execute: async input => {
+      input.beforeExecute(); input.onDispatch();
+      const userTurns = input.messages.filter(m => m.role === 'user');
+      const current = String(userTurns[userTurns.length - 1]?.content ?? userTurns[userTurns.length - 1]?.text ?? '');
+      if (current.startsWith('PI_API_HOP1')) {
+        const started = input.tools.handle('start_task', { title: 'Hop 2', brief: 'PI_API_HOP2' }, { callId: 'h1' });
+        return { text: 'H1:' + started.thread.id, transport: 'api' };
+      }
+      if (current.startsWith('PI_API_HOP2')) {
+        const started = input.tools.handle('start_task', { title: 'Hop 3', brief: 'PI_API_HOP3' }, { callId: 'h2' });
+        return { text: 'H2:' + started.thread.id, transport: 'api' };
+      }
+      if (current.startsWith('PI_API_HOP3')) {
+        let err = null;
+        try { input.tools.handle('start_task', { title: 'Hop 4', brief: 'PI_API_HOP4' }, { callId: 'h3' }); } catch (e) { err = e; }
+        assert.equal(err?.code, 'DELEGATION_DEPTH_EXCEEDED');
+        return { text: 'H3_STOPPED', transport: 'api' };
+      }
+      return { text: 'OK', transport: 'api' };
+    },
+  });
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const project = f.command('createProject', 'pi-proj', { name: 'Pi Guard Project' }).entity;
+  const rootEntity = f.service.bindRoot({ ...scope, operationId: 'pi-bind-root' }, f.root).entity;
+  f.command('relate', 'pi-rel-root', {
+    subjectRef: { type: 'Project', id: project.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+  const realRoot = fs.realpathSync(f.root);
+  const piChain = {
+    chain: [{ kind: 'session', id: 'thread_pi_ancestor', adapterId: 'pi', rootId: rootEntity.id, cwd: realRoot }],
+    parentThreadId: 'thread_pi_ancestor',
+  };
+
+  // 1. createThread(executionChoice: 'agent:pi', rootId) MUST throw DELEGATION_CYCLE_FORBIDDEN.
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'createThread', operationId: 'pi-ct-cycle', primaryProjectId: project.id, rootId: rootEntity.id, executionChoice: 'agent:pi', title: 'Pi Create Cycle' },
+      { delegationContext: piChain }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+
+  // 2. botStartThread(executionChoice: 'agent:pi', rootId) MUST throw DELEGATION_CYCLE_FORBIDDEN.
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'botStartThread', operationId: 'pi-bst-cycle', botRef: f.bot('b1'), primaryProjectId: project.id, rootId: rootEntity.id, executionChoice: 'agent:pi', title: 'Pi BotStart Cycle' },
+      { delegationContext: piChain }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+
+  // 3. delegateTask(executionChoice: 'agent:pi', rootId) MUST throw DELEGATION_CYCLE_FORBIDDEN.
+  const task = f.command('createTask', 'pi-task', { goal: 'Pi Delegate', ownerBotRef: f.bot('b1'), primaryProjectId: project.id }).entity;
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'delegateTask', operationId: 'pi-del-cycle', taskId: task.id, assigneeBotRef: f.bot('b1'), rootId: rootEntity.id, executionChoice: 'agent:pi', goal: 'Pi Delegate' },
+      { delegationContext: piChain }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+
+  // 4. Unresolved Run with adapterId='pi' and writeCapable=undefined (and agent:pi thread) is treated as write-capable (UW_WORKTREE_BUSY).
+  const piThread = f.command('createThread', 'pi-write-thread', {
+    primaryProjectId: project.id,
+    rootId: rootEntity.id,
+    executionChoice: 'agent:pi',
+    title: 'Pi Native Thread',
+  }).entity;
+  f.service.put('personal', 'pi-legacy-run', {
+    type: 'Run',
+    id: 'run_pi_legacy_running',
+    threadId: piThread.id,
+    adapterId: 'pi',
+    hostId: 'local',
+    status: 'needs_review',
+    outcomeUnknown: true,
+    rootId: rootEntity.id,
+    cwd: realRoot,
+  });
+  assert.ok(f.service.findUnresolvedWriteRunConflict({ realCwd: realRoot }), 'unresolved native pi Run must conflict on worktree');
+  // Clean up synthetic needs_review Run before start_task probe.
+  const savedRun = f.service.read('personal', 'Run', 'run_pi_legacy_running');
+  const cleanSavedRun = Object.fromEntries(Object.entries(savedRun).filter(([k]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(k)));
+  f.service.put('personal', 'pi-legacy-run-done', { ...cleanSavedRun, status: 'done', outcomeUnknown: false }, savedRun);
+
+  // 5. Real ThreadExecutionProfiles dsh start_task Hop 1 -> Hop 2 -> Hop 3 succeeds and Hop 4 blocks with DELEGATION_DEPTH_EXCEEDED.
+  const hop1 = f.command('botStartThread', 'pi-dsh-hop1', {
+    botRef: f.bot('b1'),
+    primaryProjectId: project.id,
+    rootId: rootEntity.id,
+    title: 'DSH Hop 1',
+  }).entity;
+  const run1 = f.command('sendThread', 'pi-dsh-run1', { threadId: hop1.id, text: 'PI_API_HOP1' });
+  completed(await f.settle(run1.runId));
+  for (let i = 0; i < 60 && f.calls.length < 3; i++) await tick();
+  assert.equal(f.calls.length, 3);
+  const hop2 = f.service.read('personal', 'Thread', f.calls[1].threadId);
+  const hop3 = f.service.read('personal', 'Thread', f.calls[2].threadId);
+  assert.equal(hop2.delegationChain.length, 2);
+  assert.equal(hop2.delegationChain[1].readOnlyApiSession, true);
+  assert.equal(hop3.delegationChain.length, 3);
+  assert.equal(hop3.delegationChain[2].readOnlyApiSession, true);
+  const hop3Runs = f.service.repository.listEntities({ spaceId: 'personal', type: 'Run' }).filter(r => r.threadId === hop3.id);
+  completed(await f.settle(hop3Runs[0].id));
+});

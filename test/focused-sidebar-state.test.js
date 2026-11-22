@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
@@ -2620,4 +2621,180 @@ test('R1 Iter 2 Low 2: suspended Bot FileRef preview marks needsRefresh on backg
   f.context.setView('bots');
   assert.equal(botFilePage.needsRefresh, false);
   assert.deepEqual(loadedPages, [botFilePage.key], 'returning to Bot mode must reload dirty FileRef preview');
+});
+
+test('R1 Iter 3 Medium: Session-mode suspended & backStack FileRef refreshes via refreshLiveFilePage on source=files/runs & Retry without FILE_REVISION_CHANGED', async t => {
+  const { UnifiedFileService } = require('../src/unified-file-service');
+  const tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-r1-fileref-')));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const repoDir = path.join(tmpDir, 'repo');
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, 'README.md'), 'v1_initial_content\n');
+
+  const svc = new UnifiedFileService({
+    dir: path.join(tmpDir, 'svc'),
+    authorizeRoot: (spaceId, rootId) => ({ id: rootId, spaceId, hostId: 'local', path: repoDir, revision: 1, status: 'online' }),
+    watch: false,
+    rescanIntervalMs: 60000,
+  });
+  await svc.ready();
+  t.after(() => svc.close());
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const treeRes = await svc.tree({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  const initialFile = treeRes.items.find(file => file.relativePath === 'README.md');
+  assert.ok(initialFile);
+
+  const f = perspectiveRightPaneFixture({ sessionTab: 'files' });
+  const previewCalls = [];
+  f.context.bridge.unifiedWorkspaceResolveFile = async req => {
+    const resolved = await svc.resolve({ spaceId: req.spaceId, rootId: req.rootId, fileId: req.fileId, scopeRevision: req.scopeRevision });
+    return { ok: true, spaceId: req.spaceId, scopeRevision: 1, ...resolved };
+  };
+  f.context.bridge.unifiedWorkspacePreview = async req => {
+    previewCalls.push(req);
+    const preview = await svc.preview({ spaceId: req.spaceId, rootId: req.rootId, fileId: req.fileId, expectedRevision: req.expectedRevision, scopeRevision: req.scopeRevision });
+    return { ok: true, spaceId: req.spaceId, scopeRevision: 1, file: preview };
+  };
+  f.context.handleFileWorkspaceEvent = () => 'changed';
+  f.context.invalidateWorktreeChangesForRoot = () => {};
+  f.context.refreshContextOrigin = () => {};
+  f.context.syncBotAssociations = () => {};
+  f.context.refresh = () => {};
+  f.context.clearFileParticipation = () => {};
+  f.context.syncFileParticipation = () => {};
+  f.context.applySessionLocator = () => {};
+  f.context.experimentEnabled = () => false;
+  f.context.renderFilePage = page => {
+    const text = page.file && page.file.text || page.file && page.file.result && page.file.result.file && page.file.result.file.text || '';
+    const pre = f.document.createElement('pre');
+    pre.textContent = text;
+    page.body.appendChild(pre);
+  };
+  f.context.renderEntityPage = () => {};
+  f.context.renderCodexHistoryPage = () => {};
+  f.context.renderProjectRelationships = () => {};
+  f.context.loadFileReference = () => Promise.resolve();
+  f.context.loadDetail = () => Promise.resolve();
+  f.context.rememberThreadFocus = () => {};
+  f.context.restoreThreadFocus = () => {};
+  f.context.rememberReceiptFocus = () => {};
+  f.context.restoreReceiptFocus = () => {};
+  f.context.rememberThreadSubviewScroll = () => {};
+  f.context.restoreThreadSubviewScroll = () => {};
+  f.context.rememberPageScroll = () => {};
+  f.context.restorePageScroll = () => {};
+  f.context.backStack = [];
+  f.context.detailEpoch = 0;
+  f.context.composerInputRevision = 0;
+  f.context.composerState = { threadId: '', drafts: new Map() };
+  f.context.composerDraftRevisions = new Map();
+  f.context.composerPersistedRevisions = new Map();
+  f.context.lastSessionRefBySpace = new Map();
+  f.context.snapshot = { threads: [] };
+  f.context.getCurrentScope = () => ({ spaceId: 'personal', scopeRevision: 1 });
+  vm.runInContext(functions(unified, [
+    'loadFilePage', 'refreshLiveFilePage', 'silentRefreshPage', 'loadFilePreview',
+    'renderPage', 'goBack', 'markSuspendedSessionPagesDirty', 'handleWorkspaceEvent', 'setView',
+  ]), f.context);
+
+  // 1. Open Session FileRef in Session mode.
+  const sesFilePage = f.context.getPage({
+    type: 'FileRef',
+    id: initialFile.fileId,
+    rootId: 'root-1',
+    revision: initialFile.revision,
+    relativePath: 'README.md',
+  });
+  f.context.view = 'projects';
+  f.context.modeCenterState.sessions = { activePageKey: sesFilePage.key, backStack: [] };
+  f.context.showWorkspace(true);
+  f.context.showPage(sesFilePage);
+  await f.context.loadFilePage(sesFilePage);
+  assert.equal(sesFilePage.error, '');
+  assert.match(sesFilePage.body.textContent, /v1_initial_content/);
+
+  // 2. Switch Session -> Bot, update file on disk, re-index, deliver source:'files'.
+  f.context.setView('bots');
+  fs.writeFileSync(path.join(repoDir, 'README.md'), 'v2_updated_after_files_event\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'files', fileEvent: { rootId: 'root-1', type: 'dirty', changed: true } });
+  assert.equal(sesFilePage.needsRefresh, true, 'suspended Session FileRef must be marked needsRefresh on source=files');
+
+  // Switch Bot -> Session: silentRefreshPage -> refreshLiveFilePage resolves new revision and renders v2!
+  f.context.setView('projects');
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(sesFilePage.error, '', 'Session FileRef must NOT fail with FILE_REVISION_CHANGED on return');
+  assert.match(sesFilePage.body.textContent, /v2_updated_after_files_event/);
+
+  // 3. Push another page on top so Session FileRef is in backStack; update file on disk, deliver source:'runs'.
+  const topThreadPage = f.context.getPage({ type: 'Thread', id: 'thread-top-1' });
+  f.context.backStack = [sesFilePage.key];
+  f.context.modeCenterState.sessions = { activePageKey: topThreadPage.key, backStack: [sesFilePage.key] };
+  f.context.showPage(topThreadPage);
+  f.context.setView('bots');
+  fs.writeFileSync(path.join(repoDir, 'README.md'), 'v3_updated_after_runs_event\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'runs' });
+  assert.equal(sesFilePage.needsRefresh, true, 'backStack Session FileRef must be marked needsRefresh on source=runs');
+
+  f.context.setView('projects');
+  f.context.goBack();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(sesFilePage.error, '', 'goBack() to backStack FileRef must NOT fail with FILE_REVISION_CHANGED');
+  assert.match(sesFilePage.body.textContent, /v3_updated_after_runs_event/);
+
+  // 4. Simulate FILE_REVISION_CHANGED error state and click Retry button -> refreshLiveFilePage reconciles and recovers!
+  fs.writeFileSync(path.join(repoDir, 'README.md'), 'v4_recovered_via_retry\n');
+  await svc.startIndex({ spaceId: 'personal', rootId: 'root-1', scopeRevision: 1 });
+  sesFilePage.error = 'FILE_REVISION_CHANGED';
+  f.context.renderPage(sesFilePage);
+  const retryBtn = sesFilePage.body.querySelector('.ouw-inline-action');
+  assert(retryBtn, 'Retry button must render on FileRef error page');
+  for (const h of retryBtn.events.click || []) h();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(sesFilePage.error, '');
+  assert.match(sesFilePage.body.textContent, /v4_recovered_via_retry/);
+});
+
+test('R1 Iter 3 Low: renderHeader() empty-Bot fallback renders Session header in projects view, clears in bots view, and renders Space header in space mode', () => {
+  const document = documentPort();
+  const botHeader = document.createElement('div');
+  botHeader.id = 'bot-header';
+  const calls = { spaceEmpty: 0, sessionEmpty: 0 };
+  const state = { botMode: 'all', view: 'chat', bots: [], activeId: null };
+  const ctx = vm.createContext({
+    document,
+    state,
+    botNameEdit: null,
+    moreMenuOpen: false,
+    $: sel => (sel === '#bot-header' ? botHeader : null),
+    activeBot: () => null,
+    captureSpaceModePicker: () => null,
+    captureMoreMenu: () => null,
+    setMoreMenu() {},
+    renderSpaceModeEmptyHeader() { calls.spaceEmpty += 1; botHeader.innerHTML = 'SPACE_EMPTY_HEADER'; },
+    renderSessionModeEmptyHeader() { calls.sessionEmpty += 1; botHeader.innerHTML = 'SESSION_EMPTY_HEADER'; },
+  });
+  vm.runInContext(productionFunction(index, 'renderHeader'), ctx);
+
+  // 1. all mode + Session view -> Session empty header (never Space mode!)
+  document.body.dataset.ouwView = 'projects';
+  ctx.renderHeader();
+  assert.equal(calls.spaceEmpty, 0);
+  assert.equal(calls.sessionEmpty, 1);
+  assert.equal(botHeader.innerHTML, 'SESSION_EMPTY_HEADER');
+
+  // 2. all mode + Bot view -> clears #bot-header
+  document.body.dataset.ouwView = 'bots';
+  ctx.renderHeader();
+  assert.equal(calls.spaceEmpty, 0);
+  assert.equal(calls.sessionEmpty, 1);
+  assert.equal(botHeader.innerHTML, '');
+
+  // 3. space mode -> Space empty header
+  state.botMode = 'space';
+  document.body.dataset.ouwView = 'projects';
+  ctx.renderHeader();
+  assert.equal(calls.spaceEmpty, 1);
+  assert.equal(botHeader.innerHTML, 'SPACE_EMPTY_HEADER');
 });

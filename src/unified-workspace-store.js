@@ -230,13 +230,16 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
           if (!Array.isArray(entity.delegationChain) || entity.delegationChain.length > 32) fail('INVALID_ARGUMENT', 'Invalid Thread delegationChain.');
           for (const node of entity.delegationChain) {
             object(node, 'delegation node');
-            if (Object.keys(node).some(k => !['kind', 'id', 'adapterId', 'rootId', 'cwd', 'nativeThreadId', 'botId'].includes(k)) ||
+            if (Object.keys(node).some(k => !['kind', 'id', 'adapterId', 'rootId', 'cwd', 'nativeThreadId', 'botId', 'readOnlyApiSession'].includes(k)) ||
                 !['bot', 'session', 'subagent', 'thread', 'codex-thread', 'local-agent'].includes(node.kind)) {
               fail('INVALID_ARGUMENT', 'Invalid Thread delegation node.');
             }
             string(node.id, 'delegation node id', 512);
             for (const [optKey, max] of [['adapterId', 120], ['rootId', 240], ['cwd', 4096], ['nativeThreadId', 240], ['botId', 240]]) {
               if (node[optKey] !== undefined && node[optKey] !== null) string(node[optKey], `delegation node ${optKey}`, max);
+            }
+            if (node.readOnlyApiSession !== undefined && typeof node.readOnlyApiSession !== 'boolean') {
+              fail('INVALID_ARGUMENT', 'Invalid Thread delegation node.');
             }
           }
         }

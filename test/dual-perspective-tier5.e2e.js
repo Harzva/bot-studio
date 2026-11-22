@@ -545,6 +545,69 @@ const cases = [
       );
     }),
   },
+  {
+    id: 'T5-09',
+    tier: 5,
+    area: 'E3',
+    title: 'Suspended Session-mode FileRef preview marks dirty on background files/runs events and reloads updated disk content without FILE_REVISION_CHANGED',
+    run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-09', appPath, withServer: false }, async ({ ctx, launch }) => {
+      const { ws, repo } = await seedTier5Fixture(ctx, null, { withGitRepo: true });
+      const { app, page } = await launch({ waitForPerspectiveBtn: true });
+
+      // Open Session S1 and click README.md in right-pane Files tab to open a Session-mode FileRef preview.
+      await openSessionThread(page, 'session-s1');
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const rootNode = page.locator(SELECTORS.botRightPane).locator(SELECTORS.projectFolderRoot(ws.created.roots.root1.id));
+      await rootNode.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await rootNode.evaluate(n => n.open))) await rootNode.locator(':scope > summary').click();
+      const readme = rootNode.locator(SELECTORS.treeFileItem).filter({ hasText: 'README.md' }).first();
+      await readme.waitFor({ state: 'visible', timeout: 10000 });
+      await readme.click();
+      await page.locator(SELECTORS.ouwFileContent).waitFor({ state: 'visible', timeout: 10000 });
+      await waitForPagePredicate(
+        page,
+        () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('# Tier 5 Repo'),
+        null,
+        { label: 'initial Session FileRef README.md content loaded' }
+      );
+
+      // Switch to Bot mode, update README.md on disk, and trigger files + runs workspace events.
+      await ensureBotMode(page);
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_09_SESSION_FILEREF_UPDATED\n');
+      const rootId = ws.created.roots.root1.id;
+      await app.evaluate(({ BrowserWindow }, rid) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          win.webContents.send('unified-workspace:changed', {
+            spaceId: 'personal',
+            source: 'files',
+            fileEvent: { rootId: rid, type: 'dirty', changed: true },
+          });
+          win.webContents.send('unified-workspace:changed', {
+            spaceId: 'personal',
+            source: 'runs',
+          });
+        }
+      }, rootId);
+      await settleFrames(page);
+
+      // Return to Session mode -> suspended Session FileRef resolves fresh revision and renders updated disk content (zero FILE_REVISION_CHANGED error).
+      await ensureSessionMode(page);
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active) return false;
+          const err = active.querySelector('.ouw-page-error');
+          if (err) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('T5_09_SESSION_FILEREF_UPDATED');
+        },
+        null,
+        { label: 'resumed Session FileRef preview reloaded updated README.md without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      const errCount = await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count();
+      assert.equal(errCount, 0, 'Session FileRef must not show FILE_REVISION_CHANGED error');
+    }),
+  },
 ];
 
 if (require.main === module) {

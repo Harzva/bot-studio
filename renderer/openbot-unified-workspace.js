@@ -7320,7 +7320,7 @@
         if (page.codex.kind === 'thread') return loadCodexThreadHistory(page, false);
         return loadCodexThreadList(page, false);
       }
-      if (page.ref.type === 'FileRef') return loadFilePage(page);
+      if (page.ref.type === 'FileRef') return refreshLiveFilePage(page);
       return loadDetail(page, { silent: true });
     }
 
@@ -7383,7 +7383,7 @@
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
       if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
-      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') loadFilePage(page); else loadDetail(page); })); return; }
+      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') refreshLiveFilePage(page); else loadDetail(page); })); return; }
       if (page.relationships) renderProjectRelationships(page);
       else if (page.codex) renderCodexHistoryPage(page);
       else if (page.ref.type === 'FileRef') renderFilePage(page);
@@ -12391,6 +12391,20 @@
             ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
             (!changedRootId || String(suspendedBotFilePage.ref && (suspendedBotFilePage.ref.rootId || suspendedBotFilePage.ref.id) || '') === String(changedRootId))) {
           suspendedBotFilePage.needsRefresh = true;
+        }
+        if (['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0) {
+          var sessionFileKeys = new Set();
+          if (modeCenterState.sessions.activePageKey) sessionFileKeys.add(modeCenterState.sessions.activePageKey);
+          (modeCenterState.sessions.backStack || []).forEach(function (k) { if (k) sessionFileKeys.add(k); });
+          (backStack || []).forEach(function (k) { if (k) sessionFileKeys.add(k); });
+          sessionFileKeys.forEach(function (k) {
+            var sesFilePage = pageCache.get(k);
+            if (!sesFilePage || !sesFilePage.ref || sesFilePage.ref.type !== 'FileRef') return;
+            if (sesFilePage === filePage && contentRoot && !contentRoot.hidden && view === 'projects') return;
+            if (!changedRootId || String(sesFilePage.ref.rootId || sesFilePage.ref.id || '') === String(changedRootId)) {
+              sesFilePage.needsRefresh = true;
+            }
+          });
         }
         return;
       }
