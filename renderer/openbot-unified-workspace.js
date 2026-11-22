@@ -6933,7 +6933,12 @@
       }
       showPage(page);
       if (verifiedHistory) return;
-      if (ref.type === 'FileRef') loadFilePage(page);
+      if (ref.type === 'FileRef') {
+        var liveFileWithoutPinnedRevision = (!inputRef || (inputRef.revision === undefined && inputRef.sourceRevision === undefined && inputRef.historicalText === undefined)) &&
+          page.ref.sourceRevision === undefined && page.ref.historicalText === undefined;
+        if (liveFileWithoutPinnedRevision) refreshLiveFilePage(page);
+        else loadFilePage(page);
+      }
       else loadDetail(page);
     }
 
@@ -6957,6 +6962,10 @@
         ['rootId', 'revision', 'line', 'relativePath', 'hostId', 'sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
           if (metadata[fieldName] !== undefined) existing.ref[fieldName] = metadata[fieldName];
         });
+        if (metadata.revision === undefined && metadata.sourceRevision === undefined && metadata.historicalText === undefined &&
+            existing.ref.sourceRevision === undefined && existing.ref.historicalText === undefined) {
+          delete existing.ref.revision;
+        }
       }
       return pageCache.get(key);
     }
@@ -6969,6 +6978,7 @@
 
     function refreshLiveFilePage(page) {
       if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
+      page.needsRefresh = false;
       var currentScope = getCurrentScope();
       if (currentScope && page.ref.rootId && page.ref.sourceRevision === undefined && page.ref.historicalText === undefined &&
           bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
@@ -7114,7 +7124,6 @@
         }
       }
       rightPaneRenderGen += 1;
-      if (experimentEnabled()) syncExperimentAssociations();
       syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
     }
 
@@ -7159,7 +7168,6 @@
       }
       updateSidebarCurrent();
       setSwitcherState();
-      if (experimentEnabled()) syncExperimentAssociations();
       syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
     }
 
@@ -7361,7 +7369,7 @@
             renderPage(page);
             page.rendered = !page.error;
             page.needsRender = false;
-            if (experimentEnabled()) syncExperimentAssociations();
+            syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
           } else {
             page.needsRender = true;
           }
@@ -13135,6 +13143,8 @@
           rightPaneRenderedContextKey = '';
           associationsMount.replaceChildren();
         }
+        associationsMount.dataset.mode = rightPaneActiveTabState === 'files' ? 'files'
+          : rightPaneActiveTabState === 'projects' ? 'projects' : 'sessions';
         return syncBotAssociations();
       }
       return syncSessionRightPane(false);

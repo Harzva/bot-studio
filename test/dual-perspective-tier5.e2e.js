@@ -608,6 +608,143 @@ const cases = [
       assert.equal(errCount, 0, 'Session FileRef must not show FILE_REVISION_CHANGED error');
     }),
   },
+  {
+    id: 'T5-10',
+    tier: 5,
+    area: 'E3',
+    title: 'Reopening cached live FileRef without revision after closeWorkspacePage() or goBack() and disk edit reconciles current revision without FILE_REVISION_CHANGED',
+    run: ({ root = ROOT, suiteDir, appPath }) => withCaseEnvironment({ root, suiteDir, caseId: 'T5-10', appPath, withServer: false }, async ({ ctx, launch }) => {
+      const { ws, repo } = await seedTier5Fixture(ctx, null, { withGitRepo: true });
+      const { page } = await launch({ waitForPerspectiveBtn: true });
+      const rootId = ws.created.roots.root1.id;
+
+      // 1. Open Session S1 -> open README.md from right-pane Files -> associate as deliverable to task1 so Bot Files registers FileRef.
+      await openSessionThread(page, 'session-s1');
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const rootNode = page.locator(SELECTORS.botRightPane).locator(SELECTORS.projectFolderRoot(rootId));
+      await rootNode.waitFor({ state: 'visible', timeout: 10000 });
+      if (!(await rootNode.evaluate(n => n.open))) await rootNode.locator(':scope > summary').click();
+      const readme = rootNode.locator(SELECTORS.treeFileItem).filter({ hasText: 'README.md' }).first();
+      await readme.waitFor({ state: 'visible', timeout: 10000 });
+      await readme.click();
+      await page.locator(SELECTORS.ouwFileContent).waitFor({ state: 'visible', timeout: 10000 });
+
+      const deliverable = page.locator('.ouw-page:not([hidden]) details.ouw-file-deliverable');
+      await deliverable.waitFor({ state: 'visible', timeout: 10000 });
+      await deliverable.locator(':scope > summary').click();
+      await deliverable.locator('select').selectOption(ws.created.tasks.task1.id);
+      await deliverable.locator('button[type="submit"]').click();
+      await page.locator(SELECTORS.ouwPageByRef('WorkTask:' + ws.created.tasks.task1.id)).waitFor({ state: 'visible', timeout: 10000 });
+
+      // 2. Switch to Bot mode -> right-pane Files tab -> click registered [data-bot-related-file] (calls openEntity without revision).
+      await ensureBotMode(page);
+      await ensureRightPaneOpen(page, SELECTORS.botPaneTabFiles);
+      const relatedBtn = page.locator(SELECTORS.botRightPane).locator('[data-bot-related-file]').first();
+      await relatedBtn.waitFor({ state: 'visible', timeout: 10000 });
+      const fileId = await relatedBtn.getAttribute('data-bot-related-file');
+      assert.ok(fileId, 'expected registered data-bot-related-file id');
+      await relatedBtn.click();
+      await page.locator(SELECTORS.ouwFileContent).waitFor({ state: 'visible', timeout: 10000 });
+      await waitForPagePredicate(
+        page,
+        () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('# Tier 5 Repo'),
+        null,
+        { label: 'initial Bot related FileRef README.md loaded without revision' }
+      );
+      const st1 = await workspaceState(page);
+      const rev1 = await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceResolveFile(input),
+        { spaceId: 'personal', rootId, fileId, scopeRevision: st1.scopeRevision }
+      );
+      assert.equal(rev1.ok, true);
+
+      // 3. Close FileRef page (closeWorkspacePage) -> edit README.md on disk -> reindex -> reopen via [data-bot-related-file] (no revision).
+      await page.locator(SELECTORS.ouwCloseButton).click();
+      await page.locator(SELECTORS.ouwContent).waitFor({ state: 'hidden', timeout: 8000 });
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_10_REOPEN_AFTER_CLOSE\n');
+      await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceReindex(input),
+        { spaceId: 'personal', rootId, scopeRevision: st1.scopeRevision }
+      );
+      await until(async () => {
+        const stNow = await workspaceState(page);
+        const res = await page.evaluate(
+          input => window.grokbot.unifiedWorkspaceResolveFile(input),
+          { spaceId: 'personal', rootId, fileId, scopeRevision: stNow.scopeRevision }
+        );
+        return res && res.ok && res.revision !== rev1.revision;
+      }, 'README.md revision advanced after disk edit #1', 10000);
+      const rev2 = await page.evaluate(
+        async ({ rid, fid }) => {
+          const stNow = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal' });
+          return window.grokbot.unifiedWorkspaceResolveFile({ spaceId: 'personal', rootId: rid, fileId: fid, scopeRevision: stNow.scopeRevision });
+        },
+        { rid: rootId, fid: fileId }
+      );
+
+      const relatedBtn2 = page.locator(SELECTORS.botRightPane).locator(`[data-bot-related-file="${fileId}"]`).first();
+      await relatedBtn2.waitFor({ state: 'visible', timeout: 10000 });
+      await relatedBtn2.click();
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error')) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('T5_10_REOPEN_AFTER_CLOSE');
+        },
+        null,
+        { label: 'reopened cached FileRef after closeWorkspacePage() shows updated disk content without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
+
+      // 4. Open Session S1 -> openEntity(FileRef without revision) -> goBack() -> edit README.md -> reindex -> reopen FileRef without revision.
+      await openSessionThread(page, 'session-s1');
+      await page.evaluate(
+        ({ fid, rid }) => window.unifiedWorkspaceController.open({ type: 'FileRef', id: fid, rootId: rid }),
+        { fid: fileId, rid: rootId }
+      );
+      await waitForPagePredicate(
+        page,
+        () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('T5_10_REOPEN_AFTER_CLOSE'),
+        null,
+        { label: 'Session FileRef opened from Thread:session-s1', timeoutMs: 10000 }
+      );
+
+      await page.locator(SELECTORS.ouwBackButton).click();
+      await page.locator(SELECTORS.ouwPageByRef('Thread:session-s1')).waitFor({ state: 'visible', timeout: 10000 });
+
+      fs.writeFileSync(path.join(repo.worktreeDir, 'README.md'), '# Tier 5 Repo\nT5_10_REOPEN_AFTER_GOBACK\n');
+      const st2 = await workspaceState(page);
+      await page.evaluate(
+        input => window.grokbot.unifiedWorkspaceReindex(input),
+        { spaceId: 'personal', rootId, scopeRevision: st2.scopeRevision }
+      );
+      await until(async () => {
+        const stNow = await workspaceState(page);
+        const res = await page.evaluate(
+          input => window.grokbot.unifiedWorkspaceResolveFile(input),
+          { spaceId: 'personal', rootId, fileId, scopeRevision: stNow.scopeRevision }
+        );
+        return res && res.ok && res.revision !== rev2.revision;
+      }, 'README.md revision advanced after disk edit #2', 10000);
+
+      await page.evaluate(
+        ({ fid, rid }) => window.unifiedWorkspaceController.open({ type: 'FileRef', id: fid, rootId: rid }),
+        { fid: fileId, rid: rootId }
+      );
+      await waitForPagePredicate(
+        page,
+        () => {
+          const active = document.querySelector('.ouw-page:not([hidden])');
+          if (!active || active.querySelector('.ouw-page-error')) return false;
+          return String(active.querySelector('.ouw-file-content')?.innerText || '').includes('T5_10_REOPEN_AFTER_GOBACK');
+        },
+        null,
+        { label: 'reopened cached FileRef after goBack() shows updated disk content without FILE_REVISION_CHANGED', timeoutMs: 12000 }
+      );
+      assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
+    }),
+  },
 ];
 
 if (require.main === module) {
