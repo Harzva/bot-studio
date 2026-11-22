@@ -697,17 +697,16 @@ const cases = [
       );
       assert.equal(await page.locator('.ouw-page:not([hidden]) .ouw-page-error').count(), 0);
 
-      // 4. Open Session S1 -> openEntity(FileRef without revision) -> goBack() -> edit README.md -> reindex -> reopen FileRef without revision.
+      // 4. Open Session S1 -> click deliverable [data-uw-thread-file] (openEntity without revision) -> goBack() -> edit README.md -> reindex -> re-click deliverable.
       await openSessionThread(page, 'session-s1');
-      await page.evaluate(
-        ({ fid, rid }) => window.unifiedWorkspaceController.open({ type: 'FileRef', id: fid, rootId: rid }),
-        { fid: fileId, rid: rootId }
-      );
+      const threadDeliverable = page.locator(`.ouw-page:not([hidden]) [data-uw-thread-file="${fileId}"]`).first();
+      await threadDeliverable.waitFor({ state: 'visible', timeout: 10000 });
+      await threadDeliverable.click();
       await waitForPagePredicate(
         page,
         () => String(document.querySelector('.ouw-page:not([hidden]) .ouw-file-content')?.innerText || '').includes('T5_10_REOPEN_AFTER_CLOSE'),
         null,
-        { label: 'Session FileRef opened from Thread:session-s1', timeoutMs: 10000 }
+        { label: 'Session FileRef opened from Thread:session-s1 deliverable link', timeoutMs: 10000 }
       );
 
       await page.locator(SELECTORS.ouwBackButton).click();
@@ -728,10 +727,9 @@ const cases = [
         return res && res.ok && res.revision !== rev2.revision;
       }, 'README.md revision advanced after disk edit #2', 10000);
 
-      await page.evaluate(
-        ({ fid, rid }) => window.unifiedWorkspaceController.open({ type: 'FileRef', id: fid, rootId: rid }),
-        { fid: fileId, rid: rootId }
-      );
+      const threadDeliverable2 = page.locator(`.ouw-page:not([hidden]) [data-uw-thread-file="${fileId}"]`).first();
+      await threadDeliverable2.waitFor({ state: 'visible', timeout: 10000 });
+      await threadDeliverable2.click();
       await waitForPagePredicate(
         page,
         () => {
