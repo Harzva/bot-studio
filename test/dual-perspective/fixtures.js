@@ -641,10 +641,38 @@ async function seedUnifiedWorkspace(profile, {
           const tree = await service.files.tree({ spaceId, rootId: rootEnt.id, scopeRevision: 1 });
           const match = (tree.items || []).find(entry => entry.relativePath === item.filePath);
           if (!match) throw new Error(`seedUnifiedWorkspace: unknown filePath "${item.filePath}" for contextSnapshot "${snap.id}"`);
+          const preview = await service.files.preview({
+            spaceId,
+            rootId: rootEnt.id,
+            fileId: String(match.fileId),
+            expectedRevision: match.revision,
+            line: 1,
+            scopeRevision: 1,
+          });
+          const authorizedRoot = service.root(spaceId, rootEnt.id);
+          const proof = service.verifiedFileProof(authorizedRoot, preview);
+          service.fileProofs.set(JSON.stringify([spaceId, rootEnt.id, String(match.fileId)]), proof);
+          const sourceRef = { sourceType: 'file', storeId: rootEnt.id, nativeId: String(match.fileId) };
+          service.repository.putEntity({
+            spaceId,
+            operationId: `seed-snap-file-${snap.id}-${match.fileId}`,
+            actorRef,
+            entity: {
+              type: 'FileRef',
+              id: String(match.fileId),
+              rootId: rootEnt.id,
+              relativePath: preview.relativePath,
+              fileRevision: preview.revision,
+              digest: preview.digest,
+              locatorEvidence: { kind: 'file-service-identity' },
+            },
+            sourceRef,
+            sourceRevision: preview.revision,
+          });
           const { filePath, rootKey, ...rest } = item;
           resolvedItems.push({
             ...rest,
-            sourceRef: { sourceType: 'file', storeId: rootEnt.id, nativeId: String(match.fileId) },
+            sourceRef,
             sourceRevision: item.sourceRevision !== undefined ? item.sourceRevision : match.revision,
           });
         } else {
