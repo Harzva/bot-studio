@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const { writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
 const botScope = require('./bot-scope');
-const { normalizeSidebarPreferences } = require('./sidebar-preferences');
+const { SIDEBAR_VIEWS, normalizeSidebarPreferences } = require('./sidebar-preferences');
 const { normalizePersonalMemory, preparePersonalMemoryForSave, acknowledgePersonalMemoryCommit } = require('./personal-memory');
 
 const { pruneMarketInstalled } = require('./market-installed');
@@ -71,7 +71,30 @@ class Store {
     value.bots = value.bots.map(bot => ({ ...bot, supervisionEnabled: bot.supervisionEnabled === true,
       ...(bot.memory?._personal ? { memory: normalizePersonalMemory(bot.memory, bot.id) } : {}) }));
     value.marketInstalled = pruneMarketInstalled(value.marketInstalled, value.bots);
-    return { ...normalizeSidebarPreferences(), ...value };
+    const defaults = normalizeSidebarPreferences();
+    const sidebarPrefs = {};
+    if (Object.hasOwn(value, 'sidebarViews')) {
+      try {
+        sidebarPrefs.sidebarViews = normalizeSidebarPreferences({ sidebarViews: value.sidebarViews }, { partial: true }).sidebarViews;
+      } catch (_) {
+        if (Array.isArray(value.sidebarViews)) {
+          const filtered = SIDEBAR_VIEWS.filter(view => value.sidebarViews.includes(view));
+          sidebarPrefs.sidebarViews = filtered.length ? filtered : (value.sidebarViews.includes('files') ? ['bots'] : [...defaults.sidebarViews]);
+        } else {
+          sidebarPrefs.sidebarViews = [...defaults.sidebarViews];
+        }
+      }
+    }
+    for (const key of ['sidebarSwitchStyle', 'sidebarNavigationMode', 'workspacePerspectiveExperiment']) {
+      if (Object.hasOwn(value, key)) {
+        try {
+          sidebarPrefs[key] = normalizeSidebarPreferences({ [key]: value[key] }, { partial: true })[key];
+        } catch (_) {
+          sidebarPrefs[key] = defaults[key];
+        }
+      }
+    }
+    return { ...defaults, ...value, ...sidebarPrefs };
   }
 
   save(state) {

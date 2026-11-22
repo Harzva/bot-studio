@@ -97,3 +97,44 @@ test('history discovery includes only the host current and default homes', () =>
   assert.deepEqual(defaultHomes({ OPENBOT_CODEX_HISTORY_SOURCES: '["/owned/a","/owned/b"]' }, '/owned').map(home => home.path), ['/owned/a', '/owned/b']);
   for (const value of ['{}', '["relative"]', 'invalid']) assert.throws(() => defaultHomes({ OPENBOT_CODEX_HISTORY_SOURCES: value }, '/owned'), { code: 'CODEX_HISTORY_INVALID_SOURCES' });
 });
+
+test('resolveNativeThread is host-only, validates UUID before worker startup, and rechecks authorize', async t => {
+  const uuid = '11111111-1111-4111-8111-111111111111';
+  let authorized = 0;
+  let allowed = true;
+  const { service } = await fixture(t, { authorize: () => {
+    authorized++;
+    if (!allowed) throw Object.assign(new Error('Revoked'), { code: 'SCOPE_REVOKED' });
+  } });
+  await assert.rejects(service.read({ ...scope, action: 'resolveNativeThread', nativeThreadId: uuid }), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
+  assert.equal(await service.resolveNativeThread('bad-id'), null);
+  assert.equal(authorized, 0);
+  assert.equal(service.worker, null);
+  const resolved = await service.resolveNativeThread(uuid);
+  assert.equal(authorized, 2);
+  assert.equal(resolved, undefined);
+  let started;
+  const entered = new Promise(resolve => { started = resolve; });
+  const revoking = await fixture(t, { authorize: () => {
+    if (!allowed) throw Object.assign(new Error('Revoked'), { code: 'SCOPE_REVOKED' });
+    started();
+  } });
+  const pending = revoking.service.resolveNativeThread(uuid);
+  await entered;
+  allowed = false;
+  await assert.rejects(pending, { code: 'SCOPE_REVOKED' });
+});
+
+test('codex-history-host-worker rejects resolveNativeThread on agent-history adapter', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-agent-history-resolve-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const service = new CodexHistoryService({
+    homes: [{ path: dir, label: 'Kimi', runtime: 'kimi' }],
+    authorize: () => {},
+  });
+  t.after(() => service.close());
+  await assert.rejects(
+    service.resolveNativeThread('11111111-1111-4111-8111-111111111111'),
+    { code: 'CODEX_HISTORY_INVALID_REQUEST' },
+  );
+});

@@ -238,7 +238,9 @@ class AgentRuntime {
     const computerIdentity = opts.macComputerSessionIdentity
       ? require('./mac-computer-tools').macComputerSessionIdentity(opts.macComputerSessionIdentity, mcpServers.filter(s => s.name === 'openbot_computer')) : null;
     if (mcpServers.some(s => s.name === 'openbot_computer') && !computerIdentity) throw Object.assign(new Error('Mac 工具缺少本轮宿主会话授权'), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
-    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s);
+    const hasOpenbotMcp = mcpServers.some(s => s.name === 'openbot_mcp');
+    const { stableOpenBotMcpIdentity } = require('./delegation-guard');
+    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s.name === 'openbot_mcp' ? stableOpenBotMcpIdentity(s, opts.openbotMcpSessionIdentity) : s);
     const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
       ...(transport === 'acp' && typeof opts.onPermission === 'function' ? { hostTools: 'acp-host-tools-v1' } : {}),
@@ -272,7 +274,7 @@ class AgentRuntime {
     // A new settings or observation lease requires a new client connection. Preserve the
     // saved ACP session and reload it with the new bridge; never reuse a client
     // holding a dead socket or old credential. Stable identity never grants tools.
-    if (state && (observationIdentity || settingsIdentity || phoneIdentity || computerIdentity) && state.mcpTransportKey !== mcpTransportKey) {
+    if (state && (observationIdentity || settingsIdentity || phoneIdentity || computerIdentity || hasOpenbotMcp) && state.mcpTransportKey !== mcpTransportKey) {
       await state.client.close(); this.sessions.delete(sessionKey); state = null;
     }
     if (signal.aborted) throw stopped();

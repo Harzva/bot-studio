@@ -62,6 +62,7 @@ async function fixture(t, { behavior, executorFactory, realExecutor, bridgeOptio
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cli-bridge-'));
   const f = { home, state: stateSeed(), executor: null };
   if (realExecutor) {
+    f.modelCalls = [];
     f.model = http.createServer(async (req, res) => {
       try {
         assert.equal(req.url, '/v1/chat/completions');
@@ -69,6 +70,8 @@ async function fixture(t, { behavior, executorFactory, realExecutor, bridgeOptio
         const chunks = []; for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         const text = body.messages.filter(message => message.role === 'user').at(-1)?.content;
+        f.modelCalls.push(text);
+        if (behavior?.beforeReply) await behavior.beforeReply(text);
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ id: 'fixture', object: 'chat.completion', model: 'fixture-model',
           choices: [{ index: 0, message: { role: 'assistant', content: 'FIXTURE_RESULT: ' + text }, finish_reason: 'stop' }],
@@ -270,6 +273,141 @@ test('real ExternalExecutor runs a dsh bot against the fixture provider end to e
   assert.ok(usage && (usage.total_tokens > 0 || usage === null || usage === undefined), 'usage present or explicitly null');
 });
 
+test('async owner dispatch durably deduplicates across retries and keeps one source and result', options, async t => {
+  const { randomUUID, createHash } = require('node:crypto');
+  const parentThreadId = randomUUID(), requestId = randomUUID();
+  const sourceId = 'codex-source-' + 'ab'.repeat(16), threadId = sourceId + ':thread:' + parentThreadId;
+  let release;
+  const modelGate = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  const f = await fixture(t, { realExecutor: true, behavior: { beforeReply: () => modelGate },
+    bridgeOptions: { resolveCodexParent: async id => id === parentThreadId ? { sourceId, threadId, nativeThreadId: id } : null } });
+  const input = { bot: 'support', text: 'SAME_RECEIPT', requestId, parentThreadId };
+  const submit = patch => f.call('POST', '/v1/tasks', { ...input, ...patch });
+  const [a, b] = await Promise.all([submit({}), submit({})]);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.equal(a.body.task.id, b.body.task.id);
+  const id = a.body.task.id;
+  assert.equal(a.body.task.requestId, requestId);
+  assert.ok(['queued', 'running'].includes(a.body.task.status));
+  assert.equal(a.body.task.parent.threadId, threadId);
+  await until(() => f.modelCalls.length === 1, 'the first provider request is active');
+  assert.equal((await submit({ text: 'changed' })).body.code, 'TASK_REQUEST_CONFLICT');
+  assert.equal((await submit({ bot: 'Broken Bot' })).body.code, 'TASK_REQUEST_CONFLICT');
+  const byRequest = '/v1/tasks/by-request/' + requestId;
+  assert.equal((await f.call('GET', byRequest)).body.task.id, id);
+  assert.deepEqual(f.bridge.subagentChildren(threadId).map(row => row.id), [id]);
+  const otherThread = sourceId + ':thread:' + randomUUID();
+  assert.deepEqual(f.bridge.subagentChildren(otherThread), []);
+  assert.throws(() => f.bridge.subagentChild(otherThread, id), { code: 'CLI_TASK_NOT_FOUND' });
+  const grant = 'obsvc_' + 'a'.repeat(40);
+  f.bridge.grantAuthorizations = () => [{ grantId: 'other-scope', botId: 'support',
+    scopes: ['bot:read', 'bot:invoke', 'bot:cancel'], tokenHash: createHash('sha256').update(grant).digest('hex') }];
+  for (const route of [byRequest, '/v1/tasks/' + id, '/v1/tasks/' + randomUUID()]) {
+    assert.equal((await f.call('GET', route, undefined, grant)).body.code, 'CLI_TASK_NOT_FOUND');
+  }
+  assert.equal((await f.call('POST', '/v1/tasks', input, grant)).body.code, 'CLI_SCOPE_DENIED');
+  release();
+  const finished = await f.waitTerminal(id);
+  assert.equal(finished.status, 'completed');
+  assert.equal(finished.result.text, 'FIXTURE_RESULT: SAME_RECEIPT');
+  assert.equal(f.bridge.subagentChild(threadId, id).result.text, finished.result.text);
+  await f.bridge.close();
+  const restored = f.newBridge();
+  t.after(() => restored.close());
+  await restored.start();
+  assert.deepEqual(restored.task(id), finished);
+  assert.deepEqual(await restored.dispatch(input), finished);
+  assert.equal(f.modelCalls.length, 1);
+});
+
+test('async receipts keep failures and cancellations distinct without a verified parent', options, async t => {
+  const { randomUUID } = require('node:crypto');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  t.after(release);
+  const f = await fixture(t, { realExecutor: true, behavior: { beforeReply: async text => {
+    if (text === 'FAIL') throw new Error('provider rejected fixture');
+    await gate;
+  } }, bridgeOptions: { resolveCodexParent: async () => { throw new Error('source offline'); } } });
+  const submit = text => f.call('POST', '/v1/tasks', { bot: 'Lily', text, requestId: randomUUID(), parentThreadId: randomUUID() });
+  const failed = (await submit('FAIL')).body.task;
+  const failedReceipt = await f.waitTerminal(failed.id);
+  assert.equal(failedReceipt.status, 'failed');
+  assert.equal(failedReceipt.parent, null);
+  assert.equal(failedReceipt.result, undefined);
+  const active = (await submit('CANCEL')).body.task;
+  await until(() => f.modelCalls.includes('CANCEL'), 'cancel fixture is executing');
+  await f.call('POST', '/v1/tasks/' + active.id + '/cancel', {});
+  release();
+  const canceled = await f.waitTerminal(active.id);
+  assert.equal(canceled.status, 'canceled');
+  assert.equal(canceled.result, undefined);
+  assert.equal(canceled.parent, null);
+});
+
+test('uncertain durable acceptance recovers by original request without replay', options, async t => {
+  const { randomUUID } = require('node:crypto');
+  const f = await fixture(t, { realExecutor: true });
+  const board = f.bridge.executor.board;
+  const persist = board.persist;
+  board.persist = tasks => {
+    persist(tasks);
+    throw new Error('acceptance written but unacknowledged');
+  };
+  const input = { bot: 'Lily', text: 'NEVER_REPLAY', requestId: randomUUID() };
+  const pending = await f.call('POST', '/v1/tasks', input);
+  assert.equal(pending.body.code, 'TASK_ACCEPTANCE_UNCERTAIN');
+  assert.equal(f.modelCalls.length, 0);
+  await f.bridge.close();
+  const restored = f.newBridge();
+  t.after(() => restored.close());
+  const { port } = await restored.start();
+  const response = await fetch(`http://127.0.0.1:${port}/v1/tasks/by-request/${input.requestId}`, {
+    headers: { Authorization: 'Bearer ' + f.token },
+  });
+  const { task } = await response.json();
+  assert.equal(task.requestId, input.requestId);
+  assert.equal(task.status, 'unknown');
+  assert.equal(task.result, undefined);
+  assert.deepEqual(await restored.dispatch(input), task);
+  assert.equal(f.modelCalls.length, 0);
+});
+
+test('async subagent validation, cancellation, and subagentChildren 15-item cap + result stripping', options, async t => {
+  const { randomUUID } = require('node:crypto');
+  const parentThreadId = randomUUID();
+  const sourceId = 'codex-source-' + 'cd'.repeat(16), threadId = sourceId + ':thread:' + parentThreadId;
+  const f = await fixture(t, { realExecutor: true,
+    bridgeOptions: { resolveCodexParent: async id => id === parentThreadId ? { sourceId, threadId, nativeThreadId: id } : null } });
+  for (const bad of [
+    { bot: 'Lily', text: 'x', requestId: 'not-a-uuid' },
+    { bot: 'Lily', text: 'x', requestId: '00000000-0000-3000-8000-000000000000' },
+    { bot: 'Lily', text: 'x', requestId: randomUUID(), workspace: '/tmp' },
+    { bot: 'Lily', text: 'x', requestId: randomUUID(), parentThreadId: 'bad-thread' },
+    { bot: 'Lily', text: 'x', requestId: randomUUID(), extraField: true },
+  ]) {
+    const res = await f.call('POST', '/v1/tasks', bad);
+    assert.equal(res.status, 400, JSON.stringify(res.body));
+    assert.equal(res.body.code, 'INVALID_ARGUMENT');
+  }
+  assert.equal((await f.call('GET', '/v1/tasks/by-request/not-a-uuid')).body.code, 'INVALID_ARGUMENT');
+  for (let i = 0; i < 17; i++) {
+    const submitted = await f.call('POST', '/v1/tasks', { bot: 'Lily', text: 'CAP_' + i, requestId: randomUUID(), parentThreadId });
+    assert.equal(submitted.status, 200);
+    const done = await f.waitTerminal(submitted.body.task.id);
+    assert.equal(done.status, 'completed');
+  }
+  const children = f.bridge.subagentChildren(threadId);
+  assert.equal(children.length, 15);
+  for (const child of children) {
+    assert.equal(child.result, undefined);
+    assert.equal(child.hasResult, true);
+    assert.ok(child.title.startsWith('CAP_'));
+  }
+});
+
 // -- grant-token unification (published bot-service tokens on the bridge) --
 const { createHash } = require('node:crypto');
 
@@ -429,4 +567,281 @@ test('published grant tokens work on the bridge with their exact scope and bot v
   assert.equal(ownerTask.authKind, 'owner');
   const wrongGrant = await f.call('GET', '/v1/bots', undefined, 'obsvc_' + 'f'.repeat(40));
   assert.equal(wrongGrant.status, 401);
+});
+
+test('F3 & F6: CliBridge enforces delegation tokens, depth=3, cycles, external codex resume inheritance (Omini A1), live events & Studio thread queries', { ...options }, async t => {
+  const { randomUUID } = require('node:crypto');
+  const { DelegationRegistry, getActiveDelegationContext } = require('../src/delegation-guard');
+  const registry = new DelegationRegistry();
+  const events = [];
+  const observedContexts = [];
+  const linkedNativeId = randomUUID();
+  const f = await fixture(t, {
+    realExecutor: true,
+    bridgeOptions: {
+      delegationRegistry: registry,
+      onSubagentChanged: payload => events.push(payload),
+      observeExecution: (opts, exec) => {
+        observedContexts.push(getActiveDelegationContext());
+        return exec();
+      },
+      resolveStudioThreadByNativeId: async nativeId => {
+        if (nativeId === linkedNativeId) {
+          return {
+            studioThreadId: 'thread_linked_1',
+            adapterId: 'codex',
+            rootId: 'root-1',
+            delegationChain: [
+              { kind: 'bot', id: 'other-bot' },
+              { kind: 'session', id: 'thread_linked_1', adapterId: 'codex', rootId: 'root-1' },
+            ],
+          };
+        }
+        return null;
+      },
+    },
+  });
+
+  // 1. Unknown, empty, tampered, cross-boot, and revoked tokens fail closed with 403 DELEGATION_TOKEN_INVALID.
+  const tokenHeader = fs.readFileSync(path.join(f.home, 'cli-bridge', 'token'), 'utf8').trim();
+  const postWithToken = async (body, delToken) => {
+    const res = await fetch(`http://127.0.0.1:${f.status.port}/v1/tasks`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenHeader}`,
+        'content-type': 'application/json',
+        ...(delToken !== undefined ? { 'X-OpenBot-Delegation-Token': delToken } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  for (const badToken of ['', 'forged', 'obdel_' + 'z'.repeat(43)]) {
+    const res = await postWithToken({ bot: 'Lily', text: 'x', requestId: randomUUID() }, badToken);
+    assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'DELEGATION_TOKEN_INVALID');
+  }
+
+  // 2. Token parentThreadId mismatch fails closed with 403 DELEGATION_PARENT_MISMATCH.
+  const nativeA = randomUUID();
+  const nativeB = randomUUID();
+  const lease1 = registry.issueToken({
+    parentThreadId: 'thread_studio_1',
+    parentNativeThreadId: nativeA,
+    chain: [{ kind: 'bot', id: 'other-bot' }, { kind: 'session', id: 'thread_studio_1', adapterId: 'codex', rootId: 'r1' }],
+  });
+  const mismatch = await postWithToken({ bot: 'Lily', text: 'x', requestId: randomUUID(), parentThreadId: nativeB }, lease1.token);
+  assert.equal(mismatch.status, 403);
+  assert.equal(mismatch.body.code, 'DELEGATION_PARENT_MISMATCH');
+
+  // 3. Valid token dispatches async subagent, emits live queued->running->completed events, persists chain, and supports Studio Thread.id queries.
+  const reqId1 = randomUUID();
+  const okRes = await postWithToken({ bot: 'Lily', text: 'hello studio', requestId: reqId1, parentThreadId: nativeA }, lease1.token);
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.task.studioThreadId, 'thread_studio_1');
+  assert.equal(okRes.body.task.delegationDepth, 3);
+  assert.equal(okRes.body.task.delegationChain.length, 3);
+  const doneTask = await f.waitTerminal(okRes.body.task.id);
+  assert.equal(doneTask.status, 'completed');
+  assert.ok(observedContexts.some(ctx => ctx && ctx.parentThreadId === 'thread_studio_1' && ctx.depth === 3));
+
+  // Wait briefly for final event flush and check event sequence + Studio Thread.id queries.
+  await until(() => events.some(e => e.taskId === okRes.body.task.id && e.status === 'completed'), 'subagent completed event');
+  const taskEvents = events.filter(e => e.taskId === okRes.body.task.id);
+  assert.ok(taskEvents.some(e => e.source === 'subagent' && e.threadId === 'thread_studio_1' && e.status === 'queued'));
+  assert.ok(taskEvents.some(e => e.status === 'running'));
+  assert.ok(taskEvents.some(e => e.status === 'completed'));
+
+  const byStudio = f.bridge.subagentChildren('thread_studio_1');
+  assert.equal(byStudio.length, 1);
+  assert.equal(byStudio[0].id, okRes.body.task.id);
+  assert.equal(f.bridge.subagentChild('thread_studio_1', okRes.body.task.id).delegationDepth, 3);
+
+  // 4. Revoked token (e.g. rollout JSONL replay) fails closed EVEN with matching requestId!
+  lease1.revoke();
+  const replay = await postWithToken({ bot: 'Lily', text: 'hello studio', requestId: reqId1, parentThreadId: nativeA }, lease1.token);
+  assert.equal(replay.status, 403);
+  assert.equal(replay.body.code, 'DELEGATION_TOKEN_INVALID');
+
+  // 5. Depth === 3 and cycle re-entry rejected.
+  const depth3Lease = registry.issueToken({
+    parentThreadId: 'thread_d3',
+    chain: [
+      { kind: 'bot', id: 'other-1' },
+      { kind: 'session', id: 'thread_d3', adapterId: 'codex', rootId: 'r1' },
+      { kind: 'bot', id: 'other-2' },
+    ],
+  });
+  const depthErr = await postWithToken({ bot: 'Lily', text: 'too deep', requestId: randomUUID() }, depth3Lease.token);
+  assert.equal(depthErr.status, 403);
+  assert.equal(depthErr.body.code, 'DELEGATION_DEPTH_EXCEEDED');
+  depth3Lease.revoke();
+
+  const cycleLease = registry.issueToken({
+    parentThreadId: 'thread_cycle',
+    chain: [
+      { kind: 'bot', id: 'support' },
+      { kind: 'session', id: 'thread_cycle', adapterId: 'codex', rootId: 'r1' },
+    ],
+  });
+  const cycleErr = await postWithToken({ bot: 'Lily', text: 'cycle back', requestId: randomUUID() }, cycleLease.token);
+  assert.equal(cycleErr.status, 403);
+  assert.equal(cycleErr.body.code, 'DELEGATION_CYCLE_FORBIDDEN');
+  cycleLease.revoke();
+
+  // 6. Omini A1: external `codex resume <nativeThreadId>` without token inherits Studio Thread.delegationChain!
+  const extReq = randomUUID();
+  const extOk = await postWithToken({ bot: 'Lily', text: 'external resume', requestId: extReq, parentThreadId: linkedNativeId });
+  assert.equal(extOk.status, 200);
+  assert.equal(extOk.body.task.studioThreadId, 'thread_linked_1');
+  assert.equal(extOk.body.task.delegationDepth, 3);
+  await f.waitTerminal(extOk.body.task.id);
+
+  // 7. Persistence across CliBridge reload preserves delegationChain & delegationDepth.
+  const reloaded = f.newBridge();
+  t.after(() => reloaded.close());
+  await reloaded.start();
+  const restoredSnap = reloaded.task(okRes.body.task.id);
+  assert.equal(restoredSnap.delegationDepth, 3);
+  assert.equal(restoredSnap.delegationChain.length, 3);
+  assert.equal(restoredSnap.studioThreadId, 'thread_studio_1');
+
+  // 8. Single-Bot grant token attempting cli-subagent request (requestId/parentThreadId or delegation token) fails with HTTP 403 CLI_SCOPE_DENIED.
+  const { createHash } = require('node:crypto');
+  const grantToken = 'obsvc_' + 'g'.repeat(40);
+  const readOnlyGrantToken = 'obsvc_' + 'r'.repeat(40);
+  reloaded.grantAuthorizations = () => [
+    { grantId: 'caller_sub', botId: 'support', scopes: ['bot:read', 'bot:invoke'], tokenHash: createHash('sha256').update(grantToken).digest('hex') },
+    { grantId: 'caller_ro', botId: 'support', scopes: ['bot:read'], tokenHash: createHash('sha256').update(readOnlyGrantToken).digest('hex') },
+  ];
+  for (const tok of [grantToken, readOnlyGrantToken]) {
+    const grantSubRes = await fetch(`http://127.0.0.1:${reloaded.status().port}/v1/tasks`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tok}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ bot: 'Lily', text: 'subagent', requestId: randomUUID() }),
+    });
+    assert.equal(grantSubRes.status, 403);
+    assert.equal((await grantSubRes.json()).code, 'CLI_SCOPE_DENIED');
+  }
+
+  // 9. Turn-1 (parentNativeThreadId === null) rejects unlinked/arbitrary parentThreadId UUID (1C-null-native) and non-codex adapters, while allowing confirmed Studio link.
+  const forgedUuid = randomUUID();
+  const confirmedTurn1Uuid = randomUUID();
+  const turn1CodexBridge = f.newBridge({
+    delegationRegistry: registry,
+    resolveStudioThreadByNativeId: async nid => (nid === confirmedTurn1Uuid ? { studioThreadId: 'thread_turn1_codex', delegationChain: [] } : null),
+  });
+  t.after(() => turn1CodexBridge.close());
+  await turn1CodexBridge.start();
+  const turn1Tok = fs.readFileSync(path.join(f.home, 'cli-bridge', 'token'), 'utf8').trim();
+  const postTurn1 = async (body, delToken) => {
+    const res = await fetch(`http://127.0.0.1:${turn1CodexBridge.status().port}/v1/tasks`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${turn1Tok}`, 'content-type': 'application/json', 'X-OpenBot-Delegation-Token': delToken },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const turn1CodexLease = registry.issueToken({
+    parentThreadId: 'thread_turn1_codex',
+    parentNativeThreadId: null,
+    originAdapterId: 'codex',
+    rootId: 'root-turn1',
+    cwd: '/tmp/repo-turn1',
+    chain: [{ kind: 'session', id: 'thread_turn1_codex', adapterId: 'codex', rootId: 'root-turn1', cwd: '/tmp/repo-turn1' }],
+  });
+  t.after(() => turn1CodexLease.revoke());
+  const spoofedTurn1 = await postTurn1({ bot: 'Lily', text: 'spoof', requestId: randomUUID(), parentThreadId: forgedUuid }, turn1CodexLease.token);
+  assert.equal(spoofedTurn1.status, 403);
+  assert.equal(spoofedTurn1.body.code, 'DELEGATION_PARENT_MISMATCH');
+
+  const turn1ClaudeLease = registry.issueToken({
+    parentThreadId: 'thread_turn1_claude',
+    parentNativeThreadId: null,
+    originAdapterId: 'claude',
+    chain: [{ kind: 'session', id: 'thread_turn1_claude', adapterId: 'claude', rootId: 'root-1' }],
+  });
+  t.after(() => turn1ClaudeLease.revoke());
+  const claudeSpoof = await postTurn1({ bot: 'Lily', text: 'claude-spoof', requestId: randomUUID(), parentThreadId: confirmedTurn1Uuid }, turn1ClaudeLease.token);
+  assert.equal(claudeSpoof.status, 403);
+  assert.equal(claudeSpoof.body.code, 'DELEGATION_PARENT_MISMATCH');
+
+  // Confirmed link on Turn 1 succeeds and preserves rootId + cwd onto acceptedCommand & runOwnerText delegationContext.
+  let runOwnerCtx = null;
+  const ctxBridge = f.newBridge({
+    delegationRegistry: registry,
+    resolveStudioThreadByNativeId: async nid => (nid === confirmedTurn1Uuid ? { studioThreadId: 'thread_turn1_codex', delegationChain: [] } : null),
+    observeExecution: (_opts, exec) => {
+      runOwnerCtx = getActiveDelegationContext();
+      return exec();
+    },
+  });
+  await turn1CodexBridge.close();
+  await ctxBridge.start();
+  t.after(() => ctxBridge.close());
+  const confirmedRes = await fetch(`http://127.0.0.1:${ctxBridge.status().port}/v1/tasks`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${turn1Tok}`, 'content-type': 'application/json', 'X-OpenBot-Delegation-Token': turn1CodexLease.token },
+    body: JSON.stringify({ bot: 'Lily', text: 'confirmed turn1', requestId: randomUUID(), parentThreadId: confirmedTurn1Uuid }),
+  });
+  assert.equal(confirmedRes.status, 200);
+  const confirmedJson = await confirmedRes.json();
+  const storedTask = ctxBridge.executor.board.get(confirmedJson.task.id);
+  assert.equal(storedTask.acceptedCommand.rootId, 'root-turn1');
+  assert.equal(storedTask.acceptedCommand.cwd, path.resolve('/tmp/repo-turn1'));
+  await until(() => Boolean(runOwnerCtx), 'runOwnerText context');
+  assert.equal(runOwnerCtx.rootId, 'root-turn1');
+  assert.equal(runOwnerCtx.cwd, path.resolve('/tmp/repo-turn1'));
+
+  // 10. Sync POST /v1/tasks with X-OpenBot-Codex-Thread-Id enforces depth & cycle (1E-sync-codex-drop).
+  const syncDepth3Id = randomUUID();
+  const syncCycleId = randomUUID();
+  await ctxBridge.close();
+  const syncBridge = f.newBridge({
+    delegationRegistry: registry,
+    resolveStudioThreadByNativeId: async nid => {
+      if (nid === syncDepth3Id) {
+        return {
+          studioThreadId: 'thread_sync_d3',
+          adapterId: 'codex',
+          rootId: 'r1',
+          delegationChain: [
+            { kind: 'bot', id: 'other-1' },
+            { kind: 'session', id: 'thread_sync_d3', adapterId: 'codex', rootId: 'r1' },
+            { kind: 'bot', id: 'other-2' },
+          ],
+        };
+      }
+      if (nid === syncCycleId) {
+        return {
+          studioThreadId: 'thread_sync_cyc',
+          adapterId: 'codex',
+          rootId: 'r1',
+          delegationChain: [
+            { kind: 'bot', id: 'support' },
+            { kind: 'session', id: 'thread_sync_cyc', adapterId: 'codex', rootId: 'r1' },
+          ],
+        };
+      }
+      return null;
+    },
+  });
+  await syncBridge.start();
+  t.after(() => syncBridge.close());
+  const syncDepthErr = await fetch(`http://127.0.0.1:${syncBridge.status().port}/v1/tasks`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${turn1Tok}`, 'content-type': 'application/json', 'X-OpenBot-Codex-Thread-Id': syncDepth3Id },
+    body: JSON.stringify({ bot: 'Lily', text: 'sync-depth3' }),
+  });
+  assert.equal(syncDepthErr.status, 403);
+  assert.equal((await syncDepthErr.json()).code, 'DELEGATION_DEPTH_EXCEEDED');
+
+  const syncCycleErr = await fetch(`http://127.0.0.1:${syncBridge.status().port}/v1/tasks`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${turn1Tok}`, 'content-type': 'application/json', 'X-OpenBot-Codex-Thread-Id': syncCycleId },
+    body: JSON.stringify({ bot: 'Lily', text: 'sync-cycle' }),
+  });
+  assert.equal(syncCycleErr.status, 403);
+  assert.equal((await syncCycleErr.json()).code, 'DELEGATION_CYCLE_FORBIDDEN');
 });

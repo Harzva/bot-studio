@@ -431,6 +431,18 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
     if (thread.historyMode === 'legacy') return legacyHistory(source, thread, options);
     fail('CODEX_HISTORY_UNSUPPORTED_HISTORY');
   }
-  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread, projectSessions });
+  function resolveNativeThread(nativeId) {
+    if (!ident(nativeId)) return { parent: null };
+    const matches = [];
+    for (const source of sources.values()) {
+      let thread;
+      try { thread = catalog(source).threads.find(row => row.nativeId === nativeId); }
+      catch (_) { continue; }
+      if (thread) matches.push({ sourceId: source.id, threadId: thread.id, nativeThreadId: thread.nativeId });
+      if (matches.length > 1) return { parent: null };
+    }
+    return { parent: matches[0] || null };
+  }
+  return Object.freeze({ discoverSources, listProjects, listThreads, readThread, inspectThread, projectSessions, resolveNativeThread });
 }
 module.exports = { createCodexHistoryAdapter, readOnlyFiles: Object.freeze({ ownedFile, safeRead, stamp, openDb }) };

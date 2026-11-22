@@ -2,7 +2,8 @@
 
 // Device display preferences only. This list grants no access to projects,
 // files, Bots, or executors; hiding an entry never changes their data.
-const SIDEBAR_VIEWS = Object.freeze(['bots', 'projects', 'files']);
+const SIDEBAR_VIEWS = Object.freeze(['bots', 'projects']);
+const LEGACY_SIDEBAR_VIEWS = Object.freeze(['bots', 'projects', 'files']);
 const SIDEBAR_SWITCH_STYLES = Object.freeze(['tabs', 'dropdown']);
 const SIDEBAR_NAVIGATION_MODES = Object.freeze(['focused', 'views']);
 
@@ -13,10 +14,11 @@ function normalizeSidebarPreferences(source = {}, { partial = false } = {}) {
   const result = {};
   if (Object.hasOwn(source, 'sidebarViews')) {
     const views = source.sidebarViews;
-    if (!Array.isArray(views) || views.length < 1 || views.length > SIDEBAR_VIEWS.length ||
+    if (!Array.isArray(views) || views.length < 1 || views.length > LEGACY_SIDEBAR_VIEWS.length ||
         Object.keys(views).length !== views.length || new Set(views).size !== views.length ||
-        [...views].some(view => !SIDEBAR_VIEWS.includes(view))) invalid('sidebarViews');
-    result.sidebarViews = SIDEBAR_VIEWS.filter(view => views.includes(view));
+        [...views].some(view => !LEGACY_SIDEBAR_VIEWS.includes(view))) invalid('sidebarViews');
+    const normalized = SIDEBAR_VIEWS.filter(view => views.includes(view));
+    result.sidebarViews = normalized.length ? normalized : ['bots'];
   } else if (!partial) result.sidebarViews = [...SIDEBAR_VIEWS];
   if (Object.hasOwn(source, 'sidebarSwitchStyle')) {
     if (!SIDEBAR_SWITCH_STYLES.includes(source.sidebarSwitchStyle)) invalid('sidebarSwitchStyle');

@@ -26,8 +26,11 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const dataKey = name => name.replace(/^data-/, '').replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
 class Node {
-  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { add: name => this.classes.add(name), toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
+  constructor(tag, document) { this.tagName = tag.toUpperCase(); this.document = document; this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.style = { setProperty() {}, removeProperty() {} }; this.hidden = false; this.scrollTop = 0; this._text = ''; this.classes = new Set(); this.classList = { add: (...names) => names.forEach(name => this.classes.add(name)), remove: (...names) => names.forEach(name => this.classes.delete(name)), toggle: (name, force) => { if (force === undefined) force = !this.classes.has(name); if (force) this.classes.add(name); else this.classes.delete(name); }, contains: name => this.classes.has(name) }; }
+  set className(value) { this.classes = new Set(String(value || '').trim().split(/\s+/).filter(Boolean)); }
+  get className() { return Array.from(this.classes).join(' '); }
   appendChild(node) { node.parentNode = this; this.children.push(node); return node; }
+  append(...nodes) { nodes.forEach(node => this.appendChild(node)); }
   remove() {
     if (!this.parentNode) return;
     const siblings = this.parentNode.children;
@@ -44,7 +47,7 @@ class Node {
   contains(node) { return node === this || this.children.some(child => child.contains(node)); }
   closest(selector) { if (selector !== '[hidden]') return null; for (let node = this; node; node = node.parentNode) if (node.hidden) return node; return null; }
   querySelector(selector) { const tag = /^[a-z]+$/i.test(selector) ? selector.toUpperCase() : null; const visit = node => { for (const child of node.children) { if (tag && child.tagName === tag) return child; const nested = visit(child); if (nested) return nested; } return null; }; return tag ? visit(this) : this.querySelectorAll(selector)[0] || null; }
-  querySelectorAll(selector) { const match = selector.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/); const all = []; const visit = node => node.children.forEach(child => { if (match && child.getAttribute(match[1]) !== null && (match[2] === undefined || child.getAttribute(match[1]) === match[2])) all.push(child); visit(child); }); visit(this); return all; }
+  querySelectorAll(selector) { const match = selector.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/); const cls = selector.match(/^\.([a-z0-9_-]+)$/i); const all = []; const visit = node => node.children.forEach(child => { if ((match && child.getAttribute(match[1]) !== null && (match[2] === undefined || child.getAttribute(match[1]) === match[2])) || (cls && child.classes.has(cls[1]))) all.push(child); visit(child); }); visit(this); return all; }
   focus() { this.document.activeElement = this; this.document.focusCalls++; }
 }
 function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
@@ -884,4 +887,973 @@ test('R13-2 wireBridge onDone checks all completion sources independently and bl
     assert.equal(res.openCalls[0].opts.targetTab, 'workbench');
     assert.equal(res.steerOutcomeNotices.b1, undefined);
   }
+});
+
+test('syncBotAssociations ignores stale resolve/reject after Bot -> Session switch and recovers on Session -> Bot', async () => {
+  const f = associationFixture();
+  f.context.view = 'bots';
+  const inflight = f.sync();
+  await turn();
+  assert.equal(f.control.calls.length, 1);
+  assert.equal(f.context.associationStatus, 'loading');
+
+  // Simulate setView('projects'): increment associationEpoch, reset loading -> idle, render Session DOM into mount.
+  f.context.view = 'projects';
+  f.context.associationEpoch += 1;
+  if (f.context.associationStatus === 'loading') f.context.associationStatus = 'idle';
+  const sessionMarker = f.document.createElement('div');
+  sessionMarker.dataset.ouwSessionPanel = 'active';
+  sessionMarker.textContent = 'SESSION_RIGHT_PANE';
+  f.mount.replaceChildren(sessionMarker);
+  f.mount.dataset.renderedMode = 'files';
+
+  // Late resolution of the Bot-mode detail request must NOT clobber Session DOM.
+  f.control.calls[0].resolve(f.reply(0, { threads: [{ id: 'bot-t1', title: 'CLOBBER_BOT_THREAD' }] }));
+  const settled = await inflight;
+  assert.equal(settled, false);
+  assert.equal(f.mount.dataset.renderedMode, 'files');
+  assert.equal(f.mount.textContent, 'SESSION_RIGHT_PANE');
+  assert(!f.mount.textContent.includes('CLOBBER_BOT_THREAD'));
+
+  // Direct renderBotAssociations / associationMessage calls while in Session mode must also be no-ops.
+  f.context.renderBotAssociations(f.reply(0), f.context.currentAssociationKey());
+  f.context.associationMessage('SHOULD_NOT_OVERWRITE', 'error');
+  assert.equal(f.mount.textContent, 'SESSION_RIGHT_PANE');
+
+  // Switch back to Bot mode: must NOT be stuck in associationStatus === 'loading'.
+  f.context.view = 'bots';
+  f.mount.dataset.renderedMode = 'sessions';
+  f.mount.dataset.mode = 'sessions';
+  const recovery = f.sync();
+  await turn();
+  assert.equal(f.control.calls.length, 2);
+  f.control.calls[1].resolve(f.reply(1, { threads: [{ id: 'bot-t2', title: 'RECOVERED_BOT_THREAD' }] }));
+  const ok = await recovery;
+  assert.equal(ok, true);
+  assert.equal(f.context.associationStatus, 'ready');
+  assert(f.mount.textContent.includes('RECOVERED_BOT_THREAD'));
+});
+
+test('syncBotAssociations ignores stale rejection after Bot -> Session switch without overwriting Session DOM', async () => {
+  const f = associationFixture();
+  f.context.view = 'bots';
+  const inflight = f.sync();
+  await turn();
+  assert.equal(f.control.calls.length, 1);
+
+  f.context.view = 'projects';
+  f.context.associationEpoch += 1;
+  if (f.context.associationStatus === 'loading') f.context.associationStatus = 'idle';
+  const sessionMarker = f.document.createElement('div');
+  sessionMarker.textContent = 'SESSION_STAYS_INTACT';
+  f.mount.replaceChildren(sessionMarker);
+
+  f.control.calls[0].reject(new Error('LATE_BOT_ERROR'));
+  const settled = await inflight;
+  assert.equal(settled, false);
+  assert.equal(f.mount.textContent, 'SESSION_STAYS_INTACT');
+  assert(!f.mount.textContent.includes('LATE_BOT_ERROR'));
+  assert.equal(f.context.associationStatus, 'idle');
+});
+
+function perspectiveRightPaneFixture(options = {}) {
+  const document = documentPort();
+  const mount = document.createElement('section');
+  const contentRoot = document.createElement('section');
+  const contentMount = document.createElement('div');
+  const pageHeader = document.createElement('header');
+  const pageHost = document.createElement('div');
+  const listMount = document.createElement('div');
+  document.body.append(mount, contentRoot, contentMount, pageHeader, pageHost, listMount);
+  const control = {
+    scope: { spaceId: 'personal', scopeRevision: 1 },
+    botId: 'a',
+    liveBots: [{ id: 'a' }],
+    detailCalls: [],
+    subagentCalls: [],
+    sessionTab: options.sessionTab || 'session-bots',
+    botTab: options.botTab || 'sessions',
+    rightPaneVisible: options.rightPaneVisible !== false,
+    persistedViews: []
+  };
+  const snapshot = {
+    ok: true,
+    ...control.scope,
+    revision: 1,
+    bots: [{ id: 'instance-a', botId: 'a', name: 'Bot A' }],
+    threads: [{ id: 't-1', title: 'Task t-1', kind: 'task' }],
+    projects: [],
+    tasks: [],
+    roots: [],
+    files: [],
+    preferences: { navigationView: 'bots' }
+  };
+  let context;
+  const syncPaneFromHost = () => {
+    const mode = context.view === 'projects' ? 'sessions' : 'bots';
+    const tab = mode === 'sessions' ? control.sessionTab : control.botTab;
+    mount.dataset.mode = tab;
+    context.syncRightPane(control.rightPaneVisible, tab);
+  };
+  context = vm.createContext({
+    VIEWS: ['bots', 'projects'],
+    document,
+    root: {},
+    console,
+    Promise,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Error,
+    RegExp,
+    JSON,
+    encodeURIComponent,
+    associationsMount: mount,
+    contentRoot,
+    contentMount,
+    pageHeader,
+    pageHost,
+    listMount,
+    stopped: false,
+    started: true,
+    operationCounter: 0,
+    associationEpoch: 0,
+    associationKey: '',
+    associationStatus: 'idle',
+    associationDetail: null,
+    associationExpanded: {},
+    revokedIndexRoots: new Set(),
+    scope: { ...control.scope },
+    snapshot,
+    view: 'bots',
+    viewInteractionRevision: 0,
+    perspectiveSwitchSeq: 0,
+    rightPaneRenderGen: 0,
+    rightPaneVisibleState: control.rightPaneVisible,
+    rightPaneActiveTabState: control.botTab,
+    rightPaneRenderedContextKey: '',
+    experimentRenderEpoch: 0,
+    navStatus: '',
+    detailEpoch: 0,
+    backStack: [],
+    currentPageKey: '',
+    legacyHop: false,
+    contextOriginKey: '',
+    pageCache: new Map(),
+    modeCenterState: { bots: { activeBotId: 'a', centerKind: 'chat', pageKey: '' }, sessions: { activePageKey: '', backStack: [] } },
+    lastSessionRefBySpace: new Map(),
+    worktreeChangesCache: new Map(),
+    worktreeChangesRequests: new Map(),
+    sessionSubagentsCache: new Map(),
+    sessionSubagentFetchSeq: 0,
+    sessionSubagentDetailCache: new Map(),
+    sessionSubagentDetailSeq: 0,
+    sessionSubagentExpanded: new Set(),
+    sessionMcpToggleBusy: new Set(),
+    sessionFilesLastTabContext: '',
+    fileParticipationState: { key: '', pageKey: '', data: null, loading: false, error: '', epoch: 0 },
+    getScope: () => control.scope,
+    getLegacyState: () => ({ activeBotId: control.botId, botId: control.botId, bots: control.liveBots }),
+    getSidebarPreferences: () => ({ sidebarViews: ['bots', 'projects'], sidebarNavigationMode: 'focused' }),
+    tr: (zh, en) => en,
+    sidebarViews: () => ['bots', 'projects'],
+    experimentEnabled: () => false,
+    focusedNavigation: () => true,
+    codexHistoryEnabled: () => true,
+    onOpenHistory() {},
+    openLegacyBot() {},
+    openLocalDiscovery() {},
+    openProjectRelationships() {},
+    projectFolderGroups: () => [],
+    appendProjectFolderGroups() {},
+    captureLegacyComposerSelection() {},
+    restoreLegacyComposerSelectionSoon() {},
+    saveBotCenterSnapshot() {
+      context.modeCenterState.bots.activeBotId = control.botId;
+    },
+    saveSessionCenterSnapshot() {
+      if (context.currentPageKey) {
+        context.modeCenterState.sessions = { activePageKey: context.currentPageKey, backStack: context.backStack.slice() };
+      }
+    },
+    persistViewPreference(next) { control.persistedViews.push(next); },
+    clearSessionEmptyState() {},
+    renderSessionEmptyState() {},
+    rememberPageScroll() {},
+    restorePageScroll() {},
+    rememberComposerDraftBeforeNavigation() {},
+    showLegacyContent() {},
+    syncPageKindDataset() {},
+    syncProjectTaskActions() {},
+    syncComposerForPage() {},
+    updateSidebarCurrent() {},
+    clearFileParticipation() {},
+    clearRootTreeCache() {},
+    invalidateWorktreeChangesForRoot() {},
+    handleFileWorkspaceEvent: () => 'stable',
+    syncFileParticipation() {},
+    refreshContextOrigin() {},
+    refresh: () => Promise.resolve(true),
+    contextPage: () => null,
+    renderContext() {},
+    renderPage() {},
+    renderSessionRightPaneFiles() {},
+    renderSessionRightPaneKnowledge() {},
+    renderSessionRightPaneSettings() {},
+    silentRefreshPage() {},
+    loadDetail() {},
+    loadFilePage() {},
+    loadCodexThreadList() {},
+    loadCodexThreadHistory() {},
+    openCodexThread(source, item) { context.openCodexPage(context.codexPage('thread', source, item)); },
+    renderSidebar() {
+      context.syncBotAssociations();
+      syncPaneFromHost();
+    },
+    bridge: {
+      unifiedWorkspaceDetail(input) {
+        const pending = deferred();
+        control.detailCalls.push({ input: plain(input), ...pending });
+        return pending.promise;
+      },
+      readSessionSubagents(input) {
+        const pending = deferred();
+        control.subagentCalls.push({ input: plain(input), ...pending });
+        return pending.promise;
+      },
+      unifiedWorkspaceCommand() { return Promise.resolve({ ok: true }); }
+    }
+  });
+  vm.runInContext(functions(unified, [
+    'el', 'button', 'makeOperationId', 'normalizeRef', 'refKey', 'safeName', 'formatStatus',
+    'getCurrentScope', 'sameScope', 'validResponse', 'messageForError', 'commandError',
+    'legacyContextBot', 'clearBotAssociations', 'resetBotAssociationsOnExit',
+    'currentAssociationKey', 'associationMessage', 'botAssociationMode',
+    'sessionOriginIdentity', 'profileSessionMode', 'profileLinkedThreadIds',
+    'runtimeIdentity', 'historySourceIcon', 'installLogoFallback', 'creatorAvatar',
+    'creatorInitials', 'renderNeutralIdentity', 'associationSessionEntry',
+    'associationRootIds', 'associationFileEntries', 'renderAssociationRow',
+    'captureAssociationFocus', 'restoreAssociationFocus', 'renderBotAssociations',
+    'appendFocusedProjectActions', 'appendProjectDiscoveryAction',
+    'appendProjectRelationshipsAction', 'appendBotProjectRuns', 'threadWorkbenchActive',
+    'syncBotAssociations', 'codexCompositeId', 'codexPage', 'openCodexPage',
+    'openEntity', 'getPage', 'currentPage', 'showPage', 'pageTitle', 'showWorkspace',
+    'setView', 'getSessionAnchor', 'currentRightPaneContext', 'sameRightPaneContext',
+    'subagentStatusLabel', 'sessionSubagentsCacheKey', 'fetchSessionSubagentsData',
+    'renderSessionRightPaneBots', 'renderSessionRightPane', 'syncSessionRightPane',
+    'syncRightPane', 'handleWorkspaceEvent'
+  ]), context);
+  return {
+    document,
+    mount,
+    control,
+    context,
+    syncPaneFromHost,
+    detailReply(index, extra = {}) {
+      const call = control.detailCalls[index];
+      return {
+        ok: true,
+        spaceId: call.input.spaceId,
+        scopeRevision: call.input.scopeRevision,
+        entity: { type: 'BotInstanceRef', id: call.input.ref.id, name: 'Bot A' },
+        threads: [{ id: call.input.ref.id + '-thread', title: call.input.ref.id + '-session' }],
+        files: [],
+        roots: [],
+        relations: [],
+        ...extra
+      };
+    },
+    subagentReply(tasks = [], extra = {}) {
+      return {
+        ok: true,
+        responsibleBot: { botId: 'bot-1', name: 'Bot One' },
+        participatingBots: [],
+        subagentTasks: tasks,
+        ...extra
+      };
+    }
+  };
+}
+
+test('openEntity and openCodexPage Bot -> Session transitions clear association loading and setView(bots) recovers', async () => {
+  // 1. openEntity() path with in-flight resolve while in projects mode
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.syncPaneFromHost();
+    await turn();
+    assert.equal(f.control.detailCalls.length, 1);
+    assert.equal(f.context.associationStatus, 'loading');
+
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.context.associationStatus, 'idle');
+
+    // Stale Bot detail resolves while in Session mode.
+    f.control.detailCalls[0].resolve(f.detailReply(0, { threads: [{ id: 'stale-bot', title: 'STALE_AFTER_OPEN_ENTITY' }] }));
+    await turn();
+    assert.equal(f.context.associationStatus, 'idle');
+    assert(!f.mount.textContent.includes('STALE_AFTER_OPEN_ENTITY'));
+
+    // Production setView('bots') must NOT stay stuck in 'loading'; it must re-fetch and render.
+    f.context.setView('bots');
+    await turn();
+    assert.equal(f.control.detailCalls.length, 2);
+    assert.equal(f.context.associationStatus, 'loading');
+    f.control.detailCalls[1].resolve(f.detailReply(1, { threads: [{ id: 'fresh-bot', title: 'RECOVERED_AFTER_OPEN_ENTITY' }] }));
+    await turn();
+    assert.equal(f.context.associationStatus, 'ready');
+    assert(f.mount.textContent.includes('RECOVERED_AFTER_OPEN_ENTITY'));
+  }
+
+  // 2. openCodexPage() path with in-flight reject while in projects mode + defense-in-depth in setView('bots')
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.syncPaneFromHost();
+    await turn();
+    assert.equal(f.control.detailCalls.length, 1);
+    assert.equal(f.context.associationStatus, 'loading');
+
+    const page = f.context.codexPage('thread', { id: 'codex-source-1', name: 'Codex' }, { id: 'cx-1', title: 'Codex Thread 1' });
+    f.context.openCodexPage(page);
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.context.associationStatus, 'idle');
+
+    f.control.detailCalls[0].reject(new Error('LATE_CODEX_BOT_REJECT'));
+    await turn();
+    assert.equal(f.context.associationStatus, 'idle');
+
+    // Simulate orphaned 'loading' state right before returning via setView('bots') as defense-in-depth check.
+    f.context.associationStatus = 'loading';
+    f.context.setView('bots');
+    await turn();
+    assert.equal(f.control.detailCalls.length, 2);
+    f.control.detailCalls[1].resolve(f.detailReply(1, { threads: [{ id: 'cx-fresh', title: 'RECOVERED_AFTER_OPEN_CODEX' }] }));
+    await turn();
+    assert.equal(f.context.associationStatus, 'ready');
+    assert(f.mount.textContent.includes('RECOVERED_AFTER_OPEN_CODEX'));
+  }
+});
+
+test('fetchSessionSubagentsData recovers across single Bot -> Session switch and rapid rightPaneRenderGen bursts (resolve & reject)', async () => {
+  // 1. Single Bot -> Session switch via setView('projects') when session-bots is active & dirty
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1);
+    f.control.subagentCalls[0].resolve(f.subagentReply([]));
+    await turn();
+    assert(f.mount.textContent.includes('No subagent dispatches yet'));
+
+    // Switch to Bot mode, emit background subagent event marking cache dirty, then single setView('projects').
+    f.context.setView('bots');
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: 'task-1', status: 'done' });
+    // renderSidebar() -> onViewChange -> syncRightPane('session-bots') triggers fetchSessionSubagentsData BEFORE showPage() bumps rightPaneRenderGen!
+    f.context.setView('projects');
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 2);
+
+    f.control.subagentCalls[1].resolve(f.subagentReply([{ id: 'clitask_' + 'a'.repeat(64), botName: 'Worker Bot', status: 'done', title: 'SINGLE_SWITCH_RECEIPT' }]));
+    await turn();
+    assert(f.mount.textContent.includes('SINGLE_SWITCH_RECEIPT'), 'single Bot -> Session switch must render receipt after rightPaneRenderGen bump');
+    assert(!f.mount.textContent.includes('No subagent dispatches yet'));
+  }
+
+  // 2. Rapid Session -> Bot -> Session burst while initial uncached readSessionSubagents is pending (resolve + subagent dirty event)
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1);
+    assert(f.mount.textContent.includes('Loading session Bots'));
+
+    // Rapid toggle Session -> Bot -> Session bumps rightPaneRenderGen while call 0 is still pending.
+    f.context.setView('bots');
+    f.context.setView('projects');
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1, 'should not duplicate in-flight request while loading');
+    assert(f.mount.textContent.includes('Loading session Bots'));
+
+    // Also emit a newer subagent event while call 0 is still in flight so stillDirty === true is exercised.
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: 'task-2', status: 'running' });
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1);
+
+    // Resolve call 0 -> must render receipt AND immediately trigger follow-up fetch because stillDirty === true.
+    f.control.subagentCalls[0].resolve(f.subagentReply([{ id: 'clitask_' + 'b'.repeat(64), botName: 'Burst Bot', status: 'running', title: 'BURST_SUBAGENT_RECEIPT' }]));
+    await turn();
+    assert(f.mount.textContent.includes('BURST_SUBAGENT_RECEIPT'));
+    assert.equal(f.control.subagentCalls.length, 2, 'must re-fetch when subagent event dirtied cache mid-flight');
+
+    f.control.subagentCalls[1].resolve(f.subagentReply([{ id: 'clitask_' + 'b'.repeat(64), botName: 'Burst Bot', status: 'done', title: 'AFTER_DIRTY_EVENT_RECEIPT' }]));
+    await turn();
+    assert(f.mount.textContent.includes('AFTER_DIRTY_EVENT_RECEIPT'));
+  }
+
+  // 3. Rapid Bot -> Session -> Bot -> Session burst when uncached readSessionSubagents rejects (must not stay stuck on Loading)
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    const sessionPage = f.context.getPage({ type: 'Thread', id: 't-1' });
+    f.context.modeCenterState.sessions = { activePageKey: sessionPage.key, backStack: [] };
+
+    f.context.setView('projects');
+    f.context.setView('bots');
+    f.context.setView('projects');
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1);
+    assert(f.mount.textContent.includes('Loading session Bots'));
+
+    f.control.subagentCalls[0].reject(new Error('SUBAGENT_FETCH_FAILED'));
+    await turn();
+    assert(f.mount.textContent.includes('SUBAGENT_FETCH_FAILED'), 'rejection after generation bumps must surface error instead of staying stuck on Loading');
+    assert(!f.mount.textContent.includes('Loading session Bots'));
+  }
+});
+
+test('refresh() preserves active perspective across failed or in-flight savePreferences without 3-pane split-brain', async () => {
+  const preferenceSaveQueue = require('../renderer/openbot-preference-save-queue.js');
+  function refreshSplitBrainFixture(options = {}) {
+    const document = documentPort();
+    const mount = document.createElement('section');
+    const contentRoot = document.createElement('section');
+    contentRoot.hidden = true;
+    const contentMount = document.createElement('div');
+    contentMount.hidden = true;
+    const pageHeader = document.createElement('header');
+    const titleNode = document.createElement('h1');
+    titleNode.dataset.ouwTitle = 'true';
+    pageHeader.appendChild(titleNode);
+    const pageHost = document.createElement('div');
+    const listMount = document.createElement('div');
+    const navigationMount = document.createElement('div');
+    const switcherMount = document.createElement('div');
+    document.body.append(mount, contentRoot, contentMount, pageHeader, pageHost, listMount, navigationMount, switcherMount);
+    const control = {
+      scope: { spaceId: 'personal', scopeRevision: 1 },
+      botId: 'a',
+      liveBots: [{ id: 'a' }],
+      stateCalls: [],
+      commandCalls: [],
+      rightPaneMode: 'bots',
+      sessionTab: 'files',
+      botTab: 'sessions',
+      rightPaneVisible: true
+    };
+    const rootObj = {
+      OpenBotPreferenceSaveQueue: options.useQueue === false ? null : preferenceSaveQueue,
+      requestAnimationFrame: () => 0
+    };
+    let context;
+    const syncPaneFromHost = () => {
+      const mode = context.view === 'projects' ? 'sessions' : 'bots';
+      control.rightPaneMode = mode;
+      mount.dataset.mode = mode === 'sessions' ? control.sessionTab : control.botTab;
+      context.syncRightPane(control.rightPaneVisible, mount.dataset.mode);
+    };
+    context = vm.createContext({
+      VIEWS: ['bots', 'projects'],
+      document,
+      root: rootObj,
+      console,
+      Promise,
+      Set,
+      Map,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Error,
+      RegExp,
+      JSON,
+      encodeURIComponent,
+      navigator: { platform: 'MacIntel' },
+      viewLabels: { bots: ['Bot', 'Bot'], projects: ['Session', 'Session'] },
+      associationsMount: mount,
+      contentRoot,
+      contentMount,
+      pageHeader,
+      pageHost,
+      listMount,
+      navigationMount,
+      switcherMount,
+      stopped: false,
+      started: true,
+      operationCounter: 0,
+      associationEpoch: 0,
+      associationKey: '',
+      associationStatus: 'idle',
+      associationDetail: null,
+      associationExpanded: {},
+      revokedIndexRoots: new Set(),
+      scope: { ...control.scope },
+      snapshot: null,
+      view: 'bots',
+      viewInteractionRevision: 0,
+      lastNotifiedView: '',
+      lastNavigationMode: null,
+      lastExperimentEnabled: null,
+      experimentPreferenceQueue: null,
+      experimentPreferenceUnsaved: false,
+      experimentPreferenceSaving: false,
+      experimentCollapsedSections: {},
+      switcherMarkupKey: '',
+      sidebarRenderedView: '',
+      sidebarPositions: Object.create(null),
+      startupCenterSynced: false,
+      sessionEmptyNode: null,
+      legacyHop: false,
+      legacyReturnPageKey: '',
+      perspectiveSwitchSeq: 0,
+      rightPaneRenderGen: 0,
+      rightPaneVisibleState: true,
+      rightPaneActiveTabState: 'sessions',
+      rightPaneRenderedContextKey: '',
+      experimentRenderEpoch: 0,
+      refreshEpoch: 0,
+      detailEpoch: 0,
+      navStatus: '',
+      selectedRootId: '',
+      localExpanded: { projects: Object.create(null), roots: Object.create(null), dirs: Object.create(null) },
+      queryText: '',
+      searchKind: 'name',
+      caseSensitive: false,
+      searchRange: 'root',
+      projectSummaries: new Map(),
+      worktreeChangesCache: new Map(),
+      worktreeChangesRequests: new Map(),
+      sessionSubagentsCache: new Map(),
+      sessionSubagentFetchSeq: 0,
+      sessionSubagentDetailCache: new Map(),
+      sessionSubagentDetailSeq: 0,
+      sessionSubagentExpanded: new Set(),
+      sessionMcpToggleBusy: new Set(),
+      sessionFilesLastTabContext: '',
+      fileParticipationState: { key: '', pageKey: '', data: null, loading: false, error: '', epoch: 0 },
+      backStack: [],
+      currentPageKey: '',
+      contextOriginKey: '',
+      pageCache: new Map(),
+      modeCenterState: { bots: { activeBotId: 'a', centerKind: 'chat', pageKey: '' }, sessions: { activePageKey: '', backStack: [] } },
+      lastSessionRefBySpace: new Map(),
+      getScope: () => control.scope,
+      getLegacyState: () => ({ activeBotId: control.botId, botId: control.botId, bots: control.liveBots }),
+      getSidebarPreferences: () => ({ sidebarViews: ['bots', 'projects'], sidebarNavigationMode: 'focused' }),
+      tr: (zh, en) => en,
+      showStatus() {},
+      setNavStatus(msg) { context.navStatus = msg || ''; },
+      onViewChange(nextView) {
+        document.body.dataset.ouwView = nextView;
+        syncPaneFromHost();
+      },
+      showLegacyContent(visible) {
+        document.body.classList.toggle('ouw-detail-open', !visible);
+      },
+      onOpenHistory() {},
+      openLegacyBot() {},
+      openLocalDiscovery() {},
+      openProjectRelationships() {},
+      projectFolderGroups: () => [],
+      appendProjectFolderGroups() {},
+      captureLegacyComposerSelection() {},
+      restoreLegacyComposerSelectionSoon() {},
+      saveBotCenterSnapshot() { context.modeCenterState.bots.activeBotId = control.botId; },
+      saveSessionCenterSnapshot() {
+        if (context.currentPageKey) {
+          context.modeCenterState.sessions = { activePageKey: context.currentPageKey, backStack: context.backStack.slice() };
+        }
+      },
+      clearSessionEmptyState() { context.sessionEmptyNode = null; },
+      renderSessionEmptyState() { context.syncPageKindDataset(null); },
+      rememberPageScroll() {},
+      restorePageScroll() {},
+      rememberComposerDraftBeforeNavigation() {},
+      syncProjectTaskActions() {},
+      syncComposerForPage() {},
+      updateSidebarCurrent() {},
+      clearFileParticipation() {},
+      clearRootTreeCache() {},
+      invalidateWorktreeChangesForRoot() {},
+      handleFileWorkspaceEvent: () => 'stable',
+      syncFileParticipation() {},
+      refreshContextOrigin() {},
+      revokeIndexCoverage() {},
+      renderImportedHistory() {},
+      renderGlobalVaultHistorySearch() {},
+      closeProjectActionMenus() {},
+      renderContext() {},
+      renderExperimentTaskSessionsList() {},
+      renderProjectsList() {},
+      markSidebarFocusTargets() {},
+      syncExperimentButton() {},
+      contextPage: () => null,
+      renderPage() {},
+      renderSessionRightPaneFiles() {},
+      renderSessionRightPaneKnowledge() {},
+      renderSessionRightPaneSettings() {},
+      silentRefreshPage() {},
+      loadDetail() {},
+      loadFilePage() {},
+      loadCodexThreadList() {},
+      loadCodexThreadHistory() {},
+      syncBotAssociations() { return Promise.resolve(false); },
+      resetBotAssociationsOnExit() { context.associationEpoch += 1; },
+      bridge: {
+        unifiedWorkspaceState(input) {
+          const pending = deferred();
+          control.stateCalls.push({ input: plain(input), ...pending });
+          return pending.promise;
+        },
+        unifiedWorkspaceCommand(input) {
+          const pending = deferred();
+          control.commandCalls.push({ input: plain(input), ...pending });
+          return pending.promise;
+        },
+        unifiedWorkspaceDetail() { return Promise.resolve({ ok: true, spaceId: 'personal', scopeRevision: 1, threads: [], files: [], roots: [], relations: [] }); },
+        readSessionSubagents() { return Promise.resolve({ ok: true, responsibleBot: null, participatingBots: [], subagentTasks: [] }); }
+      }
+    });
+    vm.runInContext(functions(unified, [
+      'el', 'button', 'makeOperationId', 'normalizeRef', 'refKey', 'safeName', 'formatStatus',
+      'getCurrentScope', 'sameScope', 'validResponse', 'prefs', 'experimentEnabled', 'focusedNavigation',
+      'sidebarViews', 'sidebarSwitchStyle', 'ensureVisibleView', 'mergePreferences', 'syncExperimentPreferenceState',
+      'loadLocalPreferences', 'messageForError', 'commandError', 'setSwitcherState',
+      'ensureExperimentPreferenceQueue', 'saveExperimentPreferencePatch', 'savePreferences', 'persistViewPreference',
+      'renderSidebar', 'syncPageKindDataset', 'suspendWorkspacePage', 'showWorkspace',
+      'getPage', 'currentPage', 'pageTitle', 'showPage', 'setView', 'openEntity',
+      'getSessionAnchor', 'currentRightPaneContext', 'sameRightPaneContext',
+      'renderSessionRightPane', 'syncSessionRightPane', 'syncRightPane', 'refresh', 'handleWorkspaceEvent'
+    ]), context);
+    return { document, mount, control, context };
+  }
+
+  const statePayload = (navigationView) => ({
+    ok: true,
+    spaceId: 'personal',
+    scopeRevision: 1,
+    revision: 1,
+    bots: [{ id: 'instance-a', botId: 'a', name: 'Bot A' }],
+    threads: [{ id: 't-1', title: 'Task t-1', kind: 'task' }],
+    projects: [],
+    tasks: [],
+    roots: [],
+    files: [],
+    preferences: { navigationView }
+  });
+
+  // 0. Initial startup load before any user interaction loads persisted 'projects' cleanly.
+  {
+    const f = refreshSplitBrainFixture();
+    const initRefresh = f.context.refresh();
+    await turn();
+    assert.equal(f.control.stateCalls.length, 1);
+    f.control.stateCalls[0].resolve(statePayload('projects'));
+    assert.equal(await initRefresh, true);
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.document.body.dataset.ouwView, 'projects');
+    assert.equal(f.document.body.dataset.ouwPageKind, 'session-empty');
+    assert.equal(f.document.body.classList.contains('ouw-detail-open'), true);
+    assert.equal(f.control.rightPaneMode, 'sessions');
+  }
+
+  // A. Trigger Path A: failed savePreferences + refresh() returning stale 'bots' preference.
+  {
+    const f = refreshSplitBrainFixture();
+    const initRefresh = f.context.refresh();
+    await turn();
+    f.control.stateCalls[0].resolve(statePayload('bots'));
+    assert.equal(await initRefresh, true);
+    assert.equal(f.context.view, 'bots');
+    assert.equal(f.document.body.dataset.ouwView, 'bots');
+
+    f.context.setView('projects');
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.commandCalls.length, 1);
+    assert.equal(f.control.commandCalls[0].input.action, 'savePreferences');
+    f.control.commandCalls[0].reject(new Error('PREF_SAVE_FAILED'));
+    await turn();
+
+    // Background run event triggers refresh() with stale backend preferences.navigationView === 'bots'.
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'run' });
+    await turn();
+    assert.equal(f.control.stateCalls.length, 2);
+    f.control.stateCalls[1].resolve(statePayload('bots'));
+    await turn();
+
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.document.body.dataset.ouwView, 'projects');
+    assert.equal(f.document.body.dataset.ouwPageKind, 'thread');
+    assert.equal(f.document.body.classList.contains('ouw-detail-open'), true);
+    assert.equal(f.control.rightPaneMode, 'sessions');
+  }
+
+  // B. Trigger Path B: in-flight savePreferences + refresh() settling before savePreferences settles.
+  {
+    const f = refreshSplitBrainFixture();
+    const initRefresh = f.context.refresh();
+    await turn();
+    f.control.stateCalls[0].resolve(statePayload('bots'));
+    assert.equal(await initRefresh, true);
+
+    f.context.setView('projects');
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.commandCalls.length, 1);
+
+    // savePreferences is still in-flight when refresh() starts and settles with stale 'bots'.
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'run' });
+    await turn();
+    assert.equal(f.control.stateCalls.length, 2);
+    f.control.stateCalls[1].resolve(statePayload('bots'));
+    await turn();
+
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.document.body.dataset.ouwView, 'projects');
+    assert.equal(f.document.body.dataset.ouwPageKind, 'thread');
+    assert.equal(f.document.body.classList.contains('ouw-detail-open'), true);
+    assert.equal(f.control.rightPaneMode, 'sessions');
+
+    // Now settle the in-flight savePreferences afterward.
+    f.control.commandCalls[0].resolve({ ok: true, spaceId: 'personal', scopeRevision: 1 });
+    await turn();
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.document.body.dataset.ouwView, 'projects');
+    assert.equal(f.document.body.dataset.ouwPageKind, 'thread');
+    assert.equal(f.control.rightPaneMode, 'sessions');
+  }
+
+  // C. Direct savePreferences (without OpenBotPreferenceSaveQueue) failed/in-flight + refresh()
+  {
+    const f = refreshSplitBrainFixture({ useQueue: false });
+    const initRefresh = f.context.refresh();
+    await turn();
+    f.control.stateCalls[0].resolve(statePayload('bots'));
+    assert.equal(await initRefresh, true);
+
+    f.context.setView('projects');
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.commandCalls.length, 1);
+
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'run' });
+    await turn();
+    f.control.stateCalls[1].resolve(statePayload('bots'));
+    await turn();
+
+    assert.equal(f.context.view, 'projects');
+    assert.equal(f.document.body.dataset.ouwView, 'projects');
+    assert.equal(f.document.body.dataset.ouwPageKind, 'thread');
+    assert.equal(f.control.rightPaneMode, 'sessions');
+  }
+});
+
+test('fillOutput() updates live DOM after same-generation re-render (resolve & reject) and prevents out-of-order stale cache overwrite', async () => {
+  const TASK_1 = 'clitask_' + 'c'.repeat(64);
+  const expandTaskDetails = (mount, taskId) => {
+    const card = mount.querySelectorAll('[data-ouw-subagent-task]').find(node => node.dataset.ouwSubagentTask === taskId);
+    assert(card, 'missing subagent card for ' + taskId);
+    const details = card.querySelector('details');
+    assert(details, 'missing details element for ' + taskId);
+    details.open = true;
+    for (const handler of details.events.toggle || []) handler();
+    return details;
+  };
+  const liveOutputText = (mount, taskId) => {
+    const card = mount.querySelectorAll('[data-ouw-subagent-task]').find(node => node.dataset.ouwSubagentTask === taskId);
+    const out = card && card.querySelector('.ouw-subagent-output');
+    return out ? out.textContent : '';
+  };
+
+  // 1. Single subagent event while <details> is open: fetchSessionSubagentsData re-renders before fillOutput resolves.
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 1);
+    f.control.subagentCalls[0].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'running', title: 'Task 1' }]));
+    await turn();
+
+    expandTaskDetails(f.mount, TASK_1);
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 2);
+    f.control.subagentCalls[1].resolve({ ok: true, task: { id: TASK_1, result: { text: 'INITIAL_OUTPUT' } } });
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'INITIAL_OUTPUT');
+
+    // Emit single source: 'subagent' event -> triggers both list fetch and detail fetch on same rightPaneRenderGen.
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'completed' });
+    await turn();
+    // List call (index 2) and detail call (index 3) are both in-flight.
+    assert.equal(f.control.subagentCalls.length, 4);
+    assert.equal(f.control.subagentCalls[2].input.taskId, undefined);
+    assert.equal(f.control.subagentCalls[3].input.taskId, TASK_1);
+
+    // List fetch settles first -> associationsMount.replaceChildren() detaches old outputBox.
+    f.control.subagentCalls[2].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'completed', title: 'Task 1' }]));
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'Loading output…');
+
+    // Now detail fetch resolves -> must update the live DOM .ouw-subagent-output instead of staying stuck on Loading output…
+    f.control.subagentCalls[3].resolve({ ok: true, task: { id: TASK_1, result: { text: 'COMPLETED_OUTPUT' } } });
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'COMPLETED_OUTPUT');
+    assert.equal(f.control.subagentCalls.length, 4, 'must not trigger extra fetch loop');
+  }
+
+  // 2. Single subagent event while <details> is open: fetchSessionSubagentsData re-renders before fillOutput rejects.
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    f.control.subagentCalls[0].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'running', title: 'Task 1' }]));
+    await turn();
+
+    expandTaskDetails(f.mount, TASK_1);
+    await turn();
+    f.control.subagentCalls[1].resolve({ ok: true, task: { id: TASK_1, result: { text: 'INITIAL_OUTPUT' } } });
+    await turn();
+
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'failed' });
+    await turn();
+    assert.equal(f.control.subagentCalls.length, 4);
+
+    f.control.subagentCalls[2].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'failed', title: 'Task 1' }]));
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'Loading output…');
+
+    f.control.subagentCalls[3].reject(new Error('DETAIL_FETCH_FAILED'));
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'DETAIL_FETCH_FAILED');
+    assert.equal(f.control.subagentCalls.length, 4, 'rejection must not trigger infinite retry loop');
+  }
+
+  // 3. Out-of-order fillOutput(): detA dispatched before detB, detB settles first, detA settles/rejects second.
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    f.control.subagentCalls[0].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'running', title: 'Task 1' }]));
+    await turn();
+
+    expandTaskDetails(f.mount, TASK_1);
+    await turn();
+    f.control.subagentCalls[1].resolve({ ok: true, task: { id: TASK_1, result: { text: 'INITIAL_OUTPUT' } } });
+    await turn();
+
+    // Event 1 -> dispatches detA (call 3).
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'running' });
+    await turn();
+    const listA = f.control.subagentCalls[2];
+    const detA = f.control.subagentCalls[3];
+    assert.equal(detA.input.taskId, TASK_1);
+
+    // Event 2 -> clears detail cache and dispatches detB (call 4; list call deduplicated while loading).
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'completed' });
+    await turn();
+    const detB = f.control.subagentCalls[4];
+    assert.equal(detB.input.taskId, TASK_1);
+
+    listA.resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'completed', title: 'Task 1' }]));
+    await turn();
+    const listFollowup = f.control.subagentCalls[5];
+    assert(listFollowup && !listFollowup.input.taskId);
+    listFollowup.resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'completed', title: 'Task 1' }]));
+    await turn();
+
+    // detB settles first with NEW_FINAL_TEXT.
+    detB.resolve({ ok: true, task: { id: TASK_1, result: { text: 'NEW_FINAL_TEXT' } } });
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'NEW_FINAL_TEXT');
+    assert.equal(f.context.sessionSubagentDetailCache.get(TASK_1)?.task?.result?.text, 'NEW_FINAL_TEXT');
+
+    // Stale detA settles second with STALE_OLD_TEXT -> must NOT overwrite cache or live DOM.
+    detA.resolve({ ok: true, task: { id: TASK_1, result: { text: 'STALE_OLD_TEXT' } } });
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'NEW_FINAL_TEXT');
+    assert.equal(f.context.sessionSubagentDetailCache.get(TASK_1)?.task?.result?.text, 'NEW_FINAL_TEXT');
+  }
+
+  // 4. Out-of-order fillOutput(): detA rejects second after detB settled NEW_FINAL_TEXT -> must NOT delete cache.
+  {
+    const f = perspectiveRightPaneFixture({ sessionTab: 'session-bots' });
+    f.context.openEntity({ type: 'Thread', id: 't-1' });
+    await turn();
+    f.control.subagentCalls[0].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'running', title: 'Task 1' }]));
+    await turn();
+
+    expandTaskDetails(f.mount, TASK_1);
+    await turn();
+    f.control.subagentCalls[1].resolve({ ok: true, task: { id: TASK_1, result: { text: 'INITIAL_OUTPUT' } } });
+    await turn();
+
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'running' });
+    await turn();
+    const listA = f.control.subagentCalls[2];
+    const detA = f.control.subagentCalls[3];
+
+    f.context.handleWorkspaceEvent({ spaceId: 'personal', source: 'subagent', threadId: 't-1', taskId: TASK_1, status: 'completed' });
+    await turn();
+    const detB = f.control.subagentCalls[4];
+
+    listA.resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'completed', title: 'Task 1' }]));
+    await turn();
+    f.control.subagentCalls[5].resolve(f.subagentReply([{ id: TASK_1, botName: 'Worker Bot', status: 'completed', title: 'Task 1' }]));
+    await turn();
+
+    detB.resolve({ ok: true, task: { id: TASK_1, result: { text: 'NEW_FINAL_TEXT' } } });
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'NEW_FINAL_TEXT');
+
+    detA.reject(new Error('STALE_OLD_ERROR'));
+    await turn();
+    assert.equal(liveOutputText(f.mount, TASK_1), 'NEW_FINAL_TEXT');
+    assert.equal(f.context.sessionSubagentDetailCache.get(TASK_1)?.task?.result?.text, 'NEW_FINAL_TEXT');
+  }
+});
+
+test('renderSessionRightPaneSettings() .catch re-enables newly mounted toggle and surfaces error after concurrent rightPaneRenderGen bump', async () => {
+  const f = perspectiveRightPaneFixture({ sessionTab: 'session-settings' });
+  const commandCalls = [];
+  f.context.bridge.unifiedWorkspaceCommand = input => {
+    const pending = deferred();
+    commandCalls.push({ input: plain(input), ...pending });
+    return pending.promise;
+  };
+  vm.runInContext(functions(unified, ['showStatus', 'renderSessionRightPaneSettings']), f.context);
+
+  f.context.openEntity({ type: 'Thread', id: 't-1' });
+  await turn();
+
+  const initialToggle = f.mount.querySelector('[data-ouw-session-mcp-toggle]');
+  assert(initialToggle, 'initial openbot-mcp toggle must render in session-settings');
+  assert.equal(initialToggle.checked, false);
+  assert.equal(initialToggle.disabled, false);
+
+  initialToggle.checked = true;
+  for (const handler of initialToggle.events.change || []) handler();
+  assert.equal(commandCalls.length, 1);
+  assert.equal(commandCalls[0].input.action, 'setThreadMcpEnabled');
+  assert.equal(commandCalls[0].input.enabled, true);
+
+  // Concurrent right-pane re-render increments rightPaneRenderGen and mounts a fresh disabled toggle while command is in flight.
+  f.context.syncSessionRightPane(true);
+  await turn();
+  const remountedToggle = f.mount.querySelector('[data-ouw-session-mcp-toggle]');
+  assert(remountedToggle && remountedToggle !== initialToggle, 're-render must mount a fresh toggle element');
+  assert.equal(remountedToggle.disabled, true, 'freshly mounted toggle starts disabled while busy');
+
+  commandCalls[0].reject(new Error('AGENT_MCP_UNSUPPORTED'));
+  await turn();
+
+  assert.equal(f.context.sessionMcpToggleBusy.has('t-1'), false);
+  assert.equal(remountedToggle.disabled, false, 'newly mounted toggle must be re-enabled on rejection');
+  assert.equal(remountedToggle.checked, false, 'newly mounted toggle must revert checked state on rejection');
+  const liveStatus = f.mount.querySelector('.ouw-session-setting-status');
+  assert(liveStatus && !liveStatus.hidden, 'error status must become visible on live mount');
+  assert.equal(liveStatus.textContent, 'AGENT_MCP_UNSUPPORTED');
 });

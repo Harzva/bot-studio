@@ -265,6 +265,45 @@ function newTask(input) {
     }
     task.conversationId = i.conversationId;
   }
+  if (i.delegationChain !== undefined) {
+    if (!Array.isArray(i.delegationChain) || i.delegationChain.length > 32 ||
+        i.delegationChain.some(node => !node || typeof node !== 'object' || Array.isArray(node) ||
+          !['bot', 'session', 'subagent', 'thread', 'codex-thread', 'local-agent'].includes(node.kind) ||
+          typeof node.id !== 'string' || !node.id.trim() || node.id.length > 512)) {
+      throw Object.assign(new Error('任务委派链路无效'), { code: 'DELEGATION_INVALID_NODE' });
+    }
+    task.delegationChain = structuredClone(i.delegationChain);
+  }
+  if (i.delegationDepth !== undefined) {
+    if (!Number.isSafeInteger(i.delegationDepth) || i.delegationDepth < 0 || i.delegationDepth > 32) {
+      throw Object.assign(new Error('任务委派深度无效'), { code: 'DELEGATION_INVALID_NODE' });
+    }
+    task.delegationDepth = i.delegationDepth;
+  }
+  if (i.studioThreadId !== undefined) {
+    if (typeof i.studioThreadId !== 'string' || !i.studioThreadId.trim() || i.studioThreadId.length > 200 || i.studioThreadId.includes('\0')) {
+      throw Object.assign(new Error('任务所属工作区会话无效'), { code: 'INVALID_TASK_CONVERSATION' });
+    }
+    task.studioThreadId = i.studioThreadId;
+  }
+  if (i.parentNativeThreadId !== undefined) {
+    if (typeof i.parentNativeThreadId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(i.parentNativeThreadId)) {
+      throw Object.assign(new Error('任务原生父会话无效'), { code: 'INVALID_TASK_CONVERSATION' });
+    }
+    task.parentNativeThreadId = i.parentNativeThreadId;
+  }
+  if (i.rootId !== undefined && i.rootId !== null) {
+    if (typeof i.rootId !== 'string' || !i.rootId.trim() || i.rootId.length > 240 || i.rootId.includes('\0')) {
+      throw Object.assign(new Error('任务工作树标识无效'), { code: 'DELEGATION_INVALID_NODE' });
+    }
+    task.rootId = i.rootId.trim();
+  }
+  if (i.delegationCwd !== undefined && i.delegationCwd !== null) {
+    if (typeof i.delegationCwd !== 'string' || !i.delegationCwd.trim() || i.delegationCwd.length > 4096 || i.delegationCwd.includes('\0')) {
+      throw Object.assign(new Error('任务委派目录无效'), { code: 'DELEGATION_INVALID_NODE' });
+    }
+    task.delegationCwd = i.delegationCwd.trim();
+  }
   return task;
 }
 
@@ -1010,9 +1049,20 @@ class TaskBoard {
     task.runId = task.id;
     task.revision = 0;
     const acceptedRunRef = { ownerKind: input.ownerKind, ownerRef: 'taskboard:owner', runId: task.id, generation: 0, revision: 0 };
+    const chain = input.delegationChain !== undefined ? input.delegationChain : task.delegationChain;
+    const depth = Number.isSafeInteger(input.delegationDepth) ? input.delegationDepth
+      : (Array.isArray(chain) ? chain.length : task.delegationDepth);
+    const acceptedRootId = typeof input.rootId === 'string' && input.rootId.trim() ? input.rootId.trim() : task.rootId;
+    const acceptedCwd = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd.trim() : task.delegationCwd;
     task.acceptedCommand = { schema: 1, routerVersion: input.routerVersion || 'openbot.bot-route.v1', ...domain,
       requestDigest: input.requestDigest, planHash: input.planHash, acceptedAt: now,
-      ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }), acceptedRunRef };
+      ...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+      ...(Array.isArray(chain) ? { delegationChain: structuredClone(chain), delegationDepth: Number.isSafeInteger(depth) ? depth : chain.length } : {}),
+      ...(acceptedRootId ? { rootId: acceptedRootId } : {}),
+      ...(acceptedCwd ? { cwd: acceptedCwd } : {}),
+      ...(task.studioThreadId ? { studioThreadId: task.studioThreadId } : {}),
+      ...(task.parentNativeThreadId ? { parentNativeThreadId: task.parentNativeThreadId } : {}),
+      acceptedRunRef };
     try { this._commitAdmission(task); }
     catch (error) {
       if (this.acceptanceUncertain) return { status: 'acceptance-unknown', code: 'TASK_ACCEPTANCE_UNCERTAIN' };

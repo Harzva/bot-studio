@@ -252,3 +252,42 @@ test('snapshot I/O failure is unavailable rather than unsupported schema', t => 
  const source=a.discoverSources()[0];assert.equal(source.status,'unavailable');
  assert.equal(source.errorCode,'CODEX_HISTORY_READONLY_UNAVAILABLE');
 });
+
+test('resolveNativeThread resolves unique match across homes and fails closed on ambiguity or missing', t => {
+  const a = fixture(t), b = fixture(t);
+  const both = createCodexHistoryAdapter({ homes: [{ path: a.home, label: 'A' }, { path: b.home, label: 'B' }] });
+  assert.deepEqual(both.resolveNativeThread('t1'), { parent: null });
+  a.state.prepare('INSERT INTO threads SELECT ?,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived FROM threads WHERE id=?')
+    .run('unique-native', 't1');
+  assert.deepEqual(both.resolveNativeThread('unique-native'), {
+    parent: { sourceId: a.sourceId, threadId: a.sourceId + ':thread:unique-native', nativeThreadId: 'unique-native' },
+  });
+  assert.deepEqual(both.resolveNativeThread('missing'), { parent: null });
+  assert.deepEqual(both.resolveNativeThread(''), { parent: null });
+  a.state.exec('UPDATE _sqlx_migrations SET version=999');
+  b.state.prepare('INSERT INTO threads SELECT ?,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived FROM threads WHERE id=?')
+    .run('second-unique', 't1');
+  assert.deepEqual(both.resolveNativeThread('second-unique'), {
+    parent: { sourceId: b.sourceId, threadId: b.sourceId + ':thread:second-unique', nativeThreadId: 'second-unique' },
+  });
+});
+
+test('CodexHistoryService.resolveNativeThread validates UUID format and resolves via worker', async t => {
+  const a = fixture(t), b = fixture(t);
+  const uuid = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const dupUuid = 'bbbbbbbb-2222-4222-8222-222222222222';
+  const insert = (state, id) => state.prepare('INSERT INTO threads SELECT ?,rollout_path,project_id,title,name,created_at,updated_at,model,model_provider,cwd,source,history_mode,archived FROM threads WHERE id=?').run(id, 't1');
+  insert(a.state, uuid);
+  insert(a.state, dupUuid);
+  insert(b.state, dupUuid);
+  const service = new CodexHistoryService({ homes: [{ path: a.home, label: 'A' }, { path: b.home, label: 'B' }], authorize: () => {} });
+  t.after(() => service.close());
+  for (const invalid of ['t1', 'not-a-uuid', uuid.toUpperCase(), '11111111-1111-4111-8111-11111111111g', null]) {
+    assert.equal(await service.resolveNativeThread(invalid), null);
+  }
+  assert.equal(service.worker, null);
+  assert.deepEqual(await service.resolveNativeThread(uuid), {
+    sourceId: a.sourceId, threadId: a.sourceId + ':thread:' + uuid, nativeThreadId: uuid,
+  });
+  assert.equal(await service.resolveNativeThread(dupUuid), null);
+});

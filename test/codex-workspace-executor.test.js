@@ -54,3 +54,72 @@ test('phone authority binds exact transport, revocation and Bot; raw configurati
   const raw = await runCodexWorkspaceTurn({ ...options, mcpServers: otherBot.mcpServers });
   await assert.rejects(runCodexWorkspaceTurn({ ...options, mcpServers: altered, previousLink: link(raw) }), { code: 'CODEX_SESSION_ENVIRONMENT_CHANGED' });
 });
+
+test('openbot_mcp retains stable environmentIdentity & warmKey across token rotation/cloning and bypasses warm pool so fresh token spawns (Omini A3)', async t => {
+  const { resolveCodexWorkspaceContext, codexWarmRuntime } = require('../src/codex-workspace-executor');
+  const { DelegationRegistry, createOpenBotMcpLease } = require('../src/delegation-guard');
+  const options = fixture(t);
+  const registry = new DelegationRegistry();
+  const lease1 = createOpenBotMcpLease({
+    delegationRegistry: registry,
+    spaceId: 'personal',
+    thread: { id: 't-codex-mcp', rootId: 'r-1' },
+    bot: { id: 'b-1' },
+    runId: 'run-1',
+    cwd: options.cwd,
+    descriptor: { adapterId: 'codex' },
+    userDataDir: options.codexHome.path,
+    command: process.execPath,
+    mcpBinPath: '/app/bin/openbot-mcp',
+  });
+  const warmIdentity = { spaceId: 'personal', threadId: 't-codex-mcp', botRefId: 'b-1', sessionIdentitySha256: 'c'.repeat(64) };
+  const ctx1 = resolveCodexWorkspaceContext({
+    ...options,
+    warmIdentity,
+    mcpServers: JSON.parse(JSON.stringify(lease1.mcpServers)),
+    openbotMcpSessionIdentity: structuredClone(lease1.sessionIdentity),
+  });
+  const first = await runCodexWorkspaceTurn({
+    ...options,
+    warmIdentity,
+    sessionPool: codexWarmRuntime().pool,
+    mcpServers: lease1.mcpServers,
+    openbotMcpSessionIdentity: lease1.sessionIdentity,
+  });
+  lease1.close();
+
+  const lease2 = createOpenBotMcpLease({
+    delegationRegistry: registry,
+    spaceId: 'personal',
+    thread: { id: 't-codex-mcp', rootId: 'r-1' },
+    bot: { id: 'b-1' },
+    runId: 'run-2',
+    cwd: options.cwd,
+    descriptor: { adapterId: 'codex' },
+    userDataDir: options.codexHome.path,
+    command: process.execPath,
+    mcpBinPath: '/app/bin/openbot-mcp',
+  });
+  t.after(() => lease2.close());
+  const ctx2 = resolveCodexWorkspaceContext({
+    ...options,
+    warmIdentity,
+    mcpServers: structuredClone(lease2.mcpServers),
+    openbotMcpSessionIdentity: JSON.parse(JSON.stringify(lease2.sessionIdentity)),
+  });
+  assert.equal(ctx2.environmentIdentity, ctx1.environmentIdentity);
+  assert.equal(ctx2.warmKey, ctx1.warmKey);
+
+  // Turn 2 resumes the exact same native Codex thread while spawning a fresh client with Turn 2's token (pool bypassed).
+  const second = await runCodexWorkspaceTurn({
+    ...options,
+    warmIdentity,
+    sessionPool: codexWarmRuntime().pool,
+    mcpServers: lease2.mcpServers,
+    openbotMcpSessionIdentity: lease2.sessionIdentity,
+    previousLink: link(first),
+  });
+  assert.equal(second.resumed, true);
+  assert.equal(second.sessionId, first.sessionId);
+  assert.equal(second.environmentIdentity, first.environmentIdentity);
+});

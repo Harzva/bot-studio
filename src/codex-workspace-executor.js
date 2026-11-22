@@ -35,7 +35,10 @@ function stableMcpIdentity(options) {
   if (servers.some(s => s.name === 'openbot_computer') && !computer) fail('MAC_COMPUTER_AUTHORITY_REQUIRED', 'Mac 工具缺少本轮宿主会话授权');
   // Only a live host-branded lease can replace its exact, verified transport
   // with stable scope. Unbranded configurations retain their full fingerprint.
-  return servers.map(s => s.name === 'app_observation' && observation ? observation : s.name === 'openbot_settings' && settings ? settings : s.name === 'android_phone' && phone ? phone : s.name === 'openbot_computer' && computer ? computer : s);
+  // For openbot_mcp, strip volatile per-turn delegation tokens / ephemeral ports
+  // so environmentIdentity remains stable across JSON/structuredClone and turns.
+  const { stableOpenBotMcpIdentity } = require('./delegation-guard');
+  return servers.map(s => s.name === 'app_observation' && observation ? observation : s.name === 'openbot_settings' && settings ? settings : s.name === 'android_phone' && phone ? phone : s.name === 'openbot_computer' && computer ? computer : s.name === 'openbot_mcp' ? stableOpenBotMcpIdentity(s, options.openbotMcpSessionIdentity) : s);
 }
 // Keep an explicit App Server binary; never rediscover another installation.
 // Snapshot the paired helper and, when present, its same-bundle wrapper too.
@@ -219,7 +222,10 @@ async function runCodexWorkspaceTurn(options = {}) {
   const previousLink = options.previousLink || null;
   const authorization = context.authorization;
   const pool = options.sessionPool && typeof options.sessionPool.acquire === 'function' ? options.sessionPool : null;
-  const usePool = !!(pool && context.warmKey);
+  const hasPerTurnMcpToken = normalizeMcpServers(options.mcpServers).some(
+    s => s.name === 'openbot_mcp' && s.env.some(e => e.name === 'OPENBOT_DELEGATION_TOKEN')
+  );
+  const usePool = !!(pool && context.warmKey && !hasPerTurnMcpToken);
   let lease = null;
   let warmAbortCleanup = null;
   let client = null;

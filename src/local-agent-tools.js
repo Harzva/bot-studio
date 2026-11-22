@@ -4,6 +4,14 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const agents = require('./agents');
 const { readCodexProjectAdvice } = require('./codex-project-session-advice');
+const { sha } = require('./unified-provenance');
+const {
+  MAX_DELEGATION_DEPTH,
+  assertCanDelegate,
+  getActiveDelegationContext,
+  runWithDelegationContext,
+  createOpenBotMcpLease,
+} = require('./delegation-guard');
 
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
 const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'codex', 'agy', 'claude', 'grok', 'workbuddy', 'codebuddy']);
@@ -13,7 +21,32 @@ function sanitizedEnv(baseEnv = process.env) {
   const env = { ...baseEnv };
   delete env.CODEX_HOME;
   delete env.CFFIXED_USER_HOME;
+  delete env.OPENBOT_DELEGATION_TOKEN;
   return env;
+}
+
+function resolveCallerDelegationContext({ context, delegationContext, getDelegationContext, delegationRegistry, botId } = {}) {
+  if (context?.delegationToken) {
+    if (!delegationRegistry || typeof delegationRegistry.verifyToken !== 'function') {
+      throw fail('DELEGATION_TOKEN_INVALID', '委派令牌无效：宿主未启用委派注册表');
+    }
+    return delegationRegistry.verifyToken(context.delegationToken);
+  }
+  const explicit = context?.delegationContext || delegationContext || (typeof getDelegationContext === 'function' ? getDelegationContext() : null);
+  const active = explicit || getActiveDelegationContext();
+  if (active && Array.isArray(active.chain) && active.chain.length) {
+    return active;
+  }
+  return {
+    spaceId: 'personal',
+    chain: botId ? [{ kind: 'bot', id: String(botId) }] : [],
+    depth: botId ? 1 : 0,
+    parentThreadId: active?.parentThreadId || null,
+    parentNativeThreadId: active?.parentNativeThreadId || null,
+    parentRunId: active?.parentRunId || null,
+    rootId: active?.rootId || null,
+    cwd: active?.cwd || null,
+  };
 }
 
 const LIST_SCHEMA = {
@@ -49,10 +82,15 @@ const RUN_SCHEMA = {
       properties: {
         taskId: { type: 'string' },
         rootId: { type: 'string' },
-        requestId: { type: 'string', description: '本次委派稳定请求 ID；查证前保持相同值' }
+        requestId: { type: 'string', description: '本次委派稳定请求 ID；查证前保持相同值' },
+        openbotMcpEnabled: { type: 'boolean', description: '可选：显式指定是否为工程会话注入 openbot-mcp' }
       },
       required: ['taskId', 'rootId', 'requestId'],
       additionalProperties: false
+    },
+    openbotMcpEnabled: {
+      type: 'boolean',
+      description: '可选：显式覆盖工程子任务的 openbot-mcp 自动注入开关'
     },
     timeoutMs: {
       type: 'integer',
@@ -101,6 +139,7 @@ function createLocalAgentTools({ RISK, failure }) {
           ...(args.projectTask ? { projectTask: args.projectTask } : {}),
           agentId: typeof args.agentId === 'string' && args.agentId.trim() ? args.agentId.trim() : 'auto',
           prompt: args.prompt.trim(),
+          ...(args.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: args.openbotMcpEnabled } : {}),
           ...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {})
         }, context);
       }
@@ -108,7 +147,16 @@ function createLocalAgentTools({ RISK, failure }) {
   ];
 }
 
-function withProjectAgentDelegation(invoke, { botId, getWorkspace, guard = () => {} }) {
+function withProjectAgentDelegation(invoke, {
+  botId,
+  getWorkspace,
+  guard = () => {},
+  delegationContext = null,
+  getDelegationContext = null,
+  delegationRegistry = null,
+  worktreeLockRegistry = null,
+  maxDepth = MAX_DELEGATION_DEPTH,
+} = {}) {
   return async (request, context) => {
     if (!['list', 'project-run', 'codex-project-sessions'].includes(request?.operation)) return invoke(request, context);
     await guard();
@@ -169,10 +217,56 @@ function withProjectAgentDelegation(invoke, { botId, getWorkspace, guard = () =>
     if (task.ownerBotRef?.id !== owner.id || !task.primaryProjectId || task.archivedAt || task.deletedAt) {
       throw fail('LOCAL_AGENT_PROJECT_SCOPE', '当前 BOT 未被授权负责该工程任务');
     }
+    const activeCtx = resolveCallerDelegationContext({
+      context,
+      delegationContext,
+      getDelegationContext,
+      delegationRegistry,
+      botId,
+    });
     const operationId = 'local-agent-project:' + crypto.createHash('sha256').update(JSON.stringify([botId, requestId])).digest('hex').slice(0, 40);
+    const root = workspace.root(scope.spaceId, rootId);
+    const realCwd = fs.realpathSync(root.path);
+    const predictedThreadId = 'thread_' + sha([operationId + ':thread']).slice(0, 40);
+    const existingOp = workspace.repository.getOperation({ spaceId: scope.spaceId, operationId });
+    let nextDelegationContext = {
+      ...activeCtx,
+      chain: activeCtx.chain,
+    };
+    if (!existingOp) {
+      const nextChain = assertCanDelegate({
+        chain: activeCtx.chain,
+        targetNode: { kind: 'session', id: predictedThreadId, adapterId: request.agentId, rootId, cwd: realCwd },
+        maxDepth,
+      });
+      const lockRegistry = worktreeLockRegistry || workspace.worktreeLockRegistry;
+      if (lockRegistry) {
+        lockRegistry.assertAvailable({ realCwd, rootId, threadId: predictedThreadId, readOnly: false });
+      }
+      nextDelegationContext = {
+        ...activeCtx,
+        chain: nextChain,
+        depth: nextChain.length,
+        rootId,
+        cwd: realCwd,
+        originBotId: botId,
+        originAdapterId: request.agentId,
+        parentThreadRef: activeCtx.parentThreadId
+          ? { kind: 'thread', id: activeCtx.parentThreadId, spaceId: activeCtx.spaceId || 'personal' }
+          : { kind: 'bot', id: botId },
+      };
+    }
+    const explicitMcp = request.openbotMcpEnabled !== undefined
+      ? request.openbotMcpEnabled
+      : request.projectTask?.openbotMcpEnabled;
+    if (explicitMcp !== undefined && typeof explicitMcp !== 'boolean') {
+      throw fail('LOCAL_AGENT_PROJECT_ARGS', 'openbotMcpEnabled 必须是布尔值');
+    }
     await guard();
     const child = workspace.command({ ...scope, action: 'delegateTask', operationId, taskId,
-      rootId, goal: request.prompt, executionChoice: 'agent:' + request.agentId });
+      rootId, goal: request.prompt, executionChoice: 'agent:' + request.agentId,
+      ...(explicitMcp !== undefined ? { openbotMcpEnabled: explicitMcp } : {}) },
+    { delegationContext: nextDelegationContext, autoOpenbotMcp: explicitMcp === undefined });
     await guard();
     const result = await workspace.command({ ...scope, action: 'sendThread', operationId: operationId + ':send',
       threadId: child.thread.id, text: request.prompt }, { senderBotRef: owner });
@@ -202,7 +296,15 @@ function createLocalAgentDependency({
   signal,
   detectAgentsImpl = agents.detectAgents,
   runAgentImpl = agents.runAgent,
-  getSpecImpl = agents.getSpec
+  getSpecImpl = agents.getSpec,
+  delegationContext = null,
+  getDelegationContext = null,
+  delegationRegistry = null,
+  worktreeLockRegistry = null,
+  maxDepth = MAX_DELEGATION_DEPTH,
+  openbotMcpEnabled = false,
+  openbotMcpServerPath = null,
+  userDataDir = null,
 } = {}) {
   const resolveCwd = () => {
     const dir = typeof cwdProvider === 'function' ? cwdProvider(botId) : process.cwd();
@@ -253,59 +355,128 @@ function createLocalAgentDependency({
       candidateIds = [requested];
     }
 
+    const activeCtx = resolveCallerDelegationContext({
+      context,
+      delegationContext,
+      getDelegationContext,
+      delegationRegistry,
+      botId,
+    });
     const cwd = resolveCwd();
-    let lastError = null;
-    for (const targetId of candidateIds) {
-      const spec = getSpecImpl(targetId);
-      const info = detected.find(a => a.id === targetId);
-      if (!spec || !info?.installed) {
-        lastError = fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
-        continue;
-      }
-      if (!spec.cli) {
-        lastError = fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
-        continue;
-      }
+    const realCwd = fs.realpathSync(cwd);
+    const lockLease = worktreeLockRegistry
+      ? worktreeLockRegistry.acquire({
+          realCwd,
+          rootId: activeCtx.rootId || null,
+          ownerKind: 'local-agent-run',
+          ownerId: context?.callId || crypto.randomUUID(),
+          threadId: activeCtx.parentThreadId || null,
+          readOnly: false,
+        })
+      : null;
 
-      const processOwner = agents.createProcessOwner();
-      const attemptTimeout = requested === 'auto' && candidateIds.length > 1
-        ? Math.min(timeoutMs, 30000)
-        : timeoutMs;
-      try {
-        const out = await runAgentImpl({
-          spec,
-          transport: 'cli',
-          prompt,
-          cwd,
-          timeoutMs: attemptTimeout,
-          signal: runSignal,
-          env: cleanEnv,
-          pathEnv: cleanEnv.PATH || '',
-          processOwner,
-          beforeExecute: () => { guard(); }
-        });
-        const trimmedText = String(out?.text || '').trim();
-        if (!trimmedText) {
-          throw fail('LOCAL_AGENT_EMPTY_OUTPUT', `${spec.name || targetId} 未返回有效文本`);
+    let lastError = null;
+    try {
+      for (const targetId of candidateIds) {
+        const spec = getSpecImpl(targetId);
+        const info = detected.find(a => a.id === targetId);
+        if (!spec || !info?.installed) {
+          lastError = fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
+          continue;
         }
-        return {
-          ok: true,
-          agentId: spec.id,
-          agentName: spec.name,
-          model: out?.model || `${spec.name} · CLI`,
-          transport: out?.transport || 'cli',
-          cwd,
-          text: trimmedText
+        if (!spec.cli) {
+          lastError = fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
+          continue;
+        }
+
+        const localSessionId = `local-agent:${spec.id}:${context?.callId || crypto.randomUUID()}`;
+        const targetNode = {
+          kind: 'session',
+          id: localSessionId,
+          adapterId: spec.id,
+          ...(activeCtx.rootId ? { rootId: activeCtx.rootId } : {}),
+          cwd: realCwd,
         };
-      } catch (error) {
-        await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
-        const err = new Error(error?.message || '本机智能体执行失败');
-        err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
-        lastError = err;
-        if (runSignal?.aborted || error?.code === 'ABORTED') throw err;
+        let nextChain;
+        try {
+          nextChain = assertCanDelegate({ chain: activeCtx.chain, targetNode, maxDepth });
+        } catch (guardErr) {
+          if (guardErr.code === 'DELEGATION_DEPTH_EXCEEDED' || requested !== 'auto') {
+            throw guardErr;
+          }
+          lastError = guardErr;
+          continue;
+        }
+
+        const processOwner = agents.createProcessOwner();
+        const attemptTimeout = requested === 'auto' && candidateIds.length > 1
+          ? Math.min(timeoutMs, 30000)
+          : timeoutMs;
+        const childCtx = {
+          ...activeCtx,
+          chain: nextChain,
+          depth: nextChain.length,
+          cwd: realCwd,
+          originBotId: botId,
+          originAdapterId: spec.id,
+        };
+        let mcpLease = null;
+        try {
+          if (openbotMcpEnabled && delegationRegistry && openbotMcpServerPath && userDataDir) {
+            mcpLease = createOpenBotMcpLease({
+              delegationRegistry,
+              spaceId: activeCtx.spaceId || 'personal',
+              thread: { id: activeCtx.parentThreadId || localSessionId, rootId: activeCtx.rootId || null, delegationChain: nextChain },
+              bot: { id: botId },
+              runId: activeCtx.parentRunId || context?.callId || localSessionId,
+              cwd: realCwd,
+              descriptor: { adapterId: spec.id },
+              chain: nextChain,
+              userDataDir,
+              mcpBinPath: openbotMcpServerPath,
+            });
+          }
+          const out = await runWithDelegationContext(childCtx, () => runAgentImpl({
+            spec,
+            transport: 'cli',
+            prompt,
+            cwd,
+            timeoutMs: attemptTimeout,
+            signal: runSignal,
+            env: cleanEnv,
+            pathEnv: cleanEnv.PATH || '',
+            processOwner,
+            ...(mcpLease ? { mcpServers: mcpLease.mcpServers } : {}),
+            beforeExecute: () => { guard(); }
+          }));
+          const trimmedText = String(out?.text || '').trim();
+          if (!trimmedText) {
+            throw fail('LOCAL_AGENT_EMPTY_OUTPUT', `${spec.name || targetId} 未返回有效文本`);
+          }
+          return {
+            ok: true,
+            agentId: spec.id,
+            agentName: spec.name,
+            model: out?.model || `${spec.name} · CLI`,
+            transport: out?.transport || 'cli',
+            cwd,
+            delegationChain: nextChain,
+            text: trimmedText
+          };
+        } catch (error) {
+          await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
+          const err = new Error(error?.message || '本机智能体执行失败');
+          err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
+          lastError = err;
+          if (runSignal?.aborted || error?.code === 'ABORTED') throw err;
+        } finally {
+          mcpLease?.close();
+        }
       }
+      throw lastError || fail('LOCAL_AGENT_RUN_FAILED', '本机智能体执行失败');
+    } finally {
+      lockLease?.release();
     }
-    throw lastError || fail('LOCAL_AGENT_RUN_FAILED', '本机智能体执行失败');
   };
 }
 

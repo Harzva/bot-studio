@@ -13,17 +13,19 @@ const {
 } = require('../src/local-agent-tools');
 const toolLib = require('../src/tools');
 
-test('sanitizedEnv removes CODEX_HOME and CFFIXED_USER_HOME while preserving PATH/HOME', () => {
+test('sanitizedEnv removes CODEX_HOME, CFFIXED_USER_HOME, and OPENBOT_DELEGATION_TOKEN while preserving PATH/HOME', () => {
   const out = sanitizedEnv({
     HOME: '/Users/mac',
     PATH: '/usr/bin',
     CODEX_HOME: '/tmp/poison',
-    CFFIXED_USER_HOME: '/tmp/cf'
+    CFFIXED_USER_HOME: '/tmp/cf',
+    OPENBOT_DELEGATION_TOKEN: 'obdel_' + 'A'.repeat(43)
   });
   assert.equal(out.HOME, '/Users/mac');
   assert.equal(out.PATH, '/usr/bin');
   assert.equal(Object.hasOwn(out, 'CODEX_HOME'), false);
   assert.equal(Object.hasOwn(out, 'CFFIXED_USER_HOME'), false);
+  assert.equal(Object.hasOwn(out, 'OPENBOT_DELEGATION_TOKEN'), false);
 });
 
 test('local_agent tools are registered and respect invocation contracts', async t => {
@@ -76,4 +78,344 @@ test('local_agent tools are registered and respect invocation contracts', async 
     invoke({ operation: 'run', agentId: 'aider', prompt: 'hi' }),
     err => err.code === 'LOCAL_AGENT_NOT_INSTALLED'
   );
+});
+
+test('createLocalAgentDependency enforces delegation depth, cycle, AsyncLocalStorage propagation, and WorktreeLockRegistry lease release', async t => {
+  const {
+    DelegationRegistry,
+    WorktreeLockRegistry,
+    getActiveDelegationContext,
+    runWithDelegationContext,
+  } = require('../src/delegation-guard');
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-local-agent-lock-')));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  const lockRegistry = new WorktreeLockRegistry();
+  const fakeAgents = [
+    { id: 'codex', name: 'Codex', vendor: 'OpenAI', installed: true, version: '1', transports: { cli: true, acp: false }, path: '/usr/local/bin/codex' },
+    { id: 'claude', name: 'Claude', vendor: 'Anthropic', installed: true, version: '1', transports: { cli: true, acp: false }, path: '/usr/local/bin/claude' },
+  ];
+  let entered, release;
+  const enteredPromise = new Promise(r => { entered = r; });
+  const releasePromise = new Promise(r => { release = r; });
+  let seenContext = null;
+
+  const invoke = createLocalAgentDependency({
+    botId: 'bot-a',
+    cwdProvider: () => cwd,
+    worktreeLockRegistry: lockRegistry,
+    detectAgentsImpl: async () => fakeAgents,
+    getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id, cli: { bin: id } } : null,
+    runAgentImpl: async opts => {
+      seenContext = getActiveDelegationContext();
+      if (opts.prompt === 'hold-lock') {
+        entered();
+        await releasePromise;
+      }
+      if (opts.prompt === 'fail-run') {
+        throw Object.assign(new Error('boom'), { code: 'BOOM' });
+      }
+      return { text: 'ok', model: 'codex', transport: 'cli' };
+    },
+  });
+
+  // 1. Overlapping worktree write rejected with UW_WORKTREE_BUSY; released in finally.
+  const firstRun = invoke({ operation: 'run', agentId: 'codex', prompt: 'hold-lock' });
+  await enteredPromise;
+  assert.equal(lockRegistry.size, 1);
+  await assert.rejects(
+    invoke({ operation: 'run', agentId: 'claude', prompt: 'concurrent' }),
+    { code: 'UW_WORKTREE_BUSY' }
+  );
+  release();
+  await firstRun;
+  assert.equal(lockRegistry.size, 0);
+  assert.equal(seenContext.chain.length, 2);
+  assert.equal(seenContext.chain[1].kind, 'session');
+  assert.equal(seenContext.chain[1].adapterId, 'codex');
+
+  // Failed run also releases WorktreeLockRegistry lease in finally.
+  await assert.rejects(invoke({ operation: 'run', agentId: 'codex', prompt: 'fail-run' }), { code: 'BOOM' });
+  assert.equal(lockRegistry.size, 0);
+
+  // 2. Depth === 3 rejected via AsyncLocalStorage context.
+  await runWithDelegationContext({
+    chain: [
+      { kind: 'bot', id: 'b0' },
+      { kind: 'session', id: 's0', adapterId: 'claude', rootId: 'r0' },
+      { kind: 'bot', id: 'bot-a' },
+    ],
+  }, async () => {
+    await assert.rejects(
+      invoke({ operation: 'run', agentId: 'codex', prompt: 'too deep' }),
+      { code: 'DELEGATION_DEPTH_EXCEEDED' }
+    );
+  });
+
+  // 3. Same (adapterId, cwd) cycle rejected with DELEGATION_CYCLE_FORBIDDEN.
+  await runWithDelegationContext({
+    chain: [
+      { kind: 'session', id: 's-prev', adapterId: 'codex', cwd },
+      { kind: 'bot', id: 'bot-a' },
+    ],
+  }, async () => {
+    await assert.rejects(
+      invoke({ operation: 'run', agentId: 'codex', prompt: 'cycle' }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+  });
+
+  // 4. Invalid context.delegationToken rejected when delegationRegistry is wired.
+  const registry = new DelegationRegistry();
+  const guardedInvoke = createLocalAgentDependency({
+    botId: 'bot-a',
+    cwdProvider: () => cwd,
+    delegationRegistry: registry,
+    detectAgentsImpl: async () => fakeAgents,
+    getSpecImpl: id => ({ id, name: id, cli: { bin: id } }),
+    runAgentImpl: async () => ({ text: 'ok' }),
+  });
+  await assert.rejects(
+    guardedInvoke({ operation: 'run', agentId: 'codex', prompt: 'x' }, { delegationToken: 'obdel_invalid' }),
+    { code: 'DELEGATION_TOKEN_INVALID' }
+  );
+});
+
+test('withProjectAgentDelegation enforces depth/cycle/WorktreeLockRegistry and forwards delegationChain to delegateTask', async t => {
+  const { withProjectAgentDelegation } = require('../src/local-agent-tools');
+  const { WorktreeLockRegistry, runWithDelegationContext } = require('../src/delegation-guard');
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-proj-deleg-')));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  const lockRegistry = new WorktreeLockRegistry();
+  const commands = [];
+  const fakeWorkspace = {
+    worktreeLockRegistry: lockRegistry,
+    botReference: (_s, id) => ({ type: 'BotInstanceRef', id: 'botref_' + id }),
+    botId: () => 'bot-1',
+    read: () => ({ id: 'task-1', ownerBotRef: { type: 'BotInstanceRef', id: 'botref_bot-1' }, primaryProjectId: 'proj-1' }),
+    root: () => ({ id: 'root-1', path: cwd }),
+    repository: { getOperation: () => null },
+    command: (input, opts) => {
+      commands.push({ input, opts });
+      if (input.action === 'delegateTask') {
+        return { entity: { id: 'child-task-1' }, thread: { id: 'child-thread-1' }, returnThreadId: 'ret-1' };
+      }
+      return { runId: 'run-1', status: 'submitted' };
+    },
+  };
+  const wrapped = withProjectAgentDelegation(async () => ({ ok: true }), {
+    botId: 'bot-1',
+    getWorkspace: async () => fakeWorkspace,
+    worktreeLockRegistry: lockRegistry,
+  });
+
+  // Cycle check (Omini A2: same adapterId + rootId).
+  await runWithDelegationContext({
+    chain: [
+      { kind: 'session', id: 'thread_ancestor', adapterId: 'codex', rootId: 'root-1' },
+      { kind: 'bot', id: 'bot-1' },
+    ],
+  }, async () => {
+    await assert.rejects(
+      wrapped({ operation: 'project-run', agentId: 'codex', prompt: 'go', projectTask: { taskId: 'task-1', rootId: 'root-1', requestId: 'req-1' } }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+  });
+
+  // Worktree lock conflict check.
+  const lease = lockRegistry.acquire({ realCwd: cwd, rootId: 'root-1', ownerId: 'other-run', readOnly: false });
+  await assert.rejects(
+    wrapped({ operation: 'project-run', agentId: 'codex', prompt: 'go', projectTask: { taskId: 'task-1', rootId: 'root-1', requestId: 'req-2' } }),
+    { code: 'UW_WORKTREE_BUSY' }
+  );
+  lease.release();
+
+  // Valid project-run forwards extended delegationChain into delegateTask with autoOpenbotMcp=true.
+  const ok = await wrapped({
+    operation: 'project-run',
+    agentId: 'codex',
+    prompt: 'implement feature',
+    projectTask: { taskId: 'task-1', rootId: 'root-1', requestId: 'req-3' },
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(commands[0].input.action, 'delegateTask');
+  assert.equal(commands[0].opts.autoOpenbotMcp, true);
+  assert.equal(commands[0].opts.delegationContext.chain.length, 2);
+  assert.equal(commands[0].opts.delegationContext.chain[0].kind, 'bot');
+  assert.equal(commands[0].opts.delegationContext.chain[1].kind, 'session');
+  assert.equal(commands[0].opts.delegationContext.chain[1].adapterId, 'codex');
+  assert.equal(commands[0].opts.delegationContext.chain[1].rootId, 'root-1');
+  assert.equal(commands[0].opts.delegationContext.chain[1].cwd, cwd);
+});
+
+test('createLocalAgentDependency blocks 3B2/3E symlink & subdir cycles even when activeCtx carries rootId', async t => {
+  const { runWithDelegationContext } = require('../src/delegation-guard');
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-local-3e-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const repo = path.join(base, 'repo');
+  const sub = path.join(repo, 'packages', 'app');
+  const symlinkRepo = path.join(base, 'repo-symlink');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.symlinkSync(repo, symlinkRepo);
+
+  const fakeAgents = [{ id: 'codex', name: 'Codex', vendor: 'OpenAI', installed: true, version: '1', transports: { cli: true, acp: false }, path: '/usr/local/bin/codex' }];
+  let currentCwd = symlinkRepo;
+  const invoke = createLocalAgentDependency({
+    botId: 'bot-a',
+    cwdProvider: () => currentCwd,
+    detectAgentsImpl: async () => fakeAgents,
+    getSpecImpl: () => ({ id: 'codex', name: 'Codex', cli: { bin: 'codex' } }),
+    runAgentImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
+  });
+
+  // Chain ancestor has both rootId & cwd; child targets symlink & subdir while activeCtx also carries rootId.
+  await runWithDelegationContext({
+    rootId: 'root-1',
+    cwd: repo,
+    chain: [
+      { kind: 'session', id: 'thread_1', adapterId: 'codex', rootId: 'root-1', cwd: repo },
+      { kind: 'bot', id: 'bot-a' },
+    ],
+  }, async () => {
+    currentCwd = symlinkRepo;
+    await assert.rejects(
+      invoke({ operation: 'run', agentId: 'codex', prompt: 'symlink cycle' }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+    currentCwd = sub;
+    await assert.rejects(
+      invoke({ operation: 'run', agentId: 'codex', prompt: 'subdir cycle' }),
+      { code: 'DELEGATION_CYCLE_FORBIDDEN' }
+    );
+  });
+});
+
+test('withProjectAgentDelegation auto-enables openbotMcpEnabled for MCP-capable adapters and leaves false for non-MCP adapters', async t => {
+  const { withProjectAgentDelegation } = require('../src/local-agent-tools');
+  const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
+  const native = require('../src/agents');
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-proj-automcp-')));
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  t.after(async () => {
+    if (!service.closed) await service.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  const snapshot = {
+    bots: [{ id: 'b1', name: 'Owner Bot', memory: { profile: '', journal: [] }, skills: [], files: [] }],
+    spaces: [],
+    instances: [],
+    legacyTasks: [],
+  };
+  let service = new UnifiedWorkspaceService({
+    dir: path.join(home, 'ws'),
+    getSnapshot: () => structuredClone(snapshot),
+    getBot: ({ botId }) => structuredClone(snapshot.bots.find(b => b.id === botId)),
+    getLegacyMessages: () => [],
+    bindThreadExecution: ({ executionChoice }) => {
+      const adapterId = executionChoice.startsWith('agent:') ? executionChoice.slice(6) : 'codex';
+      const transport = adapterId === 'opencode' ? 'acp' : adapterId === 'codex' ? 'appserver' : 'cli';
+      return { schema: 1, executorId: 'agent:' + adapterId, transport, model: 'm', label: adapterId };
+    },
+    resolveThreadExecution: ({ binding, thread }) => {
+      const id = binding.executorId.slice(6);
+      return { id: 'thread_exec_' + thread.id, name: id, agent: { id, transport: binding.transport, model: 'm' } };
+    },
+    describeExecution: ({ bot }) => {
+      const id = bot?.agent?.id || 'dsh';
+      const transport = bot?.agent?.transport || 'api';
+      return {
+        adapterId: id,
+        hostId: 'local',
+        transport,
+        configIdentity: 'cfg-' + id,
+        requestedModel: 'm',
+        resolvedModel: 'm',
+        providerId: 'p',
+        spec: native.getSpec(id),
+      };
+    },
+    execute: async input => {
+      input.beforeExecute();
+      await input.onSession({ transport: input.descriptor.transport, sessionId: null, sessionMode: 'oneshot' });
+      input.onDispatch();
+      return { text: 'OK', transport: input.descriptor.transport, sessionMode: 'oneshot' };
+    },
+    fileOptions: { watch: false, rescanIntervalMs: 60000 },
+  });
+  await service.files.ready();
+  service.state({ spaceId: 'personal', scopeRevision: 1 });
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const proj = service.command({ ...scope, action: 'createProject', operationId: 'p1', name: 'Proj' }).entity;
+  const rootEntity = service.bindRoot({ ...scope, operationId: 'r1' }, repo).entity;
+  service.command({
+    ...scope,
+    action: 'relate',
+    operationId: 'rel1',
+    subjectRef: { type: 'Project', id: proj.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+  const ownerRef = service.botReference('personal', 'b1');
+  const task = service.command({ ...scope, action: 'createTask', operationId: 't1', goal: 'Build', ownerBotRef: ownerRef, primaryProjectId: proj.id }).entity;
+
+  const wrapped = withProjectAgentDelegation(async () => ({ ok: true }), {
+    botId: 'b1',
+    getWorkspace: async () => service,
+  });
+
+  // 1. opencode ACP supports MCP -> auto-enabled true.
+  const ocRes = await wrapped({
+    operation: 'project-run',
+    agentId: 'opencode',
+    prompt: 'run opencode',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-oc-1' },
+  });
+  assert.equal(service.thread('personal', ocRes.threadId).openbotMcpEnabled, true);
+  await service.active.get(ocRes.runId)?.promise;
+
+  // 2. codex AppServer supports MCP -> auto-enabled true.
+  const cxRes = await wrapped({
+    operation: 'project-run',
+    agentId: 'codex',
+    prompt: 'run codex',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-cx-1' },
+  });
+  assert.equal(service.thread('personal', cxRes.threadId).openbotMcpEnabled, true);
+  await service.active.get(cxRes.runId)?.promise;
+
+  // 3. kimi CLI does NOT support MCP -> auto-resolves to openbotMcpEnabled: false (does NOT throw).
+  const kmRes = await wrapped({
+    operation: 'project-run',
+    agentId: 'kimi',
+    prompt: 'run kimi',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-km-1' },
+  });
+  assert.equal(service.thread('personal', kmRes.threadId).openbotMcpEnabled, false);
+  await service.active.get(kmRes.runId)?.promise;
+
+  // 4. Explicit openbotMcpEnabled: true on kimi CLI fails closed with AGENT_MCP_UNSUPPORTED.
+  await assert.rejects(
+    wrapped({
+      operation: 'project-run',
+      agentId: 'kimi',
+      prompt: 'force kimi mcp',
+      openbotMcpEnabled: true,
+      projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-km-force' },
+    }),
+    { code: 'AGENT_MCP_UNSUPPORTED' }
+  );
+
+  // 5. Explicit openbotMcpEnabled: false on codex keeps openbotMcpEnabled: false.
+  const cxOffRes = await wrapped({
+    operation: 'project-run',
+    agentId: 'codex',
+    prompt: 'codex no mcp',
+    projectTask: { taskId: task.id, rootId: rootEntity.id, requestId: 'req-cx-off', openbotMcpEnabled: false },
+  });
+  assert.equal(service.thread('personal', cxOffRes.threadId).openbotMcpEnabled, false);
+  await service.active.get(cxOffRes.runId)?.promise;
 });

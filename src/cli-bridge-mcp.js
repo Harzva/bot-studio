@@ -37,45 +37,70 @@ async function waitForTerminal(client, id, timeoutSeconds) {
   }
 }
 
-function createOpenBotMcpServer({ client, dsh2agent = false } = {}) {
+function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = process.env.CODEX_THREAD_ID, delegationToken = process.env.OPENBOT_DELEGATION_TOKEN } = {}) {
   if (dsh2agent) return createDshWorkbenchMcpServer(client);
-  const resolved = client || resolveClient();
+  const resolved = client || { call: (...args) => resolveClient().call(...args) };
+  const resolvedDelegationToken = typeof delegationToken === 'string' && delegationToken.trim() ? delegationToken.trim() : '';
+  const resolvedCodexThreadId = typeof codexThreadId === 'string' && codexThreadId.trim() ? codexThreadId.trim() : '';
+  const dispatchCallOptions = () => {
+    const headers = {};
+    if (resolvedDelegationToken) headers['X-OpenBot-Delegation-Token'] = resolvedDelegationToken;
+    if (resolvedCodexThreadId) headers['X-OpenBot-Codex-Thread-Id'] = resolvedCodexThreadId;
+    return Object.keys(headers).length ? [{ headers }] : [];
+  };
   const server = new McpServer({ name: 'openbot-cli-bridge', version: '0.1.0' }, { instructions:
     '通过本机 OpenBot CLI 桥把真实文字任务派发给桌面 Bot（按 Bot 保存的执行器绑定执行，默认 dsh 内核与其 provider API）。'
-    + '先 openbot_bots 查看可用 Bot 与原因；openbot_dispatch 派发并等待终态；结果未知时用 openbot_task 查询原任务 ID，不要重复派发。' });
+    + '先 openbot_bots 确认可用 Bot；保存 UUID v4 requestId，再用 openbot_dispatch 异步交办。用 openbot_task 查询原请求或任务 ID。' });
   server.registerTool('openbot_bots', {
     title: 'OpenBot Bot 列表',
     description: '列出本机 OpenBot 的 Bot 及其可用性（available/reason）。派发前先用它确认目标 Bot 名字。',
-    inputSchema: {},
+    inputSchema: z.object({}).strict(),
   }, async () => {
     const { bots } = await resolved.call('GET', '/v1/bots');
     return textPayload({ bots });
   });
   server.registerTool('openbot_dispatch', {
     title: 'OpenBot 派发任务',
-    description: '把一条真实文字任务派发给指定 Bot（-bot 名字须已存在），等待终态并返回结果文本。completed=成功；failed/canceled=未成功；unknown/wait-timeout=结果未知，禁止重发，用 openbot_task 回查。',
-    inputSchema: {
+    description: '把一条文字任务派发给指定 Bot。指定 requestId 立即返回受理回执，用 openbot_task 查原 ID；省略 requestId 沿用旧等待方式。',
+    inputSchema: z.object({
       bot: z.string().min(1).describe('Bot 名称或 ID（须已存在于 OpenBot）'),
       text: z.string().min(1).max(20000).describe('任务内容'),
       waitSeconds: z.number().int().positive().max(3600).optional().describe('等待终态的秒数，默认 600'),
-    },
-  }, async ({ bot, text, waitSeconds }) => {
-    const { task } = await resolved.call('POST', '/v1/tasks', { bot, text });
+      requestId: uuidV4Schema('异步派单时生成并保留此 UUID，重复提交须沿用原参数').optional(),
+      parentThreadId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional()
+        .describe('可选的 Codex 原生线程 ID，通常从当前宿主环境取得，由 Studio 核验'),
+    }).strict(),
+  }, async ({ bot, text, waitSeconds, requestId, parentThreadId }) => {
+    if (requestId || parentThreadId) {
+      if (!requestId || waitSeconds !== undefined || (parentThreadId && resolvedCodexThreadId && parentThreadId !== resolvedCodexThreadId)) {
+        throw new Error('异步派单需要 requestId，不能同时指定 waitSeconds，父会话必须与当前宿主一致。');
+      }
+      const threadId = resolvedCodexThreadId || parentThreadId;
+      const { task } = await resolved.call('POST', '/v1/tasks', { bot, text, requestId,
+        ...(threadId ? { parentThreadId: threadId } : {}) }, ...dispatchCallOptions());
+      return textPayload({ task });
+    }
+    const { task } = await resolved.call('POST', '/v1/tasks', { bot, text }, ...dispatchCallOptions());
     const final = await waitForTerminal(resolved, task.id, waitSeconds ?? WAIT_DEFAULT_SECONDS);
     return textPayload({ task: final });
   });
   server.registerTool('openbot_task', {
     title: 'OpenBot 查询任务',
-    description: '按任务 ID 查询状态与结果（不改任何状态）。',
-    inputSchema: { id: z.string().min(1).describe('任务 ID（clitask_…）') },
-  }, async ({ id }) => {
-    const { task } = await resolved.call('GET', `/v1/tasks/${encodeURIComponent(id)}`);
+    description: '按原任务 ID 或原请求 ID 查询状态和结果（只读）。',
+    inputSchema: z.object({
+      id: z.string().min(1).optional().describe('任务 ID（clitask_…）'),
+      requestId: uuidV4Schema('原始异步派单请求 ID').optional(),
+    }).strict(),
+  }, async ({ id, requestId }) => {
+    if (Boolean(id) === Boolean(requestId)) throw new Error('请提供且仅提供原任务 ID 或原请求 ID。');
+    const route = requestId ? `/v1/tasks/by-request/${requestId}` : `/v1/tasks/${encodeURIComponent(id)}`;
+    const { task } = await resolved.call('GET', route);
     return textPayload({ task });
   });
   server.registerTool('openbot_cancel', {
     title: 'OpenBot 取消任务',
     description: '请求取消一个仍在执行的任务（请求-确认；晚到结果按 unknown 处理，不回滚副作用）。',
-    inputSchema: { id: z.string().min(1).describe('任务 ID（clitask_…）') },
+    inputSchema: z.object({ id: z.string().min(1).describe('任务 ID（clitask_…）') }).strict(),
   }, async ({ id }) => {
     const { task } = await resolved.call('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
     return textPayload({ task });

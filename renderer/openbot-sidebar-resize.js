@@ -131,7 +131,7 @@
     }
 
     function syncLayout() {
-      var linked = body.dataset.workspacePerspectiveExperiment === 'true' && body.dataset.ouwView === 'projects';
+      var linked = body.dataset.ouwView === 'projects';
       var hidden = body.dataset.chatFocus === 'true' || body.dataset.jarvisMode === 'true';
       if (linked === linkedSessions && hidden === sidebarHidden) return;
       linkedSessions = linked;

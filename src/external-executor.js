@@ -59,8 +59,15 @@ class ExternalExecutor {
       runAgentTask: (opts, engine) => this.runAgentTools(opts, engine) });
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks }),
-      notify: task => this.progress(task.parentRunId, { phase: 'delegating', taskId: task.id, status: task.status }),
-      runner: (task, ctx) => this.runWorker(task, ctx)
+      notify: (task, meta) => {
+        this.progress(task.parentRunId, { phase: 'delegating', taskId: task.id, status: task.status });
+        if (typeof options.onTaskChanged === 'function') {
+          try { options.onTaskChanged(task, meta); } catch (_) {}
+        }
+      },
+      runner: (task, ctx) => task.acceptedCommand?.ownerNamespace === 'cli-subagent' && options.runOwnerText
+        ? options.runOwnerText(task, ctx)
+        : this.runWorker(task, ctx)
     });
     this.board.load(loaded.value.tasks);
     this.tools = new DesktopTools({
@@ -251,6 +258,14 @@ class ExternalExecutor {
   }
 
   async execute(options = {}) {
+    if (options && options.delegationContext) {
+      const { runWithDelegationContext } = require('./delegation-guard');
+      return runWithDelegationContext(options.delegationContext, () => this._executeInternal(options));
+    }
+    return this._executeInternal(options);
+  }
+
+  async _executeInternal(options = {}) {
     this.ready();
     if (typeof options.id !== 'string' || !ID.test(options.id)) fail('外部任务 ID 无效', 'EXTERNAL_BAD_REQUEST');
     if (!Array.isArray(options.messages) || options.messages.some(message => !message ||

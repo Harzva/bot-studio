@@ -93,3 +93,122 @@ test('Pi native JSON text deltas/final fallback render once and interrupted mess
   assert.equal((await piEvents(t, [{ type: 'message_end', message }])).text, 'Hello world');
   await assert.rejects(piEvents(t, [{ type: 'message_end', message: { ...message, stopReason: 'aborted', errorMessage: 'Request interrupted' } }]), { code: 'PI_REQUEST_ABORTED' });
 });
+
+test('normalizeMcpServers accepts 5 servers including openbot_mcp and rejects 6 or duplicates', () => {
+  const five = [...servers(), {
+    name: 'openbot_mcp',
+    command: process.execPath,
+    args: ['/owned/openbot-mcp'],
+    env: [{ name: 'OPENBOT_DELEGATION_TOKEN', value: 'obdel_test' }, { name: 'OPENBOT_USER_DATA', value: '/tmp/ud' }],
+  }];
+  const normalized = agents.normalizeMcpServers(five);
+  assert.equal(normalized.length, 5);
+  assert.equal(normalized[4].name, 'openbot_mcp');
+  assert.throws(
+    () => agents.normalizeMcpServers([...five, { name: 'openbot_mcp', command: process.execPath, args: [], env: [] }]),
+    { code: 'BAD_AGENT_MCP_CONFIG' }
+  );
+  assert.throws(
+    () => agents.normalizeMcpServers([...five, { name: 'unknown_mcp', command: process.execPath, args: [], env: [] }]),
+    { code: 'BAD_AGENT_MCP_CONFIG' }
+  );
+});
+
+test('AgentWorkspaceService.run forwards openbot_mcp and openbotMcpSessionIdentity to executeNative and rejects forged identity', async t => {
+  const { AgentWorkspaceService } = require('../src/agent-workspace-service');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-aws-mcp-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fakeBin = path.join(dir, 'claude');
+  fs.writeFileSync(fakeBin, '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o700 });
+  const realBin = fs.realpathSync(fakeBin);
+
+  let hostState = { version: 3, activeId: 'main', primaryBotId: 'main', agentWorkspaceRevision: 0, shared: { files: [], skills: [] }, bots: [] };
+  const forwardedCalls = [];
+  const claudeSpec = agents.getSpec('claude');
+  const service = new AgentWorkspaceService({
+    dir: path.join(dir, 'workspace'),
+    runtime: {
+      CATALOG: [claudeSpec],
+      getSpec: id => (id === 'claude' ? claudeSpec : null),
+      detectAgents: async () => [{
+        id: 'claude',
+        name: claudeSpec.name,
+        vendor: claudeSpec.vendor,
+        installed: true,
+        path: realBin,
+        bin: 'claude',
+        version: '1.0.0',
+        desc: 'fixture',
+        transports: { cli: true, acp: false },
+      }],
+    },
+    inspector: async () => ({
+      models: [{ id: 'sonnet', name: 'Sonnet', reasoningEfforts: ['low'], defaultReasoningEffort: 'low' }],
+      modelStatus: 'live',
+      quota: { status: 'unknown' },
+      quotaStatus: 'unknown',
+      inspectedAt: new Date().toISOString(),
+    }),
+    getState: () => hostState,
+    commitState: next => { hostState = structuredClone(next); return { ok: true }; },
+    assertAllowed: () => true,
+    isBusy: () => false,
+    executeNative: async opts => {
+      forwardedCalls.push(opts);
+      return { text: 'aws-mcp-ok', transport: 'cli' };
+    },
+  });
+
+  await service.onboard();
+  const bot = hostState.bots.find(b => b.workspaceBinding && b.agent?.id === 'claude');
+  assert.ok(bot);
+  const openbotMcpServer = {
+    name: 'openbot_mcp',
+    command: process.execPath,
+    args: ['/owned/openbot-mcp'],
+    env: [
+      { name: 'OPENBOT_DELEGATION_TOKEN', value: 'obdel_' + 'A'.repeat(43) },
+      { name: 'OPENBOT_USER_DATA', value: dir },
+    ],
+  };
+  const sessionIdentity = {
+    capability: 'openbot-mcp-v1',
+    spaceId: 'personal',
+    threadId: 'thread_aws_1',
+    rootId: null,
+    adapterId: 'claude',
+  };
+
+  // Forged/missing openbotMcpSessionIdentity fails closed.
+  await assert.rejects(
+    () => service.run({
+      botId: bot.id,
+      spec: claudeSpec,
+      transport: 'cli',
+      model: bot.agent.model,
+      cwd: dir,
+      sessionKey: 'desktop:' + bot.id,
+      prompt: 'hi',
+      mcpServers: [openbotMcpServer],
+    }),
+    { code: 'WORKSPACE_MCP_AUTHORITY_REQUIRED' }
+  );
+
+  // Authorized openbotMcpSessionIdentity forwards both mcpServers and openbotMcpSessionIdentity.
+  const out = await service.run({
+    botId: bot.id,
+    spec: claudeSpec,
+    transport: 'cli',
+    model: bot.agent.model,
+    cwd: dir,
+    sessionKey: 'desktop:' + bot.id,
+    prompt: 'hi',
+    mcpServers: [openbotMcpServer],
+    openbotMcpSessionIdentity: sessionIdentity,
+  });
+  assert.equal(out.text, 'aws-mcp-ok');
+  assert.equal(forwardedCalls.length, 1);
+  assert.equal(forwardedCalls[0].mcpServers?.length, 1);
+  assert.equal(forwardedCalls[0].mcpServers[0].name, 'openbot_mcp');
+  assert.deepEqual(forwardedCalls[0].openbotMcpSessionIdentity, sessionIdentity);
+});

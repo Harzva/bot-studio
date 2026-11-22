@@ -12,6 +12,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { timingSafeEqual } = require('node:crypto');
 const { writeJson, validBotId } = require('./persistence');
+const { digest, resolveOwnerKind, ROUTER_VERSION } = require('./bot-service-contract');
+const {
+  MAX_DELEGATION_DEPTH,
+  assertCanDelegate,
+  normalizeDelegationChain,
+  runWithDelegationContext,
+} = require('./delegation-guard');
 
 const BODY_LIMIT = 64 * 1024;
 const TEXT_LIMIT = 20000;
@@ -21,6 +28,64 @@ const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
 const WORKBENCH_INPUT = ['requestId', 'botId', 'workbenchRevision', 'panelId', 'actionId', 'arguments'];
+const SUBAGENT_NAMESPACE = 'cli-subagent';
+const OWNER_SCOPE = 'local:desktop-owner';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const SUBAGENT_ID = /^clitask_[0-9a-f]{64}$/;
+const SUBAGENT_STATUS = { done: 'completed', interrupted: 'unknown' };
+
+function subagentId(requestId) {
+  return 'clitask_' + digest([SUBAGENT_NAMESPACE, OWNER_SCOPE, requestId]);
+}
+
+function isStudioThreadId(value) {
+  return typeof value === 'string' &&
+    /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(value) &&
+    !value.startsWith('codex-source-');
+}
+
+function subagentParent(conversationId, task = null) {
+  const match = /^(codex-source-[0-9a-f]{32}):thread:([0-9a-f-]{36})$/.exec(conversationId || '');
+  if (match && UUID.test(match[2])) {
+    return { provider: 'codex', sourceId: match[1], threadId: conversationId, nativeThreadId: match[2] };
+  }
+  if (isStudioThreadId(conversationId)) {
+    const nativeThreadId = task?.parentNativeThreadId || task?.acceptedCommand?.parentNativeThreadId || null;
+    return { provider: 'studio', sourceId: null, threadId: conversationId, nativeThreadId };
+  }
+  return null;
+}
+
+function normalizeQueryIds(threadIdOrQuery) {
+  const raw = Array.isArray(threadIdOrQuery)
+    ? threadIdOrQuery
+    : threadIdOrQuery && typeof threadIdOrQuery === 'object'
+      ? [threadIdOrQuery.threadId, ...(Array.isArray(threadIdOrQuery.aliases) ? threadIdOrQuery.aliases : [])]
+      : [threadIdOrQuery];
+  const valid = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !item) continue;
+    if (subagentParent(item) || UUID.test(item)) {
+      if (!valid.includes(item)) valid.push(item);
+    }
+  }
+  return valid;
+}
+
+function taskMatchesThreadIds(task, targetIds) {
+  if (!task || task.acceptedCommand?.ownerNamespace !== SUBAGENT_NAMESPACE || !targetIds.length) return false;
+  const parent = subagentParent(task.conversationId, task);
+  const candidates = [
+    task.conversationId,
+    task.studioThreadId,
+    task.acceptedCommand?.studioThreadId,
+    task.parentNativeThreadId,
+    task.acceptedCommand?.parentNativeThreadId,
+    parent?.nativeThreadId,
+  ].filter(Boolean);
+  return candidates.some(candidate => targetIds.includes(candidate));
+}
 
 function privateDirectory(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -49,6 +114,14 @@ class CliBridge {
     this.getState = options.getState; this.config = options.config;
     this.availabilityForBot = options.availabilityForBot || (() => '');
     this.observeExecution = options.observeExecution || ((_options, execute) => execute());
+    this.resolveCodexParent = options.resolveCodexParent || (async () => null);
+    this.resolveStudioThreadByNativeId = typeof options.resolveStudioThreadByNativeId === 'function'
+      ? options.resolveStudioThreadByNativeId
+      : (typeof options.resolveDelegationChain === 'function' ? options.resolveDelegationChain : null);
+    this.delegationRegistry = options.delegationRegistry || null;
+    this.onSubagentChanged = typeof options.onSubagentChanged === 'function' ? options.onSubagentChanged : () => {};
+    this.maxDelegationDepth = Number.isInteger(options.maxDelegationDepth) && options.maxDelegationDepth > 0
+      ? options.maxDelegationDepth : MAX_DELEGATION_DEPTH;
     this.assertOpen = options.assertOpen || (() => {});
     this.beforeMutation = options.beforeMutation || (() => {});
     this.loadExecutor = options.loadExecutor || (() => require('./external-executor').ExternalExecutor);
@@ -134,9 +207,164 @@ class CliBridge {
     return view;
   }
 
-  async dispatch({ bot, text, workspace }, principal = { kind: 'owner' }) {
+  async resolveDelegationInput({ principal, parentThreadId, delegationToken } = {}) {
+    if (delegationToken !== undefined) {
+      if (principal?.kind !== 'owner') {
+        throw Object.assign(new Error('委派令牌仅允许本机 owner 通道使用。'), { code: 'CLI_SCOPE_DENIED', httpStatus: 403 });
+      }
+      if (!this.delegationRegistry) {
+        fail('DELEGATION_TOKEN_INVALID', '宿主未启用委派令牌验证。');
+      }
+      const tokenCtx = this.delegationRegistry.resolveToken(delegationToken);
+      if (!tokenCtx) {
+        fail('DELEGATION_TOKEN_INVALID', '委派令牌无效、已撤销或已失效（禁止重放历史会话令牌）。');
+      }
+      if (parentThreadId !== undefined) {
+        if (tokenCtx.parentNativeThreadId) {
+          if (parentThreadId !== tokenCtx.parentNativeThreadId && parentThreadId !== tokenCtx.parentThreadId) {
+            fail('DELEGATION_PARENT_MISMATCH', '父会话标识与委派令牌不匹配。');
+          }
+        } else if (parentThreadId !== tokenCtx.parentThreadId) {
+          if (tokenCtx.originAdapterId && tokenCtx.originAdapterId !== 'codex') {
+            fail('DELEGATION_PARENT_MISMATCH', '父会话标识与委派令牌不匹配。');
+          }
+          let linked = null;
+          if (this.resolveStudioThreadByNativeId) {
+            try { linked = await this.resolveStudioThreadByNativeId(parentThreadId); } catch (_) { linked = null; }
+          }
+          if (!linked || linked.studioThreadId !== tokenCtx.parentThreadId) {
+            fail('DELEGATION_PARENT_MISMATCH', '父会话标识与委派令牌不匹配。');
+          }
+        }
+      }
+      return {
+        source: 'token',
+        tokenCtx,
+        baseChain: normalizeDelegationChain(tokenCtx.chain || []),
+        parent: null,
+        studioThreadId: tokenCtx.parentThreadId || null,
+        parentNativeThreadId: tokenCtx.parentNativeThreadId || (parentThreadId && parentThreadId !== tokenCtx.parentThreadId ? parentThreadId : null),
+        rootId: tokenCtx.rootId || null,
+        cwd: tokenCtx.cwd || null,
+      };
+    }
+    if (!parentThreadId) {
+      return {
+        source: 'none',
+        tokenCtx: null,
+        baseChain: Object.freeze([]),
+        parent: null,
+        studioThreadId: null,
+        parentNativeThreadId: null,
+        rootId: null,
+        cwd: null,
+      };
+    }
+    let parent = null;
+    {
+      let timeout;
+      try {
+        parent = await Promise.race([
+          Promise.resolve().then(() => this.resolveCodexParent(parentThreadId)),
+          new Promise(resolve => { timeout = setTimeout(() => resolve(null), 4000); }),
+        ]);
+      } catch (_) { /* The receipt remains usable when history cannot verify the source. */ }
+      finally { clearTimeout(timeout); }
+    }
+    let linked = null;
+    if (this.resolveStudioThreadByNativeId) {
+      let timeout;
+      try {
+        linked = await Promise.race([
+          Promise.resolve().then(() => this.resolveStudioThreadByNativeId(parentThreadId)),
+          new Promise(resolve => { timeout = setTimeout(() => resolve(null), 4000); }),
+        ]);
+      } catch (_) { linked = null; }
+      finally { clearTimeout(timeout); }
+    }
+    const studioInfo = linked || (parent && (parent.studioThreadId || parent.delegationChain) ? parent : null);
+    const studioCwd = studioInfo?.cwd || null;
+    let baseChain = Object.freeze([]);
+    if (Array.isArray(studioInfo?.delegationChain) && studioInfo.delegationChain.length) {
+      const persisted = normalizeDelegationChain(studioInfo.delegationChain);
+      const studioId = studioInfo.studioThreadId || parent?.threadId || null;
+      const tail = persisted[persisted.length - 1];
+      if (studioId && !(tail && tail.id === studioId && ['session', 'thread'].includes(tail.kind))) {
+        baseChain = normalizeDelegationChain([
+          ...persisted,
+          {
+            kind: 'session',
+            id: studioId,
+            adapterId: studioInfo.adapterId || 'codex',
+            ...(studioInfo.rootId ? { rootId: studioInfo.rootId } : {}),
+            ...(studioCwd ? { cwd: studioCwd } : {}),
+            nativeThreadId: parentThreadId,
+          },
+        ]);
+      } else {
+        baseChain = persisted;
+      }
+    } else if (parent?.threadId) {
+      baseChain = normalizeDelegationChain([{
+        kind: 'session',
+        id: parent.threadId,
+        adapterId: 'codex',
+        nativeThreadId: parent.nativeThreadId || parentThreadId,
+      }]);
+    }
+    const tailNode = baseChain[baseChain.length - 1];
+    return {
+      source: 'native-thread',
+      tokenCtx: null,
+      baseChain,
+      parent,
+      studioThreadId: studioInfo?.studioThreadId || null,
+      parentNativeThreadId: parent?.nativeThreadId || parentThreadId || null,
+      rootId: studioInfo?.rootId || tailNode?.rootId || null,
+      cwd: studioCwd || tailNode?.cwd || null,
+    };
+  }
+
+  emitSubagentChanged(task) {
+    if (!task || task.acceptedCommand?.ownerNamespace !== SUBAGENT_NAMESPACE) return;
+    const snap = this.subagentSnapshot(task);
+    const threadId = task.studioThreadId || task.acceptedCommand?.studioThreadId || snap.parent?.threadId || task.conversationId || null;
+    const nativeThreadId = snap.parent?.nativeThreadId || task.parentNativeThreadId || task.acceptedCommand?.parentNativeThreadId || null;
+    try {
+      this.onSubagentChanged({
+        spaceId: 'personal',
+        source: 'subagent',
+        threadId,
+        nativeThreadId,
+        taskId: snap.id,
+        requestId: snap.requestId,
+        botId: snap.botId,
+        status: snap.status,
+        task: snap,
+      });
+    } catch (_) {}
+  }
+
+  async dispatch({ bot, text, workspace, requestId, parentThreadId }, principal = { kind: 'owner' }, { delegationToken, codexThreadId } = {}) {
     this.ready();
+    if ((requestId !== undefined || parentThreadId !== undefined || codexThreadId !== undefined) && principal.kind !== 'owner') {
+      throw Object.assign(new Error('异步子任务仅可从本机 owner 入口派发。'), { code: 'CLI_SCOPE_DENIED', httpStatus: 403 });
+    }
     this.requireScope(principal, 'bot:invoke');
+    if (codexThreadId !== undefined && (typeof codexThreadId !== 'string' || !UUID.test(codexThreadId))) {
+      fail('INVALID_ARGUMENT', 'Codex 会话标识格式无效。');
+    }
+    if (requestId !== undefined || parentThreadId !== undefined) {
+      if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) || workspace !== undefined ||
+          (parentThreadId !== undefined && (typeof parentThreadId !== 'string' || !UUID.test(parentThreadId)))) {
+        fail('INVALID_ARGUMENT', '异步任务需要 UUID v4 请求 ID，可选有效 Codex 会话 ID，且仅支持文字。');
+      }
+      if (parentThreadId !== undefined && codexThreadId !== undefined && parentThreadId !== codexThreadId) {
+        fail('DELEGATION_PARENT_MISMATCH', '父会话标识与宿主会话标识不匹配。');
+      }
+      return this.dispatchSubagent({ bot, text, requestId, parentThreadId: parentThreadId || codexThreadId }, principal, { delegationToken });
+    }
+    const delegationInfo = await this.resolveDelegationInput({ principal, parentThreadId: codexThreadId, delegationToken });
     // Visibility first: a grant principal must not learn anything about bots
     // outside its publication, including why they are unavailable.
     const entry = this.resolveBot(bot);
@@ -150,12 +378,29 @@ class CliBridge {
     const live = this.requireBot(bot);
     if (typeof text !== 'string' || !text.trim()) fail('INVALID_ARGUMENT', '任务内容不能为空。');
     if (text.length > TEXT_LIMIT) fail('INVALID_ARGUMENT', `任务内容最长 ${TEXT_LIMIT} 字符。`);
+    const nextChain = assertCanDelegate({
+      chain: delegationInfo.baseChain,
+      targetNode: { kind: 'bot', id: live.id },
+      maxDepth: this.maxDelegationDepth,
+    });
     this.beforeMutation();
-    const running = [...this.jobs.values()].filter(job => ACTIVE.has(job.status)).length;
+    const running = this.runningCount();
     if (running >= this.maxConcurrent) fail('CLI_BUSY', `已有 ${running} 个 CLI 任务在执行，请等待完成后再派发。`);
     const id = 'clitask_' + crypto.randomUUID();
+    const syncCtx = {
+      spaceId: 'personal',
+      chain: nextChain,
+      depth: nextChain.length,
+      parentThreadId: delegationInfo.studioThreadId,
+      parentNativeThreadId: delegationInfo.parentNativeThreadId,
+      parentRunId: id,
+      rootId: delegationInfo.rootId || null,
+      cwd: delegationInfo.cwd || null,
+      originBotId: live.id,
+    };
     const job = { id, botId: live.id, botName: live.name || live.id, status: 'running', createdAt: Date.now(), updatedAt: Date.now(),
       authKind: principal.kind, grantId: principal.grantId || null,
+      delegationChain: nextChain, delegationDepth: nextChain.length,
       controller: new AbortController() };
     this.jobs.set(id, job);
     const finish = (status, extra = {}) => {
@@ -170,8 +415,10 @@ class CliBridge {
       const reason = this.availabilityOf(current);
       if (reason) fail(reason, 'Bot 的执行配置已改变。');
     };
-    const execute = () => this.executor.execute({ id, botId: live.id, messages: [{ role: 'user', text }],
-      signal: job.controller.signal, origin: { channel: 'cli' }, guard });
+    const execute = () => runWithDelegationContext(syncCtx, () => this.executor.execute({
+      id, botId: live.id, messages: [{ role: 'user', text }],
+      signal: job.controller.signal, origin: { channel: 'cli' }, guard, delegationContext: syncCtx,
+    }));
     setImmediate(() => {
       Promise.resolve().then(() => this.observeExecution({ botId: live.id, id, signal: job.controller.signal }, execute))
         .then(result => finish('completed', { result: { text: String(result.text || ''), usage: result.usage || null } }))
@@ -181,8 +428,132 @@ class CliBridge {
     return this.snapshot(job);
   }
 
+  async dispatchSubagent({ bot, text, requestId, parentThreadId }, principal = { kind: 'owner' }, { delegationToken } = {}) {
+    if (typeof bot !== 'string' || !bot.trim() || typeof text !== 'string' || !text.trim() || text.length > TEXT_LIMIT) {
+      fail('INVALID_ARGUMENT', '异步任务需要 Bot 和有效的文字指令。');
+    }
+    // Validate delegation token & parent binding BEFORE checking idempotency so
+    // replayed rollout JSONL tokens never return cached receipts.
+    const delegationInfo = await this.resolveDelegationInput({ principal, parentThreadId, delegationToken });
+    const id = subagentId(requestId);
+    this.executor.ready();
+    const board = this.executor.board;
+    // The request handle is scoped to the owner, even when a retry changes the target.
+    const requestDigest = digest({
+      bot: bot.trim(),
+      text,
+      parentThreadId: parentThreadId || null,
+      ...(delegationInfo.studioThreadId ? { studioThreadId: delegationInfo.studioThreadId } : {}),
+    });
+    const existing = () => {
+      const task = board.get(id);
+      if (!task) return null;
+      const accepted = task.acceptedCommand;
+      if (accepted?.ownerNamespace !== SUBAGENT_NAMESPACE || accepted.requestDigest !== requestDigest) {
+        fail('TASK_REQUEST_CONFLICT', '此请求 ID 已对应其他派单，请使用原参数查询。');
+      }
+      const receipt = board.findAccepted(accepted);
+      if (!receipt || receipt.acceptedRunRef.runId !== id) fail('TASK_ACCEPTANCE_UNKNOWN', '请按原请求 ID 核对受理结果。');
+      return this.subagentSnapshot(task);
+    };
+    const prior = existing();
+    if (prior) return prior;
+    const live = this.requireBot(bot);
+    this.ready();
+    const duplicate = existing();
+    if (duplicate) return duplicate;
+    const nextChain = assertCanDelegate({
+      chain: delegationInfo.baseChain,
+      targetNode: { kind: 'bot', id: live.id },
+      maxDepth: this.maxDelegationDepth,
+    });
+    this.beforeMutation();
+    if (this.runningCount() >= this.maxConcurrent) fail('CLI_BUSY', '本机派单正在执行，请稍后查询或提交。');
+    const current = this.requireBot(live.id);
+    const verifiedParent = subagentParent(delegationInfo.parent?.threadId);
+    const conversationId = (verifiedParent && verifiedParent.provider === 'codex' && verifiedParent.nativeThreadId === parentThreadId)
+      ? verifiedParent.threadId
+      : (delegationInfo.studioThreadId || undefined);
+    const ownerKind = resolveOwnerKind({ schemaVersion: 1, routerVersion: ROUTER_VERSION, entrypoint: 'taskboard', scopeRef: OWNER_SCOPE, kind: 'submit' });
+    const acceptance = board.accept({
+      scopeRef: OWNER_SCOPE, logicalTarget: 'bot:' + current.id, ownerNamespace: SUBAGENT_NAMESPACE,
+      idempotencyKey: requestId, ownerKind, requestDigest,
+      delegationChain: nextChain,
+      delegationDepth: nextChain.length,
+      ...(delegationInfo.rootId ? { rootId: delegationInfo.rootId } : {}),
+      ...(delegationInfo.cwd ? { cwd: delegationInfo.cwd } : {}),
+      planHash: digest({ entrypoint: SUBAGENT_NAMESPACE, botId: current.id, providerId: current.providerId || '',
+        model: current.model || '', harness: current.harness || '', conversationId: conversationId || null }),
+      taskInput: {
+        id, botId: current.id, botName: current.name || current.id, title: text,
+        instruction: text, prompt: text, requestId,
+        delegationChain: nextChain,
+        delegationDepth: nextChain.length,
+        ...(delegationInfo.rootId ? { rootId: delegationInfo.rootId } : {}),
+        ...(delegationInfo.cwd ? { delegationCwd: delegationInfo.cwd } : {}),
+        ...(conversationId ? { conversationId } : {}),
+        ...(delegationInfo.studioThreadId ? { studioThreadId: delegationInfo.studioThreadId } : {}),
+        ...(delegationInfo.parentNativeThreadId ? { parentNativeThreadId: delegationInfo.parentNativeThreadId } : {}),
+      },
+    });
+    if (!['accepted', 'duplicate'].includes(acceptance.status)) {
+      fail(acceptance.code || 'TASK_ACCEPTANCE_UNKNOWN', '受理未确认，请按原请求 ID 核对。');
+    }
+    return this.subagentSnapshot(board.get(id));
+  }
+
+  subagentSnapshot(task) {
+    const chain = task.acceptedCommand?.delegationChain || task.delegationChain || [];
+    const depth = Number.isInteger(task.acceptedCommand?.delegationDepth)
+      ? task.acceptedCommand.delegationDepth
+      : (Number.isInteger(task.delegationDepth) ? task.delegationDepth : chain.length);
+    const studioThreadId = task.studioThreadId || task.acceptedCommand?.studioThreadId || null;
+    return { id: task.id, requestId: task.requestId, botId: task.botId, botName: task.botName,
+      status: task.resultPending ? 'unknown' : SUBAGENT_STATUS[task.status] || task.status,
+      createdAt: task.createdAt, updatedAt: task.endedAt || task.startedAt || task.createdAt,
+      parent: subagentParent(task.conversationId, task),
+      ...(studioThreadId ? { studioThreadId } : {}),
+      delegationChain: chain,
+      delegationDepth: depth,
+      ...(!task.resultPending && task.status === 'done' ? { result: { text: task.output } } : {}),
+      ...(task.errorCode ? { errorCode: task.errorCode } : {}),
+    };
+  }
+
+  runningCount() {
+    return [...this.jobs.values()].filter(job => ACTIVE.has(job.status)).length +
+      (this.executor?.board?.list().filter(task => task.acceptedCommand?.ownerNamespace === SUBAGENT_NAMESPACE && ACTIVE.has(task.status)).length || 0);
+  }
+
+  subagentTask(id, principal) {
+    const board = principal.kind === 'owner' ? this.executor?.board : null;
+    if (board && this.executor.storageWarning) fail('TASK_ACCEPTANCE_UNKNOWN', '任务回执待核对。');
+    const task = board?.get(id);
+    if (task?.acceptedCommand?.ownerNamespace !== SUBAGENT_NAMESPACE) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
+    if (board.findAccepted(task.acceptedCommand)?.acceptedRunRef.runId !== id) fail('TASK_ACCEPTANCE_UNKNOWN', '任务回执待核对。');
+    return task;
+  }
+
+  subagentChildren(threadIdOrQuery) {
+    const targetIds = normalizeQueryIds(threadIdOrQuery);
+    if (!targetIds.length) return [];
+    const board = this.executor?.board;
+    return (board?.list() || []).filter(task => taskMatchesThreadIds(task, targetIds)).slice(0, 15).map(task => {
+      const { result, ...receipt } = this.subagentSnapshot(this.subagentTask(task.id, { kind: 'owner' }));
+      return { ...receipt, title: task.title, hasResult: Boolean(result) };
+    });
+  }
+
+  subagentChild(threadIdOrQuery, taskId) {
+    const task = this.subagentTask(taskId, { kind: 'owner' });
+    const targetIds = normalizeQueryIds(threadIdOrQuery);
+    if (!targetIds.length || !taskMatchesThreadIds(task, targetIds)) fail('CLI_TASK_NOT_FOUND', '此会话没有对应任务。');
+    return { ...this.subagentSnapshot(task), title: task.title };
+  }
+
   task(id, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:read');
+    if (SUBAGENT_ID.test(id)) return this.subagentSnapshot(this.subagentTask(id, principal));
     if (this.nativeAdapter?.owns(id)) return this.nativeAdapter.get(id, principal);
     const job = this.jobs.get(id);
     if (!job) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
@@ -192,7 +563,10 @@ class CliBridge {
 
   tasks({ bot, status, limit } = {}, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:read');
-    let list = [...this.jobs.values(), ...(principal.kind === 'owner' && this.nativeAdapter ? this.nativeAdapter.list(principal) : [])]
+    const subagents = principal.kind === 'owner' ? this.executor?.board?.list()
+      .filter(task => task.acceptedCommand?.ownerNamespace === SUBAGENT_NAMESPACE)
+      .map(task => this.subagentSnapshot(task)) || [] : [];
+    let list = [...this.jobs.values(), ...subagents, ...(principal.kind === 'owner' && this.nativeAdapter ? this.nativeAdapter.list(principal) : [])]
       .sort((a, b) => b.createdAt - a.createdAt);
     if (principal.kind === 'grant') list = list.filter(job => job.botId === principal.botId);
     if (bot) { const entry = this.resolveBot(bot); list = list.filter(job => job.botId === entry.id); }
@@ -203,6 +577,14 @@ class CliBridge {
 
   cancel(id, principal = { kind: 'owner' }) {
     this.requireScope(principal, 'bot:cancel');
+    if (SUBAGENT_ID.test(id)) {
+      const task = this.subagentTask(id, principal);
+      if (ACTIVE.has(task.status)) {
+        this.ready(); this.beforeMutation();
+        this.executor.board.cancel(id);
+      }
+      return this.subagentSnapshot(task);
+    }
     if (this.nativeAdapter?.owns(id)) {
       this.ready(); this.beforeMutation();
       return this.nativeAdapter.cancel(id, principal);
@@ -217,6 +599,11 @@ class CliBridge {
 
   status(principal = { kind: 'owner' }) {
     const visible = [...this.jobs.values()].filter(job => principal.kind === 'owner' || job.botId === principal.botId);
+    if (principal.kind === 'owner') {
+      for (const task of this.executor?.board?.list() || []) {
+        if (task.acceptedCommand?.ownerNamespace === SUBAGENT_NAMESPACE) visible.push(this.subagentSnapshot(task));
+      }
+    }
     if (principal.kind === 'owner' && this.nativeAdapter) visible.push(...this.nativeAdapter.list(principal));
     const active = visible.filter(job => ACTIVE.has(job.taskBoardStatus || job.status));
     return { ok: true, running: Boolean(this.server), port: this.server?.address()?.port || null,
@@ -254,7 +641,35 @@ class CliBridge {
       contextOptions(bot) { return { directory: { bots: [bot], primaryBotId: null, hosts: [] },
         runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'OpenBot CLI bridge' } }; } };
     const Executor = this.loadExecutor();
-    const executor = new Executor({ runtime });
+    const executor = new Executor({
+      runtime,
+      onTaskChanged: publicTask => {
+        const liveTask = executor.board.get(publicTask?.id) || publicTask;
+        if (liveTask?.acceptedCommand?.ownerNamespace === SUBAGENT_NAMESPACE) {
+          owner.emitSubagentChanged(liveTask);
+        }
+      },
+      runOwnerText: (task, { signal }) => {
+        const guard = () => { owner.ready(); owner.requireBot(task.botId); };
+        guard();
+        const chain = task.acceptedCommand?.delegationChain || task.delegationChain || [{ kind: 'bot', id: task.botId }];
+        const delegationContext = {
+          spaceId: 'personal',
+          chain,
+          depth: Number.isInteger(task.acceptedCommand?.delegationDepth) ? task.acceptedCommand.delegationDepth : chain.length,
+          parentThreadId: task.studioThreadId || task.acceptedCommand?.studioThreadId || task.conversationId || null,
+          parentNativeThreadId: task.parentNativeThreadId || task.acceptedCommand?.parentNativeThreadId || null,
+          parentRunId: task.id,
+          rootId: task.rootId || task.acceptedCommand?.rootId || null,
+          cwd: task.delegationCwd || task.acceptedCommand?.cwd || null,
+          originBotId: task.botId,
+        };
+        return runWithDelegationContext(delegationContext, () =>
+          executor.execute({ id: task.id, botId: task.botId, messages: [{ role: 'user', text: task.prompt }],
+            signal, origin: { channel: 'cli' }, guard, delegationContext })
+        );
+      }
+    });
     const execute = executor.execute.bind(executor);
     executor.execute = options => this.observeExecution(options, () => execute({ ...options,
       allowTextDelegation: false, allowBrowserDelegation: false,
@@ -316,8 +731,14 @@ class CliBridge {
     const owner = this;
     const server = http.createServer((req, res) => {
       Promise.resolve().then(() => owner.route(req, res)).catch(error => {
-        if (!res.headersSent) owner.respond(res, error.code === 'INVALID_ARGUMENT' || error.code === 'CLI_BUSY' ? 400 : 409,
-          { ok: false, code: error.code || 'CLI_BRIDGE_ERROR', message: String(error.message || error) });
+        if (!res.headersSent) {
+          const status = Number.isInteger(error.httpStatus) ? error.httpStatus
+            : (error.code === 'INVALID_ARGUMENT' || error.code === 'CLI_BUSY') ? 400
+            : ['DELEGATION_TOKEN_INVALID', 'DELEGATION_PARENT_MISMATCH', 'DELEGATION_DEPTH_EXCEEDED', 'DELEGATION_CYCLE_FORBIDDEN'].includes(error.code) ? 403
+            : 409;
+          owner.respond(res, status,
+            { ok: false, code: error.code || 'CLI_BRIDGE_ERROR', message: String(error.message || error) });
+        }
       });
     });
     await new Promise((resolve, reject) => {
@@ -384,14 +805,29 @@ class CliBridge {
       const query = Object.fromEntries(url.searchParams);
       return this.respond(res, 200, { ok: true, tasks: this.tasks({ bot: query.bot, status: query.status, limit: query.limit === undefined ? undefined : Number(query.limit) }, principal) });
     }
+    const byRequest = /^GET \/v1\/tasks\/by-request\/([^/]+)$/.exec(route);
+    if (byRequest) {
+      if (!REQUEST_ID.test(byRequest[1])) fail('INVALID_ARGUMENT', '请求 ID 必须是 UUID v4。');
+      return this.respond(res, 200, { ok: true, task: this.task(subagentId(byRequest[1]), principal) });
+    }
     if (/^GET \/v1\/tasks\/[^/]+$/.test(route)) {
       return this.respond(res, 200, { ok: true, task: this.task(decodeURIComponent(url.pathname.split('/')[3]), principal) });
     }
     if (route === 'POST /v1/tasks') {
       const body = await this.readBody(req);
       if (!plain(body)) fail('INVALID_ARGUMENT', '请求体必须是对象。');
-      if (Object.keys(body).some(key => !['bot', 'text', 'workspace'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
-      return this.respond(res, 200, { ok: true, task: await this.dispatch(body, principal) });
+      if (Object.keys(body).some(key => !['bot', 'text', 'workspace', 'requestId', 'parentThreadId'].includes(key))) fail('INVALID_ARGUMENT', '请求含无效字段。');
+      const rawToken = req.headers['x-openbot-delegation-token'];
+      if (Array.isArray(rawToken) || (rawToken !== undefined && !String(rawToken).trim())) {
+        fail('DELEGATION_TOKEN_INVALID', '委派令牌格式无效。');
+      }
+      const delegationToken = rawToken !== undefined ? String(rawToken).trim() : undefined;
+      const rawCodexThreadId = req.headers['x-openbot-codex-thread-id'];
+      if (Array.isArray(rawCodexThreadId) || (rawCodexThreadId !== undefined && (!String(rawCodexThreadId).trim() || !UUID.test(String(rawCodexThreadId).trim())))) {
+        fail('INVALID_ARGUMENT', 'Codex 会话标识格式无效。');
+      }
+      const codexThreadId = rawCodexThreadId !== undefined ? String(rawCodexThreadId).trim() : undefined;
+      return this.respond(res, 200, { ok: true, task: await this.dispatch(body, principal, { delegationToken, codexThreadId }) });
     }
     if (/^POST \/v1\/tasks\/[^/]+\/cancel$/.test(route)) {
       return this.respond(res, 200, { ok: true, task: this.cancel(decodeURIComponent(url.pathname.split('/')[3]), principal) });

@@ -50,7 +50,7 @@ async function fixture(t, options = {}) {
       await input.onSession(evidence); input.onDispatch();
       if (options.transport === 'acp') input.onProtocolEvidence(evidence);
       return { ...evidence, text: 'FIXTURE_RESULT_' + input.thread.id };
-    }, onChanged: event => changed.push(event), fileOptions: { watch: false, rescanIntervalMs: 60000 } };
+    }, onChanged: event => changed.push(event), fileOptions: { watch: false, rescanIntervalMs: 60000 }, ...(options.serviceOptions || {}) };
   service = new UnifiedWorkspaceService(config); await service.files.ready();
   t.after(async () => { releases.forEach(release => release()); if (!service.closed) await service.close(); fs.rmSync(home, { recursive: true, force: true }); });
   const f = { home, root, snapshot, legacy, descriptor, calls, changed, get service() { return service; },
@@ -1900,4 +1900,703 @@ test('Bot messages use the active sender Run for project, task, and device prove
   f.snapshot.bots = f.snapshot.bots.filter(bot => bot.id !== 'b1');
   const revoked = await f.detail(f.thread('context-receiver', 'b2'));
   assert.deepEqual(revoked.messages.find(message => message.kind === 'bot-message').botMessageSource, { unavailable: true });
+});
+
+test('F1: codexSubagents attachment, action=subagent proof, and VaultAgentConnections gating & revocation', async t => {
+  const { randomUUID } = require('node:crypto');
+  const { VaultAgentConnections } = require('../src/vault-agent-connections');
+  const rootDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'uw-codex-subagents-')));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+
+  const depot = path.join(rootDir, 'Bot Studio Vaults');
+  const vault = path.join(depot, 'panorama');
+  const userData = path.join(vault, 'data');
+  fs.mkdirSync(userData, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(vault, 'home'), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(vault, 'vault.json'), JSON.stringify({ schema: 'botstudio.vault/1', vaultId: 'panorama', name: 'Test' }), { mode: 0o600 });
+
+  const makeCodexHome = (name, uuid) => {
+    const home = path.join(rootDir, name);
+    fs.mkdirSync(path.join(home, 'sessions'), { recursive: true, mode: 0o700 });
+    const state = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+    state.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(61,1);
+      CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,position INTEGER);
+      CREATE TABLE project_roots(project_id TEXT,position INTEGER,path TEXT);
+      CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,project_id TEXT,title TEXT,name TEXT,created_at INTEGER,updated_at INTEGER,model TEXT,model_provider TEXT,cwd TEXT,source TEXT,history_mode TEXT,archived INTEGER);`);
+    const history = new DatabaseSync(path.join(home, 'thread_history_1.sqlite'));
+    history.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(8,1);
+      CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,rollout_ordinal INTEGER,created_at_ms INTEGER,item_json TEXT,item_type TEXT,updated_at_ordinal INTEGER DEFAULT 0);
+      CREATE TABLE thread_history_projection_state(thread_id TEXT,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);`);
+    const rollout = path.join(home, 'sessions', `rollout-${uuid}.jsonl`);
+    fs.writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id: uuid } }) + '\n');
+    state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(uuid, rollout, null, 'Title', 'Thread ' + name, 1, 2, 'gpt-5', 'openai', rootDir, 'cli', 'paginated', 0);
+    history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)').run(uuid, 'turn1', 'i1', 1, 1000, JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: 'hi' }] }), 'userMessage', 1);
+    history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)').run(uuid, 'turn1', 'i2', 2, 1001, JSON.stringify({ type: 'agentMessage', text: 'ok' }), 'agentMessage', 2);
+    history.prepare('INSERT INTO thread_history_projection_state VALUES(?,?,?)').run(uuid, fs.statSync(rollout).size, 100);
+    state.close();
+    history.close();
+    return home;
+  };
+
+  const uuidA = randomUUID();
+  const uuidB = randomUUID();
+  const homeA = makeCodexHome('codex-a', uuidA);
+  const homeB = makeCodexHome('codex-b', uuidB);
+  const agentConnections = new VaultAgentConnections({ userData, depot, env: {} });
+  const grant = agentConnections.connectCodex(homeA).connections[0];
+  const sourceIdA = grant.sourceId;
+  const threadIdA = sourceIdA + ':thread:' + uuidA;
+  const taskId = 'clitask_' + 'a'.repeat(64);
+  let throwOnList = false;
+  let taskCalls = 0;
+
+  const service = new UnifiedWorkspaceService({
+    dir: path.join(rootDir, 'uw'),
+    agentConnections,
+    codexSubagents: {
+      list: tid => {
+        if (throwOnList) throw new Error('bridge unavailable');
+        return [{ id: taskId, threadId: tid, status: 'completed' }];
+      },
+      task: (tid, id) => {
+        taskCalls++;
+        return { id, threadId: tid, status: 'completed', result: { text: 'subagent done' } };
+      },
+    },
+    getSnapshot: () => ({ bots: [{ id: 'b1', name: 'Worker A', skills: [], files: [] }], spaces: [{ id: 'team-a', name: 'Team A', memberBotIds: ['b1'] }], instances: [], legacyTasks: [] }),
+    getBot: ({ botId }) => ({ id: botId, name: 'Worker A', skills: [], files: [] }),
+    getLegacyMessages: () => [],
+    describeExecution: () => ({ adapterId: 'fixture', hostId: 'local', transport: 'cli', configIdentity: 'b1' }),
+    execute: async () => ({ text: 'ok', transport: 'cli', sessionMode: 'oneshot' }),
+    fileOptions: { watch: false },
+  });
+  await service.files.ready();
+  t.after(() => service.close());
+  service.state(scope);
+
+  const initialThread = await service.readCodexHistory({ ...scope, action: 'thread', sourceId: sourceIdA, threadId: threadIdA });
+  assert.deepEqual(initialThread.subagentTasks, [{ id: taskId, threadId: threadIdA, status: 'completed' }]);
+  const pagedThread = await service.readCodexHistory({ ...scope, action: 'thread', sourceId: sourceIdA, threadId: threadIdA, limit: 1 });
+  const nextPage = await service.readCodexHistory({ ...scope, action: 'thread', sourceId: sourceIdA, threadId: threadIdA, cursor: pagedThread.nextCursor });
+  assert.equal(nextPage.subagentTasks, undefined);
+
+  throwOnList = true;
+  const degraded = await service.readCodexHistory({ ...scope, action: 'thread', sourceId: sourceIdA, threadId: threadIdA });
+  assert.equal(degraded.subagentTasksUnavailable, true);
+  assert.equal(degraded.subagentTasks, undefined);
+  throwOnList = false;
+
+  const subagentRes = await service.readCodexHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId });
+  assert.equal(subagentRes.ok, true);
+  assert.equal(subagentRes.task.id, taskId);
+  const forwardedRes = await service.readAgentHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId });
+  assert.equal(forwardedRes.task.id, taskId);
+  assert.equal(taskCalls, 2);
+
+  await assert.rejects(service.readAgentHistory({ spaceId: 'team-a', scopeRevision: 1, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId }), code('AGENT_HISTORY_SCOPE_DENIED'));
+  await assert.rejects(service.readCodexHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId: 'bad' }), code('CODEX_HISTORY_INVALID_REQUEST'));
+  await assert.rejects(service.readCodexHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId, extra: 1 }), code('CODEX_HISTORY_INVALID_REQUEST'));
+  await assert.rejects(service.readCodexHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: sourceIdA + ':thread:' + randomUUID(), taskId }), code('CODEX_HISTORY_THREAD_NOT_FOUND'));
+  assert.equal(taskCalls, 2);
+
+  const parentA = await service.resolveCodexSubagentParent(uuidA);
+  assert.equal(parentA.sourceId, sourceIdA);
+  assert.equal(parentA.nativeThreadId, uuidA);
+  assert.equal(await service.resolveCodexSubagentParent(uuidB), null);
+
+  agentConnections.revoke(grant.id);
+  assert.equal(await service.resolveCodexSubagentParent(uuidA), null);
+  await assert.rejects(service.readCodexHistory({ ...scope, action: 'subagent', sourceId: sourceIdA, threadId: threadIdA, taskId }), code('CODEX_HISTORY_SOURCE_NOT_FOUND'));
+});
+
+test('F2: worktreeChanges supports real git repos, detached worktrees, root isolation, and IPC boundary', async t => {
+  const f = await fixture(t);
+  const git = (...args) => execFileSync('git', ['-C', f.root, ...args], { encoding: 'utf8' });
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Test User');
+  git('config', 'user.email', 'test@example.com');
+  fs.writeFileSync(path.join(f.root, 'tracked.txt'), 'v1\n');
+  git('add', '.');
+  git('commit', '-m', 'init');
+
+  const worktreeDir = path.join(f.home, 'linked-wt');
+  git('worktree', 'add', '--detach', worktreeDir, 'HEAD');
+  const specialSubDir = path.join(f.root, ' sub_space ');
+  fs.mkdirSync(specialSubDir, { recursive: true });
+  fs.mkdirSync(path.join(f.home, 'plain-dir'));
+
+  const repoRoot = f.service.bindRoot({ ...scope, operationId: 'f2-repo' }, f.root).entity;
+  const linkedRoot = f.service.bindRoot({ ...scope, operationId: 'f2-linked' }, worktreeDir).entity;
+  const specialSubRoot = f.service.bindRoot({ ...scope, operationId: 'f2-special-sub' }, specialSubDir).entity;
+  const plainRoot = f.service.bindRoot({ ...scope, operationId: 'f2-plain' }, path.join(f.home, 'plain-dir')).entity;
+
+  fs.writeFileSync(path.join(f.root, 'tracked.txt'), 'v2\n');
+  fs.writeFileSync(path.join(f.root, 'untracked.txt'), 'new\n');
+  fs.writeFileSync(path.join(specialSubDir, 'inside-space.txt'), 'sub\n');
+  const dirty = await f.service.worktreeChanges({ spaceId: 'personal', scopeRevision: 7, rootId: repoRoot.id });
+  assert.equal(dirty.ok, true);
+  assert.equal(dirty.scopeRevision, 7);
+  assert.equal(dirty.isGitRepo, true);
+  assert.equal(dirty.branch, 'main');
+  assert.equal(dirty.clean, false);
+  assert.deepEqual(dirty.entries.map(e => e.path).sort(), [' sub_space /inside-space.txt', 'tracked.txt', 'untracked.txt']);
+
+  const subDirty = await f.service.worktreeChanges({ spaceId: 'personal', scopeRevision: 7, rootId: specialSubRoot.id });
+  assert.equal(subDirty.isGitRepo, true);
+  assert.equal(subDirty.clean, false);
+  assert.deepEqual(subDirty.entries.map(e => [e.path, e.status]), [['inside-space.txt', 'untracked']]);
+
+  const detached = await f.service.worktreeChanges({ ...scope, rootId: linkedRoot.id });
+  assert.equal(detached.isGitRepo, true);
+  assert.equal(detached.branch, '(detached)');
+  assert.equal(detached.clean, true);
+
+  const nonGit = await f.service.worktreeChanges({ ...scope, rootId: plainRoot.id });
+  assert.equal(nonGit.isGitRepo, false);
+  assert.equal(nonGit.clean, true);
+
+  await assert.rejects(f.service.worktreeChanges({ ...scope, rootId: 'missing-root' }), code('NOT_FOUND'));
+  await assert.rejects(f.service.worktreeChanges({ spaceId: 'team-a', scopeRevision: 1, rootId: repoRoot.id }), code('NOT_FOUND'));
+  await assert.rejects(f.service.worktreeChanges({ spaceId: 'personal', scopeRevision: -1, rootId: repoRoot.id }), code('UW_INVALID_SCOPE'));
+  await assert.rejects(f.service.worktreeChanges({ spaceId: 'personal', scopeRevision: '1', rootId: repoRoot.id }), code('UW_INVALID_SCOPE'));
+
+  f.snapshot.spaces = f.snapshot.spaces.filter(s => s.id !== 'team-a');
+  await assert.rejects(f.service.worktreeChanges({ spaceId: 'team-a', scopeRevision: 1, rootId: repoRoot.id }), code('UW_SCOPE_REVOKED'));
+
+  let gateStarted, gateRelease;
+  const startedPromise = new Promise(resolve => { gateStarted = resolve; });
+  const waitPromise = new Promise(resolve => { gateRelease = resolve; });
+  const origExec = f.service.files.execFileImpl;
+  f.service.files.execFileImpl = (cmd, args, opts, cb) => {
+    gateStarted();
+    waitPromise.then(() => origExec(cmd, args, opts, cb));
+  };
+  const concurrent = f.service.worktreeChanges({ ...scope, rootId: repoRoot.id });
+  await startedPromise;
+  await f.service.relocateRoot({ ...scope, operationId: 'f2-relocate', rootId: repoRoot.id }, f.root);
+  gateRelease();
+  await assert.rejects(concurrent, code('UW_ROOT_CHANGED'));
+  f.service.files.execFileImpl = origExec;
+
+  const tempMove = path.join(f.home, 'plain-dir-old');
+  fs.renameSync(path.join(f.home, 'plain-dir'), tempMove);
+  fs.mkdirSync(path.join(f.home, 'plain-dir'));
+  await assert.rejects(f.service.worktreeChanges({ ...scope, rootId: plainRoot.id }), code('UW_ROOT_REPLACED'));
+  fs.rmSync(path.join(f.home, 'plain-dir'), { recursive: true, force: true });
+  await assert.rejects(f.service.worktreeChanges({ ...scope, rootId: plainRoot.id }), code('ROOT_OFFLINE'));
+
+  f.command('revokeRoot', 'f2-revoke', { rootId: repoRoot.id });
+  await assert.rejects(f.service.worktreeChanges({ ...scope, rootId: repoRoot.id }), code('UW_ROOT_REVOKED'));
+
+  const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8');
+  assert.match(mainSource, /handle\('unified-workspace:worktree-changes',\s*\(_event,\s*input\)\s*=>\s*unifiedReply\(input,\s*async service => \{[\s\S]*?service\.worktreeChanges\(input\)[\s\S]*?assertExecutionOpen\(\)/);
+  assert.match(preloadSource, /unifiedWorkspaceWorktreeChanges:\s*input\s*=>\s*ipcRenderer\.invoke\('unified-workspace:worktree-changes',\s*input\)/);
+});
+
+test('F3 & Omini A1/A2: delegationChain persists across restart, enforces depth=3 & cycle checks, and revokes per-turn token in finally', { timeout: 20000 }, async t => {
+  const { DelegationRegistry, WorktreeLockRegistry } = require('../src/delegation-guard');
+  const sharedRegistry = new DelegationRegistry();
+  const sharedLocks = new WorktreeLockRegistry();
+  const tokensSeen = [];
+  let bindingExec = null;
+  const f = await fixture(t, {
+    transport: 'appserver',
+    serviceOptions: {
+      delegationRegistry: sharedRegistry,
+      worktreeLockRegistry: sharedLocks,
+      agentMcpChecker: ({ descriptor }) => descriptor?.transport !== 'api',
+      bindThreadExecution: ({ executionChoice, threadId }) => {
+        const adapterId = executionChoice.startsWith('agent:') ? executionChoice.slice(6) : 'codex';
+        return { schema: 1, executorId: 'agent:' + adapterId, transport: 'appserver', model: 'm', label: adapterId };
+      },
+      resolveThreadExecution: ({ binding, thread }) => {
+        const id = binding.executorId.slice(6);
+        return { id: 'thread_exec_' + thread.id, name: id, agent: { id, transport: 'appserver', model: 'm' } };
+      },
+    },
+    execute: async input => {
+      if (input.openbotMcp) tokensSeen.push(input.openbotMcp.token);
+      input.beforeExecute();
+      const evidence = {
+        transport: 'appserver',
+        sessionId: 'native-codex-uuid-1',
+        sessionMode: input.previousNativeLink ? 'resumed' : 'created',
+        environmentIdentity: 'a'.repeat(64),
+        adapterState: { capabilities: { loadSession: true } },
+      };
+      await input.onSession(evidence);
+      input.onDispatch();
+      return { ...evidence, text: 'DONE_WITH_MCP' };
+    },
+  });
+
+  const proj = f.command('createProject', 'p-f3', { name: 'F3 Proj' }).entity;
+  const rootEntity = f.service.bindRoot({ ...scope, operationId: 'r-f3' }, f.root).entity;
+  f.command('relate', 'rel-f3', {
+    subjectRef: { type: 'Project', id: proj.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+  const task = f.command('createTask', 'task-f3', { goal: 'Build', ownerBotRef: f.bot('b1'), primaryProjectId: proj.id }).entity;
+
+  // Reject untrusted caller-supplied delegationChain / delegationDepth.
+  assert.throws(
+    () => f.command('createThread', 'bad-chain', { botRef: f.bot('b1'), delegationChain: [] }),
+    code('UW_INVALID_INPUT')
+  );
+  assert.throws(
+    () => f.command('delegateTask', 'bad-depth', { taskId: task.id, assigneeBotRef: f.bot('b2'), goal: 'x', delegationDepth: 0 }),
+    code('UW_INVALID_INPUT')
+  );
+
+  // Create delegated Thread via trusted delegationContext (simulating local_agent_run) with openbotMcpEnabled: true.
+  const child = f.service.command(
+    { ...scope, action: 'delegateTask', operationId: 'del-f3', taskId: task.id, rootId: rootEntity.id, goal: 'Subtask', executionChoice: 'agent:codex', openbotMcpEnabled: true },
+    { delegationContext: { chain: [{ kind: 'bot', id: 'b1' }], parentThreadId: 'parent-t0' } }
+  );
+  assert.equal(child.thread.delegationChain.length, 2);
+  assert.equal(child.thread.openbotMcpEnabled, true);
+  assert.deepEqual(child.thread.parentThreadRef, { kind: 'thread', id: 'parent-t0', spaceId: 'personal' });
+
+  // Omini A2: fresh Thread creation on same (codex, rootEntity.id) fails with DELEGATION_CYCLE_FORBIDDEN.
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'delegateTask', operationId: 'del-cycle', taskId: task.id, rootId: rootEntity.id, goal: 'Cycle', executionChoice: 'agent:codex' },
+      { delegationContext: { chain: child.thread.delegationChain, parentThreadId: child.thread.id } }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+
+  // Depth limit: 3rd hop fails with DELEGATION_DEPTH_EXCEEDED.
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'delegateTask', operationId: 'del-deep', taskId: task.id, rootId: rootEntity.id, goal: 'Too deep', executionChoice: 'agent:claude' },
+      { delegationContext: { chain: [...child.thread.delegationChain, { kind: 'bot', id: 'b2' }], parentThreadId: child.thread.id } }
+    ),
+    code('DELEGATION_DEPTH_EXCEEDED')
+  );
+
+  // Restart service (Omini A1), run child thread -> token contains persisted length-2 chain and is revoked in finally!
+  await f.restart();
+  const run1 = await f.execute(child.thread, 'run-after-restart', 'hi');
+  completed(run1);
+  assert.equal(tokensSeen.length, 1);
+  assert.equal(sharedRegistry.resolveToken(tokensSeen[0]), null, 'per-turn token must be revoked in finally');
+
+  // External codex resume lookup by nativeSessionId returns persisted chain (length 2).
+  const resolved = f.service.resolveDelegationChainByNativeThreadId('native-codex-uuid-1');
+  assert.ok(resolved);
+  assert.equal(resolved.studioThreadId, child.thread.id);
+  assert.equal(resolved.chain.length, 2);
+});
+
+test('F4: unified WorktreeLockRegistry blocks overlapping write runs while exempting read-only api threads and blocking unresolved runs across restart', { timeout: 20000 }, async t => {
+  const { WorktreeLockRegistry } = require('../src/delegation-guard');
+  const sharedLocks = new WorktreeLockRegistry();
+  let holdStarted, holdRelease;
+  const startedPromise = new Promise(r => { holdStarted = r; });
+  const releasePromise = new Promise(r => { holdRelease = r; });
+  let currentTransport = 'cli';
+  const f = await fixture(t, {
+    serviceOptions: {
+      worktreeLockRegistry: sharedLocks,
+      describeExecution: ({ bot }) => ({
+        adapterId: currentTransport === 'api' ? 'dsh' : 'fixture-cli',
+        hostId: 'local',
+        transport: currentTransport,
+        configIdentity: 'binding-' + currentTransport,
+        requestedModel: 'm',
+        resolvedModel: 'm',
+        providerId: 'p',
+        spec: { cli: {} },
+      }),
+    },
+    execute: async input => {
+      input.beforeExecute();
+      await input.onSession({ transport: input.descriptor.transport, sessionId: null, sessionMode: 'oneshot' });
+      input.onDispatch();
+      if (input.messages.some(m => m.content === 'HOLD')) {
+        holdStarted();
+        await releasePromise;
+      }
+      if (input.messages.some(m => m.content === 'UNKNOWN')) {
+        throw Object.assign(new Error('unknown'), { code: 'UNKNOWN', outcomeUnknown: true });
+      }
+      return { text: 'OK', transport: input.descriptor.transport, sessionMode: 'oneshot' };
+    },
+  });
+
+  const proj = f.command('createProject', 'p-f4', { name: 'F4 Proj' }).entity;
+  const rootEntity = f.service.bindRoot({ ...scope, operationId: 'r-f4' }, f.root).entity;
+  f.command('relate', 'rel-f4', {
+    subjectRef: { type: 'Project', id: proj.id },
+    predicate: 'project_binds_root',
+    objectRef: { type: 'RootBinding', id: rootEntity.id },
+  });
+  const t1 = f.thread('t1-f4', 'b1');
+  const t2 = f.thread('t2-f4', 'b2');
+
+  // Start regular non-directDelegation write-capable CLI run on rootEntity.
+  const run1Promise = f.execute(t1, 'run-hold', 'HOLD', { rootId: rootEntity.id });
+  await startedPromise;
+  assert.equal(sharedLocks.size, 1);
+
+  // Overlapping write run on t2 fails with UW_WORKTREE_BUSY.
+  assert.throws(
+    () => f.command('sendThread', 'run-overlap', { threadId: t2.id, text: 'overlap', rootId: rootEntity.id }),
+    code('UW_WORKTREE_BUSY')
+  );
+
+  // Read-only API run on same root is EXEMPT and completes concurrently!
+  currentTransport = 'api';
+  const apiThread = f.thread('t-api-f4', 'b2');
+  const apiRun = await f.execute(apiThread, 'run-api', 'read only', { rootId: rootEntity.id });
+  completed(apiRun);
+  currentTransport = 'cli';
+
+  // Settle t1 -> lock released -> t2 can now run.
+  holdRelease();
+  completed(await run1Promise);
+  assert.equal(sharedLocks.size, 0);
+  const run2 = await f.execute(t2, 'run-after-release', 'after release', { rootId: rootEntity.id });
+  completed(run2);
+
+  // Unresolved Run across restart still blocks write-capable runs on overlapping cwd.
+  const unknownRun = await f.execute(t1, 'run-unknown', 'UNKNOWN', { rootId: rootEntity.id });
+  assert.equal(unknownRun.outcomeUnknown, true);
+  await f.restart();
+  assert.throws(
+    () => f.command('sendThread', 'run-after-unknown', { threadId: t2.id, text: 'blocked', rootId: rootEntity.id }),
+    code('UW_WORKTREE_BUSY')
+  );
+});
+
+test('F5 & F6: setThreadMcpEnabled validates capability/busy/idempotency, and readSessionSubagents aggregates Studio & Codex subagents', { timeout: 20000 }, async t => {
+  const { DelegationRegistry } = require('../src/delegation-guard');
+  const registry = new DelegationRegistry();
+  let adapterTransport = 'cli';
+  let mcpSupported = true;
+  let holdStarted, holdRelease;
+  const startedPromise = new Promise(r => { holdStarted = r; });
+  const releasePromise = new Promise(r => { holdRelease = r; });
+  const mcpCalls = [];
+
+  const subagentsMap = new Map();
+  const f = await fixture(t, {
+    serviceOptions: {
+      delegationRegistry: registry,
+      agentMcpChecker: () => mcpSupported,
+      codexSubagents: {
+        list: id => subagentsMap.get(id) || [],
+        task: (id, tid) => (subagentsMap.get(id) || []).find(x => x.id === tid),
+      },
+      describeExecution: () => ({
+        adapterId: 'codex',
+        hostId: 'local',
+        transport: adapterTransport,
+        configIdentity: 'cfg',
+        requestedModel: 'm',
+        resolvedModel: 'm',
+        providerId: 'p',
+        spec: { id: 'codex', cli: {} },
+      }),
+    },
+    execute: async input => {
+      mcpCalls.push(input.openbotMcp || null);
+      input.beforeExecute();
+      await input.onSession({ transport: input.descriptor.transport, sessionId: null, sessionMode: 'oneshot' });
+      input.onDispatch();
+      if (input.messages.some(m => m.content === 'HOLD')) {
+        holdStarted();
+        await releasePromise;
+      }
+      return { text: 'OK', transport: input.descriptor.transport, sessionMode: 'oneshot' };
+    },
+  });
+
+  const t1 = f.thread('t-mcp', 'b1');
+  assert.equal(Boolean(t1.openbotMcpEnabled), false);
+
+  // Default false -> no openbotMcp injected.
+  completed(await f.execute(t1, 'run-no-mcp', 'plain'));
+  assert.equal(mcpCalls[0], null);
+
+  // Unsupported adapter fails closed with AGENT_MCP_UNSUPPORTED.
+  mcpSupported = false;
+  assert.throws(
+    () => f.command('setThreadMcpEnabled', 'toggle-unsupported', { threadId: t1.id, enabled: true }),
+    code('AGENT_MCP_UNSUPPORTED')
+  );
+  mcpSupported = true;
+
+  // Busy thread fails closed with UW_THREAD_BUSY.
+  const holdRun = f.execute(t1, 'run-busy', 'HOLD');
+  await startedPromise;
+  assert.throws(
+    () => f.command('setThreadMcpEnabled', 'toggle-busy', { threadId: t1.id, enabled: true }),
+    code('UW_THREAD_BUSY')
+  );
+  holdRelease();
+  completed(await holdRun);
+
+  // Toggle on -> idempotent replay -> conflict check -> persist across restart -> inject token & revoke.
+  const toggled = f.command('setThreadMcpEnabled', 'toggle-on', { threadId: t1.id, enabled: true });
+  assert.equal(toggled.thread.openbotMcpEnabled, true);
+  const replay = f.command('setThreadMcpEnabled', 'toggle-on', { threadId: t1.id, enabled: true });
+  assert.equal(replay.duplicate, true);
+  assert.throws(
+    () => f.command('setThreadMcpEnabled', 'toggle-on', { threadId: t1.id, enabled: false }),
+    code('OPERATION_CONFLICT')
+  );
+
+  await f.restart();
+  completed(await f.execute(t1, 'run-with-mcp', 'with mcp'));
+  assert.ok(mcpCalls[2]?.enabled);
+  assert.match(mcpCalls[2].token, /^obdel_/);
+  assert.equal(registry.resolveToken(mcpCalls[2].token), null);
+
+  // readSessionSubagents for Studio Thread.id combining CliBridge subagents & delegated child WorkTasks.
+  const parentTask = f.command('createTask', 'pt', { goal: 'Parent', ownerBotRef: f.bot('b1') }).entity;
+  const parentThread = f.thread('t-parent-sub', 'b1', { taskId: parentTask.id });
+  f.command('delegateTask', 'del-sub', { taskId: parentTask.id, assigneeBotRef: f.bot('b2'), goal: 'Child task', returnThreadId: parentThread.id });
+  subagentsMap.set(parentThread.id, [
+    { id: 'clitask_' + 'c'.repeat(64), botId: 'b2', botName: 'Worker B', status: 'completed', title: 'Cli subagent' },
+  ]);
+  const subProjection = await f.service.readSessionSubagents({ ...scope, threadId: parentThread.id });
+  assert.equal(subProjection.ok, true);
+  assert.equal(subProjection.responsibleBot.botId, 'b1');
+  assert.deepEqual(subProjection.participatingBots.map(b => b.botId).sort(), ['b1', 'b2']);
+  assert.equal(subProjection.subagentTasks.length, 2);
+
+  // Verify preload & main wiring for readSessionSubagents.
+  const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8');
+  assert.match(mainSource, /handle\('unified-workspace:read-session-subagents'/);
+  assert.match(preloadSource, /readSessionSubagents:\s*input\s*=>\s*ipcRenderer\.invoke\('unified-workspace:read-session-subagents',\s*input\)/);
+
+  // setThreadMcpEnabled validates scopeRevision directly inside command().
+  assert.throws(
+    () => f.service.command({ spaceId: 'personal', scopeRevision: -1, action: 'setThreadMcpEnabled', operationId: 'bad-scope', threadId: t1.id, enabled: false }),
+    code('UW_INVALID_SCOPE')
+  );
+});
+
+test('3D-symlink-root & 4F-unresolvedRun: delegateTask attaches canonical cwd across dual RootBindings and post-crash outcomeUnknown blocks local_agent_run', { timeout: 20000 }, async t => {
+  const { WorktreeLockRegistry } = require('../src/delegation-guard');
+  const { createLocalAgentDependency } = require('../src/local-agent-tools');
+  const sharedLocks = new WorktreeLockRegistry();
+  const f = await fixture(t, {
+    serviceOptions: {
+      worktreeLockRegistry: sharedLocks,
+      bindThreadExecution: ({ executionChoice }) => {
+        const adapterId = executionChoice.startsWith('agent:') ? executionChoice.slice(6) : 'codex';
+        return { schema: 1, executorId: 'agent:' + adapterId, transport: 'cli', model: 'm', label: adapterId };
+      },
+      resolveThreadExecution: ({ binding, thread }) => {
+        const id = binding.executorId.slice(6);
+        return { id: 'thread_exec_' + thread.id, name: id, agent: { id, transport: 'cli', model: 'm' } };
+      },
+      describeExecution: ({ bot }) => ({
+        adapterId: bot?.agent?.id || 'codex',
+        hostId: 'local',
+        transport: 'cli',
+        configIdentity: 'cfg',
+        requestedModel: 'm',
+        resolvedModel: 'm',
+        providerId: 'p',
+        spec: { id: bot?.agent?.id || 'codex', cli: {} },
+      }),
+    },
+    execute: async input => {
+      input.beforeExecute();
+      await input.onSession({ transport: 'cli', sessionId: null, sessionMode: 'oneshot' });
+      input.onDispatch();
+      throw Object.assign(new Error('crash after dispatch'), { code: 'CRASH', outcomeUnknown: true });
+    },
+  });
+
+  const symlinkDir = path.join(f.home, 'owned-root-symlink');
+  fs.symlinkSync(f.root, symlinkDir);
+  const proj = f.command('createProject', 'p-3d', { name: '3D Proj' }).entity;
+  const root1 = f.service.bindRoot({ ...scope, operationId: 'r-3d-1' }, f.root).entity;
+  const rootSymlink = f.service.bindRoot({ ...scope, operationId: 'r-3d-2' }, symlinkDir).entity;
+  f.command('relate', 'rel-3d-1', { subjectRef: { type: 'Project', id: proj.id }, predicate: 'project_binds_root', objectRef: { type: 'RootBinding', id: root1.id } });
+  f.command('relate', 'rel-3d-2', { subjectRef: { type: 'Project', id: proj.id }, predicate: 'project_binds_root', objectRef: { type: 'RootBinding', id: rootSymlink.id } });
+  const task = f.command('createTask', 'task-3d', { goal: '3D', ownerBotRef: f.bot('b1'), primaryProjectId: proj.id }).entity;
+
+  const first = f.service.command(
+    { ...scope, action: 'delegateTask', operationId: 'del-3d-1', taskId: task.id, rootId: root1.id, goal: 'Hop 1', executionChoice: 'agent:codex' },
+    { delegationContext: { chain: [{ kind: 'bot', id: 'b1' }] } }
+  );
+  const tailNode = first.thread.delegationChain[first.thread.delegationChain.length - 1];
+  assert.equal(tailNode.cwd, fs.realpathSync(f.root));
+
+  // 3D-symlink-root: second RootBinding pointing via symlink to same physical dir is blocked!
+  assert.throws(
+    () => f.service.command(
+      { ...scope, action: 'delegateTask', operationId: 'del-3d-2', taskId: task.id, rootId: rootSymlink.id, goal: 'Cycle symlink', executionChoice: 'agent:codex' },
+      { delegationContext: { chain: first.thread.delegationChain, parentThreadId: first.thread.id } }
+    ),
+    code('DELEGATION_CYCLE_FORBIDDEN')
+  );
+
+  // 4F-unresolvedRun-local-agent: create an outcomeUnknown=true write Run, restart service, verify local_agent_run fails closed with UW_WORKTREE_BUSY.
+  const crashRun = await f.execute(first.thread, 'run-crash-4f', 'will crash');
+  assert.equal(crashRun.outcomeUnknown, true);
+  await f.restart();
+
+  const localInvoke = createLocalAgentDependency({
+    botId: 'b2',
+    cwdProvider: () => symlinkDir,
+    worktreeLockRegistry: sharedLocks,
+    detectAgentsImpl: async () => [{ id: 'claude', name: 'Claude', vendor: 'Anthropic', installed: true, version: '1', transports: { cli: true, acp: false }, path: '/usr/local/bin/claude' }],
+    getSpecImpl: () => ({ id: 'claude', name: 'Claude', cli: { bin: 'claude' } }),
+    runAgentImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
+  });
+  await assert.rejects(
+    localInvoke({ operation: 'run', agentId: 'claude', prompt: 'blocked by unresolved run' }),
+    code('UW_WORKTREE_BUSY')
+  );
+
+  // Confirming unknown outcome unblocks local_agent_run.
+  f.command('resolveUnknownRun', 'confirm-4f', { runId: crashRun.id, threadId: first.thread.id });
+  const unblocked = await localInvoke({ operation: 'run', agentId: 'claude', prompt: 'now allowed' });
+  assert.equal(unblocked.ok, true);
+});
+
+test('cancelSessionSubagent & readSessionSubagents enforce active Codex source proof, Studio sourceId check, and falsy task fail-closed', { timeout: 20000 }, async t => {
+  const { randomUUID } = require('node:crypto');
+  const { VaultAgentConnections } = require('../src/vault-agent-connections');
+  const rootDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cancel-subagent-')));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const depot = path.join(rootDir, 'Bot Studio Vaults');
+  const vault = path.join(depot, 'panorama');
+  const userData = path.join(vault, 'data');
+  const codexHome = path.join(rootDir, 'codex-home');
+  fs.mkdirSync(userData, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(vault, 'home'), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(vault, 'vault.json'), JSON.stringify({ schema: 'botstudio.vault/1', vaultId: 'panorama', name: 'Test' }), { mode: 0o600 });
+  const nativeUuid = randomUUID();
+  fs.mkdirSync(path.join(codexHome, 'sessions'), { recursive: true, mode: 0o700 });
+  const state = new DatabaseSync(path.join(codexHome, 'state_5.sqlite'));
+  state.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(61,1);
+    CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,position INTEGER);
+    CREATE TABLE project_roots(project_id TEXT,position INTEGER,path TEXT);
+    CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,project_id TEXT,title TEXT,name TEXT,created_at INTEGER,updated_at INTEGER,model TEXT,model_provider TEXT,cwd TEXT,source TEXT,history_mode TEXT,archived INTEGER);`);
+  const history = new DatabaseSync(path.join(codexHome, 'thread_history_1.sqlite'));
+  history.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(8,1);
+    CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,rollout_ordinal INTEGER,created_at_ms INTEGER,item_json TEXT,item_type TEXT,updated_at_ordinal INTEGER DEFAULT 0);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);`);
+  const rollout = path.join(codexHome, 'sessions', `rollout-${nativeUuid}.jsonl`);
+  fs.writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id: nativeUuid } }) + '\n');
+  state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(nativeUuid, rollout, null, 'Native Title', 'Native Thread', 1, 2, 'gpt-5', 'openai', rootDir, 'cli', 'paginated', 0);
+  history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)').run(nativeUuid, 'turn1', 'i1', 1, 1000, JSON.stringify({ type: 'userMessage', content: [{ type: 'text', text: 'hi' }] }), 'userMessage', 1);
+  history.prepare('INSERT INTO thread_history_projection_state VALUES(?,?,?)').run(nativeUuid, fs.statSync(rollout).size, 100);
+  state.close();
+  history.close();
+
+  const agentConnections = new VaultAgentConnections({ userData, depot, env: {} });
+  const grant = agentConnections.connectCodex(codexHome).connections[0];
+  const sourceId = grant.sourceId;
+  const nativeThreadId = `${sourceId}:thread:${nativeUuid}`;
+  const validTaskId = 'clitask_' + 'a'.repeat(64);
+  const missingTaskId = 'clitask_' + 'b'.repeat(64);
+  const canceledCalls = [];
+  const tasksByKey = new Map();
+  tasksByKey.set(nativeThreadId, [{ id: validTaskId, threadId: nativeThreadId, status: 'running' }]);
+
+  const f = await fixture(t, {
+    serviceOptions: {
+      agentConnections,
+      codexSubagents: {
+        list: keys => {
+          const arr = Array.isArray(keys) ? keys : [keys];
+          return arr.flatMap(k => tasksByKey.get(k) || []);
+        },
+        task: (keys, tid) => {
+          const arr = Array.isArray(keys) ? keys : [keys];
+          for (const k of arr) {
+            const hit = (tasksByKey.get(k) || []).find(item => item.id === tid);
+            if (hit) return hit;
+          }
+          return undefined;
+        },
+        cancel: tid => {
+          canceledCalls.push(tid);
+          return { id: tid, status: 'canceled' };
+        },
+      },
+    },
+  });
+
+  const studioThread = f.thread('t-studio-sub', 'b1');
+  const studioTaskId = 'clitask_' + 'c'.repeat(64);
+  tasksByKey.set(studioThread.id, [{ id: studioTaskId, threadId: studioThread.id, status: 'running' }]);
+
+  // 1. Forged sourceId on Studio Thread fails closed on both readSessionSubagents and cancelSessionSubagent.
+  await assert.rejects(
+    f.service.readSessionSubagents({ ...scope, threadId: studioThread.id, sourceId: 'forged-source' }),
+    code('CODEX_HISTORY_SOURCE_MISMATCH')
+  );
+  await assert.rejects(
+    f.service.command({ ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-forged-src', threadId: studioThread.id, sourceId: 'forged-source', taskId: studioTaskId }),
+    code('CODEX_HISTORY_SOURCE_MISMATCH')
+  );
+  assert.equal(canceledCalls.length, 0);
+
+  // 2. Falsy task() return on Studio Thread & Codex native Thread fails closed without calling cancel().
+  await assert.rejects(
+    f.service.command({ ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-miss-studio', threadId: studioThread.id, taskId: missingTaskId }),
+    code('CLI_TASK_NOT_FOUND')
+  );
+  await assert.rejects(
+    f.service.command({ ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-miss-codex', threadId: nativeThreadId, sourceId, taskId: missingTaskId }),
+    code('CLI_TASK_NOT_FOUND')
+  );
+  assert.equal(canceledCalls.length, 0);
+
+  // 3. Valid active Codex source allows cancelSessionSubagent.
+  const canceledNative = await f.service.command({
+    ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-ok-codex', threadId: nativeThreadId, sourceId, taskId: validTaskId,
+  });
+  assert.equal(canceledNative.ok, true);
+  assert.deepEqual(canceledCalls, [validTaskId]);
+
+  // 4. Revoked VaultAgentConnections source fails closed on cancelSessionSubagent without calling cancel().
+  agentConnections.revoke(grant.id);
+  await assert.rejects(
+    f.service.command({ ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-revoked-codex', threadId: nativeThreadId, sourceId, taskId: validTaskId }),
+    code('CODEX_HISTORY_SOURCE_NOT_FOUND')
+  );
+  await assert.rejects(
+    f.service.command({ ...scope, action: 'cancelSessionSubagent', operationId: 'cancel-arbitrary-codex', threadId: `codex-source-${'f'.repeat(32)}:thread:${randomUUID()}`, taskId: validTaskId }),
+    code('CODEX_HISTORY_SOURCE_NOT_FOUND')
+  );
+  assert.deepEqual(canceledCalls, [validTaskId]);
+});
+
+test('projectAgentSessionThreadId accepts both hash thread IDs and custom/seeded thread IDs while rejecting non-project/malformed keys', () => {
+  const { sessionIdentity, projectAgentSessionThreadId } = require('../src/unified-provenance');
+  const hashId = 'thread_' + 'a'.repeat(40);
+  const customIds = [hashId, 'session-s1', 'session_oc.2', 'A1_custom-thread.v3'];
+  for (const threadId of customIds) {
+    const { sessionKey } = sessionIdentity({
+      spaceId: 'personal',
+      botInstanceId: 'inst-1',
+      botId: 'thread_exec_' + threadId,
+      threadId,
+      adapterId: 'opencode',
+      hostId: 'local',
+      rootId: 'root-1',
+      locatorRevision: 1,
+      configIdentity: 'cfg-1',
+    });
+    assert.equal(projectAgentSessionThreadId(sessionKey), threadId);
+  }
+  const sha64 = 'b'.repeat(64);
+  assert.equal(projectAgentSessionThreadId(`desktop:bot-a:unified:${sha64}`), null);
+  assert.equal(projectAgentSessionThreadId(`desktop:thread_exec_../escape:unified:${sha64}`), null);
+  assert.equal(projectAgentSessionThreadId(`desktop:thread_exec_-leading-dash:unified:${sha64}`), null);
+  assert.equal(projectAgentSessionThreadId(`desktop:thread_exec_session-s1:unified:short`), null);
 });
