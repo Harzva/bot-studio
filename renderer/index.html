@@ -1679,15 +1679,120 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <section class="bot-service-publish" aria-labelledby="bot-service-publish-heading">
           <h4 id="bot-service-publish-heading" data-i18n-zh="发布 BOT" data-i18n-en="Publish a BOT">发布 BOT</h4>
           <form id="bot-service-publish-form" class="bot-service-publish-form" data-action="publish">
-            <label for="bot-service-bot-select" data-i18n-zh="选择可发布的 BOT" data-i18n-en="Select a BOT to publish">选择可发布的 BOT</label>
+            <label for="bot-service-bot-select" data-i18n-zh="选择可发布的 API BOT" data-i18n-en="Select an API BOT to publish">选择可发布的 API BOT</label>
             <div class="bot-service-publish-controls">
               <select id="bot-service-bot-select" aria-describedby="bot-service-bot-note">
                 <option value="" data-i18n-zh="选择 BOT…" data-i18n-en="Select a BOT…">选择 BOT…</option>
               </select>
               <button type="submit" class="btn" id="bot-service-publish-button" data-bot-service-action data-action="publish" disabled data-i18n-zh="发布 BOT" data-i18n-en="Publish BOT">发布 BOT</button>
             </div>
-            <p class="bot-service-field-note" id="bot-service-bot-note" data-i18n-zh="CLI/ACP、远程 BOT 和未配置模型的 BOT 不可发布。每个 BOT 只创建一条固定发布。" data-i18n-en="CLI/ACP Bots, remote Bots, and Bots without a configured model are unavailable. Each BOT has one fixed publication.">CLI/ACP、远程 BOT 和未配置模型的 BOT 不可发布。每个 BOT 只创建一条固定发布。</p>
+            <p class="bot-service-field-note" id="bot-service-bot-note" data-i18n-zh="普通发布仅开放本机 API BOT；Codex 等编程智能体需通过下方「约束共享模式」发布。每个 BOT 只创建一条固定发布。" data-i18n-en="Standard publishing only exposes local API Bots. Codex Bots require the Constrained Sandbox Mode below. Each BOT has one fixed publication.">普通发布仅开放本机 API BOT；Codex 等编程智能体需通过下方「约束共享模式」发布。每个 BOT 只创建一条固定发布。</p>
           </form>
+
+          <div id="bot-service-codex-share" class="bot-service-codex-share">
+            <div class="bot-service-codex-head">
+              <h5 data-i18n-zh="约束共享版 Codex BOT（隔离沙箱 + 空临时工作区 + 独立计费 Key）" data-i18n-en="Constrained Shared Codex BOT (Sandbox + Ephemeral Workspace + Explicit Billing Key)">约束共享版 Codex BOT（隔离沙箱 + 空临时工作区 + 独立计费 Key）</h5>
+              <p class="bot-service-field-note" id="bot-service-sandbox-summary" data-i18n-zh="正在检测本机隔离沙箱与 API 计费配置…" data-i18n-en="Checking local isolation sandboxes and API billing profiles…">正在检测本机隔离沙箱与 API 计费配置…</p>
+            </div>
+
+            <form id="bot-service-publish-codex-form" class="bot-service-codex-form" data-action="publish-codex">
+              <div class="bot-service-codex-grid">
+                <label class="bot-service-field">
+                  <span data-i18n-zh="已有 Codex BOT" data-i18n-en="Existing Codex BOT">已有 Codex BOT</span>
+                  <select id="bot-service-codex-bot-select" name="botId">
+                    <option value="" data-i18n-zh="选择 Codex BOT…" data-i18n-en="Select a Codex BOT…">选择 Codex BOT…</option>
+                  </select>
+                </label>
+                <label class="bot-service-field">
+                  <span data-i18n-zh="计费 API 配置" data-i18n-en="Billing API profile">计费 API 配置</span>
+                  <select id="bot-service-codex-billing-select" name="billingProfileId">
+                    <option value="" data-i18n-zh="选择计费 API 配置…" data-i18n-en="Select billing profile…">选择计费 API 配置…</option>
+                  </select>
+                </label>
+                <label class="bot-service-field">
+                  <span data-i18n-zh="隔离沙箱" data-i18n-en="Sandbox backend">隔离沙箱</span>
+                  <select id="bot-service-codex-backend-select" name="sandboxBackend">
+                    <option value="auto" data-i18n-zh="自动优先容器 / 内核沙箱" data-i18n-en="Auto (Container / Seatbelt)">自动优先容器 / 内核沙箱</option>
+                    <option value="seatbelt">macOS Seatbelt (sandbox-exec)</option>
+                    <option value="docker">Docker</option>
+                    <option value="apple-container">Apple Container</option>
+                  </select>
+                </label>
+                <label class="bot-service-field">
+                  <span data-i18n-zh="工作区写权限" data-i18n-en="Workspace access">工作区写权限</span>
+                  <select id="bot-service-codex-mode-select" name="sandboxMode">
+                    <option value="read-only" data-i18n-zh="只读临时工作区（最严）" data-i18n-en="Read-only ephemeral workspace">只读临时工作区（最严）</option>
+                    <option value="workspace-write" data-i18n-zh="仅允许写当前临时工作区" data-i18n-en="Ephemeral workspace write">仅允许写当前临时工作区</option>
+                  </select>
+                </label>
+                <label class="bot-service-field">
+                  <span data-i18n-zh="超时 (秒)" data-i18n-en="Timeout (s)">超时 (秒)</span>
+                  <input id="bot-service-codex-timeout" name="maxTurnTimeoutSec" type="number" min="15" max="600" step="1" value="180">
+                </label>
+                <label class="bot-service-field">
+                  <span data-i18n-zh="并发上限" data-i18n-en="Concurrency">并发上限</span>
+                  <input id="bot-service-codex-concurrent" name="maxConcurrent" type="number" min="1" max="8" step="1" value="2">
+                </label>
+              </div>
+              <div class="bot-service-codex-actions">
+                <span class="bot-service-field-note" data-i18n-zh="对外调用强制剥离个人记忆、真实工程、MCP 工具与 ~/.codex 订阅凭证，仅用独立临时目录运行。" data-i18n-en="Strips personal memory, real projects, MCP tools, and ~/.codex auth; runs inside an isolated ephemeral workspace.">对外调用强制剥离个人记忆、真实工程、MCP 工具与 ~/.codex 订阅凭证，仅用独立临时目录运行。</span>
+                <button type="submit" class="btn" id="bot-service-publish-codex-button" data-bot-service-action data-action="publish-codex" disabled data-i18n-zh="按约束模式发布 Codex BOT" data-i18n-en="Publish constrained Codex BOT">按约束模式发布 Codex BOT</button>
+              </div>
+            </form>
+
+            <details id="bot-service-create-codex-details" class="bot-service-create-codex">
+              <summary data-i18n-zh="一键创建并发布约束分享版 Codex BOT" data-i18n-en="Create & publish a constrained shared Codex BOT">一键创建并发布约束分享版 Codex BOT</summary>
+              <form id="bot-service-create-codex-form" class="bot-service-codex-form" data-action="create-codex">
+                <div class="bot-service-codex-grid">
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="共享 Bot 名称" data-i18n-en="Shared Bot name">共享 Bot 名称</span>
+                    <input id="bot-service-create-codex-name" name="name" type="text" maxlength="80" required autocomplete="off" data-i18n-placeholder-zh="例如：代码评审（受限分享版）" data-i18n-placeholder-en="e.g. Code Review (Constrained)" placeholder="例如：代码评审（受限分享版）">
+                  </label>
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="模型名（可选）" data-i18n-en="Model (optional)">模型名（可选）</span>
+                    <input id="bot-service-create-codex-model" name="model" type="text" maxlength="160" autocomplete="off" placeholder="留空则沿用计费配置默认模型">
+                  </label>
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="计费 API 配置" data-i18n-en="Billing API profile">计费 API 配置</span>
+                    <select id="bot-service-create-codex-billing" name="billingProfileId" required>
+                      <option value="" data-i18n-zh="选择计费 API 配置…" data-i18n-en="Select billing profile…">选择计费 API 配置…</option>
+                    </select>
+                  </label>
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="隔离沙箱" data-i18n-en="Sandbox backend">隔离沙箱</span>
+                    <select id="bot-service-create-codex-backend" name="sandboxBackend">
+                      <option value="auto" data-i18n-zh="自动优先容器 / 内核沙箱" data-i18n-en="Auto (Container / Seatbelt)">自动优先容器 / 内核沙箱</option>
+                      <option value="seatbelt">macOS Seatbelt (sandbox-exec)</option>
+                      <option value="docker">Docker</option>
+                      <option value="apple-container">Apple Container</option>
+                    </select>
+                  </label>
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="工作区写权限" data-i18n-en="Workspace access">工作区写权限</span>
+                    <select id="bot-service-create-codex-mode" name="sandboxMode">
+                      <option value="read-only" data-i18n-zh="只读临时工作区（最严）" data-i18n-en="Read-only ephemeral workspace">只读临时工作区（最严）</option>
+                      <option value="workspace-write" data-i18n-zh="仅允许写当前临时工作区" data-i18n-en="Ephemeral workspace write">仅允许写当前临时工作区</option>
+                    </select>
+                  </label>
+                  <label class="bot-service-field">
+                    <span data-i18n-zh="超时 / 并发" data-i18n-en="Timeout / Concurrency">超时 / 并发</span>
+                    <div class="bot-service-codex-inline-pair">
+                      <input id="bot-service-create-codex-timeout" name="maxTurnTimeoutSec" type="number" min="15" max="600" step="1" value="180" title="超时秒数">
+                      <input id="bot-service-create-codex-concurrent" name="maxConcurrent" type="number" min="1" max="8" step="1" value="2" title="最大并发">
+                    </div>
+                  </label>
+                  <label class="bot-service-field bot-service-codex-persona-field">
+                    <span data-i18n-zh="角色设定（可选，不绑定私人记忆或真实工程）" data-i18n-en="Persona (optional; no personal memory or real project)">角色设定（可选，不绑定私人记忆或真实工程）</span>
+                    <input id="bot-service-create-codex-persona" name="persona" type="text" maxlength="2000" autocomplete="off" placeholder="例如：只根据当前输入做客观代码审查，给出可执行修复建议。">
+                  </label>
+                </div>
+                <div class="bot-service-codex-actions">
+                  <span class="bot-service-field-note" data-i18n-zh="创建后即绑定受限策略并自动发布，可直接发放只读或调用凭证给外部客户端。" data-i18n-en="Creates an isolated Codex BOT and publishes it immediately with constrained sandbox rules.">创建后即绑定受限策略并自动发布，可直接发放只读或调用凭证给外部客户端。</span>
+                  <button type="submit" class="btn primary" id="bot-service-create-codex-button" data-bot-service-action data-action="create-codex" disabled data-i18n-zh="一键创建并发布" data-i18n-en="Create & publish">一键创建并发布</button>
+                </div>
+              </form>
+            </details>
+          </div>
         </section>
 
         <section class="bot-service-publications-section" aria-labelledby="bot-service-publications-heading">

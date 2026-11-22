@@ -187,6 +187,82 @@
 #set-panel-apps .bot-service-publish-controls{display:flex;gap:8px;min-width:0}
 #set-panel-apps #bot-service-bot-select{flex:1;width:100%}
 #set-panel-apps .bot-service-field-note{margin:0}
+#set-panel-apps .bot-service-codex-share{
+  margin-top:12px;
+  padding:11px 12px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:9px;
+  background:var(--mac-inset);
+}
+#set-panel-apps .bot-service-codex-head h5{
+  margin:0;
+  color:var(--text);
+  font-size:12.5px;
+  font-weight:600;
+  line-height:1.45;
+}
+#set-panel-apps .bot-service-codex-head .bot-service-field-note{margin-top:3px}
+#set-panel-apps .bot-service-codex-form{margin-top:9px}
+#set-panel-apps .bot-service-codex-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+}
+#set-panel-apps .bot-service-codex-inline-pair{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:6px;
+}
+#set-panel-apps .bot-service-codex-persona-field{grid-column:1/-1}
+#set-panel-apps .bot-service-codex-actions{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:8px;
+}
+#set-panel-apps .bot-service-create-codex{
+  margin-top:10px;
+  padding-top:9px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+}
+#set-panel-apps .bot-service-create-codex>summary{
+  color:var(--text-2);
+  font-size:12px;
+  font-weight:500;
+  cursor:pointer;
+  line-height:1.5;
+}
+#set-panel-apps .bot-service-create-codex>summary:hover{color:var(--text)}
+#set-panel-apps .bot-service-share-badge{
+  padding:2px 7px;
+  border-radius:999px;
+  background:color-mix(in srgb,var(--accent) 14%,transparent);
+  color:var(--text);
+  font-size:10.5px;
+  font-weight:500;
+  white-space:nowrap;
+}
+#set-panel-apps .bot-service-codex-summary{
+  margin:7px 0 0;
+  padding:6px 8px;
+  border-radius:7px;
+  background:var(--mac-inset);
+  color:var(--text-2);
+  font-size:11.5px;
+  line-height:1.5;
+}
+#set-panel-apps .bot-service-agent-policy-form{
+  display:grid;
+  grid-template-columns:minmax(130px,1.2fr) minmax(130px,1fr) minmax(130px,1fr) 78px 78px auto;
+  align-items:end;
+  gap:7px;
+  margin-top:9px;
+  padding-top:9px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+}
+#set-panel-apps .bot-service-agent-policy-form .btn{min-height:30px}
 #set-panel-apps .bot-service-empty{
   margin:0;
   color:var(--settings-muted,var(--text-3));
@@ -354,9 +430,14 @@
 @media(max-width:1080px){
   #set-panel-apps .bot-service-grant-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   #set-panel-apps .bot-service-grant-form>.btn{justify-self:start}
+  #set-panel-apps .bot-service-codex-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #set-panel-apps .bot-service-agent-policy-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #set-panel-apps .bot-service-agent-policy-form>.btn{justify-self:start}
 }
 @media(max-width:680px){
   #set-panel-apps .bot-service{padding:12px}
+  #set-panel-apps .bot-service-codex-grid{grid-template-columns:minmax(0,1fr)}
+  #set-panel-apps .bot-service-agent-policy-form{grid-template-columns:minmax(0,1fr)}
   #set-panel-apps .bot-service-heading{align-items:flex-start}
   #set-panel-apps .bot-service-heading-actions{align-items:flex-end;flex-direction:column-reverse}
   #set-panel-apps .bot-service-run-actions{margin-left:0}

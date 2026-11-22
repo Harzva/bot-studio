@@ -17,11 +17,13 @@
   }
 
   var panel, settingsMask, serviceSection, statusMessage, serviceStateLabel, portInput, agUiEnabledInput, openAIChatEnabledInput, autoStartStatusEl, autoStartClearBtn, botSelect, publishButton;
+  var codexBotSelect, codexBillingSelect, codexBackendSelect, codexModeSelect, codexTimeoutInput, codexConcurrentInput, publishCodexButton;
+  var createCodexNameInput, createCodexModelInput, createCodexPersonaInput, createCodexBillingSelect, createCodexBackendSelect, createCodexModeSelect, createCodexTimeoutInput, createCodexConcurrentInput, createCodexButton, sandboxSummaryEl;
   var publicationsHost, emptyPublications, tokenDialog, tokenInput, tokenStatus, returnFocus;
   var returnFocusPublicationId = '', requestedBotId = '';
   var snapshot = null, loaded = false, pending = false, portDirty = false;
   var drafts = Object.create(null), confirmation = null, oneTimeBanner = null;
-  var webPolicyDrafts = Object.create(null), sectionVersion = 0, undeliveredGrant = '';
+  var webPolicyDrafts = Object.create(null), agentPolicyDrafts = Object.create(null), sectionVersion = 0, undeliveredGrant = '';
 
   var unavailableReasons = {
     CLI_ACP_UNSUPPORTED: ['CLI/ACP 执行器通过本机 CLI 桥 (openbot --workspace) 驱动，不走 HTTP BOT 服务。', 'CLI/ACP Bots use the local CLI bridge (openbot --workspace) rather than the HTTP BOT service.'],
@@ -53,7 +55,15 @@
     PUBLICATION_EXECUTOR_UNSUPPORTED: ['当前 BOT 执行器不支持模型内网页工具，可仅启用直调网页工具。', 'This BOT executor does not support model web tools; you can enable direct web tools instead.'],
     PUBLISHED_WEB_NOT_CONFIGURED: ['请填写已配置有效 DeepSeek API Key 的模型连接 ID（如 deepseek）。', 'Enter a configured DeepSeek profile ID with a valid API key (e.g. deepseek).'],
     PUBLICATION_NOT_FOUND: ['服务发布记录不存在，请刷新列表。', 'The publication no longer exists. Refresh the list.'],
-    GRANT_NOT_FOUND: ['调用者不存在或已撤销，请刷新列表。', 'The caller no longer exists or has already been revoked. Refresh the list.']
+    GRANT_NOT_FOUND: ['调用者不存在或已撤销，请刷新列表。', 'The caller no longer exists or has already been revoked. Refresh the list.'],
+    CONSTRAINED_BILLING_KEY_REQUIRED: ['必须选择已配置 API Key 与 Base URL 的计费配置，才可发布或运行约束共享版 Codex。', 'Select a billing API profile with an API key and Base URL before sharing Codex.'],
+    CONSTRAINED_SANDBOX_UNAVAILABLE: ['所选隔离沙箱当前不可用；已拒绝降级裸跑 Codex。', 'The selected sandbox backend is unavailable; unisolated fallback was refused.'],
+    CONSTRAINED_SANDBOX_REQUIRED: ['必须启用有效的内核或容器隔离沙箱后方可共享 Codex BOT。', 'An active kernel or container sandbox is required to share Codex BOT.'],
+    CONSTRAINED_CODEX_ONLY: ['约束共享模式仅适用于本机 Codex 智能体 BOT。', 'Constrained share mode is only available for local Codex agent BOTs.'],
+    CONSTRAINED_CODEX_UNAVAILABLE: ['当前主机未检测到可用的 Codex CLI 执行程序。', 'No usable Codex CLI executable was detected on this host.'],
+    CONSTRAINED_WEB_TOOLS_FORBIDDEN: ['约束共享版 Codex BOT 已禁用网页工具授权。', 'Web tools are disabled for constrained shared Codex BOTs.'],
+    INVALID_AGENT_POLICY: ['约束共享策略参数无效，请检查沙箱、超时和并发上限设置。', 'The constrained sharing policy parameters are invalid.'],
+    PUBLICATION_MODE_CONFLICT: ['该 BOT 已按另一种共享模式发布，请先移除原发布再切换。', 'This BOT is already published under another share mode. Remove the existing publication first.']
   };
 
   function isEnglish() {
@@ -137,7 +147,13 @@
       button.disabled = pending || button.getAttribute('data-disabled-state') === 'true';
     });
     if (botSelect) botSelect.disabled = pending || !loaded;
-    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-grant-form select, .bot-service-web-policy-form input, .bot-service-web-policy-form button').forEach(function (control) {
+    var codexSection = byId('bot-service-codex-share');
+    if (codexSection) {
+      codexSection.querySelectorAll('input, select, textarea').forEach(function (control) {
+        control.disabled = pending || !loaded;
+      });
+    }
+    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-grant-form select, .bot-service-web-policy-form input, .bot-service-web-policy-form button, .bot-service-agent-policy-form input, .bot-service-agent-policy-form select, .bot-service-agent-policy-form button').forEach(function (control) {
       var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
         return item.id === control.form.getAttribute('data-publication-id');
       });
@@ -241,6 +257,125 @@
       byId('bot-service-bot-note').textContent = tr('CLI/ACP、远程 BOT 和未配置模型的 BOT 不可发布。每个 BOT 只创建一条固定发布。', 'CLI/ACP Bots, remote Bots, and Bots without a configured model are unavailable. Each BOT has one publication.');
     }
     setDisabledState(publishButton, !loaded || !botSelect.value || !findBot(botSelect.value) || !findBot(botSelect.value).available);
+    renderConstrainedShareControls();
+  }
+  function backendAvailable(backends, id) {
+    if (!backends || id === 'auto') {
+      return !!(backends && ((backends.seatbelt && backends.seatbelt.available) ||
+        (backends.docker && backends.docker.available) ||
+        (backends['apple-container'] && backends['apple-container'].available)));
+    }
+    return !!(backends[id] && backends[id].available);
+  }
+  function populateBillingSelect(select, profiles, fallbackValue) {
+    if (!select) return;
+    var previous = select.value || fallbackValue || '';
+    var placeholder = element('option', '', profiles.length
+      ? tr('选择计费 API 配置…', 'Select billing profile…')
+      : tr('暂无 API 配置（请先在模型设置中添加）', 'No API profiles configured'));
+    placeholder.value = '';
+    select.replaceChildren(placeholder);
+    var firstReady = '';
+    profiles.forEach(function (profile) {
+      var id = String(profile.id || '');
+      var opt = element('option');
+      opt.value = id;
+      var suffix = !profile.ready
+        ? ' — ' + tr('缺少 API Key 或 Base URL', 'Missing API key or Base URL')
+        : (profile.model ? ' · ' + String(profile.model) : '');
+      opt.textContent = String(profile.name || id) + suffix;
+      opt.disabled = !profile.ready;
+      if (profile.ready && !firstReady) firstReady = id;
+      select.appendChild(opt);
+    });
+    if (previous && Array.from(select.options).some(function (o) { return o.value === previous && !o.disabled; })) {
+      select.value = previous;
+    } else if (!fallbackValue && firstReady) {
+      select.value = firstReady;
+    } else {
+      select.value = '';
+    }
+  }
+  function populateBackendSelect(select, backends, selectedValue) {
+    if (!select) return;
+    var current = selectedValue || select.value || 'auto';
+    var items = [
+      ['auto', tr('自动优先容器 / 内核沙箱', 'Auto (Container / Seatbelt)')],
+      ['seatbelt', 'macOS Seatbelt (sandbox-exec)'],
+      ['docker', 'Docker Container'],
+      ['apple-container', 'Apple Container']
+    ];
+    select.replaceChildren();
+    items.forEach(function (pair) {
+      var id = pair[0];
+      var opt = element('option');
+      opt.value = id;
+      var info = backends && backends[id];
+      var ok = id === 'auto' ? backendAvailable(backends, 'auto') : Boolean(info && info.available);
+      opt.textContent = pair[1] + (ok ? '' : ' (' + tr('不可用', 'Unavailable') + ')');
+      if (id !== 'auto' && info && info.reason) opt.title = String(info.reason);
+      select.appendChild(opt);
+    });
+    select.value = items.some(function (p) { return p[0] === current; }) ? current : 'auto';
+  }
+  function renderConstrainedShareControls() {
+    var backends = (snapshot && snapshot.sandboxBackends) || null;
+    var profiles = snapshot && Array.isArray(snapshot.billingProfiles) ? snapshot.billingProfiles : [];
+    var bots = snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [];
+    var published = publishedBotIds();
+
+    if (sandboxSummaryEl) {
+      if (!loaded) {
+        sandboxSummaryEl.textContent = tr('等待服务状态加载…', 'Waiting for service status…');
+      } else {
+        var readyNames = ['apple-container', 'docker', 'seatbelt']
+          .filter(function (id) { return backends && backends[id] && backends[id].available; })
+          .map(function (id) { return (backends[id] && backends[id].label) || id; });
+        var readyProfilesCount = profiles.filter(function (p) { return p.ready; }).length;
+        sandboxSummaryEl.textContent = (readyNames.length
+          ? tr('已就绪沙箱：{names}', 'Available sandboxes: {names}', { names: readyNames.join(' · ') })
+          : tr('当前主机未检测到可用内核或容器沙箱（已阻止裸跑）', 'No isolation sandbox available on this host')) +
+          ' · ' + tr('可用计费配置 {count} 个', '{count} billing profile(s) ready', { count: formatNumber(readyProfilesCount) });
+      }
+    }
+
+    if (codexBotSelect) {
+      var prevCodex = codexBotSelect.value;
+      var placeholder = element('option', '', tr('选择 Codex BOT…', 'Select a Codex BOT…'));
+      placeholder.value = '';
+      codexBotSelect.replaceChildren(placeholder);
+      bots.filter(function (bot) { return bot.constrainedShareSupported; }).forEach(function (bot) {
+        var id = String(bot.id || '');
+        var opt = element('option');
+        opt.value = id;
+        var already = published.has(id);
+        opt.textContent = String(bot.name || id) + (already ? ' — ' + tr('已发布', 'Already published') : '');
+        opt.disabled = already;
+        codexBotSelect.appendChild(opt);
+      });
+      if (prevCodex && Array.from(codexBotSelect.options).some(function (o) { return o.value === prevCodex && !o.disabled; })) {
+        codexBotSelect.value = prevCodex;
+      } else {
+        codexBotSelect.value = '';
+      }
+    }
+
+    populateBillingSelect(codexBillingSelect, profiles, '');
+    populateBillingSelect(createCodexBillingSelect, profiles, '');
+    populateBackendSelect(codexBackendSelect, backends, codexBackendSelect && codexBackendSelect.value);
+    populateBackendSelect(createCodexBackendSelect, backends, createCodexBackendSelect && createCodexBackendSelect.value);
+
+    if (publishCodexButton) {
+      var canPublishCodex = !!(loaded && codexBotSelect && codexBotSelect.value &&
+        codexBillingSelect && codexBillingSelect.value &&
+        backendAvailable(backends, codexBackendSelect ? codexBackendSelect.value : 'auto'));
+      setDisabledState(publishCodexButton, !canPublishCodex);
+    }
+    if (createCodexButton) {
+      var canCreateCodex = !!(loaded && createCodexBillingSelect && createCodexBillingSelect.value &&
+        backendAvailable(backends, createCodexBackendSelect ? createCodexBackendSelect.value : 'auto'));
+      setDisabledState(createCodexButton, !canCreateCodex);
+    }
   }
   function translatedTaskStatus(value) {
     var status = String(value || '');
@@ -584,13 +719,87 @@
 
     container.appendChild(form);
   }
+  function renderAgentPolicyForm(publication, container) {
+    var pubId = String(publication.id || '');
+    var policy = publication.agentPolicy || {};
+    var draft = agentPolicyDrafts[pubId] || {
+      billingProfileId: policy.billingProfileId || '',
+      sandboxBackend: policy.sandboxBackend || 'auto',
+      sandboxMode: policy.sandboxMode || 'read-only',
+      maxTurnTimeoutSec: String(policy.maxTurnTimeoutSec || 180),
+      maxConcurrent: String(policy.maxConcurrent || 2)
+    };
+    var form = element('form', 'bot-service-agent-policy-form');
+    form.setAttribute('data-action', 'agent-policy');
+    form.setAttribute('data-publication-id', pubId);
+
+    var billingLabel = element('label', 'bot-service-field');
+    billingLabel.appendChild(element('span', '', tr('计费 API 配置', 'Billing API profile')));
+    var billingSel = element('select');
+    billingSel.name = 'billingProfileId';
+    billingSel.required = true;
+    populateBillingSelect(billingSel, (snapshot && snapshot.billingProfiles) || [], draft.billingProfileId);
+    billingLabel.appendChild(billingSel);
+    form.appendChild(billingLabel);
+
+    var backendLabel = element('label', 'bot-service-field');
+    backendLabel.appendChild(element('span', '', tr('隔离沙箱', 'Sandbox backend')));
+    var backendSel = element('select');
+    backendSel.name = 'sandboxBackend';
+    populateBackendSelect(backendSel, (snapshot && snapshot.sandboxBackends) || null, draft.sandboxBackend);
+    backendLabel.appendChild(backendSel);
+    form.appendChild(backendLabel);
+
+    var modeLabel = element('label', 'bot-service-field');
+    modeLabel.appendChild(element('span', '', tr('工作区写权限', 'Workspace access')));
+    var modeSel = element('select');
+    modeSel.name = 'sandboxMode';
+    [
+      ['read-only', tr('只读临时工作区', 'Read-only ephemeral')],
+      ['workspace-write', tr('仅允许写临时工作区', 'Ephemeral workspace write')]
+    ].forEach(function (pair) {
+      var opt = element('option', '', pair[1]);
+      opt.value = pair[0];
+      modeSel.appendChild(opt);
+    });
+    modeSel.value = draft.sandboxMode === 'workspace-write' ? 'workspace-write' : 'read-only';
+    modeLabel.appendChild(modeSel);
+    form.appendChild(modeLabel);
+
+    var timeoutLabel = element('label', 'bot-service-field');
+    timeoutLabel.appendChild(element('span', '', tr('超时(秒)', 'Timeout(s)')));
+    var timeoutInput = element('input');
+    timeoutInput.type = 'number'; timeoutInput.name = 'maxTurnTimeoutSec';
+    timeoutInput.min = '15'; timeoutInput.max = '600'; timeoutInput.step = '1'; timeoutInput.required = true;
+    timeoutInput.value = String(draft.maxTurnTimeoutSec || 180);
+    timeoutLabel.appendChild(timeoutInput);
+    form.appendChild(timeoutLabel);
+
+    var concurrentLabel = element('label', 'bot-service-field');
+    concurrentLabel.appendChild(element('span', '', tr('最大并发', 'Max conc.')));
+    var concurrentInput = element('input');
+    concurrentInput.type = 'number'; concurrentInput.name = 'maxConcurrent';
+    concurrentInput.min = '1'; concurrentInput.max = '8'; concurrentInput.step = '1'; concurrentInput.required = true;
+    concurrentInput.value = String(draft.maxConcurrent || 2);
+    concurrentLabel.appendChild(concurrentInput);
+    form.appendChild(concurrentLabel);
+
+    var submitBtn = element('button', 'btn', tr('保存约束策略', 'Save policy'));
+    submitBtn.type = 'submit';
+    form.appendChild(submitBtn);
+    container.appendChild(form);
+  }
   function renderPublication(publication) {
     var id = String(publication.id || '');
+    var isConstrained = publication.shareMode === 'constrained' && !!publication.agentPolicy;
     var article = element('article', 'bot-service-publication');
     article.setAttribute('data-publication-id', id);
     var heading = element('header', 'bot-service-publication-heading');
     var title = element('span', 'bot-service-publication-title');
     title.appendChild(element('strong', '', String(publication.name || publication.botId || id)));
+    if (isConstrained) {
+      title.appendChild(element('span', 'bot-service-share-badge', tr('约束共享版 Codex', 'Constrained Codex')));
+    }
     if (publication.botId) title.appendChild(element('code', '', String(publication.botId)));
     heading.appendChild(title);
     var status = element('span', 'bot-service-publication-state', publication.available ? tr('可用', 'Available') : tr('不可用', 'Unavailable'));
@@ -617,9 +826,21 @@
     heading.appendChild(actions);
     article.appendChild(heading);
 
+    if (isConstrained) {
+      var policy = publication.agentPolicy;
+      var effectiveBackend = publication.resolvedSandboxBackend || policy.sandboxBackend || 'auto';
+      article.appendChild(element('p', 'bot-service-codex-summary',
+        tr('隔离保障：空临时工作区 · 无个人记忆/工程/MCP · 沙箱：{backend} ({mode}) · 计费：{profile}',
+          'Isolation: Ephemeral empty workspace · No personal memory/projects/MCP · Sandbox: {backend} ({mode}) · Billing: {profile}',
+          { backend: effectiveBackend, mode: policy.sandboxMode || 'read-only', profile: policy.billingProfileId || '—' })));
+    }
     if (!publication.available) {
-      var bot = findBot(publication.botId);
-      article.appendChild(element('p', 'bot-service-field-note', reasonText(bot && bot.reason)));
+      if (isConstrained) {
+        article.appendChild(element('p', 'bot-service-field-note', publication.sandboxError || reasonText('CONSTRAINED_BILLING_KEY_REQUIRED')));
+      } else {
+        var bot = findBot(publication.botId);
+        article.appendChild(element('p', 'bot-service-field-note', reasonText(bot && bot.reason)));
+      }
     }
 
     var addresses = element('div', 'bot-service-addresses');
@@ -634,7 +855,8 @@
       addresses.appendChild(makeAddress('Chat API', snapshot.url + '/v1/chat/completions', 'openai-chat', id));
     }
     article.appendChild(addresses);
-    renderWebPolicyForm(publication, article);
+    if (isConstrained) renderAgentPolicyForm(publication, article);
+    else renderWebPolicyForm(publication, article);
 
     var grants = Array.isArray(publication.grants) ? publication.grants : [];
     var callersHeading = element('div', 'bot-service-callers-heading');
@@ -710,9 +932,22 @@
         profileId: controls.namedItem('profileId').value
       };
     });
+    publicationsHost.querySelectorAll('.bot-service-agent-policy-form').forEach(function (form) {
+      var controls = form.elements;
+      agentPolicyDrafts[form.dataset.publicationId] = {
+        billingProfileId: controls.namedItem('billingProfileId').value,
+        sandboxBackend: controls.namedItem('sandboxBackend').value,
+        sandboxMode: controls.namedItem('sandboxMode').value,
+        maxTurnTimeoutSec: controls.namedItem('maxTurnTimeoutSec').value,
+        maxConcurrent: controls.namedItem('maxConcurrent').value
+      };
+    });
     var publications = snapshot && Array.isArray(snapshot.publications) ? snapshot.publications : [];
     Object.keys(webPolicyDrafts).forEach(function (id) {
       if (!publications.some(function (publication) { return publication.id === id; })) delete webPolicyDrafts[id];
+    });
+    Object.keys(agentPolicyDrafts).forEach(function (id) {
+      if (!publications.some(function (publication) { return publication.id === id; })) delete agentPolicyDrafts[id];
     });
     publicationsHost.replaceChildren();
     emptyPublications.hidden = publications.length > 0;
@@ -849,7 +1084,15 @@
       } else if (method === 'botServiceRevoke') {
         showMessage(tr('调用者已撤销。', 'Caller revoked.'), 'ok');
       } else if (method === 'botServicePublish') {
-        showMessage(tr('BOT 已发布。', 'BOT published.'), 'ok');
+        showMessage(args && args.agentPolicy ? tr('Codex BOT 已按约束共享模式发布。', 'Codex BOT published in constrained share mode.') : tr('BOT 已发布。', 'BOT published.'), 'ok');
+      } else if (method === 'botServiceCreateConstrainedCodexBot') {
+        if (createCodexNameInput) createCodexNameInput.value = '';
+        if (createCodexModelInput) createCodexModelInput.value = '';
+        if (createCodexPersonaInput) createCodexPersonaInput.value = '';
+        showMessage(tr('已创建并按约束共享模式发布 Codex BOT。', 'Created and published constrained shared Codex BOT.'), 'ok');
+      } else if (method === 'botServiceSetAgentPolicy') {
+        if (args && args.publicationId) delete agentPolicyDrafts[args.publicationId];
+        showMessage(tr('约束共享策略已更新。', 'Constrained sharing policy updated.'), 'ok');
       } else if (method === 'botServiceStart') {
         showMessage(tr('本机服务已启动。', 'The local service started.'), 'ok');
       } else if (method === 'botServiceStop') {
@@ -923,7 +1166,9 @@
       '  -H "Content-Type: application/json" \\',
       '  -d \'{"model":"' + modelId + '","messages":[{"role":"user","content":"Hello"}]}\'',
       '',
-      tr('# 安全与转发提示: 仅本机 API BOT 对外可用（CLI/Codex BOT 与私人记忆、文件已隔离）；分享给另一台电脑的好友使用，请通过 Tailscale / Cloudflare Tunnel / 你的反向代理转发本机端口。', '# Security & forwarding: Only local API BOTs are exposed (CLI/Codex BOTs, private memories, and files stay isolated). To share with friends on another device, forward this local port through Tailscale, a tunnel, or your backend proxy.')
+      pub && pub.shareMode === 'constrained'
+        ? tr('# 安全与隔离提示: 当前为约束共享版 Codex BOT，运行在独立隔离沙箱与空临时工作区中，使用指定 API 计费 Key，不暴露私人记忆、真实工程或本机订阅凭据。', '# Security & isolation: This constrained shared Codex BOT runs inside an isolated sandbox with an ephemeral empty workspace and explicit billing API key, without personal memories, real projects, or personal subscription credentials.')
+        : tr('# 安全与转发提示: 仅本机 API BOT 对外可用（CLI/Codex BOT 与私人记忆、文件已隔离）；分享给另一台电脑的好友使用，请通过 Tailscale / Cloudflare Tunnel / 你的反向代理转发本机端口。', '# Security & forwarding: Only local API BOTs are exposed (CLI/Codex BOTs, private memories, and files stay isolated). To share with friends on another device, forward this local port through Tailscale, a tunnel, or your backend proxy.')
     ].join('\n');
   }
   function showToken(token, publicationId, canChat) {
@@ -1071,11 +1316,91 @@
       profileId: profileId
     });
   }
+  function readPolicyInputs(form) {
+    var billingEl = form.elements.namedItem('billingProfileId');
+    var backendEl = form.elements.namedItem('sandboxBackend');
+    var modeEl = form.elements.namedItem('sandboxMode');
+    var timeoutEl = form.elements.namedItem('maxTurnTimeoutSec');
+    var concurrentEl = form.elements.namedItem('maxConcurrent');
+    var billingProfileId = billingEl ? String(billingEl.value || '').trim() : '';
+    var sandboxBackend = backendEl ? String(backendEl.value || 'auto').trim() : 'auto';
+    var sandboxMode = modeEl ? String(modeEl.value || 'read-only').trim() : 'read-only';
+    var maxTurnTimeoutSec = timeoutEl ? Number(timeoutEl.value) : 180;
+    var maxConcurrent = concurrentEl ? Number(concurrentEl.value) : 2;
+    if (!billingProfileId) {
+      showMessage(tr('请选择用于对外计费的 API 配置。', 'Select a billing API profile first.'), 'error');
+      return null;
+    }
+    if (!Number.isInteger(maxTurnTimeoutSec) || maxTurnTimeoutSec < 15 || maxTurnTimeoutSec > 600) {
+      showMessage(tr('单轮超时必须是 15–600 秒之间的整数。', 'Timeout must be an integer between 15 and 600 seconds.'), 'error');
+      return null;
+    }
+    if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 8) {
+      showMessage(tr('最大并发必须是 1–8 之间的整数。', 'Concurrency limit must be an integer between 1 and 8.'), 'error');
+      return null;
+    }
+    return {
+      mode: 'constrained',
+      billingProfileId: billingProfileId,
+      sandboxBackend: sandboxBackend || 'auto',
+      sandboxMode: sandboxMode === 'workspace-write' ? 'workspace-write' : 'read-only',
+      maxTurnTimeoutSec: maxTurnTimeoutSec,
+      maxConcurrent: maxConcurrent
+    };
+  }
+  function onAgentPolicySubmit(form) {
+    if (!form.reportValidity()) return;
+    var publicationId = form.getAttribute('data-publication-id');
+    var agentPolicy = readPolicyInputs(form);
+    if (!agentPolicy) return;
+    runMutation('botServiceSetAgentPolicy', { publicationId: publicationId, agentPolicy: agentPolicy });
+  }
+  function onPublishCodexSubmit(event) {
+    if (event.target !== byId('bot-service-publish-codex-form')) return;
+    event.preventDefault();
+    var form = event.target;
+    if (!form.reportValidity()) return;
+    var botId = codexBotSelect ? String(codexBotSelect.value || '').trim() : '';
+    if (!botId) {
+      showMessage(tr('请选择要按约束共享模式发布的 Codex BOT。', 'Select a Codex BOT to publish.'), 'error');
+      return;
+    }
+    var agentPolicy = readPolicyInputs(form);
+    if (!agentPolicy) return;
+    runMutation('botServicePublish', { botId: botId, agentPolicy: agentPolicy });
+  }
+  function onCreateCodexSubmit(event) {
+    if (event.target !== byId('bot-service-create-codex-form')) return;
+    event.preventDefault();
+    var form = event.target;
+    if (!form.reportValidity()) return;
+    var name = createCodexNameInput ? String(createCodexNameInput.value || '').trim() : '';
+    if (!name) {
+      showMessage(tr('请输入约束共享版 Codex BOT 名称。', 'Enter a name for the constrained Codex BOT.'), 'error');
+      return;
+    }
+    var model = createCodexModelInput ? String(createCodexModelInput.value || '').trim() : '';
+    var persona = createCodexPersonaInput ? String(createCodexPersonaInput.value || '').trim() : '';
+    var agentPolicy = readPolicyInputs(form);
+    if (!agentPolicy) return;
+    runMutation('botServiceCreateConstrainedCodexBot', {
+      name: name,
+      ...(model ? { model: model } : {}),
+      ...(persona ? { persona: persona } : {}),
+      agentPolicy: agentPolicy
+    });
+  }
   function onGrantSubmit(event) {
     var policyForm = event.target.closest('form[data-action="web-policy"]');
     if (policyForm) {
       event.preventDefault();
       onWebPolicySubmit(policyForm);
+      return;
+    }
+    var agentPolicyForm = event.target.closest('form[data-action="agent-policy"]');
+    if (agentPolicyForm) {
+      event.preventDefault();
+      onAgentPolicySubmit(agentPolicyForm);
       return;
     }
     var form = event.target.closest('form[data-action="grant"]');
@@ -1146,12 +1471,15 @@
     setDisabledState(byId('bot-service-start'), !loaded || !snapshot || snapshot.running);
     setDisabledState(byId('bot-service-stop'), !loaded || !snapshot || !snapshot.running);
     setDisabledState(publishButton, true);
+    setDisabledState(publishCodexButton, true);
+    setDisabledState(createCodexButton, true);
     setDisabledState(byId('bot-service-copy-base'), true);
     renderAgUiSetting();
     renderOpenAIChatSetting();
     renderAutoStartSetting();
     syncPort();
     renderMetrics();
+    renderConstrainedShareControls();
     syncActions();
   }
   function init() {
@@ -1168,6 +1496,23 @@
     autoStartClearBtn = byId('bot-service-autostart-clear');
     botSelect = byId('bot-service-bot-select');
     publishButton = byId('bot-service-publish-button');
+    codexBotSelect = byId('bot-service-codex-bot-select');
+    codexBillingSelect = byId('bot-service-codex-billing-select');
+    codexBackendSelect = byId('bot-service-codex-backend-select');
+    codexModeSelect = byId('bot-service-codex-mode-select');
+    codexTimeoutInput = byId('bot-service-codex-timeout');
+    codexConcurrentInput = byId('bot-service-codex-concurrent');
+    publishCodexButton = byId('bot-service-publish-codex-button');
+    createCodexNameInput = byId('bot-service-create-codex-name');
+    createCodexModelInput = byId('bot-service-create-codex-model');
+    createCodexPersonaInput = byId('bot-service-create-codex-persona');
+    createCodexBillingSelect = byId('bot-service-create-codex-billing');
+    createCodexBackendSelect = byId('bot-service-create-codex-backend');
+    createCodexModeSelect = byId('bot-service-create-codex-mode');
+    createCodexTimeoutInput = byId('bot-service-create-codex-timeout');
+    createCodexConcurrentInput = byId('bot-service-create-codex-concurrent');
+    createCodexButton = byId('bot-service-create-codex-button');
+    sandboxSummaryEl = byId('bot-service-sandbox-summary');
     publicationsHost = byId('bot-service-publications');
     emptyPublications = byId('bot-service-publications-empty');
     tokenDialog = byId('bot-service-token-dialog');
@@ -1217,6 +1562,13 @@
     });
     botSelect.addEventListener('change', function () { renderBots(); syncActions(); });
     byId('bot-service-publish-form').addEventListener('submit', onPublishSubmit);
+    [codexBotSelect, codexBillingSelect, codexBackendSelect, createCodexBillingSelect, createCodexBackendSelect].forEach(function (sel) {
+      if (sel) sel.addEventListener('change', function () { renderConstrainedShareControls(); syncActions(); });
+    });
+    var publishCodexForm = byId('bot-service-publish-codex-form');
+    if (publishCodexForm) publishCodexForm.addEventListener('submit', onPublishCodexSubmit);
+    var createCodexForm = byId('bot-service-create-codex-form');
+    if (createCodexForm) createCodexForm.addEventListener('submit', onCreateCodexSubmit);
     publicationsHost.addEventListener('click', onPublicationClick);
     publicationsHost.addEventListener('input', function (event) {
       var target = event.target;

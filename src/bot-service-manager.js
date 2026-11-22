@@ -63,16 +63,22 @@ function validate(data) {
       data.openAIChatEnabled !== undefined && typeof data.openAIChatEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
-    exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy', 'revokedGrants']);
+    exact(p, ['id', 'botId', 'name', 'grants', 'webPolicy', 'revokedGrants', 'agentPolicy']);
     if (!validBotId(p.id) || ids.has(p.id) || !validBotId(p.botId) || bots.has(p.botId) ||
         typeof p.name !== 'string' || !p.name.trim() || p.name.length > 120 || !Array.isArray(p.grants) || p.grants.length > 100) throw Error('publication');
     ids.add(p.id); bots.add(p.botId);
+    if (p.agentPolicy !== undefined) {
+      p.agentPolicy = normalizeAgentPolicy(p.agentPolicy);
+    }
     if (p.webPolicy !== undefined) {
       exact(p.webPolicy, ['revision', 'modelTools', 'directTools', 'profileId']);
       webNames(p.webPolicy.modelTools); webNames(p.webPolicy.directTools);
       if (!Number.isSafeInteger(p.webPolicy.revision) || p.webPolicy.revision < 1 ||
           (p.webPolicy.profileId !== null && !validBotId(p.webPolicy.profileId)) ||
           ((p.webPolicy.modelTools.length || p.webPolicy.directTools.length) && !p.webPolicy.profileId)) throw Error('web policy');
+      if (p.agentPolicy && (p.webPolicy.modelTools.length || p.webPolicy.directTools.length)) {
+        throw Object.assign(new Error('约束共享策略不可同时启用网页工具'), { code: 'CONSTRAINED_WEB_TOOLS_FORBIDDEN' });
+      }
     }
     for (const g of p.grants) {
       exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash', 'createdAt', 'lastUsedAt', 'keySuffix', 'expiresAt', 'dailyRequestLimit']);
@@ -101,8 +107,16 @@ function validate(data) {
   return data;
 }
 
+const {
+  normalizeAgentPolicy,
+  detectSandboxBackends,
+  resolveSandboxBackend,
+  normalizeBillingBaseUrl,
+  ConstrainedCodexRunner,
+} = require('./constrained-codex-runner');
+
 class BotServiceManager {
-  constructor({ home, getState, config, bindingForBot, webFetch, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, webFetch, constrainedRunner = null, findCodexBin = null, desktopEnv = null, observeExecution = (_options, execute) => execute(), assertOpen = () => {}, beforeMutation = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
     if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
@@ -119,6 +133,12 @@ class BotServiceManager {
     this.autoStartRestoreAttempted = false;
     this.gateway = null; this.server = null; this.service = null; this.lastRecent = []; this.lastMetrics = null;
     this.lastUsedMap = new Map(); this.lastUsedFlushAt = 0; this.expiringGrants = new Set();
+    this.activeConstrained = new Map();
+    this.inFlightControllers = new Map();
+    this.constrainedRunner = constrainedRunner || new ConstrainedCodexRunner({
+      env: desktopEnv || process.env,
+      ...(typeof findCodexBin === 'function' ? { resolveLaunch: () => { const bin = findCodexBin(); return bin ? { command: bin } : null; } } : {}),
+    });
     this.dailyUsage = this.loadDailyUsage();
     try {
       if (fs.existsSync(this.home)) privateDirectory(this.home);
@@ -216,6 +236,148 @@ class BotServiceManager {
       fail('STATE_WRITE_FAILED', '自动启动偏好保存失败，请检查私有服务目录后重试。');
     }
   }
+  constrainedCodexEligibility(bot) {
+    if (!bot) return { eligible: false, reason: 'BOT_NOT_FOUND' };
+    if (bot.executionLocation === 'node') return { eligible: false, reason: 'REMOTE_BOT_UNSUPPORTED' };
+    if (bot.agent?.id === 'codex') return { eligible: true, reason: '' };
+    return { eligible: false, reason: 'CLI_ACP_UNSUPPORTED' };
+  }
+  availableBillingProfiles() {
+    const viewProfiles = typeof this.config?.view === 'function' ? this.config.view()?.profiles : null;
+    const rawProfiles = typeof this.config?._profiles === 'function' ? this.config._profiles() : [];
+    const list = Array.isArray(viewProfiles) ? viewProfiles : rawProfiles;
+    return list.map(profile => {
+      const baseUrl = normalizeBillingBaseUrl(profile?.baseUrl);
+      const keyPresent = Boolean(profile?.keyPresent ?? profile?.apiKey);
+      return {
+        id: profile.id,
+        name: profile.name || profile.id,
+        model: profile.model || '',
+        baseUrl,
+        keyPresent,
+        ready: Boolean(keyPresent && baseUrl),
+      };
+    });
+  }
+  resolveBillingProfile(profileId) {
+    if (typeof profileId !== 'string' || !profileId.trim()) {
+      fail('CONSTRAINED_BILLING_KEY_REQUIRED', '必须为约束共享版 Codex Bot 指定明确 API 计费配置。');
+    }
+    let eff = null;
+    let rawProfile = null;
+    try {
+      rawProfile = typeof this.config?._profile === 'function' ? this.config._profile(profileId) : null;
+      eff = typeof this.config?.effective === 'function' ? this.config.effective(profileId) : null;
+    } catch (_) {
+      fail('CONSTRAINED_BILLING_KEY_REQUIRED', '所选计费 API 配置已不存在，请重新绑定后再发布或启动。');
+    }
+    const baseUrl = normalizeBillingBaseUrl(eff?.baseUrl || rawProfile?.baseUrl);
+    const apiKey = typeof eff?.apiKey === 'string' && eff.apiKey.trim()
+      ? eff.apiKey.trim()
+      : (typeof rawProfile?.apiKey === 'string' ? rawProfile.apiKey.trim() : '');
+    if (!eff || eff.source !== 'profile' || !apiKey || !baseUrl) {
+      fail('CONSTRAINED_BILLING_KEY_REQUIRED', '所选计费 API 配置缺少有效的 API Key 或 Base URL，拒绝共享。');
+    }
+    return {
+      profileId,
+      name: rawProfile?.name || profileId,
+      apiKey,
+      baseUrl,
+      model: (typeof eff.model === 'string' && eff.model.trim()) ? eff.model.trim() : (rawProfile?.model || ''),
+    };
+  }
+  validateConstrainedPublication(bot, rawPolicy, backends = null) {
+    const elig = this.constrainedCodexEligibility(bot);
+    if (!elig.eligible) {
+      if (elig.reason === 'REMOTE_BOT_UNSUPPORTED') {
+        fail('REMOTE_BOT_UNSUPPORTED', '云端节点 Bot 不能发布为本地约束共享服务。');
+      }
+      fail('CONSTRAINED_CODEX_ONLY', '约束共享模式仅支持本机 Codex 智能体 Bot。');
+    }
+    const policy = normalizeAgentPolicy(rawPolicy);
+    this.resolveBillingProfile(policy.billingProfileId);
+    const backend = resolveSandboxBackend(policy.sandboxBackend, {
+      backends: backends || this.constrainedRunner.detectBackends(),
+    });
+    if (backend.id === 'seatbelt') {
+      this.constrainedRunner.resolveCodexCommand(null, 'seatbelt');
+    }
+    return policy;
+  }
+  publicationAvailability(pub, backends = null) {
+    const bot = this.getState().bots?.find(b => b.id === pub.botId);
+    if (!bot) return false;
+    if (pub.agentPolicy) {
+      try {
+        this.validateConstrainedPublication(bot, pub.agentPolicy, backends);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return !this.availability(bot);
+  }
+  publicationSandboxStatus(pub, backends = null) {
+    if (!pub.agentPolicy) return { resolvedSandboxBackend: '', sandboxError: '' };
+    try {
+      const resolved = resolveSandboxBackend(pub.agentPolicy.sandboxBackend, {
+        backends: backends || this.constrainedRunner.detectBackends(),
+      });
+      return { resolvedSandboxBackend: resolved.id, sandboxError: '' };
+    } catch (error) {
+      return { resolvedSandboxBackend: '', sandboxError: error?.message || '沙箱不可用' };
+    }
+  }
+  abortConstrained(predicate) {
+    for (const [key, entry] of this.inFlightControllers.entries()) {
+      if (predicate(entry)) {
+        entry.controller.abort();
+        this.inFlightControllers.delete(key);
+      }
+    }
+  }
+  activeConstrainedCount(publicationId) {
+    let count = 0;
+    for (const entry of this.inFlightControllers.values()) {
+      if (entry.publicationId === publicationId) count++;
+    }
+    return count;
+  }
+  async executeConstrainedPublication(publication, grant, options) {
+    const policy = normalizeAgentPolicy(publication.agentPolicy);
+    if (this.activeConstrainedCount(publication.id) >= policy.maxConcurrent) {
+      fail('RATE_LIMITED', '约束共享 Codex 并发请求已达上限，请稍后再试。');
+    }
+    const bot = this.requirePublicationBot(options.botId, publication);
+    const billingProfile = this.resolveBillingProfile(policy.billingProfileId);
+    const web = this.webPolicy(publication);
+    if (web.modelTools.length || web.directTools.length) {
+      fail('CONSTRAINED_WEB_TOOLS_FORBIDDEN', '约束共享版 Codex Bot 已禁用网页工具策略。');
+    }
+    const controller = new AbortController();
+    const key = options.id || crypto.randomUUID();
+    const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+    const entry = { publicationId: publication.id, grantId: grant.id, controller };
+    this.inFlightControllers.set(key, entry);
+    try {
+      const strippedBot = {
+        id: bot.id,
+        name: bot.name,
+        model: bot.model,
+        persona: typeof bot.persona === 'string' ? bot.persona : '',
+        toolsEnabled: false,
+      };
+      return await this.constrainedRunner.execute({
+        bot: strippedBot,
+        policy,
+        billingProfile,
+        messages: options.messages,
+        signal,
+      });
+    } finally {
+      this.inFlightControllers.delete(key);
+    }
+  }
   availability(bot) {
     if (bot.agent?.id || hasWorkspaceBinding(bot) || bot.executionLocation === 'agent') return 'CLI_ACP_UNSUPPORTED';
     if (bot.executionLocation === 'node') return 'REMOTE_BOT_UNSUPPORTED';
@@ -238,8 +400,27 @@ class BotServiceManager {
     return '';
   }
   bots() {
-    return (this.getState().bots || []).map(bot => { const reason = this.availability(bot);
-      return { id: bot.id, name: bot.name, available: !reason, reason }; });
+    return (this.getState().bots || []).map(bot => {
+      const reason = this.availability(bot);
+      const elig = this.constrainedCodexEligibility(bot);
+      return {
+        id: bot.id,
+        name: bot.name,
+        available: !reason,
+        reason,
+        agentId: bot.agent?.id || '',
+        constrainedShareSupported: elig.eligible,
+      };
+    });
+  }
+  requirePublicationBot(id, publication = null) {
+    const bot = this.getState().bots?.find(item => item.id === id);
+    if (!bot) fail('BOT_NOT_FOUND', '发布对象不存在，请重新选择。');
+    if (publication?.agentPolicy) {
+      this.validateConstrainedPublication(bot, publication.agentPolicy);
+      return bot;
+    }
+    return this.requireBot(id);
   }
   requireBot(id) {
     const bot = this.getState().bots?.find(bot => bot.id === id);
@@ -271,6 +452,9 @@ class BotServiceManager {
     if (input.expectedRevision !== old.revision) fail('PUBLICATION_POLICY_CHANGED', '发布授权已变化，请刷新后重试。');
     const modelTools = webNames(input.modelTools), directTools = webNames(input.directTools);
     const enabled = modelTools.length || directTools.length;
+    if (p.agentPolicy && enabled) {
+      fail('CONSTRAINED_WEB_TOOLS_FORBIDDEN', '约束共享版 Codex Bot 已禁用网页检索工具策略。');
+    }
     if (modelTools.length && !this.modelWebEligible(this.requireBot(p.botId))) {
       fail('PUBLICATION_EXECUTOR_UNSUPPORTED', '当前发布工具仅支持已保存的 Pi 或 legacy 执行器。');
     }
@@ -344,6 +528,7 @@ class BotServiceManager {
     const gateway = await this.ensureGateway(); this.beforeMutation();
     if (gateway.data.bindings.some(b => b.id === grantId && b.enabled)) gateway.revoke(grantId);
     this.abortWeb(entry => entry.grantId === grantId);
+    this.abortConstrained(entry => entry.grantId === grantId);
     const next = structuredClone(this.data);
     const targetPub = next.publications.find(pub => pub.id === p.id);
     targetPub.grants = targetPub.grants.filter(g => g.id !== grantId);
@@ -445,8 +630,16 @@ class BotServiceManager {
     const runtime = { home: runtimeHome, config: this.config, name: 'OpenBot desktop service',
       // Text-only facade: even publishing the primary Bot cannot expose tools,
       // other Bot identities, desktop memory, attachments or workspace agents.
-      get state() { const s = owner.getState(); return { version: s.version, primaryBotId: null,
-        bots: (s.bots || []).filter(b => !owner.availability(b)).map(b => ({ ...b, toolsEnabled: false })), shared: { files: [], skills: [] } }; },
+      get state() {
+        const s = owner.getState();
+        const constrainedBotIds = new Set(owner.data.publications.filter(pub => pub.agentPolicy).map(pub => pub.botId));
+        const exposedBots = (s.bots || [])
+          .filter(b => !owner.availability(b) || (constrainedBotIds.has(b.id) && owner.constrainedCodexEligibility(b).eligible))
+          .map(b => constrainedBotIds.has(b.id)
+            ? { id: b.id, name: b.name, model: b.model, persona: typeof b.persona === 'string' ? b.persona : '', toolsEnabled: false }
+            : { ...b, toolsEnabled: false });
+        return { version: s.version, primaryBotId: null, bots: exposedBots, shared: { files: [], skills: [] } };
+      },
       store: { save() { fail('EXTERNAL_WRITE_DENIED', '外部服务不允许写入桌面配置。'); } },
       contextOptions(bot) { return { directory: { bots: [bot], primaryBotId: null, hosts: [] },
         runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'OpenBot desktop service' } }; }
@@ -463,6 +656,16 @@ class BotServiceManager {
       if (isGrantExpired(grant)) {
         owner.scheduleExpiredGrantCleanup(grant.id);
         fail('FORBIDDEN', '调用凭据已过期。');
+      }
+      if (p.agentPolicy) {
+        const constrainedGuard = () => {
+          options.guard?.();
+          const currentPub = owner.data.publications.find(row => row.id === p.id);
+          if (!currentPub || !currentPub.grants.some(g => g.id === options.bindingId)) fail('FORBIDDEN', '发布或凭据已撤销。');
+        };
+        constrainedGuard();
+        owner.recordGrantUsed(options.bindingId);
+        return owner.executeConstrainedPublication(p, grant, options);
       }
       const policy = owner.webPolicy(p);
       const access = { publicationId: p.id, grantId: options.bindingId, botId: p.botId, revision: policy.revision, mode: 'model' };
@@ -487,12 +690,18 @@ class BotServiceManager {
     const bots = this.bots(), url = this.server?.url || '';
     const jobs = this.gateway?.data.jobs || this.lastRecent;
     const autoStart = this.readAutoStart();
+    const sandboxBackends = this.constrainedRunner.detectBackends();
     return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error, agUiEnabled: this.data.agUiEnabled === true,
       openAIChatEnabled: this.data.openAIChatEnabled === true,
       autoStart: { publicationId: autoStart.publicationId, ...(autoStart.error ? { error: autoStart.error } : {}) },
+      sandboxBackends,
+      billingProfiles: this.availableBillingProfiles(),
       bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
       publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
-        name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
+        name: bots.find(b => b.id === p.botId)?.name || p.name, available: this.publicationAvailability(p, sandboxBackends),
+        shareMode: p.agentPolicy ? 'constrained' : 'standard',
+        agentPolicy: p.agentPolicy ? { ...p.agentPolicy } : null,
+        ...this.publicationSandboxStatus(p, sandboxBackends),
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
         agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
         openAIBaseUrl: url && this.data.openAIChatEnabled === true ? url + '/v1' : '',
@@ -536,18 +745,51 @@ class BotServiceManager {
     this.commit(next); return this.status();
   }); }
   publish(input) { return this.serialized(async () => {
-    exact(input, ['botId']); const bot = this.requireBot(input.botId);
+    exact(input, ['botId', 'agentPolicy']);
+    const hasPolicy = Object.hasOwn(input, 'agentPolicy') && input.agentPolicy !== undefined;
+    let bot;
+    let agentPolicy = null;
+    if (hasPolicy) {
+      bot = this.getState().bots?.find(item => item.id === input.botId);
+      if (!bot) fail('BOT_NOT_FOUND', '发布对象不存在，请重新选择。');
+      agentPolicy = this.validateConstrainedPublication(bot, input.agentPolicy);
+    } else {
+      bot = this.requireBot(input.botId);
+    }
     const autoStart = this.readAutoStart();
     if (autoStart.error) fail('AUTO_START_UNAVAILABLE', '自动启动偏好无法安全读取，请先清除或修复后再创建发布。');
     if (autoStart.publicationId && (this.data.publications.length !== 1 ||
         this.data.publications[0].id !== autoStart.publicationId || this.data.publications[0].botId !== bot.id)) {
       fail('AUTO_START_SCOPE_DENIED', '自动启动发布要求唯一发布；请先清除自动启动偏好。');
     }
-    if (!this.data.publications.some(p => p.botId === bot.id)) {
+    const existing = this.data.publications.find(p => p.botId === bot.id);
+    if (!existing) {
       this.commit({ ...this.data, publications: [...this.data.publications,
-        { id: 'pub_' + crypto.randomUUID(), botId: bot.id, name: String(bot.name || bot.id).slice(0, 120), grants: [] }] });
+        { id: 'pub_' + crypto.randomUUID(), botId: bot.id, name: String(bot.name || bot.id).slice(0, 120), grants: [],
+          ...(agentPolicy ? { agentPolicy } : {}) }] });
       await this.refresh();
+    } else if (Boolean(existing.agentPolicy) !== Boolean(agentPolicy)) {
+      fail('PUBLICATION_MODE_CONFLICT', '该 Bot 已按另一种模式发布，请先移除原发布后再切换共享模式。');
     }
+    return this.status();
+  }); }
+  setAgentPolicy(input) { return this.serialized(async () => {
+    exact(input, ['publicationId', 'agentPolicy']);
+    const p = this.publication(input.publicationId);
+    const bot = this.getState().bots?.find(item => item.id === p.botId);
+    if (!bot) fail('BOT_NOT_FOUND', '发布对象不存在，请重新选择。');
+    const web = this.webPolicy(p);
+    if (web.modelTools.length || web.directTools.length) {
+      fail('CONSTRAINED_WEB_TOOLS_FORBIDDEN', '约束共享策略不可与网页工具授权并存。');
+    }
+    const policy = this.validateConstrainedPublication(bot, input.agentPolicy);
+    if (JSON.stringify(p.agentPolicy || null) === JSON.stringify(policy)) return this.status();
+    const next = structuredClone(this.data);
+    next.publications.find(row => row.id === p.id).agentPolicy = policy;
+    this.commit(next);
+    this.abortConstrained(entry => entry.publicationId === p.id);
+    this.gateway?.cancelBindingJobs(new Set(p.grants.map(g => g.id)));
+    await this.refresh();
     return this.status();
   }); }
   credentialFile(id) { return path.join(this.home, 'credentials', id + '.token'); }
@@ -571,8 +813,11 @@ class BotServiceManager {
   }
   grant(input) { return this.serialized(async () => {
     exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute', 'directTools', 'expiresInDays', 'expiresAt', 'dailyRequestLimit']);
-    const p = this.publication(input.publicationId); this.requireBot(p.botId);
+    const p = this.publication(input.publicationId); this.requirePublicationBot(p.botId, p);
     const direct = input.directTools === undefined ? null : webNames(input.directTools);
+    if (p.agentPolicy && direct && direct.length) {
+      fail('CONSTRAINED_WEB_TOOLS_FORBIDDEN', '约束共享版 Codex Bot 不支持直调网页工具凭据。');
+    }
     if (direct && (!direct.length || input.readOnly !== undefined || direct.some(name => !this.webPolicy(p).directTools.includes(name)))) {
       fail('INVALID_ARGUMENT', '直调凭据必须单独创建，且只可选择此发布已开放的工具。');
     }
@@ -640,10 +885,14 @@ class BotServiceManager {
     }
     this.saveDailyUsage();
     this.abortWeb(entry => entry.publicationId === p.id);
+    this.abortConstrained(entry => entry.publicationId === p.id);
     await this.refresh(); return this.status();
   }); }
   validateAutoStartPublication(p) {
-    const bot = this.requireBot(p.botId), policy = this.webPolicy(p);
+    const bot = this.requirePublicationBot(p.botId, p), policy = this.webPolicy(p);
+    if (p.agentPolicy && (policy.modelTools.length || policy.directTools.length)) {
+      fail('CONSTRAINED_WEB_TOOLS_FORBIDDEN', '约束共享策略不可与网页工具授权并存。');
+    }
     if (policy.modelTools.length && !this.modelWebEligible(bot)) fail('PUBLICATION_EXECUTOR_UNSUPPORTED', '当前发布执行器不支持此工具授权。');
     if (policy.modelTools.length || policy.directTools.length) this.webKey(policy.profileId);
   }
@@ -696,8 +945,9 @@ class BotServiceManager {
             status === 403 ? 'This credential does not allow the web tool.' : status === 429 ? 'This credential reached its daily request limit.' : 'The web tool did not complete.');
         }
       }, openbotRequest: async (ctx, route, method, body) => {
-        this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
+        this.ready(); ctx.assertAuthorized();
         const pub = this.data.publications.find(row => row.id === ctx.publication.id);
+        this.requirePublicationBot(ctx.publication.botId, pub);
         const grant = pub?.grants.find(row => row.id === ctx.grant.id);
         if (!grant) throw Object.assign(new Error('发布或凭据已撤销。'), { code: 'FORBIDDEN', status: 403 });
         if (isGrantExpired(grant)) {
@@ -707,7 +957,15 @@ class BotServiceManager {
         const binding = gateway.authenticate(ctx.grant.upstream.token);
         this.recordGrantUsed(grant.id);
         if (route === 'identity' && method === 'GET') return gateway.identity(binding);
-        if (route === 'requests' && method === 'POST') return gateway.submit(binding, body, { beforeEnqueue: () => this.consumeDailyQuota(grant) });
+        if (route === 'requests' && method === 'POST') return gateway.submit(binding, body, { beforeEnqueue: () => {
+          this.consumeDailyQuota(grant);
+          if (pub?.agentPolicy) {
+            const inQueueOrRunning = (gateway.data.jobs || []).filter(j => j.botId === pub.botId && (j.status === 'queued' || j.status === 'running')).length;
+            if (Math.max(this.activeConstrainedCount(pub.id), inQueueOrRunning) >= pub.agentPolicy.maxConcurrent) {
+              throw Object.assign(new Error('约束共享 Codex 并发请求已达上限，请稍后再试。'), { code: 'RATE_LIMITED', status: 429 });
+            }
+          }
+        } });
         const match = /^requests\/([^/]+)(\/cancel)?$/.exec(route);
         if (match && match[2] && method === 'POST') return gateway.cancel(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
         if (match && !match[2] && method === 'GET') return gateway.get(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
@@ -747,9 +1005,11 @@ class BotServiceManager {
   async stopInternal() {
     const server = this.server, service = this.service, gateway = this.gateway;
     this.abortWeb(() => true);
+    this.abortConstrained(() => true);
     try {
       await server?.close();
     } finally {
+      try { await this.constrainedRunner?.stopAll?.(); } catch (_) {}
       try {
         if (!server) await service?.close();
       } finally {

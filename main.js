@@ -607,6 +607,7 @@ function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
     getState: () => currentState, config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
     bindingForBot: bot => executorCatalog.bindingForBot(bot),
+    desktopEnv: desktopEnvironment(process.env),
     observeExecution: (options, execute) => withBotActivity({ bot: botById(options.botId), source: 'external-service',
       runId: options.id, signal: options.signal }, execute) });
   return botServiceManager;
@@ -11861,13 +11862,70 @@ function registerIpc() {
         message: uiText('插件操作未成功，请检查依赖状态、网关地址和密钥。', 'Plugin operation failed. Check dependencies, gateway address and key.') }; }
     });
   }
-  for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop', 'setAutoStart', 'setWebPolicy']) {
+  for (const operation of ['status', 'configure', 'publish', 'setAgentPolicy', 'grant', 'revoke', 'remove', 'start', 'stop', 'setAutoStart', 'setWebPolicy']) {
     handle('bot-service:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await botServices()[operation](input); }
       catch (error) { return { ok: false, code: error.code || 'BOT_SERVICE_FAILED',
         message: /^[A-Z0-9_]+$/.test(error.code || '') ? error.message : uiText('BOT 服务操作未成功，请检查配置后重试。', 'Bot service operation failed. Check settings and retry.') }; }
     });
   }
+  handle('bot-service:createConstrainedCodexBot', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      settingsCommitContext.assertCurrent();
+      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+          (Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null)) {
+        throw Object.assign(new Error('创建参数格式无效。'), { code: 'INVALID_ARGUMENT' });
+      }
+      const allowed = ['name', 'persona', 'model', 'agentPolicy'];
+      if (Object.keys(input).some(key => !allowed.includes(key))) {
+        throw Object.assign(new Error('包含不支持的创建字段。'), { code: 'INVALID_ARGUMENT' });
+      }
+      const name = typeof input.name === 'string' ? input.name.trim() : '';
+      if (!name || name.length > 80) {
+        throw Object.assign(new Error('请输入 1–80 个字符的共享 Bot 名称。'), { code: 'INVALID_ARGUMENT' });
+      }
+      if (input.persona !== undefined && (typeof input.persona !== 'string' || input.persona.length > 8000)) {
+        throw Object.assign(new Error('角色设定过长或格式无效（最多 8000 字符）。'), { code: 'INVALID_ARGUMENT' });
+      }
+      if (input.model !== undefined && (typeof input.model !== 'string' || input.model.trim().length > 160)) {
+        throw Object.assign(new Error('模型名称格式无效。'), { code: 'INVALID_ARGUMENT' });
+      }
+      const persona = typeof input.persona === 'string' ? input.persona.trim() : '';
+      const model = typeof input.model === 'string' ? input.model.trim() : '';
+      const { normalizeAgentPolicy, resolveSandboxBackend } = require('./src/constrained-codex-runner');
+      const policy = normalizeAgentPolicy(input.agentPolicy);
+      const serviceManager = botServices();
+      serviceManager.resolveBillingProfile(policy.billingProfileId);
+      const backend = resolveSandboxBackend(policy.sandboxBackend, {
+        backends: serviceManager.constrainedRunner.detectBackends(),
+      });
+      if (backend.id === 'seatbelt') {
+        serviceManager.constrainedRunner.resolveCodexCommand(null, 'seatbelt');
+      }
+      const created = await trackExecution(botCreation.create({
+        name,
+        executorId: 'agent:codex',
+        transport: 'cli',
+        ...(model ? { model } : {}),
+        ...(persona ? { persona } : {}),
+      }));
+      if (!created?.ok || !created.botId) {
+        throw Object.assign(new Error('未能创建 Codex BOT。'), { code: 'BOT_CREATION_FAILED' });
+      }
+      try { sendWorkbench('state:changed', currentState); } catch (_) {}
+      const status = await serviceManager.publish({ botId: created.botId, agentPolicy: policy });
+      return { ok: true, botId: created.botId, status };
+    } catch (error) {
+      return {
+        ok: false,
+        code: error.code || 'BOT_SERVICE_FAILED',
+        message: /^[A-Z0-9_]+$/.test(error.code || '')
+          ? error.message
+          : uiText('创建约束共享 Codex BOT 未成功，请检查计费配置与沙箱后重试。', 'Could not create constrained shared Codex BOT. Check billing profile and sandbox settings.'),
+      };
+    }
+  });
   for (const operation of ['status', 'save', 'probe', 'connect', 'disconnect', 'remove', 'view']) {
     handle('feishu:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await feishuConnections()[operation](input); }

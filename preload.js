@@ -458,6 +458,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   botServiceStatus: () => ipcRenderer.invoke('bot-service:status'),
   botServiceConfigure: (input) => ipcRenderer.invoke('bot-service:configure', input),
   botServicePublish: (input) => ipcRenderer.invoke('bot-service:publish', input),
+  botServiceSetAgentPolicy: (input) => ipcRenderer.invoke('bot-service:setAgentPolicy', input),
+  botServiceCreateConstrainedCodexBot: (input) => ipcRenderer.invoke('bot-service:createConstrainedCodexBot', input),
   botServiceGrant: (input) => ipcRenderer.invoke('bot-service:grant', input),
   botServiceRevoke: (input) => ipcRenderer.invoke('bot-service:revoke', input),
   botServiceRemove: (input) => ipcRenderer.invoke('bot-service:remove', input),
