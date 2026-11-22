@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const http = require('node:http');
 const { _electron } = require('playwright-core');
@@ -19,17 +20,25 @@ const { more } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
 const evidenceBase = path.resolve(root, '../native-mainline-evidence/20261021-unified-workspace/ui');
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
+const protectedApps = [canonicalApp, '/Users/mac/Applications/Bot Studio.app'];
 const selectedApp = process.env.OPENBOT_UNIFIED_UI_APP ? path.resolve(process.env.OPENBOT_UNIFIED_UI_APP) : '';
-const selectedExecutable = selectedApp && path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot');
+let selectedExecutable = '';
 if (selectedApp) {
-  const canonicalMatch = path.resolve(selectedApp) === path.resolve(canonicalApp) ||
-    (fs.existsSync(selectedApp) && fs.existsSync(canonicalApp) && fs.realpathSync(selectedApp) === fs.realpathSync(canonicalApp));
-  if (canonicalMatch) throw new Error('Refusing canonical OpenBot.app, including symlink aliases.');
   if (path.extname(selectedApp).toLowerCase() !== '.app' || !fs.existsSync(selectedApp) || !fs.statSync(selectedApp).isDirectory()) {
     throw new Error('OPENBOT_UNIFIED_UI_APP must name an existing owned .app bundle.');
   }
+  const realApp = fs.realpathSync(selectedApp);
+  const canonicalMatch = protectedApps.some(appPath =>
+    selectedApp === appPath || (fs.existsSync(appPath) && realApp === fs.realpathSync(appPath)));
+  if (canonicalMatch) throw new Error('Refusing installed Bot Studio and OpenBot apps, including symlink aliases.');
+  const executableName = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleExecutable',
+    path.join(realApp, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim();
+  if (!executableName || ['.', '..'].includes(executableName) || path.basename(executableName) !== executableName) {
+    throw new Error('Candidate .app has an invalid executable name.');
+  }
+  selectedExecutable = path.join(realApp, 'Contents', 'MacOS', executableName);
   if (!fs.existsSync(selectedExecutable) || !fs.statSync(selectedExecutable).isFile()) {
-    throw new Error('Candidate .app bundle has no Contents/MacOS/OpenBot executable.');
+    throw new Error('Candidate .app bundle has no declared executable.');
   }
 }
 
@@ -87,7 +96,7 @@ if (process.env.OPENBOT_UNIFIED_UI_EVIDENCE && !path.isAbsolute(process.env.OPEN
 }
 if (process.argv.includes('--preflight')) {
   console.log(JSON.stringify({ evidence, launchMode: selectedApp ? 'packaged-candidate' : 'source-electron',
-    targetApp: selectedApp || null, canonicalAppRefused: canonicalApp, profile: path.join(evidence, 'owned-profile') }, null, 2));
+    targetApp: selectedApp || null, canonicalAppRefused: canonicalApp, protectedApps, profile: path.join(evidence, 'owned-profile') }, null, 2));
   process.exit(0);
 }
 if (fs.existsSync(evidence)) throw new Error('Evidence directory already exists; refusing to overwrite: ' + evidence);
