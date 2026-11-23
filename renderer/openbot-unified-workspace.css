@@ -228,7 +228,8 @@
 
 /* Focused sidebar: keep the Bot list as the primary navigation surface. */
 :root { --ob-sidebar-width:248px; }
-#sidebar .ouw-switcher { display:none!important; }
+#sidebar .ouw-switcher,
+#sidebar .ouw-context { display:none!important; }
 #sidebar[data-navigation-mode='focused'] > [data-openbot-unified-workspace-sidebar],
 body[data-sidebar-navigation-mode='focused'] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
 body[data-ouw-view="projects"] #sidebar > [data-openbot-unified-workspace-sidebar],

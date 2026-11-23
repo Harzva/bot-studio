@@ -629,3 +629,86 @@ test('openbot-executor-switch mounts inline model and effort pills across Codex,
   assert.ok(apiEffort);
   assert.equal(apiEffort.parentElement.hidden, true);
 });
+
+test('composer removes expand-input & focus-chat buttons cleanly and sidebar hides top .ouw-context', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.equal(html.includes('id="composer-expand"'), false);
+  assert.equal(html.includes('id="composer-focus"'), false);
+  assert.equal(html.includes('id="composer-voice-call-btn"'), true);
+  assert.equal(html.includes('id="composer-import-context-btn"'), true);
+
+  const chatLayoutSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-chat-layout.js'), 'utf8');
+  assert.match(chatLayoutSrc, /if\(expand\)\{\s*expand\.addEventListener/);
+  assert.match(chatLayoutSrc, /if\(focus\)\{\s*focus\.addEventListener/);
+
+  const workspaceCss = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.css'), 'utf8');
+  assert.match(workspaceCss, /#sidebar \.ouw-context\s*\{\s*display:none!important;\s*\}/);
+
+  const workspaceJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+  assert.match(workspaceJs, /function renderContext\(\)[\s\S]*contextMount\.hidden = true;[\s\S]*return;/);
+
+  // Verify OpenBotChatLayout.init() does not throw when #composer-expand and #composer-focus are absent
+  const makeNode = (id) => ({
+    id: id || '',
+    className: '',
+    value: '',
+    scrollTop: 0,
+    scrollHeight: 36,
+    clientHeight: 36,
+    selectionStart: 0,
+    selectionEnd: 0,
+    selectionDirection: 'none',
+    style: {},
+    dataset: {},
+    parentElement: null,
+    children: [],
+    setAttribute() {},
+    getAttribute() { return ''; },
+    addEventListener() {},
+    appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+    insertBefore(c) { c.parentElement = this; this.children.unshift(c); return c; },
+    querySelector() { return null; },
+    closest() { return null; },
+    focus() {},
+    setSelectionRange() {},
+    compareDocumentPosition() { return 0; },
+    getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; },
+    getClientRects() { return []; }
+  });
+  const chatInput = makeNode('chat-input');
+  const preview = makeNode('chat-history-preview');
+  const elsById = {
+    'chat-input': chatInput,
+    'messages': makeNode('messages'),
+    'chat-history-surface': makeNode('chat-history-surface'),
+    'chat-history-rail': makeNode('chat-history-rail'),
+    'chat-history-preview': preview,
+    'chat-history-latest': makeNode('chat-history-latest'),
+    'btn-send': makeNode('btn-send')
+  };
+  const win = {
+    OpenBotI18n: { t: (z) => z },
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {}
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    window: win,
+    Node: { DOCUMENT_POSITION_PRECEDING: 2 },
+    document: {
+      body: { dataset: {} },
+      activeElement: null,
+      getElementById: (id) => elsById[id] || null,
+      createElement: () => makeNode(''),
+      addEventListener() {},
+      querySelectorAll: () => []
+    },
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    ResizeObserver: undefined
+  });
+  vm.runInContext(chatLayoutSrc, ctx);
+  assert.doesNotThrow(() => win.OpenBotChatLayout.init());
+});

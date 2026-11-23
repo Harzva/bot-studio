@@ -2583,6 +2583,10 @@
         var fallback = switcherMount.querySelector('[aria-selected="true"], select');
         if (fallback) fallback.focus({ preventScroll: true });
       }
+      return;
+    }
+
+    function renderContextLegacy() {
       if (focusedNavigation() || !snapshot || !sameScope(scope, getCurrentScope())) return;
       var page = contextPage();
       if (!page && !currentPageKey) {

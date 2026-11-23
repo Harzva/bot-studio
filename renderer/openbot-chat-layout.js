@@ -383,19 +383,23 @@
       });
     }
     input.addEventListener('input',resize);
-    expand.addEventListener('click',function(){
-      keepDraft(function(){setExpanded(document.body.dataset.inputExpanded!=='true');});
-    });
-    focus.addEventListener('click',function(){
-      keepDraft(function(){setFocus(document.body.dataset.chatFocus!=='true');});
-    });
+    if(expand){
+      expand.addEventListener('click',function(){
+        keepDraft(function(){setExpanded(document.body.dataset.inputExpanded!=='true');});
+      });
+    }
+    if(focus){
+      focus.addEventListener('click',function(){
+        keepDraft(function(){setFocus(document.body.dataset.chatFocus!=='true');});
+      });
+    }
     document.addEventListener('keydown',function(event){
       // The textarea's task-stop handler, recording controls and IME own their
       // handled keys. Never turn the same Escape into a second layout action.
       if(event.defaultPrevented||event.key!=='Escape'||event.isComposing||event.keyCode===229||composing||
           event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
       var active=document.activeElement;
-      if((active!==input&&active!==expand&&active!==focus)||event.target!==active||overlayOpen())return;
+      if((active!==input&&(!expand||active!==expand)&&(!focus||active!==focus))||event.target!==active||overlayOpen())return;
       var send=document.getElementById('btn-send');
       if(send&&send.classList.contains('stop'))return;
       if(document.body.dataset.inputExpanded==='true'){
