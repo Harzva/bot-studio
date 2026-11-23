@@ -18,7 +18,7 @@
 
   // Default user-facing prose, shared by chats, dispatch and meetings. Stored
   // messages and structured tool/model outputs are never shortened or rewritten.
-  var RESPONSE_STYLE = '面向用户的回复默认紧凑：先给结果或当前结论，用短句和短段落，只保留必要说明；避免重复复述、客套铺垫、过多标题、逐句换行和连续空行。任务进度只简短报告新变化，完成后交代结果、必要依据和未解决事项。用户明确要求详细内容、特定文风或格式（如 JSON、代码、表格）时按要求完整输出，不为精简省略必要内容或改写原文。';
+  var RESPONSE_STYLE = '面向用户的回复默认紧凑：先给结果或当前结论，用短句和短段落，只保留必要说明；避免重复复述、客套铺垫、过多标题、逐句换行和连续空行。任务进度只简短报告新变化，完成后交代结果、必要依据和未解决事项。用户明确要求详细内容、特定文风或格式（如 JSON、代码、表格）时按要求完整输出，不为精简省略必要内容或改写原文。触发任何报错或派单失败时，绝不只报错误就结束，必须以完成任务为核心给出多套下一步解决思路与可行方案（如重新登录、更换执行器或改派其他可用 Bot、切换其他账号/通道）。';
 
   var DEFAULTS = {
     windowTurns: 12,     // 最近保留原文的消息条数

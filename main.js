@@ -10163,7 +10163,20 @@ function ingestTaskResult(task) {
       } catch (_) {}
     }
     try {
-      failedFormat = require('./src/agent-error-remediation').formatDelegatedTaskFailureBody({
+      const remMod = require('./src/agent-error-remediation');
+      const delegatorBotId = String(
+        task.delegatorBotId ||
+        (String(task.conversationId || '').startsWith('chat:') ? String(task.conversationId).slice(5) : '') ||
+        ''
+      );
+      const alternativeBots = remMod.pickAlternativeWorkerBots(source.bots || [], {
+        failedBotId: task.botId,
+        delegatorBotId,
+        preferredAgentId: targetAgentId,
+        failedCodexHomeId: codexHomeId,
+        limit: 3
+      });
+      failedFormat = remMod.formatDelegatedTaskFailureBody({
         rawError: task.error || '未知原因',
         errorCode: task.errorCode || '',
         agentId: targetAgentId,
@@ -10171,7 +10184,8 @@ function ingestTaskResult(task) {
         transport: targetTransport,
         botName: task.agentName || original.name || '',
         codexHomePath,
-        codexHomeLabel
+        codexHomeLabel,
+        alternativeBots
       });
     } catch (_) {}
   }

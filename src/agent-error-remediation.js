@@ -166,6 +166,130 @@ function clipOneLine(text, maxLen = 500) {
   return s.length > maxLen ? s.slice(0, maxLen) + '…' : s;
 }
 
+function resolveCandidateExecutorMeta(bot) {
+  const execId = String(bot?.executorBinding?.executorId || (bot?.agent?.id ? 'agent:' + bot.agent.id : '') || '').trim();
+  const agentId = execId.startsWith('agent:')
+    ? execId.slice(6).trim().toLowerCase()
+    : String(bot?.agent?.id || '').trim().toLowerCase();
+  const transport = String(bot?.executorBinding?.transport || bot?.agent?.transport || '').trim().toLowerCase();
+  const codexHomeId = String(bot?.executorBinding?.codexHomeId || bot?.agent?.codexHomeId || '').trim();
+  const hint = AGENT_LOGIN_HINTS[agentId] || null;
+  let executorLabel = '';
+  if (agentId) {
+    const baseLabel = (hint && hint.label) || String(bot?.agent?.name || agentId).trim();
+    const transportTag = transport === 'appserver'
+      ? 'App Server'
+      : transport === 'acp'
+        ? 'ACP'
+        : (transport === 'cli' ? 'CLI' : '');
+    executorLabel = transportTag ? `${baseLabel} ${transportTag}` : baseLabel;
+  } else if (execId === 'dsh' || String(bot?.harness || '').trim().toLowerCase() === 'dsh') {
+    executorLabel = bot?.model ? `DSH · ${bot.model}` : 'DSH';
+  } else if (bot?.smartRouteMode) {
+    executorLabel = bot?.model ? `智能通道 · ${bot.model}` : '智能通道';
+  } else if (bot?.model) {
+    executorLabel = String(bot.model).trim();
+  } else {
+    executorLabel = '已配置通道';
+  }
+  return { execId, agentId, transport, codexHomeId, executorLabel };
+}
+
+function pickAlternativeWorkerBots(bots, opts = {}) {
+  const list = Array.isArray(bots) ? bots : [];
+  const failedBotId = String(opts.failedBotId || '').trim();
+  const delegatorBotId = String(opts.delegatorBotId || '').trim();
+  const preferredAgentId = String(opts.preferredAgentId || '').trim().toLowerCase();
+  const failedCodexHomeId = String(opts.failedCodexHomeId || '').trim();
+  const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, 3) : 3;
+
+  const candidates = [];
+  for (let idx = 0; idx < list.length; idx++) {
+    const bot = list[idx];
+    if (!bot || typeof bot !== 'object') continue;
+    const id = String(bot.id || '').trim();
+    const name = String(bot.name || '').trim();
+    if (!id || !name) continue;
+    if (bot.deleted === true || bot.hidden === true) continue;
+    if (failedBotId && id === failedBotId) continue;
+    if (delegatorBotId && id === delegatorBotId) continue;
+    if (bot.executorState && bot.executorState.status === 'unknown') continue;
+
+    const configured = Boolean(
+      (bot.agent && bot.agent.id) ||
+      (bot.executorBinding && bot.executorBinding.executorId) ||
+      bot.model ||
+      bot.providerId ||
+      bot.smartRouteMode
+    );
+    if (!configured) continue;
+
+    const meta = resolveCandidateExecutorMeta(bot);
+    const sameAgent = Boolean(preferredAgentId && meta.agentId && meta.agentId === preferredAgentId);
+    let score = 40;
+    if (sameAgent && ((meta.codexHomeId && meta.codexHomeId !== failedCodexHomeId) || meta.transport === 'appserver')) {
+      score = 100;
+    } else if (sameAgent) {
+      score = 80;
+    } else if (meta.agentId) {
+      score = 60;
+    }
+
+    candidates.push({
+      id,
+      name,
+      executorLabel: meta.executorLabel,
+      agentId: meta.agentId,
+      transport: meta.transport,
+      sameAgent,
+      _score: score,
+      _idx: idx
+    });
+  }
+
+  candidates.sort((a, b) => (b._score - a._score) || (a._idx - b._idx));
+  return candidates.slice(0, limit).map(({ id, name, executorLabel, agentId, transport, sameAgent }) => ({
+    id,
+    name,
+    executorLabel,
+    agentId,
+    transport,
+    sameAgent
+  }));
+}
+
+function sanitizeAlternativeBots(rawAlts) {
+  if (!Array.isArray(rawAlts)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of rawAlts) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const name = String(item.name || '').trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      executorLabel: String(item.executorLabel || '').trim(),
+      agentId: String(item.agentId || '').trim().toLowerCase(),
+      transport: String(item.transport || '').trim().toLowerCase(),
+      sameAgent: Boolean(item.sameAgent)
+    });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function buildSwitchExecutorDetail(alternativeBots, botName) {
+  const targetLabel = botName ? `「${botName}」` : '当前 Bot';
+  if (Array.isArray(alternativeBots) && alternativeBots.length > 0) {
+    const names = alternativeBots.map((b) => `「${b.name}${b.executorLabel ? `（${b.executorLabel}）` : ''}」`).join('、');
+    return `点击下方直接改派给其他可用 Bot（如 ${names}）继续完成原任务，或点击「更换 ${targetLabel} 的执行器…」改用 Codex App Server / Claude / DSH 等其他执行器`;
+  }
+  return `点击「更换 ${targetLabel} 的执行器…」改用 Codex App Server / Claude / Gemini / DSH 等其他可用执行器，或让主 Bot 改派目录里其他已就绪的 Bot 继续完成`;
+}
+
 function diagnoseAgentFailure({
   error = '',
   errorCode = '',
@@ -174,7 +298,8 @@ function diagnoseAgentFailure({
   transport = '',
   botName = '',
   codexHomePath = '',
-  codexHomeLabel = ''
+  codexHomeLabel = '',
+  alternativeBots = []
 } = {}) {
   const rawError = typeof error === 'string'
     ? error
@@ -187,6 +312,20 @@ function diagnoseAgentFailure({
   const isNativeAgent = Boolean(normalizedAgentId || String(executorId || '').startsWith('agent:'));
   const homeDesc = String(codexHomeLabel || '').trim()
     || (codexHomePath && !isDefaultCodexHomePath(codexHomePath) ? path.basename(codexHomePath) || codexHomePath : '默认 ~/.codex');
+  const alts = sanitizeAlternativeBots(alternativeBots);
+  const switchDetail = buildSwitchExecutorDetail(alts, botName);
+
+  const finalize = (payload) => {
+    const options = Array.isArray(payload.options) ? payload.options : [];
+    const stepsZh = options.map((opt) => `${opt.labelZh}：${opt.detailZh}`);
+    return {
+      ...payload,
+      options,
+      stepsZh,
+      solutionZh: payload.solutionZh || (stepsZh.join('；') + '。'),
+      alternativeBots: alts
+    };
+  };
 
   // 1. Authentication / 401 / 403 / expired session
   if (
@@ -195,18 +334,28 @@ function diagnoseAgentFailure({
   ) {
     if (normalizedAgentId === 'codex') {
       const loginCommand = buildCodexLoginCommand(codexHomePath);
-      const stepsZh = [
-        `点击下方「登录 Codex」重新登录当前账号目录（${homeDesc}）`,
-        '或点击「切换至已登录账号」/「复用已有登录 (ln -s)」借用本机已有 Codex Home 授权',
-        `也可在终端运行 \`${loginCommand}\` 完成登录后再点击重发`
-      ];
-      return {
+      return finalize({
         category: 'auth_401',
         code: 'AGENT_AUTH_REQUIRED',
         titleZh: 'Codex 未登录或授权已失效 (401)',
         causeZh: `${agentDisplay}（${homeDesc}）未登录、缺少 auth.json 或登录凭据已失效 (401)。`,
-        solutionZh: stepsZh.join('；') + '。',
-        stepsZh,
+        options: [
+          {
+            id: 'relogin',
+            labelZh: '方案 1 · 重新登录',
+            detailZh: `点击下方「登录 Codex」重新登录当前目录（${homeDesc}），或在终端执行 \`${loginCommand}\` 完成授权后再重发原任务`
+          },
+          {
+            id: 'switch_executor_or_bot',
+            labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+            detailZh: switchDetail
+          },
+          {
+            id: 'switch_account',
+            labelZh: '方案 3 · 换其他账号',
+            detailZh: '点击下方「切换至已登录账号」、「复用已有登录 (ln -s)」或「选择 Codex 账号…」，改用本机其他已登录 Codex Home 后继续完成'
+          }
+        ],
         loginCommand,
         installCommand: hint.installCommand,
         supportsCodexLogin: true,
@@ -214,21 +363,33 @@ function diagnoseAgentFailure({
         transport: String(transport || ''),
         codexHomePath: String(codexHomePath || ''),
         codexHomeLabel: homeDesc
-      };
+      });
     }
 
     if (hint && hint.loginCommand) {
-      const stepsZh = [
-        `在终端执行 \`${hint.loginCommand}\` 重新登录并刷新 ${hint.label} 授权凭据`,
-        '如改用 API Key 模式，请在对应配置/环境变量中更新有效的 API Key 后重试'
-      ];
-      return {
+      return finalize({
         category: 'auth_401',
         code: 'AGENT_AUTH_REQUIRED',
         titleZh: `${hint.label} 未登录或授权已失效 (401)`,
         causeZh: `${agentDisplay} 当前登录态缺失、令牌已过期，或凭据未被服务接受 (401/403)。`,
         solutionZh: hint.authHintZh,
-        stepsZh,
+        options: [
+          {
+            id: 'relogin',
+            labelZh: '方案 1 · 重新登录',
+            detailZh: `在终端执行 \`${hint.loginCommand}\` 重新登录并刷新 ${hint.label} 授权凭据后重发`
+          },
+          {
+            id: 'switch_executor_or_bot',
+            labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+            detailZh: switchDetail
+          },
+          {
+            id: 'switch_account',
+            labelZh: '方案 3 · 换其他账号或模型通道',
+            detailZh: `更新 ${hint.label} 的其他可用 API Key / 账号凭据，或切换到已配置好的模型通道继续完成`
+          }
+        ],
         loginCommand: hint.loginCommand,
         installCommand: hint.installCommand,
         supportsCodexLogin: false,
@@ -236,19 +397,33 @@ function diagnoseAgentFailure({
         transport: String(transport || ''),
         codexHomePath: String(codexHomePath || ''),
         codexHomeLabel: String(codexHomeLabel || '')
-      };
+      });
     }
 
-    const stepsZh = isNativeAgent
-      ? ['重新登录该执行器账号或检查其登录凭据是否过期', '也可在设置中为该 Bot 切换至其他可用账号或模型通道后重试']
-      : ['打开「设置 → 模型连接」检查并更新有效 API Key', '或点击下方操作切换至其他已就绪的模型通道后再试'];
-    return {
+    return finalize({
       category: 'auth_401',
       code: 'AGENT_AUTH_REQUIRED',
       titleZh: '未登录或授权凭据已失效 (401/403)',
       causeZh: `${agentDisplay} 未登录或认证凭据已失效，请求被上游拒绝 (401/403)。`,
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'relogin',
+          labelZh: '方案 1 · 重新登录或更新密钥',
+          detailZh: isNativeAgent
+            ? `重新登录 ${agentDisplay} 账号或刷新当前本地会话凭据后重发`
+            : '打开「设置 → 模型连接」检查并更新当前提供商的有效 API Key 后重发'
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 换其他账号或模型通道',
+          detailZh: '切换至其他有权限、已就绪的模型账号或 DSH/智能通道继续完成任务'
+        }
+      ],
       loginCommand: '',
       installCommand: hint ? hint.installCommand : '',
       supportsCodexLogin: false,
@@ -256,7 +431,7 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: String(codexHomePath || ''),
       codexHomeLabel: String(codexHomeLabel || '')
-    };
+    });
   }
 
   // 2. Quota / balance / 429
@@ -264,16 +439,30 @@ function diagnoseAgentFailure({
     /^(?:QUOTA_OR_RATE_LIMIT)$/.test(code) ||
     /\b(?:429|402)\b|quota|insufficient[_ ]?(?:quota|balance)|rate[_ ]?limit|too many requests|usageLimitExceeded|sessionBudgetExceeded|rateLimitExceeded|额度|余额不足|限流/i.test(combined)
   ) {
-    const stepsZh = normalizedAgentId === 'codex'
-      ? ['点击「选择其他 Codex 账号…」或一键切换至有余量的 Codex Home', '也可等待限流冷却恢复，或切至其他模型通道后重试']
-      : ['切换至其他仍有额度的账号/模型通道，或等待限流窗口恢复后再重试'];
-    return {
+    return finalize({
       category: 'quota_429',
       code: 'QUOTA_OR_RATE_LIMIT',
       titleZh: '额度耗尽或触发限流 (429/402)',
       causeZh: `${agentDisplay} 当前账号额度已用尽或短时请求触发限流（并非账号未登录）。`,
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'retry_after_cooldown',
+          labelZh: '方案 1 · 等待限流冷却或补足额度后重发',
+          detailZh: `若仅触发短时并发/TPM 限流，可等待几十秒后点击「填入原消息重发」，或为 ${agentDisplay} 当前账号充值恢复`
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 换其他有余量的账号',
+          detailZh: normalizedAgentId === 'codex'
+            ? '点击下方「切换至已登录账号」或「选择 Codex 账号…」，切换至其他仍有余量的 Codex Home 后继续完成'
+            : '打开「设置 → 模型连接」或切换至其他有额度的账号/备用模型通道后继续完成'
+        }
+      ],
       loginCommand: '',
       installCommand: hint ? hint.installCommand : '',
       supportsCodexLogin: normalizedAgentId === 'codex',
@@ -281,24 +470,35 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: String(codexHomePath || ''),
       codexHomeLabel: normalizedAgentId === 'codex' ? homeDesc : ''
-    };
+    });
   }
 
   // 3. Codex Home binding / directory missing
   if (/^(?:CODEX_HOME_REQUIRED|CODEX_HOME_UNAVAILABLE|CODEX_HOME_CHANGED)$/.test(code) ||
       /\b(?:CODEX_HOME_REQUIRED|CODEX_HOME_UNAVAILABLE|CODEX_HOME_CHANGED)\b/.test(combined)) {
     const loginCommand = buildCodexLoginCommand(codexHomePath);
-    const stepsZh = [
-      '点击下方「选择其他 Codex 账号…」为该 Bot 指定已就绪的 Codex Home 目录',
-      `或点击「登录 Codex」（也可运行 \`${loginCommand}\`）重新授权后再重试`
-    ];
-    return {
+    return finalize({
       category: 'codex_home_required',
       code: code || 'CODEX_HOME_REQUIRED',
       titleZh: 'Codex 账号目录缺失或未就绪',
       causeZh: `${agentDisplay} 绑定的 Codex Home 目录不可用、已变更或缺少登录信息。`,
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'relogin',
+          labelZh: '方案 1 · 重新登录或初始化目录',
+          detailZh: `点击「登录 Codex」（或在终端运行 \`${loginCommand}\`）重新初始化授权后重发`
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 换其他可用 Codex 账号目录',
+          detailZh: '点击下方「选择 Codex 账号…」为该 Bot 重新绑定本机已就绪的 Codex Home 目录'
+        }
+      ],
       loginCommand,
       installCommand: (AGENT_LOGIN_HINTS.codex && AGENT_LOGIN_HINTS.codex.installCommand) || '',
       supportsCodexLogin: true,
@@ -306,7 +506,7 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: String(codexHomePath || ''),
       codexHomeLabel: homeDesc
-    };
+    });
   }
 
   // 4. Binary / CLI not installed
@@ -315,16 +515,30 @@ function diagnoseAgentFailure({
     /ENOENT|not installed|未安装|未检测到(?:这个执行器|执行器| Codex|命令行)|BOT_EXECUTOR_UNAVAILABLE|CODEX_RUNTIME_UNAVAILABLE/i.test(combined)
   ) {
     const installCmd = (hint && hint.installCommand) || (normalizedAgentId === 'codex' ? 'npm install -g @openai/codex' : '');
-    const stepsZh = installCmd
-      ? [`请在终端执行 \`${installCmd}\` 安装 ${agentDisplay}`, '安装完成后点击「重新检测并填入消息」或更换其他执行 Bot']
-      : [`请确认本机已安装 ${agentDisplay} 并加入 PATH，或更换其他已就绪的执行 Bot`];
-    return {
+    return finalize({
       category: 'binary_missing',
       code: 'BOT_EXECUTOR_UNAVAILABLE',
       titleZh: `${agentDisplay} 命令行程序未安装`,
       causeZh: `本机找不到 ${agentDisplay} 的可执行文件。`,
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'install_cli',
+          labelZh: '方案 1 · 安装当前执行器命令行并重测',
+          detailZh: installCmd
+            ? `复制并在终端运行 \`${installCmd}\` 安装 ${agentDisplay}，随后点击「重新检测并填入消息」`
+            : `确认本机已安装 ${agentDisplay} 并加入 PATH 后重新检测`
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换其他已安装执行器或改派可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 切换模型通道或云端/API 账号',
+          detailZh: '若暂时不便在本机安装命令行，可改用 DSH / 智能通道或已配置 API 账号的模型 Bot 继续完成任务'
+        }
+      ],
       loginCommand: hint ? hint.loginCommand : '',
       installCommand: installCmd,
       supportsCodexLogin: false,
@@ -332,22 +546,33 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: '',
       codexHomeLabel: ''
-    };
+    });
   }
 
   // 5. OpenClaw Gateway unavailable
   if (code === 'OPENCLAW_GATEWAY_UNAVAILABLE' || /OPENCLAW_GATEWAY_UNAVAILABLE|OpenClaw Gateway/i.test(combined)) {
-    const stepsZh = [
-      '请先启动本机 OpenClaw Gateway 并确认端口监听与令牌配置有效',
-      '可在终端运行 `openclaw gateway status` 检查服务状态后重试'
-    ];
-    return {
+    return finalize({
       category: 'openclaw_gateway_unavailable',
       code: 'OPENCLAW_GATEWAY_UNAVAILABLE',
       titleZh: 'OpenClaw Gateway 未连接',
       causeZh: '未能连接到本机 OpenClaw Gateway 服务（连接被拒绝或网关未启动）。',
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'restart_gateway',
+          labelZh: '方案 1 · 启动或恢复 OpenClaw Gateway',
+          detailZh: '在终端运行 `openclaw gateway status` 检查并拉起本机 Gateway（确认端口与令牌有效）后重发'
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 切换网关配置或备用通道',
+          detailZh: '检查模型连接设置中的网关地址与令牌，或改用不依赖 Gateway 的可用账号/通道完成'
+        }
+      ],
       loginCommand: 'openclaw gateway status',
       installCommand: '',
       supportsCodexLogin: false,
@@ -355,7 +580,7 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: '',
       codexHomeLabel: ''
-    };
+    });
   }
 
   // 6. Network / proxy / 5xx timeout
@@ -363,17 +588,28 @@ function diagnoseAgentFailure({
     /^(?:UPSTREAM_UNAVAILABLE|NETWORK|NETWORK_ERROR|TIMEOUT)$/.test(code) ||
     /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|ECONNRESET|socket hang up|fetch failed|\bHTTP\s*5\d\d\b|UPSTREAM_UNAVAILABLE|网络|超时/i.test(combined)
   ) {
-    const stepsZh = [
-      '检查本机网络与代理连接是否正常（以及目标服务端点是否可达）',
-      '可稍后重发原请求，或切换至其他可用的执行 Bot / 模型通道'
-    ];
-    return {
+    return finalize({
       category: 'network_timeout',
       code: code || 'UPSTREAM_UNAVAILABLE',
       titleZh: '网络连接异常或上游服务超时',
       causeZh: `${agentDisplay} 请求上游接口时连接失败或超时。`,
-      solutionZh: stepsZh.join('；') + '。',
-      stepsZh,
+      options: [
+        {
+          id: 'fix_network_retry',
+          labelZh: '方案 1 · 检查网络/代理并精简任务重发',
+          detailZh: '核对本机代理、VPN 与服务端点可达性；若任务过大易超时，可拆分为更小的单步指令后点击「填入原消息重发」'
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 切换其他模型通道或备用账号',
+          detailZh: '若某一提供商端点持续抖动，可切换至其他已登录账号或 DSH/本地可用通道继续完成'
+        }
+      ],
       loginCommand: '',
       installCommand: hint ? hint.installCommand : '',
       supportsCodexLogin: false,
@@ -381,42 +617,56 @@ function diagnoseAgentFailure({
       transport: String(transport || ''),
       codexHomePath: String(codexHomePath || ''),
       codexHomeLabel: normalizedAgentId === 'codex' ? homeDesc : ''
-    };
+    });
   }
 
   // 7. Generic fallback
-  const stepsZh = [
-    normalizedAgentId === 'codex'
-      ? `检查 ${agentDisplay} 的账号登录状态（如在终端运行 \`${buildCodexLoginCommand(codexHomePath)}\`）与工作目录权限`
-      : `核对下方原始报错详情，确认 ${agentDisplay} 的登录态与配置正常后重试`,
-    '或切换其他可用执行 Bot / 模型通道继续处理'
-  ];
-  return {
+  const fallbackLoginCmd = normalizedAgentId === 'codex' ? buildCodexLoginCommand(codexHomePath) : (hint ? hint.loginCommand : '');
+  return finalize({
     category: 'generic_failure',
     code: code || 'AGENT_FAILURE',
     titleZh: `${agentDisplay} 本轮未能完成任务`,
     causeZh: `${agentDisplay} 执行返回异常，未能完成本轮派单。`,
-    solutionZh: stepsZh.join('；') + '。',
-    stepsZh,
-    loginCommand: normalizedAgentId === 'codex' ? buildCodexLoginCommand(codexHomePath) : (hint ? hint.loginCommand : ''),
+    options: [
+      {
+        id: 'inspect_and_retry',
+        labelZh: '方案 1 · 核查报错/登录态后调整重发',
+        detailZh: normalizedAgentId === 'codex'
+          ? `结合下方原始报错检查登录态（如 \`${fallbackLoginCmd}\`）与工作区权限，确认后填入原消息重发`
+          : `根据下方原始报错确认 ${agentDisplay} 的登录状态、参数与工作区权限后重发`
+      },
+      {
+        id: 'switch_executor_or_bot',
+        labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+        detailZh: switchDetail
+      },
+      {
+        id: 'switch_account',
+        labelZh: '方案 3 · 换其他账号或模型通道',
+        detailZh: normalizedAgentId === 'codex'
+          ? '切换该 Bot 使用的其他 Codex Home 账号，或改走其他可用模型连接继续完成任务'
+          : '在设置中切换其他可用账号、API Key 或智能通道后继续完成任务'
+      }
+    ],
+    loginCommand: fallbackLoginCmd,
     installCommand: hint ? hint.installCommand : '',
     supportsCodexLogin: normalizedAgentId === 'codex',
     agentId: normalizedAgentId,
     transport: String(transport || ''),
     codexHomePath: String(codexHomePath || ''),
     codexHomeLabel: normalizedAgentId === 'codex' ? homeDesc : ''
-  };
+  });
 }
 
 function formatDelegatedTaskFailureBody(opts = {}) {
   const raw = String(opts.rawError || '').trim() || '未知原因';
   const remediation = diagnoseAgentFailure({ ...opts, error: raw, errorCode: opts.errorCode });
-  if (raw.includes('建议处理：')) {
+  if (raw.includes('可选完成方案') || raw.includes('建议处理：')) {
     return { text: raw, remediation };
   }
   const stepsBlock = remediation.stepsZh.map((step, i) => `${i + 1}. ${step}`).join('\n');
   const clippedRaw = clipOneLine(raw, 500);
-  const text = `${remediation.causeZh}\n\n建议处理：\n${stepsBlock}${clippedRaw ? `\n\n原始错误：${clippedRaw}` : ''}`;
+  const text = `${remediation.causeZh}\n\n可选完成方案（任选其一即可继续完成任务）：\n${stepsBlock}${clippedRaw ? `\n\n原始错误：${clippedRaw}` : ''}`;
   return { text, remediation };
 }
 
@@ -424,6 +674,7 @@ module.exports = {
   AGENT_LOGIN_HINTS,
   isDefaultCodexHomePath,
   buildCodexLoginCommand,
+  pickAlternativeWorkerBots,
   diagnoseAgentFailure,
   formatDelegatedTaskFailureBody
 };

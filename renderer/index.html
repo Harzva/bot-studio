@@ -7119,10 +7119,14 @@ function renderChat(){
       var taskDiag = smartRouteDiagnoseErrorText(taskErrSource, taskErrCode, '');
       var taskIsCodex = (typeof isCodexBot === 'function' ? isCodexBot(taskTargetBot) : isCodexAppServerBot(taskTargetBot)) || String(m.taskTargetExecutorId || '') === 'agent:codex' || /\bcodex\b/i.test(String(m.agent || ''));
       var taskShowCodex = taskIsCodex && (taskDiag.kind === 'auth_invalid' || taskDiag.kind === 'quota_exhausted' || taskDiag.kind === 'executor_turn_failed' || taskErrCode.indexOf('CODEX_') === 0 || /CODEX_TURN_FAILED|Codex Home|401|Unauthorized|Missing bearer/i.test(taskErrSource));
+      var bodyHasSolutions = /可选完成方案|建议处理：|下一步解决思路/.test(String(m.text || ''));
       taskRemedyHtml = renderSmartRouteErrorBar(b, taskDiag, taskShowCodex, index, {
         targetBot: taskTargetBot,
         isDelegatedTask: taskTargetBot.id !== b.id,
-        loginCommand: (m.taskRemediation && m.taskRemediation.loginCommand) || ''
+        loginCommand: (m.taskRemediation && m.taskRemediation.loginCommand) || '',
+        alternativeBots: (m.taskRemediation && Array.isArray(m.taskRemediation.alternativeBots)) ? m.taskRemediation.alternativeBots : [],
+        taskTitle: typeof extractFailedTaskTitle === 'function' ? extractFailedTaskTitle(m.text) : '',
+        bodyHasSolutions: bodyHasSolutions
       });
       taskRemedyAttr = ' data-task-remediation-bot="'+esc(taskTargetBot.id)+'"';
     }
@@ -7132,16 +7136,26 @@ function renderChat(){
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
     var index = Number(node.dataset.chatIndex);
     var message = b.messages[index];
-    var switchCodexHomeBtn = node.querySelector('[data-action="switch-codex-home"]');
-    if (switchCodexHomeBtn) switchCodexHomeBtn.addEventListener('click', function(){
-      var targetId = node.dataset ? node.dataset.taskRemediationBot : '';
-      var targetBot = (targetId && typeof botById === 'function' ? botById(targetId) : null) || b;
-      if (targetBot && targetBot.id !== b.id && typeof selectBot === 'function'){
-        selectBot(targetBot.id);
-        setTimeout(function(){ openExecutorPickerForBot(targetBot); }, 60);
-      } else {
-        openExecutorPickerForBot(targetBot || b);
-      }
+    Array.prototype.forEach.call(node.querySelectorAll('[data-action="switch-codex-home"], [data-action="switch-executor"]'), function(switchBtn){
+      switchBtn.addEventListener('click', function(){
+        var targetId = node.dataset ? node.dataset.taskRemediationBot : '';
+        var targetBot = (targetId && typeof botById === 'function' ? botById(targetId) : null) || b;
+        if (targetBot && targetBot.id !== b.id && typeof selectBot === 'function'){
+          var switched = selectBot(targetBot.id);
+          if (!switched && state.botMode === 'jarvis' && typeof setBotMode === 'function'){
+            setBotMode('all');
+            switched = selectBot(targetBot.id);
+          }
+          setTimeout(function(){ openExecutorPickerForBot(targetBot); }, 60);
+        } else {
+          openExecutorPickerForBot(targetBot || b);
+        }
+      });
+    });
+    Array.prototype.forEach.call(node.querySelectorAll('[data-action="open-model-settings"]'), function(cfgBtn){
+      cfgBtn.addEventListener('click', function(){
+        if (typeof openSettings === 'function') openSettings('model');
+      });
     });
     bindSmartRouteMessageActions(node, b, index, message);
     var isError = message?.role === 'error' || message?.error === true;
@@ -16251,7 +16265,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'outcome_unknown',
       severity: 'guidance',
       badge: tr('上一轮结果待核查', 'Previous run needs review'),
-      explain: tr('Studio 暂停了重发，以免重复执行。', 'Studio paused resending to avoid duplicate work.')
+      explain: tr('Studio 暂停了重发，以免重复执行。', 'Studio paused resending to avoid duplicate work.'),
+      ideas: [
+        tr('先点击「核查上一轮」确认文件与工作区现状，避免重复执行。', 'Open the execution record to confirm whether workspace files changed.'),
+        tr('确认无副作用后，在当前会话继续完成或改派其他可用 Bot 接手。', 'After confirmation, continue here or assign the goal to another ready Bot.'),
+        tr('若该执行器频繁卡在未知态，核查后可在设置中更换执行器或账号。', 'If stalls repeat, change this Bot’s executor or account in settings.')
+      ]
     };
   }
   if (settledOutcome === 'blocked' || /^(?:AGENT_CLEANUP_FAILED|DESKTOP_LANE_BLOCKED|APP_DEMO_INCOMPLETE)$/.test(code)
@@ -16260,7 +16279,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'exit_unconfirmed',
       severity: 'guidance',
       badge: tr('执行状态待核查', 'Execution needs review'),
-      explain: tr('请查看本轮执行记录，确认任务已经停止后再继续。', 'Check the run record and confirm work has stopped before continuing.')
+      explain: tr('请查看本轮执行记录，确认任务已经停止后再继续。', 'Check the run record and confirm work has stopped before continuing.'),
+      ideas: [
+        tr('查看本轮执行记录，确认后台进程与工作区已收口。', 'Inspect the run record to verify background work has stopped cleanly.'),
+        tr('确认无冲突后，继续推进剩余步骤或改派其他可用 Bot 完成。', 'Once confirmed, continue the remaining steps or assign another ready Bot.'),
+        tr('若频繁出现退出未确认，可更换执行器或备用模型通道。', 'If exit hangs persist, switch this Bot’s executor or channel.')
+      ]
     };
   }
   if (code === 'MODEL_OUTPUT_LIMIT' || /MODEL_OUTPUT_LIMIT|模型回答达到输出上限|(?:response|reply|output) (?:length|token) limit (?:was )?reached/i.test(raw)){
@@ -16268,7 +16292,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'output_limit',
       severity: 'guidance',
       badge: tr('回复达到长度上限', 'Reply reached its length limit'),
-      explain: tr('缩短请求，或把任务分成几步继续。', 'Shorten your request or continue in smaller steps.')
+      explain: tr('缩短请求，或把任务分成几步继续。', 'Shorten your request or continue in smaller steps.'),
+      ideas: [
+        tr('缩短单轮请求，或点击「编辑原消息」将任务拆成 2–3 步继续完成。', 'Split the task into 2–3 smaller steps or use “Edit original message” to trim scope.'),
+        tr('更换输出长度上限更高的模型或执行器。', 'Switch to a model or executor with a higher output token cap.'),
+        tr('将编码或长文输出拆给其他执行 Bot 分段完成。', 'Delegate heavy coding or analysis sub-steps to another worker Bot.')
+      ]
     };
   }
   if (/^(?:BOT_BUSY|EXECUTOR_BUSY|EXECUTOR_DRAIN_PENDING|CODEX_HOME_BOT_BUSY|CLOUD_BOT_BUSY|MOBILE_BOT_BUSY|TEAM_BOT_BUSY|UW_WORKTREE_BUSY|EXECUTOR_DISPATCH_CONFLICT|EXECUTOR_STALE_REVISION|OPERATION_CONFLICT|REVISION_CONFLICT|STALE_REVISION)$/.test(code)
@@ -16277,7 +16306,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'bot_busy',
       severity: 'guidance',
       badge: tr('当前任务仍在进行中', 'A task is still running'),
-      explain: tr('请等待当前轮次结束或先停止后再继续操作。', 'Wait for the current turn to finish or stop it before continuing.')
+      explain: tr('请等待当前轮次结束或先停止后再继续操作。', 'Wait for the current turn to finish or stop it before continuing.'),
+      ideas: [
+        tr('等待当前运行轮次完成，或先停止当前任务后再发起新请求。', 'Wait for the active run to finish or stop it before sending a new request.'),
+        tr('急需完成任务时，可在对话中改派目录里的其他空闲 Bot 接手。', 'To finish sooner, assign the task to another idle Bot in your directory.'),
+        tr('若长时间卡在忙碌状态，核查后可更换执行器或通道。', 'If it stays busy unexpectedly, check executor health or change executors.')
+      ]
     };
   }
   if (/\b(?:SIGSEGV|FATAL|TypeError|ReferenceError|SyntaxError|RangeError)\b/i.test(raw)){
@@ -16287,7 +16321,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'studio',
       ownerBadge: tr('🛠️ Studio 内部运行状态', '🛠️ Studio runtime status'),
       badge: tr('🛠️ 执行遇到异常', '🛠️ Execution error'),
-      explain: tr('执行过程中遇到内部异常；可切换其他通道，或将原消息填入输入框后手动发送。', 'An internal error occurred during execution. Switch channels or fill the prompt into the composer to send again.')
+      explain: tr('执行过程中遇到内部异常；可切换其他通道/执行器，或调整原消息后继续完成。', 'An internal error occurred during execution. Switch channels/executors or adjust the prompt to continue.'),
+      ideas: [
+        tr('查看下方技术详情定位报错点，并将原消息填入输入框调整后继续。', 'Check technical details below, adjust the prompt, and confirm from the composer.'),
+        tr('点击「⚡ 切至可用智能通道」或「⚙️ 更换执行器…」改由其他引擎完成。', 'Switch to an available smart channel or change executors to finish the task.'),
+        tr('若是单个 Bot 状态异常，可改派其他可用 Bot 或切换账号继续。', 'Delegate the task to another ready Bot or switch accounts if needed.')
+      ]
     };
   }
   if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
@@ -16296,8 +16335,13 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       severity: 'guidance',
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 外部账号或对方鉴权状态', '✓ Studio OK · External auth status'),
-      badge: tr('🔑 请重新登录或切换账号', '🔑 Sign in or switch account'),
-      explain: tr('当前账号未登录、凭据已过期，或对方网站鉴权接口暂时异常（Studio 本机连接正常）。点击下方可直接登录、复用已有授权或切换就绪通道，再确认发送。', 'Your account is not signed in, credentials expired, or upstream auth rejected requests (Studio itself is healthy). Sign in, reuse existing auth, or switch to a ready channel, then confirm to send.')
+      badge: tr('🔑 请重新登录或切换账号/执行器', '🔑 Re-authenticate or switch path'),
+      explain: tr('当前账号未登录或授权已失效（Studio 本机正常）。可按以下思路继续完成任务：', 'Account auth is missing or expired (Studio itself is healthy). Choose one path to finish the task:'),
+      ideas: [
+        tr('方案 1 · 重新登录：点击「🔑 登录 Codex」或复制登录命令完成当前账号授权。', 'Option 1 (Re-login): Click “Sign in to Codex” or copy the CLI login command.'),
+        tr('方案 2 · 换执行器或改派：点击「⚙️ 更换执行器…」或「🔀 改派给其他可用 Bot 继续完成」。', 'Option 2 (Switch / Reassign): Change executors or reassign the task to another ready Bot.'),
+        tr('方案 3 · 换其他账号：切换至已登录 Codex 账号、复用已有登录 (ln -s) 或在设置中更换 API 凭据。', 'Option 3 (Switch account): Switch to a signed-in Codex account, reuse auth (ln -s), or update API credentials.')
+      ]
     };
   }
   if (/\b429\b/.test(raw) || /\b402\b/.test(raw) || lower.indexOf('quota') !== -1 || lower.indexOf('insufficient_balance') !== -1 || lower.indexOf('rate limit') !== -1 || raw.indexOf('额度') !== -1 || raw.indexOf('余额不足') !== -1 || raw.indexOf('限流') !== -1){
@@ -16307,7 +16351,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 第三方账号额度状态', '✓ Studio OK · Third-party quota status'),
       badge: tr('🪫 当前账号额度已用尽', '🪫 Account quota reached'),
-      explain: tr('当前账号额度已达上限或暂时限流。可切换其他已登录账号或可用模型通道后，再确认发送。', 'Account quota is exhausted or rate-limited. Switch to another signed-in account or available channel, then confirm to send.')
+      explain: tr('当前账号额度已达上限或暂时限流。可按以下方案继续完成任务：', 'Account quota is exhausted or rate-limited. Choose one path to continue:'),
+      ideas: [
+        tr('方案 1 · 换其他有余量账号：一键切换已登录账号，或更新可用 API Key / 套餐。', 'Option 1 (Switch account): Switch to another signed-in Codex account or API credential with quota.'),
+        tr('方案 2 · 换执行器或改派：点击「⚙️ 更换执行器…」、切换智能/DSH 通道，或改派其他可用 Bot。', 'Option 2 (Switch / Reassign): Change executors, switch to a smart/DSH channel, or reassign to another Bot.'),
+        tr('方案 3 · 等待冷却或充值：稍候数十秒后填入原消息重新发送，或补充该账号额度。', 'Option 3 (Wait / Top up): Wait for rate-limit cooldown or top up quota, then draft and resend.')
+      ]
     };
   }
   if (lower.indexOf('enoent') !== -1 || raw.indexOf('未安装') !== -1 || lower.indexOf('not installed') !== -1){
@@ -16317,7 +16366,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🧩 本机尚未安装该执行程序', '🧩 Agent CLI not installed'),
-      explain: tr('本机尚未安装该命令行工具；可切换至可用智能通道或 DSH 通道后继续。', 'CLI binary not installed; switch to an available smart or DSH channel to continue.')
+      explain: tr('本机尚未安装该命令行工具；可通过以下思路继续完成任务：', 'CLI binary not installed locally. Choose one path to finish the task:'),
+      ideas: [
+        tr('方案 1 · 安装当前 CLI：点击「📋 复制官方安装命令」并在终端安装，随后重新检测。', 'Option 1 (Install CLI): Copy and run the official install command, then re-check executors.'),
+        tr('方案 2 · 换其他执行器或改派：点击「⚙️ 更换执行器…」改用已安装的 CLI，或直接改派其他 Bot。', 'Option 2 (Switch / Reassign): Switch to an installed executor or reassign to another ready Bot.'),
+        tr('方案 3 · 走云端/智能通道：点击「⚡ 切至可用智能通道」或「DSH 通道」直接继续。', 'Option 3 (Use API/DSH): Switch to an available smart or DSH channel to continue immediately.')
+      ]
     };
   }
   if (code === 'NO_KEY' || /NO_KEY|未(?:填写|配置) API Key/i.test(raw)){
@@ -16327,7 +16381,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       faultOwner: 'external',
       ownerBadge: tr('✓ Studio 本机正常 · 待补充外部配置', '✓ Studio OK · External setup needed'),
       badge: tr('🔌 请配置模型连接', '🔌 Connect a model provider'),
-      explain: tr('当前配置尚未填写密钥；可切换到已就绪的智能通道后再发送。', 'No key on this profile; switch to a ready smart channel before sending.')
+      explain: tr('当前配置尚未填写密钥；可通过以下方案继续完成任务：', 'No API key on this profile. Choose one path to continue:'),
+      ideas: [
+        tr('方案 1 · 补充密钥或账号：点击「🔧 切换模型/账号配置…」填写有效 API Key。', 'Option 1 (Add key): Open model settings to add a valid API key or select another provider.'),
+        tr('方案 2 · 换其他已就绪通道：点击「⚡ 切至可用智能通道」或「DSH 通道」。', 'Option 2 (Switch channel): Switch to an already configured smart or DSH channel.'),
+        tr('方案 3 · 改用本机 CLI/其他 Bot：点击「⚙️ 更换执行器…」切换 Codex/Claude 等本机执行器。', 'Option 3 (Switch executor): Change to a local signed-in executor such as Codex or Claude.')
+      ]
     };
   }
   if (/^(?:CODEX_TURN_FAILED|CODEX_PROCESS_EXITED|CODEX_PROTOCOL_INVALID|CODEX_TURN_TIMEOUT)$/.test(code) || /\b(?:CODEX_TURN_FAILED|CODEX_PROCESS_EXITED|CODEX_PROTOCOL_INVALID|CODEX_TURN_TIMEOUT)\b/.test(raw)){
@@ -16335,7 +16394,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'executor_turn_failed',
       severity: 'caution',
       badge: tr('Codex 本轮未能完成', 'Codex turn did not complete'),
-      explain: tr('请检查账号状态或切换其他通道后，将原消息填入输入框确认发送。', 'Check account status or switch channels, then confirm and resend from the composer.')
+      explain: tr('Codex 执行未完成；可按以下思路继续推进任务：', 'The Codex run did not complete. Choose one path to finish the task:'),
+      ideas: [
+        tr('方案 1 · 核查账号与详情：检查是否登录过期或限流，重新登录或拆分任务后重发原消息。', 'Option 1 (Check & sign in): Verify login/quota in technical details, re-authenticate if needed, or simplify the prompt.'),
+        tr('方案 2 · 换执行器或改派：点击「⚙️ 更换执行器…」（如切至 Codex App Server / Claude / DSH）或改派其他可用 Bot。', 'Option 2 (Switch / Reassign): Change transport/executor (e.g., Codex App Server, Claude, DSH) or reassign to another Bot.'),
+        tr('方案 3 · 换其他 Codex 账号：点击「选择其他 Codex 账号…」改用本机另一个 Codex Home 后继续。', 'Option 3 (Switch account): Switch to another signed-in Codex Home and resend.')
+      ]
     };
   }
   if (/^(?:INVALID_URL|INVALID_RESPONSE|RESPONSE_TOO_LARGE)$/.test(code)){
@@ -16343,7 +16407,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'gateway_error',
       severity: 'caution',
       badge: tr('模型接口配置或返回异常', 'Model endpoint or response invalid'),
-      explain: tr('请核对接口地址与模型返回格式，或切换到其他通道后重试。', 'Check the provider URL and response format, or switch channels.')
+      explain: tr('接口地址或返回格式异常；可按以下思路解决：', 'The provider endpoint or response format failed. Choose one path to continue:'),
+      ideas: [
+        tr('方案 1 · 核对接口配置：打开「🔧 切换模型/账号配置…」确认 Base URL 与模型名无误。', 'Option 1 (Verify config): Check the provider URL and model ID in settings.'),
+        tr('方案 2 · 换执行器或通道：点击「⚡ 切至可用智能通道」、「DSH 通道」或「⚙️ 更换执行器…」。', 'Option 2 (Switch channel/executor): Switch to smart/DSH channel or change executors.'),
+        tr('方案 3 · 切换备用账号或改派其他已就绪 Bot 完成任务。', 'Option 3 (Switch account / reassign): Switch credentials or delegate to another ready Bot.')
+      ]
     };
   }
   if (/^(?:NETWORK|NETWORK_ERROR|TIMEOUT|UPSTREAM_UNAVAILABLE|BUDGET_EXPIRED)$/.test(code) ||
@@ -16352,7 +16421,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'gateway_error',
       severity: 'caution',
       badge: tr('模型服务暂时无法完成请求', 'Model service temporarily unavailable'),
-      explain: tr('可以稍后手动重发，或切换到其他通道。', 'Send again shortly or switch channels.')
+      explain: tr('请求连接失败或上游超时；可按以下思路继续完成：', 'The upstream request failed or timed out. Choose one path to finish the task:'),
+      ideas: [
+        tr('方案 1 · 核查网络/代理并拆分请求：确认代理连通后重发，或把大任务拆成小步。', 'Option 1 (Check network): Verify proxy/VPN connectivity, or split large requests into smaller steps.'),
+        tr('方案 2 · 换通道或执行器：点击「⚡ 切至可用智能通道」、「DSH 通道」或「⚙️ 更换执行器…」。', 'Option 2 (Switch channel/executor): Switch to smart/DSH channel or another executor.'),
+        tr('方案 3 · 改用其他服务商账号，或改派其他可用 Bot 继续完成。', 'Option 3 (Alternate account / Bot): Switch provider account or reassign to another ready Bot.')
+      ]
     };
   }
   if (code === 'ABORTED' || /\bABORTED\b/.test(raw)){
@@ -16360,7 +16434,12 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'request_unfinished',
       severity: 'caution',
       badge: tr('本轮已停止', 'This turn was stopped'),
-      explain: tr('可将原消息填入输入框，修改或确认后再发送。', 'Fill the original prompt into the composer to edit or send again.')
+      explain: tr('任务已中断；可按以下方式继续：', 'This turn stopped early. Choose how to continue:'),
+      ideas: [
+        tr('方案 1 · 点击「↻ 填入原消息重发」修改或补充要求后继续发送。', 'Option 1 (Resume prompt): Fill the original prompt into the composer to refine and resend.'),
+        tr('方案 2 · 若当前执行较慢或不稳定，可点击「⚙️ 更换执行器…」或改派其他 Bot 继续完成。', 'Option 2 (Switch / Reassign): Change executors or reassign the task to another ready Bot.'),
+        tr('方案 3 · 拆分为更明确的小目标分步执行，或切换备用账号/通道。', 'Option 3 (Break down): Split into smaller sub-goals or switch to an alternate channel/account.')
+      ]
     };
   }
   if (code === 'STREAM_INCOMPLETE' || /\bSTREAM_INCOMPLETE\b/.test(raw)){
@@ -16368,14 +16447,24 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       kind: 'request_unfinished',
       severity: 'caution',
       badge: tr('回复在中途中断', 'Reply ended before finishing'),
-      explain: tr('模型输出未完整返回。可将原消息填入输入框确认后继续，或切换到其他通道。', 'The model stream ended early. Fill the prompt into the composer to try again or switch channels.')
+      explain: tr('模型输出未完整返回；可按以下思路继续完成：', 'The model stream ended early. Choose how to continue:'),
+      ideas: [
+        tr('方案 1 · 点击「↻ 填入原消息重发」继续补全，或要求分段输出。', 'Option 1 (Continue): Refill the prompt and ask to continue or output in smaller parts.'),
+        tr('方案 2 · 点击「⚙️ 更换执行器…」或「⚡ 切至可用智能通道」改由其他通道完成。', 'Option 2 (Switch path): Change executors or switch to an available smart/DSH channel.'),
+        tr('方案 3 · 若是上下文过长或账号受限，切换备用账号或新开会话继续。', 'Option 3 (Switch account / fresh thread): Switch credentials or continue in a cleaner thread.')
+      ]
     };
   }
   return {
     kind: 'request_unfinished',
     severity: 'caution',
     badge: tr('本轮没有完成', 'This turn did not finish'),
-    explain: tr('可以查看技术详情，或将原消息填入输入框确认后重发。', 'Check the technical details or fill the prompt into the composer to send again.')
+    explain: tr('本轮执行未完成；可按以下思路继续排查或改走替代路径完成任务：', 'This turn did not finish. Choose one path to continue:'),
+    ideas: [
+      tr('方案 1 · 查看下方技术详情，确认登录态与权限后填入原消息调整重发。', 'Option 1 (Inspect & resend): Check technical details, adjust the prompt, and resend.'),
+      tr('方案 2 · 点击「⚙️ 更换执行器…」切换其他可用执行器，或改派其他可用 Bot 继续完成。', 'Option 2 (Switch / Reassign): Change this Bot’s executor or reassign the task to another ready Bot.'),
+      tr('方案 3 · 切换其他已登录账号或模型连接配置后再试。', 'Option 3 (Switch account): Switch to an alternate signed-in account or model configuration.')
+    ]
   };
 }
 
@@ -16453,6 +16542,66 @@ function officialLoginCommandForBot(bot){
   return OFFICIAL_LOGIN_COMMANDS[agentId] || '';
 }
 
+function extractFailedTaskTitle(text){
+  var m = /^派单失败\s*[·:]\s*([^\n]+)/.exec(String(text || '').trim());
+  return m && m[1] ? String(m[1]).trim().slice(0, 120) : '';
+}
+
+function pickAlternativeBotsForRecovery(hostBot, failedBot, remediationAlts){
+  var hostId = hostBot && hostBot.id ? String(hostBot.id) : '';
+  var failedId = failedBot && failedBot.id ? String(failedBot.id) : '';
+  var failedExec = String(failedBot?.executorBinding?.executorId || (failedBot?.agent?.id ? 'agent:' + failedBot.agent.id : '') || '').toLowerCase();
+  var failedAgent = failedExec.indexOf('agent:') === 0 ? failedExec.slice(6) : String(failedBot?.agent?.id || '').toLowerCase();
+  var failedHomeId = String(failedBot?.executorBinding?.codexHomeId || failedBot?.agent?.codexHomeId || '').trim();
+  var out = [];
+  var seen = Object.create(null);
+
+  if (Array.isArray(remediationAlts)){
+    for (var i = 0; i < remediationAlts.length; i++){
+      var item = remediationAlts[i];
+      if (!item || !item.id || !item.name) continue;
+      var rid = String(item.id);
+      if (rid === hostId || rid === failedId || seen[rid]) continue;
+      var liveRef = typeof botById === 'function' ? botById(rid) : null;
+      if (liveRef && (liveRef.deleted === true || liveRef.hidden === true || (typeof executorReviewNeeded === 'function' && executorReviewNeeded(liveRef)))) continue;
+      seen[rid] = true;
+      out.push({ id: rid, name: String(liveRef?.name || item.name), sameAgent: Boolean(item.sameAgent) });
+      if (out.length >= 2) return out;
+    }
+  }
+
+  var roster = (typeof state !== 'undefined' && Array.isArray(state.bots)) ? state.bots : [];
+  var scored = [];
+  for (var j = 0; j < roster.length; j++){
+    var cand = roster[j];
+    if (!cand || !cand.id || !cand.name) continue;
+    var cid = String(cand.id);
+    if (cid === hostId || cid === failedId || seen[cid]) continue;
+    if (cand.deleted === true || cand.hidden === true) continue;
+    if (typeof executorReviewNeeded === 'function' && executorReviewNeeded(cand)) continue;
+    var hasAgent = typeof botHasAgent === 'function' ? botHasAgent(cand) : Boolean(cand.agent?.id || String(cand.executorBinding?.executorId || '').indexOf('agent:') === 0);
+    var isLive = typeof botLive === 'function' ? botLive(cand) : Boolean(hasAgent || cand.model || cand.providerId || cand.smartRouteMode);
+    if (!isLive && !hasAgent) continue;
+
+    var cExec = String(cand.executorBinding?.executorId || (cand.agent?.id ? 'agent:' + cand.agent.id : '') || '').toLowerCase();
+    var cAgent = cExec.indexOf('agent:') === 0 ? cExec.slice(6) : String(cand.agent?.id || '').toLowerCase();
+    var cTrans = String(cand.executorBinding?.transport || cand.agent?.transport || '').toLowerCase();
+    var cHomeId = String(cand.executorBinding?.codexHomeId || cand.agent?.codexHomeId || '').trim();
+    var same = Boolean(failedAgent && cAgent && cAgent === failedAgent);
+    var score = 40;
+    if (same && ((cHomeId && cHomeId !== failedHomeId) || cTrans === 'appserver')) score = 100;
+    else if (same) score = 80;
+    else if (hasAgent) score = 60;
+    scored.push({ id: cid, name: String(cand.name), sameAgent: same, score: score, idx: j });
+  }
+  scored.sort(function(a, b){ return (b.score - a.score) || (a.idx - b.idx); });
+  for (var k = 0; k < scored.length && out.length < 2; k++){
+    seen[scored[k].id] = true;
+    out.push({ id: scored[k].id, name: scored[k].name, sameAgent: scored[k].sameAgent });
+  }
+  return out;
+}
+
 function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts){
   opts = opts && typeof opts === 'object' ? opts : {};
   var targetBot = opts.targetBot || bot;
@@ -16481,6 +16630,12 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
   html += '<div class="msg-smart-route-head" role="status"><span class="msg-smart-route-cause" data-kind="'+esc(diag.kind)+'">'+esc(diag.badge)+'</span>'+ownerHtml+'<span class="msg-smart-route-explain">'+esc(explain)+'</span></div>';
   if (liveNote){
     html += '<div class="msg-smart-route-note">'+esc(liveNote)+'</div>';
+  }
+  var ideasList = Array.isArray(diag.ideas) ? diag.ideas : [];
+  if (ideasList.length && !opts.bodyHasSolutions){
+    html += '<div class="msg-smart-route-ideas"><div class="msg-smart-route-ideas-title">'+esc(tr('下一步解决思路：', 'Next steps to resolve:'))+'</div><ol class="msg-smart-route-ideas-list">'
+      + ideasList.map(function(idea){ return '<li>'+esc(idea)+'</li>'; }).join('')
+      + '</ol></div>';
   }
   html += '<div class="msg-smart-route-actions">';
   var hasCodexPrimary = false;
@@ -16522,10 +16677,28 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
       html += '<button type="button" class="'+copyLoginCls+'" data-smart-route-action="copy-login-cmd" data-login-cmd="'+esc(loginCmd)+'">'+esc(tr('📋 复制登录命令 (' + loginCmd + ')', '📋 Copy sign-in command (' + loginCmd + ')'))+'</button>';
     }
   }
+  if (isDelegatedTask && allowRetry){
+    var altBots = typeof pickAlternativeBotsForRecovery === 'function'
+      ? pickAlternativeBotsForRecovery(bot, targetBot, opts.alternativeBots)
+      : [];
+    var taskTitleVal = String(opts.taskTitle || (typeof extractFailedTaskTitle === 'function' ? extractFailedTaskTitle(bot?.messages?.[msgIndex]?.text) : '') || '');
+    for (var abIdx = 0; abIdx < altBots.length; abIdx++){
+      var alt = altBots[abIdx];
+      var altCls = (!hasCodexPrimary && abIdx === 0) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
+      html += '<button type="button" class="'+altCls+'" data-smart-route-action="reassign-task-bot" data-reassign-bot-id="'+esc(alt.id)+'" data-reassign-bot-name="'+esc(alt.name)+'" data-worker-name="'+esc(targetBot && targetBot.name ? targetBot.name : '')+'" data-task-title="'+esc(taskTitleVal)+'">'+esc(tr('🔀 改派给 ' + alt.name + ' 继续完成', '🔀 Reassign to ' + alt.name))+'</button>';
+    }
+    if (typeof openExecutorPickerForBot === 'function'){
+      var swTargetName = targetBot && targetBot.name ? (' ' + targetBot.name + ' ') : '';
+      html += '<button type="button" class="btn msg-smart-route-btn" data-action="switch-executor">'+esc(tr('⚙️ 更换' + (swTargetName || '当前 Bot ') + '的执行器…', '⚙️ Switch executor…'))+'</button>';
+    }
+  }
   if (!isDelegatedTask && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
     var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
     html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并填入原消息", "⚡ Switch to smart channel & draft prompt"))+'</button>';
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道并填入原消息", "Switch to DSH & draft prompt"))+'</button>';
+  }
+  if (!isDelegatedTask && allowRetry && typeof openExecutorPickerForBot === 'function'){
+    html += '<button type="button" class="btn msg-smart-route-btn" data-action="switch-executor">'+esc(tr('⚙️ 更换执行器…', '⚙️ Switch executor…'))+'</button>';
   }
   if (!isDelegatedTask && diag.kind === 'output_limit' && !needsReview && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn primary msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('编辑原消息', 'Edit original message'))+'</button>';
@@ -16539,11 +16712,13 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
   }
   if (showCodexHomeAction){
     var switchLabel = (isDelegatedTask && targetBot && targetBot.name)
-      ? tr("选择 " + targetBot.name + " 的 Codex 账号…", "Choose Codex account for " + targetBot.name + "…")
+      ? tr("切换 " + targetBot.name + " 的 Codex 账号…", "Switch Codex account for " + targetBot.name + "…")
       : tr("选择其他 Codex 账号…", "Choose another Codex account…");
     html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(switchLabel)+'</button>';
+  } else if (allowRetry && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'no_api_key') && typeof openSettings === 'function'){
+    html += '<button type="button" class="btn msg-smart-route-btn" data-action="open-model-settings">'+esc(tr('🔧 切换模型/账号配置…', '🔧 Switch account / model…'))+'</button>';
   }
-  if (isDelegatedTask && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
+  if ((isDelegatedTask || diag.kind === 'request_unfinished') && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('↻ 填入原消息重发', '↻ Fill prompt to resend'))+'</button>';
   }
   var errorRow = bot?.messages?.[msgIndex];
@@ -16714,6 +16889,27 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           input.dispatchEvent(new Event('input', { bubbles:true }));
         }
         input.focus();
+        return;
+      }
+      if (act === 'reassign-task-bot'){
+        var rInput = $('#chat-input');
+        if (!rInput || activeBot()?.id !== currentBot.id || !personalComposer?.ready(personalComposerKey(currentBot.id))) return;
+        var altName = String(btn.dataset.reassignBotName || '').trim();
+        if (!altName) return;
+        var workerName = String(btn.dataset.workerName || (targetBot && targetBot.name) || '').trim();
+        var taskTitle = String(btn.dataset.taskTitle || '').trim();
+        var origPrompt = findPrecedingUserPrompt(currentBot, index) || taskTitle;
+        var reassignPrompt = (workerName ? tr('刚才派给「' + workerName + '」未能完成，', 'The task delegated to "' + workerName + '" failed. ') : '')
+          + tr('请改派给「' + altName + '」继续完成这个任务', 'Please reassign it to "' + altName + '" to finish the task')
+          + (origPrompt ? tr('：' + origPrompt, ': ' + origPrompt) : tr('。', '.'));
+        if (String(rInput.value || '').trim() && String(rInput.value || '').trim() !== reassignPrompt.trim()){
+          toast(tr('当前草稿已保留，未覆盖你的输入。', 'Your current draft was kept.'));
+        } else {
+          rInput.value = reassignPrompt;
+          rInput.dispatchEvent(new Event('input', { bubbles: true }));
+          toast(tr('已填入改派给「' + altName + '」的指令，请确认后发送以继续完成任务。', 'Reassignment prompt for "' + altName + '" filled; confirm to send.'));
+        }
+        rInput.focus();
         return;
       }
       if (act === 'copy-login-cmd'){

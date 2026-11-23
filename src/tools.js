@@ -652,7 +652,7 @@ TOOLS.push({
   run: async (args, deps, context) => call(deps, 'listAgents', [], context)
 }, {
   name: 'tasks_wait', title: '等任务结果', risk: RISK.safe,
-  desc: '等待一个已派出任务结束并读取结论；最多等待30秒。失败、取消和中断也是可读取的任务结果，须根据status、completionStatus和error如实汇总；查询成功不表示任务完成。超时仅返回当前状态，不会重新派单。',
+  desc: '等待一个已派出任务结束并读取结论；最多等待30秒。失败、取消和中断也是可读取的任务结果，须根据status、completionStatus和error如实汇总；查询成功不表示任务完成。超时仅返回当前状态，不会重新派单。若任务失败（如未登录/401、限流/429、执行器不可用等），不要只报错误就结束：须以完成用户任务为核心，明确给出多套可执行方案（1. 重新登录当前执行器；2. 更换执行器或改派目录中其他可用 Codex/执行 Bot 继续完成；3. 切换其他可用账号/通道），待用户确认或按既有授权继续推进完成任务。',
   params: { type: 'object', properties: { taskId: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 1, maximum: 30000 } }, required: ['taskId'], additionalProperties: false },
   run: async (args, deps, context) => call(deps, 'waitTask', [args.taskId, args.timeoutMs || 30000], context)
 });

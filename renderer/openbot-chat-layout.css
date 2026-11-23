@@ -926,6 +926,29 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   line-height:1.45;
   color:var(--text-2);
 }
+.msg-smart-route-ideas{
+  margin-top:2px;
+  padding:7px 10px;
+  border-radius:8px;
+  background:var(--bg-subtle,rgba(15,23,42,.035));
+  border:1px solid var(--border-soft,rgba(15,23,42,.08));
+}
+.msg-smart-route-ideas-title{
+  font-size:11.5px;
+  font-weight:600;
+  color:var(--text);
+  margin-bottom:4px;
+}
+.msg-smart-route-ideas-list{
+  margin:0;
+  padding-inline-start:18px;
+  font-size:11.5px;
+  line-height:1.5;
+  color:var(--text-2);
+}
+.msg-smart-route-ideas-list li+li{
+  margin-top:2px;
+}
 .msg-smart-route-actions{
   display:flex;
   flex-wrap:wrap;
@@ -1020,6 +1043,10 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   .msg-smart-route-owner[data-fault-owner="studio"]{
     background:rgba(245,158,11,.15);
     color:#fbbf24;
+  }
+  .msg-smart-route-ideas{
+    background:rgba(255,255,255,.035);
+    border-color:rgba(255,255,255,.09);
   }
   .bot-codex-home-tag[data-state="available"],
   .codex-account-pill[data-state="available"]{
