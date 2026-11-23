@@ -24,9 +24,14 @@ const profileInitializations = new Map();
 const verifiedCancellations = new WeakMap();
 const isVerifiedDshCancellation = (error, signal) => !!signal && verifiedCancellations.get(error) === signal;
 const verifiedOutputLimits = new WeakMap();
+const verifiedZeroEffectErrors = new WeakMap();
 const isVerifiedDshOutputLimit = (error, signal, original) => {
   const proof = verifiedOutputLimits.get(error);
   return !!signal && !!proof && proof.signal === signal && proof.original === original;
+};
+const isVerifiedDshZeroEffectError = (error, signal, original) => {
+  const proof = verifiedZeroEffectErrors.get(error);
+  return !!signal && !!original && !!proof && proof.signal === signal && proof.original === original;
 };
 
 function clearManagedBundleLinks(profile) {
@@ -541,9 +546,13 @@ async function runDshAgent(options = {}, expectedWorkbench) {
         !options.signal?.aborted && !toolDispatchEntered && original?.actionApplied !== true) {
       verifiedOutputLimits.set(reported, { signal: options.executorSignal || options.signal, original });
     }
+    if (!options.signal?.aborted && !toolDispatchEntered && original?.actionApplied !== true &&
+        reported.code !== 'AGENT_CLEANUP_FAILED' && reported.code !== 'ABORTED') {
+      verifiedZeroEffectErrors.set(reported, { signal: options.executorSignal || options.signal, original });
+    }
     throw reported;
   }
 }
 
-module.exports = { runDshAgent, isVerifiedDshCancellation, isVerifiedDshOutputLimit, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
+module.exports = { runDshAgent, isVerifiedDshCancellation, isVerifiedDshOutputLimit, isVerifiedDshZeroEffectError, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
   _dshHost: Object.freeze({ readDshProfileContext, normalizedAllowedTools, workbenchSnapshot }) };

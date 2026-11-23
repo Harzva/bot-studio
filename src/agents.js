@@ -444,6 +444,14 @@ function extractEventText(o) {
   // Gemini CLI --output-format stream-json message chunk
   if (o.type === 'message' && o.role === 'assistant' && typeof o.content === 'string') return o.content;
 
+  // Antigravity CLI --output-format stream-json step_update delta
+  if (o.event === 'step_update' && o.step_update && o.step_update.step_type === 'agent_response' && typeof o.step_update.text_delta === 'string') {
+    return o.step_update.text_delta;
+  }
+
+  // Grok Build --output-format streaming-json text event
+  if (o.type === 'text' && typeof o.data === 'string') return o.data;
+
   // 通用兜底
   if (o.type === 'text' && o.part && typeof o.part.text === 'string') return o.part.text;
   if (o.type === 'text' && typeof o.text === 'string') return o.text;
@@ -458,6 +466,7 @@ function extractFinalText(o) {
   if (!o || typeof o !== 'object') return '';
   if (o.type === 'result' && typeof o.result === 'string') return o.result;
   if (o.type === 'result' && o.result && typeof o.result.text === 'string') return o.result.text;
+  if (o.event === 'result' && o.result && typeof o.result.response === 'string' && o.result.status !== 'ERROR') return o.result.response;
   if (typeof o.response === 'string' && !o.error) return o.response;
   return '';
 }
@@ -794,6 +803,8 @@ class AcpClient {
     this.seq = 0;
     this.pending = new Map();
     this.permissions = new Map();
+    this.executorSignal = o.executorSignal || o.signal || null;
+    this.turnHadToolRequest = false;
     this.buf = '';
     this.onUpdate = o.onUpdate || (() => {});
     this.onNotification = typeof o.onNotification === 'function' ? o.onNotification : null;
@@ -948,6 +959,7 @@ class AcpClient {
     if (this.sessionId && params.sessionId !== this.sessionId) {
       this.respondError(msg.id, -32602, '会话 ID 不匹配'); return;
     }
+    this.turnHadToolRequest = true;
     if (msg.method === 'session/request_permission') {
       if (this.permissions.has(msg.id)) { this.respondError(msg.id, -32600, '重复的请求 ID'); return; }
       if (this.permissions.size >= 32) { this.respond(msg.id, { outcome: { outcome: 'cancelled' } }); return; }
@@ -1267,6 +1279,7 @@ class AcpClient {
   }
   async prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
+    this.turnHadToolRequest = false;
     const result = await this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
     // Buddy reports some failed requests inside a successful JSON-RPC result.
     // A refusal/FAILED_MODEL_REQUEST is not a completed model turn.
@@ -1276,10 +1289,20 @@ class AcpClient {
     }
     if (error || result?._meta?.['codebuddy.ai/outcome'] === 'FAILED_MODEL_REQUEST') {
       const required = error?.data?.category === 'auth';
-      throw Object.assign(new Error(redactAgentError(required ? 'Authentication required：请在执行器设置中完成官方登录' : error?.message || '执行器模型请求失败')),
+      const thrown = Object.assign(new Error(redactAgentError(required ? 'Authentication required：请在执行器设置中完成官方登录' : error?.message || '执行器模型请求失败')),
         { code: required ? 'ACP_AUTH_REQUIRED' : 'ACP_MODEL_REQUEST_FAILED', ...(required ? { outcomeUnknown: false } : {}), ...(Number.isSafeInteger(error?.code) ? { rpcCode: error.code } : {}) });
+      if (!this.turnHadToolRequest && !(this.executorSignal && this.executorSignal.aborted)) {
+        markNativePreEffectTerminal(thrown, this.executorSignal);
+      }
+      throw thrown;
     }
-    if (result?.stopReason === 'refusal') throw Object.assign(new Error('执行器拒绝了本轮请求'), { code: 'ACP_PROMPT_REFUSED' });
+    if (result?.stopReason === 'refusal') {
+      const thrown = Object.assign(new Error('执行器拒绝了本轮请求'), { code: 'ACP_PROMPT_REFUSED' });
+      if (!this.turnHadToolRequest && !(this.executorSignal && this.executorSignal.aborted)) {
+        markNativePreEffectTerminal(thrown, this.executorSignal);
+      }
+      throw thrown;
+    }
     return result;
   }
   cancel(sessionId) {
@@ -1403,6 +1426,23 @@ function checkBeforeExecute(opts) {
   }
 }
 
+const nativePreEffectTerminals = new WeakMap();
+
+function markNativePreEffectTerminal(error, signal) {
+  if (error && typeof error === 'object') {
+    nativePreEffectTerminals.set(error, { signal: signal || null });
+  }
+  return error;
+}
+
+function isVerifiedNativePreEffectTerminal(error, signal) {
+  if (!error || !nativePreEffectTerminals.has(error)) return false;
+  const entry = nativePreEffectTerminals.get(error);
+  if (!entry) return false;
+  if (entry.signal && signal && entry.signal !== signal) return false;
+  return true;
+}
+
 /**
  * 跑一次智能体。
  * @returns {Promise<{text:string, model:string, transport:string}>}
@@ -1461,14 +1501,20 @@ async function runAgent(opts) {
     const onAbort = () => { client.cancel(client.sessionId); client.close(new Error('已停止')).catch(() => {}); };
     const timer = setTimeout(() => client.close(new Error('智能体超时')).catch(() => {}), timeoutMs);
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    let promptDispatched = false;
+    let guardFailed = false;
+    const runGuard = () => {
+      try { checkBeforeExecute(o); }
+      catch (guardErr) { guardFailed = true; throw guardErr; }
+    };
     try {
-      checkBeforeExecute(o);
+      runGuard();
       await client.start();
-      checkBeforeExecute(o);
+      runGuard();
       await client.initialize(timeoutMs);
-      checkBeforeExecute(o);
+      runGuard();
       const sessionId = await client.newSession(cwd, timeoutMs);
-      checkBeforeExecute(o);
+      runGuard();
       await client.configureModel(sessionId, o.model, timeoutMs);
       if (o.executionMode) {
         await client.configureMode(sessionId, o.executionMode, timeoutMs);
@@ -1476,12 +1522,25 @@ async function runAgent(opts) {
       if (o.reasoningEffort) {
         await client.configureEffort(sessionId, o.reasoningEffort, timeoutMs);
       }
-      checkBeforeExecute(o);
+      runGuard();
+      promptDispatched = true;
       const result = await client.prompt(sessionId, prompt, timeoutMs);
       if (signal && signal.aborted) throw new Error('已停止');
       if (result && result.stopReason === 'cancelled') throw new Error('已停止');
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
       return { text, model: spec.name + ' · ACP', transport, sessionId, resumed: false, sessionMode: 'oneshot', adapterState: client.snapshot() };
+    } catch (err) {
+      const aborted = (signal && signal.aborted) || (o.executorSignal && o.executorSignal.aborted) || err?.code === 'ABORTED' || err?.message === '已停止';
+      if (!guardFailed && !aborted && !text.trim() && err && typeof err === 'object') {
+        const remediation = diagnoseAgentFailure({ error: err, errorCode: err.code || '', agentId: spec.id, transport: 'acp' });
+        if (!err.remediation) err.remediation = remediation;
+        if (!err.code && remediation.category === 'auth_401') err.code = 'AGENT_AUTH_REQUIRED';
+        else if (!err.code && remediation.category === 'binary_missing') err.code = 'BOT_EXECUTOR_UNAVAILABLE';
+        if (!promptDispatched || remediation.category === 'auth_401' || remediation.category === 'binary_missing') {
+          markNativePreEffectTerminal(err, o.executorSignal || o.signal);
+        }
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
@@ -1763,7 +1822,15 @@ async function runAgent(opts) {
     });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => { errBuf = (errBuf + chunk).slice(-3000); });
-    child.on('error', (e) => done(new Error('启动失败：' + e.message)));
+    child.on('error', (e) => {
+      const err = new Error('启动失败：' + e.message);
+      if (e && e.code === 'ENOENT') {
+        err.code = 'BOT_EXECUTOR_UNAVAILABLE';
+        err.remediation = diagnoseAgentFailure({ error: err.message, errorCode: err.code, agentId: spec.id, transport: 'cli' });
+        markNativePreEffectTerminal(err, o.executorSignal || o.signal);
+      }
+      done(err);
+    });
     child.on('close', (code) => {
       if (finished) return;
       try {
@@ -1782,6 +1849,10 @@ async function runAgent(opts) {
         // An explicit CLI error/result event is terminal protocol evidence.
         // A bare stderr tail or nonzero exit remains outcome-unknown.
         if (protocolError) error.outcomeUnknown = false;
+        const aborted = (signal && signal.aborted) || (o.executorSignal && o.executorSignal.aborted);
+        if (!aborted && !text.trim() && (remediation.category === 'auth_401' || remediation.category === 'binary_missing')) {
+          markNativePreEffectTerminal(error, o.executorSignal || o.signal);
+        }
         done(error); return;
       }
       if (!text.trim()) { done(new Error('CLI 智能体没有返回文本')); return; }
@@ -1826,6 +1897,7 @@ module.exports = {
   createProcessOwner,
   hasOwnedProcesses,
   stopOwnedProcesses,
+  isVerifiedNativePreEffectTerminal,
   runAgent,
   shutdownAgents
 };

@@ -9152,13 +9152,19 @@ function launchDesktopChat(event, r, bot, turn) {
       r = { ...r, messages: [{ role: 'system', content: apiRuntimeContext(bot, driver, harnessCodingAvailable(bot)) + (rpaBlock ? '\n' + rpaBlock : '') }, ...r.messages] };
     }
     const streamId = r.streamId;
+    const preDispatchFail = (err) => {
+      if (typeof executorDispatch !== 'undefined' && executorDispatch?.markPreDispatchNotSent) {
+        executorDispatch.markPreDispatchNotSent(bot.id, err);
+      }
+      throw err;
+    };
     if (r.computerUse !== undefined) {
       if (r.computerUse === 'mac' || r.computerUse === 'cua') return runNativeMacComputerChat(event, streamId, r, bot, turn);
-      if (r.computerUse !== 'browser') throw new Error('未知的电脑操作模式');
+      if (r.computerUse !== 'browser') preDispatchFail(new Error('未知的电脑操作模式'));
       return runNativeBrowserChat(event, streamId, r, bot, turn);
     }
     const workbenchOnly = bot.toolsEnabled !== true && desktopWemediaScope(event, r) && !!ownWemediaActions(bot);
-    if (!bot.agent?.id && (bot.toolsEnabled === true || workbenchOnly)) {
+    if (!bot.agent?.id && bot.executionLocation !== 'node' && !(typeof isNodeBot === 'function' && isNodeBot(bot.id)) && (bot.toolsEnabled === true || workbenchOnly)) {
       let eff = config.effective(bot.providerId);
       if (!eff.apiKey && typeof smartRouteEngine !== 'undefined' && smartRouteEngine.isAutoModel(bot)) {
         const smartRoutes = smartRouteEngine.discoverSmartApiRoutes({ bot, config, userDataDir: app.getPath('userData') });
@@ -9166,16 +9172,34 @@ function launchDesktopChat(event, r, bot, turn) {
           eff = { ...eff, apiKey: smartRoutes[0].apiKey, baseUrl: smartRoutes[0].baseUrl, model: smartRoutes[0].model };
         }
       }
-      if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
+      if (!eff.apiKey) preDispatchFail(Object.assign(new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key'), { code: 'NO_KEY' }));
       return runDesktopToolChat(event, streamId, r, bot, eff, turn, { workbenchOnly });
     }
 
     // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key
-    if (r.agent && r.agent.id) return runAgentChat(event, streamId, r, turn);
+    if (r.agent && r.agent.id) {
+      try {
+        const out = runAgentChat(event, streamId, r, turn);
+        if (out && typeof out.then === 'function') {
+          return out.catch(err => {
+            if (['BOT_EXECUTOR_UNAVAILABLE', 'AGENT_UNAVAILABLE', 'AGENT_TRANSPORT_UNSUPPORTED', 'CODEX_HOME_REQUIRED', 'EXECUTION_TARGET_MISMATCH'].includes(err?.code)) {
+              executorDispatch?.markPreDispatchNotSent?.(bot.id, err);
+            }
+            throw err;
+          });
+        }
+        return out;
+      } catch (err) {
+        if (['BOT_EXECUTOR_UNAVAILABLE', 'AGENT_UNAVAILABLE', 'AGENT_TRANSPORT_UNSUPPORTED', 'CODEX_HOME_REQUIRED', 'EXECUTION_TARGET_MISMATCH'].includes(err?.code)) {
+          executorDispatch?.markPreDispatchNotSent?.(bot.id, err);
+        }
+        throw err;
+      }
+    }
 
     const eff = config.effective(bot.providerId);
     const api = botApiSettings(bot, eff);
-    if (!api.apiKey) throw Object.assign(new Error('未配置 API Key'), { code: 'NO_KEY' });
+    if (!api.apiKey) preDispatchFail(Object.assign(new Error('未配置 API Key'), { code: 'NO_KEY' }));
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
     const botPolicy = typeof smartRouteEngine !== 'undefined'
       ? smartRouteEngine.normalizeRoutingPolicy(null, bot)
@@ -16937,29 +16961,50 @@ app.whenReady().then(async () => {
             }), homeId, homeLabel);
           }));
         }
-        throw Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+        const homeErr = Object.assign(new Error('请先在应用连接中为此 BOT 绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+        executorDispatch.markPreDispatchNotSent(options.botId, homeErr);
+        throw homeErr;
       }
       if (hasWorkspaceBinding(bot)) return complete(agentWorkspace.run(guarded));
       if (imported) return complete(agentRuntime.run({ ...guarded, onDispatch: async () => {
         importDispatched = true;
         await guarded.onDispatch();
       } }).catch(error => {
-        if (!importDispatched) require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
+        if (!importDispatched) {
+          require('./src/antigravity-conversation-imports').recordPromptNotSent(importLease, error);
+          executorDispatch.markPreDispatchNotSent(options.botId, error);
+        }
         throw error;
       }));
+      const runWithPreDispatchNotSent = (runner, runOptions) => {
+        let dispatched = false;
+        const wrappedOnDispatch = typeof runOptions.onDispatch === 'function'
+          ? async () => { dispatched = true; await runOptions.onDispatch(); }
+          : undefined;
+        return Promise.resolve(runner({ ...runOptions, ...(wrappedOnDispatch ? { onDispatch: wrappedOnDispatch } : {}) })).catch(error => {
+          if (!dispatched) executorDispatch.markPreDispatchNotSent(options.botId, error);
+          throw error;
+        });
+      };
       if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
         return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv, autoHealedHome }) => {
           const withEnv = { ...guarded, env: effectiveEnv };
           const homeId = autoHealedHome ? (autoHealedHome.homeId || autoHealedHome.key || null) : 'default';
           const homeLabel = autoHealedHome ? (autoHealedHome.shortTag || autoHealedHome.label || path.basename(autoHealedHome.path || '')) : '.codex';
           return attachAccountHome(
-            options.sessionKey ? agentRuntime.run(withEnv) : agentRuntime.runOnce({ ...withEnv, sessionKey: 'oneshot:' + guarded.botId }),
+            runWithPreDispatchNotSent(
+              optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
+              withEnv
+            ),
             homeId,
             homeLabel
           );
         }));
       }
-      return complete(options.sessionKey ? agentRuntime.run(guarded) : agentRuntime.runOnce({ ...guarded, sessionKey: 'oneshot:' + guarded.botId }));
+      return complete(runWithPreDispatchNotSent(
+        optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
+        guarded
+      ));
     } });
 
   agentWorkspace = new AgentWorkspaceService({

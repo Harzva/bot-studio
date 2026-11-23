@@ -13,20 +13,41 @@ const MAX_EVENT_CHARS = 1024 * 1024;
 const modelRequests = new AsyncLocalStorage();
 const modelRequestReceipts = new WeakMap();
 const modelOutputLimits = new WeakSet();
+const statelessModelFailures = new WeakSet();
+const STATELESS_PRE_REQUEST_CODES = new Set(['NO_KEY', 'INVALID_URL', 'NO_MESSAGES']);
+const STATELESS_SINGLE_CALL_CODES = new Set(['MODEL_OUTPUT_LIMIT', 'STREAM_INCOMPLETE', 'API_ERROR', 'INVALID_RESPONSE', 'RESPONSE_TOO_LARGE', 'NETWORK', 'TIMEOUT']);
 
 // The dispatch lease can observe a callback that may itself try several
 // providers. A terminal from one HTTP request cannot certify another request.
 function observeModelRequest(signal, callback) {
   const receipt = Object.freeze({});
-  const observation = { signal, requests: 0, redirected: false, outputLimit: null };
+  const observation = { signal, requests: 0, redirected: false, outputLimit: null, statelessFailure: null };
   modelRequestReceipts.set(receipt, observation);
   return { receipt, result: modelRequests.run(observation, callback) };
+}
+function markStatelessFailure(error) {
+  const observation = modelRequests.getStore();
+  if (!error || !observation || observation.redirected || (observation.signal && observation.signal.aborted)) return error;
+  const code = error.code;
+  const validCount = STATELESS_PRE_REQUEST_CODES.has(code)
+    ? observation.requests === 0
+    : (STATELESS_SINGLE_CALL_CODES.has(code) && observation.requests === 1);
+  if (!validCount) return error;
+  statelessModelFailures.add(error);
+  if (!observation.statelessFailure) observation.statelessFailure = error;
+  return error;
 }
 const isModelOutputLimit = error => modelOutputLimits.has(error);
 function isSingleModelOutputLimit(signal, receipt, error) {
   const observation = modelRequestReceipts.get(receipt);
   return isModelOutputLimit(error) && !!observation && observation.signal === signal && observation.requests === 1 &&
     !observation.redirected && observation.outputLimit === error;
+}
+const isStatelessModelFailure = error => statelessModelFailures.has(error);
+function isSingleStatelessModelFailure(signal, receipt, error) {
+  const observation = modelRequestReceipts.get(receipt);
+  if (!isStatelessModelFailure(error) || !observation || observation.signal !== signal || observation.redirected || observation.statelessFailure !== error) return false;
+  return STATELESS_PRE_REQUEST_CODES.has(error.code) ? observation.requests === 0 : observation.requests === 1;
 }
 
 function endpoint(baseUrl, suffix) {
@@ -99,7 +120,7 @@ function requestScope(opts) {
     // Keep that original failure instead of replacing it with ABORTED.
     cancelTransport: () => ctrl.abort(),
     onDispose: (fn) => finalizers.push(fn),
-    error: (e) => { try { check(); } catch (err) { return err; } return networkError(e); },
+    error: (e) => { try { check(); } catch (err) { return markStatelessFailure(err); } return markStatelessFailure(networkError(e)); },
     dispose: () => {
       clearTimeout(timer); if (external) external.removeEventListener('abort', onAbort);
       for (const finalize of finalizers.splice(0)) finalize();
@@ -107,8 +128,8 @@ function requestScope(opts) {
   };
 }
 function validate(opts) {
-  if (!opts.apiKey) throw failure('未配置 API Key', 'NO_KEY');
-  if (!Array.isArray(opts.messages) || !opts.messages.length) throw failure('没有可发送的消息', 'NO_MESSAGES');
+  if (!opts.apiKey) throw markStatelessFailure(failure('未配置 API Key', 'NO_KEY'));
+  if (!Array.isArray(opts.messages) || !opts.messages.length) throw markStatelessFailure(failure('没有可发送的消息', 'NO_MESSAGES'));
 }
 async function readText(res, scope, maxBytes) {
   if (!res.body) throw failure('模型服务没有返回响应内容', 'INVALID_RESPONSE');
@@ -471,4 +492,5 @@ async function testConnection(opts = {}) {
 }
 
 module.exports = { streamChat, chatStream, chatOnce, listModels, testConnection, observeModelRequest, isModelOutputLimit, isSingleModelOutputLimit,
+  isStatelessModelFailure, isSingleStatelessModelFailure,
   DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_MS };

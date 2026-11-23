@@ -528,6 +528,7 @@ class AgentRuntime {
       if (typeof opts.onDispatch === 'function') await opts.onDispatch();
       beforeExecute(opts);
       opts.assertAntigravityAvailable?.();
+      client.executorSignal = opts.executorSignal || opts.signal || null;
       const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');

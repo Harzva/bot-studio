@@ -33,8 +33,13 @@ class ExecutorDispatch {
   api(options, engine) {
     const lease = this.current(options.botId);
     if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
-    lease.guard();
-    if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
+    try {
+      lease.guard();
+      if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
     const before = options.beforeModel, signal = combinedSignal(lease.signal, options.signal);
     const trackDependency = promise => {
       lease.trackDependency?.(promise);
@@ -63,11 +68,14 @@ class ExecutorDispatch {
           lease.dispatch?.markAcknowledged({ evidenceRef: 'model-reply:' + lease.dispatch.attemptId + ':' + sequence });
           return value;
         };
-        const tracked = engine === 'dsh' && lease.dispatch?.markModelOutputLimit
+        const tracked = (lease.dispatch?.markModelOutputLimit || lease.dispatch?.markStatelessModelFailure)
           ? observeModelRequest(lease.signal, () => options.callModel(...args)) : null;
         const result = tracked ? tracked.result : options.callModel(...args);
         if (result && typeof result.then === 'function') return trackDependency(Promise.resolve(result).then(acknowledge, error => {
-          if (sequence === 1 && tracked && !signal.aborted) lease.dispatch.markModelOutputLimit(tracked.receipt, error);
+          if (sequence === 1 && tracked && !signal.aborted) {
+            if (engine === 'dsh') lease.dispatch.markModelOutputLimit?.(tracked.receipt, error);
+            lease.dispatch.markStatelessModelFailure?.(tracked.receipt, error);
+          }
           throw error;
         }));
         return acknowledge(result);
@@ -90,8 +98,36 @@ class ExecutorDispatch {
       }
       return options.guard?.();
     };
-    guard();
+    try {
+      guard();
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
     return { ...options, guard, signal: combinedSignal(lease.signal, options.signal), trackDependency: lease.trackDependency };
+  }
+  markPreDispatchNotSent(botId, error) {
+    try {
+      const lease = this.current(botId);
+      if (!lease || !lease.dispatch?.markNotSent) return false;
+      return lease.dispatch.markNotSent({
+        adapterId: lease.binding.executorId,
+        evidenceRef: 'pre-dispatch:' + lease.dispatch.attemptId,
+        boundary: 'before-business-write',
+        businessBytesWritten: false,
+        partialWrite: false,
+        backpressure: false,
+        writeThrew: false,
+        firstAck: 'not-started',
+        modelRequestCount: 0,
+        toolEffectCount: 0,
+        pluginEffectCount: 0,
+        sideEffectHooksEntered: false,
+        reason: error?.code || 'PRE_DISPATCH_FAILED'
+      });
+    } catch (_) {
+      return false;
+    }
   }
   native(options) {
     const lease = this.current(options.botId);
@@ -107,8 +143,13 @@ class ExecutorDispatch {
       for (const component of prepared.launchIdentity || []) assertExecutorExecutable(component);
       return options.beforeExecute?.();
     };
-    guard();
-    return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity,
+    try {
+      guard();
+    } catch (err) {
+      this.markPreDispatchNotSent(options.botId, err);
+      throw err;
+    }
+    return { ...options, bin: identity.path, expectedLaunchIdentity: prepared.launchIdentity, executorSignal: lease.signal,
       ...(prepared.agent?.reasoningEffort && options.reasoningEffort === undefined ? { reasoningEffort: prepared.agent.reasoningEffort } : {}),
       ...(prepared.agent?.executionMode && options.executionMode === undefined ? { executionMode: prepared.agent.executionMode } : {}),
       ...(prepared.openCodeRuntimeResolved ? { openCodeRuntimeResolved: true } : {}),

@@ -1479,6 +1479,186 @@ dialog.ob-blueprint-diff-dialog::backdrop{background:rgba(0,0,0,.35);overflow:hi
   .ob-blueprint-chip{border-color:rgba(167,139,250,.34);background:rgba(139,92,246,.16);color:#ddd6fe}
   .ob-blueprint-chip:hover{background:rgba(139,92,246,.24)}
 }
+
+/* Unified bottom composer shell: one cohesive surface with hairline dividers. */
+.chat-input-bar .composer-shell,
+.chat-input-bar .composer-shell *{
+  box-sizing:border-box;
+}
+.chat-input-bar .composer-shell{
+  display:flex;
+  flex-direction:column;
+  width:100%;
+  min-width:0;
+  border:1px solid var(--border,#dedee2);
+  border-radius:var(--ob-composer-radius,16px);
+  background:var(--bg-panel,#fafafa);
+  transition:border-color 140ms ease,box-shadow 140ms ease,background-color 140ms ease;
+}
+.chat-input-bar .composer-shell:focus-within{
+  border-color:var(--accent,#0b66d6);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#0b66d6) 13%,transparent);
+}
+.chat-input-bar .composer-shell > :nth-child(1 of :not([hidden])){
+  border-top-left-radius:calc(var(--ob-composer-radius,16px) - 1px);
+  border-top-right-radius:calc(var(--ob-composer-radius,16px) - 1px);
+}
+.chat-input-bar .composer-shell > :nth-last-child(1 of :not([hidden])){
+  border-bottom-left-radius:calc(var(--ob-composer-radius,16px) - 1px);
+  border-bottom-right-radius:calc(var(--ob-composer-radius,16px) - 1px);
+}
+.chat-input-bar .composer-shell .composer,
+.chat-input-bar .composer-shell .composer:focus-within,
+body:not([data-chat-focus="true"]) .chat-input-bar .composer-shell .composer{
+  width:100%;
+  margin:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  padding:10px 10px 8px 14px;
+}
+.chat-input-bar .composer-shell .chat-plan-usage,
+.chat-input-bar .composer-shell .composer-imported-context-bar,
+.chat-input-bar .composer-shell .ob-composer-steer-tray{
+  width:100%;
+  margin:0;
+  border:0;
+  border-bottom:1px solid var(--border-soft,rgba(15,23,42,.08));
+  border-radius:0;
+  background:rgba(15,23,42,.024);
+  box-shadow:none;
+  padding:5px 12px;
+}
+.chat-input-bar .composer-shell .composer-imported-context-bar{
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  flex-wrap:nowrap;
+  gap:8px;
+  min-height:32px;
+}
+.chat-input-bar .composer-shell .composer-imported-context-bar[hidden],
+.chat-input-bar .composer-shell .chat-plan-usage[hidden],
+.chat-input-bar .composer-shell .ob-composer-steer-tray[hidden]{
+  display:none!important;
+}
+.chat-input-bar .composer-shell .composer-ctx-title{
+  flex:0 0 auto;
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--text-2);
+  white-space:nowrap;
+}
+.chat-input-bar .composer-shell .composer-ctx-chips{
+  display:flex;
+  align-items:center;
+  flex-wrap:nowrap;
+  gap:5px;
+  flex:1 1 auto;
+  min-width:0;
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.chat-input-bar .composer-shell .composer-ctx-chips::-webkit-scrollbar{display:none}
+.chat-input-bar .composer-shell .composer-ctx-chip{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  max-width:176px;
+  height:22px;
+  padding:0 6px 0 8px;
+  border-radius:6px;
+  border:1px solid var(--border-soft,rgba(15,23,42,.1));
+  background:var(--bg-panel,#fff);
+  font-size:11px;
+  line-height:1;
+}
+.chat-input-bar .composer-shell .composer-ctx-chip-text{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.chat-input-bar .composer-shell .composer-ctx-actions{
+  flex:0 0 auto;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding-inline-start:8px;
+  border-inline-start:1px solid var(--border-soft,rgba(15,23,42,.08));
+}
+.chat-input-bar .composer-shell .composer-ctx-link{
+  padding:2px 4px;
+  border:0;
+  border-radius:4px;
+  background:transparent;
+  color:var(--text-3);
+  font-size:11px;
+  cursor:pointer;
+}
+.chat-input-bar .composer-shell .composer-ctx-link:hover{
+  color:var(--accent,#0b66d6);
+  background:rgba(15,23,42,.04);
+  text-decoration:none;
+}
+.chat-input-bar .composer-shell .executor-review-notice{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  width:100%;
+  margin:0;
+  border:0;
+  border-top:1px solid var(--border-soft,rgba(15,23,42,.08));
+  border-inline-start:0;
+  border-radius:0;
+  padding:6px 12px;
+  background:color-mix(in srgb,var(--accent,#0b66d6) 5%,var(--bg-panel,#fafafa));
+  font-size:11.5px;
+  color:var(--text-2);
+}
+.chat-input-bar .composer-shell .executor-review-notice[hidden]{display:none!important}
+.chat-input-bar .composer-shell .executor-review-notice button{
+  min-height:24px;
+  padding:2px 9px;
+  border-radius:6px;
+  font-size:11.5px;
+  transition:transform 120ms ease,border-color 120ms ease,color 120ms ease,background-color 120ms ease;
+}
+.chat-input-bar .composer-shell .executor-review-notice button:active{transform:scale(.97)}
+@media (prefers-color-scheme:dark){
+  .chat-input-bar .composer-shell{
+    background:var(--mac-control,#1f2128);
+    border-color:var(--border,rgba(255,255,255,.12));
+  }
+  .chat-input-bar .composer-shell:focus-within{
+    border-color:var(--accent,#60a5fa);
+    box-shadow:0 0 0 3px rgba(96,165,250,.18);
+  }
+  .chat-input-bar .composer-shell .chat-plan-usage,
+  .chat-input-bar .composer-shell .composer-imported-context-bar,
+  .chat-input-bar .composer-shell .ob-composer-steer-tray{
+    background:rgba(255,255,255,.03);
+    border-bottom-color:var(--border-soft,rgba(255,255,255,.09));
+  }
+  .chat-input-bar .composer-shell .composer-ctx-chip{
+    background:rgba(255,255,255,.06);
+    border-color:var(--border-soft,rgba(255,255,255,.12));
+  }
+  .chat-input-bar .composer-shell .composer-ctx-link:hover{
+    background:rgba(255,255,255,.07);
+  }
+  .chat-input-bar .composer-shell .composer-ctx-actions{
+    border-inline-start-color:var(--border-soft,rgba(255,255,255,.09));
+  }
+  .chat-input-bar .composer-shell .executor-review-notice{
+    background:rgba(96,165,250,.09);
+    border-top-color:var(--border-soft,rgba(255,255,255,.09));
+    color:var(--text-2);
+  }
+}
 @media (prefers-reduced-motion:reduce){
-  .ob-composer-steer-tray,.ob-steer-btn,.ob-blueprint-chip{transition:none}
+  .ob-composer-steer-tray,.ob-steer-btn,.ob-blueprint-chip,.chat-input-bar .composer-shell,.chat-input-bar .composer-shell .executor-review-notice button{transition:none}
+  .chat-input-bar .composer-shell .executor-review-notice button:active{transform:none}
 }

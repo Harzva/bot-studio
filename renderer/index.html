@@ -1156,51 +1156,53 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             </div>
             <div id="reply-speech-mount" hidden></div>
             <div class="chat-input-bar">
-              <div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>
-                <span id="chat-plan-usage-label"></span>
-                <div class="chat-plan-usage-actions">
-                  <button type="button" id="chat-plan-usage-manage" data-chat-plan-action="usage"></button>
-                  <button type="button" id="chat-plan-usage-cancel" data-chat-plan-action="cancel" hidden></button>
-                </div>
-              </div>
-              <div class="composer-imported-context-bar" id="composer-imported-context-bar" role="region" aria-label="本次对话附加的上下文" hidden></div>
-              <div class="ob-composer-steer-tray" id="ob-composer-steer-tray" role="region" aria-label="对话引导与排队" hidden></div>
               <div class="ob-mention-picker" id="ob-mention-picker" role="listbox" aria-label="选择同空间伙伴" hidden></div>
-              <div class="composer">
-                <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot" hidden>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-                </button>
-                <section class="app-observation-menu" id="app-observation-menu" role="dialog" aria-labelledby="app-observation-menu-title" aria-describedby="app-observation-menu-hint" hidden>
-                  <header class="app-observation-menu-header"><div><strong id="app-observation-menu-title" data-i18n-zh="截图并发送给当前 Bot" data-i18n-en="Capture and send to this Bot">截图并发送给当前 Bot</strong><p id="app-observation-menu-hint" data-i18n-zh="选择来源后将立即发送当前草稿。" data-i18n-en="Choose a source to send your current draft right away.">选择来源后将立即发送当前草稿。</p></div><button type="button" class="app-observation-menu-close" id="app-observation-menu-close" aria-label="关闭截图来源菜单" title="关闭" data-i18n-aria-label-zh="关闭截图来源菜单" data-i18n-aria-label-en="Close screenshot sources" data-i18n-title-zh="关闭" data-i18n-title-en="Close">×</button></header>
-                  <div class="app-observation-mode" role="radiogroup" aria-label="选择截图或录制" data-i18n-aria-label-zh="选择截图或录制" data-i18n-aria-label-en="Choose screenshot or recording">
-                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="true" data-observation-mode="capture" data-i18n-zh="截图" data-i18n-en="Screenshot">截图</button>
-                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="false" data-observation-mode="record" data-i18n-zh="录制" data-i18n-en="Recording">录制</button>
+              <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
+              <div class="composer-shell">
+                <div class="chat-plan-usage" id="chat-plan-usage" role="status" aria-live="polite" aria-atomic="true" hidden>
+                  <span id="chat-plan-usage-label"></span>
+                  <div class="chat-plan-usage-actions">
+                    <button type="button" id="chat-plan-usage-manage" data-chat-plan-action="usage"></button>
+                    <button type="button" id="chat-plan-usage-cancel" data-chat-plan-action="cancel" hidden></button>
                   </div>
-                  <p class="app-observation-audio" id="app-observation-audio" hidden><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span><span data-i18n-zh="（均已启用）" data-i18n-en=" (both enabled)">（均已启用）</span></p>
-                  <div class="app-observation-source-list" role="group" aria-label="截图来源" data-i18n-aria-label-zh="截图来源" data-i18n-aria-label-en="Screenshot sources">
-                    <button type="button" class="app-observation-source" data-observation-source="app">
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15M5 5.3h.01M7.5 5.3h.01" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
-                    </button>
-                    <button type="button" class="app-observation-source" data-observation-source="application">
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.5" y="3.5" width="12" height="10" rx="1.8"/><path d="M2.5 6v9a2 2 0 0 0 2 2h9M8 8.5h5M8 11h3" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
-                    </button>
-                    <button type="button" class="app-observation-source" data-observation-source="screen">
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3" width="15" height="11" rx="1.7"/><path d="M7 17h6M10 14v3M6 8.5h8" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
-                    </button>
-                  </div>
-                  <section class="app-observation-application-pane" id="app-observation-application-pane" aria-labelledby="app-observation-application-title" hidden>
-                    <header class="app-observation-application-header"><button type="button" class="app-observation-application-back" id="app-observation-application-back" aria-label="返回截图来源" title="返回" data-i18n-aria-label-zh="返回截图来源" data-i18n-aria-label-en="Back to screenshot sources" data-i18n-title-zh="返回" data-i18n-title-en="Back">‹</button><strong id="app-observation-application-title" data-i18n-zh="选择应用窗口" data-i18n-en="Choose an application window">选择应用窗口</strong><button type="button" class="app-observation-application-refresh" id="app-observation-application-refresh" data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button></header>
-                    <div class="app-observation-application-targets" id="app-observation-application-targets" role="group" aria-label="可用的应用窗口" data-i18n-aria-label-zh="可用的应用窗口" data-i18n-aria-label-en="Available application windows"></div>
-                    <p class="app-observation-application-status" id="app-observation-application-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                </div>
+                <div class="composer-imported-context-bar" id="composer-imported-context-bar" role="region" aria-label="本次对话附加的上下文" hidden></div>
+                <div class="ob-composer-steer-tray" id="ob-composer-steer-tray" role="region" aria-label="对话引导与排队" hidden></div>
+                <div class="composer">
+                  <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                  </button>
+                  <section class="app-observation-menu" id="app-observation-menu" role="dialog" aria-labelledby="app-observation-menu-title" aria-describedby="app-observation-menu-hint" hidden>
+                    <header class="app-observation-menu-header"><div><strong id="app-observation-menu-title" data-i18n-zh="截图并发送给当前 Bot" data-i18n-en="Capture and send to this Bot">截图并发送给当前 Bot</strong><p id="app-observation-menu-hint" data-i18n-zh="选择来源后将立即发送当前草稿。" data-i18n-en="Choose a source to send your current draft right away.">选择来源后将立即发送当前草稿。</p></div><button type="button" class="app-observation-menu-close" id="app-observation-menu-close" aria-label="关闭截图来源菜单" title="关闭" data-i18n-aria-label-zh="关闭截图来源菜单" data-i18n-aria-label-en="Close screenshot sources" data-i18n-title-zh="关闭" data-i18n-title-en="Close">×</button></header>
+                    <div class="app-observation-mode" role="radiogroup" aria-label="选择截图或录制" data-i18n-aria-label-zh="选择截图或录制" data-i18n-aria-label-en="Choose screenshot or recording">
+                      <button type="button" class="app-observation-mode-option" role="radio" aria-checked="true" data-observation-mode="capture" data-i18n-zh="截图" data-i18n-en="Screenshot">截图</button>
+                      <button type="button" class="app-observation-mode-option" role="radio" aria-checked="false" data-observation-mode="record" data-i18n-zh="录制" data-i18n-en="Recording">录制</button>
+                    </div>
+                    <p class="app-observation-audio" id="app-observation-audio" hidden><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span><span data-i18n-zh="（均已启用）" data-i18n-en=" (both enabled)">（均已启用）</span></p>
+                    <div class="app-observation-source-list" role="group" aria-label="截图来源" data-i18n-aria-label-zh="截图来源" data-i18n-aria-label-en="Screenshot sources">
+                      <button type="button" class="app-observation-source" data-observation-source="app">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15M5 5.3h.01M7.5 5.3h.01" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                      </button>
+                      <button type="button" class="app-observation-source" data-observation-source="application">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.5" y="3.5" width="12" height="10" rx="1.8"/><path d="M2.5 6v9a2 2 0 0 0 2 2h9M8 8.5h5M8 11h3" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                      </button>
+                      <button type="button" class="app-observation-source" data-observation-source="screen">
+                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3" width="15" height="11" rx="1.7"/><path d="M7 17h6M10 14v3M6 8.5h8" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                      </button>
+                    </div>
+                    <section class="app-observation-application-pane" id="app-observation-application-pane" aria-labelledby="app-observation-application-title" hidden>
+                      <header class="app-observation-application-header"><button type="button" class="app-observation-application-back" id="app-observation-application-back" aria-label="返回截图来源" title="返回" data-i18n-aria-label-zh="返回截图来源" data-i18n-aria-label-en="Back to screenshot sources" data-i18n-title-zh="返回" data-i18n-title-en="Back">‹</button><strong id="app-observation-application-title" data-i18n-zh="选择应用窗口" data-i18n-en="Choose an application window">选择应用窗口</strong><button type="button" class="app-observation-application-refresh" id="app-observation-application-refresh" data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button></header>
+                      <div class="app-observation-application-targets" id="app-observation-application-targets" role="group" aria-label="可用的应用窗口" data-i18n-aria-label-zh="可用的应用窗口" data-i18n-aria-label-en="Available application windows"></div>
+                      <p class="app-observation-application-status" id="app-observation-application-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                    </section>
+                    <div class="app-observation-menu-footer"><p id="app-observation-menu-status" role="status" aria-live="polite" aria-atomic="true" hidden></p><button type="button" class="app-observation-permissions" id="app-observation-permissions" hidden data-i18n-zh="设置屏幕录制权限" data-i18n-en="Set Screen Recording permission">设置屏幕录制权限</button></div>
                   </section>
-                  <div class="app-observation-menu-footer"><p id="app-observation-menu-status" role="status" aria-live="polite" aria-atomic="true" hidden></p><button type="button" class="app-observation-permissions" id="app-observation-permissions" hidden data-i18n-zh="设置屏幕录制权限" data-i18n-en="Set Screen Recording permission">设置屏幕录制权限</button></div>
-                </section>
-                <textarea id="chat-input" aria-label="给当前 Bot 发消息" data-i18n-aria-label-zh="给当前 Bot 发消息" data-i18n-aria-label-en="Message the current Bot" placeholder="发一句话，试试这个机器人" rows="1" data-i18n-placeholder-zh="发一句话，试试这个机器人" data-i18n-placeholder-en="Send a message to this Bot"></textarea>
-                <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）" data-i18n-aria-label-zh="发送" data-i18n-aria-label-en="Send" data-i18n-title-zh="发送（Enter）" data-i18n-title-en="Send (Enter)"></button>
+                  <textarea id="chat-input" aria-label="给当前 Bot 发消息" data-i18n-aria-label-zh="给当前 Bot 发消息" data-i18n-aria-label-en="Message the current Bot" placeholder="发一句话，试试这个机器人" rows="1" data-i18n-placeholder-zh="发一句话，试试这个机器人" data-i18n-placeholder-en="Send a message to this Bot"></textarea>
+                  <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）" data-i18n-aria-label-zh="发送" data-i18n-aria-label-en="Send" data-i18n-title-zh="发送（Enter）" data-i18n-title-en="Send (Enter)"></button>
+                </div>
+                <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
               </div>
               <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
-              <div class="executor-review-notice" id="executor-review-notice" hidden role="status"><span data-i18n-zh="上一轮结果待核查" data-i18n-en="The previous run needs review">上一轮结果待核查</span><button type="button" id="executor-review-open" data-i18n-zh="核查上一轮" data-i18n-en="Review previous run">核查上一轮</button></div>
-              <details id="chat-followups" hidden><summary id="chat-followups-summary"></summary><div id="chat-followups-items"></div></details>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
                 <div class="composer-tools-actions"><span id="composer-task-targets" class="composer-task-targets" hidden></span><span class="composer-executor-slot" id="composer-executor-mount"></span><span id="jarvis-panorama-links" class="jarvis-panorama-links" hidden><button type="button" id="btn-jarvis-harness-health" data-i18n-zh="Harness 健康" data-i18n-en="Harness health">Harness 健康</button><button type="button" id="btn-jarvis-dev-panorama" data-i18n-zh="工程全景" data-i18n-en="Project panorama">工程全景</button></span><button type="button" class="composer-smart-route-btn" id="composer-smart-route-btn" hidden aria-hidden="true" tabindex="-1"></button><button type="button" class="composer-import-context-btn" id="composer-import-context-btn" hidden title="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-zh="将已复制的对话内容一键导入到本次对话上下文中" data-i18n-title-en="Import copied conversation into this chat&#x27;s context" data-i18n-zh="导入上下文" data-i18n-en="Import context">导入上下文</button><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" id="composer-voice-call-btn" aria-label="实时通话" title="实时通话" data-i18n-aria-label-zh="实时通话" data-i18n-aria-label-en="Live voice call" data-i18n-title-zh="实时通话" data-i18n-title-en="Live voice call"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
@@ -17253,13 +17255,12 @@ function renderComposerImportedContextBar(bot){
       + '<button type="button" class="composer-ctx-chip-remove" data-remove-ctx-id="' + esc(item.id) + '" aria-label="' + esc(tr('移除此上下文', 'Remove snippet')) + '">×</button>'
       + '</span>';
   }).join('');
-  bar.innerHTML = '<div class="composer-ctx-head">'
-    + '<span class="composer-ctx-title">' + esc(tr('📎 已加入本次对话上下文 (' + items.length + ')', '📎 Attached context (' + items.length + ')')) + '</span>'
+  bar.innerHTML = '<span class="composer-ctx-title">' + esc(tr('上下文 (' + items.length + ')', 'Context (' + items.length + ')')) + '</span>'
+    + '<div class="composer-ctx-chips">' + chipsHtml + '</div>'
     + '<div class="composer-ctx-actions">'
-    + '<button type="button" class="composer-ctx-link" data-ctx-action="inspect">' + esc(tr('查看上下文层', 'Inspect')) + '</button>'
+    + '<button type="button" class="composer-ctx-link" data-ctx-action="inspect">' + esc(tr('查看', 'Inspect')) + '</button>'
     + '<button type="button" class="composer-ctx-link" data-ctx-action="clear">' + esc(tr('清空', 'Clear')) + '</button>'
-    + '</div></div>'
-    + '<div class="composer-ctx-chips">' + chipsHtml + '</div>';
+    + '</div>';
   Array.prototype.forEach.call(bar.querySelectorAll('[data-remove-ctx-id]'), function(btn){
     btn.addEventListener('click', function(){
       removeSnippetFromBotContext(bot.id, btn.dataset.removeCtxId);

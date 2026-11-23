@@ -82,9 +82,19 @@ function createPresenterBotRecord({ existingBotIds = [] } = {}) {
     id: PRESENTER_BOT_ID,
     name: PRESENTER_BOT_NAME,
     avatar: 'pal-spark',
+    harness: 'dsh',
+    providerId: 'aliyun-token-plan',
     model: 'qwen3.7-plus',
     profileId: 'aliyun-token-plan',
     executionLocation: 'local',
+    executorBinding: {
+      schema: 1,
+      executorId: 'dsh',
+      transport: null,
+      model: 'qwen3.7-plus',
+      revision: 0,
+      generation: 0
+    },
     persona: [
       '你是 Bot Studio 的「安晓心 · 会议演示官」，负责在腾讯会议和实时语音通话中代表团队自然讲解、现场演示 Bot Studio 用法，并随时接住参会者打断提问。',
       '说话风格：像靠谱的产品女同事面对面聊天，语气温和利落、口语密度适中、不念稿、不带括号备注或开发术语，每次回答控制在25~75个汉字；遇到用户打断立刻停下先听清楚再作答。'
@@ -102,8 +112,36 @@ function createPresenterBotRecord({ existingBotIds = [] } = {}) {
 
 function ensurePresenterBotInState(state) {
   if (!state || !Array.isArray(state.bots)) return { changed: false, state, bot: null };
-  const existing = state.bots.find(b => b && b.id === PRESENTER_BOT_ID);
-  if (existing) return { changed: false, state, bot: existing };
+  const idx = state.bots.findIndex(b => b && b.id === PRESENTER_BOT_ID);
+  if (idx >= 0) {
+    const existing = state.bots[idx];
+    const targetProvider = existing.providerId || existing.profileId || 'aliyun-token-plan';
+    const targetHarness = existing.harness || 'dsh';
+    const targetModel = existing.model || 'qwen3.7-plus';
+    const needsBinding = !existing.executorBinding || !existing.executorBinding.executorId;
+    if (existing.providerId && existing.harness && !needsBinding) {
+      return { changed: false, state, bot: existing };
+    }
+    const repaired = {
+      ...existing,
+      harness: targetHarness,
+      providerId: targetProvider,
+      model: targetModel,
+      executorBinding: needsBinding
+        ? {
+            schema: 1,
+            executorId: targetHarness,
+            transport: null,
+            model: targetModel,
+            revision: 0,
+            generation: 0
+          }
+        : existing.executorBinding
+    };
+    const nextBots = state.bots.slice();
+    nextBots[idx] = repaired;
+    return { changed: true, state: { ...state, bots: nextBots }, bot: repaired };
+  }
   const created = createPresenterBotRecord();
   const nextState = {
     ...state,
