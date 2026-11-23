@@ -430,3 +430,202 @@ test('single bottom .composer box removes .composer-shell and fuses context, rev
   assert.equal(barEl.hidden, true);
   assert.equal(barEl.innerHTML, '');
 });
+
+test('openbot-executor-switch mounts inline model and effort pills across Codex, API, and CLI bots without stale snapshot effort', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-executor-switch.js'), 'utf8');
+  assert.match(src, /composerCodexControls\s*=\s*makeComposerCodexControls\(\)/);
+  assert.match(src, /composerGeneralControls\s*=\s*makeComposerGeneralControls\(\)/);
+  assert.match(src, /function currentSavedEffort\(bot, binding\)[\s\S]*if \(opened && snapshot && snapshot\.binding/);
+
+  function createFakeEl(tagName) {
+    const attrs = {};
+    const listeners = {};
+    const dataset = {};
+    const el = {
+      tagName: String(tagName || 'div').toUpperCase(),
+      id: '',
+      className: '',
+      hidden: false,
+      disabled: false,
+      value: '',
+      title: '',
+      type: '',
+      children: [],
+      parentElement: null,
+      isConnected: false,
+      dataset,
+      style: {},
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return attrs[k] || null; },
+      addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+      closest() { return this.parentElement; },
+      appendChild(child) {
+        child.parentElement = this;
+        const mark = (node) => { node.isConnected = this.isConnected; (node.children || []).forEach(mark); };
+        mark(child);
+        this.children.push(child);
+        return child;
+      },
+      replaceChildren(...nodes) {
+        this.children = [];
+        for (const n of nodes) {
+          if (n && n._isFragment) for (const c of n.children) this.appendChild(c);
+          else if (n) this.appendChild(n);
+        }
+      },
+      remove() {
+        this.isConnected = false;
+        if (this.parentElement && Array.isArray(this.parentElement.children)) {
+          this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+        }
+        this.parentElement = null;
+      },
+      querySelector(sel) {
+        const match = (n) => {
+          if (!n || !n.className) return false;
+          if (sel.startsWith('.')) return String(n.className).split(/\s+/).includes(sel.slice(1));
+          return false;
+        };
+        const queue = [...this.children];
+        while (queue.length) {
+          const cur = queue.shift();
+          if (match(cur)) return cur;
+          if (cur.children) queue.push(...cur.children);
+        }
+        return null;
+      },
+      get options() { return this.children.filter((c) => c.tagName === 'OPTION'); }
+    };
+    let textVal = '';
+    Object.defineProperty(el, 'textContent', {
+      get() { return textVal || el.children.map((c) => c.textContent).join(''); },
+      set(v) { textVal = String(v); }
+    });
+    return el;
+  }
+
+  function findById(rootNode, targetId) {
+    if (!rootNode) return null;
+    if (rootNode.id === targetId) return rootNode;
+    for (const c of (rootNode.children || [])) {
+      const hit = findById(c, targetId);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  const mountEl = createFakeEl('span');
+  mountEl.id = 'composer-executor-mount';
+  mountEl.isConnected = true;
+  const headerEl = createFakeEl('header');
+  headerEl.id = 'bot-header';
+  const overlayRoot = createFakeEl('div');
+  const bots = [
+    {
+      id: 'codex-1',
+      name: 'Codex Bot',
+      harness: '',
+      executionLocation: 'local',
+      agent: { id: 'codex', transport: 'appserver', model: 'gpt-5.4', reasoningEffort: 'high', codexHomeId: '42c83a7e37b0' },
+      executorBinding: { executorId: 'agent:codex', transport: 'appserver', model: 'gpt-5.4', reasoningEffort: 'high', codexHomeId: '42c83a7e37b0', revision: 2 }
+    },
+    {
+      id: 'claude-1',
+      name: 'Claude Bot',
+      harness: '',
+      executionLocation: 'local',
+      agent: { id: 'claude', transport: 'cli', model: 'claude-sonnet-4-5', reasoningEffort: 'medium' },
+      executorBinding: { executorId: 'agent:claude', transport: 'cli', model: 'claude-sonnet-4-5', reasoningEffort: 'medium', revision: 1 }
+    },
+    {
+      id: 'api-1',
+      name: 'DeepSeek Bot',
+      harness: 'dsh',
+      executionLocation: 'local',
+      model: 'deepseek-flash',
+      executorBinding: { executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 1 }
+    }
+  ];
+  let activeIndex = 0;
+
+  const doc = {
+    documentElement: { lang: 'zh-CN' },
+    body: overlayRoot,
+    getElementById(id) {
+      if (id === 'composer-executor-mount') return mountEl;
+      if (id === 'bot-header') return headerEl;
+      return findById(overlayRoot, id) || findById(mountEl, id);
+    },
+    createElement(tag) { return createFakeEl(tag); },
+    createDocumentFragment() {
+      return {
+        _isFragment: true,
+        children: [],
+        appendChild(c) { this.children.push(c); return c; }
+      };
+    },
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const win = {
+    document: doc,
+    OpenBotI18n: { locale: 'zh', t: (zh) => zh },
+    addEventListener() {},
+    crypto: { randomUUID: () => 'uuid-test-1' }
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    window: win,
+    document: doc,
+    Promise,
+    Object,
+    Array,
+    String,
+    Number,
+    Set,
+    setTimeout,
+    clearTimeout,
+    console
+  });
+  vm.runInContext(src, ctx);
+  win.OpenBotExecutorSwitch.init({
+    bridge: {
+      listExecutors: async () => ({ ok: true, executors: [] }),
+      inspectExecutor: async (id) => ({ ok: true, botId: id, binding: bots[activeIndex].executorBinding, state: { status: 'idle' }, busy: false }),
+      switchExecutor: async () => ({ ok: true }),
+      codexBotHomeAction: async () => ({ ok: true, models: [] })
+    },
+    getActiveBot: () => bots[activeIndex],
+    isChatView: () => true
+  });
+
+  // 1. Codex App Server bot mounts both inline selects
+  const codexModelSel = findById(mountEl, 'composer-codex-model-select');
+  const codexEffortSel = findById(mountEl, 'composer-codex-effort-select');
+  assert.ok(codexModelSel);
+  assert.ok(codexEffortSel);
+  assert.equal(codexModelSel.value, 'gpt-5.4');
+  assert.equal(codexEffortSel.value, 'high');
+  assert.equal(findById(mountEl, 'composer-model-pill'), null);
+
+  // 2. Claude CLI bot mounts general model pill and effort select
+  activeIndex = 1;
+  win.OpenBotExecutorSwitch.refresh();
+  const generalModel = findById(mountEl, 'composer-model-pill');
+  const generalEffort = findById(mountEl, 'composer-effort-select');
+  assert.ok(generalModel);
+  assert.match(generalModel.textContent, /claude-sonnet-4-5/);
+  assert.ok(generalEffort);
+  assert.equal(generalEffort.parentElement.hidden, false);
+  assert.equal(generalEffort.value, 'medium');
+
+  // 3. API bot mounts general model pill and hides effort select
+  activeIndex = 2;
+  win.OpenBotExecutorSwitch.refresh();
+  const apiModel = findById(mountEl, 'composer-model-pill');
+  const apiEffort = findById(mountEl, 'composer-effort-select');
+  assert.ok(apiModel);
+  assert.match(apiModel.textContent, /deepseek-flash/);
+  assert.ok(apiEffort);
+  assert.equal(apiEffort.parentElement.hidden, true);
+});

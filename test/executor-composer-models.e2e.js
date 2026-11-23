@@ -192,6 +192,11 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
             authState: 'authenticated'
           };
         }
+        if (req && req.action === 'set-tuning') {
+          f.bot.agent = { ...(f.bot.agent || {}), id: 'codex', transport: 'appserver', model: req.model || '', reasoningEffort: req.reasoningEffort || undefined };
+          f.bot.executorBinding = { ...(f.bot.executorBinding || {}), executorId: 'agent:codex', transport: 'appserver', model: req.model || '', reasoningEffort: req.reasoningEffort || '', codexHomeId: 'abcdef123456', revision: ((f.bot.executorBinding && f.bot.executorBinding.revision) || 2) + 1, generation: 1 };
+          return { ok: true, switched: { binding: { ...f.bot.executorBinding } } };
+        }
         return { ok: true, homes: [] };
       };
       f.bridge.inspectExecutor = async id => {
@@ -211,8 +216,9 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
       };
       window.OpenBotExecutorSwitch.refresh();
     });
-    assert.equal(await page.locator('#composer-codex-model-select').count(), 0);
-    assert.equal(await page.locator('#composer-codex-effort-select').count(), 0);
+    assert.equal(await page.locator('#composer-codex-model-select').isVisible(), true);
+    assert.equal(await page.locator('#composer-codex-effort-select').isVisible(), true);
+    assert.equal(await page.locator('#composer-codex-model-select').inputValue(), '');
     await page.locator('#composer-executor-mount [data-executor-switch-trigger]').click();
     await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'visible' });
     await page.locator('[data-model-preset="gpt-5.4"]').waitFor({ state: 'visible' });
@@ -222,9 +228,13 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
     await page.locator('[data-executor-switch-submit]').click();
     await page.waitForFunction(() => {
       const trigger = document.querySelector('#composer-executor-mount [data-executor-switch-trigger]');
+      const modelSel = document.querySelector('#composer-codex-model-select');
+      const effortSel = document.querySelector('#composer-codex-effort-select');
       return window.__executorComposerFixture.bot.agent?.model === 'gpt-5.4'
         && window.__executorComposerFixture.bot.agent?.reasoningEffort === 'high'
-        && trigger && trigger.textContent.includes('gpt-5.4');
+        && modelSel && modelSel.value === 'gpt-5.4'
+        && effortSel && effortSel.value === 'high'
+        && trigger && !trigger.textContent.includes('gpt-5.4');
     });
     await page.locator('[data-executor-switch-close]').click();
     await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'hidden' });
@@ -257,6 +267,55 @@ const pass = label => { checks.push(label); console.log('PASS ' + label); };
     await page.locator('[data-executor-switch-close]').click();
     await page.locator('[data-executor-switch-overlay]').waitFor({ state: 'hidden' });
     pass('modal reflects updated reasoning effort and fetches live Codex models with max effort');
+
+    await page.locator('#composer-codex-effort-select').selectOption('xhigh');
+    await page.waitForFunction(() => {
+      const effortSel = document.querySelector('#composer-codex-effort-select');
+      return window.__executorComposerFixture.bot.agent?.reasoningEffort === 'xhigh'
+        && effortSel && effortSel.value === 'xhigh';
+    });
+    pass('inline codex effort pill persists tuning update in the composer toolbar');
+
+    await page.evaluate(() => {
+      const f = window.__executorComposerFixture;
+      f.bot.harness = 'dsh';
+      f.bot.model = 'deepseek-flash';
+      delete f.bot.agent;
+      f.bot.executorBinding = { executorId: 'dsh', transport: null, model: 'deepseek-flash', revision: 4, generation: 1 };
+      window.OpenBotExecutorSwitch.refresh();
+    });
+    assert.equal(await page.locator('#composer-codex-model-select').count(), 0);
+    assert.equal(await page.locator('#composer-model-pill').isVisible(), true);
+    assert.match(await page.locator('#composer-model-pill').innerText(), /deepseek-flash/);
+    assert.equal(await page.locator('#composer-effort-select').isVisible(), false);
+    pass('API bot displays active model pill at the bottom with effort hidden');
+
+    await page.evaluate(() => {
+      const f = window.__executorComposerFixture;
+      f.bot.harness = '';
+      f.bot.model = 'claude';
+      f.bot.agent = { id: 'claude', transport: 'cli', model: 'claude-sonnet-4-5', reasoningEffort: 'medium' };
+      f.bot.executorBinding = { executorId: 'agent:claude', transport: 'cli', model: 'claude-sonnet-4-5', reasoningEffort: 'medium', revision: 5, generation: 1 };
+      f.bridge.switchExecutor = async req => {
+        f.calls.push({ method: 'switchExecutor', req: { ...req } });
+        f.bot.agent = { ...(f.bot.agent || {}), id: 'claude', transport: 'cli', model: req.model || f.bot.agent.model, reasoningEffort: req.reasoningEffort || undefined };
+        f.bot.executorBinding = { ...(f.bot.executorBinding || {}), executorId: req.executorId, transport: req.transport || 'cli', model: f.bot.agent.model, reasoningEffort: req.reasoningEffort || '', revision: (req.expectedRevision || 5) + 1, generation: 1 };
+        return { ok: true, botId: f.bot.id, binding: { ...f.bot.executorBinding }, state: { status: 'idle', busy: false, runId: null, reason: '' }, busy: false };
+      };
+      window.OpenBotExecutorSwitch.refresh();
+    });
+    assert.equal(await page.locator('#composer-model-pill').isVisible(), true);
+    assert.match(await page.locator('#composer-model-pill').innerText(), /claude-sonnet-4-5/);
+    assert.equal(await page.locator('#composer-effort-select').isVisible(), true);
+    assert.equal(await page.locator('#composer-effort-select').inputValue(), 'medium');
+    await page.locator('#composer-effort-select').selectOption('high');
+    await page.waitForFunction(() => {
+      const sel = document.querySelector('#composer-effort-select');
+      return window.__executorComposerFixture.bot.agent?.reasoningEffort === 'high'
+        && sel && sel.value === 'high';
+    });
+    pass('effort-capable non-Codex bot displays model & effort pills and switches effort inline');
+
     console.log(JSON.stringify({ ok:true, checks, screenshot:path.join(output, 'composer-executor-models-1.0.33.png') }));
   } finally {
     if (app) await app.close().catch(() => {});

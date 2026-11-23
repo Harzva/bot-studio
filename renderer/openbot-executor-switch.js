@@ -11,6 +11,13 @@
   var composerModelSelect = null;
   var composerEffortSelect = null;
   var inlineTuningBusy = false;
+  var composerGeneralControls = null;
+  var composerModelPill = null;
+  var composerModelPillText = null;
+  var composerGeneralEffortSelect = null;
+  var inlineGeneralEffortBusy = false;
+  var inlineCodexModelCache = Object.create(null);
+  var inlineCodexModelLoading = Object.create(null);
   var openerTrigger = null;
   var overlay = null;
   var dialog = null;
@@ -32,7 +39,7 @@
   var pendingFocusField = '';
 
   var CODEX_MODEL_PRESETS = [
-    'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna',
+    'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-luna',
     'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5',
     'gpt-5.4', 'gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5.1-codex-max', 'o3', 'o4-mini'
   ];
@@ -482,17 +489,6 @@
       }
       currentModel = String((bot.executorBinding && bot.executorBinding.model) || (bot.agent && bot.agent.model) || '').trim();
       currentEffort = currentSavedEffort(bot).trim().toLowerCase();
-      if (currentModel) displayName += ' · ' + currentModel;
-      if (currentEffort) {
-        var effortShort = currentEffort === 'ultra' ? t('极限', 'Ultra')
-          : currentEffort === 'max' ? t('极高', 'Max')
-          : currentEffort === 'xhigh' ? t('超高', 'xHigh')
-          : currentEffort === 'high' ? t('高', 'High')
-          : currentEffort === 'medium' ? t('中', 'Med')
-          : currentEffort === 'low' ? t('低', 'Low')
-          : currentEffort;
-        displayName += ' · ' + effortShort;
-      }
     } else if (codexBadge && codexBadge.triggerLabel) {
       displayName = codexBadge.triggerLabel;
     } else if (bot.routingPolicy && bot.routingPolicy.harnessMode === 'auto' && (bot.routingPolicy.modelMode === 'auto' || String(bot.model || '').toLowerCase() === 'auto')) {
@@ -503,7 +499,8 @@
     var tipParts = [];
     if (codexBadge && codexBadge.tooltip) tipParts.push(codexBadge.tooltip);
     if (isCodexAppServerBot(bot)) {
-      var modelLabel = currentModel || (codexBadge && codexBadge.configuredModel ? t('默认 ({model})', 'Default ({model})', { model: codexBadge.configuredModel }) : t('默认', 'Default'));
+      var configuredFallback = (codexBadge && codexBadge.configuredModel) || codexConfiguredModel || codexDefaultModel || '';
+      var modelLabel = currentModel || (configuredFallback ? t('默认 ({model})', 'Default ({model})', { model: configuredFallback }) : t('默认', 'Default'));
       tipParts.push(t('模型：{model}', 'Model: {model}', { model: modelLabel }));
       if (currentEffort) {
         tipParts.push(t('推理深度：{effort}', 'Reasoning effort: {effort}', { effort: currentEffort }));
@@ -535,9 +532,13 @@
   }
 
   function currentSavedEffort(bot, binding) {
-    var source = binding || (snapshot && snapshot.binding);
-    if (source && typeof source.reasoningEffort === 'string') return source.reasoningEffort;
     var target = bot || activeBot();
+    if (binding && typeof binding.reasoningEffort === 'string') return binding.reasoningEffort;
+    if (opened && snapshot && snapshot.binding &&
+        (!target || String(snapshot.botId || botId) === String(target.id)) &&
+        typeof snapshot.binding.reasoningEffort === 'string') {
+      return snapshot.binding.reasoningEffort;
+    }
     if (target && target.executorBinding && typeof target.executorBinding.reasoningEffort === 'string') {
       return target.executorBinding.reasoningEffort;
     }
@@ -601,9 +602,76 @@
     return [];
   }
 
+  function applyInlineCodexTuningFallback(bot, nextModel, nextEffort) {
+    if (!bot || !bridge || typeof bridge.switchExecutor !== 'function' || inlineTuningBusy) return;
+    inlineTuningBusy = true;
+    updateComposerCodexControls(bot);
+    var requestedBotId = String(bot.id);
+    var requestedModel = String(nextModel || '').trim();
+    var requestedEffort = String(nextEffort || '').trim().toLowerCase();
+    Promise.resolve(
+      bot.executorBinding && Number.isSafeInteger(bot.executorBinding.revision)
+        ? { ok: true, binding: bot.executorBinding, state: { status: 'idle' }, busy: false }
+        : bridge.inspectExecutor(requestedBotId)
+    ).then(function (inspected) {
+      var binding = inspected && inspected.binding || bot.executorBinding;
+      if (!binding || !Number.isSafeInteger(binding.revision) || (inspected && inspected.busy === true) ||
+          (inspected && inspected.state && inspected.state.status && inspected.state.status !== 'idle')) {
+        throw new Error(t('当前 Bot 正忙或缺少有效绑定，请在执行器设置中调整。', 'Bot is busy or missing binding; adjust in executor settings.'));
+      }
+      var requestId = root.crypto && typeof root.crypto.randomUUID === 'function'
+        ? root.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      var req = {
+        botId: requestedBotId,
+        executorId: binding.executorId || 'agent:codex',
+        transport: binding.transport || 'appserver',
+        model: requestedModel,
+        reasoningEffort: requestedEffort,
+        expectedRevision: binding.revision,
+        requestId: requestId
+      };
+      if (binding.codexHomeId) req.codexHomeId = binding.codexHomeId;
+      else if (binding.codexHomeMode === 'default') req.codexHomeMode = 'default';
+      return callResult(bridge.switchExecutor(req));
+    }).then(function (result) {
+      inlineTuningBusy = false;
+      var current = activeBot();
+      if (current && String(current.id) === requestedBotId && result && result.binding) {
+        current.executorBinding = result.binding;
+        current.agent = Object.assign({}, current.agent || { id: 'codex', transport: 'appserver' }, {
+          transport: result.binding.transport || 'appserver',
+          model: String(result.binding.model || '')
+        });
+        if (requestedEffort) current.agent.reasoningEffort = requestedEffort;
+        else delete current.agent.reasoningEffort;
+        if (snapshot && String(botId) === requestedBotId) {
+          snapshot = Object.assign({}, snapshot, { binding: result.binding, state: result.state || snapshot.state });
+        }
+        if (opened && botId === requestedBotId) {
+          effortDraft = requestedEffort;
+          effortDirty = false;
+          modelDrafts[modelKey('agent:codex', 'appserver')] = String(result.binding.model || '');
+          render();
+        }
+        updateTrigger(current);
+        if (typeof root.__openbotRefreshCodexBotHomesUi === 'function') {
+          root.__openbotRefreshCodexBotHomesUi();
+        }
+      }
+    }).catch(function () {
+      inlineTuningBusy = false;
+      var current = activeBot();
+      if (current && String(current.id) === requestedBotId) updateComposerCodexControls(current);
+    });
+  }
+
   function applyInlineCodexTuning(nextModel, nextEffort) {
     var bot = activeBot();
-    if (!bot || !bridge || typeof bridge.codexBotHomeAction !== 'function' || inlineTuningBusy) return;
+    if (!bot || !bridge || inlineTuningBusy) return;
+    if (typeof bridge.codexBotHomeAction !== 'function') {
+      applyInlineCodexTuningFallback(bot, nextModel, nextEffort);
+      return;
+    }
     inlineTuningBusy = true;
     updateComposerCodexControls(bot);
     var requestedBotId = String(bot.id);
@@ -633,8 +701,10 @@
         });
         if (payload.reasoningEffort) current.agent.reasoningEffort = payload.reasoningEffort;
         else delete current.agent.reasoningEffort;
+        if (result.switched && result.switched.binding && snapshot && String(botId) === requestedBotId) {
+          snapshot = Object.assign({}, snapshot, { binding: result.switched.binding });
+        }
         if (opened && botId === requestedBotId && result.switched && result.switched.binding) {
-          snapshot = Object.assign({}, snapshot || {}, { binding: result.switched.binding });
           effortDraft = payload.reasoningEffort;
           effortDirty = false;
           modelDrafts[modelKey(selectedId, selectedTransport)] = payload.model;
@@ -655,9 +725,18 @@
     });
   }
 
+  var INLINE_PILL_ICON_MARKUP = {
+    'model-sparkles': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.75L9.45 5.45L13.25 6.9L9.45 8.35L8 12.05L6.55 8.35L2.75 6.9L6.55 5.45L8 1.75Z"/><path d="M12.75 10.75L13.3 12.2L14.75 12.75L13.3 13.3L12.75 14.75L12.2 13.3L10.75 12.75L12.2 12.2L12.75 10.75Z"/></svg>',
+    'effort-brain': '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8.5" r="5.25"/><path d="M8 8.5L10.9 5.6"/><path d="M5.2 11.4h5.6"/></svg>'
+  };
+
   function makePillIconSlot(iconName) {
-    if (!root.OpenBotIcons || typeof root.OpenBotIcons.svg !== 'function') return null;
-    var markup = root.OpenBotIcons.svg(iconName);
+    var markup = root.OpenBotIcons && typeof root.OpenBotIcons.svg === 'function'
+      ? root.OpenBotIcons.svg(iconName)
+      : '';
+    if (!markup && Object.prototype.hasOwnProperty.call(INLINE_PILL_ICON_MARKUP, iconName)) {
+      markup = INLINE_PILL_ICON_MARKUP[iconName];
+    }
     if (!markup) return null;
     var iconSlot = make('span', 'ob-composer-pill-icon');
     iconSlot.setAttribute('aria-hidden', 'true');
@@ -716,7 +795,8 @@
     var currentEffort = currentSavedEffort(bot).trim().toLowerCase();
     var codexBadge = typeof root.__openbotCodexBotHomeBadge === 'function'
       ? root.__openbotCodexBotHomeBadge(bot, 'trigger') : null;
-    var configuredModel = codexBadge && codexBadge.configuredModel ? String(codexBadge.configuredModel) : '';
+    var configuredModel = (codexBadge && codexBadge.configuredModel ? String(codexBadge.configuredModel) : '')
+      || codexConfiguredModel || codexDefaultModel || '';
     var lang = root.OpenBotI18n ? root.OpenBotI18n.locale : root.document.documentElement.lang;
 
     var badgeModelIds = codexBadge && Array.isArray(codexBadge.models)
@@ -789,10 +869,241 @@
     composerEffortSelect = null;
   }
 
+  function removeComposerGeneralControls() {
+    if (composerGeneralControls && composerGeneralControls.isConnected) composerGeneralControls.remove();
+    composerGeneralControls = null;
+    composerModelPill = null;
+    composerModelPillText = null;
+    composerGeneralEffortSelect = null;
+  }
+
+  function inlineCodexHomeCacheKey(bot) {
+    var binding = bot && bot.executorBinding || {};
+    var homeId = String(binding.codexHomeId || bot && bot.agent && bot.agent.codexHomeId || '').trim();
+    return homeId ? ('id:' + homeId) : 'default';
+  }
+
+  function ensureInlineCodexModels(bot) {
+    if (!bot || !bridge || typeof bridge.codexBotHomeAction !== 'function' || !isCodexAppServerBot(bot)) return;
+    var key = inlineCodexHomeCacheKey(bot);
+    var cached = inlineCodexModelCache[key];
+    if (cached) {
+      if (!opened) {
+        codexDiscoveredModels = Array.isArray(cached.models) ? cached.models : [];
+        codexConfiguredModel = cached.configuredModel || '';
+        codexDefaultModel = cached.defaultModel || cached.configuredModel || '';
+      }
+      return;
+    }
+    if (inlineCodexModelLoading[key]) return;
+    inlineCodexModelLoading[key] = true;
+    var payload = { action: 'list-models', force: false };
+    if (key.indexOf('id:') === 0) payload.homeId = key.slice(3);
+    else payload.mode = 'default';
+    Promise.resolve(bridge.codexBotHomeAction(payload)).then(function (result) {
+      inlineCodexModelLoading[key] = false;
+      if (!result || result.ok !== true) return;
+      var models = Array.isArray(result.models) ? result.models : [];
+      var configured = String(result.configuredModel || '').trim();
+      var fallbackDefault = String(result.defaultModel || configured || '').trim();
+      inlineCodexModelCache[key] = {
+        models: models,
+        configuredModel: configured,
+        defaultModel: fallbackDefault
+      };
+      if (!opened && (!codexDiscoveredModels || !codexDiscoveredModels.length)) {
+        codexDiscoveredModels = models;
+        if (configured) codexConfiguredModel = configured;
+        if (fallbackDefault) codexDefaultModel = fallbackDefault;
+      }
+      var current = activeBot();
+      if (current && isCodexAppServerBot(current) && inlineCodexHomeCacheKey(current) === key) {
+        updateComposerCodexControls(current);
+      }
+    }).catch(function () {
+      inlineCodexModelLoading[key] = false;
+    });
+  }
+
+  function inlineGeneralEffortChoices(bot) {
+    if (!bot) return [];
+    var id = executorIdForBot(bot);
+    if (id.indexOf('agent:') !== 0) return [];
+    var brand = brandForId(id);
+    var transport = String((bot.executorBinding && bot.executorBinding.transport) || (bot.agent && bot.agent.transport) || '').trim().toLowerCase();
+    if (brand === 'codex' && transport === 'appserver') return [];
+    if (brand === 'claude' && transport === 'cli') return ['low', 'medium', 'high', 'xhigh', 'max'];
+    if (brand === 'pi' && transport === 'cli') return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+    if (brand === 'grok' && transport === 'cli') return ['low', 'medium', 'high', 'xhigh', 'max'];
+    if (transport === 'acp') return ['low', 'medium', 'high', 'xhigh', 'max'];
+    if (currentSavedEffort(bot).trim()) return ['low', 'medium', 'high', 'xhigh', 'max'];
+    return [];
+  }
+
+  function inlineEffortOptionLabel(value) {
+    if (!value) return t('推理：默认', 'Effort: Default');
+    if (value === 'off') return t('推理：关闭', 'Effort: Off');
+    if (value === 'minimal') return t('推理：极简', 'Effort: Min');
+    if (value === 'low') return t('推理：低', 'Effort: Low');
+    if (value === 'medium') return t('推理：中', 'Effort: Med');
+    if (value === 'high') return t('推理：高', 'Effort: High');
+    if (value === 'xhigh') return t('推理：超高', 'Effort: xHigh');
+    if (value === 'max') return t('推理：极高', 'Effort: Max');
+    if (value === 'ultra') return t('推理：极限', 'Effort: Ultra');
+    return value;
+  }
+
+  function inlineGeneralModelDisplay(bot) {
+    if (!bot) return '';
+    var id = executorIdForBot(bot);
+    var bindingModel = String(bot.executorBinding && bot.executorBinding.model || '').trim();
+    if (id.indexOf('agent:') === 0) {
+      var agentModel = String(bindingModel || (bot.agent && bot.agent.model) || '').trim();
+      return agentModel || t('默认模型', 'Default');
+    }
+    var policy = bot.routingPolicy || null;
+    if (policy && policy.modelMode === 'auto') return t('自动选择', 'Auto');
+    var raw = String(bindingModel || bot.model || '').trim();
+    if (raw.toLowerCase() === 'auto') return t('自动选择', 'Auto');
+    return raw || t('默认模型', 'Default');
+  }
+
+  function applyGeneralEffort(nextEffort) {
+    var bot = activeBot();
+    if (!bot || !bridge || typeof bridge.switchExecutor !== 'function' || inlineGeneralEffortBusy) return;
+    var requestedBotId = String(bot.id);
+    var desired = String(nextEffort || '').trim().toLowerCase();
+    var choices = inlineGeneralEffortChoices(bot);
+    if (!choices.length || (desired && !choices.includes(desired))) return;
+    inlineGeneralEffortBusy = true;
+    updateComposerGeneralControls(bot);
+    Promise.resolve(
+      typeof bridge.inspectExecutor === 'function'
+        ? bridge.inspectExecutor(requestedBotId)
+        : { ok: true, binding: bot.executorBinding, state: { status: 'idle' }, busy: false }
+    ).then(function (inspected) {
+      var binding = inspected && inspected.binding || bot.executorBinding;
+      if (!binding || !Number.isSafeInteger(binding.revision) || (inspected && inspected.busy === true) ||
+          (inspected && inspected.state && inspected.state.status && inspected.state.status !== 'idle')) {
+        throw new Error(t('当前 Bot 正忙，请稍后调整推理深度。', 'Bot is busy; adjust reasoning effort once idle.'));
+      }
+      var requestId = root.crypto && typeof root.crypto.randomUUID === 'function'
+        ? root.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      var req = {
+        botId: requestedBotId,
+        executorId: binding.executorId || executorIdForBot(bot),
+        expectedRevision: binding.revision,
+        reasoningEffort: desired,
+        requestId: requestId
+      };
+      if (binding.transport) req.transport = binding.transport;
+      return callResult(bridge.switchExecutor(req));
+    }).then(function (result) {
+      inlineGeneralEffortBusy = false;
+      var current = activeBot();
+      if (current && String(current.id) === requestedBotId && result && result.binding) {
+        current.executorBinding = result.binding;
+        if (current.agent) {
+          if (desired) current.agent.reasoningEffort = desired;
+          else delete current.agent.reasoningEffort;
+        }
+        if (snapshot && String(botId) === requestedBotId) {
+          snapshot = Object.assign({}, snapshot, { binding: result.binding, state: result.state || snapshot.state });
+        }
+        if (opened && botId === requestedBotId) {
+          effortDraft = desired;
+          effortDirty = false;
+          if (els.effortSelect) els.effortSelect.value = desired;
+          render();
+        }
+        updateTrigger(current);
+      }
+    }).catch(function () {
+      inlineGeneralEffortBusy = false;
+      var current = activeBot();
+      if (current && String(current.id) === requestedBotId) updateComposerGeneralControls(current);
+    });
+  }
+
+  function makeComposerGeneralControls() {
+    var wrap = make('div', 'ob-composer-general-controls');
+    wrap.id = 'composer-general-controls';
+
+    var modelPill = make('button', 'ob-composer-pill ob-composer-model-btn');
+    modelPill.type = 'button';
+    modelPill.id = 'composer-model-pill';
+    var modelIcon = makePillIconSlot('model-sparkles');
+    if (modelIcon) modelPill.appendChild(modelIcon);
+    var modelText = make('span', 'ob-composer-model-btn-text');
+    modelPill.appendChild(modelText);
+    modelPill.addEventListener('click', function () {
+      open(modelPill || composerTrigger, { focusModel: true });
+    });
+    wrap.appendChild(modelPill);
+
+    var effortWrap = make('label', 'ob-composer-pill ob-composer-effort-pill');
+    effortWrap.hidden = true;
+    var effortIcon = makePillIconSlot('effort-brain');
+    if (effortIcon) effortWrap.appendChild(effortIcon);
+    var effortSel = make('select', 'ob-composer-pill-select');
+    effortSel.id = 'composer-effort-select';
+    effortSel.setAttribute('aria-label', t('推理深度', 'Reasoning effort'));
+    effortWrap.appendChild(effortSel);
+    effortSel.addEventListener('change', function () {
+      applyGeneralEffort(effortSel.value);
+    });
+    wrap.appendChild(effortWrap);
+
+    composerGeneralControls = wrap;
+    composerModelPill = modelPill;
+    composerModelPillText = modelText;
+    composerGeneralEffortSelect = effortSel;
+    return wrap;
+  }
+
+  function updateComposerGeneralControls(bot) {
+    if (!composerGeneralControls || !bot) return;
+    var modelLabel = inlineGeneralModelDisplay(bot);
+    if (composerModelPill && composerModelPillText) {
+      composerModelPillText.textContent = modelLabel;
+      var modelTitle = t('当前模型：{model}（点击修改）', 'Model: {model} (click to change)', { model: modelLabel });
+      composerModelPill.title = modelTitle;
+      composerModelPill.setAttribute('aria-label', modelTitle);
+    }
+    if (composerGeneralEffortSelect) {
+      var effortWrap = composerGeneralEffortSelect.closest('.ob-composer-effort-pill');
+      var choices = inlineGeneralEffortChoices(bot);
+      var currentEffort = currentSavedEffort(bot).trim().toLowerCase();
+      if (!choices.length) {
+        if (effortWrap) effortWrap.hidden = true;
+        composerGeneralEffortSelect.disabled = true;
+      } else {
+        if (effortWrap) effortWrap.hidden = false;
+        composerGeneralEffortSelect.innerHTML = '';
+        var allValues = [''].concat(choices);
+        if (currentEffort && !allValues.includes(currentEffort)) allValues.push(currentEffort);
+        allValues.forEach(function (val) {
+          var opt = root.document.createElement('option');
+          opt.value = val;
+          opt.textContent = inlineEffortOptionLabel(val);
+          composerGeneralEffortSelect.appendChild(opt);
+        });
+        composerGeneralEffortSelect.value = allValues.includes(currentEffort) ? currentEffort : '';
+        composerGeneralEffortSelect.disabled = inlineGeneralEffortBusy;
+        var effortTitle = t('推理深度：{effort}', 'Reasoning effort: {effort}', {
+          effort: inlineEffortOptionLabel(composerGeneralEffortSelect.value)
+        });
+        composerGeneralEffortSelect.title = effortTitle;
+        if (effortWrap) effortWrap.title = effortTitle;
+      }
+    }
+  }
+
   function updateTrigger(bot) {
     if (!bot) return;
     if (composerTrigger) applyTrigger(composerTrigger, bot);
     if (composerCodexControls) updateComposerCodexControls(bot);
+    if (composerGeneralControls) updateComposerGeneralControls(bot);
   }
 
   function mountTrigger(bot) {
@@ -804,16 +1115,36 @@
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
       removeComposerCodexControls();
+      removeComposerGeneralControls();
       return;
     }
     var composerMount = root.document.getElementById('composer-executor-mount');
-    removeComposerCodexControls();
     if (composerMount) {
       if (!composerTrigger || !composerTrigger.isConnected) {
         composerTrigger = makeTrigger();
       }
       if (composerTrigger.parentElement !== composerMount) composerMount.appendChild(composerTrigger);
+      if (isCodexAppServerBot(bot)) {
+        removeComposerGeneralControls();
+        if (!composerCodexControls || !composerCodexControls.isConnected) {
+          composerCodexControls = makeComposerCodexControls();
+        }
+        if (composerCodexControls.parentElement !== composerMount) {
+          composerMount.appendChild(composerCodexControls);
+        }
+        ensureInlineCodexModels(bot);
+      } else {
+        removeComposerCodexControls();
+        if (!composerGeneralControls || !composerGeneralControls.isConnected) {
+          composerGeneralControls = makeComposerGeneralControls();
+        }
+        if (composerGeneralControls.parentElement !== composerMount) {
+          composerMount.appendChild(composerGeneralControls);
+        }
+      }
     } else {
+      removeComposerCodexControls();
+      removeComposerGeneralControls();
       if (composerTrigger && composerTrigger.isConnected) {
         composerTrigger.remove();
       }
@@ -4229,6 +4560,7 @@
       if (composerTrigger && composerTrigger.isConnected) composerTrigger.remove();
       composerTrigger = null;
       removeComposerCodexControls();
+      removeComposerGeneralControls();
       return;
     }
     botId = nextId;

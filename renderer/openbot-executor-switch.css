@@ -65,14 +65,22 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 
-.ob-composer-codex-controls {
+.ob-composer-codex-controls,
+.ob-composer-general-controls {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+
+.ob-composer-pill[hidden] {
+  display: none !important;
 }
 
 .ob-composer-pill {
@@ -172,10 +180,71 @@
   cursor: wait;
 }
 
+.ob-composer-pill.ob-composer-model-btn,
+.chat-input-bar .composer-tools button.ob-composer-model-btn {
+  padding: 0 9px;
+  gap: 5px;
+  max-width: 185px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.1));
+  background: var(--bg-2, rgba(15, 23, 42, 0.03));
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.ob-composer-pill.ob-composer-model-btn::after {
+  display: none;
+}
+
+.ob-composer-pill.ob-composer-model-btn:hover,
+.chat-input-bar .composer-tools button.ob-composer-model-btn:hover {
+  border-color: var(--border, rgba(15, 23, 42, 0.2));
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.ob-composer-pill.ob-composer-model-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ob-composer-model-btn-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 24px;
+}
+
+#composer-effort-select {
+  max-width: 112px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ob-composer-pill,
+  .chat-input-bar .composer-tools button.ob-composer-model-btn {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.055);
+  }
+
+  .ob-composer-pill:hover,
+  .chat-input-bar .composer-tools button.ob-composer-model-btn:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.095);
+  }
+}
+
 /* The executor is a primary switch, not a secondary hover action. Keep it
    visible while the rest of the quiet composer toolbar fades in on hover. */
 @media (hover: hover) and (pointer: fine) {
-  .chat-input-bar .composer-tools button.ob-executor-switch-trigger {
+  .chat-input-bar .composer-tools button.ob-executor-switch-trigger,
+  .chat-input-bar .composer-tools .ob-composer-codex-controls,
+  .chat-input-bar .composer-tools .ob-composer-general-controls,
+  .chat-input-bar .composer-tools .ob-composer-pill,
+  .chat-input-bar .composer-tools button.ob-composer-model-btn {
     opacity: 1;
     pointer-events: auto;
   }
