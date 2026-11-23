@@ -51,7 +51,7 @@ class Node {
   querySelectorAll(selector) { const match = selector.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/); const cls = selector.match(/^\.([a-z0-9_-]+)$/i); const all = []; const visit = node => node.children.forEach(child => { if ((match && child.getAttribute(match[1]) !== null && (match[2] === undefined || child.getAttribute(match[1]) === match[2])) || (cls && child.classes.has(cls[1]))) all.push(child); visit(child); }); visit(this); return all; }
   focus() { this.document.activeElement = this; this.document.focusCalls++; }
 }
-function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
+function documentPort() { const document = { activeElement: null, focusCalls: 0, createElement(tag) { return new Node(tag, this); }, getElementById(id) { return this.body ? this.body.querySelector('#' + id) : null; } }; document.body = document.createElement('body'); document.activeElement = document.body; return document; }
 function associationFixture() {
   const document = documentPort(), mount = document.createElement('section'); document.body.appendChild(mount);
   const control = { scope: { spaceId: 'personal', scopeRevision: 1 }, botId: 'a', liveBots: [{ id: 'a' }, { id: 'b' }], calls: [], opened: [], folders: new Map(), sidebarPreferences: { sidebarNavigationMode: 'focused' }, projectActions: [] };
@@ -1065,7 +1065,19 @@ function perspectiveRightPaneFixture(options = {}) {
     experimentEnabled: () => false,
     focusedNavigation: () => true,
     codexHistoryEnabled: () => true,
+    renderingSidebar: false,
+    collaborationOpen: false,
+    navStatusKind: '',
+    navStatusDetail: '',
     onOpenHistory() {},
+    setNavStatus(msg) { context.navStatus = msg || ''; },
+    setCommandStatus() {},
+    errorDetailFor: () => '',
+    HUMAN_ERROR_BY_CODE: Object.create(null),
+    mapErrorTextToken: () => null,
+    stripErrorEnvelope: s => String(s || '').trim(),
+    hasRawErrorCodeLeak: () => false,
+    syncProjectThreadHeader() {},
     openLegacyBot() {},
     openLocalDiscovery() {},
     openProjectRelationships() {},
@@ -1454,7 +1466,19 @@ test('refresh() preserves active perspective across failed or in-flight savePref
       showLegacyContent(visible) {
         document.body.classList.toggle('ouw-detail-open', !visible);
       },
-      onOpenHistory() {},
+      renderingSidebar: false,
+    collaborationOpen: false,
+    navStatusKind: '',
+    navStatusDetail: '',
+    onOpenHistory() {},
+    setNavStatus(msg) { context.navStatus = msg || ''; },
+    setCommandStatus() {},
+    errorDetailFor: () => '',
+    HUMAN_ERROR_BY_CODE: Object.create(null),
+    mapErrorTextToken: () => null,
+    stripErrorEnvelope: s => String(s || '').trim(),
+    hasRawErrorCodeLeak: () => false,
+    syncProjectThreadHeader() {},
       openLegacyBot() {},
       openLocalDiscovery() {},
       openProjectRelationships() {},
@@ -1486,6 +1510,11 @@ test('refresh() preserves active perspective across failed or in-flight savePref
       renderImportedHistory() {},
       renderGlobalVaultHistorySearch() {},
       closeProjectActionMenus() {},
+      renderWorkspaceAttention() {},
+      renderFilesList() {},
+      syncNavStatusElement() {},
+      canMountVisibleListStatus: () => false,
+      navStatusHiddenInFocusedMode: () => false,
       renderContext() {},
       renderExperimentTaskSessionsList() {},
       renderProjectsList() {},
@@ -1524,7 +1553,7 @@ test('refresh() preserves active perspective across failed or in-flight savePref
       'sidebarViews', 'sidebarSwitchStyle', 'ensureVisibleView', 'mergePreferences', 'syncExperimentPreferenceState',
       'loadLocalPreferences', 'messageForError', 'commandError', 'setSwitcherState',
       'ensureExperimentPreferenceQueue', 'saveExperimentPreferencePatch', 'savePreferences', 'persistViewPreference',
-      'renderSidebar', 'syncPageKindDataset', 'suspendWorkspacePage', 'showWorkspace',
+      'renderSidebar', 'renderSidebarInternal', 'syncPageKindDataset', 'suspendWorkspacePage', 'showWorkspace',
       'getPage', 'currentPage', 'pageTitle', 'showPage', 'setView', 'openEntity',
       'getSessionAnchor', 'currentRightPaneContext', 'sameRightPaneContext',
       'renderSessionRightPane', 'syncSessionRightPane', 'syncRightPane', 'refresh', 'markSuspendedSessionPagesDirty', 'handleWorkspaceEvent'
@@ -2019,7 +2048,7 @@ test('R1 Blocking Bug 1: Bot 设置 (profile) right-pane never split-brains acro
 test('R1 Blocking Bug 2: onViewChange re-renders #bot-header in both Bot and board/space views', () => {
   const initIdx = index.indexOf('function initUnifiedWorkspace()');
   assert(initIdx >= 0);
-  const onViewMatch = index.slice(initIdx, initIdx + 2000).match(/onViewChange:(function\([^)]*\)\{[\s\S]*?\}),\n\s*showLegacyContent:/);
+  const onViewMatch = index.slice(initIdx, initIdx + 3500).match(/onViewChange:(function\([^)]*\)\{[\s\S]*?\}),\n\s*showLegacyContent:/);
   assert(onViewMatch, 'onViewChange handler must exist in initUnifiedWorkspace');
   const document = documentPort();
   document.body.dataset.ouwView = 'bots';
@@ -2525,7 +2554,7 @@ test('R1 Iter 2 Medium & Low 1: #toggle-config omitted/guarded in Session mode a
   // Part B: onViewChange('projects') in all mode with activeBot() === null renders neutral Session header (not Space mode)
   const initIdx = index.indexOf('function initUnifiedWorkspace()');
   assert(initIdx >= 0);
-  const onViewMatch = index.slice(initIdx, initIdx + 2500).match(/onViewChange:(function\([^)]*\)\{[\s\S]*?\}),\n\s*showLegacyContent:/);
+  const onViewMatch = index.slice(initIdx, initIdx + 3500).match(/onViewChange:(function\([^)]*\)\{[\s\S]*?\}),\n\s*showLegacyContent:/);
   assert(onViewMatch);
   const document = documentPort();
   document.body.dataset.ouwView = 'bots';
@@ -2767,9 +2796,12 @@ test('R1 Iter 3 Low: renderHeader() empty-Bot fallback renders Session header in
     state,
     botNameEdit: null,
     moreMenuOpen: false,
+    recentProjectsMenuOpen: false,
+    setRecentProjectsMenu() {},
     $: sel => (sel === '#bot-header' ? botHeader : null),
     activeBot: () => null,
     captureSpaceModePicker: () => null,
+    captureRecentProjectsMenu: () => null,
     captureMoreMenu: () => null,
     setMoreMenu() {},
     renderSpaceModeEmptyHeader() { calls.spaceEmpty += 1; botHeader.innerHTML = 'SPACE_EMPTY_HEADER'; },

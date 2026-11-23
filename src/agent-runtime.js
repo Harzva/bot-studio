@@ -257,7 +257,7 @@ class AgentRuntime {
     // memory. Keep the old digest for ordinary turns with no injected tools.
     let executableIdentity = null;
     try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
-    const runEnv = launch?.env || opts.env || process.env;
+    const runEnv = launch?.env || opts.env || this.clientOptions?.env || process.env;
     if (launch) executableIdentity = launch.identityPaths.map(file => {
       const identity = executorFileIdentity(file);
       return [identity.path, identity.dev, identity.ino, identity.size, identity.mtimeMs];
@@ -376,7 +376,7 @@ class AgentRuntime {
       } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
-      const baseEnv = launch ? launch.env : (opts.env || process.env);
+      const baseEnv = launch ? launch.env : (opts.env || this.clientOptions?.env || process.env);
       const clientEnv = spec.id === 'codex' ? baseEnv : (() => {
         if (!Object.prototype.hasOwnProperty.call(baseEnv, 'CODEX_THREAD_ID') && baseEnv.CODEX_THREAD_ID === undefined) return baseEnv;
         const copy = { ...baseEnv };
