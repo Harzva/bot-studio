@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-slimming-wave3-20261123",
-  "uiSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
-  "kernelSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
-  "installedSourceSha256": "1a3859b9b8e0980acb436f6e25863b3256663d31f87a60a667ffa449318da98a",
+  "id": "bot-studio-1.0.33-slimming-market-20261123",
+  "uiSourceCommit": "3e3b1640efdeaa151f7a4ae3afa43f68fcf88e09",
+  "kernelSourceCommit": "3e3b1640efdeaa151f7a4ae3afa43f68fcf88e09",
+  "installedSourceSha256": "309511c3e45f8932c16998f23b5e97572da0d176e0948fdddc0b452cd0be9512",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -460,7 +460,7 @@
     "renderer/assets/agent-hud/zcode-light.png": "c09d532f1fb08120c6adcef9417e64f3e6db8b2e4a0874ba820086a2570b94bf",
     "renderer/openbot-agent-avatars.js": "77b84f02ca21cad60b0f543ce769adfaadc861fd109bc6a5573d5ea2fb988921",
     "renderer/openbot-desktop-plugins.css": "399941b959999f8a7e68f052de8f141c23c4ea90c79c4d62ff6ee73a5f74d418",
-    "renderer/openbot-desktop-plugins.js": "5c03e35d02f3fd7fec88c3d8a5a1d30a364b15bf915f387e52c3b1e8da21ba6d",
+    "renderer/openbot-desktop-plugins.js": "79f50b7bbc102141216948759226c2e7d17ee80193983c6213f800c00645c55f",
     "renderer/openbot-desktop-plugin-assets.js": "6cd88bb88848f462b17e39fe60120e164c0ca0ff69f61bd9e5ad5d62fe46ae86",
     "renderer/openbot-capture-history.js": "5285e9580950b6ccd89e0902f8c352aa1765bb0d910455fbadb2f3b22ba9b5bd",
     "renderer/openbot-capture-history.css": "9e2e9f6c7a954d5c3aa621f6ef657205a3f112c93356fa5750f179fedef8ec17",
