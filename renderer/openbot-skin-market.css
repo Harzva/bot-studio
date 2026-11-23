@@ -8,11 +8,16 @@
   box-shadow: 0 2px 10px rgb(0 0 0 / 4%);
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-section {
+  :where(:root:not([data-theme="light"])) .skin-market-section {
     background: var(--bg-card, rgb(26 30 40 / 92%));
     border-color: rgb(255 255 255 / 12%);
     box-shadow: 0 2px 10px rgb(0 0 0 / 20%);
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-section {
+  background: var(--bg-card, rgb(26 30 40 / 92%));
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 20%);
 }
 .skin-market-header {
   display: flex;
@@ -96,9 +101,12 @@
 }
 .skin-market-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  overflow-x: auto;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: visible;
   padding-bottom: 4px;
   margin-bottom: 14px;
 }
@@ -106,6 +114,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
   padding: 6px 12px;
   border-radius: 8px;
   border: 1px solid var(--border-soft);
@@ -148,14 +158,22 @@
   background: color-mix(in srgb, var(--accent, #0866d5) 5%, var(--bg-panel, #fafafa));
 }
 @media (prefers-color-scheme: dark) {
-  .skin-card {
+  :where(:root:not([data-theme="light"])) .skin-card {
     background: color-mix(in srgb, var(--bg-panel, #2b2b2b) 74%, var(--bg-side, #242424));
     border-color: var(--border-soft, rgb(255 255 255 / 9%));
   }
-  .skin-card[data-current-avatar="true"] {
+  :where(:root:not([data-theme="light"])) .skin-card[data-current-avatar="true"] {
     border-color: rgb(91 140 255 / 45%);
     background: color-mix(in srgb, #5b8cff 9%, var(--bg-panel, #2b2b2b));
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card {
+  background: color-mix(in srgb, var(--bg-panel, #2b2b2b) 74%, var(--bg-side, #242424));
+  border-color: var(--border-soft, rgb(255 255 255 / 9%));
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card[data-current-avatar="true"] {
+  border-color: rgb(91 140 255 / 45%);
+  background: color-mix(in srgb, #5b8cff 9%, var(--bg-panel, #2b2b2b));
 }
 .skin-card:hover {
   transform: translateY(-1px);
@@ -201,9 +219,12 @@
   filter: drop-shadow(0 4px 8px rgb(0 0 0 / 16%));
 }
 @media (prefers-color-scheme: dark) {
-  .skin-card-stage-img--material {
+  :where(:root:not([data-theme="light"])) .skin-card-stage-img--material {
     filter: drop-shadow(0 0 3px rgb(255 255 255 / 22%)) drop-shadow(0 5px 10px rgb(0 0 0 / 40%));
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-stage-img--material {
+  filter: drop-shadow(0 0 3px rgb(255 255 255 / 22%)) drop-shadow(0 5px 10px rgb(0 0 0 / 40%));
 }
 .skin-card-controls {
   display: flex;
@@ -268,20 +289,34 @@
   box-shadow: 0 0 0 2px var(--bg-panel, #fafafa), 0 0 0 3.5px var(--accent, #0866d5);
 }
 @media (prefers-color-scheme: dark) {
-  .skin-card-materials {
+  :where(:root:not([data-theme="light"])) .skin-card-materials {
     background: rgb(255 255 255 / 6%);
     border-color: rgb(255 255 255 / 10%);
   }
-  .skin-card-mat-btn[data-active="true"] {
+  :where(:root:not([data-theme="light"])) .skin-card-mat-btn[data-active="true"] {
     background: rgb(255 255 255 / 18%);
     color: #ffffff;
   }
-  .skin-card-pal-dot {
+  :where(:root:not([data-theme="light"])) .skin-card-pal-dot {
     border-color: rgb(255 255 255 / 24%);
   }
-  .skin-card-pal-dot[data-active="true"] {
+  :where(:root:not([data-theme="light"])) .skin-card-pal-dot[data-active="true"] {
     box-shadow: 0 0 0 2px #2b2b2b, 0 0 0 3.5px #60a5fa;
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-materials {
+  background: rgb(255 255 255 / 6%);
+  border-color: rgb(255 255 255 / 10%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-mat-btn[data-active="true"] {
+  background: rgb(255 255 255 / 18%);
+  color: #ffffff;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-pal-dot {
+  border-color: rgb(255 255 255 / 24%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-pal-dot[data-active="true"] {
+  box-shadow: 0 0 0 2px #2b2b2b, 0 0 0 3.5px #60a5fa;
 }
 .skin-card-info {
   margin-top: 8px;
@@ -349,31 +384,56 @@
   border-color: transparent;
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-badge-spec,
-  .skin-card-btn.is-current-avatar,
-  .skin-card-btn-primary,
-  .skin-market-action-btn.primary {
+  :where(:root:not([data-theme="light"])) .skin-market-badge-spec,
+  :where(:root:not([data-theme="light"])) .skin-card-btn.is-current-avatar,
+  :where(:root:not([data-theme="light"])) .skin-card-btn-primary,
+  :where(:root:not([data-theme="light"])) .skin-market-action-btn.primary {
     background: rgb(91 140 255 / 15%);
     color: #8ab4ff;
     border-color: rgb(91 140 255 / 32%);
   }
-  .skin-card-btn-summon {
+  :where(:root:not([data-theme="light"])) .skin-card-btn-summon {
     background: rgb(91 211 154 / 14%);
     color: var(--ok, #79d3a5);
     border-color: rgb(91 211 154 / 30%);
   }
-  .skin-market-action-btn.danger {
+  :where(:root:not([data-theme="light"])) .skin-market-action-btn.danger {
     background: rgb(240 124 116 / 13%);
     color: var(--danger, #f07c74);
     border-color: rgb(240 124 116 / 32%);
   }
-  #ob-skin-dialog .ob-skin-window {
+  :where(:root:not([data-theme="light"])) #ob-skin-dialog .ob-skin-window {
     border-color: var(--border-soft, rgb(255 255 255 / 11%));
     box-shadow: 0 20px 60px rgb(0 0 0 / 48%);
   }
-  #ob-skin-dialog .ob-skin-dialog-close {
+  :where(:root:not([data-theme="light"])) #ob-skin-dialog .ob-skin-dialog-close {
     border-color: var(--border-soft, rgb(255 255 255 / 11%));
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-badge-spec,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn.is-current-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn-primary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-action-btn.primary {
+  background: rgb(91 140 255 / 15%);
+  color: #8ab4ff;
+  border-color: rgb(91 140 255 / 32%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-card-btn-summon {
+  background: rgb(91 211 154 / 14%);
+  color: var(--ok, #79d3a5);
+  border-color: rgb(91 211 154 / 30%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-action-btn.danger {
+  background: rgb(240 124 116 / 13%);
+  color: var(--danger, #f07c74);
+  border-color: rgb(240 124 116 / 32%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #ob-skin-dialog .ob-skin-window {
+  border-color: var(--border-soft, rgb(255 255 255 / 11%));
+  box-shadow: 0 20px 60px rgb(0 0 0 / 48%);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #ob-skin-dialog .ob-skin-dialog-close {
+  border-color: var(--border-soft, rgb(255 255 255 / 11%));
 }
 .skin-material-packs {
   display: flex;
@@ -425,9 +485,12 @@
   gap: 10px;
 }
 @media (prefers-color-scheme: dark) {
-  .skin-market-dev-box {
+  :where(:root:not([data-theme="light"])) .skin-market-dev-box {
     background: rgb(255 255 255 / 4%);
   }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .skin-market-dev-box {
+  background: rgb(255 255 255 / 4%);
 }
 .skin-market-dev-info {
   font-size: 11.5px;

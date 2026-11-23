@@ -123,10 +123,10 @@ function projectBots(workspace, spaceId, bots) {
 function previewDiscoveryProjects({ workspace, scope, inventory, scanId }) {
   const { bots } = checkedScope({ workspace, scope, inventory, scanId });
   const rows = catalog(workspace, scope, inventory);
-  const botRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
-    .filter(active).map(row => row.id));
+  const inactiveBotRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
+    .filter(row => !active(row)).map(row => row.id));
   const visibleBots = bots.map(bot => ({ ref: workspace.botReference(scope.spaceId, bot.id), name: safeText(bot.name) }))
-    .filter(bot => botRefs.has(bot.ref.id));
+    .filter(bot => !inactiveBotRefs.has(bot.ref.id));
   const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
   return { ok: true, scanId, spaceId: scope.spaceId, scopeRevision: scope.scopeRevision,
     projects: [...rows.values()].map(({ project, roots, existingProjects }) => ({
@@ -226,6 +226,10 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
   }
   if (previous?.status !== 'confirmed' && chosen.some(item => item.createBot) && typeof createProjectBot !== 'function') {
     fail('DPI_BOT_CREATION_UNAVAILABLE', '当前资料库无法创建工程 BOT');
+  }
+  const existingBotRefs = new Set(workspace.repository.listEntities({ spaceId, type: 'BotInstanceRef' }).map(row => row.id));
+  if (chosen.some(item => item.botRef && !existingBotRefs.has(item.botRef.id))) {
+    workspace.projectSources(spaceId);
   }
   const botDetails = (botRef, botCreated) => {
     const botId = workspace.botId(spaceId, botRef);

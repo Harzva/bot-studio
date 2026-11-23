@@ -117,7 +117,7 @@
 }
 #ob-health-dialog .ob-health-identity{min-width:0;flex:1}
 #ob-health-dialog .ob-health-name{
-  margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.35;font-weight:580;
+  margin:0;overflow:hidden;overflow-wrap:anywhere;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:13px;line-height:1.35;font-weight:580;
 }
 #ob-health-dialog .ob-health-meta{
   margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#686871);
@@ -368,8 +368,10 @@
   }
 }
 
-@media (max-width:1060px){
+@media (max-width:1180px){
   #ob-health-dialog .ob-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:1060px){
   #ob-health-dialog .ob-health-controls{align-items:flex-start;flex-wrap:wrap}
   #ob-health-dialog .ob-health-search{width:100%}
   #ob-health-dialog .ob-health-note{white-space:normal}
@@ -409,9 +411,9 @@
   border-color:var(--border-soft,var(--border,#d3d3d9));background:var(--mac-control,#fff);
   color:var(--text,#222226);font-weight:560;
 }
-#ob-health-dialog .ob-health-listwrap{min-width:0;overflow-x:auto}
+#ob-health-dialog .ob-health-listwrap{min-width:0;max-width:100%;overflow-x:auto}
 #ob-health-dialog .ob-health-list{
-  min-width:880px;width:100%;border-collapse:separate;border-spacing:0;
+  min-width:680px;width:100%;border-collapse:separate;border-spacing:0;
   border:1px solid var(--border-soft,var(--border,#d3d3d9));border-radius:10px;overflow:hidden;
   font-size:11.5px;background:var(--mac-control,#fff);
 }
@@ -434,7 +436,10 @@
 #ob-health-dialog .ob-health-listrow:hover td{background:var(--bg-hover,rgba(120,120,130,.07))}
 #ob-health-dialog .ob-health-listrow.is-focus td,
 #ob-health-dialog .ob-health-listrow.is-spotlight td{background:rgba(8,102,213,.1)}
-#ob-health-dialog .ob-health-cell-bot{display:flex;align-items:center;gap:8px;min-width:170px;cursor:pointer}
+#ob-health-dialog .ob-health-cell-bot{min-width:150px;padding:0}
+#ob-health-dialog .ob-health-cell-bot-btn{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#ob-health-dialog .ob-health-cell-bot-btn:hover .ob-health-cell-name{color:var(--accent,#0866d5)}
+#ob-health-dialog .ob-health-cell-bot-btn:focus-visible{outline:2px solid var(--accent,#0866d5);outline-offset:-2px}
 #ob-health-dialog .ob-health-cell-bot .ob-health-avatar{width:28px;height:28px;flex:0 0 auto}
 #ob-health-dialog .ob-health-cell-bottext{display:flex;flex-direction:column;min-width:0}
 #ob-health-dialog .ob-health-cell-name{font-weight:580;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

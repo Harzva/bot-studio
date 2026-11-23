@@ -24,7 +24,8 @@
 #org-workspaces-dialog .org-bot-dashboard-profile-identity{display:flex;align-items:center;gap:10px;min-width:0}
 #org-workspaces-dialog .org-bot-dashboard-profile-avatar{width:38px;height:38px;flex-basis:38px}
 #org-workspaces-dialog .org-bot-dashboard-profile-avatar.is-primary{width:46px;height:46px;flex-basis:46px}
-#org-workspaces-dialog .org-bot-dashboard-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 30px;width:30px;height:30px;overflow:hidden;border-radius:50%;background:var(--bg-hover,#e9e9ed);color:#fff;font-size:11px;font-weight:600}
+#org-workspaces-dialog .org-bot-dashboard-avatar{display:inline-flex;align-items:center;justify-content:center;flex:0 0 30px;width:30px;height:30px;overflow:hidden;border-radius:50%;background:var(--bg-hover,#e9e9ed);color:var(--text,#222226);font-size:11px;font-weight:600}
+#org-workspaces-dialog .org-bot-dashboard-avatar[style*="background"]{color:#fff}
 #org-workspaces-dialog .org-bot-dashboard-avatar.org-bot-dashboard-profile-avatar{flex-basis:38px}
 #org-workspaces-dialog .org-bot-dashboard-avatar .ob-avatar{width:100%;height:100%;font-size:inherit}
 #org-workspaces-dialog .org-bot-dashboard-avatar .ob-avatar svg,#org-workspaces-dialog .org-bot-dashboard-avatar .ob-avatar img{display:block;width:100%;height:100%}
@@ -335,11 +336,15 @@ button.org-bot-dashboard-fleet-cell{cursor:pointer}
 #org-workspaces-dialog .org-bot-dashboard-fleet-usage-table{min-width:620px}
 #org-workspaces-dialog .org-bot-dashboard-fleet-usage-table [data-column="bot"]{width:168px}
 @media (prefers-color-scheme:dark){
-  #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-1{background:rgba(93,147,215,.18);color:#c6dcf6}
-  #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-2{background:rgba(93,147,215,.30);color:#d8e8fa}
-  #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-3{background:rgba(93,147,215,.45);color:#f0f6ff}
-  #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-4{background:rgba(93,147,215,.62);color:#fff}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-1{background:rgba(93,147,215,.18);color:#c6dcf6}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-2{background:rgba(93,147,215,.30);color:#d8e8fa}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-3{background:rgba(93,147,215,.45);color:#f0f6ff}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-4{background:rgba(93,147,215,.62);color:#fff}
 }
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-1{background:rgba(93,147,215,.18);color:#c6dcf6}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-2{background:rgba(93,147,215,.30);color:#d8e8fa}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-3{background:rgba(93,147,215,.45);color:#f0f6ff}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-cell.is-level-4{background:rgba(93,147,215,.62);color:#fff}
 @media (max-width:1060px){
   #org-workspaces-dialog .org-bot-dashboard-fleet-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -354,8 +359,9 @@ button.org-bot-dashboard-fleet-cell{cursor:pointer}
   #org-workspaces-dialog .org-bot-dashboard-fleet-bot-health-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-color-scheme:dark){
-  #org-workspaces-dialog .org-bot-dashboard-tag{border-color:var(--border,#4b4b50)}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-tag{border-color:var(--border,#4b4b50)}
 }
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-tag{border-color:var(--border,#4b4b50)}
 @media (max-width:900px){
   #org-workspaces-dialog .org-bot-dashboard-toolbar{align-items:flex-start;flex-wrap:wrap}
   #org-workspaces-dialog .org-bot-dashboard-toolbar-copy{flex-basis:calc(100% - 120px)}

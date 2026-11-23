@@ -10,7 +10,7 @@
  * Bot avatars and the OB mark keep their own colour systems.
  */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
 
     --bg: #1d1d1d;
@@ -39,435 +39,902 @@
     --mac-scroll: rgba(255, 255, 255, .22);
   }
 
-  html,
-  body,
-  #app,
-  #main,
-  #chat-panel,
-  #chat-view,
-  #space-view,
-  #board-view,
-  #workspace {
+  :root:not([data-theme="light"]),
+  :root:not([data-theme="light"]) body,
+  :where(:root:not([data-theme="light"])) #app,
+  :where(:root:not([data-theme="light"])) #main,
+  :where(:root:not([data-theme="light"])) #chat-panel,
+  :where(:root:not([data-theme="light"])) #chat-view,
+  :where(:root:not([data-theme="light"])) #space-view,
+  :where(:root:not([data-theme="light"])) #board-view,
+  :where(:root:not([data-theme="light"])) #workspace {
     background: var(--bg);
     color: var(--text);
   }
 
   /* The previous design language used a white radial wash at the top. */
-  body {
+  :root:not([data-theme="light"]) body {
     background-image: none !important;
     -webkit-font-smoothing: antialiased;
   }
 
   /* Keep the three main columns on distinct, quiet charcoal layers. */
-  #sidebar,
-  .sidebar {
+  :where(:root:not([data-theme="light"])) #sidebar,
+  :where(:root:not([data-theme="light"])) .sidebar {
     background: var(--bg-side);
     border-color: var(--border-soft);
   }
 
-  #bot-header,
-  .bot-header,
-  #config-panel,
-  .config-panel {
+  :where(:root:not([data-theme="light"])) #bot-header,
+  :where(:root:not([data-theme="light"])) .bot-header,
+  :where(:root:not([data-theme="light"])) #config-panel,
+  :where(:root:not([data-theme="light"])) .config-panel {
     background: var(--bg-panel);
     border-color: var(--border-soft);
   }
 
-  #messages,
-  #chat-history-surface,
-  .chat-history-surface {
+  :where(:root:not([data-theme="light"])) #messages,
+  :where(:root:not([data-theme="light"])) #chat-history-surface,
+  :where(:root:not([data-theme="light"])) .chat-history-surface {
     background: transparent;
   }
 
   /* Quiet, readable text hierarchy. */
-  .brand .tag,
-  .side-label,
-  .side-footer,
-  .bot-item .bsub,
-  .hd-sub,
-  .msg .meta,
-  .msg.status,
-  .tool-event,
-  .cfg-note,
-  .ch-meta,
-  .ch-hint,
-  .screen-boundary,
-  .runtime-health-target,
-  .runtime-health-meta,
-  .composer-hint,
-  .settings-intro,
-  .settings-nav-label,
-  .apps-description,
-  .apps-target,
-  .apps-status,
-  .cloud-note,
-  .cloud-secondary,
-  .ob-browser-subtitle,
-  .ob-browser-note,
-  .ob-browser-file-meta,
-  .ob-browser-foot-note {
+  :where(:root:not([data-theme="light"])) .brand .tag,
+  :where(:root:not([data-theme="light"])) .side-label,
+  :where(:root:not([data-theme="light"])) .side-footer,
+  :where(:root:not([data-theme="light"])) .bot-item .bsub,
+  :where(:root:not([data-theme="light"])) .hd-sub,
+  :where(:root:not([data-theme="light"])) .msg .meta,
+  :where(:root:not([data-theme="light"])) .msg.status,
+  :where(:root:not([data-theme="light"])) .tool-event,
+  :where(:root:not([data-theme="light"])) .cfg-note,
+  :where(:root:not([data-theme="light"])) .ch-meta,
+  :where(:root:not([data-theme="light"])) .ch-hint,
+  :where(:root:not([data-theme="light"])) .screen-boundary,
+  :where(:root:not([data-theme="light"])) .runtime-health-target,
+  :where(:root:not([data-theme="light"])) .runtime-health-meta,
+  :where(:root:not([data-theme="light"])) .composer-hint,
+  :where(:root:not([data-theme="light"])) .settings-intro,
+  :where(:root:not([data-theme="light"])) .settings-nav-label,
+  :where(:root:not([data-theme="light"])) .apps-description,
+  :where(:root:not([data-theme="light"])) .apps-target,
+  :where(:root:not([data-theme="light"])) .apps-status,
+  :where(:root:not([data-theme="light"])) .cloud-note,
+  :where(:root:not([data-theme="light"])) .cloud-secondary,
+  :where(:root:not([data-theme="light"])) .ob-browser-subtitle,
+  :where(:root:not([data-theme="light"])) .ob-browser-note,
+  :where(:root:not([data-theme="light"])) .ob-browser-file-meta,
+  :where(:root:not([data-theme="light"])) .ob-browser-foot-note {
     color: var(--text-3);
   }
 
-  .brand .name,
-  .bot-item .bname,
-  .hd-name,
-  .msg.bot,
-  .chat-hint .hint-title,
-  .modal h3,
-  .settings-page-head,
-  .apps-card h3,
-  .cloud-title,
-  .ob-browser-title {
+  :where(:root:not([data-theme="light"])) .brand .name,
+  :where(:root:not([data-theme="light"])) .bot-item .bname,
+  :where(:root:not([data-theme="light"])) .hd-name,
+  :where(:root:not([data-theme="light"])) .msg.bot,
+  :where(:root:not([data-theme="light"])) .chat-hint .hint-title,
+  :where(:root:not([data-theme="light"])) .modal h3,
+  :where(:root:not([data-theme="light"])) .settings-page-head,
+  :where(:root:not([data-theme="light"])) .apps-card h3,
+  :where(:root:not([data-theme="light"])) .cloud-title,
+  :where(:root:not([data-theme="light"])) .ob-browser-title {
     color: var(--text);
   }
 
-  .cfg-title,
-  label.f,
-  .msg.user,
-  .chat-hint .hint-sub,
-  .chat-hint .chip,
-  .hint-action,
-  .runtime-health-title,
-  .runtime-health-status,
-  .apps-intro,
-  .cloud-field label,
-  .cloud-choice span,
-  .ob-browser-dialog-copy,
-  .ob-browser-file-name {
+  :where(:root:not([data-theme="light"])) .cfg-title,
+  :where(:root:not([data-theme="light"])) label.f,
+  :where(:root:not([data-theme="light"])) .msg.user,
+  :where(:root:not([data-theme="light"])) .chat-hint .hint-sub,
+  :where(:root:not([data-theme="light"])) .chat-hint .chip,
+  :where(:root:not([data-theme="light"])) .hint-action,
+  :where(:root:not([data-theme="light"])) .runtime-health-title,
+  :where(:root:not([data-theme="light"])) .runtime-health-status,
+  :where(:root:not([data-theme="light"])) .apps-intro,
+  :where(:root:not([data-theme="light"])) .cloud-field label,
+  :where(:root:not([data-theme="light"])) .cloud-choice span,
+  :where(:root:not([data-theme="light"])) .ob-browser-dialog-copy,
+  :where(:root:not([data-theme="light"])) .ob-browser-file-name {
     color: var(--text-2);
   }
 
   /* Sidebar and selection remain neutral; blue is reserved for action/focus. */
-  .bot-item:hover,
-  .side-action:hover,
-  .new-bot-btn:hover,
-  .chat-history-rail-item:hover,
-  .more-menu .more-item:hover,
-  .org-row:hover,
-  .org-bot-row:hover,
-  .space-item:hover,
-  .screen-bot-row:hover,
-  .cloud-choice:hover,
-  .apps-card:hover,
-  .ob-browser-tab:hover,
-  .ob-browser-icon-button:hover:not(:disabled) {
+  :where(:root:not([data-theme="light"])) .bot-item:hover,
+  :where(:root:not([data-theme="light"])) .side-action:hover,
+  :where(:root:not([data-theme="light"])) .new-bot-btn:hover,
+  :where(:root:not([data-theme="light"])) .chat-history-rail-item:hover,
+  :where(:root:not([data-theme="light"])) .more-menu .more-item:hover,
+  :where(:root:not([data-theme="light"])) .org-row:hover,
+  :where(:root:not([data-theme="light"])) .org-bot-row:hover,
+  :where(:root:not([data-theme="light"])) .space-item:hover,
+  :where(:root:not([data-theme="light"])) .screen-bot-row:hover,
+  :where(:root:not([data-theme="light"])) .cloud-choice:hover,
+  :where(:root:not([data-theme="light"])) .apps-card:hover,
+  :where(:root:not([data-theme="light"])) .ob-browser-tab:hover,
+  :where(:root:not([data-theme="light"])) .ob-browser-icon-button:hover:not(:disabled) {
     background: var(--bg-hover);
   }
 
-  .bot-item.active,
-  .screen-bot-row.selected,
-  .view-tab.on,
-  #bot-header .view-tab.on {
+  :where(:root:not([data-theme="light"])) .bot-item.active,
+  :where(:root:not([data-theme="light"])) .screen-bot-row.selected,
+  :where(:root:not([data-theme="light"])) .view-tab.on,
+  :where(:root:not([data-theme="light"])) #bot-header .view-tab.on {
     background: var(--bg-active);
     color: var(--text);
   }
 
-  .brand .logo {
+  :where(:root:not([data-theme="light"])) .brand .logo {
     /* The OB SVG supplies its own brand colour and black-dot motion. */
     background: transparent;
   }
 
   /* Native controls and compact cards share the same elevation language. */
-  .btn,
-  .org-close,
-  .side-action,
-  .new-bot-btn,
-  input.t,
-  textarea.t,
-  select.t,
-  .space-add input,
-  .scr-url-row input,
-  .screen-workspace-input input,
-  .ob-browser-address,
-  .ob-browser-remote-input input {
+  :where(:root:not([data-theme="light"])) .btn,
+  :where(:root:not([data-theme="light"])) .org-close,
+  :where(:root:not([data-theme="light"])) .side-action,
+  :where(:root:not([data-theme="light"])) .new-bot-btn,
+  :where(:root:not([data-theme="light"])) input.t,
+  :where(:root:not([data-theme="light"])) textarea.t,
+  :where(:root:not([data-theme="light"])) select.t,
+  :where(:root:not([data-theme="light"])) .space-add input,
+  :where(:root:not([data-theme="light"])) .scr-url-row input,
+  :where(:root:not([data-theme="light"])) .screen-workspace-input input,
+  :where(:root:not([data-theme="light"])) .ob-browser-address,
+  :where(:root:not([data-theme="light"])) .ob-browser-remote-input input {
     background: var(--mac-control);
     border-color: var(--border);
     color: var(--text);
   }
 
-  .btn:hover,
-  .org-close:hover,
-  .side-action:hover,
-  .new-bot-btn:hover,
-  .space-add button:hover,
-  .scr-url-row button:hover,
-  .scr-actions button:hover:not(:disabled),
-  .ob-browser-action:hover:not(:disabled),
-  .ob-browser-new-tab:hover:not(:disabled) {
+  :where(:root:not([data-theme="light"])) .btn:hover,
+  :where(:root:not([data-theme="light"])) .org-close:hover,
+  :where(:root:not([data-theme="light"])) .side-action:hover,
+  :where(:root:not([data-theme="light"])) .new-bot-btn:hover,
+  :where(:root:not([data-theme="light"])) .space-add button:hover,
+  :where(:root:not([data-theme="light"])) .scr-url-row button:hover,
+  :where(:root:not([data-theme="light"])) .scr-actions button:hover:not(:disabled),
+  :where(:root:not([data-theme="light"])) .ob-browser-action:hover:not(:disabled),
+  :where(:root:not([data-theme="light"])) .ob-browser-new-tab:hover:not(:disabled) {
     border-color: var(--border);
     color: var(--text);
   }
 
-  .btn.primary,
-  .screen-workspace-actions .btn.primary,
-  .send-btn,
-  .unread,
-  .ob-browser-action.primary,
-  .org-chart-detail-open,
-  .org-bot-dashboard-open,
-  .org-workspaces-send {
+  :where(:root:not([data-theme="light"])) .btn.primary,
+  :where(:root:not([data-theme="light"])) .screen-workspace-actions .btn.primary,
+  :where(:root:not([data-theme="light"])) .send-btn,
+  :where(:root:not([data-theme="light"])) .unread,
+  :where(:root:not([data-theme="light"])) .ob-browser-action.primary,
+  :where(:root:not([data-theme="light"])) .org-chart-detail-open,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-open,
+  :where(:root:not([data-theme="light"])) .org-workspaces-send {
     background: var(--mac-action);
     border-color: var(--mac-action);
     color: #fff;
   }
 
-  .btn.primary:hover,
-  .send-btn:hover,
-  .ob-browser-action.primary:hover:not(:disabled),
-  .org-chart-detail-open:hover,
-  .org-bot-dashboard-open:hover,
-  .org-workspaces-send:hover {
+  :where(:root:not([data-theme="light"])) .btn.primary:hover,
+  :where(:root:not([data-theme="light"])) .send-btn:hover,
+  :where(:root:not([data-theme="light"])) .ob-browser-action.primary:hover:not(:disabled),
+  :where(:root:not([data-theme="light"])) .org-chart-detail-open:hover,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-open:hover,
+  :where(:root:not([data-theme="light"])) .org-workspaces-send:hover {
     background: #3b6fd8;
     border-color: #3b6fd8;
   }
 
-  .send-btn.stop {
+  :where(:root:not([data-theme="light"])) .send-btn.stop {
     background: #b0443c;
     border-color: #b0443c;
     color: #fff;
   }
 
-  .send-btn.stop:hover {
+  :where(:root:not([data-theme="light"])) .send-btn.stop:hover {
     background: #bd4e45;
     border-color: #bd4e45;
     color: #fff;
   }
 
-  .btn.danger,
-  .runtime-health-status[data-health-status="unavailable"],
-  .cfg-note.error,
-  .screen-control-note.error,
-  .screen-workspace-error,
-  .ob-browser-error {
+  :where(:root:not([data-theme="light"])) .btn.danger,
+  :where(:root:not([data-theme="light"])) .runtime-health-status[data-health-status="unavailable"],
+  :where(:root:not([data-theme="light"])) .cfg-note.error,
+  :where(:root:not([data-theme="light"])) .screen-control-note.error,
+  :where(:root:not([data-theme="light"])) .screen-workspace-error,
+  :where(:root:not([data-theme="light"])) .ob-browser-error {
     color: var(--danger);
   }
 
-  .badge,
-  .agent-tag,
-  .pill,
-  .space-tag,
-  .view-switch,
-  .chat-hint .chip,
-  .hint-action,
-  .apps-status,
-  .space-mode-badge,
-  .bot-type-tag,
-  .bot-tag-editor-chip,
-  .ob-browser-runtime,
-  .ob-browser-file-row {
+  :where(:root:not([data-theme="light"])) .badge,
+  :where(:root:not([data-theme="light"])) .agent-tag,
+  :where(:root:not([data-theme="light"])) .pill,
+  :where(:root:not([data-theme="light"])) .space-tag,
+  :where(:root:not([data-theme="light"])) .view-switch,
+  :where(:root:not([data-theme="light"])) .chat-hint .chip,
+  :where(:root:not([data-theme="light"])) .hint-action,
+  :where(:root:not([data-theme="light"])) .apps-status,
+  :where(:root:not([data-theme="light"])) .space-mode-badge,
+  :where(:root:not([data-theme="light"])) .bot-type-tag,
+  :where(:root:not([data-theme="light"])) .bot-tag-editor-chip,
+  :where(:root:not([data-theme="light"])) .ob-browser-runtime,
+  :where(:root:not([data-theme="light"])) .ob-browser-file-row {
     background: var(--mac-inset);
     border-color: var(--border-soft);
     color: var(--text-2);
   }
 
-  .badge.ok,
-  .agent-tag.on,
-  .pill.on,
-  .status.on,
-  .runtime-health-status[data-health-status="healthy"] {
+  :where(:root:not([data-theme="light"])) .badge.ok,
+  :where(:root:not([data-theme="light"])) .agent-tag.on,
+  :where(:root:not([data-theme="light"])) .pill.on,
+  :where(:root:not([data-theme="light"])) .status.on,
+  :where(:root:not([data-theme="light"])) .runtime-health-status[data-health-status="healthy"] {
     color: var(--ok);
   }
 
-  .badge.ok,
-  .agent-tag.on,
-  .pill.on {
+  :where(:root:not([data-theme="light"])) .badge.ok,
+  :where(:root:not([data-theme="light"])) .agent-tag.on,
+  :where(:root:not([data-theme="light"])) .pill.on {
     background: rgba(121, 211, 165, .14);
   }
 
-  :is(.badge, .agent-tag, .pill)[data-state="error"],
-  :is(.badge, .agent-tag, .pill).error,
-  :is(.badge, .agent-tag, .pill).danger {
+  :where(:root:not([data-theme="light"])) :is(.badge, .agent-tag, .pill)[data-state="error"],
+  :where(:root:not([data-theme="light"])) :is(.badge, .agent-tag, .pill).error,
+  :where(:root:not([data-theme="light"])) :is(.badge, .agent-tag, .pill).danger {
     background: rgba(240, 124, 116, .14);
     border-color: rgba(240, 124, 116, .34);
     color: var(--danger);
   }
 
-  .apps-card.is-connected .apps-status,
-  .apps-status[data-state="connected"] {
+  :where(:root:not([data-theme="light"])) .apps-card.is-connected .apps-status,
+  :where(:root:not([data-theme="light"])) .apps-status[data-state="connected"] {
     color: var(--ok);
   }
 
-  .view-tab,
-  .chat-history-rail-item,
-  .settings-nav button,
-  .settings-tabs button,
-  .more-menu .more-item {
+  :where(:root:not([data-theme="light"])) .view-tab,
+  :where(:root:not([data-theme="light"])) .chat-history-rail-item,
+  :where(:root:not([data-theme="light"])) .settings-nav button,
+  :where(:root:not([data-theme="light"])) .settings-tabs button,
+  :where(:root:not([data-theme="light"])) .more-menu .more-item {
     color: var(--text-2);
   }
 
-  .view-tab.on,
-  .org-tab.on,
-  .settings-nav button[aria-selected="true"],
-  .settings-tabs button[aria-selected="true"],
-  .runtime-health-status[data-health-status="stale"],
-  .org-tab:hover,
-  .primary-setting .btn,
-  .runtime-health-action .btn {
+  :where(:root:not([data-theme="light"])) .view-tab.on,
+  :where(:root:not([data-theme="light"])) .org-tab.on,
+  :where(:root:not([data-theme="light"])) .settings-nav button[aria-selected="true"],
+  :where(:root:not([data-theme="light"])) .settings-tabs button[aria-selected="true"],
+  :where(:root:not([data-theme="light"])) .runtime-health-status[data-health-status="stale"],
+  :where(:root:not([data-theme="light"])) .org-tab:hover,
+  :where(:root:not([data-theme="light"])) .primary-setting .btn,
+  :where(:root:not([data-theme="light"])) .runtime-health-action .btn {
     color: var(--accent);
   }
 
-  .view-switch,
-  .composer,
-  .screen-workspace-preview,
-  .scr-preview,
-  .ctx-layer pre,
-  .tool-approval-details pre,
-  .runtime-health,
-  .space-item,
-  .task-file,
-  .ch-row,
-  .conn-row,
-  .ctx-layer,
-  .agent-row,
-  .vault-item,
-  .space-card,
-  .org-audit,
-  .tool-switch,
-  .preference-switch,
-  .task-item,
-  .tool-approval,
-  .apps-card,
-  .apps-guide,
-  .ob-browser-workbench,
-  .ob-browser-dialog {
+  :where(:root:not([data-theme="light"])) .view-switch,
+  :where(:root:not([data-theme="light"])) .composer,
+  :where(:root:not([data-theme="light"])) .screen-workspace-preview,
+  :where(:root:not([data-theme="light"])) .scr-preview,
+  :where(:root:not([data-theme="light"])) .ctx-layer pre,
+  :where(:root:not([data-theme="light"])) .tool-approval-details pre,
+  :where(:root:not([data-theme="light"])) .runtime-health,
+  :where(:root:not([data-theme="light"])) .space-item,
+  :where(:root:not([data-theme="light"])) .task-file,
+  :where(:root:not([data-theme="light"])) .ch-row,
+  :where(:root:not([data-theme="light"])) .conn-row,
+  :where(:root:not([data-theme="light"])) .ctx-layer,
+  :where(:root:not([data-theme="light"])) .agent-row,
+  :where(:root:not([data-theme="light"])) .vault-item,
+  :where(:root:not([data-theme="light"])) .space-card,
+  :where(:root:not([data-theme="light"])) .org-audit,
+  :where(:root:not([data-theme="light"])) .tool-switch,
+  :where(:root:not([data-theme="light"])) .preference-switch,
+  :where(:root:not([data-theme="light"])) .task-item,
+  :where(:root:not([data-theme="light"])) .tool-approval,
+  :where(:root:not([data-theme="light"])) .apps-card,
+  :where(:root:not([data-theme="light"])) .apps-guide,
+  :where(:root:not([data-theme="light"])) .ob-browser-workbench,
+  :where(:root:not([data-theme="light"])) .ob-browser-dialog {
     border-color: var(--border-soft);
     background: var(--mac-inset);
   }
 
-  .composer {
+  :where(:root:not([data-theme="light"])) .composer {
     background: var(--mac-control);
     border-color: var(--border);
   }
 
-  .composer:focus-within,
-  input.t:focus,
-  textarea.t:focus,
-  select.t:focus,
-  .screen-workspace-input input:focus,
-  .ob-browser-address:focus,
-  .ob-browser-remote-input input:focus {
+  :where(:root:not([data-theme="light"])) .composer:focus-within,
+  :where(:root:not([data-theme="light"])) input.t:focus,
+  :where(:root:not([data-theme="light"])) textarea.t:focus,
+  :where(:root:not([data-theme="light"])) select.t:focus,
+  :where(:root:not([data-theme="light"])) .screen-workspace-input input:focus,
+  :where(:root:not([data-theme="light"])) .ob-browser-address:focus,
+  :where(:root:not([data-theme="light"])) .ob-browser-remote-input input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(91, 140, 255, .18);
   }
 
-  .msg.user {
+  :where(:root:not([data-theme="light"])) .msg.user {
     background: var(--mac-inset);
     color: var(--text);
   }
 
-  .msg.error,
-  .msg.look,
-  .inline-notice {
+  :where(:root:not([data-theme="light"])) .msg.error,
+  :where(:root:not([data-theme="light"])) .msg.look,
+  :where(:root:not([data-theme="light"])) .inline-notice {
     background: var(--bg-panel);
     border-color: var(--border);
     color: var(--text);
   }
 
-  .msg.look {
+  :where(:root:not([data-theme="light"])) .msg.look {
     background-image: none;
   }
 
   /* Sheets, drawers and cloud/app surfaces must not fall back to white. */
-  #modal-mask,
-  #ctx-mask,
-  #agent-mask,
-  #task-mask,
-  #node-mask,
-  #cloud-mask,
-  #org-workspaces-dialog,
-  .modal-mask,
-  .agent-mask {
+  :where(:root:not([data-theme="light"])) #modal-mask,
+  :where(:root:not([data-theme="light"])) #ctx-mask,
+  :where(:root:not([data-theme="light"])) #agent-mask,
+  :where(:root:not([data-theme="light"])) #task-mask,
+  :where(:root:not([data-theme="light"])) #node-mask,
+  :where(:root:not([data-theme="light"])) #cloud-mask,
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog,
+  :where(:root:not([data-theme="light"])) .modal-mask,
+  :where(:root:not([data-theme="light"])) .agent-mask {
     background: var(--mac-scrim);
   }
 
-  .modal:not(.settings-modal),
-  .modal.settings-modal,
-  #org-drawer,
-  .settings-modal,
-  .cloud-modal,
-  .agent-card,
-  .apps-guide[open],
-  .more-menu,
-  #toast,
-  .chat-history-preview {
+  :where(:root:not([data-theme="light"])) .modal:not(.settings-modal),
+  :where(:root:not([data-theme="light"])) .modal.settings-modal,
+  :where(:root:not([data-theme="light"])) #org-drawer,
+  :where(:root:not([data-theme="light"])) .settings-modal,
+  :where(:root:not([data-theme="light"])) .cloud-modal,
+  :where(:root:not([data-theme="light"])) .agent-card,
+  :where(:root:not([data-theme="light"])) .apps-guide[open],
+  :where(:root:not([data-theme="light"])) .more-menu,
+  :where(:root:not([data-theme="light"])) #toast,
+  :where(:root:not([data-theme="light"])) .chat-history-preview {
     background: var(--bg-panel);
     border-color: var(--border);
     color: var(--text);
   }
 
-  #board-view {
+  :where(:root:not([data-theme="light"])) #board-view {
     --ob-window-surface: var(--bg-panel);
   }
 
-  .org-row,
-  .org-row:first-child,
-  .org-audit,
-  .org-footer,
-  .cloud-actions,
-  .channel-access,
-  .settings-group,
-  .settings-section,
-  .ob-browser-head,
-  .ob-browser-foot {
+  :where(:root:not([data-theme="light"])) .org-row,
+  :where(:root:not([data-theme="light"])) .org-row:first-child,
+  :where(:root:not([data-theme="light"])) .org-audit,
+  :where(:root:not([data-theme="light"])) .org-footer,
+  :where(:root:not([data-theme="light"])) .cloud-actions,
+  :where(:root:not([data-theme="light"])) .channel-access,
+  :where(:root:not([data-theme="light"])) .settings-group,
+  :where(:root:not([data-theme="light"])) .settings-section,
+  :where(:root:not([data-theme="light"])) .ob-browser-head,
+  :where(:root:not([data-theme="light"])) .ob-browser-foot {
     border-color: var(--border-soft);
   }
 
   /* Keep app connection and browser workbench cards visually compact. */
-  .apps-card,
-  .apps-guide,
-  .ob-browser-workbench,
-  .ob-browser-dialog {
+  :where(:root:not([data-theme="light"])) .apps-card,
+  :where(:root:not([data-theme="light"])) .apps-guide,
+  :where(:root:not([data-theme="light"])) .ob-browser-workbench,
+  :where(:root:not([data-theme="light"])) .ob-browser-dialog {
     box-shadow: none;
   }
 
-  .apps-card:focus-within,
-  .apps-guide:focus-within,
-  .ob-browser-workbench:focus-within {
+  :where(:root:not([data-theme="light"])) .apps-card:focus-within,
+  :where(:root:not([data-theme="light"])) .apps-guide:focus-within,
+  :where(:root:not([data-theme="light"])) .ob-browser-workbench:focus-within {
     border-color: var(--accent);
   }
 
   /* Colourful Bot avatars are intentionally excluded from this theme layer. */
-  .ob-avatar,
-  .avatar,
-  .screen-bot-avatar,
-  .org-chart-avatar,
-  .org-bot-dashboard-avatar,
-  .org-workspaces-avatar,
-  .ob-meetings-avatar,
-  .bot-avatar-stack {
+  :where(:root:not([data-theme="light"])) .ob-avatar,
+  :where(:root:not([data-theme="light"])) .avatar,
+  :where(:root:not([data-theme="light"])) .screen-bot-avatar,
+  :where(:root:not([data-theme="light"])) .org-chart-avatar,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-avatar,
+  :where(:root:not([data-theme="light"])) .org-workspaces-avatar,
+  :where(:root:not([data-theme="light"])) .ob-meetings-avatar,
+  :where(:root:not([data-theme="light"])) .bot-avatar-stack {
     filter: none;
   }
 
-  ::selection {
+  :root:not([data-theme="light"]) ::selection {
     background: var(--mac-selection);
     color: var(--text);
   }
 
-  ::-webkit-scrollbar-track {
+  :root:not([data-theme="light"]) ::-webkit-scrollbar-track {
     background: transparent;
   }
 
-  ::-webkit-scrollbar-thumb {
+  :root:not([data-theme="light"]) ::-webkit-scrollbar-thumb {
     background: var(--mac-scroll);
   }
 
-  ::-webkit-scrollbar-thumb:hover {
+  :root:not([data-theme="light"]) ::-webkit-scrollbar-thumb:hover {
     background: var(--text-3);
   }
 
-  button,
-  input,
-  textarea,
-  select {
+  :where(:root:not([data-theme="light"])) button,
+  :where(:root:not([data-theme="light"])) input,
+  :where(:root:not([data-theme="light"])) textarea,
+  :where(:root:not([data-theme="light"])) select {
     accent-color: var(--mac-action);
   }
 
-  button:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible,
-  [tabindex]:focus-visible {
+  :where(:root:not([data-theme="light"])) button:focus-visible,
+  :where(:root:not([data-theme="light"])) input:focus-visible,
+  :where(:root:not([data-theme="light"])) textarea:focus-visible,
+  :where(:root:not([data-theme="light"])) select:focus-visible,
+  :where(:root:not([data-theme="light"])) [tabindex]:focus-visible {
     outline-color: var(--accent);
   }
+}
+
+/* Explicit dark theme toggle parity (:root[data-theme="dark"] / body[data-theme="dark"] / body.dark) */
+:root[data-theme="dark"],
+body[data-theme="dark"],
+body.dark {
+  color-scheme: dark;
+
+  --bg: #1d1d1d;
+  --bg-side: #242424;
+  --bg-panel: #2b2b2b;
+  --bg-hover: #333333;
+  --bg-active: #3b3b3b;
+
+  --border: #4a4a4a;
+  --border-soft: rgba(255, 255, 255, .09);
+  --text: #f2f2f2;
+  --text-2: #c7c7c7;
+  --text-3: #a6a6a6;
+
+  --accent: #5b8cff;
+  --accent-soft: rgba(91, 140, 255, .16);
+  --accent-ink: #fff;
+  --danger: #f07c74;
+  --ok: #79d3a5;
+
+  --mac-control: #303030;
+  --mac-inset: #282828;
+  --mac-selection: #454545;
+  --mac-action: #356dcc;
+  --mac-scrim: rgba(0, 0, 0, .58);
+  --mac-scroll: rgba(255, 255, 255, .22);
+}
+
+:root[data-theme="dark"],
+:root[data-theme="dark"] body,
+body[data-theme="dark"],
+body.dark,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #app,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #main,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #chat-panel,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #chat-view,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #space-view,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #board-view,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #workspace {
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] body,
+body[data-theme="dark"],
+body.dark {
+  background-image: none !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #sidebar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .sidebar {
+  background: var(--bg-side);
+  border-color: var(--border-soft);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-header,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #config-panel,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .config-panel {
+  background: var(--bg-panel);
+  border-color: var(--border-soft);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #messages,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #chat-history-surface,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-history-surface {
+  background: transparent;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .brand .tag,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-label,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-footer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-item .bsub,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .hd-sub,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg .meta,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.status,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .tool-event,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cfg-note,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ch-meta,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ch-hint,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-boundary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-target,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-meta,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .composer-hint,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-intro,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-nav-label,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-description,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-target,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-status,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-note,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-secondary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-subtitle,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-note,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-file-meta,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-foot-note {
+  color: var(--text-3);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .brand .name,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-item .bname,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .hd-name,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.bot,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-hint .hint-title,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .modal h3,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-page-head,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card h3,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-title,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-title {
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cfg-title,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) label.f,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.user,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-hint .hint-sub,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-hint .chip,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .hint-action,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-title,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-status,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-intro,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-field label,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-choice span,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-dialog-copy,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-file-name {
+  color: var(--text-2);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-item:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-action:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .new-bot-btn:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-history-rail-item:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .more-menu .more-item:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-row:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-bot-row:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-item:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-bot-row:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-choice:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-tab:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-icon-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-item.active,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-bot-row.selected,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .view-tab.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-header .view-tab.on {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .brand .logo {
+  background: transparent;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-close,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-action,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .new-bot-btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) input.t,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) textarea.t,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select.t,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-add input,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .scr-url-row input,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-input input,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-address,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-remote-input input {
+  background: var(--mac-control);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-close:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-action:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .new-bot-btn:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-add button:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .scr-url-row button:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .scr-actions button:hover:not(:disabled),
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-action:hover:not(:disabled),
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-new-tab:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn.primary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-actions .btn.primary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .send-btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .unread,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-action.primary,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-chart-detail-open,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-bot-dashboard-open,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-workspaces-send {
+  background: var(--mac-action);
+  border-color: var(--mac-action);
+  color: #fff;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn.primary:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .send-btn:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-action.primary:hover:not(:disabled),
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-chart-detail-open:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-bot-dashboard-open:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-workspaces-send:hover {
+  background: #3b6fd8;
+  border-color: #3b6fd8;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .send-btn.stop {
+  background: #b0443c;
+  border-color: #b0443c;
+  color: #fff;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .send-btn.stop:hover {
+  background: #bd4e45;
+  border-color: #bd4e45;
+  color: #fff;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn.danger,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-status[data-health-status="unavailable"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cfg-note.error,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-control-note.error,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-error,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-error {
+  color: var(--danger);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .badge,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-tag,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .pill,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-tag,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .view-switch,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-hint .chip,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .hint-action,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-status,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-mode-badge,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-type-tag,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-tag-editor-chip,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-runtime,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-file-row {
+  background: var(--mac-inset);
+  border-color: var(--border-soft);
+  color: var(--text-2);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .badge.ok,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-tag.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .pill.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .status.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-status[data-health-status="healthy"] {
+  color: var(--ok);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .badge.ok,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-tag.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .pill.on {
+  background: rgba(121, 211, 165, .14);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) :is(.badge, .agent-tag, .pill)[data-state="error"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) :is(.badge, .agent-tag, .pill).error,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) :is(.badge, .agent-tag, .pill).danger {
+  background: rgba(240, 124, 116, .14);
+  border-color: rgba(240, 124, 116, .34);
+  color: var(--danger);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card.is-connected .apps-status,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-status[data-state="connected"] {
+  color: var(--ok);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .view-tab,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-history-rail-item,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-nav button,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-tabs button,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .more-menu .more-item {
+  color: var(--text-2);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .view-tab.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-tab.on,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-nav button[aria-selected="true"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-tabs button[aria-selected="true"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-status[data-health-status="stale"],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-tab:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .primary-setting .btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health-action .btn {
+  color: var(--accent);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .view-switch,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .composer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-preview,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .scr-preview,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ctx-layer pre,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .tool-approval-details pre,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .runtime-health,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-item,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .task-file,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ch-row,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .conn-row,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ctx-layer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-row,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .vault-item,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-card,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-audit,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .tool-switch,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .preference-switch,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .task-item,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .tool-approval,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-guide,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-workbench,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-dialog {
+  border-color: var(--border-soft);
+  background: var(--mac-inset);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .composer {
+  background: var(--mac-control);
+  border-color: var(--border);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .composer:focus-within,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) input.t:focus,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) textarea.t:focus,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select.t:focus,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-input input:focus,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-address:focus,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-remote-input input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(91, 140, 255, .18);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.user {
+  background: var(--mac-inset);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.error,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.look,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .inline-notice {
+  background: var(--bg-panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .msg.look {
+  background-image: none;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #modal-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #ctx-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #agent-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #task-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #node-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #cloud-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #org-workspaces-dialog,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .modal-mask,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-mask {
+  background: var(--mac-scrim);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .modal:not(.settings-modal),
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .modal.settings-modal,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #org-drawer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-modal,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-modal,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .agent-card,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-guide[open],
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .more-menu,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #toast,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-history-preview {
+  background: var(--bg-panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #board-view {
+  --ob-window-surface: var(--bg-panel);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-row,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-row:first-child,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-audit,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-footer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .cloud-actions,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .channel-access,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-group,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .settings-section,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-head,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-foot {
+  border-color: var(--border-soft);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-guide,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-workbench,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-dialog {
+  box-shadow: none;
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-card:focus-within,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .apps-guide:focus-within,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-browser-workbench:focus-within {
+  border-color: var(--accent);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-bot-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-chart-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-bot-dashboard-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-workspaces-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-meetings-avatar,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .bot-avatar-stack {
+  filter: none;
+}
+
+:root[data-theme="dark"] ::selection,
+body[data-theme="dark"] ::selection,
+body.dark ::selection {
+  background: var(--mac-selection);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] ::-webkit-scrollbar-track,
+body[data-theme="dark"] ::-webkit-scrollbar-track,
+body.dark ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb,
+body[data-theme="dark"] ::-webkit-scrollbar-thumb,
+body.dark ::-webkit-scrollbar-thumb {
+  background: var(--mac-scroll);
+}
+
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb:hover,
+body[data-theme="dark"] ::-webkit-scrollbar-thumb:hover,
+body.dark ::-webkit-scrollbar-thumb:hover {
+  background: var(--text-3);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) button,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) input,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) textarea,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select {
+  accent-color: var(--mac-action);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) button:focus-visible,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) input:focus-visible,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) textarea:focus-visible,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select:focus-visible,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) [tabindex]:focus-visible {
+  outline-color: var(--accent);
 }

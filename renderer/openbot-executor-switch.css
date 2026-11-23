@@ -144,7 +144,8 @@
   appearance: none;
   -webkit-appearance: none;
   height: 24px;
-  max-width: 152px;
+  min-width: 0;
+  max-width: min(240px, 28vw);
   padding: 0 20px 0 9px;
   border: 0;
   border-radius: 999px;
@@ -163,7 +164,7 @@
 }
 
 .ob-composer-pill-select[data-composer-codex-effort="true"] {
-  max-width: 112px;
+  max-width: 148px;
 }
 
 .ob-composer-pill-select:hover {
@@ -184,7 +185,8 @@
 .chat-input-bar .composer-tools button.ob-composer-model-btn {
   padding: 0 9px;
   gap: 5px;
-  max-width: 185px;
+  min-width: 0;
+  max-width: min(260px, 32vw);
   border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.1));
   background: var(--bg-2, rgba(15, 23, 42, 0.03));
   color: var(--text-2);
@@ -220,7 +222,7 @@
 }
 
 #composer-effort-select {
-  max-width: 112px;
+  max-width: 148px;
 }
 
 @media (prefers-color-scheme: dark) {

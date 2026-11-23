@@ -1024,6 +1024,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   <nav id="app-rail" aria-label="Bot Studio 工具" data-i18n-aria-label-zh="Bot Studio 工具" data-i18n-aria-label-en="Bot Studio tools">
     <div class="ob-rail-window-space" aria-hidden="true"></div>
     <div id="sidebar-bot-tools">
+      <button type="button" id="btn-rail-jarvis" aria-pressed="false" aria-label="贾维斯模式（全局主脑与总控）" title="贾维斯模式（全局主脑与总控）" data-i18n-aria-label-zh="贾维斯模式（全局主脑与总控）" data-i18n-aria-label-en="Brain mode (Main Bot &amp; global hub)" data-i18n-title-zh="贾维斯模式（全局主脑与总控）" data-i18n-title-en="Brain mode (Main Bot &amp; global hub)"><svg class="ob-icon" data-ob-icon="jarvis" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5a3 3 0 0 0-3 3v.4A3.1 3.1 0 0 0 4 11c0 1.15.63 2.15 1.56 2.68A3 3 0 0 0 8.5 18.5H11a1 1 0 0 0 1-1V6.8a2.3 2.3 0 0 0-2.5-2.3Z"/><path d="M14.5 4.5a3 3 0 0 1 3 3v.4A3.1 3.1 0 0 1 20 11c0 1.15-.63 2.15-1.56 2.68a3 3 0 0 1-2.94 4.82H13a1 1 0 0 1-1-1V6.8a2.3 2.3 0 0 1 2.5-2.3Z"/><path d="M8.2 9.5c.8 0 1.3.5 1.3 1.2M15.8 9.5c-.8 0-1.3.5-1.3 1.2M8.8 14c.6.4 1.3.4 1.9 0M15.2 14c-.6.4-1.3.4-1.9 0"/><path d="M19.5 2.5v3M18 4h3"/></svg></button>
       <button type="button" id="btn-workspace-perspective" hidden aria-label="切换工作空间视角" title="切换工作空间视角">
         <svg data-perspective-icon="bots" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19c.7-4 3-6 6.5-6s5.8 2 6.5 6"/></svg>
         <svg data-perspective-icon="projects" hidden width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 3v-14a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9M7.5 12.5h6" stroke-linecap="round"/></svg>
@@ -1226,8 +1227,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div id="space-view" class="hidden"></div>
           <div id="board-view" class="hidden" aria-label="多 Bot 工作面板" data-i18n-aria-label-zh="多 Bot 工作面板" data-i18n-aria-label-en="Multi-Bot Board"></div>
         </section>
-        <aside id="bot-right-pane" hidden aria-label="当前 Bot" data-i18n-aria-label-zh="当前 Bot" data-i18n-aria-label-en="Current Bot">
-          <div class="bot-pane-header"><div role="tablist" aria-label="Bot 内容" data-i18n-aria-label-zh="Bot 内容" data-i18n-aria-label-en="Bot content">
+        <aside id="bot-right-pane" hidden aria-label="当前 Bot 工作区" data-i18n-aria-label-zh="当前 Bot 工作区" data-i18n-aria-label-en="Bot workspace">
+          <div class="bot-pane-header"><div role="tablist" aria-label="Bot 工作区内容" data-i18n-aria-label-zh="Bot 工作区内容" data-i18n-aria-label-en="Bot workspace content">
             <button type="button" role="tab" id="bot-pane-tab-sessions" data-bot-pane-tab="sessions" aria-controls="bot-pages-panel bot-associations-panel" aria-selected="true" data-i18n-zh="会话" data-i18n-en="Sessions">会话</button>
             <button type="button" role="tab" id="bot-pane-tab-files" data-bot-pane-tab="files" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" data-i18n-zh="文件" data-i18n-en="Files">文件</button>
             <button type="button" role="tab" id="bot-pane-tab-session-bots" data-bot-pane-tab="session-bots" aria-controls="bot-associations-panel" aria-selected="false" tabindex="-1" hidden data-i18n-zh="Bot" data-i18n-en="Bots">Bot</button>
@@ -1254,11 +1255,11 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   </main>
 </div>
 
-<aside id="org-drawer" class="hidden" aria-label="组织工作展开" data-i18n-aria-label-zh="组织工作展开" data-i18n-aria-label-en="Workspace panel">
+<aside id="org-drawer" class="hidden" aria-label="全局总控" data-i18n-aria-label-zh="全局总控" data-i18n-aria-label-en="Global Hub">
   <div class="org-head">
-    <h3 data-i18n-zh="工作区" data-i18n-en="Workspace">工作区</h3>
+    <h3 data-i18n-zh="全局总控" data-i18n-en="Global Hub">全局总控</h3>
     <div class="header-spacer"></div>
-    <button class="org-close" id="org-close" aria-label="关闭工作展开" data-i18n-aria-label-zh="关闭工作展开" data-i18n-aria-label-en="Close Workspace" data-i18n-zh="关闭" data-i18n-en="Close">关闭</button>
+    <button class="org-close" id="org-close" aria-label="关闭全局总控" data-i18n-aria-label-zh="关闭全局总控" data-i18n-aria-label-en="Close Global Hub" data-i18n-zh="关闭" data-i18n-en="Close">关闭</button>
   </div>
   <div class="org-tabs" role="tablist">
     <button class="org-tab on" data-org-tab="bots" role="tab" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</button>
@@ -1375,7 +1376,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div class="settings-page-options">
         <div class="settings-detail-mode">
           <span class="settings-detail-compact" data-i18n-zh="简洁模式" data-i18n-en="Compact mode">简洁模式</span>
-          <button type="button" class="settings-detail-button" id="set-display-detail" role="switch" aria-checked="false" aria-labelledby="set-display-detail-label"></button>
+          <button type="button" class="settings-detail-button" id="set-display-detail" role="switch" aria-checked="false" aria-labelledby="set-display-detail-label" title="当前：简洁模式（隐藏次要说明，保持界面清爽）；点击切换为详尽模式（显示完整说明与高级项）" data-i18n-title-zh="当前：简洁模式（隐藏次要说明，保持界面清爽）；点击切换为详尽模式（显示完整说明与高级项）" data-i18n-title-en="Current: Compact mode (hides secondary descriptions); click to switch to Detailed mode (shows full descriptions &amp; advanced options)"></button>
           <span class="settings-detail-detailed" id="set-display-detail-label" data-i18n-zh="详尽模式" data-i18n-en="Detailed mode">详尽模式</span>
         </div>
         <div class="settings-page-head-actions" id="set-page-rail-actions"><button type="button" class="ob-settings-pin-rail-btn" id="set-pin-to-rail" aria-pressed="false" data-i18n-zh="+ 添加到左侧栏" data-i18n-en="+ Pin to left rail">+ 添加到左侧栏</button><button type="button" class="ob-settings-manage-rail-btn" id="set-manage-rail" data-i18n-zh="管理侧边栏…" data-i18n-en="Manage rail…">管理侧边栏…</button></div>
@@ -3457,6 +3458,7 @@ function setBotMode(mode, options){
     if (next === 'jarvis') normalizeJarvisView();
     else if (next === 'space') state.view = 'chat';
     renderAll();
+    if (typeof updateRailBotActions === 'function') updateRailBotActions();
     return;
   }
   if (next === 'jarvis'){
@@ -3479,6 +3481,7 @@ function setBotMode(mode, options){
     else if (!botById(state.activeId) && state.bots.length) state.activeId = state.bots[0].id;
   }
   save(); renderAll();
+  if (typeof updateRailBotActions === 'function') updateRailBotActions();
   if (next === 'jarvis' && bridge && bridge.listTasks && !jarvisOrgTasksLoaded){ jarvisOrgTasksLoaded = true; loadOrgTasks(); }
   if (next === 'jarvis' && options.openDrawer) openOrgDrawer();
 }
@@ -4851,6 +4854,18 @@ function positionRailMenu(menu, trigger){
   if (top > limit) menu.style.top = limit + 'px';
 }
 function updateRailBotActions(){
+  var jarvisBtn = $('#btn-rail-jarvis');
+  if (jarvisBtn){
+    var jarvisActive = state.botMode === 'jarvis';
+    var jarvisLabel = jarvisActive
+      ? tr('退出贾维斯模式', 'Exit Brain mode')
+      : tr('贾维斯模式（全局主脑与总控）', 'Brain mode (Main Bot & global hub)');
+    jarvisBtn.setAttribute('aria-pressed', jarvisActive ? 'true' : 'false');
+    jarvisBtn.classList.toggle('is-active', jarvisActive);
+    jarvisBtn.classList.toggle('is-pressed', jarvisActive);
+    jarvisBtn.title = jarvisLabel;
+    jarvisBtn.setAttribute('aria-label', jarvisLabel);
+  }
   var pin = $('#btn-pin-active-bot'), hide = $('#btn-hide-active-bot');
   if (!pin || !hide) return;
   var bot = activeBot(), id = bot && String(bot.id);
@@ -5658,6 +5673,8 @@ function selectVisibleBot(id){
   if (unifiedWorkspaceController && typeof unifiedWorkspaceController.openBotCenter === 'function') unifiedWorkspaceController.openBotCenter(id);
   else if (unifiedWorkspaceController && document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
   renderAll();
+  if (typeof updateRecentProjectsButton === 'function') updateRecentProjectsButton();
+  if (recentProjectsMenuOpen && typeof renderRecentProjectsMenu === 'function') renderRecentProjectsMenu();
   if (state.view === 'board') window.OpenBotBoard.focusBot(id);
   return true;
 }
@@ -5816,6 +5833,7 @@ function shortRecentPath(p){
   return '…/' + parts.slice(-3).join('/');
 }
 function renderRecentProjectsMenu(){
+  updateRecentProjectsButton();
   var menu = $('#recent-projects-menu');
   if (!menu) return;
   var active = document.activeElement;
@@ -5829,9 +5847,14 @@ function renderRecentProjectsMenu(){
     };
   }
   menu.replaceChildren();
+  var viewData = resolveRecentProjectsViewData();
   var head = document.createElement('div');
   head.className = 'recent-projects-menu-head';
-  head.textContent = tr('最近活跃工程', 'Recent active projects');
+  head.textContent = !viewData.isGlobalScope && viewData.bot
+    ? (tr('当前 Bot 工程 · ', 'Bot projects · ') + (viewData.bot.name || viewData.bot.id))
+    : (viewData.bot && viewData.bound.length
+      ? tr('绑定与最近工程', 'Bound & recent projects')
+      : tr('最近活跃工程', 'Recent active projects'));
   menu.appendChild(head);
   if (recentProjectsCache.lastError){
     var errBox = document.createElement('div');
@@ -5853,16 +5876,11 @@ function renderRecentProjectsMenu(){
     }
     menu.appendChild(errBox);
   }
-  var items = Array.isArray(recentProjectsCache.projects) ? recentProjectsCache.projects : [];
-  if (!items.length){
-    var empty = document.createElement('div');
-    empty.className = 'recent-projects-empty';
-    empty.textContent = recentProjectsCache.loading
-      ? tr('正在后台刷新本机工程…', 'Refreshing local projects in background…')
-      : tr('暂未发现最近活跃工程。', 'No recent active projects found yet.');
-    menu.appendChild(empty);
-  } else {
-    items.forEach(function(proj, idx){
+  var renderedProjects = [];
+  function appendProjectButtons(list, isBoundSection){
+    list.forEach(function(proj){
+      var idx = renderedProjects.length;
+      renderedProjects.push(proj);
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'recent-project-item';
@@ -5870,6 +5888,7 @@ function renderRecentProjectsMenu(){
       btn.dataset.recentProjectIndex = String(idx);
       if (proj.projectId) btn.dataset.recentProjectId = String(proj.projectId);
       if (proj.canonicalPath) btn.dataset.recentProjectPath = String(proj.canonicalPath);
+      if (isBoundSection || proj.isBound) btn.dataset.recentProjectBound = 'true';
       var row = document.createElement('div');
       row.className = 'recent-project-row';
       var title = document.createElement('span');
@@ -5877,10 +5896,14 @@ function renderRecentProjectsMenu(){
       title.textContent = proj.name || shortRecentPath(proj.canonicalPath) || tr('未命名工程', 'Untitled project');
       row.appendChild(title);
       var badge = document.createElement('span');
-      badge.className = 'recent-project-badge' + (proj.online === false ? ' is-offline' : '');
-      badge.textContent = proj.online === false
-        ? tr('离线', 'Offline')
-        : (proj.runtime === 'codex' ? 'Codex' : proj.runtime === 'kimi' ? 'Kimi' : proj.runtime === 'claude' ? 'Claude' : proj.runtime === 'studio' ? tr('工程', 'Project') : String(proj.runtime || tr('本机', 'Local')));
+      badge.className = 'recent-project-badge' + (proj.online === false ? ' is-offline' : ((isBoundSection || proj.isBound) ? ' is-bound' : ''));
+      if (proj.online === false){
+        badge.textContent = tr('离线', 'Offline');
+      } else if (isBoundSection || proj.isBound){
+        badge.textContent = tr('已绑定', 'Bound');
+      } else {
+        badge.textContent = proj.runtime === 'codex' ? 'Codex' : proj.runtime === 'kimi' ? 'Kimi' : proj.runtime === 'claude' ? 'Claude' : proj.runtime === 'studio' ? tr('工程', 'Project') : String(proj.runtime || tr('本机', 'Local'));
+      }
       row.appendChild(badge);
       btn.appendChild(row);
       if (proj.canonicalPath){
@@ -5894,11 +5917,71 @@ function renderRecentProjectsMenu(){
       menu.appendChild(btn);
     });
   }
-  var hasCollab = !!(window.OpenBotProjectCollaboration && bridge);
+  if (!viewData.isGlobalScope){
+    if (viewData.bound.length){
+      appendProjectButtons(viewData.bound, true);
+    } else {
+      var botEmpty = document.createElement('div');
+      botEmpty.className = 'recent-projects-empty';
+      botEmpty.textContent = recentProjectsCache.loading
+        ? tr('正在读取此 Bot 的绑定工程…', 'Loading bound projects for this Bot…')
+        : tr('当前 Bot 尚未绑定工程。', 'No projects are bound to this Bot yet.');
+      menu.appendChild(botEmpty);
+      var ctaBtn = document.createElement('button');
+      ctaBtn.type = 'button';
+      ctaBtn.className = 'recent-project-item recent-project-cta';
+      ctaBtn.id = 'btn-recent-projects-bind-cta';
+      ctaBtn.setAttribute('role', 'menuitem');
+      ctaBtn.textContent = tr('为此 Bot 导入或绑定工程…', 'Import or bind a project for this Bot…');
+      menu.appendChild(ctaBtn);
+    }
+  } else if (!viewData.bound.length && !viewData.global.length){
+    var empty = document.createElement('div');
+    empty.className = 'recent-projects-empty';
+    empty.textContent = recentProjectsCache.loading
+      ? tr('正在后台刷新本机工程…', 'Refreshing local projects in background…')
+      : tr('暂未发现最近活跃工程。', 'No recent active projects found yet.');
+    menu.appendChild(empty);
+  } else {
+    if (viewData.bound.length){
+      var boundHead = document.createElement('div');
+      boundHead.className = 'recent-projects-section-head';
+      boundHead.textContent = state.botMode === 'jarvis'
+        ? tr('主脑绑定工程', 'Main Bot bound projects')
+        : tr('当前 Bot 绑定工程', 'Bound to this Bot');
+      menu.appendChild(boundHead);
+      appendProjectButtons(viewData.bound, true);
+    }
+    if (viewData.global.length){
+      if (viewData.bound.length){
+        var globalHead = document.createElement('div');
+        globalHead.className = 'recent-projects-section-head';
+        globalHead.textContent = tr('全部最近工程', 'All recent projects');
+        menu.appendChild(globalHead);
+      }
+      appendProjectButtons(viewData.global, false);
+    }
+  }
+  menu._renderedProjects = renderedProjects;
+  var uwCtrl = typeof unifiedWorkspaceController !== 'undefined' ? unifiedWorkspaceController : null;
+  var summary = uwCtrl && typeof uwCtrl.getWorkspaceSummary === 'function' ? uwCtrl.getWorkspaceSummary() : null;
+  var hasExistingProjects = !!(summary && Array.isArray(summary.projects) && summary.projects.some(function(p){ return p && !p.archivedAt && !p.deletedAt; }));
+  var hasAttach = !!(viewData.bot && uwCtrl && typeof uwCtrl.openProfileAssociations === 'function' && hasExistingProjects);
+  var hasBridge = typeof bridge !== 'undefined' && !!bridge;
+  var hasCollab = !!(window.OpenBotProjectCollaboration && hasBridge);
   var hasDiscovery = !!(window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function');
-  if (hasCollab || hasDiscovery){
+  if (hasAttach || hasCollab || hasDiscovery){
     var footer = document.createElement('div');
     footer.className = 'recent-projects-footer';
+    if (hasAttach){
+      var attachBtn = document.createElement('button');
+      attachBtn.type = 'button';
+      attachBtn.className = 'more-item';
+      attachBtn.id = 'btn-recent-projects-attach';
+      attachBtn.setAttribute('role', 'menuitem');
+      attachBtn.textContent = tr('关联已有工程到当前 Bot…', 'Bind existing project to this Bot…');
+      footer.appendChild(attachBtn);
+    }
     if (hasCollab){
       var collabBtn = document.createElement('button');
       collabBtn.type = 'button';
@@ -5922,6 +6005,209 @@ function renderRecentProjectsMenu(){
   if (savedFocus){
     var target = findRecentProjectsMenuFocusTarget(menu, savedFocus);
     if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+  }
+}
+function normalizeRecentProjectPath(p){
+  return String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+}
+function truncateRecentProjectLabel(label, maxLen){
+  var s = String(label || '').trim();
+  if (!s || s.length <= maxLen) return s;
+  return s.slice(0, Math.max(1, maxLen - 1)) + '…';
+}
+function resolveBotBoundProjectsList(bot){
+  if (!bot || !bot.id) return [];
+  var botId = String(bot.id);
+  var allRecent = Array.isArray(recentProjectsCache.projects) ? recentProjectsCache.projects : [];
+  var recentById = Object.create(null);
+  var recentByPath = Object.create(null);
+  allRecent.forEach(function(item){
+    if (!item) return;
+    if (item.projectId) recentById[String(item.projectId)] = item;
+    var np = normalizeRecentProjectPath(item.canonicalPath || item.path);
+    if (np) recentByPath[np] = item;
+  });
+  var out = [];
+  var seenKeys = Object.create(null);
+  function addProjectEntry(raw){
+    if (!raw) return;
+    var pid = String(raw.projectId || raw.id || '');
+    var roots = Array.isArray(raw.roots) ? raw.roots : [];
+    var onlineRoot = roots.find(function(r){ return r && r.status !== 'offline' && !r.revokedAt && !r.archivedAt && !r.deletedAt && (r.canonicalPath || r.path); });
+    var firstRoot = onlineRoot || roots.find(function(r){ return r && (r.canonicalPath || r.path); });
+    var rawPath = String((firstRoot && (firstRoot.canonicalPath || firstRoot.path)) || raw.canonicalPath || raw.path || '');
+    var normPath = normalizeRecentProjectPath(rawPath);
+    var matchedRecent = (pid && recentById[pid]) || (normPath && recentByPath[normPath]) || null;
+    var finalId = pid || (matchedRecent && matchedRecent.projectId ? String(matchedRecent.projectId) : '');
+    var finalPath = rawPath || (matchedRecent && matchedRecent.canonicalPath ? String(matchedRecent.canonicalPath) : '');
+    var finalNormPath = normalizeRecentProjectPath(finalPath);
+    var dedupKey = finalId ? ('id:' + finalId) : (finalNormPath ? ('path:' + finalNormPath) : '');
+    if (!dedupKey || seenKeys[dedupKey]) return;
+    seenKeys[dedupKey] = true;
+    if (finalId) seenKeys['id:' + finalId] = true;
+    if (finalNormPath) seenKeys['path:' + finalNormPath] = true;
+    var online = raw.online !== false && (matchedRecent ? matchedRecent.online !== false : true);
+    if (roots.length > 0 && !onlineRoot && !matchedRecent) online = false;
+    out.push({
+      projectId: finalId,
+      canonicalPath: finalPath,
+      name: String(raw.name || (matchedRecent && matchedRecent.name) || shortRecentPath(finalPath) || tr('未命名工程', 'Untitled project')),
+      runtime: (matchedRecent && matchedRecent.runtime) || raw.runtime || 'studio',
+      online: online,
+      lastActiveAt: (matchedRecent && matchedRecent.lastActiveAt) || raw.lastActiveAt || 0,
+      isBound: true,
+      boundRole: String(raw.role || raw.boundRole || '')
+    });
+  }
+  var uw = window.OpenBotUnifiedWorkspace;
+  var uwCtrl = typeof unifiedWorkspaceController !== 'undefined' ? unifiedWorkspaceController : null;
+  var apiRes = null;
+  try {
+    if (uw && typeof uw.getBotBoundProjects === 'function') apiRes = uw.getBotBoundProjects(botId);
+    else if (uwCtrl && typeof uwCtrl.getBotBoundProjects === 'function') apiRes = uwCtrl.getBotBoundProjects(botId);
+  } catch (_) {}
+  if (apiRes && Array.isArray(apiRes.projects)){
+    apiRes.projects.forEach(addProjectEntry);
+  }
+  var shouldFallbackWorkspace = !apiRes || apiRes.loaded === false;
+  if (shouldFallbackWorkspace && uwCtrl && typeof uwCtrl.getWorkspaceSummary === 'function'){
+    try {
+      var summary = uwCtrl.getWorkspaceSummary();
+      if (summary && Array.isArray(summary.projects)){
+        var projMap = Object.create(null);
+        summary.projects.forEach(function(p){ if (p && p.id && !p.archivedAt && !p.deletedAt) projMap[String(p.id)] = p; });
+        var rootMap = Object.create(null);
+        (summary.roots || []).forEach(function(r){ if (r && r.id && !r.revokedAt && !r.archivedAt && !r.deletedAt) rootMap[String(r.id)] = r; });
+        var rootsByProj = Object.create(null);
+        var roleByProj = Object.create(null);
+        (summary.relations || []).forEach(function(rel){
+          if (!rel || rel.endedAt) return;
+          var sub = rel.subjectRef, obj = rel.objectRef;
+          if (!sub || !obj) return;
+          if (rel.predicate === 'project_binds_root' && sub.type === 'Project' && obj.type === 'RootBinding'){
+            var r = rootMap[String(obj.id)];
+            if (r){
+              if (!rootsByProj[String(sub.id)]) rootsByProj[String(sub.id)] = [];
+              rootsByProj[String(sub.id)].push(r);
+            }
+          }
+          if ((rel.predicate === 'bot_owns_project' || rel.predicate === 'bot_participates_project') && sub.type === 'BotInstanceRef' && String(sub.id) === botId && obj.type === 'Project'){
+            if (!roleByProj[String(obj.id)] || rel.predicate === 'bot_owns_project') roleByProj[String(obj.id)] = rel.predicate === 'bot_owns_project' ? 'owner' : 'participant';
+          }
+        });
+        (summary.threads || []).forEach(function(th){
+          if (th && th.botRef && String(th.botRef.id) === botId && th.primaryProjectId && projMap[String(th.primaryProjectId)]){
+            if (!roleByProj[String(th.primaryProjectId)]) roleByProj[String(th.primaryProjectId)] = 'thread';
+          }
+        });
+        Object.keys(roleByProj).forEach(function(pid){
+          var p = projMap[pid];
+          if (p) addProjectEntry({ id: p.id, name: p.name, roots: rootsByProj[pid] || [], role: roleByProj[pid] });
+        });
+      }
+    } catch (_) {}
+  }
+  var wsRaw = bot.workspace;
+  var wsPath = normalizeRecentProjectPath(typeof wsRaw === 'string' ? wsRaw : (wsRaw && (wsRaw.canonicalPath || wsRaw.path)));
+  var wsId = wsRaw && typeof wsRaw === 'object' ? String(wsRaw.projectId || wsRaw.id || '') : '';
+  var wsName = wsRaw && typeof wsRaw === 'object' && wsRaw.name ? String(wsRaw.name) : '';
+  allRecent.forEach(function(item){
+    if (!item) return;
+    var itemPath = normalizeRecentProjectPath(item.canonicalPath || item.path);
+    var matchById = (item.botId && String(item.botId) === botId) || (Array.isArray(item.botIds) && item.botIds.map(String).indexOf(botId) >= 0);
+    var matchByWs = (wsPath && itemPath && itemPath === wsPath) || (wsId && item.projectId && String(item.projectId) === wsId) || (wsName && item.name === wsName);
+    if (matchById || matchByWs) addProjectEntry(item);
+  });
+  if (wsPath && !seenKeys['path:' + wsPath] && !(wsId && seenKeys['id:' + wsId])){
+    addProjectEntry({ projectId: wsId, canonicalPath: typeof wsRaw === 'string' ? wsRaw : (wsRaw && (wsRaw.canonicalPath || wsRaw.path)) || wsPath, name: wsName || shortRecentPath(wsPath) });
+  }
+  return out;
+}
+function resolveRecentProjectsViewData(){
+  var bot = typeof activeBot === 'function' ? activeBot() : null;
+  var isGlobalScope = !bot || state.botMode === 'jarvis' || (state.primaryBotId && String(bot.id) === String(state.primaryBotId));
+  var bound = bot ? resolveBotBoundProjectsList(bot) : [];
+  var allRecent = Array.isArray(recentProjectsCache.projects) ? recentProjectsCache.projects : [];
+  if (!isGlobalScope){
+    return { bot: bot, isGlobalScope: false, bound: bound, global: [] };
+  }
+  var boundIds = Object.create(null);
+  var boundPaths = Object.create(null);
+  bound.forEach(function(p){
+    if (p.projectId) boundIds[String(p.projectId)] = true;
+    var np = normalizeRecentProjectPath(p.canonicalPath);
+    if (np) boundPaths[np] = true;
+  });
+  var global = allRecent.filter(function(item){
+    if (!item) return false;
+    if (item.projectId && boundIds[String(item.projectId)]) return false;
+    var np = normalizeRecentProjectPath(item.canonicalPath || item.path);
+    if (np && boundPaths[np]) return false;
+    return true;
+  });
+  return { bot: bot, isGlobalScope: true, bound: bound, global: global };
+}
+function recentProjectsButtonDescriptor(){
+  var data = resolveRecentProjectsViewData();
+  if (!data.isGlobalScope && data.bot){
+    if (data.bound.length === 1){
+      var single = data.bound[0];
+      return {
+        text: tr('工程 · ', 'Project · ') + truncateRecentProjectLabel(single.name, 14),
+        title: tr('当前 Bot 绑定工程：', 'Bound project for this Bot: ') + single.name + (single.canonicalPath ? ' (' + single.canonicalPath + ')' : ''),
+        isGlobalScope: false,
+        boundCount: 1
+      };
+    }
+    if (data.bound.length > 1){
+      return {
+        text: tr('工程', 'Projects') + ' (' + data.bound.length + ')',
+        title: tr('当前 Bot 已绑定 ' + data.bound.length + ' 个工程：', data.bound.length + ' projects bound to this Bot: ') + data.bound.map(function(p){ return p.name; }).join('、'),
+        isGlobalScope: false,
+        boundCount: data.bound.length
+      };
+    }
+    return {
+      text: tr('绑定工程', 'Bind project'),
+      title: tr('此 Bot 尚未绑定工程，点击导入或绑定工程', 'No project bound to this Bot yet — click to import or bind'),
+      isGlobalScope: false,
+      boundCount: 0
+    };
+  }
+  var total = data.bound.length + data.global.length;
+  if (data.bot){
+    if (data.bound.length === 1 && !data.global.length){
+      return {
+        text: tr('工程 · ', 'Project · ') + truncateRecentProjectLabel(data.bound[0].name, 14),
+        title: tr('快速进入绑定工程与全局最近活跃工程', 'Open bound and recent active projects'),
+        isGlobalScope: true,
+        boundCount: 1
+      };
+    }
+    return {
+      text: total > 0 ? (tr('工程', 'Projects') + ' (' + total + ')') : tr('工程', 'Projects'),
+      title: tr('快速进入绑定工程与全局最近活跃工程', 'Open bound and recent active projects'),
+      isGlobalScope: true,
+      boundCount: data.bound.length
+    };
+  }
+  return {
+    text: tr('工程', 'Projects'),
+    title: tr('快速进入最近活跃工程', 'Quickly open recent active projects'),
+    isGlobalScope: true,
+    boundCount: 0
+  };
+}
+function updateRecentProjectsButton(){
+  var btn = $('#btn-recent-projects');
+  if (!btn) return;
+  var meta = recentProjectsButtonDescriptor();
+  btn.textContent = meta.text;
+  btn.title = meta.title;
+  btn.setAttribute('aria-label', meta.title);
+  if (btn.dataset){
+    btn.dataset.projectScope = meta.isGlobalScope ? 'global' : 'bot';
+    btn.dataset.boundCount = String(meta.boundCount);
   }
 }
 function findRecentProjectsMenuFocusTarget(menu, savedFocus){
@@ -5959,6 +6245,7 @@ function refreshRecentProjectsCache(){
     }
     if (res && Array.isArray(res.projects)) recentProjectsCache.projects = res.projects;
     if (res && res.updatedAt) recentProjectsCache.updatedAt = res.updatedAt;
+    updateRecentProjectsButton();
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();
   }).catch(function(err){
     recentProjectsCache.loading = false;
@@ -5966,12 +6253,20 @@ function refreshRecentProjectsCache(){
     if (!recentProjectsCache.lastError || recentProjectsCache.lastError.source !== 'open'){
       recentProjectsCache.lastError = recentProjectsErrorRecord(err, fallback, 'list');
     }
+    updateRecentProjectsButton();
     if (recentProjectsMenuOpen) renderRecentProjectsMenu();
   });
 }
 function openRecentProjectEntry(proj){
   if (!proj || recentProjectsCache.opening) return;
-  if (!window.OpenBotLocalDiscovery || typeof window.OpenBotLocalDiscovery.openRecentProject !== 'function') return;
+  if (!window.OpenBotLocalDiscovery || typeof window.OpenBotLocalDiscovery.openRecentProject !== 'function'){
+    var uwCtrl = typeof unifiedWorkspaceController !== 'undefined' ? unifiedWorkspaceController : null;
+    if (proj.projectId && uwCtrl && typeof uwCtrl.open === 'function'){
+      setRecentProjectsMenu(false, false);
+      uwCtrl.open({ type: 'Project', id: String(proj.projectId) });
+    }
+    return;
+  }
   recentProjectsCache.opening = true;
   recentProjectsCache.lastError = null;
   setRecentProjectsMenu(false, false);
@@ -5984,7 +6279,7 @@ function openRecentProjectEntry(proj){
     recentProjectsCache.opening = false;
     recentProjectsCache.lastError = null;
     var ref = res && (res.threadRef || (res.threadId ? { type: 'Thread', id: res.threadId } : null));
-    if (ref && unifiedWorkspaceController && typeof unifiedWorkspaceController.open === 'function'){
+    if (ref && typeof unifiedWorkspaceController !== 'undefined' && unifiedWorkspaceController && typeof unifiedWorkspaceController.open === 'function'){
       unifiedWorkspaceController.open(ref);
       refreshRecentProjectsCache();
     }
@@ -6143,6 +6438,9 @@ function renderHeader(){
   var hideBotTitle = hideBotBusy ? tr("正在保存隐藏设置", "Saving hidden Bot preferences") : (botIsPrimary ? tr("主 Bot 始终显示在机器人列表中", "The Main Bot always stays in the Bots list") : (botIsHidden ? tr("将此 Bot 移回默认机器人列表", "Move this Bot back to the default Bots list") : tr("将此 Bot 收起到隐藏空间", "Move this Bot to Hidden Bots")));
   var hideBotDisabled = botIsPrimary || hideBotBusy ? ' disabled aria-disabled="true"' : '';
   var inSessionHeaderMode = (document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects';
+  var recentBtnMeta = recentProjectsButtonDescriptor();
+  var showGlobalHub = b.id === state.primaryBotId || state.botMode === 'jarvis';
+  var rightPaneVisible = !!($('#bot-right-pane') && !$('#bot-right-pane').hidden && !state.configOpen);
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
@@ -6157,18 +6455,21 @@ function renderHeader(){
       : '')
     + spaceBadge + spaceModeMenu
     + (perspectiveExperiment && state.view === 'chat'
-      ? '<button type="button" class="btn" id="btn-workspace-associations" aria-controls="bot-right-pane" aria-expanded="'+(!!$('#bot-right-pane')&&!$('#bot-right-pane').hidden)+'" title="'+tr('打开关联面板','Open associations')+'">'+tr('关联','Related')+'</button>'
+      ? '<button type="button" class="btn" id="btn-workspace-associations" aria-controls="bot-right-pane" aria-expanded="'+rightPaneVisible+'" aria-pressed="'+rightPaneVisible+'" aria-label="'+esc(tr('打开当前 Bot 的工作区',"Open this Bot's workspace"))+'" title="'+esc(tr('打开当前 Bot 的工作区',"Open this Bot's workspace"))+'">'+tr('工作区','Workspace')+'</button>'
       : (state.view === 'chat' || inSessionHeaderMode
         ? ['sessions','files'].map(function(mode){
             var pane=$('#bot-right-pane');
             var tabMode = inSessionHeaderMode ? (mode === 'sessions' ? 'session-bots' : 'files') : mode;
             var selected=!!(pane&&!pane.hidden&&pane.dataset.activeTab===tabMode);
             var labelText = inSessionHeaderMode ? (mode === 'files' ? tr('文件','Files') : tr('Bot','Bot')) : (mode === 'files' ? tr('文件','Files') : tr('会话','Sessions'));
-            return '<button type="button" class="btn" id="btn-bot-'+mode+'" aria-controls="bot-right-pane" aria-expanded="'+selected+'" aria-pressed="'+selected+'" title="'+esc(mode==='files'?tr('查看文件','View files'):tr('查看关联','View related'))+'">'+labelText+'</button>';
+            var btnTitle = mode === 'files'
+              ? (inSessionHeaderMode ? tr('查看会话文件','View session files') : tr('查看当前 Bot 工作区文件',"View this Bot's workspace files"))
+              : (inSessionHeaderMode ? tr('查看参与 Bot 与回执','View session Bots & receipts') : tr('打开当前 Bot 的工作区与会话',"Open this Bot's workspace & sessions"));
+            return '<button type="button" class="btn" id="btn-bot-'+mode+'" aria-controls="bot-right-pane" aria-expanded="'+selected+'" aria-pressed="'+selected+'" title="'+esc(btnTitle)+'" aria-label="'+esc(btnTitle)+'">'+labelText+'</button>';
           }).join('')
         : ''))
-    + (state.botMode !== 'space' ? '<div class="header-recent-projects" id="header-recent-projects"><button type="button" class="btn" id="btn-recent-projects" aria-haspopup="menu" aria-expanded="false" aria-controls="recent-projects-menu" title="'+esc(tr('快速进入最近活跃工程','Quickly open recent active projects'))+'">'+esc(tr('工程','Projects'))+'</button><div class="more-menu recent-projects-menu hidden" id="recent-projects-menu" role="menu" aria-label="'+esc(tr('最近活跃工程','Recent active projects'))+'"></div></div>' : '')
-    + ("<button class=\"btn\" id=\"btn-organize\" title=\"" + tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit") + "\">" + tr("工作区", "Workspace") + "</button>")
+    + (state.botMode !== 'space' ? '<div class="header-recent-projects" id="header-recent-projects"><button type="button" class="btn" id="btn-recent-projects" aria-haspopup="menu" aria-expanded="false" aria-controls="recent-projects-menu" data-project-scope="'+(recentBtnMeta.isGlobalScope?'global':'bot')+'" data-bound-count="'+recentBtnMeta.boundCount+'" title="'+esc(recentBtnMeta.title)+'" aria-label="'+esc(recentBtnMeta.title)+'">'+esc(recentBtnMeta.text)+'</button><div class="more-menu recent-projects-menu hidden" id="recent-projects-menu" role="menu" aria-label="'+esc(tr('工程列表','Projects menu'))+'"></div></div>' : '')
+    + (showGlobalHub ? ("<button type=\"button\" class=\"btn\" id=\"btn-organize\" title=\"" + esc(tr("打开全局总控（机器人、任务、屏幕与审计）", "Open Global Hub (Bots, tasks, screens and audit)")) + "\" aria-label=\"" + esc(tr("全局总控", "Global Hub")) + "\">" + tr("全局总控", "Global Hub") + "</button>") : '')
     + '<div class="header-more" id="header-more">'
     + ("<button class=\"btn\" id=\"btn-more\" aria-label=\"" + tr("更多操作", "More actions") + "\" title=\"" + tr("更多操作", "More actions") + "\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"more-menu\">" + tr("更多", "More") + "</button>")
     + ("<div class=\"more-menu hidden\" id=\"more-menu\" role=\"menu\" aria-label=\"" + tr("更多操作", "More actions") + "\">")
@@ -6259,6 +6560,33 @@ function renderHeader(){
       }
     });
     recentProjMenu.addEventListener('click', function(e){
+      var bindCta = e.target.closest('#btn-recent-projects-bind-cta');
+      if (bindCta){
+        setRecentProjectsMenu(false, false);
+        var uwSummary = unifiedWorkspaceController && typeof unifiedWorkspaceController.getWorkspaceSummary === 'function'
+          ? unifiedWorkspaceController.getWorkspaceSummary()
+          : null;
+        var hasProjects = !!(uwSummary && Array.isArray(uwSummary.projects) && uwSummary.projects.some(function(p){ return p && !p.archivedAt && !p.deletedAt; }));
+        var openedAttach = false;
+        if (hasProjects && unifiedWorkspaceController && typeof unifiedWorkspaceController.openProfileAssociations === 'function'){
+          openedAttach = !!unifiedWorkspaceController.openProfileAssociations([b.id], { opener: recentProjBtn, returnFocus: recentProjBtn });
+        }
+        if (!openedAttach && window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function'){
+          window.OpenBotLocalDiscovery.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope, botId: b.id });
+        }
+        return;
+      }
+      var attachItem = e.target.closest('#btn-recent-projects-attach');
+      if (attachItem){
+        setRecentProjectsMenu(false, false);
+        var attached = unifiedWorkspaceController && typeof unifiedWorkspaceController.openProfileAssociations === 'function'
+          ? !!unifiedWorkspaceController.openProfileAssociations([b.id], { opener: recentProjBtn, returnFocus: recentProjBtn })
+          : false;
+        if (!attached && window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function'){
+          window.OpenBotLocalDiscovery.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope, botId: b.id });
+        }
+        return;
+      }
       var collabItem = e.target.closest('#btn-recent-projects-collab');
       if (collabItem){
         setRecentProjectsMenu(false, false);
@@ -6272,13 +6600,13 @@ function renderHeader(){
       var scanItem = e.target.closest('#btn-recent-projects-scan');
       if (scanItem){
         setRecentProjectsMenu(false, false);
-        if (window.OpenBotLocalDiscovery) window.OpenBotLocalDiscovery.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope });
+        if (window.OpenBotLocalDiscovery) window.OpenBotLocalDiscovery.open({ scope: unifiedWorkspaceScope(), getCurrentScope: unifiedWorkspaceScope, botId: b.id });
         return;
       }
       var item = e.target.closest('[data-recent-project-index]');
       if (!item || item.disabled) return;
       var idx = Number(item.dataset.recentProjectIndex);
-      var proj = recentProjectsCache.projects && recentProjectsCache.projects[idx];
+      var proj = (recentProjMenu._renderedProjects && recentProjMenu._renderedProjects[idx]) || (recentProjectsCache.projects && recentProjectsCache.projects[idx]);
       if (proj) openRecentProjectEntry(proj);
     });
     recentProjMenu.addEventListener('keydown', function(e){
@@ -6314,6 +6642,8 @@ function renderHeader(){
   var toggleConfig=$('#toggle-config');
   if (toggleConfig) toggleConfig.addEventListener('click', function(){
     if ((document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects') return;
+    var nextOpen = document.body.dataset.chatFocus==='true' ? true : !state.configOpen;
+    if (nextOpen) closeOrgDrawer();
     if(document.body.dataset.chatFocus==='true'){window.OpenBotChatLayout.exitFocus();state.configOpen=true;}
     else state.configOpen = !state.configOpen;
     setMoreMenu(false, false);
@@ -6451,7 +6781,8 @@ function renderHeader(){
     openSpaceModeMenu($('#btn-more'));
   });
   if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
-  $('#btn-organize').addEventListener('click', openOrgDrawer);
+  var organizeBtn = $('#btn-organize');
+  if (organizeBtn) organizeBtn.addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){
       if (state.botMode === 'space' && el.dataset.view === 'space') return;
@@ -14813,7 +15144,7 @@ function renderSpaceModeEmptyHeader(){
   var emptySpaceBadge='<button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false" title="'+esc(emptySpaceBadgeLabel)+'" aria-label="'+esc(emptySpaceBadgeLabel)+'">'+esc(emptySpaceBadgeLabel)+'</button>';
   $('#bot-header').innerHTML='<div class="header-identity"><div class="hd-identity"><div class="hd-name">'+tr("空间模式", "Space mode")+'</div><span class="badge">'+tr("仅展示所选空间成员", "Only selected Space members are shown")+'</span></div></div><div class="header-spacer"></div><div class="header-actions">'
     + ((document.body&&document.body.dataset&&document.body.dataset.ouwView)==='projects'?'<button type="button" class="btn" id="btn-bot-sessions" aria-controls="bot-right-pane">'+tr('Bot','Bot')+'</button><button type="button" class="btn" id="btn-bot-files" aria-controls="bot-right-pane">'+tr('文件','Files')+'</button>':'')
-    + emptySpaceBadge+menu+'<button class="btn" id="btn-organize" title="'+tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit")+'">'+tr("工作区", "Workspace")+'</button></div>';
+    + emptySpaceBadge+menu+'</div>';
   var emptyPaneSessions=$('#btn-bot-sessions'),emptyPaneFiles=$('#btn-bot-files');
   if(emptyPaneSessions)emptyPaneSessions.addEventListener('click',function(){openBotRightPane('session-bots',this.id);});
   if(emptyPaneFiles)emptyPaneFiles.addEventListener('click',function(){openBotRightPane('files',this.id);});
@@ -14821,16 +15152,19 @@ function renderSpaceModeEmptyHeader(){
   trigger.addEventListener('click',function(){openSpaceModeMenu(trigger);});
   bindSpaceModeMenuKeyboard(spaceMenu);
   spaceMenu.addEventListener('click',function(event){var all=event.target.closest('[data-space-mode-all]');if(all){closeSpaceModeMenu();setBotMode('all');return;}var manage=event.target.closest('[data-space-mode-manage]');if(manage){closeSpaceModeMenu();window.OpenBotOrgWorkspaces.open({view:'chat'});return;}var option=event.target.closest('[data-space-mode-select]');if(!option)return;closeSpaceModeMenu();setBotMode('space',{spaceId:option.dataset.spaceModeSelect});});
-  $('#btn-organize').addEventListener('click',openOrgDrawer);
+  var emptySpaceOrgBtn=$('#btn-organize');
+  if(emptySpaceOrgBtn)emptySpaceOrgBtn.addEventListener('click',openOrgDrawer);
   restoreSpaceModePicker(savedSpacePicker);
   if(pickerOpenerFocused&&document.activeElement===document.body){var pickerOpener=$('#space-mode-trigger');if(pickerOpener)pickerOpener.focus({preventScroll:true});}
 }
 function renderSessionModeEmptyHeader(){
   if (moreMenuOpen) setMoreMenu(false, false);
+  var showGlobalHub = state.botMode === 'jarvis';
   $('#bot-header').innerHTML='<div class="header-identity"><div class="hd-identity"><div class="hd-name">'+tr("Session 模式", "Session mode")+'</div><span class="badge">'+tr("工程与原生会话", "Projects & native sessions")+'</span></div></div><div class="header-spacer"></div><div class="header-actions">'
     + '<button type="button" class="btn" id="btn-bot-sessions" aria-controls="bot-right-pane">'+tr('Bot','Bot')+'</button>'
     + '<button type="button" class="btn" id="btn-bot-files" aria-controls="bot-right-pane">'+tr('文件','Files')+'</button>'
-    + '<button class="btn" id="btn-organize" title="'+tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit")+'">'+tr("工作区", "Workspace")+'</button></div>';
+    + (showGlobalHub ? ('<button type="button" class="btn" id="btn-organize" title="'+esc(tr("打开全局总控（机器人、任务、屏幕与审计）", "Open Global Hub (Bots, tasks, screens and audit)"))+'" aria-label="'+esc(tr("全局总控", "Global Hub"))+'">'+tr("全局总控", "Global Hub")+'</button>') : '')
+    + '</div>';
   var emptyPaneSessions=$('#btn-bot-sessions'),emptyPaneFiles=$('#btn-bot-files');
   if(emptyPaneSessions)emptyPaneSessions.addEventListener('click',function(){openBotRightPane('session-bots',this.id);});
   if(emptyPaneFiles)emptyPaneFiles.addEventListener('click',function(){openBotRightPane('files',this.id);});
@@ -15263,7 +15597,7 @@ function syncBotRightPane(){
     if(active&&visible&&typeof tab.scrollIntoView==='function')tab.scrollIntoView({block:'nearest',inline:'nearest'});
   });
   try{window.dispatchEvent(new CustomEvent('openbot:right-pane-visibility',{detail:{visible:visible,experiment:false,mode:inSessionMode?'sessions':'bots',activeTab:activeTab}}));}catch(_){}
-  var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations)workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));
+  var workspaceAssociations=$('#btn-workspace-associations');if(workspaceAssociations){workspaceAssociations.setAttribute('aria-expanded',String(visible&&!state.configOpen));workspaceAssociations.setAttribute('aria-pressed',String(visible&&!state.configOpen));}
   if(typeof unifiedWorkspaceController!=='undefined'&&unifiedWorkspaceController){
     if(typeof unifiedWorkspaceController.syncRightPane==='function')unifiedWorkspaceController.syncRightPane(visible,activeTab);
     else if(typeof unifiedWorkspaceController.syncBotAssociations==='function')unifiedWorkspaceController.syncBotAssociations();
@@ -15514,6 +15848,7 @@ function renderAll(){
   if(replySpeechController)replySpeechController.syncContext();
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
+  if (typeof updateRailBotActions === 'function') updateRailBotActions();
   if (unifiedWorkspaceController){
     unifiedWorkspaceController.handleScopeChange();
     if(typeof unifiedWorkspaceController.syncSidebarPreferences==='function')unifiedWorkspaceController.syncSidebarPreferences();
@@ -17999,6 +18334,16 @@ function openOrgDrawer(){
   var drawer = $('#org-drawer');
   if (!drawer) return;
   rememberFocus();
+  if (state.configOpen) {
+    state.configOpen = false;
+    if (typeof syncBotRightPane === 'function') syncBotRightPane();
+    var cfgToggle = $('#toggle-config');
+    if (cfgToggle) {
+      cfgToggle.setAttribute('aria-expanded', 'false');
+      var cfgLbl = cfgToggle.querySelector('.ob-action-label') || cfgToggle;
+      cfgLbl.textContent = tr('Bot 设置', 'Bot settings');
+    }
+  }
   drawer.classList.remove('hidden');
   var mode = $('#org-minimal');
   if (mode) mode.checked = state.botMode === 'jarvis';
@@ -18007,7 +18352,7 @@ function openOrgDrawer(){
   jarvisOrgTasksLoaded = true;
   if (state.botMode !== 'space') loadOrgTasks();
 }
-function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; destroyOfficeSlot($('#org-body')); drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
+function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; destroyOfficeSlot($('#org-body')); drawer.classList.add('hidden'); restoreFocus($('#btn-organize') || $('#btn-rail-jarvis') || $('#btn-more')); }
 function captureOrgDrawerView(drawer, body){
   var snapshot = { scrollTop: body ? body.scrollTop : 0, focus: null };
   if (!drawer || !body) return snapshot;
@@ -19432,6 +19777,13 @@ function init(){
     window.OpenBotDesktopPluginAssets.subscribe(syncOfficeSlot);
     syncOfficeSlot();
   }
+  var railJarvisBtn = $('#btn-rail-jarvis');
+  if (railJarvisBtn) railJarvisBtn.addEventListener('click', function(){
+    if (typeof closeSidebarMenus === 'function') closeSidebarMenus();
+    var enabling = state.botMode !== 'jarvis';
+    setBotMode(enabling ? 'jarvis' : 'all');
+    toast(enabling ? tr("已进入贾维斯模式：主 bot 负责规划与派单", "Brain mode enabled: the Main Bot plans and delegates") : tr("已退出贾维斯模式", "Left Brain mode"));
+  });
   var railHealthBtn = $('#btn-rail-health');
   var railSkinBtn = $('#btn-rail-skin');
   function setRailExpanded(btn, expanded){
@@ -19925,6 +20277,45 @@ function init(){
     });
   }
   window.OpenBotDialogs.init();
+  (function initSettingsDisplayDetailTooltip(){
+    var detailBtn = $('#set-display-detail');
+    if (!detailBtn) return;
+    function syncDetailTitle(){
+      var detailed = detailBtn.getAttribute('aria-checked') === 'true';
+      var text = detailed
+        ? tr('当前：详尽模式（显示完整说明与高级选项）；点击切换为简洁模式', 'Current: Detailed mode (shows full descriptions & advanced options); click to switch to Compact mode')
+        : tr('当前：简洁模式（隐藏次要说明，保持界面清爽）；点击切换为详尽模式', 'Current: Compact mode (hides secondary descriptions); click to switch to Detailed mode');
+      detailBtn.title = text;
+      detailBtn.setAttribute('aria-description', text);
+    }
+    syncDetailTitle();
+    if (typeof MutationObserver === 'function'){
+      new MutationObserver(syncDetailTitle).observe(detailBtn, { attributes: true, attributeFilter: ['aria-checked'] });
+    }
+    detailBtn.addEventListener('click', function(){ setTimeout(syncDetailTitle, 0); });
+  })();
+  (function initThemeRootAttrSync(){
+    var themeSelect = $('#set-theme');
+    function applyRootThemeAttr(mode){
+      if (!document.documentElement) return;
+      if (mode === 'dark' || mode === 'light') document.documentElement.dataset.theme = mode;
+      else if (mode === 'system') delete document.documentElement.dataset.theme;
+    }
+    if (themeSelect){
+      themeSelect.addEventListener('change', function(){ applyRootThemeAttr(themeSelect.value); });
+    }
+    if (bridge && typeof bridge.getAppearance === 'function'){
+      bridge.getAppearance().then(function(val){
+        if (val && (val.theme === 'dark' || val.theme === 'light')) applyRootThemeAttr(val.theme);
+      }).catch(function(){});
+    }
+    if (bridge && typeof bridge.onAppearanceChanged === 'function'){
+      bridge.onAppearanceChanged(function(val){
+        if (val && (val.theme === 'dark' || val.theme === 'light')) applyRootThemeAttr(val.theme);
+        else if (val && val.theme === 'system' && themeSelect) applyRootThemeAttr('system');
+      });
+    }
+  })();
   initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
   if(window.OpenBotNas)window.OpenBotNas.init({bridge:bridge,root:$('#nas-app-root'),onNavigate:openNasView,onManagePlugin:function(){
@@ -20836,6 +21227,11 @@ function init(){
     if (bridge && bridge.openPrimaryInbox) bridge.openPrimaryInbox().catch(function(){});
     initUnifiedWorkspace();
     refreshRecentProjectsCache();
+    window.addEventListener('openbot:projects-updated', function(){
+      updateRecentProjectsButton();
+      if (recentProjectsMenuOpen) renderRecentProjectsMenu();
+      refreshRecentProjectsCache();
+    });
     if (bridge && typeof bridge.onLocalDiscoveryUpdated === 'function'){
       bridge.onLocalDiscoveryUpdated(function(){ refreshRecentProjectsCache(); });
     }

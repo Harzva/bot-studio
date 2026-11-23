@@ -28,12 +28,98 @@ function launchIdentity(launch) {
   return [...new Map(identities.map(identity => [identity.path, identity])).values()]
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
+const IS_WIN = process.platform === 'win32';
+const POSIX_MINIMAL_SYSTEM_DIRS = new Set(['/usr/bin', '/bin', '/usr/sbin', '/sbin']);
+
+function splitPath(pathEnv) {
+  return String(pathEnv || '').split(IS_WIN ? ';' : ':').filter(Boolean);
+}
+
+function isExistingDir(dir) {
+  try { return fs.statSync(dir).isDirectory(); }
+  catch (_) { return false; }
+}
+
+function nvmNodeBinDirs(home) {
+  const versionsDir = path.join(home, '.nvm', 'versions', 'node');
+  let entries;
+  try { entries = fs.readdirSync(versionsDir, { withFileTypes: true }); }
+  catch (_) { return []; }
+  const parseVer = name => name.replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  return entries
+    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+    .map(entry => entry.name)
+    .sort((a, b) => {
+      const pa = parseVer(a), pb = parseVer(b);
+      const len = Math.max(pa.length, pb.length);
+      for (let i = 0; i < len; i++) {
+        const diff = (pb[i] || 0) - (pa[i] || 0);
+        if (diff !== 0) return diff;
+      }
+      return b.localeCompare(a);
+    })
+    .map(name => path.join(versionsDir, name, 'bin'))
+    .filter(isExistingDir);
+}
+
+function standardUserBinDirs(homeDir) {
+  if (IS_WIN) return [];
+  const home = homeDir || process.env.HOME || os.homedir();
+  const candidates = [
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.cargo', 'bin'),
+    path.join(home, '.bun', 'bin'),
+    ...nvmNodeBinDirs(home),
+    path.join(home, '.fnm', 'aliases', 'default', 'bin'),
+    path.join(home, '.grok', 'bin'),
+    path.join(home, '.kimi-code', 'bin'),
+    path.join(home, '.opencode', 'bin')
+  ];
+  return [...new Set(candidates)].filter(isExistingDir);
+}
+
+function enrichPathEnv(pathEnv, homeDir) {
+  const current = splitPath(pathEnv);
+  const extra = standardUserBinDirs(homeDir);
+  return [...new Set([...current, ...extra])].join(IS_WIN ? ';' : ':');
+}
+
+function isMinimalFinderPath(pathEnv) {
+  if (IS_WIN || typeof pathEnv !== 'string') return false;
+  const dirs = splitPath(pathEnv);
+  return dirs.length > 0 && dirs.every(dir => POSIX_MINIMAL_SYSTEM_DIRS.has(dir));
+}
+
+function resolveSearchPathContext(opts = {}) {
+  const env = opts.env || process.env;
+  const hasExplicitEnvPath = Boolean(opts.env && Object.hasOwn(opts.env, 'PATH'));
+  const rawPath = opts.pathEnv !== undefined
+    ? opts.pathEnv
+    : (hasExplicitEnvPath ? opts.env.PATH : process.env.PATH);
+  const explicitEmpty = rawPath === '' || (rawPath !== undefined && splitPath(rawPath).length === 0);
+  const strict = opts.env?.OPENBOT_STRICT_PATH === '1' || process.env.OPENBOT_STRICT_PATH === '1';
+  const fromUndefinedPath = opts.pathEnv === undefined && !hasExplicitEnvPath;
+  const fromFinderPath = isMinimalFinderPath(rawPath) && (!opts.env || opts.env.PATH === rawPath);
+  if (!explicitEmpty && !strict && (fromUndefinedPath || fromFinderPath)) {
+    const homeDir = env.HOME || process.env.HOME || os.homedir();
+    const enriched = enrichPathEnv(rawPath, homeDir);
+    return { pathEnv: enriched, enriched: true, env: { ...env, PATH: enriched } };
+  }
+  return { pathEnv: rawPath ?? '', enriched: false, env: opts.env || null };
+}
+
 function agentLaunch(spec, opts = {}) {
+  const searchContext = resolveSearchPathContext(opts);
   if (isCodex(spec)) {
-    const env = opts.env || process.env;
+    const env = searchContext.enriched ? searchContext.env : (opts.env || process.env);
     const bin = opts.bin !== undefined ? opts.bin : spec.bin !== 'codex' ? spec.bin : undefined;
     const launch = resolveCodexCliLaunch({ ...opts.codexRuntimeOptions, env, bin, cwd: opts.cwd,
-      pathEnv: opts.pathEnv ?? env.PATH ?? process.env.PATH });
+      pathEnv: searchContext.pathEnv });
     if (!launch) {
       if (!opts.allowMissingLaunch && (bin !== undefined || env.OPENBOT_CODEX_BIN !== undefined))
         throw Object.assign(new Error('指定的 Codex 执行程序不可用，未切换其他安装'), { code: 'BOT_EXECUTOR_UNAVAILABLE' });
@@ -48,9 +134,9 @@ function agentLaunch(spec, opts = {}) {
     return launch;
   }
   if (!isBuddy(spec)) return null;
-  const env = { ...(opts.env || process.env) };
+  const env = { ...(searchContext.enriched ? searchContext.env : (opts.env || process.env)) };
   if (spec.id === 'codebuddy' && opts.bin) env.OPENBOT_CODEBUDDY_BIN = opts.bin;
-  const launch = resolveBuddyLaunch(spec.id, { env, pathEnv: opts.pathEnv ?? env.PATH });
+  const launch = resolveBuddyLaunch(spec.id, { env, pathEnv: searchContext.pathEnv });
   if (!launch) throw Object.assign(new Error(spec.id === 'workbuddy' ? '没有找到配套的 WorkBuddy App 与内置执行器' : '没有找到独立 CodeBuddy CLI；WorkBuddy 内置程序不能代用'), { code: 'BOT_EXECUTOR_UNAVAILABLE' });
   if (opts.bin && fs.realpathSync(opts.bin) !== fs.realpathSync(launch.path)) throw Object.assign(new Error('执行器安装已变化，请重新检查'), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
   if (opts.expectedLaunchIdentity) {
@@ -64,8 +150,6 @@ function agentLaunch(spec, opts = {}) {
   }
   return launch;
 }
-
-const IS_WIN = process.platform === 'win32';
 
 /**
  * 已知智能体目录。
@@ -301,10 +385,6 @@ function adapterInventory() {
 
 /* ------------------------------ 探测 ------------------------------ */
 
-function splitPath(pathEnv) {
-  return String(pathEnv || '').split(IS_WIN ? ';' : ':').filter(Boolean);
-}
-
 function findBin(bin, pathEnv) {
   if (!bin) return '';
   if (bin.indexOf('/') >= 0 || (IS_WIN && bin.indexOf('\\') >= 0)) {
@@ -315,7 +395,10 @@ function findBin(bin, pathEnv) {
       return '';
     }
   }
-  const dirs = splitPath(pathEnv);
+  const effectivePathEnv = pathEnv === undefined
+    ? enrichPathEnv(process.env.PATH, process.env.HOME || os.homedir())
+    : pathEnv;
+  const dirs = splitPath(effectivePathEnv);
   for (let i = 0; i < dirs.length; i++) {
     const p = path.join(dirs[i], bin + (IS_WIN ? '.cmd' : ''));
     try {
@@ -369,14 +452,17 @@ function probeVersion(bin, timeoutMs, env) {
 /** 探测本机装了哪些智能体。pathEnv 控制查找；env 可隔离版本探测子进程，默认继承当前环境。 */
 async function detectAgents(opts) {
   const o = opts || {};
-  const pathEnv = o.pathEnv || process.env.PATH || '';
+  const searchContext = resolveSearchPathContext(o);
+  const pathEnv = searchContext.pathEnv;
+  const detectEnv = searchContext.enriched ? searchContext.env : (o.env || process.env);
+  const probeEnv = searchContext.enriched ? searchContext.env : o.env;
   const list = o.catalog || CATALOG;
   const res = await Promise.all(list.map(async (spec) => {
-    const launch = isCodex(spec) ? agentLaunch(spec, { ...o, pathEnv, allowMissingLaunch: true })
-      : isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: o.env || process.env, pathEnv }) : null;
+    const launch = isCodex(spec) ? agentLaunch(spec, { ...o, pathEnv, env: detectEnv, allowMissingLaunch: true })
+      : isBuddy(spec) ? resolveBuddyLaunch(spec.id, { env: detectEnv, pathEnv }) : null;
     const found = isBuddy(spec) || isCodex(spec) ? launch?.path || '' : findBin(spec.bin, pathEnv);
     const version = launch && !isCodex(spec) ? launch.version || '' :
-      found && o.probeVersion !== false ? await probeVersion(found, o.versionTimeout || 2500, launch?.env || o.env) : '';
+      found && o.probeVersion !== false ? await probeVersion(found, o.versionTimeout || 2500, launch?.env || probeEnv) : '';
     if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
     return {
       id: spec.id,
@@ -1454,7 +1540,8 @@ async function runAgent(opts) {
   if (shuttingDown) throw new Error('智能体服务正在关闭');
   if (!spec) throw new Error('没有指定智能体');
   const launch = agentLaunch(spec, o);
-  const bin = launch?.path || o.bin || findBin(spec.bin, o.pathEnv || process.env.PATH) || spec.bin;
+  const searchContext = resolveSearchPathContext(o);
+  const bin = launch?.path || o.bin || findBin(spec.bin, searchContext.pathEnv) || spec.bin;
   const prompt = typeof o.prompt === 'string' ? o.prompt : '';
   if (!prompt.trim()) throw new Error('提示词是空的');
   checkBeforeExecute(o);
@@ -1479,7 +1566,7 @@ async function runAgent(opts) {
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
     let text = '';
     let outputBytes = 0;
-    const acpEnv = scrubAdapterEnv(launch ? launch.env : (o.env || process.env), spec.id);
+    const acpEnv = scrubAdapterEnv(launch ? launch.env : (searchContext.enriched ? searchContext.env : (o.env || process.env)), spec.id);
     const client = new AcpClient({
       ...o, bin: launch?.command || bin, args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
       env: acpEnv, cwd, mcpServers,
@@ -1608,7 +1695,7 @@ async function runAgent(opts) {
     catch (e) { reject(e); return; }
     try {
       if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
-      const cliEnv = launch?.product === 'codex' ? launch.env : scrubAdapterEnv(o.env || process.env, spec.id);
+      const cliEnv = launch?.product === 'codex' ? launch.env : scrubAdapterEnv(searchContext.enriched ? searchContext.env : (o.env || process.env), spec.id);
       child = (o.spawn || spawn)(launch?.product === 'codex' ? launch.command : bin, args, { cwd, env: cliEnv, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd, o.processOwner);
@@ -1875,6 +1962,8 @@ module.exports = {
   detectAgents,
   getSpec,
   findBin,
+  standardUserBinDirs,
+  enrichPathEnv,
   agentLaunch,
   buildCliArgs,
   composePrompt,

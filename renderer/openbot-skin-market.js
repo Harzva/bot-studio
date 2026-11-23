@@ -335,9 +335,13 @@
         ${materials.map(m => {
           const missing = registry.isMaterialInstalled?.(m.id) === false &&
             !registry.resolveMaterialAsset(c.id, m.id, 'small', pack);
-          const label = missing ? tr('请先安装此材质包', 'Install this material pack first') : m.desc || m.name;
+          const missingHint = tr(
+            `未下载${m.name}材质包，请先在上方“可选材质包”下载或导入`,
+            `${m.name} material pack is not installed — download or import it above first`
+          );
+          const label = missing ? missingHint : (m.desc || m.name);
           return `
-          <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id && !missing}" title="${escapeHtml(label)}"${missing ? ' disabled' : ''}>
+          <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id && !missing}" title="${escapeHtml(label)}"${missing ? ` aria-description="${escapeHtml(missingHint)}" disabled` : ''}>
             <span>${escapeHtml(m.icon || '')}</span><span>${escapeHtml(m.name)}</span>
           </button>
         `;

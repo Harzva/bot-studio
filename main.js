@@ -22,6 +22,14 @@ const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { BotCreationService } = require('./src/bot-creation-service');
+
+function enrichStartupPath() {
+  if (process.platform === 'win32') return;
+  if (typeof agents?.enrichPathEnv === 'function') {
+    process.env.PATH = agents.enrichPathEnv(process.env.PATH || '', process.env.HOME);
+  }
+}
+enrichStartupPath();
 const { createKnowledgeMarket, MAX_KNOWLEDGE_PACKS } = require('./src/knowledge-market');
 const { AguiConnections } = require('./src/agui-connections');
 const { projectAguiCompletion, AGUI_DISCLOSURE } = require('./src/agui-conversation');
@@ -121,7 +129,7 @@ const { DSH_HUB_TOOL_NAMES } = require('./src/dsh-hub-tools');
 const { createAgentSettingsHost } = require('./src/agent-settings-host');
 const { openAgentPluginManager } = require('./src/agent-plugin-manager');
 const { createOwnerSettingsActions, OWNER_SETTING_CHANNELS } = require('./src/agent-settings-owner-actions');
-const { SETTINGS_TOOL_NAMES } = require('./src/agent-settings-tools');
+const { SETTINGS_TOOL_NAMES, PERSONAL_SETTINGS_TOOL_NAMES } = require('./src/agent-settings-tools');
 const { createSettingsCommitContext } = require('./src/agent-settings-commit-context');
 const { describeSettingsApproval } = require('./src/agent-settings-approval');
 const settingsCommitContext = createSettingsCommitContext();
@@ -7205,7 +7213,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'),...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard, delegationContext: run.delegationContext || require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: run.botId }], depth: 1, parentRunId: run.id, originBotId: run.botId } }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -9255,7 +9263,7 @@ function launchDesktopChat(event, r, bot, turn) {
         settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
@@ -12897,7 +12905,7 @@ function registerIpc() {
           ? await service.createChat({...scope,projectId:input.projectId,operationId:input.operationId,title:input.title})
           : action==='openProjectThread'
           ? await service.openProjectThread({...scope,projectId:input.projectId,operationId:input.operationId,executionChoice:input.executionChoice,rootId:input.rootId,threadId:input.threadId,preferFresh:input.preferFresh===true,title:input.title})
-          : await service[action]({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title,mode:input.mode,executionChoice:input.executionChoice});
+          : await service[action]({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title,mode:input.mode,executionChoice:input.executionChoice,participatingBotId:input.participatingBotId});
         return {...value,threadRef:{type:'Thread',id:value.threadId},projectRef:{type:'Project',id:input.projectId},historyHandoff:value.entity?.historyHandoff};
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
@@ -13152,10 +13160,159 @@ function registerIpc() {
   handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);
-    const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: uiText('绑定工作目录', 'Bind workspace folder') });
+    let defaultPath;
+    if (typeof input?.defaultPath === 'string' && input.defaultPath.trim() && path.isAbsolute(input.defaultPath.trim()) && !/[\0\r\n]/.test(input.defaultPath)) {
+      try {
+        const rawCandidate = input.defaultPath.trim();
+        if (!fs.lstatSync(rawCandidate).isSymbolicLink()) {
+          const candidate = fs.realpathSync(rawCandidate);
+          if (fs.lstatSync(candidate).isDirectory()) defaultPath = candidate;
+        }
+      } catch (_) {}
+    }
+    const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], ...(defaultPath ? { defaultPath } : {}), title: uiText('绑定工作目录', 'Bind workspace folder') });
     assertExecutionOpen(); service.selection(input.spaceId);
     if (chosen.canceled || !chosen.filePaths.length) return { canceled: true };
     return service.bindRoot(input, chosen.filePaths[0]);
+  }));
+  handle('unified-workspace:import-session-project', (_event, input) => unifiedReply(input, async service => {
+    const { spaceId, scopeRevision } = input;
+    service.selection(spaceId);
+    if (typeof input.cwd !== 'string' || !input.cwd.trim() || !path.isAbsolute(input.cwd.trim()) || /[\0\r\n]/.test(input.cwd)) {
+      throw Object.assign(new Error('请提供有效的本地绝对目录路径'), { code: 'UW_INVALID_INPUT' });
+    }
+    const rawCwd = input.cwd.trim();
+    let rawStat;
+    try {
+      rawStat = fs.lstatSync(rawCwd);
+    } catch (_) {
+      throw Object.assign(new Error('所选目录不存在或无法访问'), { code: 'UW_ROOT_NOT_FOUND' });
+    }
+    if (rawStat.isSymbolicLink()) {
+      throw Object.assign(new Error('不支持直接导入符号链接目录'), { code: 'UW_ROOT_SYMLINK_REJECTED' });
+    }
+    if (!rawStat.isDirectory()) {
+      throw Object.assign(new Error('所选路径不是有效目录'), { code: 'UW_ROOT_NOT_DIRECTORY' });
+    }
+    let resolvedCwd;
+    try {
+      resolvedCwd = fs.realpathSync(rawCwd);
+      if (!fs.lstatSync(resolvedCwd).isDirectory()) {
+        throw Object.assign(new Error('所选路径不是有效目录'), { code: 'UW_ROOT_NOT_DIRECTORY' });
+      }
+    } catch (error) {
+      if (error.code === 'UW_ROOT_NOT_DIRECTORY') throw error;
+      throw Object.assign(new Error('所选目录不存在或无法访问'), { code: 'UW_ROOT_NOT_FOUND' });
+    }
+    let opBase = 'import-session-' + crypto.randomUUID();
+    if (input.operationId !== undefined && input.operationId !== null && String(input.operationId).trim() !== '') {
+      const providedOp = String(input.operationId).trim();
+      if (providedOp.length > 180 || /[\0\r\n]/.test(providedOp)) {
+        throw Object.assign(new Error('无效操作标识：operationId'), { code: 'UW_INVALID_INPUT' });
+      }
+      opBase = providedOp;
+    }
+    let botRef = null;
+    let attachedBotId = null;
+    if (input.botId !== undefined && input.botId !== null && String(input.botId).trim() !== '') {
+      const requestedBotId = String(input.botId).trim();
+      if (requestedBotId.length > 200 || /[\0\r\n]/.test(requestedBotId)) {
+        throw Object.assign(new Error('无效字段：botId'), { code: 'UW_INVALID_BOT' });
+      }
+      service.projectSources(spaceId);
+      botRef = service.botReference(spaceId, requestedBotId);
+      attachedBotId = service.botId(spaceId, botRef);
+    }
+    let targetThread = null;
+    if (input.threadId !== undefined && input.threadId !== null && String(input.threadId).trim() !== '') {
+      const requestedThreadId = String(input.threadId).trim();
+      if (requestedThreadId.length > 200 || /[\0\r\n]/.test(requestedThreadId)) {
+        throw Object.assign(new Error('无效字段：threadId'), { code: 'UW_INVALID_INPUT' });
+      }
+      targetThread = service.thread(spaceId, requestedThreadId);
+    }
+    let project = null;
+    let root = null;
+    let reused = false;
+    const candidateRoots = service.repository.listEntities({ spaceId, type: 'RootBinding' })
+      .filter(row => row && row.hostId === 'local' && row.canonicalPath === resolvedCwd && !row.revokedAt && !row.archivedAt && !row.deletedAt);
+    for (const candidate of candidateRoots) {
+      let verifiedRoot = null;
+      try { verifiedRoot = service.root(spaceId, candidate.id); } catch (_) { verifiedRoot = null; }
+      if (!verifiedRoot || verifiedRoot.canonicalPath !== resolvedCwd) continue;
+      const rootBindings = service.repository.queryRelations({ spaceId, ref: { type: 'RootBinding', id: candidate.id }, predicate: 'project_binds_root' });
+      for (const rel of rootBindings) {
+        if (rel.revokedAt || rel.archivedAt || rel.deletedAt || rel.subjectRef?.type !== 'Project') continue;
+        try {
+          const foundProject = service.read(spaceId, 'Project', rel.subjectRef.id);
+          if (foundProject && !foundProject.archivedAt && !foundProject.deletedAt) {
+            project = foundProject;
+            root = verifiedRoot;
+            reused = true;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (reused) break;
+    }
+    if (!reused) {
+      const rawName = typeof input.name === 'string'
+        ? input.name.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 160).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+        : '';
+      const projectName = rawName || path.basename(resolvedCwd) || 'imported-project';
+      const created = service.command({
+        spaceId,
+        scopeRevision,
+        action: 'createProject',
+        operationId: opBase + ':project',
+        name: projectName,
+        description: typeof input.description === 'string' ? input.description.slice(0, 8192) : ''
+      });
+      project = created.entity;
+      const bound = service.bindRoot(
+        { spaceId, scopeRevision, projectId: project.id, operationId: opBase + ':root' },
+        resolvedCwd,
+        { sourceType: 'session-continuation-import', storeId: 'desktop', nativeId: opBase }
+      );
+      root = bound.entity;
+    }
+    if (botRef) {
+      if (spaceId === 'personal') {
+        const attachableThreadIds = [];
+        let plainThread = null;
+        if (targetThread && targetThread.primaryProjectId === project.id) {
+          if (targetThread.nativeContinuation || targetThread.historyHandoff) attachableThreadIds.push(targetThread.id);
+          else plainThread = targetThread;
+        }
+        service.command({
+          spaceId,
+          scopeRevision,
+          action: 'attachProfileProject',
+          operationId: opBase + ':attach',
+          projectId: project.id,
+          botRef,
+          threadIds: attachableThreadIds,
+          rootIds: [root.id]
+        });
+        if (plainThread) {
+          const existingRels = service.repository.queryRelations({ spaceId, ref: botRef });
+          if (!existingRels.some(rel => rel.predicate === 'bot_participates_thread' && rel.objectRef?.type === 'Thread' && rel.objectRef.id === plainThread.id && !rel.revokedAt && !rel.archivedAt && !rel.deletedAt)) {
+            service.relate({ spaceId, operationId: opBase + ':relate-thread', subjectRef: botRef, predicate: 'bot_participates_thread', objectRef: { type: 'Thread', id: plainThread.id } });
+            service.changed(spaceId);
+          }
+        }
+      } else {
+        const existingRels = service.repository.queryRelations({ spaceId, ref: botRef });
+        if (!existingRels.some(rel => rel.predicate === 'bot_participates_project' && rel.objectRef?.type === 'Project' && rel.objectRef.id === project.id && !rel.revokedAt && !rel.archivedAt && !rel.deletedAt)) {
+          service.relate({ spaceId, operationId: opBase + ':relate-project', subjectRef: botRef, predicate: 'bot_participates_project', objectRef: { type: 'Project', id: project.id } });
+        }
+        if (targetThread && !existingRels.some(rel => rel.predicate === 'bot_participates_thread' && rel.objectRef?.type === 'Thread' && rel.objectRef.id === targetThread.id && !rel.revokedAt && !rel.archivedAt && !rel.deletedAt)) {
+          service.relate({ spaceId, operationId: opBase + ':relate-thread', subjectRef: botRef, predicate: 'bot_participates_thread', objectRef: { type: 'Thread', id: targetThread.id } });
+        }
+        service.changed(spaceId);
+      }
+    }
+    return { project, root, reused, attachedBotId };
   }));
   handle('unified-workspace:relocate-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId); service.read(input.spaceId, 'RootBinding', input.rootId);
@@ -16540,6 +16697,7 @@ app.whenReady().then(async () => {
   desktopRuntimeInfo = createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() });
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());
+  enrichStartupPath();
   app.setName(APP_NAME);
   if (process.platform === 'darwin' && app.dock) {
     if (noForegroundLaunch()) {

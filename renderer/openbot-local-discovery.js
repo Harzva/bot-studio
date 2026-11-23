@@ -508,6 +508,7 @@
       explicitSelection: true
     };
     if (options.title) resultInput.title = String(options.title);
+    if (options.participatingBotId) resultInput.participatingBotId = String(options.participatingBotId);
     if (options.mode === 'execute') {
       if (typeof options.executionChoice !== 'string' || !options.executionChoice) {
         return Promise.reject(new Error(tr('请选择执行智能体。', 'Choose an execution agent.')));
@@ -631,6 +632,7 @@
     this.projectImportDraft = new Map();
     this.projectImportRequest = null;
     this.projectImportReceipt = null;
+    this.preselectedScanId = '';
     this.scanSettingsOpen = null;
     this.unavailableAgentsOpen = false;
     this.diagnosticsOpen = false;
@@ -784,6 +786,7 @@
       this.projectImportDraft.clear();
       this.projectImportRequest = null;
       this.projectImportReceipt = null;
+      this.preselectedScanId = '';
     } else if (['scan', 'analyze', 'apply'].indexOf(action) >= 0) {
       this.clearProjectImportError();
     }
@@ -936,6 +939,30 @@
     return this.canStartDiscovery() && inventory?.id && inventory.status !== 'aborted' && inventory.projects?.length > 0;
   };
 
+  DiscoveryDialog.prototype.autoPreselectDiscoveredProjects = function (preview) {
+    if (!preview || !Array.isArray(preview.projects) || !preview.scanId || this.preselectedScanId === preview.scanId) return;
+    this.preselectedScanId = preview.scanId;
+    var bots = Array.isArray(preview.bots) ? preview.bots : [];
+    var defaultBotId = this.options && this.options.defaultBotId ? String(this.options.defaultBotId) : '';
+    var hasDefaultBot = !!defaultBotId && bots.some(function (bot) {
+      return bot && bot.ref && String(bot.ref.id || '') === defaultBotId;
+    });
+    for (var i = 0; i < preview.projects.length; i++) {
+      var project = preview.projects[i];
+      if (!project || !project.id) continue;
+      var hasExistingProject = Array.isArray(project.existingProjects) && project.existingProjects.length > 0;
+      if (hasExistingProject || project.status === 'existing') continue;
+      var readyRoots = (Array.isArray(project.roots) ? project.roots : []).filter(function (row) {
+        return row && row.path && row.status !== 'changed' && !(Array.isArray(row.existingProjects) && row.existingProjects.length > 0);
+      });
+      if (!readyRoots.length) continue;
+      var draft = choiceFor(this, project.id);
+      if (draft.paths.size > 0) continue;
+      readyRoots.forEach(function (row) { draft.paths.add(row.path); });
+      if (!draft.botChoice && hasDefaultBot) draft.botChoice = defaultBotId;
+    }
+  };
+
   DiscoveryDialog.prototype.loadProjectPreview = function (retry) {
     var self = this;
     if (this.closed || this.isBusy() || !this.canReviewProjects() || !currentWorkspaceMatches(this.options) ||
@@ -951,6 +978,7 @@
         throw new Error(tr('工程列表已变化，请重新扫描。', 'The project list changed. Scan the folders again.'));
       }
       self.projectPreview = result;
+      self.autoPreselectDiscoveredProjects(result);
     }).catch(function (error) {
       if (!self.closed) {
         self.setProjectPreviewError(error);
@@ -1087,6 +1115,9 @@
       self.projectPreview = null;
       if (typeof root.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
         try { root.dispatchEvent(new root.CustomEvent('openbot:projects-updated', { detail: { reason: 'projects-imported', projects: result.projects } })); } catch (_) {}
+      }
+      if (typeof self.options.onProjectsImported === 'function') {
+        try { self.options.onProjectsImported(result.projects); } catch (_) {}
       }
       return true;
     }).catch(function (error) {
@@ -1433,7 +1464,11 @@
     if (this.canReviewProjects() && this.projectPreview?.projects.some(function (project) {
       return project.roots.some(function (item) { return item.status !== 'changed'; });
     })) {
-      var importProjectsButton = button(tr('导入所选工程', 'Import selected projects'), 'owld-primary');
+      var selectedProjectCount = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; }).length;
+      var importProjectsLabel = selectedProjectCount > 0
+        ? tr('一键导入所选工程 (' + selectedProjectCount + ')', 'Import selected projects (' + selectedProjectCount + ')')
+        : tr('一键导入所选工程', 'Import selected projects');
+      var importProjectsButton = button(importProjectsLabel, 'owld-primary owld-import-cta-footer');
       importProjectsButton.type = 'submit';
       importProjectsButton.setAttribute('form', projectImportFormId);
       importProjectsButton.dataset.owldAction = 'import-projects';
@@ -1578,7 +1613,11 @@
     heading.id = projectImportFormId + '-title';
     section.appendChild(heading);
     if (!this.projectPreview) {
-      if (this.projectPreviewError) {
+      if (this.localAction === 'previewProjects') {
+        var loadingNote = el('p', 'owld-help', tr('正在整理可导入工程和目录…', 'Preparing discovered projects and folders…'));
+        loadingNote.setAttribute('role', 'status');
+        section.appendChild(loadingNote);
+      } else if (this.projectPreviewError) {
         var error = el('p', 'owld-coverage-note', this.projectPreviewError);
         error.setAttribute('role', 'status');
         var previewDetailNode = renderDetailsNode(this.projectPreviewDetail);
@@ -1603,14 +1642,68 @@
     });
     var selectedChoices = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; });
     var count = selectedChoices.reduce(function (sum, row) { return sum + row.paths.size; }, 0);
+    var selectedProjectCount = selectedChoices.length;
+    var busy = this.isBusy();
+    section.classList.toggle('has-ready-selection', selectedProjectCount > 0);
     var countText = count
-      ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedChoices.length + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedChoices.length + (selectedChoices.length === 1 ? ' project.' : ' projects.'))
+      ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedProjectCount + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedProjectCount + (selectedProjectCount === 1 ? ' project.' : ' projects.'))
       : tr('尚未选择工作树。', 'No worktrees selected yet.');
+    var ctaBanner = el('div', 'owld-import-cta-banner' + (selectedProjectCount > 0 ? ' is-ready' : ''));
+    var ctaCopy = el('div', 'owld-import-cta-copy');
     var selectionCount = el('p', 'owld-selection-count', countText);
     selectionCount.setAttribute('role', 'status');
     selectionCount.setAttribute('aria-live', 'polite');
-    form.appendChild(selectionCount);
-    form.appendChild(el('p', 'owld-help', tr('勾选工作树，再为对应工程新建或关联 BOT。新建的 BOT 会出现在左侧。', 'Select worktrees and create or link a BOT for each project. New BOTs appear in the sidebar.')));
+    ctaCopy.appendChild(selectionCount);
+    ctaCopy.appendChild(el('p', 'owld-help', tr('勾选工作树，再为对应工程新建或关联 BOT。新建的 BOT 会出现在左侧。', 'Select worktrees and create or link a BOT for each project. New BOTs appear in the sidebar.')));
+    ctaBanner.appendChild(ctaCopy);
+    var ctaActions = el('div', 'owld-import-cta-actions');
+    var unimportedReady = (preview.projects || []).filter(function (proj) {
+      var hasExisting = Array.isArray(proj.existingProjects) && proj.existingProjects.length > 0;
+      return !hasExisting && proj.status !== 'existing' && (proj.roots || []).some(function (r) {
+        return r && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0);
+      });
+    });
+    if (unimportedReady.length && unimportedReady.some(function (proj) {
+      var d = choiceFor(self, proj.id);
+      return (proj.roots || []).some(function (r) {
+        return r && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0) && !d.paths.has(r.path);
+      });
+    })) {
+      var selectNewBtn = button(tr('全选未导入工程', 'Select all new'), 'owld-link owld-import-quick-link', function () {
+        unimportedReady.forEach(function (proj) {
+          var d = choiceFor(self, proj.id);
+          (proj.roots || []).forEach(function (r) {
+            if (r && r.path && r.status !== 'changed' && !(Array.isArray(r.existingProjects) && r.existingProjects.length > 0)) d.paths.add(r.path);
+          });
+        });
+        self.clearProjectImportError();
+        self.render();
+      });
+      selectNewBtn.disabled = busy;
+      selectNewBtn.dataset.owldImportSelectAll = 'true';
+      ctaActions.appendChild(selectNewBtn);
+    }
+    if (count > 0) {
+      var clearBtn = button(tr('清空选择', 'Clear'), 'owld-link owld-import-quick-link', function () {
+        self.projectImportDraft.clear();
+        self.clearProjectImportError();
+        self.render();
+      });
+      clearBtn.disabled = busy;
+      clearBtn.dataset.owldImportClearAll = 'true';
+      ctaActions.appendChild(clearBtn);
+    }
+    var inlineImportLabel = selectedProjectCount > 0
+      ? tr('一键导入所选工程 (' + selectedProjectCount + ')', 'Import selected projects (' + selectedProjectCount + ')')
+      : tr('一键导入所选工程', 'Import selected projects');
+    var inlineImportBtn = button(inlineImportLabel, 'owld-primary owld-import-cta-btn', function () {
+      self.importProjects();
+    });
+    inlineImportBtn.dataset.owldImportCta = 'true';
+    inlineImportBtn.disabled = busy || !selectedProjectCount;
+    ctaActions.appendChild(inlineImportBtn);
+    ctaBanner.appendChild(ctaActions);
+    form.appendChild(ctaBanner);
     var relationNotes = new Map();
     (preview.relations || []).forEach(function (relation) {
       var note = tr('父目录 · ', 'Parent folder · ') + relation.parentPath;
@@ -1625,7 +1718,6 @@
       { id: importProjectOnly, name: tr('仅导入工程，稍后关联', 'Import project only, link later') }
     ];
     var list = el('ul', 'owld-root-list');
-    var busy = this.isBusy();
     preview.projects.forEach(function (project, projectIndex) {
       var choice = choiceFor(self, project.id);
       var fieldset = el('fieldset', 'owld-choice-group');

@@ -1711,6 +1711,9 @@
 
   function renderFilters() {
     if (!dom.filters) return;
+    var activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    var focusedFilterId = activeEl && dom.filters.contains(activeEl) && activeEl.dataset ? String(activeEl.dataset.filter || '') : '';
+    var focusedSortId = activeEl && dom.sorts && dom.sorts.contains(activeEl) && activeEl.dataset ? String(activeEl.dataset.sort || '') : '';
     dom.filters.textContent = '';
     FILTERS.forEach(function (filter) {
       var node = button(filter.label, 'ob-health-filter');
@@ -1753,6 +1756,12 @@
         dom.filters.appendChild(node);
       });
     }
+    if (focusedFilterId) {
+      var restoredFilter = Array.from(dom.filters.querySelectorAll('button')).find(function (btn) {
+        return btn.dataset && btn.dataset.filter === focusedFilterId;
+      });
+      if (restoredFilter) restoredFilter.focus({ preventScroll: true });
+    }
     if (dom.sorts) {
       dom.sorts.textContent = '';
       SORTS.forEach(function (sortOpt) {
@@ -1767,6 +1776,12 @@
         });
         dom.sorts.appendChild(sbtn);
       });
+      if (focusedSortId) {
+        var restoredSort = Array.from(dom.sorts.querySelectorAll('button')).find(function (btn) {
+          return btn.dataset && btn.dataset.sort === focusedSortId;
+        });
+        if (restoredSort) restoredSort.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -2885,16 +2900,20 @@
     if (state.focusBotId === row.id) rowEl.classList.add('is-focus');
 
     var botCell = el('td', 'ob-health-cell-bot');
-    botCell.appendChild(renderAvatar(row, identities));
+    var botBtn = button('', 'ob-health-cell-bot-btn');
+    botBtn.addEventListener('click', function () { openCardFor(row.id); });
+    botBtn.appendChild(renderAvatar(row, identities));
     var botText = el('div', 'ob-health-cell-bottext');
     botText.appendChild(el('span', 'ob-health-cell-name', row.name));
     botText.appendChild(el('span', 'ob-health-cell-meta', [
       row.inherited ? tr('默认配置', 'default') : row.providerId || tr('未选服务', 'no provider'),
       row.model || tr('未选模型', 'no model'),
     ].filter(Boolean).join(' · ')));
-    botCell.appendChild(botText);
-    botCell.title = tr('打开 ' + row.name + ' 的卡片详情', 'Open card details for ' + row.name);
-    botCell.addEventListener('click', function () { openCardFor(row.id); });
+    botBtn.appendChild(botText);
+    var openCardLabel = tr('打开 ' + row.name + ' 的卡片详情', 'Open card details for ' + row.name);
+    botBtn.title = openCardLabel;
+    botBtn.setAttribute('aria-label', openCardLabel);
+    botCell.appendChild(botBtn);
     rowEl.appendChild(botCell);
 
     var statusCell = el('td', 'ob-health-cell-status ob-health-cellstatus-' + (row.status === 'stale' ? 'stale' : effectiveOverall));

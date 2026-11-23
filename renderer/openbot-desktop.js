@@ -66,9 +66,10 @@
       : status === 'tools-disabled' ? tr('模型可用 · 工具未启用', 'Model ready · tools disabled')
       : tr('远端可执行', 'Ready on node');
     var modelLabel = model || tr('模型未配置', 'Model not configured');
-    var summary = hostName + ' · ' + tr('模型 ', 'Model ') + modelLabel + ' · ' + stateLabel;
+    var modelSummary = model ? (tr('模型 ', 'Model ') + model) : modelLabel;
+    var summary = hostName + ' · ' + modelSummary + ' · ' + stateLabel;
     var title = tr('远端主机：', 'Remote host: ') + hostName + (hostId && hostId !== hostName ? ' (' + hostId + ')' : '') +
-      ' · ' + tr('模型：', 'Model: ') + modelLabel + ' · ' + tr('状态：', 'Status: ') + stateLabel;
+      ' · ' + tr('模型：', 'Model: ') + (model || tr('未配置', 'not configured')) + ' · ' + tr('状态：', 'Status: ') + stateLabel;
     // A desktop status reply crosses the node control channel, so when that
     // reply still succeeds the host is reachable even if the execution row is
     // stale; keep the connection verdict, but let the label say so.

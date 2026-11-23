@@ -391,7 +391,12 @@ function createAgentSettingsService(options = {}) {
             status = 'unsupported'; reason = item.adapter === 'ownerAction' && typeof host.ownerAction?.reason === 'function' ? host.ownerAction.reason(item.id) : '当前宿主没有接入此操作。';
           } else if (item.access === 'primary' && !authority.primary || item.access === 'leader' && !authority.primary && !authority.leader ||
               item.access === 'private-self' && (actor.spaceId === null || actor.mode !== 'private')) {
-            status = 'denied'; reason = item.access === 'private-self' ? '实例私有记忆仅可在本空间自己的私聊访问。' : '当前会话的实际角色不允许此操作。';
+            status = 'denied';
+            reason = item.access !== 'private-self'
+              ? '当前会话的实际角色不允许此操作。'
+              : actor.spaceId === null
+              ? '当前是个人 1 对 1 私聊（未处于组织工作空间实例内），没有空间实例级私有记忆/工作文件；并非群聊。'
+              : '当前为群聊会话，实例私有记忆仅可在本空间自己的私聊访问。';
           } else if (item.id.startsWith('class.') && actor.spaceId !== null && !authority.primary) {
             status = 'denied'; reason = '空间会话只能管理实例，不能修改全局类。';
           } else if (item.id.startsWith('instance.') && actor.spaceId === null && !authority.primary ||
@@ -486,7 +491,12 @@ function createAgentSettingsService(options = {}) {
             input.action === 'write' && (typeof input.text !== 'string' || !input.text.trim() || input.text.length > 8000 || input.text.includes('\0'))) {
           fail('SETTINGS_INVALID', '实例记忆参数无效或超过长度上限。');
         }
-        if (actor.spaceId === null || actor.mode !== 'private') fail('SETTINGS_SCOPE_DENIED', '实例私有记忆只能在本空间自己的私聊访问。');
+        if (actor.spaceId === null) {
+          fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间实例），没有空间实例级私有记忆（并非群聊）；请直接基于当前个人对话或已绑定工程上下文回答。');
+        }
+        if (actor.mode !== 'private') {
+          fail('SETTINGS_SCOPE_DENIED', '当前为群聊会话，实例私有记忆只能在本空间自己的私聊访问。');
+        }
         const selected = target(actor, { target: 'instance' }, input.action === 'write' ? 'write' : 'read');
         const args = boundedData(input); delete args.action;
         const name = input.action === 'read' ? 'readMemory' : 'writeMemory';
@@ -600,7 +610,12 @@ function createAgentSettingsService(options = {}) {
         object(input, ['action', 'name', 'content', 'expectedRevision', 'offset', 'limit'], ['action']);
         const value = boundedData(input), write = ['write', 'remove'].includes(value.action);
         if (!['list', 'read', 'write', 'remove'].includes(value.action)) fail('SETTINGS_INVALID', '不支持的实例文件操作。');
-        if (actor.spaceId === null || actor.mode !== 'private') fail('SETTINGS_SCOPE_DENIED', '实例文件仅可在本空间自己的私聊访问，管理配置不授予读取成员私有文件的权限。');
+        if (actor.spaceId === null) {
+          fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间实例），没有空间实例级工作文件（并非群聊）；如需查看本地工程文件请使用已绑定的工程工作区或本地工具。');
+        }
+        if (actor.mode !== 'private') {
+          fail('SETTINGS_SCOPE_DENIED', '当前为群聊会话，实例文件仅可在本空间自己的私聊访问，管理配置不授予读取成员私有文件的权限。');
+        }
         const selected = target(actor, { target: 'instance' }, write ? 'write' : 'read');
         const bound = guardedContext(actor, { target: 'instance' }, write ? 'write' : 'read', ctx);
         if (value.action !== 'list' && (typeof value.name !== 'string' || !value.name || value.name.length > 120)) fail('SETTINGS_INVALID', '请提供有效文件名。');

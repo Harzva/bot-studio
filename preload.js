@@ -129,6 +129,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   onVaultHistoryReturn: cb => subscribe('vault-history:return', cb),
   unifiedWorkspaceWarmThread: input => ipcRenderer.invoke('unified-workspace:warm-thread', input),
   unifiedWorkspaceBindRoot: input => ipcRenderer.invoke('unified-workspace:bind-root', input),
+  unifiedWorkspaceImportSessionProject: input => ipcRenderer.invoke('unified-workspace:import-session-project', input),
   unifiedWorkspaceRelocateRoot: input => ipcRenderer.invoke('unified-workspace:relocate-root', input),
   unifiedWorkspaceFileTree: input => ipcRenderer.invoke('unified-workspace:file-tree', input),
   unifiedWorkspaceSearch: input => ipcRenderer.invoke('unified-workspace:search', input),

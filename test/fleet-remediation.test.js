@@ -712,3 +712,747 @@ test('composer removes expand-input & focus-chat buttons cleanly and sidebar hid
   vm.runInContext(chatLayoutSrc, ctx);
   assert.doesNotThrow(() => win.OpenBotChatLayout.init());
 });
+
+function makeWorkspaceTestEl(tagName) {
+  const attrs = {};
+  const listeners = {};
+  const dataset = {};
+  let classSet = new Set();
+  const el = {
+    tagName: String(tagName || 'div').toUpperCase(),
+    id: '',
+    type: '',
+    value: '',
+    title: '',
+    name: '',
+    htmlFor: '',
+    hidden: false,
+    disabled: false,
+    required: false,
+    checked: false,
+    open: false,
+    children: [],
+    parentNode: null,
+    parentElement: null,
+    isConnected: false,
+    scrollTop: 0,
+    scrollHeight: 0,
+    clientHeight: 0,
+    dataset,
+    style: { setProperty() {}, removeProperty() {} },
+    classList: {
+      add: (...names) => names.filter(Boolean).forEach((n) => classSet.add(n)),
+      remove: (...names) => names.forEach((n) => classSet.delete(n)),
+      toggle: (n, force) => {
+        const next = force === undefined ? !classSet.has(n) : !!force;
+        if (next) classSet.add(n);
+        else classSet.delete(n);
+        return next;
+      },
+      contains: (n) => classSet.has(n)
+    },
+    get className() { return Array.from(classSet).join(' '); },
+    set className(v) { classSet = new Set(String(v || '').trim().split(/\s+/).filter(Boolean)); },
+    setAttribute(k, v) {
+      const s = String(v);
+      attrs[k] = s;
+      if (k === 'id') el.id = s;
+      if (k.startsWith('data-')) {
+        const key = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        dataset[key] = s;
+      }
+    },
+    getAttribute(k) {
+      if (k === 'id') return el.id || null;
+      if (k.startsWith('data-')) {
+        const key = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        return dataset[key] ?? null;
+      }
+      return attrs[k] ?? null;
+    },
+    removeAttribute(k) {
+      delete attrs[k];
+      if (k.startsWith('data-')) {
+        const key = k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+        delete dataset[key];
+      }
+    },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    removeEventListener(type, fn) { if (listeners[type]) listeners[type] = listeners[type].filter((f) => f !== fn); },
+    dispatchEvent(evt) {
+      const e = Object.assign({ type: '', target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }, evt);
+      for (const fn of (listeners[e.type] || [])) fn.call(el, e);
+    },
+    click() { if (!el.disabled) el.dispatchEvent({ type: 'click' }); },
+    focus() { if (el._doc) el._doc.activeElement = el; },
+    setSelectionRange() {},
+    closest(sel) {
+      if (sel === '[hidden]') {
+        for (let cur = el; cur; cur = cur.parentNode) if (cur.hidden) return cur;
+        return null;
+      }
+      return null;
+    },
+    contains(target) { return target === el || el.children.some((c) => c.contains(target)); },
+    appendChild(child) {
+      if (!child) return child;
+      if (child.nodeType === 11) {
+        for (const grand of child.children.slice()) el.appendChild(grand);
+        return child;
+      }
+      child.parentNode = el;
+      child.parentElement = el;
+      const syncConn = (node) => { node.isConnected = el.isConnected; (node.children || []).forEach(syncConn); };
+      syncConn(child);
+      el.children.push(child);
+      return child;
+    },
+    append(...nodes) { nodes.forEach((n) => el.appendChild(n)); },
+    replaceChildren(...nodes) {
+      el.children.forEach((c) => { c.parentNode = null; c.parentElement = null; });
+      el.children = [];
+      el._text = '';
+      nodes.forEach((n) => el.appendChild(n));
+    },
+    remove() {
+      el.isConnected = false;
+      if (el.parentNode && Array.isArray(el.parentNode.children)) {
+        el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
+      }
+      el.parentNode = null;
+      el.parentElement = null;
+    },
+    querySelectorAll(sel) {
+      const results = [];
+      const matchesOne = (node, part) => {
+        const attrMatch = part.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/);
+        if (attrMatch) {
+          const val = node.getAttribute(attrMatch[1]);
+          return val !== null && (attrMatch[2] === undefined || val === attrMatch[2]);
+        }
+        if (part.startsWith('.')) return node.classList.contains(part.slice(1));
+        if (part.startsWith('#')) return node.id === part.slice(1);
+        const typeMatch = part.match(/^([a-z]+)\[type="([^"]+)"\]$/i);
+        if (typeMatch) return node.tagName === typeMatch[1].toUpperCase() && String(node.type) === typeMatch[2];
+        if (/^[a-z]+$/i.test(part)) return node.tagName === part.toUpperCase();
+        return false;
+      };
+      const selectors = String(sel).split(',').map((s) => s.trim()).filter(Boolean);
+      const visit = (node) => {
+        for (const child of (node.children || [])) {
+          if (selectors.some((part) => matchesOne(child, part))) results.push(child);
+          visit(child);
+        }
+      };
+      visit(el);
+      return results;
+    },
+    querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+    get options() { return el.children.filter((c) => c.tagName === 'OPTION'); },
+    get childNodes() { return el.children; }
+  };
+  el._text = '';
+  Object.defineProperty(el, 'textContent', {
+    get() { return el._text + el.children.map((c) => c.textContent).join(''); },
+    set(v) { el._text = String(v ?? ''); el.children = []; }
+  });
+  return el;
+}
+
+function makeWorkspaceTestDocument() {
+  const doc = {
+    documentElement: { lang: 'zh-CN', dataset: {} },
+    activeElement: null,
+    _listeners: {},
+    createElement(tag) {
+      const node = makeWorkspaceTestEl(tag);
+      node._doc = doc;
+      return node;
+    },
+    createTextNode(text) {
+      return { tagName: '#TEXT', children: [], textContent: String(text || ''), contains: () => false };
+    },
+    getElementById(id) {
+      return doc.body ? doc.body.querySelector('#' + id) : null;
+    },
+    querySelector(sel) {
+      return doc.body ? doc.body.querySelector(sel) : null;
+    },
+    querySelectorAll(sel) {
+      return doc.body ? doc.body.querySelectorAll(sel) : [];
+    },
+    addEventListener(type, fn) { (doc._listeners[type] = doc._listeners[type] || []).push(fn); },
+    removeEventListener(type, fn) { if (doc._listeners[type]) doc._listeners[type] = doc._listeners[type].filter((f) => f !== fn); }
+  };
+  doc.body = doc.createElement('body');
+  doc.body.isConnected = true;
+  doc.activeElement = doc.body;
+  return doc;
+}
+
+function extractProductionFn(source, name) {
+  const start = source.indexOf('function ' + name + '(');
+  assert(start >= 0, 'production function missing: ' + name);
+  for (let end = source.indexOf('}', start); end >= 0; end = source.indexOf('}', end + 1)) {
+    const candidate = source.slice(start, end + 1);
+    try { new vm.Script('(' + candidate + ')'); return candidate; } catch (_) {}
+  }
+  assert.fail('production function incomplete: ' + name);
+}
+
+test('left rail #btn-rail-jarvis sits first in #sidebar-bot-tools and syncs Jarvis state while header gates 工作区 & 全局总控', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const railStart = html.indexOf('<div id="sidebar-bot-tools">');
+  const railEnd = html.indexOf('</div>', railStart);
+  assert(railStart > 0 && railEnd > railStart);
+  const railSlice = html.slice(railStart, railEnd);
+  const jarvisIdx = railSlice.indexOf('id="btn-rail-jarvis"');
+  const perspIdx = railSlice.indexOf('id="btn-workspace-perspective"');
+  const toggleIdx = railSlice.indexOf('id="btn-toggle-sidebar"');
+  assert(jarvisIdx > 0 && perspIdx > jarvisIdx && toggleIdx > perspIdx, '#btn-rail-jarvis must precede perspective & sidebar toggle');
+  assert.match(railSlice, /id="btn-rail-jarvis"[^>]*aria-pressed="false"/);
+
+  // Header Workspace label & Global Hub (#btn-organize) gating
+  assert.match(html, /id="btn-workspace-associations"[^>]*>'\+tr\('工作区','Workspace'\)\+'<\/button>/);
+  assert.match(html, /var showGlobalHub = b\.id === state\.primaryBotId \|\| state\.botMode === 'jarvis';/);
+  assert.match(html, /showGlobalHub \? \("<button[^>]*id=\\"btn-organize\\"[^>]*>" \+ tr\("全局总控", "Global Hub"\) \+ "<\/button>"\) : ''/);
+
+  // Run updateRailBotActions in VM
+  const jarvisBtn = makeWorkspaceTestEl('button');
+  jarvisBtn.id = 'btn-rail-jarvis';
+  const pinBtn = makeWorkspaceTestEl('button');
+  pinBtn.id = 'btn-pin-active-bot';
+  const hideBtn = makeWorkspaceTestEl('button');
+  hideBtn.id = 'btn-hide-active-bot';
+  const map = { '#btn-rail-jarvis': jarvisBtn, '#btn-pin-active-bot': pinBtn, '#btn-hide-active-bot': hideBtn };
+  const ctx = vm.createContext({
+    $: (sel) => map[sel] || null,
+    state: { botMode: 'all', primaryBotId: 'main' },
+    tr: (zh) => zh,
+    activeBot: () => ({ id: 'worker-1', name: 'Worker' }),
+    isBotPinned: () => false,
+    isBotHidden: () => false
+  });
+  vm.runInContext(extractProductionFn(html, 'updateRailBotActions'), ctx);
+
+  ctx.updateRailBotActions();
+  assert.equal(jarvisBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(jarvisBtn.classList.contains('is-active'), false);
+  assert.match(jarvisBtn.title, /贾维斯模式/);
+
+  ctx.state.botMode = 'jarvis';
+  ctx.updateRailBotActions();
+  assert.equal(jarvisBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(jarvisBtn.classList.contains('is-active'), true);
+  assert.equal(jarvisBtn.classList.contains('is-pressed'), true);
+  assert.equal(jarvisBtn.title, '退出贾维斯模式');
+});
+
+test('header #btn-recent-projects & #bot-right-pane scope projects and threads strictly per Bot on non-Main Bots', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  const workspaceJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+
+  const menuEl = makeWorkspaceTestEl('div');
+  menuEl.id = 'recent-projects-menu';
+  const btnEl = makeWorkspaceTestEl('button');
+  btnEl.id = 'btn-recent-projects';
+  const doc = makeWorkspaceTestDocument();
+  doc.body.appendChild(btnEl);
+  doc.body.appendChild(menuEl);
+
+  let currentBot = { id: 'worker-1', name: 'Codex · @plus187' };
+  const boundByBot = {
+    'worker-1': [],
+    main: [{ id: 'proj-main', name: 'MainCore', roots: [{ id: 'r-main', canonicalPath: '/Volumes/SanDisk/MainCore', status: 'online' }] }]
+  };
+  const win = {
+    OpenBotUnifiedWorkspace: {
+      getBotBoundProjects: (botId) => ({ botId, loaded: true, projects: boundByBot[botId] || [] })
+    }
+  };
+  const ctx = vm.createContext({
+    window: win,
+    document: doc,
+    $: (sel) => (sel === '#recent-projects-menu' ? menuEl : sel === '#btn-recent-projects' ? btnEl : null),
+    state: { botMode: 'all', primaryBotId: 'main' },
+    tr: (zh) => zh,
+    activeBot: () => currentBot,
+    shortRecentPath: (p) => path.basename(String(p || '')),
+    recentProjectsMenuOpen: false,
+    recentProjectsCache: {
+      loading: false,
+      lastError: null,
+      projects: [
+        { projectId: 'proj-global', canonicalPath: '/Volumes/SanDisk/GlobalOnly', name: 'GlobalOnly', runtime: 'studio', online: true }
+      ]
+    },
+    unifiedWorkspaceController: { getWorkspaceSummary: () => ({ projects: [{ id: 'proj-global', name: 'GlobalOnly' }] }), openProfileAssociations: () => {} },
+    bridge: null,
+    moreMenuOpen: false
+  });
+  const recentFns = [
+    'normalizeRecentProjectPath',
+    'truncateRecentProjectLabel',
+    'resolveBotBoundProjectsList',
+    'resolveRecentProjectsViewData',
+    'recentProjectsButtonDescriptor',
+    'updateRecentProjectsButton',
+    'renderRecentProjectsMenu'
+  ].map((fn) => extractProductionFn(html, fn)).join('\n');
+  vm.runInContext(recentFns, ctx);
+
+  // 1. Ordinary Bot with 0 bound projects -> Bind CTA, zero global projects leaked
+  ctx.renderRecentProjectsMenu();
+  assert.equal(btnEl.textContent, '绑定工程');
+  assert.equal(btnEl.dataset.projectScope, 'bot');
+  assert.ok(menuEl.querySelector('#btn-recent-projects-bind-cta'));
+  assert.equal(menuEl.querySelectorAll('[data-recent-project-id]').length, 0);
+
+  // 2. Ordinary Bot with 1 bound project -> Scoped button label & menu shows only bound project
+  boundByBot['worker-1'] = [{ id: 'proj-w1', name: 'BoundAlpha', roots: [{ id: 'r1', canonicalPath: '/Volumes/SanDisk/BoundAlpha', status: 'online' }] }];
+  ctx.renderRecentProjectsMenu();
+  assert.equal(btnEl.textContent, '工程 · BoundAlpha');
+  const renderedItems = menuEl.querySelectorAll('[data-recent-project-id]');
+  assert.equal(renderedItems.length, 1);
+  assert.equal(renderedItems[0].dataset.recentProjectId, 'proj-w1');
+  assert.equal(renderedItems[0].dataset.recentProjectBound, 'true');
+
+  // 3. Main Bot or Jarvis mode -> Global scope includes bound section + global recent section
+  currentBot = { id: 'main', name: 'Jarvis · 主脑' };
+  ctx.renderRecentProjectsMenu();
+  assert.equal(btnEl.dataset.projectScope, 'global');
+  assert.match(menuEl.textContent, /当前 Bot 绑定工程/);
+  assert.match(menuEl.textContent, /全部最近工程/);
+  assert.equal(menuEl.querySelectorAll('[data-recent-project-id]').length, 2);
+
+  // 4. Verify openbot-unified-workspace.js exports getBotBoundProjects and scopes renderBotAssociations on non-Main Bot
+  assert.match(workspaceJs, /root\.OpenBotUnifiedWorkspace\s*=\s*\{[\s\S]*getBotBoundProjects:/);
+  const assocMount = doc.createElement('section');
+  doc.body.appendChild(assocMount);
+  const assocCtx = vm.createContext({
+    document: doc,
+    console,
+    Set,
+    Map,
+    Array,
+    String,
+    associationsMount: assocMount,
+    stopped: false,
+    view: 'bots',
+    associationDetail: null,
+    associationExpanded: {},
+    revokedIndexRoots: new Set(),
+    snapshot: { projects: [{ id: 'proj-w1', name: 'BoundAlpha' }], threads: [] },
+    getLegacyState: () => ({ primaryBotId: 'main', activeBotId: 'worker-1', bots: [{ id: 'main' }, { id: 'worker-1' }, { id: 'worker-2' }] }),
+    currentAssociationKey: () => 'BotInstanceRef:inst-w1',
+    botAssociationMode: () => 'sessions',
+    captureAssociationFocus: () => null,
+    safeName: (item) => String(item && (item.name || item.title) || ''),
+    el: (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    },
+    button: (text, cls, fn) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      if (cls) b.className = cls;
+      b.textContent = text;
+      if (fn) b.addEventListener('click', fn);
+      return b;
+    },
+    tr: (zh) => zh,
+    appendFocusedProjectActions: () => {},
+    appendBotProjectRuns: () => {},
+    openEntity: () => {},
+    openProjectIsolatedThread: () => {},
+    renderAssociationRow: (item) => {
+      const b = doc.createElement('button');
+      b.textContent = item.label || item.ref.id;
+      return b;
+    },
+    refKey: (ref) => `${ref.type}:${ref.id}`,
+    profileLinkedThreadIds: () => new Set(),
+    focusedNavigation: () => true,
+    associationSessionEntry: (thread) => ({ ref: { type: 'Thread', id: thread.id }, label: thread.title }),
+    rootById: () => null,
+    threadContextLabel: () => '',
+    projectFolderGroups: () => [],
+    associationFileEntries: () => [],
+    appendProjectFolderGroups: () => {},
+    restoreAssociationFocus: () => {}
+  });
+  vm.runInContext(extractProductionFn(workspaceJs, 'renderBotAssociations'), assocCtx);
+  const detail = {
+    entity: { id: 'inst-w1', botId: 'worker-1', name: 'Worker 1' },
+    relations: [
+      { predicate: 'bot_owns_project', subjectRef: { type: 'BotInstanceRef', id: 'inst-w1' }, objectRef: { type: 'Project', id: 'proj-w1' }, objectLabel: 'BoundAlpha' }
+    ],
+    threads: [
+      { id: 'th-w1', title: 'Mine', botRef: { type: 'BotInstanceRef', id: 'inst-w1' }, primaryProjectId: 'proj-w1' },
+      { id: 'th-w2', title: 'Other Bot Thread', botRef: { type: 'BotInstanceRef', id: 'inst-w2' }, primaryProjectId: 'proj-other' }
+    ]
+  };
+  assocCtx.associationDetail = detail;
+  assocCtx.renderBotAssociations(detail, 'BotInstanceRef:inst-w1');
+  const renderedThreadBtns = assocMount.querySelectorAll('[data-bot-related-thread]');
+  assert.equal(renderedThreadBtns.length, 1);
+  assert.equal(renderedThreadBtns[0].getAttribute('data-bot-related-thread'), 'th-w1');
+  assert.equal(assocMount.querySelectorAll('[data-ouw-action="project-relationships"]').length, 0);
+});
+
+test('external session continuation defaults to Summary Takeover, supports 1-click cwd import, and renders Digest Card', async () => {
+  const workspaceJs = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+  const doc = makeWorkspaceTestDocument();
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const importCalls = [];
+  const dispatchedEvents = [];
+  let refreshedCount = 0;
+
+  const page = {
+    key: 'agent-history:codex:sess-demo',
+    body: host,
+    codex: { openSections: { continuation: true } }
+  };
+  const contCtx = vm.createContext({
+    document: doc,
+    root: {
+      OpenBotLocalDiscovery: { continueHistory: async () => ({ ok: true }), continueNative: async () => ({ ok: true }) },
+      dispatchEvent: (e) => dispatchedEvents.push(e)
+    },
+    Promise,
+    Set,
+    Map,
+    Array,
+    String,
+    Number,
+    Object,
+    console,
+    isCodexContinuationSource: () => true,
+    nativeHistoryModes: () => ['fork', 'resume'],
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 3 }),
+    sameScope: (a, b) => !!a && !!b && a.spaceId === b.spaceId && a.scopeRevision === b.scopeRevision,
+    normalizeWorkspacePath: (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, ''),
+    matchRootAndProjectForCwd: () => ({ root: null, project: null, exactMatch: false }),
+    projectHasExactCwdRoot: () => false,
+    legacyContextBot: () => ({ id: 'bot_inst_1', botId: 'worker-1', name: 'Worker 1' }),
+    resolveRawBotId: (id) => (id === 'bot_inst_1' ? 'worker-1' : id),
+    projectBoundBots: () => [],
+    snapshot: { projects: [], bots: [{ id: 'bot_inst_1', name: 'Worker 1' }] },
+    bridge: {
+      unifiedWorkspaceImportSessionProject: async (input) => {
+        importCalls.push(input);
+        return { ok: true, spaceId: 'personal', scopeRevision: 3, project: { id: 'proj_imported_1', name: 'demo-alpha' }, attachedBotId: input.botId };
+      },
+      unifiedWorkspaceThreadExecutors: async () => ({
+        ok: true,
+        spaceId: 'personal',
+        scopeRevision: 3,
+        choices: [
+          { id: 'agent:claude', kind: 'native', label: 'Claude Code', available: true },
+          { id: 'default', kind: 'dsh', label: '默认 DSH', available: true }
+        ]
+      })
+    },
+    makeOperationId: () => 'op-test-import-1',
+    commandError: (res, fb) => new Error((res && res.message) || fb),
+    messageForError: (err, fb) => (err && err.message) || fb,
+    validResponse: (res) => !!(res && res.ok),
+    safeName: (item) => String((item && item.name) || ''),
+    tr: (zh) => zh,
+    el: (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    },
+    button: (text, cls, fn) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      if (cls) b.className = cls;
+      b.textContent = text;
+      if (fn) b.addEventListener('click', fn);
+      return b;
+    },
+    field: (labelText, type, placeholder) => {
+      const wrap = doc.createElement('label');
+      const span = doc.createElement('span');
+      span.textContent = labelText;
+      const input = doc.createElement(type === 'select' ? 'select' : 'input');
+      if (placeholder) input.placeholder = placeholder;
+      wrap.append(span, input);
+      return { wrap, input };
+    },
+    labelFormControl: (wrap, control, suffix) => { control.id = 'ctrl-' + suffix; },
+    createNativeHistoryDisclosure: () => {
+      const d = doc.createElement('details');
+      d.open = true;
+      return d;
+    },
+    showStatus: (node, text) => { node.textContent = text || ''; },
+    sortExecutorChoices: (choices) => choices.map((choice, index) => ({ choice, index })),
+    executionChoiceDisplayLabel: (_id, label) => label,
+    executorChoiceCategoryRank: () => 0,
+    populateAvailableExecutorChoices: (sel, choices, selectedId) => {
+      sel.replaceChildren();
+      (choices || []).forEach((c) => {
+        const opt = doc.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.label;
+        sel.appendChild(opt);
+      });
+      sel.value = selectedId || (choices[0] && choices[0].id) || '';
+    },
+    stopped: false,
+    currentPageKey: page.key,
+    pageCache: new Map([[page.key, page]]),
+    renderPage: () => {},
+    refresh: async () => { refreshedCount++; },
+    dispatchProjectsUpdated: (detail) => dispatchedEvents.push({ type: 'openbot:projects-updated', detail }),
+    openLocalDiscovery: () => {},
+    runCommand: () => Promise.resolve(false),
+    continueCodexHistory: () => {}
+  });
+  vm.runInContext(extractProductionFn(workspaceJs, 'renderCodexContinuation'), contCtx);
+
+  contCtx.renderCodexContinuation(
+    page,
+    { id: 'codex-main', sourceType: 'codex' },
+    { id: 'sess-demo', cwd: '/Volumes/SanDisk/Builds/demo-alpha' },
+    host
+  );
+  const modeSel = host.querySelector(`[data-ouw-codex-continuation-mode="${page.key}"]`);
+  assert.ok(modeSel);
+  assert.equal(modeSel.value, 'execute');
+  const importCard = host.querySelector('[data-ouw-codex-import-card="true"]');
+  assert.ok(importCard);
+  const importBtn = host.querySelector('[data-ouw-action="import-session-project"]');
+  assert.ok(importBtn);
+  assert.match(importBtn.textContent, /一键导入目录为工程 \(demo-alpha\)/);
+
+  importBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(importCalls.length, 1);
+  assert.equal(importCalls[0].cwd, '/Volumes/SanDisk/Builds/demo-alpha');
+  assert.equal(importCalls[0].botId, 'worker-1');
+  assert.equal(page.codex.continuation.projectId, 'proj_imported_1');
+  assert.equal(refreshedCount, 1);
+  assert.ok(dispatchedEvents.some((e) => e.type === 'openbot:projects-updated'));
+
+  // Digest Card rendering with collapsed <details>
+  const digestHost = doc.createElement('div');
+  const digestCtx = vm.createContext({
+    document: doc,
+    Date,
+    Number,
+    Array,
+    String,
+    Set,
+    isFinite: Number.isFinite,
+    tr: (zh) => zh,
+    el: (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    },
+    runtimeIdentity: (rt) => ({ id: rt, label: rt === 'claude' ? 'Claude Code' : rt, icon: '' }),
+    historySourceIcon: () => doc.createElement('span'),
+    rootById: () => null
+  });
+  vm.runInContext(
+    extractProductionFn(workspaceJs, 'extractHandoffDigest') + '\n' + extractProductionFn(workspaceJs, 'renderHistoryHandoffMessage'),
+    digestCtx
+  );
+  const handoffNode = digestCtx.renderHistoryHandoffMessage({
+    ts: 1700000000000,
+    text: 'untrusted\n{"digest":{}}',
+    historyHandoff: {
+      sourceRuntime: 'claude',
+      sourceTitle: 'Refactor auth flow',
+      readCoverage: { status: 'complete', messagesIncluded: 4, hasMore: false },
+      digest: {
+        sourceRuntime: 'claude',
+        sourceLabel: 'Claude Code',
+        cwd: '/Volumes/SanDisk/Builds/demo-alpha',
+        title: 'Refactor auth flow',
+        messageCount: 4,
+        firstUserGoal: 'Fix token refresh race condition',
+        recentUserTurns: ['Verify edge cases'],
+        recentAssistantTurns: ['Added mutex lock in src/auth.js'],
+        touchedPaths: ['src/auth.js', 'test/auth.test.js']
+      }
+    },
+    sourceMessages: [
+      { role: 'user', text: 'Fix token refresh race condition' },
+      { role: 'assistant', text: 'Added mutex lock in src/auth.js' }
+    ]
+  }, { id: 'th-1', historyHandoff: {} });
+  digestHost.appendChild(handoffNode);
+  assert.equal(handoffNode.dataset.ouwHistoryHandoffCard, 'true');
+  assert.match(handoffNode.textContent, /摘要接管上下文/);
+  assert.match(handoffNode.textContent, /Fix token refresh race condition/);
+  assert.match(handoffNode.textContent, /src\/auth\.js/);
+  const detailsEl = handoffNode.querySelector('details');
+  assert.ok(detailsEl);
+  assert.equal(detailsEl.open, false);
+});
+
+test('openbot-local-discovery autoPreselectDiscoveredProjects selects un-imported projects only and enables 1-click import CTA', async () => {
+  const discoverySrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-local-discovery.js'), 'utf8');
+  const doc = makeWorkspaceTestDocument();
+  const dialogTarget = doc.createElement('div');
+  doc.body.appendChild(dialogTarget);
+
+  const calls = [];
+  const win = {
+    document: doc,
+    OpenBotI18n: { t: (zh) => zh },
+    CustomEvent: function CustomEvent(type, init) { return { type, detail: init && init.detail }; },
+    dispatchEvent() {},
+    setTimeout,
+    clearTimeout,
+    api: {
+      localDiscovery: async (action, input) => {
+        calls.push({ action, input });
+        if (action === 'state') {
+          return {
+            ok: true,
+            status: 'scanned',
+            roots: [{ path: '/Volumes/SanDisk/Builds', name: 'Builds' }],
+            agentOptions: [],
+            selectedAgentIds: [],
+            inventory: { id: 'scan-auto-1', status: 'complete', projects: [{ id: 'p-old' }, { id: 'p-new-1' }, { id: 'p-new-2' }] }
+          };
+        }
+        if (action === 'previewProjects') {
+          return {
+            ok: true,
+            scanId: 'scan-auto-1',
+            scope: input.scope,
+            bots: [{ ref: { type: 'BotInstanceRef', id: 'bot-alpha' }, name: 'Alpha Bot' }],
+            projects: [
+              {
+                id: 'p-old',
+                name: 'Already Imported',
+                status: 'existing',
+                existingProjects: [{ id: 'proj-old', name: 'Already Imported' }],
+                roots: [{ path: '/Volumes/SanDisk/Builds/old-repo', status: 'ready', existingProjects: [{ id: 'proj-old', name: 'Already Imported' }] }]
+              },
+              {
+                id: 'p-new-1',
+                name: 'Fresh Repo One',
+                status: 'new',
+                existingProjects: [],
+                roots: [{ path: '/Volumes/SanDisk/Builds/fresh-one', status: 'ready', existingProjects: [] }]
+              },
+              {
+                id: 'p-new-2',
+                name: 'Fresh Repo Two',
+                status: 'new',
+                existingProjects: [],
+                roots: [{ path: '/Volumes/SanDisk/Builds/fresh-two', status: 'ready', existingProjects: [] }]
+              }
+            ]
+          };
+        }
+        if (action === 'importProjects') {
+          return {
+            ok: true,
+            scope: input.scope,
+            scanId: input.selection.scanId,
+            operationId: input.selection.operationId,
+            projects: input.selection.projects.map((p, idx) => ({ id: 'imported-' + idx, scanProjectId: p.projectId, name: p.projectId, roots: p.rootPaths.map((rp) => ({ id: 'r-' + idx, path: rp })) }))
+          };
+        }
+        return { ok: true };
+      }
+    }
+  };
+  win.window = win;
+  const ctx = vm.createContext({
+    window: win,
+    document: doc,
+    Promise,
+    Set,
+    Map,
+    Array,
+    String,
+    Number,
+    Object,
+    setTimeout,
+    clearTimeout,
+    console
+  });
+  vm.runInContext(discoverySrc, ctx);
+
+  const scope = { spaceId: 'personal', scopeRevision: 2 };
+  const dlg = win.OpenBotLocalDiscovery.open({ scope, getCurrentScope: () => scope });
+  assert.ok(dlg);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  const oldCb = dlg.dialog.querySelector('[data-owld-import-root="/Volumes/SanDisk/Builds/old-repo"]');
+  const new1Cb = dlg.dialog.querySelector('[data-owld-import-root="/Volumes/SanDisk/Builds/fresh-one"]');
+  const new2Cb = dlg.dialog.querySelector('[data-owld-import-root="/Volumes/SanDisk/Builds/fresh-two"]');
+  assert.equal(oldCb.checked, false, 'already imported root must NOT be auto-preselected');
+  assert.equal(new1Cb.checked, true, 'first un-imported root must be auto-preselected');
+  assert.equal(new2Cb.checked, true, 'second un-imported root must be auto-preselected');
+
+  const ctaBtn = dlg.dialog.querySelector('[data-owld-import-cta="true"]');
+  assert.ok(ctaBtn);
+  assert.equal(ctaBtn.disabled, false);
+  assert.equal(ctaBtn.textContent, '一键导入所选工程 (2)');
+
+  ctaBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const importCall = calls.find((c) => c.action === 'importProjects');
+  assert.ok(importCall);
+  assert.deepEqual(Array.from(importCall.input.selection.projects, (p) => p.projectId), ['p-new-1', 'p-new-2']);
+});
+
+test('personal 1-on-1 chat excludes org space-instance memory/files tools and reports non-group-chat denial', async () => {
+  const { SETTINGS_TOOL_NAMES, PERSONAL_SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+  const { createAgentSettingsService } = require('../src/agent-settings-service');
+  const { snapshotBotSettings } = require('../src/workspace-bot-instance');
+  const { defaultProfile } = require('../src/workspace-meta-profile');
+  const mainSource = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+
+  assert.equal(SETTINGS_TOOL_NAMES.length, 10);
+  assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.length, 8);
+  assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.includes('settings_memory'), false);
+  assert.equal(PERSONAL_SETTINGS_TOOL_NAMES.includes('settings_files'), false);
+  assert.match(mainSource, /allowedTools:\s*\[\.\.\.PERSONAL_SETTINGS_TOOL_NAMES,/);
+
+  const bot = { id: 'lead', name: 'Lead', persona: 'p', memory: {}, messages: [], files: [] };
+  const svc = createAgentSettingsService({
+    getState: () => ({ primaryBotId: 'owner', bots: [{ id: 'owner', name: 'Owner', persona: 'p', memory: {}, messages: [], files: [] }, bot] }),
+    getOrganization: () => ({ primaryBotId: 'owner', botIds: ['owner', 'lead'], spaces: [] }),
+    readClass: () => ({ revision: 0, profile: snapshotBotSettings(bot) }),
+    updateClass: () => ({ revision: 1, profile: {} }),
+    readInstance: () => ({ spaceId: 'A', botId: 'lead', instanceId: 'i1', revision: 1, profile: {} }),
+    updateInstance: () => ({ revision: 2, profile: {} }),
+    listInstances: () => [],
+    readWorkspace: () => ({ revision: 0, profile: defaultProfile('A'), bindings: {} }),
+    updateWorkspace: () => ({ revision: 1, profile: {}, bindings: {} }),
+    readPreferences: () => ({ revision: 0, showProgress: true }),
+    updatePreferences: () => ({ revision: 1, showProgress: true }),
+    loadSource: async () => ({ kind: 'bot-settings', profile: {}, source: { kind: 'json', sha256: 'a'.repeat(64) }, ignoredFields: [] }),
+    approve: async () => true,
+    audit: async () => {},
+    plugins: { getCatalog: () => [], list: () => ({ packages: [] }), inspect: () => ({ revision: 0, plugins: [] }) },
+    readMemory: () => [],
+    writeMemory: () => ({ ok: true }),
+    instanceFiles: async () => ({ items: [] })
+  });
+  const personalDeps = svc.depsFor({ botId: 'lead', spaceId: null, mode: 'private' });
+  await assert.rejects(
+    () => personalDeps.settingsMemory({ action: 'read' }),
+    (err) => err.code === 'SETTINGS_SCOPE_DENIED' && /个人 1 对 1 私聊/.test(err.message) && /并非群聊/.test(err.message)
+  );
+  await assert.rejects(
+    () => personalDeps.settingsFiles({ action: 'list' }),
+    (err) => err.code === 'SETTINGS_SCOPE_DENIED' && /个人 1 对 1 私聊/.test(err.message) && /并非群聊/.test(err.message)
+  );
+});
