@@ -596,7 +596,7 @@ function redactAgentError(text) {
 function normalizeMcpServers(value) {
   const invalid = () => { throw Object.assign(new Error('受控工具配置无效'), { code: 'BAD_AGENT_MCP_CONFIG' }); };
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 4) return invalid();
+  if (!Array.isArray(value) || value.length > 5) return invalid();
   const names = value.map(s => s?.name);
   if (new Set(names).size !== names.length || (names.includes('openbot_browser') && names.length !== 1)) return invalid();
   const plain = isPlainRecord;
@@ -605,7 +605,7 @@ function normalizeMcpServers(value) {
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);
   return Array.from(value, server => {
     if (!plain(server) || Object.keys(server).some(k => !['name', 'command', 'args', 'env'].includes(k)) ||
-        !['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone', 'openbot_computer'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
+        !['openbot_browser', 'openbot_settings', 'app_observation', 'android_phone', 'openbot_computer', 'openbot_mcp'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
         !Array.isArray(server.args) || server.args.length > 32 || ![...server.args].every(v => string(v, 4096)) ||
         (server.env !== undefined && (!Array.isArray(server.env) || server.env.length > 32))) return invalid();
     const seen = new Set();
@@ -753,6 +753,17 @@ function openClawGatewayUnavailableError(detail) {
   );
 }
 
+function scrubAdapterEnv(env, specId) {
+  const base = env || process.env;
+  if (specId === 'codex') return base;
+  if (!Object.prototype.hasOwnProperty.call(base, 'CODEX_THREAD_ID') && base.CODEX_THREAD_ID === undefined) {
+    return base;
+  }
+  const copy = { ...base };
+  delete copy.CODEX_THREAD_ID;
+  return copy;
+}
+
 class AcpClient {
   constructor(opts) {
     const o = opts || {};
@@ -768,7 +779,7 @@ class AcpClient {
     this.callerClosed = false;
     this.closeError = null;
     this.cwd = path.resolve(o.cwd || process.cwd());
-    this.env = o.env || process.env;
+    this.env = scrubAdapterEnv(o.env || process.env, o.spec?.id);
     this.mcpServers = normalizeMcpServers(o.mcpServers);
     this.acpState = createAcpState();
     this.sessionEpoch = 0;
@@ -1427,9 +1438,10 @@ async function runAgent(opts) {
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
     let text = '';
     let outputBytes = 0;
+    const acpEnv = scrubAdapterEnv(launch ? launch.env : (o.env || process.env), spec.id);
     const client = new AcpClient({
       ...o, bin: launch?.command || bin, args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
-      ...(launch ? { env: launch.env } : {}), cwd, mcpServers,
+      env: acpEnv, cwd, mcpServers,
       onPermission: typeof o.onPermission === 'function' ? async (params, operation) => {
         checkBeforeExecute(o);
         const choice = await o.onPermission(params, operation);
@@ -1536,7 +1548,8 @@ async function runAgent(opts) {
     catch (e) { reject(e); return; }
     try {
       if (launch?.identity) launch.identity.forEach(assertExecutorExecutable);
-      child = (o.spawn || spawn)(launch?.product === 'codex' ? launch.command : bin, args, { cwd, env: launch?.product === 'codex' ? launch.env : o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
+      const cliEnv = launch?.product === 'codex' ? launch.env : scrubAdapterEnv(o.env || process.env, spec.id);
+      child = (o.spawn || spawn)(launch?.product === 'codex' ? launch.command : bin, args, { cwd, env: cliEnv, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd, o.processOwner);
     let buf = '', text = '', errBuf = '', protocolError = '', protocolErrorCode = '', outputBytes = 0;

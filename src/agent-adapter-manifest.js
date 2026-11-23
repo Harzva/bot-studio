@@ -16,6 +16,7 @@ const FEATURES = Object.freeze(['cli', 'acp', 'modelSelection', 'sessionLoad', '
 const BLOCKED_COMMANDS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'cmd', 'powershell', 'pwsh',
   'node', 'nodejs', 'deno', 'python', 'python3', 'ruby', 'perl', 'php', 'osascript',
   'env', 'eval', 'exec', 'npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bun', 'bunx', 'uv', 'uvx', 'pip', 'pip3', 'curl', 'wget']);
+const RESERVED_ADAPTER_IDS = new Set(['dsh', 'legacy', 'default', 'auto']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 function freeze(value) {
@@ -92,7 +93,7 @@ function normalizeManifest(input) {
     'packageVersion', 'compatibility', 'source', 'logo'], 'manifest');
   if (value.schema !== SCHEMA || value.version !== VERSION) throw fail('MANIFEST_VERSION_UNSUPPORTED', 'Unsupported adapter manifest schema or version');
   const id = string(value.id, 64, 'id');
-  if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)) throw fail('INVALID_MANIFEST', 'Invalid adapter ID');
+  if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || RESERVED_ADAPTER_IDS.has(id)) throw fail('INVALID_MANIFEST', 'Invalid or reserved adapter ID');
   const result = { schema: SCHEMA, version: VERSION, id, name: string(value.name, 100, 'name'), command: command(value.command), transports: {} };
   for (const key of ['vendor', 'description']) if (value[key] !== undefined) result[key] = string(value[key], key === 'vendor' ? 100 : 1000, key);
   if (value.homepage !== undefined) {
@@ -182,7 +183,7 @@ function createRegistry({ builtinSpecs = [], approvedExecutables = {} } = {}) {
   const executableMap = jsonCopy(approvedExecutables);
   fields(executableMap, Object.keys(executableMap), 'approved executable mapping');
   for (const [id, bin] of Object.entries(executableMap)) {
-    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || typeof bin !== 'string' || !path.isAbsolute(bin) || /[\u0000-\u001f\u007f]/.test(bin)) {
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) || RESERVED_ADAPTER_IDS.has(id) || typeof bin !== 'string' || !path.isAbsolute(bin) || /[\u0000-\u001f\u007f]/.test(bin)) {
       throw fail('INVALID_EXECUTABLE_MAPPING', 'Approved executable mapping must bind an adapter ID to an absolute local path');
     }
     mappings[id] = bin;

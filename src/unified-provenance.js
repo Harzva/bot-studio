@@ -20,7 +20,7 @@ function sessionIdentity({ spaceId, botInstanceId, botId, threadId, adapterId, h
 }
 
 function projectAgentSessionThreadId(key) {
-  return /^desktop:thread_exec_(thread_[a-f0-9]{40}):unified:[a-f0-9]{64}$/.exec(key)?.[1] || null;
+  return /^desktop:thread_exec_([A-Za-z0-9][A-Za-z0-9_.-]{0,199}):unified:[a-f0-9]{64}$/.exec(key)?.[1] || null;
 }
 
 function modelEvidence({ requested, resolved, requestedModel, resolvedModel, adapterId, providerId, result, at = new Date().toISOString() }) {

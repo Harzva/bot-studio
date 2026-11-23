@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {UnifiedFileService}=require('../src/unified-file-service');
+const { execFileSync, execFile } = require('node:child_process');
+const {UnifiedFileService, parsePorcelainV2Z, readWorktreeGitChanges}=require('../src/unified-file-service');
 async function fixture(t,options={}) {
   const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'openbot-unified-files-'))),root=path.join(home,'root');fs.mkdirSync(root);
   const binding={id:'root1',spaceId:'space1',hostId:'local',path:root,status:'online',revision:1,worktree:'owned-test'};
@@ -333,4 +334,336 @@ test('unchanged periodic reconciliation preserves searchable revision and pagina
   const revised = await f.service.startIndex(f.scope); assert(revised.coverage.indexRevision > initial.coverage.indexRevision);
   await assert.rejects(f.search('periodic stable marker', { limit: 2, cursor: first.cursor }), { code: 'CURSOR_STALE' });
   assert.equal((await f.search('periodic revised marker')).items.length, 1);
+});
+
+function initGitRepo(dir) {
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Test User');
+  git('config', 'user.email', 'test@example.com');
+  return git;
+}
+
+test('worktreeChanges parses git states, renames with spaces, initial/detached heads, and maxEntries truncation', async t => {
+  const f = await fixture(t);
+  const git = initGitRepo(f.root);
+  f.write('keep.txt', 'v1\n');
+  f.write('both.txt', 'v1\n');
+  f.write('unstaged-mod.txt', 'v1\n');
+  f.write('staged-del.txt', 'v1\n');
+  f.write('unstaged-del.txt', 'v1\n');
+  f.write('old name.txt', 'rename me\n');
+  f.write('z-after-rename.txt', 'v1\n');
+  assert.equal(parsePorcelainV2Z('# branch.oid (initial)\0# branch.head main\0').head, '(initial)');
+  git('add', '.');
+  git('commit', '-m', 'init');
+
+  const clean = await f.service.worktreeChanges(f.scope);
+  assert.equal(clean.ok, true);
+  assert.equal(clean.spaceId, 'space1');
+  assert.equal(clean.scopeRevision, 7);
+  assert.equal(clean.rootId, 'root1');
+  assert.equal(clean.isGitRepo, true);
+  assert.equal(clean.branch, 'main');
+  assert.match(clean.head, /^[0-9a-f]{40}$/);
+  assert.equal(clean.clean, true);
+  assert.deepEqual(clean.entries, []);
+  assert.equal(clean.truncated, false);
+  assert.equal(clean.totalEntries, 0);
+
+  f.write('staged-add.txt', 'new\n');
+  git('add', 'staged-add.txt');
+  f.write('both.txt', 'v2-staged\n');
+  git('add', 'both.txt');
+  f.write('both.txt', 'v3-unstaged\n');
+  f.write('unstaged-mod.txt', 'v2\n');
+  f.write('目录/新 文件.txt', 'untracked\n');
+  git('rm', 'staged-del.txt');
+  fs.unlinkSync(path.join(f.root, 'unstaged-del.txt'));
+  git('mv', 'old name.txt', 'renamed file.txt');
+  f.write('z-after-rename.txt', 'v2\n');
+
+  const dirty = await f.service.worktreeChanges(f.scope);
+  assert.equal(dirty.clean, false);
+  assert.equal(dirty.truncated, false);
+  const byPath = Object.fromEntries(dirty.entries.map(e => [e.path, e]));
+  assert.equal(byPath['staged-add.txt'].status, 'added');
+  assert.equal(byPath['staged-add.txt'].staged, true);
+  assert.equal(byPath['staged-add.txt'].unstaged, false);
+  assert.equal(byPath['both.txt'].status, 'modified');
+  assert.equal(byPath['both.txt'].staged, true);
+  assert.equal(byPath['both.txt'].unstaged, true);
+  assert.equal(byPath['both.txt'].stagedStatus, 'modified');
+  assert.equal(byPath['both.txt'].unstagedStatus, 'modified');
+  assert.equal(byPath['unstaged-mod.txt'].status, 'modified');
+  assert.equal(byPath['unstaged-mod.txt'].staged, false);
+  assert.equal(byPath['unstaged-mod.txt'].unstaged, true);
+  assert.equal(byPath['目录/新 文件.txt'].status, 'untracked');
+  assert.equal(byPath['目录/新 文件.txt'].xy, '??');
+  assert.equal(byPath['staged-del.txt'].status, 'deleted');
+  assert.equal(byPath['staged-del.txt'].staged, true);
+  assert.equal(byPath['unstaged-del.txt'].status, 'deleted');
+  assert.equal(byPath['unstaged-del.txt'].unstaged, true);
+  assert.equal(byPath['renamed file.txt'].status, 'renamed');
+  assert.equal(byPath['renamed file.txt'].previousPath, 'old name.txt');
+  assert.equal(byPath['renamed file.txt'].staged, true);
+  assert.equal(byPath['z-after-rename.txt'].status, 'modified');
+
+  const capped = await f.service.worktreeChanges({ ...f.scope, maxEntries: 3 });
+  assert.equal(capped.entries.length, 3);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.totalEntries, dirty.totalEntries);
+  assert.equal(capped.clean, false);
+});
+
+test('worktreeChanges handles non-git directories and missing git binary gracefully', async t => {
+  const f = await fixture(t);
+  f.write('plain.txt', 'hello');
+  const plain = await f.service.worktreeChanges(f.scope);
+  assert.deepEqual(plain, {
+    ok: true, spaceId: 'space1', scopeRevision: 7, rootId: 'root1',
+    isGitRepo: false, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0,
+  });
+
+  const noGit = await fixture(t, {
+    execFileImpl: (_cmd, _args, _opts, cb) => cb(Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' })),
+  });
+  const missing = await noGit.service.worktreeChanges(noGit.scope);
+  assert.equal(missing.ok, true);
+  assert.equal(missing.isGitRepo, false);
+  assert.equal(missing.gitUnavailable, true);
+  assert.equal(missing.clean, true);
+  assert.deepEqual(missing.entries, []);
+});
+
+test('worktreeChanges isolates subdirectory roots and strips prefix without leaking siblings', async t => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-git-subdir-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'repo');
+  const sub = path.join(repo, 'sub');
+  const other = path.join(repo, 'other');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.mkdirSync(other, { recursive: true });
+  const git = initGitRepo(repo);
+  fs.writeFileSync(path.join(other, 'secret.txt'), 'secret\n');
+  fs.writeFileSync(path.join(other, 'moved.txt'), 'move\n');
+  fs.writeFileSync(path.join(sub, 'inside.txt'), 'in\n');
+  fs.writeFileSync(path.join(sub, 'inner-old.txt'), 'inner\n');
+  git('add', '.');
+  git('commit', '-m', 'init');
+  fs.writeFileSync(path.join(other, 'secret.txt'), 'modified secret\n');
+  fs.writeFileSync(path.join(sub, 'inside.txt'), 'modified in\n');
+  git('mv', 'other/moved.txt', 'sub/moved.txt');
+  git('mv', 'sub/inner-old.txt', 'sub/inner-new.txt');
+
+  const service = new UnifiedFileService({
+    dir: path.join(home, 'db'),
+    watch: false,
+    authorizeRoot: async (spaceId, rootId) => spaceId === 'space1' && rootId === 'subroot'
+      ? { id: 'subroot', spaceId: 'space1', hostId: 'local', path: sub, status: 'online', revision: 1 }
+      : null,
+  });
+  await service.ready();
+  t.after(() => service.close());
+
+  const res = await service.worktreeChanges({ spaceId: 'space1', scopeRevision: 2, rootId: 'subroot' });
+  assert.equal(res.isGitRepo, true);
+  assert.equal(res.clean, false);
+  assert.equal(JSON.stringify(res).includes('secret.txt'), false);
+  const byPath = Object.fromEntries(res.entries.map(e => [e.path, e]));
+  assert.equal(byPath['inside.txt'].status, 'modified');
+  assert.equal(byPath['moved.txt'].status, 'added');
+  assert.equal(byPath['moved.txt'].previousPath, null);
+  assert.equal(byPath['inner-new.txt'].status, 'renamed');
+  assert.equal(byPath['inner-new.txt'].previousPath, 'inner-old.txt');
+
+  const parsedCrossRename = parsePorcelainV2Z(
+    '2 R. N... 100644 100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 R100 sub/moved.txt\0other/moved.txt\0',
+    { prefix: 'sub/' },
+  );
+  assert.equal(parsedCrossRename.entries[0].path, 'moved.txt');
+  assert.equal(parsedCrossRename.entries[0].status, 'renamed');
+  assert.equal(parsedCrossRename.entries[0].previousPath, null);
+});
+
+test('worktreeChanges enforces authorization, symlink, validation, and SCOPE_CHANGED checks', async t => {
+  let execGate;
+  const f = await fixture(t, {
+    execFileImpl: (cmd, args, opts, cb) => {
+      if (execGate) {
+        execGate.started();
+        execGate.wait.then(() => execFile(cmd, args, opts, cb));
+        return;
+      }
+      execFile(cmd, args, opts, cb);
+    },
+  });
+  initGitRepo(f.root);
+  f.write('a.txt', '1\n');
+
+  await assert.rejects(f.service.worktreeChanges({ ...f.scope, scopeRevision: -1 }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(f.service.worktreeChanges({ ...f.scope, scopeRevision: '1' }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(f.service.worktreeChanges({ ...f.scope, maxEntries: 0 }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(f.service.worktreeChanges({ ...f.scope, extra: true }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(f.service.worktreeChanges({ ...f.scope, spaceId: 'other' }), { code: 'ROOT_ACCESS_DENIED' });
+
+  f.deny();
+  await assert.rejects(f.service.worktreeChanges(f.scope), { code: 'ROOT_ACCESS_DENIED' });
+  f.allow();
+  f.binding.hostId = 'remote';
+  await assert.rejects(f.service.worktreeChanges(f.scope), { code: 'ROOT_REMOTE_UNSUPPORTED' });
+  f.binding.hostId = 'local';
+  f.binding.status = 'offline';
+  await assert.rejects(f.service.worktreeChanges(f.scope), { code: 'ROOT_OFFLINE' });
+  f.binding.status = 'online';
+
+  let started, release;
+  execGate = {
+    started: () => started(),
+    wait: new Promise(resolve => { release = resolve; }),
+  };
+  const startedPromise = new Promise(resolve => { started = resolve; });
+  const inFlight = f.service.worktreeChanges(f.scope);
+  await startedPromise;
+  f.binding.revision += 1;
+  release();
+  await assert.rejects(inFlight, { code: 'SCOPE_CHANGED' });
+  execGate = null;
+
+  const realTarget = f.root + '-real';
+  fs.renameSync(f.root, realTarget);
+  fs.symlinkSync(realTarget, f.root);
+  await assert.rejects(f.service.worktreeChanges(f.scope), { code: 'ROOT_PATH_CHANGED' });
+});
+
+test('worktreeChanges preserves leading/trailing spaces and embedded newlines in subdirectory --show-prefix', async t => {
+  const subdirNames = [' sub', ' sub_space '];
+  if (process.platform !== 'win32') subdirNames.push('sub\ndir');
+
+  for (const [idx, subName] of subdirNames.entries()) {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `openbot-git-special-prefix-${idx}-`)));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const repo = path.join(home, 'repo');
+    const sub = path.join(repo, subName);
+    const other = path.join(repo, 'other');
+    const trimmedSibling = path.join(repo, 'sub');
+    fs.mkdirSync(sub, { recursive: true });
+    fs.mkdirSync(other, { recursive: true });
+    fs.mkdirSync(trimmedSibling, { recursive: true });
+
+    const git = initGitRepo(repo);
+    fs.writeFileSync(path.join(other, 'sibling.txt'), 'secret\n');
+    fs.writeFileSync(path.join(trimmedSibling, 'trimmed-sibling.txt'), 'trimmed\n');
+    fs.writeFileSync(path.join(sub, 'tracked.txt'), 'v1\n');
+    fs.writeFileSync(path.join(sub, 'rename-old.txt'), 'rename me\n');
+    git('add', '.');
+    git('commit', '-m', 'init');
+
+    fs.writeFileSync(path.join(other, 'sibling.txt'), 'modified secret\n');
+    fs.writeFileSync(path.join(other, 'untracked-secret.txt'), 'new secret\n');
+    fs.writeFileSync(path.join(trimmedSibling, 'trimmed-sibling.txt'), 'modified trimmed\n');
+    fs.writeFileSync(path.join(sub, 'tracked.txt'), 'v2\n');
+    fs.writeFileSync(path.join(sub, 'new file.txt'), 'untracked inside\n');
+    git('mv', `${subName}/rename-old.txt`, `${subName}/rename-new.txt`);
+
+    const service = new UnifiedFileService({
+      dir: path.join(home, 'db'),
+      watch: false,
+      authorizeRoot: async (spaceId, rootId) => spaceId === 'space1' && rootId === 'special-sub'
+        ? { id: 'special-sub', spaceId: 'space1', hostId: 'local', path: sub, status: 'online', revision: 1 }
+        : null,
+    });
+    await service.ready();
+    t.after(() => service.close());
+
+    const res = await service.worktreeChanges({ spaceId: 'space1', scopeRevision: 3, rootId: 'special-sub' });
+    assert.equal(res.isGitRepo, true, `subdir=${JSON.stringify(subName)}`);
+    assert.equal(res.clean, false, `subdir=${JSON.stringify(subName)}`);
+    assert.equal(JSON.stringify(res).includes('sibling.txt'), false);
+    assert.equal(JSON.stringify(res).includes('untracked-secret.txt'), false);
+    assert.equal(JSON.stringify(res).includes('trimmed-sibling.txt'), false);
+
+    const byPath = Object.fromEntries(res.entries.map(e => [e.path, e]));
+    assert.deepEqual(Object.keys(byPath).sort(), ['new file.txt', 'rename-new.txt', 'tracked.txt']);
+    assert.equal(byPath['tracked.txt'].status, 'modified');
+    assert.equal(byPath['new file.txt'].status, 'untracked');
+    assert.equal(byPath['rename-new.txt'].status, 'renamed');
+    assert.equal(byPath['rename-new.txt'].previousPath, 'rename-old.txt');
+  }
+});
+
+test('readWorktreeGitChanges and parsePorcelainV2Z handle leading-space and embedded-newline prefixes directly', async () => {
+  const mkExec = (revOut, statusOut) => (_cmd, args, _opts, cb) => {
+    if (args.includes('rev-parse')) return cb(null, revOut, '');
+    if (args.includes('status')) return cb(null, statusOut, '');
+    return cb(new Error('unexpected git args: ' + args.join(' ')));
+  };
+
+  const rootCase = await readWorktreeGitChanges({
+    canonicalPath: '/tmp/repo',
+    execFileImpl: mkExec(
+      'true\n\n',
+      '# branch.oid 0123456789abcdef0123456789abcdef01234567\0# branch.head main\0? root-file.txt\0',
+    ),
+  });
+  assert.equal(rootCase.isGitRepo, true);
+  assert.equal(rootCase.clean, false);
+  assert.deepEqual(rootCase.entries.map(e => e.path), ['root-file.txt']);
+
+  const leadingSpaceCase = await readWorktreeGitChanges({
+    canonicalPath: '/tmp/repo/ sub',
+    execFileImpl: mkExec(
+      'true\n sub/\n',
+      [
+        '# branch.oid 0123456789abcdef0123456789abcdef01234567',
+        '# branch.head main',
+        '1 .M N... 100644 100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222  sub/inside.txt',
+        '1 .M N... 100644 100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 sub/wrong.txt',
+        '?  sub/added.txt',
+        '? other/secret.txt',
+        '',
+      ].join('\0'),
+    ),
+  });
+  assert.equal(leadingSpaceCase.clean, false);
+  assert.deepEqual(leadingSpaceCase.entries.map(e => [e.path, e.status]), [
+    ['inside.txt', 'modified'],
+    ['added.txt', 'untracked'],
+  ]);
+
+  const embeddedNewlineCase = await readWorktreeGitChanges({
+    canonicalPath: '/tmp/repo/sub\ndir',
+    execFileImpl: mkExec(
+      'true\nsub\ndir/\n',
+      [
+        '# branch.oid 0123456789abcdef0123456789abcdef01234567',
+        '# branch.head main',
+        '2 R. N... 100644 100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 R100 sub\ndir/new.txt',
+        'sub\ndir/old.txt',
+        'u UU N... 100644 100644 100644 100644 1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 3333333333333333333333333333333333333333 sub\ndir/conflict.txt',
+        '? sub/excluded.txt',
+        '',
+      ].join('\0'),
+    ),
+  });
+  assert.equal(embeddedNewlineCase.clean, false);
+  assert.deepEqual(embeddedNewlineCase.entries.map(e => ({ path: e.path, status: e.status, previousPath: e.previousPath })), [
+    { path: 'new.txt', status: 'renamed', previousPath: 'old.txt' },
+    { path: 'conflict.txt', status: 'conflicted', previousPath: null },
+  ]);
+
+  const nonRepoCase = await readWorktreeGitChanges({
+    canonicalPath: '/tmp/repo/.git',
+    execFileImpl: mkExec('false\n sub/\n', ''),
+  });
+  assert.deepEqual(nonRepoCase, {
+    isGitRepo: false, branch: null, head: null, clean: true, entries: [], truncated: false, totalEntries: 0,
+  });
+
+  const directParsed = parsePorcelainV2Z(
+    '?  sub_space /file.txt\0? sub_space/excluded.txt\0',
+    { prefix: ' sub_space /' },
+  );
+  assert.equal(directParsed.clean, false);
+  assert.deepEqual(directParsed.entries.map(e => e.path), ['file.txt']);
 });

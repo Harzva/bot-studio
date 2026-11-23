@@ -24,8 +24,10 @@ function resolveClient(options = {}) {
   const home = path.resolve(options.home || process.env.OPENBOT_USER_DATA || DEFAULT_HOME());
   const endpointFile = path.join(home, 'cli-bridge', 'endpoint.json');
   const tokenFile = path.join(home, 'cli-bridge', 'token');
+  const rawDelegationToken = options.delegationToken ?? process.env.OPENBOT_DELEGATION_TOKEN;
+  const delegationToken = typeof rawDelegationToken === 'string' && rawDelegationToken.trim() ? rawDelegationToken.trim() : '';
   if (options.baseUrl && options.token) {
-    return clientFor(options.baseUrl, options.token, { direct: true });
+    return clientFor(options.baseUrl, options.token, { direct: true, delegationToken });
   }
   if (!fs.existsSync(endpointFile) || !fs.existsSync(tokenFile)) {
     throw new BridgeUnavailableError('桌面端没有正在运行的 CLI 桥（先启动 OpenBot 桌面应用）。');
@@ -39,15 +41,28 @@ function resolveClient(options = {}) {
   let token;
   try { token = fs.readFileSync(tokenFile, 'utf8').trim(); }
   catch { throw new BridgeUnavailableError('CLI token 不可读。'); }
-  return clientFor(`http://127.0.0.1:${endpoint.port}`, token, { home });
+  return clientFor(`http://127.0.0.1:${endpoint.port}`, token, { home, delegationToken });
 }
 
-function clientFor(baseUrl, token, meta) {
-  const call = async (method, route, body, { timeoutMs = 10000 } = {}) => {
+function clientFor(baseUrl, token, meta = {}) {
+  const call = async (method, route, body, { timeoutMs = 10000, headers: extraHeaders } = {}) => {
+    const headers = {};
+    if (extraHeaders && typeof extraHeaders === 'object' && !Array.isArray(extraHeaders)) {
+      for (const [k, v] of Object.entries(extraHeaders)) {
+        if (typeof v === 'string' && v.length > 0 && !['authorization', 'content-type'].includes(k.toLowerCase())) {
+          headers[k] = v;
+        }
+      }
+    }
+    if (meta.delegationToken && !Object.keys(headers).some(k => k.toLowerCase() === 'x-openbot-delegation-token')) {
+      headers['X-OpenBot-Delegation-Token'] = meta.delegationToken;
+    }
+    headers.Authorization = `Bearer ${token}`;
+    if (body !== undefined) headers['content-type'] = 'application/json';
     let response;
     try {
       response = await fetch(`${baseUrl}${route}`, { method,
-        headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
       throw new BridgeUnavailableError(`桌面端不可达：${error?.cause?.code ?? error?.name ?? '未知网络错误'}。`);

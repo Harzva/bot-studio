@@ -45,11 +45,23 @@ function buildExecutorTools(service, runtime) {
         const thread = service.thread(spaceId, threadId);
         if (!thread.primaryProjectId) fail('UW_INVALID_INPUT', 'start_task 仅在工程会话中可用');
         if (typeof args.brief !== 'string' || !args.brief.trim()) fail('UW_INVALID_INPUT', 'start_task 需要 brief');
+        const activeChain = typeof service.activeDelegationChain === 'function'
+          ? service.activeDelegationChain(spaceId, thread, { descriptor: runtime.descriptor, rootId: runtime.root?.id || thread.rootId || null })
+          : null;
+        const delegationContext = activeChain ? {
+          spaceId,
+          chain: activeChain,
+          parentThreadId: thread.id,
+          parentThreadRef: { kind: 'thread', id: thread.id, spaceId },
+          parentRunId: runId,
+          rootId: runtime.root?.id || thread.rootId || null,
+          cwd: runtime.cwd || null,
+        } : undefined;
         const created = call('botStartThread', operationId, {
           botRef: actorRef(), primaryProjectId: thread.primaryProjectId,
           title: typeof args.title === 'string' && args.title.trim() ? args.title : 'BOT 自建任务',
           ...(args.taskId ? { taskId: String(args.taskId) } : {})
-        });
+        }, delegationContext ? { delegationContext } : undefined);
         // brief 作为首条消息署名发出并排队执行（对齐上游：brief 由发起 agent 自己发出）。
         const started = call('sendThread', operationId + ':brief', { threadId: created.entity.id, text: args.brief }, { senderBotRef: actorRef() });
         return { tool: name, thread: created.entity, runId: started.runId, duplicate: started.duplicate === true };

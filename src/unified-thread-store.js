@@ -173,14 +173,23 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite, maxBytes 
       });
     },
     saveDraft(input) {
-      const { composerKind = 'text', draft } = input;
+      const { composerKind = 'text', draft, draftRevision } = input;
       if (!['text', 'task'].includes(composerKind) || typeof draft?.text !== 'string' || draft.text.length > 1024 * 1024) fail('UW_INVALID_INPUT', 'Invalid draft');
+      const hasRevision = draftRevision !== undefined;
+      if (hasRevision && (!Number.isSafeInteger(draftRevision) || draftRevision < 0)) fail('UW_INVALID_INPUT', 'Invalid draft revision');
       const saved = { text: draft.text, selectionStart: Math.max(0, Math.min(draft.text.length, Number(draft.selectionStart) || 0)), selectionEnd: Math.max(0, Math.min(draft.text.length, Number(draft.selectionEnd) || 0)), scrollTop: Math.max(0, Number(draft.scrollTop) || 0) };
-      return mutate(input, 'draft', [composerKind, saved], next => {
+      return mutate(input, 'draft', [composerKind, saved, hasRevision ? draftRevision : null], next => {
         const key = scopeKey(input.spaceId, input.threadId);
         const thread = next.threads[key] ||= { spaceId: input.spaceId, threadId: input.threadId, revision: 0, messages: [], drafts: {} };
-        thread.drafts[composerKind] = saved; thread.revision++;
-        return { ok: true, draft: saved };
+        thread.draftRevisions ||= {};
+        const existingRevision = Number.isSafeInteger(thread.draftRevisions[composerKind]) ? thread.draftRevisions[composerKind] : -1;
+        if (hasRevision && draftRevision < existingRevision) {
+          return { ok: true, draft: thread.drafts[composerKind] || saved, stale: true, draftRevision: existingRevision };
+        }
+        thread.drafts[composerKind] = saved;
+        if (hasRevision) thread.draftRevisions[composerKind] = draftRevision;
+        thread.revision++;
+        return { ok: true, draft: saved, ...(hasRevision ? { draftRevision } : {}) };
       }, (_result, next) => ({
         ok: true,
         composerKind,

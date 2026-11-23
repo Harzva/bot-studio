@@ -320,6 +320,57 @@ async function run() {
     assert.throws(() => process.kill(pid, 0), /ESRCH/);
   });
 
+  await check('运行时：openbot_mcp 跨轮次轮换 token 时保持 provider 一致并重载同一 ACP session (Omini A3)', async () => {
+    const dir = path.join(root, String(++count)); fs.mkdirSync(dir);
+    const clients = [];
+    const loaded = [];
+    class FakeMcpACP {
+      constructor(opts) { this.options = opts; this.onUpdate = opts.onUpdate; clients.push(this); }
+      async start() { this.started = true; }
+      async initialize() { return { agentCapabilities: { loadSession: true } }; }
+      async newSession() { return 'acp-mcp-sess-1'; }
+      async loadSession(id) { loaded.push(id); return id; }
+      async configureModel() {}
+      async prompt() { this.onUpdate({ text: 'ok' }); return {}; }
+      cancel() {}
+      async close() { this.closed = true; }
+    }
+    const runtime = new AgentRuntime({ dir, AcpClient: FakeMcpACP }); fixtures.push(runtime);
+    const makeOpts = (token, port) => ({
+      sessionKey: 'acp-openbot-mcp',
+      spec: { id: 'owned', name: 'owned', bin: process.execPath, acp: { args: [] } },
+      transport: 'acp',
+      prompt: 'turn',
+      cwd: dir,
+      mcpServers: [{
+        name: 'openbot_mcp',
+        command: process.execPath,
+        args: ['/app/bin/openbot-mcp'],
+        env: [
+          { name: 'OPENBOT_USER_DATA', value: dir },
+          { name: 'OPENBOT_DELEGATION_TOKEN', value: token },
+        ],
+      }],
+      openbotMcpSessionIdentity: { capability: 'openbot-mcp-v1', spaceId: 'personal', threadId: 't1', token, port },
+    });
+    const turn1Opts = makeOpts('obdel_' + '1'.repeat(43), 10001);
+    const first = await runtime.run(turn1Opts);
+    const provider1 = runtime.status('acp-openbot-mcp').provider;
+
+    // Simulate JSON serialization / structuredClone + rotated token & ephemeral port.
+    const turn2Opts = structuredClone(JSON.parse(JSON.stringify(makeOpts('obdel_' + '2'.repeat(43), 20002))));
+    const second = await runtime.run(turn2Opts);
+    const provider2 = runtime.status('acp-openbot-mcp').provider;
+
+    assert.strictEqual(provider2, provider1);
+    assert.strictEqual(second.sessionId, first.sessionId);
+    assert.strictEqual(second.sessionMode, 'loaded');
+    assert.deepStrictEqual(loaded, [first.sessionId]);
+    assert.strictEqual(clients.length, 2);
+    assert.strictEqual(clients[0].closed, true);
+    assert(clients[1].options.mcpServers[0].env.some(e => e.name === 'OPENBOT_DELEGATION_TOKEN' && e.value === 'obdel_' + '2'.repeat(43)));
+  });
+
   fs.rmSync(root, { recursive: true, force: true });
   return results;
 }

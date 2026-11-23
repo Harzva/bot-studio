@@ -8,6 +8,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code });
 const METHODS = Object.freeze({ sources: 'discoverSources', projects: 'listProjects', threads: 'listThreads', thread: 'readThread' });
 const INSPECT_THREAD = 'inspectThread';
 const PROJECT_SESSIONS = 'projectSessions';
+const RESOLVE_NATIVE_THREAD = 'resolveNativeThread';
 
 function defaultHomes(env = process.env, home = os.homedir()) {
   if (env.OPENBOT_CODEX_HISTORY_SOURCES !== undefined) {
@@ -100,6 +101,11 @@ class CodexHistoryService {
       throw failure('CODEX_HISTORY_INVALID_REQUEST', '请选择确切的工程工作树');
     }
     return this.#read({ spaceId, scopeRevision, cwd, action: PROJECT_SESSIONS }, PROJECT_SESSIONS);
+  }
+  async resolveNativeThread(nativeThreadId) {
+    if (typeof nativeThreadId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(nativeThreadId)) return null;
+    const result = await this.#read({ spaceId: 'personal', scopeRevision: 0, nativeThreadId }, RESOLVE_NATIVE_THREAD);
+    return result.parent;
   }
   async #read(args, method) {
     if (this.closed) throw failure('CODEX_HISTORY_CLOSED', '历史读取已关闭');

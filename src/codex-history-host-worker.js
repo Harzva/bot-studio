@@ -25,6 +25,8 @@ parentPort.on('message', message => {
             .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ')
             .trim().slice(0, 160) || 'Codex 会话';
         }
+      } else if (method === 'resolveNativeThread' && typeof adapter.resolveNativeThread === 'function') {
+        result = await adapter.resolveNativeThread(input.nativeThreadId);
       } else throw Object.assign(new Error('不支持的历史读取操作'), { code: 'CODEX_HISTORY_INVALID_REQUEST' });
       if (Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024) throw Object.assign(new Error('本页历史过大，请减少分页大小'), { code: 'CODEX_HISTORY_PAGE_TOO_LARGE' });
       parentPort.postMessage({ id, result });

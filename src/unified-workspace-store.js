@@ -226,6 +226,45 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         permit(spaceId, 'read', { sourceRef: entity.messageSourceRef });
         if (entity.primaryProjectId) reference(spaceId, { type: 'Project', id: entity.primaryProjectId });
         if (entity.rootId) reference(spaceId, { type: 'RootBinding', id: entity.rootId });
+        if (entity.delegationChain !== undefined && entity.delegationChain !== null) {
+          if (!Array.isArray(entity.delegationChain) || entity.delegationChain.length > 32) fail('INVALID_ARGUMENT', 'Invalid Thread delegationChain.');
+          for (const node of entity.delegationChain) {
+            object(node, 'delegation node');
+            if (Object.keys(node).some(k => !['kind', 'id', 'adapterId', 'rootId', 'cwd', 'nativeThreadId', 'botId', 'readOnlyApiSession'].includes(k)) ||
+                !['bot', 'session', 'subagent', 'thread', 'codex-thread', 'local-agent'].includes(node.kind)) {
+              fail('INVALID_ARGUMENT', 'Invalid Thread delegation node.');
+            }
+            string(node.id, 'delegation node id', 512);
+            for (const [optKey, max] of [['adapterId', 120], ['rootId', 240], ['cwd', 4096], ['nativeThreadId', 240], ['botId', 240]]) {
+              if (node[optKey] !== undefined && node[optKey] !== null) string(node[optKey], `delegation node ${optKey}`, max);
+            }
+            if (node.readOnlyApiSession !== undefined && typeof node.readOnlyApiSession !== 'boolean') {
+              fail('INVALID_ARGUMENT', 'Invalid Thread delegation node.');
+            }
+          }
+        }
+        if (previous?.delegationChain != null && canonical(entity.delegationChain ?? null) !== canonical(previous.delegationChain)) {
+          fail('IMMUTABLE', 'Thread delegationChain is immutable.');
+        }
+        if (entity.parentThreadRef !== undefined && entity.parentThreadRef !== null) {
+          object(entity.parentThreadRef, 'parentThreadRef');
+          if (Object.keys(entity.parentThreadRef).some(k => !['kind', 'id', 'spaceId', 'nativeThreadId', 'sourceId', 'runId'].includes(k)) ||
+              !['thread', 'codex-thread', 'bot', 'cli-subagent', 'session'].includes(entity.parentThreadRef.kind)) {
+            fail('INVALID_ARGUMENT', 'Invalid Thread parentThreadRef.');
+          }
+          string(entity.parentThreadRef.id, 'parentThreadRef.id', 512);
+          for (const optKey of ['spaceId', 'nativeThreadId', 'sourceId', 'runId']) {
+            if (entity.parentThreadRef[optKey] !== undefined && entity.parentThreadRef[optKey] !== null) {
+              string(entity.parentThreadRef[optKey], `parentThreadRef.${optKey}`, 512);
+            }
+          }
+        }
+        if (previous?.parentThreadRef != null && canonical(entity.parentThreadRef ?? null) !== canonical(previous.parentThreadRef)) {
+          fail('IMMUTABLE', 'Thread parentThreadRef is immutable.');
+        }
+        if (entity.openbotMcpEnabled !== undefined && typeof entity.openbotMcpEnabled !== 'boolean') {
+          fail('INVALID_ARGUMENT', 'Thread openbotMcpEnabled must be a boolean.');
+        }
         if (previous?.executionBinding) for (const key of ['primaryProjectId', 'rootId', 'executionBinding']) {
           if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Thread ${key} is immutable.`);
         }
@@ -533,6 +572,34 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
       scope(spaceId); if (!ENTITY_TYPES.includes(type)) fail('INVALID_ARGUMENT', 'Unknown entity type.');
       return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, type).map(row => JSON.parse(row.body))
         .filter(entity => (includeArchived || !entity.archivedAt) && (includeDeleted || !entity.deletedAt) && visible(spaceId, entity)).map(entity => present(spaceId, entity));
+    },
+    findThreadsByNativeThreadId({ spaceId = 'personal', nativeThreadId, includeForkSources = true } = {}) {
+      scope(spaceId); string(nativeThreadId, 'nativeThreadId', 512);
+      const byId = new Map();
+      const collect = thread => {
+        if (!thread || thread.deletedAt || !visible(spaceId, thread)) return;
+        if (!byId.has(thread.id)) byId.set(thread.id, present(spaceId, thread));
+      };
+      for (const row of db.prepare('SELECT body FROM entities WHERE space_id=? AND type=?').all(spaceId, 'Thread')) {
+        const thread = JSON.parse(row.body);
+        if (!thread.deletedAt && thread.nativeContinuation?.nativeThreadId === nativeThreadId &&
+            (includeForkSources || thread.nativeContinuation?.mode !== 'fork')) collect(thread);
+      }
+      for (const row of db.prepare('SELECT body FROM entities WHERE space_id=? AND type=?').all(spaceId, 'NativeSessionLink')) {
+        const link = JSON.parse(row.body);
+        if (!link.deletedAt && (link.nativeSessionId === nativeThreadId ||
+            (includeForkSources && link.sourceNativeThreadId === nativeThreadId)) && visible(spaceId, link)) {
+          collect(raw(spaceId, { type: 'Thread', id: link.threadId }));
+        }
+      }
+      for (const row of db.prepare('SELECT body FROM entities WHERE space_id=? AND type=?').all(spaceId, 'Run')) {
+        const run = JSON.parse(row.body);
+        if (!run.deletedAt && run.nativeSessionId === nativeThreadId && visible(spaceId, run)) {
+          collect(raw(spaceId, { type: 'Thread', id: run.threadId }));
+        }
+      }
+      return [...byId.values()].sort((a, b) =>
+        (b.updatedAt || '').localeCompare(a.updatedAt || '') || b.revision - a.revision || a.id.localeCompare(b.id));
     },
     resolveSource({ spaceId, sourceRef }) {
       scope(spaceId); sourceRef = normalizeSourceRef(sourceRef); permit(spaceId, 'read', { sourceRef });

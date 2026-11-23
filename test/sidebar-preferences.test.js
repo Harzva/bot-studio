@@ -9,7 +9,7 @@ const { Store } = require('../src/store');
 const { createAgentSettingsHost } = require('../src/agent-settings-host');
 const { protectRendererPreferences } = require('../src/bot-settings-state');
 const { exportProfile, validateProfile, planImport } = require('../src/meta-profile');
-const defaults = { sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused' };
+const defaults = { sidebarViews: ['bots', 'projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused' };
 const copy = value => structuredClone(value);
 
 function fixture(t) {
@@ -49,9 +49,9 @@ test('host preferences save canonical selections through the existing revision a
   const read = await owner.settingsRead({ target: 'preferences' });
   assert.equal(read.revision, 0); assert.deepEqual(read.profile.sidebarViews, defaults.sidebarViews);
   await owner.settingsUpdate({ target: 'preferences', expectedRevision: 0,
-    patch: { sidebarViews: ['files', 'bots'], sidebarSwitchStyle: 'dropdown' } });
+    patch: { sidebarViews: ['projects', 'bots'], sidebarSwitchStyle: 'dropdown' } });
   const restarted = new Store(f.home).load();
-  assert.deepEqual(restarted.sidebarViews, ['bots', 'files']);
+  assert.deepEqual(restarted.sidebarViews, ['bots', 'projects']);
   assert.equal(restarted.sidebarSwitchStyle, 'dropdown');
   assert.equal(restarted.settingsPreferencesRevision, 1);
   assert.deepEqual(restarted.bots, f.initial.bots.map(bot => ({ ...bot, supervisionEnabled: false }))); assert.deepEqual(restarted.shared, f.initial.shared);
@@ -82,9 +82,9 @@ test('empty or invalid visibility/style edits are rejected by host and Store wit
 test('sidebar settings remain primary-only and recheck host revision immediately before commit', async t => {
   const f = fixture(t);
   await assert.rejects(f.deps('worker').settingsRead({ target: 'preferences' }), { code: 'SETTINGS_SCOPE_DENIED' });
-  await assert.rejects(f.deps('worker').settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { sidebarViews: ['files'] } }), { code: 'SETTINGS_SCOPE_DENIED' });
+  await assert.rejects(f.deps('worker').settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { sidebarViews: ['projects'] } }), { code: 'SETTINGS_SCOPE_DENIED' });
   const racing = f.deps('brain', { hostBeforeCommit() { f.state = { ...f.state, ...defaults, sidebarViews: ['projects'], settingsPreferencesRevision: 1 }; } });
-  await assert.rejects(racing.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { sidebarViews: ['files'] } }), { code: 'STALE_REVISION' });
+  await assert.rejects(racing.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: { sidebarViews: ['bots'] } }), { code: 'STALE_REVISION' });
   assert.deepEqual(f.state.sidebarViews, ['projects']); assert.equal(f.commits.length, 0);
 });
 
@@ -92,7 +92,7 @@ test('renderer compares sidebar arrays by value, preserves omitted fields and ad
   const current = { settingsPreferencesRevision: 9, ...copy(defaults), showProgress: false };
   const same = protectRendererPreferences(copy(current), current);
   assert.equal(same.state.settingsPreferencesRevision, 9);
-  const reordered = protectRendererPreferences({ ...copy(current), sidebarViews: ['files', 'bots', 'projects'] }, current);
+  const reordered = protectRendererPreferences({ ...copy(current), sidebarViews: ['projects', 'bots'] }, current);
   assert.deepEqual(reordered.state.sidebarViews, defaults.sidebarViews);
   assert.equal(reordered.state.settingsPreferencesRevision, 9);
   const changed = protectRendererPreferences({ ...copy(current), sidebarViews: ['projects'], sidebarSwitchStyle: 'dropdown' }, current);
@@ -106,22 +106,22 @@ test('renderer compares sidebar arrays by value, preserves omitted fields and ad
 });
 
 test('queued renderer edits cannot revert acknowledged sidebar settings while its new chat persists', () => {
-  const current = { settingsPreferencesRevision: 7, sidebarViews: ['files'], sidebarSwitchStyle: 'dropdown', bots: [{ id: 'brain', messages: [] }] };
+  const current = { settingsPreferencesRevision: 7, sidebarViews: ['projects'], sidebarSwitchStyle: 'dropdown', bots: [{ id: 'brain', messages: [] }] };
   const queued = { ...copy(defaults), settingsPreferencesRevision: 6, bots: [{ id: 'brain', messages: [{ text: 'New chat' }] }] };
   const result = protectRendererPreferences(queued, current);
   assert.equal(result.stale, true); assert.equal(result.state.settingsPreferencesRevision, 7);
-  assert.deepEqual(result.state.sidebarViews, ['files']); assert.equal(result.state.sidebarSwitchStyle, 'dropdown');
+  assert.deepEqual(result.state.sidebarViews, ['projects']); assert.equal(result.state.sidebarSwitchStyle, 'dropdown');
   assert.equal(result.state.bots[0].messages[0].text, 'New chat');
   assert.deepEqual(current.bots[0].messages, []); assert.deepEqual(queued.sidebarViews, defaults.sidebarViews);
 });
 
 test('Meta Profile round-trips sidebar preferences, accepts old v1 archives and preserves receiver opt-out', () => {
-  const source = { bots: [], ...copy(defaults), sidebarViews: ['files', 'bots'], sidebarSwitchStyle: 'dropdown' };
+  const source = { bots: [], ...copy(defaults), sidebarViews: ['projects', 'bots'], sidebarSwitchStyle: 'dropdown' };
   const profile = exportProfile(source, {}, { appVersion: '0.11.0', platform: 'darwin', arch: 'arm64', device: 'Fixture' });
   assert.equal(validateProfile(profile).ok, true);
-  assert.deepEqual(profile.preferences.sidebarViews, ['bots', 'files']);
+  assert.deepEqual(profile.preferences.sidebarViews, ['bots', 'projects']);
   const imported = planImport(profile, { bots: [] }, {});
-  assert.equal(imported.ok, true); assert.deepEqual(imported.state.sidebarViews, ['bots', 'files']);
+  assert.equal(imported.ok, true); assert.deepEqual(imported.state.sidebarViews, ['bots', 'projects']);
   assert.equal(imported.state.sidebarSwitchStyle, 'dropdown');
   const receiver = { bots: [], sidebarViews: ['projects'], sidebarSwitchStyle: 'tabs' };
   const optOut = planImport(profile, receiver, {}, { applyPreferences: false });
@@ -139,16 +139,77 @@ test('Meta Profile round-trips sidebar preferences, accepts old v1 archives and 
 });
 
 
-test('existing view choices migrate to focused layout without changing their saved selections', t => {
+test('legacy disk data with files sidebarView normalizes cleanly to 2-state views without rewriting disk bytes', t => {
   const f = fixture(t);
   const legacy = { ...f.initial, sidebarViews: ['files', 'projects'], sidebarSwitchStyle: 'dropdown' };
   fs.writeFileSync(f.store.file, JSON.stringify(legacy));
   const bytes = fs.readFileSync(f.store.file);
   const loaded = f.store.load();
   assert.equal(loaded.sidebarNavigationMode, 'focused');
-  assert.deepEqual(loaded.sidebarViews, ['files', 'projects']);
+  assert.deepEqual(loaded.sidebarViews, ['projects']);
   assert.equal(loaded.sidebarSwitchStyle, 'dropdown');
   assert.deepEqual(fs.readFileSync(f.store.file), bytes);
+
+  const filesOnly = { ...f.initial, sidebarViews: ['files'] };
+  fs.writeFileSync(f.store.file, JSON.stringify(filesOnly));
+  assert.deepEqual(f.store.load().sidebarViews, ['bots']);
+
+  const allThree = { ...f.initial, sidebarViews: ['bots', 'projects', 'files'] };
+  fs.writeFileSync(f.store.file, JSON.stringify(allThree));
+  assert.deepEqual(f.store.load().sidebarViews, ['bots', 'projects']);
+
+  const malformedCases = [
+    {
+      doc: { ...f.initial, sidebarViews: ['files', 'bogus'] },
+      check(loaded) {
+        assert.equal(loaded.sidebarViews.includes('files'), false);
+        assert.equal(loaded.sidebarViews.includes('bogus'), false);
+        assert.deepEqual(loaded.sidebarViews, ['bots']);
+        assert.ok(loaded.sidebarViews.length >= 1);
+      },
+    },
+    {
+      doc: { ...f.initial, sidebarViews: [] },
+      check(loaded) {
+        assert.deepEqual(loaded.sidebarViews, ['bots', 'projects']);
+      },
+    },
+    {
+      doc: { ...f.initial, sidebarViews: 'files' },
+      check(loaded) {
+        assert.deepEqual(loaded.sidebarViews, ['bots', 'projects']);
+      },
+    },
+    {
+      doc: { ...f.initial, sidebarViews: ['files'], sidebarNavigationMode: 'corrupt-mode' },
+      check(loaded) {
+        assert.deepEqual(loaded.sidebarViews, ['bots']);
+        assert.equal(loaded.sidebarNavigationMode, 'focused');
+      },
+    },
+    {
+      doc: {
+        ...f.initial,
+        sidebarViews: ['projects', 'bogus'],
+        sidebarSwitchStyle: 'corrupt-style',
+        sidebarNavigationMode: 'corrupt-mode',
+        workspacePerspectiveExperiment: 'bad-bool',
+      },
+      check(loaded) {
+        assert.deepEqual(loaded.sidebarViews, ['projects']);
+        assert.equal(loaded.sidebarSwitchStyle, 'tabs');
+        assert.equal(loaded.sidebarNavigationMode, 'focused');
+        assert.equal(loaded.workspacePerspectiveExperiment, false);
+      },
+    },
+  ];
+  for (const item of malformedCases) {
+    fs.writeFileSync(f.store.file, JSON.stringify(item.doc));
+    const rawBytes = fs.readFileSync(f.store.file);
+    const loaded = f.store.load();
+    item.check(loaded);
+    assert.deepEqual(fs.readFileSync(f.store.file), rawBytes);
+  }
 });
 
 test('layout opt-in persists and stale or older renderer cannot undo it', async t => {
@@ -157,6 +218,7 @@ test('layout opt-in persists and stale or older renderer cannot undo it', async 
     patch: { sidebarNavigationMode: 'views', sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown' } });
   const committed = new Store(f.home).load();
   assert.equal(committed.sidebarNavigationMode, 'views');
+  assert.deepEqual(committed.sidebarViews, ['projects']);
   const stale = protectRendererPreferences({ ...copy(committed), sidebarNavigationMode: 'focused', settingsPreferencesRevision: 0 }, committed);
   assert.equal(stale.stale, true); assert.equal(stale.state.sidebarNavigationMode, 'views');
   const older = copy(committed); delete older.sidebarNavigationMode;
@@ -165,7 +227,7 @@ test('layout opt-in persists and stale or older renderer cannot undo it', async 
   assert.equal(retained.state.settingsPreferencesRevision, committed.settingsPreferencesRevision);
   await owner.settingsUpdate({ target: 'preferences', expectedRevision: 1, patch: { sidebarNavigationMode: 'focused' } });
   assert.equal(new Store(f.home).load().sidebarNavigationMode, 'focused');
-  assert.deepEqual(f.state.sidebarViews, ['projects', 'files']);
+  assert.deepEqual(f.state.sidebarViews, ['projects']);
 });
 
 test('layout preference round-trips while old archives preserve receiver layout', () => {
@@ -179,4 +241,26 @@ test('layout preference round-trips while old archives preserve receiver layout'
   assert.equal(planImport(old, { bots: [] }, {}).state.sidebarNavigationMode, 'focused');
   const invalid = copy(archive); invalid.preferences.sidebarNavigationMode = 'invented';
   assert.equal(validateProfile(invalid).ok, false);
+});
+
+test('store.save({ sidebarViews: ["files"] }) and settingsUpdate normalize legacy files views to valid 2-state views', async t => {
+  const f = fixture(t);
+  const savedFilesOnly = f.store.save({ ...f.initial, sidebarViews: ['files'] });
+  assert.equal(savedFilesOnly.ok, true);
+  assert.deepEqual(f.store.load().sidebarViews, ['bots']);
+
+  const savedProjectsAndFiles = f.store.save({ ...f.initial, sidebarViews: ['projects', 'files'], sidebarSwitchStyle: 'dropdown' });
+  assert.equal(savedProjectsAndFiles.ok, true);
+  assert.deepEqual(f.store.load().sidebarViews, ['projects']);
+  assert.equal(f.store.load().sidebarSwitchStyle, 'dropdown');
+
+  f.state = f.store.load();
+  const owner = f.deps();
+  await owner.settingsUpdate({
+    target: 'preferences',
+    expectedRevision: f.state.settingsPreferencesRevision,
+    patch: { sidebarViews: ['files'], sidebarSwitchStyle: 'dropdown' },
+  });
+  assert.deepEqual(new Store(f.home).load().sidebarViews, ['bots']);
+  assert.equal(new Store(f.home).load().sidebarSwitchStyle, 'dropdown');
 });

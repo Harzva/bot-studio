@@ -115,7 +115,7 @@ class AgentWorkspaceService {
             assertPinnedExecutable();
             agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
           },
-          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority || original.workspaceMacComputerAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}), ...(original.workspaceMacComputerAuthority ? { macComputerSessionIdentity: original.macComputerSessionIdentity } : {}) } : {}) }, link);
+          ...(original.workspaceBrowserAuthority || original.workspaceSettingsAuthority || original.workspaceAppObservationAuthority || original.workspaceAndroidPhoneAuthority || original.workspaceMacComputerAuthority || original.openbotMcpSessionIdentity ? { mcpServers: agents.normalizeMcpServers(original.mcpServers), ...(original.workspaceSettingsAuthority ? { nativeSettingsSessionIdentity: original.nativeSettingsSessionIdentity } : {}), ...(original.workspaceAppObservationAuthority ? { appObservationSessionIdentity: original.appObservationSessionIdentity } : {}), ...(original.workspaceAndroidPhoneAuthority ? { androidPhoneSessionIdentity: original.androidPhoneSessionIdentity } : {}), ...(original.workspaceMacComputerAuthority ? { macComputerSessionIdentity: original.macComputerSessionIdentity } : {}), ...(original.openbotMcpSessionIdentity ? { openbotMcpSessionIdentity: original.openbotMcpSessionIdentity } : {}) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -201,7 +201,11 @@ class AgentWorkspaceService {
     const { host, bot } = this._bound(id);
     const authority = request.workspaceBrowserAuthority;
     const grantedServers = agents.normalizeMcpServers(request.mcpServers);
-    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone', 'openbot_computer'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    if (new Set(grantedServers.map(s => s.name)).size !== grantedServers.length || grantedServers.some(s => !['openbot_settings', 'openbot_browser', 'app_observation', 'android_phone', 'openbot_computer', 'openbot_mcp'].includes(s.name))) throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', '工具桥重复或包含未授权入口');
+    const openbotMcpServers = grantedServers.filter(s => s.name === 'openbot_mcp');
+    if (openbotMcpServers.length && (!request.openbotMcpSessionIdentity || typeof request.openbotMcpSessionIdentity !== 'object' || Array.isArray(request.openbotMcpSessionIdentity) || request.openbotMcpSessionIdentity.capability !== 'openbot-mcp-v1')) {
+      throw fail('WORKSPACE_MCP_AUTHORITY_REQUIRED', 'openbot-mcp 需要本轮宿主会话授权');
+    }
     const computerServers = grantedServers.filter(s => s.name === 'openbot_computer');
     if (request.workspaceMacComputerAuthority !== undefined) assertMacComputerAuthority(host, request.workspaceMacComputerAuthority, { ...request, mcpServers: computerServers });
     if (computerServers.length && !request.workspaceMacComputerAuthority) throw fail('MAC_COMPUTER_AUTHORITY_REQUIRED', 'Mac 工具需要本轮宿主授权');

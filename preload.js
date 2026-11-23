@@ -136,6 +136,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspacePreview: input => ipcRenderer.invoke('unified-workspace:preview', input),
   unifiedWorkspaceResolveFile: input => ipcRenderer.invoke('unified-workspace:resolve-file', input),
   unifiedWorkspaceFileParticipation: input => ipcRenderer.invoke('unified-workspace:file-participation', input),
+  unifiedWorkspaceWorktreeChanges: input => ipcRenderer.invoke('unified-workspace:worktree-changes', input),
+  readSessionSubagents: input => ipcRenderer.invoke('unified-workspace:read-session-subagents', input),
   unifiedWorkspaceOpenFile: input => ipcRenderer.invoke('unified-workspace:open-file', input),
   unifiedWorkspaceIndexStatus: input => ipcRenderer.invoke('unified-workspace:index-status', input),
   unifiedWorkspaceReindex: input => ipcRenderer.invoke('unified-workspace:reindex', input),

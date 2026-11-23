@@ -275,7 +275,9 @@ class AgentRuntime {
     const computerIdentity = opts.macComputerSessionIdentity
       ? require('./mac-computer-tools').macComputerSessionIdentity(opts.macComputerSessionIdentity, mcpServers.filter(s => s.name === 'openbot_computer')) : null;
     if (mcpServers.some(s => s.name === 'openbot_computer') && !computerIdentity) throw Object.assign(new Error('Mac 工具缺少本轮宿主会话授权'), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
-    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s);
+    const hasOpenbotMcp = mcpServers.some(s => s.name === 'openbot_mcp');
+    const { stableOpenBotMcpIdentity } = require('./delegation-guard');
+    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s.name === 'android_phone' && phoneIdentity ? phoneIdentity : s.name === 'openbot_computer' && computerIdentity ? computerIdentity : s.name === 'openbot_mcp' ? stableOpenBotMcpIdentity(s, opts.openbotMcpSessionIdentity) : s);
     const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
       ...(antigravityResume ? { antigravityResume } : {}),
@@ -316,7 +318,7 @@ class AgentRuntime {
     // A new settings or observation lease requires a new client connection. Preserve the
     // saved ACP session and reload it with the new bridge; never reuse a client
     // holding a dead socket or old credential. Stable identity never grants tools.
-    if (state && (observationIdentity || settingsIdentity || phoneIdentity || computerIdentity) && state.mcpTransportKey !== mcpTransportKey) {
+    if (state && (observationIdentity || settingsIdentity || phoneIdentity || computerIdentity || hasOpenbotMcp) && state.mcpTransportKey !== mcpTransportKey) {
       await state.client.close(); this.sessions.delete(sessionKey); state = null;
     }
     if (signal.aborted) throw stopped();
@@ -374,13 +376,20 @@ class AgentRuntime {
       } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
+      const baseEnv = launch ? launch.env : (opts.env || process.env);
+      const clientEnv = spec.id === 'codex' ? baseEnv : (() => {
+        if (!Object.prototype.hasOwnProperty.call(baseEnv, 'CODEX_THREAD_ID') && baseEnv.CODEX_THREAD_ID === undefined) return baseEnv;
+        const copy = { ...baseEnv };
+        delete copy.CODEX_THREAD_ID;
+        return copy;
+      })();
       const client = new this.Client({ ...this.clientOptions, ...opts, bin: launch?.command || bin, cwd,
         args: launch ? [...launch.args, ...launch.acpArgs] : [
           ...(spec.acp.args || []),
           ...(antigravityResume ? ['--gemini-dir', antigravityResume.geminiDir, '--app-data-dir', antigravityResume.appData] : [])
         ],
         ...(antigravityResume ? { strictLoadSessionIdentity: 'antigravity' } : {}),
-        ...(launch ? { env: launch.env } : {}), onUpdate, onNotification, onPermission, mcpServers });
+        env: launch ? launch.env : clientEnv, onUpdate, onNotification, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null, mcpTransportKey, authentication: 'unknown' };
       this.sessions.set(sessionKey, state);
     } else {

@@ -41,6 +41,17 @@ const { planContextBudget, estimateMessagesTokens } = require('./context-budget'
 const { captureRunBudget, budgetSnapshot, runtimeBudgetSample } = require('./execution-budget');
 const botServiceContract = require('./bot-service-contract');
 const { summarizeRunUsage } = require('./usage-accounting');
+const { agentMcpStrategy } = require('./agents');
+const {
+  MAX_DELEGATION_DEPTH,
+  DelegationRegistry,
+  WorktreeLockRegistry,
+  pathsOverlap,
+  assertCanDelegate,
+  normalizeDelegationChain,
+  normalizeDelegationNode,
+  runWithDelegationContext,
+} = require('./delegation-guard');
 // M1 (OPENBOT-UPSTREAM-ADOPTION-PLAN): 对齐上游 AGENT_STARTED_OPEN_TASKS 的 BOT 自建会话开数上限。
 const BOT_OPEN_THREAD_LIMIT = 8;
 // M3 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：对齐上游 CONTEXT_COMPACTION_THRESHOLD 的提交上下文预算与保留条数。
@@ -57,8 +68,15 @@ const BOT_SERVICE_ADMISSION = Symbol('openbot.botServiceAdmission');
 const continuationAdmissions = new WeakSet();
 const BOT_SERVICE_CONTINUATION = Symbol('openbot.workspaceContinuation');
 const THREAD_INPUT_AUTHOR = Symbol('openbot.threadInputAuthor');
+const WORKTREE_RESERVATION = Symbol('openbot.worktreeReservation');
 const CANCEL_RECEIPT_SCHEMA = 'openbot.bot-service.cancel-receipt/1';
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+function isReadOnlyApiBinding(binding) {
+  if (!binding || typeof binding !== 'object') return false;
+  const executorId = typeof binding.executorId === 'string' ? binding.executorId : '';
+  if (!executorId || executorId.startsWith('agent:') || executorId.startsWith('agui:')) return false;
+  return binding.transport == null || binding.transport === 'api';
+}
 const fields = entity => Object.fromEntries(Object.entries(entity).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
 const unresolvedRun = run => Boolean(run && (run.outcomeUnknown === true ||
   (run.status === 'needs_review' && run.outcomeUnknown !== false)));
@@ -102,11 +120,14 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, agentConnections = null, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, prewarm = null, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, getMarketKnowledge = null, getMarketKnowledgeBinding = null, isLocalKnowledgeCurrent = null, codexHistoryOptions = {}, codexSubagents = null, agentConnections = null, contextCompaction = null, providerBudgets = null, onRunSettled = null, botService = null, delegationRegistry = null, worktreeLockRegistry = null, agentMcpChecker = null }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.prewarm = prewarm; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
     this.bindThreadExecution = bindThreadExecution; this.resolveThreadExecution = resolveThreadExecution;
+    this.delegationRegistry = delegationRegistry || new DelegationRegistry();
+    this.worktreeLockRegistry = worktreeLockRegistry || new WorktreeLockRegistry();
+    this.agentMcpChecker = typeof agentMcpChecker === 'function' ? agentMcpChecker : null;
     // M3：宿主可注入压缩预算（测试可覆写实例字段）。
     this.contextCompaction = contextCompaction;
     // M6 (OPENBOT-UPSTREAM-ADOPTION-PLAN)：预算按 provider 分账（对齐上游 usage-limit-gate 分家记账）。
@@ -119,6 +140,7 @@ class UnifiedWorkspaceService {
     this.isLocalKnowledgeCurrent = isLocalKnowledgeCurrent;
     this.botService = this.configureBotService(botService);
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
+    this.codexSubagents = codexSubagents;
     this.agentConnections = agentConnections;
     this.historyRetirements = new Set();
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -130,6 +152,9 @@ class UnifiedWorkspaceService {
     this.transcripts = openUnifiedThreadStore({ dir: path.join(dir, 'transcripts'), authorize: input => this.authorize(input) });
     try { this.startupRecovery = this.reconcileStartup(startupSpaceIds); }
     catch (error) { this.repository.close(); throw error; }
+    this._worktreeConflictChecker = ({ realCwd, excludeOwnerId }) =>
+      this.findUnresolvedWriteRunConflict({ realCwd, excludeOwnerId });
+    this._unregisterWorktreeConflictChecker = this.worktreeLockRegistry.registerExternalConflictChecker(this._worktreeConflictChecker);
     this.files = new UnifiedFileService({ dir: path.join(dir, 'file-index'), ...fileOptions,
       authorizeRoot: async (spaceId, rootId) => this.root(spaceId, rootId),
       onChanged: event => this.fileChanged(event) });
@@ -737,7 +762,13 @@ class UnifiedWorkspaceService {
     // projection selects exact task membership from authorized metadata only.
     const sessionSummaries = Object.fromEntries(threads.map(thread => [thread.id,
       projectSessionSummary({ thread, runs: readableRuns, tasks, relations: summaryRelations, botWaits, activities: approvalEvents })]));
-    return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
+    const rawPreferences = this.transcripts.preferences({ spaceId });
+    const preferences = {
+      ...rawPreferences,
+      navigationView: rawPreferences.navigationView === 'projects' ? 'projects' : 'bots',
+      experimentalMainPerspective: rawPreferences.experimentalMainPerspective === 'projects' ? 'projects' : 'bots',
+    };
+    return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences,
       bots: list('BotInstanceRef'), projects: list('Project'), tasks, threads, sessionSummaries,
       memoryProposals: list('MemoryProposal'),
       botMessages: list('BotMessage'),
@@ -827,7 +858,9 @@ class UnifiedWorkspaceService {
       () => this.agentConnections?.managed() ? {} : { homes: require('./agent-history-catalog').defaultAgentHomes() });
   }
   async readAgentHistory(input) {
-    return this.agentHistoryService(input.spaceId).read(input);
+    const service = this.agentHistoryService(input.spaceId);
+    if (input.action === 'subagent') return this.readCodexHistory(input);
+    return this.withCodexSubagents(input, await service.read(input));
   }
   async kimiHistoryExecutionSource(input) {
     return this.agentHistoryService(input.spaceId).kimiExecutionSource(input);
@@ -847,8 +880,372 @@ class UnifiedWorkspaceService {
       fail('UW_NATIVE_SOURCE_CHANGED', '原 Codex 会话的授权工作树已变化，请重新选择');
     }
   }
+  resolveCodexSubagentParent(nativeThreadId) {
+    return this.codexHistoryService('personal').resolveNativeThread(nativeThreadId);
+  }
+  isAgentMcpSupported({ spaceId, thread, bot, descriptor } = {}) {
+    return this.agentMcpChecker
+      ? Boolean(this.agentMcpChecker({ spaceId, thread, bot, descriptor }))
+      : agentMcpStrategy(descriptor?.spec, descriptor?.transport) !== 'none';
+  }
+  assertAgentMcpSupported(args = {}) {
+    if (!this.isAgentMcpSupported(args)) {
+      fail('AGENT_MCP_UNSUPPORTED', '当前会话执行器不支持注入 openbot-mcp');
+    }
+  }
+  resolveRootCanonicalCwd(spaceId, rootId) {
+    if (!rootId) return null;
+    try {
+      const r = this.root(spaceId, rootId);
+      if (r?.hostId !== undefined && r.hostId !== 'local') return null;
+      if (r?.path) return fs.realpathSync(r.path);
+      if (r?.canonicalPath) return fs.realpathSync(r.canonicalPath);
+    } catch (_) {
+      try {
+        const raw = this.read(spaceId, 'RootBinding', rootId);
+        if (raw?.hostId !== undefined && raw.hostId !== 'local') return null;
+        if (raw?.canonicalPath) {
+          try { return fs.realpathSync(raw.canonicalPath); } catch (_) { return path.resolve(raw.canonicalPath); }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+  isUnresolvedWriteRun(spaceId, other) {
+    if (!other || !unresolvedRun(other)) return false;
+    if (other.writeCapable === true) return true;
+    if (other.writeCapable === false) return false;
+    if (other.directDelegation) return true;
+    if (!other.rootId) return false;
+    if (other.adapterId === 'dsh' || other.adapterId === 'legacy') return false;
+    if (other.adapterId === 'pi') {
+      if (other.transport === 'api') return false;
+      if (other.transport && other.transport !== 'api') return true;
+      try {
+        const th = other.threadId ? this.repository.getEntity({ spaceId, ref: { type: 'Thread', id: other.threadId } }) : null;
+        if (th?.executionBinding?.executorId?.startsWith('agent:')) return true;
+        if (th?.executionBinding && isReadOnlyApiBinding(th.executionBinding)) return false;
+      } catch (_) {}
+      return true;
+    }
+    return true;
+  }
+  findUnresolvedWriteRunConflict({ realCwd, excludeOwnerId = null } = {}) {
+    if (this.closed || this.closing || !realCwd) return null;
+    for (const spaceId of this.seenSpaces) {
+      try {
+        const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
+        for (const other of runs) {
+          if (excludeOwnerId && other.id === excludeOwnerId) continue;
+          if (!this.isUnresolvedWriteRun(spaceId, other)) continue;
+          if (other.cwd && pathsOverlap(other.cwd, realCwd)) {
+            return { ownerId: other.id, threadId: other.threadId || null, spaceId };
+          }
+        }
+      } catch (_) {
+        // Ignore unavailable/revoked spaces.
+      }
+    }
+    return null;
+  }
+  activeDelegationChain(spaceId, thread, { descriptor = null, rootId = null, cwd = null } = {}) {
+    const base = Array.isArray(thread?.delegationChain) && thread.delegationChain.length
+      ? normalizeDelegationChain(thread.delegationChain)
+      : [];
+    const adapterId = descriptor?.adapterId ||
+      (thread?.executionBinding?.executorId?.startsWith('agent:') ? thread.executionBinding.executorId.slice(6) : null) ||
+      thread?.nativeContinuation?.adapterId ||
+      null;
+    const readOnlyApiSession = descriptor?.transport
+      ? descriptor.transport === 'api' && !thread?.executionBinding?.executorId?.startsWith('agent:')
+      : isReadOnlyApiBinding(thread?.executionBinding);
+    const effectiveRootId = rootId || thread?.rootId || null;
+    const effectiveCwd = cwd || this.resolveRootCanonicalCwd(spaceId, effectiveRootId);
+    const currentNode = normalizeDelegationNode({
+      kind: 'session',
+      id: thread.id,
+      ...(adapterId ? { adapterId } : {}),
+      ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
+      ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+      ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
+    });
+    if (!base.length) return Object.freeze([currentNode]);
+    const tail = base[base.length - 1];
+    if (tail && tail.id === thread.id && ['session', 'thread', 'codex-thread', 'local-agent'].includes(tail.kind)) {
+      if (!tail.cwd && effectiveCwd) {
+        return Object.freeze([...base.slice(0, -1), normalizeDelegationNode({ ...tail, cwd: effectiveCwd })]);
+      }
+      return base;
+    }
+    return Object.freeze([...base, currentNode]);
+  }
+  resolveDelegationChainByNativeThreadId(nativeThreadId, { spaceId = 'personal' } = {}) {
+    if (typeof nativeThreadId !== 'string' || !nativeThreadId.trim() || nativeThreadId.includes('\0')) return null;
+    let matches;
+    try {
+      matches = this.repository.findThreadsByNativeThreadId({ spaceId, nativeThreadId, includeForkSources: false });
+    } catch (_) {
+      return null;
+    }
+    if (!matches.length) return null;
+    const thread = [...matches].sort((a, b) =>
+      ((Array.isArray(b.delegationChain) ? b.delegationChain.length : 0) -
+       (Array.isArray(a.delegationChain) ? a.delegationChain.length : 0)) ||
+      (b.updatedAt || '').localeCompare(a.updatedAt || '') ||
+      b.revision - a.revision
+    )[0];
+    const adapterId = thread.executionBinding?.executorId?.startsWith('agent:')
+      ? thread.executionBinding.executorId.slice(6)
+      : (thread.nativeContinuation?.adapterId || null);
+    const resolvedCwd = this.resolveRootCanonicalCwd(spaceId, thread.rootId || null);
+    const chain = this.activeDelegationChain(spaceId, thread, {
+      descriptor: adapterId ? { adapterId } : null,
+      rootId: thread.rootId || null,
+      cwd: resolvedCwd,
+    });
+    const tailCwd = chain[chain.length - 1]?.cwd || resolvedCwd || null;
+    return {
+      studioThreadId: thread.id,
+      thread,
+      delegationChain: [...chain],
+      chain: [...chain],
+      adapterId,
+      rootId: thread.rootId || null,
+      cwd: tailCwd,
+      parentThreadRef: { kind: 'thread', id: thread.id, spaceId, nativeThreadId },
+    };
+  }
+  async readSessionSubagents(input) {
+    if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(input)) ||
+        Object.keys(input).some(k => !['spaceId', 'scopeRevision', 'threadId', 'sourceId', 'taskId'].includes(k))) {
+      fail('UW_INVALID_INPUT', '会话关联 Bot 读取参数无效');
+    }
+    const { spaceId, scopeRevision, threadId, sourceId, taskId } = input;
+    const selected = this.selection(spaceId);
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0) fail('UW_INVALID_SCOPE', '工作空间范围或版本无效');
+    if (typeof threadId !== 'string' || !threadId || threadId.length > 512 || /[\0\r\n]/.test(threadId)) {
+      fail('UW_INVALID_INPUT', '会话标识无效');
+    }
+    if (sourceId !== undefined && (typeof sourceId !== 'string' || !sourceId || sourceId.length > 512 || /[\0\r\n]/.test(sourceId))) {
+      fail('UW_INVALID_INPUT', '来源标识无效');
+    }
+    if (taskId !== undefined && (typeof taskId !== 'string' || !/^clitask_[0-9a-f]{64}$/.test(taskId))) {
+      fail('UW_INVALID_INPUT', '子任务标识无效');
+    }
+    const resolveBotInfo = botRef => {
+      if (!botRef || botRef.type !== 'BotInstanceRef' || !botRef.id || /^threadexec_/.test(String(botRef.id))) return null;
+      try {
+        const botId = this.botId(spaceId, botRef);
+        const found = selected.bots.find(item => item.id === botId || this.botReference(spaceId, item.id).id === botRef.id);
+        return { kind: 'bot', botRef: clone(botRef), botId, name: found?.name || botId };
+      } catch (_) {
+        return null;
+      }
+    };
+    const isCodexNative = Boolean(sourceId?.startsWith('codex-source-')) ||
+      /^codex-source-[0-9a-f]{32}:thread:[0-9a-f-]{36}$/.test(threadId);
+    if (isCodexNative) {
+      if (spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+      const resolvedSourceId = sourceId || threadId.slice(0, threadId.indexOf(':thread:'));
+      const proof = await this.codexHistoryService('personal').read({
+        spaceId, scopeRevision, sourceId: resolvedSourceId, threadId, action: 'thread', limit: 1,
+      });
+      if (proof.readOnly !== true || proof.thread?.id !== threadId || proof.thread?.sourceId !== resolvedSourceId) {
+        fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+      }
+      if (taskId !== undefined) {
+        if (!this.codexSubagents) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
+        const task = this.codexSubagents.task(threadId, taskId);
+        if (!task || task.id !== taskId) fail('CLI_TASK_NOT_FOUND', '任务不存在或不属于本机 CLI。');
+        return {
+          ok: true,
+          spaceId,
+          scopeRevision,
+          threadId,
+          sourceId: resolvedSourceId,
+          task,
+        };
+      }
+      let subagentTasks = [];
+      let subagentTasksUnavailable = false;
+      if (this.codexSubagents) {
+        try { subagentTasks = this.codexSubagents.list(threadId) || []; }
+        catch (_) { subagentTasksUnavailable = true; }
+      }
+      let responsibleBot = null;
+      const nativeId = proof.thread?.nativeId;
+      if (nativeId) {
+        const linked = this.repository.findThreadsByNativeThreadId({ spaceId, nativeThreadId: nativeId })[0] || null;
+        if (linked) {
+          responsibleBot = resolveBotInfo(linked.participatingBotRef) || resolveBotInfo(linked.botRef);
+        }
+      }
+      const byBotId = new Map();
+      if (responsibleBot?.botId) byBotId.set(responsibleBot.botId, responsibleBot);
+      for (const task of subagentTasks) {
+        if (!task?.botId || byBotId.has(task.botId)) continue;
+        byBotId.set(task.botId, { kind: 'bot', botId: task.botId, name: task.botName || task.botId });
+      }
+      return {
+        ok: true,
+        spaceId,
+        scopeRevision,
+        threadId,
+        sourceId: resolvedSourceId,
+        responsibleBot,
+        participatingBots: [...byBotId.values()],
+        subagentTasks,
+        ...(subagentTasksUnavailable ? { subagentTasksUnavailable: true } : {}),
+      };
+    }
+    const thread = this.thread(spaceId, threadId);
+    if (sourceId !== undefined) {
+      const allowedSources = [
+        thread.nativeContinuation?.sourceId,
+        thread.importedSession?.sourceId,
+        thread.id,
+      ].filter(Boolean);
+      if (!allowedSources.includes(sourceId)) {
+        fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+      }
+    }
+    const threadQueryKeys = () => {
+      const linkIds = this.repository.listEntities({ spaceId, type: 'NativeSessionLink', includeArchived: true })
+        .filter(link => link.threadId === thread.id)
+        .flatMap(link => [link.nativeSessionId, link.sourceNativeThreadId])
+        .filter(Boolean);
+      return [...new Set([
+        thread.id,
+        thread.nativeContinuation?.sourceThreadId,
+        thread.nativeContinuation?.nativeThreadId,
+        ...linkIds,
+      ].filter(Boolean))];
+    };
+    if (taskId !== undefined) {
+      if (spaceId !== 'personal' || !this.codexSubagents) {
+        fail('CLI_TASK_NOT_FOUND', '此会话没有对应任务。');
+      }
+      const queryKeys = threadQueryKeys();
+      const task = this.codexSubagents.task(queryKeys, taskId);
+      if (!task || task.id !== taskId) {
+        fail('CLI_TASK_NOT_FOUND', '此会话没有对应任务。');
+      }
+      return {
+        ok: true,
+        spaceId,
+        scopeRevision,
+        threadId: thread.id,
+        task,
+      };
+    }
+    let responsibleBot = resolveBotInfo(thread.participatingBotRef) || resolveBotInfo(thread.botRef);
+    if (!responsibleBot && thread.executionBinding) {
+      responsibleBot = {
+        kind: 'executor',
+        executorId: thread.executionBinding.executorId || null,
+        label: thread.executionBinding.label || '会话执行器',
+        transport: thread.executionBinding.transport || null,
+      };
+    }
+    const seenTaskIds = new Set();
+    const subagentTasks = [];
+    if (spaceId === 'personal' && this.codexSubagents) {
+      const queryKeys = threadQueryKeys();
+      for (const key of queryKeys) {
+        let items = [];
+        try { items = this.codexSubagents.list(key) || []; } catch (_) { items = []; }
+        for (const item of items) {
+          if (!item?.id || seenTaskIds.has(item.id)) continue;
+          seenTaskIds.add(item.id);
+          subagentTasks.push(item);
+        }
+      }
+    }
+    const childThreads = this.repository.listEntities({ spaceId, type: 'Thread', includeArchived: true })
+      .filter(candidate => candidate.id !== thread.id && candidate.parentThreadRef?.id === thread.id);
+    const childTasks = thread.primaryTaskId
+      ? this.repository.listEntities({ spaceId, type: 'WorkTask', includeArchived: true })
+        .filter(t => t.parentWorkTaskId === thread.primaryTaskId)
+      : [];
+    const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
+    const latestRunForThread = tid => runs.filter(r => r.threadId === tid)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))[0] || null;
+    const byBotId = new Map();
+    if (responsibleBot?.kind === 'bot' && responsibleBot.botId) byBotId.set(responsibleBot.botId, responsibleBot);
+    for (const task of subagentTasks) {
+      if (!task?.botId || byBotId.has(task.botId)) continue;
+      byBotId.set(task.botId, { kind: 'bot', botId: task.botId, name: task.botName || task.botId });
+    }
+    for (const ct of childThreads) {
+      const botInfo = resolveBotInfo(ct.participatingBotRef) || resolveBotInfo(ct.botRef);
+      if (botInfo?.botId && !byBotId.has(botInfo.botId)) byBotId.set(botInfo.botId, botInfo);
+      if (!seenTaskIds.has(ct.id)) {
+        seenTaskIds.add(ct.id);
+        const latestRun = latestRunForThread(ct.id);
+        subagentTasks.push({
+          id: ct.id,
+          source: 'workspace-delegation',
+          threadId: ct.id,
+          title: ct.title,
+          botId: botInfo?.botId || null,
+          botName: botInfo?.name || ct.executionBinding?.label || ct.title,
+          status: latestRun?.status || 'queued',
+          createdAt: ct.createdAt,
+          updatedAt: latestRun?.updatedAt || ct.updatedAt,
+        });
+      }
+    }
+    for (const wt of childTasks) {
+      const botInfo = resolveBotInfo(wt.ownerBotRef);
+      if (botInfo?.botId && !byBotId.has(botInfo.botId)) byBotId.set(botInfo.botId, botInfo);
+      if (!seenTaskIds.has(wt.id)) {
+        seenTaskIds.add(wt.id);
+        subagentTasks.push({
+          id: wt.id,
+          source: 'workspace-delegation',
+          taskId: wt.id,
+          title: wt.goal,
+          botId: botInfo?.botId || null,
+          botName: botInfo?.name || '',
+          status: wt.status,
+          createdAt: wt.createdAt,
+          updatedAt: wt.updatedAt,
+        });
+      }
+    }
+    return {
+      ok: true,
+      spaceId,
+      scopeRevision,
+      threadId: thread.id,
+      responsibleBot,
+      participatingBots: [...byBotId.values()],
+      subagentTasks,
+    };
+  }
   async readCodexHistory(input) {
-    return this.codexHistoryService(input.spaceId).read(input);
+    const host = this.codexHistoryService(input.spaceId);
+    if (input.action === 'subagent') {
+      const { spaceId, scopeRevision, sourceId, threadId, taskId } = input;
+      if (!this.codexSubagents || typeof taskId !== 'string' || !/^clitask_[0-9a-f]{64}$/.test(taskId) ||
+          Object.keys(input).some(key => !['spaceId', 'scopeRevision', 'sourceId', 'threadId', 'taskId', 'action'].includes(key))) {
+        fail('CODEX_HISTORY_INVALID_REQUEST', '子任务读取参数无效');
+      }
+      const proof = await host.read({ spaceId, scopeRevision, sourceId, threadId, action: 'thread', limit: 1 });
+      if (proof.readOnly !== true || proof.thread?.id !== threadId || proof.thread?.sourceId !== sourceId) {
+        fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+      }
+      return { ok: true, spaceId, scopeRevision, task: this.codexSubagents.task(threadId, taskId) };
+    }
+    return this.withCodexSubagents(input, await host.read(input));
+  }
+  withCodexSubagents(input, result) {
+    if (!this.codexSubagents || input.action !== 'thread' || input.cursor || !input.sourceId?.startsWith('codex-source-') ||
+        result.readOnly !== true || result.thread?.id !== input.threadId || result.thread?.sourceId !== input.sourceId) return result;
+    try { return { ...result, subagentTasks: this.codexSubagents.list(input.threadId) }; }
+    catch (_) { return { ...result, subagentTasksUnavailable: true }; }
   }
   runWithDispatchStatus(spaceId, run) {
     const operation = run.operationId ? this.repository.getOperation({ spaceId, operationId: run.operationId }) : null;
@@ -2050,10 +2447,82 @@ class UnifiedWorkspaceService {
     // No await or external dispatch between these checks and repository CAS.
     return { run, output: outputs[0], outputDigest: receipt.outputDigest };
   }
-  command(input, { desktopSender, senderBotRef, historySource, senderRunId } = {}) {
+  async cancelSessionSubagent(input) {
+    if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
+    const { spaceId, scopeRevision } = input || {};
+    this.selection(spaceId);
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0) {
+      fail('UW_INVALID_SCOPE', '工作空间范围或版本无效');
+    }
+    if (Object.keys(input).some(k => !['action', 'spaceId', 'scopeRevision', 'operationId', 'threadId', 'sourceId', 'taskId'].includes(k))) {
+      fail('UW_INVALID_INPUT', '包含不支持的字段');
+    }
+    if (typeof input.threadId !== 'string' || !input.threadId || input.threadId.length > 512 || /[\0\r\n]/.test(input.threadId)) {
+      fail('UW_INVALID_INPUT', '会话标识无效');
+    }
+    if (typeof input.taskId !== 'string' || !/^clitask_[0-9a-f]{64}$/.test(input.taskId)) {
+      fail('UW_INVALID_INPUT', '子任务标识无效');
+    }
+    if (input.sourceId !== undefined && (typeof input.sourceId !== 'string' || !input.sourceId || input.sourceId.length > 512 || /[\0\r\n]/.test(input.sourceId))) {
+      fail('UW_INVALID_INPUT', '来源标识无效');
+    }
+    if (spaceId !== 'personal' || !this.codexSubagents || typeof this.codexSubagents.cancel !== 'function') {
+      fail('CLI_TASK_NOT_FOUND', '此会话没有可取消的子任务');
+    }
+    const isCodexNative = Boolean(input.sourceId?.startsWith('codex-source-')) ||
+      /^codex-source-[0-9a-f]{32}:thread:[0-9a-f-]{36}$/.test(input.threadId);
+    if (isCodexNative) {
+      const resolvedSourceId = input.sourceId || input.threadId.slice(0, input.threadId.indexOf(':thread:'));
+      if (!resolvedSourceId || !input.threadId.startsWith(resolvedSourceId + ':thread:')) {
+        fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+      }
+      const proof = await this.codexHistoryService('personal').read({
+        spaceId, scopeRevision, sourceId: resolvedSourceId, threadId: input.threadId, action: 'thread', limit: 1,
+      });
+      if (proof.readOnly !== true || proof.thread?.id !== input.threadId || proof.thread?.sourceId !== resolvedSourceId) {
+        fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+      }
+      const verified = this.codexSubagents.task(input.threadId, input.taskId);
+      if (!verified || verified.id !== input.taskId) {
+        fail('CLI_TASK_NOT_FOUND', '此会话没有对应任务。');
+      }
+    } else {
+      const thread = this.thread(spaceId, input.threadId);
+      if (input.sourceId !== undefined) {
+        const allowedSources = [
+          thread.nativeContinuation?.sourceId,
+          thread.importedSession?.sourceId,
+          thread.id,
+        ].filter(Boolean);
+        if (!allowedSources.includes(input.sourceId)) {
+          fail('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对子任务的来源会话');
+        }
+      }
+      const linkIds = this.repository.listEntities({ spaceId, type: 'NativeSessionLink', includeArchived: true })
+        .filter(link => link.threadId === thread.id)
+        .flatMap(link => [link.nativeSessionId, link.sourceNativeThreadId])
+        .filter(Boolean);
+      const queryKeys = [...new Set([
+        thread.id,
+        thread.nativeContinuation?.sourceThreadId,
+        thread.nativeContinuation?.nativeThreadId,
+        ...linkIds,
+      ].filter(Boolean))];
+      const verified = this.codexSubagents.task(queryKeys, input.taskId);
+      if (!verified || verified.id !== input.taskId) {
+        fail('CLI_TASK_NOT_FOUND', '此会话没有对应任务。');
+      }
+    }
+    return { ok: true, spaceId, scopeRevision, task: this.codexSubagents.cancel(input.taskId) };
+  }
+  command(input, { desktopSender, senderBotRef, historySource, senderRunId, delegationContext, autoOpenbotMcp = false, worktreeReservation = null } = {}) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
     if (['creator', 'createdBy', 'actorRef', 'author'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '署名只能由宿主记录');
+    if (['createThread', 'botStartThread', 'delegateTask', 'continueThread'].includes(action) &&
+        ['delegationChain', 'delegationDepth'].some(key => Object.hasOwn(input, key))) {
+      fail('UW_INVALID_INPUT', '委派链路只能由宿主记录');
+    }
     if (this.closing && action !== 'cancelRun') fail('UW_CLOSING', '工作空间正在停止，请稍后重试');
     if (typeof operationId !== 'string' || operationId.length > 200 || !operationId) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
     const reply = result => { this.changed(spaceId); return { ok: true, spaceId, scopeRevision, ...result }; };
@@ -2129,8 +2598,12 @@ class UnifiedWorkspaceService {
         const id = stableId('thread', operationId);
         const projectId = input.primaryProjectId || null;
         const choiceId = input.executionChoice || 'default';
+        if (input.openbotMcpEnabled !== undefined && typeof input.openbotMcpEnabled !== 'boolean') {
+          fail('UW_INVALID_INPUT', 'openbot-mcp 开关必须是布尔值');
+        }
         const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话',
           participatingBotRef: input.participatingBotRef || null,
+          ...(input.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: input.openbotMcpEnabled } : {}),
           ...(input.requireNativeSource === true ? { requireNativeSource: true } : {}),
           ...(historySource ? { historySource: clone(historySource) } : {}) };
         const prior = this.repository.getOperation({ spaceId, operationId });
@@ -2164,12 +2637,46 @@ class UnifiedWorkspaceService {
           const task = this.read(spaceId, 'WorkTask', input.taskId);
           if (projectId && task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
         }
+        const effectiveRootId = projectId ? (input.rootId || roots[0] || null) : null;
+        const effectiveCwd = effectiveRootId ? this.resolveRootCanonicalCwd(spaceId, effectiveRootId) : null;
+        let delegationChain;
+        let parentThreadRef;
+        if (delegationContext?.chain) {
+          const adapterId = binding?.executorId?.startsWith('agent:')
+            ? binding.executorId.slice(6)
+            : (binding?.choice || binding?.executorId || null);
+          const readOnlyApiSession = isReadOnlyApiBinding(binding);
+          delegationChain = [...assertCanDelegate({
+            chain: delegationContext.chain,
+            targetNode: {
+              kind: 'session',
+              id,
+              ...(adapterId ? { adapterId } : {}),
+              ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
+              ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+              ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
+            },
+            maxDepth: MAX_DELEGATION_DEPTH,
+          })];
+          if (delegationContext.parentThreadRef) parentThreadRef = clone(delegationContext.parentThreadRef);
+          else if (delegationContext.parentThreadId) parentThreadRef = { kind: 'thread', id: delegationContext.parentThreadId, spaceId };
+        }
         const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || '新会话', 160), botRef,
           ...this.creationFields(spaceId, operationId, id),
-          ...(projectId ? { primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest } : {}),
+          ...(projectId ? { primaryProjectId: projectId, rootId: effectiveRootId, executionBinding: binding, creationRequest } : {}),
+          ...(input.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: input.openbotMcpEnabled } : {}),
+          ...(delegationChain ? { delegationChain } : {}),
+          ...(parentThreadRef ? { parentThreadRef } : {}),
           primaryTaskId: input.taskId || null, continuedFromThreadId: input.continuedFromThreadId || null,
           participatingBotRef: input.participatingBotRef || null,
           messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+        if (input.openbotMcpEnabled === true) {
+          const execBot = binding && typeof this.resolveThreadExecution === 'function'
+            ? { ...clone(this.resolveThreadExecution({ spaceId, binding: clone(binding), thread: clone(entity) })), id: 'thread_exec_' + id }
+            : this.bot(spaceId, botRef);
+          const descriptor = this.describeExecution({ spaceId, bot: execBot, thread: entity });
+          this.assertAgentMcpSupported({ spaceId, thread: entity, bot: execBot, descriptor });
+        }
         const commands = [];
         if (binding) commands.push({ kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id,
           executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 });
@@ -2187,8 +2694,12 @@ class UnifiedWorkspaceService {
         if (!projectId) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
         if (!starterRef || starterRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
         if (/^threadexec_[a-f0-9]{40}$/.test(String(starterRef.id || ''))) fail('UW_INVALID_BOT', '发起 BOT 不能是会话执行器身份');
+        if (input.openbotMcpEnabled !== undefined && typeof input.openbotMcpEnabled !== 'boolean') {
+          fail('UW_INVALID_INPUT', 'openbot-mcp 开关必须是布尔值');
+        }
         const creationRequest = { projectId, botRefId: String(starterRef.id), rootId: input.rootId || null,
           taskId: input.taskId || null, title: input.title || 'BOT 任务会话',
+          ...(input.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: input.openbotMcpEnabled } : {}),
           ...(input.executionChoice !== undefined ? { executionChoice: input.executionChoice } : {}) };
         const prior = this.repository.getOperation({ spaceId, operationId });
         if (prior?.results) {
@@ -2215,12 +2726,46 @@ class UnifiedWorkspaceService {
         let binding = this.bindThreadExecution({ spaceId, executionChoice: input.executionChoice || 'default', threadId: id });
         if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
         binding = clone(binding);
+        const effectiveRootId = input.rootId || roots[0] || null;
+        const effectiveCwd = effectiveRootId ? this.resolveRootCanonicalCwd(spaceId, effectiveRootId) : null;
+        let delegationChain;
+        let parentThreadRef;
+        if (delegationContext?.chain) {
+          const adapterId = binding?.executorId?.startsWith('agent:')
+            ? binding.executorId.slice(6)
+            : (binding?.choice || binding?.executorId || null);
+          const readOnlyApiSession = isReadOnlyApiBinding(binding);
+          delegationChain = [...assertCanDelegate({
+            chain: delegationContext.chain,
+            targetNode: {
+              kind: 'session',
+              id,
+              ...(adapterId ? { adapterId } : {}),
+              ...(effectiveRootId ? { rootId: effectiveRootId } : {}),
+              ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+              ...(readOnlyApiSession ? { readOnlyApiSession: true } : {}),
+            },
+            maxDepth: MAX_DELEGATION_DEPTH,
+          })];
+          if (delegationContext.parentThreadRef) parentThreadRef = clone(delegationContext.parentThreadRef);
+          else if (delegationContext.parentThreadId) parentThreadRef = { kind: 'thread', id: delegationContext.parentThreadId, spaceId };
+        }
         const botRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, id) };
         const entity = { type: 'Thread', id, kind: 'task', origin: 'bot', title: text(input.title || 'BOT 任务会话', 160), botRef,
           ...this.creationFields(spaceId, operationId, id),
-          primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest,
+          primaryProjectId: projectId, rootId: effectiveRootId, executionBinding: binding, creationRequest,
+          ...(input.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: input.openbotMcpEnabled } : {}),
+          ...(delegationChain ? { delegationChain } : {}),
+          ...(parentThreadRef ? { parentThreadRef } : {}),
           primaryTaskId: input.taskId || null, continuedFromThreadId: null, participatingBotRef: starterRef,
           messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
+        if (input.openbotMcpEnabled === true) {
+          const execBot = typeof this.resolveThreadExecution === 'function'
+            ? { ...clone(this.resolveThreadExecution({ spaceId, binding: clone(binding), thread: clone(entity) })), id: 'thread_exec_' + id }
+            : this.bot(spaceId, starterRef);
+          const descriptor = this.describeExecution({ spaceId, bot: execBot, thread: entity });
+          this.assertAgentMcpSupported({ spaceId, thread: entity, bot: execBot, descriptor });
+        }
         const commands = [
           { kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id, executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 },
           { kind: 'put', entity, expectedRevision: 0 },
@@ -2478,6 +3023,9 @@ class UnifiedWorkspaceService {
           this.botId(spaceId, senderBotRef);
           input = { ...input, [THREAD_INPUT_AUTHOR]: { kind: 'bot', botRef: clone(senderBotRef) } };
         }
+        if (worktreeReservation) {
+          input = { ...input, [WORKTREE_RESERVATION]: worktreeReservation };
+        }
         return this.botService ? this.admitBotServiceStart(input) : this.start(input);
       }
       case 'resolveUnknownRun': {
@@ -2533,7 +3081,44 @@ class UnifiedWorkspaceService {
         }
         return reply({ runId: this.cancelRunBeforeAbort(input).runId });
       }
-      case 'delegateTask': return this.delegate(input);
+      case 'cancelSessionSubagent': return this.cancelSessionSubagent(input);
+      case 'setThreadMcpEnabled': {
+        if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0) {
+          fail('UW_INVALID_SCOPE', '工作空间范围或版本无效');
+        }
+        if (Object.keys(input).some(k => !['action', 'spaceId', 'scopeRevision', 'operationId', 'threadId', 'enabled'].includes(k))) {
+          fail('UW_INVALID_INPUT', '包含不支持的字段');
+        }
+        if (typeof input.threadId !== 'string' || !input.threadId || input.threadId.length > 200 || input.threadId.includes('\0')) {
+          fail('UW_INVALID_INPUT', '会话标识无效');
+        }
+        if (typeof input.enabled !== 'boolean') {
+          fail('UW_INVALID_INPUT', 'openbot-mcp 开关必须是布尔值');
+        }
+        const opMeta = { schema: 'openbot.thread-mcp-toggle/1', threadId: input.threadId, enabled: input.enabled };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior) {
+          if (sha(prior.operationMetadata || null) !== sha(opMeta)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+          const savedThread = prior.results?.[0]?.entity;
+          return reply({ thread: savedThread, entity: savedThread, duplicate: true });
+        }
+        const thread = this.thread(spaceId, input.threadId);
+        if (this.threadRuns.has(spaceId + ':' + thread.id)) {
+          fail('UW_THREAD_BUSY', '会话正在执行，请等待结束后再切换 openbot-mcp');
+        }
+        if (input.enabled === true) {
+          const { bot, descriptor } = this.threadExecution(spaceId, thread);
+          this.assertAgentMcpSupported({ spaceId, thread, bot, descriptor });
+        }
+        const updated = this.write(
+          spaceId,
+          operationId,
+          [{ kind: 'put', entity: { ...fields(thread), openbotMcpEnabled: input.enabled }, expectedRevision: thread.revision }],
+          opMeta
+        ).results[0].entity;
+        return reply({ thread: updated, entity: updated });
+      }
+      case 'delegateTask': return this.delegate(input, { delegationContext, autoOpenbotMcp });
       case 'continueThread': return this.continueThread(input);
       case 'attachArtifact': return this.attachArtifact(input);
       case 'repairReturn': {
@@ -2587,10 +3172,13 @@ class UnifiedWorkspaceService {
     if (!thread.creationRequest?.historySource || !messageId) unavailable();
     return { type: 'Thread', id: historyThreadId, messageIds: [messageId] };
   }
-  delegate(input) {
+  delegate(input, { delegationContext = null, autoOpenbotMcp = false } = {}) {
     const { spaceId, operationId } = input;
     const parent = this.read(spaceId, 'WorkTask', input.taskId);
     if (parent.asyncTeam || parent.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块委派');
+    if (input.openbotMcpEnabled !== undefined && typeof input.openbotMcpEnabled !== 'boolean') {
+      fail('UW_INVALID_INPUT', 'openbot-mcp 开关必须是布尔值');
+    }
     const direct = input.executionChoice !== undefined;
     const fromProfileHistory = input.historyThreadId !== undefined;
     if (fromProfileHistory && !direct) fail('UW_INVALID_DELEGATION_EXECUTOR', '历史节选须提交给当前任务已选定的执行器');
@@ -2602,7 +3190,8 @@ class UnifiedWorkspaceService {
     }
     this.botId(spaceId, assigneeBotRef);
     const requestDigest = sha([input.taskId, assigneeBotRef, input.goal, input.contextRefs || [], input.returnThreadId || null,
-      ...(direct ? [input.executionChoice, input.rootId] : []), ...(fromProfileHistory ? [input.historyThreadId] : [])]);
+      ...(direct ? [input.executionChoice, input.rootId] : []), ...(fromProfileHistory ? [input.historyThreadId] : []),
+      ...(input.openbotMcpEnabled !== undefined ? [input.openbotMcpEnabled] : [])]);
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
       const child = prior.results?.[0]?.entity, thread = prior.results?.[direct ? 2 : 1]?.entity;
@@ -2633,6 +3222,53 @@ class UnifiedWorkspaceService {
       if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
       executorRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, threadId) };
     }
+    const parentThread = delegationContext?.parentThreadId
+      ? this.repository.listEntities({ spaceId, type: 'Thread', includeArchived: true }).find(t => t.id === delegationContext.parentThreadId) || null
+      : (returnThread?.delegationChain ? returnThread : null);
+    let baseChain = null;
+    if (Array.isArray(delegationContext?.chain) && delegationContext.chain.length) {
+      baseChain = normalizeDelegationChain(delegationContext.chain);
+    } else if (Array.isArray(parentThread?.delegationChain) && parentThread.delegationChain.length) {
+      baseChain = this.activeDelegationChain(spaceId, parentThread, { rootId: parentThread.rootId || null });
+    } else if (Array.isArray(parent?.delegationChain) && parent.delegationChain.length) {
+      baseChain = normalizeDelegationChain(parent.delegationChain);
+    }
+    const directAdapterId = direct
+      ? (binding?.executorId?.startsWith('agent:') ? binding.executorId.slice(6) : (binding?.choice || binding?.executorId || null))
+      : null;
+    const directReadOnlyApi = direct && isReadOnlyApiBinding(binding);
+    const directCwd = direct ? this.resolveRootCanonicalCwd(spaceId, input.rootId) : null;
+    const targetNode = direct
+      ? normalizeDelegationNode({
+          kind: 'session',
+          id: threadId,
+          ...(directAdapterId ? { adapterId: directAdapterId } : {}),
+          rootId: input.rootId,
+          ...(directCwd ? { cwd: directCwd } : {}),
+          ...(directReadOnlyApi ? { readOnlyApiSession: true } : {}),
+        })
+      : normalizeDelegationNode({ kind: 'bot', id: this.botId(spaceId, assigneeBotRef) });
+    let childChain;
+    if (baseChain !== null) {
+      // Note: if local_agent_run already validated and appended targetNode into
+      // delegationContext.chain (tail already equals targetNode), avoid double-counting!
+      const tail = baseChain[baseChain.length - 1];
+      if (tail && tail.kind === targetNode.kind && tail.id === targetNode.id) {
+        childChain = [...baseChain];
+      } else {
+        childChain = [...assertCanDelegate({ chain: baseChain, targetNode, maxDepth: MAX_DELEGATION_DEPTH })];
+      }
+    } else {
+      const ownerNode = parent.ownerBotRef
+        ? normalizeDelegationNode({ kind: 'bot', id: this.botId(spaceId, parent.ownerBotRef) })
+        : null;
+      childChain = ownerNode ? [ownerNode, targetNode] : [targetNode];
+    }
+    const parentThreadRef = delegationContext?.parentThreadRef
+      ? clone(delegationContext.parentThreadRef)
+      : delegationContext?.parentThreadId
+        ? { kind: 'thread', id: delegationContext.parentThreadId, spaceId }
+        : (parent.ownerBotRef ? { kind: 'bot', id: this.botId(spaceId, parent.ownerBotRef) } : null);
     let context = this.contextRefs(input.contextRefs || []);
     if (fromProfileHistory) {
       const source = this.profileDelegationHistory(spaceId, {
@@ -2643,13 +3279,36 @@ class UnifiedWorkspaceService {
     const childEntity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: parent.acceptanceCriteria || '',
       ...this.creationFields(spaceId, operationId, stableId('task', operationId)),
       ownerBotRef: assigneeBotRef, parentWorkTaskId: parent.id, primaryProjectId: parent.primaryProjectId, status: 'ready', delegationRequestDigest: requestDigest, returnThreadId: returnThread.id,
+      delegationChain: childChain,
       delegationContextRefs: context, ...(fromProfileHistory ? { delegationHistoryThreadId: input.historyThreadId } : {}) };
     const threadEntity = { type: 'Thread', id: threadId, kind: 'task', title: childEntity.goal.slice(0, 160),
       ...this.creationFields(spaceId, operationId, threadId),
       botRef: executorRef, primaryTaskId: childEntity.id,
+      delegationChain: childChain,
+      ...(parentThreadRef ? { parentThreadRef } : {}),
+      ...(input.openbotMcpEnabled !== undefined ? { openbotMcpEnabled: input.openbotMcpEnabled } : {}),
       ...(direct ? { primaryProjectId: parent.primaryProjectId, rootId: input.rootId, executionBinding: clone(binding),
         participatingBotRef: assigneeBotRef, directDelegation: true } : {}),
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: threadId } };
+    if (input.openbotMcpEnabled === true) {
+      const execBot = direct && typeof this.resolveThreadExecution === 'function'
+        ? { ...clone(this.resolveThreadExecution({ spaceId, binding: clone(binding), thread: clone(threadEntity) })), id: 'thread_exec_' + threadId }
+        : this.bot(spaceId, assigneeBotRef);
+      const descriptor = this.describeExecution({ spaceId, bot: execBot, thread: threadEntity });
+      this.assertAgentMcpSupported({ spaceId, thread: threadEntity, bot: execBot, descriptor });
+    } else if (input.openbotMcpEnabled === undefined && autoOpenbotMcp) {
+      let supported = false;
+      try {
+        const execBot = direct && typeof this.resolveThreadExecution === 'function'
+          ? { ...clone(this.resolveThreadExecution({ spaceId, binding: clone(binding), thread: clone(threadEntity) })), id: 'thread_exec_' + threadId }
+          : this.bot(spaceId, assigneeBotRef);
+        const descriptor = this.describeExecution({ spaceId, bot: execBot, thread: threadEntity });
+        supported = this.isAgentMcpSupported({ spaceId, thread: threadEntity, bot: execBot, descriptor });
+      } catch (_) {
+        supported = false;
+      }
+      threadEntity.openbotMcpEnabled = supported;
+    }
     const commands = [{ kind: 'put', entity: childEntity, expectedRevision: 0 }];
     if (direct) commands.push({ kind: 'put', entity: { ...executorRef, botId: 'thread_exec_' + threadId,
       instanceId: 'thread_exec_' + threadId, executionThreadId: threadId, name: binding.label || '会话执行器',
@@ -2797,6 +3456,54 @@ class UnifiedWorkspaceService {
     return { ok: true, spaceId, scopeRevision, rootId, fileId, revision: finalLocation.revision, observedAt: Date.now(),
       participants: [...participants.values()], records, truncated: all.length > records.length, totalRecords: all.length };
   }
+  async worktreeChanges(input) {
+    if (this.closing || this.closed) fail('UW_CLOSING', '工作空间正在停止');
+    if (!input || typeof input !== 'object' || Array.isArray(input) || ![Object.prototype, null].includes(Object.getPrototypeOf(input))) {
+      fail('UW_INVALID_INPUT', '工作树变更查询参数无效');
+    }
+    const allowedKeys = ['spaceId', 'scopeRevision', 'rootId', 'maxEntries'];
+    if (Object.keys(input).some(key => !allowedKeys.includes(key))) {
+      fail('UW_INVALID_INPUT', '工作树变更查询包含无效字段');
+    }
+    const { spaceId, scopeRevision, rootId, maxEntries } = input;
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0) {
+      fail('UW_INVALID_SCOPE', '工作空间范围或版本无效');
+    }
+    if (typeof rootId !== 'string' || !rootId.length || rootId.length > 240 || /[\0\r\n]/.test(rootId)) {
+      fail('UW_INVALID_INPUT', '无效目录标识');
+    }
+    if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > 2000)) {
+      fail('UW_INVALID_INPUT', '变更列表上限无效');
+    }
+    const initialRoot = this.root(spaceId, rootId);
+    let real;
+    try {
+      real = fs.realpathSync(initialRoot.canonicalPath);
+    } catch (error) {
+      fail(error?.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '无法访问授权工作目录');
+    }
+    if (real !== initialRoot.canonicalPath) {
+      fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
+    }
+    let result;
+    try {
+      result = await this.files.worktreeChanges(input);
+    } catch (error) {
+      if (['SCOPE_CHANGED', 'ROOT_PATH_CHANGED'].includes(error?.code)) {
+        this.root(spaceId, rootId);
+        fail('UW_ROOT_CHANGED', '目录授权在读取期间变化，请重新选择');
+      }
+      throw error;
+    }
+    const currentRoot = this.root(spaceId, rootId);
+    if (currentRoot.revision !== initialRoot.revision ||
+        currentRoot.locatorRevision !== initialRoot.locatorRevision ||
+        currentRoot.canonicalPath !== initialRoot.canonicalPath ||
+        currentRoot.filesystemIdentity !== initialRoot.filesystemIdentity) {
+      fail('UW_ROOT_CHANGED', '目录授权在读取期间变化，请重新选择');
+    }
+    return result;
+  }
   async attachArtifact(input) {
     const { spaceId, scopeRevision, operationId, taskId, rootId, fileId, revision, runId = null } = input;
     const task = this.read(spaceId, 'WorkTask', taskId), root = this.root(spaceId, rootId);
@@ -2838,6 +3545,8 @@ class UnifiedWorkspaceService {
     const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || prior.title, 160), botRef: input.botRef,
       ...this.creationFields(spaceId, operationId, id),
       ...(prior.primaryProjectId ? { primaryProjectId: prior.primaryProjectId, rootId: prior.rootId || null } : {}),
+      ...(prior.delegationChain ? { delegationChain: clone(prior.delegationChain) } : {}),
+      ...(prior.parentThreadRef ? { parentThreadRef: clone(prior.parentThreadRef) } : {}),
       primaryTaskId: prior.primaryTaskId || null, continuedFromThreadId: prior.id, handoffContextRefs: contextRefs,
       participatingBotRef: prior.participatingBotRef || null,
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
@@ -2983,12 +3692,14 @@ class UnifiedWorkspaceService {
     // No directory mutation occurs here. A private thread working directory is
     // created only after SQLite has committed the operation and initial Run.
     const cwd = root ? fs.realpathSync(root.path) : path.join(this.dir, 'thread-work', sha([spaceId, threadId]));
-    if (admissionChecks && root) {
+    const readOnly = !root || thread.discussionOnly === true || thread.kind === 'chat' || descriptor.transport === 'api';
+    if (admissionChecks && root && !readOnly) {
+      const excludeOwnerId = input?.[WORKTREE_RESERVATION]?.ownerId || null;
+      this.worktreeLockRegistry.assertAvailable({ realCwd: cwd, rootId: root.id, threadId, readOnly: false, excludeOwnerId });
       const overlaps = candidate => typeof candidate === 'string' && (candidate === cwd ||
         candidate.startsWith(cwd + path.sep) || cwd.startsWith(candidate + path.sep));
-      if ([...this.active.values()].some(other => overlaps(other.cwd)) ||
-          this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
-            .some(other => overlaps(other.cwd) && unresolvedRun(other))) {
+      if (this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true })
+            .some(other => overlaps(other.cwd) && this.isUnresolvedWriteRun(spaceId, other))) {
         fail('UW_WORKTREE_BUSY', '工作目录有正在执行或结果未知的任务，请等待核对或使用独立工作树');
       }
     }
@@ -2998,7 +3709,7 @@ class UnifiedWorkspaceService {
     const identity = sessionIdentity(debugSessionArgs);
     const dispatchIdentity = sessionConfigIdentity === descriptor.configIdentity ? identity : sessionIdentity({
       ...identity, botId, configIdentity: descriptor.configIdentity });
-    return { bot, botId, descriptor, sessionConfigIdentity, projectId, root, cwd, identity, dispatchIdentity };
+    return { bot, botId, descriptor, sessionConfigIdentity, projectId, root, cwd, identity, dispatchIdentity, readOnly };
   }
 
   botServiceCommandForInput(input) {
@@ -3017,7 +3728,8 @@ class UnifiedWorkspaceService {
       ownerRef: 'workspace:owner:' + sha(this.dir).slice(0, 32), operationId,
       startInput: { ...clone(input), operationId,
         ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
-        ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}) },
+        ...(input[BOT_SERVICE_CONTINUATION] ? { [BOT_SERVICE_CONTINUATION]: input[BOT_SERVICE_CONTINUATION] } : {}),
+        ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) },
       requestId: input.operationId + ':bot-service' };
   }
 
@@ -3296,7 +4008,8 @@ class UnifiedWorkspaceService {
     const { admitUnifiedWorkspaceThread } = require('./bot-service-workspace-admission');
     return admitUnifiedWorkspaceThread({ service: this, config: this.botService, input: { ...clone(input),
       ...(input[THREAD_INPUT_AUTHOR] ? { [THREAD_INPUT_AUTHOR]: input[THREAD_INPUT_AUTHOR] } : {}),
-      ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}) } });
+      ...(continuation ? { [BOT_SERVICE_CONTINUATION]: continuation } : {}),
+      ...(input[WORKTREE_RESERVATION] ? { [WORKTREE_RESERVATION]: input[WORKTREE_RESERVATION] } : {}) } });
   }
 
   start(input) {
@@ -3331,14 +4044,28 @@ class UnifiedWorkspaceService {
     }
     const lane = spaceId + ':' + threadId;
     if (!execution) execution = this.resolveStartExecution(prepared);
-    const { bot, descriptor, projectId, root, cwd, identity, dispatchIdentity } = execution;
+    const { bot, descriptor, projectId, root, cwd, identity, dispatchIdentity, readOnly } = execution;
     // Store only an intent fingerprint and stable IDs, never prompt text, in the
     // recovery outbox. No recovery routine submits a prompt automatically.
     const runId = intent.runId, userText = prepared.userText;
+    let worktreeLease = null;
+    if (root && !readOnly) {
+      worktreeLease = this.worktreeLockRegistry.acquire({
+        realCwd: cwd,
+        rootId: root.id,
+        ownerKind: 'workspace-run',
+        ownerId: runId,
+        threadId,
+        readOnly: false,
+        excludeOwnerId: input?.[WORKTREE_RESERVATION]?.ownerId || null,
+      });
+    }
+    try { input?.[WORKTREE_RESERVATION]?.release?.(); } catch (_) {}
     const initialRun = { type: 'Run', id: runId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
       taskRef: task ? reference(task) : null, projectRef: projectId ? { type: 'Project', id: projectId } : null,
       executorBotRef: thread.botRef, status: 'queued', requestedModel: descriptor.requestedModel || null, resolvedModel: descriptor.resolvedModel || null,
       modelEvidence: modelEvidence({ ...descriptor }), nativeSessionLinkId: null, sessionIdentity: identity, cwd, rootId: root?.id || null,
+      writeCapable: !readOnly,
       modelCapability: descriptor.modelCapability || null, ...(descriptor.capabilityDrift ? { capabilityDrift: descriptor.capabilityDrift } : {}),
       capabilities: capabilityMatrix(descriptor), operationId,
       ...(thread.directDelegation ? { directDelegation: true, managingBotRef: thread.participatingBotRef } : {}),
@@ -3346,47 +4073,54 @@ class UnifiedWorkspaceService {
         botServicePlanHash: runtimeBotService.planHash } : {}), error: null };
     const continuation = input[BOT_SERVICE_CONTINUATION];
     const operationInput = { spaceId, operationId, kind: 'thread-execution', intent, initialRun };
-    const accepted = continuation ? this.repository.apply({ spaceId,
-      operationId: operationId + ':consume', actorRef: actor,
-      commands: [{ kind: 'put', expectedRevision: continuation.revision,
-        entity: { ...fields(prepared.frozenThread), continuationIntent: null,
-          continuationReceipt: { parentRunId: continuation.parentRunId, runId,
-            sourceOperationId: continuation.sourceOperationId, intentDigest: continuation.intentDigest } } }],
-      externalOperations: [{ ...operationInput, action: 'prepare' }]
-    }).externalOperations[0] : this.repository.prepareOperation(operationInput);
-    let run = accepted.initialRun;
-    if (runtimeBotService) {
-      // Fail closed if the read-back after the SQLite transaction cannot prove
-      // the exact atomic acceptance. No transcript or executor is queued.
-      const saved = this.repository.getOperation({ spaceId, operationId });
-      const savedRun = this.read(spaceId, 'Run', runId);
-      if (!saved || saved.status !== 'prepared' || sha(saved.intent) !== sha(intent) ||
-          saved.initialRunRef?.id !== runId || savedRun.operationId !== operationId ||
-          sha(savedRun.executionBudget?.policy) !== sha(runtimeBotService.executionBudget.policy)) {
-        throw fail('BOT_SERVICE_ACCEPTANCE_UNVERIFIED', 'SQLite 受理回读未确认，未派发执行');
-      }
-      run = savedRun;
-    }
+    let run;
     try {
-      if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      const author = input[THREAD_INPUT_AUTHOR];
-      this.transcripts.append({ spaceId, threadId, operationId: operationId + ':input', messages: [{
-        id: stableId('message', runId, 'user'), role: 'user', text: userText, ts: Date.now(), runId,
-        ...(continuation ? { kind: 'continuation' } : author ? { author } :
-          input.action === 'startTask' ? { kind: 'task-brief' } : {})
-      }] });
-    } catch (error) {
+      const accepted = continuation ? this.repository.apply({ spaceId,
+        operationId: operationId + ':consume', actorRef: actor,
+        commands: [{ kind: 'put', expectedRevision: continuation.revision,
+          entity: { ...fields(prepared.frozenThread), continuationIntent: null,
+            continuationReceipt: { parentRunId: continuation.parentRunId, runId,
+              sourceOperationId: continuation.sourceOperationId, intentDigest: continuation.intentDigest } } }],
+        externalOperations: [{ ...operationInput, action: 'prepare' }]
+      }).externalOperations[0] : this.repository.prepareOperation(operationInput);
+      run = accepted.initialRun;
+      if (runtimeBotService) {
+        // Fail closed if the read-back after the SQLite transaction cannot prove
+        // the exact atomic acceptance. No transcript or executor is queued.
+        const saved = this.repository.getOperation({ spaceId, operationId });
+        const savedRun = this.read(spaceId, 'Run', runId);
+        if (!saved || saved.status !== 'prepared' || sha(saved.intent) !== sha(intent) ||
+            saved.initialRunRef?.id !== runId || savedRun.operationId !== operationId ||
+            sha(savedRun.executionBudget?.policy) !== sha(runtimeBotService.executionBudget.policy)) {
+          throw fail('BOT_SERVICE_ACCEPTANCE_UNVERIFIED', 'SQLite 受理回读未确认，未派发执行');
+        }
+        run = savedRun;
+      }
       try {
-        this.put(spaceId, operationId + ':input-failed', { ...fields(run), status: 'failed', outcomeUnknown: false,
-          error: { code: error.code || 'UW_INPUT_WRITE_FAILED', message: '消息写入未确认，执行器尚未启动；请核查当前会话。' } }, run);
-        this.repository.recordOperationStep({ spaceId, operationId, stepId: 'input-failed', status: 'failed', receipt: { runId, externalDispatch: false } });
-      } catch (_) { /* The atomic initial Run remains inspectable after reopening. */ }
+        if (!root) fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+        const author = input[THREAD_INPUT_AUTHOR];
+        this.transcripts.append({ spaceId, threadId, operationId: operationId + ':input', messages: [{
+          id: stableId('message', runId, 'user'), role: 'user', text: userText, ts: Date.now(), runId,
+          ...(continuation ? { kind: 'continuation' } : author ? { author } :
+            input.action === 'startTask' ? { kind: 'task-brief' } : {})
+        }] });
+      } catch (error) {
+        try {
+          this.put(spaceId, operationId + ':input-failed', { ...fields(run), status: 'failed', outcomeUnknown: false,
+            error: { code: error.code || 'UW_INPUT_WRITE_FAILED', message: '消息写入未确认，执行器尚未启动；请核查当前会话。' } }, run);
+          this.repository.recordOperationStep({ spaceId, operationId, stepId: 'input-failed', status: 'failed', receipt: { runId, externalDispatch: false } });
+        } catch (_) { /* The atomic initial Run remains inspectable after reopening. */ }
+        throw error;
+      }
+      if (root) this.repository.addRelation({ spaceId, operationId: operationId + ':root', actorRef: thread.botRef,
+        relation: { subjectRef: reference(run), predicate: 'run_in_root', objectRef: reference(root), evidence: { kind: 'execution-configuration', cwd, operationId } } });
+    } catch (error) {
+      try { worktreeLease?.release(); } catch (_) {}
       throw error;
     }
-    if (root) this.repository.addRelation({ spaceId, operationId: operationId + ':root', actorRef: thread.botRef,
-      relation: { subjectRef: reference(run), predicate: 'run_in_root', objectRef: reference(root), evidence: { kind: 'execution-configuration', cwd, operationId } } });
     const controller = new AbortController();
     const runtime = { runId, spaceId, threadId, controller, descriptor, identity, dispatchIdentity, bot, thread, task, root, cwd, operationId,
+      worktreeLease,
       input: { ...input, contextRefs: effectiveContextRefs }, sent: false,
       ...(runtimeBotService ? { botService: runtimeBotService } : {}) };
     this.active.set(runId, runtime); this.threadRuns.set(lane, runId);
@@ -3410,7 +4144,7 @@ class UnifiedWorkspaceService {
     runtime.promise = work;
     const tail = work.catch(() => {}); this.executionQueues.set(queueKey, tail);
     tail.finally(() => {
-      this.active.delete(runId); if (this.threadRuns.get(lane) === runId) this.threadRuns.delete(lane);
+      this.releaseRuntime(runtime);
       if (this.executionQueues.get(queueKey) === tail) this.executionQueues.delete(queueKey);
       // M15：Run 结算即封存本次证据集。必须早于续办派发，否则下一轮 Run 会
       // 混入本次锚点；自动封存失败只表现为 unsealed/stale，不影响结算。
@@ -3440,6 +4174,7 @@ class UnifiedWorkspaceService {
     this.selection(spaceId);
     const { thread, bot, descriptor, sessionConfigIdentity } = this.threadExecution(spaceId, this.thread(spaceId, threadId));
     const skipped = reason => ({ ok: true, spaceId, scopeRevision, status: 'skipped', reason });
+    if (thread.openbotMcpEnabled === true) return skipped('openbot-mcp-per-turn-token');
     if (thread.creationRequest?.historySource) return skipped('history-execution-explicit-send');
     if (!thread.executionBinding || descriptor.transport !== 'appserver' || descriptor.adapterId !== 'codex') return skipped('not-codex-appserver');
     if (typeof this.prewarm !== 'function') return skipped('prewarm-unavailable');
@@ -3675,6 +4410,7 @@ class UnifiedWorkspaceService {
   }
   async run(runtime) {
     const { spaceId, threadId, runId, operationId, bot, thread, descriptor, controller } = runtime;
+    let delegationLease = null;
     try {
       if (runtime.admissionError) throw runtime.admissionError;
       this.guard(runtime);
@@ -3685,6 +4421,49 @@ class UnifiedWorkspaceService {
         ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
           .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256 && this.nativeLinkUsable(spaceId, link))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null;
+      const activeChain = this.activeDelegationChain(spaceId, thread, {
+        descriptor,
+        rootId: runtime.root?.id || thread.rootId || null,
+        cwd: runtime.cwd,
+      });
+      const parentNativeThreadId = previousNativeLink?.nativeSessionId ||
+        (thread.nativeContinuation?.mode !== 'fork' ? thread.nativeContinuation?.nativeThreadId : null) || null;
+      let openbotMcp = null;
+      if (thread.openbotMcpEnabled === true) {
+        this.assertAgentMcpSupported({ spaceId, thread, bot, descriptor });
+        delegationLease = this.delegationRegistry.issueToken({
+          spaceId,
+          parentThreadId: thread.id,
+          parentNativeThreadId,
+          parentRunId: runId,
+          rootId: runtime.root?.id || null,
+          cwd: runtime.cwd,
+          originBotId: bot.id,
+          originAdapterId: descriptor.adapterId,
+          chain: activeChain,
+          depth: activeChain.length,
+        });
+        runtime.delegationLease = delegationLease;
+        openbotMcp = {
+          enabled: true,
+          token: delegationLease.token,
+          parentThreadId: thread.id,
+          parentNativeThreadId,
+          chain: [...activeChain],
+        };
+      }
+      const turnDelegationContext = {
+        spaceId,
+        parentThreadId: thread.id,
+        parentNativeThreadId,
+        parentRunId: runId,
+        rootId: runtime.root?.id || null,
+        cwd: runtime.cwd,
+        originBotId: bot.id,
+        originAdapterId: descriptor.adapterId,
+        chain: activeChain,
+        depth: activeChain.length,
+      };
       const historySnapshotId = thread.creationRequest?.historySource && !previousNativeLink
         ? thread.historyHandoff?.sourceSnapshotRef?.messageId : null;
       // A native persistent session already owns its history. Submit this turn's
@@ -3924,10 +4703,11 @@ class UnifiedWorkspaceService {
       };
       let observation = 0;
       const observedApprovals = new Map();
-      const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
+      const result = await runWithDelegationContext(turnDelegationContext, () => this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
         sessionKey: runtime.identity.sessionKey, sessionIdentity: clone(runtime.dispatchIdentity), descriptor, messages: manifest.messages, signal: controller.signal,
         tools: buildExecutorTools(this, runtime),
         previousNativeLink,
+        ...(openbotMcp ? { openbotMcp } : {}),
         beforeExecute: () => this.guard(runtime), onSession, onDispatch,
         onApproval: event => {
           if (!event || !['pending', 'resolved'].includes(event.phase) ||
@@ -3960,7 +4740,7 @@ class UnifiedWorkspaceService {
           this.repository.appendActivity({ spaceId, operationId: operationId + ':model-event:' + observation, actorRef: thread.botRef,
             event: { action: 'executor_model_observed', objectRef: { type: 'Run', id: runId }, runRef: { type: 'Run', id: runId }, evidence: { kind: 'protocol-receipt', ...model } } });
         }
-      });
+      }));
       if (claudeSource && !runtime.nativeSourceConfirmed) {
         fail('UW_RECEIPT_IDENTITY_MISMATCH', '未收到原 Claude Code 会话的恢复回执');
       }
@@ -4044,7 +4824,18 @@ class UnifiedWorkspaceService {
           receipt: { runId, code: error.code || 'UW_EXECUTION_FAILED',
           ...(recovery ? { contextRecovery: recovery.reason, terminal: recovery.terminal === true } : {}) } });
       } catch (persistError) { runtime.persistenceError = persistError.code || 'UW_PERSISTENCE_FAILED'; }
-    } finally { try { this.changed(spaceId); } catch (_) {} }
+    } finally {
+      try { delegationLease?.revoke(); } catch (_) {}
+      this.releaseRuntime(runtime);
+      try { this.changed(spaceId); } catch (_) {}
+    }
+  }
+  releaseRuntime(runtime) {
+    if (!runtime) return;
+    try { runtime.worktreeLease?.release(); } catch (_) {}
+    if (this.active.get(runtime.runId) === runtime) this.active.delete(runtime.runId);
+    const lane = runtime.spaceId + ':' + runtime.threadId;
+    if (this.threadRuns.get(lane) === runtime.runId) this.threadRuns.delete(lane);
   }
   async close({ timeoutMs = 10000 } = {}) {
     if (this.closed) return;
@@ -4057,6 +4848,7 @@ class UnifiedWorkspaceService {
       if (this.agentHistory) await this.agentHistory.close();
       await Promise.allSettled(this.historyRetirements);
       await this.files.close(); this.repository.close(); this.closed = true;
+      this._unregisterWorktreeConflictChecker?.();
     } finally { clearTimeout(timer); }
   }
 }

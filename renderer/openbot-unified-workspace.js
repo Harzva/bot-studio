@@ -2,11 +2,10 @@
 (function (root) {
   'use strict';
 
-  var VIEWS = ['bots', 'projects', 'files'];
+  var VIEWS = ['bots', 'projects'];
   var viewLabels = {
-    bots: ['BOT', 'BOTs'],
-    projects: ['会话', 'Sessions'],
-    files: ['文件', 'Files']
+    bots: ['Bot', 'Bot'],
+    projects: ['Session', 'Session']
   };
   var executorBrands = {
     dsh: 'dsh', pi: 'pi', legacy: 'legacy', codex: 'codex', claude: 'claude', gemini: 'gemini', kimi: 'kimi', qwen: 'qwen',
@@ -331,6 +330,35 @@
     var experimentAssociationKey = '';
     var experimentAssociationCache = new Map();
     var experimentAssociationInflight = new Map();
+    var perspectiveSwitchSeq = 0;
+    var startupCenterSynced = false;
+    var modeCenterState = {
+      bots: { activeBotId: '', centerKind: 'chat', pageKey: '' },
+      sessions: { activePageKey: '', backStack: [] }
+    };
+    var lastSessionRefBySpace = new Map();
+    var composerDraftRevisions = new Map();
+    var composerPersistedRevisions = new Map();
+    var sessionEmptyNode = null;
+    var perspectiveComposingTarget = null;
+    var perspectiveKeydownHandler = null;
+    var perspectiveCompStartHandler = null;
+    var perspectiveCompEndHandler = null;
+    var perspectiveFocusOutHandler = null;
+    var rightPaneRenderGen = 0;
+    var rightPaneVisibleState = false;
+    var rightPaneActiveTabState = '';
+    var rightPaneRenderedContextKey = '';
+    var worktreeChangesCache = new Map();
+    var worktreeChangesRequests = new Map();
+    var worktreeChangesSeq = 0;
+    var sessionSubagentsCache = new Map();
+    var sessionSubagentFetchSeq = 0;
+    var sessionSubagentDetailCache = new Map();
+    var sessionSubagentDetailSeq = 0;
+    var sessionSubagentExpanded = new Set();
+    var sessionMcpToggleBusy = new Set();
+    var sessionFilesLastTabContext = '';
     var taskSessionSort = 'agent';
     var experimentSectionExpanded = Object.create(null);
     var experimentNativeState = {
@@ -734,7 +762,7 @@
         if (epoch !== state.epoch || experimentNativeState !== state) return;
         state.loading = false;
         state.loaded = !state.error;
-        if (experimentEnabled() && view === 'projects' && !stopped && sameScope(current, getCurrentScope())) renderSidebar();
+        if ((experimentEnabled() || focusedNavigation()) && view === 'projects' && !stopped && sameScope(current, getCurrentScope())) renderSidebar();
       });
     }
 
@@ -1075,8 +1103,8 @@
     }
 
     function sidebarViews() {
-      if (experimentEnabled()) return VIEWS.slice();
-      if(focusedNavigation())return ['bots'];
+      if (experimentEnabled()) return VIEWS.filter(function (name) { return name === 'bots' || name === 'projects'; });
+      if (focusedNavigation()) return VIEWS.filter(function (name) { return name === 'bots' || name === 'projects'; });
       var settings = {};
       try { settings = getSidebarPreferences() || {}; } catch (error) {}
       var selected = new Set(Array.isArray(settings.sidebarViews) ? settings.sidebarViews.filter(function (name) { return VIEWS.indexOf(name) >= 0; }) : VIEWS);
@@ -1106,11 +1134,15 @@
       return next;
     }
 
-    function loadLocalPreferences() {
+    function loadLocalPreferences(opts) {
       var p = prefs();
-      if (experimentEnabled()) {
-        view = VIEWS.indexOf(p.experimentalMainPerspective) >= 0 ? p.experimentalMainPerspective : 'bots';
-      } else if (VIEWS.indexOf(p.navigationView) >= 0) view = p.navigationView;
+      if (!(opts && opts.preserveView)) {
+        if (experimentEnabled()) {
+          view = p.experimentalMainPerspective === 'projects' ? 'projects' : 'bots';
+        } else {
+          view = p.navigationView === 'projects' ? 'projects' : 'bots';
+        }
+      }
       syncExperimentPreferenceState();
       if (p.expanded && typeof p.expanded === 'object') {
         ['projects', 'roots', 'dirs', 'legacyHistory'].forEach(function (key) {
@@ -1664,7 +1696,10 @@
       var visible = sidebarViews();
       var style = sidebarSwitchStyle();
       syncExperimentButton();
-      switcherMount.hidden=focusedNavigation()||experimentEnabled();
+      switcherMount.hidden = false;
+      var macShortcut = typeof navigator !== 'undefined' && String(navigator.platform || '').toLowerCase().includes('mac');
+      var shortcutAria = macShortcut ? 'Meta+Shift+M' : 'Control+Shift+M';
+      var shortcutHint = macShortcut ? '⌘⇧M' : 'Ctrl+Shift+M';
       var key = style + ':' + visible.join(',');
       if (switcherMount && switcherMarkupKey !== key) {
         var activeControl = document.activeElement && switcherMount.contains(document.activeElement) ? document.activeElement : null;
@@ -1677,7 +1712,7 @@
           switcherMount.removeAttribute('aria-orientation');
           var select = el('select', 'ouw-switcher-select');
           select.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
-          select.title = tr('切换工作空间视角', 'Switch workspace view');
+          select.title = tr('切换工作空间视角 (' + shortcutHint + ')', 'Switch workspace view (' + shortcutHint + ')');
           select.setAttribute('aria-controls', 'ouw-list-panel');
           visible.forEach(function (name) {
             var labels = viewLabels[name];
@@ -1704,12 +1739,14 @@
           visible.forEach(function (name) {
             var labels = viewLabels[name];
             var item = button(tr(labels[0], labels[1]), 'ouw-switcher-tab', function () { setView(name); });
-            item.title = tr(labels[0], labels[1]);
+            item.title = tr(labels[0], labels[1]) + ' (' + shortcutHint + ')';
             item.dataset.ouwView = name;
+            item.dataset.ouwPerspectiveToggle = name;
             item.id = 'ouw-view-' + name;
             item.setAttribute('role', 'tab');
             item.setAttribute('aria-selected', 'false');
             item.setAttribute('aria-controls', 'ouw-list-panel');
+            item.setAttribute('aria-keyshortcuts', shortcutAria);
             item.addEventListener('pointerdown', captureLegacyComposerSelection, true);
             item.addEventListener('keydown', function (event) {
               var index = visible.indexOf(name), nextIndex = index;
@@ -1749,8 +1786,7 @@
     }
 
     function experimentNextView() {
-      var index = VIEWS.indexOf(view);
-      return VIEWS[(index + 1) % VIEWS.length];
+      return view === 'projects' ? 'bots' : 'projects';
     }
 
     function syncExperimentButton() {
@@ -1863,10 +1899,16 @@
       var changed = ensureVisibleView() || previousView!==view;
       setSwitcherState();
       if (changed) {
+        var nextView = view;
         if (typeof setNavStatus === 'function') setNavStatus('', '');
         else navStatus = '';
-        renderSidebar();
-        restoreLegacyComposerSelectionSoon();
+        if (typeof setView === 'function') {
+          view = previousView;
+          setView(nextView, { skipPersist: true });
+        } else {
+          renderSidebar();
+          restoreLegacyComposerSelectionSoon();
+        }
         if(!experiment&&!focusedNavigation())savePreferences({ navigationView: view }, { render: false });
         if(experiment)saveExperimentPreferencePatch({experimentalMainPerspective:view});
       } else if (navStatus && typeof setNavStatus === 'function') {
@@ -1958,12 +2000,17 @@
       associationEpoch++;associationKey='';associationStatus='idle';associationDetail=null;associationExpanded={};
       if(associationsMount){associationsMount.replaceChildren();associationsMount.dataset.state='empty';delete associationsMount.dataset.botId;}
     }
+    function resetBotAssociationsOnExit(){
+      associationEpoch+=1;
+      if(associationStatus==='loading')associationStatus='idle';
+    }
     function currentAssociationKey(){
       var current=getCurrentScope(),legacy=getLegacyState()||{};
-      return current?String(current.spaceId)+'|'+String(current.scopeRevision)+'|'+String(legacy.activeBotId||legacy.botId||''):'';
+      var mode=(typeof view==='string'&&view==='projects')?'projects':'bots';
+      return current?mode+'|'+String(current.spaceId)+'|'+String(current.scopeRevision)+'|'+String(legacy.activeBotId||legacy.botId||''):'';
     }
     function associationMessage(message,state){
-      if(!associationsMount)return;
+      if(!associationsMount||stopped||(typeof view==='string'&&view==='projects'))return;
       var key = currentAssociationKey(), mode = botAssociationMode();
       var focus = captureAssociationFocus(associationsMount, associationsMount.dataset.renderedKey === key && associationsMount.dataset.renderedMode === mode);
       associationsMount.dataset.renderedKey = key;
@@ -2193,7 +2240,7 @@
     }
 
     function renderBotAssociations(detail, key) {
-      if (!associationsMount || key !== currentAssociationKey()) return;
+      if (!associationsMount || stopped || (typeof view === 'string' && view === 'projects') || key !== currentAssociationKey()) return;
       var mode = botAssociationMode();
       var focus = captureAssociationFocus(associationsMount, associationsMount.dataset.renderedMode === mode && associationsMount.dataset.renderedKey === key);
       associationsMount.dataset.renderedMode = mode;
@@ -2305,7 +2352,10 @@
     }
     function syncBotAssociations(force){
       if(!associationsMount||stopped)return Promise.resolve(false);
-      if(experimentEnabled())return syncExperimentAssociations();
+      if(typeof view==='string'&&view==='projects'){
+        if(typeof syncSessionRightPane==='function')return syncSessionRightPane(force);
+        return Promise.resolve(false);
+      }
       var current=getCurrentScope(),key=currentAssociationKey();
       var snapshotValid=!!snapshot&&sameScope(scope,current)&&String(snapshot.spaceId)===String(current&&current.spaceId)&&String(snapshot.scopeRevision)===String(current&&current.scopeRevision);
       var bot=snapshotValid?legacyContextBot():null;
@@ -2329,13 +2379,19 @@
       var ticket=++associationEpoch,expectedBot=String(bot.id);associationStatus='loading';
       associationMessage(tr('正在读取…','Loading…'),'loading');
       return Promise.resolve().then(function(){return bridge.unifiedWorkspaceDetail({spaceId:current.spaceId,scopeRevision:current.scopeRevision,ref:{type:'BotInstanceRef',id:expectedBot}});}).then(function(result){
-        if(ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey)return false;
+        if(stopped||(typeof view==='string'&&view==='projects')||ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey){
+          if(ticket===associationEpoch&&associationStatus==='loading')associationStatus='idle';
+          return false;
+        }
         if(!validResponse(result,current)||!result.entity||result.entity.type!=='BotInstanceRef'||String(result.entity.id)!==expectedBot)throw new Error('Unavailable association');
         associationStatus='ready';associationDetail=result;renderBotAssociations(result,key);return true;
       }).catch(function(){
-        if(ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey)return false;
+        if(stopped||(typeof view==='string'&&view==='projects')||ticket!==associationEpoch||key!==currentAssociationKey()||requestKey!==associationKey){
+          if(ticket===associationEpoch&&associationStatus==='loading')associationStatus='idle';
+          return false;
+        }
         associationStatus='error';associationDetail=null;associationMessage(tr('关联资料未能读取。','Could not load linked information.'),'error');
-        var retry=button(tr('重试','Retry'),'bot-associations-retry',function(){if(key===currentAssociationKey())syncBotAssociations(true);});associationsMount.appendChild(retry);return false;
+        var retry=button(tr('重试','Retry'),'bot-associations-retry',function(){if(!stopped&&!(typeof view==='string'&&view==='projects')&&key===currentAssociationKey())syncBotAssociations(true);});associationsMount.appendChild(retry);return false;
       });
     }
 
@@ -2518,7 +2574,7 @@
       setSwitcherState();
       if (lastNotifiedView !== view) {
         lastNotifiedView = view;
-        try { onViewChange(view, { experiment: experimentEnabled(), perspectiveOnly: true }); } catch (error) {}
+        try { onViewChange(view, { experiment: experimentEnabled() }); } catch (error) {}
       }
       if (viewChanged && snapshot && !focusedNavigation() && !experimentEnabled()) savePreferences({ navigationView: view }, { render: false });
       if (previousView === view) {
@@ -2577,7 +2633,7 @@
       }
       // The host's Bot list already supplies selection, avatars and primary
       // ordering. Keep this shared navigation free of a second Bot summary.
-      if (experimentEnabled() && view === 'projects') renderExperimentTaskSessionsList(listMount);
+      if ((experimentEnabled() || focusedNavigation()) && view === 'projects') renderExperimentTaskSessionsList(listMount);
       else if (view === 'projects') renderProjectsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
       if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus()) {
@@ -2605,10 +2661,7 @@
 
     function openLegacyBot(bot) {
       if (currentPageKey) rememberLegacyReturn(currentPageKey);
-      showWorkspace(false);
-      // 单行化 #5：隐藏详情路径同样清当前页标识并同步行高亮。
-      currentPageKey = '';
-      updateSidebarCurrent();
+      suspendWorkspacePage();
       if (experimentEnabled()) syncExperimentAssociations();
       try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error', errorDetailFor(error)); }
     }
@@ -2616,6 +2669,8 @@
     function openBotRelations(botOrId) {
       var id = String(botOrId && (botOrId.id || botOrId.botId) || botOrId || '');
       var expectedScope = getCurrentScope();
+      var startSwitchSeq = perspectiveSwitchSeq;
+      var startView = view;
       if (!expectedScope) {
         setNavStatus(tr('请选择一个空间后再打开 Bot 会话。', 'Select a space before opening this Bot’s sessions.'), 'error');
         return false;
@@ -2625,7 +2680,7 @@
       if (!snapshotCurrent) {
         setNavStatus(tr('正在核对当前空间中的 Bot…', 'Checking this Bot in the current space…'), 'muted');
         return refresh().then(function (loaded) {
-          if (!sameScope(expectedScope, getCurrentScope())) return false;
+          if (!sameScope(expectedScope, getCurrentScope()) || startSwitchSeq !== perspectiveSwitchSeq || startView !== view) return false;
           if (!loaded) {
             if (!snapshot || String(snapshot.spaceId || '') !== expectedScope.spaceId || String(snapshot.scopeRevision) !== String(expectedScope.scopeRevision)) {
               setNavStatus(tr('当前空间清单尚未读取完成，未打开旧 Bot 详情。请重试。', 'The current space list is not available yet. The old Bot detail was not opened; please retry.'), 'error');
@@ -2915,7 +2970,7 @@
       if (pendingVaultTarget) finishVaultTarget(pendingVaultTarget, false, 'VAULT_TARGET_SUPERSEDED');
       var currentScope = getCurrentScope();
       var target = Object.assign({}, input, { scope: currentScope, finished: false });
-      var originKey = currentPageKey, originRevision = viewInteractionRevision;
+      var originKey = currentPageKey, originRevision = viewInteractionRevision, originSwitchSeq = perspectiveSwitchSeq;
       pendingVaultTarget = target;
       if (stopped || !snapshot || !currentScope || currentScope.spaceId !== 'personal' ||
           !input.botRef || input.botRef.type !== 'BotInstanceRef' || !input.botRef.id) {
@@ -2930,7 +2985,7 @@
           bridge.unifiedWorkspaceImportedHistory(Object.assign({}, currentScope, { threadId: ref.id }, target.messageId === null ? {} : { anchor: target.messageId }))
         ]);
         if (target.finished) return;
-        if (!sameScope(currentScope, getCurrentScope()) || originKey !== currentPageKey || originRevision !== viewInteractionRevision || composerState.composing) {
+        if (!sameScope(currentScope, getCurrentScope()) || originKey !== currentPageKey || originRevision !== viewInteractionRevision || originSwitchSeq !== perspectiveSwitchSeq || composerState.composing) {
           finishVaultTarget(target, false, 'VAULT_TARGET_SUPERSEDED');
           return;
         }
@@ -5460,6 +5515,18 @@
       var currentScope = getCurrentScope();
       if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return;
       onOpenHistory();
+      perspectiveSwitchSeq += 1;
+      rightPaneRenderGen += 1;
+      if (view !== 'projects' && sidebarViews().indexOf('projects') >= 0) {
+        saveBotCenterSnapshot();
+        resetBotAssociationsOnExit();
+        view = 'projects';
+        viewInteractionRevision += 1;
+        renderSidebar();
+        persistViewPreference('projects');
+      }
+      clearSessionEmptyState();
+      rememberPageScroll(currentPage());
       if (currentPageKey && currentPageKey !== page.key) backStack.push(currentPageKey);
       legacyHop = false;
       contentRoot.hidden = false;
@@ -5472,6 +5539,13 @@
         page.codex.history = { items: [], cursor: null, coverage: null, warnings: [], loading: true, loaded: false, error: '', requestId: 0, thread: page.codex.item };
       } else {
         page.codex.history.loading = true;
+      }
+      modeCenterState.sessions = { activePageKey: page.key, backStack: backStack.slice() };
+      if (page.codex.kind === 'thread') {
+        lastSessionRefBySpace.set(currentScope.spaceId, {
+          ref: Object.assign({}, page.ref),
+          codex: { source: page.codex.source, item: page.codex.item }
+        });
       }
       showPage(page);
       if (page.codex.kind === 'project' || page.codex.kind === 'unassigned') loadCodexThreadList(page, false);
@@ -5553,16 +5627,19 @@
         history.coverage = result.coverage || null;
         history.warnings = Array.isArray(result.warnings) ? result.warnings : [];
         history.loading = false; history.loaded = true;
-        if (currentPageKey === page.key) {
+        if (currentPageKey === page.key && !contentRoot.hidden) {
           var titleNode = pageHeader.querySelector('[data-ouw-title]');
           if (titleNode) titleNode.textContent = pageTitle(page);
           renderPage(page);
+        } else {
+          page.needsRender = true;
         }
         return true;
       }).catch(function (error) {
         if (history.requestId !== requestId || !sameScope(currentScope, getCurrentScope())) return false;
         history.loading = false; history.error = messageForError(error, tr('无法读取历史会话。', 'Unable to read session history.'));
-        if (currentPageKey === page.key) renderPage(page);
+        if (currentPageKey === page.key && !contentRoot.hidden) renderPage(page);
+        else page.needsRender = true;
         return false;
       });
     }
@@ -6744,7 +6821,7 @@
       if (!root || !host.parentElement.open || !host.parentElement.parentElement.open) return;
       var unavailable = centralRootUnavailableMessage(root);
       if (unavailable) {
-        var status = el('div', 'ouw-tree-status', unavailable);
+        var status = el('div', 'ouw-tree-status is-error', unavailable);
         status.setAttribute('role', 'status');
         host.appendChild(status);
       } else {
@@ -7137,28 +7214,237 @@
       });
     }
 
-    function setView(nextView) {
+    function persistViewPreference(nextView) {
+      var patch = { navigationView: nextView, experimentalMainPerspective: nextView };
+      if (root.OpenBotPreferenceSaveQueue) return saveExperimentPreferencePatch(patch);
+      return savePreferences(patch);
+    }
+
+    function saveBotCenterSnapshot() {
+      var legacy = getLegacyState() || {};
+      var current = currentPage();
+      modeCenterState.bots.activeBotId = String(legacy.activeBotId || legacy.botId || '');
+      if (contentRoot && !contentRoot.hidden && current && (current.ref.type === 'FileRef' || current.ref.type === 'RootBinding')) {
+        modeCenterState.bots.centerKind = 'file';
+        modeCenterState.bots.pageKey = currentPageKey;
+      } else {
+        modeCenterState.bots.centerKind = 'chat';
+        modeCenterState.bots.pageKey = '';
+      }
+    }
+
+    function saveSessionCenterSnapshot() {
+      rememberComposerDraftBeforeNavigation();
+      rememberPageScroll(currentPage());
+      if (currentPageKey) {
+        modeCenterState.sessions = { activePageKey: currentPageKey, backStack: backStack.slice() };
+        if (scope) {
+          var page = pageCache.get(currentPageKey);
+          if (page && page.ref) {
+            lastSessionRefBySpace.set(scope.spaceId, {
+              ref: Object.assign({}, page.ref),
+              codex: page.codex && page.codex.kind === 'thread' ? { source: page.codex.source, item: page.codex.item } : null
+            });
+          }
+        }
+      }
+    }
+
+    function clearSessionEmptyState() {
+      if (sessionEmptyNode && sessionEmptyNode.parentNode) sessionEmptyNode.parentNode.removeChild(sessionEmptyNode);
+      sessionEmptyNode = null;
+    }
+
+    function renderSessionEmptyState() {
+      if (!pageHost || !contentRoot) return;
+      pageCache.forEach(function (entry) { entry.node.hidden = true; });
+      currentPageKey = '';
+      updateSidebarCurrent();
+      syncPageKindDataset(null);
+      if (composerHost) composerHost.hidden = true;
+      var titleNode = pageHeader && pageHeader.querySelector('[data-ouw-title]');
+      if (titleNode) titleNode.textContent = tr('任务会话', 'Sessions');
+      var backButton = pageHeader && pageHeader.querySelector('[data-ouw-back]');
+      if (backButton) backButton.hidden = true;
+      var closeButton = pageHeader && pageHeader.querySelector('[data-ouw-close]');
+      if (closeButton) closeButton.hidden = true;
+
+      if (!sessionEmptyNode) {
+        sessionEmptyNode = el('div', 'ouw-session-empty');
+        sessionEmptyNode.dataset.ouwSessionEmpty = 'true';
+      }
+      sessionEmptyNode.replaceChildren();
+      sessionEmptyNode.appendChild(el('h2', 'ouw-session-empty-title', tr('选择一个会话继续', 'Select a session to continue')));
+      sessionEmptyNode.appendChild(el('p', 'ouw-session-empty-note', tr('从左侧 Session 列表或下方最近会话打开对话与执行流。', 'Pick a session from the left list or jump into a recent session below.')));
+      var threads = Array.isArray(snapshot && snapshot.threads)
+        ? snapshot.threads.filter(function (t) { return t && ['task', 'legacy-task'].includes(t.kind) && !t.archivedAt && !t.deletedAt; }).slice(0, 6)
+        : [];
+      if (threads.length) {
+        var picker = el('div', 'ouw-session-empty-picker');
+        threads.forEach(function (thread) {
+          var item = button(safeName(thread), 'ouw-session-empty-item', function () {
+            openEntity({ type: 'Thread', id: String(thread.id) });
+          });
+          item.dataset.ouwSessionPicker = String(thread.id);
+          item.dataset.ouwExperimentTaskThread = String(thread.id);
+          picker.appendChild(item);
+        });
+        sessionEmptyNode.appendChild(picker);
+      }
+      var actions = el('div', 'ouw-session-empty-actions');
+      actions.appendChild(button(tr('+ 新建任务会话', '+ New task session'), 'ouw-primary-action', function () {
+        openCreateThreadForm('');
+      }));
+      sessionEmptyNode.appendChild(actions);
+      if (sessionEmptyNode.parentNode !== pageHost) pageHost.appendChild(sessionEmptyNode);
+    }
+
+    function syncPageKindDataset(page) {
+      if (!document.body || !document.body.dataset) return;
+      if (!contentRoot || contentRoot.hidden) {
+        document.body.dataset.ouwPageKind = '';
+        return;
+      }
+      if (!page) {
+        document.body.dataset.ouwPageKind = 'session-empty';
+        return;
+      }
+      if (page.codex) {
+        document.body.dataset.ouwPageKind = page.codex.kind === 'thread' ? 'codex' : 'codex-list';
+        return;
+      }
+      var map = { Thread: 'thread', WorkTask: 'task', Project: 'project', Run: 'run', FileRef: 'file', RootBinding: 'file' };
+      document.body.dataset.ouwPageKind = map[page.ref && page.ref.type] || '';
+    }
+
+    function suspendWorkspacePage() {
+      rememberComposerDraftBeforeNavigation();
+      rememberPageScroll(currentPage());
+      if (view === 'projects' && currentPageKey) saveSessionCenterSnapshot();
+      clearSessionEmptyState();
+      currentPageKey = '';
+      legacyHop = false;
+      showWorkspace(false);
+      updateSidebarCurrent();
+    }
+
+    function openBotCenter(botId) {
+      modeCenterState.bots.activeBotId = String(botId || '');
+      modeCenterState.bots.centerKind = 'chat';
+      modeCenterState.bots.pageKey = '';
+      if (view !== 'bots' && sidebarViews().indexOf('bots') >= 0) {
+        setView('bots', { forceCenterChat: true });
+      } else if (contentRoot && !contentRoot.hidden) {
+        suspendWorkspacePage();
+      } else {
+        rightPaneRenderGen += 1;
+      }
+    }
+
+    function reconcileBotCenter(validBotIds, nextActiveBotId) {
+      var validSet = new Set((validBotIds || []).map(String));
+      var currentBotId = modeCenterState.bots.activeBotId;
+      var legacyState = getLegacyState() || {};
+      if (!currentBotId && legacyState && (legacyState.activeBotId || legacyState.botId)) {
+        currentBotId = String(legacyState.activeBotId || legacyState.botId || '');
+      }
+      var page = currentPage();
+      var hasActiveFileOpen = view === 'bots' && contentRoot && !contentRoot.hidden &&
+        Boolean(page && (page.ref.type === 'FileRef' || page.ref.type === 'RootBinding'));
+      if ((currentBotId && !validSet.has(currentBotId)) ||
+          ((modeCenterState.bots.centerKind === 'file' || hasActiveFileOpen) && (!currentBotId || !validSet.has(currentBotId)))) {
+        modeCenterState.bots.activeBotId = String(nextActiveBotId || '');
+        modeCenterState.bots.centerKind = 'chat';
+        modeCenterState.bots.pageKey = '';
+        if (hasActiveFileOpen) suspendWorkspacePage();
+      }
+      rightPaneRenderGen += 1;
+    }
+
+    function setView(nextView, opts) {
       if (sidebarViews().indexOf(nextView) < 0 || view === nextView) return;
+      perspectiveSwitchSeq += 1;
+      rightPaneRenderGen += 1;
       captureLegacyComposerSelection();
-      // This is intentionally a sidebar-only projection change.
       experimentRenderEpoch += 1;
-      view = nextView;
-      viewInteractionRevision += 1;
-      setNavStatus('', '');
-      renderSidebar();
+      if (nextView === 'projects') {
+        saveBotCenterSnapshot();
+        resetBotAssociationsOnExit();
+        view = 'projects';
+        viewInteractionRevision += 1;
+        setNavStatus('', '');
+        renderSidebar();
+        showWorkspace(true);
+        var sessionPage = modeCenterState.sessions.activePageKey ? pageCache.get(modeCenterState.sessions.activePageKey) : null;
+        if (sessionPage) {
+          clearSessionEmptyState();
+          backStack = modeCenterState.sessions.backStack.slice();
+          showPage(sessionPage, { resume: true });
+          if (sessionPage.needsRefresh) {
+            sessionPage.needsRefresh = false;
+            silentRefreshPage(sessionPage);
+          }
+        } else {
+          backStack = [];
+          var currentScopeObj = getCurrentScope();
+          var remembered = currentScopeObj && snapshot ? lastSessionRefBySpace.get(currentScopeObj.spaceId) : null;
+          if (remembered && remembered.ref && remembered.codex && currentScopeObj.spaceId === 'personal' && codexHistoryEnabled()) {
+            openCodexThread(remembered.codex.source, remembered.codex.item);
+          } else if (remembered && remembered.ref && remembered.ref.type === 'Thread' &&
+              (snapshot && snapshot.threads || []).some(function (t) { return String(t.id) === String(remembered.ref.id); })) {
+            openEntity(remembered.ref);
+          } else {
+            renderSessionEmptyState();
+          }
+        }
+      } else {
+        saveSessionCenterSnapshot();
+        view = nextView;
+        viewInteractionRevision += 1;
+        setNavStatus('', '');
+        if (rightPaneRenderedContextKey && rightPaneRenderedContextKey.indexOf('sessions|') === 0) {
+          rightPaneRenderedContextKey = '';
+          if (associationsMount) associationsMount.replaceChildren();
+        }
+        if (associationStatus === 'loading' || associationStatus === 'error') {
+          associationEpoch += 1;
+          associationStatus = 'idle';
+        }
+        renderSidebar();
+        clearSessionEmptyState();
+        if (!(opts && opts.forceCenterChat) && modeCenterState.bots.centerKind === 'file' &&
+            modeCenterState.bots.pageKey && pageCache.has(modeCenterState.bots.pageKey)) {
+          var botFilePage = pageCache.get(modeCenterState.bots.pageKey);
+          backStack = [];
+          showWorkspace(true);
+          showPage(botFilePage, { resume: true });
+          if (botFilePage.needsRefresh) {
+            botFilePage.needsRefresh = false;
+            if (botFilePage.ref && botFilePage.ref.type === 'FileRef') refreshLiveFilePage(botFilePage);
+            else loadDetail(botFilePage);
+          }
+        } else {
+          currentPageKey = '';
+          backStack = [];
+          showWorkspace(false);
+          updateSidebarCurrent();
+        }
+      }
       if (experimentEnabled() && listMount) {
         listMount.classList.remove('ouw-experiment-enter');
         void listMount.offsetWidth;
         listMount.classList.add('ouw-experiment-enter');
       }
-      restoreLegacyComposerSelectionSoon();
-      if (experimentEnabled()) saveExperimentPreferencePatch({ experimentalMainPerspective: nextView });
-      else savePreferences({ navigationView: nextView });
+      if (nextView === 'bots' && modeCenterState.bots.centerKind !== 'file') restoreLegacyComposerSelectionSoon();
+      if (!(opts && opts.skipPersist)) persistViewPreference(nextView);
+      syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
     }
 
     function captureLegacyComposerSelection() {
+      if (view !== 'bots') return;
       var input = document.querySelector('#chat-input');
       if (!input || typeof input.selectionStart !== 'number') return;
+      if (typeof input.getClientRects === 'function' && input.getClientRects().length === 0) return;
       legacyComposerSelection = {
         value: String(input.value || ''),
         start: input.selectionStart,
@@ -7168,17 +7454,53 @@
       };
     }
 
-    function restoreLegacyComposerSelection() {
+    function restoreLegacyComposerSelection(expectedSeq, selectionAtSchedule, wasTouched) {
+      if (stopped || view !== 'bots') return;
+      if (expectedSeq !== undefined && perspectiveSwitchSeq !== expectedSeq) return;
+      if (modeCenterState.bots.centerKind === 'file') return;
+      if (typeof wasTouched === 'function' && wasTouched()) return;
       var input = document.querySelector('#chat-input');
       var saved = legacyComposerSelection;
       if (!input || !saved || String(input.value || '') !== saved.value) return;
+      if (input.closest && input.closest('.hidden, [hidden]')) return;
+      if (typeof input.getClientRects === 'function' && input.getClientRects().length === 0) return;
+      if (selectionAtSchedule && typeof input.selectionStart === 'number' &&
+          (input.selectionStart !== selectionAtSchedule.start || input.selectionEnd !== selectionAtSchedule.end)) {
+        return;
+      }
       try { input.setSelectionRange(saved.start, saved.end, saved.direction); } catch (error) {}
       input.scrollTop = saved.scrollTop;
     }
 
     function restoreLegacyComposerSelectionSoon() {
+      var expectedSeq = perspectiveSwitchSeq;
+      var input = document.querySelector('#chat-input');
+      var touched = false;
+      var selectionAtSchedule = input && typeof input.selectionStart === 'number'
+        ? { start: input.selectionStart, end: input.selectionEnd }
+        : null;
+      var onIntent = function () { touched = true; };
+      var events = ['pointerdown', 'mousedown', 'keydown', 'input', 'select'];
+      if (input && typeof input.addEventListener === 'function') {
+        events.forEach(function (name) { input.addEventListener(name, onIntent, true); });
+      }
+      var cleanup = function () {
+        if (input && typeof input.removeEventListener === 'function') {
+          events.forEach(function (name) { input.removeEventListener(name, onIntent, true); });
+        }
+      };
       root.requestAnimationFrame(function () {
-        root.requestAnimationFrame(restoreLegacyComposerSelection);
+        if (stopped || view !== 'bots' || perspectiveSwitchSeq !== expectedSeq || modeCenterState.bots.centerKind === 'file') {
+          cleanup();
+          return;
+        }
+        root.requestAnimationFrame(function () {
+          try {
+            restoreLegacyComposerSelection(expectedSeq, selectionAtSchedule, function () { return touched; });
+          } finally {
+            cleanup();
+          }
+        });
       });
     }
 
@@ -7954,7 +8276,19 @@
         if (legacyBot) openLegacyBot(legacyBot);
         return;
       }
-      rememberThreadSubviewScroll(currentPage());
+      perspectiveSwitchSeq += 1;
+      rightPaneRenderGen += 1;
+      var isBotFile = ref.type === 'FileRef' || ref.type === 'RootBinding';
+      if (view === 'bots' && !isBotFile && sidebarViews().indexOf('projects') >= 0) {
+        saveBotCenterSnapshot();
+        resetBotAssociationsOnExit();
+        view = 'projects';
+        viewInteractionRevision += 1;
+        renderSidebar();
+        persistViewPreference('projects');
+      }
+      clearSessionEmptyState();
+      rememberPageScroll(currentPage());
       if (currentPageKey && currentPageKey !== refKey(ref)) backStack.push(currentPageKey);
       currentPageKey = refKey(ref);
       legacyHop = false;
@@ -7980,9 +8314,23 @@
         page.threadSubviewScrollTransition = true;
         page.executionLocationNotice = '';
       }
+      if (view === 'projects') {
+        modeCenterState.sessions = { activePageKey: currentPageKey, backStack: backStack.slice() };
+        if (scope) lastSessionRefBySpace.set(scope.spaceId, { ref: Object.assign({}, ref), codex: null });
+      } else if (isBotFile) {
+        var legacyState = getLegacyState() || {};
+        modeCenterState.bots.activeBotId = String(legacyState.activeBotId || legacyState.botId || modeCenterState.bots.activeBotId || '');
+        modeCenterState.bots.centerKind = 'file';
+        modeCenterState.bots.pageKey = currentPageKey;
+      }
       showPage(page);
       if (verifiedHistory) return;
-      if (ref.type === 'FileRef') loadFilePage(page);
+      if (ref.type === 'FileRef') {
+        var liveFileWithoutPinnedRevision = (!inputRef || ((inputRef.revision === undefined || inputRef.revision === null) && inputRef.sourceRevision === undefined && inputRef.historicalText === undefined)) &&
+          page.ref.sourceRevision === undefined && page.ref.historicalText === undefined;
+        if (liveFileWithoutPinnedRevision) refreshLiveFilePage(page);
+        else loadFilePage(page);
+      }
       else loadDetail(page);
     }
 
@@ -8003,17 +8351,65 @@
         pageCache.set(key, { key: key, ref: pageRef, node: article, body: body, detail: null, loading: false, error: '', file: null, epoch: 0 });
       } else if (ref.type === 'FileRef' && metadata) {
         var existing = pageCache.get(key);
+        var incomingHistorical = metadata.sourceRevision !== undefined || metadata.historicalText !== undefined;
+        if (metadata.revision === undefined || metadata.revision === null) delete existing.ref.revision;
+        if (incomingHistorical) {
+          ['sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
+            if (metadata[fieldName] === undefined) delete existing.ref[fieldName];
+          });
+        } else {
+          delete existing.ref.sourceRevision;
+          delete existing.ref.sourceRange;
+          delete existing.ref.historicalText;
+          delete existing.ref.historicalTruncated;
+        }
+        if (metadata.line === undefined) delete existing.ref.line;
         ['rootId', 'revision', 'line', 'relativePath', 'hostId', 'sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
           if (metadata[fieldName] !== undefined) existing.ref[fieldName] = metadata[fieldName];
         });
+        existing.fileLocation = null;
+        existing.detail = null;
+        existing.file = null;
       }
       return pageCache.get(key);
     }
 
     function loadFilePage(page) {
       if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
-      if (page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) return loadFilePreview(page, page.ref);
+      if (page.ref.sourceRevision === undefined && page.ref.historicalText === undefined &&
+          page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) {
+        return loadFilePreview(page, page.ref);
+      }
       return loadFileReference(page);
+    }
+
+    function refreshLiveFilePage(page) {
+      if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
+      page.needsRefresh = false;
+      var currentScope = getCurrentScope();
+      if (currentScope && page.ref.rootId && page.ref.sourceRevision === undefined && page.ref.historicalText === undefined &&
+          bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
+        var ticket = ++detailEpoch;
+        page.epoch = ticket; page.loading = true; page.error = '';
+        renderPage(page);
+        return Promise.resolve(bridge.unifiedWorkspaceResolveFile({
+          spaceId: currentScope.spaceId,
+          rootId: String(page.ref.rootId),
+          fileId: String(page.ref.id),
+          scopeRevision: currentScope.scopeRevision
+        })).then(function (resolved) {
+          if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+          if (!validResponse(resolved, currentScope) || resolved.identityVerified !== true) {
+            return loadFilePage(page);
+          }
+          page.ref.revision = resolved.revision;
+          page.ref.relativePath = resolved.relativePath || page.ref.relativePath;
+          return loadFilePreview(page, Object.assign({}, resolved, { line: page.ref.line }));
+        }).catch(function () {
+          if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) return loadFilePage(page);
+        });
+      }
+      return loadFilePage(page);
     }
 
     function loadFileReference(page) {
@@ -8024,7 +8420,7 @@
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve();
       var ticket = ++detailEpoch;
-      page.epoch = ticket; page.loading = true; page.error = '';
+      page.epoch = ticket; page.loading = true; page.error = ''; page.fileLocation = null;
       renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
@@ -8064,7 +8460,9 @@
           return;
         }
         page.ref.rootId = String(location.rootId);
-        page.ref.revision = location.revision;
+        if (page.ref.sourceRevision === undefined && page.ref.historicalText === undefined) {
+          page.ref.revision = location.revision;
+        }
         page.ref.relativePath = location.relativePath || page.ref.relativePath;
         page.file = Object.assign({}, location, { identityVerified: true, line: page.ref.line });
         loadFilePreview(page, page.file);
@@ -8077,24 +8475,44 @@
       return detail && detail.entity && detail.entity.rootId ? String(detail.entity.rootId) : '';
     }
 
-    function rememberThreadSubviewScroll(page) {
-      if (!page || !pageHost || page.ref.type !== 'Thread' || currentPageKey !== page.key) return;
-      page.threadSubviewScroll = page.threadSubviewScroll || { conversation: 0, execution: 0 };
-      page.threadSubviewScroll[page.threadSubview === 'execution' ? 'execution' : 'conversation'] = pageHost.scrollTop;
+    function rememberPageScroll(page) {
+      if (!page || !pageHost || currentPageKey !== page.key) return;
+      var top = Number(pageHost.scrollTop) || 0;
+      page.savedScrollTop = top;
+      if (page.ref.type === 'Thread') {
+        page.threadSubviewScroll = page.threadSubviewScroll || { conversation: 0, execution: 0 };
+        page.threadSubviewScroll[page.threadSubview === 'execution' ? 'execution' : 'conversation'] = top;
+      }
     }
 
-    function restoreThreadSubviewScroll(page) {
-      if (!page || !pageHost || page.ref.type !== 'Thread' || currentPageKey !== page.key) return;
-      var view = page.threadSubview === 'execution' ? 'execution' : 'conversation';
-      var value = page.threadSubviewScroll && page.threadSubviewScroll[view];
-      pageHost.scrollTop = Number.isFinite(value) && value >= 0 ? value : 0;
+    function restorePageScroll(page) {
+      if (!page || !pageHost || currentPageKey !== page.key) return;
+      var target = page.ref.type === 'Thread'
+        ? (page.threadSubviewScroll && page.threadSubviewScroll[page.threadSubview === 'execution' ? 'execution' : 'conversation'])
+        : page.savedScrollTop;
+      var top = Number.isFinite(target) && target >= 0 ? target : 0;
+      pageHost.scrollTop = top;
+      var seq = perspectiveSwitchSeq;
+      var expectedKey = page.key;
+      if (typeof requestAnimationFrame === 'function' && top > 0) {
+        requestAnimationFrame(function () {
+          if (seq === perspectiveSwitchSeq && currentPageKey === expectedKey && pageHost && contentRoot && !contentRoot.hidden && pageHost.scrollTop === 0) {
+            pageHost.scrollTop = top;
+          }
+        });
+      }
     }
 
-    function showPage(page) {
+    function rememberThreadSubviewScroll(page) { rememberPageScroll(page); }
+    function restoreThreadSubviewScroll(page) { restorePageScroll(page); }
+
+    function showPage(page, opts) {
       setCommandStatus('', '');
+      clearSessionEmptyState();
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
+      syncPageKindDataset(page);
       syncProjectTaskActions();
       updateSidebarCurrent();
       var title = pageTitle(page);
@@ -8103,10 +8521,21 @@
       syncProjectThreadHeader(page);
       var backButton = pageHeader.querySelector('[data-ouw-back]');
       if (backButton) backButton.hidden = backStack.length === 0;
+      var closeButton = pageHeader.querySelector('[data-ouw-close]');
+      if (closeButton) closeButton.hidden = false;
       syncComposerForPage(page);
-      restoreThreadSubviewScroll(page);
-      renderPage(page);
-      if (experimentEnabled()) syncExperimentAssociations();
+      restorePageScroll(page);
+      if (opts && opts.resume && page.rendered && !page.needsRender && !page.loading && !page.error) {
+        if (contextPage() === page) renderContext();
+      } else {
+        renderPage(page);
+        if (!page.loading && !page.error) {
+          page.rendered = true;
+          page.needsRender = false;
+        }
+      }
+      rightPaneRenderGen += 1;
+      syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
     }
 
     function pageTitle(page) {
@@ -8126,21 +8555,32 @@
       if (contentRoot) contentRoot.hidden = !show;
       if (contentMount) contentMount.hidden = !show;
       if (!show) clearFileParticipation();
+      syncPageKindDataset(show ? currentPage() : null);
       showLegacyContent(!show);
       syncProjectTaskActions();
     }
 
     function closeWorkspacePage() {
       setCommandStatus('', '');
-      showWorkspace(false);
+      perspectiveSwitchSeq += 1;
+      rightPaneRenderGen += 1;
       legacyHop = false;
-      // 单行化 #5：关闭详情即清当前页标识并同步行高亮，否则旧行残留 is-current/aria-current。
+      backStack = [];
       currentPageKey = '';
       contextOriginKey = '';
-      backStack = [];
+      if (view === 'projects') {
+        modeCenterState.sessions = { activePageKey: '', backStack: [] };
+        if (scope) lastSessionRefBySpace.delete(scope.spaceId);
+        showWorkspace(true);
+        renderSessionEmptyState();
+      } else {
+        modeCenterState.bots.centerKind = 'chat';
+        modeCenterState.bots.pageKey = '';
+        showWorkspace(false);
+      }
       updateSidebarCurrent();
       setSwitcherState();
-      if (experimentEnabled()) syncExperimentAssociations();
+      syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
     }
 
     function rememberLegacyReturn(key) {
@@ -8164,13 +8604,18 @@
 
     function goBack() {
       setCommandStatus('', '');
-      rememberThreadSubviewScroll(currentPage());
+      rememberPageScroll(currentPage());
       contextOriginKey = '';
       if (!backStack.length) return closeWorkspacePage();
       var key = backStack.pop();
       var page = pageCache.get(key);
-      if (!page) return;
-      showPage(page);
+      if (!page) return closeWorkspacePage();
+      if (view === 'projects') modeCenterState.sessions = { activePageKey: key, backStack: backStack.slice() };
+      showPage(page, { resume: true });
+      if (page.needsRefresh) {
+        page.needsRefresh = false;
+        silentRefreshPage(page);
+      }
     }
 
     function loadThreadTaskDetail(page, threadDetail, expectedScope, ticket) {
@@ -8226,52 +8671,79 @@
       warmThreadCache.set(id, request);
     }
 
-    function loadDetail(page) {
+    function loadDetail(page, opts) {
       if (page.relationships) return Promise.resolve();
       if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
         page.error = tr('工作空间详情服务尚不可用。', 'Workspace details are not available yet.');
-        renderPage(page); return Promise.resolve();
+        if (currentPageKey === page.key && !contentRoot.hidden) renderPage(page);
+        return Promise.resolve();
       }
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve();
+      var silent = !!(opts && opts.silent && page.detail);
       var ticket = ++detailEpoch;
       var composerReadRevision = composerInputRevision;
-      page.epoch = ticket; page.loading = true; page.error = '';
-      if (page.ref.type === 'Thread') {
-        rememberThreadSubviewScroll(page);
-        page.threadScrollAwaitingDetail = true;
-        page.threadTaskDetail = null;
-        page.threadTaskError = '';
+      page.epoch = ticket;
+      if (!silent) {
+        page.loading = true;
+        page.error = '';
       }
-      renderPage(page);
+      if (page.ref.type === 'Thread') {
+        rememberPageScroll(page);
+        page.threadScrollAwaitingDetail = !silent;
+        if (!silent) {
+          page.threadTaskDetail = null;
+          page.threadTaskError = '';
+        }
+      }
+      if (!silent && currentPageKey === page.key && !contentRoot.hidden) renderPage(page);
       return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
         if (!validResponse(result, currentScope) || !result.entity || String(result.entity.type) !== page.ref.type || String(result.entity.id) !== page.ref.id) throw commandError(result, tr('详情身份不匹配或已过期，未显示。', 'Details do not match this item or are stale and were not shown.'));
         page.detail = result;
         page.error = '';
+        page.needsRefresh = false;
         if (page.ref.type === 'Thread') warmThreadFor(page.ref.id, true, result.entity);
         if (page.ref.type === 'Thread') return loadThreadTaskDetail(page, result, currentScope, ticket);
       }).catch(function (error) {
-        if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error);
+        if (page.epoch === ticket && sameScope(currentScope, getCurrentScope()) && !silent) page.error = messageForError(error);
       }).finally(function () {
         if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
         page.loading = false;
         if (contextPage() === page) renderContext();
-        if (currentPageKey === page.key) {
+        if (currentPageKey === page.key && contentRoot && !contentRoot.hidden) {
           var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page);
           syncProjectThreadHeader(page);
           var backButton = pageHeader.querySelector('[data-ouw-back]'); if (backButton) backButton.hidden = backStack.length === 0;
           renderPage(page);
-          if (page.ref.type === 'Thread' && composerState.threadId === String(page.ref.id) &&
-              composerInputRevision === composerReadRevision && page.detail && page.detail.draft) {
+          page.rendered = !page.error;
+          page.needsRender = false;
+          var threadIdStr = String(page.ref.id);
+          var hasUnsavedInMemoryDraft = composerState.drafts.has(threadIdStr) &&
+            (composerDraftRevisions.get(threadIdStr) || 0) > (composerPersistedRevisions.get(threadIdStr) || 0);
+          if (page.ref.type === 'Thread' && composerState.threadId === threadIdStr &&
+              composerInputRevision === composerReadRevision && !hasUnsavedInMemoryDraft && page.detail && page.detail.draft) {
             // Drafts do not broadcast workspace changes. Reopening or refreshing
             // a thread therefore uses its fresh detail response to reconcile the
             // editor's cached caret and scroll state, unless the user edited it
-            // while that request was in flight.
+            // while that request was in flight or has an unpersisted newer draft.
             hydrateComposer(page.detail.draft);
           }
+          if (view === 'projects') syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
+        } else {
+          page.needsRender = true;
         }
       });
+    }
+
+    function silentRefreshPage(page) {
+      if (!page) return Promise.resolve();
+      if (page.codex) {
+        if (page.codex.kind === 'thread') return loadCodexThreadHistory(page, false);
+        return loadCodexThreadList(page, false);
+      }
+      if (page.ref.type === 'FileRef') return refreshLiveFilePage(page);
+      return loadDetail(page, { silent: true });
     }
 
     function loadFilePreview(page, selected) {
@@ -8305,12 +8777,16 @@
       }).catch(function (error) { if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error, tr('无法预览此文件。', 'Unable to preview this file.')); }).finally(function () {
         if (page.epoch === ticket) {
           page.loading = false;
-          if (currentPageKey === page.key) {
+          if (currentPageKey === page.key && contentRoot && !contentRoot.hidden) {
             var titleNode = pageHeader.querySelector('[data-ouw-title]');
             if (titleNode) titleNode.textContent = pageTitle(page);
+            renderPage(page);
+            page.rendered = !page.error;
+            page.needsRender = false;
+            syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
+          } else {
+            page.needsRender = true;
           }
-          renderPage(page);
-          if (currentPageKey === page.key && experimentEnabled()) syncExperimentAssociations();
         }
       });
     }
@@ -8329,7 +8805,7 @@
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
       if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
-      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') loadFilePage(page); else loadDetail(page); })); return; }
+      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') refreshLiveFilePage(page); else loadDetail(page); })); return; }
       if (page.relationships) renderProjectRelationships(page);
       else if (page.codex) renderCodexHistoryPage(page);
       else if (page.ref.type === 'FileRef') renderFilePage(page);
@@ -12470,6 +12946,7 @@
           showStatus(form.querySelector('.ouw-form-status'), tr('每次最多选择 30 个上下文引用。', 'Select no more than 30 context references.'), 'error');
           return;
         }
+        var createSeq = perspectiveSwitchSeq;
         runCommand('continueThread', {
           threadId: String(thread.id),
           botRef: { type: 'BotInstanceRef', id: String(selectedBot.id) },
@@ -12477,7 +12954,9 @@
           contextRefs: selectedRefs
         }, function (result) {
           closeForm(form);
-          refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
+          refresh().then(function () {
+            if (createSeq === perspectiveSwitchSeq && result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id });
+          });
         }, form, event.currentTarget);
       });
       form.appendChild(submit);
@@ -13004,8 +13483,9 @@
       form.appendChild(button(tr('创建项目', 'Create project'), 'ouw-primary-action', function () {
         var value = name.input.value.trim();
         if (!value) { name.input.focus(); return; }
+        var createProjSeq = perspectiveSwitchSeq;
         runCommand('createProject', { name: value, description: description.input.value.trim() }, function (result) {
-          closeForm(form); refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Project', id: result.entity.id }); });
+          closeForm(form); refresh().then(function () { if (createProjSeq === perspectiveSwitchSeq && result.entity && result.entity.id) openEntity({ type: 'Project', id: result.entity.id }); });
         }, form);
       }, 'ouw-primary-action'));
       listMount.prepend(form);
@@ -13024,13 +13504,14 @@
       form.appendChild(button(tr('创建任务', 'Create task'), 'ouw-primary-action', function () {
         var selectedBot = bots.find(function (bot) { return String(bot.id) === ownerField.input.value; });
         if (!goal.input.value.trim() || !selectedBot) { goal.input.focus(); return; }
+        var createTaskSeq = perspectiveSwitchSeq;
         runCommand('createTask', {
           goal: goal.input.value.trim(),
           ownerBotRef: { type: selectedBot.type || 'BotInstanceRef', id: String(selectedBot.id) },
           primaryProjectId: projectId || null,
           acceptanceCriteria: criteria.input.value.trim()
         }, function (result) {
-          closeForm(form); refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'WorkTask', id: result.entity.id }); });
+          closeForm(form); refresh().then(function () { if (createTaskSeq === perspectiveSwitchSeq && result.entity && result.entity.id) openEntity({ type: 'WorkTask', id: result.entity.id }); });
         }, form);
       }, 'ouw-primary-action'));
       listMount.prepend(form);
@@ -13148,9 +13629,10 @@
         if (botField.input.value) payload.participatingBotRef = { type: 'BotInstanceRef', id: String(botField.input.value) };
         if (roots.length === 1) payload.rootId = String(roots[0].id);
         else if (rootField.input.value) payload.rootId = String(rootField.input.value);
+        var createThreadSeq = perspectiveSwitchSeq;
         runCommand('createThread', payload, function (result) {
           closeForm(form);
-          refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
+          refresh().then(function () { if (createThreadSeq === perspectiveSwitchSeq && result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
         }, form, submit);
       });
       submit.dataset.ouwThreadCreate = 'true';
@@ -13773,9 +14255,16 @@
       };
       composerState.drafts.set(composerState.threadId, normalized);
       composerInput.value = normalized.text;
+      syncComposerButtons();
       try { composerInput.setSelectionRange(normalized.selectionStart, normalized.selectionEnd); } catch (error) {}
       composerInput.scrollTop = normalized.scrollTop;
-      syncComposerButtons();
+    }
+
+    function nextDraftRevision(threadId) {
+      var key = String(threadId || '');
+      var rev = (composerDraftRevisions.get(key) || 0) + 1;
+      composerDraftRevisions.set(key, rev);
+      return rev;
     }
 
     function queueDraftSave() {
@@ -13784,10 +14273,11 @@
       composerInputRevision += 1;
       var draft = draftFromInput();
       var draftScope = getCurrentScope();
+      var draftRev = nextDraftRevision(threadId);
       composerState.drafts.set(String(threadId), draft);
       syncComposerButtons();
       clearTimeout(composerSelectionTimer);
-      composerSelectionTimer = setTimeout(function () { persistDraft(String(threadId), draft, draftScope); }, 250);
+      composerSelectionTimer = setTimeout(function () { persistDraft(String(threadId), draft, draftScope, draftRev); }, 250);
     }
 
     function saveCurrentDraft() {
@@ -13797,9 +14287,10 @@
       clearTimeout(composerSelectionTimer);
       composerSelectionTimer = 0;
       var draft = draftFromInput();
+      var draftRev = nextDraftRevision(threadId);
       composerState.drafts.set(String(threadId), draft);
       syncComposerButtons();
-      return persistDraft(String(threadId), draft, getCurrentScope());
+      return persistDraft(String(threadId), draft, getCurrentScope(), draftRev);
     }
 
     function rememberComposerDraftBeforeNavigation() {
@@ -13809,19 +14300,22 @@
       clearTimeout(composerSelectionTimer);
       composerSelectionTimer = 0;
       var draft = draftFromInput();
+      var draftRev = nextDraftRevision(threadId);
       composerState.drafts.set(String(threadId), draft);
-      persistDraft(String(threadId), draft, getCurrentScope());
+      persistDraft(String(threadId), draft, getCurrentScope(), draftRev);
     }
 
-    function persistDraft(threadId, draft, currentScope) {
+    function persistDraft(threadId, draft, currentScope, draftRevision) {
       if (!threadId || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function' || !currentScope) return Promise.resolve(false);
       var epoch = (composerDraftEpochs.get(threadId) || 0) + 1;
       composerDraftEpochs.set(threadId, epoch);
+      var rev = Number.isSafeInteger(draftRevision) ? draftRevision : (composerDraftRevisions.get(String(threadId)) || 0);
       return Promise.resolve(bridge.unifiedWorkspaceCommand({
         spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
-        operationId: makeOperationId(), action: 'saveDraft', threadId: threadId, composerKind: 'text', draft: draft
+        operationId: makeOperationId(), action: 'saveDraft', threadId: threadId, composerKind: 'text', draft: draft, draftRevision: rev
       })).then(function (result) {
         if (composerDraftEpochs.get(threadId) !== epoch || !validResponse(result, currentScope)) return false;
+        composerPersistedRevisions.set(String(threadId), Math.max(composerPersistedRevisions.get(String(threadId)) || 0, rev));
         if (composerState.threadId === threadId) showStatus(composerStatus, '', '');
         return true;
       }).catch(function (error) {
@@ -13842,22 +14336,33 @@
         // restore it when returning from a file or detail page. Leave an
         // actively edited textarea untouched.
         var sameThreadDraft = threadId && composerState.drafts.get(threadId);
+        syncComposerButtons();
         if (sameThreadDraft && document.activeElement !== composerInput) {
           composerSelectionSuppressed = true;
           composerInput.value = sameThreadDraft.text;
+          syncComposerButtons();
           try { composerInput.setSelectionRange(sameThreadDraft.selectionStart, sameThreadDraft.selectionEnd); } catch (error) {}
           composerInput.scrollTop = sameThreadDraft.scrollTop;
+          var seqSnap = perspectiveSwitchSeq;
+          var revSnap = composerInputRevision;
+          if (typeof requestAnimationFrame === 'function' && sameThreadDraft.scrollTop > 0) {
+            requestAnimationFrame(function () {
+              if (seqSnap === perspectiveSwitchSeq && revSnap === composerInputRevision && composerState.threadId === threadId && composerInput) {
+                composerInput.scrollTop = sameThreadDraft.scrollTop;
+              }
+            });
+          }
           clearTimeout(composerSuppressionTimer);
           composerSuppressionTimer = setTimeout(function () { composerSelectionSuppressed = false; composerSuppressionTimer = 0; }, 120);
         }
-        syncComposerButtons(); return;
+        return;
       }
       if (oldThreadId) {
         warmThreadFor(oldThreadId, false);
         clearTimeout(composerSelectionTimer);
         composerSelectionTimer = 0;
         var savedDraft = composerState.drafts.get(oldThreadId);
-        if (savedDraft) persistDraft(oldThreadId, savedDraft, getCurrentScope());
+        if (savedDraft) persistDraft(oldThreadId, savedDraft, getCurrentScope(), composerDraftRevisions.get(oldThreadId) || 0);
         else saveCurrentDraft();
       }
       composerState.threadId = threadId;
@@ -13865,11 +14370,12 @@
       composerHost.dataset.ouwThreadId = threadId;
       var cached = composerState.drafts.get(composerState.threadId) || { text: '', selectionStart: 0, selectionEnd: 0, scrollTop: 0 };
       composerInput.value = cached.text;
+      syncComposerButtons();
       try { composerInput.setSelectionRange(cached.selectionStart, cached.selectionEnd); } catch (error) {}
       composerInput.scrollTop = cached.scrollTop;
-      syncComposerButtons();
       if (composerState.threadId) warmThreadFor(composerState.threadId, true);
-      if (!cached.text && composerState.threadId) {
+      if (composerState.threadId && !composerState.drafts.has(composerState.threadId) &&
+          (composerDraftRevisions.get(composerState.threadId) || 0) <= (composerPersistedRevisions.get(composerState.threadId) || 0)) {
         var page = pageCache.get('Thread:' + composerState.threadId);
         if (page && page.detail && page.detail.draft) hydrateComposer(page.detail.draft);
       }
@@ -14148,8 +14654,17 @@
       return Promise.resolve(bridge.unifiedWorkspaceState(currentScope)).then(function (result) {
         if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
         if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw commandError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.'));
-        if (navigationRevision !== viewInteractionRevision) {
-          result.preferences = Object.assign({}, result.preferences || {}, { navigationView: view });
+        var wasHydrated = snapshot !== null;
+        var preserveLocalView = Boolean(
+          wasHydrated ||
+          startupCenterSynced ||
+          viewInteractionRevision > 0 ||
+          experimentPreferenceSaving ||
+          experimentPreferenceUnsaved ||
+          navigationRevision !== viewInteractionRevision
+        );
+        if (preserveLocalView) {
+          result.preferences = Object.assign({}, result.preferences || {}, { navigationView: view, experimentalMainPerspective: view });
         }
         var announceVaultReady = !snapshot && currentScope.spaceId === 'personal' && bridge && typeof bridge.vaultHistoryTargetReady === 'function' && typeof bridge.onVaultHistoryTarget === 'function';
         snapshot = result;
@@ -14161,14 +14676,43 @@
         });
         projectSummaries.clear();
         setNavStatus('', '');
-        loadLocalPreferences();
+        var previousView = view;
+        loadLocalPreferences({ preserveView: preserveLocalView });
         if (selectedRootId && !(snapshot.roots || []).some(function (item) { return String(item.id) === selectedRootId; })) selectedRootId = '';
         renderSidebar();
+        if (!startupCenterSynced) {
+          startupCenterSynced = true;
+          if (view === 'projects' && !currentPageKey) {
+            showWorkspace(true);
+            renderSessionEmptyState();
+          } else if (previousView !== view && view === 'bots') {
+            suspendWorkspacePage();
+          }
+        } else if (previousView !== view) {
+          if (view === 'projects') {
+            showWorkspace(true);
+            if (!currentPageKey) {
+              var restoredSession = modeCenterState.sessions.activePageKey ? pageCache.get(modeCenterState.sessions.activePageKey) : null;
+              if (restoredSession) {
+                clearSessionEmptyState();
+                backStack = modeCenterState.sessions.backStack.slice();
+                showPage(restoredSession, { resume: true });
+              } else {
+                renderSessionEmptyState();
+              }
+            }
+          } else {
+            suspendWorkspacePage();
+          }
+        } else if (view === 'projects' && !currentPageKey && contentRoot && !contentRoot.hidden && sessionEmptyNode) {
+          renderSessionEmptyState();
+        }
         var page = currentPage();
         if (page && page.codex) {
           if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false);
           else loadCodexThreadList(page, false);
-        } else if (page && page.ref.type !== 'FileRef') loadDetail(page);
+        } else if (page && page.ref.type !== 'FileRef') loadDetail(page, { silent: !!(page.detail) });
+        if (view === 'projects') syncRightPane(rightPaneVisibleState, rightPaneActiveTabState);
         // File changes use loadFilePage from the file event path. An unrelated
         // workspace refresh must not replace the open preview, selection or
         // participation focus.
@@ -14191,6 +14735,8 @@
       collaborationSessionRequests.clear();
       setNavStatus('', '');
       setCommandStatus('', '');
+      perspectiveSwitchSeq += 1;
+      rightPaneRenderGen += 1;
       document.querySelector('.ouw-profile-association-dialog[open]')?.close();
       if (pendingVaultTarget) finishVaultTarget(pendingVaultTarget, false, 'VAULT_TARGET_SUPERSEDED');
       clearBotAssociations();
@@ -14204,12 +14750,22 @@
       codexHistoryPreferenceBusy = false;
       codexHistoryPendingValue = null;
       var previousScope = scope;
+      if (previousScope && modeCenterState.sessions.activePageKey) {
+        var prevSesPage = pageCache.get(modeCenterState.sessions.activePageKey);
+        if (prevSesPage && prevSesPage.ref) {
+          lastSessionRefBySpace.set(previousScope.spaceId, {
+            ref: Object.assign({}, prevSesPage.ref),
+            codex: prevSesPage.codex && prevSesPage.codex.kind === 'thread' ? { source: prevSesPage.codex.source, item: prevSesPage.codex.item } : null
+          });
+        }
+      }
       var pendingThreadId = composerState.threadId;
       if (pendingThreadId && !composerState.composing) {
         clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
         var pendingDraft = draftFromInput();
+        var pendingRev = nextDraftRevision(pendingThreadId);
         composerState.drafts.set(String(pendingThreadId), pendingDraft);
-        persistDraft(String(pendingThreadId), pendingDraft, previousScope);
+        persistDraft(String(pendingThreadId), pendingDraft, previousScope, pendingRev);
       }
       cancelSearch();
       refreshEpoch += 1; detailEpoch += 1; treeEpoch += 1;
@@ -14219,9 +14775,14 @@
       clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
       pageCache.forEach(function (page) { page.epoch = -1; if (page.node.parentNode) page.node.parentNode.removeChild(page.node); });
       pageCache.clear(); backStack = []; currentPageKey = ''; legacyReturnPageKey = ''; legacyHop = false;
+      modeCenterState = { bots: { activeBotId: '', centerKind: 'chat', pageKey: '' }, sessions: { activePageKey: '', backStack: [] } };
+      clearSessionEmptyState();
       resetCodexHistoryState(next);
       contextOriginKey = ''; sidebarPositions = Object.create(null); sidebarRenderedView = ''; contextExpanded.clear();
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
+      worktreeChangesCache.clear(); worktreeChangesRequests.clear();
+      sessionSubagentsCache.clear(); sessionSubagentDetailCache.clear(); sessionSubagentExpanded.clear();
+      rightPaneRenderedContextKey = ''; sessionFilesLastTabContext = '';
       fileBrowseAllFolders = false; fileSearchContextKey = null;
       collapsedProjectFolders.clear(); expandedProjectFolders.clear();
       projectSummaries.clear();
@@ -14236,10 +14797,26 @@
       projectSessionsCache.clear();
       dispatchCollapsedByProject.clear();
       dispatchExpandedByProject.clear();
+      composerDraftRevisions.clear(); composerPersistedRevisions.clear();
       if (composerInput) composerInput.value = '';
-      showWorkspace(false);
+      if (view === 'projects') {
+        showWorkspace(true);
+        renderSessionEmptyState();
+      } else {
+        showWorkspace(false);
+      }
       scope = next;
-      refresh();
+      refresh().then(function (loaded) {
+        if (!loaded || !sameScope(next, getCurrentScope()) || view !== 'projects' || currentPageKey) return;
+        var remembered = lastSessionRefBySpace.get(next.spaceId);
+        if (remembered && remembered.ref) {
+          if (remembered.codex && next.spaceId === 'personal' && codexHistoryEnabled()) {
+            openCodexThread(remembered.codex.source, remembered.codex.item);
+          } else if (remembered.ref.type === 'Thread' && (snapshot?.threads || []).some(function (t) { return String(t.id) === String(remembered.ref.id); })) {
+            openEntity(remembered.ref);
+          }
+        }
+      });
     }
 
     function searchIncludesRoot(rootId) {
@@ -14367,32 +14944,842 @@
       return 'changed';
     }
 
+    function invalidateWorktreeChangesForRoot(rootId) {
+      if (!rootId) {
+        worktreeChangesCache.clear();
+        worktreeChangesRequests.forEach(function (entry) { if (entry) entry.dirty = true; });
+        return;
+      }
+      var suffix = '|' + String(rootId);
+      Array.from(worktreeChangesCache.keys()).forEach(function (key) {
+        if (String(key).endsWith(suffix)) worktreeChangesCache.delete(key);
+      });
+      worktreeChangesRequests.forEach(function (entry, key) {
+        if (entry && String(key).endsWith(suffix)) entry.dirty = true;
+      });
+    }
+
+    function markSuspendedSessionPagesDirty(opts) {
+      var threadOnly = Boolean(opts && opts.threadOnly);
+      var targetThreadId = opts && opts.threadId ? String(opts.threadId) : '';
+      var activePage = currentPage();
+      var keys = new Set();
+      if (modeCenterState.sessions.activePageKey) keys.add(modeCenterState.sessions.activePageKey);
+      (modeCenterState.sessions.backStack || []).forEach(function (k) { if (k) keys.add(k); });
+      (backStack || []).forEach(function (k) { if (k) keys.add(k); });
+      keys.forEach(function (key) {
+        var page = pageCache.get(key);
+        if (!page) return;
+        if (activePage === page && contentRoot && !contentRoot.hidden && view === 'projects') return;
+        if (threadOnly && page.ref && page.ref.type !== 'Thread' && page.ref.type !== 'WorkTask') return;
+        if (targetThreadId && page.ref && page.ref.type === 'Thread' && String(page.ref.id) !== targetThreadId) return;
+        page.needsRefresh = true;
+      });
+    }
+
     function handleWorkspaceEvent(event) {
       if (!event || !scope || String(event.spaceId) !== scope.spaceId) return;
+      if (event.source === 'subagent') {
+        sessionSubagentsCache.forEach(function (entry) { if (entry) entry.dirty = true; });
+        if (event.taskId) sessionSubagentDetailCache.delete(String(event.taskId));
+        if (view === 'projects' && rightPaneVisibleState && rightPaneActiveTabState === 'session-bots') {
+          syncRightPane(true, 'session-bots');
+        }
+        return;
+      }
       if (event.source === 'files') {
+        var changedRootId = event.fileEvent && event.fileEvent.rootId || event.rootId || '';
+        invalidateWorktreeChangesForRoot(changedRootId);
         var fileEffect = handleFileWorkspaceEvent(event);
-        syncBotAssociations(true);
+        if (view === 'projects') {
+          if (rightPaneVisibleState && rightPaneActiveTabState === 'files') {
+            syncRightPane(true, 'files');
+          }
+        } else {
+          syncBotAssociations(true);
+        }
         if (['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0) {
           refreshContextOrigin();
           var context = contextPage();
           if (context && context === currentPage() && context.ref.type !== 'FileRef') loadDetail(context);
         }
         var filePage = currentPage();
-        var changedRootId = event.fileEvent && event.fileEvent.rootId || event.rootId || '';
         if (filePage && filePage.ref.type === 'FileRef' && ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
-            (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) loadFilePage(filePage);
+            (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) refreshLiveFilePage(filePage);
+        var suspendedBotFilePage = modeCenterState.bots.centerKind === 'file' && modeCenterState.bots.pageKey
+          ? pageCache.get(modeCenterState.bots.pageKey)
+          : null;
+        if (suspendedBotFilePage && suspendedBotFilePage !== filePage &&
+            ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
+            (!changedRootId || String(suspendedBotFilePage.ref && (suspendedBotFilePage.ref.rootId || suspendedBotFilePage.ref.id) || '') === String(changedRootId))) {
+          suspendedBotFilePage.needsRefresh = true;
+        }
+        if (['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0) {
+          var sessionFileKeys = new Set();
+          if (modeCenterState.sessions.activePageKey) sessionFileKeys.add(modeCenterState.sessions.activePageKey);
+          (modeCenterState.sessions.backStack || []).forEach(function (k) { if (k) sessionFileKeys.add(k); });
+          (backStack || []).forEach(function (k) { if (k) sessionFileKeys.add(k); });
+          sessionFileKeys.forEach(function (k) {
+            var sesFilePage = pageCache.get(k);
+            if (!sesFilePage || !sesFilePage.ref || sesFilePage.ref.type !== 'FileRef') return;
+            if (sesFilePage === filePage && contentRoot && !contentRoot.hidden && view === 'projects') return;
+            if (!changedRootId || String(sesFilePage.ref.rootId || sesFilePage.ref.id || '') === String(changedRootId)) {
+              sesFilePage.needsRefresh = true;
+            }
+          });
+        }
         return;
       }
-      syncBotAssociations(true);
+      if (view === 'projects') {
+        if (rightPaneVisibleState) {
+          syncRightPane(true, rightPaneActiveTabState);
+        }
+      } else {
+        syncBotAssociations(true);
+      }
       var activeFilePage = currentPage();
       if (activeFilePage && activeFilePage.ref.type === 'FileRef') syncFileParticipation(activeFilePage, true);
       if (event.source === 'transcript') {
         var transcriptPage = currentPage();
-        if (transcriptPage && (transcriptPage.ref.type === 'Thread' || transcriptPage.ref.type === 'WorkTask')) loadDetail(transcriptPage);
+        if (transcriptPage && contentRoot && !contentRoot.hidden && (transcriptPage.ref.type === 'Thread' || transcriptPage.ref.type === 'WorkTask')) {
+          loadDetail(transcriptPage, { silent: !!(transcriptPage.detail) });
+        }
+        markSuspendedSessionPagesDirty({ threadOnly: true, threadId: event.threadId });
         return;
       }
+      // Mark suspended session pages dirty when background metadata/run events arrive in Bot mode or while navigated deeper.
+      markSuspendedSessionPagesDirty();
       refresh();
       if (document.getElementById('jarvis-attention-dialog')?.matches(':popover-open')) requestJarvisReview('jarvisReviewState');
+    }
+
+    function getSessionAnchor() {
+      var page = currentPage() || (modeCenterState.sessions.activePageKey ? pageCache.get(modeCenterState.sessions.activePageKey) : null);
+      if (!page) return null;
+      if (page.codex && page.codex.kind === 'thread') {
+        return {
+          kind: 'codex-thread',
+          key: page.key,
+          threadId: String(page.codex.item && page.codex.item.id || ''),
+          sourceId: String(page.codex.source && page.codex.source.id || ''),
+          page: page
+        };
+      }
+      if (page.ref) {
+        return { kind: page.ref.type, key: page.key, ref: page.ref, page: page };
+      }
+      return null;
+    }
+
+    function currentRightPaneContext() {
+      var current = getCurrentScope();
+      var legacy = getLegacyState() || {};
+      var activeBotId = String(legacy.activeBotId || legacy.botId || '');
+      var mode = view === 'projects' ? 'sessions' : 'bots';
+      var anchor = mode === 'sessions' ? getSessionAnchor() : null;
+      var anchorKey = mode === 'sessions'
+        ? (anchor ? anchor.key : 'Session:none')
+        : ('Bot:' + activeBotId);
+      var activeTab = String(rightPaneActiveTabState || (mode === 'sessions' ? 'files' : 'sessions'));
+      return {
+        mode: mode,
+        spaceId: current ? String(current.spaceId) : '',
+        scopeRevision: current ? current.scopeRevision : -1,
+        anchorKey: anchorKey,
+        tab: activeTab,
+        visible: !!rightPaneVisibleState,
+        generation: rightPaneRenderGen,
+        contextKey: [mode, current ? current.spaceId : '', current ? current.scopeRevision : '', anchorKey].join('|')
+      };
+    }
+
+    function sameRightPaneContext(expected) {
+      if (!expected || stopped) return false;
+      var current = currentRightPaneContext();
+      return current.mode === expected.mode &&
+        current.spaceId === expected.spaceId &&
+        String(current.scopeRevision) === String(expected.scopeRevision) &&
+        current.anchorKey === expected.anchorKey &&
+        current.tab === expected.tab &&
+        current.visible === expected.visible &&
+        current.generation === expected.generation;
+    }
+
+    function sessionAuthorizedGroupsForAnchor(anchor) {
+      if (!anchor || !snapshot) return { groups: [], nativeUnbound: false };
+      if (anchor.kind === 'codex-thread') {
+        var threadObj = (anchor.page && anchor.page.codex && (anchor.page.codex.history && anchor.page.codex.history.thread || anchor.page.codex.item)) || {};
+        var cwd = String(threadObj.cwd || '').replace(/\/+$/, '') || (threadObj.cwd === '/' ? '/' : '');
+        var matchedRoot = null;
+        var bestLen = -1;
+        (snapshot.roots || []).forEach(function (rootItem) {
+          if (!rootItem || rootItem.hostId !== 'local' || rootItem.status !== 'online' || rootItem.revokedAt || rootItem.archivedAt || rootItem.deletedAt || revokedIndexRoots.has(String(rootItem.id))) return;
+          var canon = String(rootItem.canonicalPath || rootItem.path || '').replace(/\/+$/, '');
+          if (!canon) return;
+          if (cwd === canon || cwd.indexOf(canon + '/') === 0) {
+            if (canon.length > bestLen) { bestLen = canon.length; matchedRoot = rootItem; }
+          }
+        });
+        if (!matchedRoot) return { groups: [], nativeUnbound: true };
+        var projectMatch = (snapshot.projects || []).find(function (p) {
+          return !p.archivedAt && !p.deletedAt && rootIdsForProject(String(p.id)).indexOf(String(matchedRoot.id)) >= 0;
+        });
+        return {
+          groups: [{
+            botId: '',
+            project: projectMatch || { id: 'codex-worktree-' + String(matchedRoot.id), name: safeName(matchedRoot) },
+            roots: [matchedRoot]
+          }],
+          nativeUnbound: false
+        };
+      }
+      if (anchor.kind === 'Thread') {
+        var entity = (anchor.page && anchor.page.detail && anchor.page.detail.entity) ||
+          (snapshot.threads || []).find(function (t) { return String(t.id) === String(anchor.ref.id); });
+        if (!entity) return { groups: [], nativeUnbound: false };
+        var projectId = String(entity.primaryProjectId || projectIdForThread(entity, snapshot.tasks || []) || '');
+        var groups = projectId ? projectFolderGroups(null, projectId) : [];
+        if (entity.rootId && !revokedIndexRoots.has(String(entity.rootId))) {
+          var folder = rootById(entity.rootId);
+          var already = groups.some(function (g) { return g.roots.some(function (r) { return String(r.id) === String(entity.rootId); }); });
+          if (folder && !already && folder.status !== 'revoked' && !folder.revokedAt && !folder.archivedAt && !folder.deletedAt) {
+            var projObj = projectId && (snapshot.projects || []).find(function (p) { return String(p.id) === projectId; });
+            groups.push({
+              botId: '',
+              project: projObj || { id: projectId || ('session-worktree-' + String(entity.id)), name: safeName(entity) },
+              roots: [folder]
+            });
+          }
+        }
+        return { groups: groups, nativeUnbound: false };
+      }
+      if (anchor.kind === 'Project') {
+        return { groups: projectFolderGroups(null, anchor.ref.id), nativeUnbound: false };
+      }
+      if (anchor.kind === 'WorkTask') {
+        var task = (anchor.page && anchor.page.detail && anchor.page.detail.entity) ||
+          (snapshot.tasks || []).find(function (t) { return String(t.id) === String(anchor.ref.id); });
+        var taskProjId = task && task.primaryProjectId ? String(task.primaryProjectId) : '';
+        return { groups: taskProjId ? projectFolderGroups(null, taskProjId) : [], nativeUnbound: false };
+      }
+      return { groups: [], nativeUnbound: false };
+    }
+
+    function fetchWorktreeChangesForRoot(rootId, expectedCtx) {
+      if (!bridge || typeof bridge.unifiedWorkspaceWorktreeChanges !== 'function' || !rootId) return;
+      var cacheKey = expectedCtx.spaceId + '|' + String(expectedCtx.scopeRevision) + '|' + String(rootId);
+      var inFlight = worktreeChangesRequests.get(cacheKey);
+      if (inFlight) {
+        inFlight.latestCtx = expectedCtx;
+        return;
+      }
+      var token = ++worktreeChangesSeq;
+      var requestState = { token: token, dirty: false, latestCtx: expectedCtx };
+      worktreeChangesRequests.set(cacheKey, requestState);
+      var settleWorktree = function (cachedEntry) {
+        var currentInFlight = worktreeChangesRequests.get(cacheKey);
+        if (!currentInFlight || currentInFlight.token !== token) return;
+        worktreeChangesRequests.delete(cacheKey);
+        if (stopped || !sameScope({ spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision }, getCurrentScope())) return;
+        if (currentInFlight.dirty) {
+          worktreeChangesCache.delete(cacheKey);
+          var currentCtx = currentRightPaneContext();
+          if (currentCtx.mode === 'sessions' && currentCtx.visible && currentCtx.tab === 'files') {
+            var currentAnchor = getSessionAnchor();
+            var currentResolved = sessionAuthorizedGroupsForAnchor(currentAnchor);
+            var displaysRoot = (currentResolved.groups || []).some(function (g) {
+              return (g.roots || []).some(function (r) { return r && String(r.id) === String(rootId); });
+            });
+            if (displaysRoot || sameRightPaneContext(currentInFlight.latestCtx || expectedCtx)) {
+              fetchWorktreeChangesForRoot(rootId, currentCtx);
+              return;
+            }
+          }
+          return;
+        }
+        worktreeChangesCache.set(cacheKey, cachedEntry);
+        var currentCtx = currentRightPaneContext();
+        if (currentCtx.mode !== 'sessions' || !currentCtx.visible || currentCtx.tab !== 'files') return;
+        if (sameRightPaneContext(expectedCtx)) {
+          renderSessionRightPane(expectedCtx, 'files');
+          return;
+        }
+        var currentAnchor = getSessionAnchor();
+        var currentResolved = sessionAuthorizedGroupsForAnchor(currentAnchor);
+        var displaysRoot = (currentResolved.groups || []).some(function (g) {
+          return (g.roots || []).some(function (r) { return r && String(r.id) === String(rootId); });
+        });
+        if (displaysRoot) renderSessionRightPane(currentCtx, 'files');
+      };
+      Promise.resolve(bridge.unifiedWorkspaceWorktreeChanges({
+        spaceId: expectedCtx.spaceId,
+        scopeRevision: expectedCtx.scopeRevision,
+        rootId: String(rootId)
+      })).then(function (result) {
+        settleWorktree(result && result.ok === true ? result : { ok: false, message: messageForError(result) });
+      }).catch(function (error) {
+        settleWorktree({ ok: false, message: messageForError(error) });
+      });
+    }
+
+    function gitStatusLabel(entry) {
+      var st = entry && entry.staged && !entry.unstaged ? 'staged' : String(entry && entry.status || 'modified').toLowerCase();
+      var labels = {
+        modified: ['M', '已修改'],
+        staged: ['S', '已暂存'],
+        added: ['A', '已新增'],
+        deleted: ['D', '已删除'],
+        renamed: ['R', '已重命名'],
+        copied: ['C', '已复制'],
+        conflicted: ['U', '冲突'],
+        untracked: ['?', '未跟踪']
+      };
+      var pair = labels[st] || ['M', st];
+      return { code: st, short: pair[0], label: pair[1] };
+    }
+
+    function renderSessionRightPaneFiles(host, anchor, expectedCtx) {
+      var resolved = sessionAuthorizedGroupsForAnchor(anchor);
+      if (resolved.nativeUnbound) {
+        var note = el('p', 'bot-associations-empty ouw-session-readonly-note',
+          tr('此原生会话的工作目录未授权绑定到工作空间，已禁止读取磁盘文件。', 'This native session directory is not bound to an authorized workspace; disk reads are disabled.'));
+        host.appendChild(note);
+        return;
+      }
+      var groups = resolved.groups || [];
+      if (!groups.length) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('此会话尚未绑定工作目录。', 'No working folder is bound to this session.')));
+        return;
+      }
+      var tabContextKey = expectedCtx.contextKey + '|files';
+      var uniqueRoots = [];
+      var seenRootIds = new Set();
+      groups.forEach(function (g) {
+        (g.roots || []).forEach(function (r) {
+          if (!r || !r.id || seenRootIds.has(String(r.id))) return;
+          seenRootIds.add(String(r.id));
+          uniqueRoots.push(r);
+        });
+      });
+      var tabContextChanged = sessionFilesLastTabContext !== tabContextKey;
+      if (tabContextChanged) {
+        sessionFilesLastTabContext = tabContextKey;
+        uniqueRoots.forEach(function (r) {
+          invalidateWorktreeChangesForRoot(r.id);
+          clearRootTreeCache(r.id);
+        });
+      }
+
+      var gitSection = el('section', 'bot-associations-section ouw-git-changes-section');
+      gitSection.appendChild(el('h3', 'bot-associations-heading', tr('工作树变更', 'Worktree changes')));
+      uniqueRoots.forEach(function (rootItem) {
+        var rootId = String(rootItem.id);
+        var cacheKey = expectedCtx.spaceId + '|' + String(expectedCtx.scopeRevision) + '|' + rootId;
+        var card = el('div', 'ouw-git-root-card');
+        card.dataset.ouwGitRoot = rootId;
+        var cached = worktreeChangesCache.get(cacheKey);
+        if (!cached) {
+          card.appendChild(el('p', 'bot-associations-empty', safeName(rootItem) + ' · ' + tr('正在检查变更…', 'Checking changes…')));
+          fetchWorktreeChangesForRoot(rootId, expectedCtx);
+        } else if (cached.ok !== true) {
+          card.appendChild(el('p', 'ouw-tree-status is-error', cached.message || tr('无法读取变更状态。', 'Unable to read changes.')));
+        } else if (!cached.isGitRepo) {
+          card.appendChild(el('p', 'ouw-git-nongit', safeName(rootItem) + ' · ' + tr('普通目录（非 Git 仓库）', 'Folder (non-Git)')));
+        } else {
+          var headRow = el('div', 'ouw-git-head');
+          headRow.appendChild(el('span', 'ouw-git-root-name', safeName(rootItem)));
+          if (cached.branch) headRow.appendChild(el('span', 'ouw-git-branch', String(cached.branch)));
+          card.appendChild(headRow);
+          if (cached.clean === true || !Array.isArray(cached.entries) || !cached.entries.length) {
+            card.appendChild(el('p', 'ouw-git-clean', tr('工作区干净，无未提交变更', 'Clean working tree')));
+          } else {
+            var list = el('ul', 'ouw-git-changes-list');
+            cached.entries.forEach(function (entry) {
+              var item = el('li', 'ouw-git-change-item');
+              var info = gitStatusLabel(entry);
+              var badge = el('span', 'ouw-git-badge', info.short);
+              badge.dataset.ouwGitStatus = info.code;
+              badge.title = info.label;
+              var pathNode = el('span', 'ouw-git-path', String(entry.path || ''));
+              pathNode.title = String(entry.path || '');
+              item.append(badge, pathNode);
+              list.appendChild(item);
+            });
+            card.appendChild(list);
+          }
+        }
+        gitSection.appendChild(card);
+      });
+      host.appendChild(gitSection);
+
+      var treeSection = el('section', 'bot-associations-section');
+      treeSection.appendChild(el('h3', 'bot-associations-heading', tr('工作树文件', 'Worktree files')));
+      appendProjectFolderGroups(treeSection, groups);
+      host.appendChild(treeSection);
+      if (tabContextChanged) {
+        var firstRoot = treeSection.querySelector('.ouw-project-folder-root');
+        var firstGroup = firstRoot && firstRoot.closest('.ouw-project-folder-group');
+        var firstTree = firstRoot && firstRoot.querySelector('[data-ouw-project-folder-tree]');
+        if (firstRoot && firstGroup && firstGroup.open && !firstRoot.open && firstTree) {
+          firstRoot.open = true;
+          renderProjectFolderTree(firstTree);
+        }
+      }
+    }
+
+    function subagentStatusLabel(status) {
+      var st = String(status || '').toLowerCase();
+      if (st === 'queued') return { text: tr('排队中', 'Queued'), tone: 'queued' };
+      if (st === 'running') return { text: tr('运行中', 'Running'), tone: 'running' };
+      if (st === 'completed' || st === 'done') return { text: tr('已完成', 'Completed'), tone: 'completed' };
+      if (st === 'failed') return { text: tr('失败', 'Failed'), tone: 'failed' };
+      if (st === 'canceled') return { text: tr('已取消', 'Canceled'), tone: 'canceled' };
+      return { text: tr('待核对', 'Needs review'), tone: 'unknown' };
+    }
+
+    function sessionSubagentsCacheKey(ctx) {
+      return ctx ? ctx.spaceId + '|' + String(ctx.scopeRevision) + '|' + ctx.anchorKey : '';
+    }
+
+    function fetchSessionSubagentsData(anchor, expectedCtx) {
+      if (!bridge || typeof bridge.readSessionSubagents !== 'function' || !anchor) return;
+      var threadId = anchor.kind === 'codex-thread' ? anchor.threadId : (anchor.ref && anchor.ref.id);
+      if (!threadId) return;
+      var cacheKey = sessionSubagentsCacheKey(expectedCtx);
+      var existing = sessionSubagentsCache.get(cacheKey);
+      if (existing && existing.loading) return;
+      var token = ++sessionSubagentFetchSeq;
+      sessionSubagentsCache.set(cacheKey, Object.assign({}, existing || {}, { loading: true, dirty: false, token: token }));
+      var req = { spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision, threadId: String(threadId) };
+      if (anchor.kind === 'codex-thread' && anchor.sourceId) req.sourceId = String(anchor.sourceId);
+      var settleSubagents = function (nextEntry) {
+        if (stopped || !sameScope({ spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision }, getCurrentScope())) return;
+        var cur = sessionSubagentsCache.get(cacheKey);
+        if (!cur || cur.token !== token) return;
+        var stillDirty = Boolean(cur.dirty);
+        sessionSubagentsCache.set(cacheKey, {
+          loading: false,
+          dirty: stillDirty,
+          data: nextEntry.ok ? nextEntry.data : (cur.data || null),
+          error: nextEntry.ok ? '' : nextEntry.error
+        });
+        var currentCtx = currentRightPaneContext();
+        if (currentCtx.mode !== 'sessions' || !currentCtx.visible || currentCtx.tab !== 'session-bots') return;
+        if (sessionSubagentsCacheKey(currentCtx) !== cacheKey) return;
+        renderSessionRightPane(currentCtx, 'session-bots');
+      };
+      Promise.resolve(bridge.readSessionSubagents(req)).then(function (result) {
+        if (!result || result.ok !== true) throw new Error(messageForError(result));
+        settleSubagents({ ok: true, data: result });
+      }).catch(function (error) {
+        settleSubagents({ ok: false, error: messageForError(error) });
+      });
+    }
+
+    function renderSessionRightPaneBots(host, anchor, expectedCtx) {
+      if (!anchor || (anchor.kind !== 'Thread' && anchor.kind !== 'codex-thread')) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('选择一个会话后查看参与 Bot 与 Subagent 回执。', 'Select a session to inspect participating Bots and subagent receipts.')));
+        return;
+      }
+      var threadId = anchor.kind === 'codex-thread' ? anchor.threadId : String(anchor.ref.id);
+      var sourceId = anchor.kind === 'codex-thread' ? anchor.sourceId : undefined;
+      var cacheKey = sessionSubagentsCacheKey(expectedCtx);
+      var entry = sessionSubagentsCache.get(cacheKey);
+      if (!entry || (!entry.loading && entry.dirty)) {
+        fetchSessionSubagentsData(anchor, expectedCtx);
+        entry = sessionSubagentsCache.get(cacheKey);
+      }
+      if (!entry || (entry.loading && !entry.data)) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('正在读取会话关联 Bot…', 'Loading session Bots…')));
+        return;
+      }
+      if (entry.error && !entry.data) {
+        host.appendChild(el('p', 'ouw-tree-status is-error', entry.error));
+        return;
+      }
+      var data = entry.data || {};
+      var botsSection = el('section', 'bot-associations-section ouw-session-bots-section');
+      botsSection.appendChild(el('h3', 'bot-associations-heading', tr('负责 / 参与 Bot', 'Responsible & participating Bots')));
+      var participants = [];
+      if (data.responsibleBot) participants.push(Object.assign({ role: tr('负责', 'Owner') }, data.responsibleBot));
+      (data.participatingBots || []).forEach(function (pb) {
+        if (!pb) return;
+        if (data.responsibleBot && pb.botId && data.responsibleBot.botId === pb.botId) return;
+        participants.push(Object.assign({ role: tr('参与', 'Participant') }, pb));
+      });
+      if (!participants.length) {
+        botsSection.appendChild(el('p', 'bot-associations-empty', tr('暂无绑定 Bot', 'No bound Bots')));
+      } else {
+        participants.forEach(function (p) {
+          var row = el('div', 'ouw-session-bot-pill');
+          row.appendChild(el('span', 'ouw-session-bot-name', String(p.name || p.label || p.botId || 'Bot')));
+          if (p.role) row.appendChild(el('span', 'ouw-session-bot-role', p.role));
+          botsSection.appendChild(row);
+        });
+      }
+      host.appendChild(botsSection);
+
+      var tasksSection = el('section', 'bot-associations-section ouw-subagent-tasks-section');
+      tasksSection.appendChild(el('h3', 'bot-associations-heading', tr('Subagent 回执', 'Subagent receipts')));
+      var tasks = Array.isArray(data.subagentTasks) ? data.subagentTasks : [];
+      if (!tasks.length) {
+        tasksSection.appendChild(el('p', 'bot-associations-empty', tr('暂无 Subagent 调用记录', 'No subagent dispatches yet')));
+      } else {
+        tasks.forEach(function (task) {
+          var taskId = String(task.id || '');
+          var card = el('article', 'ouw-subagent-card');
+          card.dataset.ouwSubagentTask = taskId;
+          var head = el('div', 'ouw-subagent-head');
+          head.appendChild(el('strong', 'ouw-subagent-bot', String(task.botName || task.botId || 'Bot')));
+          var stInfo = subagentStatusLabel(task.status);
+          var pill = el('span', 'ouw-subagent-status is-' + stInfo.tone, stInfo.text);
+          head.appendChild(pill);
+          if (Number.isInteger(task.delegationDepth)) {
+            head.appendChild(el('span', 'ouw-subagent-depth', 'D' + String(task.delegationDepth)));
+          }
+          card.appendChild(head);
+          if (task.title) card.appendChild(el('div', 'ouw-subagent-title', String(task.title)));
+
+          var isCliSubagent = /^clitask_[0-9a-f]{64}$/.test(taskId);
+          var isActive = task.status === 'queued' || task.status === 'running';
+          if (isCliSubagent && isActive) {
+            var cancelError = el('p', 'ouw-subagent-error ouw-inline-status is-error');
+            cancelError.setAttribute('role', 'alert');
+            cancelError.hidden = true;
+            var cancelBtn = button(tr('取消', 'Cancel'), 'ouw-inline-action ouw-subagent-cancel', function () {
+              if (!sameRightPaneContext(expectedCtx)) return;
+              cancelBtn.disabled = true;
+              cancelError.textContent = '';
+              cancelError.hidden = true;
+              Promise.resolve(bridge.unifiedWorkspaceCommand({
+                spaceId: expectedCtx.spaceId,
+                scopeRevision: expectedCtx.scopeRevision,
+                operationId: makeOperationId(),
+                action: 'cancelSessionSubagent',
+                threadId: threadId,
+                ...(sourceId ? { sourceId: sourceId } : {}),
+                taskId: taskId
+              })).then(function (res) {
+                if (!res || res.ok !== true) throw commandError(res, tr('取消子任务失败。', 'Unable to cancel subagent task.'));
+                if (!sameRightPaneContext(expectedCtx)) return;
+                sessionSubagentsCache.set(cacheKey, Object.assign({}, sessionSubagentsCache.get(cacheKey) || {}, { dirty: true, loading: false }));
+                fetchSessionSubagentsData(anchor, expectedCtx);
+              }).catch(function (err) {
+                if (!sameRightPaneContext(expectedCtx)) return;
+                cancelBtn.disabled = false;
+                cancelError.textContent = messageForError(err);
+                cancelError.hidden = false;
+              });
+            });
+            card.append(cancelBtn, cancelError);
+          }
+
+          if (isCliSubagent) {
+            var details = document.createElement('details');
+            details.className = 'ouw-subagent-details';
+            details.open = sessionSubagentExpanded.has(taskId);
+            var summary = el('summary', 'ouw-subagent-summary', tr('查看输出', 'View output'));
+            var outputBox = el('div', 'ouw-subagent-output');
+            details.append(summary, outputBox);
+            function fillOutput() {
+              var detailEntry = sessionSubagentDetailCache.get(taskId);
+              if (!detailEntry) {
+                outputBox.textContent = tr('正在读取输出…', 'Loading output…');
+                var detailReq = { spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision, threadId: threadId, taskId: taskId };
+                if (sourceId) detailReq.sourceId = sourceId;
+                var detailToken = ++sessionSubagentDetailSeq;
+                sessionSubagentDetailCache.set(taskId, { loading: true, token: detailToken });
+                Promise.resolve(bridge.readSessionSubagents(detailReq)).then(function (res) {
+                  if (stopped || !sameScope({ spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision }, getCurrentScope())) return;
+                  var curDetail = sessionSubagentDetailCache.get(taskId);
+                  if (!curDetail || curDetail.token !== detailToken) return;
+                  if (!res || res.ok !== true) throw commandError(res, tr('无法读取子任务输出。', 'Unable to read subagent output.'));
+                  var txt = res.task && res.task.result && res.task.result.text;
+                  var resolvedText = txt ? String(txt) : (res.task && res.task.errorCode ? String(res.task.errorCode) : tr('暂无输出', 'No output'));
+                  sessionSubagentDetailCache.set(taskId, { loading: false, token: detailToken, task: res.task || null, text: resolvedText });
+                  if (sameRightPaneContext(expectedCtx) && associationsMount && associationsMount.contains(outputBox)) {
+                    if (!details.open) return;
+                    outputBox.textContent = resolvedText;
+                    return;
+                  }
+                  var currentCtx = currentRightPaneContext();
+                  if (currentCtx.mode === 'sessions' && currentCtx.visible && currentCtx.tab === 'session-bots' &&
+                      sessionSubagentsCacheKey(currentCtx) === cacheKey && sessionSubagentExpanded.has(taskId)) {
+                    var activeCard = associationsMount && Array.from(associationsMount.querySelectorAll('[data-ouw-subagent-task]')).find(function (node) {
+                      return node.dataset.ouwSubagentTask === taskId;
+                    });
+                    var activeOut = activeCard && activeCard.querySelector('.ouw-subagent-output');
+                    if (activeOut) {
+                      activeOut.textContent = resolvedText;
+                    } else {
+                      renderSessionRightPane(currentCtx, 'session-bots');
+                    }
+                  }
+                }).catch(function (err) {
+                  if (stopped || !sameScope({ spaceId: expectedCtx.spaceId, scopeRevision: expectedCtx.scopeRevision }, getCurrentScope())) return;
+                  var curDetail = sessionSubagentDetailCache.get(taskId);
+                  if (!curDetail || curDetail.token !== detailToken) return;
+                  sessionSubagentDetailCache.delete(taskId);
+                  if (sameRightPaneContext(expectedCtx) && associationsMount && associationsMount.contains(outputBox)) {
+                    if (details.open) outputBox.textContent = messageForError(err);
+                    return;
+                  }
+                  var currentCtx = currentRightPaneContext();
+                  if (currentCtx.mode === 'sessions' && currentCtx.visible && currentCtx.tab === 'session-bots' &&
+                      sessionSubagentsCacheKey(currentCtx) === cacheKey && sessionSubagentExpanded.has(taskId) && associationsMount) {
+                    var activeCard = Array.from(associationsMount.querySelectorAll('[data-ouw-subagent-task]')).find(function (node) {
+                      return node.dataset.ouwSubagentTask === taskId;
+                    });
+                    var activeOut = activeCard && activeCard.querySelector('.ouw-subagent-output');
+                    if (activeOut) activeOut.textContent = messageForError(err);
+                  }
+                });
+              } else if (detailEntry.loading) {
+                outputBox.textContent = tr('正在读取输出…', 'Loading output…');
+              } else if (detailEntry.error) {
+                outputBox.textContent = detailEntry.error;
+              } else {
+                var txt = detailEntry.task && detailEntry.task.result && detailEntry.task.result.text;
+                outputBox.textContent = txt ? String(txt) : (detailEntry.task && detailEntry.task.errorCode ? String(detailEntry.task.errorCode) : tr('暂无输出', 'No output'));
+              }
+            }
+            if (details.open) fillOutput();
+            details.addEventListener('toggle', function () {
+              if (!sameRightPaneContext(expectedCtx)) return;
+              if (details.open) {
+                sessionSubagentExpanded.add(taskId);
+                fillOutput();
+              } else {
+                sessionSubagentExpanded.delete(taskId);
+              }
+            });
+            card.appendChild(details);
+          }
+          tasksSection.appendChild(card);
+        });
+      }
+      host.appendChild(tasksSection);
+    }
+
+    function renderSessionRightPaneKnowledge(host, anchor) {
+      if (!anchor) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('选择一个会话后查看产物与知识引用。', 'Select a session to inspect artifacts and knowledge.')));
+        return;
+      }
+      var detail = anchor.page && anchor.page.detail;
+      var taskDetail = anchor.page && anchor.page.threadTaskDetail;
+      var criteria = taskDetail && taskDetail.entity && taskDetail.entity.acceptanceCriteria;
+      if (criteria) {
+        var criteriaSec = el('section', 'bot-associations-section');
+        criteriaSec.appendChild(el('h3', 'bot-associations-heading', tr('任务验收要求', 'Acceptance criteria')));
+        criteriaSec.appendChild(el('p', 'ouw-session-criteria', String(criteria)));
+        host.appendChild(criteriaSec);
+      }
+      var artifacts = [];
+      (detail && detail.files || []).forEach(function (file) {
+        if (!revokedIndexRoots.has(String(file.rootId || ''))) {
+          artifacts.push({ ref: { type: 'FileRef', id: String(file.id), rootId: file.rootId }, label: file.relativePath || safeName(file) });
+        }
+      });
+      var artSec = el('section', 'bot-associations-section');
+      artSec.appendChild(el('h3', 'bot-associations-heading', tr('关联产物与文件', 'Artifacts & files')));
+      if (!artifacts.length) {
+        artSec.appendChild(el('p', 'bot-associations-empty', tr('暂无已登记的会话产物或知识引用。', 'No recorded artifacts or knowledge references yet.')));
+      } else {
+        artifacts.forEach(function (item) {
+          artSec.appendChild(renderAssociationRow(item, 'bot-associations-link', function (ref) { openEntity(ref); }));
+        });
+      }
+      host.appendChild(artSec);
+    }
+
+    function renderSessionRightPaneSettings(host, anchor, expectedCtx) {
+      if (!anchor) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('选择一个会话后查看会话设置。', 'Select a session to view its settings.')));
+        return;
+      }
+      if (anchor.kind === 'codex-thread') {
+        var threadObj = (anchor.page && anchor.page.codex && (anchor.page.codex.history && anchor.page.codex.history.thread || anchor.page.codex.item)) || {};
+        var roSection = el('section', 'bot-associations-section ouw-session-settings-section');
+        roSection.appendChild(el('h3', 'bot-associations-heading', tr('原生只读会话', 'Read-only native session')));
+        roSection.appendChild(el('p', 'ouw-session-readonly-note', tr('原生 Codex 历史为只读视图，不会自动创建或修改受管会话。', 'Native Codex history is read-only and does not create or mutate managed sessions.')));
+        if (threadObj.cwd) roSection.appendChild(el('div', 'ouw-session-meta-row', tr('目录：', 'Folder: ') + String(threadObj.cwd)));
+        if (threadObj.model) roSection.appendChild(el('div', 'ouw-session-meta-row', tr('模型：', 'Model: ') + String(threadObj.model)));
+        host.appendChild(roSection);
+        return;
+      }
+      if (anchor.kind !== 'Thread') {
+        host.appendChild(el('p', 'bot-associations-empty', tr('当前对象不是任务会话。', 'Current item is not a task session.')));
+        return;
+      }
+      var thread = (anchor.page && anchor.page.detail && anchor.page.detail.entity) ||
+        (snapshot && snapshot.threads || []).find(function (t) { return String(t.id) === String(anchor.ref.id); });
+      if (!thread) {
+        host.appendChild(el('p', 'bot-associations-empty', tr('正在读取会话信息…', 'Loading session info…')));
+        return;
+      }
+      var sec = el('section', 'bot-associations-section ouw-session-settings-section');
+      sec.appendChild(el('h3', 'bot-associations-heading', tr('会话配置', 'Session configuration')));
+      var execLabel = (thread.executionBinding && (thread.executionBinding.label || thread.executionBinding.executorId)) || tr('默认（DSH）', 'Default (DSH)');
+      sec.appendChild(el('div', 'ouw-session-meta-row', tr('执行器：', 'Executor: ') + String(execLabel)));
+      if (thread.rootId) {
+        var rootItem = rootById(thread.rootId);
+        sec.appendChild(el('div', 'ouw-session-meta-row', tr('工作目录：', 'Worktree: ') + (rootItem ? safeName(rootItem) : String(thread.rootId))));
+      }
+      var mcpRow = el('label', 'ouw-session-setting-row');
+      var mcpCopy = el('span', 'ouw-session-setting-copy');
+      mcpCopy.appendChild(el('strong', '', tr('openbot-mcp 反向编排', 'openbot-mcp orchestration')));
+      mcpCopy.appendChild(el('small', '', tr('允许此受管会话通过 openbot_dispatch 调用 Bot Subagent', 'Allow this managed session to invoke Bot subagents via openbot_dispatch')));
+      var mcpToggle = document.createElement('input');
+      mcpToggle.type = 'checkbox';
+      mcpToggle.setAttribute('role', 'switch');
+      mcpToggle.dataset.ouwSessionMcpToggle = 'true';
+      mcpToggle.checked = thread.openbotMcpEnabled === true;
+      mcpToggle.disabled = sessionMcpToggleBusy.has(String(thread.id));
+      var mcpStatus = el('p', 'ouw-session-setting-status');
+      mcpStatus.hidden = true;
+      mcpToggle.addEventListener('change', function () {
+        if (!sameRightPaneContext(expectedCtx) || sessionMcpToggleBusy.has(String(thread.id))) return;
+        var nextEnabled = mcpToggle.checked;
+        sessionMcpToggleBusy.add(String(thread.id));
+        mcpToggle.disabled = true;
+        mcpStatus.hidden = true;
+        Promise.resolve(bridge.unifiedWorkspaceCommand({
+          spaceId: expectedCtx.spaceId,
+          scopeRevision: expectedCtx.scopeRevision,
+          operationId: makeOperationId(),
+          action: 'setThreadMcpEnabled',
+          threadId: String(thread.id),
+          enabled: nextEnabled
+        })).then(function (res) {
+          sessionMcpToggleBusy.delete(String(thread.id));
+          if (!res || res.ok !== true) throw commandError(res, tr('未能切换 openbot-mcp。', 'Could not update openbot-mcp.'));
+          thread.openbotMcpEnabled = nextEnabled;
+          if (anchor.page && anchor.page.detail && anchor.page.detail.entity) anchor.page.detail.entity.openbotMcpEnabled = nextEnabled;
+          if (sameRightPaneContext(expectedCtx)) {
+            mcpToggle.disabled = false;
+            mcpToggle.checked = nextEnabled;
+          }
+          refresh();
+        }).catch(function (err) {
+          sessionMcpToggleBusy.delete(String(thread.id));
+          var errMsg = messageForError(err);
+          if (sameRightPaneContext(expectedCtx)) {
+            mcpToggle.checked = !nextEnabled;
+            mcpToggle.disabled = false;
+            showStatus(mcpStatus, errMsg, 'error');
+            return;
+          }
+          var liveCtx = currentRightPaneContext();
+          var liveAnchor = getSessionAnchor();
+          if (liveCtx.mode === 'sessions' && liveCtx.visible && liveCtx.tab === 'session-settings' &&
+              liveAnchor && liveAnchor.kind === 'Thread' && String(liveAnchor.ref && liveAnchor.ref.id || '') === String(thread.id) &&
+              associationsMount) {
+            var liveToggle = associationsMount.querySelector('[data-ouw-session-mcp-toggle]');
+            if (liveToggle) {
+              liveToggle.checked = !nextEnabled;
+              liveToggle.disabled = false;
+            }
+            var liveStatus = associationsMount.querySelector('.ouw-session-setting-status');
+            if (liveStatus) showStatus(liveStatus, errMsg, 'error');
+          }
+        });
+      });
+      mcpRow.append(mcpCopy, mcpToggle);
+      sec.append(mcpRow, mcpStatus);
+
+      var actions = el('div', 'ouw-session-settings-actions');
+      if (anchor.page && anchor.page.detail) {
+        actions.appendChild(button(tr('继续并传递上下文…', 'Continue with context…'), 'ouw-inline-action', function () {
+          openContinueThreadForm(thread, anchor.page.detail, anchor.page, { explicit: true });
+        }));
+      }
+      if (!thread.archivedAt) {
+        actions.appendChild(button(tr('归档会话', 'Archive session'), 'ouw-inline-action', function (ev) {
+          runCommand('archive', { ref: { type: 'Thread', id: String(thread.id) } }, function () { refresh(); }, sec, ev.currentTarget);
+        }));
+      }
+      sec.appendChild(actions);
+      host.appendChild(sec);
+    }
+
+    function renderSessionRightPane(expectedCtx, tab) {
+      var activeTab = tab || rightPaneActiveTabState || 'files';
+      if (!associationsMount || !rightPaneVisibleState || (rightPaneActiveTabState || 'files') !== activeTab || !sameRightPaneContext(expectedCtx)) return;
+      var tabKey = expectedCtx.contextKey + '|' + activeTab;
+      var anchor = getSessionAnchor();
+      var titleText = anchor
+        ? (anchor.kind === 'codex-thread'
+          ? String((anchor.page && anchor.page.codex && anchor.page.codex.item && anchor.page.codex.item.title) || tr('原生会话', 'Native session'))
+          : pageTitle(anchor.page))
+        : tr('会话上下文', 'Session context');
+      associationsMount.dataset.renderedMode = activeTab;
+      associationsMount.dataset.renderedKey = tabKey;
+      associationsMount.dataset.state = 'ready';
+      rightPaneRenderedContextKey = tabKey;
+      associationsMount.replaceChildren();
+      var heading = el('h2', 'bot-associations-title', titleText);
+      heading.title = titleText;
+      associationsMount.appendChild(heading);
+      if (activeTab === 'session-bots') renderSessionRightPaneBots(associationsMount, anchor, expectedCtx);
+      else if (activeTab === 'knowledge') renderSessionRightPaneKnowledge(associationsMount, anchor);
+      else if (activeTab === 'session-settings') renderSessionRightPaneSettings(associationsMount, anchor, expectedCtx);
+      else renderSessionRightPaneFiles(associationsMount, anchor, expectedCtx);
+    }
+
+    function syncSessionRightPane(force) {
+      if (!associationsMount || stopped || view !== 'projects') return Promise.resolve(false);
+      var ctx = currentRightPaneContext();
+      var activeTab = rightPaneActiveTabState || 'files';
+      var tabKey = ctx.contextKey + '|' + activeTab;
+      if (rightPaneRenderedContextKey !== tabKey) {
+        associationsMount.replaceChildren();
+      }
+      if (!rightPaneVisibleState) return Promise.resolve(false);
+      if (force) rightPaneRenderGen += 1;
+      renderSessionRightPane(currentRightPaneContext(), activeTab);
+      return Promise.resolve(true);
+    }
+
+    function syncRightPane(visible, activeTab) {
+      var nextVisible = !!visible;
+      var nextTab = activeTab ? String(activeTab) : rightPaneActiveTabState;
+      if (nextVisible !== rightPaneVisibleState || nextTab !== rightPaneActiveTabState) {
+        rightPaneRenderGen += 1;
+      }
+      rightPaneVisibleState = nextVisible;
+      rightPaneActiveTabState = nextTab;
+      if (!rightPaneVisibleState || view !== 'projects' || rightPaneActiveTabState !== 'files') {
+        sessionFilesLastTabContext = '';
+      }
+      if (!associationsMount || stopped) return Promise.resolve(false);
+      if (view !== 'projects') {
+        if (rightPaneRenderedContextKey && rightPaneRenderedContextKey.indexOf('sessions|') === 0) {
+          rightPaneRenderedContextKey = '';
+          associationsMount.replaceChildren();
+        }
+        associationsMount.dataset.mode = rightPaneActiveTabState === 'files' ? 'files'
+          : rightPaneActiveTabState === 'projects' ? 'projects' : 'sessions';
+        return syncBotAssociations();
+      }
+      return syncSessionRightPane(false);
+    }
+
+    function isPerspectiveModalOpen() {
+      if (document.querySelector(
+        'dialog[open], #set-mask:not(.hidden), #modal-mask:not(.hidden), #share-to-bot-mask:not(.hidden), ' +
+        '#ctx-mask:not(.hidden), #agent-mask:not(.hidden), #task-mask:not(.hidden), #node-mask:not(.hidden), ' +
+        '#cloud-mask:not(.hidden), #org-drawer:not(.hidden), #ob-health-dialog:not([hidden]), ' +
+        '#org-workspaces-dialog:not([hidden]), .modal-mask.open'
+      )) return true;
+      var dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      for (var i = 0; i < dialogs.length; i++) {
+        var el = dialogs[i];
+        if (!el || el.hidden || el.classList.contains('hidden')) continue;
+        if (el.closest && el.closest('.hidden, [hidden]')) continue;
+        if (typeof el.getClientRects === 'function' && el.getClientRects().length > 0) return true;
+      }
+      return false;
     }
 
     function start() {
@@ -14403,6 +15790,23 @@
       started = true;
       bindSidebarObservers();
       bindWorkspaceAttention();
+      perspectiveCompStartHandler = function (event) { perspectiveComposingTarget = event.target || document.activeElement || true; };
+      perspectiveCompEndHandler = function () { perspectiveComposingTarget = null; };
+      perspectiveFocusOutHandler = function () { perspectiveComposingTarget = null; };
+      perspectiveKeydownHandler = function (event) {
+        var mac = typeof navigator !== 'undefined' && String(navigator.platform || '').toLowerCase().includes('mac');
+        var modOk = mac ? (event.metaKey && !event.ctrlKey) : (event.ctrlKey && !event.metaKey);
+        if (!modOk || !event.shiftKey || event.altKey) return;
+        if (event.code !== 'KeyM' && String(event.key || '').toLowerCase() !== 'm') return;
+        if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || composerState.composing || perspectiveComposingTarget) return;
+        if (isPerspectiveModalOpen()) return;
+        event.preventDefault();
+        setView(view === 'projects' ? 'bots' : 'projects');
+      };
+      document.addEventListener('compositionstart', perspectiveCompStartHandler, true);
+      document.addEventListener('compositionend', perspectiveCompEndHandler, true);
+      document.addEventListener('focusout', perspectiveFocusOutHandler, true);
+      document.addEventListener('keydown', perspectiveKeydownHandler);
       if (bridge && typeof bridge.onVaultHistoryTarget === 'function' &&
           typeof bridge.finishVaultHistoryTarget === 'function' && typeof bridge.vaultHistoryTargetReady === 'function') {
         vaultTargetUnsubscribe = bridge.onVaultHistoryTarget(receiveVaultHistoryTarget);
@@ -14462,6 +15866,10 @@
     function destroy() {
       stopped = true;
       if (unbindWorkspaceAttention) unbindWorkspaceAttention();
+      if (perspectiveCompStartHandler) document.removeEventListener('compositionstart', perspectiveCompStartHandler, true);
+      if (perspectiveCompEndHandler) document.removeEventListener('compositionend', perspectiveCompEndHandler, true);
+      if (perspectiveFocusOutHandler) document.removeEventListener('focusout', perspectiveFocusOutHandler, true);
+      if (perspectiveKeydownHandler) document.removeEventListener('keydown', perspectiveKeydownHandler);
       if (pendingVaultTarget) finishVaultTarget(pendingVaultTarget, false, 'VAULT_TARGET_SUPERSEDED');
       if (typeof vaultTargetUnsubscribe === 'function') vaultTargetUnsubscribe();
       if (typeof vaultReturnUnsubscribe === 'function') vaultReturnUnsubscribe();
@@ -14510,6 +15918,11 @@
       goBack: goBack,
       returnFromLegacy: returnFromLegacy,
       close: closeWorkspacePage,
+      suspend: suspendWorkspacePage,
+      openBotCenter: openBotCenter,
+      reconcileBotCenter: reconcileBotCenter,
+      getSessionAnchor: getSessionAnchor,
+      syncRightPane: syncRightPane,
       handleScopeChange: handleScopeChange,
       syncSidebarPreferences: syncSidebarPreferences,
       syncBotAssociations: function (force) {

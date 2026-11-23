@@ -199,3 +199,12 @@ test('large declarations and directory counts have fixed bounds; digest changes 
   other.register(changed, approved);
   assert.notEqual(digest, other.digest('owned-agent'));
 });
+
+test('reserved API engine IDs (dsh, legacy, default, auto) are rejected in manifests and executable mappings', () => {
+  const registry = createRegistry({ builtinSpecs: CATALOG });
+  for (const reservedId of ['dsh', 'legacy', 'default', 'auto']) {
+    assert.throws(() => normalizeManifest(profile(reservedId)), { code: 'INVALID_MANIFEST' });
+    assert.throws(() => registry.register(profile(reservedId), approved), { code: 'INVALID_MANIFEST' });
+    assert.throws(() => createRegistry({ approvedExecutables: { [reservedId]: '/usr/local/bin/' + reservedId } }), { code: 'INVALID_EXECUTABLE_MAPPING' });
+  }
+});

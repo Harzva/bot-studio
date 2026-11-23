@@ -52,7 +52,7 @@ test('host commits class and preference revisions and imports skills without pri
   assert(!JSON.stringify(read).includes('CLASS_PRIVATE'));
   assert.deepEqual((await deps.settingsRead({ target: 'preferences' })).profile, { showProgress: true,
     showBotInteractions: true, showToolDetails: false, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid',
-    sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused', botRoleLabels: {} });
+    sidebarViews: ['bots', 'projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused', botRoleLabels: {} });
   const a = copy(f.service.instance({ spaceId: f.A.id, botId: 'worker' }));
   await deps.settingsUpdate({ target: 'class', botId: 'worker', expectedRevision: 0, patch: { name: 'New class' } });
   await assert.rejects(deps.settingsUpdate({ target: 'class', botId: 'worker', expectedRevision: 0, patch: { name: 'Stale' } }), { code: 'STALE_REVISION' });

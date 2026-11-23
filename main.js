@@ -894,10 +894,44 @@ function ownerDshWorkbenchBridge() {
   };
 }
 
+let sharedDelegationRegistry;
+function getDelegationRegistry() {
+  if (!sharedDelegationRegistry) {
+    const { DelegationRegistry } = require('./src/delegation-guard');
+    sharedDelegationRegistry = new DelegationRegistry();
+  }
+  return sharedDelegationRegistry;
+}
+let sharedWorktreeLockRegistry;
+function getWorktreeLockRegistry() {
+  if (!sharedWorktreeLockRegistry) {
+    const { WorktreeLockRegistry } = require('./src/delegation-guard');
+    sharedWorktreeLockRegistry = new WorktreeLockRegistry();
+  }
+  return sharedWorktreeLockRegistry;
+}
+function resolveOpenBotMcpLaunch() {
+  const packaged = Boolean(app?.isPackaged) || /\.asar([\\/]|$)/.test(__dirname);
+  const mcpBinPath = packaged
+    ? path.join(__dirname.replace(/\.asar([\\/]|$)/, '.asar.unpacked$1'), 'bin', 'openbot-mcp')
+    : path.join(__dirname, 'bin', 'openbot-mcp');
+  const resolvedNode = typeof resolveDshNodeExecutable === 'function' ? resolveDshNodeExecutable() : null;
+  const electronRunAsNode = packaged || (!resolvedNode && Boolean(process.versions?.electron));
+  return {
+    command: electronRunAsNode ? process.execPath : (resolvedNode || process.execPath),
+    mcpBinPath,
+    electronRunAsNode,
+  };
+}
+
 function cliBridgeHost() {
   if (!cliBridge) cliBridge = new CliBridge({ home: app.getPath('userData'),
     getState: () => currentState, config,
     availabilityForBot: bot => botServices().availability(bot),
+    resolveCodexParent: async nativeThreadId => (await getUnifiedWorkspaceService()).resolveCodexSubagentParent(nativeThreadId),
+    resolveStudioThreadByNativeId: async nativeThreadId => (await getUnifiedWorkspaceService()).resolveDelegationChainByNativeThreadId(nativeThreadId),
+    delegationRegistry: getDelegationRegistry(),
+    onSubagentChanged: payload => sendWorkbench('unified-workspace:changed', payload),
     grantAuthorizations: () => botServices().grantAuthorizations(),
     publicationAdmin: (action, input) => botServices()[action](input),
     benchmarkAction,
@@ -2996,9 +3030,7 @@ function getExternalMeetingManager() {
       onDemoUiAction: ({ action, beat, session }) => {
         if (win && !win.isDestroyed()) {
           if (action === 'focus_botstudio') {
-            if (win.isMinimized()) win.restore();
-            win.show();
-            win.focus();
+            showWindowSafely(win);
           }
           sendWorkbench('meeting:demo-ui-action', { action, beat, session });
         }
@@ -3115,15 +3147,27 @@ function getAppRpaEngine() {
   }
   return appRpaEngine;
 }
-function appRpaToolDependencies(botId, { signal, guard, api } = {}) {
+function appRpaToolDependencies(botId, { signal, guard, api, delegationContext = null } = {}) {
   const bot = botById(botId);
   if (!bot || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) return {};
+  const delegationRegistry = getDelegationRegistry();
+  const worktreeLockRegistry = getWorktreeLockRegistry();
   const localAgentInvoke = withProjectAgentDelegation(createLocalAgentDependency({
     botId,
     cwdProvider: id => store.ensureSpace(id),
     guard,
-    signal
-  }), { botId, getWorkspace: getUnifiedWorkspaceService, guard });
+    signal,
+    delegationContext,
+    delegationRegistry,
+    worktreeLockRegistry,
+  }), {
+    botId,
+    getWorkspace: getUnifiedWorkspaceService,
+    guard,
+    delegationContext,
+    delegationRegistry,
+    worktreeLockRegistry,
+  });
   const fallbackLlm = async (prompt, { signal: opSignal } = {}) => {
     let target = api && api.apiKey && api.model ? api : null;
     if (!target || String(target.model || '').trim().toLowerCase() === 'auto') {
@@ -3807,11 +3851,24 @@ if (!ownsInstanceLock) {
   });
 }
 
+function noForegroundLaunch() {
+  return process.env.OPENBOT_NO_FOREGROUND === '1';
+}
+
+function showWindowSafely(targetWin, { focus = true } = {}) {
+  if (!targetWin || targetWin.isDestroyed()) return;
+  if (noForegroundLaunch()) {
+    targetWin.showInactive();
+    return;
+  }
+  if (targetWin.isMinimized()) targetWin.restore();
+  targetWin.show();
+  if (focus) targetWin.focus();
+}
+
 function focusStudioWindow() {
   if (!win || win.isDestroyed()) createWindow();
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  showWindowSafely(win);
 }
 
 function stateFile() {
@@ -4179,8 +4236,7 @@ function openCompanionBot(botId) {
     syncReplySpeechContext();
   }
   if (!win || win.isDestroyed()) createWindow();
-  if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
+  showWindowSafely(win);
   const notify = () => sendWorkbench('companion:open-bot', { botId: botId || null });
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
 }
@@ -4226,8 +4282,7 @@ function feedCompanionBot(botId, fileData) {
 
 function openBotbarCollaboration(target) {
   if (!win || win.isDestroyed()) createWindow();
-  if (win.isMinimized()) win.restore();
-  win.show(); win.focus();
+  showWindowSafely(win);
   const notify = () => sendWorkbench('botbar:open-collaboration', target);
   if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
 }
@@ -4296,7 +4351,7 @@ function presentFileToViewer(resolved, context) {
   };
   viewerPayload = payload;
   if (viewerWindow && !viewerWindow.isDestroyed()) {
-    if (process.env.OPENBOT_NO_FOREGROUND !== '1') { viewerWindow.show(); viewerWindow.focus(); }
+    showWindowSafely(viewerWindow);
     viewerWindow.webContents.send('viewer:open', payload);
     return payload;
   }
@@ -4313,7 +4368,7 @@ function presentFileToViewer(resolved, context) {
   viewerWindow = w;
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
-  w.once('ready-to-show', () => { if (process.env.OPENBOT_NO_FOREGROUND !== '1') w.show(); });
+  w.once('ready-to-show', () => showWindowSafely(w, { focus: false }));
   w.webContents.on('did-finish-load', () => { if (viewerPayload && !w.isDestroyed()) w.webContents.send('viewer:open', viewerPayload); });
   w.on('closed', () => {
     if (viewerWindow !== w) return;
@@ -5126,7 +5181,7 @@ async function openProjectWatch(scopeId) {
     const desktop = getProjectWatchDesktop(); await desktop.ready();
     const target = desktop.notificationTarget(scopeId); if (!target) return;
     if (!win || win.isDestroyed()) createWindow();
-    win.show(); if (win.isMinimized()) win.restore(); win.focus();
+    showWindowSafely(win);
     const publish = () => sendWorkbench('project-watch:open', target);
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', publish); else publish();
   } catch (_) { /* A removed project is never redirected to an unrelated Bot. */ }
@@ -5410,6 +5465,7 @@ async function prewarmUnifiedWorkspaceThread(request = {}) {
   const thread = request.thread;
   const binding = thread?.executionBinding;
   const bot = request.bot;
+  if (thread?.openbotMcpEnabled === true) return { status: 'skipped', reason: 'openbot-mcp-per-turn-token' };
   if (!binding || binding.transport !== 'appserver' || !bot) return { status: 'skipped', reason: 'not-codex-appserver' };
   // A Vault-granted read or navigation should not attach a shared native
   // session. Open the original session only in the explicit Send path.
@@ -5503,6 +5559,7 @@ async function getUnifiedWorkspaceService() {
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
           ...(thread?.nativeContinuation ? [thread.nativeContinuation] : []),
+          ...(thread?.openbotMcpEnabled === true ? [['openbot-mcp', true]] : []),
           ...(packBinding ? [['knowledge-packs', packBinding]] : []),
           ...(localImportRevision ? [['knowledge-import', localImportRevision]] : [])]) };
     };
@@ -5511,6 +5568,14 @@ async function getUnifiedWorkspaceService() {
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
     const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
       agentConnections: getVaultAgentConnections(),
+      ...(typeof getDelegationRegistry === 'function' ? { delegationRegistry: getDelegationRegistry() } : {}),
+      ...(typeof getWorktreeLockRegistry === 'function' ? { worktreeLockRegistry: getWorktreeLockRegistry() } : {}),
+      ...(typeof agents !== 'undefined' && typeof agents.agentMcpStrategy === 'function'
+        ? { agentMcpChecker: ({ descriptor }) => agents.agentMcpStrategy(descriptor?.spec, descriptor?.transport) !== 'none' }
+        : {}),
+      codexSubagents: { list: threadId => cliBridgeHost().subagentChildren(threadId),
+        task: (threadId, taskId) => cliBridgeHost().subagentChild(threadId, taskId),
+        cancel: taskId => cliBridgeHost().cancel(taskId, { kind: 'owner' }) },
       botService: { host: localBotServiceHost, timeoutMs: tasksLib.LIMITS.timeoutMs,
         ownerStore: { assertCurrent: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } },
         caller: scopeRef => ({ actorRef: 'desktop:owner', authorityRef: 'desktop:' + executionHost.describe().id, scopeRef }),
@@ -5624,81 +5689,129 @@ async function getUnifiedWorkspaceService() {
           onUserInput: (params, operation) => requestAgentUserInput(params, { id: options.runId, botId: options.bot.id,
             hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal) };
         executionHost.requireCapability('native-agent');
-        if (options.thread.executionBinding) {
-          const binding = options.thread.executionBinding;
-          const prepared = await executorCatalog.preflight({ executorId: binding.executorId,
-            transport: binding.transport, model: binding.model,
-            ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: options.bot, exactSessionKey: options.sessionKey });
-          const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
-          beforeThreadNative();
-          if (binding.transport === 'appserver') {
-            const codexContinuation = options.thread.nativeContinuation && (!options.thread.nativeContinuation.adapterId || options.thread.nativeContinuation.adapterId === 'codex')
-              ? options.thread.nativeContinuation : null;
-            const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
-              continuation: codexContinuation, previousLink: options.previousNativeLink || null };
-            if (threadOptions.continuation?.vaultAgentConnectionId) {
-              threadOptions.beforeTurnStart = () => getVaultAgentConnections().assertContinuation(threadOptions.continuation);
-            }
-            const warmRuntime = codexWarmRuntime();
-            if (!threadOptions.continuation?.vaultAgentConnectionId && warmRuntime?.pool && options.sessionIdentity?.identitySha256) {
-              Object.assign(threadOptions, { sessionPool: warmRuntime.pool, visible: true,
-                warmIdentity: { spaceId: options.spaceId, threadId: options.thread.id, botRefId: options.thread.botRef?.id,
-                  sessionIdentitySha256: options.sessionIdentity.identitySha256 } });
-            }
-            if (prepared.codexHome) return nativeDispatch(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
-              codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
-            return nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+        let mcpLease = null;
+        if (options.openbotMcp?.enabled || options.thread?.openbotMcpEnabled === true) {
+          if (agents.agentMcpStrategy(descriptor.spec, descriptor.transport) === 'none') {
+            throw Object.assign(new Error('当前会话执行器不支持注入 openbot-mcp'), { code: 'AGENT_MCP_UNSUPPORTED' });
           }
-          const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
-          const claudeSource = descriptor.adapterId === 'claude' && options.thread.nativeContinuation?.adapterId === 'claude' ? options.thread.nativeContinuation : null;
-          const claudePreviousSessionId = !claudeSource && descriptor.adapterId === 'claude' && descriptor.transport === 'cli' &&
-            options.previousNativeLink?.adapterId === 'claude' && options.previousNativeLink?.canResume === true &&
-            typeof options.previousNativeLink?.nativeSessionId === 'string'
-            ? options.previousNativeLink.nativeSessionId : null;
-          const nativeResume = kimiSource ? {
-            nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
-            verifyNativeResume: ({ cwd }) => {
-              beforeThreadNative();
-              require('./src/kimi-native-session').assertKimiNativeSource(kimiSource, { cwd });
-            },
-          } : claudeSource ? {
-            nativeResume: { sessionId: claudeSource.nativeThreadId, cwd: options.cwd },
-            verifyNativeResume: ({ cwd }) => {
-              beforeThreadNative();
-              require('./src/claude-native-session').assertClaudeNativeSource(claudeSource, { cwd });
-            },
-          } : claudePreviousSessionId ? {
-            nativeResume: { sessionId: claudePreviousSessionId, cwd: options.cwd },
-            verifyNativeResume: () => {
-              beforeThreadNative();
-            },
-          } : {};
-          return nativeDispatch(agentRuntime.run({ ...nativeOptions, ...nativeResume, bin: prepared.executableIdentity.path,
-            ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
-            beforeExecute: beforeThreadNative }));
-        }
-        // Personal bindings retain their existing credential/adapter policy.
-        // Scoped instances use the explicitly resolved instance configuration;
-        // no personal chat, memory or native session is reused.
-        if (options.spaceId === 'personal') return nativeDispatch(executionHost.runNativeTask(nativeOptions));
-        if (nativeOptions.transport === 'appserver') {
-          const prepared = await executorCatalog.preflight({ executorId: 'agent:codex', transport: 'appserver',
-            model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
-          if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
-          return nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
-            ...(options.bot?.agent?.reasoningEffort ? { effort: options.bot.agent.reasoningEffort } : {}),
-            codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
-        }
-        if (nativeOptions.spec?.id === 'opencode') {
-          const selected = openCodeRuntimeSelection({ transport: nativeOptions.transport, exactSessionKey: options.sessionKey });
-          if (selected) {
-            const identity = require('./src/executor-file-identity').executorFileIdentity(selected.path);
-            return nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: identity.path,
-              ...(selected.env ? { env: { ...process.env, ...selected.env } } : {}),
-              beforeExecute: () => { nativeOptions.beforeExecute(); assertExecutorExecutable(identity); } }));
+          const launch = resolveOpenBotMcpLaunch();
+          const { createOpenBotMcpLease, createOpenBotMcpServerConfig } = require('./src/delegation-guard');
+          if (options.openbotMcp?.enabled && options.openbotMcp?.token) {
+            const cfg = createOpenBotMcpServerConfig({
+              userDataDir: app.getPath('userData'),
+              delegationToken: options.openbotMcp.token,
+              command: launch.command,
+              mcpBinPath: launch.mcpBinPath,
+              electronRunAsNode: launch.electronRunAsNode,
+            });
+            nativeOptions.mcpServers = [...(nativeOptions.mcpServers || []), cfg];
+            nativeOptions.openbotMcpSessionIdentity = {
+              capability: 'openbot-mcp-v1',
+              spaceId: options.spaceId,
+              threadId: options.thread.id,
+              rootId: options.thread.rootId || null,
+              adapterId: descriptor.adapterId || null,
+            };
+          } else {
+            mcpLease = createOpenBotMcpLease({
+              delegationRegistry: getDelegationRegistry(),
+              spaceId: options.spaceId,
+              thread: options.thread,
+              bot: options.bot,
+              runId: options.runId,
+              cwd: options.cwd,
+              descriptor,
+              parentNativeThreadId: options.previousNativeLink?.nativeSessionId ||
+                (options.thread.nativeContinuation?.mode !== 'fork' ? options.thread.nativeContinuation?.nativeThreadId : null) || null,
+              userDataDir: app.getPath('userData'),
+              command: launch.command,
+              mcpBinPath: launch.mcpBinPath,
+              electronRunAsNode: launch.electronRunAsNode,
+            });
+            nativeOptions.mcpServers = [...(nativeOptions.mcpServers || []), ...mcpLease.mcpServers];
+            nativeOptions.openbotMcpSessionIdentity = mcpLease.sessionIdentity;
           }
         }
-        return nativeDispatch(agentRuntime.run(nativeOptions));
+        try {
+          if (options.thread.executionBinding) {
+            const binding = options.thread.executionBinding;
+            const prepared = await executorCatalog.preflight({ executorId: binding.executorId,
+              transport: binding.transport, model: binding.model,
+              ...(binding.codexHomeId ? { codexHomeId: binding.codexHomeId } : {}) }, { purpose: 'run', bot: options.bot, exactSessionKey: options.sessionKey });
+            const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
+            beforeThreadNative();
+            if (binding.transport === 'appserver') {
+              const codexContinuation = options.thread.nativeContinuation && (!options.thread.nativeContinuation.adapterId || options.thread.nativeContinuation.adapterId === 'codex')
+                ? options.thread.nativeContinuation : null;
+              const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
+                continuation: codexContinuation, previousLink: options.previousNativeLink || null };
+              if (threadOptions.continuation?.vaultAgentConnectionId) {
+                threadOptions.beforeTurnStart = () => getVaultAgentConnections().assertContinuation(threadOptions.continuation);
+              }
+              const warmRuntime = codexWarmRuntime();
+              const allowWarmPool = options.thread?.openbotMcpEnabled !== true && !options.openbotMcp?.enabled;
+              if (allowWarmPool && !threadOptions.continuation?.vaultAgentConnectionId && warmRuntime?.pool && options.sessionIdentity?.identitySha256) {
+                Object.assign(threadOptions, { sessionPool: warmRuntime.pool, visible: true,
+                  warmIdentity: { spaceId: options.spaceId, threadId: options.thread.id, botRefId: options.thread.botRef?.id,
+                    sessionIdentitySha256: options.sessionIdentity.identitySha256 } });
+              }
+              if (prepared.codexHome) return await nativeDispatch(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
+                codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
+              return await nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+            }
+            const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
+            const claudeSource = descriptor.adapterId === 'claude' && options.thread.nativeContinuation?.adapterId === 'claude' ? options.thread.nativeContinuation : null;
+            const claudePreviousSessionId = !claudeSource && descriptor.adapterId === 'claude' && descriptor.transport === 'cli' &&
+              options.previousNativeLink?.adapterId === 'claude' && options.previousNativeLink?.canResume === true &&
+              typeof options.previousNativeLink?.nativeSessionId === 'string'
+              ? options.previousNativeLink.nativeSessionId : null;
+            const nativeResume = kimiSource ? {
+              nativeResume: { sessionId: kimiSource.nativeThreadId, cwd: options.cwd },
+              verifyNativeResume: ({ cwd }) => {
+                beforeThreadNative();
+                require('./src/kimi-native-session').assertKimiNativeSource(kimiSource, { cwd });
+              },
+            } : claudeSource ? {
+              nativeResume: { sessionId: claudeSource.nativeThreadId, cwd: options.cwd },
+              verifyNativeResume: ({ cwd }) => {
+                beforeThreadNative();
+                require('./src/claude-native-session').assertClaudeNativeSource(claudeSource, { cwd });
+              },
+            } : claudePreviousSessionId ? {
+              nativeResume: { sessionId: claudePreviousSessionId, cwd: options.cwd },
+              verifyNativeResume: () => {
+                beforeThreadNative();
+              },
+            } : {};
+            return await nativeDispatch(agentRuntime.run({ ...nativeOptions, ...nativeResume, bin: prepared.executableIdentity.path,
+              ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
+              beforeExecute: beforeThreadNative }));
+          }
+          // Personal bindings retain their existing credential/adapter policy.
+          // Scoped instances use the explicitly resolved instance configuration;
+          // no personal chat, memory or native session is reused.
+          if (options.spaceId === 'personal') return await nativeDispatch(executionHost.runNativeTask(nativeOptions));
+          if (nativeOptions.transport === 'appserver') {
+            const prepared = await executorCatalog.preflight({ executorId: 'agent:codex', transport: 'appserver',
+              model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
+            if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
+            return await nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+              ...(options.bot?.agent?.reasoningEffort ? { effort: options.bot.agent.reasoningEffort } : {}),
+              codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
+          }
+          if (nativeOptions.spec?.id === 'opencode') {
+            const selected = openCodeRuntimeSelection({ transport: nativeOptions.transport, exactSessionKey: options.sessionKey });
+            if (selected) {
+              const identity = require('./src/executor-file-identity').executorFileIdentity(selected.path);
+              return await nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: identity.path,
+                ...(selected.env ? { env: { ...process.env, ...selected.env } } : {}),
+                beforeExecute: () => { nativeOptions.beforeExecute(); assertExecutorExecutable(identity); } }));
+            }
+          }
+          return await nativeDispatch(agentRuntime.run(nativeOptions));
+        } finally {
+          mcpLease?.close();
+        }
         });
       },
       onChanged: payload => {
@@ -7093,7 +7206,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
     allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
-    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
+    deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard, delegationContext: run.delegationContext || require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: run.botId }], depth: 1, parentRunId: run.id, originBotId: run.botId } }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_') || request.name.startsWith('browser_')) assertScope(request.args.botId);
@@ -9121,7 +9234,7 @@ function launchDesktopChat(event, r, bot, turn) {
           allowedTools: [...SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
-          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
+          deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
           ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
@@ -11535,16 +11648,12 @@ function getHistoryNavigation() {
     },
     focusSearch: () => {
       if (!win || win.isDestroyed()) throw new Error('搜索窗口已关闭');
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
+      showWindowSafely(win);
       sendWorkbench('vault-history:return', {});
     },
     show: payload => {
       if (!win || win.isDestroyed()) throw new Error('目标窗口已关闭');
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
+      showWindowSafely(win);
       sendWorkbench('vault-history:target', payload);
     }
   });
@@ -12994,6 +13103,12 @@ function registerIpc() {
   handle('unified-workspace:pause-index', (_event, input) => unifiedReply(input, service => {
     service.root(input.spaceId, input.rootId); return service.files.pauseIndex(input);
   }));
+  handle('unified-workspace:worktree-changes', (_event, input) => unifiedReply(input, async service => {
+    const result = await service.worktreeChanges(input);
+    assertExecutionOpen();
+    return result;
+  }));
+  handle('unified-workspace:read-session-subagents', (_event, input) => unifiedReply(input, service => service.readSessionSubagents(input)));
   handle('unified-workspace:cancel-search', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
     (await unifiedWorkspaceServicePromise).files.cancel(input?.queryId); return { ok: true };
@@ -14064,6 +14179,9 @@ function registerIpc() {
       const input = request && typeof request === 'object' ? request : { id: request };
       const taskId = String(input.id || '');
       if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '这是节点任务的只读视图，请在原入口管理任务' };
+      if (/^clitask_[0-9a-f]{64}$/.test(taskId)) {
+        return { ok: true, task: cliBridgeHost().cancel(taskId, { kind: 'owner' }) };
+      }
       const task = board.get(taskId);
       if (!task) return { ok: false, code: 'TASK_NOT_FOUND', message: '没有这个任务' };
       if (input.conversationId !== undefined && task.conversationId !== input.conversationId)
@@ -16188,7 +16306,7 @@ function createWindow() {
   });
 
   win.once('ready-to-show', () => {
-    if (process.env.OPENBOT_NO_FOREGROUND !== '1') win.show();
+    showWindowSafely(win, { focus: false });
     dismissStartupSplash();
   });
   win.webContents.once('did-fail-load', dismissStartupSplash);
@@ -16338,8 +16456,9 @@ app.whenReady().then(async () => {
   Object.assign(process.env, desktopEnvironment());
   app.setName(APP_NAME);
   if (process.platform === 'darwin' && app.dock) {
-    if (process.env.OPENBOT_NO_FOREGROUND === '1') app.dock.hide();
-    else {
+    if (noForegroundLaunch()) {
+      try { app.dock.hide(); } catch (_) {}
+    } else {
       const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
       if (fs.existsSync(icon)) app.dock.setIcon(icon);
     }
@@ -17125,9 +17244,7 @@ app.whenReady().then(async () => {
       if (!target || ['node', 'remote'].includes(target.executionLocation) || target.nodeHostId) {
         return { ok: false, code: 'VOICE_BOT_UNAVAILABLE' };
       }
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
+      showWindowSafely(win);
       sendWorkbench('companion:open-voice-call', { botId: target.id });
       return { ok: true };
     },
@@ -17282,7 +17399,7 @@ app.whenReady().then(async () => {
 
   app.on('activate', () => {
     if (!win || win.isDestroyed()) createWindow();
-    else { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+    else showWindowSafely(win);
   });
 });
 
@@ -17425,7 +17542,7 @@ app.on('before-quit', (event) => {
       const receipt = botHealthScheduler.stop();
       if (receipt.ok === false) throw Object.assign(new Error('健康检测关闭状态尚未持久保存'), { code: 'HEALTH_PROBE_CLOSE_UNCONFIRMED' });
     })();
-    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), (() => { try { sharedDelegationRegistry?.revokeAll?.(); } catch (_) {} })(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       closeCodexWarmRuntime(), closeLocalDeliveryWorkflows(),
       guestRoomDesktop?.close(), platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),
