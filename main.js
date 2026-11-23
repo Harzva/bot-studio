@@ -178,7 +178,8 @@ const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile
 const { readBoundedJson, readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
-const { createMcpAppHost } = require('./src/mcp-app-host');
+const { createMcpAppHost, MCP_APP_SCHEME } = require('./src/mcp-app-host');
+const { createBuiltinDiffReviewApp } = require('./src/builtin-diff-review-app');
 const {
   OPTIONAL_PACK_IDS,
   listOptionalPackStatuses,
@@ -3761,7 +3762,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
   { scheme: DSH_HUB_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: DESKTOP_PLUGIN_ASSET_SCHEME, privileges: { standard: true, secure: true } },
-  { scheme: SKIN_MATERIAL_SCHEME, privileges: { standard: true, secure: true } }
+  { scheme: SKIN_MATERIAL_SCHEME, privileges: { standard: true, secure: true } },
+  { scheme: MCP_APP_SCHEME, privileges: { standard: true, secure: true } }
 ]);
 
 // 单实例：再次打开时聚焦已有窗口
@@ -4373,18 +4375,30 @@ function guardAguiEventValue(botId, value, depth = 0, seen = new WeakSet()) {
   }
 }
 
-function getDesktopAguiProjector(streamId, botId, engine) {
+const builtinDiffReviewApp = createBuiltinDiffReviewApp();
+
+function ensureBuiltinMcpApps(host) {
+  if (!host) return host;
+  if (!host.listApps().some(app => app.appId === builtinDiffReviewApp.appId)) {
+    host.registerApp(builtinDiffReviewApp.registrationSpec());
+  }
+  return host;
+}
+
+function getDesktopAguiProjector(streamId, botId, engine, cwd = '') {
   let entry = desktopAguiProjectors.get(streamId);
   if (!entry) {
     while (desktopAguiProjectors.size >= 64) {
       desktopAguiProjectors.delete(desktopAguiProjectors.keys().next().value);
     }
+    const resolvedCwd = typeof cwd === 'string' && cwd ? cwd : (botById?.(botId)?.cwd || '');
     entry = {
       botId,
       projector: createRuntimeAguiProjector({
         engine: normalizeDesktopAguiEngine(engine),
         threadId: 'desktop:' + botId,
         runId: streamId,
+        cwd: resolvedCwd,
       }),
     };
     desktopAguiProjectors.set(streamId, entry);
@@ -4396,7 +4410,7 @@ function closeDesktopAguiProjector(streamId) {
   if (streamId) desktopAguiProjectors.delete(streamId);
 }
 
-function emitDesktopAguiEvent({ streamId, botId, engine = 'dsh', sender, controller, rawEvent, preProjectedEvent } = {}) {
+function emitDesktopAguiEvent({ streamId, botId, engine = 'dsh', cwd = '', sender, controller, rawEvent, preProjectedEvent } = {}) {
   if (typeof streamId !== 'string' || !streamId || typeof botId !== 'string' || !botId) return [];
   const activeCtrl = controller || streams.get(streamId);
   if (activeCtrl && !desktopTurnCanPublish(activeCtrl)) return [];
@@ -4409,11 +4423,14 @@ function emitDesktopAguiEvent({ streamId, botId, engine = 'dsh', sender, control
     const safePre = guardAguiEventValue(botId, preProjectedEvent);
     if (safePre && AGUI_PUSH_TYPES.has(safePre.type)) projected = [safePre];
   } else if (rawEvent !== undefined) {
-    const projector = getDesktopAguiProjector(streamId, botId, engine);
+    const projector = getDesktopAguiProjector(streamId, botId, engine, cwd);
     const safeRaw = guardAguiEventValue(botId, rawEvent);
     projected = projector.project(safeRaw).filter(ev => AGUI_PUSH_TYPES.has(ev.type));
   }
   for (const aguiEvent of projected) {
+    if (aguiEvent.type === 'ACTIVITY_SNAPSHOT' && aguiEvent.activityType === 'file_diff' && aguiEvent.content) {
+      try { builtinDiffReviewApp.recordSnapshot(botId, aguiEvent.content); } catch (_) {}
+    }
     try { target.send('llm:agui-event', { streamId, botId, ...aguiEvent }); } catch (_) {}
   }
   return projected;
@@ -5520,6 +5537,10 @@ async function getUnifiedWorkspaceService() {
           prompt: agents.composePrompt(options.messages), signal: options.signal, timeoutMs: 180000,
           beforeExecute: options.beforeExecute, onSession: options.onSession, onDispatch: options.onDispatch,
           onProtocolEvidence: options.onProtocolEvidence,
+          onNotification: (rawEvent) => {
+            if (!options.runId || !options.bot?.id) return;
+            emitDesktopAguiEvent({ streamId: options.runId, botId: options.bot.id, engine: descriptor.transport, cwd: options.cwd, rawEvent });
+          },
           onPermission: (params, operation) => requestAgentPermission(params, { id: options.runId, botId: options.bot.id,
             hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal, options.onApproval),
           onUserInput: (params, operation) => requestAgentUserInput(params, { id: options.runId, botId: options.bot.id,
@@ -8344,6 +8365,10 @@ async function runAgentChat(event, streamId, r, turn) {
         timeoutMs: Number(r.timeoutMs) || 180000,
         onPermission: (params, operation) => { guard(); return requestAgentPermission(params, run, operation && operation.signal || controller.signal); },
         onUserInput: (params, operation) => { guard(); return requestAgentUserInput(params, run, operation && operation.signal || controller.signal, sender); },
+        onNotification: (rawEvent) => {
+          if (!desktopTurnCanPublish(controller)) return;
+          emitDesktopAguiEvent({ streamId, botId, engine: transport, cwd, sender, controller, rawEvent });
+        },
         onDelta: (text) => {
           if (!desktopTurnCanPublish(controller)) return;
           controller.companionReceived = true;
@@ -14012,8 +14037,25 @@ function registerIpc() {
   mcpAppHandle('mcp-app:open-view', req => {
     const host = getMcpAppHost();
     if (!host) throw Object.assign(new Error('MCP App 宿主尚未就绪'), { code: 'MCP_APP_HOST_UNAVAILABLE' });
+    ensureBuiltinMcpApps(host);
     assertLocalMcpBot(req?.botId);
     return host.openView(req);
+  });
+  mcpAppHandle('mcp-app:list-apps', req => {
+    const host = getMcpAppHost();
+    if (!host) throw Object.assign(new Error('MCP App 宿主尚未就绪'), { code: 'MCP_APP_HOST_UNAVAILABLE' });
+    ensureBuiltinMcpApps(host);
+    let slotFilter = null;
+    if (req !== undefined && req !== null) {
+      if (typeof req !== 'object' || Array.isArray(req) || ![Object.prototype, null].includes(Object.getPrototypeOf(req)) ||
+          Object.keys(req).some(key => key !== 'slot') ||
+          (req.slot !== undefined && typeof req.slot !== 'string')) {
+        throw Object.assign(new Error('无效的 MCP App 列表请求'), { code: 'MCP_APP_INVALID_PARAMS' });
+      }
+      if (typeof req.slot === 'string') slotFilter = req.slot;
+    }
+    const apps = host.listApps();
+    return slotFilter ? apps.filter(app => app.slot === slotFilter) : apps;
   });
   mcpAppHandle('mcp-app:show-view', req => {
     const host = getMcpAppHost();
@@ -14435,6 +14477,17 @@ function registerIpc() {
   protocol.handle(require('./src/app-recording').SCHEME, request => appRecordingService().mediaResponse(request));
   if (dshHubProtocol) protocol.handle(DSH_HUB_SCHEME, request => trackExecution(dshHubProtocol.handle(request)));
   protocol.handle(DESKTOP_PLUGIN_ASSET_SCHEME, request => desktopPluginRendererAssets.response(request));
+  protocol.handle(MCP_APP_SCHEME, request => {
+    const host = getMcpAppHost();
+    if (!host) {
+      return new Response('MCP App host unavailable', {
+        status: 503,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' },
+      });
+    }
+    ensureBuiltinMcpApps(host);
+    return host.handleUiRequest(request);
+  });
   session.fromPartition('openbot-file-viewer').protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
 
   handle('viewer:open-space', (_e, req) => {

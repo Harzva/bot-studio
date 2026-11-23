@@ -352,6 +352,10 @@ class AgentRuntime {
       }
       if (update.status) status(update.status);
     };
+    const onNotification = (msg) => {
+      if (!deliver || signal.aborted) return;
+      if (typeof opts.onNotification === 'function') opts.onNotification(msg);
+    };
     const onPermission = typeof opts.onPermission === 'function'
       ? async (params, operation) => {
         beforeExecute(opts);
@@ -363,11 +367,12 @@ class AgentRuntime {
     if (!state) {
       const client = new this.Client({ ...this.clientOptions, ...opts, bin: launch?.command || bin, cwd,
         args: launch ? [...launch.args, ...launch.acpArgs] : spec.acp.args || [],
-        ...(launch ? { env: launch.env } : {}), onUpdate, onPermission, mcpServers });
+        ...(launch ? { env: launch.env } : {}), onUpdate, onNotification, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null, mcpTransportKey, authentication: 'unknown' };
       this.sessions.set(sessionKey, state);
     } else {
       state.client.onUpdate = onUpdate;
+      state.client.onNotification = onNotification;
       state.client.onPermission = onPermission;
       resumed = true;
       sessionMode = 'reused';

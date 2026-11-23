@@ -333,7 +333,7 @@ class CodexAppServerClient {
     } catch (error) { this.fail(error); await this.close(); throw error; }
     finally { this.attaching = false; }
   }
-  async runTurn({ text, signal, onDelta, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
+  async runTurn({ text, signal, onDelta, onNotification, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
     this.guard(signal, beforeExecute);
     if (!this.ready || !this.thread) throw failure('CODEX_NOT_ATTACHED');
     if (this.active) throw failure('CODEX_CLIENT_BUSY');
@@ -345,7 +345,8 @@ class CodexAppServerClient {
     let signalTurnReady, signalAbortTerminal;
     const turnReady = new Promise(resolve => { signalTurnReady = resolve; });
     const abortTerminalReady = new Promise(resolve => { signalAbortTerminal = resolve; });
-    const active = { resolve, reject, signal, onDelta, beforeExecute, controller: new AbortController(), turnId: null, events: [], text: '',
+    const active = { resolve, reject, signal, onDelta, onNotification: typeof onNotification === 'function' ? onNotification : null,
+      beforeExecute, controller: new AbortController(), turnId: null, events: [], text: '',
       bytes: 0, eventBytes: 0, dispatched: false, terminal: false, aborting: false, abortTerminal: null,
       pendingAbortTerminals: [], turnReady, abortTerminalReady, signalTurnReady, signalAbortTerminal, itemTexts: new Map() };
     this.active = active;
@@ -467,7 +468,16 @@ class CodexAppServerClient {
       }
       return;
     }
-    const turnScoped = ['item/agentMessage/delta', 'item/completed', 'turn/completed', 'turn/started', 'error'].includes(message.method);
+    const turnScoped = [
+      'item/agentMessage/delta',
+      'item/started',
+      'item/completed',
+      'item/fileChange/patchUpdated',
+      'turn/diff/updated',
+      'turn/completed',
+      'turn/started',
+      'error',
+    ].includes(message.method);
     if (!turnScoped && message.method !== 'thread/tokenUsage/updated') return;
     if (params.threadId !== this.thread.threadId) return; // Other native threads may be broadcast.
     if (!active.turnId) {
@@ -475,7 +485,8 @@ class CodexAppServerClient {
       if (active.events.length >= 512 || active.eventBytes > this.maxOutputBytes) throw failure('CODEX_PROTOCOL_LIMIT');
       active.events.push(message); return;
     }
-    if ((params.turnId || params.turn?.id) !== active.turnId) return;
+    const msgTurnId = params.turnId || params.turn?.id;
+    if (msgTurnId !== active.turnId && !(message.method === 'turn/diff/updated' && !msgTurnId)) return;
     if (message.method === 'item/agentMessage/delta') {
       if (typeof params.delta !== 'string' || !token(params.itemId)) throw failure('CODEX_PROTOCOL_INVALID');
       active.bytes += Buffer.byteLength(params.delta);
@@ -503,12 +514,19 @@ class CodexAppServerClient {
           this.notification({ method: 'item/completed', params: { threadId: params.threadId, turnId: active.turnId, item } });
         }
       }
+      if (active.onNotification) {
+        try { active.onNotification(message); } catch (_) {}
+      }
       active.terminal = true;
       if (params.turn.status === 'completed') active.resolve({ text: active.text, ...this.evidence(active), nativeTurnStatus: 'completed' });
       else active.reject(failure(params.turn.status === 'interrupted' ? 'ABORTED' : 'CODEX_TURN_FAILED',
         { outcomeUnknown: false, nativeEvidence: this.evidence(active), nativeTurnStatus: params.turn.status,
           ...(params.turn.status === 'failed' && (safeTurnError(params.turn.error) || active.nativeError)
             ? { nativeError: safeTurnError(params.turn.error) || active.nativeError } : {}) }));
+      return;
+    }
+    if (active.onNotification) {
+      try { active.onNotification(message); } catch (_) {}
     }
     // Retryable error notifications alone are not a terminal receipt.
   }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: openbot-skin:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline' openbot-desktop-assets:; script-src 'self' 'unsafe-inline' openbot-desktop-assets:; connect-src 'none'; frame-src 'self' openbot-dsh:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: openbot-skin:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline' openbot-desktop-assets:; script-src 'self' 'unsafe-inline' openbot-desktop-assets:; connect-src 'none'; frame-src 'self' openbot-dsh: ui:">
 <title>Bot Studio</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
@@ -5610,6 +5610,7 @@ function selectVisibleBot(id){
   // open; an explicit native Bot selection returns to its original workspace.
   // Internal legacy hops already hide the page and retain their return link.
   if (unifiedWorkspaceController && document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
+  if (window.OpenBotMcpAppSlots && typeof window.OpenBotMcpAppSlots.closeForOtherBot === 'function') window.OpenBotMcpAppSlots.closeForOtherBot(id);
   state.activeId = id;
   if (state.botMode !== 'space') unread[id] = 0;
   renderAll();
@@ -7280,7 +7281,7 @@ function appendToolUi(b, target){
   if (activityHostApi) {
     var activityEntries = (aguiActivitiesByBot[b.id] || []).filter(function(entry){
       if (!entry) return false;
-      if (entry.activityType === 'user_input') return true;
+      if (entry.activityType === 'user_input' || entry.activityType === 'file_diff') return true;
       return state.showToolDetails === true || state.showProgress === true || entry.activityType === 'generic';
     });
     activityEntries.forEach(function(entry){
@@ -7338,6 +7339,38 @@ function appendToolUi(b, target){
         strip.addEventListener('toggle', function(){
           aguiStripOpenByKey[key] = strip.open === true;
         });
+      }
+      if (entry.activityType === 'file_diff') {
+        var diffContent = entry.content && typeof entry.content === 'object' ? entry.content : null;
+        var diffFiles = diffContent && Array.isArray(diffContent.files) ? diffContent.files : [];
+        if (diffFiles.length > 0) {
+          var diffStats = diffContent.stats && typeof diffContent.stats === 'object' ? diffContent.stats : {};
+          var diffRow = document.createElement('div');
+          diffRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid var(--border,rgba(127,127,127,0.2));font-size:12px;';
+          var diffSummary = document.createElement('span');
+          diffSummary.style.cssText = 'color:var(--text-2,#52525b);font-variant-numeric:tabular-nums;';
+          diffSummary.textContent = tr('净改动：', 'Net diff: ') + String(diffFiles.length) + tr(' 个文件', ' files') +
+            ' (+' + String(diffStats.added || 0) + ' -' + String(diffStats.deleted || 0) + ')';
+          var diffBtn = document.createElement('button');
+          diffBtn.type = 'button';
+          diffBtn.className = 'ob-activity-action-btn';
+          diffBtn.setAttribute('data-mcp-open-diff-review', 'true');
+          diffBtn.setAttribute('data-bot-id', b.id);
+          diffBtn.textContent = tr('审阅改动', 'Review diff') + ' (' + String(diffFiles.length) + ')';
+          diffBtn.addEventListener('click', function(){
+            if (window.OpenBotMcpAppSlots && typeof window.OpenBotMcpAppSlots.open === 'function') {
+              window.OpenBotMcpAppSlots.open({
+                appId: 'diff-review',
+                slot: 'inspector.panel',
+                botId: b.id,
+                title: tr('改动审阅', 'Diff Review')
+              });
+            }
+          });
+          diffRow.appendChild(diffSummary);
+          diffRow.appendChild(diffBtn);
+          host.appendChild(diffRow);
+        }
       }
     });
   }
@@ -14795,6 +14828,9 @@ function openBotRightPane(tab,openerId){
 }
 function closeBotRightPane(){
   try { window.__openbotUserDismissedDrawerForTurn = true; } catch (_) {}
+  if (window.OpenBotMcpAppSlots && typeof window.OpenBotMcpAppSlots.closeSlot === 'function') {
+    window.OpenBotMcpAppSlots.closeSlot('inspector.panel');
+  }
   botPaneRequested=false;botPaneDismissed=botPaneContextKey();state.configOpen=false;syncBotRightPane();save();
   var opener;
   if(botPaneOpenerId.indexOf('bot-relations:')===0){
@@ -17233,6 +17269,12 @@ function showAguiActivity(ev){
   }
 
   if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)) { renderChat(); scrollChat(); }
+  if (ev.activityType === 'file_diff' && window.OpenBotMcpAppSlots && typeof window.OpenBotMcpAppSlots.getActive === 'function') {
+    var activeSlotView = window.OpenBotMcpAppSlots.getActive('inspector.panel');
+    if (activeSlotView && activeSlotView.appId === 'diff-review' && activeSlotView.botId === botId) {
+      window.OpenBotMcpAppSlots.notify('inspector.panel', 'host:refresh', { botId: botId });
+    }
+  }
   refreshBoard();
 }
 
@@ -17835,6 +17877,276 @@ function handleDesktopSteeringReceipt(receipt){
   if (receipt.status === 'blocked') failPending(tr("上一轮或子任务尚未确认退出，请先停止并核查后再继续。", "The previous run or its subtasks have not confirmed exit. Stop and verify them before continuing."),receipt.botId,receipt.streamId,receipt.error?.code || 'AGENT_CLEANUP_FAILED','blocked');
 }
 
+window.OpenBotMcpAppSlots = (function () {
+  var activeSlots = Object.create(null);
+  var slotEpochs = Object.create(null);
+  var ALLOWED_RPC_METHODS = new Set([
+    'ui/initialize',
+    'tools/list',
+    'tools/call',
+    'resources/read',
+    'resources/write',
+    'ui/update-model-context',
+    'openbot/read-detail'
+  ]);
+  var themeObserver = null;
+  var themeMediaQuery = null;
+
+  function detectThemeName() {
+    var docTheme = document.documentElement?.dataset?.theme;
+    if (docTheme === 'dark' || document.documentElement?.classList?.contains('dark')) return 'dark';
+    if (docTheme === 'light') return 'light';
+    var sel = document.getElementById('set-theme');
+    if (sel && sel.value === 'dark') return 'dark';
+    if (sel && sel.value === 'light') return 'light';
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    return 'light';
+  }
+
+  function resolveMountHost(slot) {
+    if (slot === 'stage.surface') {
+      var chatPanel = document.getElementById('chat-panel');
+      var chatView = document.getElementById('chat-view');
+      if (!chatPanel) return null;
+      return { parent: chatPanel, before: chatView || null };
+    }
+    if (typeof openBotRightPane === 'function') {
+      var curPane = document.getElementById('bot-right-pane');
+      if (!curPane || curPane.hidden || state.configOpen) {
+        openBotRightPane('dsh');
+      }
+    }
+    var linked = document.getElementById('bot-pane-linked-content') || document.getElementById('bot-right-pane');
+    if (!linked) return null;
+    return { parent: linked, before: linked.firstChild || null };
+  }
+
+  function notify(slot, method, params) {
+    var entry = activeSlots[slot];
+    if (!entry || !entry.iframe || !entry.iframe.contentWindow) return false;
+    try {
+      entry.iframe.contentWindow.postMessage({
+        jsonrpc: '2.0',
+        method: String(method || ''),
+        params: params === undefined ? {} : params
+      }, '*');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function syncTheme(explicitTheme) {
+    var nextTheme = explicitTheme === 'dark' || explicitTheme === 'light' ? explicitTheme : detectThemeName();
+    Object.keys(activeSlots).forEach(function (slotName) {
+      notify(slotName, 'host:theme', { theme: nextTheme });
+    });
+  }
+
+  function ensureThemeWatchers() {
+    if (!themeObserver && typeof MutationObserver === 'function' && document.documentElement) {
+      themeObserver = new MutationObserver(function () { syncTheme(); });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    }
+    if (!themeMediaQuery && typeof window.matchMedia === 'function') {
+      themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      if (typeof themeMediaQuery.addEventListener === 'function') {
+        themeMediaQuery.addEventListener('change', function () { syncTheme(); });
+      }
+    }
+  }
+
+  function closeSlot(slot) {
+    var targetSlot = String(slot || 'inspector.panel');
+    slotEpochs[targetSlot] = (slotEpochs[targetSlot] || 0) + 1;
+    var existing = activeSlots[targetSlot];
+    if (!existing) return false;
+    delete activeSlots[targetSlot];
+    if (existing.onMessage) window.removeEventListener('message', existing.onMessage);
+    if (existing.container && existing.container.parentNode) {
+      existing.container.parentNode.removeChild(existing.container);
+    }
+    if (bridge && typeof bridge.mcpAppCloseView === 'function' && existing.viewId) {
+      Promise.resolve(bridge.mcpAppCloseView({ viewId: existing.viewId })).catch(function () {});
+    }
+    return true;
+  }
+
+  function closeAll() {
+    Object.keys(activeSlots).forEach(function (slotName) {
+      closeSlot(slotName);
+    });
+  }
+
+  function closeForOtherBot(nextBotId) {
+    Object.keys(activeSlots).forEach(function (slotName) {
+      var entry = activeSlots[slotName];
+      if (entry && entry.botId !== nextBotId) {
+        closeSlot(slotName);
+      }
+    });
+  }
+
+  function getActive(slot) {
+    var entry = activeSlots[String(slot || 'inspector.panel')];
+    if (!entry) return null;
+    return {
+      slot: entry.slot,
+      appId: entry.appId,
+      botId: entry.botId,
+      viewId: entry.viewId,
+      uri: entry.uri
+    };
+  }
+
+  async function open(options) {
+    var opts = options && typeof options === 'object' ? options : {};
+    var appId = String(opts.appId || '').trim();
+    var targetSlot = String(opts.slot || 'inspector.panel');
+    var botId = String(opts.botId || (typeof activeBot === 'function' && activeBot() ? activeBot().id : '') || '').trim();
+    if (!appId || !botId) throw new Error('Missing appId or botId for MCP App slot');
+    if (!bridge || typeof bridge.mcpAppOpenView !== 'function' || typeof bridge.mcpAppRpc !== 'function') {
+      throw new Error('Desktop bridge does not expose MCP App slot APIs');
+    }
+
+    ensureThemeWatchers();
+    closeSlot(targetSlot);
+    var epoch = ++slotEpochs[targetSlot];
+
+    var view = await bridge.mcpAppOpenView({
+      appId: appId,
+      botId: botId,
+      slot: targetSlot
+    });
+    if (epoch !== slotEpochs[targetSlot]) {
+      if (view && view.viewId && typeof bridge.mcpAppCloseView === 'function') {
+        Promise.resolve(bridge.mcpAppCloseView({ viewId: view.viewId })).catch(function () {});
+      }
+      return null;
+    }
+
+    var mountTarget = resolveMountHost(targetSlot);
+    if (!mountTarget || !mountTarget.parent) {
+      if (view && view.viewId && typeof bridge.mcpAppCloseView === 'function') {
+        Promise.resolve(bridge.mcpAppCloseView({ viewId: view.viewId })).catch(function () {});
+      }
+      throw new Error('Target UI slot container not found: ' + targetSlot);
+    }
+
+    var container = document.createElement('section');
+    container.setAttribute('data-mcp-slot-container', targetSlot);
+    container.setAttribute('data-mcp-app-id', String(view.appId || appId));
+    container.style.cssText = targetSlot === 'stage.surface'
+      ? 'display:flex;flex-direction:column;flex:0 0 auto;height:320px;border-bottom:1px solid var(--border,rgba(127,127,127,0.22));background:var(--bg-main,#fff);overflow:hidden;'
+      : 'display:flex;flex-direction:column;flex:0 0 auto;height:420px;min-height:280px;border:1px solid var(--border,rgba(127,127,127,0.22));border-radius:10px;margin-bottom:10px;overflow:hidden;';
+
+    var header = document.createElement('div');
+    header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border,rgba(127,127,127,0.2));font-size:12px;font-weight:600;color:var(--text,currentColor);';
+    var heading = document.createElement('span');
+    heading.textContent = String(opts.title || view.hostContext?.title || appId);
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('data-mcp-slot-close', targetSlot);
+    closeBtn.setAttribute('aria-label', tr('关闭插件面板', 'Close plugin panel'));
+    closeBtn.style.cssText = 'border:0;background:transparent;color:var(--text-2,currentColor);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:4px;';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', function () {
+      closeSlot(targetSlot);
+    });
+    header.appendChild(heading);
+    header.appendChild(closeBtn);
+
+    var iframe = document.createElement('iframe');
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.setAttribute('referrerpolicy', 'no-referrer');
+    iframe.setAttribute('title', String(opts.title || view.hostContext?.title || appId));
+    iframe.setAttribute('data-mcp-slot', targetSlot);
+    iframe.setAttribute('data-mcp-app-id', String(view.appId || appId));
+    iframe.setAttribute('data-mcp-view-id', String(view.viewId || ''));
+    iframe.style.cssText = 'width:100%;flex:1 1 auto;min-height:220px;border:0;display:block;';
+
+    function postToFrame(payload) {
+      if (!iframe.contentWindow) return;
+      try { iframe.contentWindow.postMessage(payload, '*'); } catch (_) {}
+    }
+
+    function onMessage(ev) {
+      if (!iframe || ev.source !== iframe.contentWindow) return;
+      var req = ev.data;
+      if (!req || typeof req !== 'object' || Array.isArray(req) || req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+        return;
+      }
+      var reqId = req.id;
+      if (!ALLOWED_RPC_METHODS.has(req.method)) {
+        if (reqId !== undefined) {
+          postToFrame({
+            jsonrpc: '2.0',
+            id: reqId,
+            error: { code: -32601, message: 'Method not allowed: ' + String(req.method) }
+          });
+        }
+        return;
+      }
+      Promise.resolve(bridge.mcpAppRpc({
+        viewId: view.viewId,
+        method: req.method,
+        ...(req.params !== undefined ? { params: req.params } : {})
+      })).then(function (res) {
+        if (epoch !== slotEpochs[targetSlot] || !activeSlots[targetSlot]) return;
+        if (reqId !== undefined) {
+          var unwrapped = res && typeof res === 'object' && Object.prototype.hasOwnProperty.call(res, 'result') ? res.result : res;
+          postToFrame({ jsonrpc: '2.0', id: reqId, result: unwrapped });
+        }
+      }).catch(function (err) {
+        if (epoch !== slotEpochs[targetSlot] || !activeSlots[targetSlot]) return;
+        if (reqId !== undefined) {
+          postToFrame({
+            jsonrpc: '2.0',
+            id: reqId,
+            error: { code: -32000, message: String(err && err.message ? err.message : err) }
+          });
+        }
+      });
+    }
+
+    window.addEventListener('message', onMessage);
+    iframe.addEventListener('load', function () {
+      if (epoch === slotEpochs[targetSlot] && activeSlots[targetSlot]) {
+        notify(targetSlot, 'host:theme', { theme: detectThemeName() });
+      }
+    });
+
+    container.appendChild(header);
+    container.appendChild(iframe);
+    mountTarget.parent.insertBefore(container, mountTarget.before);
+
+    activeSlots[targetSlot] = {
+      slot: targetSlot,
+      appId: String(view.appId || appId),
+      botId: botId,
+      viewId: view.viewId,
+      uri: view.url || view.uri,
+      container: container,
+      iframe: iframe,
+      onMessage: onMessage
+    };
+
+    iframe.src = view.url || view.uri;
+    return getActive(targetSlot);
+  }
+
+  return Object.freeze({
+    open: open,
+    closeSlot: closeSlot,
+    closeAll: closeAll,
+    close: closeAll,
+    closeForOtherBot: closeForOtherBot,
+    notify: notify,
+    syncTheme: syncTheme,
+    getActive: getActive
+  });
+})();
+
 function wireBridge(){
   if (!bridge) return;
   if (bridge.desktopCompanionStatus) bridge.desktopCompanionStatus().then(applyDesktopCompanionStatus).catch(function(){});
@@ -18204,6 +18516,12 @@ function wireBridge(){
   if (bridge.onToolApproval) bridge.onToolApproval(function(req){ showToolApproval(req); });
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
   if (bridge.onAguiEvent) bridge.onAguiEvent(function(ev){ showAguiActivity(ev); });
+  if (bridge.onAppearanceChanged) bridge.onAppearanceChanged(function(appearance){
+    if (window.OpenBotMcpAppSlots && typeof window.OpenBotMcpAppSlots.syncTheme === 'function') {
+      var explicit = appearance && (appearance.theme === 'dark' || appearance.theme === 'light') ? appearance.theme : undefined;
+      window.OpenBotMcpAppSlots.syncTheme(explicit);
+    }
+  });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
   if (bridge.onStateChanged) bridge.onStateChanged(function(next){
     // An early empty/rejected host snapshot must not render or schedule a

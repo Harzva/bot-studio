@@ -782,6 +782,7 @@ class AcpClient {
     this.permissions = new Map();
     this.buf = '';
     this.onUpdate = o.onUpdate || (() => {});
+    this.onNotification = typeof o.onNotification === 'function' ? o.onNotification : null;
     this.onPermission = o.onPermission;
     this.onLog = o.onLog || (() => {});
     this.stderr = '';
@@ -1051,6 +1052,9 @@ class AcpClient {
     }
     catch (error) { this.close(error).catch(() => {}); return; }
     if (load) return;
+    if (this.onNotification) {
+      try { this.onNotification(msg); } catch (_) {}
+    }
     const update = readAcpUpdate(msg.params);
     if (update.text || update.status) {
       try { this.onUpdate(update); } catch (e) { this.close(e).catch(() => {}); }

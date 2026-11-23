@@ -251,7 +251,7 @@ async function runCodexWorkspaceTurn(options = {}) {
         context.guard();
         await onSession?.(evidence(context, lease.session.thread));
         result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
-          onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
+          onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
         context.guard();
         if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
       } finally {
@@ -275,7 +275,7 @@ async function runCodexWorkspaceTurn(options = {}) {
       await onSession?.(evidence(context, attached));
       signal?.removeEventListener('abort', stopAttaching);
       const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
-        onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
+        onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
       context.guard();
       if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
       return evidence(context, result);

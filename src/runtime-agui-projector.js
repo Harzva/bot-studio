@@ -2,6 +2,12 @@
 
 const { EventType } = require('@ag-ui/core');
 const { redactSecrets } = require('./secret-redactor');
+const {
+  createTurnFileDiffAggregator,
+  extractCodexFileChanges,
+  extractAcpDiffChanges,
+  extractToolFallbackChanges,
+} = require('./turn-file-diff-aggregator');
 
 const SUPPORTED_ENGINES = Object.freeze(['acp', 'codex-app-server', 'dsh', 'cli']);
 const ENGINE_ALIASES = Object.freeze({
@@ -14,6 +20,7 @@ const ENGINE_ALIASES = Object.freeze({
 });
 
 const MAX_ACTIVITY_PREVIEW_BYTES = 8192;
+const MAX_FILE_DIFF_ACTIVITY_BYTES = 65536;
 const MAX_ID_LENGTH = 200;
 const MAX_TEXT_FIELD_CHARS = 4096;
 const MAX_WALK_DEPTH = 10;
@@ -181,6 +188,7 @@ function createRuntimeAguiProjector({
   engine,
   threadId,
   runId,
+  cwd = '',
   maxActivityBytes = MAX_ACTIVITY_PREVIEW_BYTES,
   onEvent,
 } = {}) {
@@ -200,10 +208,13 @@ function createRuntimeAguiProjector({
   let messageSeq = 0;
   let activitySeq = 0;
   let openMessageId = null;
+  let hasEmittedFileDiff = false;
   const openToolCalls = new Map();
+  const acpToolContexts = new Map();
   const openSteps = new Set();
   const subagents = new Map();
   const activities = new Map();
+  const diffAggregator = createTurnFileDiffAggregator({ cwd: typeof cwd === 'string' ? cwd : '' });
 
   function emit(events, ev) {
     events.push(ev);
@@ -390,12 +401,16 @@ function createRuntimeAguiProjector({
     activityType = 'generic',
     payload,
     replace = true,
+    maxBytes,
     subagentRunId,
   }) {
     const cleanActivityId = sanitizeId(activityId, `act-${++activitySeq}`);
     const messageId = cleanActivityId.startsWith('activity:') ? cleanActivityId : `activity:${cleanActivityId}`;
     const cleanType = sanitizeId(activityType, 'generic');
-    const content = sanitizeActivityPayload(payload, maxActivityBytes);
+    const payloadBudget = Number.isSafeInteger(maxBytes) && maxBytes >= 256
+      ? maxBytes
+      : (cleanType === 'file_diff' ? Math.max(maxActivityBytes, MAX_FILE_DIFF_ACTIVITY_BYTES) : maxActivityBytes);
+    const content = sanitizeActivityPayload(payload, payloadBudget);
     const serialized = JSON.stringify(content);
     const existing = activities.get(cleanActivityId);
     if (existing && existing.activityType === cleanType && existing.serialized === serialized) {
@@ -447,6 +462,58 @@ function createRuntimeAguiProjector({
       activityType,
       payload: fallbackPayload || { patch: cleanPatch || patch },
       replace: true,
+      subagentRunId,
+    });
+  }
+
+  function emitFileDiffSnapshot(events, sourceEngine, sourceType, subagentRunId) {
+    const maxBudget = Math.max(maxActivityBytes, MAX_FILE_DIFF_ACTIVITY_BYTES);
+    const summary = diffAggregator.getSummary();
+    if (summary.files.length === 0 && !hasEmittedFileDiff) {
+      return;
+    }
+    hasEmittedFileDiff = true;
+
+    const files = summary.files.map((file) => ({ ...file }));
+    const stats = { ...summary.stats };
+    const buildPayload = () => ({
+      engine: sourceEngine,
+      activityId: 'turn-file-diff',
+      sourceType,
+      files,
+      stats,
+    });
+
+    // Preserve structured { files, stats } even if diffs must be trimmed to stay under maxBudget
+    let current = buildPayload();
+    if (Buffer.byteLength(JSON.stringify(current), 'utf8') > maxBudget) {
+      const byDiffSize = [...files].sort((a, b) => (b.diff?.length || 0) - (a.diff?.length || 0));
+      for (const entry of byDiffSize) {
+        if (Buffer.byteLength(JSON.stringify(current), 'utf8') <= maxBudget) break;
+        if (entry.diff && entry.diff.length > 400) {
+          entry.diff = `${entry.diff.slice(0, 400)}\n... [diff truncated]`;
+          entry.truncated = true;
+          stats.truncated = true;
+          current = buildPayload();
+        }
+      }
+      for (const entry of byDiffSize) {
+        if (Buffer.byteLength(JSON.stringify(current), 'utf8') <= maxBudget) break;
+        if (entry.diff) {
+          entry.diff = '';
+          entry.truncated = true;
+          stats.truncated = true;
+          current = buildPayload();
+        }
+      }
+    }
+
+    emitActivitySnapshot(events, {
+      activityId: 'turn-file-diff',
+      activityType: 'file_diff',
+      payload: current,
+      replace: true,
+      maxBytes: maxBudget,
       subagentRunId,
     });
   }
@@ -702,28 +769,74 @@ function createRuntimeAguiProjector({
         return;
       }
       if (su === 'tool_call') {
+        const toolCallId = update.toolCallId || update.id;
+        const toolName = update.title || update.kind || 'tool';
+        if (toolCallId) {
+          acpToolContexts.set(String(toolCallId), {
+            toolName,
+            args: update.rawInput ?? update.input,
+          });
+        }
         emitToolStart(events, {
-          toolCallId: update.toolCallId || update.id,
-          toolCallName: update.title || update.kind || 'tool',
+          toolCallId,
+          toolCallName: toolName,
           args: update.rawInput ?? update.input,
           subagentRunId,
         });
+        const acpDiff = extractAcpDiffChanges(update, { cwd });
+        if (acpDiff.changes.length > 0 && !acpDiff.failed) {
+          diffAggregator.recordIncremental(acpDiff.sourceId || toolCallId, acpDiff.changes, { failed: false });
+          emitFileDiffSnapshot(events, 'acp', 'tool_call', subagentRunId);
+        }
         return;
       }
       if (su === 'tool_call_update') {
         const toolCallId = update.toolCallId || update.id;
-        if (update.rawInput !== undefined) {
-          emitToolStart(events, { toolCallId, toolCallName: update.title || update.kind || 'tool', args: update.rawInput, subagentRunId });
+        const cachedCtx = toolCallId ? acpToolContexts.get(String(toolCallId)) : null;
+        const toolName = update.title || update.kind || cachedCtx?.toolName || 'tool';
+        if (toolCallId && (update.rawInput !== undefined || update.title || update.kind)) {
+          acpToolContexts.set(String(toolCallId), {
+            toolName,
+            args: update.rawInput !== undefined ? update.rawInput : cachedCtx?.args,
+          });
         }
-        if (update.status === 'completed' || update.status === 'failed' || update.status === 'error') {
+        if (update.rawInput !== undefined) {
+          emitToolStart(events, { toolCallId, toolCallName: toolName, args: update.rawInput, subagentRunId });
+        }
+        const isFailedStatus = update.status === 'failed' || update.status === 'error';
+        const acpDiff = extractAcpDiffChanges(update, { cwd });
+        if (isFailedStatus || acpDiff.failed) {
+          if (toolCallId || acpDiff.sourceId) {
+            diffAggregator.recordIncremental(acpDiff.sourceId || toolCallId, [], { failed: true });
+            emitFileDiffSnapshot(events, 'acp', 'tool_call_update', subagentRunId);
+          }
+        } else if (acpDiff.changes.length > 0) {
+          diffAggregator.recordIncremental(acpDiff.sourceId || toolCallId, acpDiff.changes, { failed: false });
+          emitFileDiffSnapshot(events, 'acp', 'tool_call_update', subagentRunId);
+        } else if (update.status === 'completed') {
+          const fallback = extractToolFallbackChanges({
+            toolCallId,
+            toolCallName: toolName,
+            args: update.rawInput !== undefined ? update.rawInput : cachedCtx?.args,
+            result: update.rawOutput ?? update.content ?? update.status,
+            isError: false,
+            cwd,
+          });
+          if (fallback.changes.length > 0) {
+            diffAggregator.recordIncremental(fallback.sourceId || toolCallId, fallback.changes, { failed: false });
+            emitFileDiffSnapshot(events, 'acp', 'tool_call_update:fallback', subagentRunId);
+          }
+        }
+        if (update.status === 'completed' || isFailedStatus) {
+          if (toolCallId) acpToolContexts.delete(String(toolCallId));
           emitToolEndAndResult(events, {
             toolCallId,
-            toolCallName: update.title || update.kind || 'tool',
+            toolCallName: toolName,
             result: update.rawOutput ?? update.content ?? update.status,
-            isError: update.status === 'failed' || update.status === 'error',
+            isError: isFailedStatus,
             subagentRunId,
           });
-        } else {
+        } else if (acpDiff.changes.length === 0) {
           emitActivitySnapshot(events, {
             activityId: toolCallId ? `tool:${toolCallId}` : 'acp-tool-update',
             activityType: 'generic',
@@ -780,6 +893,18 @@ function createRuntimeAguiProjector({
       emitTextDelta(events, params.delta, params.itemId, subagentRunId);
       return;
     }
+    if (method === 'turn/diff/updated') {
+      const codexDiff = extractCodexFileChanges(rawEvent, { cwd });
+      diffAggregator.replaceSnapshot(codexDiff.changes);
+      emitFileDiffSnapshot(events, 'codex-app-server', method, subagentRunId);
+      return;
+    }
+    if (method === 'item/fileChange/patchUpdated') {
+      const codexDiff = extractCodexFileChanges(rawEvent, { cwd });
+      diffAggregator.recordIncremental(codexDiff.sourceId, codexDiff.changes, { failed: codexDiff.failed });
+      emitFileDiffSnapshot(events, 'codex-app-server', method, subagentRunId);
+      return;
+    }
     if (method === 'item/started' || method === 'item/completed') {
       const item = isPlainRecord(params.item) ? params.item : null;
       const itemType = item?.type;
@@ -816,6 +941,39 @@ function createRuntimeAguiProjector({
             isError: item.status === 'failed' || Boolean(item.error),
             subagentRunId,
           });
+        }
+        if (itemType === 'fileChange') {
+          const codexDiff = extractCodexFileChanges(rawEvent, { cwd });
+          if (method === 'item/started' && !codexDiff.failed && codexDiff.changes.length > 0) {
+            diffAggregator.recordIncremental(codexDiff.sourceId || itemId, codexDiff.changes, { failed: false });
+            emitFileDiffSnapshot(events, 'codex-app-server', `${method}:fileChange`, subagentRunId);
+          } else if (method === 'item/completed') {
+            diffAggregator.recordIncremental(codexDiff.sourceId || itemId, codexDiff.changes, { failed: codexDiff.failed });
+            if (codexDiff.changes.length > 0 || codexDiff.failed) {
+              emitFileDiffSnapshot(events, 'codex-app-server', `${method}:fileChange`, subagentRunId);
+            }
+          }
+        } else if (method === 'item/completed' && (itemType === 'toolCall' || itemType === 'mcpToolCall')) {
+          const isErr = item.status === 'failed' || Boolean(item.error);
+          if (isErr) {
+            diffAggregator.recordIncremental(itemId, [], { failed: true });
+            if (hasEmittedFileDiff) {
+              emitFileDiffSnapshot(events, 'codex-app-server', `${method}:${itemType}`, subagentRunId);
+            }
+          } else {
+            const fallback = extractToolFallbackChanges({
+              toolCallId: itemId,
+              toolCallName: toolName,
+              args: item.arguments ?? item.input,
+              result: item.output ?? item.result,
+              isError: false,
+              cwd,
+            });
+            if (fallback.changes.length > 0) {
+              diffAggregator.recordIncremental(fallback.sourceId || itemId, fallback.changes, { failed: false });
+              emitFileDiffSnapshot(events, 'codex-app-server', `${method}:${itemType}:fallback`, subagentRunId);
+            }
+          }
         }
         return;
       }
@@ -1079,6 +1237,7 @@ function createRuntimeAguiProjector({
     finalize,
     coalescedActivities: () => Array.from(activities.values()).map(entry => entry.snapshot),
     getActivity: activityId => activities.get(sanitizeId(activityId, ''))?.snapshot || null,
+    getDiffSummary: () => diffAggregator.getSummary(),
     state: () => Object.freeze({
       engine: defaultEngine,
       threadId,
@@ -1098,6 +1257,7 @@ function createRuntimeAguiProjector({
 module.exports = {
   SUPPORTED_ENGINES,
   MAX_ACTIVITY_PREVIEW_BYTES,
+  MAX_FILE_DIFF_ACTIVITY_BYTES,
   normalizeEngineName,
   sanitizeActivityPayload,
   createRuntimeAguiProjector,

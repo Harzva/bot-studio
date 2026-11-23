@@ -231,6 +231,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   desktopPluginRendererAssets: pluginId => ipcRenderer.invoke('desktop-plugin:renderer-assets', pluginId),
   importDesktopPlugin: () => ipcRenderer.invoke('desktop-plugin:import-local'),
   desktopPluginContribution: request => ipcRenderer.invoke('desktop-plugin:contribution', request),
+  mcpAppListApps: input => ipcRenderer.invoke('mcp-app:list-apps', input),
   mcpAppOpenView: input => ipcRenderer.invoke('mcp-app:open-view', input),
   mcpAppShowView: input => ipcRenderer.invoke('mcp-app:show-view', input),
   mcpAppHideView: input => ipcRenderer.invoke('mcp-app:hide-view', input),

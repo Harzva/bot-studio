@@ -14,6 +14,8 @@ const { createUiModelContextStore, UI_CONTEXT_SOURCES } = require('./ui-model-co
 const { plain, validateValue } = require('./desktop-plugin-contract');
 
 const MCP_APP_SCHEME = 'ui';
+const MCP_APP_SLOTS = Object.freeze(['inspector.panel', 'stage.surface']);
+const MCP_APP_PROTOCOL_VERSION = '2026-01-26';
 const DEFAULT_MAX_CONCURRENT_PER_VIEW = MAX_CONCURRENT_CALLS_PER_VIEW;
 const APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VIEW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
@@ -24,6 +26,14 @@ const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f\p{Bidi_Control}]/u;
 
 function fail(message, code = 'MCP_APP_ERROR') {
   return Object.assign(new Error(message), { code });
+}
+
+function assertSlot(rawSlot, fallback = 'inspector.panel', code = 'MCP_APP_INVALID_APP') {
+  if (rawSlot === undefined) return fallback;
+  if (typeof rawSlot !== 'string' || !MCP_APP_SLOTS.includes(rawSlot)) {
+    throw fail(`不支持的 MCP App 槽位: ${String(rawSlot)}`, code);
+  }
+  return rawSlot;
 }
 
 function assertPlainRecord(value, label = '参数') {
@@ -231,7 +241,7 @@ function createMcpAppHost(options = {}) {
     const spec = assertPlainRecord(raw, 'MCP App 注册配置');
     assertAllowedKeys(
       spec,
-      ['appId', 'title', 'entryUri', 'visibility', 'capabilities', 'tools', 'handlers', 'source', 'replace'],
+      ['appId', 'title', 'entryUri', 'visibility', 'slot', 'capabilities', 'tools', 'handlers', 'source', 'replace'],
       ['appId', 'handlers']
     );
     const appId = assertAppId(spec.appId);
@@ -250,6 +260,7 @@ function createMcpAppHost(options = {}) {
       throw fail('无效的 MCP App 标题', 'MCP_APP_INVALID_APP');
     }
     const visibility = normalizeVisibility(spec.visibility, ['model', 'app']);
+    const slot = assertSlot(spec.slot, 'inspector.panel', 'MCP_APP_INVALID_APP');
     const entryPath = normalizeEntryPath(appId, spec.entryUri);
     const capabilities = normalizeCapabilities(spec.capabilities);
     const source = spec.source === undefined ? 'plugin' : spec.source;
@@ -261,7 +272,7 @@ function createMcpAppHost(options = {}) {
       throw fail('MCP App 缺少有效处理器对象', 'MCP_APP_INVALID_APP');
     }
     const handlers = {};
-    for (const hook of ['toolsCall', 'readDetail', 'listTools', 'onOpen', 'onShow', 'onHide', 'onClose']) {
+    for (const hook of ['toolsCall', 'readDetail', 'listTools', 'readUiResource', 'onOpen', 'onShow', 'onHide', 'onClose']) {
       if (spec.handlers[hook] !== undefined) {
         if (typeof spec.handlers[hook] !== 'function') {
           throw fail(`MCP App 处理器 ${hook} 必须是函数`, 'MCP_APP_INVALID_APP');
@@ -289,6 +300,7 @@ function createMcpAppHost(options = {}) {
     const record = Object.freeze({
       appId,
       title: title.trim(),
+      slot,
       entryPath,
       entryUri: `${MCP_APP_SCHEME}://${appId}${entryPath}`,
       visibility,
@@ -301,6 +313,7 @@ function createMcpAppHost(options = {}) {
     return {
       appId: record.appId,
       title: record.title,
+      slot: record.slot,
       entryUri: record.entryUri,
       visibility: [...record.visibility],
       capabilities: structuredClone(record.capabilities),
@@ -323,6 +336,7 @@ function createMcpAppHost(options = {}) {
     return [...apps.values()].map(app => ({
       appId: app.appId,
       title: app.title,
+      slot: app.slot,
       entryUri: app.entryUri,
       visibility: [...app.visibility],
       capabilities: structuredClone(app.capabilities),
@@ -367,11 +381,12 @@ function createMcpAppHost(options = {}) {
   function openView(raw) {
     ensureOpen();
     const req = assertPlainRecord(raw, '打开视图请求');
-    assertAllowedKeys(req, ['appId', 'botId', 'viewId', 'fileGrants', 'hidden'], ['appId', 'botId']);
+    assertAllowedKeys(req, ['appId', 'botId', 'viewId', 'slot', 'fileGrants', 'hidden'], ['appId', 'botId']);
     const appId = assertAppId(req.appId);
     const app = apps.get(appId);
     if (!app) throw fail(`找不到已注册的 MCP App: ${appId}`, 'MCP_APP_NOT_FOUND');
 
+    const slot = assertSlot(req.slot, app.slot || 'inspector.panel', 'MCP_APP_INVALID_PARAMS');
     if (!validBotId(req.botId) || !botExists(req.botId)) {
       throw fail('找不到或无权访问指定 Bot', 'MCP_APP_BOT_UNAVAILABLE');
     }
@@ -408,11 +423,14 @@ function createMcpAppHost(options = {}) {
     }
 
     const token = crypto.randomBytes(24).toString('base64url');
+    const cspNonce = crypto.randomBytes(16).toString('base64');
     const uri = `${MCP_APP_SCHEME}://${appId}/${token}${app.entryPath}`;
     const hostContext = {
       appId,
       botId,
       viewId,
+      slot,
+      protocolVersion: MCP_APP_PROTOCOL_VERSION,
       title: app.title,
       capabilities: structuredClone(app.capabilities),
       resources: resources.map(r => ({ ...r })),
@@ -422,7 +440,9 @@ function createMcpAppHost(options = {}) {
       appId,
       botId,
       viewId,
+      slot,
       token,
+      cspNonce,
       uri,
       hostContext,
       closed: false,
@@ -436,7 +456,7 @@ function createMcpAppHost(options = {}) {
 
     if (typeof app.handlers.onOpen === 'function') {
       try {
-        app.handlers.onOpen({ appId, botId, viewId, uri, hostContext: structuredClone(hostContext), hidden });
+        app.handlers.onOpen({ appId, botId, viewId, slot, uri, hostContext: structuredClone(hostContext), hidden });
       } catch (error) {
         hiddenLru.close(viewId);
         throw error;
@@ -450,6 +470,8 @@ function createMcpAppHost(options = {}) {
       appId,
       botId,
       viewId,
+      slot,
+      protocolVersion: MCP_APP_PROTOCOL_VERSION,
       token,
       uri,
       url: uri,
@@ -541,6 +563,8 @@ function createMcpAppHost(options = {}) {
       appId: entry.appId,
       botId: entry.botId,
       viewId: entry.viewId,
+      slot: entry.slot,
+      protocolVersion: MCP_APP_PROTOCOL_VERSION,
       uri: entry.uri,
       state: hiddenLru.isHidden(viewId) ? 'hidden' : 'visible',
       hostContext: structuredClone(entry.hostContext),
@@ -571,6 +595,25 @@ function createMcpAppHost(options = {}) {
     opts.guard?.();
 
     switch (request.method) {
+      case 'ui/initialize': {
+        assertAllowedKeys(params, ['appInfo', 'protocolVersion', 'appCapabilities'], []);
+        if (params.appInfo !== undefined) assertPlainRecord(params.appInfo, '应用信息');
+        if (params.appCapabilities !== undefined) assertPlainRecord(params.appCapabilities, '应用能力');
+        if (params.protocolVersion !== undefined && (typeof params.protocolVersion !== 'string' || !params.protocolVersion)) {
+          throw fail('无效的协议版本', 'MCP_APP_INVALID_PARAMS');
+        }
+        return {
+          protocolVersion: MCP_APP_PROTOCOL_VERSION,
+          hostInfo: { name: 'Bot Studio', version: '1.0' },
+          hostCapabilities: {
+            openLinks: {},
+            serverTools: { listChanged: false },
+            updateModelContext: {},
+          },
+          hostContext: structuredClone(entry.hostContext),
+        };
+      }
+
       case 'tools/list': {
         assertAllowedKeys(params, [], []);
         return { tools: listTools({ caller, appId: app.appId }) };
@@ -716,6 +759,96 @@ function createMcpAppHost(options = {}) {
     }
   }
 
+  async function handleUiRequest(request) {
+    const failHttp = (status, text) => new Response(text, {
+      status,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+    if (closed) return failHttp(404, 'Not Found');
+    const method = String(request?.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      return failHttp(405, 'Method Not Allowed');
+    }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(String(request?.url || ''));
+    } catch {
+      return failHttp(404, 'Not Found');
+    }
+    if (parsedUrl.protocol !== `${MCP_APP_SCHEME}:`) {
+      return failHttp(404, 'Not Found');
+    }
+    const rawAppHost = String(parsedUrl.hostname || '').trim();
+    const rawPathname = String(parsedUrl.pathname || '');
+    if (!rawAppHost || !rawPathname || CONTROL_CHAR_RE.test(rawPathname) || /%(?:2e|2f|5c|00)/i.test(rawPathname) || rawPathname.includes('\\')) {
+      return failHttp(404, 'Not Found');
+    }
+    const segments = rawPathname.replace(/^\/+/, '').split('/');
+    const token = segments[0] || '';
+    if (!token || CONTROL_CHAR_RE.test(token)) {
+      return failHttp(404, 'Not Found');
+    }
+    const restSegments = [];
+    for (const seg of segments.slice(1)) {
+      if (!seg) continue;
+      let decoded;
+      try {
+        decoded = decodeURIComponent(seg);
+      } catch {
+        return failHttp(404, 'Not Found');
+      }
+      if (!decoded || decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\') || CONTROL_CHAR_RE.test(decoded)) {
+        return failHttp(404, 'Not Found');
+      }
+      restSegments.push(decoded);
+    }
+    const viewId = tokenToViewId.get(token);
+    if (!viewId) return failHttp(404, 'Not Found');
+    const entry = views.get(viewId);
+    if (!entry || entry.closed || !hiddenLru.has(viewId) || entry.appId.toLowerCase() !== rawAppHost.toLowerCase() || !botExists(entry.botId)) {
+      return failHttp(404, 'Not Found');
+    }
+    const app = apps.get(entry.appId);
+    if (!app || typeof app.handlers.readUiResource !== 'function') {
+      return failHttp(404, 'Not Found');
+    }
+    const resourcePath = restSegments.length > 0 ? `/${restSegments.join('/')}` : app.entryPath;
+    let resource;
+    try {
+      resource = await app.handlers.readUiResource({
+        appId: entry.appId,
+        botId: entry.botId,
+        viewId: entry.viewId,
+        resourcePath,
+        cspNonce: entry.cspNonce,
+        hostContext: structuredClone(entry.hostContext),
+      });
+    } catch {
+      return failHttp(404, 'Not Found');
+    }
+    if (!resource || typeof resource !== 'object') {
+      return failHttp(404, 'Not Found');
+    }
+    const body = resource.html !== undefined ? String(resource.html) : (resource.body !== undefined ? resource.body : null);
+    if (body == null) return failHttp(404, 'Not Found');
+    const contentType = typeof resource.contentType === 'string' && resource.contentType ? resource.contentType : 'text/html; charset=utf-8';
+    const csp = `default-src 'none'; script-src 'nonce-${entry.cspNonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'`;
+    return new Response(method === 'HEAD' ? null : body, {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': csp,
+      },
+    });
+  }
+
   function close() {
     if (closed) return;
     closed = true;
@@ -739,6 +872,7 @@ function createMcpAppHost(options = {}) {
     closeBotViews,
     getView,
     handleRpc,
+    handleUiRequest,
     abortView: viewId => viewLimiter.abortView(assertViewId(viewId)),
     buildModelContext: botId => uiModelContext.buildContextMessage(botId),
     hiddenFrameIds: () => hiddenLru.hiddenIds(),
@@ -750,6 +884,8 @@ function createMcpAppHost(options = {}) {
 
 module.exports = {
   MCP_APP_SCHEME,
+  MCP_APP_SLOTS,
+  MCP_APP_PROTOCOL_VERSION,
   DEFAULT_MAX_HIDDEN_FRAMES,
   DEFAULT_MAX_CONCURRENT_PER_VIEW,
   MAX_PERSISTED_RESULT_BYTES,
