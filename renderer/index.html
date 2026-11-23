@@ -2824,6 +2824,8 @@ var jarvisOrgTasksLoaded = false;
 var orgAudit = { events:[], usage:null, runs:[] };
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
+var aguiActivitiesByBot = Object.create(null);
+var aguiStripOpenByKey = Object.create(null);
 var brainPausedRuns = Object.create(null);
 var presenceOutcomes = Object.create(null);
 var officePresenceSignature = '';
@@ -7274,6 +7276,71 @@ function appendToolUi(b, target){
     line.innerHTML = ownerPrefix+'<strong>'+esc(state.showToolDetails === true ? toolEventLabel(ev) : progressEventLabel(ev))+'</strong>'+(state.showToolDetails === true && ev.summary ? ' · '+esc(ev.summary) : '');
     box.appendChild(line);
   });
+  var activityHostApi = window.OpenBotA2uiChat && typeof window.OpenBotA2uiChat.mountActivityStrip === 'function' ? window.OpenBotA2uiChat : null;
+  if (activityHostApi) {
+    var activityEntries = (aguiActivitiesByBot[b.id] || []).filter(function(entry){
+      if (!entry) return false;
+      if (entry.activityType === 'user_input') return true;
+      return state.showToolDetails === true || state.showProgress === true || entry.activityType === 'generic';
+    });
+    activityEntries.forEach(function(entry){
+      var host = document.createElement('div');
+      host.className = 'ob-activity-host';
+      var key = String(entry._activityKey || entry.messageId || (entry.content && (entry.content.cardId || entry.content.activityId)) || entry.activityType || 'activity');
+      host.dataset.activityId = key;
+      host.dataset.activityType = String(entry.activityType || 'generic');
+      var defaultOpen = entry.activityType === 'user_input';
+      var isOpen = Object.prototype.hasOwnProperty.call(aguiStripOpenByKey, key) ? aguiStripOpenByKey[key] === true : defaultOpen;
+      box.appendChild(host);
+      activityHostApi.mountActivityStrip(host, entry, {
+        botId: b.id,
+        open: isOpen,
+        onAction: function(act){
+          if (entry.activityType === 'user_input') {
+            if (!bridge || typeof bridge.respondA2uiUserInput !== 'function') {
+              toast(tr('当前桌面版暂不支持交互表单回复通道', 'This desktop version does not support interactive form responses'));
+              return;
+            }
+            var requestId = entry.content && entry.content.requestId ? String(entry.content.requestId) : '';
+            Promise.resolve(bridge.respondA2uiUserInput({
+              requestId: requestId,
+              cardId: act.cardId,
+              actionId: act.actionId,
+              operationId: act.operationId,
+              payload: act.payload
+            })).then(function(res){
+              if (res && res.ok) {
+                aguiActivitiesByBot[b.id] = (aguiActivitiesByBot[b.id] || []).filter(function(item){ return item !== entry && item._activityKey !== key; });
+                if (!aguiActivitiesByBot[b.id].length) delete aguiActivitiesByBot[b.id];
+                delete aguiStripOpenByKey[key];
+                renderChat();
+                refreshBoard();
+              } else {
+                if (res && (res.code === 'A2UI_REQUEST_NOT_PENDING' || /已结束|不存在|expired/i.test(String(res.message || '')))) {
+                  aguiActivitiesByBot[b.id] = (aguiActivitiesByBot[b.id] || []).filter(function(item){ return item !== entry && item._activityKey !== key; });
+                  if (!aguiActivitiesByBot[b.id].length) delete aguiActivitiesByBot[b.id];
+                  delete aguiStripOpenByKey[key];
+                  renderChat();
+                  refreshBoard();
+                }
+                toast((res && res.message) || tr('提交回答未完成', 'Failed to submit answers'));
+              }
+            }).catch(function(err){
+              toast((err && err.message) || tr('提交回答失败', 'Failed to submit answers'));
+            });
+          } else if (entry.activityType === 'approval' && entry.content && entry.content.requestId) {
+            resolveToolApproval(b.id, String(entry.content.requestId), act.actionId === 'approve');
+          }
+        }
+      });
+      var strip = host.querySelector('.ob-activity-strip');
+      if (strip) {
+        strip.addEventListener('toggle', function(){
+          aguiStripOpenByKey[key] = strip.open === true;
+        });
+      }
+    });
+  }
   bindToolUi(box, b);
 }
 
@@ -16975,6 +17042,13 @@ function clearToolProgress(botId, scope){
   var events = (toolEventsByBot[botId] || []).filter(function(ev){ return !toolProgressMatches(ev, scope); });
   if (events.length) toolEventsByBot[botId] = events;
   else delete toolEventsByBot[botId];
+  var activities = (aguiActivitiesByBot[botId] || []).filter(function(entry){
+    if (!entry) return false;
+    if (entry.activityType === 'user_input') return true;
+    return !toolProgressMatches(entry, scope);
+  });
+  if (activities.length) aguiActivitiesByBot[botId] = activities;
+  else delete aguiActivitiesByBot[botId];
 }
 
 function toolProgressIsActive(botId, ev){
@@ -17100,6 +17174,66 @@ function showToolEvent(ev){
   syncBrainActivity();
   if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
   refreshPresence();
+}
+
+function showAguiActivity(ev){
+  if (!ev || typeof ev !== 'object') return;
+  if (ev.type !== 'ACTIVITY_SNAPSHOT' && ev.type !== 'ACTIVITY_DELTA') return;
+  var botId = ev.botId || (activeBot() && activeBot().id);
+  if (!botId) return;
+  var contentObj = ev.content && typeof ev.content === 'object' && !Array.isArray(ev.content) ? ev.content : null;
+  var key = String(ev.messageId || (contentObj && (contentObj.cardId || contentObj.activityId)) || ev.activityType || 'activity');
+  var list = aguiActivitiesByBot[botId] || (aguiActivitiesByBot[botId] = []);
+  var existingIdx = list.findIndex(function(item){ return item && item._activityKey === key; });
+
+  if (ev.type === 'ACTIVITY_SNAPSHOT') {
+    var terminalStatus = contentObj && typeof contentObj.status === 'string' ? contentObj.status.trim().toLowerCase() : '';
+    if (['submitted', 'cancelled', 'canceled', 'expired', 'resolved'].indexOf(terminalStatus) >= 0) {
+      if (existingIdx >= 0) list.splice(existingIdx, 1);
+      if (!list.length) delete aguiActivitiesByBot[botId];
+      delete aguiStripOpenByKey[key];
+      if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)) { renderChat(); scrollChat(); }
+      refreshBoard();
+      return;
+    }
+    var snapshotEntry = Object.assign({}, ev, { _activityKey: key, ts: ev.ts || now() });
+    if (existingIdx >= 0) list[existingIdx] = snapshotEntry;
+    else {
+      list.push(snapshotEntry);
+      if (list.length > 8) {
+        var evictIdx = list.findIndex(function(item){ return item && item.activityType !== 'user_input'; });
+        list.splice(evictIdx >= 0 ? evictIdx : 0, 1);
+      }
+    }
+  } else if (ev.type === 'ACTIVITY_DELTA') {
+    var patches = Array.isArray(ev.patch) ? ev.patch : [];
+    if (existingIdx >= 0) {
+      var targetEntry = Object.assign({}, list[existingIdx]);
+      var nextContent = targetEntry.content && typeof targetEntry.content === 'object' && !Array.isArray(targetEntry.content)
+        ? Object.assign({}, targetEntry.content) : {};
+      patches.forEach(function(op){
+        if (!op || typeof op.path !== 'string') return;
+        var parts = op.path.split('/').filter(Boolean);
+        if (parts.length !== 1) return;
+        var field = parts[0];
+        if (field === '__proto__' || field === 'constructor' || field === 'prototype') return;
+        if (op.op === 'remove') delete nextContent[field];
+        else if (op.op === 'add' || op.op === 'replace') nextContent[field] = op.value;
+      });
+      targetEntry.content = nextContent;
+      targetEntry.patch = patches;
+      list[existingIdx] = targetEntry;
+    } else {
+      list.push(Object.assign({}, ev, { _activityKey: key, ts: ev.ts || now() }));
+      if (list.length > 8) {
+        var evictDeltaIdx = list.findIndex(function(item){ return item && item.activityType !== 'user_input'; });
+        list.splice(evictDeltaIdx >= 0 ? evictDeltaIdx : 0, 1);
+      }
+    }
+  }
+
+  if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)) { renderChat(); scrollChat(); }
+  refreshBoard();
 }
 
 function preserveLocalChatFailures(previousBots, currentBots){
@@ -18069,6 +18203,7 @@ function wireBridge(){
 
   if (bridge.onToolApproval) bridge.onToolApproval(function(req){ showToolApproval(req); });
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
+  if (bridge.onAguiEvent) bridge.onAguiEvent(function(ev){ showAguiActivity(ev); });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
   if (bridge.onStateChanged) bridge.onStateChanged(function(next){
     // An early empty/rejected host snapshot must not render or schedule a
@@ -18177,7 +18312,7 @@ function init(){
     avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:size,pose:pose}));},
     appearance:openBotAppearance, nameMarkup:botNameMarkup, rename:startBotRename,
     notice:function(id){return boardNotices[id] || '';},
-    toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],state.showToolDetails,state.showProgress]);},
+    toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],aguiActivitiesByBot[id],state.showToolDetails,state.showProgress]);},
     tools:appendToolUi,send:sendBotMessage,stop:function(id){stopStreamingFor(id,false);},
     draft:function(id,value){state.boardDrafts[id]=value;save();},
     canvas:function(value){state.boardCanvas=window.OpenBotCanvasLayout.normalize(value,state.bots.map(function(b){return b.id;}));save();},

@@ -555,6 +555,7 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   onDelta: (cb) => subscribe('llm:delta', cb),
   onAguiEvent: (cb) => subscribe('llm:agui-event', cb),
+  respondA2uiUserInput: (req) => ipcRenderer.invoke('a2ui:respond-user-input', req),
   onDone: (cb) => subscribe('llm:done', cb),
   onError: (cb) => subscribe('llm:error', cb),
   onStatus: (cb) => subscribe('llm:status', cb),

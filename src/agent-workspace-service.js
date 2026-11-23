@@ -104,6 +104,7 @@ class AgentWorkspaceService {
           ...(original.isolated ? { isolated: true, sessionKey: undefined, botId: link.hostBotId }
             : { sessionKey: workspaceNativeSessionKey(binding, link.hostBotId, original.sessionKey) }),
           onPermission: original.onPermission,
+          onUserInput: original.onUserInput,
           onSession: original.onSession,
           onProtocolEvidence: original.onProtocolEvidence,
           onDispatch: original.onDispatch,

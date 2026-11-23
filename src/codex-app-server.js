@@ -52,9 +52,9 @@ const sandboxPolicy = cwd => ({ type: 'workspaceWrite', writableRoots: [cwd], ne
 // replay, fresh fallback or retry is permitted after uncertain dispatch.
 class CodexAppServerClient {
   constructor({ bin = 'codex', cwd = process.cwd(), env = process.env, spawn = spawnChild,
-    onPermission, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
+    onPermission, onUserInput, onStatus, onAccountNotification, beforeExecute, credentialStore, mcpServers, macComputerSessionIdentity, runtimeAuthorization, timeoutMs = 180000, requestTimeoutMs = 15000, killGraceMs = 350,
     maxLineBytes = 4 * 1024 * 1024, maxOutputBytes = 8 * 1024 * 1024, transport, onMetric, [PLAN_PREFLIGHT]: planPreflight = false } = {}) {
-    Object.assign(this, { bin, env, spawn, onPermission, onStatus, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
+    Object.assign(this, { bin, env, spawn, onPermission, onUserInput, onStatus, onAccountNotification, beforeExecute, timeoutMs, requestTimeoutMs,
       killGraceMs, maxLineBytes, maxOutputBytes });
     // The only additional transport is a stdio proxy to a verified daemon
     // socket. Never accept arbitrary launch arguments through this option.
@@ -520,6 +520,47 @@ class CodexAppServerClient {
     const kind = message.method === 'mcpServer/elicitation/request' ? 'elicitation'
       : message.method === 'item/permissions/requestApproval' ? 'permissions'
       : message.method === 'item/tool/requestUserInput' ? 'input' : null;
+    if (kind === 'input' && typeof this.onUserInput === 'function') {
+      if (this.closed || this.closing || this.terminalError) return;
+      const params = message.params || {}, active = this.active;
+      const current = active && !active.terminal && !active.aborting && !active.signal?.aborted &&
+        active.turnId && params.threadId === this.thread?.threadId && params.turnId === active.turnId;
+      if (!current || !Array.isArray(params.questions) || params.questions.length === 0) {
+        this.write({ id: message.id, error: { code: -32601, message: 'OpenBot did not collect Codex user-input answers on this connection' } });
+        if (current && typeof this.onStatus === 'function') {
+          try { this.onStatus('Codex 请求填写回答；问题参数无效或当前状态不可交互，未提交回答。'); } catch (_) {}
+        }
+        return;
+      }
+      if (this.hostRequests.has(message.id) || this.hostRequests.size >= 32) throw failure('CODEX_PROTOCOL_LIMIT');
+      this.hostRequests.add(message.id);
+      try {
+        let collectedAnswers = null;
+        try {
+          this.guard(active.signal, active.beforeExecute);
+          const response = await this.onUserInput({ ...params, method: message.method }, { signal: active.controller?.signal || active.signal });
+          this.guard(active.signal, active.beforeExecute);
+          if (this.active === active && !active.terminal && !active.aborting && !active.signal?.aborted &&
+              response && typeof response === 'object' && !Array.isArray(response) &&
+              response.answers && typeof response.answers === 'object' && !Array.isArray(response.answers)) {
+            const entries = Object.entries(response.answers);
+            const validAnswers = entries.length > 0 && entries.every(([qId, entry]) =>
+              typeof qId === 'string' && qId && !['__proto__', 'constructor', 'prototype', 'toJSON'].includes(qId) &&
+              entry && typeof entry === 'object' && !Array.isArray(entry) &&
+              Array.isArray(entry.answers) && entry.answers.every(a => typeof a === 'string')
+            );
+            if (validAnswers) {
+              collectedAnswers = Object.fromEntries(entries.map(([qId, entry]) => [qId, { answers: [...entry.answers] }]));
+            }
+          }
+        } catch (_) { collectedAnswers = null; }
+        if (!this.closed && !this.closing && !this.terminalError) {
+          if (collectedAnswers) this.write({ id: message.id, result: { answers: collectedAnswers } });
+          else this.write({ id: message.id, error: { code: -32601, message: 'OpenBot did not collect Codex user-input answers on this connection' } });
+        }
+      } finally { this.hostRequests.delete(message.id); }
+      return;
+    }
     if (kind) {
       if (this.closed || this.closing || this.terminalError) return;
       const params = message.params || {}, active = this.active;

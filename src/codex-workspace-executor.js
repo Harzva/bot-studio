@@ -134,7 +134,8 @@ function makeClient(options, context, transport, onMetric) {
     credentialStore: context.explicit?.credentialStore, mcpServers: options.mcpServers,
     macComputerSessionIdentity: options.macComputerSessionIdentity, runtimeAuthorization: context.authorization,
     onStatus: options.onStatus, ...(transport ? { transport } : {}), ...(onMetric ? { onMetric } : {}),
-    onPermission: permissionHandler(options, context)
+    onPermission: permissionHandler(options, context),
+    onUserInput: typeof options.onUserInput === 'function' ? options.onUserInput : null
   });
 }
 function evidence(context, result) {
@@ -242,14 +243,20 @@ async function runCodexWorkspaceTurn(options = {}) {
       // warm key and is never rebound per turn.
       client.beforeExecute = context.guard;
       client.onPermission = permissionHandler(options, context);
+      client.onUserInput = typeof options.onUserInput === 'function' ? options.onUserInput : null;
       client.onStatus = options.onStatus;
-      warmAbortCleanup?.(); warmAbortCleanup = null;
-      context.guard();
-      await onSession?.(evidence(context, lease.session.thread));
-      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
-        onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
-      context.guard();
-      if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
+      let result;
+      try {
+        warmAbortCleanup?.(); warmAbortCleanup = null;
+        context.guard();
+        await onSession?.(evidence(context, lease.session.thread));
+        result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
+          onDelta: options.onDelta, ...(options.effort ? { effort: options.effort } : {}) });
+        context.guard();
+        if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
+      } finally {
+        client.onUserInput = null;
+      }
       await lease.release({ outcome: 'completed', bound: true });
       return evidence(context, result);
     }
