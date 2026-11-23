@@ -2021,11 +2021,11 @@ class UnifiedWorkspaceService {
   projectRunOrder(spaceId, runs) {
     return runs.map(run => ({ ...run, createdRevision: this.repository.getHistory({ spaceId, ref: reference(run) })[0]?.revision }));
   }
-  verifyTaskCompletion(spaceId, task, input) {
+  verifyTaskCompletion(spaceId, task, input, taskRuns) {
     const reject = () => fail('UW_COMPLETION_STALE', '任务或结果已变化，请重新查看当前会话后确认完成');
     if (task.revision !== input.expectedRevision || task.status !== 'awaiting_review' || task.sourceRef ||
         task.asyncTeam || task.asyncParent || task.archivedAt || task.deletedAt) reject();
-    const runs = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(run =>
+    const runs = taskRuns ?? this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true }).filter(run =>
       run.taskRef?.type === 'WorkTask' && run.taskRef.id === task.id);
     if (runs.some(run => ['queued', 'running', 'waiting_input', 'needs_review'].includes(run.status) || run.outcomeUnknown)) reject();
     const run = runs.find(value => value.id === input.expectedRunId);
@@ -2048,6 +2048,7 @@ class UnifiedWorkspaceService {
     if (!operation || operation.kind !== 'thread-execution' || operation.intent?.runId !== run.id ||
         operation.status !== 'confirmed' || !receipt || sha(outputs[0].text) !== receipt.outputDigest) reject();
     // No await or external dispatch between these checks and repository CAS.
+    return { run, output: outputs[0], outputDigest: receipt.outputDigest };
   }
   command(input, { desktopSender, senderBotRef, historySource, senderRunId } = {}) {
     const { spaceId, scopeRevision, operationId, action } = input;

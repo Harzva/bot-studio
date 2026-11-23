@@ -1055,6 +1055,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <button type="button" role="menuitem" data-sidebar-create="group-by-harness" data-i18n-zh="按身体 (Harness) 自动分组" data-i18n-en="Group by Harness body">按身体 (Harness) 自动分组</button>
       </div>
     </div>
+    <button type="button" id="btn-jarvis-attention" class="ob-rail-action" popovertarget="jarvis-attention-dialog" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="jarvis-attention-dialog" aria-label="需我处理" title="需我处理">
+      <svg class="ob-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l3-7h10l3 7v5H4z M4 13h5l1.5 2h3L15 13h5"/></svg>
+      <span class="ouw-attention-badge" data-jarvis-attention-count aria-hidden="true" hidden></span>
+    </button>
     <div class="ob-rail-spacer" aria-hidden="true"></div>
     <div class="ob-rail-divider ob-rail-bottom-divider" role="presentation" aria-hidden="true"></div>
     <div id="rail-custom-shortcuts" class="ob-rail-shortcuts-slot" role="group" aria-label="侧边栏快捷入口" data-i18n-aria-label-zh="侧边栏快捷入口" data-i18n-aria-label-en="Left rail shortcuts">
@@ -1068,6 +1072,38 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div id="ob-sidebar-account"></div>
     </div>
   </nav>
+  <section id="jarvis-attention-dialog" role="dialog" popover="auto" aria-labelledby="jarvis-attention-title">
+    <header class="ouw-attention-header">
+      <div class="ouw-attention-heading">
+        <h2 id="jarvis-attention-title" data-i18n-zh="需我处理" data-i18n-en="Needs my attention">需我处理</h2>
+        <span data-jarvis-attention-total aria-hidden="true"></span>
+      </div>
+      <button type="button" class="ouw-attention-close" popovertarget="jarvis-attention-dialog" popovertargetaction="hide" data-jarvis-attention-close aria-label="关闭" data-i18n-aria-label-zh="关闭" data-i18n-aria-label-en="Close" autofocus><span aria-hidden="true">×</span></button>
+    </header>
+    <section class="ouw-jarvis-review" data-jarvis-review-controls hidden>
+      <div class="ouw-jarvis-review-actions">
+        <button type="button" class="ouw-primary-action" data-jarvis-review-start>一键帮我审阅</button>
+        <button type="button" class="ouw-attention-filter" data-jarvis-review-settings aria-controls="jarvis-review-consent" aria-expanded="false">托管</button>
+        <button type="button" class="ouw-attention-filter" data-jarvis-review-results aria-pressed="false" hidden>审阅记录</button>
+      </div>
+      <p class="ouw-jarvis-review-status" data-jarvis-review-status role="status" hidden></p>
+      <div class="ouw-jarvis-review-consent" id="jarvis-review-consent" data-jarvis-review-consent hidden>
+        <h3 data-i18n-zh="贾维斯超级权限" data-i18n-en="Jarvis review delegation">贾维斯超级权限</h3>
+        <p data-i18n-zh="授权贾维斯在当前 Vault 的个人空间按原验收标准核对交付。符合条件的结果会记为完成，每次决定都有回执。" data-i18n-en="Allow Jarvis to review deliveries in this Vault’s Personal space against the original criteria. Eligible passes are recorded as completed, with a receipt for each decision.">授权贾维斯在当前 Vault 的个人空间按原验收标准核对交付。符合条件的结果会记为完成，每次决定都有回执。</p>
+        <div class="ouw-jarvis-review-actions">
+          <button type="button" class="ouw-primary-action" data-jarvis-review-confirm>授权托管</button>
+          <button type="button" class="ouw-attention-filter" data-jarvis-review-cancel data-i18n-zh="取消" data-i18n-en="Cancel">取消</button>
+        </div>
+      </div>
+    </section>
+    <div class="ouw-attention-filters" role="group" aria-label="按事项类型筛选" data-i18n-aria-label-zh="按事项类型筛选" data-i18n-aria-label-en="Filter by attention type" data-jarvis-attention-filters hidden></div>
+    <div class="ouw-attention-body" id="jarvis-attention-content">
+      <ul data-jarvis-attention-list class="ouw-attention-list"></ul>
+      <ul data-jarvis-review-receipts class="ouw-attention-list" aria-label="审阅记录" data-i18n-aria-label-zh="审阅记录" data-i18n-aria-label-en="Review receipts" hidden></ul>
+      <p data-jarvis-attention-empty class="ouw-attention-empty" role="status" hidden></p>
+    </div>
+    <button type="button" class="ouw-attention-more" data-jarvis-attention-more aria-controls="jarvis-attention-content" hidden></button>
+  </section>
   <aside id="sidebar" aria-label="Bot 导航" data-i18n-aria-label-zh="Bot 导航" data-i18n-aria-label-en="Bot navigation">
     <div class="ob-sidebar-window-space" aria-hidden="true"></div>
     <div id="sidebar-bot-searchbar" hidden><input type="search" id="sidebar-bot-search" aria-label="搜索 Bot 或分组" placeholder="搜索 Bot 或分组" data-i18n-placeholder-zh="搜索 Bot 或分组" data-i18n-placeholder-en="Search Bots or groups" data-i18n-aria-label-zh="搜索 Bot 或分组" data-i18n-aria-label-en="Search Bots or groups"><button type="button" id="sidebar-search-close" aria-label="关闭搜索" data-i18n-aria-label-zh="关闭搜索" data-i18n-aria-label-en="Close search">×</button></div>
@@ -15155,10 +15191,40 @@ function unifiedWorkspaceScope(){
   if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
   return {spaceId:id,scopeRevision:unifiedScopeRevision};
 }
+function openWorkspaceAttentionApproval(approvalId, runId){
+  if (state.botMode === 'space') return false;
+  var bot = activeBot();
+  if (!bot) return false;
+  var matches = [];
+  state.bots.forEach(function(owner){
+    if (owner.id !== bot.id && !(state.orgMinimal === true && state.primaryBotId === bot.id)) return;
+    (toolApprovalsByBot[owner.id] || []).forEach(function(req){
+      if (req.id === approvalId && String(req.runId || '') === String(runId) && req.state === 'pending') {
+        matches.push(owner.id);
+      }
+    });
+  });
+  if (matches.length !== 1) return false;
+  leaveSidebarChat();
+  if (projectCollaborationOpen) setProjectCollaborationOpen(false);
+  if (document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
+  if (state.view !== 'chat') {
+    state.view = 'chat';
+    renderAll();
+  } else renderChat();
+  var card = Array.from(document.querySelectorAll('#messages .tool-approval-card.pending')).find(function(node){
+    return node.dataset.approvalId === approvalId && node.dataset.approvalBot === matches[0];
+  });
+  if (!card) return false;
+  card.tabIndex = -1;
+  card.scrollIntoView({ block: 'nearest' });
+  card.focus({ preventScroll: true });
+  return true;
+}
 function initUnifiedWorkspace(){
   if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
-    bridge:bridge,getScope:unifiedWorkspaceScope,
+    bridge:bridge,getScope:unifiedWorkspaceScope,openWorkspaceApproval:openWorkspaceAttentionApproval,
     getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:state.workspacePerspectiveExperiment};},
     getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,primaryBotId:state.primaryBotId,hiddenBotIds:Array.isArray(state.hiddenBotIds)?state.hiddenBotIds:[],bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},

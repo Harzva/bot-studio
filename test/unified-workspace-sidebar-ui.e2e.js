@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const http = require('node:http');
 const { _electron } = require('playwright-core');
@@ -19,25 +20,35 @@ const { more } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
 const evidenceBase = path.resolve(root, '../native-mainline-evidence/20261021-unified-workspace/ui');
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
+const protectedApps = [canonicalApp, '/Users/mac/Applications/Bot Studio.app'];
 const selectedApp = process.env.OPENBOT_UNIFIED_UI_APP ? path.resolve(process.env.OPENBOT_UNIFIED_UI_APP) : '';
-const selectedExecutable = selectedApp && path.join(selectedApp, 'Contents', 'MacOS', 'OpenBot');
+let selectedExecutable = '';
 if (selectedApp) {
-  const canonicalMatch = path.resolve(selectedApp) === path.resolve(canonicalApp) ||
-    (fs.existsSync(selectedApp) && fs.existsSync(canonicalApp) && fs.realpathSync(selectedApp) === fs.realpathSync(canonicalApp));
-  if (canonicalMatch) throw new Error('Refusing canonical OpenBot.app, including symlink aliases.');
   if (path.extname(selectedApp).toLowerCase() !== '.app' || !fs.existsSync(selectedApp) || !fs.statSync(selectedApp).isDirectory()) {
     throw new Error('OPENBOT_UNIFIED_UI_APP must name an existing owned .app bundle.');
   }
+  const realApp = fs.realpathSync(selectedApp);
+  const canonicalMatch = protectedApps.some(appPath =>
+    selectedApp === appPath || (fs.existsSync(appPath) && realApp === fs.realpathSync(appPath)));
+  if (canonicalMatch) throw new Error('Refusing installed Bot Studio and OpenBot apps, including symlink aliases.');
+  const executableName = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleExecutable',
+    path.join(realApp, 'Contents', 'Info.plist')], { encoding: 'utf8' }).trim();
+  if (!executableName || ['.', '..'].includes(executableName) || path.basename(executableName) !== executableName) {
+    throw new Error('Candidate .app has an invalid executable name.');
+  }
+  selectedExecutable = path.join(realApp, 'Contents', 'MacOS', executableName);
   if (!fs.existsSync(selectedExecutable) || !fs.statSync(selectedExecutable).isFile()) {
-    throw new Error('Candidate .app bundle has no Contents/MacOS/OpenBot executable.');
+    throw new Error('Candidate .app bundle has no declared executable.');
   }
 }
 
 const nonce = crypto.randomBytes(8).toString('hex');
 const focusedGroups = process.env.OPENBOT_SIDEBAR_PANE_FOCUS_ONLY === '1';
 const associationsCloseout = process.env.OPENBOT_BOT_ASSOCIATIONS_ONLY === '1';
+const jarvisAttention = process.env.OPENBOT_JARVIS_ATTENTION_UI_ONLY === '1';
 let groupProvider, groupProviderUrl;
 const groupRequests = [];
+const jarvisRequests = [];
 async function startGroupProvider() {
   groupProvider = http.createServer(async (request, response) => {
     if (request.method !== 'POST' || request.url !== '/v1/chat/completions' ||
@@ -51,7 +62,18 @@ async function startGroupProvider() {
       const payload = JSON.parse(body);
       assert.equal(payload.model, 'no-provider-ui-fixture');
       assert.equal(payload.tools, undefined);
-      const roster = JSON.parse(payload.messages.at(-1).content).bots;
+      const input = JSON.parse(payload.messages.at(-1).content);
+      if (jarvisAttention) {
+        assert.equal(Array.isArray(input.criteria), true);
+        assert.equal(input.output, '试运行安排已写明确认时间：周三上午十点。');
+        jarvisRequests.push(input.title);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content:
+          JSON.stringify({ decision: 'pass', reason: '交付原文给出可核对的试运行时间。',
+            quotes: [{ criterion: 0, quote: '周三上午十点' }] }) } }] }));
+        return;
+      }
+      const roster = input.bots;
       assert.deepEqual(roster.map(bot => bot.name), bots.map(bot => bot.name));
       groupRequests.push(roster.map(bot => bot.id));
       const groups = [{ name: '指挥组', botIds: [roster[0].id] }, { name: '产品设计', botIds: [roster[1].id] }];
@@ -74,7 +96,7 @@ if (process.env.OPENBOT_UNIFIED_UI_EVIDENCE && !path.isAbsolute(process.env.OPEN
 }
 if (process.argv.includes('--preflight')) {
   console.log(JSON.stringify({ evidence, launchMode: selectedApp ? 'packaged-candidate' : 'source-electron',
-    targetApp: selectedApp || null, canonicalAppRefused: canonicalApp, profile: path.join(evidence, 'owned-profile') }, null, 2));
+    targetApp: selectedApp || null, canonicalAppRefused: canonicalApp, protectedApps, profile: path.join(evidence, 'owned-profile') }, null, 2));
   process.exit(0);
 }
 if (fs.existsSync(evidence)) throw new Error('Evidence directory already exists; refusing to overwrite: ' + evidence);
@@ -123,7 +145,7 @@ const legacyTasks = [
   { id: legacyIds.unknown, botId: botIds[0], status: 'done', title: '历史任务：来源未记录', instruction: 'Owned UI fixture', createdAt: 5, endedAt: 6 }
 ];
 const initialState = {
-  bots, activeId: botIds[0], primaryBotId: botIds[0], configOpen: false, botMode: 'all', activeSpaceId: '', view: 'chat',
+  bots, activeId: botIds[0], primaryBotId: botIds[0], configOpen: false, botMode: jarvisAttention ? 'jarvis' : 'all', activeSpaceId: '', view: 'chat',
   sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', showProgress: true, showToolDetails: false,
   showBotInteractions: true, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid', boardDrafts: {},
   shared: { files: [], skills: [] }
@@ -138,11 +160,11 @@ const secretEnv = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHRO
 for (const key of Object.keys(env)) {
   if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretEnv.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
 }
-const noForeground = associationsCloseout || process.env.OPENBOT_NO_FOREGROUND === '1';
+const noForeground = associationsCloseout || jarvisAttention || process.env.OPENBOT_NO_FOREGROUND === '1';
 Object.assign(env, { XDG_DATA_HOME: xdgData, XDG_CONFIG_HOME: xdgConfig, XDG_CACHE_HOME: xdgCache,
   TMPDIR: tempDir, OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: '[]',
   ...(noForeground ? { OPENBOT_NO_FOREGROUND: '1' } : {}) });
-if (associationsCloseout) Object.assign(env, {
+if (associationsCloseout || jarvisAttention) Object.assign(env, {
   HOME: xdgData, USERPROFILE: xdgData, OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', OPENBOT_AGENT_HISTORY_SOURCES: '[]'
 });
 
@@ -164,8 +186,14 @@ async function seedCreatorRepositoryFixture() {
     getSnapshot: () => structuredClone(snapshot),
     getBot: ({ botId }) => structuredClone(bots.find(item => item.id === botId) || null),
     getLegacyMessages: () => [],
-    describeExecution: () => ({ adapterId: 'fixture-only', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null }),
-    execute: async () => { throw new Error('UI acceptance fixture must never execute a task'); },
+    describeExecution: () => jarvisAttention
+      ? { adapterId: 'fixture-cli', hostId: 'local', transport: 'cli', configIdentity: 'fixture', requestedModel: 'fixture', spec: { cli: {} } }
+      : { adapterId: 'fixture-only', hostId: 'local', transport: 'fixture', requestedModel: null, resolvedModel: null, providerId: null },
+    execute: async input => {
+      assert(jarvisAttention, 'only the isolated Jarvis fixture can produce completed execution evidence');
+      input.beforeExecute(); input.onDispatch();
+      return { text: '试运行安排已写明确认时间：周三上午十点。', transport: 'cli', sessionMode: 'oneshot' };
+    },
     fileOptions: { watch: false, rescanIntervalMs: 60000 }
   });
   try {
@@ -194,6 +222,33 @@ async function seedCreatorRepositoryFixture() {
     const rootIds = {};
     const rootsHome = path.join(profile, 'fixture-bot-roots');
     fs.mkdirSync(rootsHome, { mode: 0o700 });
+    if (jarvisAttention) {
+      const scope = { spaceId: 'personal', scopeRevision: 1 };
+      const worker = service.botReference('personal', botIds[1]);
+      const task = service.command({ ...scope, action: 'createTask', operationId: operationId('fixture-jarvis-task'),
+        goal: '请确认试运行时间', ownerBotRef: worker }).entity;
+      const thread = service.command({ ...scope, action: 'createThread', operationId: operationId('fixture-jarvis-thread'),
+        taskId: task.id, botRef: worker, title: '试运行协调' }).entity;
+      const updated = service.command({ ...scope, action: 'updateTask', operationId: operationId('fixture-jarvis-input'),
+        id: task.id, expectedRevision: task.revision, patch: { status: 'waiting_input' } });
+      assert.equal(updated.ok, true);
+      const summary = service.state(scope).sessionSummaries[thread.id];
+      assert.equal(summary.attention.some(item => item.kind === 'waiting_input' && item.requiresUser), true);
+      const delivered = [];
+      for (const label of ['试运行安排', '上线交接']) {
+        const item = service.command({ ...scope, action: 'createTask', operationId: operationId('fixture-jarvis-delivery'),
+          goal: label, acceptanceCriteria: '交付明确提出试运行时间', ownerBotRef: worker }).entity;
+        const conversation = service.command({ ...scope, action: 'createThread', operationId: operationId('fixture-jarvis-delivery-thread'),
+          taskId: item.id, botRef: worker, title: label }).entity;
+        const { runId } = service.command({ ...scope, action: 'sendThread', operationId: operationId('fixture-jarvis-delivery-run'),
+          threadId: conversation.id, text: '准备试运行安排' });
+        await service.active.get(runId)?.promise;
+        const run = service.read(scope.spaceId, 'Run', runId);
+        assert.equal(run.status, 'done');
+        delivered.push({ taskId: item.id, runId, messageId: run.outputMessageId });
+      }
+      report.jarvisFixture = { taskId: task.id, threadId: thread.id, delivered };
+    }
     const alphaRef = service.botReference('personal', botIds[0]);
     const alphaThread = service.command({ spaceId: 'personal', scopeRevision: 1,
       operationId: operationId('fixture-same-title-session-alpha'), action: 'createThread',
@@ -256,6 +311,23 @@ async function seedCreatorRepositoryFixture() {
   }
 }
 
+async function verifyJarvisPackage() {
+  if (!selectedExecutable || !jarvisAttention) return;
+  const asar = await import('@electron/asar');
+  const { verifyPackagedApp } = require('../scripts/release-check');
+  const build = JSON.parse(fs.readFileSync(path.join(root, 'build-info.json'), 'utf8'));
+  const archive = path.join(selectedApp, 'Contents', 'Resources', 'app.asar');
+  assert.equal(build.sourceSha256, sourceStart.sourceSha256, 'sealed build must match the tested checkout');
+  verifyPackagedApp(asar, archive, build, require('../package.json'), require('../package-lock.json'));
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', selectedApp]);
+  report.packageProvenance = {
+    app: selectedApp, sourceSha256: build.sourceSha256, signature: 'verified',
+    asarSha256: crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'),
+    manifestBytes: asar.extractFile(archive, 'build-info.json').length,
+  };
+  writeReport();
+}
+
 async function launchApp() {
   const noForeground = env.OPENBOT_NO_FOREGROUND === '1';
   const args = selectedExecutable ? [] : [root];
@@ -304,7 +376,14 @@ async function launchApp() {
   assert.equal(identity.userData, profile, 'tested App must use the owned profile');
   assert.equal(identity.packaged, Boolean(selectedExecutable), 'tested process must match selected launch mode');
   const info = await page.evaluate(() => window.grokbot.info());
-  assert.equal(info?.runtime?.build?.sourceSha256, sourceStart.sourceSha256, 'runtime source fingerprint must match the source checkout');
+  const reportedBuild = info?.runtime?.build;
+  if (report.packageProvenance && reportedBuild?.status === 'manifest-invalid' && report.packageProvenance.manifestBytes > 16 * 1024 * 1024) {
+    assert.equal(fs.realpathSync(identity.appPath), fs.realpathSync(path.join(selectedApp, 'Contents', 'Resources', 'app.asar')));
+    assert.equal(reportedBuild.sourceSha256, null);
+    report.packageProvenance.runtimeReport = 'embedded manifest exceeds the existing runtime display limit';
+  } else {
+    assert.equal(reportedBuild?.sourceSha256, sourceStart.sourceSha256, 'runtime source fingerprint must match the source checkout');
+  }
   if (selectedExecutable) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(selectedExecutable), 'candidate executable must actually run');
   report.runtimeIdentities.push({ ...identity, runtimeInfo: info });
   await page.waitForFunction(() => {
@@ -862,15 +941,112 @@ async function verifyBotAssociationsCloseout() {
   record('Ending the only project link shows a focusable empty state; files stay independently bound in the narrow dark window');
 }
 
+async function verifyJarvisAttention() {
+  const { taskId } = report.jarvisFixture;
+  const entry = page.locator('#btn-jarvis-attention');
+  const badge = entry.locator('[data-jarvis-attention-count]');
+  const dialog = page.getByRole('dialog', { name: '需我处理' });
+  await page.waitForFunction(() => document.body.dataset.jarvisMode === 'true');
+  await page.locator('#sidebar').waitFor({ state: 'hidden' });
+  await badge.waitFor({ state: 'visible' });
+  assert.equal(await badge.innerText(), '3');
+  await entry.click();
+  await dialog.waitFor();
+  await dialog.locator('[data-jarvis-review-start]:enabled').waitFor();
+  assert.match(await dialog.locator('[data-jarvis-review-start]').innerText(), /一键帮我审阅.*2/);
+  const item = dialog.locator('[data-jarvis-attention-target="' + taskId + '"]');
+  assert.match(await item.innerText(), /请确认试运行时间/);
+  assert.match(await item.innerText(), /验收 BOT 乙/);
+  for (const theme of ['light', 'dark']) {
+    await setTheme(theme);
+    const name = 'jarvis-attention-native-' + theme + '.png';
+    await page.screenshot({ path: path.join(evidence, name), animations: 'disabled' });
+    report.screenshots.push({ name, surface: 'Jarvis workspace attention dialog' });
+  }
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'btn-jarvis-attention' &&
+    document.activeElement.getAttribute('aria-expanded') === 'false');
+  record('Jarvis rail lists the current worker action without completed legacy history and returns focus on Escape');
+  await entry.click();
+  await item.click();
+  await page.locator('[data-ouw-page-ref="WorkTask:' + taskId + '"]').waitFor({ state: 'visible' });
+  record('Jarvis opens the original worker WorkTask from the authorized workspace');
+  const scope = await scopedState();
+  const task = scope.tasks.find(task => task.id === taskId);
+  const updated = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: scope.scopeRevision,
+    action: 'updateTask', operationId: operationId('fixture-jarvis-resolved'), id: taskId, expectedRevision: task.revision,
+    patch: { status: 'ready' } });
+  assert.equal(updated?.ok, true, JSON.stringify(updated));
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-attention-count]')?.textContent === '2');
+  await entry.click();
+  await dialog.locator('[data-jarvis-review-start]:enabled').click();
+  const resultSummary = dialog.locator('[data-jarvis-review-results]');
+  await page.waitForFunction(() => /审阅记录.*2/.test(document.querySelector('[data-jarvis-review-results]')?.textContent || ''));
+  assert.equal(jarvisRequests.length, 2);
+  const [first, second] = report.jarvisFixture.delivered;
+  const checkTask = async id => (await scopedState()).tasks.find(row => row.id === id);
+  assert.equal((await checkTask(first.taskId)).status, 'awaiting_review');
+  assert.equal((await checkTask(second.taskId)).status, 'awaiting_review');
+  await resultSummary.click();
+  assert.match(await dialog.locator('[data-review-run="' + first.runId + '"]').innerText(), /建议通过/);
+  await dialog.locator('[data-review-run="' + first.runId + '"]').click();
+  await page.locator('[data-ouw-page-ref="Run:' + first.runId + '"]').waitFor({ state: 'visible' });
+  record('One click uses the configured primary Bot and creates two advisory receipts, each opening the exact original Run');
+
+  const latest = await checkTask(first.taskId);
+  const amended = await invoke('unifiedWorkspaceCommand', { spaceId: 'personal', scopeRevision: (await scopedState()).scopeRevision,
+    action: 'updateTask', operationId: operationId('fixture-review-revised'), id: latest.id, expectedRevision: latest.revision,
+    patch: { goal: '试运行安排（更新后）' } });
+  assert.equal(amended?.ok, true, JSON.stringify(amended));
+  await entry.click();
+  const settings = dialog.locator('[data-jarvis-review-settings]');
+  await settings.click();
+  const consent = dialog.locator('[data-jarvis-review-consent]');
+  assert.match(await consent.innerText(), /当前 Vault 的个人空间/);
+  await page.screenshot({ path: path.join(evidence, 'jarvis-hosting-consent-dark.png'), animations: 'disabled' });
+  await consent.locator('[data-jarvis-review-cancel]').click();
+  await consent.waitFor({ state: 'hidden' });
+  assert.equal(jarvisRequests.length, 2);
+  await settings.click();
+  await consent.locator('[data-jarvis-review-confirm]').click();
+  await until(async () => (await checkTask(first.taskId))?.status === 'completed', 'hosted acceptance of the newest verified delivery', 12000);
+  assert.equal(jarvisRequests.length, 3);
+  assert.equal((await checkTask(second.taskId)).status, 'awaiting_review');
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-attention-count]')?.textContent === '1');
+  await page.waitForFunction(() => /审阅记录.*3/.test(document.querySelector('[data-jarvis-review-results]')?.textContent || ''));
+  await resultSummary.click();
+  assert.match(await dialog.locator('[data-review-run="' + first.runId + '"]').first().innerText(), /已托管验收/);
+  await page.screenshot({ path: path.join(evidence, 'jarvis-hosting-receipts-dark.png'), animations: 'disabled' });
+  await settings.click();
+  await consent.locator('[data-jarvis-review-confirm]').click();
+  await page.waitForFunction(() => document.querySelector('[data-jarvis-review-settings]')?.textContent === '托管');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  record('Hosting requires explicit consent, completes only an eligible revised delivery, records it, and can be stopped');
+  report.jarvisRequests = jarvisRequests.slice();
+}
+
 (async () => {
   try {
-    if (focusedGroups) await startGroupProvider();
+    if (focusedGroups || jarvisAttention) await startGroupProvider();
     await seedCreatorRepositoryFixture();
-    if (associationsCloseout) {
+    if (associationsCloseout || jarvisAttention) {
       report.profilePreparation = await prepareUnifiedProfile({ home:profile, archiveRoot:recovery, upgradeOwnerStores:true, isBoundaryHeld:() => !app });
       writeReport();
     }
+    await verifyJarvisPackage();
     await launchApp();
+    if (jarvisAttention) {
+      await verifyJarvisAttention();
+      assert.deepEqual(report.pageErrors, []);
+      await closeApp();
+      assert.equal(fingerprint(root).sourceSha256, report.sourceFingerprint.start);
+      report.focusedRunOnly = 'native Jarvis attention rail, original worker WorkTask, and live status update';
+      report.ok = true;
+      report.status = 'passed';
+      return;
+    }
     if (associationsCloseout) {
       await verifyBotAssociationsCloseout();
       assert.deepEqual(report.pageErrors, []);

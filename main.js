@@ -92,6 +92,7 @@ function getLocalSessionInsights() {
 }
 const { UnifiedProjectNavigation } = require('./src/unified-project-navigation');
 const { ThreadExecutionProfiles } = require('./src/thread-execution-profiles');
+const { JarvisDeliveryReview } = require('./src/jarvis-delivery-review');
 const { resolveModelCapability, resolveModelCapabilityForAdapter, endpointDigest } = require('./src/model-capabilities');
 const { recoverNativeContextOverflow } = require('./src/context-recovery');
 const unifiedProjectNavigations = new WeakMap();
@@ -2780,6 +2781,7 @@ let dshHost = null;
 let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
 let unifiedWorkspaceServicePromise = null;
+let jarvisDeliveryReview = null;
 let teamModeServicePromise = null;
 let gameSpaceServicePromise = null, gameSpaceService = null;
 let humanTeamDesktopPromise = null;
@@ -3938,9 +3940,9 @@ function currentRemoteObservation(approvalId) {
   return observationReviewScope(approval, botById(approval.botId), remoteExecution.statusForHost(approval.hostId));
 }
 
-function currentHarvisReviewer() {
+function currentHarvisReviewer({ allowSpace = false } = {}) {
   const { primaryStatus, primaryBotId } = primaryIdentity(currentState);
-  if (primaryStatus !== 'ready' || currentState.botMode === 'space') return null;
+  if (primaryStatus !== 'ready' || !allowSpace && currentState.botMode === 'space') return null;
   const bot = botById(primaryBotId);
   if (!bot || isNodeBot(bot.id) || bot.agent?.id || hasWorkspaceBinding(bot)) return null;
   const binding = executorService?.binding(bot.id);
@@ -4163,6 +4165,7 @@ function sendWorkbench(channel, payload) {
     if (controller && payload.type === 'call') controller.companionReceived = true;
   }
   notifyWorkbenchChange(channel, payload);
+  if (channel === 'state:changed' || channel === 'config:changed') jarvisDeliveryReview?.wake();
   if (projectCollaborationHost) {
     if (channel === 'unified-workspace:changed') projectCollaborationHost.invalidate('changed', payload);
     else if (['org-workspaces:changed', 'team-mode:changed', 'state:changed', 'config:changed'].includes(channel)) projectCollaborationHost.invalidate('revoked', payload);
@@ -5623,8 +5626,33 @@ async function getUnifiedWorkspaceService() {
         return nativeDispatch(agentRuntime.run(nativeOptions));
         });
       },
-      onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
+      onChanged: payload => {
+        sendWorkbench('unified-workspace:changed', payload);
+        if (payload.spaceId === 'personal') jarvisDeliveryReview?.wake();
+      }
     });
+    const reviewOwnerActive = () => ownsInstanceLock && !executionClosing && !profileWriteBlocked && !unifiedProfileShutdownFence &&
+      workspace.dir === path.join(app.getPath('userData'), 'unified-workspace');
+    jarvisDeliveryReview = new JarvisDeliveryReview({ service: workspace, dir,
+      reviewer: () => {
+        try { return reviewOwnerActive() ? currentHarvisReviewer() : null; } catch (_) { return null; }
+      },
+      configuredReviewer: () => {
+        if (!reviewOwnerActive()) return undefined;
+        try { return currentHarvisReviewer({ allowSpace: true }); } catch (_) { return null; }
+      },
+      stillUses: reviewer => {
+        try { return reviewOwnerActive() && reviewStillUses(reviewer); } catch (_) { return false; }
+      },
+      authorizeText: (botId, text) => {
+        if (typeof text !== 'string') return false;
+        const result = guardBotGeneratedOutput(botId, text);
+        return !result.blocked && result.text === text;
+      },
+      invoke: (reviewer, messages, signal) => trackExecution(llm.chatOnce({ ...reviewer.api, temperature: 0,
+        maxTokens: 1600, timeoutMs: 25_000, rejectRedirect: true, signal, messages }))
+    });
+    jarvisDeliveryReview.wake();
     return workspace;
   })();
   return unifiedWorkspaceServicePromise;
@@ -5952,6 +5980,7 @@ function replaceCurrentState(next) {
   const removedCodexBots = codexHomeRuntime ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   const removedTerminalBots = superterminalManager ? currentState.bots.filter(old => !next.bots.some(bot => bot.id === old.id && bot.executionLocation === old.executionLocation)) : [];
   currentState = next;
+  jarvisDeliveryReview?.wake();
   syncReplySpeechContext();
   if (previousPrimary !== next.primaryBotId && hardwareInputModes?.snapshot().mode === 'usb-display') {
     hardwareInputModes.invalidate('DISPLAY_PRIMARY_CHANGED', { persist: true }).catch(() => {});
@@ -12801,6 +12830,17 @@ function registerIpc() {
   });
   handle('unified-workspace:warm-thread', (_event, input) => warmUnifiedWorkspaceThread(input));
   handle('unified-workspace:command', (_event, input) => unifiedReply(input, async service => {
+    if (['jarvisReviewState', 'startJarvisReview', 'setJarvisReviewHosting'].includes(input.action)) {
+      service.selection(input.spaceId);
+      if (input.spaceId !== 'personal' || currentState.botMode === 'space') {
+        if (input.action === 'jarvisReviewState') return { jarvisReview: { available: false,
+          enabled: false, running: false, eligibleCount: 0, receipts: [] } };
+        throw Object.assign(new Error('贾维斯交付审阅仅在当前 Vault 的个人空间可用。'), { code: 'JARVIS_REVIEW_SCOPE_DENIED' });
+      }
+      if (input.action === 'setJarvisReviewHosting') return { jarvisReview: jarvisDeliveryReview.setHosting(input.enabled) };
+      if (input.action === 'startJarvisReview') jarvisDeliveryReview.start('manual');
+      return { jarvisReview: jarvisDeliveryReview.state() };
+    }
     if (input.action !== 'sendThread') return service.command(input);
     const thread = service.thread(input.spaceId, input.threadId);
     let status;
@@ -12891,6 +12931,7 @@ function registerIpc() {
     const wasSpace = currentState.botMode === 'space';
     const result = saveRendererState(state);
     if (result?.ok && wasSpace && currentState.botMode !== 'space') schedulePrimaryInbox(event);
+    if (result?.ok) jarvisDeliveryReview?.wake();
     return result;
   });
   handle('reply-speech:status', () => getReplySpeechHost().status());
@@ -17255,7 +17296,10 @@ app.on('before-quit', (event) => {
     if (projectWatchDesktop) await projectWatchDesktop.drain();
     if (projectCollaborationHost) await projectCollaborationHost.close();
     if (unifiedWorkspaceServicePromise) {
-      try { await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined); }
+      try {
+        await jarvisDeliveryReview?.close();
+        await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined);
+      }
       catch (error) {
         shutdownStarted = false;
         console.warn('统一任务退出清理未完成：' + error.message);
