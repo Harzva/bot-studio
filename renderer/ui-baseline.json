@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-slimming-protocols-20261123",
-  "uiSourceCommit": "8d2e45b80bf41a090bf0d6aec259265d271389d7",
-  "kernelSourceCommit": "8d2e45b80bf41a090bf0d6aec259265d271389d7",
-  "installedSourceSha256": "ca9120ead9585c2224f57fa1384cb402e4ee3aa964079e7312dafa898e1e52cb",
+  "id": "bot-studio-1.0.33-slimming-wave3-20261123",
+  "uiSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
+  "kernelSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
+  "installedSourceSha256": "1a3859b9b8e0980acb436f6e25863b3256663d31f87a60a667ffa449318da98a",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",

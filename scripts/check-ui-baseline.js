@@ -65,10 +65,10 @@ const LIMIT = 8 * 1024 * 1024;
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-slimming-protocols-20261123",
-  "uiSourceCommit": "8d2e45b80bf41a090bf0d6aec259265d271389d7",
-  "kernelSourceCommit": "8d2e45b80bf41a090bf0d6aec259265d271389d7",
-  "installedSourceSha256": "ca9120ead9585c2224f57fa1384cb402e4ee3aa964079e7312dafa898e1e52cb"
+  "id": "bot-studio-1.0.33-slimming-wave3-20261123",
+  "uiSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
+  "kernelSourceCommit": "0c3cbbdf65fb1cb1b3d49a893a019639d0e0d866",
+  "installedSourceSha256": "1a3859b9b8e0980acb436f6e25863b3256663d31f87a60a667ffa449318da98a"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
