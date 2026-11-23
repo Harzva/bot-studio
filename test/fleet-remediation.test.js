@@ -318,3 +318,115 @@ test('main.js launchDesktopChat allows plain text chat on Node toolsEnabled bots
   );
   assert.throws(() => assertScreenTargetFn('wave_scout', {}), { code: 'REMOTE_TASK_REQUIRED' });
 });
+
+test('single bottom .composer box removes .composer-shell and fuses context, review, and plan pills inside .composer-tools-actions', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
+  const layoutJs = fs.readFileSync(path.join(__dirname, '../renderer/openbot-chat-layout.js'), 'utf8');
+  const inputBarStart = html.indexOf('<div class="chat-input-bar">');
+  const inputBarEnd = html.indexOf('<section class="smart-route-popover"', inputBarStart);
+  assert(inputBarStart > 0 && inputBarEnd > inputBarStart);
+  const inputBarSlice = html.slice(inputBarStart, inputBarEnd);
+
+  // No multi-layer .composer-shell wrapper in markup or layout script
+  assert.equal(inputBarSlice.includes('composer-shell'), false);
+  assert.equal(layoutJs.includes('composer-shell'), false);
+
+  const actionsStart = inputBarSlice.indexOf('<div class="composer-tools-actions">');
+  const actionsEnd = inputBarSlice.indexOf('</div>', actionsStart);
+  assert(actionsStart > 0 && actionsEnd > actionsStart);
+  const actionsSlice = inputBarSlice.slice(actionsStart, actionsEnd);
+  assert(actionsSlice.includes('id="composer-imported-context-bar"'), 'context bar must live inside .composer-tools-actions');
+  assert(actionsSlice.includes('id="executor-review-notice"'), 'review trigger must live inside .composer-tools-actions');
+  assert(actionsSlice.includes('id="chat-plan-usage"'), 'plan usage badge must live inside .composer-tools-actions');
+
+  // Verify inline <script> compiles cleanly
+  const scriptMatches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .map(m => m[1])
+    .filter(code => code.trim().length > 0);
+  for (const code of scriptMatches) {
+    new vm.Script(code);
+  }
+
+  // Verify renderComposerImportedContextBar produces inline pill + floating popover & preserves chip count
+  const fnStart = html.indexOf('var composerCtxPopoverOpen');
+  const fnEnd = html.indexOf('\nfunction importClipboardIntoActiveContext(', fnStart);
+  assert(fnStart > 0 && fnEnd > fnStart);
+  function makeEl() {
+    const el = {
+      hidden: false,
+      children: [],
+      dataset: {},
+      _attrs: {},
+      _listeners: {},
+      _html: '',
+      _text: '',
+      classList: { contains: () => false },
+      setAttribute(k, v) { el._attrs[k] = String(v); },
+      getAttribute(k) { return el._attrs[k] ?? null; },
+      addEventListener(type, fn) { (el._listeners[type] = el._listeners[type] || []).push(fn); },
+      contains(target) { return target === el; },
+      querySelector(sel) {
+        if (sel === '[data-ctx-toggle]') return el._toggle;
+        if (sel === '.composer-ctx-popover') return el._popover;
+        if (sel === '[data-ctx-action="inspect"]') return el._inspect;
+        if (sel === '[data-ctx-action="clear"]') return el._clear;
+        return null;
+      },
+      querySelectorAll(sel) {
+        return sel === '[data-remove-ctx-id]' ? el._removes : [];
+      },
+      set innerHTML(val) {
+        el._html = val;
+        el._toggle = makeEl();
+        el._popover = makeEl();
+        el._popover.hidden = val.includes('composer-ctx-popover" role="dialog"') && val.includes(' hidden>');
+        el._inspect = makeEl();
+        el._clear = makeEl();
+        const ids = [...val.matchAll(/data-remove-ctx-id="([^"]+)"/g)].map(m => m[1]);
+        el._removes = ids.map(id => { const r = makeEl(); r.dataset.removeCtxId = id; return r; });
+      },
+      get innerHTML() { return el._html; }
+    };
+    return el;
+  }
+  const barEl = makeEl();
+  const docListeners = {};
+  const clearedBots = [];
+  const ctx = vm.createContext({
+    $: (sel) => (sel === '#composer-imported-context-bar' ? barEl : null),
+    state: { view: 'chat', botMode: 'all' },
+    tr: (zh) => zh,
+    esc: (s) => String(s),
+    clearBotImportedContexts: (id) => clearedBots.push(id),
+    removeSnippetFromBotContext: () => {},
+    openContext: () => {},
+    toast: () => {},
+    document: {
+      addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); }
+    }
+  });
+  vm.runInContext(html.slice(fnStart, fnEnd), ctx);
+
+  const bot = { id: 'bot-1', importedContexts: [{ id: 'c1', text: 'Alpha snippet' }, { id: 'c2', text: 'Beta snippet' }] };
+  ctx.renderComposerImportedContextBar(bot);
+  assert.equal(barEl.hidden, false);
+  assert.match(barEl.innerHTML, /composer-ctx-pill/);
+  assert.match(barEl.innerHTML, /composer-ctx-popover/);
+  assert.equal((barEl.innerHTML.match(/composer-ctx-chip"/g) || []).length, 2);
+  assert.equal(barEl._popover.hidden, true);
+
+  // Toggle popover open
+  barEl._toggle._listeners.click[0]({ stopPropagation() {} });
+  assert.equal(barEl._popover.hidden, false);
+  assert.equal(barEl._toggle.getAttribute('aria-expanded'), 'true');
+
+  // Escape closes popover
+  docListeners.keydown[0]({ key: 'Escape' });
+  assert.equal(barEl._popover.hidden, true);
+  assert.equal(barEl._toggle.getAttribute('aria-expanded'), 'false');
+
+  // Empty list hides pill
+  ctx.renderComposerImportedContextBar({ id: 'bot-1', importedContexts: [] });
+  assert.equal(barEl.hidden, true);
+  assert.equal(barEl.innerHTML, '');
+});

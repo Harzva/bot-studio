@@ -337,9 +337,8 @@
     var bar=input.closest('.chat-input-bar'),composer=input.closest('.composer');
     var followups=document.getElementById('chat-followups'),tools=(bar&&bar.querySelector('.composer-tools'))||(composer&&composer.querySelector('.composer-tools'));
     var send=document.getElementById('btn-send');
-    var anchor=(composer&&composer.closest('.composer-shell'))||composer;
-    if(bar&&anchor&&followups&&followups.parentElement===bar&&(followups.compareDocumentPosition(anchor)&Node.DOCUMENT_POSITION_PRECEDING)){
-      bar.insertBefore(followups,anchor);
+    if(bar&&composer&&followups&&followups.parentElement===bar&&(followups.compareDocumentPosition(composer)&Node.DOCUMENT_POSITION_PRECEDING)){
+      bar.insertBefore(followups,composer);
     }
     if(composer&&tools&&tools.parentElement!==composer){
       if(send&&send.parentElement===composer){composer.insertBefore(tools,send);}else{composer.appendChild(tools);}
