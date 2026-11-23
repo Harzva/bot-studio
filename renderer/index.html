@@ -3619,7 +3619,9 @@ function refreshCodexBotHomesUi(){
   } catch(_){}
   try {
     var curBot = typeof activeBot === 'function' ? activeBot() : null;
-    if (curBot && isCodexAppServerBot(curBot) && document.querySelector('#messages .msg.error[data-issue-severity]') && !(typeof activePending === 'function' && activePending())){
+    var hasCurCodexErr = !!(curBot && (typeof isCodexBot === 'function' ? isCodexBot(curBot) : isCodexAppServerBot(curBot)) && document.querySelector('#messages .msg.error[data-issue-severity]'));
+    var hasTaskRemedy = !!document.querySelector('#messages .msg[data-task-remediation-bot]');
+    if ((hasCurCodexErr || hasTaskRemedy) && !(typeof activePending === 'function' && activePending())){
       var sel = typeof window.getSelection === 'function' ? window.getSelection() : null;
       if (!sel || !String(sel.toString() || '').trim()) renderChat();
     }
@@ -3666,6 +3668,13 @@ function refreshCodexBotHomes(opts){
   });
   codexBotHomesInFlight = pending;
   return pending;
+}
+
+function isCodexBot(bot){
+  if (!bot) return false;
+  var execId = String((bot.executorBinding && bot.executorBinding.executorId) || '').trim().toLowerCase();
+  if (execId === 'agent:codex') return true;
+  return !!(botHasAgent(bot) && String(bot.agent.id || '').trim().toLowerCase() === 'codex');
 }
 
 function isCodexAppServerBot(bot){
@@ -7053,6 +7062,11 @@ function renderChat(){
       }
     }
   });
+  var openGuidanceKeys = new Set();
+  Array.prototype.forEach.call(box.querySelectorAll('.msg.error[data-chat-index] details.msg-guidance-detail[open]'), function(el){
+    var parent = el.closest('.msg[data-chat-index]');
+    if (parent) openGuidanceKeys.add(String(parent.dataset.chatBotId || b.id) + ':' + String(parent.dataset.chatIndex));
+  });
   var previousA2uiViews = window.OpenBotA2uiChat?.previousViews(box, b.id, b.messages);
   box.innerHTML = b.messages.map(function(m,index){
     var messageActions = window.OpenBotChatMessageActions
@@ -7066,14 +7080,15 @@ function renderChat(){
     if (m.role === 'error' || m.error === true){
       var errTxt = String(m.text || '');
       var diag = smartRouteDiagnoseErrorText(errTxt, m.errorCode, m.errorOutcome);
-      var showCodexHomeAction = isCodexAppServerBot(b) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'executor_turn_failed' || String(m.errorCode || '').indexOf('CODEX_') === 0 || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1);
+      var showCodexHomeAction = (typeof isCodexBot === 'function' ? isCodexBot(b) : isCodexAppServerBot(b)) && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'executor_turn_failed' || String(m.errorCode || '').indexOf('CODEX_') === 0 || errTxt.indexOf('CODEX_TURN_FAILED') !== -1 || errTxt.indexOf('Codex Home') !== -1 || errTxt.indexOf('401') !== -1 || /Missing bearer|Unauthorized/i.test(errTxt));
       var barHtml = renderSmartRouteErrorBar(b, diag, showCodexHomeAction, index);
       var detailLines = [
         m.errorCode ? tr('错误码：', 'Code: ') + m.errorCode : '',
         m.errorOutcome ? tr('状态：', 'Outcome: ') + m.errorOutcome : '',
         errTxt
       ].filter(Boolean).join('\n');
-      var details = detailLines ? '<details class="msg-body msg-guidance-detail"><summary>'+esc(tr('查看技术详情', 'Technical details'))+'</summary><div>'+esc(detailLines)+'</div></details>' : '';
+      var guidanceOpenAttr = openGuidanceKeys.has(String(b.id) + ':' + String(index)) ? ' open' : '';
+      var details = detailLines ? '<details class="msg-body msg-guidance-detail"'+guidanceOpenAttr+'><summary>'+esc(tr('查看技术详情', 'Technical details'))+'</summary><div>'+esc(detailLines)+'</div></details>' : '';
       return '<div class="msg error" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'" data-issue-severity="'+esc(diag.severity)+'">'+barHtml+details+messageActions+'</div>';
     }
     var effectiveModelLabel = m.routeFallback
@@ -7091,14 +7106,43 @@ function renderChat(){
     if (isAdvisoryUnexecuted) metaAttrs += ' data-completion-status="advisory-unexecuted"';
     if (m.routeFallback && m.routeFallback.toProviderId) metaAttrs += ' data-route-provider-id="'+esc(m.routeFallback.toProviderId)+'"';
     if (accountHomeId) metaAttrs += ' data-account-home-id="'+esc(accountHomeId)+'"';
+    var isFailedTaskMsg = m.kind === 'task' && (m.taskStatus === 'failed' || /^派单失败\s*[·:]/.test(String(m.text || '')));
+    var taskRemedyAttr = '';
+    var taskRemedyHtml = '';
+    if (isFailedTaskMsg){
+      var taskTargetBotId = m.taskSourceBotId || m.taskTargetBotId || '';
+      var taskTargetBot = (taskTargetBotId && typeof botById === 'function' ? botById(taskTargetBotId) : null)
+        || (m.agent && Array.isArray(state.bots) ? state.bots.find(function(x){ return x && x.name === m.agent; }) : null)
+        || b;
+      var taskErrSource = String(m.taskRawError || m.text || '');
+      var taskErrCode = String(m.taskErrorCode || (m.taskRemediation && m.taskRemediation.code) || '');
+      var taskDiag = smartRouteDiagnoseErrorText(taskErrSource, taskErrCode, '');
+      var taskIsCodex = (typeof isCodexBot === 'function' ? isCodexBot(taskTargetBot) : isCodexAppServerBot(taskTargetBot)) || String(m.taskTargetExecutorId || '') === 'agent:codex' || /\bcodex\b/i.test(String(m.agent || ''));
+      var taskShowCodex = taskIsCodex && (taskDiag.kind === 'auth_invalid' || taskDiag.kind === 'quota_exhausted' || taskDiag.kind === 'executor_turn_failed' || taskErrCode.indexOf('CODEX_') === 0 || /CODEX_TURN_FAILED|Codex Home|401|Unauthorized|Missing bearer/i.test(taskErrSource));
+      taskRemedyHtml = renderSmartRouteErrorBar(b, taskDiag, taskShowCodex, index, {
+        targetBot: taskTargetBot,
+        isDelegatedTask: taskTargetBot.id !== b.id,
+        loginCommand: (m.taskRemediation && m.taskRemediation.loginCommand) || ''
+      });
+      taskRemedyAttr = ' data-task-remediation-bot="'+esc(taskTargetBot.id)+'"';
+    }
     var meta = bits.length ? '<span class="meta"'+metaAttrs+'>'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"><div class="msg-body"></div>'+meta+messageFileCard(b, m)+messageActions+'</div>';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"'+taskRemedyAttr+'><div class="msg-body"></div>'+taskRemedyHtml+meta+messageFileCard(b, m)+messageActions+'</div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('.msg[data-chat-index]'), function(node){
     var index = Number(node.dataset.chatIndex);
     var message = b.messages[index];
     var switchCodexHomeBtn = node.querySelector('[data-action="switch-codex-home"]');
-    if (switchCodexHomeBtn) switchCodexHomeBtn.addEventListener('click', function(){ openExecutorPickerForBot(b); });
+    if (switchCodexHomeBtn) switchCodexHomeBtn.addEventListener('click', function(){
+      var targetId = node.dataset ? node.dataset.taskRemediationBot : '';
+      var targetBot = (targetId && typeof botById === 'function' ? botById(targetId) : null) || b;
+      if (targetBot && targetBot.id !== b.id && typeof selectBot === 'function'){
+        selectBot(targetBot.id);
+        setTimeout(function(){ openExecutorPickerForBot(targetBot); }, 60);
+      } else {
+        openExecutorPickerForBot(targetBot || b);
+      }
+    });
     bindSmartRouteMessageActions(node, b, index, message);
     var isError = message?.role === 'error' || message?.error === true;
     var replayBlocked = isError && smartRouteBlocksReplay(smartRouteDiagnoseErrorText(message.text, message.errorCode, message.errorOutcome));
@@ -16246,7 +16290,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       explain: tr('执行过程中遇到内部异常；可切换其他通道，或将原消息填入输入框后手动发送。', 'An internal error occurred during execution. Switch channels or fill the prompt into the composer to send again.')
     };
   }
-  if (/\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || lower.indexOf('invalid api key') !== -1){
+  if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
     return {
       kind: 'auth_invalid',
       severity: 'guidance',
@@ -16386,21 +16430,51 @@ function officialInstallCommandForBot(bot){
   return OFFICIAL_INSTALL_COMMANDS[agentId] || 'npm install -g @openai/codex';
 }
 
-function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
+var OFFICIAL_LOGIN_COMMANDS = {
+  codex: 'codex login',
+  claude: 'claude login',
+  gemini: 'gemini',
+  kimi: 'kimi login',
+  qwen: 'qwen',
+  opencode: 'opencode auth login',
+  grok: 'grok',
+  copilot: 'copilot /login',
+  cline: 'cline auth',
+  goose: 'goose configure',
+  amp: 'amp login',
+  'cursor-agent': 'cursor-agent login',
+  codebuddy: 'codebuddy login',
+  agy: 'agy'
+};
+
+function officialLoginCommandForBot(bot){
+  var execId = String(bot?.executorBinding?.executorId || (bot?.agent?.id ? 'agent:' + bot.agent.id : '') || '').toLowerCase();
+  var agentId = execId.indexOf('agent:') === 0 ? execId.slice(6) : String(bot?.agent?.id || '').toLowerCase();
+  return OFFICIAL_LOGIN_COMMANDS[agentId] || '';
+}
+
+function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts){
+  opts = opts && typeof opts === 'object' ? opts : {};
+  var targetBot = opts.targetBot || bot;
+  var isDelegatedTask = Boolean(opts.isDelegatedTask);
   var hasSmartBridge = !!(bridge && typeof bridge.smartRouteAction === 'function');
   var hasCodexBridge = !!(bridge && typeof bridge.codexBotHomeAction === 'function');
-  var needsReview = executorReviewNeeded(bot);
+  var needsReview = isDelegatedTask ? (executorReviewNeeded(bot) || executorReviewNeeded(targetBot)) : executorReviewNeeded(bot);
   var allowRetry = !needsReview && !smartRouteBlocksReplay(diag);
   showCodexHomeAction = showCodexHomeAction && allowRetry;
-  if (showCodexHomeAction && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted') && !codexBotHomesCache.loaded){
+  if (showCodexHomeAction && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted') && typeof codexBotHomesCache !== 'undefined' && !codexBotHomesCache.loaded && typeof scheduleCodexHomesWarmup === 'function'){
     scheduleCodexHomesWarmup();
   }
-  var remedies = showCodexHomeAction ? pickCodexHomeRemedies(bot) : null;
+  var remedies = (showCodexHomeAction && typeof pickCodexHomeRemedies === 'function') ? pickCodexHomeRemedies(targetBot) : null;
   var noteKey = (bot && bot.id ? bot.id : '') + ':' + String(msgIndex);
-  var liveNote = codexGuidanceNotes[noteKey] || (remedies && remedies.loginPending ? tr('等待浏览器完成 Codex 登录授权… 完成后可填入原消息并确认发送', 'Waiting for browser sign-in… Once signed in, review the prompt and send') : '');
+  var notesMap = typeof codexGuidanceNotes !== 'undefined' ? codexGuidanceNotes : null;
+  var liveNote = (notesMap && notesMap[noteKey]) || (remedies && remedies.loginPending ? tr('等待浏览器完成 Codex 登录授权… 完成后可填入原消息并确认发送', 'Waiting for browser sign-in… Once signed in, review the prompt and send') : '');
 
   var html = '<div class="msg-smart-route-bar" data-diag-kind="'+esc(diag.kind)+'" data-issue-severity="'+esc(diag.severity)+'">';
   var ownerHtml = diag.ownerBadge ? '<span class="msg-smart-route-owner" data-fault-owner="'+esc(diag.faultOwner)+'">'+esc(diag.ownerBadge)+'</span>' : '';
+  if (isDelegatedTask && targetBot && targetBot.name){
+    ownerHtml += '<span class="msg-smart-route-owner" data-fault-owner="turn_guard">'+esc(tr('执行 Bot：', 'Worker Bot: ') + targetBot.name)+'</span>';
+  }
   var explain = needsReview && diag.kind === 'outcome_unknown'
     ? tr('请用输入框下方的「核查上一轮」查看执行记录。', 'Use “Review previous run” below the composer to check the execution record.')
     : diag.explain;
@@ -16441,27 +16515,40 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex){
       hasCodexPrimary = true;
     }
   }
-  if (hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
+  if (diag.kind === 'auth_invalid' && allowRetry){
+    var loginCmd = String(opts.loginCommand || '').trim() || (typeof officialLoginCommandForBot === 'function' ? officialLoginCommandForBot(targetBot) : '');
+    if (loginCmd){
+      var copyLoginCls = (!hasCodexPrimary && isDelegatedTask) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
+      html += '<button type="button" class="'+copyLoginCls+'" data-smart-route-action="copy-login-cmd" data-login-cmd="'+esc(loginCmd)+'">'+esc(tr('📋 复制登录命令 (' + loginCmd + ')', '📋 Copy sign-in command (' + loginCmd + ')'))+'</button>';
+    }
+  }
+  if (!isDelegatedTask && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
     var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
     html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并填入原消息", "⚡ Switch to smart channel & draft prompt"))+'</button>';
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道并填入原消息", "Switch to DSH & draft prompt"))+'</button>';
   }
-  if (diag.kind === 'output_limit' && !needsReview && findPrecedingUserPrompt(bot, msgIndex)){
+  if (!isDelegatedTask && diag.kind === 'output_limit' && !needsReview && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn primary msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('编辑原消息', 'Edit original message'))+'</button>';
   }
   if (diag.kind === 'binary_missing' && allowRetry){
-    var installCmd = officialInstallCommandForBot(bot);
+    var installCmd = typeof officialInstallCommandForBot === 'function' ? officialInstallCommandForBot(targetBot) : 'npm install -g @openai/codex';
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="copy-install-cmd" data-install-cmd="'+esc(installCmd)+'">'+esc(tr("📋 复制官方安装命令", "📋 Copy install command"))+'</button>';
-    if (bridge && typeof bridge.listExecutors === 'function'){
+    if (!isDelegatedTask && bridge && typeof bridge.listExecutors === 'function'){
       html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="recheck-executors">'+esc(tr("↻ 重新检测并填入消息", "↻ Re-check & draft prompt"))+'</button>';
     }
   }
   if (showCodexHomeAction){
-    html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(tr("选择其他 Codex 账号…", "Choose another Codex account…"))+'</button>';
+    var switchLabel = (isDelegatedTask && targetBot && targetBot.name)
+      ? tr("选择 " + targetBot.name + " 的 Codex 账号…", "Choose Codex account for " + targetBot.name + "…")
+      : tr("选择其他 Codex 账号…", "Choose another Codex account…");
+    html += '<button type="button" class="btn msg-codex-home-switch-btn msg-smart-route-btn" data-action="switch-codex-home">'+esc(switchLabel)+'</button>';
+  }
+  if (isDelegatedTask && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
+    html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('↻ 填入原消息重发', '↻ Fill prompt to resend'))+'</button>';
   }
   var errorRow = bot?.messages?.[msgIndex];
   var hostSavedFailure = errorRow?.kind === 'executor-failure' && isHostChatFailureId(errorRow.id, errorRow.runId);
-  if (!hostSavedFailure && Number.isInteger(msgIndex) && msgIndex >= 0){
+  if (!isDelegatedTask && !hostSavedFailure && Number.isInteger(msgIndex) && msgIndex >= 0){
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dismiss-error" data-error-index="'+msgIndex+'">'+esc(tr("知道了 / 忽略", "Dismiss"))+'</button>';
   }
   html += '</div></div>';
@@ -16503,11 +16590,13 @@ function findPrecedingUserPrompt(bot, fromIndex){
 
 function bindSmartRouteMessageActions(node, bot, index, message){
   if (!node || !bot) return;
+  var targetBotId = (node.dataset && node.dataset.taskRemediationBot) || bot.id;
+  var targetBot = (targetBotId !== bot.id && typeof botById === 'function' ? botById(targetBotId) : null) || bot;
   Array.prototype.forEach.call(node.querySelectorAll('[data-codex-remedy]'), function(btn){
     btn.addEventListener('click', function(){
       var remedy = btn.dataset.codexRemedy;
-      if (remedy !== 'cancel-login' && executorReviewNeeded(botById(bot.id))) return;
-      var homeRef = resolveBotCodexHomeRef(bot);
+      if (remedy !== 'cancel-login' && (executorReviewNeeded(botById(bot.id)) || (targetBot.id !== bot.id && executorReviewNeeded(botById(targetBot.id))))) return;
+      var homeRef = resolveBotCodexHomeRef(targetBot);
       var noteKey = bot.id + ':' + String(index);
       if (remedy === 'login'){
         if (!bridge || typeof bridge.codexBotHomeAction !== 'function') return;
@@ -16550,7 +16639,7 @@ function bindSmartRouteMessageActions(node, bot, index, message){
         btn.disabled = true;
         bridge.smartRouteAction({
           action: 'apply-route',
-          botId: bot.id,
+          botId: targetBot.id,
           routeKind: 'codex-home',
           homeKey: btn.dataset.homeKey || '',
           homeId: btn.dataset.homeId || '',
@@ -16627,8 +16716,13 @@ function bindSmartRouteMessageActions(node, bot, index, message){
         input.focus();
         return;
       }
+      if (act === 'copy-login-cmd'){
+        var loginCmd = btn.dataset.loginCmd || (typeof officialLoginCommandForBot === 'function' ? officialLoginCommandForBot(targetBot) : '');
+        if (loginCmd) writeClipboardTextWithToast(loginCmd, tr('已复制登录命令：', 'Copied sign-in command: ') + loginCmd);
+        return;
+      }
       if (act === 'copy-install-cmd'){
-        var cmd = btn.dataset.installCmd || officialInstallCommandForBot(bot);
+        var cmd = btn.dataset.installCmd || (typeof officialInstallCommandForBot === 'function' ? officialInstallCommandForBot(targetBot) : 'npm install -g @openai/codex');
         writeClipboardTextWithToast(cmd, tr('已复制官方安装命令：', 'Copied official install command: ') + cmd);
         return;
       }

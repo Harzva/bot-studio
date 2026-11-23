@@ -10130,14 +10130,54 @@ function ingestTaskResult(task) {
   const st = { ...source, bots: source.bots.map((b) => b === original ? bot : b) };
 
   const ok = task.status === 'done';
+  const isFailedTask = !ok && task.status !== 'canceled' && task.status !== 'interrupted';
   const review = activeAcceptanceSummary(task);
   const head = ok
     ? (task.completionStatus === 'unmet' ? '派单待核查（未满足交付条件） · ' + task.title :
       review?.status === 'unverifiable' ? '派单待核查（无法验收） · ' + task.title : '派单完成 · ' + task.title)
     : (task.status === 'canceled' ? '派单已取消 · ' + task.title : (task.status === 'interrupted' ? '派单已中断 · ' + task.title : '派单失败 · ' + task.title));
+  let failedFormat = null;
+  let targetExecutorId = '';
+  if (isFailedTask) {
+    let targetBinding = null;
+    try {
+      if (typeof executorCatalog !== 'undefined' && executorCatalog && typeof executorCatalog.bindingForBot === 'function') {
+        targetBinding = executorCatalog.bindingForBot(original);
+      }
+    } catch (_) {}
+    targetExecutorId = String(targetBinding?.executorId || original?.executorBinding?.executorId || (original?.agent?.id ? 'agent:' + original.agent.id : '') || '');
+    const targetAgentId = String((targetExecutorId.startsWith('agent:') ? targetExecutorId.slice(6) : original?.agent?.id) || '');
+    const targetTransport = String(targetBinding?.transport || original?.executorBinding?.transport || original?.agent?.transport || '');
+    const codexHomeId = String(targetBinding?.codexHomeId || original?.executorBinding?.codexHomeId || original?.agent?.codexHomeId || '').trim();
+    let codexHomePath = '';
+    let codexHomeLabel = codexHomeId ? ('#' + codexHomeId.slice(0, 6)) : '默认 ~/.codex';
+    if (codexHomeId && targetAgentId === 'codex') {
+      try {
+        if (typeof multiCodexHomes === 'function') {
+          const resolvedHome = multiCodexHomes().resolveHome(codexHomeId);
+          if (resolvedHome?.path) codexHomePath = resolvedHome.path;
+          if (resolvedHome?.shortTag || resolvedHome?.alias || resolvedHome?.label) {
+            codexHomeLabel = resolvedHome.shortTag || resolvedHome.alias || resolvedHome.label;
+          }
+        }
+      } catch (_) {}
+    }
+    try {
+      failedFormat = require('./src/agent-error-remediation').formatDelegatedTaskFailureBody({
+        rawError: task.error || '未知原因',
+        errorCode: task.errorCode || '',
+        agentId: targetAgentId,
+        executorId: targetExecutorId,
+        transport: targetTransport,
+        botName: task.agentName || original.name || '',
+        codexHomePath,
+        codexHomeLabel
+      });
+    } catch (_) {}
+  }
   const body = ok
     ? (supervisor?.reviewSummary(task) || clipText(task.output, 6000))
-    : (task.status === 'canceled' ? '已请求停止这个任务；已经发生的操作仍需核查。' : (task.error || '未知原因'));
+    : (task.status === 'canceled' ? '已请求停止这个任务；已经发生的操作仍需核查。' : (failedFormat ? failedFormat.text : (task.error || '未知原因')));
   const foot = ok
     ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
     : '';
@@ -10152,7 +10192,15 @@ function ingestTaskResult(task) {
     kind: 'task',
     taskId: task.id,
     agent: task.agentName,
-    taskResultSaved: true
+    taskResultSaved: true,
+    ...(isFailedTask ? {
+      taskStatus: 'failed',
+      ...(task.errorCode || failedFormat?.remediation?.code ? { taskErrorCode: task.errorCode || failedFormat.remediation.code } : {}),
+      ...(task.error ? { taskRawError: clipText(task.error, 600) } : {}),
+      taskTargetBotId: task.botId,
+      ...(targetExecutorId ? { taskTargetExecutorId: targetExecutorId } : {}),
+      ...(failedFormat?.remediation ? { taskRemediation: failedFormat.remediation } : {})
+    } : {})
   };
   bot.messages = bot.messages.filter((m) => !isTaskMessage(m));
   bot.messages.push(msg);

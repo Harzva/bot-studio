@@ -20,6 +20,7 @@ const { resolveBuddyLaunch } = require('./buddy-launch');
 const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { resolveCodexCliLaunch } = require('./codex-runtime-resolver');
 const { isPlainRecord, redactText } = require('./protocol-sanitizer');
+const { diagnoseAgentFailure } = require('./agent-error-remediation');
 const isCodex = spec => spec?.id === 'codex' && !spec.adapter;
 const isBuddy = spec => ['codebuddy', 'workbuddy'].includes(spec?.id) && !spec.adapter;
 function launchIdentity(launch) {
@@ -1773,6 +1774,10 @@ async function runAgent(opts) {
         const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
         const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
         if (protocolErrorCode) error.code = protocolErrorCode;
+        const remediation = diagnoseAgentFailure({ error: tail, errorCode: protocolErrorCode || '', agentId: spec.id, transport: 'cli' });
+        error.remediation = remediation;
+        if (!error.code && remediation.category === 'auth_401') error.code = 'AGENT_AUTH_REQUIRED';
+        else if (!error.code && remediation.category === 'binary_missing') error.code = 'BOT_EXECUTOR_UNAVAILABLE';
         if (text && text.trim()) error.partialOutput = text.trim();
         // An explicit CLI error/result event is terminal protocol evidence.
         // A bare stderr tail or nonzero exit remains outcome-unknown.
