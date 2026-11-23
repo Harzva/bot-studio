@@ -631,3 +631,54 @@ test('R2 Iter 3 Blocking: agent:pi rejects with DELEGATION_CYCLE_FORBIDDEN in bo
     );
   });
 });
+
+test('local_agent_list serializes projectTasks before agents and installed agents before uninstalled within 4k budget', async () => {
+  const { withProjectAgentDelegation, createLocalAgentDependency } = require('../src/local-agent-tools');
+  const fakeAgents = [];
+  for (let i = 0; i < 20; i++) {
+    fakeAgents.push({
+      id: `uninstalled-${i}`,
+      name: `Uninstalled Agent ${i}`,
+      vendor: 'VendorX',
+      installed: false,
+      version: '',
+      transports: { cli: true, acp: false },
+      path: '',
+    });
+  }
+  fakeAgents.push({
+    id: 'codex',
+    name: 'Codex',
+    vendor: 'OpenAI',
+    installed: true,
+    version: '1.0.0',
+    transports: { cli: true, acp: false },
+    path: '/usr/local/bin/codex',
+  });
+  const baseInvoke = createLocalAgentDependency({
+    botId: 'bot-a',
+    detectAgentsImpl: async () => fakeAgents,
+  });
+  const taskId = 'task_' + 'a'.repeat(64);
+  const workspace = {
+    botReference: (spaceId, botId) => ({ type: 'BotInstanceRef', id: `personal:${botId}` }),
+    botId: () => 'bot-a',
+    state: () => ({
+      projects: [{ id: 'proj-1', name: 'Proj 1' }],
+      roots: [{ id: 'root-1', name: 'repo', hostId: 'local', status: 'online' }],
+      tasks: [{ id: taskId, ownerBotRef: { id: 'personal:bot-a' }, primaryProjectId: 'proj-1', goal: 'Goal' }],
+    }),
+    detail: async () => ({ profileRootLinks: [] }),
+    projectRoots: () => ['root-1'],
+  };
+  const wrapped = withProjectAgentDelegation(baseInvoke, {
+    botId: 'bot-a',
+    getWorkspace: async () => workspace,
+  });
+  const res = await wrapped({ operation: 'list' });
+  assert.equal(res.agents[0].id, 'codex');
+  assert.equal(res.agents[0].installed, true);
+  const serialized = JSON.stringify(res);
+  assert(serialized.indexOf(taskId) >= 0 && serialized.indexOf(taskId) < 4000, 'taskId must fit well within 4000-char limit');
+  assert(Object.keys(res).indexOf('projectTasks') < Object.keys(res).indexOf('agents'));
+});

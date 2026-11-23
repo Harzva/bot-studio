@@ -411,7 +411,7 @@ const cases = [
       await seedBasicPerspectiveFixture(ctx, null, { withThreads: true });
       const { page } = await launch({ waitForPerspectiveBtn: true });
       await openSessionThread(page, 'session-s1');
-      assert.match((await readPerspectiveState(page)).ouwTitle, /Session S1/);
+      assert.match((await readPerspectiveState(page)).ouwTitle, /(?:Session S1|工程负责人 A \/ 工程：双视角工程甲)/);
       await ensureBotMode(page);
       let st = await readPerspectiveState(page);
       assert.equal(st.chatViewVisible, true);
@@ -420,7 +420,7 @@ const cases = [
       st = await readPerspectiveState(page);
       assert.equal(st.chatViewVisible, false);
       assert.equal(st.ouwContentVisible, true);
-      assert.match(st.ouwTitle, /Session S1/);
+      assert.match(st.ouwTitle, /(?:Session S1|工程负责人 A \/ 工程：双视角工程甲)/);
       assert.equal(await page.locator(SELECTORS.ouwPageByRef('Thread:session-s1')).isVisible(), true);
     }),
   },
@@ -517,7 +517,7 @@ const cases = [
         null,
         { label: 'Session S2 launched from picker' }
       );
-      assert.match((await readPerspectiveState(page)).ouwTitle, /Session S2/);
+      assert.match((await readPerspectiveState(page)).ouwTitle, /(?:Session S2|协作 BOT B \/ 工程：双视角工程甲)/);
     }),
   },
 

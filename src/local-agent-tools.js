@@ -202,7 +202,13 @@ function withProjectAgentDelegation(invoke, {
         .slice(0, 24).map(link => ({
           projectId: link.projectId, rootId: link.rootId, project: projects.get(link.projectId).name, name: link.label
         }));
-      return { ...listing, projectTasks, ...(codexProjectRoots.length ? { codexProjectRoots } : {}) };
+      const { agents: listedAgents, ...listingHead } = listing || {};
+      return {
+        ...listingHead,
+        projectTasks,
+        ...(codexProjectRoots.length ? { codexProjectRoots } : {}),
+        ...(listedAgents !== undefined ? { agents: listedAgents } : {})
+      };
     }
     const workspace = await getWorkspace();
     await guard();
@@ -337,10 +343,11 @@ function createLocalAgentDependency({
     guard();
 
     if (op === 'list') {
+      const ordered = [...detected.filter(a => a.installed), ...detected.filter(a => !a.installed)];
       return {
         ok: true,
-        agents: detected.map(summarizeCandidate),
-        usableCliAgentIds: detected.filter(a => a.installed && a.transports?.cli).map(a => a.id)
+        agents: ordered.map(summarizeCandidate),
+        usableCliAgentIds: ordered.filter(a => a.installed && a.transports?.cli).map(a => a.id)
       };
     }
 
