@@ -88,6 +88,7 @@ class ExecutorConfiguration {
     if (action === 'configure') {
       const current = this.snapshot(botId);
       if (!current.initialized) throw fail('ACP_NOT_INITIALIZED', '请先初始化 ACP 会话');
+      const key = sessionKey(botId, binding);
       const state = this.runtime.status(this.runtimeOptions(botId, binding, key)?.sessionKey || key);
       if (!state?.sessionId || !state?.provider) throw fail('ACP_STALE_SESSION', 'ACP 会话未就绪');
       expectedProvider = state.provider;

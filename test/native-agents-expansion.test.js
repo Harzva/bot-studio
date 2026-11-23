@@ -52,8 +52,8 @@ test('CATALOG registers hermes, openclaw, zcode, muse while keeping agy untouche
   assert.equal(ids.get('muse')?.defaultTransport, 'acp');
   assert.deepEqual(ids.get('muse')?.acp, { args: ['acp'] });
 
-  // Antigravity remains untouched by this track.
-  assert.equal(ids.get('agy')?.acp, null);
+  // Antigravity ACP is integrated in the unified release (Track 5).
+  assert.deepEqual(ids.get('agy')?.acp, { args: ['acp'] });
 
   const registry = createRegistry({ builtinSpecs: CATALOG });
   assert.ok(registry.get('hermes'));
