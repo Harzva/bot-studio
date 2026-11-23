@@ -64,12 +64,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
-// Unified 5-track final release candidate + auth/401 remediation at bca9836f0ef9803de0eeb338d37a305e683c8915.
+// Unified 5-track final release candidate + universal multi-option remediation v2 at a0351467950e0ab4dbb2eadb895fad3c1b1a25c6.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-unified-final-remediation-20261123",
-  "uiSourceCommit": "bca9836f0ef9803de0eeb338d37a305e683c8915",
-  "kernelSourceCommit": "bca9836f0ef9803de0eeb338d37a305e683c8915",
-  "installedSourceSha256": "2412b08661e30e00fb3c737dfc983800756ef87e4e6434781b9be4d61b14097f"
+  "id": "bot-studio-1.0.33-unified-final-remediation-v2-20261123",
+  "uiSourceCommit": "a0351467950e0ab4dbb2eadb895fad3c1b1a25c6",
+  "kernelSourceCommit": "a0351467950e0ab4dbb2eadb895fad3c1b1a25c6",
+  "installedSourceSha256": "00a3383542c051350bd292c1b0aced2916a5ba2dad46f8634ac2619afd43f48c"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
