@@ -1,0 +1,62 @@
+{
+  "schema": "openbot.optional-runtime-pack/1",
+  "id": "browser-automation",
+  "name": "Browser Automation Runtime (Playwright Core)",
+  "description": "Externalized playwright-core runtime for NodeBrowserWindows headless and persistent Chromium automation.",
+  "version": "1.62.1",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <26",
+    "nativeAddons": false
+  },
+  "estimatedSavingsBytes": 13442086,
+  "packages": [
+    {
+      "name": "playwright-core",
+      "version": "1.62.1",
+      "role": "browser-sdk"
+    }
+  ],
+  "deduplicates": [
+    "node_modules/playwright-core"
+  ],
+  "sourceRoots": [
+    "node_modules/playwright-core"
+  ],
+  "modules": {
+    "playwright-core": {
+      "entry": "node_modules/playwright-core/index.js",
+      "format": "cjs",
+      "bytes": 697,
+      "sha256": "a58fb2cec4293e7dcf73c58a179898a4f3986666451a19da4e731fa3af63265b"
+    }
+  },
+  "files": [
+    {
+      "path": "node_modules/playwright-core/package.json",
+      "bytes": 876,
+      "sha256": "07c47543631fef9508760365dee9fbe958c562093ec8d122543949ed231f233f",
+      "sourcePath": "node_modules/playwright-core/package.json",
+      "role": "package-manifest"
+    },
+    {
+      "path": "node_modules/playwright-core/index.js",
+      "bytes": 697,
+      "sha256": "a58fb2cec4293e7dcf73c58a179898a4f3986666451a19da4e731fa3af63265b",
+      "sourcePath": "node_modules/playwright-core/index.js",
+      "role": "module-entry"
+    }
+  ],
+  "installHint": "浏览器自动化运行时包尚未安装。请在设置 → 插件中下载安装 \"browser-automation\" 运行时包，或将其部署到 <userData>/desktop-plugins-v1/packs/browser-automation。 / Optional runtime pack \"browser-automation\" is not installed."
+}

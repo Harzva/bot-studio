@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
+const { resolveOptionalPackModule, resolveOptionalPackPath } = require('./optional-runtime-packs');
 
 const VERSION = '0.38.0';
 const PINS = Object.freeze({
@@ -59,21 +60,39 @@ async function distDigest(root) {
   for (const relative of entries.sort()) digest.update(`${relative}\0${hash(await fs.readFile(path.join(root, relative)))}\n`);
   return digest.digest('hex');
 }
-async function loadVerifiedSdk() {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-    throw failure('CUA_PLATFORM', 'This pinned CUA runtime supports macOS arm64 only');
-  }
+function findLocalSdkRootSync() {
   const candidates = require.resolve.paths('@trycua/cua-driver') || [];
-  let sdkRoot;
   for (const base of candidates) {
     // FFI dlopen requires a physical path; ASAR's virtual filesystem cannot
     // load the adjacent dylib. The product unpacks all SDK dependencies.
     const physicalBase = base.replace(/\.asar([/\\])/, '.asar.unpacked$1');
     const candidate = path.join(physicalBase, '@trycua/cua-driver');
-    try { await fs.lstat(candidate); sdkRoot = candidate; break; }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    try {
+      require('node:fs').lstatSync(candidate);
+      return { sdkRoot: candidate, entryPath: path.join(candidate, 'dist/index.js') };
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
-  if (!sdkRoot) throw failure('CUA_SDK_MISSING', 'Pinned @trycua/cua-driver is not installed');
+  const missing = new Error('Pinned @trycua/cua-driver is not installed');
+  missing.code = 'MODULE_NOT_FOUND';
+  throw missing;
+}
+async function loadVerifiedSdk({ userDataDir, fallbackRequire } = {}) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+    throw failure('CUA_PLATFORM', 'This pinned CUA runtime supports macOS arm64 only');
+  }
+  if (typeof fallbackRequire === 'function') {
+    return resolveOptionalPackModule('cua', '@trycua/cua-driver', { userDataDir, fallbackRequire });
+  }
+  const resolved = resolveOptionalPackPath('cua', '@trycua/cua-driver', {
+    userDataDir,
+    fallbackResolve: findLocalSdkRootSync,
+  });
+  if (resolved.source === 'pack') {
+    return import(pathToFileURL(resolved.entryPath).href);
+  }
+  const sdkRoot = resolved.sdkRoot;
   await regularTrusted(path.join(sdkRoot, 'package.json'));
   const pkg = JSON.parse(await fs.readFile(path.join(sdkRoot, 'package.json'), 'utf8'));
   if (pkg.name !== '@trycua/cua-driver' || pkg.version !== VERSION || await distDigest(sdkRoot) !== PINS.sdkDist) {
@@ -93,9 +112,9 @@ async function loadVerifiedSdk() {
 /** One host-owned embedded daemon. Never attaches to the system/default daemon.
  * testHooks is a dependency injection seam for unit tests, never agent arguments.
  */
-function createCuaDriverClient({ runtimeRoot, stateRoot, hostBundleId,
+function createCuaDriverClient({ runtimeRoot, stateRoot, hostBundleId, userDataDir,
   startupTimeoutMs = 10000, shutdownTimeoutMs = 5000, noOverlay = false, testHooks } = {}) {
-  if (!path.isAbsolute(runtimeRoot || '') || !path.isAbsolute(stateRoot || '') ||
+  if ((!path.isAbsolute(runtimeRoot || '') && !path.isAbsolute(userDataDir || '')) || !path.isAbsolute(stateRoot || '') ||
       !/^[A-Za-z0-9][A-Za-z0-9.-]+$/.test(hostBundleId || '')) throw failure('CUA_CONFIG', 'Absolute runtime/state roots and host bundle ID are required');
   for (const value of [startupTimeoutMs, shutdownTimeoutMs]) {
     if (!Number.isSafeInteger(value) || value < 1 || value > 60000) throw failure('CUA_CONFIG', 'CUA lifecycle timeout must be 1..60000ms');
@@ -114,15 +133,28 @@ function createCuaDriverClient({ runtimeRoot, stateRoot, hostBundleId,
     if (startPromise) return startPromise;
     phase = 'starting';
     startPromise = (async () => {
-      await regularTrusted(runtimeRoot, true);
-      const binaryPath = path.join(runtimeRoot, 'cua-driver');
-      await digestFile(binaryPath, testHooks?.binarySha256 || PINS.binary);
+      let binaryPath;
+      if (runtimeRoot) {
+        try {
+          await regularTrusted(runtimeRoot, true);
+          binaryPath = path.join(runtimeRoot, 'cua-driver');
+          await digestFile(binaryPath, testHooks?.binarySha256 || PINS.binary);
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          binaryPath = null;
+        }
+      }
+      if (!binaryPath) {
+        const resolvedBinary = resolveOptionalPackPath('cua', 'cua-driver', { userDataDir });
+        binaryPath = resolvedBinary.entryPath;
+        await digestFile(binaryPath, testHooks?.binarySha256 || PINS.binary);
+      }
       const binaryStat = await fs.stat(binaryPath);
       if (!(binaryStat.mode & 0o100)) throw failure('CUA_INTEGRITY', 'CUA binary is not executable');
       await regularTrusted(stateRoot, true);
       const stateStat = await fs.stat(stateRoot);
       if (stateStat.uid !== process.getuid() || (stateStat.mode & 0o077)) throw failure('CUA_UNTRUSTED_PATH', 'CUA state root must be private and owned by this user');
-      const sdk = await (testHooks?.loadSdk || loadVerifiedSdk)();
+      const sdk = await (testHooks?.loadSdk || (() => loadVerifiedSdk({ userDataDir, fallbackRequire: testHooks?.fallbackRequire })))();
       if (revoked) throw failure('CUA_REVOKED', 'CUA startup revoked');
       instanceDir = await fs.mkdtemp(path.join(stateRoot, 'c-'));
       await fs.chmod(instanceDir, 0o700);

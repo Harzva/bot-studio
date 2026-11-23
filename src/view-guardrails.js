@@ -273,6 +273,56 @@ function createSilentContextSync({ send, debounceMs = 80 } = {}) {
   return Object.freeze({ schedule, dispose });
 }
 
+function bindSilentChecklistSync({ container, getMeta, send, debounceMs = 80 } = {}) {
+  if (!container || typeof container.addEventListener !== 'function' ||
+      typeof container.removeEventListener !== 'function' || typeof getMeta !== 'function') {
+    return () => {};
+  }
+  const syncer = createSilentContextSync({ send, debounceMs });
+  const emitState = () => {
+    let meta;
+    try { meta = getMeta(); } catch (_) { return; }
+    if (!meta || !meta.botId || !meta.viewId || !meta.source) return;
+    syncer.schedule(() => {
+      let currentMeta;
+      try { currentMeta = getMeta(); } catch (_) { return null; }
+      if (!currentMeta || !currentMeta.botId || !currentMeta.viewId || !currentMeta.source) return null;
+      const items = collectA2uiCheckboxes(container);
+      if (!items.length) return null;
+      const checked = items.filter(i => i.checked).map(i => i.label);
+      const unchecked = items.filter(i => !i.checked).map(i => i.label);
+      const title = String(currentMeta.title || 'A2UI 清单').slice(0, 160);
+      const summaryLabel = String(currentMeta.summaryLabel || title).slice(0, 200);
+      return {
+        botId: currentMeta.botId,
+        viewId: currentMeta.viewId,
+        source: currentMeta.source,
+        title,
+        content: [{
+          type: 'text',
+          text: `${summaryLabel}：已勾选 ${checked.length}/${items.length}（${checked.join('、') || '无'}）`,
+        }],
+        structuredContent: {
+          kind: currentMeta.kind || `${currentMeta.source}-checklist`,
+          ...(currentMeta.structured && typeof currentMeta.structured === 'object' ? currentMeta.structured : {}),
+          total: items.length,
+          checked,
+          unchecked,
+        },
+      };
+    });
+  };
+  const onInteract = () => queueMicrotask(emitState);
+  container.addEventListener('change', onInteract);
+  let disposed = false;
+  return function dispose() {
+    if (disposed) return;
+    disposed = true;
+    container.removeEventListener('change', onInteract);
+    syncer.dispose();
+  };
+}
+
 function createFreshMountFetcher(fetcher) {
   if (typeof fetcher !== 'function') {
     throw new Error('Fetcher function is required');
@@ -325,5 +375,6 @@ module.exports = {
   bindInlineCardHeightGuard,
   collectA2uiCheckboxes,
   createSilentContextSync,
+  bindSilentChecklistSync,
   createFreshMountFetcher,
 };

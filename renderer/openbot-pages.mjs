@@ -599,42 +599,28 @@ function mountConsole({ root, bridge, tr, openPane, submit, onReferences, review
           const unmount = mountPage(surface, activePage);
           const pageSnapshot = activePage;
           const targetBotId = botId;
-          const syncer = viewGuardrails.createSilentContextSync({
+          const contextDispose = viewGuardrails.bindSilentChecklistSync({
+            container: surface,
             send: payload => window.grokbot?.updateUiModelContext?.(payload),
             debounceMs: 80,
-          });
-          const emitPageState = () => {
-            if (!targetBotId || !pageSnapshot?.id || typeof window.grokbot?.updateUiModelContext !== 'function') return;
-            syncer.schedule(() => {
-              const items = viewGuardrails.collectA2uiCheckboxes(surface);
-              if (!items.length) return null;
-              const checked = items.filter(i => i.checked).map(i => i.label);
-              const unchecked = items.filter(i => !i.checked).map(i => i.label);
+            getMeta: () => {
+              if (!targetBotId || !pageSnapshot?.id || typeof window.grokbot?.updateUiModelContext !== 'function') return null;
               return {
                 botId: targetBotId,
                 viewId: 'a2page:' + pageSnapshot.id,
                 source: 'a2page',
                 title: String(pageSnapshot.title || 'Page').slice(0, 160),
-                content: [{
-                  type: 'text',
-                  text: `${pageSnapshot.title}（第 ${pageSnapshot.revision} 版）：已勾选 ${checked.length}/${items.length}（${checked.join('、') || '无'}）`,
-                }],
-                structuredContent: {
-                  kind: 'a2page-checklist',
+                summaryLabel: `${pageSnapshot.title}（第 ${pageSnapshot.revision} 版）`,
+                kind: 'a2page-checklist',
+                structured: {
                   pageId: pageSnapshot.id,
                   revision: pageSnapshot.revision,
-                  total: items.length,
-                  checked,
-                  unchecked,
                 },
               };
-            });
-          };
-          const onPageChange = () => queueMicrotask(emitPageState);
-          surface.addEventListener('change', onPageChange);
+            },
+          });
           dispose = () => {
-            surface.removeEventListener('change', onPageChange);
-            syncer.dispose();
+            contextDispose();
             unmount();
           };
         }

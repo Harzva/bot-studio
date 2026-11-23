@@ -3,15 +3,17 @@
 // ACP v1 state validation. This module never starts processes, authenticates,
 // selects defaults or sends protocol methods. Unknown optional capabilities
 // remain null for diagnostics; consumers must require === true to use them.
+const {
+  SECRET_KEY_RE: SECRET_FIELD,
+  looksLikeSecretValue,
+  isPlainRecord: record,
+} = require('./protocol-sanitizer');
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 const MAX_ITEMS = 128;
 const MAX_SELECT_CHOICES = 512;
 const MAX_TEXT_BYTES = 512;
 const MAX_ID_BYTES = 256;
-const SECRET_FIELD = /(?:secret|password|credential|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization)/i;
-const SECRET_VALUE = /(?:\bBearer\s+\S+|\bsk-[A-Za-z0-9_-]{12,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@)/i;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const clone = value => JSON.parse(JSON.stringify(value));
 
 function invalid(code) {
@@ -30,7 +32,7 @@ function boundedPayload(value) {
 
 function text(value, max = MAX_TEXT_BYTES) {
   if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > max ||
-      /[\u0000-\u001f\u007f]/.test(value) || SECRET_VALUE.test(value)) return null;
+      /[\u0000-\u001f\u007f]/.test(value) || looksLikeSecretValue(value, { strictAuthPrefix: true })) return null;
   return value;
 }
 

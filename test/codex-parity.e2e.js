@@ -31,8 +31,8 @@ async function choose(id){const button=page.locator('#bot-list .bot-item[data-id
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({apiKey:'owned-parity-only',baseUrl:'http://127.0.0.1:'+server.address().port+'/v1'}));
- const env={...process.env};for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_)/.test(k)||/API_KEY|TOKEN|SECRET|PASSWORD/.test(k)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'].includes(k))delete env[k];env.OPENBOT_USERDATA=data;
- app=await _electron.launch({executablePath:selectedApp?selectedApp+'/Contents/MacOS/OpenBot':require('electron'),args:selectedApp?[]:[repo],env,cwd:repo});
+ const env={...process.env};for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_)/.test(k)||/API_KEY|TOKEN|SECRET|PASSWORD/.test(k)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'].includes(k))delete env[k];env.OPENBOT_USERDATA=data;env.OPENBOT_NO_FOREGROUND=process.env.OPENBOT_NO_FOREGROUND||'1';
+ app=await _electron.launch({executablePath:selectedApp?selectedApp+'/Contents/MacOS/OpenBot':require('electron'),args:selectedApp?['--use-mock-keychain']:[repo,'--use-mock-keychain','--disable-features=DeclarativePerformanceObserver'],env,cwd:repo});
  page=await app.firstWindow();page.setDefaultTimeout(7000);page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('#chat-input');
  await(await app.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
  identity=await app.evaluate(({app})=>({appPath:app.getAppPath(),userData:app.getPath('userData'),packaged:app.isPackaged,version:app.getVersion()}));assert.equal(identity.userData,data);
@@ -47,11 +47,11 @@ async function choose(id){const button=page.locator('#bot-list .bot-item[data-id
  check('A companion avatar opens its workspace without leaving Jarvis or changing the primary conversation',workspaceState.visible&&workspaceState.focused==='scout'&&workspaceState.mode==='true'&&workspaceState.primary==='true');
  await page.click('#org-close');
  await page.click('#btn-more');await page.click('#menu-app-settings');await page.click('#set-tab-apps');
- const cards=page.locator('#set-panel-apps .apps-card');check('Application Connections contains at least twenty applications',await cards.count()>=20);
- await until(()=>cards.locator('.app-connection-icon img').evaluateAll(es=>es.length>=20&&es.every(e=>e.complete&&e.naturalWidth>0)),'all local application logos decoded');
+ const cards=page.locator('#set-panel-apps .apps-grid .apps-card');check('Application Connections grid exposes the slimmed live channels and web-backed netdisks',await cards.count()===6&&await page.locator('#set-panel-apps .apps-grid').getAttribute('data-catalog-hidden-count')==='21');
+ await until(()=>cards.locator('.app-connection-icon img').evaluateAll(es=>es.length===6&&es.every(e=>e.complete&&e.naturalWidth>0)),'all local application logos decoded');
  const images=await cards.locator('.app-connection-icon img').evaluateAll(es=>es.map(e=>({src:e.getAttribute('src'),complete:e.complete,width:e.naturalWidth})));
  check('Every application loads its own local recognizable logo',images.length===await cards.count()&&new Set(images.map(i=>i.src)).size===images.length&&images.every(i=>i.complete&&i.width>0&&i.src.startsWith('assets/app-logos/')));
- check('Unsupported applications expose setup status and guidance without pretending to be connected',await page.locator('.apps-catalog-card').count()>=17&&(await page.locator('.apps-catalog-card .apps-status').allTextContents()).every(t=>t.includes('待接入')));
+ check('Unsupported applications expose setup status and guidance without pretending to be connected',await page.locator('.apps-catalog-card').count()===3&&(await page.locator('.apps-catalog-card .apps-status').allTextContents()).every(t=>t.includes('待接入')));
  await page.screenshot({path:path.join(out,'applications-logos-light.png')});
  await page.click('#set-close');await jarvis();
  check('Exiting Jarvis removes the avatar strip and preserves the existing draft',await page.locator('#header-bot-switcher').count()===0&&await page.inputValue('#chat-input')==='OWNED_UNSENT_DRAFT');

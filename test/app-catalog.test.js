@@ -153,3 +153,39 @@ test('netdisk entries keep web access distinct from unimplemented file authoriza
   assert.match(catalog.entries.find(item => item.id === 'aliyundrive').keywords, /阿里云/);
   assert.equal(catalog.entries.find(item => item.id === 'quark-drive').guideLabel, '查看官方 Skill 指南');
 });
+
+
+test('mount hides empty planned placeholders by default while retaining includePlanned opt-in', () => {
+  const makeNode = (tag) => ({
+    tagName: tag,
+    className: '',
+    textContent: '',
+    attrs: Object.create(null),
+    children: [],
+    listeners: Object.create(null),
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return Object.hasOwn(this.attrs, k) ? this.attrs[k] : null; },
+    appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    querySelector() { return null; },
+  });
+  const doc = {
+    createElement: (tag) => makeNode(tag),
+  };
+  const gridDefault = makeNode('div');
+  gridDefault.ownerDocument = doc;
+  const addedDefault = catalog.mount(gridDefault);
+  assert.equal(addedDefault, 3);
+  assert.deepEqual(
+    gridDefault.children.map((card) => card.getAttribute('data-app')),
+    ['aliyundrive', 'baidu-netdisk', 'quark-drive'],
+  );
+  assert.equal(gridDefault.getAttribute('data-catalog-active-count'), '6');
+  assert.equal(gridDefault.getAttribute('data-catalog-hidden-count'), '21');
+
+  const gridAll = makeNode('div');
+  gridAll.ownerDocument = doc;
+  const addedAll = catalog.mount(gridAll, { includePlanned: true });
+  assert.equal(addedAll, 24);
+  assert.equal(gridAll.getAttribute('data-catalog-hidden-count'), '0');
+});

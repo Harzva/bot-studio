@@ -459,3 +459,61 @@ test('oversized public workbench result exposes scoped paginated readResultDetai
     { code: 'DETAIL_SCOPE_DENIED' }
   );
 });
+
+test('workbench shares external detailStore safely and converges onto mcp-app-host via asMcpAppHandlers', async t => {
+  const { createAppDetailStore } = require('../src/result-payload-guard');
+  const { createMcpAppHost } = require('../src/mcp-app-host');
+  const { asMcpAppHandlers } = require('../src/dsh2agent-workbench');
+
+  const sharedDetailStore = createAppDetailStore();
+  const foreignEntry = sharedDetailStore.put({ external: true }, { scope: { appId: 'other', botId: bot.id, viewId: 'v-ext' } });
+
+  const bigRows = Array.from({ length: 400 }, (_, index) => ({ index, text: 'public-row-' + 'x'.repeat(120) }));
+  const { service } = fixture(t, {
+    detailStore: sharedDetailStore,
+    execute: async options => {
+      assert.equal(options.approve({ name: action.tool, args: options.arguments }), true);
+      options.onExecutionBoundary({ kind: 'tool-effect', toolName: action.tool });
+      return { ...options, ok: true, data: { rows: bigRows } };
+    },
+  });
+
+  const host = createMcpAppHost({ detailStore: sharedDetailStore });
+  t.after(() => host.close());
+  host.registerApp(asMcpAppHandlers(service, { providerBotId: bot.id, consumerBotId: 'native_a' }));
+  const opened = host.openView({ appId: 'dsh2agent-workbench', botId: bot.id, viewId: 'wb-view-1' });
+  assert.match(opened.uri, /^ui:\/\/dsh2agent-workbench\//);
+
+  const view = await host.handleRpc('wb-view-1', {
+    method: 'tools/call',
+    params: { name: 'dsh_workbench_list', arguments: {} },
+  }, { caller: 'model' });
+  assert.equal(view.panels[0].id, panelId);
+
+  const input = request();
+  const accepted = await host.handleRpc('wb-view-1', {
+    method: 'tools/call',
+    params: { name: 'dsh_workbench_invoke', arguments: input },
+  }, { caller: 'model' });
+  assert.equal(accepted.status, 'accepted');
+  const done = await terminal(service, input.requestId);
+  assert.equal(done.status, 'completed');
+  assert.ok(done.detailHandle);
+
+  // Reading via mcpAppHost openbot/read-detail delegates cleanly to workbench.readResultDetail
+  const page = await host.handleRpc('wb-view-1', {
+    method: 'openbot/read-detail',
+    params: { detailHandle: done.detailHandle, offset: 0, limit: 4096 },
+  });
+  assert.ok(page.chunk.length > 0);
+
+  // Spoofing another providerBotId fails closed
+  await assert.rejects(host.handleRpc('wb-view-1', {
+    method: 'tools/call',
+    params: { name: 'dsh_workbench_invoke', arguments: { ...input, botId: 'other_bot' } },
+  }, { caller: 'model' }), { code: 'DSH2AGENT_SCOPE_DENIED' });
+
+  // Closing workbench must NOT clear entries belonging to other apps in sharedDetailStore
+  await service.close();
+  assert.equal(sharedDetailStore.has(foreignEntry.handle), true);
+});

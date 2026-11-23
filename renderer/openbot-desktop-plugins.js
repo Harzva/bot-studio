@@ -15,6 +15,7 @@
     committing: false,
     cancelRequestedFor: '',
     contributionPanels: Object.create(null),
+    optionalPacks: { loaded: false, loading: false, request: 0, items: [], error: '' },
     openScreen: {
       loaded: false,
       engine: { supported: null, status: null, action: '', error: '', feedback: '', canceling: false, cancelRequested: false, operationRequest: 0 },
@@ -181,14 +182,28 @@
     return 'plugin-panel:' + String(pluginId || 'unknown');
   }
 
-  function abortPluginPanelView(pluginId) {
+  function syncPluginMcpView(panel, action, viewId) {
+    var targetId = String((panel && panel.mcpViewId) || viewId || '').trim();
+    if (!targetId) return;
+    var methodName = action === 'show' ? 'mcpAppShowView'
+      : action === 'hide' ? 'mcpAppHideView'
+        : action === 'close' ? 'mcpAppCloseView' : '';
+    var fn = methodName && apiMethod(methodName);
+    if (!fn) return;
+    Promise.resolve(fn.call(root.grokbot, { viewId: targetId })).catch(function () {});
+  }
+
+  function abortPluginPanelView(pluginId, panel) {
     if (!pluginId) return;
-    contributionCall('abort-view', { viewId: panelViewId(pluginId) }).catch(function () {});
+    var viewId = panel && panel.mcpViewId ? panel.mcpViewId : panelViewId(pluginId);
+    contributionCall('abort-view', { viewId: viewId }).catch(function () {});
+    if (panel && panel.mcpViewId) syncPluginMcpView(panel, 'close', panel.mcpViewId);
   }
 
   function evictContributionPanel(pluginId, panel) {
     if (!panel) return;
-    if (panel.invoking) abortPluginPanelView(pluginId);
+    if (panel.invoking || panel.mcpViewId) abortPluginPanelView(pluginId, panel);
+    panel.mcpViewId = '';
     panel.expanded = false;
     panel.loaded = false;
     panel.contributions = [];
@@ -377,9 +392,11 @@
       var lru = ensurePanelFrameLru();
       if (details.open) {
         lru.show(plugin.id, panel);
+        if (panel.mcpViewId) syncPluginMcpView(panel, 'show');
         loadContributions(plugin.id);
       } else {
-        if (panel.invoking) abortPluginPanelView(plugin.id);
+        if (panel.invoking) abortPluginPanelView(plugin.id, panel);
+        else if (panel.mcpViewId) syncPluginMcpView(panel, 'hide');
         lru.hide(plugin.id, panel);
       }
     });
@@ -654,6 +671,8 @@
     }).then(function (response) {
       panel.message = tr('插件功能已完成。', 'Plugin feature completed.');
       panel.loadError = '';
+      var nextViewId = (response && (response.viewId || response.mcpViewId || (response.result && (response.result.mcpViewId || response.result.viewId)))) || '';
+      if (typeof nextViewId === 'string' && nextViewId) panel.mcpViewId = nextViewId;
       setContributionResult(panel, response.result, pluginId, targetBotId);
       return true;
     }).catch(function (error) {
@@ -1517,6 +1536,7 @@
       });
     }
     els.openScreen.replaceChildren(renderOpenScreenEngine(), renderOpenScreenVideo());
+    renderOptionalPacks();
     if (els.refresh) els.refresh.disabled = state.loading || state.committing || !!state.action;
     if (els.importFile) els.importFile.disabled = state.loading || state.committing || !!state.action || !!state.proposal;
     if (state.proposal) renderProposal();
@@ -1573,9 +1593,67 @@
     render();
   }
 
+  function readOptionalPacks() {
+    var fn = apiMethod('optionalPacksStatus');
+    if (!fn || state.optionalPacks.loading) return Promise.resolve(null);
+    var request = ++state.optionalPacks.request;
+    state.optionalPacks.loading = true;
+    return Promise.resolve(fn.call(root.grokbot, {})).then(function (result) {
+      if (request !== state.optionalPacks.request) return null;
+      state.optionalPacks.loading = false;
+      state.optionalPacks.loaded = true;
+      var packs = result && Array.isArray(result.packs) ? result.packs : [];
+      state.optionalPacks.items = packs;
+      state.optionalPacks.error = result && result.ok === false && result.message ? String(result.message) : '';
+      renderOptionalPacks();
+      return result;
+    }).catch(function (error) {
+      if (request !== state.optionalPacks.request) return null;
+      state.optionalPacks.loading = false;
+      state.optionalPacks.loaded = true;
+      state.optionalPacks.error = error && error.message ? String(error.message) : String(error || '');
+      renderOptionalPacks();
+      return null;
+    });
+  }
+
+  function renderOptionalPacks() {
+    if (!els.optionalPacks) return;
+    var items = Array.isArray(state.optionalPacks.items) ? state.optionalPacks.items : [];
+    if (!items.length) {
+      els.optionalPacks.hidden = true;
+      els.optionalPacks.replaceChildren();
+      return;
+    }
+    els.optionalPacks.hidden = false;
+    var heading = node('p', 'desktop-plugin-description', tr('可选运行扩展包（按需加载）', 'Optional runtime packs (on-demand)'));
+    var list = node('div', 'desktop-plugins-list');
+    items.forEach(function (pack) {
+      var row = node('div', 'desktop-optional-pack-row');
+      row.dataset.packId = String(pack && pack.id ? pack.id : '');
+      var title = node('strong', '', String((pack && (pack.name || pack.id)) || ''));
+      var stateText = pack && pack.installed
+        ? tr('已安装', 'Installed')
+        : pack && pack.bundled
+          ? tr('内置包可用', 'Bundled')
+          : tr('按需扩展', 'On-demand');
+      var badge = node('span', 'desktop-plugin-state', stateText);
+      badge.dataset.state = pack && pack.installed ? 'connected' : 'idle';
+      var meta = node('div', 'desktop-plugin-row-top');
+      append(meta, title, badge);
+      append(row, meta);
+      if (pack && pack.description) {
+        append(row, node('p', 'desktop-plugin-description', String(pack.description)));
+      }
+      list.appendChild(row);
+    });
+    els.optionalPacks.replaceChildren(heading, list);
+  }
+
   function readList() {
     if (state.loading) return Promise.resolve(null);
     var request = ++state.request;
+    readOptionalPacks();
     return call('list', {}).then(function (result) {
       if (request !== state.request) return null;
       acceptList(result);
@@ -2020,8 +2098,10 @@
     els.message.setAttribute('aria-atomic', 'true');
     var pages = buildPages();
     els.openScreen = node('div', 'desktop-plugins-list');
+    els.optionalPacks = node('div', 'desktop-optional-packs');
+    els.optionalPacks.hidden = true;
     els.dialog = createDialog();
-    append(els.root, header, pages, els.message, els.panels.discover, els.panels.installed, els.openScreen, els.dialog);
+    append(els.root, header, pages, els.message, els.panels.discover, els.panels.installed, els.openScreen, els.optionalPacks, els.dialog);
     selectPage(state.page, false);
     els.root.addEventListener('click', handleClick);
     els.root.addEventListener('change', handleContributionChange);
@@ -2052,7 +2132,7 @@
       root.addEventListener('pagehide', function () {
         Object.keys(state.contributionPanels).forEach(function (pluginId) {
           var currentPanel = state.contributionPanels[pluginId];
-          if (currentPanel && currentPanel.invoking) abortPluginPanelView(pluginId);
+          if (currentPanel && (currentPanel.invoking || currentPanel.mcpViewId)) abortPluginPanelView(pluginId, currentPanel);
         });
       });
     }

@@ -9,6 +9,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { writeJson, validBotId } = require('./persistence');
 const { validateAdmission, evaluateAdmission, snapshotFromFeishuEvent } = require('./channel-admission');
 const { BotServiceManager } = require('./bot-service-manager');
+const { resolveOptionalPackModule } = require('./optional-runtime-packs');
 const terminal = new Set(['sent', 'unknown', 'interrupted', 'rejected']);
 const PILOT_HISTORY_DAYS = 7;
 const PILOT_PAGE_SIZE = 50;
@@ -54,10 +55,14 @@ function validate(data) {
 }
 
 class FeishuManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk'), manualPilotConnectionId = '' }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk, manualPilotConnectionId = '', fallbackRequire }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST');
     this.home = path.join(home, 'feishu'); this.file = path.join(this.home, 'settings.json');
-    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk, manualPilotConnectionId });
+    const resolvedLoadSdk = loadSdk || (() => resolveOptionalPackModule('feishu-channel', '@larksuiteoapi/node-sdk', {
+      userDataDir: home,
+      fallbackRequire: fallbackRequire || (id => require(id)),
+    }));
+    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk: resolvedLoadSdk, manualPilotConnectionId });
     this.data = { version: 1, connections: [] }; this.entries = new Map(); this.epochs = new Map(); this.pending = 0; this.closed = false;
     this.queue = Promise.resolve(); this.storageError = false;
     try {
@@ -324,7 +329,10 @@ class FeishuManager {
       this.ready();
       if (response?.code !== 0 || !response.tenant_access_token) fail('FEISHU_CREDENTIALS_FAILED');
       return { ...this.result(), health: true };
-    } catch (_) { fail('FEISHU_CREDENTIALS_FAILED', '飞书凭据检查失败，请核对应用与网络。'); }
+    } catch (error) {
+      if (error?.code?.startsWith('OPTIONAL_PACK_')) throw error;
+      fail('FEISHU_CREDENTIALS_FAILED', '飞书凭据检查失败，请核对应用与网络。');
+    }
     finally { clearTimeout(timer); controller.abort(); }
   }); }
   connect(input) {
@@ -404,8 +412,9 @@ class FeishuManager {
         if (state === 'failed' || (e.state === 'connected' && state !== 'connected')) failed();
       }, 500);
       run.channel.start(); return this.result();
-    } catch (_) {
+    } catch (error) {
       await this.stopConnection(c.id, run.active ? 'failed' : e.state === 'failed' ? 'failed' : 'disconnected', run.active || e.state === 'failed' ? 'FEISHU_CONNECTION_FAILED' : '');
+      if (error?.code?.startsWith('OPTIONAL_PACK_')) throw error;
       fail('FEISHU_CONNECTION_FAILED', '飞书连接未建立，请核对应用事件订阅、凭据和网络。');
     }
   }); }

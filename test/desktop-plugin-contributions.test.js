@@ -118,3 +118,87 @@ test('app-only visibility hides helpers from model while allowing app calls, 4-c
   assert.ok(settled.every(err=>err?.code==='VIEW_CLOSED_ABORTED'));
   releasePending?.();
 });
+
+test('shared detailStore, shared viewLimiter, asMcpAppHandlers, and mcpAppHost UI bridge stay non-double-counted and scope-isolated',async t=>{
+  const {createAppDetailStore}=require('../src/result-payload-guard');
+  const {createViewCallLimiter}=require('../src/view-call-limiter');
+  const {createMcpAppHost}=require('../src/mcp-app-host');
+  const f=await fixture(t);
+  const code=`
+    exports.createPlugin=async()=>({
+      invoke:async(method,input)=>{
+        if(method==='big')return {rows:Array.from({length:20},(_,i)=>({i,text:'y'.repeat(120)}))};
+        if(method==='slow')return new Promise(()=>{});
+        return {method,input};
+      },
+      close:async()=>{}
+    });
+  `;
+  const manifest={contributions:{
+    tools:[
+      {id:'example.model',title:'Model',method:'ok',input:emptyInput,capabilities:['example.read'],visibility:['model','app']},
+      {id:'example.helper',title:'App Helper',method:'ok',input:emptyInput,capabilities:['example.read'],visibility:['app']},
+      {id:'example.big',title:'Big Output',method:'big',input:emptyInput,capabilities:['example.read'],visibility:['app']},
+      {id:'example.slow',title:'Slow Call',method:'slow',input:emptyInput,capabilities:['example.read'],visibility:['app']}
+    ],
+    actions:[],settings:[],panels:[]
+  }};
+  const a=f.archive('1.0.0',{manifest,code});
+  const store=await openDesktopPluginStore({home:f.home,keys:f.keys});
+  store.acceptCatalog(f.sign([a.release]));
+  const service=createDesktopPluginService({store,authorize:async()=>true});
+  f.cleanup.push(()=>service.close());
+  const admitted=await service.admit({publisher:'test-publisher',channel:'stable',id:'example',version:'1.0.0',sourcePath:a.file});
+  await service.activate(service.proposal('example',admitted.target),{enabled:true});
+
+  const detailStore=createAppDetailStore();
+  const viewLimiter=createViewCallLimiter({maxConcurrentPerView:4});
+  const mcpAppHost=createMcpAppHost({detailStore,viewLimiter,maxPersistedBytes:512});
+  f.cleanup.push(()=>mcpAppHost.close());
+  const api=createDesktopPluginContributions({getService:()=>service,maxPersistedBytes:512,detailStore,viewLimiter});
+  f.cleanup.push(()=>api.close());
+
+  const scope={botId:'owned',cwd:f.root};
+  let allowCalls=true;
+  mcpAppHost.registerApp(api.asMcpAppHandlers('example',{
+    resolveScope:botId=>({botId,cwd:f.root}),
+    approve:({signal})=>allowCalls?true:new Promise((_res,rej)=>signal.addEventListener('abort',()=>rej(signal.reason),{once:true})),
+  }));
+
+  assert.deepEqual(mcpAppHost.listTools({caller:'model'}).map(x=>x.name),['example.model']);
+  const uiBridge={mcpAppHost,resolveScope:id=>({botId:id,cwd:f.root}),listBots:()=>[{id:'owned',name:'Owned'}],approve:()=>true,assertOpen:()=>{}};
+  const opened=await desktopPluginContributionAction({action:'open-view',input:{appId:'example',botId:'owned',viewId:'mcp:example:1'}},uiBridge);
+  assert.match(opened.uri,/^ui:\/\/example\/[A-Za-z0-9_-]+\/index\.html$/);
+  await desktopPluginContributionAction({action:'open-view',input:{appId:'example',botId:'other',viewId:'mcp:example:2'}},uiBridge);
+
+  const bigRes=await desktopPluginContributionAction({action:'invoke',input:{pluginId:'example',contributionId:'example.big',botId:'owned',input:{},viewId:'mcp:example:1'}},uiBridge);
+  assert.equal(bigRes.result.resultOmitted,true);
+  assert.ok(bigRes.result.detailHandle);
+  const page=await desktopPluginContributionAction({action:'read-detail',input:{detailHandle:bigRes.result.detailHandle,botId:'owned',viewId:'mcp:example:1',offset:0,limit:1024}},uiBridge);
+  assert.ok(page.detail.chunk.length>0);
+  await assert.rejects(desktopPluginContributionAction({action:'read-detail',input:{detailHandle:bigRes.result.detailHandle,botId:'other',viewId:'mcp:example:2'}},uiBridge),{code:'DETAIL_SCOPE_DENIED'});
+
+  // Shared viewLimiter must allow full 4 concurrent calls (no double counting between host & contributions)
+  allowCalls=false;
+  const slowCalls=Array.from({length:4},()=>desktopPluginContributionAction({
+    action:'invoke',
+    input:{pluginId:'example',contributionId:'example.slow',botId:'owned',input:{},viewId:'mcp:example:1'}
+  },uiBridge).catch(e=>e));
+  await new Promise(r=>setTimeout(r,20));
+  assert.equal(mcpAppHost.activeCallCount('mcp:example:1'),4);
+  await assert.rejects(desktopPluginContributionAction({
+    action:'invoke',
+    input:{pluginId:'example',contributionId:'example.slow',botId:'owned',input:{},viewId:'mcp:example:1'}
+  },uiBridge),{code:'VIEW_CONCURRENCY_LIMIT'});
+  const aborted=await desktopPluginContributionAction({action:'abort-view',input:{viewId:'mcp:example:1'}},uiBridge);
+  assert.equal(aborted.aborted,4);
+  const settled=await Promise.all(slowCalls);
+  assert.ok(settled.every(err=>err?.code==='VIEW_CLOSED_ABORTED'));
+
+  // Closing contributions must NOT clear externally owned detailStore or close external viewLimiter
+  const otherEntry=detailStore.put({keep:'alive'},{scope:{appId:'other',botId:'owned',viewId:'v'}});
+  api.close();
+  assert.equal(detailStore.has(otherEntry.handle),true);
+  const lease=viewLimiter.acquire('post-close-check');
+  lease.release();
+});

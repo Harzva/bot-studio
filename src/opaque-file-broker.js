@@ -3,15 +3,53 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { resolveSpaceFile, openSpaceFile } = require('./file-viewer');
 const { validBotId } = require('./persistence');
 
 const OPAQUE_FILE_SCHEME = 'openbot-file';
+const VIEW_SCHEME = 'openbot-view';
 const MAX_OPAQUE_FILE_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_HANDLES = 64;
 const VIEW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/;
+
+const KINDS = ['markdown', 'html', 'image', 'video', 'audio', 'text', 'pdf', 'unknown'];
+
+const EXT_KIND = {
+  md: 'markdown', markdown: 'markdown', mdown: 'markdown',
+  html: 'html', htm: 'html', xhtml: 'html',
+  png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image',
+  svg: 'image', avif: 'image', bmp: 'image', ico: 'image',
+  mp4: 'video', m4v: 'video', webm: 'video', mov: 'video', mkv: 'video',
+  mp3: 'audio', wav: 'audio', m4a: 'audio', ogg: 'audio', oga: 'audio',
+  flac: 'audio', aac: 'audio', opus: 'audio',
+  pdf: 'pdf',
+  txt: 'text', srt: 'text', log: 'text', json: 'text', csv: 'text', tsv: 'text',
+  yml: 'text', yaml: 'text', toml: 'text', ini: 'text', conf: 'text',
+  js: 'text', mjs: 'text', cjs: 'text', ts: 'text', tsx: 'text', jsx: 'text',
+  py: 'text', rb: 'text', go: 'text', rs: 'text', java: 'text', kt: 'text',
+  c: 'text', h: 'text', cpp: 'text', hpp: 'text', cs: 'text', swift: 'text',
+  sh: 'text', bash: 'text', zsh: 'text', fish: 'text', sql: 'text',
+  css: 'text', scss: 'text', less: 'text', xml: 'text', plist: 'text',
+  gitignore: 'text', env: 'text', properties: 'text',
+};
+
+const MIME = {
+  markdown: 'text/markdown; charset=utf-8',
+  html: 'text/html; charset=utf-8',
+  image: { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon' },
+  video: { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska' },
+  audio: { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg', oga: 'audio/ogg', flac: 'audio/flac', aac: 'audio/aac', opus: 'audio/ogg' },
+  pdf: 'application/pdf',
+  text: 'text/plain; charset=utf-8',
+  unknown: 'application/octet-stream',
+};
+
+const TEXT_IMPORT_EXT = new Set(['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log']);
+const MEDIA_IMPORT_EXT = new Set([
+  ...Object.keys(MIME.image), ...Object.keys(MIME.video), ...Object.keys(MIME.audio), 'pdf',
+]);
+const IMPORT_LIMITS = { text: 512 * 1024, media: 200 * 1024 * 1024 };
 
 function fail(message, code = 'OPAQUE_FILE_ERROR') {
   return Object.assign(new Error(message), { code });
@@ -28,6 +66,107 @@ function assertViewId(viewId) {
   return viewId;
 }
 
+function extOf(name) {
+  const base = path.basename(String(name || '')).toLowerCase();
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return base === '.gitignore' || base === '.env' ? base.slice(1) : '';
+  return base.slice(dot + 1);
+}
+
+/** 按扩展名分类；认不出的一律 unknown，不猜内容。 */
+function sniffKind(name) {
+  const ext = extOf(name);
+  let kind = EXT_KIND[ext] || 'unknown';
+  if (kind === 'unknown' && (ext === 'gitignore' || ext === 'env')) kind = 'text';
+  let mime = MIME[kind] || MIME.unknown;
+  if (typeof mime === 'object') mime = mime[ext] || MIME.unknown;
+  return { kind, ext, mime };
+}
+
+/** space:import 口径：返回 'text' | 'media' | 'rejected'。 */
+function importKindForFile(name) {
+  const ext = extOf(name);
+  if (TEXT_IMPORT_EXT.has(ext)) return 'text';
+  if (MEDIA_IMPORT_EXT.has(ext)) return 'media';
+  return 'rejected';
+}
+
+function resolveSpaceFile(store, botId, name) {
+  const safe = path.basename(String(name || ''));
+  if (!safe || safe === '.' || safe === '..') throw new Error('文件名无效');
+  const dir = store.spaceDir(botId);
+  const filePath = path.join(dir, safe);
+  store._assertInside(filePath);
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) throw new Error('不是普通文件');
+  const info = sniffKind(safe);
+  return { botId, filePath, name: safe, size: stat.size, kind: info.kind, ext: info.ext, mime: info.mime };
+}
+
+/** Revalidate each capability request and pin the checked file for streaming. */
+function openSpaceFile(store, botId, name) {
+  const resolved = resolveSpaceFile(store, botId, name);
+  const before = fs.lstatSync(resolved.filePath);
+  if (before.isSymbolicLink() || !before.isFile()) throw new Error('不是空间内的普通文件');
+  const fd = fs.openSync(resolved.filePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    store._assertInside(resolved.filePath);
+    const stat = fs.fstatSync(fd);
+    const after = fs.lstatSync(resolved.filePath);
+    if (!stat.isFile() || after.isSymbolicLink() || stat.dev !== before.dev || stat.ino !== before.ino ||
+        stat.dev !== after.dev || stat.ino !== after.ino) throw new Error('文件在读取前已变更');
+    return { ...resolved, size: stat.size, fd };
+  } catch (error) {
+    fs.closeSync(fd);
+    throw error;
+  }
+}
+
+/**
+ * Single underlying bounded capability/token store shared across file-viewer and opaque-file-broker.
+ */
+function createTokenStore({ maxTokens = 8 } = {}) {
+  const limit = Number.isInteger(maxTokens) && maxTokens > 0 ? maxTokens : 8;
+  const tokens = new Map();
+  return {
+    issue(payload) {
+      const token = crypto.randomBytes(24).toString('base64url');
+      tokens.set(token, payload);
+      while (tokens.size > limit) tokens.delete(tokens.keys().next().value);
+      return token;
+    },
+    resolve(token, { touch = false } = {}) {
+      if (typeof token !== 'string' || !TOKEN_RE.test(token)) return null;
+      const entry = tokens.get(token) || null;
+      if (entry && touch) {
+        tokens.delete(token);
+        tokens.set(token, entry);
+      }
+      return entry;
+    },
+    revoke(token) {
+      if (typeof token !== 'string' || !TOKEN_RE.test(token)) return false;
+      return tokens.delete(token);
+    },
+    revokeWhere(predicate) {
+      let removed = 0;
+      for (const [token, entry] of tokens.entries()) {
+        if (predicate(entry, token)) {
+          tokens.delete(token);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+    revokeAll() { tokens.clear(); },
+    get size() { return tokens.size; },
+  };
+}
+
+function buildUri(token, name) {
+  return `${OPAQUE_FILE_SCHEME}://file/${encodeURIComponent(token)}/${encodeURIComponent(String(name || 'file'))}`;
+}
+
 function parseUri(uri) {
   let parsed;
   try {
@@ -38,6 +177,34 @@ function parseUri(uri) {
   if (parsed.protocol !== OPAQUE_FILE_SCHEME + ':') return null;
   if ((parsed.hostname || '').toLowerCase() !== 'file') return null;
   if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  const parts = parsed.pathname.replace(/^\//, '').split('/');
+  if (parts.length !== 2) return null;
+  let token;
+  let name;
+  try {
+    token = decodeURIComponent(parts[0]);
+    name = decodeURIComponent(parts[1]);
+  } catch (_) {
+    return null;
+  }
+  if (!TOKEN_RE.test(token)) return null;
+  if (!name || name === '.' || name === '..' || path.basename(name) !== name) return null;
+  return { token, name };
+}
+
+function buildViewUrl(token, name) {
+  return `${VIEW_SCHEME}://view/${encodeURIComponent(token)}/${encodeURIComponent(String(name || 'file'))}`;
+}
+
+function parseViewUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url || ''));
+  } catch (_) {
+    return null;
+  }
+  if (parsed.protocol !== VIEW_SCHEME + ':') return null;
+  if ((parsed.hostname || '').toLowerCase() !== 'view') return null;
   const parts = parsed.pathname.replace(/^\//, '').split('/');
   if (parts.length !== 2) return null;
   let token;
@@ -79,7 +246,7 @@ function createOpaqueFileBroker({
     throw fail('需要有效的 Bot 校验回调', 'FILE_BROKER_INVALID_HOST');
   }
 
-  const handles = new Map();
+  const handleStore = createTokenStore({ maxTokens: maxHandles });
 
   function issue({ viewId, botId, name, writable = false }) {
     assertViewId(viewId);
@@ -91,10 +258,9 @@ function createOpaqueFileBroker({
     if (lstat.isSymbolicLink() || !lstat.isFile()) {
       throw fail('不能代理空间外的符号链接文件', 'FILE_SYMLINK_FORBIDDEN');
     }
-    const token = crypto.randomBytes(24).toString('base64url');
     const capabilities = { read: true, write: Boolean(writable) };
     const entry = {
-      token,
+      token: '',
       viewId,
       botId,
       name: resolved.name,
@@ -102,13 +268,13 @@ function createOpaqueFileBroker({
       maxBytes,
       issuedAt: Date.now(),
     };
-    handles.set(token, entry);
-    while (handles.size > maxHandles) {
-      handles.delete(handles.keys().next().value);
-    }
-    const uri = `${OPAQUE_FILE_SCHEME}://file/${encodeURIComponent(token)}/${encodeURIComponent(resolved.name)}`;
+    const token = handleStore.issue(entry);
+    entry.token = token;
+    const uri = buildUri(token, resolved.name);
+    const viewUrl = buildViewUrl(token, resolved.name);
     return {
       uri,
+      viewUrl,
       name: resolved.name,
       kind: resolved.kind,
       mime: resolved.mime,
@@ -122,13 +288,11 @@ function createOpaqueFileBroker({
     assertViewId(viewId);
     const parsed = parseUri(uri);
     if (!parsed) throw fail('无效的文件资源 URI', 'FILE_HANDLE_NOT_FOUND');
-    const entry = handles.get(parsed.token);
+    const entry = handleStore.resolve(parsed.token, { touch: false });
     if (!entry || entry.viewId !== viewId || entry.name !== parsed.name || !botExists(entry.botId)) {
       throw fail('文件资源句柄不存在或已失效', 'FILE_HANDLE_NOT_FOUND');
     }
-    handles.delete(parsed.token);
-    handles.set(parsed.token, entry);
-    return entry;
+    return handleStore.resolve(parsed.token, { touch: true });
   }
 
   function read(uri, { viewId, encoding = 'utf8' } = {}) {
@@ -230,43 +394,71 @@ function createOpaqueFileBroker({
     }
   }
 
+  /**
+   * Open an unbuffered read-only descriptor (`fd`) from an `openbot-file://` capability URI
+   * without imposing the 10 MiB IPC payload cap (suitable for HTTP Range media streaming).
+   * Caller owns closing the returned `fd`.
+   */
+  function openStream(uri, { viewId } = {}) {
+    const entry = resolveEntry(uri, viewId);
+    const opened = openSpaceFile(store, entry.botId, entry.name);
+    return {
+      ...opened,
+      uri,
+      viewUrl: buildViewUrl(entry.token, entry.name),
+      viewId: entry.viewId,
+    };
+  }
+
+  /**
+   * Resolve an `openbot-view://view/<token>/<name>` request against the single underlying capability store
+   * and open a revalidated descriptor (`fd`) for protocol streaming. Returns `null` for unknown,
+   * malformed, mismatched, or revoked tokens so custom protocol handlers can reply 404 safely.
+   */
+  function resolveViewStream(viewUrl, { viewId } = {}) {
+    if (viewId !== undefined) assertViewId(viewId);
+    const parsed = parseViewUrl(viewUrl);
+    if (!parsed) return null;
+    const entry = handleStore.resolve(parsed.token, { touch: false });
+    if (!entry || entry.name !== parsed.name || (viewId !== undefined && entry.viewId !== viewId) || !botExists(entry.botId)) {
+      return null;
+    }
+    handleStore.resolve(parsed.token, { touch: true });
+    const opened = openSpaceFile(store, entry.botId, entry.name);
+    return {
+      ...opened,
+      uri: buildUri(entry.token, entry.name),
+      viewUrl,
+      viewId: entry.viewId,
+    };
+  }
+
   function revokeView(viewId) {
     assertViewId(viewId);
-    let removed = 0;
-    for (const [token, entry] of handles.entries()) {
-      if (entry.viewId === viewId) {
-        handles.delete(token);
-        removed++;
-      }
-    }
-    return removed;
+    return handleStore.revokeWhere((entry) => entry.viewId === viewId);
   }
 
   function revokeBot(botId) {
     if (!validBotId(botId)) return 0;
-    let removed = 0;
-    for (const [token, entry] of handles.entries()) {
-      if (entry.botId === botId) {
-        handles.delete(token);
-        removed++;
-      }
-    }
-    return removed;
+    return handleStore.revokeWhere((entry) => entry.botId === botId);
   }
 
   function revokeAll() {
-    handles.clear();
+    handleStore.revokeAll();
   }
 
   function size() {
-    return handles.size;
+    return handleStore.size;
   }
 
   return Object.freeze({
     issue,
     parseUri,
+    parseViewUrl,
     read,
     write,
+    openStream,
+    resolveViewStream,
     revokeView,
     revokeBot,
     revokeAll,
@@ -276,8 +468,23 @@ function createOpaqueFileBroker({
 
 module.exports = {
   OPAQUE_FILE_SCHEME,
+  VIEW_SCHEME,
+  KINDS,
+  EXT_KIND,
+  IMPORT_LIMITS,
+  TEXT_IMPORT_EXT,
+  MEDIA_IMPORT_EXT,
   MAX_OPAQUE_FILE_BYTES,
   DEFAULT_MAX_HANDLES,
+  extOf,
+  sniffKind,
+  importKindForFile,
+  resolveSpaceFile,
+  openSpaceFile,
+  createTokenStore,
+  buildUri,
   parseUri,
+  buildViewUrl,
+  parseViewUrl,
   createOpaqueFileBroker,
 };

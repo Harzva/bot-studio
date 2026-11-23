@@ -5,6 +5,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { validBotId } = require('./persistence');
 const { VIEWPORT } = require('./screen');
+const { resolveOptionalPackModule } = require('./optional-runtime-packs');
 
 const BARRIER = 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))';
 const CONDITION_PREFIX = '(() => { const c = ';
@@ -111,7 +112,10 @@ class BrowserWindowShim extends EventEmitter {
   async launch() {
     this.assertOpen();
     const dir = secureDirectory(this.owner.dir, this.botId);
-    const chromium = this.owner.chromium || require('playwright-core').chromium;
+    const chromium = this.owner.chromium || resolveOptionalPackModule('browser-automation', 'playwright-core', {
+      userDataDir: this.owner.userDataDir,
+      fallbackRequire: this.owner.fallbackRequire || (id => require(id)),
+    }).chromium;
     const context = this._context = await chromium.launchPersistentContext(dir, {
       executablePath: this.owner.executablePath, headless: this.owner.headless, chromiumSandbox: true,
       viewport: { ...VIEWPORT }, screen: { ...VIEWPORT }, acceptDownloads: this._browserPageEnabled,
@@ -344,11 +348,11 @@ class BrowserWindowShim extends EventEmitter {
 }
 
 class NodeBrowserWindows {
-  constructor({ dir, executablePath, headless = true, chromium, launchTimeout = 20000, navigationTimeout = 20000, captureTimeout = 2000 } = {}) {
+  constructor({ dir, executablePath, headless = true, chromium, userDataDir, fallbackRequire, launchTimeout = 20000, navigationTimeout = 20000, captureTimeout = 2000 } = {}) {
     if (typeof dir !== 'string' || !dir) throw error('缺少节点浏览器会话目录', 'BAD_BROWSER_OPTIONS');
     this.dir = path.resolve(dir); this.executablePath = executablePath ? path.resolve(executablePath) : '';
-    this.headless = headless !== false; this.chromium = chromium; this.launchTimeout = launchTimeout;
-    this.navigationTimeout = navigationTimeout; this.captureTimeout = captureTimeout;
+    this.headless = headless !== false; this.chromium = chromium; this.userDataDir = userDataDir; this.fallbackRequire = fallbackRequire;
+    this.launchTimeout = launchTimeout; this.navigationTimeout = navigationTimeout; this.captureTimeout = captureTimeout;
     this.windows = new Map(); this.closing = new Map(); this.started = false; this.lastError = '';
   }
   available() {

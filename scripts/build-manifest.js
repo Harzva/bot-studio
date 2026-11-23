@@ -10,13 +10,26 @@ const PACKAGER_LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock
 
 // The lockfile defines package locations, including nested versions. Hash package
 // contents separately so a developer's devDependencies never enter the release.
-function productionFingerprint(base = root, { requireOfficeRuntime = false } = {}) {
+function productionFingerprint(base = root, { requireOfficeRuntime = false, requireDesktopSlimming = false } = {}) {
   const lock = JSON.parse(fs.readFileSync(path.join(base, 'package-lock.json'), 'utf8'));
   const officePackaging = require('../src/office-runtime-packaging');
+  const policy = require('../src/desktop-package-policy');
   const officeRuntime = officePackaging.readReceipt(base, lock, requireOfficeRuntime);
+  const slimmingPath = path.join(base, policy.SLIMMING_RECEIPT);
+  if (!fs.existsSync(slimmingPath) && requireDesktopSlimming) {
+    throw new Error('Missing desktop slimming receipt; rebuild before releasing');
+  }
+  const desktopSlimming = fs.existsSync(slimmingPath)
+    ? policy.validateSlimmingReceipt(JSON.parse(fs.readFileSync(slimmingPath, 'utf8')), lock)
+    : undefined;
+  const omittedSlimming = new Set(Object.keys(desktopSlimming?.omittedPackages || {}));
   const productionDependencies = {}, productionFiles = {};
   for (const [name, locked] of Object.entries(lock.packages).sort(([a], [b]) => a.localeCompare(b))) {
     if (!name || locked.dev) continue;
+    if (omittedSlimming.has(name)) {
+      if (fs.existsSync(path.join(base, name))) throw new Error('Omitted slimmed dependency still exists on disk: ' + name);
+      continue;
+    }
     const packageFile = path.join(base, name, 'package.json');
     if (!fs.existsSync(packageFile) && locked.optional) continue;
     if (!fs.existsSync(packageFile)) throw new Error('Missing production dependency: ' + name);
@@ -33,11 +46,12 @@ function productionFingerprint(base = root, { requireOfficeRuntime = false } = {
     };
     visit(name);
   }
-  const receipt = path.join(base, require('../src/desktop-package-policy').RECEIPT);
-  const desktopPruning = fs.existsSync(receipt) ? require('../src/desktop-package-policy').validateReceipt(JSON.parse(fs.readFileSync(receipt)), lock) : undefined;
-  if (desktopPruning) require('../src/desktop-package-policy').verifyPrunedDistribution(desktopPruning, lock, productionFiles, [], base);
+  const receipt = path.join(base, policy.RECEIPT);
+  const desktopPruning = fs.existsSync(receipt) ? policy.validateReceipt(JSON.parse(fs.readFileSync(receipt)), lock) : undefined;
+  if (desktopPruning) policy.verifyPrunedDistribution(desktopPruning, lock, productionFiles, [], base);
+  if (desktopSlimming) policy.verifySlimmedDistribution(desktopSlimming, lock, productionFiles, [], base);
   if (officeRuntime) officePackaging.verifyProduction(officeRuntime, lock, productionDependencies, productionFiles, base);
-  return { productionDependencies, productionFiles, ...(desktopPruning ? { desktopPruning } : {}), ...(officeRuntime ? { officeRuntime } : {}),
+  return { productionDependencies, productionFiles, ...(desktopPruning ? { desktopPruning } : {}), ...(desktopSlimming ? { desktopSlimming } : {}), ...(officeRuntime ? { officeRuntime } : {}),
     productionSha256: hash(JSON.stringify({ productionDependencies, productionFiles })) };
 }
 if (require.main === module) {
@@ -54,7 +68,7 @@ if (require.main === module) {
         : {})
     },
     platform: 'darwin', arch: 'arm64', signature: 'ad-hoc', uiBaseline: checkUiBaseline(root), ...fingerprint(),
-    ...productionFingerprint(root, { requireOfficeRuntime: true })
+    ...productionFingerprint(root, { requireOfficeRuntime: true, requireDesktopSlimming: true })
   }, null, 2) + '\n');
 }
 module.exports = { fingerprint, productionFingerprint, hash };

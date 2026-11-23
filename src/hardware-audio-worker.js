@@ -6,6 +6,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { EnergyEndpoint } = require('./hardware-audio-endpoint');
+let resolveOptionalPackModule = null;
+try {
+  ({ resolveOptionalPackModule } = require('./optional-runtime-packs'));
+} catch (error) {
+  if (error?.code !== 'MODULE_NOT_FOUND') throw error;
+}
+function loadVoiceModule(name) {
+  if (typeof resolveOptionalPackModule !== 'function') return require(name);
+  const userDataDir = workerData?.userDataDir || (typeof process !== 'undefined' ? (process.env.OPENBOT_USERDATA || process.env.GROKBOT_USERDATA) : undefined);
+  return resolveOptionalPackModule('local-voice', name, { userDataDir, fallbackRequire: id => require(id) });
+}
 let epoch = 0, session = null, suppressed = false, awakeUntil = 0, pausedWakeMs = 0;
 let decoder, spotter, keywordStream, detector, recognizer, sherpa, tokens, englishLexicon;
 let manual = null, manualEnded = null;
@@ -71,7 +82,7 @@ function resetBuffers(preserveNoise = false) {
   manualEnded = null;
   if (manual) { for (const samples of manual.frames) samples.fill(0); manual = null; }
   const oldDecoder = decoder; decoder = null; oldDecoder?.delete();
-  const OpusScript = require('opusscript'); decoder = nativeCall(() => new OpusScript(16000, 1, OpusScript.Application.VOIP));
+  const OpusScript = loadVoiceModule('opusscript'); decoder = nativeCall(() => new OpusScript(16000, 1, OpusScript.Application.VOIP));
   if (detector) nativeCall(() => detector.reset());
   if (spotter) keywordStream = nativeCall(() => spotter.createStream());
   preRoll.fill(0); preRoll = new Float32Array(0); sinceReset = 0;
@@ -117,7 +128,7 @@ function configure(message) {
     resetBuffers(Boolean(message.preserveWake && same));
     send('state', { state: !session ? 'idle' : suppressed ? 'suppressed' : session.inputMode === 'ptt' ? 'ptt-idle' : isMeetingPassive ? 'listening' : awakeUntil > Date.now() ? 'awake' : 'listening', ready: Boolean(session), acousticBargeIn: false,
       supportedWakeNames, unsupportedWakeNames, ...(unsupportedWakeNames.length ? { reason: 'some-wake-names-unsupported' } : {}) });
-  } catch (error) { if (stopping()) throw canceled; spotter = null; configuredNames = ''; resetBuffers(); report('AUDIO_WAKE_NAME_UNSUPPORTED'); send('state', { state: 'wake-name-unsupported', ready: false }); }
+  } catch (error) { if (stopping()) throw canceled; spotter = null; configuredNames = ''; try { resetBuffers(); } catch (_) {} report(error?.code?.startsWith('OPTIONAL_PACK_') ? error.code : 'AUDIO_WAKE_NAME_UNSUPPORTED'); send('state', { state: 'wake-name-unsupported', ready: false }); }
 }
 function remember(samples) {
   const max = 16000, size = Math.min(max, preRoll.length + samples.length), next = new Float32Array(size);
@@ -355,7 +366,7 @@ function handleMessage(message) {
         else handleAudio(message.packet);
       }
     }
-    catch (error) { if (stopping()) throw canceled; report(/^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_RECOGNITION_FAILED'); resetBuffers(); }
+    catch (error) { if (stopping()) throw canceled; report(error?.code?.startsWith('OPTIONAL_PACK_') ? error.code : /^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_RECOGNITION_FAILED'); try { resetBuffers(); } catch (_) {} }
     finally { if (!stopping()) parentPort.postMessage({ type: 'ack', epoch }); }
     } catch (error) {
       if (!stopping()) throw error;
@@ -376,12 +387,12 @@ try {
   tokens = new Set(fs.readFileSync(path.join(root, 'kws/tokens.txt'), 'utf8').split(/\r?\n/).map(line => line.split(/\s+/)[0]).filter(Boolean));
   englishLexicon = new Map(fs.readFileSync(path.join(root, 'kws/en.phone'), 'utf8').split(/\r?\n/).filter(Boolean).map(line => { const [word, ...phones] = line.trim().split(/\s+/); return [word.toUpperCase(), phones]; }));
   checkpoint();
-  sherpa = require('sherpa-onnx-node');
+  sherpa = loadVoiceModule('sherpa-onnx-node');
   recognizer = nativeCall(() => new sherpa.OfflineRecognizer({ featConfig: { sampleRate: 16000, featureDim: 80 }, modelConfig: { senseVoice: { model: path.join(root, 'asr/model.int8.onnx'), language: 'auto', useInverseTextNormalization: 1 }, tokens: path.join(root, 'asr/tokens.txt'), numThreads: 2, provider: 'cpu', debug: 0 } }));
   detector = nativeCall(() => new sherpa.Vad({ sileroVad: { model: path.join(root, 'vad/silero_vad.onnx'), threshold: 0.5, minSilenceDuration: 0.6, minSpeechDuration: 0.2, maxSpeechDuration: 15, windowSize: 512 }, sampleRate: 16000, numThreads: 1, provider: 'cpu', debug: 0 }, 20));
   checkpoint();
   parentPort.postMessage({ type: 'ready' });
 } catch (error) {
-  if (!stopping()) parentPort.postMessage({ type: 'fatal', code: /^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_MODELS_UNAVAILABLE' });
+  if (!stopping()) parentPort.postMessage({ type: 'fatal', code: error?.code?.startsWith('OPTIONAL_PACK_') ? error.code : /^AUDIO_[A-Z_]+$/.test(error.message) ? error.message : 'AUDIO_MODELS_UNAVAILABLE', ...(error?.installHint ? { installHint: error.installHint } : {}) });
   shutdown();
 }

@@ -1,0 +1,121 @@
+{
+  "schema": "openbot.optional-runtime-pack/1",
+  "id": "local-voice",
+  "name": "Local Voice ASR/VAD/Opus Runtime",
+  "description": "Externalized sherpa-onnx-node (darwin-arm64 ONNX/Sherpa native libs) and opusscript codec runtime.",
+  "version": "1.13.8",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin"
+  ],
+  "architectures": [
+    "arm64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <26",
+    "nativeAddons": true
+  },
+  "estimatedSavingsBytes": 35098548,
+  "packages": [
+    {
+      "name": "sherpa-onnx-node",
+      "version": "1.13.8",
+      "role": "asr-vad-kws"
+    },
+    {
+      "name": "sherpa-onnx-darwin-arm64",
+      "version": "1.13.8",
+      "role": "native-addon"
+    },
+    {
+      "name": "opusscript",
+      "version": "0.1.1",
+      "role": "audio-codec"
+    }
+  ],
+  "deduplicates": [
+    "node_modules/sherpa-onnx-node",
+    "node_modules/sherpa-onnx-darwin-arm64",
+    "node_modules/opusscript"
+  ],
+  "sourceRoots": [
+    "node_modules/sherpa-onnx-node",
+    "node_modules/sherpa-onnx-darwin-arm64",
+    "node_modules/opusscript"
+  ],
+  "modules": {
+    "sherpa-onnx-node": {
+      "entry": "node_modules/sherpa-onnx-node/sherpa-onnx.js",
+      "format": "cjs",
+      "bytes": 2080,
+      "sha256": "120bb60c0f9042236573236abf44935c8403fa7e27cd6cbb3cbd08fe3900271a"
+    },
+    "opusscript": {
+      "entry": "node_modules/opusscript/index.js",
+      "format": "cjs",
+      "bytes": 4235,
+      "sha256": "b539ae317c54820a73399bec2c832136c70c5221ac8c3fa3555421d9b417d50e"
+    }
+  },
+  "files": [
+    {
+      "path": "node_modules/sherpa-onnx-node/sherpa-onnx.js",
+      "bytes": 2080,
+      "sha256": "120bb60c0f9042236573236abf44935c8403fa7e27cd6cbb3cbd08fe3900271a",
+      "sourcePath": "node_modules/sherpa-onnx-node/sherpa-onnx.js",
+      "role": "module-entry"
+    },
+    {
+      "path": "node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node",
+      "bytes": 644448,
+      "sha256": "e37e09b2b21e0b07abf0c37d7423884a8ff161fdba8c67407bc99bfe99af8a55",
+      "sourcePath": "node_modules/sherpa-onnx-darwin-arm64/sherpa-onnx.node",
+      "role": "native-addon"
+    },
+    {
+      "path": "node_modules/sherpa-onnx-darwin-arm64/libonnxruntime.dylib",
+      "bytes": 29006384,
+      "sha256": "b0613d0ae53199a83b05fa48e169211498e9d40d54beaa372068ebe5ec5b0929",
+      "sourcePath": "node_modules/sherpa-onnx-darwin-arm64/libonnxruntime.dylib",
+      "role": "native-library"
+    },
+    {
+      "path": "node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-c-api.dylib",
+      "bytes": 4275368,
+      "sha256": "6baf16572b925c6d4722a3ffdb7d34c3de6477ba6e587baf8c4573cc3f889ca1",
+      "sourcePath": "node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-c-api.dylib",
+      "role": "native-library"
+    },
+    {
+      "path": "node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-cxx-api.dylib",
+      "bytes": 161936,
+      "sha256": "370e7b9e4a198dde7d07390c4aa8a49b0840974271065632fbacbde99a1a615c",
+      "sourcePath": "node_modules/sherpa-onnx-darwin-arm64/libsherpa-onnx-cxx-api.dylib",
+      "role": "native-library"
+    },
+    {
+      "path": "node_modules/opusscript/index.js",
+      "bytes": 4235,
+      "sha256": "b539ae317c54820a73399bec2c832136c70c5221ac8c3fa3555421d9b417d50e",
+      "sourcePath": "node_modules/opusscript/index.js",
+      "role": "module-entry"
+    },
+    {
+      "path": "node_modules/opusscript/build/opusscript_native_wasm.js",
+      "bytes": 24826,
+      "sha256": "176802f6e4a7616d3049c5361e2d448f6b2cadd6d9946f1d434e5ab5789d2fe3",
+      "sourcePath": "node_modules/opusscript/build/opusscript_native_wasm.js",
+      "role": "wasm-loader"
+    },
+    {
+      "path": "node_modules/opusscript/build/opusscript_native_wasm.wasm",
+      "bytes": 317635,
+      "sha256": "e24b269dbfde9f357de19f5b4f6458010be356d7122b0bb8bfe439504a6d5c33",
+      "sourcePath": "node_modules/opusscript/build/opusscript_native_wasm.wasm",
+      "role": "wasm-binary"
+    }
+  ],
+  "installHint": "本地语音识别与 Opus 编解码运行时包尚未安装。请在设置 → 插件中下载安装 \"local-voice\" 运行时包，或将其部署到 <userData>/desktop-plugins-v1/packs/local-voice。 / Optional runtime pack \"local-voice\" is not installed."
+}

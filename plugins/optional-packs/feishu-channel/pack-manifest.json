@@ -1,0 +1,62 @@
+{
+  "schema": "openbot.optional-runtime-pack/1",
+  "id": "feishu-channel",
+  "name": "Feishu Channel SDK Runtime",
+  "description": "Externalized @larksuiteoapi/node-sdk runtime for Feishu bot connections and customer pilot transport.",
+  "version": "1.76.0",
+  "hostApi": "^1.1.0",
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "architectures": [
+    "arm64",
+    "x64"
+  ],
+  "minimumOS": {},
+  "runtime": {
+    "kind": "node-process",
+    "node": ">=22 <26",
+    "nativeAddons": false
+  },
+  "estimatedSavingsBytes": 30259126,
+  "packages": [
+    {
+      "name": "@larksuiteoapi/node-sdk",
+      "version": "1.76.0",
+      "role": "channel-sdk"
+    }
+  ],
+  "deduplicates": [
+    "node_modules/@larksuiteoapi/node-sdk"
+  ],
+  "sourceRoots": [
+    "node_modules/@larksuiteoapi/node-sdk"
+  ],
+  "modules": {
+    "@larksuiteoapi/node-sdk": {
+      "entry": "node_modules/@larksuiteoapi/node-sdk/lib/index.js",
+      "format": "cjs",
+      "bytes": 6274536,
+      "sha256": "4e816e0ff140cd33d931105b3198ae7685cc40b44bfd1fa8da158308246d5491"
+    }
+  },
+  "files": [
+    {
+      "path": "node_modules/@larksuiteoapi/node-sdk/package.json",
+      "bytes": 1544,
+      "sha256": "2a5da04a9f35c9d2a6f3550f5ad5bb221dc1cdbea83ccef2c1247336bade5373",
+      "sourcePath": "node_modules/@larksuiteoapi/node-sdk/package.json",
+      "role": "package-manifest"
+    },
+    {
+      "path": "node_modules/@larksuiteoapi/node-sdk/lib/index.js",
+      "bytes": 6274536,
+      "sha256": "4e816e0ff140cd33d931105b3198ae7685cc40b44bfd1fa8da158308246d5491",
+      "sourcePath": "node_modules/@larksuiteoapi/node-sdk/lib/index.js",
+      "role": "module-entry"
+    }
+  ],
+  "installHint": "飞书通道 SDK 运行时包尚未安装。请在设置 → 插件中下载安装 \"feishu-channel\" 运行时包，或将其部署到 <userData>/desktop-plugins-v1/packs/feishu-channel。 / Optional runtime pack \"feishu-channel\" is not installed."
+}

@@ -139,16 +139,35 @@
     guide.appendChild(link); card.appendChild(guide);
     return card;
   }
-  function mount(grid) {
+  // Keep all 27 catalog entries & exported keys intact for provenance tests, while
+  // hiding the 21 unimplemented empty placeholders (supportLevel === 'planned' && !webUrl)
+  // by default so only 6 actionable directory entries (3 live + 3 webUrl netdisks) render.
+  var LEGACY_PLANNED_HIDDEN_DEFAULT = true;
+
+  function isHiddenPlaceholder(item) {
+    return item.supportLevel === 'planned' && !item.webUrl;
+  }
+
+  function mount(grid, options) {
     if (!grid || !grid.ownerDocument) return 0;
+    var includePlanned = Boolean(options && options.includePlanned === true);
     var added = 0;
+    var hidden = 0;
     entries.forEach(function (item) {
       // The existing cards include their working handlers and self-host guides.
       // Missing one is an integration error, not a reason to invent a login UI.
       if (existingIds.indexOf(item.id) >= 0 || grid.querySelector('[data-app="' + item.id + '"]')) return;
+      if (LEGACY_PLANNED_HIDDEN_DEFAULT && !includePlanned && isHiddenPlaceholder(item)) {
+        hidden++;
+        return;
+      }
       grid.appendChild(createPlannedCard(grid.ownerDocument, item));
       added++;
     });
+    if (typeof grid.setAttribute === 'function') {
+      grid.setAttribute('data-catalog-active-count', String(existingIds.length + added));
+      grid.setAttribute('data-catalog-hidden-count', String(hidden));
+    }
     return added;
   }
   return Object.freeze({ entries: entries, existingIds: existingIds, mount: mount, applyExistingLogos: applyExistingLogos });

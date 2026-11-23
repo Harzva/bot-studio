@@ -1,7 +1,14 @@
 'use strict';
 
 const { validBotId } = require('./persistence');
-const { redactSecrets } = require('./secret-redactor');
+const {
+  SECRET_KEY_RE,
+  UNSAFE_KEYS,
+  isPlainRecord,
+  redactText,
+  sanitizePlainJson,
+  escapeXmlJson,
+} = require('./protocol-sanitizer');
 
 const DEFAULT_MAX_VIEWS_PER_BOT = 8;
 const DEFAULT_MAX_TEXT_BYTES = 4096;
@@ -9,9 +16,7 @@ const DEFAULT_MAX_STRUCTURED_BYTES = 8192;
 const DEFAULT_MAX_INJECTED_BYTES = 16384;
 
 const VIEW_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'toJSON']);
 const UI_CONTEXT_SOURCES = Object.freeze(['a2ui', 'a2page', 'plugin', 'workbench']);
-const SECRET_KEY_RE = /(token|secret|password|apikey|api_key|authorization|credential)/i;
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 
 const CONTEXT_HEADER =
@@ -39,12 +44,11 @@ function sanitizeTitle(title) {
   if (typeof title !== 'string' || !title.trim() || title.length > 160 || CONTROL_CHAR_RE.test(title)) {
     throw fail('无效的 UI 视图标题');
   }
-  return redactSecrets(title.trim()).text.slice(0, 160);
+  return redactText(title.trim()).slice(0, 160);
 }
 
 function sanitizeTextValue(value) {
-  const cleaned = redactSecrets(value).text;
-  return cleaned.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]');
+  return redactText(value);
 }
 
 function parseContent(content, maxTextBytes) {
@@ -56,8 +60,7 @@ function parseContent(content, maxTextBytes) {
     if (content.length > 16) throw fail('UI 上下文内容块过多');
     const parts = [];
     for (const block of content) {
-      if (!block || typeof block !== 'object' || Array.isArray(block) ||
-          ![Object.prototype, null].includes(Object.getPrototypeOf(block))) {
+      if (!isPlainRecord(block)) {
         throw fail('UI 上下文内容块格式无效');
       }
       if (block.type !== 'text' || typeof block.text !== 'string') {
@@ -76,54 +79,35 @@ function parseContent(content, maxTextBytes) {
   return redacted;
 }
 
-function sanitizePlainValue(value, depth = 0, seen = new WeakSet()) {
-  if (depth > 12) throw fail('UI 结构化上下文嵌套过深');
-  if (value === null || typeof value === 'boolean') return value;
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) throw fail('UI 结构化上下文包含非法数字');
-    return value;
-  }
-  if (typeof value === 'string') return sanitizeTextValue(value);
-  if (typeof value !== 'object') throw fail('UI 结构化上下文包含非法类型');
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== Array.prototype && proto !== null) {
-    throw fail('UI 结构化上下文必须是纯 JSON 对象');
-  }
-  if (seen.has(value)) throw fail('UI 结构化上下文存在循环引用');
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      const keys = Reflect.ownKeys(value);
-      if (keys.length !== value.length + 1) throw fail('UI 结构化上下文数组格式非法');
-      return Array.from({ length: value.length }, (_, i) => {
-        const desc = Object.getOwnPropertyDescriptor(value, String(i));
-        if (!desc || !Object.hasOwn(desc, 'value')) throw fail('UI 结构化上下文禁止 getter');
-        return sanitizePlainValue(desc.value, depth + 1, seen);
-      });
-    }
-    const keys = Reflect.ownKeys(value);
-    if (keys.some(key => typeof key !== 'string')) throw fail('UI 结构化上下文禁止 Symbol 键');
-    if (keys.length > 256) throw fail('UI 结构化上下文字段过多');
-    const out = {};
-    for (const key of keys.sort()) {
-      const desc = Object.getOwnPropertyDescriptor(value, key);
-      if (UNSAFE_KEYS.has(key) || !desc || !Object.hasOwn(desc, 'value')) {
-        throw fail('UI 结构化上下文包含不安全字段');
-      }
-      out[key] = SECRET_KEY_RE.test(key)
-        ? '[REDACTED]'
-        : sanitizePlainValue(desc.value, depth + 1, seen);
-    }
-    return out;
-  } finally {
-    seen.delete(value);
-  }
+const UI_CONTEXT_ERROR_MESSAGES = Object.freeze({
+  MAX_DEPTH: 'UI 结构化上下文嵌套过深',
+  INVALID_NUMBER: 'UI 结构化上下文包含非法数字',
+  INVALID_TYPE: 'UI 结构化上下文包含非法类型',
+  INVALID_PROTOTYPE: 'UI 结构化上下文必须是纯 JSON 对象',
+  CYCLE: 'UI 结构化上下文存在循环引用',
+  INVALID_ARRAY: 'UI 结构化上下文数组格式非法',
+  GETTER: 'UI 结构化上下文禁止 getter',
+  SYMBOL_KEY: 'UI 结构化上下文禁止 Symbol 键',
+  TOO_MANY_KEYS: 'UI 结构化上下文字段过多',
+  UNSAFE_KEY: 'UI 结构化上下文包含不安全字段',
+});
+
+function sanitizePlainValue(value) {
+  return sanitizePlainJson(value, {
+    mode: 'throw',
+    maxDepth: 12,
+    maxKeys: 256,
+    unsafeKeys: UNSAFE_KEYS,
+    secretKeyRe: SECRET_KEY_RE,
+    sortKeys: true,
+    stringSanitizer: sanitizeTextValue,
+    errorFactory: (reason, fallback) => fail(UI_CONTEXT_ERROR_MESSAGES[reason] || fallback),
+  });
 }
 
 function parseStructuredContent(raw, maxStructuredBytes) {
   if (raw === undefined || raw === null) return null;
-  if (typeof raw !== 'object' || Array.isArray(raw) ||
-      ![Object.prototype, null].includes(Object.getPrototypeOf(raw))) {
+  if (!isPlainRecord(raw)) {
     throw fail('structuredContent 必须是纯 JSON 对象');
   }
   const clean = sanitizePlainValue(raw, 0);
@@ -224,7 +208,7 @@ function createUiModelContextStore({
     const included = [];
     const formatBlock = (items, omittedCount) => {
       const payload = omittedCount > 0 ? { views: items, omittedViews: omittedCount } : { views: items };
-      return `${CONTEXT_HEADER}<ui-model-context>\n${JSON.stringify(payload, null, 2)}\n</ui-model-context>`;
+      return `${CONTEXT_HEADER}<ui-model-context>\n${escapeXmlJson(payload, 2)}\n</ui-model-context>`;
     };
     for (let i = 0; i < recentFirst.length; i++) {
       const candidateItem = cloneView(recentFirst[i]);

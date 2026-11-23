@@ -4,6 +4,13 @@ const { isIP } = require('node:net');
 const { DEFAULT_API_BASE_URL } = require('./api-defaults');
 const { fetchNetwork } = require('./network');
 const { DELIVERY_CHANNELS } = require('./dsh-concept-manifest');
+const {
+  SECRET_KEY_RE,
+  redactText,
+  looksLikeSecretValue: canonicalLooksLikeSecretValue,
+  assertNoSecretLiterals: canonicalAssertNoSecretLiterals,
+  sanitizePlainJson,
+} = require('./protocol-sanitizer');
 
 const DEEPSEEK_L2_ENDPOINTS = Object.freeze({
   search: '/v1/tools/search',
@@ -18,26 +25,20 @@ const DEEPSEEK_BUILTIN_CHAT_TOOLS = Object.freeze({
   readUrl: Object.freeze({ type: 'deepseek_read_url' }),
 });
 
-const SECRET_KEY_RE = /(token|secret|password|apikey|api_key|authorization|credential)/i;
 const PRIVATE_HOST_SUFFIX_RE = /\.(local|internal|localhost)$/i;
 
 function makeL2Error(code, message, extra = {}) {
   return Object.assign(new Error(redactSecrets(message)), { code, ...extra });
 }
 
-function sanitizeRedactedValue(value, seen = new WeakSet()) {
-  if (value == null) return value;
-  if (typeof value === 'string') return redactSecrets(value);
-  if (typeof value !== 'object') return value;
+function normalizeErrorsForRedaction(value, seen = new WeakSet()) {
   if (value instanceof Error) return redactSecrets(value.message);
-  if (seen.has(value)) return '[Circular]';
+  if (value === null || typeof value !== 'object' || seen.has(value)) return value;
   seen.add(value);
-  if (Array.isArray(value)) {
-    return value.map(item => sanitizeRedactedValue(item, seen));
-  }
+  if (Array.isArray(value)) return value.map((item) => normalizeErrorsForRedaction(item, seen));
   const out = {};
   for (const [key, nested] of Object.entries(value)) {
-    out[key] = SECRET_KEY_RE.test(key) ? '[REDACTED]' : sanitizeRedactedValue(nested, seen);
+    out[key] = normalizeErrorsForRedaction(nested, seen);
   }
   return out;
 }
@@ -52,48 +53,33 @@ function sanitizeRedactedValue(value, seen = new WeakSet()) {
 function redactSecrets(input) {
   if (input && typeof input === 'object' && !(input instanceof Error)) {
     try {
-      return redactSecrets(JSON.stringify(sanitizeRedactedValue(input)));
+      const prepared = normalizeErrorsForRedaction(input);
+      const sanitized = sanitizePlainJson(prepared, {
+        mode: 'coerce',
+        maxDepth: 32,
+        maxKeys: Infinity,
+        secretKeyRe: SECRET_KEY_RE,
+        stringSanitizer: (str) => redactSecrets(str),
+      });
+      return redactSecrets(JSON.stringify(sanitized));
     } catch (_) {
       return '[REDACTED_OBJECT]';
     }
   }
-  let text = input instanceof Error ? input.message : String(input ?? '');
-  text = text.replace(/\b(Bearer|Basic)\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{4,}/gi, (_, scheme) => `${scheme} [REDACTED]`);
-  const replaceAssigned = (raw, q, key, sep, dq, sq, uq, forceColonSpace = false) => {
-    if (dq !== undefined) {
-      if (dq === '[REDACTED]' || /^(?:Bearer|Basic)\s+\[REDACTED\]/i.test(dq)) return raw;
-      return `${q}${key}${q}${sep}"[REDACTED]"`;
-    }
-    if (sq !== undefined) {
-      if (sq === '[REDACTED]' || /^(?:Bearer|Basic)\s+\[REDACTED\]/i.test(sq)) return raw;
-      return `${q}${key}${q}${sep}'[REDACTED]'`;
-    }
-    if (uq === '[REDACTED]') return raw;
-    return forceColonSpace && !q ? `${key}: [REDACTED]` : `${q}${key}${q}${sep}[REDACTED]`;
-  };
-  text = text.replace(
-    /(["']?)\b(x-api-key)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(?!\[REDACTED(?:_KEY)?\])([^\s,;'"&}\]]+))/gi,
-    (raw, q, key, sep, dq, sq, uq) => replaceAssigned(raw, q, key, sep, dq, sq, uq, true),
-  );
-  text = text.replace(
-    /(["'])\b(authorization)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')/gi,
-    (raw, q, key, sep, dq, sq) => replaceAssigned(raw, q, key, sep, dq, sq, undefined, false),
-  );
-  text = text.replace(
-    /(["']?)\b(api_key|apikey|token|secret|password|credential)\b\1\s*([:=])\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|(?!\[REDACTED(?:_KEY)?\])([^\s,;'"&}\]]+))/gi,
-    (raw, q, key, sep, dq, sq, uq) => replaceAssigned(raw, q, key, sep, dq, sq, uq, false),
-  );
-  text = text.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_KEY]');
-  return text;
+  const text = input instanceof Error ? input.message : String(input ?? '');
+  return redactText(text, {
+    skReplacement: '[REDACTED_KEY]',
+    minSkLength: 8,
+    includeBroadAuth: true,
+    includeBroadKv: true,
+  });
 }
 
 function looksLikeSecretValue(text) {
-  if (typeof text !== 'string' || !text) return false;
-  if (/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/i.test(text)) return true;
-  if (/\bsk-[A-Za-z0-9_-]{8,}\b/.test(text)) return true;
-  if (/\bx-api-key\s*[:=]\s*[^\s]+/i.test(text)) return true;
-  if (/https?:\/\/[^/\s:@]+:[^/\s:@]+@/i.test(text)) return true;
-  return false;
+  return canonicalLooksLikeSecretValue(text, {
+    includeXApiKey: true,
+    minBearerLength: 6,
+  });
 }
 
 /**
@@ -103,26 +89,17 @@ function looksLikeSecretValue(text) {
  * @param {string} [location]
  */
 function assertNoSecretLiterals(value, location = 'descriptor') {
-  if (value == null) return true;
-  if (typeof value === 'string') {
-    if (looksLikeSecretValue(value)) {
-      throw makeL2Error('DSH_PLUGIN_SCHEMA_PRIVATE', `Secret-like literal rejected at ${location}`);
-    }
-    return true;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => assertNoSecretLiterals(item, `${location}[${index}]`));
-    return true;
-  }
-  if (typeof value === 'object') {
-    for (const [key, nested] of Object.entries(value)) {
-      if (SECRET_KEY_RE.test(key)) {
-        throw makeL2Error('DSH_PLUGIN_SCHEMA_PRIVATE', `Private credential field "${key}" rejected at ${location}`);
-      }
-      assertNoSecretLiterals(nested, `${location}.${key}`);
-    }
-  }
-  return true;
+  return canonicalAssertNoSecretLiterals(value, location, {
+    includeXApiKey: true,
+    minBearerLength: 6,
+    rejectAnySecretKeyName: true,
+    allowRedactedPlaceholder: false,
+    errorCode: 'DSH_PLUGIN_SCHEMA_PRIVATE',
+    createError: (loc, detail) => makeL2Error(
+      'DSH_PLUGIN_SCHEMA_PRIVATE',
+      detail.startsWith('Private credential field') ? detail : `Secret-like literal rejected at ${loc}`,
+    ),
+  });
 }
 
 function isPrivateIpv4(ip) {

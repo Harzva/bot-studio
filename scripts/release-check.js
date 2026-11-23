@@ -77,6 +77,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
     throw new Error('Packaged UI baseline record does not match this build');
   }
   if (JSON.stringify(embedded.desktopPruning) !== JSON.stringify(build.desktopPruning)) throw new Error('Packaged desktop pruning record does not match this build');
+  if (JSON.stringify(embedded.desktopSlimming) !== JSON.stringify(build.desktopSlimming)) throw new Error('Packaged desktop slimming record does not match this build');
   if (JSON.stringify(embedded.officeRuntime) !== JSON.stringify(build.officeRuntime)) throw new Error('Packaged office runtime record does not match this build');
   if (build.files['src/office-runtime-packaging.js'] && !build.officeRuntime) throw new Error('Missing office runtime packaging receipt; rebuild before releasing');
   if (!build.productionDependencies || !build.productionFiles || !build.productionSha256) {
@@ -122,6 +123,25 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
           hash(fs.readFileSync(physical)) !== build.files[name]) throw new Error('Desktop plugin worker closure is not physically unpacked: ' + name);
     }
   }
+  if (build.files['vendor/cua-driver/cua-driver']) {
+    const name = 'vendor/cua-driver/cua-driver';
+    const physical = path.join(archive + '.unpacked', name);
+    const stat = fs.lstatSync(physical);
+    if (!asar.statFile(archive, name).unpacked || stat.isSymbolicLink() || !stat.isFile() ||
+        fs.realpathSync(physical) !== physical || hash(fs.readFileSync(physical)) !== build.files[name]) {
+      throw new Error('CUA native driver is not physically unpacked: ' + name);
+    }
+    fs.accessSync(physical, fs.constants.X_OK);
+  }
+  for (const name of Object.keys(build.files)) {
+    if (!/^vendor\/dsh-superterminal-openbot\/.*\.mjs$/.test(name)) continue;
+    const physical = path.join(archive + '.unpacked', name);
+    const stat = fs.lstatSync(physical);
+    if (!asar.statFile(archive, name).unpacked || stat.isSymbolicLink() || !stat.isFile() ||
+        fs.realpathSync(physical) !== physical || hash(fs.readFileSync(physical)) !== build.files[name]) {
+      throw new Error('SuperTerminal ESM worker is not physically unpacked: ' + name);
+    }
+  }
   if (packedPkg.name !== pkg.name || packedPkg.version !== pkg.version || packedPkg.main !== pkg.main ||
       JSON.stringify(packedPkg.dependencies || {}) !== JSON.stringify(pkg.dependencies || {}) ||
       JSON.stringify(packedPkg.optionalDependencies || {}) !== JSON.stringify(pkg.optionalDependencies || {})) {
@@ -130,7 +150,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
   for (const [name, locked] of Object.entries(lock.packages)) {
     if (!name || locked.dev) continue;
     const item = build.productionDependencies[name];
-    if (!item && locked.optional) continue;
+    const slimmedOmitted = Boolean(build.desktopSlimming?.omittedPackages?.[name]);
+    if (!item && (locked.optional || slimmedOmitted)) continue;
     if (!item || item.version !== locked.version || item.integrity !== (locked.integrity || '')) {
       throw new Error('Packaged production dependency does not match lockfile: ' + name);
     }
@@ -157,8 +178,17 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
   const officeRuntime = build.officeRuntime ?
     require('../src/office-runtime-packaging').verifyPackagedDistribution(asar, archive, build, lock, entries) : undefined;
   if (build.files['src/desktop-package-policy.js'] && !build.desktopPruning) throw new Error('Missing desktop pruning receipt; rebuild before releasing');
+  if (build.files['src/desktop-package-policy.js'] && !build.desktopSlimming) throw new Error('Missing desktop slimming receipt; rebuild before releasing');
   const desktopPruning = build.desktopPruning ? require('../src/desktop-package-policy').verifyPrunedDistribution(build.desktopPruning, lock, build.productionFiles, entries, archive + '.unpacked') : undefined;
+  const desktopSlimming = build.desktopSlimming ? require('../src/desktop-package-policy').verifySlimmedDistribution(build.desktopSlimming, lock, build.productionFiles, entries, archive + '.unpacked') : undefined;
   for (const name of entries) {
+    if (/\.(?:node|dylib)$/.test(name)) {
+      const physical = path.join(archive + '.unpacked', name);
+      const stat = fs.lstatSync(physical);
+      if (!asar.statFile(archive, name).unpacked || stat.isSymbolicLink() || !stat.isFile() || fs.realpathSync(physical) !== physical) {
+        throw new Error('Native binary/library is not physically unpacked: ' + name);
+      }
+    }
     // Upstream dependencies can contain tests; only first-party development/data
     // directories are forbidden. Every dependency package must be in the manifest.
     if (!name.startsWith('node_modules/') && /(?:^|\/)(?:test|work|outputs|\.git)(?:\/|$)/.test(name)) {
@@ -174,6 +204,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
   }
   return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256,
     ...(dshRuntime ? { dshRuntime } : {}), ...(codexHome ? { codexHome } : {}), ...(desktopPruning ? { desktopPruning } : {}),
+    ...(desktopSlimming ? { desktopSlimming } : {}),
     ...(officeRuntime ? { officeRuntime } : {}) };
 }
 

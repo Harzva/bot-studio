@@ -216,3 +216,121 @@ test('event count cap, malicious terminal fields and open-message remote cancell
   const result = await runAgui(opts(endpoint)); assert.equal(result.text, 'hello');
   assert.equal(JSON.stringify(result).includes('fake result'), false);
 });
+
+test('opt-in onActivity passes redacted, bounded ACTIVITY_SNAPSHOT, ACTIVITY_DELTA and SUBAGENT_* without altering text output', async t => {
+  const events = [
+    start,
+    { type: 'SUBAGENT_STARTED', subagentRunId: 'sub-1', name: 'researcher', description: 'Check sk-' + '1234567890abcdefghijklmnop' },
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'act-1', activityType: 'generic', subagentRunId: 'sub-1',
+      content: { status: 'running', apiKey: 'secret-val', note: 'Bearer abcdefghijklmnopqrstuvwx1234' }, extraField: 'ignored' },
+    { type: 'ACTIVITY_DELTA', messageId: 'act-1', activityType: 'generic', subagentRunId: 'sub-1',
+      patch: [{ op: 'replace', path: '/status', value: 'done with sk-' + 'abcdefghijklmnopqrstuvwx12' }] },
+    { type: 'SUBAGENT_FINISHED', subagentRunId: 'sub-1', outcome: { type: 'success' }, result: { token: 'secret-token', ok: true } },
+    { type: 'SUBAGENT_STARTED', subagentRunId: 'sub-2', name: 'checker' },
+    { type: 'SUBAGENT_ERROR', subagentRunId: 'sub-2', message: 'failed Bearer abcdefghijklmnopqrstuvwx1234', code: 'E_CHECK' },
+    textStart,
+    content('hello'),
+    textEnd,
+    finish,
+  ];
+  const endpoint = await fixture(t, events);
+  const activities = [];
+  const result = await runAgui({
+    ...opts(endpoint),
+    allowActivityEvents: true,
+    onActivity: event => {
+      assert.throws(() => { event.type = 'MUTATED'; });
+      activities.push(event);
+    },
+  });
+  assert.deepEqual(result, { text: 'hello', completion: { status: 'confirmed' }, agui: { threadId, runId, outcome: 'success' } });
+  assert.equal(activities.length, 6);
+  assert.equal(activities[0].type, 'SUBAGENT_STARTED');
+  assert.equal(activities[0].description.includes('1234567890'), false);
+  assert.equal(activities[1].type, 'ACTIVITY_SNAPSHOT');
+  assert.equal(activities[1].content.apiKey, '[REDACTED]');
+  assert.equal(activities[1].content.note.includes('abcdefghijklmnopqrstuvwx1234'), false);
+  assert.equal(Object.hasOwn(activities[1], 'extraField'), false);
+  assert.equal(activities[2].type, 'ACTIVITY_DELTA');
+  assert.equal(activities[2].patch[0].value.includes('abcdefghijklmnopqrstuvwx12'), false);
+  assert.equal(activities[3].type, 'SUBAGENT_FINISHED');
+  assert.equal(activities[3].result.token, '[REDACTED]');
+  assert.equal(activities[4].type, 'SUBAGENT_STARTED');
+  assert.equal(activities[5].type, 'SUBAGENT_ERROR');
+  assert.equal(activities[5].message.includes('abcdefghijklmnopqrstuvwx1234'), false);
+});
+
+test('opt-in activity stream enforces allowActivityEvents:false suppression, bounds, unsafe-patch rejection, and fail-closed invariants', async t => {
+  const endpoint = await fixture(t, [
+    start,
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'act-1', activityType: 'generic', content: { ok: true } },
+    textStart,
+    content('hello'),
+    textEnd,
+    finish,
+  ]);
+  const suppressed = [];
+  await runAgui({ ...opts(endpoint), allowActivityEvents: false, onActivity: ev => suppressed.push(ev) });
+  assert.equal(suppressed.length, 0);
+
+  // Activity without assistant text still fails closed
+  const noText = await fixture(t, [
+    start,
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'act-1', activityType: 'generic', content: { ok: true } },
+    finish,
+  ]);
+  await assert.rejects(runAgui({ ...opts(noText), allowActivityEvents: true, onActivity() {} }), { code: 'AGUI_PROTOCOL_ERROR' });
+
+  // Prototype-polluting JSON patch in ACTIVITY_DELTA fails closed
+  const unsafePatch = await fixture(t, [
+    start,
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'act-1', activityType: 'generic', content: { step: 1 } },
+    { type: 'ACTIVITY_DELTA', messageId: 'act-1', activityType: 'generic',
+      patch: [{ op: 'add', path: '/__proto__/polluted', value: true }] },
+    textStart, content('hello'), textEnd, finish,
+  ]);
+  await assert.rejects(runAgui({ ...opts(unsafePatch), allowActivityEvents: true }), { code: 'AGUI_PROTOCOL_ERROR' });
+  assert.equal({}.polluted, undefined);
+
+  // Delta without prior snapshot fails closed
+  const orphanDelta = await fixture(t, [
+    start,
+    { type: 'ACTIVITY_DELTA', messageId: 'missing', activityType: 'generic',
+      patch: [{ op: 'replace', path: '/step', value: 2 }] },
+    textStart, content('hello'), textEnd, finish,
+  ]);
+  await assert.rejects(runAgui({ ...opts(orphanDelta), allowActivityEvents: true }), { code: 'AGUI_PROTOCOL_ERROR' });
+
+  // Subagent text messages and tool calls stay rejected even with allowActivityEvents: true
+  const subagentText = await fixture(t, [
+    start, { ...textStart, subagentRunId: 'child' }, content('hello'), textEnd, finish,
+  ]);
+  await assert.rejects(runAgui({ ...opts(subagentText), allowActivityEvents: true }), { code: 'AGUI_PROTOCOL_ERROR' });
+
+  const toolAttempt = await fixture(t, [
+    start, { type: 'TOOL_CALL_START', toolCallId: 't1', toolCallName: 'exec' }, ...good.slice(1),
+  ]);
+  await assert.rejects(runAgui({ ...opts(toolAttempt), allowActivityEvents: true }), { code: 'AGUI_CAPABILITY_UNSUPPORTED' });
+
+  // Cumulative activity byte limit enforced via LIMITS.outputBytes
+  const bigChunk = 'a'.repeat(180000);
+  const flooded = await fixture(t, [
+    start,
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'a1', activityType: 'generic', content: { data: bigChunk } },
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'a2', activityType: 'generic', content: { data: bigChunk } },
+    { type: 'ACTIVITY_SNAPSHOT', messageId: 'a3', activityType: 'generic', content: { data: bigChunk } },
+    textStart, content('hello'), textEnd, finish,
+  ]);
+  await assert.rejects(runAgui({ ...opts(flooded), allowActivityEvents: true }), { code: 'AGUI_LIMIT_EXCEEDED' });
+
+  // Errors thrown in onActivity do not leak secret details
+  await assert.rejects(runAgui({
+    ...opts(endpoint),
+    allowActivityEvents: true,
+    onActivity() { throw new Error('private-activity-secret https://internal.invalid/'); },
+  }), error => {
+    assert.equal(error.code, 'AGUI_PROTOCOL_ERROR');
+    assert.equal(/private-activity-secret|internal\.invalid/.test(error.message + error.stack), false);
+    return true;
+  });
+});

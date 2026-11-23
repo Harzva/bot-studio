@@ -398,6 +398,26 @@ async function run() {
     assert.ok(getSpec('claude').acpNote.includes('适配器'));
   });
 
+  await check('目录：三档协议分级、ACP 首选、单一 App Server 旗舰及 legacy CLI 标记完整', () => {
+    const acpIds = ['qwen', 'kimi', 'opencode', 'copilot', 'codebuddy', 'workbuddy', 'cline', 'hermes', 'openclaw', 'muse'];
+    for (const id of acpIds) {
+      const spec = getSpec(id);
+      assert.strictEqual(spec.protocolTier, 'acp', id + ' protocolTier must be acp');
+      assert.strictEqual(spec.defaultTransport || spec.preferredTransport, 'acp', id + ' preferredTransport must be acp');
+    }
+    const appServerSpecs = CATALOG.filter((item) => item.protocolTier === 'app-server');
+    assert.deepStrictEqual(appServerSpecs.map((s) => s.id), ['codex']);
+    assert.strictEqual(getSpec('codex').appServerFlagship, true);
+    for (const id of ['goose', 'amp', 'aider']) {
+      const spec = getSpec(id);
+      assert.strictEqual(spec.protocolTier, 'cli');
+      assert.strictEqual(spec.legacyCliFallback, true);
+    }
+    for (const item of CATALOG) {
+      assert.ok(['acp', 'app-server', 'cli'].includes(item.protocolTier), item.id + ' missing protocolTier');
+    }
+  });
+
   await check('ACP：JSON-RPC id 0 的初始化响应可正确完成并清理请求', async () => {
     const client = new AcpClient({ bin: fake.bin, args: ['acp'] });
     try {

@@ -7,6 +7,7 @@ const {
   createHiddenFrameLru,
   bindInlineCardHeightGuard,
   collectA2uiCheckboxes,
+  bindSilentChecklistSync,
   createFreshMountFetcher,
 } = require('../src/view-guardrails');
 
@@ -143,4 +144,72 @@ test('collectA2uiCheckboxes reads light DOM and shadow DOM checkboxes, and fresh
   assert.equal(first.stale, true);
   assert.equal(second.stale, false);
   assert.deepEqual(second.value, { name: 'second', aborted: false });
+});
+
+test('bindSilentChecklistSync consolidates change wiring, deduplication, and cleanup', async () => {
+  const listeners = new Map();
+  let items = [
+    { tagName: 'INPUT', type: 'checkbox', checked: false, id: 'c1', getAttribute: () => 'Item A', closest: () => null },
+    { tagName: 'INPUT', type: 'checkbox', checked: true, id: 'c2', getAttribute: () => 'Item B', closest: () => null },
+  ];
+  const container = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+    querySelectorAll: () => items,
+    children: [],
+  };
+  let metaActive = true;
+  const sent = [];
+  const dispose = bindSilentChecklistSync({
+    container,
+    debounceMs: 10,
+    send: payload => sent.push(payload),
+    getMeta: () => (metaActive ? {
+      botId: 'bot-1',
+      viewId: 'a2ui:msg-1',
+      source: 'a2ui',
+      title: 'Checklist',
+      summaryLabel: 'Checklist',
+      kind: 'a2ui-checklist',
+      structured: { messageId: 'msg-1' },
+    } : null),
+  });
+
+  assert.equal(listeners.has('change'), true);
+  listeners.get('change')();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].botId, 'bot-1');
+  assert.equal(sent[0].viewId, 'a2ui:msg-1');
+  assert.deepEqual(sent[0].structuredContent, {
+    kind: 'a2ui-checklist',
+    messageId: 'msg-1',
+    total: 2,
+    checked: ['Item B'],
+    unchecked: ['Item A'],
+  });
+
+  // Duplicate state is suppressed
+  listeners.get('change')();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(sent.length, 1);
+
+  // Changed checkbox triggers second emission
+  items[0].checked = true;
+  listeners.get('change')();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1].structuredContent.checked, ['Item A', 'Item B']);
+
+  // Null meta skips emission
+  metaActive = false;
+  items[1].checked = false;
+  listeners.get('change')();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(sent.length, 2);
+
+  // Dispose removes listener and suppresses pending schedule
+  metaActive = true;
+  dispose();
+  assert.equal(listeners.has('change'), false);
 });

@@ -139,12 +139,23 @@ function fsyncDirectory(directory) {
   finally { fs.closeSync(fd); }
 }
 
-function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve, assertOpen = () => {}, track = promise => promise }) {
+function createDsh2AgentWorkbench(options = {}) {
+  const {
+    directory,
+    getBot,
+    inspect,
+    execute,
+    approve,
+    assertOpen = () => {},
+    track = promise => promise,
+    detailStore: providedDetailStore,
+  } = options;
   if (!path.isAbsolute(directory) || [getBot, inspect, execute, approve, assertOpen, track].some(fn => typeof fn !== 'function')) {
     throw failure('工作台需要本机宿主。', 'DSH2AGENT_INVALID_HOST');
   }
   const active = new Map();
-  const detailStore = createAppDetailStore();
+  const detailStore = providedDetailStore || createAppDetailStore();
+  const ownsDetailStore = options.detailStore === undefined;
   let closed = false;
 
   function ready(signal, guard) {
@@ -375,7 +386,7 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
 
   async function close() {
     closed = true;
-    detailStore.clear();
+    if (ownsDetailStore) detailStore.clear();
     const pending = [...active.values()];
     for (const { controller } of pending) controller.abort();
     await Promise.allSettled(pending.map(({ run }) => run));
@@ -384,4 +395,66 @@ function createDsh2AgentWorkbench({ directory, getBot, inspect, execute, approve
   return { list, invoke, status, readResultDetail, close, isBusy: () => active.size > 0 };
 }
 
-module.exports = { createDsh2AgentWorkbench };
+function asMcpAppHandlers(workbench, {
+  providerBotId,
+  consumerBotId,
+  appId = 'dsh2agent-workbench',
+  title = 'DSH Workbench',
+} = {}) {
+  if (!workbench || typeof workbench.list !== 'function' || typeof workbench.invoke !== 'function') {
+    throw failure('工作台 MCP 适配器需要有效工作台实例。', 'DSH2AGENT_INVALID_HOST');
+  }
+  if (!validBotId(providerBotId)) {
+    throw failure('工作台 MCP 适配器需要有效提供者 Bot ID。', 'INVALID_ARGUMENT');
+  }
+  const baseScope = consumerBotId ? { consumerBotId, providerBotId } : undefined;
+  return {
+    appId,
+    title,
+    entryUri: `ui://${appId}/index.html`,
+    visibility: ['model', 'app'],
+    source: 'workbench',
+    handlers: {
+      listTools: () => [
+        {
+          name: 'dsh_workbench_list',
+          title: 'List DSH Workbench Actions',
+          visibility: ['model', 'app'],
+        },
+        {
+          name: 'dsh_workbench_invoke',
+          title: 'Invoke DSH Workbench Action',
+          visibility: ['model', 'app'],
+        },
+        {
+          name: 'dsh_workbench_status',
+          title: 'Check DSH Workbench Status',
+          visibility: ['model', 'app'],
+        },
+      ],
+      toolsCall: async ({ name, arguments: args = {}, signal }) => {
+        const callerScope = baseScope ? { ...baseScope, signal } : undefined;
+        if (name === 'dsh_workbench_list') {
+          return workbench.list(providerBotId, callerScope);
+        }
+        if (name === 'dsh_workbench_status') {
+          return workbench.status(args.requestId, callerScope);
+        }
+        if (name === 'dsh_workbench_invoke') {
+          if (args.botId !== undefined && args.botId !== providerBotId) {
+            throw failure('工作台请求的提供者不在当前授权范围。', 'DSH2AGENT_SCOPE_DENIED');
+          }
+          return workbench.invoke({ ...args, botId: providerBotId }, callerScope);
+        }
+        throw failure(`未知工作台动作: ${name}`, 'DSH_WORKBENCH_ACTION_UNAVAILABLE');
+      },
+      readDetail: ({ detailHandle, offset, limit }) => workbench.readResultDetail(
+        detailHandle,
+        baseScope,
+        { providerBotId, offset, limit }
+      ),
+    },
+  };
+}
+
+module.exports = { createDsh2AgentWorkbench, asMcpAppHandlers };

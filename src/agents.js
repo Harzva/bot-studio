@@ -19,6 +19,7 @@ const { spawn } = require('child_process');
 const { resolveBuddyLaunch } = require('./buddy-launch');
 const { executorFileIdentity, assertExecutorExecutable } = require('./executor-file-identity');
 const { resolveCodexCliLaunch } = require('./codex-runtime-resolver');
+const { isPlainRecord, redactText } = require('./protocol-sanitizer');
 const isCodex = spec => spec?.id === 'codex' && !spec.adapter;
 const isBuddy = spec => ['codebuddy', 'workbuddy'].includes(spec?.id) && !spec.adapter;
 function launchIdentity(launch) {
@@ -257,9 +258,27 @@ CATALOG.push({ id: 'muse', name: 'Muse Code', vendor: 'Muse', bin: 'muse',
 Object.assign(CATALOG.find(spec => spec.id === 'copilot'), { acp: { args: ['--acp', '--stdio'] },
   acpNote: '公开预览 ACP；须核实已安装版本与握手' });
 
+const LEGACY_CLI_FALLBACK_IDS = Object.freeze(new Set(['goose', 'amp', 'aider']));
+const APP_SERVER_FLAGSHIP_IDS = Object.freeze(new Set(['codex']));
+
 // OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
+// Enforce OPENBOT-HOST-LOCAL-AGENT-PROTOCOL-STANDARD 3-tier annotations while preserving legacy defaultTransport fields.
 CATALOG.forEach((spec) => {
   if (spec.id !== 'codex') spec.desc += '；权限由该 CLI 自身配置管理';
+  if (spec.acp) {
+    spec.protocolTier = 'acp';
+    spec.preferredTransport = 'acp';
+  } else if (spec.appserver && APP_SERVER_FLAGSHIP_IDS.has(spec.id)) {
+    spec.protocolTier = 'app-server';
+    spec.preferredTransport = 'app-server';
+    spec.appServerFlagship = true;
+  } else {
+    spec.protocolTier = 'cli';
+    spec.preferredTransport = 'cli';
+    if (LEGACY_CLI_FALLBACK_IDS.has(spec.id)) {
+      spec.legacyCliFallback = true;
+    }
+  }
 });
 
 const { createRegistry, projectCapabilities } = require('./agent-adapter-manifest');
@@ -559,12 +578,14 @@ async function shutdownAgents() {
   } finally { shuttingDown = false; }
 }
 function redactAgentError(text) {
-  return String(text || '')
-    .replace(/(Bearer\s+)[^\s"']+/gi, '$1[REDACTED]')
-    .replace(/\b(?:sk|xai)-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
-    .replace(/([?&](?:api[_-]?key|token|access_token)=)[^&\s"']+/gi, '$1[REDACTED]')
-    .replace(/((?:api[_-]?key|access[_-]?token|authorization|password|secret)\s*[=:]\s*)["']?[^\s,"'}]+/gi, '$1[REDACTED]')
-    .slice(0, 1000);
+  return redactText(text, {
+    minSkLength: 12,
+    minKvValueLength: 1,
+    includeXai: true,
+    includeBroadAuth: true,
+    includeBroadKv: true,
+    includeQueryParams: true,
+  }).slice(0, 1000);
 }
 
 // Only the trusted host supplies this per-run bridge configuration. It is not a
@@ -577,8 +598,7 @@ function normalizeMcpServers(value) {
   if (!Array.isArray(value) || value.length > 4) return invalid();
   const names = value.map(s => s?.name);
   if (new Set(names).size !== names.length || (names.includes('openbot_browser') && names.length !== 1)) return invalid();
-  const plain = v => v && typeof v === 'object' && !Array.isArray(v) &&
-    (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+  const plain = isPlainRecord;
   const string = (v, limit) => typeof v === 'string' && v.length <= limit && !v.includes('\0') &&
     // JSON escaping alone cannot make an unpaired UTF-16 surrogate valid TOML.
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);

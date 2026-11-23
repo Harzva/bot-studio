@@ -121,3 +121,49 @@ test('revokeBot invalidates all handles for that bot', t => {
   assert.throws(() => broker.read(h1.uri, { viewId: 'v1' }), { code: 'FILE_HANDLE_NOT_FOUND' });
   assert.equal(broker.read(h2.uri, { viewId: 'v1' }).text, 'beta');
 });
+
+
+test('openStream and resolveViewStream share single capability token, bypass IPC byte cap, enforce view isolation and symlink rejection', t => {
+  const { dir, store, broker } = setupBroker(t, { maxBytes: 128 });
+  const bigBuf = Buffer.alloc(256, 0x42);
+  store.writeFile('bot_1', 'clip.mp4', bigBuf);
+  store.writeFile('bot_1', 'swap.txt', 'original');
+
+  const handle = broker.issue({ viewId: 'viewer-stream', botId: 'bot_1', name: 'clip.mp4', writable: false });
+  assert.equal(broker.size(), 1);
+  assert.ok(handle.viewUrl.startsWith('openbot-view://view/'));
+  assert.throws(() => broker.read(handle.uri, { viewId: 'viewer-stream' }), { code: 'FILE_TOO_LARGE' });
+
+  const s1 = broker.openStream(handle.uri, { viewId: 'viewer-stream' });
+  try {
+    assert.equal(s1.size, 256);
+    assert.equal(fs.readFileSync(s1.fd).length, 256);
+  } finally {
+    fs.closeSync(s1.fd);
+  }
+  assert.throws(() => broker.openStream(handle.uri, { viewId: 'other-view' }), { code: 'FILE_HANDLE_NOT_FOUND' });
+
+  const s2 = broker.resolveViewStream(handle.viewUrl);
+  try {
+    assert.ok(s2);
+    assert.equal(s2.uri, handle.uri);
+    assert.equal(fs.readFileSync(s2.fd).length, 256);
+  } finally {
+    if (s2) fs.closeSync(s2.fd);
+  }
+  assert.equal(broker.resolveViewStream(handle.viewUrl, { viewId: 'other-view' }), null);
+  assert.equal(broker.resolveViewStream('openbot-view://view/bad-token/clip.mp4'), null);
+
+  const swapHandle = broker.issue({ viewId: 'viewer-stream', botId: 'bot_1', name: 'swap.txt' });
+  const targetPath = path.join(store.spaceDir('bot_1'), 'swap.txt');
+  const outsideFile = path.join(dir, 'outside-secret.txt');
+  fs.writeFileSync(outsideFile, 'secret');
+  fs.unlinkSync(targetPath);
+  fs.symlinkSync(outsideFile, targetPath);
+  assert.throws(() => broker.openStream(swapHandle.uri, { viewId: 'viewer-stream' }));
+  assert.throws(() => broker.resolveViewStream(swapHandle.viewUrl));
+
+  broker.revokeView('viewer-stream');
+  assert.equal(broker.resolveViewStream(handle.viewUrl), null);
+  assert.throws(() => broker.openStream(handle.uri, { viewId: 'viewer-stream' }), { code: 'FILE_HANDLE_NOT_FOUND' });
+});

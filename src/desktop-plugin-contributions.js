@@ -9,8 +9,74 @@ const effectiveVisibility=item=>Array.isArray(item?.visibility)&&item.visibility
 // recording jobs, or the exact command being rerun). Keep their dedicated flows.
 const managedBy=item=>item.pluginId==='desktop-capture'&&['capture.applications','capture.screenshot','capture.record','capture.demo-prepare','capture.voices','capture.narrate'].includes(item.id)
   ?'app_observe / app_demo':item.pluginId==='superterminal'&&item.id==='terminal.rerun'?'terminal_manage':null;
-function createDesktopPluginContributions({getService,assertOpen=()=>{},maxConcurrentPerView=4,maxPersistedBytes=MAX_PERSISTED_RESULT_BYTES,detailStore:providedDetailStore}={}){
-  const pending=new Set(),detailStore=providedDetailStore||createAppDetailStore(),viewLimiter=createViewCallLimiter({maxConcurrentPerView});let closing=false;
+function toMcpToolDescriptor(item){
+  return {
+    name:item.id,
+    title:item.title,
+    ...(item.description!==undefined?{description:item.description}:{}),
+    ...(item.input!==undefined?{inputSchema:item.input}:{}),
+    visibility:effectiveVisibility(item),
+    ...(item.capabilities!==undefined?{capabilities:item.capabilities}:{}),
+  };
+}
+function asMcpAppHandlers(contributions,pluginId,{resolveScope,approve,guard=()=>{},entryUri,title}={}){
+  if(!contributions||typeof contributions.list!=='function'||typeof contributions.invoke!=='function'){
+    throw fail('Plugin MCP App adapter requires a desktop plugin contributions instance');
+  }
+  if(typeof pluginId!=='string'||!pluginId)throw fail('Plugin MCP App adapter requires a pluginId');
+  if(typeof resolveScope!=='function'||typeof approve!=='function'){
+    throw fail('Plugin MCP App adapter requires resolveScope and approve callbacks');
+  }
+  const listTools=()=>contributions.list({caller:'all'}).filter(item=>item.pluginId===pluginId).map(toMcpToolDescriptor);
+  return {
+    appId:pluginId,
+    title:title||pluginId,
+    entryUri:entryUri||`ui://${pluginId}/index.html`,
+    visibility:['model','app'],
+    source:'plugin',
+    handlers:{
+      listTools,
+      toolsCall:async({name,arguments:args,botId,viewId,caller,signal,leaseAcquired,hostGuarded})=>{
+        const bound=resolveScope(botId);
+        return contributions.invoke(
+          {pluginId,contributionId:name,input:args??{}},
+          {
+            scope:bound,
+            signal,
+            caller:caller||'app',
+            ...(viewId!==undefined?{viewId}:{}),
+            skipViewLimit:Boolean(leaseAcquired),
+            skipResultGuard:Boolean(hostGuarded),
+            guard:()=>{
+              guard();
+              if(canonical(bound)!==canonical(resolveScope(botId)))throw fail('BOT workspace changed');
+            },
+            approve,
+          }
+        );
+      },
+      readDetail:({detailHandle,offset,limit,botId})=>{
+        const bound=resolveScope(botId);
+        return contributions.readDetail(detailHandle,{scope:{botId:bound.botId,pluginId},offset,limit});
+      },
+    },
+  };
+}
+function createDesktopPluginContributions(options={}){
+  const {
+    getService,
+    assertOpen=()=>{},
+    maxConcurrentPerView=4,
+    maxPersistedBytes=MAX_PERSISTED_RESULT_BYTES,
+    detailStore:providedDetailStore,
+    viewLimiter:providedViewLimiter,
+  }=options;
+  const pending=new Set();
+  const detailStore=providedDetailStore||createAppDetailStore();
+  const viewLimiter=providedViewLimiter||createViewCallLimiter({maxConcurrentPerView});
+  const ownsDetailStore=options.detailStore===undefined;
+  const ownsViewLimiter=options.viewLimiter===undefined;
+  let closing=false;
   function list({caller='all'}={}){
     assertOpen();
     if(!VISIBILITY_CALLERS.has(caller))throw fail('Unsupported contribution caller');
@@ -20,13 +86,13 @@ function createDesktopPluginContributions({getService,assertOpen=()=>{},maxConcu
       return [{...item,visibility,managedBy:managedBy(item)}];
     });
   }
-  async function invoke(raw,{scope,signal,guard=()=>{},approve,caller='all',viewId}={}){
+  async function invoke(raw,{scope,signal,guard=()=>{},approve,caller='all',viewId,detailScope,skipViewLimit=false,skipResultGuard=false}={}){
     if(closing)throw fail('Plugin host is closing');
     if(!VISIBILITY_CALLERS.has(caller))throw fail('Unsupported contribution caller');
     let lease=null;
     const controller=new AbortController();pending.add(controller);
     try{
-    lease=viewId!==undefined?viewLimiter.acquire(viewId,{signal}):null;
+    lease=!skipViewLimit&&viewId!==undefined?viewLimiter.acquire(viewId,{signal}):null;
     const activeSignal=lease?AbortSignal.any([lease.signal,controller.signal]):signal?AbortSignal.any([signal,controller.signal]):controller.signal;
     const request=plain(raw);canonical(request);fields(request,['pluginId','contributionId','input']);
     if(!scope?.botId||typeof approve!=='function')throw fail('Plugin invocation needs a bound BOT and approval surface');
@@ -48,13 +114,18 @@ function createDesktopPluginContributions({getService,assertOpen=()=>{},maxConcu
     check();if(accepted!==true&&accepted?.ok!==true)throw fail('插件操作未获批准。');
     const output=await service.invoke(item.pluginId,item.id,input,{scope:scopeSnapshot,signal:activeSignal,guard:check,capabilities:item.capabilities});
     check();
-    return guardPersistedResult(plain(output),{maxBytes:maxPersistedBytes,detailStore,scope:{botId:scopeSnapshot.botId,pluginId:item.pluginId}}).persisted;
+    const plainOutput=plain(output);
+    if(skipResultGuard)return plainOutput;
+    return guardPersistedResult(plainOutput,{maxBytes:maxPersistedBytes,detailStore,scope:detailScope||{botId:scopeSnapshot.botId,pluginId:item.pluginId}}).persisted;
     }finally{pending.delete(controller);lease?.release();}
   }
   function readDetail(handle,{scope,offset,limit}={}){assertOpen();return detailStore.read(handle,{scope,offset,limit});}
   function abortView(viewId){return viewLimiter.abortView(viewId);}
   function revokeBot(botId){return detailStore.revokeBot(botId);}
-  return {list,invoke,readDetail,abortView,revokeBot,close(){closing=true;for(const c of pending)c.abort();viewLimiter.close();detailStore.clear();}};
+  const api={list,invoke,readDetail,abortView,revokeBot,
+    asMcpAppHandlers:(pluginId,opts)=>asMcpAppHandlers(api,pluginId,opts),
+    close(){closing=true;for(const c of pending)c.abort();if(ownsViewLimiter)viewLimiter.close();if(ownsDetailStore)detailStore.clear();}};
+  return api;
 }
 function createDesktopPluginTools({RISK,failure}){
   return [{name:'desktop_plugin',title:'桌面插件功能',risk:RISK.confirm,delegatedSettings:true,
@@ -77,4 +148,4 @@ function createDesktopPluginDependency({host,scope,guard,approve,signal,allowPlu
         risk:'confirm',desc:'运行已核验版本中声明的插件功能。',summary:details.title,args:safe,signal:currentSignal});}});
   };
 }
-module.exports={createDesktopPluginContributions,createDesktopPluginTools,createDesktopPluginDependency,effectiveVisibility};
+module.exports={createDesktopPluginContributions,createDesktopPluginTools,createDesktopPluginDependency,effectiveVisibility,asMcpAppHandlers};

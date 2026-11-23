@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { validBotId } = require('./persistence');
+const { createViewCallLimiter, MAX_CONCURRENT_CALLS_PER_VIEW } = require('./view-call-limiter');
 const SCHEME = 'openbot-dsh';
 const FILES = Object.freeze({
   '/index.html': 'text/html; charset=utf-8', '/hub-shell.css': 'text/css; charset=utf-8',
@@ -16,12 +17,29 @@ function json(value, status = 200) { return Response.json(value, { status, heade
 
 // Opaque view capabilities bind the native upstream UI to one host-owned Bot.
 // Neither request payloads nor the upstream installer select a profile/home.
-function createDshHubProtocol({ service, assetsDir = path.join(__dirname, '..', 'renderer', 'dsh-hub'),
-  assertOpen = () => {}, now = Date.now, lifetimeMs = 30 * 60 * 1000 } = {}) {
+function createDshHubProtocol(options = {}) {
+  const {
+    service,
+    assetsDir = path.join(__dirname, '..', 'renderer', 'dsh-hub'),
+    assertOpen = () => {},
+    now = Date.now,
+    lifetimeMs = 30 * 60 * 1000,
+    viewLimiter: providedViewLimiter,
+    maxConcurrentPerView = MAX_CONCURRENT_CALLS_PER_VIEW,
+  } = options;
   if (!service || typeof service.request !== 'function' || !path.isAbsolute(assetsDir) ||
       typeof assertOpen !== 'function') throw fail('DSH_HUB_HOST', 'DSH Hub protocol needs a bound host.');
+  const viewLimiter = providedViewLimiter || createViewCallLimiter({ maxConcurrentPerView });
+  const ownsViewLimiter = options.viewLimiter === undefined;
   const views = new Map();
-  function drop(token) { const item = views.get(token); if (!item) return false; views.delete(token); item.controller.abort(); return true; }
+  function drop(token) {
+    const item = views.get(token);
+    if (!item) return false;
+    views.delete(token);
+    item.controller.abort();
+    try { viewLimiter.abortView(token); } catch (_) {}
+    return true;
+  }
   function current(token) {
     assertOpen();
     const item = views.get(token);
@@ -64,7 +82,10 @@ function createDshHubProtocol({ service, assetsDir = path.join(__dirname, '..', 
       return views.get(token)?.ownerId === ownerId ? drop(token) : false;
     },
     closeOwner(ownerId) { for (const [key, item] of views) if (item.ownerId === ownerId) drop(key); },
-    dispose() { for (const key of views.keys()) drop(key); },
+    dispose() {
+      for (const key of [...views.keys()]) drop(key);
+      if (ownsViewLimiter) viewLimiter.close();
+    },
     async handle(request) {
       try {
         const url = new URL(request.url);
@@ -104,20 +125,65 @@ function createDshHubProtocol({ service, assetsDir = path.join(__dirname, '..', 
             return json({ code: 'DSH_HUB_ACCOUNT_UNAVAILABLE', error: '当前使用匿名插件目录，无需登录；账户操作尚未接入。' }, 409);
           } else return json({ error: 'Unknown route' }, 404);
         } else return json({ error: 'Method not allowed' }, 405);
-        const response = await service.request(item.botId, method, args, {
-          signal: AbortSignal.any([item.controller.signal, request.signal]),
-          guard: async () => { current(url.hostname); await item.guard?.(); current(url.hostname); },
-          approve: item.approve
-        });
+        const lease = viewLimiter.acquire(url.hostname, { signal: request.signal });
+        let response;
+        try {
+          response = await service.request(item.botId, method, args, {
+            signal: AbortSignal.any([item.controller.signal, lease.signal]),
+            guard: async () => { current(url.hostname); await item.guard?.(); current(url.hostname); },
+            approve: item.approve
+          });
+        } finally {
+          lease.release();
+        }
         current(url.hostname);
         return json(response);
       } catch (error) {
         const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,80}$/.test(error.code) ? error.code : 'DSH_HUB_FAILED';
-        const status = /SCOPE|EXPIRED|DENIED|APPROVAL/.test(code) ? 403 : /BUSY|STALE/.test(code) ? 409 : /INVALID/.test(code) ? 400 : 500;
+        const status = /SCOPE|EXPIRED|DENIED|APPROVAL/.test(code) ? 403 : /BUSY|STALE|LIMIT/.test(code) ? 409 : /INVALID/.test(code) ? 400 : 500;
         return json({ error: /^DSH_HUB_|^PLUGIN_|^STALE_REVISION$/.test(code) ? String(error.message).slice(0, 500) : '插件操作未完成，请核对后重试。', code }, status);
       }
     }
   });
 }
 
-module.exports = { SCHEME, createDshHubProtocol };
+function asMcpAppHandlers({
+  service,
+  approve,
+  appId = 'dsh-hub',
+  title = 'DSH Hub',
+} = {}) {
+  if (!service || typeof service.request !== 'function') {
+    throw fail('DSH_HUB_HOST', 'DSH Hub MCP adapter needs a bound service.');
+  }
+  const methodByTool = Object.freeze({
+    dsh_hub_state: 'state',
+    dsh_hub_catalog: 'catalog',
+    dsh_hub_detail: 'detail',
+    dsh_hub_install: 'install',
+    dsh_hub_remove: 'remove',
+  });
+  return {
+    appId,
+    title,
+    entryUri: `ui://${appId}/index.html`,
+    visibility: ['model', 'app'],
+    source: 'plugin',
+    tools: [
+      { name: 'dsh_hub_state', title: 'DSH Hub State', visibility: ['model', 'app'] },
+      { name: 'dsh_hub_catalog', title: 'DSH Hub Catalog', visibility: ['model', 'app'] },
+      { name: 'dsh_hub_detail', title: 'DSH Hub Detail', visibility: ['model', 'app'] },
+      { name: 'dsh_hub_install', title: 'DSH Hub Install', visibility: ['app'] },
+      { name: 'dsh_hub_remove', title: 'DSH Hub Remove', visibility: ['app'] },
+    ],
+    handlers: {
+      toolsCall: ({ name, arguments: args = {}, botId, signal }) => {
+        const method = methodByTool[name];
+        if (!method) throw fail('DSH_HUB_INVALID', `Unknown DSH Hub tool: ${name}`);
+        return service.request(botId, method, args, { signal, approve });
+      },
+    },
+  };
+}
+
+module.exports = { SCHEME, createDshHubProtocol, asMcpAppHandlers };

@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { redactText } = require('./protocol-sanitizer');
 
 const POLICY_SCHEMA = 1;
 const POLICY_MODES = Object.freeze(['ask', 'auto', 'harvis', 'always']);
@@ -319,7 +320,7 @@ function summarizeArgsForReview(raw) {
   if (raw == null) return '';
   try {
     const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
-    return text.replace(/sk-[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]').slice(0, 800);
+    return redactText(text, { skReplacement: '[REDACTED_KEY]', minSkLength: 12 }).slice(0, 800);
   } catch (_) {
     return '';
   }

@@ -1,7 +1,13 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { redactSecrets } = require('./secret-redactor');
+const {
+  SECRET_KEY_RE,
+  PROTOTYPE_KEYS: UNSAFE_KEYS,
+  isPlainRecord,
+  redactText,
+  sanitizePlainJson,
+} = require('./protocol-sanitizer');
 
 const MAX_PERSISTED_RESULT_BYTES = 1024 * 1024;
 const MAX_APP_DETAIL_BYTES = 10 * 1024 * 1024;
@@ -11,47 +17,25 @@ const DEFAULT_PREVIEW_CHARS = 4096;
 const DEFAULT_READ_LIMIT = 65536;
 const MAX_READ_LIMIT = 256 * 1024;
 const DETAIL_HANDLE_RE = /^detail_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const SECRET_KEY_RE = /(token|secret|password|apikey|api_key|authorization|credential)/i;
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
 function fail(message, code = 'RESULT_DETAIL_ERROR') {
   return Object.assign(new Error(message), { code });
 }
 
-function redactText(value) {
-  return redactSecrets(value).text.replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, '[REDACTED]');
-}
-
 function sanitizeJsonValue(root) {
-  const seen = new WeakSet();
-  function walk(value, depth) {
-    if (depth > 128) return '[深度超限]';
-    if (value === null || value === undefined || typeof value === 'boolean') return value ?? null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (typeof value === 'string') return redactText(value);
-    if (typeof value !== 'object') return String(value);
-    if (seen.has(value)) return '[Circular]';
-    seen.add(value);
-    try {
-      if (Array.isArray(value)) {
-        return value.map(item => walk(item, depth + 1));
-      }
-      const out = {};
-      for (const [key, nested] of Object.entries(value)) {
-        if (UNSAFE_KEYS.has(key)) continue;
-        out[key] = SECRET_KEY_RE.test(key) ? '[REDACTED]' : walk(nested, depth + 1);
-      }
-      return out;
-    } finally {
-      seen.delete(value);
-    }
-  }
-  return walk(root, 0);
+  return sanitizePlainJson(root, {
+    mode: 'coerce',
+    maxDepth: 128,
+    maxKeys: Infinity,
+    unsafeKeys: UNSAFE_KEYS,
+    secretKeyRe: SECRET_KEY_RE,
+    stringSanitizer: redactText,
+    depthMarker: '[深度超限]',
+    circularMarker: '[Circular]',
+  });
 }
 
 function normalizeScopeKey(scope) {
-  if (!scope || typeof scope !== 'object' || Array.isArray(scope) ||
-      ![Object.prototype, null].includes(Object.getPrototypeOf(scope))) {
+  if (!isPlainRecord(scope)) {
     throw fail('明细访问缺少有效作用域', 'DETAIL_SCOPE_INVALID');
   }
   const normalized = {};

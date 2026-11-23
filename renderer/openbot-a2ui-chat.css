@@ -255,7 +255,7 @@ openbot-inline-a2ui[data-height-fallback="true"] {
   padding-inline-start: .625rem;
 }
 
-.msg:has(> .msg-body > :is(openbot-inline-a2ui[data-ready], .ob-page-chat-card)) > .chat-message-actions {
+.msg:has(> .msg-body > :is(openbot-inline-a2ui[data-ready], .ob-page-chat-card, .ob-activity-strip[data-ready])) > .chat-message-actions {
   position: relative;
   inset: auto;
   justify-content: flex-end;
@@ -264,4 +264,164 @@ openbot-inline-a2ui[data-height-fallback="true"] {
   margin-inline-start: auto;
   margin-block-start: .375rem;
   flex-wrap: wrap;
+}
+
+.ob-activity-strip {
+  box-sizing: border-box;
+  margin-block: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel, transparent);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ob-activity-strip-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+}
+
+.ob-activity-strip-summary:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+.ob-activity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ob-activity-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.ob-activity-meta {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.ob-activity-strip-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ob-activity-surface {
+  display: block;
+  min-inline-size: 0;
+  max-height: var(--ob-inline-card-max-height, 600px);
+  overflow-y: auto;
+  --a2ui-color-background: var(--bg-panel, transparent);
+  --a2ui-color-on-background: var(--text);
+  --a2ui-color-surface: var(--bg, transparent);
+  --a2ui-color-on-surface: var(--text);
+  --a2ui-color-border: var(--border);
+}
+
+.ob-activity-fields {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.ob-activity-field-row {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
+  gap: 4px 10px;
+}
+
+.ob-activity-field-row dt {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.ob-activity-field-row dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ob-activity-preview {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-hover, transparent);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 220px;
+}
+
+.ob-activity-questions {
+  display: grid;
+  gap: 8px;
+}
+
+.ob-activity-question {
+  display: grid;
+  gap: 4px;
+}
+
+.ob-activity-question-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ob-activity-input,
+.ob-activity-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg, transparent);
+  font: inherit;
+}
+
+.ob-activity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ob-activity-action-btn {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: var(--text);
+  background: var(--bg, transparent);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ob-activity-action-btn:hover {
+  background: var(--bg-hover);
+}
+
+.ob-activity-action-btn:focus-visible,
+.ob-activity-input:focus-visible,
+.ob-activity-select:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
 }

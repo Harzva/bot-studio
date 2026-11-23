@@ -86,3 +86,24 @@ test('refuses storing details larger than maxEntryBytes and respects TTL/LRU evi
   assert.equal(store.has(h2), false);
   assert.throws(() => store.read(h3, { scope }), { code: 'DETAIL_NOT_FOUND' });
 });
+
+
+test('redacts gh[pousr]_, JWT, Bearer, URL creds, and strips unsafe keys via canonical protocol-sanitizer', () => {
+  const { sanitizeJsonValue } = require('../src/result-payload-guard');
+  const malicious = Object.defineProperty(
+    {
+      token: 'secret-token',
+      jwt: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.sig12345678',
+      gh: 'ghu_abcdefghijklmnopqrstuvwxyz1234',
+      url: 'https://alice:hunter2pw@example.com/path',
+    },
+    '__proto__',
+    { value: { polluted: true }, enumerable: true },
+  );
+  const clean = sanitizeJsonValue(malicious);
+  assert.equal(clean.token, '[REDACTED]');
+  assert.equal(clean.jwt, 'Bearer [REDACTED]');
+  assert.equal(clean.gh, '[REDACTED]');
+  assert.equal(clean.url, 'https://alice:[REDACTED]@example.com/path');
+  assert.equal(Object.hasOwn(clean, '__proto__'), false);
+});
