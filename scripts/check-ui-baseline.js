@@ -64,12 +64,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Candidate visual review covers settings density and sidebar portraits; production install is separate.
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
-// Unified 5-track final release candidate + fleet remediation, single-box fused bottom composer, and inline model/effort controls at 464ce4132d8da8e7f600f3a029b5bbc077c0116f.
+// Unified 5-track final release candidate + clean single-box composer, inline model/effort controls, and clean sidebar header at 1f31615a2a7e394604ad829c3bea3e94eefeb691.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-composer-model-effort-20261123",
-  "uiSourceCommit": "464ce4132d8da8e7f600f3a029b5bbc077c0116f",
-  "kernelSourceCommit": "464ce4132d8da8e7f600f3a029b5bbc077c0116f",
-  "installedSourceSha256": "b644204b268a04b7454f73fef52ced3246aa9f62a07177c7dc84cb06beb7b181"
+  "id": "bot-studio-1.0.33-clean-sidebar-composer-20261123",
+  "uiSourceCommit": "1f31615a2a7e394604ad829c3bea3e94eefeb691",
+  "kernelSourceCommit": "1f31615a2a7e394604ad829c3bea3e94eefeb691",
+  "installedSourceSha256": "0302199cab03536e0f3881b1b3d639986d03262556dfe1ca64da8ecad08e3cd7"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
