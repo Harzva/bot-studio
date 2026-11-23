@@ -1473,9 +1473,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <label><input type="radio" name="sidebar-navigation-mode" id="set-sidebar-navigation-focused" value="focused"><span data-i18n-zh="聚焦 Bot" data-i18n-en="Focus on Bots">聚焦 Bot</span></label>
         <label><input type="radio" name="sidebar-navigation-mode" id="set-sidebar-navigation-views" value="views"><span data-i18n-zh="显示双视角" data-i18n-en="Show workspace views">显示双视角</span></label>
       </fieldset>
-      <p class="sidebar-navigation-note" data-i18n-zh="聚焦布局在左栏提供 Bot 与 Session 双模式切换，并将关联会话和文件放在右栏。" data-i18n-en="The focused layout provides Bot and Session switching on the left and shows linked sessions and files on the right.">聚焦布局在左栏提供 Bot 与 Session 双模式切换，并将关联会话和文件放在右栏。</p>
+      <p class="sidebar-navigation-note" data-i18n-zh="通过最左侧栏顶部视角按钮或 ⌘⇧M 在 BOT 与 Session 间切换（无侧栏顶部并列标签栏）；聚焦布局自动在右栏展示关联会话和文件。" data-i18n-en="Switch between BOT and Session via the leftmost rail toggle button or ⌘⇧M (no top switcher bar); Focused layout keeps linked sessions and files in the right pane.">通过最左侧栏顶部视角按钮或 ⌘⇧M 在 BOT 与 Session 间切换（无侧栏顶部并列标签栏）；聚焦布局自动在右栏展示关联会话和文件。</p>
       <label class="setting-row preference-switch" data-setting="双视角联动（实验）" data-setting-control="set-workspace-perspective-experiment" data-setting-keywords="实验 双视角 联动 单个按钮 任务会话 BOT linked perspectives experiment">
-        <span class="preference-switch-main"><span class="preference-switch-title" id="set-workspace-perspective-experiment-label" data-i18n-zh="双视角联动（实验）" data-i18n-en="Linked perspectives (experiment)">双视角联动（实验）</span><span class="preference-switch-note" id="set-workspace-perspective-experiment-note" data-i18n-zh="顶部单按钮在 BOT 和 Session 视角间快捷轮换。" data-i18n-en="One top button switches between BOT and Session views.">顶部单按钮在 BOT 和 Session 视角间快捷轮换。</span></span>
+        <span class="preference-switch-main"><span class="preference-switch-title" id="set-workspace-perspective-experiment-label" data-i18n-zh="双视角联动（实验）" data-i18n-en="Linked perspectives (experiment)">双视角联动（实验）</span><span class="preference-switch-note" id="set-workspace-perspective-experiment-note" data-i18n-zh="切换视角时同步更新右侧关联视图与当前选中对象。" data-i18n-en="Keeps right-pane associations and the active workspace object linked across perspective switches.">切换视角时同步更新右侧关联视图与当前选中对象。</span></span>
         <input type="checkbox" role="switch" id="set-workspace-perspective-experiment" aria-labelledby="set-workspace-perspective-experiment-label" aria-describedby="set-workspace-perspective-experiment-note">
       </label>
       <div class="settings-group sidebar-views-group" id="sidebar-views-advanced">
@@ -1493,7 +1493,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <input type="checkbox" role="switch" id="set-sidebar-view-files" aria-labelledby="set-sidebar-view-files-label" aria-describedby="set-sidebar-view-files-note" hidden>
         </label>
         <p class="sidebar-views-required" id="set-sidebar-views-required" data-i18n-zh="至少保留一个视角。隐藏入口不会删除相关数据。" data-i18n-en="Keep at least one view enabled. Hiding an entry does not delete its data.">至少保留一个视角。隐藏入口不会删除相关数据。</p>
-        <div class="setting-row sidebar-switch-setting" data-setting="视角切换方式" data-setting-control="set-sidebar-switch-style-tabs" data-setting-keywords="标签 横向 下拉 菜单 默认 tabs dropdown switch style">
+        <div class="setting-row sidebar-switch-setting" hidden data-setting="视角切换方式" data-setting-control="set-sidebar-switch-style-tabs" data-setting-keywords="标签 横向 下拉 菜单 默认 tabs dropdown switch style">
           <div class="setting-copy"><span class="setting-label" id="set-sidebar-switch-style-label" data-i18n-zh="切换样式" data-i18n-en="Switching style">切换样式</span></div>
           <fieldset class="sidebar-switch-options" aria-labelledby="set-sidebar-switch-style-label">
             <legend class="sr-only" data-i18n-zh="侧边栏视角切换方式" data-i18n-en="Sidebar view switching style">侧边栏视角切换方式</legend>
@@ -6222,7 +6222,10 @@ function renderHeader(){
   if(workspaceAssociations)workspaceAssociations.addEventListener('click',function(){
     var paneEl=$('#bot-right-pane');
     if(paneEl&&!paneEl.hidden)closeBotRightPane();
-    else openBotRightPane('sessions',this.id);
+    else {
+      var inSes=(document.body&&document.body.dataset&&document.body.dataset.ouwView)==='projects';
+      openBotRightPane(inSes?'files':'sessions',this.id);
+    }
   });
   var botSwitcher=$('#header-bot-switcher');
   if (botSwitcher){
@@ -13566,29 +13569,32 @@ function syncDisplayPreferences(){
   var interactions = $('#set-show-bot-interactions');
   if (interactions) interactions.checked = state.showBotInteractions !== false;
   var navigationMode=normalizeSidebarNavigationMode(state.sidebarNavigationMode);
+  document.body.dataset.sidebarNavigationMode=navigationMode;
   $('#sidebar').dataset.navigationMode=navigationMode;
   var perspectiveExperiment=normalizeWorkspacePerspectiveExperiment(state.workspacePerspectiveExperiment);
   document.body.dataset.workspacePerspectiveExperiment=perspectiveExperiment?'true':'false';
   $('#sidebar').dataset.workspacePerspectiveExperiment=perspectiveExperiment?'true':'false';
   var perspectiveToggle=$('#set-workspace-perspective-experiment');
   if(perspectiveToggle){perspectiveToggle.checked=perspectiveExperiment;perspectiveToggle.disabled=sidebarPreferencesSaveBusy;}
+  var enabledSidebarViews = normalizeSidebarViews(state.sidebarViews);
+  var canTogglePerspectives = navigationMode === 'focused' || perspectiveExperiment || (enabledSidebarViews.indexOf('bots') >= 0 && enabledSidebarViews.indexOf('projects') >= 0);
   var perspectiveButton=$('#btn-workspace-perspective');
-  if(perspectiveButton)perspectiveButton.hidden=!perspectiveExperiment;
+  if(perspectiveButton)perspectiveButton.hidden=!canTogglePerspectives;
   var advanced=$('#sidebar-views-advanced');if(advanced)advanced.hidden=navigationMode!=='views';
   ['focused','views'].forEach(function(mode){var control=$('#set-sidebar-navigation-'+mode);if(control){control.checked=navigationMode===mode;control.disabled=sidebarPreferencesSaveBusy;}});
   syncBotRightPane();
-  var enabledSidebarViews = normalizeSidebarViews(state.sidebarViews);
   var sidebarViewControls = {
     bots:$('#set-sidebar-view-bots'), projects:$('#set-sidebar-view-projects')
   };
   var filesRow = $('#set-sidebar-view-files') && $('#set-sidebar-view-files').closest('label');
   if (filesRow) filesRow.hidden = true;
+  var effectiveSidebarViews = perspectiveExperiment ? SIDEBAR_VIEW_ORDER.slice() : enabledSidebarViews;
   Object.keys(sidebarViewControls).forEach(function(name){
     var control=sidebarViewControls[name];
     if(!control)return;
-    control.checked=enabledSidebarViews.indexOf(name)>=0;
-    var lastVisible=control.checked&&enabledSidebarViews.length===1;
-    control.disabled=sidebarPreferencesSaveBusy || lastVisible;
+    control.checked=effectiveSidebarViews.indexOf(name)>=0;
+    var lastVisible=control.checked&&effectiveSidebarViews.length===1;
+    control.disabled=sidebarPreferencesSaveBusy || perspectiveExperiment || lastVisible;
     var describedBy=(control.getAttribute('aria-describedby')||'').split(/\s+/).filter(function(id){return id&&id!=='set-sidebar-views-required';});
     if(lastVisible)describedBy.push('set-sidebar-views-required');
     control.setAttribute('aria-describedby',describedBy.join(' '));
@@ -14193,7 +14199,8 @@ function setSidebarSwitchStyle(style){
 }
 function setWorkspacePerspectiveExperiment(enabled){
   if(sidebarPreferencesSaveBusy)return;
-  var request=commitSidebarPreferences({sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,
+  var nextViews=enabled===true&&normalizeSidebarViews(state.sidebarViews).length<2?SIDEBAR_VIEW_ORDER.slice():state.sidebarViews;
+  var request=commitSidebarPreferences({sidebarViews:nextViews,sidebarSwitchStyle:state.sidebarSwitchStyle,
     sidebarNavigationMode:state.sidebarNavigationMode,workspacePerspectiveExperiment:enabled===true});
   return request&&request.finally?request.finally(function(){
     if(state.view==='chat'&&state.bots&&state.bots.length)renderHeader();
@@ -20579,7 +20586,7 @@ function init(){
   $('#set-show-bot-interactions').addEventListener('change', function(e){ setDisplayPreference('showBotInteractions', e.target.checked); });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
-  ['focused','views'].forEach(function(mode){$('#set-sidebar-navigation-'+mode).addEventListener('change',function(e){if(e.target.checked)commitSidebarPreferences({sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:mode});});});
+  ['focused','views'].forEach(function(mode){$('#set-sidebar-navigation-'+mode).addEventListener('change',function(e){if(!e.target.checked)return;var nextViews=mode==='views'&&normalizeSidebarViews(state.sidebarViews).length<2?SIDEBAR_VIEW_ORDER.slice():state.sidebarViews;commitSidebarPreferences({sidebarViews:nextViews,sidebarSwitchStyle:state.sidebarSwitchStyle,sidebarNavigationMode:mode});});});
   $('#btn-human-team').addEventListener('click',function(){if(window.OpenBotHumanTeam){leaveSidebarChat();window.OpenBotHumanTeam.open({opener:$('#ob-sidebar-account-trigger')});}});
   $('#set-sidebar-view-bots').addEventListener('change', function(e){ setSidebarViewEnabled('bots',e.target.checked); });
   $('#set-sidebar-view-projects').addEventListener('change', function(e){ setSidebarViewEnabled('projects',e.target.checked); });

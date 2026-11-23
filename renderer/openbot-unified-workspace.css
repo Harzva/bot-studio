@@ -228,11 +228,13 @@
 
 /* Focused sidebar: keep the Bot list as the primary navigation surface. */
 :root { --ob-sidebar-width:248px; }
+#sidebar .ouw-switcher { display:none!important; }
 #sidebar[data-navigation-mode='focused'] > [data-openbot-unified-workspace-sidebar],
 body[data-sidebar-navigation-mode='focused'] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
+body[data-ouw-view="projects"] #sidebar > [data-openbot-unified-workspace-sidebar],
 body[data-ouw-view="projects"] #sidebar[data-navigation-mode='focused'] > [data-openbot-unified-workspace-sidebar],
 body[data-sidebar-navigation-mode='focused'][data-ouw-view="projects"] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
-body[data-ouw-view="projects"] #sidebar .ouw-sidebar { flex:1 1 auto; min-height:0; }
+body[data-ouw-view="projects"] #sidebar .ouw-sidebar { flex:1 1 auto; min-height:0; padding:6px 8px 4px; border-bottom:0; }
 #sidebar[data-navigation-mode='focused'] .ouw-sidebar,
 body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar { padding:0 7px; border:0; }
 #sidebar[data-navigation-mode='focused'][data-compact='true'] .ouw-switcher,
@@ -242,11 +244,9 @@ body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-context { display:non
 #sidebar[data-navigation-mode='focused'] .ouw-sidebar-list,
 body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-sidebar-list { display:none!important; }
 /* Session perspective always uses a real Session list and full sidebar width
-   even in focused mode, instead of collapsing into a single-Bot rail. */
-body[data-ouw-view='projects'] #sidebar[data-navigation-mode='focused']:not([data-compact='true']) .ouw-sidebar-list,
-body[data-sidebar-navigation-mode='focused'][data-ouw-view='projects'] #sidebar:not([data-compact='true']) .ouw-sidebar-list,
-#sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true']:not([data-compact='true']) .ouw-sidebar-list,
-body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar:not([data-compact='true']) .ouw-sidebar-list { display:block!important; }
+   even in focused mode or compact width, instead of collapsing into a single-Bot rail. */
+body[data-ouw-view='projects'] #sidebar[data-navigation-mode='focused'] .ouw-sidebar-list,
+body[data-sidebar-navigation-mode='focused'][data-ouw-view='projects'] #sidebar .ouw-sidebar-list { display:block!important; }
 body[data-ouw-view='projects'] #sidebar { min-width:var(--ob-sidebar-width); }
 body[data-ouw-view='projects'] #sidebar-bot-tools > #btn-toggle-sidebar { display:none; }
 .ouw-files-list .ouw-section-heading { white-space:nowrap; }
@@ -254,9 +254,7 @@ body[data-ouw-view='projects'] #sidebar-bot-tools > #btn-toggle-sidebar { displa
 .ouw-files-list .ouw-search-options { gap:4px; }
 .ouw-files-list .ouw-case-option { flex:0 0 100%; }
 #sidebar[data-navigation-mode='focused'] .ouw-nav-status:not(:empty):not(.is-error),
-body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-nav-status:not(:empty):not(.is-error),
-#sidebar[data-navigation-mode='focused'][data-workspace-perspective-experiment='true']:not([data-compact='true']) .ouw-nav-status:not(:empty),
-body[data-sidebar-navigation-mode='focused'][data-workspace-perspective-experiment='true'] #sidebar:not([data-compact='true']) .ouw-nav-status:not(:empty) { display:none; }
+body[data-sidebar-navigation-mode='focused'] #sidebar .ouw-nav-status:not(:empty):not(.is-error) { display:none; }
 
 /* Keep row controls available to keyboard and pointer users without permanent ellipses. */
 #bot-list .bot-item > .bot-association-menu-trigger {
@@ -839,8 +837,85 @@ body[data-ouw-view="files"] #sidebar #bot-list { display:none!important; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar,
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list { flex:0 0 auto; }
-body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar { padding-bottom:0; border-bottom:0; }
-body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list:empty { display:none; }
+body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar { padding:0 7px; border-bottom:0; }
+body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list,
+body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list:empty { display:none!important; }
+
+/* Session sidebar: discovery bar, agent source filters, and native status footer actions */
+.ouw-session-discovery-bar,
+.ouw-session-history-connect {
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  margin:4px 2px 6px;
+  padding:8px 9px;
+  border:1px solid var(--border-soft,var(--border,#e1e2e5));
+  border-radius:8px;
+  background:var(--bg-panel,#fff);
+}
+.ouw-session-discovery-note {
+  color:var(--text-2,#666a72);
+  font-size:11px;
+  line-height:1.4;
+}
+.ouw-session-discovery-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.ouw-session-discovery-actions > .ouw-inline-action,
+.ouw-session-history-connect > .ouw-inline-action {
+  margin:0;
+  padding:4px 8px;
+  font-size:11px;
+}
+.ouw-session-source-filters {
+  display:flex;
+  align-items:center;
+  flex-wrap:nowrap;
+  gap:4px;
+  min-width:0;
+  margin:2px 2px 5px;
+  padding:2px 0;
+  overflow-x:auto;
+  overflow-y:hidden;
+  scrollbar-width:none;
+}
+.ouw-session-source-filters::-webkit-scrollbar { display:none; }
+.ouw-session-source-chip {
+  flex:0 0 auto;
+  min-height:24px;
+  padding:3px 8px;
+  border:1px solid var(--border-soft,var(--border,#e1e2e5));
+  border-radius:999px;
+  color:var(--text-2,#666a72);
+  background:var(--bg-panel,#fff);
+  font:inherit;
+  font-size:10.5px;
+  line-height:1.2;
+  white-space:nowrap;
+  cursor:pointer;
+}
+.ouw-session-source-chip:hover {
+  color:var(--text,#25272b);
+  background:var(--bg-hover,rgba(0,0,0,.045));
+}
+.ouw-session-source-chip.is-active,
+.ouw-session-source-chip[aria-pressed="true"] {
+  border-color:color-mix(in srgb,var(--accent,#0b66d6) 45%,transparent);
+  color:var(--accent,#0b66d6);
+  background:color-mix(in srgb,var(--accent,#0b66d6) 10%,transparent);
+  font-weight:600;
+}
+.ouw-native-status-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px 8px;
+  margin:4px 2px 6px;
+  padding-top:4px;
+  border-top:1px solid var(--border-soft,var(--border,#e8e9ec));
+}
 
 /* The sidebar-view controls stay self-contained in General settings. */
 #set-mask .sidebar-views-intro { margin:0 0 14px; color:var(--settings-muted,var(--text-2,#727780)); font-size:12.5px; line-height:1.6; }

@@ -360,6 +360,7 @@
     var sessionMcpToggleBusy = new Set();
     var sessionFilesLastTabContext = '';
     var taskSessionSort = 'agent';
+    var taskSessionSourceFilter = 'all';
     var experimentSectionExpanded = Object.create(null);
     var experimentNativeState = {
       scopeKey: '', epoch: 0, loading: false, loaded: false, error: '', sources: [], items: [], total: 0, partial: false, warnings: []
@@ -655,6 +656,15 @@
       return experimentNativeState;
     }
 
+    function resetExperimentNativeState(current) {
+      var key = codexScopeKey(current);
+      experimentNativeState = {
+        scopeKey: key, epoch: experimentNativeState.epoch + 1, loading: false, loaded: false,
+        error: '', sources: [], items: [], total: 0, partial: false, warnings: []
+      };
+      return experimentNativeState;
+    }
+
     function experimentNativeRead(current, request) {
       var read = prefs().agentHistoryEnabled === true
         ? bridge && bridge.unifiedWorkspaceAgentHistory
@@ -666,6 +676,32 @@
         if (!validResponse(result, current)) throw new Error(tr('原生任务来源响应已过期，未显示。', 'The native task-source response was stale and was not shown.'));
         return result;
       });
+    }
+
+    function nativeSourcePriorityScore(source) {
+      var runtime = String(source && (source.sourceType || source.sourceRuntime) || '').toLowerCase();
+      var label = String(source && source.label || '');
+      if (runtime === 'codex') {
+        return label.indexOf('·') < 0 ? 0 : 1;
+      }
+      return 2;
+    }
+
+    function runNativeTaskPool(items, concurrency, worker) {
+      var queue = Array.isArray(items) ? items : [];
+      if (!queue.length) return Promise.resolve();
+      var cursor = 0;
+      var limit = Math.max(1, Math.min(concurrency || 4, queue.length));
+      function next() {
+        if (cursor >= queue.length) return Promise.resolve();
+        var item = queue[cursor++];
+        return Promise.resolve().then(function () {
+          return worker(item);
+        }).then(next);
+      }
+      var lanes = [];
+      for (var i = 0; i < limit; i++) lanes.push(next());
+      return Promise.all(lanes).then(function () {});
     }
 
     function loadExperimentNativeTaskSessions(current, force) {
@@ -680,6 +716,10 @@
       var fresh = function () {
         return !stopped && epoch === state.epoch && experimentNativeState === state && sameScope(current, getCurrentScope()) && codexHistoryEnabled();
       };
+      var MAX_NATIVE_SOURCES = 24;
+      var MAX_PROJECTS_PER_SOURCE = 8;
+      var MAX_NATIVE_ITEMS = 120;
+      var PER_SOURCE_FLOOR = 6;
       var collected = [];
       var total = 0;
       var partial = false;
@@ -688,57 +728,75 @@
       return experimentNativeRead(current, { action: 'sources' }).then(function (result) {
         if (!fresh()) return false;
         sources = (Array.isArray(result.sources) ? result.sources : []).filter(function (source) {
-          return source && source.id && ['available', 'partial'].includes(String(source.status));
+          return source && source.id && ['available', 'partial'].includes(String(source.status)) &&
+            (!source.capabilities || source.capabilities.browse !== false);
+        });
+        sources.sort(function (a, b) {
+          return nativeSourcePriorityScore(a) - nativeSourcePriorityScore(b);
         });
         state.sources = sources.map(function (source) {
-          return { id: source.id, label: source.label || source.id, status: source.status };
+          return {
+            id: source.id,
+            label: source.label || source.id,
+            status: source.status,
+            sourceType: String(source.sourceType || source.sourceRuntime || '')
+          };
         });
         if (!sources.length) return true;
-        if (sources.length > 8) partial = true;
-        var sourceQueue = sources.slice(0, 8);
-        return sourceQueue.reduce(function (chain, source) {
-          return chain.then(function () {
+        if (sources.length > MAX_NATIVE_SOURCES) partial = true;
+        var sourceQueue = sources.slice(0, MAX_NATIVE_SOURCES);
+        return runNativeTaskPool(sourceQueue, 4, function (source) {
+          if (!fresh()) return;
+          return experimentNativeRead(current, { action: 'projects', sourceId: String(source.id) }).then(function (projectsResult) {
             if (!fresh()) return;
-            return experimentNativeRead(current, { action: 'projects', sourceId: String(source.id) }).then(function (projectsResult) {
-              if (!fresh()) return;
-              (projectsResult.warnings || []).forEach(function (warning) { warningSet.add(String(warning)); });
-              var groups = (Array.isArray(projectsResult.projects) ? projectsResult.projects : [])
-                .filter(function (project) { return Number(project.threadCount) > 0; });
-              if (groups.length > 4) partial = true;
-              groups.slice(0, 4).forEach(function (project) {
-                total += Math.max(0, Number(project.threadCount) || 0);
-              });
-              var unassigned = projectsResult.unassigned || {};
-              var unassignedCount = Math.max(0, Number(unassigned.threadCount) || 0);
-              total += unassignedCount;
-              var requests = groups.slice(0, 4).map(function (project) {
-                return { project: project, projectId: project.id, label: project.name || project.nativeId || project.id };
-              });
-              if (unassignedCount) requests.push({ project: null, projectId: null,
-                label: tr('未归工程会话', 'Projectless sessions') });
-              return requests.reduce(function (projectChain, group) {
-                return projectChain.then(function () {
-                  if (!fresh()) return;
-                  var body = { action: 'threads', sourceId: String(source.id), archived: false, limit: 12 };
-                  if (group.projectId !== null) body.projectId = String(group.projectId);
-                  return experimentNativeRead(current, body).then(function (threadsResult) {
-                    if (!fresh()) return;
-                    (threadsResult.warnings || []).forEach(function (warning) { warningSet.add(String(warning)); });
-                    if (threadsResult.nextCursor) partial = true;
-                    (Array.isArray(threadsResult.items) ? threadsResult.items : []).forEach(function (thread) {
-                      if (!thread || !thread.id) return;
-                      collected.push({ source: source, projectId: group.projectId, streamLabel: group.label, thread: thread });
-                    });
-                  }).catch(function (error) {
-                    warningSet.add(error && error.code || 'NATIVE_TASK_SOURCE_PARTIAL');
-                  });
-                });
-              }, Promise.resolve());
-            }).catch(function (error) {
-              warningSet.add(error && error.code || 'NATIVE_TASK_SOURCE_PARTIAL');
+            (projectsResult.warnings || []).forEach(function (warning) { warningSet.add(String(warning)); });
+            var groups = (Array.isArray(projectsResult.projects) ? projectsResult.projects : [])
+              .filter(function (project) { return Number(project.threadCount) > 0; });
+            groups.sort(function (a, b) {
+              return botTimestamp(b.updatedAt || b.lastActivityAt || b.createdAt) -
+                botTimestamp(a.updatedAt || a.lastActivityAt || a.createdAt) ||
+                (Number(b.threadCount) || 0) - (Number(a.threadCount) || 0);
             });
+            groups.forEach(function (project) {
+              total += Math.max(0, Number(project.threadCount) || 0);
+            });
+            if (groups.length > MAX_PROJECTS_PER_SOURCE) partial = true;
+            var unassigned = projectsResult.unassigned || {};
+            var unassignedCount = Math.max(0, Number(unassigned.threadCount) || 0);
+            total += unassignedCount;
+            var requests = groups.slice(0, MAX_PROJECTS_PER_SOURCE).map(function (project) {
+              return { project: project, projectId: project.id, label: project.name || project.nativeId || project.id, limit: 12 };
+            });
+            if (unassignedCount) {
+              requests.push({
+                project: null,
+                projectId: null,
+                label: tr('未归工程会话', 'Projectless sessions'),
+                limit: 20
+              });
+            }
+            return requests.reduce(function (projectChain, group) {
+              return projectChain.then(function () {
+                if (!fresh()) return;
+                var body = { action: 'threads', sourceId: String(source.id), archived: false, limit: group.limit || 12 };
+                if (group.projectId !== null) body.projectId = String(group.projectId);
+                return experimentNativeRead(current, body).then(function (threadsResult) {
+                  if (!fresh()) return;
+                  (threadsResult.warnings || []).forEach(function (warning) { warningSet.add(String(warning)); });
+                  if (threadsResult.nextCursor) partial = true;
+                  (Array.isArray(threadsResult.items) ? threadsResult.items : []).forEach(function (thread) {
+                    if (!thread || !thread.id) return;
+                    collected.push({ source: source, projectId: group.projectId, streamLabel: group.label, thread: thread });
+                  });
+                }).catch(function (error) {
+                  warningSet.add(error && error.code || 'NATIVE_TASK_SOURCE_PARTIAL');
+                });
+              });
+            }, Promise.resolve());
+          }).catch(function (error) {
+            warningSet.add(error && error.code || 'NATIVE_TASK_SOURCE_PARTIAL');
           });
-        }, Promise.resolve()).then(function () {
+        }).then(function () {
           if (!fresh()) return false;
           var seen = new Set();
           collected = collected.filter(function (item) {
@@ -747,10 +805,45 @@
             seen.add(key);
             return true;
           });
-          if (collected.length > 50) partial = true;
-          state.items = collected.slice(0, 50);
+          collected.sort(function (left, right) {
+            var diff = botTimestamp(right.thread.updatedAt || right.thread.createdAt) -
+              botTimestamp(left.thread.updatedAt || left.thread.createdAt);
+            if (diff) return diff;
+            var srcCmp = String(left.source.id).localeCompare(String(right.source.id));
+            if (srcCmp) return srcCmp;
+            return String(left.thread.id).localeCompare(String(right.thread.id));
+          });
+          var selected = [];
+          var pickedKeys = new Set();
+          var perSourceCount = new Map();
+          collected.forEach(function (item) {
+            if (selected.length >= MAX_NATIVE_ITEMS) return;
+            var srcId = String(item.source.id);
+            var count = perSourceCount.get(srcId) || 0;
+            if (count >= PER_SOURCE_FLOOR) return;
+            perSourceCount.set(srcId, count + 1);
+            pickedKeys.add(srcId + ':' + String(item.thread.id));
+            selected.push(item);
+          });
+          if (selected.length < MAX_NATIVE_ITEMS) {
+            collected.forEach(function (item) {
+              if (selected.length >= MAX_NATIVE_ITEMS) return;
+              var itemKey = String(item.source.id) + ':' + String(item.thread.id);
+              if (pickedKeys.has(itemKey)) return;
+              pickedKeys.add(itemKey);
+              selected.push(item);
+            });
+          }
+          selected.sort(function (left, right) {
+            return botTimestamp(right.thread.updatedAt || right.thread.createdAt) -
+              botTimestamp(left.thread.updatedAt || left.thread.createdAt) ||
+              String(left.source.id).localeCompare(String(right.source.id)) ||
+              String(left.thread.id).localeCompare(String(right.thread.id));
+          });
+          if (collected.length > MAX_NATIVE_ITEMS) partial = true;
+          state.items = selected;
           state.total = Math.max(total, collected.length);
-          state.partial = partial || collected.length < total;
+          state.partial = partial || selected.length < total;
           state.warnings = Array.from(warningSet).slice(0, 12);
           return true;
         });
@@ -762,7 +855,10 @@
         if (epoch !== state.epoch || experimentNativeState !== state) return;
         state.loading = false;
         state.loaded = !state.error;
-        if ((experimentEnabled() || focusedNavigation()) && view === 'projects' && !stopped && sameScope(current, getCurrentScope())) renderSidebar();
+        if (view === 'projects' && !stopped && sameScope(current, getCurrentScope())) {
+          renderSidebar();
+          if (!currentPageKey && sessionEmptyNode) renderSessionEmptyState();
+        }
       });
     }
 
@@ -793,6 +889,20 @@
           tr('部分原生来源本次未完整读取。', 'Some native sources were not fully readable this time.'));
         warning.dataset.ouwExperimentNativeWarning = state.warnings.join(',');
         host.appendChild(warning);
+      }
+      if (state.loaded && (state.sources.length || state.total > 0 || state.items.length)) {
+        var nativeActions = el('div', 'ouw-native-status-actions');
+        var browseBtn = button(tr('浏览全部历史来源', 'Browse all history sources'), 'ouw-small-action', function () {
+          openImportedHistory();
+        }, tr('打开本机 Codex 与其他智能体历史来源浏览', 'Open local Codex and other agent history sources'));
+        browseBtn.dataset.ouwOpenHistorySources = 'true';
+        nativeActions.appendChild(browseBtn);
+        var refreshBtn = button(tr('刷新原生会话', 'Refresh native sessions'), 'ouw-small-action', function () {
+          loadExperimentNativeTaskSessions(current, true);
+        }, tr('重新扫描本机 Codex 与智能体会话', 'Rescan local Codex and agent sessions'));
+        refreshBtn.dataset.ouwRefreshNativeSessions = 'true';
+        nativeActions.appendChild(refreshBtn);
+        host.appendChild(nativeActions);
       }
     }
 
@@ -1097,7 +1207,6 @@
     }
 
     function focusedNavigation() {
-      if (experimentEnabled()) return false;
       var settings={};try{settings=getSidebarPreferences()||{};}catch(_){}
       return settings.sidebarNavigationMode!=='views';
     }
@@ -1111,6 +1220,11 @@
       return VIEWS.filter(function (name) { return selected.has(name); }).length
         ? VIEWS.filter(function (name) { return selected.has(name); })
         : VIEWS.slice();
+    }
+
+    function canTogglePerspectives() {
+      var visible = sidebarViews();
+      return visible.indexOf('bots') >= 0 && visible.indexOf('projects') >= 0;
     }
 
     function sidebarSwitchStyle() {
@@ -1199,10 +1313,7 @@
       var focusedAttr = typeof listMount.closest === 'function' && listMount.closest('[data-navigation-mode="focused"]');
       var bodyFocused = document.body && document.body.dataset && document.body.dataset.sidebarNavigationMode === 'focused';
       if (focusedAttr || bodyFocused) {
-        var compact = typeof listMount.closest === 'function' && listMount.closest('[data-compact="true"]');
-        var expAttr = (typeof listMount.closest === 'function' && listMount.closest('[data-workspace-perspective-experiment="true"]')) ||
-          (document.body && document.body.dataset && document.body.dataset.workspacePerspectiveExperiment === 'true');
-        if (compact || (!experimentEnabled() && !expAttr)) return false;
+        return typeof view === 'string' && view === 'projects';
       }
       return true;
     }
@@ -1696,7 +1807,8 @@
       var visible = sidebarViews();
       var style = sidebarSwitchStyle();
       syncExperimentButton();
-      switcherMount.hidden = false;
+      // Top BOT | Session tab/dropdown bar is closed; switching lives on #btn-workspace-perspective + Cmd/Ctrl+Shift+M.
+      switcherMount.hidden = true;
       var macShortcut = typeof navigator !== 'undefined' && String(navigator.platform || '').toLowerCase().includes('mac');
       var shortcutAria = macShortcut ? 'Meta+Shift+M' : 'Control+Shift+M';
       var shortcutHint = macShortcut ? '⌘⇧M' : 'Ctrl+Shift+M';
@@ -1792,13 +1904,15 @@
     function syncExperimentButton() {
       var buttonNode = document.querySelector('#btn-workspace-perspective');
       if (!buttonNode) return;
-      var enabled = experimentEnabled();
+      var enabled = canTogglePerspectives();
       buttonNode.hidden = !enabled;
       if (!enabled) return;
       var current = experimentViewLabels(view);
       var next = experimentViewLabels(experimentNextView());
-      var label = tr('当前视角：' + current[0] + '；下一视角：' + next[0] + '。点击切换。',
-        'Current view: ' + current[1] + '. Next: ' + next[1] + '. Click to switch.');
+      var macShortcut = typeof navigator !== 'undefined' && String(navigator.platform || '').toLowerCase().includes('mac');
+      var shortcutHint = macShortcut ? '⌘⇧M' : 'Ctrl+Shift+M';
+      var label = tr('当前视角：' + current[0] + '；下一视角：' + next[0] + '。点击切换 (' + shortcutHint + ')。',
+        'Current view: ' + current[1] + '. Next: ' + next[1] + '. Click to switch (' + shortcutHint + ').');
       buttonNode.setAttribute('aria-label', label);
       buttonNode.title = label;
       buttonNode.dataset.perspective = view;
@@ -1813,7 +1927,7 @@
           if ((event.key === 'Enter' || event.key === ' ') && event.repeat) event.preventDefault();
         });
         buttonNode.addEventListener('click', function () {
-          if (!experimentEnabled()) return;
+          if (!canTogglePerspectives()) return;
           captureLegacyComposerSelection();
           setView(experimentNextView());
         });
@@ -2633,8 +2747,7 @@
       }
       // The host's Bot list already supplies selection, avatars and primary
       // ordering. Keep this shared navigation free of a second Bot summary.
-      if ((experimentEnabled() || focusedNavigation()) && view === 'projects') renderExperimentTaskSessionsList(listMount);
-      else if (view === 'projects') renderProjectsList(listMount);
+      if (view === 'projects') renderExperimentTaskSessionsList(listMount);
       else if (view === 'files') renderFilesList(listMount);
       if (navStatus && (!navigationMount || !navigationMount.querySelector('.ouw-nav-status') || navStatusHiddenInFocusedMode()) && canMountVisibleListStatus()) {
         var footer = el('div', 'ouw-inline-status');
@@ -3482,6 +3595,20 @@
       return row;
     }
 
+    function taskSessionSourceBucket(agent, nativeItem) {
+      if (nativeItem && nativeItem.source) {
+        var rt = String(nativeItem.source.sourceType || nativeItem.source.sourceRuntime || '').toLowerCase();
+        if (rt) {
+          var ident = runtimeIdentity(rt);
+          return { key: rt, label: ident && ident.id ? ident.label : String(nativeItem.source.label || rt) };
+        }
+      }
+      if (agent && agent.key && String(agent.key).indexOf('bot:') !== 0) {
+        return { key: String(agent.key).toLowerCase(), label: agent.name || agent.label || String(agent.key) };
+      }
+      return { key: 'studio', label: tr('Bot Studio', 'Bot Studio') };
+    }
+
     function renderExperimentTaskSessionsList(host) {
       var projects = new Map((snapshot.projects || []).map(function (project) {
         return [String(project.id), { key: String(project.id), name: safeName(project) }];
@@ -3497,11 +3624,16 @@
       }));
       var merged = new Set();
       var records = [];
-      function addRow(row, key, agent, project, activity) {
+      var bucketCounts = new Map();
+      function addRow(row, key, agent, project, activity, bucket) {
         row.classList.add('ouw-task-session-item');
         row.dataset.ouwSessionAgent = agent.key;
         row.dataset.ouwSessionProject = project ? project.key : '';
-        records.push({ row: row, key: key, agent: agent, project: project, activity: activity });
+        row.dataset.ouwSessionBucket = bucket.key;
+        var entry = bucketCounts.get(bucket.key) || { key: bucket.key, label: bucket.label, count: 0 };
+        entry.count += 1;
+        bucketCounts.set(bucket.key, entry);
+        records.push({ row: row, key: key, agent: agent, project: project, activity: activity, bucketKey: bucket.key });
       }
       (snapshot.threads || []).forEach(function (thread) {
         if (!thread || !['task', 'legacy-task'].includes(thread.kind) || thread.archivedAt || thread.deletedAt) return;
@@ -3511,18 +3643,20 @@
         if (nativeItem) merged.add(nativeKey);
         var project = projects.get(projectIdForThread(thread, snapshot.tasks || [])) || taskSessionNativeProject(nativeItem);
         var agent = taskSessionAgent(thread, nativeItem, bots);
+        var bucket = taskSessionSourceBucket(agent, nativeItem);
         var sourceThread = nativeItem && nativeItem.thread;
         var activity = Math.max(botTimestamp(thread.updatedAt || thread.createdAt),
           botTimestamp(sourceThread && (sourceThread.updatedAt || sourceThread.createdAt)));
-        addRow(experimentTaskThreadRow(thread, agent, project, nativeItem), 'Thread:' + thread.id, agent, project, activity);
+        addRow(experimentTaskThreadRow(thread, agent, project, nativeItem), 'Thread:' + thread.id, agent, project, activity, bucket);
       });
       nativeItems.forEach(function (item, nativeKey) {
         if (merged.has(nativeKey)) return;
         var agent = taskSessionAgent(item.thread, item, bots);
         var project = taskSessionNativeProject(item);
+        var bucket = taskSessionSourceBucket(agent, item);
         var key = 'CodexThread:' + nativeKey;
         addRow(experimentNativeTaskThreadRow(item, agent, project, key), key, agent, project,
-          botTimestamp(item.thread.updatedAt || item.thread.createdAt));
+          botTimestamp(item.thread.updatedAt || item.thread.createdAt), bucket);
       });
 
       var titleRow = el('div', 'ouw-list-heading-row');
@@ -3533,6 +3667,9 @@
       var collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
       function reorderRows() {
         records.sort(function (left, right) {
+          if (taskSessionSort === 'recent') {
+            return right.activity - left.activity || left.key.localeCompare(right.key);
+          }
           var a = taskSessionSort === 'project' ? left.project : left.agent;
           var b = taskSessionSort === 'project' ? right.project : right.agent;
           var aName = a && a.name || '';
@@ -3555,10 +3692,12 @@
       byAgent.value = 'agent';
       var byProject = el('option', '', tr('按工程', 'By project'));
       byProject.value = 'project';
-      sort.append(byAgent, byProject);
-      sort.value = taskSessionSort;
+      var byRecent = el('option', '', tr('最近活跃', 'Recent'));
+      byRecent.value = 'recent';
+      sort.append(byAgent, byProject, byRecent);
+      sort.value = ['agent', 'project', 'recent'].indexOf(taskSessionSort) >= 0 ? taskSessionSort : 'agent';
       sort.addEventListener('change', function () {
-        taskSessionSort = sort.value === 'project' ? 'project' : 'agent';
+        taskSessionSort = sort.value === 'project' ? 'project' : sort.value === 'recent' ? 'recent' : 'agent';
         reorderRows();
       });
       actions.appendChild(sort);
@@ -3583,19 +3722,111 @@
         });
         actions.appendChild(openProject);
       }
-      var newSessionLabel = tr('新建任务会话', 'New task session');
+      appendProjectDiscoveryAction(actions);
       appendProjectRelationshipsAction(actions);
+      var newProjectLabel = tr('项目+', 'Project +');
+      var newProjectAction = button(newProjectLabel, 'ouw-small-action', openCreateProjectForm, tr('新建工程', 'Create project'));
+      newProjectAction.dataset.ouwNewProject = 'true';
+      actions.appendChild(newProjectAction);
+      var newSessionLabel = tr('新建任务会话', 'New task session');
       var newThreadAction = button('+', 'ouw-small-action', openCreateThreadForm, newSessionLabel);
       newThreadAction.dataset.ouwNewTaskThread = 'true';
       newThreadAction.setAttribute('aria-label', newSessionLabel);
       actions.appendChild(newThreadAction);
       titleRow.appendChild(actions);
-      host.append(titleRow, list);
+      host.appendChild(titleRow);
+
+      if (collaborationOpen) {
+        var overviewBtn = button(tr('空间总览', 'Space overview'), 'ouw-collab-overview', function () {
+          onSelectCollaborationProject('');
+        }, tr('在工程协作中查看全部工程与 BOT', 'View all projects and BOTs in project collaboration'));
+        overviewBtn.dataset.ouwCollabOverview = 'true';
+        if (!collaborationProjectId) {
+          overviewBtn.classList.add('is-collab-current');
+          overviewBtn.setAttribute('aria-current', 'page');
+        }
+        host.appendChild(overviewBtn);
+      }
+
+      if (current && current.spaceId === 'personal' && !projects.size) {
+        var discoveryBar = el('div', 'ouw-session-discovery-bar');
+        discoveryBar.dataset.ouwSessionDiscovery = 'true';
+        discoveryBar.appendChild(el('span', 'ouw-session-discovery-note',
+          tr('尚未导入本机工程', 'No local projects imported yet')));
+        var discoveryActions = el('div', 'ouw-session-discovery-actions');
+        var scanBtn = button(tr('扫描本机发现工程', 'Scan & discover projects'), 'ouw-inline-action', openLocalDiscovery);
+        scanBtn.dataset.ouwAction = 'scan-local-banner';
+        discoveryActions.appendChild(scanBtn);
+        var createProjBtn = button(tr('新建工程', 'New project'), 'ouw-inline-action', openCreateProjectForm);
+        createProjBtn.dataset.ouwAction = 'new-project-banner';
+        discoveryActions.appendChild(createProjBtn);
+        discoveryBar.appendChild(discoveryActions);
+        host.appendChild(discoveryBar);
+      }
+
+      if (current && current.spaceId === 'personal' && !codexHistoryEnabled()) {
+        var connectBox = el('div', 'ouw-session-history-connect');
+        connectBox.appendChild(el('span', 'ouw-session-discovery-note',
+          tr('尚未显示本机 Codex / 智能体历史会话。', 'Local Codex & agent history sessions are hidden.')));
+        var connectBtn = button(tr('接入 Codex / 本机智能体会话', 'Connect Codex & agent sessions'),
+          'ouw-inline-action', function () { setCodexHistoryEnabled(true, connectBtn); });
+        connectBtn.dataset.ouwConnectAgentHistory = 'true';
+        connectBtn.disabled = codexHistoryPreferenceBusy;
+        connectBox.appendChild(connectBtn);
+        host.appendChild(connectBox);
+      }
+
+      if (taskSessionSourceFilter !== 'all' && !bucketCounts.has(taskSessionSourceFilter)) {
+        taskSessionSourceFilter = 'all';
+      }
+      var orderedBuckets = Array.from(bucketCounts.values()).sort(function (a, b) {
+        if (a.key === 'codex' && b.key !== 'codex') return -1;
+        if (b.key === 'codex' && a.key !== 'codex') return 1;
+        if (a.key === 'studio' && b.key !== 'studio') return -1;
+        if (b.key === 'studio' && a.key !== 'studio') return 1;
+        return b.count - a.count || a.label.localeCompare(b.label);
+      });
+      var filterBar = null;
+      function applySourceFilter() {
+        records.forEach(function (record) {
+          record.row.hidden = taskSessionSourceFilter !== 'all' && record.bucketKey !== taskSessionSourceFilter;
+        });
+        if (filterBar) {
+          Array.prototype.forEach.call(filterBar.querySelectorAll('[data-ouw-source-filter]'), function (chip) {
+            var active = chip.dataset.ouwSourceFilter === taskSessionSourceFilter;
+            chip.classList.toggle('is-active', active);
+            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+        }
+      }
+      if (records.length && (orderedBuckets.length >= 2 || bucketCounts.has('codex'))) {
+        filterBar = el('div', 'ouw-session-source-filters');
+        filterBar.dataset.ouwSessionSourceFilters = 'true';
+        filterBar.setAttribute('role', 'group');
+        filterBar.setAttribute('aria-label', tr('按智能体来源筛选', 'Filter by agent source'));
+        var chips = [{ key: 'all', label: tr('全部', 'All'), count: records.length }].concat(orderedBuckets);
+        chips.forEach(function (entry) {
+          var chip = button(entry.label + ' (' + entry.count + ')', 'ouw-session-source-chip', function () {
+            taskSessionSourceFilter = entry.key;
+            applySourceFilter();
+          });
+          chip.dataset.ouwSourceFilter = entry.key;
+          chip.setAttribute('aria-pressed', taskSessionSourceFilter === entry.key ? 'true' : 'false');
+          if (taskSessionSourceFilter === entry.key) chip.classList.add('is-active');
+          filterBar.appendChild(chip);
+        });
+        host.appendChild(filterBar);
+      }
+
+      host.appendChild(list);
       reorderRows();
+      applySourceFilter();
       if (!records.length && (!nativeState || nativeState.loaded && !nativeState.warnings.length)) {
         host.appendChild(emptyState(tr('暂无任务会话', 'No task sessions yet')));
       }
       renderExperimentNativeStatus(host, nativeState, current);
+      if (typeof renderMemoryProposalPanel === 'function') renderMemoryProposalPanel(host);
+      if (typeof renderBotWaitsPanel === 'function') renderBotWaitsPanel(host);
     }
 
     function threadPendingMemoryProposals(thread) {
@@ -4516,7 +4747,7 @@
       if (!sameScope(currentScope, getCurrentScope())) return;
       resetCodexHistoryState(currentScope);
       removeCodexHistoryPages();
-      experimentNativeStateForScope(null);
+      resetExperimentNativeState(currentScope);
       var page = pageCache.get(refKey({ type: 'ProjectRelationships', id: currentScope.spaceId }));
       var previous = page?.relationships;
       if (previous) {
@@ -5170,6 +5401,7 @@
       var saving = savePreferences({ codexHistoryEnabled: enabled, agentHistoryEnabled: enabled }, { render: false });
       if (!enabled) {
         resetCodexHistoryState(currentScope);
+        resetExperimentNativeState(currentScope);
         removeCodexHistoryPages();
         renderSidebar();
       }
@@ -5181,12 +5413,14 @@
         if (!saved) {
           if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous, agentHistoryEnabled: previousAgents });
           resetCodexHistoryState(currentScope);
+          resetExperimentNativeState(currentScope);
           if (!navStatus) setNavStatus(tr('历史展示偏好未能保存。', 'Could not save the history display preference.'), 'error');
           renderSidebar();
           return false;
         }
         if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: enabled, agentHistoryEnabled: enabled });
         setNavStatus('', '');
+        resetExperimentNativeState(currentScope);
         if (enabled) resetCodexHistoryState(currentScope);
         renderSidebar();
         return true;
@@ -5406,6 +5640,7 @@
       codexQueryTimers.forEach(function (timer) { clearTimeout(timer); });
       codexQueryTimers.clear();
       codexHistoryState = { scopeKey: codexScopeKey(currentScope), sources: null, loading: false, error: '', projects: new Map(), epoch: codexHistoryState.epoch };
+      resetExperimentNativeState(currentScope);
       renderSidebar();
     }
 
@@ -7279,7 +7514,25 @@
       var threads = Array.isArray(snapshot && snapshot.threads)
         ? snapshot.threads.filter(function (t) { return t && ['task', 'legacy-task'].includes(t.kind) && !t.archivedAt && !t.deletedAt; }).slice(0, 6)
         : [];
-      if (threads.length) {
+      var current = getCurrentScope();
+      var nativeItems = [];
+      if (threads.length < 6 && current && current.spaceId === 'personal' && codexHistoryEnabled()) {
+        var nativeState = experimentNativeStateForScope(current);
+        if (!nativeState.loaded && !nativeState.loading && !nativeState.error) {
+          loadExperimentNativeTaskSessions(current, false);
+        }
+        var seenNativeKeys = new Set();
+        threads.forEach(function (t) {
+          var link = t && t.nativeContinuation;
+          if (link && link.sourceId && link.sourceThreadId) {
+            seenNativeKeys.add(codexCompositeId(link.sourceId, link.sourceThreadId));
+          }
+        });
+        nativeItems = (nativeState && Array.isArray(nativeState.items) ? nativeState.items : []).filter(function (item) {
+          return item && item.source && item.thread && !seenNativeKeys.has(codexCompositeId(item.source.id, item.thread.id));
+        }).slice(0, 6 - threads.length);
+      }
+      if (threads.length || nativeItems.length) {
         var picker = el('div', 'ouw-session-empty-picker');
         threads.forEach(function (thread) {
           var item = button(safeName(thread), 'ouw-session-empty-item', function () {
@@ -7289,12 +7542,27 @@
           item.dataset.ouwExperimentTaskThread = String(thread.id);
           picker.appendChild(item);
         });
+        nativeItems.forEach(function (entry) {
+          var thread = entry.thread;
+          var label = String(thread.title || thread.nativeId || tr('未命名会话', 'Untitled session'));
+          var item = button(label, 'ouw-session-empty-item', function () {
+            openCodexThread(entry.source, thread);
+          });
+          item.dataset.ouwExperimentNativeTask = String(thread.id);
+          item.dataset.ouwNativeSource = String(entry.source.id);
+          picker.appendChild(item);
+        });
         sessionEmptyNode.appendChild(picker);
       }
       var actions = el('div', 'ouw-session-empty-actions');
       actions.appendChild(button(tr('+ 新建任务会话', '+ New task session'), 'ouw-primary-action', function () {
         openCreateThreadForm('');
       }));
+      if (current && current.spaceId === 'personal') {
+        var emptyScan = button(tr('扫描本机发现工程', 'Scan & discover projects'), 'ouw-inline-action', openLocalDiscovery);
+        emptyScan.dataset.ouwAction = 'scan-local-empty';
+        actions.appendChild(emptyScan);
+      }
       sessionEmptyNode.appendChild(actions);
       if (sessionEmptyNode.parentNode !== pageHost) pageHost.appendChild(sessionEmptyNode);
     }
@@ -14778,6 +15046,7 @@
       modeCenterState = { bots: { activeBotId: '', centerKind: 'chat', pageKey: '' }, sessions: { activePageKey: '', backStack: [] } };
       clearSessionEmptyState();
       resetCodexHistoryState(next);
+      resetExperimentNativeState(next);
       contextOriginKey = ''; sidebarPositions = Object.create(null); sidebarRenderedView = ''; contextExpanded.clear();
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
       worktreeChangesCache.clear(); worktreeChangesRequests.clear();

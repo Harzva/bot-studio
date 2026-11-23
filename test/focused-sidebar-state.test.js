@@ -3238,3 +3238,330 @@ test('R1 Iter 6 Medium: switching between historical snapshot FileRef and live o
   assert.match(filePage.error, /FILE_REVISION_CHANGED/, 'stale explicit pinned revision must fail with FILE_REVISION_CHANGED');
   assert.equal(filePage.ref.sourceRevision, undefined);
 });
+
+test('Session & Perspective fix 1: setSwitcherState always hides top .ouw-switcher while #btn-workspace-perspective shows whenever dual perspectives exist', () => {
+  const document = documentPort();
+  const patchDomNode = node => {
+    node.toggleAttribute = (name, force) => {
+      const has = force === undefined ? node.getAttribute(name) === null : Boolean(force);
+      if (has) node.setAttribute(name, '');
+      else node.removeAttribute(name);
+      if (name === 'hidden') node.hidden = has;
+      return has;
+    };
+    return node;
+  };
+  const origCreate = document.createElement.bind(document);
+  document.createElement = tag => patchDomNode(origCreate(tag));
+  const perspectiveBtn = document.createElement('button');
+  perspectiveBtn.id = 'btn-workspace-perspective';
+  perspectiveBtn.setAttribute('id', 'btn-workspace-perspective');
+  const iconBots = document.createElement('span');
+  iconBots.dataset.perspectiveIcon = 'bots';
+  iconBots.setAttribute('data-perspective-icon', 'bots');
+  const iconProjects = document.createElement('span');
+  iconProjects.dataset.perspectiveIcon = 'projects';
+  iconProjects.setAttribute('data-perspective-icon', 'projects');
+  perspectiveBtn.append(iconBots, iconProjects);
+  const switcherMount = document.createElement('div');
+  const navigationMount = document.createElement('div');
+  const listMount = document.createElement('div');
+  navigationMount.append(switcherMount, listMount);
+  document.body.append(perspectiveBtn, navigationMount);
+  document.querySelector = sel => sel === '#btn-workspace-perspective' ? perspectiveBtn : document.body.querySelector(sel);
+
+  const prefsState = { sidebarViews: ['bots', 'projects'], sidebarSwitchStyle: 'tabs', sidebarNavigationMode: 'focused', workspacePerspectiveExperiment: false };
+  const viewed = [];
+  const ctx = vm.createContext({
+    document,
+    navigator: { platform: 'MacIntel' },
+    VIEWS: ['bots', 'projects'],
+    viewLabels: { bots: ['Bot', 'Bot'], projects: ['Session', 'Session'] },
+    view: 'bots',
+    legacyHop: false,
+    navigationMount,
+    switcherMount,
+    listMount,
+    switcherMarkupKey: '',
+    experimentButtonBound: false,
+    getSidebarPreferences: () => prefsState,
+    tr: (zh, en) => en || zh,
+    captureLegacyComposerSelection() {},
+    setView(next) { viewed.push(next); ctx.view = next; ctx.setSwitcherState(); },
+  });
+  vm.runInContext(functions(unified, [
+    'el', 'button', 'experimentEnabled', 'focusedNavigation', 'sidebarViews', 'sidebarSwitchStyle',
+    'canTogglePerspectives', 'experimentNextView', 'experimentViewLabels', 'syncExperimentButton', 'setSwitcherState',
+  ]), ctx);
+
+  // Focused mode without experiment still hides top switcher bar and shows rail perspective toggle
+  ctx.setSwitcherState();
+  assert.equal(switcherMount.hidden, true, 'top .ouw-switcher bar must remain hidden in focused mode');
+  assert.equal(perspectiveBtn.hidden, false, '#btn-workspace-perspective must remain visible without experiment flag');
+  assert.equal(iconBots.hidden, false);
+  assert.equal(iconProjects.hidden, true);
+  perspectiveBtn.events.click[0]();
+  assert.deepEqual(viewed, ['projects']);
+  assert.equal(perspectiveBtn.dataset.perspective, 'projects');
+  assert.equal(iconBots.hidden, true);
+  assert.equal(iconProjects.hidden, false);
+
+  // Views mode with both perspectives keeps top bar hidden and rail button visible
+  prefsState.sidebarNavigationMode = 'views';
+  ctx.setSwitcherState();
+  assert.equal(switcherMount.hidden, true, 'top .ouw-switcher bar must remain hidden in views mode');
+  assert.equal(perspectiveBtn.hidden, false, '#btn-workspace-perspective must stay visible in views mode with both perspectives');
+
+  // Explicitly disabling Session view in views mode (without experiment) hides rail toggle
+  prefsState.sidebarViews = ['bots'];
+  ctx.setSwitcherState();
+  assert.equal(perspectiveBtn.hidden, true, 'rail toggle hides only when user explicitly leaves single view in views mode');
+});
+
+test('Session & Perspective fix 2: loadExperimentNativeTaskSessions scans all Codex & multi-agent sources without dropping main Codex or newest sessions', async () => {
+  const sources = [];
+  for (let i = 1; i <= 10; i++) {
+    sources.push({
+      id: `codex-account-${i}`,
+      label: `Codex · account-${i}`,
+      sourceType: 'codex',
+      status: 'available',
+      capabilities: { browse: true },
+    });
+  }
+  sources.push(
+    { id: 'claude-main', label: 'Claude Code', sourceType: 'claude', status: 'available', capabilities: { browse: true } },
+    { id: 'kimi-main', label: 'Kimi Code', sourceType: 'kimi', status: 'available', capabilities: { browse: true } },
+    { id: 'codex-primary', label: 'Codex', sourceType: 'codex', status: 'available', capabilities: { browse: true } },
+  );
+
+  const projectsBySource = new Map();
+  const threadsByKey = new Map();
+  for (let i = 1; i <= 10; i++) {
+    const sid = `codex-account-${i}`;
+    projectsBySource.set(sid, { projects: [{ id: `p-${i}`, name: `Proj ${i}`, threadCount: 8, updatedAt: 1000 + i }], unassigned: { threadCount: 0 } });
+    threadsByKey.set(`${sid}:p-${i}`, Array.from({ length: 8 }, (_, k) => ({
+      id: `${sid}-th-${k}`,
+      title: `Secondary ${i}-${k}`,
+      updatedAt: 1000 + i * 10 + k,
+    })));
+  }
+  projectsBySource.set('claude-main', { projects: [{ id: 'cp1', name: 'Claude Repo', threadCount: 2, updatedAt: 9000 }], unassigned: { threadCount: 0 } });
+  threadsByKey.set('claude-main:cp1', [{ id: 'cl-1', title: 'Claude Recent Fix', updatedAt: 9000 }]);
+  projectsBySource.set('kimi-main', { projects: [{ id: 'kp1', name: 'Kimi Repo', threadCount: 2, updatedAt: 9100 }], unassigned: { threadCount: 0 } });
+  threadsByKey.set('kimi-main:kp1', [{ id: 'km-1', title: 'Kimi Recent Plan', updatedAt: 9100 }]);
+  // Main ~/.codex home has 6 projects; the newest project was previously skipped beyond slice(0,4)
+  projectsBySource.set('codex-primary', {
+    projects: [
+      { id: 'main-old-1', name: 'Old 1', threadCount: 2, updatedAt: 500 },
+      { id: 'main-old-2', name: 'Old 2', threadCount: 2, updatedAt: 600 },
+      { id: 'main-old-3', name: 'Old 3', threadCount: 2, updatedAt: 700 },
+      { id: 'main-old-4', name: 'Old 4', threadCount: 2, updatedAt: 800 },
+      { id: 'main-new-5', name: 'Newest Main Repo', threadCount: 3, updatedAt: 9999 },
+    ],
+    unassigned: { threadCount: 4 },
+  });
+  for (const pid of ['main-old-1', 'main-old-2', 'main-old-3', 'main-old-4']) {
+    threadsByKey.set(`codex-primary:${pid}`, [{ id: `${pid}-th`, title: `Old ${pid}`, updatedAt: 750 }]);
+  }
+  threadsByKey.set('codex-primary:main-new-5', [{ id: 'main-hot-1', title: 'Primary Codex Headliner', updatedAt: 9999 }]);
+  threadsByKey.set('codex-primary:unassigned', [{ id: 'main-unassigned-1', title: 'Primary Codex Unassigned Recent', updatedAt: 9950 }]);
+
+  let sidebarRenders = 0;
+  const ctx = vm.createContext({
+    Promise, Set, Map, Array, Object, String, Number, Math, Intl,
+    stopped: false,
+    view: 'projects',
+    currentPageKey: '',
+    sessionEmptyNode: null,
+    experimentNativeState: { scopeKey: '', epoch: 0, loading: false, loaded: false, error: '', sources: [], items: [], total: 0, partial: false, warnings: [] },
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    snapshot: { preferences: { codexHistoryEnabled: true, agentHistoryEnabled: true } },
+    codexHistoryPreferenceBusy: false,
+    tr: (zh, en) => en || zh,
+    renderSidebar() { sidebarRenders += 1; },
+    bridge: {
+      async unifiedWorkspaceAgentHistory(req) {
+        if (req.action === 'sources') return { ok: true, spaceId: 'personal', scopeRevision: 1, sources };
+        if (req.action === 'projects') {
+          const entry = projectsBySource.get(req.sourceId) || { projects: [], unassigned: { threadCount: 0 } };
+          return { ok: true, spaceId: 'personal', scopeRevision: 1, ...entry };
+        }
+        if (req.action === 'threads') {
+          const k = req.projectId ? `${req.sourceId}:${req.projectId}` : `${req.sourceId}:unassigned`;
+          return { ok: true, spaceId: 'personal', scopeRevision: 1, items: threadsByKey.get(k) || [] };
+        }
+        throw new Error('Unexpected action ' + req.action);
+      },
+    },
+  });
+  vm.runInContext(functions(unified, [
+    'sameScope', 'validResponse', 'prefs', 'codexScopeKey', 'codexHistoryEnabled',
+    'experimentNativeStateForScope', 'experimentNativeRead', 'nativeSourcePriorityScore',
+    'runNativeTaskPool', 'botTimestamp', 'stripErrorEnvelope', 'isEnvelopeWrapped',
+    'isRawErrorCodeToken', 'extractRawErrorTokens', 'hasRawErrorCodeLeak',
+    'mapErrorTextToken', 'messageForError', 'loadExperimentNativeTaskSessions',
+  ]), ctx);
+  ctx.SAFE_PROSE_ACRONYMS = new Set();
+  ctx.HUMAN_ERROR_BY_CODE = Object.create(null);
+
+  const ok = await ctx.loadExperimentNativeTaskSessions({ spaceId: 'personal', scopeRevision: 1 }, false);
+  assert.equal(ok, true);
+  assert.equal(ctx.experimentNativeState.loaded, true);
+  assert.equal(ctx.experimentNativeState.sources[0].id, 'codex-primary', 'Primary Codex home must be prioritized first');
+  const loadedIds = ctx.experimentNativeState.items.map(item => item.thread.id);
+  assert.equal(loadedIds[0], 'main-hot-1', 'Newest primary Codex project thread must be #1');
+  assert(loadedIds.includes('main-unassigned-1'), 'Primary Codex unassigned recent thread must be included');
+  assert(loadedIds.includes('cl-1'), 'Claude Code source beyond index 8 must not be dropped');
+  assert(loadedIds.includes('km-1'), 'Kimi Code source beyond index 8 must not be dropped');
+  assert.equal(sidebarRenders, 1, 'Sidebar must refresh when native sessions load completes');
+});
+
+test('Session & Perspective fix 3 & 4: renderExperimentTaskSessionsList & renderSessionEmptyState restore discovery, project+, Codex filter chips, and opt-in prompt', () => {
+  const document = documentPort();
+  const patchDomNode = node => {
+    node.insertBefore = (child, ref) => {
+      const idx = node.children.indexOf(child);
+      if (idx >= 0) node.children.splice(idx, 1);
+      child.parentNode = node;
+      const refIdx = ref ? node.children.indexOf(ref) : -1;
+      if (refIdx >= 0) node.children.splice(refIdx, 0, child);
+      else node.children.push(child);
+      return child;
+    };
+    return node;
+  };
+  const origCreate = document.createElement.bind(document);
+  document.createElement = tag => patchDomNode(origCreate(tag));
+
+  const host = document.createElement('div');
+  const pageHost = document.createElement('div');
+  const pageHeader = document.createElement('header');
+  const titleNode = document.createElement('h1');
+  titleNode.dataset.ouwTitle = 'true';
+  pageHeader.appendChild(titleNode);
+  document.body.append(host, pageHost, pageHeader);
+
+  const calls = { discovery: 0, newProj: 0, importedHistory: 0, codexThread: 0, connect: 0 };
+  const prefsObj = { codexHistoryEnabled: true, agentHistoryEnabled: true };
+  const ctx = vm.createContext({
+    document,
+    Set, Map, Array, Object, String, Number, Math, Intl, Promise,
+    root: {},
+    stopped: false,
+    view: 'projects',
+    taskSessionSort: 'agent',
+    taskSessionSourceFilter: 'all',
+    collaborationOpen: false,
+    collaborationProjectId: '',
+    codexHistoryPreferenceBusy: false,
+    pageCache: new Map(),
+    pageHost,
+    pageHeader,
+    contentRoot: { hidden: false },
+    composerHost: { hidden: true },
+    sessionEmptyNode: null,
+    currentPageKey: '',
+    executorBrands: { codex: 'codex', dsh: 'dsh' },
+    experimentNativeState: {
+      scopeKey: 'personal:1',
+      epoch: 1,
+      loading: false,
+      loaded: true,
+      error: '',
+      sources: [{ id: 'codex-1', label: 'Codex', status: 'available', sourceType: 'codex' }],
+      items: [{
+        source: { id: 'codex-1', label: 'Codex', sourceType: 'codex', status: 'available' },
+        projectId: 'np1',
+        streamLabel: 'Codex Proj',
+        thread: { id: 'native-c1', title: 'Codex Native Session 1', updatedAt: 5000 },
+      }],
+      total: 1,
+      partial: false,
+      warnings: [],
+    },
+    snapshot: {
+      projects: [],
+      tasks: [],
+      bots: [{ id: 'bot-1', name: 'Helper Bot', avatar: 'orbit', color: '#075bff' }],
+      threads: [{ id: 'th-1', title: 'Studio Session 1', kind: 'task', botRef: { type: 'BotInstanceRef', id: 'bot-1' }, updatedAt: 4000 }],
+      memoryProposals: [],
+      botWaits: [],
+      preferences: prefsObj,
+    },
+    bridge: { unifiedWorkspaceDevelopmentPanorama() {} },
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
+    tr: (zh, en) => en || zh,
+    safeName: item => (item && (item.name || item.title || item.id)) || '',
+    botVisualProfile: b => b,
+    botSpeakerAvatar: () => { const s = document.createElement('span'); s.className = 'avatar'; return s; },
+    creatorAvatar: () => document.createElement('span'),
+    openLocalDiscovery() { calls.discovery += 1; },
+    openProjectRelationships() {},
+    openCreateProjectForm() { calls.newProj += 1; },
+    openCreateThreadForm() {},
+    openImportedHistory() { calls.importedHistory += 1; },
+    loadExperimentNativeTaskSessions() {},
+    openCodexThread() { calls.codexThread += 1; },
+    openEntity() {},
+    setCodexHistoryEnabled() { calls.connect += 1; },
+    updateSidebarCurrent() {},
+    syncPageKindDataset() {},
+    installLogoFallback() {},
+    sessionSummaryFor: () => null,
+    sessionSummaryText: () => '',
+    threadPendingMemoryProposals: () => [],
+    renderMemoryProposalPanel() {},
+    renderBotWaitsPanel() {},
+    threadRow(thread, _depth, avatar) {
+      const wrap = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.className = 'ouw-row ouw-thread-row';
+      btn.appendChild(avatar || document.createElement('span'));
+      const labels = document.createElement('span');
+      labels.className = 'ouw-row-labels';
+      btn.appendChild(labels);
+      wrap.appendChild(btn);
+      return wrap;
+    },
+  });
+  vm.runInContext(functions(unified, [
+    'el', 'button', 'normalizeRef', 'refKey', 'sectionHeading', 'emptyState', 'prefs', 'codexScopeKey', 'codexHistoryEnabled',
+    'experimentNativeStateForScope', 'codexCompositeId', 'taskForThread', 'threadTaskId', 'projectIdForThread',
+    'botTimestamp', 'runtimeIdentity', 'historySourceIdentity', 'historySourceIcon', 'historySpeakerAvatar',
+    'codexSidebarSourceLabel', 'experimentThreadExecutor', 'experimentThreadRoleText', 'taskSessionAgent',
+    'taskSessionNativeProject', 'taskSessionSourceBucket', 'appendTaskSessionMeta', 'experimentTaskThreadRow',
+    'experimentNativeTaskThreadRow', 'appendProjectDiscoveryAction', 'appendProjectRelationshipsAction',
+    'renderExperimentNativeStatus', 'renderExperimentTaskSessionsList', 'renderSessionEmptyState',
+  ]), ctx);
+
+  ctx.renderExperimentTaskSessionsList(host);
+  assert(host.querySelector('[data-ouw-action="scan-local"]'), 'Session sidebar must include scan-local project discovery button');
+  assert(host.querySelector('[data-ouw-new-project="true"]'), 'Session sidebar must include Project + button');
+  assert(host.querySelector('[data-ouw-action="project-relationships"]'), 'Session sidebar must include project relationships button');
+  assert(host.querySelector('[data-ouw-new-task-thread="true"]'), 'Session sidebar must include new task thread button');
+  assert(host.querySelector('[data-ouw-session-discovery="true"]'), 'Session sidebar must show discovery banner when personal space has 0 projects');
+  assert(host.querySelector('[data-ouw-open-history-sources="true"]'), 'Native status footer must expose browse all history sources button');
+  assert(host.querySelector('[data-ouw-refresh-native-sessions="true"]'), 'Native status footer must expose refresh native sessions button');
+
+  const codexChip = host.querySelector('[data-ouw-source-filter="codex"]');
+  assert(codexChip, 'Codex source filter chip must render when Codex sessions exist');
+  codexChip.events.click[0]();
+  const studioRow = host.querySelector('[data-ouw-experiment-task-thread="th-1"]');
+  const codexRow = host.querySelector('[data-ouw-experiment-native-task="native-c1"]');
+  assert.equal(studioRow.hidden, true, 'Filtering to Codex must hide non-Codex Bot Studio rows');
+  assert.equal(codexRow.hidden, false, 'Filtering to Codex must keep native Codex rows visible');
+
+  ctx.renderSessionEmptyState();
+  assert(pageHost.querySelector('[data-ouw-experiment-native-task="native-c1"]'), 'Session empty state quick picker must include native Codex threads');
+  assert(pageHost.querySelector('[data-ouw-action="scan-local-empty"]'), 'Session empty state must expose Scan & discover projects action');
+
+  // Test opt-in banner when codexHistoryEnabled is false
+  prefsObj.codexHistoryEnabled = false;
+  host.replaceChildren();
+  ctx.renderExperimentTaskSessionsList(host);
+  const connectBtn = host.querySelector('[data-ouw-connect-agent-history="true"]');
+  assert(connectBtn, 'When Codex history is opted out, Session sidebar must expose inline connect button');
+  connectBtn.events.click[0]();
+  assert.equal(calls.connect, 1);
+});
