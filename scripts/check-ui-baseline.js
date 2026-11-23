@@ -65,11 +65,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Agent OS: actual source-Electron profile/usage capture, modular UI and independent visual review.
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 // Unified 5-track final release candidate + clean single-box composer, inline model/effort controls, and clean sidebar header at 1f31615a2a7e394604ad829c3bea3e94eefeb691.
+// Unified swarm final release candidate: Jarvis rail, per-Bot scoped projects/workspace, 1-click session summary takeover, Finder PATH fix, personal 1-on-1 settings scope, and Phase-2 Playwright QA fixes at 2b5c105f2e550b87e85acf483951bbd8fd664fec.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-clean-sidebar-composer-20261123",
-  "uiSourceCommit": "1f31615a2a7e394604ad829c3bea3e94eefeb691",
-  "kernelSourceCommit": "1f31615a2a7e394604ad829c3bea3e94eefeb691",
-  "installedSourceSha256": "0302199cab03536e0f3881b1b3d639986d03262556dfe1ca64da8ecad08e3cd7"
+  "id": "bot-studio-1.0.33-unified-swarm-release-20261124",
+  "uiSourceCommit": "2b5c105f2e550b87e85acf483951bbd8fd664fec",
+  "kernelSourceCommit": "2b5c105f2e550b87e85acf483951bbd8fd664fec",
+  "installedSourceSha256": "6b181991b9441fa4c2912be082af7c16fdc41399562252b2850ecb4250be74af"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
