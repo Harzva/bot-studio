@@ -276,7 +276,7 @@ function luminance(rgb) {
 }
 async function observeWeb(contract, files, outDir, executable) {
   let chromium;
-  try { chromium = require('playwright-core').chromium; } catch (_) { fail('VERIFICATION_ENVIRONMENT', 'Playwright 不可用。'); }
+  try { chromium = require('./optional-runtime-packs').resolveOptionalPackModule('browser-automation', 'playwright-core', { fallbackRequire: id => require(id) }).chromium; } catch (_) { fail('VERIFICATION_ENVIRONMENT', 'Playwright 不可用。'); }
   const profile = path.join(outDir, 'browser-profile'); fs.mkdirSync(profile, { mode: 0o700 });
   const tmp = path.join(outDir, 'scratch');
   let context;

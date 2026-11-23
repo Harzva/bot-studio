@@ -260,7 +260,7 @@ function manifest(version = '0.1.0') {
     platforms: ['darwin', 'linux', 'win32'],
     architectures: ['arm64', 'x64'],
     minimumOS: {},
-    runtime: { kind: 'node-process', node: '>=22 <23', nativeAddons: false },
+    runtime: { kind: 'node-process', node: '>=22 <26', nativeAddons: false },
     entry: 'worker.cjs',
     dataVersion: 1,
     capabilities: ['algorithm.read', 'algorithm.configure', 'algorithm.benchmark', 'algorithm.analyze'],

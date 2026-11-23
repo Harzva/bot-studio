@@ -81,14 +81,22 @@ function collectSigningPlan(app, protectedFiles = []) {
   walk(app);
   return Object.freeze({ nativeFiles: machO.sort(insideOut), nestedBundles: bundles.sort(insideOut), outerBundle: app, preserved: [...preserved].sort() });
 }
+function pathPresent(file) {
+  try { fs.lstatSync(file); return true; }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+}
 function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'), testHooks } = {}) {
   app = path.resolve(app);
   const run = testHooks?.run || runCodesign;
   const records = testHooks?.officialFiles || OFFICIAL_FILES;
   const unpacked = path.join(app, 'Contents/Resources/app.asar.unpacked');
-  // All pins and original vendor signatures must pass before any signature mutation.
-  const sourceBefore = verifyOfficial(sourceRoot, records, run);
-  const before = verifyOfficial(unpacked, records, run);
+  const hasPackagedOfficialCua = records.some(record => pathPresent(path.join(unpacked, record.relative)));
+  const externalizedCua = !testHooks?.officialFiles && !hasPackagedOfficialCua &&
+    fs.existsSync(path.join(sourceRoot, 'src/optional-runtime-packs-release.json'));
+  // All pins and original vendor signatures must pass before any signature mutation
+  // unless optional CUA runtime packs are externalized from the main bundle.
+  const sourceBefore = externalizedCua ? [] : verifyOfficial(sourceRoot, records, run);
+  const before = externalizedCua ? [] : verifyOfficial(unpacked, records, run);
   const plan = collectSigningPlan(app, before.map(record => record.path));
   // Runtime resources were fingerprinted before packaging. Re-signing any of
   // these bytes would invalidate the production/native-helper manifest.
@@ -123,8 +131,8 @@ function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'),
   for (const file of plan.nativeFiles) if (!file.startsWith(resourcesRoot)) sign(file);
   for (const bundle of plan.nestedBundles) if (!bundle.startsWith(resourcesRoot)) sign(bundle);
   sign(plan.outerBundle);
-  const after = verifyOfficial(unpacked, records, run);
-  const sourceAfter = verifyOfficial(sourceRoot, records, run);
+  const after = externalizedCua ? [] : verifyOfficial(unpacked, records, run);
+  const sourceAfter = externalizedCua ? [] : verifyOfficial(sourceRoot, records, run);
   if (JSON.stringify(before) !== JSON.stringify(after) || JSON.stringify(sourceBefore) !== JSON.stringify(sourceAfter)) {
     throw new Error('Official CUA files changed during enclosing App signing');
   }

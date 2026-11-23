@@ -110,3 +110,32 @@ test('resource bundle metadata mutation is detected and nested Electron helper p
   assert(signs.indexOf(nested) < signs.indexOf(f.framework));
   assert.equal(signs.at(-1), f.app);
 });
+
+test('externalized CUA release skips absent official CUA files during signing and fails closed if any appear', t => {
+  const dir = fs.mkdtempSync(path.join(ROOT, 'cs-ext-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = path.join(dir, 'OpenBot.app');
+  const sourceRoot = path.join(dir, 'source');
+  const unpacked = path.join(app, 'Contents/Resources/app.asar.unpacked');
+  const file = (name, bytes = Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0])) => {
+    fs.mkdirSync(path.dirname(name), { recursive: true });
+    fs.writeFileSync(name, bytes, { mode: 0o755 });
+    return name;
+  };
+  file(path.join(app, 'Contents/MacOS/OpenBot'));
+  fs.mkdirSync(unpacked, { recursive: true });
+  file(path.join(sourceRoot, 'src/optional-runtime-packs-release.json'), Buffer.from('{"schema":1}\n'));
+  const calls = [];
+  const run = args => {
+    calls.push(args);
+    return '';
+  };
+  const res = signMacPreservingCua(app, { sourceRoot, testHooks: { run } });
+  assert.equal(res.verified, true);
+  assert.deepEqual(res.officialFiles, []);
+  assert.deepEqual(calls.at(-1), ['--verify', '--deep', '--strict', app]);
+
+  // If even one official CUA file unexpectedly remains in unpacked, signing MUST fail closed.
+  file(path.join(unpacked, OFFICIAL_FILES[0].relative), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 1, 2, 3, 4]));
+  assert.throws(() => signMacPreservingCua(app, { sourceRoot, testHooks: { run } }), /digest|mismatch|ENOENT/);
+});

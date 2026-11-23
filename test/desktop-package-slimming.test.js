@@ -132,7 +132,7 @@ function buildSlimmingFixture(root) {
     'src/v4/tests/smoke.test.ts': 'test();\n',
   });
 
-  // 6. @trycua/cua-driver with pinned dist/*.d.ts
+  // 6. Optional runtime pack packages (omitted from desktop bundle for on-demand Market install)
   addPkg('node_modules/@trycua/cua-driver', {
     name: '@trycua/cua-driver',
     version: '0.38.0',
@@ -142,6 +142,17 @@ function buildSlimmingFixture(root) {
     'dist/index.d.ts': 'export declare const cua: boolean;\n',
     'README.md': '# CUA\n',
   });
+  addPkg('node_modules/@trycua/cua-driver-darwin-arm64', {
+    name: '@trycua/cua-driver-darwin-arm64',
+    version: '0.38.0',
+  }, { 'libcua_driver_sdk.dylib': 'stub-dylib' }, { optional: true });
+  addPkg('node_modules/@ubjs/core', { name: '@ubjs/core', version: '0.31.0-3' }, { 'dist/index.js': 'module.exports = {};\n' });
+  addPkg('node_modules/@ubjs/node', { name: '@ubjs/node', version: '0.31.0-3' }, { 'dist/index.js': 'module.exports = {};\n' });
+  addPkg('node_modules/sherpa-onnx-node', { name: 'sherpa-onnx-node', version: '1.13.8' }, { 'index.js': 'module.exports = {};\n' });
+  addPkg('node_modules/sherpa-onnx-darwin-arm64', { name: 'sherpa-onnx-darwin-arm64', version: '1.13.8' }, { 'sherpa-onnx.node': 'stub-node' }, { optional: true });
+  addPkg('node_modules/opusscript', { name: 'opusscript', version: '0.1.1' }, { 'index.js': 'module.exports = {};\n' });
+  addPkg('node_modules/@larksuiteoapi/node-sdk', { name: '@larksuiteoapi/node-sdk', version: '1.76.0' }, { 'lib/index.js': 'module.exports = {};\n' });
+  addPkg('node_modules/playwright-core', { name: 'playwright-core', version: '1.62.1' }, { 'index.js': 'module.exports = {};\n' });
 
   // 7. Omitted packages (including nested node_modules inside an omitted package!)
   addPkg('node_modules/@deepseek-ai/dsh-experimental-forge-bundle', {
@@ -224,8 +235,20 @@ test('packageHasTsRuntimeEntrypoint and omitted/core safeguards classify package
   assert.equal(isOmittedPackage('@deepseek-ai/dsh-attachment-local'), true);
   assert.equal(isOmittedPackage('sharp'), true);
   assert.equal(isOmittedPackage('@img/sharp-darwin-arm64'), true);
+  assert.equal(isOmittedPackage('@trycua/cua-driver'), true);
+  assert.equal(isOmittedPackage('@trycua/cua-driver-darwin-arm64'), true);
+  assert.equal(isOmittedPackage('@ubjs/core'), true);
+  assert.equal(isOmittedPackage('@ubjs/node'), true);
+  assert.equal(isOmittedPackage('sherpa-onnx-node'), true);
+  assert.equal(isOmittedPackage('sherpa-onnx-darwin-arm64'), true);
+  assert.equal(isOmittedPackage('opusscript'), true);
+  assert.equal(isOmittedPackage('@larksuiteoapi/node-sdk'), true);
+  assert.equal(isOmittedPackage('playwright-core'), true);
   assert.equal(isOmittedPackage('@deepseek-ai/dsh-subagent'), false);
   assert.equal(isOmittedPackage('@deepseek-ai/dsh-agent-team'), false);
+  assert.equal(isOmittedPackage('node-bin-darwin-arm64'), false);
+  assert.equal(isOmittedPackage('node-pty'), false);
+  assert.equal(isOmittedPackage('@deepseek-ai/libreoffice-kit'), false);
 
   for (const core of REQUIRED_CORE_PACKAGES) {
     assert.equal(isRequiredCorePackage(core), true, core);
@@ -287,7 +310,15 @@ test('trimSlimmedPayload supports deterministic dryRun and strips unused artifac
     'node_modules/@deepseek-ai/dsh/lib/bin.js.map',
     'node_modules/@deepseek-ai/dsh/docs/cli.md',
     'node_modules/@openbot/bot-agent-runtime/docs/guide.md',
-    'node_modules/@trycua/cua-driver/README.md',
+    'node_modules/@trycua/cua-driver',
+    'node_modules/@trycua/cua-driver-darwin-arm64',
+    'node_modules/@ubjs/core',
+    'node_modules/@ubjs/node',
+    'node_modules/sherpa-onnx-node',
+    'node_modules/sherpa-onnx-darwin-arm64',
+    'node_modules/opusscript',
+    'node_modules/@larksuiteoapi/node-sdk',
+    'node_modules/playwright-core',
   ]) {
     assert.equal(fs.existsSync(path.join(root, gone)), false, 'Expected stripped path absent: ' + gone);
   }
@@ -303,7 +334,6 @@ test('trimSlimmedPayload supports deterministic dryRun and strips unused artifac
     'node_modules/ts-bin-pkg/bin/cli.ts',
     'node_modules/yaml-fixture/dist/doc/Document.js',
     'node_modules/yaml-fixture/browser/dist/doc/Document.js',
-    'node_modules/@trycua/cua-driver/dist/index.d.ts',
     'node_modules/@openbot/bot-agent-runtime/src/index.js',
     'node_modules/@openbot/bot-agent-runtime/src/runner.js',
     'node_modules/@openbot/bot-agent-runtime/plugins/host-bridge.js',
@@ -323,7 +353,7 @@ test('trimSlimmedPayload supports deterministic dryRun and strips unused artifac
   assert.deepEqual(manifest.desktopSlimming, receipt);
   const verified = verifySlimmedDistribution(receipt, lock, manifest.productionFiles, Object.keys(manifest.productionFiles), root);
   assert.equal(verified.schema, SLIMMING_SCHEMA);
-  assert.equal(verified.omittedPackages, 9);
+  assert.equal(verified.omittedPackages, 18);
 });
 
 test('trimSlimmedPayload and verifySlimmedDistribution enforce safety guards and reject tampering', async t => {
@@ -471,7 +501,7 @@ test('desktopAsarOptions and release-check enforce physical workers/.node/.dylib
 
   const verified = verifyPackagedApp(asar, archive, build, pkg, lock);
   assert.equal(verified.dshRuntime.unpacked, true);
-  assert.equal(verified.desktopSlimming.omittedPackages, 9);
+  assert.equal(verified.desktopSlimming.omittedPackages, 18);
 
   // Mutating unpacked cua-driver fails release-check
   const physicalCua = path.join(archive + '.unpacked', 'vendor/cua-driver/cua-driver');

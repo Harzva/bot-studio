@@ -15,7 +15,7 @@ function manifest(version = '0.1.0') {
     input: inputs[method], capabilities: [capabilities[method]]});
   return {schema: 'openbot.desktop-plugin/1', id: 'botbar', name: 'BotBar', version, hostApi: '^1.1.0',
     platforms: ['darwin'], architectures: ['arm64', 'x64'], minimumOS: {},
-    runtime: {kind: 'node-process', node: '>=22 <23', nativeAddons: false}, entry: 'worker.cjs', dataVersion: 1,
+    runtime: {kind: 'node-process', node: '>=22 <26', nativeAddons: false}, entry: 'worker.cjs', dataVersion: 1,
     capabilities: ['botbar.read', 'botbar.display', 'botbar.configure'],
     contributions: {tools: [], actions: [contribution('show', 'Show BotBar'), contribution('hide', 'Hide BotBar')],
       settings: [contribution('configure', 'BotBar settings')], panels: [contribution('status', 'BotBar status')]}, nativeHelpers: []};

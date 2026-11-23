@@ -187,6 +187,7 @@ const {
   resolveOptionalPackModule,
   getOptionalPackStatus,
 } = require('./src/optional-runtime-packs');
+const { createOptionalRuntimePackManager } = require('./src/optional-runtime-pack-manager');
 const { NodeClient } = require('./src/remote');
 const { BotServiceManager } = require('./src/bot-service-manager');
 const { CliBridge } = require('./src/cli-bridge');
@@ -961,6 +962,16 @@ let magpieManager;
 let superterminalManager;
 let nativeSuperterminalManager;
 let desktopPluginHost;
+let optionalRuntimePackManager;
+function getOptionalRuntimePackManager() {
+  if (!optionalRuntimePackManager) {
+    optionalRuntimePackManager = createOptionalRuntimePackManager({
+      userDataDir: app.getPath('userData'),
+      onChanged: () => sendWorkbench('optional-packs:changed', {}),
+    });
+  }
+  return optionalRuntimePackManager;
+}
 const desktopPluginRendererAssets = createDesktopPluginRendererAssets({
   getBinding: id => desktopPluginHost?.manager?.service?.binding(id),
   getOwner: () => win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win.webContents.mainFrame : null,
@@ -3305,6 +3316,7 @@ async function initializeDesktopPlugins() {
         openCollaboration:openBotbarCollaboration},
       resolveBot:id=>{assertExecutionOpen();const bot=botById(id);return !!bot&&!['node','remote'].includes(bot.executionLocation);},
       execPath:require('./src/dsh-module').resolveDshNodeExecutable()||process.execPath,
+      fetch:require('./src/desktop-capture-download').fetchDesktopCapture,
       // Node fetch exposes manual 3xx responses for per-hop publisher checks;
       // Electron net.fetch rejects these redirects before they can be admitted.
       assertOpen:assertExecutionOpen,
@@ -3683,7 +3695,7 @@ function getMcpAppHost() {
 }
 
 function listOptionalPacks({ packId } = {}) {
-  const userDataDir = app.getPath('userData');
+  const manager = getOptionalRuntimePackManager();
   const uiPacks = listOptionalUiPluginPacks().map(pack => ({
     id: pack.id,
     name: pack.name,
@@ -3698,10 +3710,10 @@ function listOptionalPacks({ packId } = {}) {
     if (typeof packId !== 'string' || !OPTIONAL_PACK_IDS.includes(packId)) {
       throw Object.assign(new Error(`未知的可选运行时包：${String(packId)}`), { code: 'OPTIONAL_PACK_INVALID' });
     }
-    const { packDir: _omit, ...status } = getOptionalPackStatus(packId, { userDataDir });
+    const { packDir: _omit, ...status } = manager.status(packId);
     return { packs: [status], uiPacks };
   }
-  const packs = listOptionalPackStatuses({ userDataDir }).map(({ packDir: _omit, ...rest }) => rest);
+  const packs = manager.status().map(({ packDir: _omit, ...rest }) => rest);
   return { packs, uiPacks };
 }
 
@@ -10175,6 +10187,7 @@ function profileIdle({ marketCommit = false } = {}) {
   if (typeof officeRuntimeHost !== 'undefined' && officeRuntimeHost?.busy()) return false;
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
+  if (optionalRuntimePackManager?.status?.().some(p => p.downloading)) return false;
   return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
@@ -14053,6 +14066,13 @@ function registerIpc() {
     );
     return { result };
   });
+  const extractOptionalPackId = req => {
+    if (!req || typeof req !== 'object' || Array.isArray(req) || ![Object.prototype, null].includes(Object.getPrototypeOf(req)) ||
+        Object.keys(req).some(key => key !== 'packId') || typeof req.packId !== 'string' || !OPTIONAL_PACK_IDS.includes(req.packId)) {
+      throw Object.assign(new Error(`未知的可选运行时包：${String(req?.packId)}`), { code: 'OPTIONAL_PACK_INVALID' });
+    }
+    return req.packId;
+  };
   mcpAppHandle('optional-packs:status', req => {
     if (req !== undefined && req !== null) {
       if (typeof req !== 'object' || Array.isArray(req) || ![Object.prototype, null].includes(Object.getPrototypeOf(req)) ||
@@ -14062,6 +14082,21 @@ function registerIpc() {
       if (req.botId !== undefined) assertLocalMcpBot(req.botId);
     }
     return listOptionalPacks({ packId: req?.packId });
+  });
+  mcpAppHandle('optional-packs:install', async req => {
+    const packId = extractOptionalPackId(req);
+    await getOptionalRuntimePackManager().install(packId);
+    return listOptionalPacks();
+  });
+  mcpAppHandle('optional-packs:uninstall', async req => {
+    const packId = extractOptionalPackId(req);
+    await getOptionalRuntimePackManager().uninstall(packId);
+    return listOptionalPacks();
+  });
+  mcpAppHandle('optional-packs:cancel', async req => {
+    const packId = extractOptionalPackId(req);
+    const canceled = getOptionalRuntimePackManager().cancel(packId);
+    return { ...canceled, ...listOptionalPacks() };
   });
   handle('nas:action',async(_event,raw)=>{
     try{
@@ -17122,6 +17157,7 @@ app.on('before-quit', (event) => {
       for (const pending of [...pendingUserInputs.values()]) { try { pending.finish(null, 'cancelled'); } catch (_) {} }
       pendingUserInputs.clear();
       desktopAguiProjectors.clear();
+      await optionalRuntimePackManager?.close();
       await desktopPluginHost?.close();
       await officeRuntimeHost?.close();
     } catch (error) {

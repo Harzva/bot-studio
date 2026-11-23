@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { spawn } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
+const { resolveOptionalPackModule } = require('./optional-runtime-packs');
 
 const DEFAULT_MODEL_DIR = path.join(os.homedir(), 'Library/Application Support/OpenBot Hardware Models');
 const DEFAULT_TEMP_DIR = path.join(os.tmpdir(), 'openbot-hardware-audio');
@@ -27,7 +28,7 @@ function parsePcmWave(bytes, expectedRate = 24000) {
 }
 async function encodePcm(pcm, sampleRate = 24000, frameDurationMs = 60, signal) {
   if (!Buffer.isBuffer(pcm) || pcm.length % 2 || ![16000, 24000].includes(sampleRate) || frameDurationMs !== 60) throw failure('AUDIO_PCM_INVALID');
-  const OpusScript = require('opusscript');
+  const OpusScript = resolveOptionalPackModule('local-voice', 'opusscript', { fallbackRequire: id => require(id) });
   const encoder = new OpusScript(sampleRate, 1, OpusScript.Application.VOIP), frameSamples = sampleRate * frameDurationMs / 1000, frameBytes = frameSamples * 2, packets = [];
   try {
     encoder.setBitrate(24000);

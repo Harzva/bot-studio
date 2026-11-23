@@ -1,6 +1,6 @@
 {
   "name": "@openbot/dsh-desktop-capture",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Optional isolated desktop capture worker for OpenBot Host API 1",
   "license": "MIT",
   "type": "module",
@@ -47,7 +47,7 @@
     "@deepseek-ai/dsh-tools": "0.2.1-rc.2"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22 <26"
   },
   "os": [
     "darwin"

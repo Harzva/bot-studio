@@ -29,7 +29,7 @@
     "prepack": "node scripts/build-manifest.cjs"
   },
   "engines": {
-    "node": ">=22 <23"
+    "node": ">=22 <26"
   },
   "os": [
     "darwin"

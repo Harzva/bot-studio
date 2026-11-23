@@ -15,7 +15,7 @@
     committing: false,
     cancelRequestedFor: '',
     contributionPanels: Object.create(null),
-    optionalPacks: { loaded: false, loading: false, request: 0, items: [], error: '' },
+    optionalPacks: { loaded: false, loading: false, busyId: '', request: 0, items: [], error: '' },
     openScreen: {
       loaded: false,
       engine: { supported: null, status: null, action: '', error: '', feedback: '', canceling: false, cancelRequested: false, operationRequest: 0 },
@@ -27,6 +27,7 @@
       }
     },
     unsubscribe: null,
+    optionalPacksUnsubscribe: null,
     observer: null
   };
   var els = {};
@@ -1617,6 +1618,45 @@
     });
   }
 
+  function formatPackMb(bytes) {
+    var num = Number(bytes);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    return (num / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function runOptionalPackAction(operation, packId) {
+    if (!packId) return Promise.resolve(false);
+    var methodName = operation === 'install' ? 'optionalPacksInstall'
+      : operation === 'uninstall' ? 'optionalPacksUninstall'
+        : operation === 'cancel' ? 'optionalPacksCancel' : '';
+    var fn = methodName && apiMethod(methodName);
+    if (!fn) return Promise.resolve(false);
+    state.optionalPacks.busyId = operation === 'cancel' ? '' : packId;
+    renderOptionalPacks();
+    return Promise.resolve(fn.call(root.grokbot, { packId: packId })).then(function (result) {
+      if (state.optionalPacks.busyId === packId) state.optionalPacks.busyId = '';
+      if (result && Array.isArray(result.packs)) state.optionalPacks.items = result.packs;
+      if (result && result.ok === false) {
+        var msg = result.message ? String(result.message) : tr('可选扩展包操作失败。', 'Optional runtime pack operation failed.');
+        state.optionalPacks.error = msg;
+        setMessage(msg, 'error');
+      } else {
+        state.optionalPacks.error = '';
+        if (operation === 'install') setMessage(tr('已安装并校验扩展包：', 'Installed and verified pack: ') + packId, 'ok');
+        else if (operation === 'uninstall') setMessage(tr('已卸载扩展包：', 'Uninstalled pack: ') + packId, 'ok');
+      }
+      renderOptionalPacks();
+      return !(result && result.ok === false);
+    }).catch(function (error) {
+      if (state.optionalPacks.busyId === packId) state.optionalPacks.busyId = '';
+      var msg = safeError(error, tr('可选扩展包操作失败。', 'Optional runtime pack operation failed.'));
+      state.optionalPacks.error = msg;
+      setMessage(msg, 'error');
+      readOptionalPacks().catch(function () { renderOptionalPacks(); });
+      return false;
+    });
+  }
+
   function renderOptionalPacks() {
     if (!els.optionalPacks) return;
     var items = Array.isArray(state.optionalPacks.items) ? state.optionalPacks.items : [];
@@ -1626,25 +1666,79 @@
       return;
     }
     els.optionalPacks.hidden = false;
-    var heading = node('p', 'desktop-plugin-description', tr('可选运行扩展包（按需加载）', 'Optional runtime packs (on-demand)'));
+    var heading = node('p', 'desktop-plugin-description', tr('可选运行扩展包（按需下载安装，自动 SHA-256 校验）', 'Optional runtime packs (downloaded on demand and verified via SHA-256)'));
     var list = node('div', 'desktop-plugins-list');
+    var canInstall = !!apiMethod('optionalPacksInstall');
+    var canUninstall = !!apiMethod('optionalPacksUninstall');
+    var canCancel = !!apiMethod('optionalPacksCancel');
     items.forEach(function (pack) {
+      var packId = String(pack && (pack.packId || pack.id) || '');
       var row = node('div', 'desktop-optional-pack-row');
-      row.dataset.packId = String(pack && pack.id ? pack.id : '');
-      var title = node('strong', '', String((pack && (pack.name || pack.id)) || ''));
-      var stateText = pack && pack.installed
-        ? tr('已安装', 'Installed')
-        : pack && pack.bundled
-          ? tr('内置包可用', 'Bundled')
-          : tr('按需扩展', 'On-demand');
+      row.dataset.packId = packId;
+      var title = node('strong', '', String((pack && (pack.name || packId)) || ''));
+      var busyHere = state.optionalPacks.busyId === packId || !!(pack && pack.downloading);
+      var invalidHere = !!(pack && pack.state === 'invalid');
+      var stateText = busyHere
+        ? tr('正在准备…', 'Preparing…')
+        : pack && pack.installed && pack.verified
+          ? tr('已安装', 'Installed')
+          : invalidHere
+            ? tr('校验异常', 'Verification failed')
+            : pack && pack.bundled
+              ? tr('内置包可用', 'Bundled')
+              : tr('未安装（按需扩展）', 'Not installed (on-demand)');
       var badge = node('span', 'desktop-plugin-state', stateText);
-      badge.dataset.state = pack && pack.installed ? 'connected' : 'idle';
+      badge.dataset.state = busyHere ? 'pending' : invalidHere ? 'error' : (pack && pack.installed && pack.verified ? 'connected' : 'idle');
       var meta = node('div', 'desktop-plugin-row-top');
       append(meta, title, badge);
       append(row, meta);
+      var detailParts = [];
+      var ver = (pack && (pack.version || pack.releaseVersion)) || '';
+      if (ver) detailParts.push('v' + ver);
+      var dlMb = formatPackMb(pack && pack.archiveBytes);
+      if (dlMb) detailParts.push(tr('下载 ', 'Download ') + dlMb);
+      else {
+        var saveMb = formatPackMb(pack && pack.estimatedSavingsBytes);
+        if (saveMb) detailParts.push(tr('已从主包外置 ', 'Externalized ') + saveMb);
+      }
+      if (detailParts.length) {
+        append(row, node('p', 'desktop-plugin-meta', detailParts.join(' · ')));
+      }
       if (pack && pack.description) {
         append(row, node('p', 'desktop-plugin-description', String(pack.description)));
       }
+      if (pack && pack.error) {
+        var errP = node('p', 'desktop-plugin-description', String(pack.error).slice(0, 300));
+        errP.dataset.state = 'error';
+        append(row, errP);
+      }
+      var actions = node('div', 'desktop-plugin-actions');
+      if (busyHere) {
+        if (canCancel) {
+          var cancelBtn = node('button', 'btn desktop-plugin-action', tr('取消', 'Cancel'));
+          cancelBtn.type = 'button';
+          cancelBtn.dataset.optionalPackOperation = 'cancel';
+          cancelBtn.dataset.packId = packId;
+          actions.appendChild(cancelBtn);
+        }
+      } else if (pack && pack.installed && pack.verified) {
+        if (canUninstall) {
+          var uninstallBtn = node('button', 'btn desktop-plugin-action', tr('卸载', 'Uninstall'));
+          uninstallBtn.type = 'button';
+          uninstallBtn.dataset.optionalPackOperation = 'uninstall';
+          uninstallBtn.dataset.packId = packId;
+          uninstallBtn.disabled = !!state.optionalPacks.busyId;
+          actions.appendChild(uninstallBtn);
+        }
+      } else if (pack && pack.downloadAvailable && canInstall) {
+        var installBtn = node('button', 'btn desktop-plugin-action primary', tr('安装扩展包', 'Install pack'));
+        installBtn.type = 'button';
+        installBtn.dataset.optionalPackOperation = 'install';
+        installBtn.dataset.packId = packId;
+        installBtn.disabled = !!state.optionalPacks.busyId;
+        actions.appendChild(installBtn);
+      }
+      if (actions.childElementCount) append(row, actions);
       list.appendChild(row);
     });
     els.optionalPacks.replaceChildren(heading, list);
@@ -1934,6 +2028,11 @@
       }
       return;
     }
+    var packTarget = event.target && event.target.closest ? event.target.closest('[data-optional-pack-operation]') : null;
+    if (packTarget && els.root.contains(packTarget) && !packTarget.disabled) {
+      runOptionalPackAction(packTarget.dataset.optionalPackOperation || '', packTarget.dataset.packId || '');
+      return;
+    }
     var target = event.target && event.target.closest ? event.target.closest('[data-desktop-plugin-operation]') : null;
     if (!target || !els.root.contains(target) || target.disabled) return;
     var operation = target.dataset.desktopPluginOperation;
@@ -2127,6 +2226,14 @@
           if ((!panel || !panel.hidden) && !state.loading) readList().catch(function () {});
         });
       } catch (_) { state.unsubscribe = null; }
+    }
+    var subscribePacks = apiMethod('onOptionalPacksChanged');
+    if (subscribePacks) {
+      try {
+        state.optionalPacksUnsubscribe = subscribePacks.call(root.grokbot, function () {
+          if (!panel || !panel.hidden) readOptionalPacks().catch(function () {});
+        });
+      } catch (_) { state.optionalPacksUnsubscribe = null; }
     }
     if (typeof root.addEventListener === 'function') {
       root.addEventListener('pagehide', function () {

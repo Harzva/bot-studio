@@ -48,7 +48,9 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
     paths = [...paths, ...NODE_SHARED_RENDERER_PATHS];
   }
   const files = {};
+  const skipExternalizedCua = kind === 'desktop' && fs.existsSync(path.join(base, 'src/optional-runtime-packs-release.json'));
   const visit = name => {
+    if (skipExternalizedCua && name === 'vendor/cua-driver/cua-driver') return;
     const target = path.join(base, name);
     const noLinks = rejectSymlinks || name === 'vendor' || name.startsWith('vendor/');
     const stat = noLinks ? fs.lstatSync(target) : fs.statSync(target);

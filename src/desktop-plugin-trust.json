@@ -111,6 +111,31 @@
       "publisher": "openbot",
       "channel": "stable",
       "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog.json"
+    },
+    {
+      "publisher": "openbot-nas",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog-nas.json"
+    },
+    {
+      "publisher": "openbot-botbar",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog-botbar.json"
+    },
+    {
+      "publisher": "openbot-mac-computer",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog-mac-computer.json"
+    },
+    {
+      "publisher": "openbot-openscreen",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog-openscreen.json"
+    },
+    {
+      "publisher": "openbot-algorithm-lab",
+      "channel": "stable",
+      "url": "https://github.com/Harzva/bot-studio-plugins/releases/latest/download/desktop-plugin-catalog-algorithm-lab.json"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "@openbot/virtual-office",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Optional Habblaud virtual office for Bot Studio",
   "license": "MIT",
   "main": "./worker.cjs",
@@ -14,5 +14,5 @@
     "README.md"
   ],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
-  "engines": { "node": ">=22 <23" }
+  "engines": { "node": ">=22 <26" }
 }

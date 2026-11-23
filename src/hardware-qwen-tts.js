@@ -221,7 +221,7 @@ async function* stream(text, options, setOperation) {
     if (active >= 2) throw failure('QWEN_TTS_BUSY');
     active++; held = true; operation.signal.addEventListener('abort', onAbort, { once: true });
     response = await request(config, operation); operation.check();
-    const OpusScript = require('opusscript');
+    const OpusScript = require('./optional-runtime-packs').resolveOptionalPackModule('local-voice', 'opusscript', { fallbackRequire: id => require(id) });
     encoder = new OpusScript(24000, 1, OpusScript.Application.VOIP); encoder.setBitrate(24000);
     const frame = Buffer.alloc(2880); let used = 0, packets = 0, pcmBytes = 0;
     const encode = () => {

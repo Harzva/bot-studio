@@ -20,6 +20,10 @@ const OMITTED_PACKAGE_PATTERNS = Object.freeze([
   ['dsh-attachment-local', /^@deepseek-ai\/dsh-attachment-local$/],
   ['sharp', /^sharp$/],
   ['sharp-native', /^@img\/sharp-/],
+  ['optional-pack-cua', /^(?:@trycua\/cua-driver(?:$|-)|@ubjs\/(?:core|node(?:$|-)))/],
+  ['optional-pack-local-voice', /^(?:sherpa-onnx-node|sherpa-onnx-(?:darwin|linux|win)-.*|opusscript)$/],
+  ['optional-pack-feishu-channel', /^@larksuiteoapi\/node-sdk$/],
+  ['optional-pack-browser-automation', /^playwright-core$/],
 ]);
 const REQUIRED_CORE_PACKAGES = Object.freeze([
   '@openbot/bot-agent-runtime',
@@ -239,8 +243,6 @@ function isRequiredCorePackage(pkgName) {
   return REQUIRED_CORE_PACKAGES.includes(pkgName) ||
     REQUIRED_CORE_PATTERNS.some(pattern => pattern.test(pkgName)) ||
     Object.hasOwn(PACKAGES, pkgName) ||
-    pkgName === '@trycua/cua-driver' ||
-    pkgName === '@trycua/cua-driver-darwin-arm64' ||
     pkgName === '@deepseek-ai/libreoffice-kit' ||
     pkgName === '@earendil-works/pi-agent-core' ||
     pkgName === '@earendil-works/pi-ai';
@@ -336,7 +338,6 @@ function walkPackageTree(rootDir, pkgRel, protectedFiles, onFile, onRemovableDir
 function isProtectedPackageFile(pkgName, relPath, baseName, protectedFiles, hasTsRuntimeEntrypoint) {
   if (protectedFiles.has(relPath)) return true;
   if (LICENSE_FILE_RE.test(baseName)) return true;
-  if (pkgName === '@trycua/cua-driver' && (relPath === 'dist' || relPath.startsWith('dist/'))) return true;
   if (isRequiredCorePackage(pkgName) && RUNTIME_CODE_RE.test(baseName)) return true;
   if (hasTsRuntimeEntrypoint && TS_SOURCE_RE.test(baseName) && !DTS_RE.test(baseName)) return true;
   return false;
@@ -664,7 +665,6 @@ function verifySlimmedDistribution(receipt, lock, productionFiles, entries = [],
     const rel = file.slice(owner.length + 1);
     const baseName = path.posix.basename(rel);
     if (LICENSE_FILE_RE.test(baseName)) continue;
-    if (pkgName === '@trycua/cua-driver' && rel.startsWith('dist/')) continue;
     assert(!baseName.endsWith('.map'), 'Unstripped source/type map remains in distribution: ' + file);
     assert(!DTS_RE.test(baseName), 'Unstripped declaration file remains in distribution: ' + file);
     if (TS_SOURCE_RE.test(baseName) && !tsEntrypointSet.has(owner)) {
@@ -709,8 +709,7 @@ function verifySlimmedDistribution(receipt, lock, productionFiles, entries = [],
       const owner = owningLockKey(file);
       if (owner) {
         const pkgName = lockKeyPackageName(owner);
-        const rel = file.slice(owner.length + 1);
-        if (!(owner === 'node_modules/' + pkgName && Object.hasOwn(PACKAGES, pkgName)) && !(pkgName === '@trycua/cua-driver' && rel.startsWith('dist/'))) {
+        if (!(owner === 'node_modules/' + pkgName && Object.hasOwn(PACKAGES, pkgName))) {
           assert(productionFiles[file], 'Unexpected unstripped ASAR artifact entry: ' + file);
         }
       }

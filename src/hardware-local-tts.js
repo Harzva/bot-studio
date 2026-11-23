@@ -135,7 +135,7 @@ async function* produce(text, options, setOperation, output = 'opus') {
     active++; held = true; operation.signal.addEventListener('abort', onAbort, { once: true });
     response = await request(config, operation); operation.check();
     if (output === 'opus') {
-      const OpusScript = require('opusscript');
+      const OpusScript = require('./optional-runtime-packs').resolveOptionalPackModule('local-voice', 'opusscript', { fallbackRequire: id => require(id) });
       encoder = new OpusScript(24000, 1, OpusScript.Application.VOIP); encoder.setBitrate(24000);
     }
     const frame = Buffer.alloc(output === 'pcm' ? 3200 : FRAME_BYTES); let used = 0, packets = 0, pcmBytes = 0;

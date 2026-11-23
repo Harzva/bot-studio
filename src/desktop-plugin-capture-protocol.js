@@ -11,7 +11,7 @@ const capabilities={applications:'capture.observe',screenshot:'capture.observe',
 function manifest(version,nativeHelpers){
   const tools=Object.entries(inputs).map(([method,input])=>({id:'capture.'+method,title:'Capture '+method,method,input,capabilities:[capabilities[method]]}));
   tools.find(t=>t.method==='applications').input=obj({query:str(256)},[]);
-  return {schema:'openbot.desktop-plugin/1',id:'desktop-capture',name:'DSH Desktop Capture',version,hostApi:'^1.0.0',platforms:['darwin'],architectures:['arm64'],minimumOS:{darwin:'24.0.0'},runtime:{kind:'node-process',node:'>=22 <23',nativeAddons:false},entry:'worker.cjs',dataVersion:1,
+  return {schema:'openbot.desktop-plugin/1',id:'desktop-capture',name:'DSH Desktop Capture',version,hostApi:'^1.0.0',platforms:['darwin'],architectures:['arm64'],minimumOS:{darwin:'24.0.0'},runtime:{kind:'node-process',node:'>=22 <26',nativeAddons:false},entry:'worker.cjs',dataVersion:1,
     capabilities:[...new Set(Object.values(capabilities))],contributions:{tools,actions:[],settings:[],panels:[]},nativeHelpers};
 }
 module.exports={inputs,outputs,capabilities,manifest};

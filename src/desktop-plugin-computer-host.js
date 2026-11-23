@@ -18,7 +18,7 @@ const textDigest = text => crypto.createHash('sha256').update(Buffer.from(text, 
 function computerManifest(version, nativeHelpers) {
   return { schema: 'openbot.desktop-plugin/1', id: PLUGIN, name: 'Mac Computer', version, hostApi: '>=1.1.0 <2.0.0',
     platforms: ['darwin'], architectures: ['arm64', 'x64'], minimumOS: { darwin: '23.0.0' },
-    runtime: { kind: 'node-process', node: '>=22 <23', nativeAddons: false }, entry: 'worker.cjs', dataVersion: 1,
+    runtime: { kind: 'node-process', node: '>=22 <26', nativeAddons: false }, entry: 'worker.cjs', dataVersion: 1,
     capabilities: [CAPABILITY], contributions: { tools: [{ id: 'computer.execute', title: 'Mac 应用窗口操作', method: 'execute',
       description: '由 mac_computer 专用宿主绑定窗口、审批、快照和取消。', input: MAC_COMPUTER_PARAMS, capabilities: [CAPABILITY] }], actions: [], settings: [], panels: [] }, nativeHelpers };
 }

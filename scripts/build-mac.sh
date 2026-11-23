@@ -17,8 +17,11 @@ BUILD_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/openbot-build.XXXXXX")
 OUT="${GROKBOT_BUILD_OUT:-$BUILD_ROOT/output}"
 STAGE="$BUILD_ROOT/dmg-stage"
 
-# Verify or fetch the exact official runtime inside this managed build run.
-node scripts/prepare-cua-runtime.js "$BUILD_ROOT"
+# Verify or fetch the exact official runtime inside this managed build run
+# unless optional runtime packs are externalized for on-demand Market install.
+if [ ! -f src/optional-runtime-packs-release.json ]; then
+  node scripts/prepare-cua-runtime.js "$BUILD_ROOT"
+fi
 
 node scripts/sync-cloud-resources.js
 
@@ -35,6 +38,9 @@ node scripts/sync-market-resources.js --check
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
 cp -R src renderer mobile-web node desktop-runtime scripts cloud-resources vendor "$SNAP"/
+if [ -f "$SNAP/src/optional-runtime-packs-release.json" ]; then
+  rm -f "$SNAP/vendor/cua-driver/cua-driver"
+fi
 cp -R bin "$SNAP"/
 mkdir -p "$SNAP/native"
 cp native/browser-ocr.swift "$SNAP/native/"

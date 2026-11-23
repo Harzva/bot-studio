@@ -28,7 +28,7 @@ function manifest(version){
   // command history; it never interprets transcript text as instructions.
   tools.find(t=>t.method==='commands').input=obj({...inputs.commands.properties,query:str(300),status:{type:'string',enum:['running','succeeded','failed','interrupted']}},['terminalId']);
   return {schema:'openbot.desktop-plugin/1',id:'superterminal',name:'DSH SuperTerminal',version,hostApi:'^1.0.0',platforms:['darwin'],architectures:['arm64','x64'],minimumOS:{},
-    runtime:{kind:'node-process',node:'>=22 <23',nativeAddons:false},entry:'worker.cjs',dataVersion:1,capabilities:[...new Set(Object.values(capabilities))],
+    runtime:{kind:'node-process',node:'>=22 <26',nativeAddons:false},entry:'worker.cjs',dataVersion:1,capabilities:[...new Set(Object.values(capabilities))],
     contributions:{tools,actions:[],settings:[],panels:[{id:'terminal.panel',title:'Terminal',method:'list',input:empty,capabilities:['terminal.read']}]},nativeHelpers:[]};
 }
 module.exports={inputs,outputs,capabilities,manifest};

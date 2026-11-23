@@ -10,7 +10,7 @@ const emptyInput = { type: 'object', properties: {}, additionalProperties: false
 function manifest(version = '1.0.0', extra = {}) {
   return { schema: MANIFEST_SCHEMA, id: 'example', name: 'Fixture extension', version,
     hostApi: '^1.0.0', platforms: ['darwin', 'linux', 'win32'], architectures: ['arm64', 'x64'], minimumOS: {},
-    runtime: { kind: 'node-process', node: '>=22 <23', nativeAddons: false }, entry: 'worker.cjs', dataVersion: 1,
+    runtime: { kind: 'node-process', node: '>=22 <26', nativeAddons: false }, entry: 'worker.cjs', dataVersion: 1,
     capabilities: ['example.read'], contributions: { tools: [{ id: 'example.read', title: 'Read', method: 'read', input: emptyInput, capabilities: ['example.read'] }], actions: [], settings: [], panels: [] }, nativeHelpers: [], ...extra };
 }
 function keys() {

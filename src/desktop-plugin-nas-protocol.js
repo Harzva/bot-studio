@@ -18,7 +18,7 @@ const scope=obj({kind:{type:'string',enum:['nas']},mode:{type:'string',enum:['pr
 function manifest(version='0.1.0'){
   const actions=['open-connection','open-desktop','open-workspace'].map(method=>({id:'nas.'+method,title:method==='open-connection'?'NAS connections':method==='open-desktop'?'Open NAS desktop':'Open NAS workspace',method,input:inputs[method],capabilities:[capabilities[method]]}));
   return {schema:'openbot.desktop-plugin/1',id:'nas',name:'NAS',version,hostApi:'^1.0.0',requiredHostCapabilities:['nas.entry.v1'],platforms:['darwin'],architectures:['arm64','x64'],minimumOS:{},
-    runtime:{kind:'node-process',node:'>=22 <23',nativeAddons:false},entry:'worker.cjs',dataVersion:1,capabilities:['nas.read','nas.navigate'],
+    runtime:{kind:'node-process',node:'>=22 <26',nativeAddons:false},entry:'worker.cjs',dataVersion:1,capabilities:['nas.read','nas.navigate'],
     contributions:{tools:[],actions,settings:[],panels:[{id:'nas.overview',title:'NAS',method:'overview',input:inputs.overview,capabilities:['nas.read']}]},nativeHelpers:[]};
 }
 module.exports={inputs,outputs,capabilities,scope,manifest};
