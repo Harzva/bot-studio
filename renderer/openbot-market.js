@@ -323,7 +323,7 @@
       return;
     }
     var actionRow = el('div', 'ob-market-detail-actions');
-    var quickBtn = button(tr('⚡ 一键创建此 Bot（智能就绪）', '⚡ 1-Click Create Bot (Smart Ready)'), function () {
+    var quickBtn = button(tr('一键创建此 Bot（智能就绪）', '1-Click Create Bot (Smart Ready)'), function () {
       quickCreateFromMarket(item, quickBtn);
     }, 'ob-market-quick-create');
     quickBtn.id = 'ob-market-quick-create';
@@ -675,7 +675,7 @@
       var openRow = el('div', 'ob-market-detail-actions');
       var open = button(tr('打开这个 BOT', 'Open this bot'), function () { close(); callbacks.openBot(install.botId); }, 'ob-market-primary');
       openRow.append(open);
-      var cloneMore = button(tr('⚡ 再创建一个同角色 Bot', '⚡ Create another Bot with this role'), function () {
+      var cloneMore = button(tr('再创建一个同角色 Bot', 'Create another Bot with this role'), function () {
         var matchedEntry = entries.find(function (e) { return e.id === install.entryId; }) || { id: install.entryId, name: install.botName, summary: '' };
         quickCreateFromMarket(matchedEntry, cloneMore);
       }, 'ob-market-quick-create');

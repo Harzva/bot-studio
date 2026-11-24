@@ -4346,7 +4346,20 @@
       var page = getPage({ type: 'ProjectRelationships', id: currentScope.spaceId });
       if (currentPageKey && currentPageKey !== page.key) backStack.push(currentPageKey);
       if (!page.relationships || !sameScope(page.relationships.scope, currentScope)) {
-        page.relationships = { scope: currentScope, mode: 'tree', expanded: new Set(), pages: new Map(), selected: '' };
+        page.relationships = {
+          scope: currentScope,
+          mode: 'tree',
+          expanded: new Set(),
+          pages: new Map(),
+          selected: '',
+          hideEmpty: true,
+          linkedOnly: false,
+          query: ''
+        };
+      } else {
+        if (page.relationships.hideEmpty === undefined) page.relationships.hideEmpty = true;
+        if (page.relationships.linkedOnly === undefined) page.relationships.linkedOnly = false;
+        if (page.relationships.query === undefined) page.relationships.query = '';
       }
       legacyHop = false;
       if (collaborationOpen) {
@@ -4718,7 +4731,18 @@
       });
     }
 
+    function relationshipNodeTextMatch(query, parts) {
+      var needle = String(query || '').trim().toLowerCase();
+      if (!needle) return true;
+      return (parts || []).some(function (part) {
+        return String(part || '').toLowerCase().indexOf(needle) !== -1;
+      });
+    }
+
     function renderRelationshipTree(page, host, data) {
+      var relState = page.relationships || {};
+      var hideEmpty = relState.hideEmpty !== false;
+      var query = String(relState.query || '').trim();
       var sources = relationshipSources(data);
       var detected = new Map();
       (data.installations?.agents || []).filter(function (agent) { return agent.installed; }).forEach(function (agent) {
@@ -4727,17 +4751,41 @@
       sources.forEach(function (source) { if (!detected.has(source.sourceType)) detected.set(source.sourceType, runtimeIdentity(source.sourceType).label); });
       var list = el('section', 'ouw-relations-tree');
       list.appendChild(el('h3', 'ouw-detail-heading', tr('本机 Agent', 'Local agents')));
+      var shownAgents = 0;
       for (var [runtime, name] of detected) {
         var connected = sources.filter(function (source) { return source.sourceType === runtime; });
-        var runtimeBody = relationshipBranch(page, list, relationshipKey('agent', runtime), name);
+        var hasContent = connected.some(function (source) {
+          var projCount = (source.relationshipProjects || source.projects || []).length;
+          var unassignedThreads = Number(source.unassigned?.threadCount || 0);
+          return projCount > 0 || unassignedThreads > 0;
+        });
+        if (hideEmpty && !hasContent) continue;
+        if (query && !relationshipNodeTextMatch(query, [name, runtime].concat(connected.map(function (s) { return s.label; })))) {
+          var anyProjectMatches = connected.some(function (s) {
+            return (s.relationshipProjects || s.projects || []).some(function (p) { return relationshipNodeTextMatch(query, [p.name, p.sourceProjectId]); });
+          });
+          if (!anyProjectMatches) continue;
+        }
+        shownAgents += 1;
+        var totalSessions = connected.reduce(function (acc, source) {
+          var pSum = (source.relationshipProjects || source.projects || []).reduce(function (s, p) { return s + Number(p.sessionCount || 0); }, 0);
+          return acc + pSum + Number(source.unassigned?.threadCount || 0);
+        }, 0);
+        var runtimeMeta = totalSessions > 0 ? relationshipSessionCount(totalSessions) : (connected.length ? '' : tr('暂无会话', 'No sessions'));
+        var runtimeBody = relationshipBranch(page, list, relationshipKey('agent', runtime), name, runtimeMeta);
         if (!runtimeBody) continue;
         if (!connected.length) runtimeBody.appendChild(el('div', 'ouw-relations-note', tr('暂无可读取的会话来源。', 'No readable session source yet.')));
         connected.forEach(function (source) {
+          var sProjects = source.relationshipProjects || source.projects || [];
+          var sUnassignedCount = Number(source.unassigned?.threadCount || 0);
+          if (hideEmpty && !sProjects.length && sUnassignedCount === 0 && source.status !== 'available' && source.status !== 'partial') return;
+          if (hideEmpty && !sProjects.length && sUnassignedCount === 0) return;
           var sourceBody = relationshipBranch(page, runtimeBody, relationshipKey('source', source.id), source.label || name,
             source.status === 'available' ? '' : codexStatusLabel(source.status));
           if (!sourceBody || source.status !== 'available' && source.status !== 'partial') return;
-          (source.relationshipProjects || source.projects || []).forEach(function (project) {
+          sProjects.forEach(function (project) {
             var label = project.name || tr('未命名工程', 'Untitled project');
+            if (query && !relationshipNodeTextMatch(query, [label, source.label, name])) return;
             var meta = [relationshipSessionCount(project.sessionCount), project.rootIds.length ? '' : tr('未导入', 'Not imported')].filter(Boolean).join(' · ');
             var projectBody = relationshipBranch(page, sourceBody, relationshipKey('source-project', project.sourceProjectId), label, meta);
             if (!projectBody) return;
@@ -4748,19 +4796,26 @@
             });
             renderRelationshipNative(page, projectBody, source, project.sourceProjectId, { archivedThreadCount: project.archivedSessionCount });
           });
-          var unknown = source.unassigned?.unknownCount;
-          var unassignedMeta = [relationshipSessionCount(source.unassigned?.threadCount),
-            unknown ? tr(unknown + ' 个归属未知', unknown + ' with unknown membership') : ''].filter(Boolean).join(' · ');
-          var unassigned = relationshipBranch(page, sourceBody, relationshipKey('unassigned', source.id),
-            tr('未归工程', 'Projectless'), unassignedMeta);
-          if (unassigned) renderRelationshipNative(page, unassigned, source, null, source.unassigned);
+          if (!hideEmpty || sUnassignedCount > 0) {
+            var unknown = source.unassigned?.unknownCount;
+            var unassignedMeta = [relationshipSessionCount(sUnassignedCount),
+              unknown ? tr(unknown + ' 个归属未知', unknown + ' with unknown membership') : ''].filter(Boolean).join(' · ');
+            var unassigned = relationshipBranch(page, sourceBody, relationshipKey('unassigned', source.id),
+              tr('未归工程', 'Projectless'), unassignedMeta);
+            if (unassigned) renderRelationshipNative(page, unassigned, source, null, source.unassigned);
+          }
         });
       }
-      if (!detected.size) list.appendChild(el('div', 'ouw-relations-note', tr('暂无可显示的 Agent。', 'No agents to show yet.')));
+      if (!shownAgents) list.appendChild(el('div', 'ouw-relations-note', hideEmpty
+        ? tr('当前筛选下没有含活跃会话的本机 Agent。点击下方“显示空来源”可查看全部已安装 Agent。', 'No active local agents match current filter. Toggle "Show empty sources" to view all installed agents.')
+        : tr('暂无可显示的 Agent。', 'No agents to show yet.')));
       list.appendChild(el('h3', 'ouw-detail-heading', tr('Studio 工程', 'Studio projects')));
       var bots = new Map((data.bots || []).map(function (bot) { return [bot.id, bot]; }));
       var botsBySession = relationshipBotsBySession(bots);
+      var shownProjects = 0;
       (data.projects || []).forEach(function (project) {
+        if (query && !relationshipNodeTextMatch(query, [project.name, project.id])) return;
+        shownProjects += 1;
         var projectBody = relationshipBranch(page, list, relationshipKey('project', project.id), project.name || tr('未命名工程', 'Untitled project'),
           relationshipSessionCount(project.sessions.length));
         if (!projectBody) return;
@@ -4793,11 +4848,20 @@
       });
       var projectless = relationshipProjectlessStudioThreads();
       if (projectless.length) {
-        var other = relationshipBranch(page, list, 'unassigned:studio', tr('Studio 未归工程会话', 'Projectless Studio sessions'),
-          relationshipSessionCount(projectless.length));
-        if (other) projectless.forEach(function (thread) {
-          relationshipRow(other, relationshipSessionLabel(thread), '', function () { openEntity({ type: 'Thread', id: thread.id }); }, relationshipKey('session', thread.id));
-        });
+        var matchingProjectless = query
+          ? projectless.filter(function (thread) { return relationshipNodeTextMatch(query, [relationshipSessionLabel(thread), thread.id]); })
+          : projectless;
+        if (matchingProjectless.length) {
+          shownProjects += 1;
+          var other = relationshipBranch(page, list, 'unassigned:studio', tr('Studio 未归工程会话', 'Projectless Studio sessions'),
+            relationshipSessionCount(matchingProjectless.length));
+          if (other) matchingProjectless.forEach(function (thread) {
+            relationshipRow(other, relationshipSessionLabel(thread), '', function () { openEntity({ type: 'Thread', id: thread.id }); }, relationshipKey('session', thread.id));
+          });
+        }
+      }
+      if (!shownProjects) {
+        list.appendChild(el('div', 'ouw-relations-note', tr('暂无匹配的 Studio 工程或会话。', 'No matching Studio projects or sessions.')));
       }
       host.appendChild(list);
     }
@@ -4834,15 +4898,21 @@
       function folderNode(rootId) {
         var folder = rootById(rootId);
         return folder && node('folder', rootId, safeName(folder), {
+          badge: tr('目录', 'Folder'),
           meta: folder.canonicalPath || folder.path,
           open: function () { openEntity({ type: 'RootBinding', id: rootId }); }
         });
       }
       function botNode(bot) {
-        return node('bot', bot.id, bot.name || bot.id, { open: function () { openEntity({ type: 'BotInstanceRef', id: bot.id }); } });
+        return node('bot', bot.id, bot.name || bot.id, {
+          badge: tr('BOT', 'BOT'),
+          open: function () { openEntity({ type: 'BotInstanceRef', id: bot.id }); }
+        });
       }
       studioProjects.forEach(function (project) {
         var owner = node('project', project.id, project.name || tr('未命名工程', 'Untitled project'), {
+          badge: tr('Studio 工程', 'Studio'),
+          meta: relationshipSessionCount((project.sessions || []).length),
           open: function () { openEntity({ type: 'Project', id: project.id }); }
         });
         project.rootIds.forEach(function (rootId) {
@@ -4860,7 +4930,8 @@
           var origin = session.origin;
           var topic = origin?.mode === 'resume' ? graphInsight(origin.sourceId, origin.sourceSessionId) : '';
           var sessionKey = node('session', thread.id, relationshipSessionLabel(thread), {
-            meta: [tr('Studio 会话', 'Studio session'), topic].filter(Boolean).join(' · '),
+            badge: tr('Studio', 'Studio'),
+            meta: topic || '',
             open: function () { openEntity({ type: 'Thread', id: thread.id }); }
           });
           edge(relationshipKey('folder', session.rootId), sessionKey, 'session-folder', tr('会话工作目录', 'Session folder'));
@@ -4876,17 +4947,21 @@
         });
       });
       (data.installations?.agents || []).filter(function (agent) { return agent.installed; }).forEach(function (agent) {
-        node('agent', String(agent.harnessId || agent.id).replace(/^agent:/, ''), agent.name || runtimeIdentity(agent.id).label);
+        node('agent', String(agent.harnessId || agent.id).replace(/^agent:/, ''), agent.name || runtimeIdentity(agent.id).label, {
+          badge: tr('Agent', 'Agent')
+        });
       });
       sources.forEach(function (source) {
-        var agentKey = node('agent', source.sourceType, runtimeIdentity(source.sourceType).label);
+        var agentKey = node('agent', source.sourceType, runtimeIdentity(source.sourceType).label, {
+          badge: tr('Agent', 'Agent')
+        });
         function nativeSessions(parent, projectId) {
           [false, true].forEach(function (archived) {
             var list = page.relationships.pages.get(relationshipNativeKey(source, projectId, archived));
             (list?.items || []).forEach(function (thread) {
               var session = node('native-session', thread.id, relationshipSessionLabel(thread), {
-                meta: [archived ? tr('原生会话 · 已归档', 'Native session · Archived') : tr('原生会话', 'Native session'),
-                  graphInsight(source.id, thread.nativeId)].filter(Boolean).join(' · '),
+                badge: archived ? tr('归档', 'Archived') : tr('原生', 'Native'),
+                meta: graphInsight(source.id, thread.nativeId) || '',
                 open: function () { openRelationshipNative(page, source, thread); }
               });
               edge(parent, session, projectId === null ? 'unassigned-session' : 'source-session',
@@ -4902,7 +4977,9 @@
         (source.relationshipProjects || source.projects || []).forEach(function (project) {
           var label = project.name || tr('未命名工程', 'Untitled project');
           var observed = node('source-project', project.sourceProjectId, label, {
-            meta: project.rootIds.length ? source.label : tr('未导入', 'Not imported'),
+            badge: project.rootIds.length ? tr('已导入', 'Imported') : tr('发现工程', 'Discovered'),
+            meta: [source.label, relationshipSessionCount(project.sessionCount)].filter(Boolean).join(' · '),
+            threadCount: Number(project.sessionCount || 0),
             source: source, projectId: project.sourceProjectId, archivedThreadCount: project.archivedSessionCount
           });
           edge(agentKey, observed, 'discovered-project', tr('发现工程', 'Discovered project'));
@@ -4915,8 +4992,14 @@
           nativeSessions(observed, project.sourceProjectId);
         });
         if (source.status !== 'available' && source.status !== 'partial') return;
-        var unassigned = node('unassigned', source.id, tr('未归工程', 'Projectless'), {
-          meta: [source.label, relationshipSessionCount(source.unassigned?.threadCount)].filter(Boolean).join(' · '),
+        var unassignedThreads = Number(source.unassigned?.threadCount || 0);
+        var unassignedTitle = source.label || runtimeIdentity(source.sourceType).label;
+        var unassigned = node('unassigned', source.id, unassignedTitle, {
+          subkind: 'unassigned',
+          badge: tr('未归工程', 'Unassigned'),
+          threadCount: unassignedThreads,
+          isEmpty: unassignedThreads === 0,
+          meta: relationshipSessionCount(unassignedThreads),
           source: source, projectId: null, archivedThreadCount: source.unassigned?.archivedThreadCount
         });
         edge(agentKey, unassigned, 'projectless', tr('未归工程的原会话', 'Projectless native sessions'));
@@ -4924,12 +5007,17 @@
       });
       var projectless = relationshipProjectlessStudioThreads();
       if (projectless.length) {
-        var studioUnassigned = node('unassigned', 'studio', tr('Studio 未归工程', 'Projectless Studio'), {
+        var studioUnassigned = node('unassigned', 'studio', tr('Studio 零散会话', 'Studio ungrouped'), {
+          subkind: 'unassigned',
+          badge: tr('未归工程', 'Unassigned'),
+          threadCount: projectless.length,
+          isEmpty: false,
           meta: relationshipSessionCount(projectless.length)
         });
         projectless.forEach(function (thread) {
           var key = node('session', thread.id, relationshipSessionLabel(thread), {
-            meta: tr('Studio 会话', 'Studio session'),
+            badge: tr('Studio', 'Studio'),
+            meta: '',
             open: function () { openEntity({ type: 'Thread', id: thread.id }); }
           });
           edge(studioUnassigned, key, 'projectless', tr('未归工程会话', 'Projectless session'));
@@ -4962,9 +5050,17 @@
     }
 
     function drawProjectRelationshipEdges(canvas, wire, nodes, edges, selected) {
-      if (!canvas.isConnected || !canvas.getClientRects().length) return;
+      if (!canvas.isConnected || !canvas.getClientRects().length) return null;
       var viewport = canvas.getBoundingClientRect();
       wire.replaceChildren();
+      var adjacency = new Map();
+      var pathsByNode = new Map();
+      function indexPath(key, peer, path) {
+        if (!adjacency.has(key)) adjacency.set(key, new Set());
+        adjacency.get(key).add(peer);
+        if (!pathsByNode.has(key)) pathsByNode.set(key, []);
+        pathsByNode.get(key).push(path);
+      }
       edges.forEach(function (link) {
         var from = nodes.get(link.from), to = nodes.get(link.to);
         if (!from || !to) return;
@@ -4989,14 +5085,100 @@
         title.textContent = link.label;
         path.appendChild(title);
         wire.appendChild(path);
+        indexPath(link.from, link.to, path);
+        indexPath(link.to, link.from, path);
       });
+      return { adjacency: adjacency, pathsByNode: pathsByNode };
     }
 
-    function renderRelationshipGraph(page, host, data) {
+    function filterRelationshipGraph(graph, relState) {
+      var hideEmpty = relState.hideEmpty !== false;
+      var linkedOnly = relState.linkedOnly === true;
+      var query = String(relState.query || '').trim();
+      var selectedKey = String(relState.selected || '');
+      var hiddenEmptyCount = 0;
+
+      // 1. Determine base nodes & count empty sources before filtering
+      var emptyKeys = new Set();
+      graph.nodes.forEach(function (entry, key) {
+        if (entry.isEmpty) {
+          emptyKeys.add(key);
+          hiddenEmptyCount += 1;
+        }
+      });
+
+      // Edges remaining if empty unassigned sources are excluded
+      var nonEmptyEdges = graph.edges.filter(function (link) {
+        if (hideEmpty && (emptyKeys.has(link.from) || emptyKeys.has(link.to))) return false;
+        return true;
+      });
+      var degreeInActive = new Set();
+      nonEmptyEdges.forEach(function (link) {
+        degreeInActive.add(link.from);
+        degreeInActive.add(link.to);
+      });
+
+      if (hideEmpty) {
+        graph.nodes.forEach(function (entry, key) {
+          if (entry.kind === 'agent' && !degreeInActive.has(key)) {
+            emptyKeys.add(key);
+            hiddenEmptyCount += 1;
+          }
+        });
+      }
+
+      var linkedKeys = new Set();
+      if (linkedOnly) {
+        nonEmptyEdges.forEach(function (link) {
+          var f = graph.nodes.get(link.from), t = graph.nodes.get(link.to);
+          if (!f || !t) return;
+          if (['project', 'folder', 'bot', 'source-project'].includes(f.kind) || ['project', 'folder', 'bot', 'source-project'].includes(t.kind) || link.type === 'continued-session') {
+            linkedKeys.add(link.from);
+            linkedKeys.add(link.to);
+          }
+        });
+      }
+
+      var queryMatched = new Set();
+      if (query) {
+        graph.nodes.forEach(function (entry, key) {
+          if (relationshipNodeTextMatch(query, [entry.title, entry.meta, entry.badge])) {
+            queryMatched.add(key);
+          }
+        });
+        nonEmptyEdges.forEach(function (link) {
+          if (queryMatched.has(link.from)) queryMatched.add(link.to);
+          else if (queryMatched.has(link.to)) queryMatched.add(link.from);
+        });
+      }
+
+      var visibleNodes = new Map();
+      graph.nodes.forEach(function (entry, key) {
+        if (key === selectedKey) { visibleNodes.set(key, entry); return; }
+        if (hideEmpty && emptyKeys.has(key)) return;
+        if (linkedOnly && !linkedKeys.has(key)) return;
+        if (query && !queryMatched.has(key)) return;
+        visibleNodes.set(key, entry);
+      });
+
+      var visibleEdges = graph.edges.filter(function (link) {
+        return visibleNodes.has(link.from) && visibleNodes.has(link.to);
+      });
+
+      return {
+        nodes: visibleNodes,
+        edges: visibleEdges,
+        hiddenEmptyCount: hiddenEmptyCount,
+        totalNodes: graph.nodes.size
+      };
+    }
+
+    function renderRelationshipGraph(page, host, data, precomputedGraph) {
       var state = page.relationships;
-      var graph = projectRelationshipGraph(page, data);
-      var nodeList = Array.from(graph.nodes.values());
-      var selected = graph.nodes.get(state.selected);
+      var rawGraph = precomputedGraph || projectRelationshipGraph(page, data);
+      var filtered = filterRelationshipGraph(rawGraph, state);
+      var nodeList = Array.from(filtered.nodes.values());
+      var selected = rawGraph.nodes.get(state.selected);
       var nearby = new Set(selected ? [selected.key] : []);
       var priorities = new Map();
       var ranks = [
@@ -5008,7 +5190,7 @@
       function prioritize(key, rank) {
         if (rank < (priorities.get(key) ?? ranks.length)) priorities.set(key, rank);
       }
-      graph.edges.forEach(function (link) {
+      rawGraph.edges.forEach(function (link) {
         if (selected?.key === link.from) nearby.add(link.to);
         if (selected?.key === link.to) nearby.add(link.from);
         var rank = ranks.findIndex(function (types) { return types.includes(link.type); });
@@ -5017,7 +5199,7 @@
           prioritize(link.to, rank);
         }
       });
-      graph.edges.forEach(function (link) {
+      rawGraph.edges.forEach(function (link) {
         if (['source-session', 'unassigned-session'].includes(link.type) && priorities.get(link.to) === 0) prioritize(link.from, 1);
         if (link.type === 'session-bot' && priorities.get(link.from) === 0) prioritize(link.to, 1);
       });
@@ -5033,17 +5215,28 @@
       var displayed = new Map();
       var limited = false;
       var kinds = [
-        [tr('Agent', 'Agent'), ['agent']], [tr('工程', 'Projects'), ['project', 'unassigned', 'source-project']],
+        [tr('Agent', 'Agent'), ['agent']], [tr('工程', 'Projects'), ['project', 'source-project', 'unassigned']],
         [tr('工作目录', 'Folders'), ['folder']], [tr('会话', 'Sessions'), ['native-session', 'session']], [tr('BOT', 'BOT'), ['bot']]
       ];
+      var visibleColCount = 0;
       kinds.forEach(function ([label, types]) {
-        var column = el('section', 'ouw-relations-column');
-        column.appendChild(el('h3', '', label));
         var matching = types.flatMap(function (type) {
           return nodeList.filter(function (item) { return item.kind === type && (!selected || nearby.has(item.key)); });
         });
+        if (!matching.length) return;
+        visibleColCount += 1;
+        var column = el('section', 'ouw-relations-column');
+        var heading = el('h3', '');
+        heading.append(el('span', 'ouw-relations-col-label', label), el('span', 'ouw-relations-col-count', String(matching.length)));
+        column.appendChild(heading);
         matching.sort(function (left, right) {
-          return (priorities.get(left.key) ?? ranks.length) - (priorities.get(right.key) ?? ranks.length);
+          var pDiff = (priorities.get(left.key) ?? ranks.length) - (priorities.get(right.key) ?? ranks.length);
+          if (pDiff !== 0) return pDiff;
+          if (left.kind !== right.kind) {
+            var order = { project: 0, 'source-project': 1, unassigned: 2 };
+            return (order[left.kind] ?? 3) - (order[right.kind] ?? 3);
+          }
+          return (Number(right.threadCount || 0) - Number(left.threadCount || 0));
         });
         if (matching.length > 30) limited = true;
         matching.slice(0, 30).forEach(function (entry) {
@@ -5054,32 +5247,84 @@
           }, entry.kind === 'folder' && entry.meta || entry.title);
           select.dataset.ouwRelNode = entry.key;
           select.dataset.nodeType = entry.kind;
+          if (entry.subkind) select.dataset.subkind = entry.subkind;
+          if (entry.isEmpty) select.dataset.empty = 'true';
           select.setAttribute('aria-pressed', String(entry.key === state.selected));
-          select.appendChild(el('span', 'ouw-relations-node-title', entry.title));
+          var headRow = el('span', 'ouw-relations-node-head');
+          headRow.appendChild(el('span', 'ouw-relations-node-title', entry.title));
+          if (entry.badge && entry.kind !== 'agent') headRow.appendChild(el('span', 'ouw-relations-node-tag', entry.badge));
+          select.appendChild(headRow);
           if (entry.meta && entry.kind !== 'folder') select.appendChild(el('small', 'ouw-relations-meta', entry.meta));
           displayed.set(entry.key, select);
           column.appendChild(select);
         });
         columns.appendChild(column);
       });
+      if (!visibleColCount) {
+        var emptyBox = el('div', 'ouw-relations-empty-state', tr('当前筛选条件没有匹配的工程关系节点。请清除搜索或开启“显示空来源”。', 'No relationship nodes match the current filter. Clear search or enable "Show empty sources".'));
+        graphMap.appendChild(emptyBox);
+        host.appendChild(graphMap);
+        return;
+      }
+      var effectiveCols = Math.max(1, visibleColCount);
+      columns.style.setProperty('--ouw-rel-cols', String(effectiveCols));
+      canvas.style.setProperty('--ouw-rel-cols', String(effectiveCols));
       canvas.append(wire, columns);
       graphMap.appendChild(canvas);
       host.appendChild(graphMap);
-      function draw() { drawProjectRelationshipEdges(canvas, wire, displayed, graph.edges, state.selected); }
+
+      var edgeIndex = null;
+      function clearHoverHighlight() {
+        canvas.classList.remove('is-hovering');
+        displayed.forEach(function (nodeEl) {
+          nodeEl.removeAttribute('data-hover-origin');
+          nodeEl.removeAttribute('data-hover-connected');
+        });
+        wire.querySelectorAll('[data-hovered="true"]').forEach(function (p) {
+          p.removeAttribute('data-hovered');
+        });
+      }
+      function applyHoverHighlight(key) {
+        clearHoverHighlight();
+        if (!edgeIndex || !key) return;
+        var origin = displayed.get(key);
+        if (!origin) return;
+        canvas.classList.add('is-hovering');
+        origin.dataset.hoverOrigin = 'true';
+        var peers = edgeIndex.adjacency.get(key);
+        if (peers) peers.forEach(function (peerKey) {
+          var peerEl = displayed.get(peerKey);
+          if (peerEl) peerEl.dataset.hoverConnected = 'true';
+        });
+        var paths = edgeIndex.pathsByNode.get(key);
+        if (paths) paths.forEach(function (p) {
+          p.dataset.hovered = 'true';
+        });
+      }
+      displayed.forEach(function (nodeEl, key) {
+        nodeEl.addEventListener('mouseenter', function () { applyHoverHighlight(key); });
+        nodeEl.addEventListener('mouseleave', clearHoverHighlight);
+        nodeEl.addEventListener('focusin', function () { applyHoverHighlight(key); });
+        nodeEl.addEventListener('focusout', clearHoverHighlight);
+      });
+
+      function draw() { edgeIndex = drawProjectRelationshipEdges(canvas, wire, displayed, filtered.edges, state.selected); }
       if (typeof root.ResizeObserver === 'function') {
         state.resize = new root.ResizeObserver(draw);
         state.resize.observe(canvas);
       } else root.requestAnimationFrame(draw);
-      if (limited) host.appendChild(el('div', 'ouw-relations-note', tr('每栏显示最多 30 项，已关联的工程和会话优先。可切换层级查看更多。', 'Each column shows up to 30 items, prioritizing linked projects and sessions. Switch to hierarchy to see more.')));
+      if (limited) host.appendChild(el('div', 'ouw-relations-note', tr('每栏显示最多 30 项，已关联的工程和会话优先。可用上方搜索或切换层级查看更多。', 'Each column shows up to 30 items, prioritizing linked projects and sessions. Use search above or switch to Hierarchy to see more.')));
       if (!selected) return;
       var details = el('section', 'ouw-relations-selected');
-      details.appendChild(el('h3', 'ouw-detail-heading', selected.title));
+      var detailHead = el('div', 'ouw-relations-selected-head');
+      detailHead.appendChild(el('h3', 'ouw-detail-heading', selected.title));
+      if (selected.open) detailHead.appendChild(button(tr('打开详情', 'Open details'), 'ouw-inline-action', selected.open));
+      details.appendChild(detailHead);
       if (selected.meta) details.appendChild(el('div', 'ouw-relations-note', selected.meta));
-      if (selected.open) details.appendChild(button(tr('打开详情', 'Open details'), 'ouw-inline-action', selected.open));
       if (selected.source) renderRelationshipNative(page, details, selected.source, selected.projectId, selected);
-      graph.edges.filter(function (link) { return link.from === selected.key || link.to === selected.key; }).forEach(function (link) {
-        var target = graph.nodes.get(link.from === selected.key ? link.to : link.from);
-        relationshipRow(details, target.title, link.label, function () { state.selected = target.key; renderPage(page); });
+      rawGraph.edges.filter(function (link) { return link.from === selected.key || link.to === selected.key; }).forEach(function (link) {
+        var target = rawGraph.nodes.get(link.from === selected.key ? link.to : link.from);
+        if (target) relationshipRow(details, target.title, link.label, function () { state.selected = target.key; renderPage(page); });
       });
       host.appendChild(details);
     }
@@ -5089,8 +5334,14 @@
       var host = el('div', 'ouw-relations-view');
       host.dataset.ouwProjectRelationships = '';
       host.setAttribute('aria-busy', String(state.loading === true));
+      var rawGraph = state.data ? projectRelationshipGraph(page, state.data) : null;
+      var filteredInfo = rawGraph ? filterRelationshipGraph(rawGraph, state) : null;
+
       var toolbar = el('div', 'ouw-relations-toolbar');
-      var modes = [['tree', tr('层级', 'Hierarchy')], ['graph', 'Graph']];
+      var modesWrap = el('div', 'ouw-relations-modes');
+      modesWrap.setAttribute('role', 'group');
+      modesWrap.setAttribute('aria-label', tr('视图切换', 'View switcher'));
+      var modes = [['tree', tr('层级', 'Hierarchy')], ['graph', tr('关系图', 'Graph')]];
       if (state.mode === 'insights' || state.data?.sessionInsightsImportAvailable || state.data?.sessionInsights) {
         modes.push(['insights', tr('主题与统计', 'Topics and statistics')]);
       }
@@ -5098,19 +5349,90 @@
         var toggle = button(label, 'ouw-small-action', function () {
           state.mode = mode;
           renderPage(page);
-          page.body.querySelector('[data-ouw-relation-mode="' + mode + '"]').focus();
+          page.body.querySelector('[data-ouw-relation-mode="' + mode + '"]')?.focus();
         });
         toggle.dataset.ouwRelationMode = mode;
         toggle.setAttribute('aria-pressed', String(state.mode === mode));
-        toolbar.appendChild(toggle);
+        modesWrap.appendChild(toggle);
       });
+      toolbar.appendChild(modesWrap);
+
+      if (state.mode !== 'insights') {
+        var filtersWrap = el('div', 'ouw-relations-filters');
+        var searchInput = document.createElement('input');
+        searchInput.type = 'search';
+        searchInput.className = 'ouw-relations-search';
+        searchInput.dataset.ouwRelSearch = page.key;
+        searchInput.placeholder = tr('搜索 Agent / 工程 / 会话…', 'Filter agents, projects, sessions…');
+        searchInput.setAttribute('aria-label', tr('筛选工程关系节点', 'Filter relationship nodes'));
+        searchInput.value = String(state.query || '');
+        searchInput.addEventListener('input', function () {
+          state.query = searchInput.value;
+          renderPage(page);
+        });
+        filtersWrap.appendChild(searchInput);
+
+        var emptyCount = filteredInfo ? filteredInfo.hiddenEmptyCount : 0;
+        var emptyToggleLabel = state.hideEmpty !== false
+          ? (emptyCount > 0 ? tr('显示空来源 (' + emptyCount + ')', 'Show empty (' + emptyCount + ')') : tr('隐藏空来源', 'Hide empty'))
+          : tr('隐藏空来源', 'Hide empty');
+        var hideEmptyBtn = button(emptyToggleLabel, 'ouw-relations-filter-chip', function () {
+          state.hideEmpty = state.hideEmpty === false;
+          renderPage(page);
+        });
+        hideEmptyBtn.dataset.ouwRelFilter = 'hide-empty';
+        hideEmptyBtn.setAttribute('aria-pressed', String(state.hideEmpty === false));
+        filtersWrap.appendChild(hideEmptyBtn);
+
+        if (state.mode === 'graph') {
+          var linkedBtn = button(tr('仅看已关联', 'Linked only'), 'ouw-relations-filter-chip', function () {
+            state.linkedOnly = state.linkedOnly !== true;
+            renderPage(page);
+          });
+          linkedBtn.dataset.ouwRelFilter = 'linked-only';
+          linkedBtn.setAttribute('aria-pressed', String(state.linkedOnly === true));
+          filtersWrap.appendChild(linkedBtn);
+        }
+        toolbar.appendChild(filtersWrap);
+      }
+
       if (state.selected && state.mode === 'graph') toolbar.appendChild(button(tr('显示全图', 'Show all'), 'ouw-inline-action', function () {
         state.selected = ''; renderPage(page);
       }));
-      var reload = button(tr('刷新', 'Refresh'), 'ouw-inline-action', function () { loadProjectRelationships(page); });
+      var reload = button(tr('刷新', 'Refresh'), 'ouw-inline-action ouw-relations-refresh', function () { loadProjectRelationships(page); });
       reload.disabled = state.loading === true || state.insightsImporting === true;
       toolbar.appendChild(reload);
       host.appendChild(toolbar);
+
+      if (rawGraph && state.mode !== 'insights') {
+        var rawNodesArr = Array.from(rawGraph.nodes.values());
+        var visNodesArr = Array.from((filteredInfo ? filteredInfo.nodes : rawGraph.nodes).values());
+        var visAgentCount = visNodesArr.filter(function (n) { return n.kind === 'agent'; }).length;
+        var rawAgentCount = rawNodesArr.filter(function (n) { return n.kind === 'agent'; }).length;
+        var visProjectCount = visNodesArr.filter(function (n) { return n.kind === 'project' || n.kind === 'source-project'; }).length;
+        var visUnassignedCount = visNodesArr.filter(function (n) { return n.kind === 'unassigned'; }).length;
+        var visFolderCount = visNodesArr.filter(function (n) { return n.kind === 'folder'; }).length;
+        var visSessionCount = visNodesArr.filter(function (n) { return n.kind === 'session' || n.kind === 'native-session'; }).length;
+        var visBotCount = visNodesArr.filter(function (n) { return n.kind === 'bot'; }).length;
+        var summaryBar = el('div', 'ouw-relations-summary');
+        var statRows = [
+          [tr('当前显示 Agent', 'Visible Agents'), rawAgentCount > visAgentCount ? (visAgentCount + ' / ' + rawAgentCount) : visAgentCount],
+          [tr('已归工程', 'Projects'), visProjectCount]
+        ];
+        if (visUnassignedCount > 0) statRows.push([tr('未归来源', 'Unassigned sources'), visUnassignedCount]);
+        statRows.push(
+          [tr('工作目录', 'Folders'), visFolderCount],
+          [tr('会话节点', 'Sessions'), visSessionCount],
+          [tr('关联 BOT', 'BOTs'), visBotCount]
+        );
+        statRows.forEach(function ([statLabel, statVal]) {
+          var chip = el('div', 'ouw-relations-stat');
+          chip.append(el('span', 'ouw-relations-stat-label', statLabel), el('strong', 'ouw-relations-stat-value', String(statVal)));
+          summaryBar.appendChild(chip);
+        });
+        host.appendChild(summaryBar);
+      }
+
       if (state.loading || state.error) {
         var note = el('p', 'ouw-relations-note', state.error || tr('正在读取本机 Agent 与工程…', 'Reading local agents and projects…'));
         note.setAttribute('role', state.error ? 'alert' : 'status');
@@ -5124,7 +5446,7 @@
           insightsHost.dataset.ouwSessionInsights = '';
           renderRelationshipInsights(page, insightsHost, state.data);
           host.appendChild(insightsHost);
-        } else if (state.mode === 'graph') renderRelationshipGraph(page, host, state.data);
+        } else if (state.mode === 'graph') renderRelationshipGraph(page, host, state.data, rawGraph);
         else renderRelationshipTree(page, host, state.data);
       }
       page.body.appendChild(host);
@@ -9320,7 +9642,7 @@
     function getPage(ref, metadata) {
       var key = refKey(ref);
       if (!pageCache.has(key)) {
-        var article = el('article', 'ouw-page');
+        var article = el('article', ref && ref.type === 'ProjectRelationships' ? 'ouw-page ouw-relationships-page' : 'ouw-page');
         article.dataset.ouwPage = key;
         article.dataset.ouwPageRef = key;
         article.hidden = true;
@@ -9827,6 +10149,8 @@
         ? focused.dataset.ouwHistoryFocus : '';
       var activeCodexSearch = focused && focused.dataset && focused.dataset.ouwCodexSearchPage === page.key;
       var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+      var activeRelSearch = focused && focused.dataset && focused.dataset.ouwRelSearch === page.key;
+      var relSearchSelection = activeRelSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
       if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
       if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') refreshLiveFilePage(page); else loadDetail(page); })); return; }
@@ -9864,6 +10188,10 @@
       if (activeCodexSearch && currentPageKey === page.key) {
         var nextSearch = page.body.querySelector('.ouw-codex-search-input');
         if (nextSearch) { nextSearch.focus(); if (searchSelection) try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {} }
+      }
+      if (activeRelSearch && currentPageKey === page.key) {
+        var nextRelSearch = page.body.querySelector('.ouw-relations-search');
+        if (nextRelSearch) { nextRelSearch.focus(); if (relSearchSelection) try { nextRelSearch.setSelectionRange(relSearchSelection[0], relSearchSelection[1]); } catch (error) {} }
       }
     }
 

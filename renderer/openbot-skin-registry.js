@@ -20,10 +20,10 @@
   const SUPPORTED_SCHEMAS = new Set(['openbot.skin-pack/1', 'openbot.skin-pack/1.1']);
 
   const MATERIALS = Object.freeze([
-    { id: 'vector', name: tr('矢量', 'Vector'), icon: '✨', desc: tr('轻量可换色矢量 · 支持视线跟随', 'Lightweight recolorable SVG with gaze tracking') },
-    { id: 'clay', name: tr('软陶', 'Clay'), icon: '🏺', desc: tr('高清手作软陶 · 微立体手办质感', 'Handcrafted clay figurine with soft studio shading') },
-    { id: 'felt', name: tr('羊毛毡', 'Felt'), icon: '🧶', desc: tr('高清暖绒羊毛毡 · 治愈手作肌理', 'Warm needle-felted wool texture') },
-    { id: 'pixel', name: tr('像素', 'Pixel'), icon: '👾', desc: tr('复古极客像素 · 8-bit 怀旧风', 'Retro geek pixel art style') }
+    { id: 'vector', name: tr('矢量', 'Vector'), icon: '', desc: tr('轻量可换色矢量 · 支持视线跟随', 'Lightweight recolorable SVG with gaze tracking') },
+    { id: 'clay', name: tr('软陶', 'Clay'), icon: '', desc: tr('高清手作软陶 · 微立体手办质感', 'Handcrafted clay figurine with soft studio shading') },
+    { id: 'felt', name: tr('羊毛毡', 'Felt'), icon: '', desc: tr('高清暖绒羊毛毡 · 治愈手作肌理', 'Warm needle-felted wool texture') },
+    { id: 'pixel', name: tr('像素', 'Pixel'), icon: '', desc: tr('复古极客像素 · 8-bit 怀旧风', 'Retro geek pixel art style') }
   ]);
   const MATERIAL_BY_ID = new Map(MATERIALS.map(m => [m.id, m]));
 
@@ -62,7 +62,7 @@
       seriesId: 'cats',
       name: tr('官方猫咪系列 (OpCat 家族)', 'Cat Series (OpCat Family)'),
       version: '1.0.0',
-      badge: '🐱',
+      badge: '',
       category: 'animals',
       official: true,
       featured: true,
@@ -78,7 +78,7 @@
       seriesId: 'bot-studio',
       name: tr('Bot Studio 官方家族 (多材质)', 'Bot Studio Official Family'),
       version: '1.1.0',
-      badge: '🐍',
+      badge: '',
       category: 'brand',
       official: true,
       featured: true,
@@ -95,7 +95,7 @@
       seriesId: 'ai-pals',
       name: tr('AI 明星伙伴系列 (Clawd 家族)', 'AI Model Pals (Clawd & Friends)'),
       version: '1.0.0',
-      badge: '🤖',
+      badge: '',
       category: 'ai',
       official: true,
       featured: true,
@@ -113,7 +113,7 @@
       seriesId: 'dogs',
       name: tr('忠诚狗狗系列 (OpDog 家族)', 'Dog Series (OpDog Family)'),
       version: '1.0.0',
-      badge: '🐕',
+      badge: '',
       category: 'animals',
       official: true,
       featured: false,
@@ -129,7 +129,7 @@
       seriesId: 'shapes',
       name: tr('极简几何系列 (原生经典)', 'Shape Series (Original Classics)'),
       version: '1.0.0',
-      badge: '🔷',
+      badge: '',
       category: 'geometry',
       official: true,
       featured: false,
@@ -145,7 +145,7 @@
       seriesId: 'fruits',
       name: tr('鲜美果蔬系列 (果蔬乐园)', 'Produce Series (Fruit & Veggie)'),
       version: '1.0.0',
-      badge: '🍓',
+      badge: '',
       category: 'produce',
       official: true,
       featured: false,
@@ -161,7 +161,7 @@
       seriesId: 'agents',
       name: tr('Agent 执行器徽章 (双材质)', 'Agent Executor Badges (Clay & Felt)'),
       version: '1.0.0',
-      badge: '⚡',
+      badge: '',
       category: 'agents',
       official: true,
       featured: false,
@@ -280,7 +280,7 @@
     const addMat = id => {
       if (!id || seen.has(id)) return;
       seen.add(id);
-      list.push(MATERIAL_BY_ID.get(id) || { id, name: id, icon: '🎨', desc: '' });
+      list.push(MATERIAL_BY_ID.get(id) || { id, name: id, icon: '', desc: '' });
     };
 
     for (const m of getOfficialMaterialsFor(key)) addMat(m);

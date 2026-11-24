@@ -360,8 +360,35 @@ button.org-bot-dashboard-fleet-cell{cursor:pointer}
 }
 @media (prefers-color-scheme:dark){
   :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-tag{border-color:var(--border,#4b4b50)}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-health-card-top strong.is-ok{color:var(--ok,#79d3a5)}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog .org-bot-dashboard-fleet-health-card-top strong.is-warning{color:#f8a59f}
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-health-layer.is-healthy,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-bot-health-card.is-healthy .org-bot-dashboard-fleet-health-letter{background:rgba(91,211,154,.15);color:#79d3a5}
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-health-layer.is-degraded,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-bot-health-card.is-degraded .org-bot-dashboard-fleet-health-letter{background:rgba(230,174,68,.16);color:#f0c36d}
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-health-layer.is-unhealthy,
+  :where(:root:not([data-theme="light"])) .org-bot-dashboard-fleet-bot-health-card.is-unhealthy .org-bot-dashboard-fleet-health-letter{background:rgba(240,124,116,.16);color:#f8a59f}
+  :where(:root:not([data-theme="light"])) #org-workspaces-dialog :is(.org-bot-dashboard-subject-select,.org-bot-dashboard-activity-field select,.org-bot-dashboard-fleet-control select){
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23aaaab4' fill='none' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
 }
 :where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-tag{border-color:var(--border,#4b4b50)}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-health-card-top strong.is-ok{color:var(--ok,#79d3a5)}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog .org-bot-dashboard-fleet-health-card-top strong.is-warning{color:#f8a59f}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-health-layer.is-healthy,
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-bot-health-card.is-healthy .org-bot-dashboard-fleet-health-letter{background:rgba(91,211,154,.15);color:#79d3a5}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-health-layer.is-degraded,
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-bot-health-card.is-degraded .org-bot-dashboard-fleet-health-letter{background:rgba(230,174,68,.16);color:#f0c36d}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-health-layer.is-unhealthy,
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) .org-bot-dashboard-fleet-bot-health-card.is-unhealthy .org-bot-dashboard-fleet-health-letter{background:rgba(240,124,116,.16);color:#f8a59f}
+#org-workspaces-dialog :is(.org-bot-dashboard-subject-select,.org-bot-dashboard-activity-field select,.org-bot-dashboard-fleet-control select){
+  appearance:none;-webkit-appearance:none;padding-right:26px;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23686871' fill='none' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center;background-size:9px 5px;
+}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #org-workspaces-dialog :is(.org-bot-dashboard-subject-select,.org-bot-dashboard-activity-field select,.org-bot-dashboard-fleet-control select){
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23aaaab4' fill='none' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
 @media (max-width:900px){
   #org-workspaces-dialog .org-bot-dashboard-toolbar{align-items:flex-start;flex-wrap:wrap}
   #org-workspaces-dialog .org-bot-dashboard-toolbar-copy{flex-basis:calc(100% - 120px)}
