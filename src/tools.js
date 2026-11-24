@@ -32,6 +32,7 @@ const { createAppDemoTools, validateDemoRun, freezeDemoContract, encodeDemoPrepa
 const { createTencentMeetingTools } = require('./tencent-meeting-tools');
 const { createAppRpaTools, APP_RPA_TOOL_NAMES } = require('./app-rpa-tools');
 const { createLocalAgentTools, LOCAL_AGENT_TOOL_NAMES } = require('./local-agent-tools');
+const { createHumanEscalationTools, HUMAN_ESCALATION_TOOL_NAMES } = require('./human-escalation-tools');
 const { publicBrowserData } = require('./browser-url');
 
 const LIMITS = {
@@ -113,6 +114,7 @@ const TOOLS = [
   ...createTencentMeetingTools({ RISK, failure }),
   ...createAppRpaTools({ RISK, failure }),
   ...createLocalAgentTools({ RISK, failure }),
+  ...createHumanEscalationTools({ RISK, failure }),
   {
     name: 'feishu_phone_targets', title: '查看飞书电话接收人', risk: RISK.safe,
     desc: '查看绑定当前 Bot 的飞书应用及已允许的用户 open_id。不会返回密钥，也不拨打电话。',
@@ -1839,6 +1841,9 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
     if (tool.name.startsWith('feishu_phone_')) {
       const method = tool.name === 'feishu_phone_targets' ? 'targets' : 'notify';
       return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.feishuPhone?.[method] === 'function';
+    }
+    if (HUMAN_ESCALATION_TOOL_NAMES.includes(tool.name)) {
+      return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.humanEscalation?.notifyFromBot === 'function';
     }
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';

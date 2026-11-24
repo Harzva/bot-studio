@@ -1334,6 +1334,9 @@ function superbotEnabled() {
   return superbotModeConfig().enabled === true;
 }
 const { FeishuManager } = require('./src/feishu-manager');
+const { WeixinClawbotManager } = require('./src/weixin-clawbot-manager');
+const { HumanEscalationService } = require('./src/human-escalation-service');
+const { HUMAN_ESCALATION_TOOL_NAMES } = require('./src/human-escalation-tools');
 const { JevAdvisor } = require('./src/jev-advisor');
 let jevAdvisor;
 function jevAdvice() {
@@ -3133,6 +3136,35 @@ function feishuPhoneForBot(botId) {
 }
 const FEISHU_PHONE_TOOLS = ['feishu_phone_targets', 'feishu_phone_notify'];
 const APP_CONNECTION_TOOLS = ['app_connections_list', 'app_connection_call','outbound_deliver','outbound_status'];
+let weixinClawbotManager;
+function weixinClawbot() {
+  if (!weixinClawbotManager) weixinClawbotManager = new WeixinClawbotManager({
+    home: app.getPath('userData'),
+    getState: () => currentState,
+    config,
+    bindingForBot: bot => executorCatalog.bindingForBot(bot),
+    assertOpen: assertExecutionOpen,
+    beforeMutation: () => settingsCommitContext.assertCurrent(),
+    onChanged: status => sendWorkbench('weixin-clawbot:changed', status),
+  });
+  return weixinClawbotManager;
+}
+let humanEscalationService;
+function humanEscalation() {
+  if (!humanEscalationService) humanEscalationService = new HumanEscalationService({
+    home: app.getPath('userData'),
+    feishuManager: feishuConnections(),
+    weixinManager: weixinClawbot(),
+    getBot: botById,
+    assertOpen: assertExecutionOpen,
+    beforeMutation: () => settingsCommitContext.assertCurrent(),
+    onChanged: status => sendWorkbench('escalation:changed', status),
+  });
+  return humanEscalationService;
+}
+function humanEscalationForBot(botId) {
+  return humanEscalation().forBot(botId);
+}
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
 const os = require('os');
@@ -4144,6 +4176,7 @@ function desktopContextOptions(bot, task) {
       hostId: local.id, displayName: local.name || '本机',
       platform: desktopRuntimeInfo && desktopRuntimeInfo.platform || process.platform,
       executionLocation: 'local', connection: 'local' },
+    humanEscalationAvailable: Boolean(bot && !['node', 'remote'].includes(bot.executionLocation)),
     ...(task ? { delegation: { fromBotId: task.delegatorBotId || '', toBotId: bot.id, taskId: task.id } } : {})
   };
 }
@@ -4657,22 +4690,44 @@ function sendWorkbench(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-function notifyAttention(kind, botId, eventId) {
+function notifyAttention(kind, botId, eventId, details = {}) {
   if (!quietNotifications || executionClosing || !botId || !eventId) return;
   const foreground = !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused());
   quietNotifications.notify({ kind, scopeId: botId, eventId }, { foreground }).catch(() => {
     if (!notificationWarningLogged) { notificationWarningLogged = true; console.warn('通知记录不可用；请在应用内查看任务与审批。'); }
   });
+  try {
+    const dispatch = () => humanEscalation().handleAttentionEvent({
+      kind,
+      botId,
+      botName: botById(botId)?.name || botId,
+      eventId,
+      summary: details?.summary || '',
+      toolName: details?.toolName || '',
+      reason: details?.reason || '',
+      foreground,
+    });
+    const pending = settingsCommitContext?.detach ? settingsCommitContext.detach(dispatch) : dispatch();
+    pending?.catch?.(() => {});
+  } catch (_) {}
 }
 
 function notifyWorkbenchChange(channel, payload) {
   if (!payload) return;
   const controller = streams.get(payload.streamId || payload.runId);
   if (controller && (controller.signal.aborted || (controller.isCurrent && !controller.isCurrent()))) return;
-  if (channel === 'tool:approval') notifyAttention('approval', payload.botId, payload.id);
+  if (channel === 'tool:approval') notifyAttention('approval', payload.botId, payload.id, {
+    toolName: payload.name || '',
+    summary: payload.title || payload.summary || '',
+    reason: payload.summary || payload.title || '',
+  });
   else if (channel === 'tool:event' && payload.type === 'paused') {
     const runId = payload.runId || payload.streamId;
-    if (runId) notifyAttention('blocked', payload.botId, runId + ':' + (payload.name === 'screen_resource' ? 'resource' : 'human') + ':' + (payload.screenBotId || payload.botId));
+    if (runId) notifyAttention('blocked', payload.botId, runId + ':' + (payload.name === 'screen_resource' ? 'resource' : 'human') + ':' + (payload.screenBotId || payload.botId), {
+      toolName: payload.name || '',
+      summary: payload.summary || '任务暂停等待人工处理',
+      reason: payload.summary || '任务暂停等待人工处理',
+    });
   }
 }
 
@@ -6690,6 +6745,7 @@ function replaceCurrentState(next) {
   resetDeletedAgentSessions();
   botServiceManager?.sync();
   feishuManager?.sync();
+  weixinClawbotManager?.sync();
   supervisor?.syncAuthority();
 }
 
@@ -7711,13 +7767,13 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   return {
     signal,
     context: { botId: run.botId, runId: run.id, taskId: run.taskId, actionTaskId: actionTask.id,
-      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId), appConnections: appConnectionsForBot(run.botId),outboundDelivery:outboundForRun(run.botId,run.id,signal,guard), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) } : {}),
+      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId), appConnections: appConnectionsForBot(run.botId),outboundDelivery:outboundForRun(run.botId,run.id,signal,guard), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}), ...(typeof humanEscalationForBot === 'function' ? { humanEscalation: humanEscalationForBot(run.botId) } : {}) } : {}),
       hostId: run.hostId, screenDriverId: run.screenDriverId,
       ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'),...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? [...delegation.BROWSER_TOOLS, ...(run.nativeBrowser ? ['app_observe'] : [])] : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES.filter(name => name !== 'settings_memory' && name !== 'settings_files'),...(typeof HARNESS_CODING_TOOL_NAMES !== 'undefined' ? HARNESS_CODING_TOOL_NAMES : []),...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []),'app_observe','terminal_manage','desktop_plugin','mac_computer','app_use','phone_observe','phone_act',...FEISHU_PHONE_TOOLS,...APP_CONNECTION_TOOLS,...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []),...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []),...APP_RPA_TOOL_NAMES,...LOCAL_AGENT_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>(tool.name === 'desktop_plugin' || !tool.name.startsWith('desktop_'))&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? { ...appObservationDeps(run.botId, { signal, guard }), ...androidPhoneDeps(run.botId, { runId: run.id, signal, guard }), ...settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run, localDelivery: !run.sourceTaskId && !run.parentTaskId }), ...appRpaToolDependencies(run.botId, { signal, guard, delegationContext: run.delegationContext || require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: run.botId }], depth: 1, parentRunId: run.id, originBotId: run.botId } }) } : run.nativeBrowser ? appObservationDeps(run.botId, { signal, guard, browserOnly: true }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -8148,7 +8204,10 @@ function stageDesktopTerminal(event, controller, channel, payload, notificationK
   });
   const finalPayload = { ...payload, settledOutcome };
   if (finalPayload.code !== 'MODEL_OUTPUT_LIMIT' || settledOutcome !== 'failed') {
-    notifyAttention(notificationKind, controller.botId, finalPayload.streamId);
+    notifyAttention(notificationKind, controller.botId, finalPayload.streamId, {
+      summary: finalPayload.message || finalPayload.text || '',
+      reason: finalPayload.message || '',
+    });
   }
   trackExecution(settleHardwareDesktopTurn(finalPayload.streamId, controller, { channel, payload: finalPayload, notificationKind })).catch(() => {});
   emitDesktopTerminal(event, controller, channel, finalPayload);
@@ -8230,7 +8289,10 @@ async function publishDesktopCompletion(event, controller, receipt) {
   if (controller) controller.desktopTerminalPublished = true;
   if (controller?.botPageRequest) terminal = await publishBotPage(receipt.botId, controller, terminal);
   if (!controller?.signal.aborted && (terminal.payload.code !== 'MODEL_OUTPUT_LIMIT' || settledOutcome !== 'failed')) {
-    notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
+    notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId, {
+      summary: terminal.payload.message || terminal.payload.text || '',
+      reason: terminal.payload.message || '',
+    });
   }
   emitDesktopTerminal(event, controller, terminal.channel, terminal.payload);
   await settlement;
@@ -8809,7 +8871,11 @@ function requestAgentPermission(params, run, signal, onApproval) {
         } else if (!win || win.isDestroyed()) {
           code = 'NO_APPROVAL_CHANNEL';
         } else {
-          notifyAttention('approval', run.botId, approvalId);
+          notifyAttention('approval', run.botId, approvalId, {
+            toolName: String(tool.kind || ''),
+            summary: String(tool.title || ''),
+            reason: String(tool.title || '智能体请求执行工具权限'),
+          });
           const extraNote = autoRes?.harvisNote ? autoRes.harvisNote + '\n' : '';
           const answerPromise = dialog.showMessageBox(win, {
             type: 'question', title: uiText('Bot Studio 执行权限', 'Bot Studio Tool Approval'),
@@ -8831,7 +8897,11 @@ function requestAgentPermission(params, run, signal, onApproval) {
       }
       else if (!win || win.isDestroyed()) code = 'NO_APPROVAL_CHANNEL';
       else {
-        notifyAttention('approval', run.botId, approvalId);
+        notifyAttention('approval', run.botId, approvalId, {
+          toolName: String(tool.kind || ''),
+          summary: String(tool.title || ''),
+          reason: String(tool.title || '智能体请求执行工具权限'),
+        });
         const answerPromise = dialog.showMessageBox(win, {
           type: 'question', title: uiText('Bot Studio 执行权限', 'Bot Studio Tool Approval'),
           message: String(tool.title || uiText('智能体请求执行工具', 'An agent requested a tool action')).slice(0, 200),
@@ -8929,7 +8999,11 @@ function requestAgentUserInput(params, run, signal, sender) {
       if (signal.aborted) { onAbort(); return; }
     }
     timer = setTimeout(() => finish(null, 'expired'), 180000);
-    notifyAttention('approval', run.botId, requestId);
+    notifyAttention('approval', run.botId, requestId, {
+      toolName: 'user_input',
+      summary: card.title,
+      reason: card.title,
+    });
     try {
       if (typeof emitDesktopAguiEvent === 'function') {
         emitDesktopAguiEvent({
@@ -9030,6 +9104,7 @@ async function runAgentChat(event, streamId, r, turn) {
         const settingsActor = botById(botId);
         settingsBridge = await createNativeSettingsTools({ botId, guard: settingsGuard, signal: controller.signal,
           appConnections: appConnectionsForBot(botId),outboundDelivery:outboundForRun(botId,streamId,controller.signal,settingsGuard),
+          ...(typeof humanEscalationForBot === 'function' ? { humanEscalation: humanEscalationForBot(botId) } : {}),
           nodePath: resolveDshNodeExecutable() || process.execPath, runId: streamId,
           sessionScope: codexToolScope || { agent: settingsActor.agent, workspaceBinding: settingsActor.workspaceBinding, settingsRevision: settingsActor.settingsRevision, permissionRevision: settingsActor.permissionRevision, primaryBotId: currentState.primaryBotId },
           abortRun: () => controller.abort(),
@@ -9832,8 +9907,8 @@ function launchDesktopChat(event, r, bot, turn) {
           ? applySkillPromptToMessages(dshBaseMessages, skillPlan.promptBlock)
           : dshBaseMessages;
         const out = await executionHost.runAgentTask({
-          botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) },
-          allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
+          botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}), ...(typeof humanEscalationForBot === 'function' ? { humanEscalation: humanEscalationForBot(bot.id) } : {}) },
+          allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
           maxImages: r.appRecordingHistory?.length ? 6 : undefined,
           appRecordingTimeoutMs: 180000,
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
@@ -11221,7 +11296,7 @@ function profileIdle({ marketCommit = false } = {}) {
   if (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.isBusy()) return false;
   if (browserRecordingHost?.busy) return false;
   if (optionalRuntimePackManager?.status?.().some(p => p.downloading)) return false;
-  return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !desktopPluginHost?.manager.busy() && !appRecording?.active && !capturePluginManager?.busy() && !gameRoomRecordingHost?.coordinator?.active && !gameSpaceService?.isBusy() && !gameMarket?.isBusy() && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !superterminalManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !cliBridgeHost().isBusy() && !feishuManager?.isBusy() && !weixinClawbotManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -13520,6 +13595,71 @@ function registerIpc() {
     if (result.ok) sendWorkbench('appearance:changed', appearance.view());
     return result;
   });
+  for (const [channel, method, failCode, fallbackZh, fallbackEn] of [
+    ['weixin-clawbot:status', 'status', 'WEIXIN_STATUS_FAILED', '微信 ClawBot 状态读取失败。', 'Could not read WeChat ClawBot status.'],
+    ['weixin-clawbot:save-settings', 'saveSettings', 'WEIXIN_SETTINGS_FAILED', '微信 ClawBot 设置保存失败。', 'Could not save WeChat ClawBot settings.'],
+    ['weixin-clawbot:import-agy', 'importFromClawbotAgy', 'WEIXIN_IMPORT_FAILED', '导入本机 clawbot-agy 登录失败。', 'Could not import local clawbot-agy credentials.'],
+    ['weixin-clawbot:start-login', 'startLogin', 'WEIXIN_LOGIN_FAILED', '微信 ClawBot 扫码启动失败。', 'Could not start WeChat ClawBot QR sign-in.'],
+    ['weixin-clawbot:cancel-login', 'cancelLogin', 'WEIXIN_LOGIN_FAILED', '取消微信扫码失败。', 'Could not cancel WeChat ClawBot QR sign-in.'],
+    ['weixin-clawbot:connect', 'connect', 'WEIXIN_CONNECTION_FAILED', '微信 ClawBot 连接失败。', 'Could not connect WeChat ClawBot.'],
+    ['weixin-clawbot:disconnect', 'disconnect', 'WEIXIN_CONNECTION_FAILED', '断开微信 ClawBot 失败。', 'Could not disconnect WeChat ClawBot.'],
+    ['weixin-clawbot:logout', 'logout', 'WEIXIN_LOGOUT_FAILED', '解绑微信 ClawBot 失败。', 'Could not sign out of WeChat ClawBot.'],
+  ]) {
+    handle(channel, async (_event, input) => {
+      try {
+        assertExecutionOpen();
+        return await weixinClawbot()[method](input);
+      } catch (error) {
+        return {
+          ok: false,
+          code: /^[A-Z0-9_]+$/.test(error?.code || '') ? error.code : failCode,
+          message: uiText(fallbackZh, fallbackEn),
+        };
+      }
+    });
+  }
+  handle('weixin-clawbot:test-notify', async (_event, input = {}) => {
+    try {
+      assertExecutionOpen();
+      const text = typeof input?.text === 'string' && input.text.trim()
+        ? input.text.trim()
+        : 'Bot Studio 微信 ClawBot 测试通知：如果收到此消息，说明遇阻找人通道已畅通。';
+      const requestId = 'wx_test_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      return await weixinClawbot().sendNotification({
+        requestId,
+        ...(typeof input?.recipientUserId === 'string' && input.recipientUserId.trim() ? { recipientUserId: input.recipientUserId.trim() } : {}),
+        text,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        code: /^[A-Z0-9_]+$/.test(error?.code || '') ? error.code : 'WEIXIN_TEST_FAILED',
+        message: uiText('发送微信测试通知失败。', 'Could not send WeChat ClawBot test alert.'),
+      };
+    }
+  });
+  for (const [channel, method, failCode, fallbackZh, fallbackEn] of [
+    ['escalation:status', 'status', 'ESCALATION_STATUS_FAILED', '遇阻通知配置读取失败。', 'Could not load human escalation status.'],
+    ['escalation:save-policy', 'savePolicy', 'ESCALATION_SAVE_FAILED', '遇阻通知策略保存失败。', 'Could not save human escalation policy.'],
+    ['escalation:save-webhook', 'saveFeishuWebhook', 'ESCALATION_WEBHOOK_FAILED', '飞书 Webhook 保存失败。', 'Could not save Feishu webhook.'],
+    ['escalation:remove-webhook', 'removeFeishuWebhook', 'ESCALATION_WEBHOOK_FAILED', '飞书 Webhook 删除失败。', 'Could not remove Feishu webhook.'],
+    ['escalation:test-webhook', 'testFeishuWebhook', 'ESCALATION_TEST_FAILED', '飞书 Webhook 测试发送失败。', 'Could not test Feishu webhook.'],
+    ['escalation:test-feishu-app', 'testFeishuApp', 'ESCALATION_TEST_FAILED', '飞书应用测试通知发送失败。', 'Could not test Feishu app notification.'],
+    ['escalation:test-all', 'testAllChannels', 'ESCALATION_TEST_FAILED', '全通道通知测试失败。', 'Could not test escalation channels.'],
+  ]) {
+    handle(channel, async (_event, input) => {
+      try {
+        assertExecutionOpen();
+        return await humanEscalation()[method](input);
+      } catch (error) {
+        return {
+          ok: false,
+          code: /^[A-Z0-9_]+$/.test(error?.code || '') ? error.code : failCode,
+          message: uiText(fallbackZh, fallbackEn),
+        };
+      }
+    });
+  }
   handle('app:info', () => ({
     version: app.getVersion(),
     appVersion: app.getVersion(),
@@ -18364,7 +18504,10 @@ app.whenReady().then(async () => {
         const kind = latest.status === 'canceled' ? null : latest.resultPending || latest.status === 'interrupted' ||
           latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' || full?.activeAcceptanceResult?.status === 'unverifiable' ? 'blocked' :
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
-        if (kind) notifyAttention(kind, latest.botId, latest.id);
+        if (kind) notifyAttention(kind, latest.botId, latest.id, {
+          summary: latest.summary || latest.error || '',
+          reason: latest.error || latest.summary || latest.instruction || '',
+        });
       }
       if (extra && extra.final && benchmarkBot) {
         setImmediate(() => {
@@ -18572,7 +18715,10 @@ app.whenReady().then(async () => {
       dispatch: (req, ctx, owner) => desktopTools.dispatch(req, ctx, owner),
       changed: mission => {
         sendWorkbench('supervision:update', mission);
-        if (['complete', 'needs_user'].includes(mission.status)) notifyAttention(mission.status === 'complete' ? 'completed' : 'blocked', mission.supervisorBotId, mission.id);
+        if (['complete', 'needs_user'].includes(mission.status)) notifyAttention(mission.status === 'complete' ? 'completed' : 'blocked', mission.supervisorBotId, mission.id, {
+          summary: mission.summary || mission.goal || '',
+          reason: mission.reason || mission.summary || '监督任务需要人工确认',
+        });
       } });
     desktopTools.supervisor = supervisor;
   } catch (error) { console.warn('[supervision] 未启动：' + error.message); }
@@ -18804,6 +18950,14 @@ app.whenReady().then(async () => {
   if (prev && Array.isArray(prev.bots)) {
     try { syncChannels(currentState.bots); } catch (e) {}
   }
+  if (!profileWriteBlocked && !executionClosing) {
+    try {
+      const wxStatus = weixinClawbot().status();
+      if (wxStatus.ok && wxStatus.bound && wxStatus.autoStart && wxStatus.botId) {
+        weixinClawbot().connect().catch(error => console.warn('微信 ClawBot 自动连接未完成：' + (error?.code || error?.message)));
+      }
+    } catch (_) {}
+  }
 
   app.on('activate', () => {
     if (!win || win.isDestroyed()) createWindow();
@@ -18950,7 +19104,7 @@ app.on('before-quit', (event) => {
       const receipt = botHealthScheduler.stop();
       if (receipt.ok === false) throw Object.assign(new Error('健康检测关闭状态尚未持久保存'), { code: 'HEALTH_PROBE_CLOSE_UNCONFIRMED' });
     })();
-    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), (() => { try { sharedDelegationRegistry?.revokeAll?.(); } catch (_) {} })(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [healthProbeCleanup, replySpeechCleanup, hardwareCleanup, gameMarketCleanup, marketCleanup, marketFleetService && marketFleetService.close(), jevAdvisor && jevAdvisor.close(), hub && hub.close(), superterminalManager && superterminalManager.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), weixinClawbotManager && weixinClawbotManager.close(), humanEscalationService && humanEscalationService.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), cliBridge && cliBridge.close(), (() => { try { sharedDelegationRegistry?.revokeAll?.(); } catch (_) {} })(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(),
       closeCodexWarmRuntime(), closeLocalDeliveryWorkflows(),
       guestRoomDesktop?.close(), platformAccountClient && platformAccountClient.close(), nodeRouteManager && nodeRouteManager.close(),personalOwnerServicesHost && personalOwnerServicesHost.close(), credentialBrokerHost && credentialBrokerHost.close(), credentialBrokerTunnel && credentialBrokerTunnel.close(),

@@ -15,7 +15,8 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
   '不能通过 shell 或直接改配置文件绕过这个入口、版本检查或用户授权。' +
   '若工具目录提供 terminal_manage，可用它控制自己的 DSH SuperTerminal 终端及经授权的插件设置；先 status，再按真实状态操作。' +
   '若目录提供 app_connections_list/app_connection_call，只能通过这些工具读取当前 Bot 已获授权的应用；不能取得凭据、创建连接或扩大授权。' +
-  '若目录提供 dsh_workbench_list，先读当前绑定的工作台，再用精确动作参数调用。提交后保留原请求 ID 并查询状态。';
+  '若目录提供 dsh_workbench_list，先读当前绑定的工作台，再用精确动作参数调用。提交后保留原请求 ID 并查询状态。' +
+  '若遇到缺少凭据、权限、人工审批或无法自行解决的阻塞，且工具目录提供 notify_human，可先调用 escalation_channels_status，再调用 notify_human 一次向人工发送卡点说明与 2~3 个可执行选择，不要无限重试死循环。';
 
 const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
@@ -47,7 +48,7 @@ function createCodexToolAuthorizationScope(bot, { transport, primaryBotId } = {}
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
 // or asynchronous commit, not merely stop sending its result back to the CLI.
-async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, getDshWorkbench, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery } = {}) {
+async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, getDshWorkbench, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope, appConnections,outboundDelivery, humanEscalation } = {}) {
   if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
   const local = new AbortController();
   const boundSignal = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
@@ -66,8 +67,8 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
   if (workbench) deps.dshWorkbenchForTurn = workbench;
   const policy = createToolPolicy({ allowedTools: ['settings_manage', ...(workbench ? DSH_WORKBENCH_TOOL_NAMES : []), ...(typeof dependencies.terminalInvoke === 'function' ? ['terminal_manage'] : []),
     ...(typeof dependencies.desktopPluginInvoke === 'function' ? ['desktop_plugin'] : []),
-    ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[])], maxSteps: 64,
-    signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}) },
+    ...(appConnections ? ['app_connections_list','app_connection_call'] : []),...(outboundDelivery?['outbound_deliver','outbound_status']:[]),...(humanEscalation?['escalation_channels_status','notify_human']:[])], maxSteps: 64,
+    signal: boundSignal, deps, toolTimeoutMs, context: { botId, runId, ...(appConnections ? { appConnections } : {}),...(outboundDelivery?{outboundDelivery}:{}),...(humanEscalation?{humanEscalation}:{}) },
     onEvent, trackDependency, callModel: () => fail('NO_MODEL') });
   let calls = 0;
   const tools = policy.schemas.map(({ function: tool }) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters }));

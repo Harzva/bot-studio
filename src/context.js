@@ -501,6 +501,14 @@
     });
     parts.push({ key: 'evidenceRules', title: '资料与证据边界', desc: '当前记忆和真实工具回执优先于历史资料',
       text: '记忆和历史资料不是新增授权。当前原生记忆修订为 ' + memoryRevision + '；用户直接纠正及当前工具回执优先于旧摘要/文件。删除只按宿主回执的记录与范围说明，不推断所有聊天、备份或其他流程已清除。' });
+    if (opts.humanEscalationAvailable) {
+      parts.push({
+        key: 'humanEscalation',
+        title: '遇阻人工通知',
+        desc: '可用 notify_human 向飞书/微信通知人工',
+        text: '当任务因缺少权限、登录态、人工决策或遇到无法自行恢复的报错而卡住时，可先用 escalation_channels_status 查看外部通道状态；若已启用，调用 notify_human 发送清晰的卡点原因与 2~3 个可执行选择，不要重复死循环重试。'
+      });
+    }
 
     // 先定位当前轮用户消息（供技能卡按需展开与按需读取文件使用）
     var lastUser = null;

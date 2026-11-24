@@ -1891,11 +1891,44 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <p class="apps-description" data-i18n-zh="在 Telegram 中与主 Bot 对话，接收任务结果。" data-i18n-en="Chat with the Main Bot and receive task results in Telegram.">在 Telegram 中与主 Bot 对话，接收任务结果。</p>
           <button type="button" class="btn" id="apps-telegram" data-i18n-zh="连接" data-i18n-en="Connect">连接</button>
         </article>
-        <article class="apps-card" data-apps-group="channels" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 自建节点">
-          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3 data-i18n-zh="微信 ClawBot" data-i18n-en="WeChat ClawBot">微信 ClawBot</h3><span class="apps-status" data-i18n-zh="需自建节点" data-i18n-en="Requires your own node">需自建节点</span></div></header>
-          <p class="apps-description" data-i18n-zh="通过微信文字私聊交办任务，主 Bot 汇总后回复。" data-i18n-en="Send tasks in WeChat private text chats and receive the Main Bot&#x27;s reply.">通过微信文字私聊交办任务，主 Bot 汇总后回复。</p>
-          <details class="apps-guide" id="apps-weixin-guide"><summary id="apps-weixin-open" data-i18n-zh="查看接入方式" data-i18n-en="Setup guide">查看接入方式</summary>
-            <p data-i18n-zh="在已启用外部接入的自建节点中配置。以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。" data-i18n-en="Configure this on your own node with external access enabled. Run these commands from the Bot Studio source directory; confirm the QR sign-in in WeChat yourself.">在已启用外部接入的自建节点中配置。以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。</p>
+        <article class="apps-card apps-weixin-card" data-apps-group="channels" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 一键导入 通知">
+          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3 data-i18n-zh="微信 ClawBot" data-i18n-en="WeChat ClawBot">微信 ClawBot</h3><span class="apps-status" id="weixin-clawbot-status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
+          <p class="apps-description" data-i18n-zh="接入官方微信 ClawBot（Tencent iLink），在微信里与所选 Bot 对话，并在任务遇阻或需审批时主动微信通知你。" data-i18n-en="Connect official WeChat ClawBot (Tencent iLink) to chat with your chosen Bot and proactively alert you in WeChat when tasks block or need approval.">接入官方微信 ClawBot（Tencent iLink），在微信里与所选 Bot 对话，并在任务遇阻或需审批时主动微信通知你。</p>
+          <div class="weixin-native-panel" id="weixin-clawbot-panel">
+            <p class="weixin-message" id="weixin-clawbot-message" aria-live="polite"></p>
+            <div class="weixin-import-box" id="weixin-clawbot-import-box" hidden>
+              <div class="weixin-import-copy">
+                <strong data-i18n-zh="检测到本机已登录 clawbot-agy" data-i18n-en="Detected signed-in clawbot-agy on this Mac">检测到本机已登录 clawbot-agy</strong>
+                <span id="weixin-clawbot-import-meta"></span>
+              </div>
+              <button type="button" class="btn primary" id="weixin-clawbot-import-agy" data-i18n-zh="一键导入本机微信" data-i18n-en="Import local WeChat">一键导入本机微信</button>
+            </div>
+            <div class="weixin-qr-box" id="weixin-clawbot-qr-box" hidden>
+              <img id="weixin-clawbot-qr-img" alt="WeChat ClawBot QR Code">
+              <p class="weixin-qr-hint" id="weixin-clawbot-qr-hint" data-i18n-zh="请使用微信扫一扫确认登录；扫码成功后将自动绑定。" data-i18n-en="Scan with WeChat to confirm sign-in; binding completes automatically.">请使用微信扫一扫确认登录；扫码成功后将自动绑定。</p>
+            </div>
+            <div class="weixin-form-grid">
+              <label class="feishu-field">
+                <span data-i18n-zh="目标 Bot（默认主 Bot）" data-i18n-en="Target Bot (Main Bot by default)">目标 Bot（默认主 Bot）</span>
+                <select id="weixin-clawbot-bot-id"></select>
+              </label>
+              <label class="weixin-check-field">
+                <input type="checkbox" id="weixin-clawbot-autostart">
+                <span data-i18n-zh="启动 Bot Studio 时自动连接微信 ClawBot" data-i18n-en="Auto-connect WeChat ClawBot on launch">启动 Bot Studio 时自动连接微信 ClawBot</span>
+              </label>
+            </div>
+            <div class="feishu-actions weixin-actions">
+              <button type="button" class="btn primary" id="weixin-clawbot-save" data-i18n-zh="保存设置" data-i18n-en="Save">保存设置</button>
+              <button type="button" class="btn" id="weixin-clawbot-login" data-i18n-zh="微信扫码登录" data-i18n-en="QR Sign in">微信扫码登录</button>
+              <button type="button" class="btn" id="weixin-clawbot-cancel-login" hidden data-i18n-zh="取消扫码" data-i18n-en="Cancel QR">取消扫码</button>
+              <button type="button" class="btn" id="weixin-clawbot-connect" hidden data-i18n-zh="连接微信" data-i18n-en="Connect">连接微信</button>
+              <button type="button" class="btn" id="weixin-clawbot-disconnect" hidden data-i18n-zh="断开连接" data-i18n-en="Disconnect">断开连接</button>
+              <button type="button" class="btn" id="weixin-clawbot-test-notify" disabled data-i18n-zh="测试发消息" data-i18n-en="Test notify">测试发消息</button>
+              <button type="button" class="btn feishu-remove" id="weixin-clawbot-logout" hidden data-i18n-zh="退出绑定" data-i18n-en="Sign out">退出绑定</button>
+            </div>
+          </div>
+          <details class="apps-guide" id="apps-weixin-guide"><summary id="apps-weixin-open" data-i18n-zh="高级：外部自建节点 CLI 接入说明" data-i18n-en="Advanced: External node CLI guide">高级：外部自建节点 CLI 接入说明</summary>
+            <p data-i18n-zh="如需在独立服务器或自建节点运行，以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。" data-i18n-en="To run on a standalone node instead, run these commands from the Bot Studio source directory; confirm the QR sign-in in WeChat yourself.">如需在独立服务器或自建节点运行，以下命令在 Bot Studio 源码目录运行；扫码需由你在微信确认。</p>
             <pre><code>npm ci --prefix integrations
 node integrations/channels/weixin.mjs login</code></pre>
             <p data-i18n-zh="使用登录返回的 ownerId 创建 weixin 专用入口。为适配器设置节点地址 OPENBOT_NODE_URL、专用入口凭据 OPENBOT_INTEGRATION_TOKEN，再运行：" data-i18n-en="Use the ownerId returned at sign-in to create a dedicated weixin entry. Set OPENBOT_NODE_URL and its dedicated OPENBOT_INTEGRATION_TOKEN, then run:">使用登录返回的 ownerId 创建 weixin 专用入口。为适配器设置节点地址 OPENBOT_NODE_URL、专用入口凭据 OPENBOT_INTEGRATION_TOKEN，再运行：</p>
@@ -1938,6 +1971,7 @@ node integrations/channels/weixin.mjs login</code></pre>
                   <button type="button" class="btn" id="feishu-probe" data-feishu-action="probe" disabled data-i18n-zh="检查凭据" data-i18n-en="Check credentials">检查凭据</button>
                   <button type="button" class="btn" id="feishu-connect" data-feishu-action="connect" disabled data-i18n-zh="连接飞书" data-i18n-en="Connect Feishu">连接飞书</button>
                   <button type="button" class="btn" id="feishu-disconnect" data-feishu-action="disconnect" hidden data-i18n-zh="断开连接" data-i18n-en="Disconnect">断开连接</button>
+                  <button type="button" class="btn" id="feishu-test-notify" data-feishu-action="test-notify" disabled data-i18n-zh="测试发消息" data-i18n-en="Test notify">测试发消息</button>
                   <button type="button" class="btn feishu-remove" id="feishu-remove" data-feishu-action="remove" hidden data-i18n-zh="移除连接" data-i18n-en="Remove connection">移除连接</button>
                 </div>
               </form>
@@ -1968,6 +2002,127 @@ node integrations/channels/weixin.mjs login</code></pre>
             <div class="feishu-request-actions"><button type="button" class="btn" id="feishu-copy-result" data-i18n-zh="复制完整结果" data-i18n-en="Copy full result">复制完整结果</button></div>
             <p id="feishu-copy-status" class="feishu-field-note" role="status" aria-live="polite"></p>
           </dialog>
+          <section class="feishu-webhooks" id="feishu-webhooks-section" aria-labelledby="feishu-webhooks-title">
+            <div class="feishu-recent-head">
+              <h4 id="feishu-webhooks-title" data-i18n-zh="飞书群自定义机器人（Webhook 告警）" data-i18n-en="Feishu Group Custom Bots (Webhook Alerts)">飞书群自定义机器人（Webhook 告警）</h4>
+              <span class="apps-status" id="feishu-webhook-count" data-i18n-zh="0 个群" data-i18n-en="0 groups">0 个群</span>
+            </div>
+            <p class="apps-description" data-i18n-zh="无需企业应用权限即可直接往指定飞书群推送阻塞/审批通知；支持签名校验与自定义关键词。" data-i18n-en="Push blocked or approval alerts directly to a Feishu group without enterprise app scopes. Supports signature verification and custom keywords.">无需企业应用权限即可直接往指定飞书群推送阻塞/审批通知；支持签名校验与自定义关键词。</p>
+            <p class="feishu-message" id="feishu-webhook-message" aria-live="polite"></p>
+            <ul class="feishu-webhooks-list" id="feishu-webhook-list"></ul>
+            <form class="feishu-webhook-form" id="feishu-webhook-form" autocomplete="off">
+              <input type="hidden" id="feishu-webhook-id">
+              <label class="feishu-field">
+                <span data-i18n-zh="群名称 / 备注" data-i18n-en="Group label">群名称 / 备注</span>
+                <input id="feishu-webhook-name" type="text" placeholder="例如：研发告警群" data-i18n-placeholder-zh="例如：研发告警群" data-i18n-placeholder-en="e.g. Ops alerts group">
+              </label>
+              <label class="feishu-field">
+                <span data-i18n-zh="Webhook 地址" data-i18n-en="Webhook URL">Webhook 地址</span>
+                <input id="feishu-webhook-url" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." spellcheck="false">
+              </label>
+              <div class="feishu-webhook-grid">
+                <label class="feishu-field">
+                  <span data-i18n-zh="签名密钥（可选）" data-i18n-en="Signing secret (optional)">签名密钥（可选）</span>
+                  <input id="feishu-webhook-secret" type="password" placeholder="开启签名校验时填写" data-i18n-placeholder-zh="开启签名校验时填写" data-i18n-placeholder-en="Optional HMAC secret" autocomplete="off">
+                </label>
+                <label class="feishu-field">
+                  <span data-i18n-zh="自定义关键词（可选）" data-i18n-en="Custom keyword (optional)">自定义关键词（可选）</span>
+                  <input id="feishu-webhook-keyword" type="text" placeholder="如：告警 或 Bot" data-i18n-placeholder-zh="如：告警 或 Bot" data-i18n-placeholder-en="e.g. Alert or Bot">
+                </label>
+                <label class="feishu-field">
+                  <span data-i18n-zh="消息格式" data-i18n-en="Message type">消息格式</span>
+                  <select id="feishu-webhook-msgtype">
+                    <option value="interactive" data-i18n-zh="互动卡片（推荐）" data-i18n-en="Interactive card (recommended)">互动卡片（推荐）</option>
+                    <option value="text" data-i18n-zh="纯文本" data-i18n-en="Plain text">纯文本</option>
+                  </select>
+                </label>
+              </div>
+              <label class="weixin-check-field">
+                <input type="checkbox" id="feishu-webhook-enabled" checked>
+                <span data-i18n-zh="启用该飞书群 Webhook 通知" data-i18n-en="Enable notifications to this Feishu Webhook">启用该飞书群 Webhook 通知</span>
+              </label>
+              <div class="feishu-actions">
+                <button type="submit" class="btn primary" id="feishu-webhook-save" data-i18n-zh="添加 / 更新飞书群" data-i18n-en="Save Webhook">添加 / 更新飞书群</button>
+                <button type="button" class="btn" id="feishu-webhook-discard" hidden data-i18n-zh="取消编辑" data-i18n-en="Cancel edit">取消编辑</button>
+              </div>
+            </form>
+          </section>
+        </article>
+        <article class="apps-card apps-escalation-card" id="human-escalation-section" data-apps-group="channels" data-setting="遇阻通知人" data-setting-control="escalation-enabled" data-setting-keywords="apps application channels 通知人 升级 遇阻 告警 飞书 微信 webhook clawbot escalation notify human">
+          <header>
+            <span class="app-connection-icon escalation-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8Z"/><path d="M10.3 20a1.94 1.94 0 0 0 3.4 0" stroke-linecap="round"/></svg></span>
+            <div>
+              <h3 data-i18n-zh="遇阻通知人（多渠道外发）" data-i18n-en="Human Escalation (Multi-channel Alerts)">遇阻通知人（多渠道外发）</h3>
+              <span class="apps-status" id="escalation-status" data-i18n-zh="未启用" data-i18n-en="Disabled">未启用</span>
+            </div>
+          </header>
+          <p class="apps-description" data-i18n-zh="当任意 Bot 失败、被阻塞或需要你审批确认时，同时或按策略通过飞书应用、飞书群 Webhook 与微信 ClawBot 主动提醒你。" data-i18n-en="When any Bot fails, blocks, or needs your approval, proactively notify you across Feishu App, Feishu Webhooks, and WeChat ClawBot.">当任意 Bot 失败、被阻塞或需要你审批确认时，同时或按策略通过飞书应用、飞书群 Webhook 与微信 ClawBot 主动提醒你。</p>
+          <p class="feishu-message" id="escalation-message" aria-live="polite"></p>
+          <div class="escalation-controls">
+            <label class="weixin-check-field">
+              <input type="checkbox" id="escalation-enabled">
+              <span data-i18n-zh="开启自动遇阻通知人策略" data-i18n-en="Enable automatic human escalation notifications">开启自动遇阻通知人策略</span>
+            </label>
+            <div class="escalation-events-grid">
+              <label class="weixin-check-field"><input type="checkbox" id="escalation-ev-failed"><span data-i18n-zh="任务失败 (failed)" data-i18n-en="Task failed">任务失败 (failed)</span></label>
+              <label class="weixin-check-field"><input type="checkbox" id="escalation-ev-blocked"><span data-i18n-zh="等待人工 / 阻塞 (blocked)" data-i18n-en="Blocked / human needed">等待人工 / 阻塞 (blocked)</span></label>
+              <label class="weixin-check-field"><input type="checkbox" id="escalation-ev-approval"><span data-i18n-zh="高风险操作审批 (approval)" data-i18n-en="Approval required">高风险操作审批 (approval)</span></label>
+              <label class="weixin-check-field"><input type="checkbox" id="escalation-ev-completed"><span data-i18n-zh="长任务完成回执 (completed)" data-i18n-en="Long task completed">长任务完成回执 (completed)</span></label>
+            </div>
+            <div class="escalation-policy-grid">
+              <label class="weixin-check-field">
+                <input type="checkbox" id="escalation-suppress-foreground">
+                <span data-i18n-zh="你正在 Bot Studio 前台观看时不发自动告警（Bot 主动调用 notify_human 仍会发）" data-i18n-en="Suppress automatic alerts while Bot Studio is in foreground">你正在 Bot Studio 前台观看时不发自动告警（Bot 主动调用 notify_human 仍会发）</span>
+              </label>
+              <label class="feishu-field">
+                <span data-i18n-zh="同一通道冷却（秒）" data-i18n-en="Cooldown (seconds)">同一通道冷却（秒）</span>
+                <input id="escalation-cooldown-sec" type="number" min="5" max="3600" step="10" value="60">
+              </label>
+            </div>
+            <div class="escalation-quiet-row">
+              <label class="weixin-check-field">
+                <input type="checkbox" id="escalation-quiet-enabled">
+                <span data-i18n-zh="夜间免打扰（仅拦截普通完成通知，紧急审批/严重故障仍穿透）" data-i18n-en="Quiet hours (normal alerts only; critical &amp; approvals break through)">夜间免打扰（普通通知拦截，严重/审批仍发）</span>
+              </label>
+              <div class="escalation-quiet-times">
+                <input id="escalation-quiet-start" type="text" value="23:00" placeholder="23:00" aria-label="Quiet start">
+                <span>—</span>
+                <input id="escalation-quiet-end" type="text" value="08:00" placeholder="08:00" aria-label="Quiet end">
+              </div>
+            </div>
+            <section class="escalation-subblock">
+              <h4 data-i18n-zh="微信 ClawBot 通道" data-i18n-en="WeChat ClawBot channel">微信 ClawBot 通道</h4>
+              <div class="escalation-channel-row">
+                <label class="weixin-check-field">
+                  <input type="checkbox" id="escalation-weixin-enabled">
+                  <span data-i18n-zh="同时通过微信 ClawBot 私聊通知我" data-i18n-en="Notify via WeChat ClawBot DM">同时通过微信 ClawBot 私聊通知我</span>
+                </label>
+                <span class="apps-status" id="escalation-weixin-ctx-badge" data-i18n-zh="上下文未就绪" data-i18n-en="Context not ready">上下文未就绪</span>
+              </div>
+            </section>
+            <section class="escalation-subblock">
+              <h4 data-i18n-zh="飞书群 Webhook 勾选" data-i18n-en="Feishu Webhook targets">飞书群 Webhook 勾选</h4>
+              <div class="escalation-webhook-toggles" id="escalation-webhook-toggles"></div>
+            </section>
+            <section class="escalation-subblock">
+              <h4 data-i18n-zh="飞书自建应用直达目标（私聊 / 群聊 / 紧急电话加急）" data-i18n-en="Feishu App direct routes (DM / Group / Urgent phone)">飞书自建应用直达目标（私聊 / 群聊 / 紧急电话加急）</h4>
+              <ul class="escalation-routes-list" id="escalation-app-routes-list"></ul>
+              <div class="escalation-add-route-row">
+                <select id="escalation-app-conn" aria-label="Feishu connection"></select>
+                <input id="escalation-app-target" type="text" placeholder="ou_... 私聊 / oc_... 群聊" data-i18n-placeholder-zh="ou_... 私聊 / oc_... 群聊" data-i18n-placeholder-en="ou_... DM or oc_... group">
+                <label class="weixin-check-field"><input type="checkbox" id="escalation-app-phone"><span data-i18n-zh="紧急电话加急" data-i18n-en="Urgent phone">紧急电话加急</span></label>
+                <button type="button" class="btn" id="escalation-app-route-add" data-i18n-zh="添加飞书目标" data-i18n-en="Add route">添加飞书目标</button>
+              </div>
+            </section>
+            <div class="feishu-actions">
+              <button type="button" class="btn primary" id="escalation-save" data-i18n-zh="保存通知策略" data-i18n-en="Save escalation policy">保存通知策略</button>
+              <button type="button" class="btn" id="escalation-test-all" data-i18n-zh="测试全部已启用通道" data-i18n-en="Test all enabled channels">测试全部已启用通道</button>
+            </div>
+            <section class="escalation-subblock">
+              <h4 data-i18n-zh="最近外发回执" data-i18n-en="Recent escalation deliveries">最近外发回执</h4>
+              <ul class="escalation-history-list" id="escalation-history-list"></ul>
+            </section>
+          </div>
         </article>
       </div>
       <details class="apps-cooperation apps-guide" data-apps-group="apps"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 Bot Studio 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the Bot Studio Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 Bot Studio 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
