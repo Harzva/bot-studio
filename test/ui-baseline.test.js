@@ -574,11 +574,11 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('combined local candidate validates schema2; joint native acceptance is separate', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, "bot-studio-1.0.33-ui-polish-kimi-20261124");
-  assert.equal(result.uiSourceCommit, "296d3ec6addba6dfd18dfdc959537d9e53947979");
+  assert.equal(result.id, "bot-studio-1.0.33-focused-core-supervision-20261125");
+  assert.equal(result.uiSourceCommit, "2f03ccc39d5e4493a1403c4f67dcdffaa27d2107");
   assert.equal(result.kernelSourceCommit, result.uiSourceCommit);
-  assert.equal(result.installedSourceSha256, "e40500ea74a19a832317b3fbfca5cd20164d913de804d6a3af88a3068eb14529");
-  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 538); assert.equal(result.externalResourceTags, 196);
+  assert.equal(result.installedSourceSha256, "ffd5dc54eb2e1f70aee7cd9685822e6f04f2fe5b3052050097efdcee08b90288");
+  assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 540); assert.equal(result.externalResourceTags, 196);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -674,7 +674,7 @@ test('CLI fails closed with a relative filename and no source contents when the 
 // Explicit literals remain independent from the mutable descriptor under test.
 test('retains the latest formal baseline assets and exactly four A2UI files', () => {
  assert.equal(EXPECTED_LEGACY.length,155);assert.equal(EXPECTED_ADDITIONS.length,369);assert.equal(EXPECTED_FOOTER.length,4);
- assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css'].sort());
+ assert.deepEqual([...Object.keys(approved.files)].sort(),[...EXPECTED_FOOTER,...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,...EXPECTED_A2UI,'renderer/openbot-bot-workbench-pane.js','renderer/openbot-bot-workbench-pane.css','renderer/openbot-app-rpa.js','renderer/openbot-app-rpa.css','renderer/openbot-session-health.css','renderer/openbot-session-health.js'].sort());
 });
 for (const file of EXPECTED_A2UI) test('rejects changed A2UI asset: ' + file, t => {
   const f = fixture(t); fs.appendFileSync(f.file(file), '\nchanged');
@@ -725,7 +725,7 @@ test('guard CLI has no switch, path argument or environment bypass',t=>{
  fs.appendFileSync(f.file(EXPECTED_ADDITIONS[0]),'changed');const r=spawnSync(process.execPath,[f.file('scripts/check-ui-baseline.js')],{encoding:'utf8',env:{...process.env,OPENBOT_SKIP_UI_BASELINE:'1',OPENBOT_UI_BASELINE:'ignore'}});assert.equal(r.status,1);
 });
 
-for (const file of ["renderer/openbot-thread-workbench.css","renderer/openbot-session-execution.css","renderer/openbot-composer-style.js"]) {
+for (const file of ["renderer/openbot-thread-workbench.css","renderer/openbot-session-execution.css","renderer/openbot-composer-style.js","renderer/openbot-session-health.css"]) {
   test("rejects changed session/workbench stylesheet: " + file, t => {
     const f = fixture(t); fs.appendFileSync(f.file(file), "\n/* unexpected style replacement */\n");
     rejected(f.source, file, "UI_BASELINE_CHANGED");

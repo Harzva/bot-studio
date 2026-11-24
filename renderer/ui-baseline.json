@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-ui-polish-kimi-20261124",
-  "uiSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
-  "kernelSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
-  "installedSourceSha256": "e40500ea74a19a832317b3fbfca5cd20164d913de804d6a3af88a3068eb14529",
+  "id": "bot-studio-1.0.33-focused-core-supervision-20261125",
+  "uiSourceCommit": "2f03ccc39d5e4493a1403c4f67dcdffaa27d2107",
+  "kernelSourceCommit": "2f03ccc39d5e4493a1403c4f67dcdffaa27d2107",
+  "installedSourceSha256": "ffd5dc54eb2e1f70aee7cd9685822e6f04f2fe5b3052050097efdcee08b90288",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -542,7 +542,9 @@
     "renderer/seeduplex-voice-audio.js": "72eb80b4c6a95e893040b541f58d76b87e5abf932b741cf97bcebb721eddc05d",
     "renderer/voice-web-client.js": "3886e62fa014ce0089d0a721fdc15d44596d8629a239a74949f5a2b5564f6f20",
     "renderer/openbot-app-rpa.css": "a9524243fd94ddc73725fe20bb2ee2cf0569b278a57250d0de25ea0a6177c584",
-    "renderer/openbot-app-rpa.js": "c53a965c45716f33c810b20ca07289a0c2408361fc8460b7e3931ed07f75ce8f"
+    "renderer/openbot-app-rpa.js": "c53a965c45716f33c810b20ca07289a0c2408361fc8460b7e3931ed07f75ce8f",
+    "renderer/openbot-session-health.css": "82e5bd9afa7c07e869ed17742a23fb7f524289e542474ab18e6be493e615a5f9",
+    "renderer/openbot-session-health.js": "6cc562b31e70353e682281b7c0de4fb3a57ef7b7eb7c0ddeddfdc66252f1184f"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

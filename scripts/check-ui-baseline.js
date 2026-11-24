@@ -72,11 +72,12 @@ const LIMIT = 8 * 1024 * 1024;
 // 72-bug wave-2 swarm audit & fix (profile/org, exec/runtime, knowledge/chat, renderer core & aux/IPC) at 9f2d64a72907597f24a5f73b1d2a78159a3691a7.
 // Skill System 2.0 (3-layer Bot skill registry, progressive disclosure, Codex extraRoots/SkillUserInput & /skill composer) at 33c35e49992386a8930108175099a0894d2dc630.
 // Full-app UI & interaction craft polish across chat composer, steer tray, relationships graph, health center, global hub, workbench pane, local discovery & skin workshop verified across 4 Kimi rounds at 296d3ec6addba6dfd18dfdc959537d9e53947979.
+// Focused Core Supervision Phase 1+2, Session Health bar, read-only Jarvis advice, L1 worktree cards, Bot preset & menu bar tray option at 2f03ccc39d5e4493a1403c4f67dcdffaa27d2107.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-ui-polish-kimi-20261124",
-  "uiSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
-  "kernelSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
-  "installedSourceSha256": "e40500ea74a19a832317b3fbfca5cd20164d913de804d6a3af88a3068eb14529"
+  "id": "bot-studio-1.0.33-focused-core-supervision-20261125",
+  "uiSourceCommit": "2f03ccc39d5e4493a1403c4f67dcdffaa27d2107",
+  "kernelSourceCommit": "2f03ccc39d5e4493a1403c4f67dcdffaa27d2107",
+  "installedSourceSha256": "ffd5dc54eb2e1f70aee7cd9685822e6f04f2fe5b3052050097efdcee08b90288"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -619,7 +620,9 @@ const FILES = Object.freeze([
   "renderer/seeduplex-voice-audio.js",
   "renderer/voice-web-client.js",
   "renderer/openbot-app-rpa.css",
-  "renderer/openbot-app-rpa.js"
+  "renderer/openbot-app-rpa.js",
+  "renderer/openbot-session-health.css",
+  "renderer/openbot-session-health.js"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
