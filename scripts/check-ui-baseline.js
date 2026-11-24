@@ -69,11 +69,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Discovery priority scoring, pop-out HTML overview, batch Bot project handoff packs, and merged Bot workspace bound projects at 866c6efb7acc25dfd7927742dd58c9d60e8f401b.
 // macOS APFS st.dev drift tolerance, discovery failure recovery UI, and existing-project Bot binding at 1acedea80956d26e946e0e2b9830a473f4fb2c8c.
 // 35-bug swarm audit & fix (discovery, workspace, history/context, UI & IPC runtime) at 7b0cdad34584d8f96f86b78924a00cd7795ef57f.
+// 72-bug wave-2 swarm audit & fix (profile/org, exec/runtime, knowledge/chat, renderer core & aux/IPC) at 9f2d64a72907597f24a5f73b1d2a78159a3691a7.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-swarm-35-fixes-20261124",
-  "uiSourceCommit": "7b0cdad34584d8f96f86b78924a00cd7795ef57f",
-  "kernelSourceCommit": "7b0cdad34584d8f96f86b78924a00cd7795ef57f",
-  "installedSourceSha256": "98866994808cbcb81e029e39b96c35c12bc8ac390cdc9d556b50dec7c5da6b33"
+  "id": "bot-studio-1.0.33-swarm-w2-72-fixes-20261124",
+  "uiSourceCommit": "9f2d64a72907597f24a5f73b1d2a78159a3691a7",
+  "kernelSourceCommit": "9f2d64a72907597f24a5f73b1d2a78159a3691a7",
+  "installedSourceSha256": "ecd8a443132812e6beafb5bad42da661e3434c3f0347daf34fcd43deea4a52e7"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
