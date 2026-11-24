@@ -72,7 +72,11 @@ test('new bindings prefer each declared ACP entry point; existing runtime defaul
   assert.equal(agents.getSpec('kimi').defaultTransport, undefined);
   assert.equal(agents.getSpec('opencode').defaultTransport, undefined);
   assert.equal(agents.getSpec('copilot').defaultTransport, undefined);
-  assert.equal((await x.catalog.preflight({ executorId: 'agent:codex' })).transport, 'cli');
+  assert.equal((await x.catalog.preflight({ executorId: 'agent:codex' })).transport, 'appserver');
+  // Codex is App Server only: new/switched bindings never fall back to `codex exec` CLI.
+  assert.deepEqual({ ...x.catalog.describe('agent:codex').transports }, { cli: false, acp: false, appserver: true });
+  await assert.rejects(x.catalog.preflight({ executorId: 'agent:codex', transport: 'cli' }, { purpose: 'create' }), { code: 'CODEX_CLI_RETIRED' });
+  await assert.rejects(x.catalog.preflight({ executorId: 'agent:codex', transport: 'cli' }, { purpose: 'switch' }), { code: 'CODEX_CLI_RETIRED' });
 });
 
 test('explicit supported protocols are honored and unsupported protocols never fall back', async t => {
@@ -198,7 +202,7 @@ test('model override uses implemented CLI flags or requires live ACP config conf
 test('native capabilities match actual MCP and session dispatch restrictions', async t => {
   const x = fixture(t, [{ id: 'owned-acp', name: 'Owned ACP', bin: 'owned-acp', cli: null, acp: { args: ['acp'] },
     adapter: { capabilities: { models: 'acp', sessions: 'oneshot', mcp: 'none' } } }]);
-  assert.equal(x.catalog.describe('agent:codex').capabilities.mcp, 'codex-cli');
+  assert.equal(x.catalog.describe('agent:codex').capabilities.mcp, 'native-config');
   assert.equal(x.catalog.describe('agent:claude').capabilities.mcp, 'claude-cli');
   assert.equal(x.catalog.describe('agent:opencode').capabilities.resume, 'acp-load-if-negotiated');
   assert.equal(x.catalog.describe('agent:opencode').transportCapabilities.cli.resume, 'none');

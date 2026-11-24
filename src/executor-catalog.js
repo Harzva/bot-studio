@@ -220,9 +220,9 @@ class ExecutorCatalog {
     return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
       ...(spec.adapter ? { package: { version: spec.adapter.packageVersion || null, source: spec.adapter.source || null,
         logo: spec.adapter.logo || { builtinId: 'generic' }, compatibility: compatibilityFor(spec.adapter), verification: 'unverified' } } : {}),
-      transports: { cli: !!spec.cli, acp: !!spec.acp, ...(spec.id === 'codex' && spec.appserver ? { appserver: true } : {}) }, authentication: 'unknown', verification: 'declared',
+      transports: spec.id === 'codex' && spec.appserver ? { cli: false, acp: false, appserver: true } : { cli: !!spec.cli, acp: !!spec.acp }, authentication: 'unknown', verification: 'declared',
       capabilities: nativeCapabilities(spec, transport),
-      transportCapabilities: Object.fromEntries(['cli', 'acp', ...(spec.id === 'codex' ? ['appserver'] : [])].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
+      transportCapabilities: Object.fromEntries((spec.id === 'codex' && spec.appserver ? ['appserver'] : ['cli', 'acp']).filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
   }
 
   // Declaration-only inventory for passive surfaces. Unlike list(), this never
@@ -332,6 +332,8 @@ class ExecutorCatalog {
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
+    // Codex 只保留官方 App Server：新建/切换不再接受 `codex exec` CLI。
+    if (id === 'codex' && transport !== 'appserver' && purpose !== 'run') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
     const wantDefaultHome = input.codexHomeMode === 'default' || purpose === 'switch' && input.codexHomeId === '';
     const homeId = wantDefaultHome ? '' : (input.codexHomeId === undefined && (purpose === 'run' || purpose === 'switch') ? bot?.executorBinding?.codexHomeId : input.codexHomeId);
     if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');

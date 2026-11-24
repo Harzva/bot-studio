@@ -139,8 +139,8 @@ test('createLocalAgentDependency enforces delegation depth, cycle, AsyncLocalSto
     cwdProvider: () => cwd,
     worktreeLockRegistry: lockRegistry,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id, cli: { bin: id } } : null,
-    runAgentImpl: async opts => {
+    getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id, cli: { bin: id }, appserver: { args: ['app-server'] } } : null,
+    runCodexAppServerImpl: async opts => {
       seenContext = getActiveDelegationContext();
       if (opts.prompt === 'hold-lock') {
         entered();
@@ -206,8 +206,9 @@ test('createLocalAgentDependency enforces delegation depth, cycle, AsyncLocalSto
     cwdProvider: () => cwd,
     delegationRegistry: registry,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: id => ({ id, name: id, cli: { bin: id } }),
+    getSpecImpl: id => ({ id, name: id, cli: { bin: id }, appserver: { args: ['app-server'] } }),
     runAgentImpl: async () => ({ text: 'ok' }),
+    runCodexAppServerImpl: async () => ({ text: 'ok' }),
   });
   await assert.rejects(
     guardedInvoke({ operation: 'run', agentId: 'codex', prompt: 'x' }, { delegationToken: 'obdel_invalid' }),
@@ -299,8 +300,9 @@ test('createLocalAgentDependency blocks 3B2/3E symlink & subdir cycles even when
     botId: 'bot-a',
     cwdProvider: () => currentCwd,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: () => ({ id: 'codex', name: 'Codex', cli: { bin: 'codex' } }),
+    getSpecImpl: () => ({ id: 'codex', name: 'Codex', cli: { bin: 'codex' }, appserver: { args: ['app-server'] } }),
     runAgentImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
+    runCodexAppServerImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
   });
 
   // Chain ancestor has both rootId & cwd; child targets symlink & subdir while activeCtx also carries rootId.
@@ -681,6 +683,21 @@ test('local_agent_list serializes projectTasks before agents and installed agent
   const serialized = JSON.stringify(res);
   assert(serialized.indexOf(taskId) >= 0 && serialized.indexOf(taskId) < 4000, 'taskId must fit well within 4000-char limit');
   assert(Object.keys(res).indexOf('projectTasks') < Object.keys(res).indexOf('agents'));
+});
+
+test('local_agent_run never falls back to Codex CLI when App Server is unavailable', async () => {
+  const runAgentCalls = [];
+  const dep = createLocalAgentDependency({
+    cwdProvider: () => process.cwd(),
+    detectAgentsImpl: async () => [{ id: 'codex', installed: true, transports: { cli: true, acp: false } }],
+    runAgentImpl: async opts => { runAgentCalls.push(opts); return { text: 'CLI_SHOULD_NOT_RUN' }; }
+  });
+  await assert.rejects(dep({ operation: 'run', agentId: 'codex', prompt: 'hi' }), err => {
+    assert.equal(err.code, 'CODEX_APPSERVER_REQUIRED');
+    assert.equal(err.remediation?.agentId, 'codex');
+    return true;
+  });
+  assert.equal(runAgentCalls.length, 0);
 });
 
 test('local_agent_run routes codex to App Server when available, kimi to ACP, and attaches remediation on failure', async t => {

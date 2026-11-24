@@ -19,9 +19,8 @@ const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'c
 const fail = (code, message) => Object.assign(new Error(message), { code });
 function resolveLocalAgentTransport(spec, info, hasCodexAppServer = false) {
   if (!spec) return null;
-  if (spec.id === 'codex' && spec.appserver && hasCodexAppServer) {
-    return 'appserver';
-  }
+  // Codex 只走官方 App Server；不再回落到 `codex exec` CLI。
+  if (spec.id === 'codex') return spec.appserver && hasCodexAppServer ? 'appserver' : null;
   if (spec.acp && (info?.transports?.acp || spec.defaultTransport === 'acp' || spec.id === 'agy' || !spec.cli)) {
     return 'acp';
   }
@@ -430,6 +429,11 @@ function createLocalAgentDependency({
           continue;
         }
         const transport = resolveLocalAgentTransport(spec, info, hasCodexAppServer);
+        if (spec.id === 'codex' && transport !== 'appserver') {
+          lastError = fail('CODEX_APPSERVER_REQUIRED', 'Codex 只通过官方 App Server 调用，本机未检测到可用的 Codex App Server');
+          lastError.remediation = diagnoseAgentFailure({ error: lastError.message, errorCode: 'BOT_EXECUTOR_UNAVAILABLE', agentId: 'codex', transport: 'appserver' });
+          continue;
+        }
         if (!transport || !spec[transport] ||
             (transport === 'acp' && !info.transports?.acp) ||
             (transport === 'cli' && !info.transports?.cli)) {
