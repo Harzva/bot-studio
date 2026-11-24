@@ -734,7 +734,7 @@
         category: 'turn_guard',
         statusLabel: tr('待确认上轮', 'Verify prior run'),
         layerState: tr('待确认', 'Review'),
-        originText: tr('🛡️ 安全防重保护 · Studio 本机正常', '🛡️ Turn guard active · Studio OK')
+        originText: tr('安全防重保护 · Studio 本机正常', 'Turn guard active · Studio OK')
       };
     }
 
@@ -744,7 +744,7 @@
         category: 'quota',
         statusLabel: tr('额度不足', 'Quota limited'),
         layerState: tr('额度不足', 'Quota'),
-        originText: tr('🪫 第三方账号额度限制 · Studio 本机正常', '🪫 Third-party quota limit · Studio OK')
+        originText: tr('第三方账号额度限制 · Studio 本机正常', 'Third-party quota limit · Studio OK')
       };
     }
 
@@ -757,7 +757,7 @@
         category: 'auth',
         statusLabel: tr('待登录 / 401', 'Sign-in / 401'),
         layerState: tr('待登录', 'Auth'),
-        originText: tr('🔑 账号登录或对方鉴权波动 · Studio 本机正常', '🔑 Account or upstream auth · Studio OK')
+        originText: tr('账号登录或对方鉴权波动 · Studio 本机正常', 'Account or upstream auth · Studio OK')
       };
     }
 
@@ -768,7 +768,7 @@
         category: 'binary',
         statusLabel: tr('待装外部程序', 'Missing CLI'),
         layerState: tr('待装程序', 'Missing CLI'),
-        originText: tr('⚙️ 待补充外部凭据/工具 · Studio 本机正常', '⚙️ External tool needed · Studio OK')
+        originText: tr('待补充外部凭据/工具 · Studio 本机正常', 'External tool needed · Studio OK')
       };
     }
 
@@ -778,7 +778,7 @@
         category: 'config',
         statusLabel: tr('待配置凭据', 'Needs config'),
         layerState: tr('待配置', 'Config'),
-        originText: tr('⚙️ 待补充外部凭据/工具 · Studio 本机正常', '⚙️ External config needed · Studio OK')
+        originText: tr('待补充外部凭据/工具 · Studio 本机正常', 'External config needed · Studio OK')
       };
     }
 
@@ -791,7 +791,7 @@
         category: 'upstream',
         statusLabel: tr('外部服务异常', 'Upstream error'),
         layerState: tr('外部异常', 'External'),
-        originText: tr('🌐 外部网站/接口未响应 · Studio 本机正常', '🌐 Upstream unreachable · Studio OK')
+        originText: tr('外部网站/接口未响应 · Studio 本机正常', 'Upstream unreachable · Studio OK')
       };
     }
 
@@ -801,7 +801,7 @@
         category: 'model_other',
         statusLabel: tr('外部待处理', 'External issue'),
         layerState: tr('外部异常', 'External'),
-        originText: tr('🌐 外部网站/接口未响应 · Studio 本机正常', '🌐 Upstream issue · Studio OK')
+        originText: tr('外部网站/接口未响应 · Studio 本机正常', 'Upstream issue · Studio OK')
       };
     }
 
@@ -2156,7 +2156,7 @@
         'Drill into a provider; the lamp is the worst model identity receipt. Unknown is not unavailable.'));
     if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
       var provActions = el('div', 'ob-health-tabhead-actions');
-      var syncProvBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('⚡ 一键同步 API 与本机订阅到 Magpie', '⚡ Sync API & Subscriptions to Magpie'), 'ob-health-btn ob-health-primary');
+      var syncProvBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('同步 API 与本机订阅到 Magpie', 'Sync API & Subscriptions to Magpie'), 'ob-health-btn ob-health-primary');
       syncProvBtn.id = 'ob-health-providers-sync-magpie';
       syncProvBtn.disabled = state.magpieSyncing;
       syncProvBtn.addEventListener('click', function () { runSyncAllToMagpie(); });
@@ -2247,7 +2247,7 @@
           'Healthy ' + s.healthy + ' · Auth(401) ' + s.auth_401 + ' · Quota(429) ' + s.quota_429 + ' · Missing ' + s.binary_missing)));
     }
     if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
-      var syncHarnessBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('⚡ 汇总同步至 Magpie 路由池', '⚡ Sync All to Magpie Hub'), 'ob-health-btn ob-health-repair-btn');
+      var syncHarnessBtn = button(state.magpieSyncing ? tr('正在同步 Magpie…', 'Syncing to Magpie…') : tr('汇总同步至 Magpie 路由池', 'Sync All to Magpie Hub'), 'ob-health-btn ob-health-repair-btn');
       syncHarnessBtn.id = 'ob-health-harness-sync-magpie';
       syncHarnessBtn.disabled = state.magpieSyncing;
       syncHarnessBtn.addEventListener('click', function () { runSyncAllToMagpie(); });
@@ -2328,26 +2328,26 @@
         var busy = Boolean(state.subBusy[harness.id] || state.apiSaving[harness.id]);
         var btnRow = el('div', 'ob-health-harness-remedy-actions');
         if (harness.kind === 'native' || /^agent:/.test(String(harness.id || ''))) {
-          var scanBtn = button(tr('🪪 扫描/登录订阅', '🪪 Scan / Sign-in'), 'ob-health-btn ob-health-quickdiag-btn');
+          var scanBtn = button(tr('扫描 / 登录订阅', 'Scan / Sign-in'), 'ob-health-btn ob-health-quickdiag-btn');
           scanBtn.dataset.harnessScan = harness.id;
           scanBtn.disabled = busy;
           scanBtn.addEventListener('click', function () { runHarnessSubScan(harness.id); });
           btnRow.appendChild(scanBtn);
           if (subScan && subScan.repairable) {
-            var repairSubBtn = button(tr('🔧 一键修复默认模型', '🔧 Repair default model'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+            var repairSubBtn = button(tr('修复默认模型', 'Repair default model'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
             repairSubBtn.dataset.harnessRepair = harness.id;
             repairSubBtn.disabled = busy;
             repairSubBtn.addEventListener('click', function () { runHarnessSubRepair(harness.id); });
             btnRow.appendChild(repairSubBtn);
           } else if (subScan && (subScan.needsLogin || subScan.status === 'unauthenticated' || subScan.status === 'expired')) {
-            var loginSubBtn = button(tr('🔑 登录订阅', '🔑 Sign in'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
+            var loginSubBtn = button(tr('登录订阅', 'Sign in'), 'ob-health-btn ob-health-quickdiag-btn ob-health-repair-btn');
             loginSubBtn.dataset.harnessLogin = harness.id;
             loginSubBtn.disabled = busy;
             loginSubBtn.addEventListener('click', function () { runHarnessSubLogin(harness.id); });
             btnRow.appendChild(loginSubBtn);
           }
         }
-        var apiToggleBtn = button(state.apiDrawerOpen[harness.id] ? tr('收起 API 配置', 'Close API setup') : tr('🔌 配置 API / 汇入 Magpie', '🔌 Configure API / Magpie'), 'ob-health-btn ob-health-quickdiag-btn');
+        var apiToggleBtn = button(state.apiDrawerOpen[harness.id] ? tr('收起 API 配置', 'Close API setup') : tr('配置 API / 汇入 Magpie', 'Configure API / Magpie'), 'ob-health-btn ob-health-quickdiag-btn');
         apiToggleBtn.dataset.harnessApiToggle = harness.id;
         apiToggleBtn.setAttribute('aria-expanded', state.apiDrawerOpen[harness.id] ? 'true' : 'false');
         apiToggleBtn.disabled = busy;

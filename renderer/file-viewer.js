@@ -13,7 +13,7 @@
     edit: $('#fv-edit'), toggle: $('#fv-toggle'), reveal: $('#fv-reveal'), system: $('#fv-system'),
     body: $('#fv-body'), foot: $('#fv-foot'), feedback: $('#fv-feedback')
   };
-  const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: 'FILE' };
+  const KIND_ICONS = { markdown: 'MD', html: '<>', image: 'IMG', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: 'FILE' };
   const KIND_LABELS = { markdown: 'Markdown', html: tr("HTML（脚本不执行）", "HTML (scripts disabled)"), image: tr("图片", "Image"), video: tr("视频", "Video"), audio: tr("音频", "Audio"), text: tr("文本", "Text"), pdf: tr("PDF（不预览）", "PDF (no preview)"), unknown: tr("未知类型（不预览）", "Unknown type (no preview)") };
   const BIG_TEXT_BYTES = 1024 * 1024;
 

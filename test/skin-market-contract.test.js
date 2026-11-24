@@ -235,6 +235,24 @@ test('skin market renders bot-studio SVG cards, supports studio-* pin/avatar, an
   assert.match(clayContainer.innerHTML,/class="skin-card-stage-img"/);
   assert.match(clayContainer.innerHTML,/data:image\/png;base64,/);
 
+  assert.equal(registry.registerCustomSkinPack({
+    schemaVersion:'openbot.skin-pack/1',
+    id:'bot-studio.skin.unicode-badge-sanitize',
+    seriesId:'unicode-badge-sanitize',
+    name:'Sanitized Pack',
+    badge:'🐱🇨🇳1️⃣👨‍👩‍👧 SAFE',
+    characters:['studio-kb'],
+    characterAssets:{'studio-kb':png}
+  }),true);
+  const {container:badgeContainer,api:badgeApi}=load({
+    OpenBotSkinRegistry:registry,
+    OpenBotCharacters:{characters:[],svg:()=>'<svg></svg>'},
+    OpenBotStudioAvatars:studioAvatars
+  });
+  badgeApi.mount(badgeContainer);
+  assert.match(badgeContainer.innerHTML,/<span>SAFE<\/span>/);
+  assert.doesNotMatch(badgeContainer.innerHTML,/(?:[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200D\uFE0E\uFE0F])/u);
+
   const builtinStudioPack=registry.getSkinPack('openbot.skin.bot-studio');
   const {container:builtinContainer,api:builtinApi}=load({
     OpenBotSkinRegistry:{

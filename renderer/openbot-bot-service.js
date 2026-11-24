@@ -882,7 +882,7 @@
       bannerHead.appendChild(element('span', 'bot-service-token-banner-title',
         tr('新调用者「{name}」已创建（仅此一次显示，刷新或离开后不再可见）', 'Caller "{name}" created (shown once; disappears after refresh or leaving)', { name: oneTimeBanner.name || '—' })));
       var bannerActions = element('div', 'bot-service-token-banner-actions');
-      var copyBannerBtn = createActionButton(oneTimeBanner.copied ? tr('✓ 已复制', '✓ Copied') : tr('📋 复制密钥', '📋 Copy key'), 'copy-token-banner', id, false);
+      var copyBannerBtn = createActionButton(oneTimeBanner.copied ? tr('✓ 已复制', '✓ Copied') : tr('复制密钥', 'Copy key'), 'copy-token-banner', id, false);
       copyBannerBtn.classList.add('primary');
       bannerActions.appendChild(copyBannerBtn);
       if (oneTimeBanner.canChat) {

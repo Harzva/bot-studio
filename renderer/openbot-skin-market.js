@@ -29,6 +29,38 @@
     return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#075BFF';
   }
 
+  function seriesBadgeSvg(seriesId) {
+    const id = String(seriesId || '');
+    const wrap = (body) => `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;flex:0 0 13px">${body}</svg>`;
+    if (id === 'cats') return wrap('<path d="M3 7V3.2l2.6 2.1a5.4 5.4 0 0 1 4.8 0L13 3.2V7c.7.9 1 2 1 3.2C14 12.6 11.3 14 8 14s-6-1.4-6-3.8c0-1.2.3-2.3 1-3.2Z"/><circle cx="6.2" cy="9.4" r=".7" fill="currentColor" stroke="none"/><circle cx="9.8" cy="9.4" r=".7" fill="currentColor" stroke="none"/>');
+    if (id === 'bot-studio') return wrap('<path d="M4.5 11.5c0-1.7 1.4-2.5 3.5-2.5s3.5-.8 3.5-2.5S10 4 8 4C5.8 4 4.5 5 4.5 6.4"/><circle cx="10" cy="5.8" r=".7" fill="currentColor" stroke="none"/><path d="M4.5 11.5h5"/>');
+    if (id === 'ai-pals') return wrap('<path d="M8 2.3l1.3 3.4 3.4 1.3-3.4 1.3L8 11.7 6.7 8.3 3.3 7l3.4-1.3Z"/>');
+    if (id === 'dogs') return wrap('<path d="M4 6.5L2.6 4.2c-.3-.5.2-1.1.8-.9L6 4.3a5.4 5.4 0 0 1 4 0l2.6-1c.6-.2 1.1.4.8.9L12 6.5V10c0 2.1-1.8 3.6-4 3.6S4 12.1 4 10Z"/><path d="M7.2 10.2h1.6"/>');
+    if (id === 'shapes') return wrap('<polygon points="8,2.2 13.6,8 8,13.8 2.4,8"/>');
+    if (id === 'fruits') return wrap('<path d="M8 4.5C5.2 4.5 3.5 6.4 3.5 9c0 2.8 2.2 4.8 4.5 4.8s4.5-2 4.5-4.8c0-2.6-1.7-4.5-4.5-4.5Z"/><path d="M8 4.5c0-1.3.9-2.2 2.2-2.4"/>');
+    if (id === 'agents') return wrap('<rect x="3" y="3.5" width="10" height="9" rx="2"/><path d="M5.5 7l2 1.5-2 1.5M8.7 10h2"/>');
+    return wrap('<circle cx="8" cy="8" r="4.5"/>');
+  }
+
+  function materialIconSvg(matId) {
+    const id = String(matId || '');
+    const wrap = (body) => `<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;flex:0 0 12px">${body}</svg>`;
+    if (id === 'vector') return wrap('<path d="M3 12L12.2 2.8M12.2 2.8H7.5M12.2 2.8v4.7"/>');
+    if (id === 'clay') return wrap('<circle cx="8" cy="8" r="4.8"/>');
+    if (id === 'felt') return wrap('<rect x="3" y="3" width="10" height="10" rx="3"/><path d="M5.5 6.5h5M5.5 9.5h5"/>');
+    if (id === 'pixel') return wrap('<rect x="3.2" y="3.2" width="4" height="4"/><rect x="8.8" y="3.2" width="4" height="4"/><rect x="3.2" y="8.8" width="4" height="4"/><rect x="8.8" y="8.8" width="4" height="4"/>');
+    return wrap('<circle cx="8" cy="8" r="3.5"/>');
+  }
+
+  function renderCleanTextBadge(raw) {
+    const stripped = String(raw || '')
+      .replace(/[0-9#*]\uFE0F?\u20E3/gu, '')
+      .replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u200D\uFE0E\uFE0F]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return stripped ? `<span>${escapeHtml(stripped)}</span>` : '';
+  }
+
   let activeSeriesId = 'cats';
   const cardSelection = new Map();
   const materialOperations = new Set();
@@ -327,7 +359,7 @@
   function renderMaterialControls(c, pack, registry, selection) {
     const materials = registry && typeof registry.getAvailableMaterials === 'function'
       ? registry.getAvailableMaterials(c.id, pack)
-      : [{ id: 'vector', name: tr('矢量', 'Vector'), icon: '✨' }];
+      : [{ id: 'vector', name: tr('矢量', 'Vector'), icon: '' }];
     const palettes = (registry && Array.isArray(registry.PALETTES)) ? registry.PALETTES : [];
     const showMaterials = materials.length > 1;
     const matHtml = showMaterials ? `
@@ -342,7 +374,7 @@
           const label = missing ? missingHint : (m.desc || m.name);
           return `
           <button type="button" class="skin-card-mat-btn" data-skin-material="${escapeHtml(m.id)}" data-active="${selection.skin === m.id && !missing}" title="${escapeHtml(label)}"${missing ? ` aria-description="${escapeHtml(missingHint)}" disabled` : ''}>
-            <span>${escapeHtml(m.icon || '')}</span><span>${escapeHtml(m.name)}</span>
+            ${materialIconSvg(m.id)}<span>${escapeHtml(m.name)}</span>
           </button>
         `;
         }).join('')}
@@ -453,7 +485,7 @@
     </div>` : `
     <div class="skin-market-title-area">
       <h3>
-        <span>🎨 ${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
+        <span>${tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market')}</span>
         <span class="skin-market-badge-spec">DSH ${registry.SCHEMA_VERSION}</span>
       </h3>
       <p class="skin-market-desc">${tr('支持矢量 / 软陶 / 羊毛毡多材质与品牌五色自由切换；鼠标悬停试玩，点击召唤活体桌面宠物，随时一键收回。',
@@ -470,10 +502,10 @@
         <span data-skin-el="status-text"${idAttr('skin-market-status-text')}>${tr('桌宠状态同步中…', 'Syncing companion state…')}</span>
       </div>
       <button type="button" class="skin-market-action-btn danger" data-skin-el="recall-all"${idAttr('skin-market-recall-all')} title="${tr('一键收回全部桌面桌宠，随时可一键唤回', 'Recall all pets from desktop')}">
-        🧹 ${tr('一键收回全部', 'Recall All')}
+        ${tr('一键收回全部', 'Recall All')}
       </button>
       <button type="button" class="skin-market-action-btn primary" data-skin-el="summon-all"${idAttr('skin-market-summon-all')} title="${tr('唤回所有已选桌宠至桌面', 'Summon all pinned pets to desktop')}">
-        🐾 ${tr('召唤已选桌宠', 'Summon Pinned')}
+        ${tr('召唤已选桌宠', 'Summon Pinned')}
       </button>
     </div>
   </div>
@@ -483,7 +515,7 @@
   <div class="skin-market-tabs" role="tablist">
     ${packs.map(p => `
       <button type="button" class="skin-market-tab-btn" data-series="${escapeHtml(p.seriesId)}" data-active="${p.seriesId === currentPack.seriesId}">
-        <span>${escapeHtml(p.badge || '🎨')}</span>
+        ${seriesBadgeSvg(p.seriesId)}${renderCleanTextBadge(p.badge)}
         <span>${escapeHtml(p.name)}</span>
       </button>
     `).join('')}
@@ -513,7 +545,7 @@
         </div>
         <div class="skin-card-actions">
           <button type="button" class="skin-card-btn skin-card-btn-summon" data-action="summon-pet" title="${tr('将此角色与所选材质召唤至桌面', 'Summon this pet with selected skin to desktop')}">
-            🐾 ${tr('召唤', 'Summon')}
+            ${tr('召唤', 'Summon')}
           </button>
           <button type="button" class="skin-card-btn skin-card-btn-primary" data-action="pin-primary" title="${tr('设为 1 号主桌宠', 'Set as Companion #1')}">
             ${tr('主桌宠', 'Pet #1')}
@@ -537,7 +569,7 @@
     <div style="display:flex;align-items:center;gap:8px;">
       <input type="file" data-skin-el="dev-file-input"${idAttr('skin-dev-file-input')} accept=".json" style="display:none;" />
       <button type="button" class="skin-market-dev-upload-btn" data-skin-el="dev-upload-btn"${idAttr('skin-dev-upload-btn')}>
-        📦 ${tr('导入本地皮肤包', 'Import Skin Bundle')}
+        ${tr('导入本地皮肤包', 'Import Skin Bundle')}
       </button>
     </div>
   </div>
@@ -574,7 +606,7 @@
             : await activeBridge.setDesktopCompanion(false);
           applyCompanionStatus(status);
           updateAllCompanionBadges(status);
-          showToast(tr('🧹 已一键收回全部桌面桌宠，随时可重新召唤！', '🧹 Recalled all desktop companions!'));
+          showToast(tr('已一键收回全部桌面桌宠，随时可重新召唤！', 'Recalled all desktop companions!'));
         } catch (_) {
           showToast(tr('收回桌宠失败，请重试', 'Could not recall companions; please try again'));
         } finally {
@@ -591,7 +623,7 @@
         try {
           const status = applyCompanionStatus(await activeBridge.setDesktopCompanion(true));
           updateAllCompanionBadges(status);
-          showToast(tr('🐾 已将全部已选桌宠召唤至桌面！', '🐾 Summoned all pinned companions to desktop!'));
+          showToast(tr('已将全部已选桌宠召唤至桌面！', 'Summoned all pinned companions to desktop!'));
         } catch (_) {
           showToast(tr('召唤桌宠失败，请重试', 'Could not summon companions; please try again'));
         } finally {
@@ -774,7 +806,7 @@
               activeSeriesId = json.seriesId;
               registry.setActiveSeries(activeSeriesId);
             }
-            showToast(tr('🎉 成功载入自定义 DSH 皮肤包：', '🎉 Loaded custom DSH skin pack: ') + (json.name || json.id));
+            showToast(tr('已载入自定义 DSH 皮肤包：', 'Loaded custom DSH skin pack: ') + (json.name || json.id));
             renderMountedMarkets();
           } catch (err) {
             alert(tr('皮肤包解析失败：', 'Failed to parse skin pack: ') + (err.message || String(err)));
@@ -858,7 +890,7 @@
     if (!dom) return;
     dialogOpener = opts.opener || (doc && doc.activeElement) || null;
     dialogOnClose = typeof opts.onClose === 'function' ? opts.onClose : null;
-    dom.title.textContent = '🎨 ' + tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market');
+    dom.title.textContent = tr('主题皮肤与桌宠工坊', 'Theme Skin & Mascot Market');
     dom.subtitle.textContent = tr('支持矢量 / 软陶 / 羊毛毡多材质与品牌五色自由切换；鼠标悬停试玩，点击召唤活体桌面宠物，随时一键收回。',
       'Switch freely across Vector, Clay, Felt materials and 5 brand palettes. Hover for live physics preview, summon multi-pet desktop companions with one-click recall.');
     dom.close.textContent = tr('关闭', 'Close');

@@ -29,22 +29,26 @@
   outline-offset: 2px;
 }
 
+.chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer,
 .ob-executor-switch-trigger-composer {
-  max-width: 220px;
+  max-width: 204px;
   height: 26px;
   min-height: 26px;
   padding: 0 9px;
-  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.08));
-  border-radius: 999px;
-  background: var(--bg, rgba(255, 255, 255, 0.72));
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.12));
+  border-radius: 7px;
+  background: var(--mac-control, var(--bg, rgba(255, 255, 255, 0.8)));
   color: var(--text-2);
   font-size: 11.5px;
   font-weight: 500;
+  line-height: 1;
 }
 
+.chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer:hover,
+.chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer[aria-expanded="true"],
 .ob-executor-switch-trigger-composer:hover,
 .ob-executor-switch-trigger-composer[aria-expanded="true"] {
-  border-color: var(--border, rgba(15, 23, 42, 0.2));
+  border-color: var(--border, rgba(15, 23, 42, 0.22));
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -53,11 +57,13 @@
   flex-basis: 15px;
   width: 15px;
   height: 15px;
+  border-radius: 3px;
 }
 
 .ob-executor-switch-trigger-composer .ob-executor-switch-trigger-logo img {
   width: 14px;
   height: 14px;
+  border-radius: 3px;
 }
 
 .composer-executor-slot {
@@ -90,9 +96,9 @@
   flex: 0 1 auto;
   min-width: 0;
   height: 26px;
-  border-radius: 999px;
-  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.1));
-  background: var(--bg-2, rgba(15, 23, 42, 0.03));
+  border-radius: 7px;
+  border: 1px solid var(--border-soft, rgba(15, 23, 42, 0.12));
+  background: var(--mac-control, var(--bg-2, rgba(15, 23, 42, 0.03)));
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
@@ -145,10 +151,10 @@
   -webkit-appearance: none;
   height: 24px;
   min-width: 0;
-  max-width: min(240px, 28vw);
-  padding: 0 20px 0 9px;
+  max-width: min(220px, 26vw);
+  padding: 0 22px 0 9px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text-2);
   font: inherit;
@@ -226,17 +232,37 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .ob-composer-pill,
-  .chat-input-bar .composer-tools button.ob-composer-model-btn {
-    border-color: rgba(255, 255, 255, 0.12);
+  :where(:root:not([data-theme="light"])) .chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer,
+  :where(:root:not([data-theme="light"])) .ob-executor-switch-trigger-composer,
+  :where(:root:not([data-theme="light"])) .ob-composer-pill,
+  :where(:root:not([data-theme="light"])) .chat-input-bar .composer-tools button.ob-composer-model-btn {
+    border-color: rgba(255, 255, 255, 0.13);
     background: rgba(255, 255, 255, 0.055);
   }
 
-  .ob-composer-pill:hover,
-  .chat-input-bar .composer-tools button.ob-composer-model-btn:hover {
+  :where(:root:not([data-theme="light"])) .chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer:hover,
+  :where(:root:not([data-theme="light"])) .ob-executor-switch-trigger-composer:hover,
+  :where(:root:not([data-theme="light"])) .ob-composer-pill:hover,
+  :where(:root:not([data-theme="light"])) .chat-input-bar .composer-tools button.ob-composer-model-btn:hover {
     border-color: rgba(255, 255, 255, 0.22);
     background: rgba(255, 255, 255, 0.095);
   }
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-executor-switch-trigger-composer,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-composer-pill,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-input-bar .composer-tools button.ob-composer-model-btn {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-input-bar .composer-tools button.ob-executor-switch-trigger-composer:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-executor-switch-trigger-composer:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-composer-pill:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .chat-input-bar .composer-tools button.ob-composer-model-btn:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.095);
 }
 
 /* The executor is a primary switch, not a secondary hover action. Keep it

@@ -1442,15 +1442,18 @@
     var rootActions = el('div', 'owld-root-actions');
     var choose = button(busy ? tr('正在处理…', 'Working…') : tr('选择目录…', 'Choose folders…'), 'owld-secondary', function () { self.chooseRoots(); });
     choose.dataset.owldAction = 'choose-roots';
+    choose.dataset.owldFocusKey = 'settings-choose-roots';
     choose.disabled = busy || !this.canStartDiscovery();
     rootActions.appendChild(choose);
     var importing = this.localAction === 'import';
     var importButton = button(importing ? tr('正在导入…', 'Importing…') : tr('导入 Meta Profile…', 'Import Meta Profile…'), 'owld-secondary owld-import-profile', function () { self.importProfile(); });
     importButton.dataset.owldAction = 'import';
+    importButton.dataset.owldFocusKey = 'settings-import';
     importButton.disabled = busy || !this.canStartDiscovery();
     rootActions.appendChild(importButton);
     var webOverviewBtn = button(this.localAction === 'openOverviewWeb' ? tr('正在生成网页…', 'Opening web overview…') : tr('弹出网页总览 (HTML)', 'Pop-out Web Overview (HTML)'), 'owld-secondary', function () { self.openWebOverview(); });
     webOverviewBtn.dataset.owldAction = 'open-overview-web';
+    webOverviewBtn.dataset.owldFocusKey = 'settings-open-overview-web';
     webOverviewBtn.disabled = busy || !this.canStartDiscovery();
     rootActions.appendChild(webOverviewBtn);
     rootSection.appendChild(rootActions);
@@ -1639,15 +1642,17 @@
         footerLeft.appendChild(retry);
       }
       if (this.state.status === 'failed') footerLeft.appendChild(button(tr('刷新状态', 'Refresh status'), 'owld-link', function () { self.loadState(); }));
-      if (this.state.status === 'failed' || !this.canReviewProjects()) {
+      if (this.state.status === 'failed' || (!this.scanSettingsOpen && !this.canReviewProjects())) {
         if (typeof this.chooseRoots === 'function' && this.canStartDiscovery()) {
           var chooseBtn = button(roots.length ? tr('重新选择目录…', 'Choose folders again…') : tr('选择目录…', 'Choose folders…'), 'owld-secondary', function () { self.chooseRoots(); });
           chooseBtn.dataset.owldAction = 'choose-roots';
+          chooseBtn.dataset.owldFocusKey = 'footer-choose-roots';
           footerLeft.appendChild(chooseBtn);
         }
         if (typeof this.openWebOverview === 'function') {
           var webBtn = button(tr('弹出网页总览 (HTML)', 'Pop-out Web Overview'), 'owld-secondary', function () { self.openWebOverview(); });
           webBtn.dataset.owldAction = 'web-overview';
+          webBtn.dataset.owldFocusKey = 'footer-web-overview';
           footerLeft.appendChild(webBtn);
         }
       }

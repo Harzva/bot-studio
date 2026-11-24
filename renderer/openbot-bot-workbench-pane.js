@@ -1265,7 +1265,7 @@
         global.__openbotOpenDshMarketForBot(current.id,function(){void loadDshWorkbench();});
       }
     });
-    var dshOpenVisualStageBtn=button(tr('🎨 展开可视化工作台','🎨 Open UI Workbench'),'workbench-dsh-open-ui-stage',function(){
+    var dshOpenVisualStageBtn=button(tr('展开可视化工作台','Open UI Workbench'),'workbench-dsh-open-ui-stage',function(){
       openDshVisualStage();
     });
     dshToolbar.append(dshOpenMarketBtn,dshOpenVisualStageBtn);
@@ -1945,7 +1945,7 @@
         }
         var actionsRow=element('div'); actionsRow.className='bot-workbench-dsh-card-actions';
         var uiBtn=document.createElement('button'); uiBtn.type='button'; uiBtn.className='btn bot-workbench-dsh-ui-badge';
-        uiBtn.textContent=tr('🎨 展开界面','🎨 Open UI');
+        uiBtn.textContent=tr('展开界面','Open UI');
         uiBtn.onclick=function(){openDshVisualStage(wbId);};
         var chatBtn=button(tr('发到对话协同','Send to chat'),'',function(){
           sendPromptToCurrentChat('请结合工作台「'+wbTitle+'」帮我协同处理接下来的任务：');
@@ -2024,9 +2024,9 @@
       dshStageTabsBar.setAttribute('aria-label',tr('可视化工作台视图','Visual workbench views'));
       dshStageTabButtons=[];
       [
-        ['controls',tr('🎛️ 插件交互界面','🎛️ Plugin UI Panels')],
-        ['board',tr('📋 协同任务看板','📋 Collaboration Board')],
-        ['handoff',tr('💬 快速联动模板','💬 Chat Handoff')]
+        ['controls',tr('插件交互界面','Plugin UI Panels')],
+        ['board',tr('协同任务看板','Collaboration Board')],
+        ['handoff',tr('快速联动模板','Chat Handoff')]
       ].forEach(function(pair){
         var tb=document.createElement('button');tb.type='button';tb.className='ob-dsh-stage__tab';
         tb.id='ob-dsh-stage-tab-'+pair[0];
@@ -2066,7 +2066,7 @@
 
       var foot=element('div');foot.className='ob-dsh-stage__foot';
       dshStageStatusEl=element('span',tr('与当前对话实时联动','Synced with active conversation'));
-      var pinShortcutBtn=button(tr('📌 固定到右下角快捷方式','📌 Pin to Shortcuts'),'',async function(){
+      var pinShortcutBtn=button(tr('固定到右下角快捷方式','Pin to Shortcuts'),'',async function(){
         if(bridge&&typeof bridge.addBotShortcutFeature==='function'&&current?.id){
           try{
             var pinRes=await bridge.addBotShortcutFeature({botId:current.id,feature:'workbench',title:tr('可视化工作台','Visual Workbench')});
@@ -2117,7 +2117,7 @@
           var chipWrap=element('div');chipWrap.className='bot-workbench-dsh-plugins';
           dshBoundPlugins.forEach(function(pkg){
             var c=document.createElement('button');c.type='button';c.className='bot-workbench-dsh-chip';
-            c.textContent='🧩 '+pkg+' · '+tr('点此发到对话调用','Send to chat');
+            c.textContent=pkg+' · '+tr('点此发到对话调用','Send to chat');
             c.onclick=function(){
               dshStageDialog.close();
               sendPromptToCurrentChat('请结合已安装的扩展「'+pkg+'」帮我处理接下来的任务：');
@@ -2222,7 +2222,7 @@
             var o=document.createElement('option');o.value=optTxt;o.textContent=optTxt;fmtSel.append(o);
           });
           fmtLbl.append(fmtSel);
-          var dispatchStageBtn=button(tr('💬 一键带参数发给 Bot 执行','💬 Send Structured Brief to Bot'),'',function(){
+          var dispatchStageBtn=button(tr('一键带参数发给 Bot 执行','Send Structured Brief to Bot'),'',function(){
             var g=(goalInp.value||'').trim()||tr('按高标准梳理当前任务','Organize current task');
             dshStageDialog.close();
             sendPromptToCurrentChat('【工作台结构化任务】\n- 目标：'+g+'\n- 期望交付格式：'+fmtSel.value);
@@ -2318,7 +2318,7 @@
         if(dshBoundPlugins.length){
           dshBoundPlugins.forEach(function(pkg){
             var chip=document.createElement('button');chip.type='button';chip.className='bot-workbench-dsh-chip';
-            chip.textContent='🧩 '+pkg;
+            chip.textContent=pkg;
             chip.title=tr('点击在对话中调用此扩展','Click to use this plugin in chat');
             chip.onclick=function(){sendPromptToCurrentChat('请结合已安装的「'+pkg+'」扩展帮我处理：');};
             dshPluginsBar.append(chip);
@@ -2385,7 +2385,7 @@
           var cardHead=element('div'); cardHead.className='bot-workbench-dsh-card-head';
           cardHead.append(element('strong',String(panel.title||panel.id)));
           var uiBadge=document.createElement('button'); uiBadge.type='button'; uiBadge.className='btn bot-workbench-dsh-ui-badge';
-          uiBadge.textContent=tr('🎨 展开界面','🎨 Open UI');
+          uiBadge.textContent=tr('展开界面','Open UI');
           uiBadge.onclick=function(){openDshVisualStage(panel.id);};
           cardHead.append(uiBadge);
           card.append(cardHead);
