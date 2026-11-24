@@ -66,11 +66,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Source candidate registration for BOT profile and project bindings. The installed baseline is recorded separately.
 // Unified 5-track final release candidate + clean single-box composer, inline model/effort controls, and clean sidebar header at 1f31615a2a7e394604ad829c3bea3e94eefeb691.
 // Unified swarm final release candidate: Jarvis rail, per-Bot scoped projects/workspace, 1-click session summary takeover, Finder PATH fix, personal 1-on-1 settings scope, and Phase-2 Playwright QA fixes at 2b5c105f2e550b87e85acf483951bbd8fd664fec.
+// Discovery priority scoring, pop-out HTML overview, batch Bot project handoff packs, and merged Bot workspace bound projects at 866c6efb7acc25dfd7927742dd58c9d60e8f401b.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-unified-swarm-release-20261124",
-  "uiSourceCommit": "2b5c105f2e550b87e85acf483951bbd8fd664fec",
-  "kernelSourceCommit": "2b5c105f2e550b87e85acf483951bbd8fd664fec",
-  "installedSourceSha256": "6b181991b9441fa4c2912be082af7c16fdc41399562252b2850ecb4250be74af"
+  "id": "bot-studio-1.0.33-discovery-priority-handoff-20261124",
+  "uiSourceCommit": "866c6efb7acc25dfd7927742dd58c9d60e8f401b",
+  "kernelSourceCommit": "866c6efb7acc25dfd7927742dd58c9d60e8f401b",
+  "installedSourceSha256": "425eed6aff97966d0d975931fad086c43edf2e1f6a83645353c7d4b76f0652b9"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
