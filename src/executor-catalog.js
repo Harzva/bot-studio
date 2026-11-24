@@ -10,6 +10,7 @@ const { validateCodexHome } = require('./codex-workspace-executor');
 const { codexAppServerBinary } = require('./codex-app-server-runtime');
 const { describeAgentDriver } = require('./agent-driver');
 const { compatibilityFor, assertHostCompatible } = require('./agent-adapter-package');
+const { sameDevInoIdentity } = require('./fs-identity');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const API = Object.freeze([
   Object.freeze({ id: 'dsh', name: 'DeepSeek Harness', description: '默认执行器' }),
@@ -241,8 +242,13 @@ class ExecutorCatalog {
     if (row.kind !== 'native') return freeze({ ...row, available: row.kind === 'api' || row.configured === true });
     const spec = structuredClone(this.runtime.getSpec(row.id.slice(6)));
     const appServer = binding.transport === 'appserver';
-    const bin = appServer ? codexAppServerBinary(this.env) : spec.id === 'opencode'
-      ? this.resolveOpenCodeRuntime?.({ transport: binding.transport })?.path : null;
+    let bin = null;
+    if (appServer) {
+      bin = codexAppServerBinary(this.env);
+    } else if (spec.id === 'opencode') {
+      try { bin = this.resolveOpenCodeRuntime?.({ transport: binding.transport })?.path || null; }
+      catch (_) { return freeze({ ...row, available: false }); }
+    }
     if (appServer && !bin) return freeze({ ...row, available: false });
     const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, env: this.env,
       catalog: [bin ? { ...spec, bin } : spec], probeVersion: false });
@@ -337,7 +343,15 @@ class ExecutorCatalog {
       if (!this.resolveCodexHome) throw fail('CODEX_HOME_UNAVAILABLE', 'Codex 账号目录不可用');
       codexHome = validateCodexHome(await this.resolveCodexHome(homeId));
       const sameBoundHome = purpose === 'run' && bot?.executorBinding?.codexHomeIdentity !== undefined;
-      if (codexHome.id !== homeId || sameBoundHome && bot?.executorBinding?.codexHomeIdentity !== codexHome.identity) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+      if (codexHome.id !== homeId) throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+      if (sameBoundHome) {
+        let liveHomeStat;
+        try { liveHomeStat = fs.lstatSync(codexHome.path, { bigint: true }); }
+        catch (_) { throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入'); }
+        if (!sameDevInoIdentity(bot.executorBinding.codexHomeIdentity, liveHomeStat)) {
+          throw fail('CODEX_HOME_CHANGED', 'Codex 账号目录已变化，请重新接入');
+        }
+      }
     }
     const capabilities = nativeCapabilities(spec, transport);
     if (model && transport !== 'acp' && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');

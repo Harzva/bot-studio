@@ -379,22 +379,59 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
   }
   function state() {
     const bots = synchronize(false), snapshot = store.snapshot();
+    const botById = new Map(bots.map(bot => [bot.id, bot]));
+    const spaceById = new Map(snapshot.organization.spaces.map(space => [space.id, space]));
+    const durableInstances = instances.list().filter(record => {
+      const space = spaceById.get(record.spaceId);
+      return Boolean(space && space.memberBotIds.includes(record.botId));
+    }).flatMap(record => {
+      const catalog = coreWrite(() => classAssets.catalog(record.botId));
+      let bot;
+      try {
+        bot = effectiveBot(record.spaceId, record.botId);
+      } catch (error) {
+        if (!['ORG_SPACE_UNAVAILABLE', 'ORG_BOT_UNAVAILABLE'].includes(error?.code)) throw error;
+        const original = botById.get(record.botId);
+        if (!original) return [];
+        bot = {
+          ...clone(record.profile),
+          roleLabelOverrides: mergeRoleLabels(original.roleLabelOverrides, record.profile.roleLabelOverrides),
+          unsupportedReason: error.message || '空间含已不存在的Bot，请先核对成员，未自动变更旧授权。'
+        };
+      }
+      return [{ instanceId: record.instanceId,
+        spaceId: record.spaceId, botId: record.botId, revision: record.revision, name: bot.name, avatar: bot.avatar,
+        color: bot.color, roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), model: bot.model, harness: bot.harness, sharedAssets: clone(record.sharedAssets),
+        sharedAssetsLatestVersion: catalog.latestVersion, sharedAssetsCatalogRevision: catalog.revision,
+        sharedAssetsUpdateAvailable: catalog.latestVersion > record.sharedAssets.version && catalog.releases.some(release => release.version === catalog.latestVersion && !release.revoked),
+        unsupportedReason: unavailableReason(bot) }];
+    });
+    const guestInstances = [...temporary.values()].flatMap(visit => {
+      let bot;
+      try {
+        bot = effectiveBot(visit.spaceId, visit.botId);
+      } catch (error) {
+        if (!['ORG_BOT_UNAVAILABLE', 'ORG_SPACE_UNAVAILABLE'].includes(error?.code)) throw error;
+        const original = botById.get(visit.botId);
+        if (!original) return [];
+        bot = {
+          name: String(original.name || original.id).slice(0, 120),
+          avatar: String(original.avatar || '').slice(0, 300),
+          color: String(original.color || '').slice(0, 80),
+          model: String(original.model || '').slice(0, 160),
+          harness: String(original.harness || '').slice(0, 80),
+          unsupportedReason: unavailableReason(original) || error.message || '临时 Bot 已不可用。'
+        };
+      }
+      return [{ instanceId: visit.instanceId, spaceId: visit.spaceId, botId: visit.botId, revision: 0, temporary: true,
+        name: bot.name, avatar: bot.avatar, color: bot.color, model: bot.model, harness: bot.harness, unsupportedReason: unavailableReason(bot) }];
+    });
     return { revision: temporaryRevision + document.revision + snapshot.revision + instances.revision + coreWrite(() => classAssets.revision), organizationRevision: snapshot.revision, primaryBotId: snapshot.organization.primaryBotId,
       bots: bots.map(bot => ({ roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
         avatar: String(bot.avatar || '').slice(0, 300), color: String(bot.color || '').slice(0, 80),
         model: String(bot.model || '').slice(0, 160), harness: String(bot.harness || '').slice(0, 80),
         unsupportedReason: unavailableReason(bot) })), spaces: clone(snapshot.organization.spaces.map(effectiveSpace)),
-      instances: instances.list().filter(record => snapshot.organization.spaces.some(space => space.id === record.spaceId && space.memberBotIds.includes(record.botId)))
-        .map(record => { const bot = effectiveBot(record.spaceId, record.botId), catalog = coreWrite(() => classAssets.catalog(record.botId)); return { instanceId: record.instanceId,
-          spaceId: record.spaceId, botId: record.botId, revision: record.revision, name: bot.name, avatar: bot.avatar,
-          color: bot.color, roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), model: bot.model, harness: bot.harness, sharedAssets: clone(record.sharedAssets),
-          sharedAssetsLatestVersion: catalog.latestVersion, sharedAssetsCatalogRevision: catalog.revision,
-          sharedAssetsUpdateAvailable: catalog.latestVersion > record.sharedAssets.version && catalog.releases.some(release => release.version === catalog.latestVersion && !release.revoked),
-          unsupportedReason: unavailableReason(bot) }; }).concat([...temporary.values()].map(visit => {
-          const bot = effectiveBot(visit.spaceId, visit.botId);
-          return { instanceId: visit.instanceId, spaceId: visit.spaceId, botId: visit.botId, revision: 0, temporary: true,
-            name: bot.name, avatar: bot.avatar, color: bot.color, model: bot.model, harness: bot.harness, unsupportedReason: unavailableReason(bot) };
-        })) };
+      instances: durableInstances.concat(guestInstances) };
   }
   function guard(runtime) {
     if (closing || closed || runtime.controller.signal.aborted) fail('ORG_CANCELLED', '本轮已停止。');
@@ -423,8 +460,10 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
     run.status = status; run.endedAt = Date.now(); run.error = error ? String(error.message || error).slice(0, 1000) : '';
     if (status === 'done') {
       text(output.text, LIMITS.output);
-      run.instanceId = runtime.bot.workspaceInstanceId;
-      run.instanceRevision = runtime.bot.workspaceInstanceRevision;
+      if (!runtime.bot.temporary) {
+        run.instanceId = runtime.bot.workspaceInstanceId;
+        run.instanceRevision = runtime.bot.workspaceInstanceRevision;
+      }
       const room = next.conversations.find(item => item.id === run.conversationId);
       room.messages.push({ id: uid('message_'), role: 'assistant', speakerBotId: run.botId, text: output.text,
         at: Date.now(), readerBotIds: runtime.audience, runId: run.id });
@@ -735,11 +774,21 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
             [...active.values()].some(run => run.descriptor.orgSpaceId === spaceId && run.descriptor.mode === 'group')) {
           fail('ORG_CONVERSATION_BUSY', '该空间的群聊正在回复或停止，请等结束后再加入成员。');
         }
+        const activeVisit = guest(spaceId, botId);
+        if (activeVisit && (
+            document.runs.some(run => run.spaceId === spaceId && run.botId === botId && run.status === 'running') ||
+            [...active.values()].some(run => run.descriptor.orgSpaceId === spaceId && run.bot.id === botId))) {
+          fail('ORG_CONVERSATION_BUSY', '该临时成员正在回复或停止，请等结束后再加入空间。');
+        }
         if (!snapshot.organization.botIds.includes(botId)) snapshot.organization.botIds.push(botId);
         space.memberBotIds.push(botId);
         // The memory core owns scope invalidation and the retired-member guard.
         coreWrite(() => store.replaceOrganization(ownerScope(), snapshot.organization, snapshot.revision));
         reconcileInstances();
+        if (activeVisit) {
+          temporary.delete(spaceId + ':' + botId);
+          temporaryRevision++;
+        }
         notify();
         return state();
       },

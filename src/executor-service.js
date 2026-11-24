@@ -340,6 +340,17 @@ class ExecutorService {
         ...(prepared.kind === 'api' ? { model: prepared.model } : {}),
         ...(changeSource ? { providerId: request.providerId } : {}),
         settingsRevision: (current.settingsRevision || 0) + 1 };
+      if (prepared.id === 'agent:codex' && prepared.transport === 'appserver' &&
+          current.workspaceBinding && typeof current.workspaceBinding.workspaceId === 'string' &&
+          current.workspaceBinding.workspaceId.startsWith('aw_')) {
+        projected.executorOrigin = {
+          workspaceBinding: clone(current.workspaceBinding),
+          agentId: current.agent?.id || 'codex'
+        };
+        delete projected.workspaceBinding;
+        delete projected.agentWorkspaceProfile;
+        delete projected.agentWorkspaceNeedsSetup;
+      }
       if (!projected || projected.id !== botId) throw fail('EXECUTOR_BINDING_INVALID');
       return { ...projected, executorBinding: nextBinding, executorState: { ...current.executorState, status: 'idle',
         checkpoint: files, updatedAt: at, switchReceipt: { requestId: request.requestId, inputHash, from: binding.executorId, to: nextBinding.executorId, at } } };

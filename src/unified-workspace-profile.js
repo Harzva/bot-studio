@@ -456,6 +456,7 @@ async function prepareUnifiedProfile({home,isBoundaryHeld,archiveRoot,onProgress
   return {status:'prepared',marker:next,archive};
 }
 async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,afterExit=false,onProgress}) {
+  if(typeof home==='string'&&path.isAbsolute(home)&&!home.includes('\0')&&fs.existsSync(home))home=fs.realpathSync(home);
   const location=backupLocation.resolveBackupLocation(home,archiveRoot);location.assertCurrent();
   const marker=readMarker(home);
   if(!fs.existsSync(path.join(home,'unified-workspace','workspace.db'))&&marker?.schema!==owners.PROFILE_SCHEMA)return {status:'unused'};

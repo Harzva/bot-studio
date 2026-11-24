@@ -1,13 +1,16 @@
 'use strict';
 
 const fs = require('node:fs/promises');
-const { constants } = require('node:fs');
+const fsSync = require('node:fs');
+const { constants } = fsSync;
+const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { crc32, inflateRawSync } = require('node:zlib');
 const { extractPdfText } = require('./browser-ocr');
 const { extractOfficeText, isOfficePart } = require('./knowledge-office-parts');
+const { looksLikeSecretValue } = require('./protocol-sanitizer');
 
 const KNOWLEDGE_IMPORT_EXTENSIONS = Object.freeze(['md', 'markdown', 'txt', 'csv', 'tsv', 'pdf', 'docx', 'xlsx', 'pptx']);
 const MAX_FILES = 80;
@@ -27,6 +30,64 @@ const MAX_OUTPUT_BYTES = 512 * 1024;
 const MAX_BATCH_MS = 45_000;
 const SECRET_NAME = /(?:^|[._ -])(?:\.env|env|credentials?|secrets?|passwords?|passphrases?|private[-_ ]?key|api[-_ ]?keys?|access[-_ ]?tokens?|id[-_](?:rsa|ed25519|ecdsa))(?:[._ -]|$)|\.(?:p12|pfx|pem|key|kdbx)$/i;
 const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+const KV_SECRET_RE = /(?:["']?(?:api[_-]?key|password|x-api-key|x-goog-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|auth[_-]?token)["']?)\s*[:=]\s*(?!\[REDACTED(?:_KEY)?\]|\[redacted\]|["']\[REDACTED(?:_KEY)?\]["']|["']\[redacted\]["'])(?:"[^"\r\n]{6,}"|'[^'\r\n]{6,}'|[^\s"',;]{6,})/i;
+const SKIP_DIR_NAMES = /^(?:node_modules|bower_components|vendor|dist|build|out|target|coverage|__pycache__|venv|bot-benchmark-tmp)$/i;
+
+function hasSecretContent(value) {
+  if (typeof value !== 'string' || !value) return false;
+  return PRIVATE_KEY.test(value) || looksLikeSecretValue(value, { includeXApiKey: true }) || KV_SECRET_RE.test(value);
+}
+
+function isBlockedImportRoot(pathname) {
+  if (typeof pathname !== 'string' || !pathname || !path.isAbsolute(pathname)) return true;
+  const resolved = path.resolve(pathname);
+  if (resolved === path.parse(resolved).root) return true;
+  if (resolved === '/Volumes' || /^\/Volumes\/[^/]+$/.test(resolved)) return true;
+  const homes = [];
+  for (const candidate of [os.homedir(), process.env.HOME]) {
+    if (typeof candidate === 'string' && path.isAbsolute(candidate)) {
+      const r = path.resolve(candidate);
+      if (!homes.includes(r)) homes.push(r);
+      try {
+        const real = fsSync.realpathSync(r);
+        if (!homes.includes(real)) homes.push(real);
+      } catch (_) {}
+    }
+  }
+  if (homes.includes(resolved)) return true;
+  const tmpResolved = path.resolve(os.tmpdir());
+  let tmpReal = '';
+  try { tmpReal = fsSync.realpathSync(tmpResolved); } catch (_) { tmpReal = ''; }
+  const blockedExact = new Set([
+    '/tmp',
+    '/private/tmp',
+    '/var/folders',
+    '/private/var/folders',
+    '/System',
+    '/Library',
+    '/Applications',
+    tmpResolved,
+    tmpReal,
+    ...homes.map(h => path.join(h, 'Library'))
+  ].filter(Boolean));
+  if (blockedExact.has(resolved)) return true;
+  const blockedPrefixes = [
+    '/System' + path.sep,
+    '/Library' + path.sep,
+    '/private/tmp' + path.sep,
+    ...homes.map(h => path.join(h, 'Library') + path.sep)
+  ];
+  if (tmpResolved !== '/tmp' && tmpReal !== '/tmp') {
+    blockedPrefixes.push('/tmp' + path.sep);
+  }
+  if (blockedPrefixes.some(prefix => resolved.startsWith(prefix))) return true;
+  if (process.platform === 'darwin' && /^\/Users\/[^/]+\/Library(?:\/|$)/.test(resolved)) {
+    const insideTmp = resolved.startsWith(tmpResolved + path.sep) || (tmpReal && resolved.startsWith(tmpReal + path.sep));
+    if (!insideTmp) return true;
+  }
+  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/.test(resolved)) return true;
+  return false;
+}
 
 function failed(code) {
   return Object.assign(new Error(code), { code });
@@ -262,10 +323,10 @@ function knowledgeChunks(text, limit) {
 function documentSections(extracted, limit) {
   const text = typeof extracted === 'string' ? extracted : extracted.text;
   if (typeof text === 'string') {
-    if (PRIVATE_KEY.test(text)) throw failed('secret');
+    if (hasSecretContent(text)) throw failed('secret');
     return { chunks: knowledgeChunks(text, Math.min(limit, MAX_FILE_CHUNKS)).map(body => ({ body })), limited: false };
   }
-  if (extracted.sections.some(section => PRIVATE_KEY.test(section.text))) throw failed('secret');
+  if (extracted.sections.some(section => hasSecretContent(section.text))) throw failed('secret');
   const chunks = [];
   let limited = extracted.limited;
   for (const { label, text, legacyPdf } of extracted.sections) {
@@ -359,6 +420,7 @@ async function collectKnowledgeDocuments({ selectedPaths, directory, trackSource
       if (reason) skip(name, reason);
       else if (item.isSymbolicLink()) skip(name, 'symlink');
       else if (item.isDirectory()) {
+        if (SKIP_DIR_NAMES.test(item.name)) { skip(name, 'unsupported'); continue; }
         try { await walk(root, location, name, depth + 1); }
         catch (_) { skip(name, 'unreadable'); }
       } else if (item.isFile()) await importFile(location, root, name);
@@ -381,8 +443,10 @@ async function collectKnowledgeDocuments({ selectedPaths, directory, trackSource
         const pathname = await fs.realpath(selected);
         if (!sameFile(stat, await fs.lstat(pathname))) { skip(name, 'changed'); continue; }
         signal.throwIfAborted();
-        if (directory) await walk(pathname, pathname, name, 0);
-        else await importFile(pathname, path.dirname(pathname), name);
+        if (directory) {
+          if (isBlockedImportRoot(pathname)) { skip(name || '/', 'unsupported'); continue; }
+          await walk(pathname, pathname, name, 0);
+        } else await importFile(pathname, path.dirname(pathname), name);
       } catch (_) { skip(name, 'unreadable'); }
     }
     if (selectedPaths.length > MAX_FILES) skip('', 'selection-limit');

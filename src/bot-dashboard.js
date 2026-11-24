@@ -9,6 +9,7 @@ const { normalizeOrganization } = require('./organization-scopes');
 const { normalizeCallStats } = require('./bot-call-stats');
 const { buildBotActivity } = require('./bot-activity-query');
 const { normalizeTags } = require('./bot-scope');
+const { looksLikeSecretValue } = require('./protocol-sanitizer');
 
 const TASK_FIELDS = ['taskCount', 'activeTasks', 'startedTasks', 'doneTasks', 'failedTasks',
   'canceledTasks', 'interruptedTasks', 'incomingDelegations', 'outgoingDelegations'];
@@ -17,10 +18,12 @@ const plain = value => !!value && Object.getPrototypeOf(value) === Object.protot
 const safeInt = value => Number.isSafeInteger(value) && value >= 0;
 const fail = (code, message) => ({ ok: false, code, message });
 
+const SECRET_TEXT = /(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|xai-|obn_|Bearer\s|Basic\s)[A-Za-z0-9._~+/=-]{6,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:api[_-]?key|password|x-api-key|x-goog-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|auth[_-]?token)\s*[:=]\s*\S{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i;
+
 function text(value, cap = 120) {
   if (typeof value !== 'string') return '';
   const result = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|obn_|Bearer\s)[A-Za-z0-9._-]{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i.test(result)) return '';
+  if (SECRET_TEXT.test(result) || looksLikeSecretValue(result, { includeXApiKey: true })) return '';
   return Array.from(result).slice(0, cap).join('');
 }
 

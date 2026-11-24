@@ -10,11 +10,12 @@
   function plain(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
   function address(v) { return /^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || /^[0-9a-f:]+$/i.test(v) && (v.includes('::') || v.split(':').length > 3); }
   function id(v) { return typeof v === 'string' && ID.test(v) && !address(v) ? v : null; }
+  var SECRET_TEXT = /(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|xai-|obn_|gh[pousr]_|github_pat_|xox[baprs]-|hf_|ya29\.)[A-Za-z0-9._-]{6,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b|\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|(?:api[_-]?key|password|x-api-key|x-goog-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|auth[_-]?token)\s*[:=]\s*\S{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i;
   function text(v, cap) {
     if (typeof v !== 'string') return '';
     // Metadata is data, never a channel for URLs, filesystem paths or keys.
     var s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (/(?:https?:\/\/|file:\/\/|(?:^|\s)(?:\/[^\s]|[A-Za-z]:[\\/])|(?:sk-|obn_|Bearer\s)[A-Za-z0-9._-]{6,}|\b(?:\d{1,3}\.){3}\d{1,3}\b)/i.test(s) || address(s)) return '';
+    if (SECRET_TEXT.test(s) || address(s)) return '';
     return Array.from(s).slice(0, cap || 80).join('');
   }
   function platform(v) {

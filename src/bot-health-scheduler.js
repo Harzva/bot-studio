@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { writeJson, validBotId } = require('./persistence');
 const { createProfileOwnerStore } = require('./profile-owner-integrity');
+const { scrub } = require('./bot-health-center');
 
 const SCHEMA_VERSION = 3;
 const MINUTE_MS = 60 * 1000;
@@ -132,7 +133,8 @@ function planCycle(input) {
     const due = !checkedAt || checkedAt > now || expiresAt <= now ||
       ['stale', 'unchecked', 'unverified'].includes(String(row.status || ''));
     if (!due) { skipped.push({ botId, reason: 'fresh' }); continue; }
-    const lastAttemptAt = Math.max(checkedAt, num(attempts[botId]));
+    const effectiveCheckedAt = checkedAt <= now ? checkedAt : 0;
+    const lastAttemptAt = Math.max(effectiveCheckedAt, num(attempts[botId]));
     if (lastAttemptAt && now - lastAttemptAt < minGapMs) {
       skipped.push({ botId, reason: 'min_gap' });
       continue;
@@ -223,7 +225,7 @@ class BotHealthScheduler {
     this.ready = (dir ? acquireNodeInstanceLock(path.join(dir, 'health-probe-writer')) : Promise.resolve(null))
       .then((writer) => { this.writer = writer || { release: async () => {} }; this.load(); return true; })
       .catch((error) => { this.integrityFault = error; this.fence();
-        this.warning = '自动检测单写会话不可用：' + String(error.message).slice(0, 120); return false; });
+        this.warning = '自动检测单写会话不可用：' + scrub(error?.message || '', '').slice(0, 120); return false; });
   }
 
   load() {
@@ -265,6 +267,19 @@ class BotHealthScheduler {
     return Number.isFinite(value) && value > 0 ? Math.trunc(value) : Date.now();
   }
 
+  pruneSettledRequests() {
+    const requests = this.state.requests;
+    if (!requests || typeof requests !== 'object') return;
+    for (const [id, row] of Object.entries(requests)) {
+      if (!row) continue;
+      if ((row.status === 'sent' || row.status === 'released') &&
+          typeof row.dayKey === 'string' && row.dayKey !== this.state.dayKey &&
+          !this.activeRequests.has(id)) {
+        delete requests[id];
+      }
+    }
+  }
+
   rollDay(now) {
     const key = localDayKey(now);
     if (key === this.state.dayKey) return false;
@@ -297,7 +312,7 @@ class BotHealthScheduler {
     try { this.ownerStore?.assertCurrent(); return true; }
     catch (error) {
       this.integrityFault = error; this.persistFailed = true; this.fence();
-      this.warning = '自动检测记录完整性不可核对，必须恢复原资料：' + String(error.message).slice(0, 100);
+      this.warning = '自动检测记录完整性不可核对，必须恢复原资料：' + scrub(error?.message || '', '').slice(0, 100);
       return false;
     }
   }
@@ -314,7 +329,7 @@ class BotHealthScheduler {
       return true;
     } catch (error) {
       if (this.ownerStore) this.integrityFault = error;
-      this.warning = '自动检测状态无法保存：' + String(error.message || '').slice(0, 120);
+      this.warning = '自动检测状态无法保存：' + scrub(error?.message || '', '').slice(0, 120);
       this.persistFailed = true;
       this.fence();
       return false;
@@ -528,7 +543,7 @@ class BotHealthScheduler {
         status: String(result?.health?.status || ''), ...boundary.summary() };
     } catch (error) {
       return { botId: item.botId, source: item.source, ok: false, thrown: true,
-        message: String(error.message || '').slice(0, 200), ...boundary.summary() };
+        message: scrub(error?.message || '', '').slice(0, 200), ...boundary.summary() };
     } finally { this.inFlight -= 1; this.notifyDrained(); }
   }
 
@@ -565,6 +580,7 @@ class BotHealthScheduler {
       this.state.lastRunAt = this.currentTime();
       this.state.lastSummary = { at: this.state.lastRunAt, trigger, checked, skipped: plan.skipped.length };
       this.state.attempts = cleanAttempts(this.state.attempts, this.currentTime());
+      this.pruneSettledRequests();
       const saved = this.save();
       return { ok: saved && thrown.length === 0, at: this.state.lastRunAt, trigger, checked,
         skipped: plan.skipped, spentToday: this.state.spentToday, backoffUntil: this.state.backoffUntil };

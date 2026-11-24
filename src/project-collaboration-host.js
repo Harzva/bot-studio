@@ -19,7 +19,20 @@ function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen
   function createBridgePorts(withTeam) {
     return {
       getWorkspace: async () => { assertOpen(); workspace = await getWorkspace(); return workspace; },
-      ...(withTeam ? { getTeamAsync: async current => { teamPending = Promise.resolve(getTeamAsync(current, authorize)); team = await teamPending; return team; } } : {}),
+      ...(withTeam ? {
+        getTeamAsync: async current => {
+          const init = (async () => {
+            try {
+              team = await getTeamAsync(current, authorize);
+              return team;
+            } finally {
+              if (teamPending === init) teamPending = null;
+            }
+          })();
+          teamPending = init;
+          return init;
+        }
+      } : {}),
       authorize, getAuthorityVersion: () => authorityVersion,
       subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
     };

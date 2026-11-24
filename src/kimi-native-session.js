@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { readOnlyFiles: { ownedFile, safeRead } } = require('./codex-history/index.cjs');
+const { sameDevInoIdentity } = require('./fs-identity');
 
 const MAX_STATE_BYTES = 1024 * 1024;
 const MAX_WORKSPACES = 12000;
@@ -48,7 +49,8 @@ function readSession(home, workDirKey, nativeThreadId) {
   const workspace = path.join(home, 'sessions', workDirKey);
   ownedDirectory(workspace);
   const directory = path.join(workspace, nativeThreadId);
-  const original = identity(ownedDirectory(directory));
+  const sessionDirStat = ownedDirectory(directory);
+  const original = identity(sessionDirStat);
   const main = path.join(directory, 'agents', 'main');
   ownedDirectory(path.dirname(main));
   ownedDirectory(main);
@@ -65,7 +67,7 @@ function readSession(home, workDirKey, nativeThreadId) {
   if (identity(ownedDirectory(directory)) !== original) {
     fail('KIMI_NATIVE_SOURCE_MISMATCH', 'Kimi 原生会话目录在核对期间发生变化');
   }
-  return { cwd: state.cwd, sessionDirectoryIdentity: original };
+  return { cwd: state.cwd, sessionDirectoryIdentity: original, sessionDirStat };
 }
 
 function locateKimiNativeSource({ home, sourceId, threadId }) {
@@ -96,8 +98,9 @@ function locateKimiNativeSource({ home, sourceId, threadId }) {
       }
     } finally { entries.closeSync(); }
     if (!selected) fail('KIMI_NATIVE_SOURCE_UNAVAILABLE', '找不到原 Kimi 会话');
+    const sessionInfo = readSession(home, selected, nativeThreadId);
     const source = { adapterId: 'kimi', sourceId, sourceThreadId: threadId, nativeThreadId, homeIdentity, workDirKey: selected,
-      ...readSession(home, selected, nativeThreadId) };
+      cwd: sessionInfo.cwd, sessionDirectoryIdentity: sessionInfo.sessionDirectoryIdentity };
     if (identity(ownedDirectory(home)) !== homeIdentity) {
       fail('KIMI_NATIVE_SOURCE_MISMATCH', 'Kimi 原生会话来源在核对期间发生变化');
     }
@@ -121,11 +124,12 @@ function assertKimiNativeSource(source, { env = process.env, cwd } = {}) {
     fail('KIMI_NATIVE_SOURCE_MISMATCH', 'Kimi 原生会话的来源或原工作目录已变化');
   }
   return checkedSource(() => {
-    const homeIdentity = identity(ownedDirectory(home));
+    const homeStat = ownedDirectory(home);
+    const homeIdentity = identity(homeStat);
     ownedDirectory(path.join(home, 'sessions'));
     const current = readSession(home, source.workDirKey, source.nativeThreadId);
-    if (homeIdentity !== source.homeIdentity || identity(ownedDirectory(home)) !== homeIdentity ||
-        current.cwd !== source.cwd || current.sessionDirectoryIdentity !== source.sessionDirectoryIdentity) {
+    if (!sameDevInoIdentity(source.homeIdentity, homeStat) || identity(ownedDirectory(home)) !== homeIdentity ||
+        current.cwd !== source.cwd || !sameDevInoIdentity(source.sessionDirectoryIdentity, current.sessionDirStat)) {
       fail('KIMI_NATIVE_SOURCE_MISMATCH', 'Kimi 原生会话的来源或原工作目录已变化');
     }
     return source;

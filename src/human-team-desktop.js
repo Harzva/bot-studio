@@ -19,7 +19,7 @@ function readPrivate(file){
   try{fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.mode&0o077||st.uid!==process.getuid()||st.size>65536)throw failure('HT_UNSAFE_STORE','团队连接资料不安全');return JSON.parse(fs.readFileSync(fd,'utf8'));}
   catch(error){if(error.code==='ENOENT')return null;throw error;}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
-function origin(value){const url=new URL(value);if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
+function origin(value){let url;try{url=new URL(value);}catch{throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');}if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||!['http:','https:'].includes(url.protocol)||url.protocol==='http:'&&!['127.0.0.1','[::1]','localhost'].includes(url.hostname))throw failure('HT_INVALID_URL','请输入 HTTPS 服务地址；本机服务可使用 HTTP');return url.origin;}
 
 /** Desktop owns tokens and model bindings. The renderer sees only public projections. */
 async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,retrySecureStorage=false,getBots,getPrimaryBotId,getProjects=async()=>[],model,client:providedClient,createServer=createHumanTeamServer,pollMs=3000,collectionOptions={},openExternal,getExecutionStatus}){
@@ -80,7 +80,15 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,r
       // Persist only a digest/receipt ID, never a second copy of message text.
       save({...settings,pendingOperations:{...pending,[key]:{operationId}}});
     }
-    const response=await client.request(action,{...value,operationId:settings.pendingOperations[key].operationId});
+    let response;
+    try{
+      response=await client.request(action,{...value,operationId:settings.pendingOperations[key].operationId});
+    }catch(error){
+      if(captured===generation&&Number.isInteger(error?.status)&&error.status>=400&&error.status<500&&error.status!==408&&error.status!==429&&settings.pendingOperations?.[key]){
+        const remaining={...settings.pendingOperations};delete remaining[key];save({...settings,pendingOperations:remaining});
+      }
+      throw error;
+    }
     if(captured!==generation)throw failure('HT_CANCELLED','登录状态已改变，请刷新后核对操作结果');
     const remaining={...settings.pendingOperations};delete remaining[key];save({...settings,pendingOperations:remaining});return response;
   }
@@ -94,30 +102,32 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,r
     const captured=generation;
     try{
       const {id:owner}=await ownBinding();
-      if(captured!==generation||closed)return;
-      await network.heartbeat();
-      if(captured!==generation||closed)return;
+      if(executionSuspended||captured!==generation||closed)return;
+      await network.heartbeat().catch(()=>{});
+      if(executionSuspended||captured!==generation||closed)return;
       // Profile relay availability must not prevent an independently authorized AI job.
       await localBots.serveReads().catch(()=>{});
-      if(captured!==generation||closed)return;
+      if(executionSuspended||captured!==generation||closed)return;
       for(const configured of Object.values(settings.bindings).filter(b=>b.accountId===owner)){
-        if(captured!==generation||closed)return;
-        const owned=await ownBinding(configured.teamId).catch(error=>{if(error.code==='HT_FORBIDDEN')return null;throw error;});
-        if(!owned)continue;
-        const {id,binding}=owned;if(!binding||!model.available(binding.botId)||captured!==generation||closed)continue;
-        const teamId=binding.teamId;
-        await client.request('registerDevice',{teamId,deviceId:binding.deviceId,executionProtocol});
-        if(captured!==generation||closed)return;
-        const response=await client.request('claimAI',{teamId,deviceId:binding.deviceId}),job=response.job;
-        if(!job?.runId||captured!==generation||closed)continue;
-        if(job.protocol!==executionProtocol||job.teamId!==teamId||job.deviceId!==binding.deviceId||job.accountId!==id||job.memberId!==binding.memberId||job.botId!==binding.teamBotId)throw failure('HT_AI_CLAIM_INVALID');
-        const controller=new AbortController();active.set(job.runId,controller);
+        if(executionSuspended||captured!==generation||closed)return;
         try{
-          await runLeasedHumanTeamJob({job,teamId,deviceId:binding.deviceId,signal:controller.signal,
-            request:(action,input,options)=>client.request(action,input,options),
-            assertCurrent:()=>{const current=settings.bindings[bindingKey(id,teamId)];if(executionSuspended||captured!==generation||closed||controller.signal.aborted||current!==binding)throw failure('HT_CANCELLED');},
-            run:({signal})=>model.run({botId:binding.botId,teamId,memberId:binding.memberId,teamBotId:binding.teamBotId,context:job.context,signal,scopeKey:job.instanceId||job.runId})});
-        }finally{active.delete(job.runId);}
+          const owned=await ownBinding(configured.teamId).catch(error=>{if(error.code==='HT_FORBIDDEN')return null;throw error;});
+          if(!owned)continue;
+          const {id,binding}=owned;if(!binding||!model.available(binding.botId)||executionSuspended||captured!==generation||closed)continue;
+          const teamId=binding.teamId;
+          await client.request('registerDevice',{teamId,deviceId:binding.deviceId,executionProtocol});
+          if(executionSuspended||captured!==generation||closed)return;
+          const response=await client.request('claimAI',{teamId,deviceId:binding.deviceId}),job=response.job;
+          if(!job?.runId||executionSuspended||captured!==generation||closed)continue;
+          if(job.protocol!==executionProtocol||job.teamId!==teamId||job.deviceId!==binding.deviceId||job.accountId!==id||job.memberId!==binding.memberId||job.botId!==binding.teamBotId)throw failure('HT_AI_CLAIM_INVALID');
+          const controller=new AbortController();active.set(job.runId,controller);
+          try{
+            await runLeasedHumanTeamJob({job,teamId,deviceId:binding.deviceId,signal:controller.signal,
+              request:(action,input,options)=>client.request(action,input,options),
+              assertCurrent:()=>{const current=settings.bindings[bindingKey(id,teamId)];if(executionSuspended||captured!==generation||closed||controller.signal.aborted||current!==binding)throw failure('HT_CANCELLED');},
+              run:({signal})=>model.run({botId:binding.botId,teamId,memberId:binding.memberId,teamBotId:binding.teamBotId,context:job.context,signal,scopeKey:job.instanceId||job.runId})});
+          }finally{active.delete(job.runId);}
+        }catch(_){/* Isolate a single failing team so other bound teams continue polling. */}
       }
     }catch(_){/* Disconnected peers stay unavailable; polling never signs in or enables AI. */}
   }

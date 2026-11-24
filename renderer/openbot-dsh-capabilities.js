@@ -404,6 +404,7 @@
       } else if (isCurrent(view) && view.epoch === ticket) {
         view.codexBridge = null;
       }
+      if (!isCurrent(view) || view.epoch !== ticket) return false;
       view.loadFailed = !hubLoaded;
       return true;
     } catch (_) {

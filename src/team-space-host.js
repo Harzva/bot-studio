@@ -36,7 +36,10 @@ function snapshot(stage,teamId) {
         fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
         const opened=fs.fstatSync(fd);
         if(opened.ino!==stat.ino||opened.dev!==stat.dev||!opened.isFile()||opened.nlink!==1||opened.size>16000)fail('HT_UNSAFE_RESOURCE');
-        const buffer=fs.readFileSync(fd);bytes+=buffer.length;
+        const rawBuf=Buffer.alloc(16001);let size=0,count;
+        while(size<rawBuf.length&&(count=fs.readSync(fd,rawBuf,size,rawBuf.length-size,null)))size+=count;
+        if(size>16000)fail('HT_UNSAFE_RESOURCE');
+        const buffer=rawBuf.subarray(0,size);bytes+=buffer.length;
         if(bytes>512000||entries.length>=128)fail('HT_RESOURCE_LIMIT');
         let content;try{content=new TextDecoder('utf-8',{fatal:true}).decode(buffer);}catch{fail('HT_UNSAFE_RESOURCE');}
         if(content.includes('\0'))fail('HT_UNSAFE_RESOURCE');
@@ -45,7 +48,9 @@ function snapshot(stage,teamId) {
     }
   }
   const base=path.join(stage,'.teamai');
-  if(fs.existsSync(base)&&fs.lstatSync(base).isSymbolicLink())fail('HT_UNSAFE_RESOURCE');
+  let baseSt;
+  try{baseSt=fs.lstatSync(base);}catch(e){if(e.code==='ENOENT')return {teamId,digest:hash([teamId,entries]),entries};throw e;}
+  if(baseSt.isSymbolicLink()||!baseSt.isDirectory())fail('HT_UNSAFE_RESOURCE');
   for(const kind of ['skills','rules','docs','agents'])walk(path.join(base,kind),kind,kind);
   return {teamId,digest:hash([teamId,entries]),entries};
 }

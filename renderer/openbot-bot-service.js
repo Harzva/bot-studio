@@ -153,12 +153,23 @@
         control.disabled = pending || !loaded;
       });
     }
-    if (publicationsHost) publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-grant-form select, .bot-service-web-policy-form input, .bot-service-web-policy-form button, .bot-service-agent-policy-form input, .bot-service-agent-policy-form select, .bot-service-agent-policy-form button').forEach(function (control) {
-      var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
-        return item.id === control.form.getAttribute('data-publication-id');
+    if (publicationsHost) {
+      publicationsHost.querySelectorAll('.bot-service-grant-form input, .bot-service-grant-form select, .bot-service-web-policy-form input, .bot-service-web-policy-form button').forEach(function (control) {
+        var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
+          return item.id === control.form.getAttribute('data-publication-id');
+        });
+        control.disabled = pending || !loaded || !publication || !publication.available;
       });
-      control.disabled = pending || !loaded || !publication || !publication.available;
-    });
+      publicationsHost.querySelectorAll('.bot-service-agent-policy-form input, .bot-service-agent-policy-form select, .bot-service-agent-policy-form button').forEach(function (control) {
+        var publication = snapshot && snapshot.publications && snapshot.publications.find(function (item) {
+          return item.id === control.form.getAttribute('data-publication-id');
+        });
+        var botRow = publication && snapshot && Array.isArray(snapshot.bots) && snapshot.bots.find(function (item) {
+          return item.id === publication.botId;
+        });
+        control.disabled = pending || !loaded || !publication || !botRow || botRow.constrainedShareSupported === false;
+      });
+    }
   }
   function renderServiceState() {
     if (!serviceStateLabel) return;

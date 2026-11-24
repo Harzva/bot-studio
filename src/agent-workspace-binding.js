@@ -5,7 +5,13 @@ const fail = (code, message) => Object.assign(new Error(message), { code });
 const browserAuthorities = new WeakMap();
 const settingsAuthorities = new WeakMap();
 const revision = state => Number.isSafeInteger(state?.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0;
+function isStrandedCodexAppServer(bot) {
+  return bot?.agent?.id === 'codex' && bot.agent?.transport === 'appserver' &&
+    bot.executorBinding?.schema === 1 && bot.executorBinding?.executorId === 'agent:codex' &&
+    bot.executorBinding?.transport === 'appserver';
+}
 function hasWorkspaceBinding(bot) {
+  if (isStrandedCodexAppServer(bot)) return false;
   const binding = bot?.workspaceBinding;
   return !!binding && typeof binding.workspaceId === 'string' && binding.workspaceId.startsWith('aw_') &&
     validBotId(binding.botId) && typeof binding.agentInstanceId === 'string' && /^agent_[a-f0-9]{24}$/.test(binding.agentInstanceId);
@@ -119,7 +125,10 @@ function protectWorkspaceBindings(incoming, current) {
       next.agentWorkspaceNeedsSetup = false;
     } else {
       delete next.workspaceBinding;
-      if (old?.agentWorkspaceProfile) {
+      if (isStrandedCodexAppServer(old)) {
+        delete next.agentWorkspaceProfile;
+        delete next.agentWorkspaceNeedsSetup;
+      } else if (old?.agentWorkspaceProfile) {
         next.agentWorkspaceProfile = structuredClone(old.agentWorkspaceProfile);
         next.agentWorkspaceNeedsSetup = old.agentWorkspaceNeedsSetup === true;
         next.agent = structuredClone(old.agent);
@@ -156,6 +165,6 @@ function sessionBotId(key) {
   return parts[1] || '';
 }
 
-module.exports = { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
+module.exports = { hasWorkspaceBinding, isStrandedCodexAppServer, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
   createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
   createWorkspaceSettingsAuthority, assertWorkspaceSettingsAuthority, claimWorkspaceSettingsAuthority };

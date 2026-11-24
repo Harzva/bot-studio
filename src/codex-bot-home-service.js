@@ -559,10 +559,20 @@ class CodexBotHomeService {
       let accountResult = null;
       let rateLimitsResult = null;
       let rateLimitsError = null;
+      let accountReadError = null;
+      let initialized = false;
+      let accountReadCompleted = false;
+      let transportFailed = false;
       let discoveredModels = [];
       try {
         await client.initialize();
-        accountResult = await client.readAccount().catch(() => null);
+        initialized = true;
+        try {
+          accountResult = await client.readAccount();
+          accountReadCompleted = true;
+        } catch (err) {
+          accountReadError = err;
+        }
         try {
           rateLimitsResult = await client.request('account/rateLimits/read', {});
         } catch (err) {
@@ -584,7 +594,7 @@ class CodexBotHomeService {
           discoveredModels = [];
         }
       } catch (_) {
-        // Leave partial results as fallback
+        transportFailed = true;
       } finally {
         await client.close().catch(() => {});
       }
@@ -602,8 +612,18 @@ class CodexBotHomeService {
       const creditsObj = limitObj?.credits || null;
       const creditsBalance = creditsObj?.balance != null && Number.isFinite(Number(creditsObj.balance)) ? Number(creditsObj.balance) : null;
 
+      const isAuthError = err => Boolean(err && (
+        err.rpcCode === -32603 ||
+        err.httpStatusCode === 401 ||
+        /\b401\b|token_revoked|unauthorized|unauthenticated/i.test(String(err.message || ''))
+      ));
+      const probeFailed = transportFailed || !initialized ||
+        (!accountReadCompleted && !isAuthError(accountReadError) && !isAuthError(rateLimitsError));
+
       let authState;
-      if (!account && !rateLimitsResult) {
+      if (probeFailed) {
+        authState = hasAuthDisk ? 'unknown' : 'unauthenticated';
+      } else if (!account && !rateLimitsResult) {
         authState = hasAuthDisk ? 'expired' : 'unauthenticated';
       } else if (account && !rateLimitsResult && rateLimitsError?.rpcCode === -32603 && !hasAuthDisk) {
         authState = 'expired';
@@ -645,7 +665,9 @@ class CodexBotHomeService {
           ordinaryUsageAllowed: typeof rateLimitsResult?.ordinaryUsageAllowed === 'boolean' ? rateLimitsResult.ordinaryUsageAllowed : null
         }
       };
-      this.probeCache.set(resolved, record);
+      if (!probeFailed) {
+        this.probeCache.set(resolved, record);
+      }
       return record;
     })().finally(() => {
       this.inflightProbes.delete(resolved);

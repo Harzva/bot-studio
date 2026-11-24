@@ -10,6 +10,7 @@
 //   compareTaskWorkspaces(before, after) -> persistent add/modify/delete projection
 //   describeSchema() -> concise contract summary
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
@@ -214,21 +215,58 @@ function isExcludedName(name) {
   return null;
 }
 
+function isBlockedWorkspaceRoot(targetPath) {
+  const norm = path.resolve(targetPath);
+  if (norm === path.parse(norm).root) return true;
+  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/i.test(norm)) return true;
+  if (/^\/Volumes(?:\/[^/]+)?$/i.test(norm)) return true;
+  if (/^\/(?:System|Library|Applications)(?:\/|$)/i.test(norm)) return true;
+
+  const home = path.resolve(os.homedir());
+  let realHome = home;
+  try { realHome = fs.realpathSync(home); } catch {}
+  if (norm === home || norm === realHome) return true;
+
+  const tmp = path.resolve(os.tmpdir());
+  let realTmp = tmp;
+  try { realTmp = fs.realpathSync(tmp); } catch {}
+  const exactTempRoots = new Set(['/tmp', '/private/tmp', '/var/folders', '/private/var/folders', tmp, realTmp]);
+  if (exactTempRoots.has(norm)) return true;
+
+  const underTmp = norm.startsWith(tmp + path.sep) || norm.startsWith(realTmp + path.sep);
+  if (!underTmp && (
+    norm === path.join(home, 'Library') || norm.startsWith(path.join(home, 'Library') + path.sep) ||
+    norm === path.join(realHome, 'Library') || norm.startsWith(path.join(realHome, 'Library') + path.sep)
+  )) {
+    return true;
+  }
+  return false;
+}
+
 function physicalRoot(cwd) {
   if (typeof cwd !== 'string' || !cwd || cwd.length > MAX_PATH_BYTES || cwd.includes('\0') ||
       !path.isAbsolute(cwd)) fail(INPUT, '工作目录必须是绝对路径');
   const resolved = path.resolve(cwd);
   if (resolved === path.parse(resolved).root) fail(INPUT, '工作目录不能是文件系统根目录');
+  if (isBlockedWorkspaceRoot(resolved)) fail(INPUT, '工作目录不能是系统目录、用户主目录、临时根目录或卷根目录');
   let real;
   try { real = fs.realpathSync(resolved); }
   catch (error) { throw fsError(error, '工作目录不可用'); }
   if (real !== resolved) fail(UNSAFE, '工作目录必须是物理路径，不能包含符号链接');
+  if (isBlockedWorkspaceRoot(real)) fail(INPUT, '工作目录不能是系统目录、用户主目录、临时根目录或卷根目录');
   const stat = lstatSafe(real, '工作目录');
   if (stat.isSymbolicLink() || !stat.isDirectory()) fail(UNSAFE, '工作目录必须是真实目录');
   return { root: real, stat };
 }
 
-function workspaceDigest(root, stat) {
+function workspaceDigest(root, stat, platform = process.platform) {
+  if (platform === 'darwin') {
+    // APFS st.dev is a mount-session-local ID that drifts across macOS reboots/remounts.
+    // Combining physical root + APFS inode + nanosecond birthtime remains stable across
+    // reboots while still rejecting directory replacement (rename + mkdir gets new ino/birthtime).
+    return sha256(JSON.stringify(['darwin', SNAPSHOT_SCHEMA, root, String(stat.ino),
+      String(ns(stat, 'birthtime'))]));
+  }
   return sha256(JSON.stringify([SNAPSHOT_SCHEMA, root, String(stat.dev), String(stat.ino),
     String(ns(stat, 'birthtime'))]));
 }

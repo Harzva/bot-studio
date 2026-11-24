@@ -321,7 +321,14 @@
         if (request !== state.previewRequest) return;
         var failure = node('p', 'mem-preview-error', message || tr('预览失败。', 'Preview failed.'));
         failure.setAttribute('role', 'alert');
-        content.replaceChildren(failure);
+        var retry = node('button', 'mem-preview-retry', tr('重试', 'Retry'));
+        retry.type = 'button';
+        retry.addEventListener('click', function () {
+          if (state.busy) return;
+          state.previewId = '';
+          togglePreview(session);
+        });
+        content.replaceChildren(failure, retry);
       }
     }
 
@@ -471,6 +478,7 @@
         state.selected.clear();
         closePreview(false);
         renderSessions();
+        fillTargets();
         syncApply();
       }).catch(function () {
         setStatus(mode === 'existing'
@@ -482,7 +490,10 @@
     els.scan.addEventListener('click', scan);
     els.source.addEventListener('change', function () { setNote(); loadSessions(); });
     els.provider.addEventListener('change', syncProvider);
-    els.mode.addEventListener('change', syncApply);
+    els.mode.addEventListener('change', function () {
+      if (els.mode.value === 'existing') fillTargets();
+      syncApply();
+    });
     els.existing.addEventListener('change', syncApply);
     els.apply.addEventListener('click', apply);
     syncApply();

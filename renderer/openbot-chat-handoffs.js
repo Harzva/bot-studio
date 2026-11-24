@@ -915,9 +915,11 @@
       String(group.id), text(group.direction), timestamp(group.at), uniqueValues(group.taskIds), uniqueValues(group.peerIds),
       items.map(function (item) {
         item = item || {};
+        var exec = executionRecord(item);
         return [text(item.taskId), text(item.peerId), text(item.peerName), item.deleted === true,
           text(item.title), text(item.status), text(item.phase), taskStatus(item), timestamp(item.at),
-          typeof item.text === 'string' ? item.text : text(item.text), detailText(item.error), detailText(item.resultError), item.resultPending === true];
+          typeof item.text === 'string' ? item.text : text(item.text), detailText(item.error), detailText(item.resultError), item.resultPending === true,
+          exec ? [text(exec.runId), text(exec.executorId), exec.generation, exec.transport, text(exec.adapterVersion), text(exec.agentVersion)] : null];
       })
     ];
   }

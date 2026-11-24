@@ -5,6 +5,7 @@
   var bridge = null;
   var initialized = false;
   var busy = false;
+  var refreshEpoch = 0;
   var connections = [];
   var disclosure = null;
   var editing = null;
@@ -193,9 +194,11 @@
     }
     setStatus(t('正在读取连接…', 'Reading connections…'), false);
     if (els.retry) els.retry.hidden = true;
+    var ticket = ++refreshEpoch;
     return Promise.resolve().then(function () {
       return bridge.aguiConnectionsStatus();
     }).then(function (result) {
+      if (ticket !== refreshEpoch) return false;
       if (!result || result.ok !== true || !Array.isArray(result.connections)) {
         throw new Error(resultError(result, t('无法读取连接列表。', 'Could not read the connection list.')));
       }
@@ -219,6 +222,7 @@
       }
       return true;
     }).catch(function (error) {
+      if (ticket !== refreshEpoch) return false;
       setStatus(String(error && error.message || t('无法读取连接列表。', 'Could not read the connection list.')), true);
       if (els.retry) els.retry.hidden = false;
       return false;
@@ -236,7 +240,11 @@
     return Promise.resolve().then(function () {
       return bridge.aguiConnectionsAction(request);
     }).then(function (result) {
-      if (!result || result.ok !== true) throw new Error(resultError(result, t('保存未完成。', 'The save did not complete.')));
+      if (!result || result.ok !== true) {
+        var err = new Error(resultError(result, t('保存未完成。', 'The save did not complete.')));
+        err.code = result && typeof result.code === 'string' ? result.code : '';
+        throw err;
+      }
       return refresh().then(function (refreshed) {
         if (successMessage) setStatus(refreshed ? successMessage : t('已保存，但无法刷新连接状态；请重试读取。', 'Saved, but the connection status could not be refreshed. Try loading again.'), !refreshed);
         return true;
@@ -244,8 +252,9 @@
     }).catch(function (error) {
       var message = String(error && error.message || t('保存未完成。', 'The save did not complete.'));
       if (/revision|stale|conflict/i.test(String(error && (error.code || error.message) || ''))) {
-        return refresh().then(function () {
+        return refresh().then(function (refreshed) {
           setStatus(message, true);
+          if (!refreshed && els.retry) els.retry.hidden = false;
           return false;
         });
       }

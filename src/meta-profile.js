@@ -108,7 +108,7 @@ function bot(value) {
   if (value.agent !== null) {
     object(value.agent, ['id', 'name', 'transport', 'model'], '执行 Agent');
     id(value.agent.id, 80, '执行 Agent'); text(value.agent.name, 60, '执行 Agent 名称');
-    if (!['cli', 'acp'].includes(value.agent.transport)) fail('执行 Agent 协议无效');
+    if (!['cli', 'acp', 'appserver', 'agui'].includes(value.agent.transport)) fail('执行 Agent 协议无效');
     if (own(value.agent, 'model') && (typeof value.agent.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value.agent.model))) fail('执行 Agent 模型无效');
   }
   bool(value.toolsEnabled, '屏幕权限'); bool(value.containerEnabled, '容器权限');
@@ -238,7 +238,7 @@ function exportProfile(state, configData, opts = {}) {
       harness: raw.harness || opts.defaultHarness || 'dsh', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
       skills: sourceSkills(raw.skills, MAX_SKILLS), agent: raw.agent == null ? null : {
         id: raw.agent.id, name: own(raw.agent, 'name') ? raw.agent.name : '', transport: raw.agent.transport,
-        ...(own(raw.agent, 'model') && raw.agent.model !== '' ? { model: raw.agent.model } : {}) },
+        ...(own(raw.agent, 'model') && raw.agent.model !== '' && raw.agent.model !== null && raw.agent.model !== undefined ? { model: raw.agent.model } : {}) },
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };
@@ -251,7 +251,7 @@ function exportProfile(state, configData, opts = {}) {
     const cleaned = exportBot({ ...selected, channels: {}, files: [], memory: {}, messages: [] }, 'config');
     const result = {};
     for (const key of BOT_FIELDS) if (own(selected, key)) result[key] = own(cleaned, key) ? cleaned[key] : selected[key];
-    result.model = selected.model; result.channels = selected.channels;
+    result.model = selected.model; result.channels = selected.channels; result.agent = selected.agent;
     return result;
   });
   const result = { schema: SCHEMA, app: 'OpenBot', appVersion: opts.appVersion === undefined ? '' : opts.appVersion,
@@ -364,4 +364,4 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
   } catch (error) { return { ok: false, code: error.code || 'INVALID_META_PROFILE', message: error.message }; }
 }
 
-module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, exportProfile, validateProfile, planImport };
+module.exports = { SCHEMA, MAX_BOTS, MAX_PROFILES, MAX_SKILLS, MAX_SHARED_SKILLS, exportProfile, validateProfile, planImport };

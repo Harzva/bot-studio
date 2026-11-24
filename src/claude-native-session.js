@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { readOnlyFiles: { ownedFile, safeRead } } = require('./codex-history/index.cjs');
+const { sameDevInoIdentity } = require('./fs-identity');
 
 const MAX_PREFIX_BYTES = 256 * 1024;
 const MAX_PREFIX_LINES = 200;
@@ -109,7 +110,8 @@ function readSession(home, projectDirKey, nativeThreadId) {
     fail('CLAUDE_NATIVE_SOURCE_MISMATCH', 'Claude Code 原生会话工作区标识无效');
   }
   const projectDir = path.join(home, 'projects', projectDirKey);
-  const projectDirIdentity = identity(ownedDirectory(projectDir));
+  const projectDirStat = ownedDirectory(projectDir);
+  const projectDirIdentity = identity(projectDirStat);
   const sessionFile = path.join(projectDir, nativeThreadId + '.jsonl');
   const lines = readPrefixLines(sessionFile);
   let rawCwd = null;
@@ -144,7 +146,7 @@ function readSession(home, projectDirKey, nativeThreadId) {
   if (identity(ownedDirectory(projectDir)) !== projectDirIdentity) {
     fail('CLAUDE_NATIVE_SOURCE_MISMATCH', 'Claude Code 原生会话目录在核对期间发生变化');
   }
-  return { cwd: canonicalCwd, projectDirIdentity };
+  return { cwd: canonicalCwd, projectDirIdentity, projectDirStat };
 }
 
 function checkedSource(read) {
@@ -224,11 +226,12 @@ function assertClaudeNativeSource(source, { env = process.env, cwd } = {}) {
     fail('CLAUDE_NATIVE_SOURCE_MISMATCH', 'Claude Code 原生会话的来源或原工作目录已变化');
   }
   return checkedSource(() => {
-    const homeIdentity = identity(ownedDirectory(home));
+    const homeStat = ownedDirectory(home);
+    const homeIdentity = identity(homeStat);
     ownedDirectory(path.join(home, 'projects'));
     const current = readSession(home, source.projectDirKey, source.nativeThreadId);
-    if (homeIdentity !== source.homeIdentity || identity(ownedDirectory(home)) !== homeIdentity ||
-        current.cwd !== source.cwd || current.projectDirIdentity !== source.projectDirIdentity) {
+    if (!sameDevInoIdentity(source.homeIdentity, homeStat) || identity(ownedDirectory(home)) !== homeIdentity ||
+        current.cwd !== source.cwd || !sameDevInoIdentity(source.projectDirIdentity, current.projectDirStat)) {
       fail('CLAUDE_NATIVE_SOURCE_MISMATCH', 'Claude Code 原生会话的来源或原工作目录已变化');
     }
     return source;

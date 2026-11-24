@@ -2,7 +2,6 @@
 const contract = require('./bot-service-contract');
 const { DesktopBotServiceOwner } = require('./bot-service-desktop-owner');
 const { createRunBudget, monotonicNow, budgetSnapshot, runtimeBudgetSample } = require('./execution-budget');
-const startedWall = Date.now(), startedMonotonic = monotonicNow();
 const fail = code => Object.assign(new Error(code), { code });
 
 // Inputs are supplied by main after saved-message validation. No IPC caller can
@@ -23,10 +22,11 @@ async function admitSavedDesktopChat({ host, steering, ownerStore, scopeRef, cal
       throw fail('TASK_SOURCE_REQUIRED');
     return value;
   };
+  const admitWall = Date.now(), admitMonotonic = monotonicNow();
   const build = () => {
     const value = snapshot(), start = value.source.ts;
     const budget = createRunBudget({ timeoutMs, startedAtWallMs: start,
-      monotonicStartMs: Math.max(0, startedMonotonic + start - startedWall), source: 'desktop-chat' });
+      monotonicStartMs: Math.max(0, admitMonotonic - Math.max(0, admitWall - start)), source: 'desktop-chat' });
     return { schemaVersion: 1, entrypoint: 'chat', adapterId: value.binding.executorId,
       runtimeKind: value.binding.transport || value.binding.executorId, cwdIdentity: value.cwdIdentity,
       bindingSource: 'bot', resumePolicy: value.binding.transport === 'appserver' ? 'require-native-resume' : 'explicit-new',

@@ -218,28 +218,35 @@
       showRequest();
       formState();
       accessStatus.textContent = tr('正在更新授权。', 'Updating access.');
-      const response = await bridge.sharedDshWorkbenchBind(botId, next).catch(() => null);
-      if (!active(token)) return;
-      if (response?.ok && response.providerBotId === next) {
+      try {
+        const response = await bridge.sharedDshWorkbenchBind(botId, next).catch(() => null);
+        if (!active(token)) return;
+        if (response?.ok && response.providerBotId === next) {
+          busy = false;
+          showCatalog(response, token, next ? '' : tr('已解除授权。', 'Access revoked.'));
+          return;
+        }
+        accessStatus.textContent = tr('正在核对当前授权。', 'Checking current access.');
+        const confirmed = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
+        if (!active(token)) return;
         busy = false;
-        showCatalog(response, token, next ? '' : tr('已解除授权。', 'Access revoked.'));
-        return;
+        if (!confirmed?.ok) {
+          catalog = null;
+          formState();
+          accessStatus.textContent = tr('无法确认授权更新。请重试读取当前授权。', 'Could not confirm the change. Retry loading the current access.');
+          retry.hidden = false;
+          return;
+        }
+        const notice = confirmed.providerBotId === next
+          ? (next ? '' : tr('已解除授权。', 'Access revoked.'))
+          : tr('授权未按请求更改。已读取当前授权。', 'The requested change was not applied. Current access confirmed.');
+        showCatalog(confirmed, token, notice);
+      } finally {
+        if (active(token) && busy) {
+          busy = false;
+          formState();
+        }
       }
-      accessStatus.textContent = tr('正在核对当前授权。', 'Checking current access.');
-      const confirmed = await bridge.sharedDshWorkbenchCatalog(botId).catch(() => null);
-      if (!active(token)) return;
-      busy = false;
-      if (!confirmed?.ok) {
-        catalog = null;
-        formState();
-        accessStatus.textContent = tr('无法确认授权更新。请重试读取当前授权。', 'Could not confirm the change. Retry loading the current access.');
-        retry.hidden = false;
-        return;
-      }
-      const notice = confirmed.providerBotId === next
-        ? (next ? '' : tr('已解除授权。', 'Access revoked.'))
-        : tr('授权未按请求更改。已读取当前授权。', 'The requested change was not applied. Current access confirmed.');
-      showCatalog(confirmed, token, notice);
     }
 
     function applyReceipt(request, response) {
@@ -283,6 +290,7 @@
       }
       showArgumentsError();
       const requestScope = scope();
+      const invToken = epoch;
       const request = { id: crypto.randomUUID(), status: 'submitting', provider: bound, panelId: selected.panel.id, actionId: selected.action.id };
       attempts.set(requestScope, request);
       actionAttempts.set(actionKey(request.panelId, request.actionId), request);
@@ -304,7 +312,7 @@
         request.status = 'rejected';
         request.code = response.code;
       } else applyReceipt(request, response);
-      if (!active(epoch) || !isBound() || scope() !== requestScope || displayedRequest() !== request) return;
+      if (!active(invToken) || busy || !isBound() || scope() !== requestScope || displayedRequest() !== request) return;
       if (request.code === 'DSH2AGENT_SCOPE_DENIED') {
         bound = catalog = null;
         formState();
@@ -312,8 +320,8 @@
         void loadCatalog(invalidate(), tr('工作台授权已失效。请求未受理。', 'Workbench access expired. The request was not accepted.'));
         return;
       }
-      showReceipt(epoch, request);
-      if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(epoch, request, 40);
+      showReceipt(invToken, request);
+      if (['accepted', 'unknown'].includes(request.status)) void checkReceipt(invToken, request, 40);
     }
 
     provider.addEventListener('change', () => {
@@ -347,6 +355,12 @@
   function mount(options){
     var root=options.root,bridge=options.bridge,tr=options.tr;
     var current=null, visible=false, generation=0, report='', busy=false;
+    function sanitizeErrorText(error,fallback){
+      var raw=error&&typeof error==='object'&&error.message!=null?String(error.message):(typeof error==='string'?error:'');
+      var cleaned=raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i,'').replace(/^Error:\s*/i,'').trim();
+      if(!cleaned||/^[A-Z][A-Z0-9_]{2,}$/.test(cleaned))return fallback;
+      return cleaned;
+    }
     function element(tag,text){
       var n=document.createElement(tag); if(text!==undefined)n.textContent=text; return n;
     }
@@ -564,13 +578,17 @@
           });
           var delBtn=element('button',tr('移除','Remove')); delBtn.type='button'; delBtn.className='btn';
           delBtn.addEventListener('click',async function(){
-            if(!isCurrent()||typeof bridge?.sopPlaybooksRemove!=='function')return;
+            var isBotCurrent=function(){return visible&&epoch===generation&&current?.id===id;};
+            if(!isBotCurrent()||typeof bridge?.sopPlaybooksRemove!=='function')return;
             delBtn.disabled=true;
             try{
               var out=await bridge.sopPlaybooksRemove({id:pb.id,expectedRevision:sopRevision});
-              if(isCurrent()&&out?.ok)await loadSopPlaybooks();
-              else if(isCurrent())sopStatus.textContent=out?.message||tr('移除未完成。','Could not remove SOP.');
-            }finally{if(isCurrent())delBtn.disabled=false;}
+              if(!isBotCurrent())return;
+              if(out?.ok)await loadSopPlaybooks();
+              else sopStatus.textContent=sanitizeErrorText(out?.message,tr('移除未完成。','Could not remove SOP.'));
+            }catch(error){
+              if(isBotCurrent())sopStatus.textContent=sanitizeErrorText(error,tr('移除未完成。','Could not remove SOP.'));
+            }finally{if(isBotCurrent())delBtn.disabled=false;}
           });
           actions.append(runBtn,delBtn);
           card.append(head,meta,actions);
@@ -830,11 +848,12 @@
     }
     async function executeCodexAction(panelId,actionId,args,expectedRevision,approved){
       if(!current||typeof bridge?.codexWorkbenchAction!=='function'||codexBusy)return;
-      codexBusy=true;clearCodexApproval();
+      var id=current.id, epoch=generation;
+      codexBusy=true;clearCodexApproval();delete codexStatus.dataset.code;
       codexStatus.textContent=approved===false?tr('正在取消动作…','Canceling action…'):tr('正在执行 Codex 工作台动作…','Executing Codex workbench action…');
       var nonce='wb-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
       try{
-        var res=await bridge.codexWorkbenchAction(current.id,{
+        var res=await bridge.codexWorkbenchAction(id,{
           workbenchRevision:expectedRevision,
           panelId:panelId,
           actionId:actionId,
@@ -842,20 +861,24 @@
           actionNonce:nonce,
           approved:approved
         });
-        if(!visible||!current)return;
+        if(!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
-          codexStatus.textContent=(res?.code?'['+res.code+'] ':'')+(res?.message||tr('Codex 动作执行失败。','Codex action failed.'));
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          else delete codexStatus.dataset.code;
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('Codex 动作执行失败。','Codex action failed.'));
           if(res?.code==='CODEX_WORKBENCH_STALE') void loadCodexWorkbench();
           return;
         }
+        delete codexStatus.dataset.code;
         codexStatus.textContent=tr('已完成：','Completed: ')+panelId+'.'+actionId+(res.zeroLLM?' (0-LLM)':' (1-Turn)');
         codexOutput.textContent=JSON.stringify(res.result!==undefined?res.result:res,null,2);
         codexOutput.hidden=false;
       }catch(error){
-        if(!visible||!current)return;
-        codexStatus.textContent=error?.message||tr('Codex 动作调用异常。','Codex action error.');
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('Codex 动作调用异常。','Codex action error.'));
       }finally{
-        codexBusy=false;
+        if(epoch===generation)codexBusy=false;
       }
     }
     function promptCodexApproval(panel,action,args,revision){
@@ -873,22 +896,29 @@
     }
     async function previewPageArtifact(format){
       if(!current||typeof bridge?.codexWorkbenchPageArtifact!=='function'||codexBusy)return;
-      codexBusy=true;codexStatus.textContent=tr('正在生成独立 Workbench Page 产物…','Generating standalone Workbench Page artifact…');
+      var id=current.id, epoch=generation;
+      codexBusy=true;delete codexStatus.dataset.code;codexStatus.textContent=tr('正在生成独立 Workbench Page 产物…','Generating standalone Workbench Page artifact…');
       try{
-        var res=await bridge.codexWorkbenchPageArtifact(current.id,{presetId:codexView?.workbench?.presetId,format:format});
-        if(!visible||!current)return;
+        var res=await bridge.codexWorkbenchPageArtifact(id,{presetId:codexView?.workbench?.presetId,format:format});
+        if(!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
-          codexStatus.textContent=res?.message||tr('读取独立 Page 产物失败。','Failed to load Page artifact.');
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('读取独立 Page 产物失败。','Failed to load Page artifact.'));
           return;
         }
+        delete codexStatus.dataset.code;
         codexOutput.textContent=typeof res.content==='string'?res.content:JSON.stringify(res,null,2);
         codexOutput.hidden=false;
         if(typeof res.content==='string'&&navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
           navigator.clipboard.writeText(res.content).catch(function(){});
         }
         codexStatus.textContent=tr('已生成独立 Page：','Generated Page artifact: ')+(res.filename||format);
+      }catch(error){
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('读取独立 Page 产物失败。','Failed to load Page artifact.'));
       }finally{
-        codexBusy=false;
+        if(epoch===generation)codexBusy=false;
       }
     }
     function renderCodexMarketDrawer(){
@@ -919,22 +949,29 @@
         installBtn.setAttribute('data-market-install',plugin.pluginId);
         installBtn.onclick=async function(){
           if(!current||typeof bridge?.codexWorkbenchMarketInstall!=='function'||codexBusy)return;
-          codexBusy=true;codexStatus.textContent=tr('正在安装并挂载插件：','Installing plugin: ')+plugin.packageName;
+          var id=current.id, epoch=generation;
+          codexBusy=true;delete codexStatus.dataset.code;codexStatus.textContent=tr('正在安装并挂载插件：','Installing plugin: ')+plugin.packageName;
           try{
-            var res=await bridge.codexWorkbenchMarketInstall(current.id,{pluginId:plugin.pluginId,mount:true});
-            if(!visible||!current)return;
+            var res=await bridge.codexWorkbenchMarketInstall(id,{pluginId:plugin.pluginId,mount:true});
+            if(!visible||epoch!==generation||current?.id!==id)return;
             if(!res||res.ok===false){
-              codexStatus.textContent=res?.message||tr('插件安装失败。','Plugin install failed.');
+              if(res?.code)codexStatus.dataset.code=String(res.code);
+              codexStatus.textContent=sanitizeErrorText(res?.message,tr('插件安装失败。','Plugin install failed.'));
               return;
             }
+            delete codexStatus.dataset.code;
             codexView=res;codexActivePage='overview';renderCodexWorkbench();
             codexStatus.textContent=tr('已安装并挂载插件：','Mounted plugin: ')+(plugin.packageName||plugin.pluginId);
             if(res.conversionReport){
               codexOutput.textContent=JSON.stringify(res.conversionReport,null,2);
               codexOutput.hidden=false;
             }
+          }catch(error){
+            if(!visible||epoch!==generation||current?.id!==id)return;
+            delete codexStatus.dataset.code;
+            codexStatus.textContent=sanitizeErrorText(error,tr('插件安装失败。','Plugin install failed.'));
           }finally{
-            codexBusy=false;
+            if(epoch===generation)codexBusy=false;
           }
         };
         btns.append(installBtn);
@@ -944,16 +981,25 @@
           unBtn.setAttribute('data-market-uninstall',plugin.pluginId);
           unBtn.onclick=async function(){
             if(!current||codexBusy)return;
-            codexBusy=true;
+            var id=current.id, epoch=generation;
+            codexBusy=true;delete codexStatus.dataset.code;
             try{
-              var res=await bridge.codexWorkbenchMarketUninstall(current.id,{pluginId:plugin.pluginId});
-              if(!visible||!current)return;
+              var res=await bridge.codexWorkbenchMarketUninstall(id,{pluginId:plugin.pluginId});
+              if(!visible||epoch!==generation||current?.id!==id)return;
               if(res&&res.ok!==false){
+                delete codexStatus.dataset.code;
                 codexView=res;renderCodexWorkbench();
                 codexStatus.textContent=tr('已卸载插件：','Uninstalled plugin: ')+plugin.pluginId;
+              }else{
+                if(res?.code)codexStatus.dataset.code=String(res.code);
+                codexStatus.textContent=sanitizeErrorText(res?.message,tr('卸载插件失败。','Failed to uninstall plugin.'));
               }
+            }catch(error){
+              if(!visible||epoch!==generation||current?.id!==id)return;
+              delete codexStatus.dataset.code;
+              codexStatus.textContent=sanitizeErrorText(error,tr('卸载插件失败。','Failed to uninstall plugin.'));
             }finally{
-              codexBusy=false;
+              if(epoch===generation)codexBusy=false;
             }
           };
           btns.append(unBtn);
@@ -1121,41 +1167,52 @@
     }
     async function loadCodexWorkbench(){
       if(!current||typeof bridge?.codexWorkbenchView!=='function')return;
-      var seq=++codexRead;
+      var id=current.id, epoch=generation, seq=++codexRead;
+      delete codexStatus.dataset.code;
       codexStatus.textContent=tr('正在加载 Codex 工作台…','Loading Codex workbench…');
       try{
-        var res=await bridge.codexWorkbenchView(current.id);
-        if(seq!==codexRead||!visible||!current)return;
+        var res=await bridge.codexWorkbenchView(id);
+        if(seq!==codexRead||!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
           codexView=null;renderCodexWorkbench();
-          codexStatus.textContent=res?.message||tr('Codex 工作台暂不可用。','Codex workbench unavailable.');
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('Codex 工作台暂不可用。','Codex workbench unavailable.'));
           return;
         }
+        delete codexStatus.dataset.code;
         codexView=res;
         renderCodexWorkbench();
         codexStatus.textContent=tr('已就绪：','Ready: ')+(res.workbench?.title||res.workbench?.presetId||'Codex');
       }catch(error){
-        if(seq!==codexRead||!visible||!current)return;
+        if(seq!==codexRead||!visible||epoch!==generation||current?.id!==id)return;
         codexView=null;renderCodexWorkbench();
-        codexStatus.textContent=error?.message||tr('加载 Codex 工作台失败。','Failed to load Codex workbench.');
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('加载 Codex 工作台失败。','Failed to load Codex workbench.'));
       }
     }
     codexPresetApplyBtn.onclick=async function(){
       if(!current||typeof bridge?.codexWorkbenchPresetApply!=='function'||codexBusy)return;
       var presetId=codexPresetSelect.value;
       if(!presetId)return;
-      codexBusy=true;codexStatus.textContent=tr('正在切换领域预设…','Switching domain preset…');
+      var id=current.id, epoch=generation;
+      codexBusy=true;delete codexStatus.dataset.code;codexStatus.textContent=tr('正在切换领域预设…','Switching domain preset…');
       try{
-        var res=await bridge.codexWorkbenchPresetApply(current.id,{presetId:presetId});
-        if(!visible||!current)return;
+        var res=await bridge.codexWorkbenchPresetApply(id,{presetId:presetId});
+        if(!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
-          codexStatus.textContent=res?.message||tr('切换预设失败。','Failed to switch preset.');
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('切换预设失败。','Failed to switch preset.'));
           return;
         }
+        delete codexStatus.dataset.code;
         codexView=res;renderCodexWorkbench();
         codexStatus.textContent=tr('已切换预设：','Switched preset: ')+(res.workbench?.title||presetId);
+      }catch(error){
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('切换预设失败。','Failed to switch preset.'));
       }finally{
-        codexBusy=false;
+        if(epoch===generation)codexBusy=false;
       }
     };
     codexCreatorToggleBtn.onclick=function(){
@@ -1193,44 +1250,58 @@
       }else{
         reqPayload.sampleId=val;
       }
-      codexBusy=true;codexStatus.textContent=tr('正在通过 dsh2codex 转译并挂载工作台…','Converting and mounting workbench via dsh2codex…');
+      var id=current.id, epoch=generation;
+      codexBusy=true;delete codexStatus.dataset.code;codexStatus.textContent=tr('正在通过 dsh2codex 转译并挂载工作台…','Converting and mounting workbench via dsh2codex…');
       try{
-        var res=await bridge.codexWorkbenchDshConvert(current.id,reqPayload);
-        if(!visible||!current)return;
+        var res=await bridge.codexWorkbenchDshConvert(id,reqPayload);
+        if(!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
-          codexStatus.textContent=res?.message||tr('DSH2Codex 转译失败。','DSH2Codex conversion failed.');
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('DSH2Codex 转译失败。','DSH2Codex conversion failed.'));
           return;
         }
+        delete codexStatus.dataset.code;
         codexView=res;codexDshDrawer.hidden=true;renderCodexWorkbench();
         codexStatus.textContent=tr('已转译挂载：','Converted & mounted: ')+(res.workbench?.title||val);
         codexOutput.textContent=JSON.stringify(res.conversionReport||res.convertedPreset||res.workbench,null,2);
         codexOutput.hidden=false;
+      }catch(error){
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('DSH2Codex 转译失败。','DSH2Codex conversion failed.'));
       }finally{
-        codexBusy=false;
+        if(epoch===generation)codexBusy=false;
       }
     };
     codexCreatorGenerateBtn.onclick=async function(){
       if(!current||typeof bridge?.codexWorkbenchCreatorGenerate!=='function'||codexBusy)return;
       var blocks=codexBlockCheckboxes.filter(function(b){return b.checkbox.checked;}).map(function(b){return b.id;});
       var promptVal=(codexCreatorPrompt.value||'').trim()||codexCreatorDomain.value+' workbench';
-      codexBusy=true;codexStatus.textContent=tr('正在生成标准化工作台…','Generating standardized workbench…');
+      var id=current.id, epoch=generation;
+      codexBusy=true;delete codexStatus.dataset.code;codexStatus.textContent=tr('正在生成标准化工作台…','Generating standardized workbench…');
       try{
-        var res=await bridge.codexWorkbenchCreatorGenerate(current.id,{
+        var res=await bridge.codexWorkbenchCreatorGenerate(id,{
           domain:codexCreatorDomain.value,
           prompt:promptVal,
           blocks:blocks
         });
-        if(!visible||!current)return;
+        if(!visible||epoch!==generation||current?.id!==id)return;
         if(!res||res.ok===false){
-          codexStatus.textContent=res?.message||tr('生成工作台失败。','Failed to generate workbench.');
+          if(res?.code)codexStatus.dataset.code=String(res.code);
+          codexStatus.textContent=sanitizeErrorText(res?.message,tr('生成工作台失败。','Failed to generate workbench.'));
           return;
         }
+        delete codexStatus.dataset.code;
         codexView=res;codexCreatorDrawer.hidden=true;renderCodexWorkbench();
         codexStatus.textContent=tr('已一键生成：','Generated: ')+(res.workbench?.title||promptVal);
         codexOutput.textContent=JSON.stringify(res.generatedPreset||res.activePreset||res.workbench,null,2);
         codexOutput.hidden=false;
+      }catch(error){
+        if(!visible||epoch!==generation||current?.id!==id)return;
+        delete codexStatus.dataset.code;
+        codexStatus.textContent=sanitizeErrorText(error,tr('生成工作台失败。','Failed to generate workbench.'));
       }finally{
-        codexBusy=false;
+        if(epoch===generation)codexBusy=false;
       }
     };
     codexExportBtn.onclick=function(){
@@ -1669,6 +1740,8 @@
       var id=current.id, epoch=generation, seq=++dshRead;
       dshView=null; dshBoundPlugins=[]; dshInstalledWorkbenches=[]; clearApprovalBar(); dshPanels.replaceChildren(); dshPluginsBar.replaceChildren(); dshPluginsBar.hidden=true;
       var boundPlugins=[];
+      delete dshStatus.dataset.code;
+      delete dshRev.dataset.code;
       dshStatus.textContent=tr('正在同步插件与工作台…','Loading DSH workbench…');
       dshRev.textContent='';
       try{
@@ -1696,7 +1769,8 @@
         }
         if(!res||res.ok!==true){
           if(res?.code==='DSH_PLUGIN_FLOW_UNAVAILABLE'){
-            dshRev.textContent='DSH_PLUGIN_FLOW_UNAVAILABLE';
+            dshRev.textContent=tr('当前执行器独立运行','Standalone executor');
+            dshRev.dataset.code='DSH_PLUGIN_FLOW_UNAVAILABLE';
             dshOpenMarketBtn.hidden=true;
             dshStatus.textContent=tr('当前 Bot 使用独立执行器，已保留历史安装的 DSH 扩展记录；也可展开通用可视化工作台协同。','Independent executor active; installed DSH plugins preserved.');
             var manifestOk=(!res.botId||res.botId===id)
@@ -1723,10 +1797,13 @@
             dshStatus.textContent='';
             appendInstalledWorkbenchCards(dshPanels);
           }else{
-            dshStatus.textContent=res?.message||tr('可点击上方「展开可视化工作台」与当前 Bot 协同。','Click Open UI Workbench above to collaborate visually.');
+            if(res?.code)dshStatus.dataset.code=String(res.code);
+            dshStatus.textContent=sanitizeErrorText(res?.message,tr('可点击上方「展开可视化工作台」与当前 Bot 协同。','Click Open UI Workbench above to collaborate visually.'));
           }
           return;
         }
+        delete dshRev.dataset.code;
+        delete dshStatus.dataset.code;
         dshOpenMarketBtn.hidden=false;
         dshView=res;
         var wb=res.workbench||{};
@@ -1796,6 +1873,7 @@
       var opener=pendingApproval?.panelId===panelId&&pendingApproval?.actionId===actionId?pendingApproval.opener:null;
       clearApprovalBar();
       if(opener?.isConnected&&dshPanels.contains(opener))opener.focus();
+      delete dshStatus.dataset.code;
       dshStatus.textContent=approved?tr('正在执行 0-LLM 操作…','Executing 0-LLM action…'):tr('正在取消操作…','Canceling action…');
       try{
         var nonce='wb_'+Date.now()+'_'+Math.random().toString(16).slice(2,10);
@@ -1809,21 +1887,28 @@
         });
         if(!visible||epoch!==generation||current?.id!==id)return;
         if(res?.ok===true){
+          delete dshStatus.dataset.code;
           dshStatus.textContent=tr('0-LLM 操作已完成：','0-LLM action completed: ')+actionId;
           return;
         }
         if(res?.code==='DSH_WORKBENCH_STALE'){
-          dshStatus.textContent=tr('工作台版本已过期 (DSH_WORKBENCH_STALE)，正在自动刷新…','Workbench revision stale (DSH_WORKBENCH_STALE); refreshing…');
+          dshStatus.dataset.code='DSH_WORKBENCH_STALE';
+          dshStatus.textContent=tr('工作台版本已过期，正在自动刷新…','Workbench revision is outdated; refreshing…');
           await loadDshWorkbench();
           return;
         }
         if(res?.code==='DSH_WORKBENCH_APPROVAL_CANCELED'||res?.canceled===true){
+          delete dshStatus.dataset.code;
           dshStatus.textContent=tr('已取消审批，未修改 Bot 状态。','Approval canceled; Bot state unchanged.');
           return;
         }
-        dshStatus.textContent=res?.message||tr('0-LLM 操作未成功。','0-LLM action did not succeed.');
+        if(res?.code)dshStatus.dataset.code=String(res.code);
+        dshStatus.textContent=sanitizeErrorText(res?.message,tr('0-LLM 操作未成功。','0-LLM action did not succeed.'));
       }catch(_){
-        if(visible&&epoch===generation)dshStatus.textContent=tr('执行工作台操作时出错。','Error executing workbench action.');
+        if(visible&&epoch===generation){
+          delete dshStatus.dataset.code;
+          dshStatus.textContent=tr('执行工作台操作时出错。','Error executing workbench action.');
+        }
       }
     }
     var sharedWorkbench=mountSharedWorkbench({bridge,tr,element,button});
@@ -1837,8 +1922,8 @@
         clearTimeout(permissionTimer);permissionRead++;dshRead++;codexRead++;
         generation++;report='';busy=false;grant=null;status.textContent='';output.textContent='';output.hidden=true;copy.hidden=true;
         permissionBusy=false;
-        dshView=null;dshInstalledWorkbenches=[];clearApprovalBar();dshPanels.replaceChildren();dshStatus.textContent='';dshRev.textContent='';
-        codexView=null;codexBusy=false;codexActivePage='overview';clearCodexApproval();codexPanels.replaceChildren();codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexMarketDrawer.hidden=true;codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;codexConversionBanner.hidden=true;
+        dshView=null;dshInstalledWorkbenches=[];clearApprovalBar();dshPanels.replaceChildren();delete dshStatus.dataset.code;delete dshRev.dataset.code;dshStatus.textContent='';dshRev.textContent='';
+        codexView=null;codexBusy=false;codexActivePage='overview';clearCodexApproval();codexPanels.replaceChildren();delete codexStatus.dataset.code;codexStatus.textContent='';codexRev.textContent='';codexOutput.textContent='';codexOutput.hidden=true;codexCreatorDrawer.hidden=true;codexDshDrawer.hidden=true;codexMarketDrawer.hidden=true;codexPageTabs.hidden=true;codexPageSummaryCard.hidden=true;codexConversionBanner.hidden=true;
         toolView=null;toolBusy=false;toolError='';toolSeq++;renderTool();
         sopList.replaceChildren();sopStatus.textContent='';sopRevision=0;
         lastSkillSyncRoot='';syncSkillsBtn.disabled=false;skillSyncForceBtn.hidden=true;skillSyncForceBtn.disabled=false;skillSyncStatus.textContent='';
@@ -1857,7 +1942,7 @@
       if(changed&&!acceptance.hidden){acceptanceRevision=null;acceptanceMode='off';select.value='off';acceptanceStatus.textContent='';acceptanceSetting();}
       summarize.disabled=typeof bridge?.botWorkbenchSummary!=='function';
       saved.hidden=typeof bridge?.botWorkbenchDeliveryDrafts!=='function'||!!bot.agent?.id||['node','remote'].includes(bot.executionLocation);
-      void loadSopPlaybooks();
+      if(changed)void loadSopPlaybooks();
       dshSection.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.dshWorkbenchView!=='function';
       if(changed&&!dshSection.hidden)void loadDshWorkbench();
       codexSection.hidden=['node','remote'].includes(bot.executionLocation)||!isCodexBot(bot)||typeof bridge?.codexWorkbenchView!=='function';

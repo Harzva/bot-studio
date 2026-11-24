@@ -783,6 +783,12 @@
     };
   }
 
+  function cardForBot(botId){
+    if (!state.root || botId == null || botId === '') return null;
+    var escapedId = window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(String(botId)) : String(botId).replace(/(["\\])/g, '\\$1');
+    return query('[data-aw-bot="' + escapedId + '"]', state.root);
+  }
+
   function restoreFocus(snapshot){
     if (!snapshot) return;
     var target = snapshot.id ? document.getElementById(snapshot.id) : null;
@@ -802,7 +808,7 @@
       if (errors.length > 2) detail += tr('；另有 ',"; plus ") + (errors.length - 2) + tr(' 项未完成'," incomplete");
       setStatus((message || tr('工作空间已更新',"Local agents updated")) + tr('，但部分状态未读取：',", but some status information could not be loaded: ") + detail, 'warn');
     } else if (message) {
-      setStatus(message, tone || 'ok');
+      setStatus(message, tone !== undefined ? tone : 'ok');
     }
   }
 
@@ -810,13 +816,17 @@
     if (!state.root) return Promise.reject(new Error(tr('智能体工作空间尚未初始化',"Local agents are not initialized")));
     var requestId = ++state.requestId;
     var focus = snapshotFocus();
+    clearError();
     setBusy(true);
     setLoading(!state.snapshot);
     if (busyMessage) setStatus(busyMessage);
     return callBridge(method, payload).then(function(snapshot){
       if (requestId !== state.requestId) return snapshot;
       state.busy = false;
-      acceptSnapshot(snapshot, successMessage, 'ok');
+      var resolved = typeof successMessage === 'function' ? successMessage(snapshot) : successMessage;
+      var msg = resolved && typeof resolved === 'object' ? resolved.message : resolved;
+      var tone = resolved && typeof resolved === 'object' ? resolved.tone : 'ok';
+      acceptSnapshot(snapshot, msg, tone);
       restoreFocus(focus);
       setBusy(false);
       return snapshot;
@@ -872,6 +882,7 @@
     if (versions.unsubscribe) { versions.unsubscribe(); versions.unsubscribe = null; }
     // Restore controls before hiding the dialog. The in-flight promise is
     // invalidated above, so its eventual completion cannot re-disable them.
+    clearError();
     setBusy(false);
     state.root.classList.add('hidden');
     state.root.setAttribute('aria-hidden', 'true');
@@ -951,7 +962,12 @@
   function inspectBot(item){
     if (!item || !item.id) return;
     setRowStatus(item.card, tr('正在读取…',"Loading…"));
-    request('refreshAgentWorkspace', { botId:item.id }, tr('正在读取该 Bot 的最新状态…',"Loading the latest status for this Bot…"), tr('已读取最新状态',"Latest status loaded")).catch(function(error){ setRowStatus(item.card, error.message || tr('读取失败',"Failed to load"), 'error'); });
+    var promise = request('refreshAgentWorkspace', { botId:item.id }, tr('正在读取该 Bot 的最新状态…',"Loading the latest status for this Bot…"), tr('已读取最新状态',"Latest status loaded"));
+    var reqId = state.requestId;
+    promise.catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('读取失败',"Failed to load"), 'error');
+    });
   }
 
   function rebindBot(item){
@@ -961,9 +977,15 @@
     // scoped to the host Bot; the global onboard action remains create-only.
     delete state.drafts[item.id];
     setRowStatus(item.card, tr('正在重新绑定…',"Rebinding…"));
-    request('onboardAgentWorkspace', { botId:item.id }, tr('正在重新绑定本机智能体…',"Rebinding local agent…"), tr('已重新绑定本机智能体',"Local agent rebound")).then(function(){
-      setRowStatus(item.card, tr('已重新绑定',"Rebound"), 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || tr('重新绑定失败',"Rebind failed"), 'error'); });
+    var promise = request('onboardAgentWorkspace', { botId:item.id }, tr('正在重新绑定本机智能体…',"Rebinding local agent…"), tr('已重新绑定本机智能体',"Local agent rebound"));
+    var reqId = state.requestId;
+    promise.then(function(){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id), tr('已重新绑定',"Rebound"), 'ok');
+    }).catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('重新绑定失败',"Rebind failed"), 'error');
+    });
   }
 
   function configureBot(item){
@@ -985,9 +1007,15 @@
       payload.reasoningEffort = draft.reasoningEffort || null;
     }
     setRowStatus(item.card, tr('正在保存…',"Saving…"));
-    request('configureAgentWorkspace', payload, tr('正在保存 Bot 配置…',"Saving Bot configuration…"), tr('已保存 Bot 配置',"Bot configuration saved")).then(function(){
-      setRowStatus(item.card, tr('已保存',"Saved"), 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || tr('保存失败',"Save failed"), 'error'); });
+    var promise = request('configureAgentWorkspace', payload, tr('正在保存 Bot 配置…',"Saving Bot configuration…"), tr('已保存 Bot 配置',"Bot configuration saved"));
+    var reqId = state.requestId;
+    promise.then(function(){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id), tr('已保存',"Saved"), 'ok');
+    }).catch(function(error){
+      if (!state.open || reqId !== state.requestId) return;
+      setRowStatus(cardForBot(item.id) || item.card, (error && error.message) || tr('保存失败',"Save failed"), 'error');
+    });
   }
 
   function openBot(item){
@@ -1015,7 +1043,16 @@
         return;
       }
       if (target.closest && target.closest('[data-aw-runtime-rollback]')) { runVersionAction('rollbackOpenCode'); return; }
-      if (target.closest && target.closest('[data-aw-adapter-import]')) { event.preventDefault(); request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), tr('已更新适配器目录', 'Adapter catalog updated')).catch(function(){}); return; }
+      if (target.closest && target.closest('[data-aw-adapter-import]')) {
+        event.preventDefault();
+        request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), function(snapshot){
+          var canceled = !!(snapshot && (snapshot.cancelled === true || snapshot.canceled === true || (snapshot.adapterImport && (snapshot.adapterImport.cancelled === true || snapshot.adapterImport.canceled === true))));
+          return canceled
+            ? { message: tr('已取消导入适配器', 'Adapter import canceled'), tone: '' }
+            : { message: tr('已更新适配器目录', 'Adapter catalog updated'), tone: 'ok' };
+        }).catch(function(){});
+        return;
+      }
       var item = botFromEvent(target);
       if (!item) return;
       if (target.closest('[data-aw-rebind]')) { event.preventDefault(); rebindBot(item); return; }

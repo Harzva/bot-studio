@@ -11,6 +11,7 @@ const { readJson, writeJson } = require('./persistence');
 const { readAccounting, normalizeUsage } = require('./usage-accounting');
 const { activityId } = require('./bot-activity-host');
 const { normalizeOrganization } = require('./organization-scopes');
+const { redactSecrets } = require('./secret-redactor');
 const OpenBotPersonality = require('../renderer/openbot-personality');
 
 const ACTIVITY_SOURCES = Object.freeze(['chat', 'task', 'space', 'meeting', 'agent', 'feishu', 'telegram', 'wechat']);
@@ -481,12 +482,15 @@ function scrub(value, apiKey) {
     for (const secret of new Set([key, encodeURIComponent(key)])) text = text.split(secret).join('[已隐藏]');
   }
   text = text.replace(/Bearer\s+[^\s"'<>,;]+/gi, 'Bearer [已隐藏]')
+    .replace(/Basic\s+[^\s"'<>,;]+/gi, 'Basic [已隐藏]')
     .replace(/\b(?:sk|xai)-[A-Za-z0-9_-]{8,}/g, '[已隐藏]')
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)?/g, '[已隐藏]')
     .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|authorization|credential)\s*["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[已隐藏]')
     .replace(/https?:\/\/[^\s"'<>]+/gi, (source) => {
       try { const url = new URL(source); return url.origin + url.pathname; }
       catch (_) { return '[网址已隐藏]'; }
     });
+  text = redactSecrets(text, { replacement: '[已隐藏]', includeXai: true, includeQueryParams: true }).text;
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 300);
 }
 
@@ -820,7 +824,11 @@ class BotHealthCenter {
     const rows = [];
     for (const bot of Array.isArray(bots) ? bots : []) {
       if (!bot || typeof bot.id !== 'string') continue;
-      const info = describe(bot);
+      let info = null;
+      try { info = describe(bot); } catch (_) { info = null; }
+      if (!info || typeof info !== 'object') {
+        info = { identity: null, external: true, status: 'unverified', detailCode: 'describe_failed' };
+      }
       const external = !info.identity;
       const binding = bindingCheck(info.binding);
       const wiring = wiringCheck(info.wiring);
@@ -844,6 +852,7 @@ class BotHealthCenter {
           ...summary,
           status: summary.status,
           overall: summary.status,
+          detailCode: summary.layers?.[summary.bottleneck]?.detailCode || detailCode,
           checkedAt: null,
           expiresAt: null,
         };
@@ -864,6 +873,7 @@ class BotHealthCenter {
           score: summary.score,
           status,
           overall: summary.status,
+          detailCode: summary.layers?.[summary.bottleneck]?.detailCode || info.detailCode || 'not_checked',
           stale: Boolean(inspected.stale),
         };
       }
@@ -908,7 +918,8 @@ class BotHealthCenter {
 
   project(receipt, { binding, wiring, toolsEnabled = false } = {}) {
     const checks = [bindingCheck(binding), ...receipt.checks.filter((row) => LAYER_CHECKS.model.includes(row.id)), wiringCheck(wiring)];
-    return { ...receipt, checks, ...scoreOf(checks, { toolsEnabled }), toolsEnabled };
+    const summary = scoreOf(checks, { toolsEnabled });
+    return { ...receipt, checks, ...summary, detailCode: summary.layers?.[summary.bottleneck]?.detailCode || receipt.detailCode || 'not_checked', toolsEnabled };
   }
 
   async check(bot, { identity, chat, wiring = null, binding = null, modelFailure = null,

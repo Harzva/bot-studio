@@ -82,6 +82,14 @@
     return result || (fallback || '');
   }
 
+  function formatError(error, fallback) {
+    var raw = error && typeof error === 'object' && error.message !== undefined && error.message !== null
+      ? String(error.message)
+      : (typeof error === 'string' ? error : '');
+    var cleaned = raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    return cleaned || (fallback || '');
+  }
+
   function id(value) {
     return value === undefined || value === null ? '' : String(value);
   }
@@ -854,7 +862,22 @@
       focusTarget(document.getElementById('ob-meetings-new-title'));
     });
     panel.appendChild(create);
-    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    if (mainError) {
+      panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+      var retry = button('ob-meetings-retry', 'ob-meetings-primary', tr('重试', 'Retry'));
+      retry.disabled = busy;
+      retry.addEventListener('click', function () {
+        mainError = '';
+        render();
+        if (selectedMeetingId && !meetingView && model.meetings.some(function (item) { return item.id === selectedMeetingId; })) {
+          loadMeeting(selectedMeetingId, viewEpoch);
+        } else {
+          loadState(lifeEpoch);
+          if (activeKind === 'meeting') loadSchedules(lifeEpoch, true);
+        }
+      });
+      panel.appendChild(retry);
+    }
     dom.main.appendChild(panel);
   }
 
@@ -871,9 +894,26 @@
 
   function renderOpeningGroupChat() {
     var panel = el('section', 'ob-meetings-empty ob-group-chat-opening');
-    panel.setAttribute('role', 'status');
-    panel.appendChild(el('p', 'ob-meetings-empty-note', tr('正在打开群聊…',"Opening chat…")));
-    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    if (mainError) {
+      panel.setAttribute('role', 'alert');
+      panel.appendChild(el('p', 'ob-meetings-empty-note', tr('暂时无法打开群聊。', 'Unable to open chat.')));
+      panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+      var retry = button('ob-group-chat-retry', 'ob-meetings-primary', tr('重试', 'Retry'));
+      retry.disabled = busy;
+      retry.addEventListener('click', function () {
+        mainError = '';
+        render();
+        if (selectedMeetingId && model.groupChats.some(function (item) { return item.id === selectedMeetingId; })) {
+          loadMeeting(selectedMeetingId, viewEpoch);
+        } else {
+          loadState(lifeEpoch);
+        }
+      });
+      panel.appendChild(retry);
+    } else {
+      panel.setAttribute('role', 'status');
+      panel.appendChild(el('p', 'ob-meetings-empty-note', tr('正在打开群聊…',"Opening chat…")));
+    }
     dom.main.appendChild(panel);
   }
 
@@ -1168,7 +1208,7 @@
     setStatus(tr('正在创建群聊…',"Creating chat…"));
     render();
     call('meetingCreate', args).then(function (result) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       var chatId = id(result && result.meetingId);
       endOperation(operation);
       if (!chatId) {
@@ -1197,9 +1237,9 @@
       render();
       loadState(lifeEpoch, true);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
-      mainError = text(error && error.message, tr('创建群聊失败。',"Failed to create chat."));
+      mainError = formatError(error, tr('创建群聊失败。',"Failed to create chat."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1564,8 +1604,10 @@
           selectedScheduleId = '';
           if (screen === 'opening') screen = 'home';
         } else if (foundMeeting && groupChatIntent) {
+          invalidateOperations();
           selectedMeetingId = '';
           meetingView = null;
+          closing = false;
           activeKind = 'group-chat';
           screen = 'home';
           mainError = tr('这个群聊暂时不可用。',"This chat is unavailable.");
@@ -1576,8 +1618,10 @@
           if (screen === 'opening') screen = 'home';
         } else if (activeKind === 'pending' || activeKind === 'group-chat') {
           var expectedGroupChat = groupChatIntent;
+          invalidateOperations();
           selectedMeetingId = '';
           meetingView = null;
+          closing = false;
           screen = 'home';
           if (expectedGroupChat) {
             activeKind = 'group-chat';
@@ -1587,8 +1631,10 @@
             groupChatIntent = false;
           }
         } else {
+          invalidateOperations();
           selectedMeetingId = '';
           meetingView = null;
+          closing = false;
           screen = 'home';
         }
       }
@@ -1601,8 +1647,8 @@
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
       mainError = isGroupSurface()
-        ? text(error && error.message, tr('读取群聊失败。',"Failed to load chats."))
-        : combinedError(text(error && error.message, tr('读取会议记录失败。',"Failed to load meeting records.")));
+        ? formatError(error, tr('读取群聊失败。',"Failed to load chats."))
+        : combinedError(formatError(error, tr('读取会议记录失败。',"Failed to load meeting records.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1620,6 +1666,7 @@
       scheduleError = '';
       if (mainError === previousScheduleError) mainError = '';
       if (selectedScheduleId && !scheduleModel.schedules.some(function (item) { return item.id === selectedScheduleId; })) {
+        invalidateOperations();
         selectedScheduleId = '';
         if (screen === 'schedule') screen = 'home';
       }
@@ -1628,7 +1675,7 @@
       return scheduleModel;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== scheduleReadSeq) return null;
-      scheduleError = text(error && error.message, tr('读取预约失败。',"Failed to load schedules."));
+      scheduleError = formatError(error, tr('读取预约失败。',"Failed to load schedules."));
       mainError = scheduleError;
       setStatus(mainError, 'error');
       render();
@@ -1645,8 +1692,10 @@
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
       var loadedView = normalizeMeeting(value);
       if (groupChatIntent && loadedView.meeting.kind !== 'group-chat') {
+        invalidateOperations();
         selectedMeetingId = '';
         meetingView = null;
+        closing = false;
         activeKind = 'group-chat';
         screen = 'home';
         mainError = tr('这个群聊暂时不可用。',"This chat is unavailable.");
@@ -1676,9 +1725,10 @@
       return meetingView;
     }).catch(function (error) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
+      if (!meetingView || !meetingView.meeting || meetingView.meeting.status !== 'closing') closing = false;
       mainError = isGroupSurface()
-        ? text(error && error.message, tr('读取群聊失败。',"Failed to load chat."))
-        : combinedError(text(error && error.message, tr('读取会议失败。',"Failed to load meeting.")));
+        ? formatError(error, tr('读取群聊失败。',"Failed to load chat."))
+        : combinedError(formatError(error, tr('读取会议失败。',"Failed to load meeting.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1746,7 +1796,7 @@
       try {
         startsAt = localDateTimeToIso(newDraft.start);
       } catch (error) {
-        mainError = text(error && error.message, tr('请选择有效的预约时间。',"Choose a valid scheduled time."));
+        mainError = formatError(error, tr('请选择有效的预约时间。',"Choose a valid scheduled time."));
         setStatus(mainError, 'error');
         render();
         return;
@@ -1766,7 +1816,7 @@
         repeat: timing === 'once' ? 'once' : timing,
         requestId: requestId('schedule')
       }).then(function (result) {
-        if (!isCurrentOperation(scheduleOperation)) return;
+        if (!isCurrentOperation(scheduleOperation)) { endOperation(scheduleOperation); return; }
         endOperation(scheduleOperation);
         selectedMeetingId = '';
         selectedScheduleId = id(result && (result.scheduleId || result.id));
@@ -1777,9 +1827,9 @@
         render();
         loadSchedules(lifeEpoch, true);
       }).catch(function (error) {
-        if (!isCurrentOperation(scheduleOperation)) return;
+        if (!isCurrentOperation(scheduleOperation)) { endOperation(scheduleOperation); return; }
         endOperation(scheduleOperation);
-        mainError = text(error && error.message, tr('保存预约失败。',"Failed to save schedule."));
+        mainError = formatError(error, tr('保存预约失败。',"Failed to save schedule."));
         setStatus(mainError, 'error');
         render();
       });
@@ -1795,7 +1845,7 @@
       chairBotId: newDraft.chairBotId,
       requestId: requestId('create')
     }).then(function (result) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       selectedMeetingId = id(result && result.meetingId);
       meetingView = null;
@@ -1807,9 +1857,9 @@
       render();
       loadState(lifeEpoch, true);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
-      mainError = text(error && error.message, tr('创建会议失败。',"Failed to create meeting."));
+      mainError = formatError(error, tr('创建会议失败。',"Failed to create meeting."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1824,14 +1874,14 @@
     setStatus(tr('正在取消后续预约…',"Canceling future occurrences…"));
     render();
     call('meetingScheduleCancel', { scheduleId: wanted }).then(function () {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       setStatus(tr('已取消后续预约。',"Future occurrences canceled."), 'ok');
       loadSchedules(lifeEpoch, true);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
-      mainError = text(error && error.message, tr('取消预约失败。',"Failed to cancel schedule."));
+      mainError = formatError(error, tr('取消预约失败。',"Failed to cancel schedule."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1848,15 +1898,15 @@
     setStatus(activeKind === 'group-chat' ? tr('正在发送消息…',"Sending message…") : tr('正在请求 Bot 发言…',"Requesting a Bot response…"));
     render({ preserveInput: false });
     call('meetingSend', { meetingId: meetingId, text: body, requestId: requestId('send') }).then(function () {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       setStatus('');
       loadMeeting(meetingId, viewEpoch);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       meetingDrafts[meetingId] = body;
-      mainError = text(error && error.message, activeKind === 'group-chat' ? tr('发送失败，请重试。',"Message failed to send. Try again.") : tr('发送失败，会议仍可继续。',"Send failed. The meeting can continue."));
+      mainError = formatError(error, activeKind === 'group-chat' ? tr('发送失败，请重试。',"Message failed to send. Try again.") : tr('发送失败，会议仍可继续。',"Send failed. The meeting can continue."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1869,14 +1919,14 @@
     setStatus(activeKind === 'group-chat' ? tr('正在停止回复…',"Stopping reply…") : tr('正在停止这一轮…',"Stopping this round…"));
     render();
     call('meetingStop', { meetingId: meetingId, runId: id(runId) }).then(function () {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       setStatus(activeKind === 'group-chat' ? tr('已请求停止回复。',"Stop requested.") : tr('已请求停止。',"Stop requested."), 'ok');
       loadMeeting(meetingId, viewEpoch);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
-      mainError = text(error && error.message, activeKind === 'group-chat' ? tr('停止回复失败。',"Could not stop the reply.") : tr('停止失败。',"Failed to stop."));
+      mainError = formatError(error, activeKind === 'group-chat' ? tr('停止回复失败。',"Could not stop the reply.") : tr('停止失败。',"Failed to stop."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1894,16 +1944,16 @@
     var args = { meetingId: meetingId, requestId: requestId('finish') };
     if (proposalText) args.proposalText = proposalText;
     call('meetingFinish', args).then(function () {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       setStatus(tr('会议正在归档，等待最终方案…',"Archiving meeting. Waiting for the final proposal…"), 'ok');
       loadMeeting(meetingId, viewEpoch);
       loadState(lifeEpoch, true);
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
       closing = false;
-      mainError = text(error && error.message, tr('结束失败，会议仍保持进行中。',"Failed to end meeting. It remains in progress."));
+      mainError = formatError(error, tr('结束失败，会议仍保持进行中。',"Failed to end meeting. It remains in progress."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1929,15 +1979,15 @@
     setStatus(tr('正在准备会议记录…',"Preparing meeting transcript…"));
     render();
     call('meetingExport', { meetingId: meetingId }).then(function (result) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       downloadText(result && result.filename, result && result.markdown);
       endOperation(operation);
       setStatus(tr('会议记录已导出。',"Meeting transcript exported."), 'ok');
       render();
     }).catch(function (error) {
-      if (!isCurrentOperation(operation)) return;
+      if (!isCurrentOperation(operation)) { endOperation(operation); return; }
       endOperation(operation);
-      setStatus(text(error && error.message, tr('导出失败。',"Export failed.")), 'error');
+      setStatus(formatError(error, tr('导出失败。',"Export failed.")), 'error');
       render();
     });
   }

@@ -18,6 +18,7 @@ const MAX_SESSIONS = 300;
 const MAX_MESSAGES = 800;
 const PREVIEW_MESSAGES = 8;
 const SOURCE_CACHE_MS = 30 * 1000;
+const MAX_BLOB_BYTES = 16 * 1024 * 1024;
 
 function digest(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -61,7 +62,27 @@ function decodeGrokKey(filename) {
 }
 
 function readJson(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  const before = fs.lstatSync(file);
+  if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_BLOB_BYTES) {
+    throw Object.assign(new Error('invalid blob file'), { code: 'MEMORY_BLOB_UNSAFE' });
+  }
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.size > MAX_BLOB_BYTES || opened.dev !== before.dev || opened.ino !== before.ino) {
+      throw Object.assign(new Error('blob file changed'), { code: 'MEMORY_BLOB_UNSAFE' });
+    }
+    const buf = Buffer.alloc(opened.size);
+    let offset = 0;
+    while (offset < buf.length) {
+      const n = fs.readSync(fd, buf, offset, buf.length - offset, offset);
+      if (!n) break;
+      offset += n;
+    }
+    return JSON.parse(buf.subarray(0, offset).toString('utf8'));
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function richText(value) {
@@ -138,8 +159,15 @@ class GrokBotSource {
   }
 
   transcripts() {
+    this._lastError = null;
     if (!this.available()) return [];
-    const files = fs.readdirSync(this.directory).filter(name => name.endsWith('.blob'));
+    let files;
+    try {
+      files = fs.readdirSync(this.directory).filter(name => name.endsWith('.blob'));
+    } catch (error) {
+      this._lastError = error?.code || 'GROK_STORE_UNREADABLE';
+      return [];
+    }
     const rows = [];
     for (const file of files) {
       let key;
@@ -188,19 +216,26 @@ class GrokBotSource {
   roster() {
     if (this._roster) return this._roster;
     const map = new Map();
+    let files = [];
     try {
-      for (const file of fs.readdirSync(this.directory).filter(name => name.endsWith('.blob'))) {
-        let key;
-        try { key = decodeGrokKey(file); } catch (_) { continue; }
-        if (!key.endsWith('.roster.last-roster')) continue;
+      files = fs.readdirSync(this.directory).filter(name => name.endsWith('.blob'));
+    } catch (_) {
+      this._roster = map;
+      return map;
+    }
+    for (const file of files) {
+      let key;
+      try { key = decodeGrokKey(file); } catch (_) { continue; }
+      if (!key.endsWith('.roster.last-roster')) continue;
+      try {
         const raw = readJson(path.join(this.directory, file));
         const rows = raw && raw.value && raw.value.rows;
         const list = Array.isArray(rows) ? rows : rows && typeof rows === 'object' ? Object.values(rows) : [];
         for (const row of list) {
           if (row && typeof row.id === 'string' && typeof row.name === 'string') map.set(row.id, row.name);
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     this._roster = map;
     return map;
   }
@@ -229,12 +264,21 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
     if (cachedSources && Date.now() - cachedAt < SOURCE_CACHE_MS) return cachedSources;
     const rows = [];
     const warnings = [];
-    const grokRows = grok.available() ? grok.transcripts() : [];
+    const grokAvailable = grok.available();
+    let grokRows = [];
+    if (grokAvailable) {
+      try {
+        grokRows = grok.transcripts();
+      } catch (error) {
+        grok._lastError = error?.code || 'GROK_STORE_UNREADABLE';
+      }
+      if (grok._lastError) warnings.push(grok._lastError);
+    }
     rows.push({
       id: grok.id,
       kind: 'grok-bot',
       label: grok.label,
-      status: grok.available() ? (grokRows.length ? 'available' : 'empty') : 'missing',
+      status: !grokAvailable ? 'missing' : grok._lastError ? 'unavailable' : (grokRows.length ? 'available' : 'empty'),
       sessionCount: grokRows.length,
       detail: grok.directory
     });
@@ -349,7 +393,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
       source,
       session: { id: sessionId, title: firstUser ? redactSecrets(firstUser).text.slice(0, 80) : '', updatedAt: null },
       messages: kept,
-      coverage: kept.length < messages.length ? { status: 'partial', reason: 'MESSAGE_LIMIT' } : coverage
+      coverage: (Boolean(cursor) || kept.length < messages.length) ? { status: 'partial', reason: 'MESSAGE_LIMIT' } : coverage
     };
   }
 
@@ -360,7 +404,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
       const clean = redactSecrets(message.text);
       const text = clean.text.trim();
       if (!text) return;
-      redactions += clean.hits > 0 ? clean.hits : (Number(message.redactions) || 0);
+      redactions += clean.hits + (Number(message.redactions) || 0);
       const nativeId = message.nativeId || `index-${index}`;
       const key = digest(`${sourceId}|${sessionId}|${nativeId}`);
       const ts = Number.isFinite(message.ts) ? message.ts : Date.now() + index;
@@ -382,7 +426,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
     const usable = result.messages.filter(message => String(message.text || '').trim());
     const rows = usable.slice(0, PREVIEW_MESSAGES).map(message => {
       const clean = redactSecrets(message.text);
-      redactions += clean.hits > 0 ? clean.hits : (Number(message.redactions) || 0);
+      redactions += clean.hits + (Number(message.redactions) || 0);
       return { role: message.role, text: clean.text.slice(0, 1200), ts: message.ts };
     });
     return {
@@ -395,7 +439,7 @@ function createMigrator({ grokStore = DEFAULT_GROK_STORE, homes, magpieIndexPath
     };
   }
 
-  return { sources, sessions, read, convert, preview, magpie, resetCache: () => { cachedSources = null; adapter = null; } };
+  return { sources, sessions, read, convert, preview, magpie, resetCache: () => { cachedSources = null; adapter = null; grok._roster = null; } };
 }
 
 module.exports = { createMigrator, redactSecrets, mergeMessages, decodeGrokKey, grokEntry, historyItemRole, DEFAULT_GROK_STORE, MAX_MESSAGES, MAX_SESSIONS };

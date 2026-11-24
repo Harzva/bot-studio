@@ -39,18 +39,36 @@ function ids(value, limit) {
 }
 
 function cleanText(value, limit) {
-  return redactSecrets(typeof value === 'string' ? value : '').text
-    .replace(/(?:\/(?:Users|Volumes|home|private\/var)\/|[A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\r\n\t"'<>|`，。；]+/gi, '[本机路径]')
-    .replace(/[\u0000\u202a-\u202e\u2066-\u2069]/g, '').slice(0, limit);
+  const stripped = (typeof value === 'string' ? value : '').replace(/[\u0000\u202a-\u202e\u2066-\u2069]/g, '');
+  return redactSecrets(stripped).text
+    .replace(/(?:\/(?:Users|Volumes|home|private\/var)\/|[A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\r\n\t"'<>|`，。；]*/gi, '[本机路径]')
+    .slice(0, limit);
 }
 
 function cleanSkills(value = [], cap = meta.MAX_SKILLS, { name = 40, description = 600 } = {}) {
   if (value.length > cap) invalid('所选配置的技能数量超过便携格式上限。');
-  return value.map((skill, index) => ({
-    id: skill.id ?? 'skill_' + (index + 1),
-    name: cleanText(skill.name, name).trim() || '技能',
-    desc: cleanText(skill.desc, description)
-  }));
+  const seen = new Set();
+  return value.map((skill, index) => {
+    const cleanName = cleanText(skill.name, name).trim() || '技能';
+    const rawId = skill.id;
+    let skillId = isId(rawId) && !seen.has(rawId) ? rawId : '';
+    if (!skillId) {
+      const fallback = rawId == null ? 'skill_' + (index + 1) : '';
+      if (fallback && isId(fallback) && !seen.has(fallback)) {
+        skillId = fallback;
+      } else {
+        for (let attempt = 0; !skillId || seen.has(skillId); attempt++) {
+          skillId = 'skill_' + hash([String(rawId ?? ''), cleanName, index, attempt]).slice(0, 16);
+        }
+      }
+    }
+    seen.add(skillId);
+    return {
+      id: skillId,
+      name: cleanName,
+      desc: cleanText(skill.desc, description)
+    };
+  });
 }
 
 function cleanRoleLabels(value) {
@@ -237,7 +255,7 @@ function project({ selection: input, state, config, spaces, readWorkspace, readI
   let activeProfileId = whole || hasDefault ? config.activeProfileId || '' : '';
   recordProvider(activeProfileId);
   const profiles = (config.profiles || []).filter(model => whole || wantedProfiles.has(model.id)).map(model => ({
-    id: model.id, name: cleanText(model.name || model.id, 80), model: cleanText(model.model, 160), baseUrl: ''
+    id: model.id, name: cleanText(model.name || model.id, 80).trim() || model.id, model: cleanText(model.model, 160), baseUrl: ''
   }));
   const profileIds = new Set(profiles.map(model => model.id));
   for (const id of wantedProfiles) if (!profileIds.has(id)) profiles.push({ id, name: id, model: '', baseUrl: '' });

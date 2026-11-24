@@ -12732,19 +12732,32 @@ function registerIpc() {
     }
   });
   handle('magpie:install', async (_event, input) => {
-    assertExecutionOpen();
-    if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
-    let sourcePath;
-    if (input.kind === 'bundled') sourcePath = path.join(__dirname, 'vendor/dsh-x-magpie-0.7.2.tgz');
-    else {
-      const picked = await dialog.showOpenDialog(win, { title: uiText('导入 DSH 插件', 'Import DSH plugin'),
-        properties: [input.kind === 'directory' ? 'openDirectory' : 'openFile'],
-        ...(input.kind === 'file' ? { filters: [{ name: 'DSH plugin', extensions: ['tgz'] }] } : {}) });
-      if (picked.canceled || !picked.filePaths[0]) return { ...await magpieConnections().invoke('status'), cancelled: true };
-      sourcePath = picked.filePaths[0];
+    try {
+      assertExecutionOpen();
+      if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
+      let sourcePath;
+      if (input.kind === 'bundled') sourcePath = path.join(__dirname, 'vendor/dsh-x-magpie-0.7.2.tgz');
+      else {
+        const picked = await dialog.showOpenDialog(win, { title: uiText('导入 DSH 插件', 'Import DSH plugin'),
+          properties: [input.kind === 'directory' ? 'openDirectory' : 'openFile'],
+          ...(input.kind === 'file' ? { filters: [{ name: 'DSH plugin', extensions: ['tgz'] }] } : {}) });
+        if (picked.canceled || !picked.filePaths[0]) {
+          assertExecutionOpen();
+          return { ...await magpieConnections().invoke('status'), cancelled: true };
+        }
+        sourcePath = picked.filePaths[0];
+      }
+      assertExecutionOpen();
+      const result = input.kind === 'bundled' ? await magpieConnections().invoke('install') : await magpieConnections().importSelectedBundle(sourcePath);
+      if (result.ok) sendWorkbench('magpie:changed', result);
+      return result;
+    } catch (error) {
+      return {
+        ok: false,
+        code: /^MAGPIE_[A-Z_]+$/.test(error?.code || '') ? error.code : 'MAGPIE_INSTALL',
+        message: uiText('插件导入未成功，请检查发布包及依赖声明。', 'Plugin import failed. Check the release package and dependency declarations.'),
+      };
     }
-    try { assertExecutionOpen(); const result = input.kind === 'bundled' ? await magpieConnections().invoke('install') : await magpieConnections().importSelectedBundle(sourcePath); if (result.ok) sendWorkbench('magpie:changed', result); return result; }
-    catch { return { ok: false, code: 'MAGPIE_INSTALL', message: uiText('插件导入未成功，请检查发布包及依赖声明。', 'Plugin import failed. Check the release package and dependency declarations.') }; }
   });
   for (const operation of ['status', 'configure', 'enable', 'disable', 'sync', 'useModel']) {
     handle('magpie:' + operation, async (_event, input) => {
@@ -14789,7 +14802,7 @@ function registerIpc() {
       if (typeof req.slot === 'string') slotFilter = req.slot;
     }
     const apps = host.listApps();
-    return slotFilter ? apps.filter(app => app.slot === slotFilter) : apps;
+    return { apps: slotFilter ? apps.filter(app => app.slot === slotFilter) : apps };
   });
   mcpAppHandle('mcp-app:show-view', req => {
     const host = getMcpAppHost();
@@ -15134,38 +15147,50 @@ function registerIpc() {
   });
 
   handle('space:import', async (_e, botId) => {
-    if (!botId) return { ok: false, message: '缺少机器人 id' };
-    const res = await dialog.showOpenDialog(win, {
-      title: uiText('导入文件到这个机器人的空间', "Import a File to This Bot's Space"),
-      properties: ['openFile'],
-      filters: [
-        { name: uiText('文本 / 代码', 'Text / Code'), extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
-        { name: uiText('图片 / 视频 / 音频 / PDF', 'Images / Video / Audio / PDF'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'm4a', 'ogg', 'oga', 'flac', 'aac', 'opus', 'pdf'] },
-        { name: uiText('全部文件', 'All Files'), extensions: ['*'] }
-      ]
-    });
-    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
-    const p = res.filePaths[0];
-    const name = path.basename(p);
-    const importKind = fileViewerLib.importKindForFile(name);
-    if (importKind === 'rejected') return { ok: false, message: 'Bot Studio 只导入文本/代码或常见媒体文件' };
     try {
+      assertExecutionOpen();
+      if (!validBotId(botId) || !botById(botId)) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到这个机器人' };
+      const res = await dialog.showOpenDialog(win, {
+        title: uiText('导入文件到这个机器人的空间', "Import a File to This Bot's Space"),
+        properties: ['openFile'],
+        filters: [
+          { name: uiText('文本 / 代码', 'Text / Code'), extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
+          { name: uiText('图片 / 视频 / 音频 / PDF', 'Images / Video / Audio / PDF'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'm4a', 'ogg', 'oga', 'flac', 'aac', 'opus', 'pdf'] },
+          { name: uiText('全部文件', 'All Files'), extensions: ['*'] }
+        ]
+      });
+      if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+      assertExecutionOpen();
+      if (!botById(botId)) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到这个机器人' };
+      const p = res.filePaths[0];
+      const name = path.basename(p);
+      const importKind = fileViewerLib.importKindForFile(name);
+      if (importKind === 'rejected') return { ok: false, code: 'SPACE_IMPORT_UNSUPPORTED', message: 'Bot Studio 只导入文本/代码或常见媒体文件' };
       const stat = fs.statSync(p);
+      if (!stat.isFile()) return { ok: false, code: 'SPACE_IMPORT_NOT_FILE', message: '只能导入普通文件，不支持目录或特殊设备文件' };
       const limit = fileViewerLib.IMPORT_LIMITS[importKind];
-      if (stat.size > limit) return { ok: false, message: '文件超过 ' + Math.round(limit / 1024 / 1024) + 'MB 上限，先拆一下再导入' };
+      if (stat.size > limit) return { ok: false, code: 'SPACE_IMPORT_TOO_LARGE', message: '文件超过 ' + Math.round(limit / 1024 / 1024) + 'MB 上限，先拆一下再导入' };
+      const storedName = safeName(name);
       if (importKind === 'text') {
         const content = fs.readFileSync(p, 'utf8');
-        store.writeFile(botId, name, content);
-        return { ok: true, name, content, size: stat.size, media: false };
+        const wrote = store.writeFile(botId, storedName, content);
+        if (!wrote || wrote.ok === false) return { ok: false, code: 'SPACE_IMPORT_WRITE_FAILED', message: '写入空间文件失败，请检查磁盘权限后重试。' };
+        return { ok: true, name: storedName, content, size: stat.size, media: false };
       }
       // 媒体只复制落盘，不读进内存，也不进 bots.json（bot.files 只记元数据）。
       const dir = store.ensureSpace(botId);
-      const target = path.join(dir, safeName(name));
+      const target = path.join(dir, storedName);
       store._assertInside(target);
       fs.copyFileSync(p, target);
-      return { ok: true, name, size: stat.size, media: true, kind: fileViewerLib.sniffKind(name).kind };
+      return { ok: true, name: storedName, size: stat.size, media: true, kind: fileViewerLib.sniffKind(storedName).kind };
     } catch (e) {
-      return { ok: false, message: '读取失败：' + e.message };
+      const code = typeof e?.code === 'string' && e.code ? e.code : 'SPACE_IMPORT_FAILED';
+      const message = code === 'ENOENT' ? '所选文件不存在或已被移除'
+        : code === 'EACCES' || code === 'EPERM' ? '没有权限读取或写入该文件'
+          : code === 'ENOSPC' ? '磁盘空间不足，无法导入文件'
+            : (typeof e?.code === 'string' && /^PROFILE_|^EXECUTION_|^APP_/.test(e.code) && e.message) ? e.message
+              : '导入文件失败，请重试。';
+      return { ok: false, code, message };
     }
   });
 
@@ -15224,22 +15249,41 @@ function registerIpc() {
   });
   session.fromPartition('openbot-file-viewer').protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
 
+  const viewerErrorReply = (error) => {
+    const code = typeof error?.code === 'string' && error.code ? error.code : 'VIEWER_OPEN_FAILED';
+    const raw = typeof error?.message === 'string' ? error.message.trim() : '';
+    if (code === 'ENOENT') return { ok: false, code: 'FILE_NOT_FOUND', message: '文件不存在或已被移除' };
+    if (code === 'EACCES' || code === 'EPERM') return { ok: false, code: 'FILE_ACCESS_DENIED', message: '没有权限读取该文件' };
+    if (['文件名无效', '不是普通文件', '不是空间内的普通文件', '文件在读取前已变更'].includes(raw)) {
+      return { ok: false, code, message: raw };
+    }
+    return { ok: false, code, message: '无法打开此文件，请重试。' };
+  };
+
   handle('viewer:open-space', (_e, req) => {
-    const bot = botById(req && req.botId);
-    if (!bot) return { ok: false, message: '找不到这个机器人' };
-    const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, req.name);
-    presentFileToViewer(resolved, { botName: bot.name });
-    return { ok: true, name: resolved.name, kind: resolved.kind };
+    try {
+      const bot = botById(req && req.botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到这个机器人' };
+      const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, req && req.name);
+      presentFileToViewer(resolved, { botName: bot.name });
+      return { ok: true, name: resolved.name, kind: resolved.kind };
+    } catch (error) {
+      return viewerErrorReply(error);
+    }
   });
 
   handle('viewer:open-task', (_e, req) => {
-    const bot = botById(req && req.botId);
-    if (!bot) return { ok: false, message: '找不到这个机器人' };
-    const file = (bot.files || []).find((f) => f && (f.taskId === req.taskId || f.id === 'f_' + req.taskId));
-    if (!file || !file.name) return { ok: false, message: '这个任务没有留下产物文件' };
-    const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, file.name);
-    presentFileToViewer(resolved, { botName: bot.name });
-    return { ok: true, name: resolved.name, kind: resolved.kind };
+    try {
+      const bot = botById(req && req.botId);
+      if (!bot) return { ok: false, code: 'BOT_NOT_FOUND', message: '找不到这个机器人' };
+      const file = (bot.files || []).find((f) => f && (f.taskId === req.taskId || f.id === 'f_' + req.taskId));
+      if (!file || !file.name) return { ok: false, code: 'TASK_FILE_NOT_FOUND', message: '这个任务没有留下产物文件' };
+      const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, file.name);
+      presentFileToViewer(resolved, { botName: bot.name });
+      return { ok: true, name: resolved.name, kind: resolved.kind };
+    } catch (error) {
+      return viewerErrorReply(error);
+    }
   });
 
   // 下面几个只认查看窗口自己的请求（companion 同款发送方校验）。
@@ -15828,55 +15872,106 @@ function registerIpc() {
     return { ok: true, dir: v.dir, device: deviceName(), files, warning };
   });
 
-  handle('vault:list', () => ({ ok: true, files: getVault().list() }));
+  const vaultErrorReply = (error, fallback = '共享仓库操作失败，请重试。') => {
+    const code = typeof error?.code === 'string' && error.code ? error.code : 'VAULT_ERROR';
+    const raw = typeof error?.message === 'string' ? error.message.trim() : '';
+    const safeDomain = raw && !/[\/\\]/.test(raw) && !/^(ENOENT|EACCES|EPERM|ENOSPC|EISDIR|ENOTDIR)\b/.test(raw)
+      && !/Error invoking remote method/i.test(raw) && /^[\u4e00-\u9fff]/.test(raw);
+    return { ok: false, code, message: safeDomain ? raw : fallback };
+  };
+
+  handle('vault:list', () => {
+    try { return { ok: true, files: getVault().list() }; }
+    catch (error) { return vaultErrorReply(error, '无法读取共享仓库文件列表，请重试。'); }
+  });
 
   handle('vault:write', (_e, req) => {
-    const r = req || {};
-    const out = getVault().write(r.name, r.content, { device: deviceName() });
-    return out;
+    try {
+      assertExecutionOpen();
+      const r = req || {};
+      return getVault().write(r.name, r.content, { device: deviceName() });
+    } catch (error) {
+      return vaultErrorReply(error, '写入共享仓库失败，请重试。');
+    }
   });
 
   handle('vault:read', (_e, name) => {
-    const file = getVault().read(name);
-    return file ? { ok: true, ...file } : { ok: false, message: '共享仓库里没有这个文件' };
+    try {
+      const file = getVault().read(name);
+      return file ? { ok: true, ...file } : { ok: false, code: 'VAULT_NOT_FOUND', message: '共享仓库里没有这个文件' };
+    } catch (error) {
+      return vaultErrorReply(error, '读取共享仓库文件失败，请重试。');
+    }
   });
 
-  handle('vault:remove', (_e, name) => getVault().remove(name));
+  handle('vault:remove', (_e, name) => {
+    try {
+      assertExecutionOpen();
+      return getVault().remove(name);
+    } catch (error) {
+      return vaultErrorReply(error, '移出共享仓库文件失败，请重试。');
+    }
+  });
 
   handle('vault:pick', async () => {
-    const picked = await dialog.showOpenDialog(win, {
-      title: uiText('选择共享仓库目录（网盘同步目录 / NAS 挂载点）', 'Choose a Shared Folder (Sync Folder or NAS Mount)'),
-      properties: ['openDirectory', 'createDirectory']
-    });
-    if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
-    const dir = picked.filePaths[0];
-    const saved = config.setNode({ vaultDir: dir });
-    if (saved.ok === false) return saved;
-    vaultCache = null;
-    return { ok: true, dir, files: getVault().list() };
+    try {
+      assertExecutionOpen();
+      const picked = await dialog.showOpenDialog(win, {
+        title: uiText('选择共享仓库目录（网盘同步目录 / NAS 挂载点）', 'Choose a Shared Folder (Sync Folder or NAS Mount)'),
+        properties: ['openDirectory', 'createDirectory']
+      });
+      if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      assertExecutionOpen();
+      const dir = picked.filePaths[0];
+      const saved = config.setNode({ vaultDir: dir });
+      if (saved.ok === false) return saved;
+      vaultCache = null;
+      return { ok: true, dir, files: getVault().list() };
+    } catch (error) {
+      return vaultErrorReply(error, '设置共享仓库目录失败，请重试。');
+    }
   });
 
   handle('vault:add-bot-file', (_e, req) => {
-    const r = req || {};
-    const bot = (currentState.bots || []).find((b) => b && b.id === r.botId);
-    const file = bot && (bot.files || []).find((f) => f && f.id === r.fileId);
-    if (!file) return { ok: false, message: '找不到这个文件' };
-    return getVault().write(file.name, file.content || '', { device: deviceName() });
+    try {
+      assertExecutionOpen();
+      const r = req || {};
+      const bot = (currentState.bots || []).find((b) => b && b.id === r.botId);
+      const file = bot && (bot.files || []).find((f) => f && f.id === r.fileId);
+      if (!file) return { ok: false, code: 'VAULT_FILE_NOT_FOUND', message: '找不到这个文件' };
+      return getVault().write(file.name, file.content || '', { device: deviceName() });
+    } catch (error) {
+      return vaultErrorReply(error, '加入共享仓库失败，请重试。');
+    }
   });
 
   handle('vault:push', async (_e, name) => {
-    const file = getVault().read(name);
-    if (!file) return { ok: false, message: '共享仓库里没有这个文件' };
-    return nodeClient().vaultWrite(file.name, file.content);
+    try {
+      assertExecutionOpen();
+      const file = getVault().read(name);
+      if (!file) return { ok: false, code: 'VAULT_NOT_FOUND', message: '共享仓库里没有这个文件' };
+      return await nodeClient().vaultWrite(file.name, file.content);
+    } catch (error) {
+      return vaultErrorReply(error, '上传共享文件到节点失败，请检查节点配置后重试。');
+    }
   });
 
   handle('vault:pull', async (_e, name) => {
-    const remote = await nodeClient().vaultRead(name);
-    if (!remote.ok) return remote;
-    return getVault().write(remote.name, remote.content, { device: deviceName() });
+    try {
+      assertExecutionOpen();
+      const remote = await nodeClient().vaultRead(name);
+      if (!remote || !remote.ok) return remote || { ok: false, code: 'VAULT_PULL_FAILED', message: '从节点读取共享文件失败。' };
+      assertExecutionOpen();
+      return getVault().write(remote.name, remote.content, { device: deviceName() });
+    } catch (error) {
+      return vaultErrorReply(error, '从节点同步共享文件失败，请重试。');
+    }
   });
 
-  handle('node:vault-list', async () => nodeClient().vaultList());
+  handle('node:vault-list', async () => {
+    try { return await nodeClient().vaultList(); }
+    catch (error) { return vaultErrorReply(error, '读取节点共享仓库失败，请检查节点配置后重试。'); }
+  });
 
   handle('tailscale:status', () => {
     const info = tailscale.detect();

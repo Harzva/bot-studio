@@ -49,7 +49,11 @@
       parent.append(result); return result;
     }
     function setError(node, error) {
-      node.textContent = error?.message || tr('操作未完成。', 'Action did not complete.');
+      const raw = error && typeof error === 'object' && error.message != null
+        ? String(error.message)
+        : (typeof error === 'string' ? error : '');
+      const cleaned = raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+      node.textContent = cleaned || tr('操作未完成。', 'Action did not complete.');
     }
     function submit(form, label, fn, marker, mark, errorHost = null) {
       const save = el('button', label, 'ob-knowledge-button ob-knowledge-primary');
@@ -395,26 +399,29 @@
       receipt.tabIndex = -1;
       disclosure.append(references, receipt);
       let changed = false;
+      let wikiOpenSeq = 0;
       form.addEventListener('input', event => { if (event.target.name !== 'wiki-reference') changed = true; });
       for (const ref of entry?.wikiReferences || []) {
         const row = el('li');
         const label = ref.title || ref.id;
         const control = button(label, async () => {
+          if (ref.type === 'page' && changed) {
+            messages.textContent = tr('请先保存当前更改，再打开关联页。', 'Save your changes before opening the related page.');
+            return;
+          }
+          const req = ++wikiOpenSeq;
           try {
-            if (ref.type === 'page' && changed) {
-              messages.textContent = tr('请先保存当前更改，再打开关联页。', 'Save your changes before opening the related page.');
-              return;
-            }
             const request = ref.type === 'page' ? { id: ref.id } : { id: entry.id, taskId: ref.id };
             receipt.hidden = true;
             receipt.replaceChildren();
             messages.textContent = '';
             const result = await call(scope, 'botKnowledge', 'wiki-open', request);
-            if (!modal.open || !current(scope)) return;
+            if (!modal.open || !current(scope) || req !== wikiOpenSeq) return;
             if (result.entry) {
               edit(scope, result.entry, opener);
               return;
             }
+            receipt.replaceChildren();
             const heading = el('h3', tr('原任务回执', 'Original task receipt'));
             heading.id = receiptLabel;
             receipt.append(heading, el('p', result.task.title
@@ -428,7 +435,7 @@
             }, 'wikiAction', 'close-receipt'));
             receipt.hidden = false;
             receipt.focus();
-          } catch (error) { if (modal.open && current(scope)) setError(messages, error); }
+          } catch (error) { if (modal.open && current(scope) && req === wikiOpenSeq) setError(messages, error); }
         }, 'wikiOpen', ref.id);
         row.append(control);
         if (ref.needsReview) row.append(el('span', tr(' 回执已更新，请核对后重新保存。', ' The receipt changed. Review it before saving again.')));
@@ -531,20 +538,48 @@
       if (!scope) return;
       const modal = shell('ob-bot-reply-style', tr('回复风格', 'Reply style'), opener, scope);
       const msg = status(modal);
+      const content = el('div');
+      const retry = button(tr('重试', 'Retry'), () => { void loadStyle(); }, 'knowledgeAction', 'style-retry');
+      retry.hidden = true;
+      modal.append(content, retry);
       modal.showModal();
-      try {
-        const {style} = await call(scope,'botKnowledge','list',{kind:'script'});
-        if (!modal.open || !current(scope)) return;
-        const form = el('form'); modal.append(form);
-        const text = field(form, tr('表达方式', 'How this Bot should write'), 'style', 'textarea', style.value,{max:4000});
-        text.rows = 5;
-        form.append(el('p',tr('例如：简洁、亲切，先给结论。风格不改变已发布的话术和业务规则。','For example: concise and friendly, lead with the answer. Style does not change published scripts or policies.'),'ob-knowledge-hint'));
-        submit(form,tr('保存风格','Save style'),async () => {
-          await call(scope,'botKnowledge','style-save',{value:text.value,expectedRevision:style.revision});
-          modal.close();
-        },'knowledgeAction','style-save',msg);
-        text.focus();
-      } catch (error) { setError(msg,error); }
+      let loadSeq = 0;
+      async function loadStyle() {
+        const req = ++loadSeq;
+        retry.hidden = true;
+        retry.disabled = true;
+        msg.textContent = tr('正在读取回复风格…', 'Loading reply style…');
+        content.replaceChildren();
+        try {
+          let result;
+          try {
+            result = await call(scope,'botKnowledge','list',{kind:'script'});
+          } catch (error) {
+            if (error.code !== 'KNOWLEDGE_SCOPE_DENIED' || !commitNavigation || !modal.open || !current(scope) || req !== loadSeq) throw error;
+            await commitNavigation();
+            if (!modal.open || !current(scope) || req !== loadSeq) return;
+            result = await call(scope,'botKnowledge','list',{kind:'script'});
+          }
+          if (!modal.open || !current(scope) || req !== loadSeq) return;
+          const {style} = result;
+          msg.textContent = '';
+          const form = el('form'); content.append(form);
+          const text = field(form, tr('表达方式', 'How this Bot should write'), 'style', 'textarea', style.value,{max:4000});
+          text.rows = 5;
+          form.append(el('p',tr('例如：简洁、亲切，先给结论。风格不改变已发布的话术和业务规则。','For example: concise and friendly, lead with the answer. Style does not change published scripts or policies.'),'ob-knowledge-hint'));
+          submit(form,tr('保存风格','Save style'),async () => {
+            await call(scope,'botKnowledge','style-save',{value:text.value,expectedRevision:style.revision});
+            modal.close();
+          },'knowledgeAction','style-save',msg);
+          text.focus();
+        } catch (error) {
+          if (!modal.open || !current(scope) || req !== loadSeq) return;
+          setError(msg,error);
+          retry.hidden = false;
+          retry.disabled = false;
+        }
+      }
+      await loadStyle();
     }
     function openCustomer() {
       const scope = getScope();

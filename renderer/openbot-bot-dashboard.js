@@ -23,6 +23,7 @@
     disclosures: {},
     pendingFocus: '',
     pendingBotId: '',
+    selectVersion: 0,
     requireActivityEcho: false,
     activityQueryError: '',
     activityRequestVersion: 0,
@@ -265,10 +266,24 @@
 
   function selectBot(botId) {
     if (typeof state.options.onSelectBot !== 'function') return;
-    state.pendingBotId = id(botId);
+    var nextId = id(botId);
+    var version = ++state.selectVersion;
+    state.pendingBotId = nextId;
     requestFocus('profile');
     render();
-    state.options.onSelectBot(id(botId), copyQuery(state.query));
+    function recoverSelectFailure() {
+      if (version !== state.selectVersion || state.pendingBotId !== nextId) return;
+      state.pendingBotId = '';
+      update({ ok: false, message: tr('切换 Bot 失败，请重试。', 'Could not switch Bot. Try again.') });
+    }
+    try {
+      var result = state.options.onSelectBot(nextId, copyQuery(state.query));
+      if (result && typeof result.then === 'function') {
+        result.then(null, recoverSelectFailure);
+      }
+    } catch (_) {
+      recoverSelectFailure();
+    }
   }
 
   function metricTitle(key, snapshot) {
@@ -1132,9 +1147,12 @@
     return chars.length > 4 ? chars.slice(0, 4).join('') + '…' : chars.join('');
   }
 
+  function fleetUsageMetric(metric) {
+    return metric && metric.known > 0 && !metric.overflow && typeof metric.value === 'number' ? metric.value : null;
+  }
+
   function fleetTokenTotal(bot) {
-    var total = bot && bot.usage && bot.usage.tokens && bot.usage.tokens.total;
-    return total && total.known > 0 && !total.overflow && typeof total.value === 'number' ? total.value : null;
+    return fleetUsageMetric(bot && bot.usage && bot.usage.tokens && bot.usage.tokens.total);
   }
 
   function fleetUsageCoverage(bot) {
@@ -1523,10 +1541,10 @@
       [tr('结果未知', 'Outcome unknown'), number(bot.unknownResults || 0)],
       [tr('验收确认 / 未达成', 'Accepted / unmet'), number(bot.completionConfirmed || 0) + ' / ' + number(bot.completionUnmet || 0)],
       [tr('平均耗时', 'Average duration'), durationLabel(bot.averageDurationMs)],
-      [tr('tokens 输入', 'Input tokens'), compactNumber(bot.usage && bot.usage.tokens.input.known > 0 ? bot.usage.tokens.input.value : null)],
-      [tr('tokens 输出', 'Output tokens'), compactNumber(bot.usage && bot.usage.tokens.output.known > 0 ? bot.usage.tokens.output.value : null)],
+      [tr('tokens 输入', 'Input tokens'), compactNumber(fleetUsageMetric(bot && bot.usage && bot.usage.tokens && bot.usage.tokens.input))],
+      [tr('tokens 输出', 'Output tokens'), compactNumber(fleetUsageMetric(bot && bot.usage && bot.usage.tokens && bot.usage.tokens.output))],
       [tr('tokens 合计', 'Total tokens'), compactNumber(fleetTokenTotal(bot))],
-      [tr('缓存命中', 'Cache hits'), compactNumber(bot.usage && bot.usage.cache.hit.known > 0 ? bot.usage.cache.hit.value : null)],
+      [tr('缓存命中', 'Cache hits'), compactNumber(fleetUsageMetric(bot && bot.usage && bot.usage.cache && bot.usage.cache.hit))],
       [tr('实际报告成本', 'Reported cost'), fleetCostLabel(bot)],
       [tr('用量覆盖', 'Usage coverage'), fleetUsageCoverage(bot)]
     ].forEach(function (item) {
@@ -1988,7 +2006,7 @@
       var coverage = renderCoverage(snapshot);
       if (coverage) content.appendChild(coverage);
     }
-    if (!profile && !bots && !spaces) {
+    if (!profile && !bots && !spaces && !activityEnabled) {
       var empty = el('section', 'org-bot-dashboard-empty');
       empty.id = 'org-bot-dashboard-empty';
       empty.appendChild(el('strong', '', tr('当前没有可核查的数据',"No verifiable data available")));
@@ -2045,6 +2063,7 @@
     state.tableScroll = {};
     state.disclosures = {};
     state.pendingBotId = '';
+    state.selectVersion += 1;
     state.requireActivityEcho = false;
     state.activityQueryError = '';
     state.activityRequestVersion = 0;
@@ -2072,6 +2091,7 @@
         state.disclosures = {};
         state.pendingFocus = '';
         state.pendingBotId = '';
+        state.selectVersion += 1;
         state.requireActivityEcho = false;
         state.activityQueryError = '';
         state.activityRequestVersion = 0;

@@ -560,7 +560,7 @@ class BotServiceManager {
         .finally(() => { this.expiringGrants.delete(grantId); });
     });
   }
-  webAccess({ publicationId, grantId, botId, revision, mode, name }) {
+  webAccess({ publicationId, grantId, botId, revision, mode, name }, { consumeQuota = false, recordUse = false } = {}) {
     this.ready();
     const now = Date.now();
     const p = this.data.publications.find(row => row.id === publicationId && row.botId === botId);
@@ -580,8 +580,8 @@ class BotServiceManager {
       return policy;
     }
     if (mode === 'direct' && policy.directTools.includes(name) && grant.scopes.includes('tool:' + name)) {
-      this.consumeDailyQuota(grant, now);
-      this.recordGrantUsed(grant.id, now);
+      if (consumeQuota) this.consumeDailyQuota(grant, now);
+      if (recordUse) this.recordGrantUsed(grant.id, now);
       return policy;
     }
     fail('FORBIDDEN', '调用方没有该网页工具的权限。');
@@ -590,6 +590,9 @@ class BotServiceManager {
     const policy = this.webAccess(access);
     if (this.webActive.size >= 16 || [...this.webActive].filter(row => row.grantId === access.grantId).length >= 4) {
       fail('RATE_LIMITED', '网页工具当前繁忙。');
+    }
+    if (access.mode === 'direct') {
+      this.webAccess(access, { consumeQuota: true, recordUse: true });
     }
     const controller = new AbortController();
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;

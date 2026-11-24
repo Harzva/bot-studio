@@ -153,7 +153,7 @@ class CodexThreadSessionPool {
     await closing;
   }
 
-  async _startSession({ key, homeId, visible, meta, create, manageInflight = true }) {
+  async _startSession({ key, homeId, visible, meta, create, manageInflight = true, onRegistered = null }) {
     const current = this.now();
     const session = {
       key, homeId, meta: { ...(meta || {}) }, state: 'starting', visible: visible === true,
@@ -164,6 +164,7 @@ class CodexThreadSessionPool {
       deleteStatus: null, closePromise: null, botRefId: meta?.botRefId || null
     };
     this.sessions.set(key, session);
+    try { onRegistered?.(); } catch (_) {}
     let created = null;
     const starting = (async () => {
       created = await create({ key, homeId, meta: session.meta });
@@ -215,15 +216,27 @@ class CodexThreadSessionPool {
       // keys can both observe a free slot and exceed maxPerHome/maxGlobal.
       const prior = this.admission;
       let release;
+      let released = false;
+      const releaseOnce = () => {
+        if (released) return;
+        released = true;
+        release();
+      };
       const gate = new Promise(resolve => { release = resolve; });
       this.admission = prior.catch(() => {}).then(() => gate);
       await prior.catch(() => {});
+      let startPromise;
       try {
+        this._assertOpen();
         await this._ensureCapacity(homeId);
-        return this._startSession({ key, homeId, visible, meta, create, manageInflight: false });
+        this._assertOpen();
+        startPromise = this._startSession({
+          key, homeId, visible, meta, create, manageInflight: false, onRegistered: releaseOnce
+        });
       } finally {
-        release();
+        releaseOnce();
       }
+      return await startPromise;
     })();
     this.inflight.set(key, task);
     task.catch(() => {}).finally(() => {
@@ -461,8 +474,18 @@ class CodexThreadSessionPool {
       try { this.clearTimer(this.timer); } catch (_) {}
       this.timer = null;
     }
-    const targets = [...this.sessions.values()];
-    this.closeAllPromise = Promise.all(targets.map(session => this._remove(session, reason))).then(() => undefined);
+    this.closeAllPromise = (async () => {
+      const targets = [...this.sessions.values()];
+      await Promise.all(targets.map(session => this._remove(session, reason)));
+      const inflight = [...this.inflight.values()];
+      if (inflight.length) {
+        await Promise.allSettled(inflight.map(pending => this._withTimeout(pending).catch(() => {})));
+      }
+      const stragglers = [...this.sessions.values()];
+      if (stragglers.length) {
+        await Promise.all(stragglers.map(session => this._remove(session, reason)));
+      }
+    })();
     return this.closeAllPromise;
   }
 

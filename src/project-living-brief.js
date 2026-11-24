@@ -272,6 +272,57 @@ function resolveFallbackHomeRoots(workspace, rootPaths = new Set()) {
   return resolveFallbackHomeContext(workspace, rootPaths).homes;
 }
 
+function isUsefulProjectCwd(value) {
+  if (typeof value !== 'string' || !value || !path.isAbsolute(value)) return false;
+  const resolved = path.resolve(value);
+  if (resolved === path.parse(resolved).root) return false;
+  if (resolved === '/Volumes' || /^\/Volumes\/[^/]+$/.test(resolved)) return false;
+  const homes = [];
+  for (const candidate of [os.homedir(), process.env.HOME]) {
+    if (typeof candidate === 'string' && path.isAbsolute(candidate)) {
+      const r = path.resolve(candidate);
+      if (!homes.includes(r)) homes.push(r);
+      try {
+        const real = fs.realpathSync(r);
+        if (!homes.includes(real)) homes.push(real);
+      } catch (_) {}
+    }
+  }
+  if (homes.includes(resolved)) return false;
+  const tmpResolved = path.resolve(os.tmpdir());
+  let tmpReal = '';
+  try { tmpReal = fs.realpathSync(tmpResolved); } catch (_) { tmpReal = ''; }
+  const blockedExact = new Set([
+    '/tmp',
+    '/private/tmp',
+    '/var/folders',
+    '/private/var/folders',
+    '/System',
+    '/Library',
+    '/Applications',
+    tmpResolved,
+    tmpReal,
+    ...homes.map(h => path.join(h, 'Library'))
+  ].filter(Boolean));
+  if (blockedExact.has(resolved)) return false;
+  const blockedPrefixes = [
+    '/System' + path.sep,
+    '/Library' + path.sep,
+    '/private/tmp' + path.sep,
+    ...homes.map(h => path.join(h, 'Library') + path.sep)
+  ];
+  if (tmpResolved !== '/tmp' && tmpReal !== '/tmp') {
+    blockedPrefixes.push('/tmp' + path.sep);
+  }
+  if (blockedPrefixes.some(prefix => resolved.startsWith(prefix))) return false;
+  if (process.platform === 'darwin' && /^\/Users\/[^/]+\/Library(?:\/|$)/.test(resolved)) {
+    const insideTmp = resolved.startsWith(tmpResolved + path.sep) || (tmpReal && resolved.startsWith(tmpReal + path.sep));
+    if (!insideTmp) return false;
+  }
+  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/.test(resolved)) return false;
+  return true;
+}
+
 function readCodexRolloutsReadOnly(homeRoot, targetRoots, includeAllProjects) {
   const results = [];
   const sessionsDir = path.join(homeRoot, '.codex', 'sessions');
@@ -290,15 +341,21 @@ function readCodexRolloutsReadOnly(homeRoot, targetRoots, includeAllProjects) {
     try { if (fs.realpathSync(dir) !== dir) return; } catch (_) { return; }
     let stream;
     try { stream = fs.opendirSync(dir); } catch (_) { return; }
+    const entries = [];
     try {
       let entry;
-      while ((entry = stream.readSync()) && files.length < 200) {
+      while ((entry = stream.readSync())) {
         if (entry.isSymbolicLink()) continue;
-        const full = path.join(dir, entry.name);
-        if (entry.isFile() && entry.name.endsWith('.jsonl')) files.push(full);
-        else if (entry.isDirectory() && depth > 0) walk(full, depth - 1);
+        entries.push({ name: entry.name, isFile: entry.isFile(), isDirectory: entry.isDirectory() });
       }
     } finally { stream.closeSync(); }
+    entries.sort((a, b) => b.name.localeCompare(a.name));
+    for (const entry of entries) {
+      if (files.length >= 200) break;
+      const full = path.join(dir, entry.name);
+      if (entry.isFile && entry.name.endsWith('.jsonl')) files.push(full);
+      else if (entry.isDirectory && depth > 0) walk(full, depth - 1);
+    }
   };
   walk(sessionsDir, 4);
 
@@ -337,7 +394,7 @@ function readCodexRolloutsReadOnly(homeRoot, targetRoots, includeAllProjects) {
           if (role === 'assistant' && joined && !assistantText) assistantText = joined;
         }
       }
-      if (!sessionId || !cwdCanonical) continue;
+      if (!sessionId || !cwdCanonical || !isUsefulProjectCwd(cwdCanonical)) continue;
       const matchesTarget = targetRoots.has(cwdCanonical);
       if (!includeAllProjects && !matchesTarget) continue;
       results.push({
@@ -395,10 +452,12 @@ function readCodexStateDbFallback(homeRoot, targetRoots, includeAllProjects, can
         if (!item) return;
         const rawNativeId = item.nativeId || (String(item.id).includes(':thread:') ? String(item.id).split(':thread:').pop() : item.id);
         if (!rawNativeId || seenThreadIds.has(rawNativeId)) return;
-        seenThreadIds.add(rawNativeId);
         const canonCwd = canonPath(item.cwd) || canonPath(fallbackCwd);
-        const projRoots = (item.projectId && projectRootsById.get(item.projectId)) || [];
-        const candidateRoots = [canonCwd, ...projRoots].filter(Boolean);
+        const usefulCwd = canonCwd && isUsefulProjectCwd(canonCwd) ? canonCwd : null;
+        const projRoots = ((item.projectId && projectRootsById.get(item.projectId)) || []).filter(isUsefulProjectCwd);
+        const candidateRoots = [usefulCwd, ...projRoots].filter(Boolean);
+        if (!candidateRoots.length) return;
+        seenThreadIds.add(rawNativeId);
         const matchesTarget = candidateRoots.some(r => targetRoots.has(r));
         if (!includeAllProjects && !matchesTarget) return;
         let userSnippet = '';
@@ -418,9 +477,9 @@ function readCodexStateDbFallback(homeRoot, targetRoots, includeAllProjects, can
           sourceId: src.id,
           threadId: item.id,
           nativeId: rawNativeId,
-          cwdCanonical: canonCwd || projRoots[0] || null,
+          cwdCanonical: usefulCwd || projRoots[0] || null,
           matchesTarget,
-          title: item.title || rawNativeId,
+          title: redactBriefSecrets(item.title || rawNativeId).text.slice(0, 80),
           userSnippet,
           assistantSnippet,
           updatedAt: item.updatedAt || item.createdAt || null
@@ -501,7 +560,8 @@ function scanLocalAgentHomesFallback({ workspace, rootPaths = new Set(), include
         try { projs = adapter.listProjects(src.id, { limit: 50 })?.projects || []; } catch (_) { continue; }
         for (const proj of projs) {
           const rawRoots = Array.isArray(proj?.roots) ? proj.roots : [proj?.cwd || proj?.canonicalPath || proj?.path].filter(Boolean);
-          const canonRoots = rawRoots.map(canonPath).filter(Boolean);
+          const canonRoots = rawRoots.map(canonPath).filter(p => p && isUsefulProjectCwd(p));
+          if (!canonRoots.length) continue;
           const matchesTarget = canonRoots.some(r => rootPaths.has(r));
           if (!includeAllProjects && !matchesTarget) continue;
           let thrs;
@@ -530,7 +590,7 @@ function scanLocalAgentHomesFallback({ workspace, rootPaths = new Set(), include
               nativeId: rawNativeId,
               cwdCanonical: canonRoots[0] || null,
               matchesTarget,
-              title: item.title || rawNativeId,
+              title: redactBriefSecrets(item.title || rawNativeId).text.slice(0, 80),
               userSnippet,
               assistantSnippet,
               updatedAt: item.updatedAt || item.createdAt || null
@@ -707,28 +767,34 @@ async function readProjectDistillationInputs({ workspace, projectConversationSer
   }
 
   for (const s of orderedNative) {
+    if (!s || typeof s !== 'object') continue;
     const adapter = String(s.adapterId || 'unknown').toLowerCase();
+    const threadIdStr = typeof s.threadId === 'string' ? s.threadId : '';
+    const rawNativeId = typeof s.nativeId === 'string' && s.nativeId
+      ? s.nativeId
+      : (threadIdStr.includes(':thread:') ? threadIdStr.split(':thread:').pop() : threadIdStr);
+    if (!rawNativeId) continue;
     observedEngines.add(adapter);
-    const rawNativeId = s.nativeId || (s.threadId.includes(':thread:') ? s.threadId.split(':thread:').pop() : s.threadId);
     if (!seenBacklinks.has(rawNativeId)) {
       seenBacklinks.add(rawNativeId);
-      backlinks.push({ runtime: adapter, kind: 'native-session', sourceId: s.sourceId, sessionId: rawNativeId, fullThreadId: s.threadId, title: redactBriefSecrets(s.title || rawNativeId).text.slice(0, 80), updatedAt: s.updatedAt || null });
+      backlinks.push({ runtime: adapter, kind: 'native-session', sourceId: s.sourceId, sessionId: rawNativeId, fullThreadId: threadIdStr || rawNativeId, title: redactBriefSecrets(s.title || rawNativeId).text.slice(0, 80), updatedAt: s.updatedAt || null });
     }
     if (spaceId !== 'personal') continue;
     if (typeof s.userSnippet === 'string' || typeof s.assistantSnippet === 'string') {
       sessionRecords.push({
         runtime: adapter,
         sessionId: rawNativeId,
-        userSnippet: s.userSnippet || '',
-        assistantSnippet: s.assistantSnippet || ''
+        userSnippet: s.userSnippet ? cleanTurnSnippet(s.userSnippet) : '',
+        assistantSnippet: s.assistantSnippet ? cleanTurnSnippet(s.assistantSnippet) : ''
       });
       continue;
     }
+    if (!threadIdStr) continue;
     try {
       const readerFn = String(s.sourceId || '').startsWith('codex-source-') ? workspace.readCodexHistory : workspace.readAgentHistory;
       if (typeof readerFn !== 'function') continue;
       const page = await readerFn.call(workspace, {
-        spaceId: 'personal', scopeRevision, action: 'thread', sourceId: s.sourceId, threadId: s.threadId, limit: 20
+        spaceId: 'personal', scopeRevision, action: 'thread', sourceId: s.sourceId, threadId: threadIdStr, limit: 20
       });
       const items = Array.isArray(page?.items) ? page.items : [];
       const userTurn = [...items].reverse().find(m => m && m.kind === 'user' && m.text);

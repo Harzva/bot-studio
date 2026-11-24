@@ -10,6 +10,7 @@ const { HardwareAudio } = require('./hardware-audio');
 const { EnergyEndpoint } = require('./hardware-audio-endpoint');
 const { clipMiddle, estimateTextTokens } = require('./context-budget');
 const { classifyVoiceControl } = require('./voice-control-intent');
+const { redactSecrets } = require('./secret-redactor');
 const {
   PRESENTER_BOT_ID,
   defaultUserDataDir,
@@ -27,6 +28,8 @@ const MAX_PRIMER_TOKENS = 1500;
 const MAX_TRANSCRIPTS = 16;
 const MAX_HISTORY_LOG = 120;
 const MAX_LINKS = 12;
+const MAX_PLAYBOOK_BYTES = 4 * 1024 * 1024;
+const SENSITIVE_QUERY_PARAM_RE = /^(?:api[_-]?key|apikey|token|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd|key|auth|sig|signature|x-amz-signature|x-amz-security-token|x-goog-signature)$/i;
 const QUESTION_RE = /[?？]|(?:怎么|如何|多少|进度|为什么|哪个|哪里|链接|文档|版本|演示|查一下|看看)/;
 const STOP_PHRASE_RE = /^(?:请)?(?:停一下|等一下|暂停|停止演示|停止接管|闭嘴|别说了)[。！!?.？]*$/;
 
@@ -62,12 +65,49 @@ function matchMeetingWakePrefix(rawText, wakeNames = []) {
   return { cleanText, addressed: Boolean(wakeName), wakeName };
 }
 
+function sanitizeMeetingText(value) {
+  const raw = String(value || '');
+  if (!raw) return '';
+  let text = redactSecrets(raw, {
+    includeXai: true,
+    includeQueryParams: true,
+    includeBroadAuth: true
+  }).text;
+  if (text.includes('-----BEGIN ')) {
+    text = text.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '[REDACTED]');
+  }
+  return text;
+}
+
+function sanitizeUrl(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let parsed;
+  try { parsed = new URL(raw.trim()); } catch (_) { return null; }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  parsed.username = '';
+  parsed.password = '';
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (SENSITIVE_QUERY_PARAM_RE.test(key)) {
+      parsed.searchParams.set(key, 'REDACTED');
+    }
+  }
+  if (parsed.hash) {
+    parsed.hash = parsed.hash.replace(
+      /([#&](?:api[_-]?key|apikey|token|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd|key|auth|sig|signature)=)[^&\s]+/gi,
+      '$1REDACTED'
+    );
+  }
+  return parsed.toString();
+}
+
 function extractUrls(text) {
   const found = String(text || '').match(/https?:\/\/[^\s)\]>'"`]+/g) || [];
-  return [...new Set(found.map(u => u.replace(/[.,;!?。，；！？]+$/, '')))].filter(u => {
-    try { const parsed = new URL(u); return parsed.protocol === 'http:' || parsed.protocol === 'https:'; }
-    catch (_) { return false; }
-  });
+  const urls = [];
+  for (const raw of found) {
+    const cleaned = sanitizeUrl(raw.replace(/[.,;!?。，；！？]+$/, ''));
+    if (cleaned && !urls.includes(cleaned)) urls.push(cleaned);
+  }
+  return urls;
 }
 
 function sanitizeWakeNames(bot, extra = []) {
@@ -118,6 +158,8 @@ function buildMeetingPrimer(bot, agenda = '') {
     primer = assemble(pCap, sCap, iCap, aCap);
     tokens = estimateTextTokens(primer);
   }
+  primer = sanitizeMeetingText(primer);
+  tokens = estimateTextTokens(primer);
   if (tokens > MAX_PRIMER_TOKENS) {
     primer = clipMiddle(primer, 1200);
     tokens = estimateTextTokens(primer);
@@ -149,10 +191,11 @@ function formatMeetingRecap(session) {
   if (session.sharedLinks.length) {
     lines.push('**提及或分享的链接**');
     for (const link of session.sharedLinks) {
-      lines.push(`- ${link.title ? `${link.title}：` : ''}${link.url}`);
+      const safeLink = sanitizeUrl(link.url) || sanitizeMeetingText(link.url);
+      lines.push(`- ${link.title ? `${link.title}：` : ''}${safeLink}`);
     }
   }
-  return lines.join('\n').trim();
+  return sanitizeMeetingText(lines.join('\n').trim());
 }
 
 function createExternalMeetingManager({
@@ -178,6 +221,7 @@ function createExternalMeetingManager({
   const activeBridgeChildren = new Set();
   const resolvedUserDataDir = userDataDir || defaultUserDataDir();
   let session = null;
+  let starting = false;
   let closed = false;
   let lastError = null;
   let turnSeq = 0;
@@ -519,7 +563,7 @@ function createExternalMeetingManager({
 
   async function start(input = {}) {
     if (closed) throw fail('MEETING_CLOSED', '外部会议服务已关闭');
-    if (session) throw fail('MEETING_SESSION_BUSY', '已有进行中的参会会话');
+    if (session || starting) throw fail('MEETING_SESSION_BUSY', '已有进行中的参会会话');
     const { botId, target, mode = 'copilot', outputDeviceUid = null, allowDefaultSpeaker = false, agenda = '', wakeWords = [], voice = 'Vivian', autoDiscuss = false, autoEvolve = true } = input || {};
     if (!['copilot', 'participant'].includes(mode)) throw fail('MEETING_MODE_INVALID', '无效的参会模式');
     const bot = Array.isArray(getState?.()?.bots) ? getState().bots.find(b => b && b.id === botId) : null;
@@ -533,6 +577,8 @@ function createExternalMeetingManager({
       throw fail('MEETING_OUTPUT_DEVICE_REQUIRED', '点名开麦模式需要选择虚拟麦克风输出设备');
     }
 
+    starting = true;
+    try {
     const { primer, tokens: primerTokens } = buildMeetingPrimer(bot, agenda);
     const wakeNames = sanitizeWakeNames(bot, wakeWords);
     const currentSession = {
@@ -567,6 +613,7 @@ function createExternalMeetingManager({
       tmState: null,
       activeStreamId: null,
       stoppedByHost: false,
+      stopPromise: null,
       lastSpokenAt: 0,
       lastSpokenText: ''
     };
@@ -608,6 +655,12 @@ function createExternalMeetingManager({
       currentSession.asrBackend = 'apple-speech';
       currentSession.endpoint = new EnergyEndpoint();
       currentSession.endpoint.arm();
+    }
+
+    if (closed) {
+      try { await currentSession.audio?.close(); } catch (_) {}
+      currentSession.audio = null;
+      throw fail('MEETING_CLOSED', '外部会议服务已关闭');
     }
 
     const captureReq = {
@@ -719,6 +772,9 @@ function createExternalMeetingManager({
 
     notify();
     return snapshot();
+    } finally {
+      starting = false;
+    }
   }
 
   function bHasNodeHost(bot) {
@@ -751,8 +807,8 @@ function createExternalMeetingManager({
     let parsed;
     try { parsed = new URL(url.trim()); } catch (_) { throw fail('MEETING_LINK_INVALID', '链接格式无效'); }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw fail('MEETING_LINK_INVALID', '仅支持 http/https 链接');
-    const cleanUrl = parsed.toString();
-    const label = String(title || '').trim().slice(0, 120);
+    const cleanUrl = sanitizeUrl(url) || parsed.toString();
+    const label = sanitizeMeetingText(String(title || '').trim()).slice(0, 120);
     const formatted = label ? `${label}：${cleanUrl}` : cleanUrl;
     if (session && !session.sharedLinks.some(item => item.url === cleanUrl)) {
       session.sharedLinks.push({ url: cleanUrl, title: label || '已分享链接', at: Date.now() });
@@ -810,113 +866,135 @@ function createExternalMeetingManager({
   async function stop({ writeRecap = true } = {}) {
     if (!session) return { ok: true, session: snapshot() };
     const currentSession = session;
-    currentSession.stoppedByHost = true;
-    currentSession.phase = 'stopping';
-    notify();
+    if (currentSession.stopPromise) return currentSession.stopPromise;
+    const runStop = async () => {
+      currentSession.stoppedByHost = true;
+      currentSession.phase = 'stopping';
+      notify();
 
-    triggerBargeIn('session-stop');
+      triggerBargeIn('session-stop');
 
-    if (currentSession.bridge) {
-      const child = currentSession.bridge;
-      currentSession.bridge = null;
-      await new Promise(resolve => {
-        if (child.exitCode !== null) return resolve();
-        let killTimer;
-        const done = () => { clearTimeout(killTimer); resolve(); };
-        child.once('close', done);
-        try { child.stdin?.write('stop\n'); child.stdin?.end(); } catch (_) {}
-        killTimer = setTimeout(() => {
-          try { if (child.exitCode === null) child.kill('SIGTERM'); } catch (_) {}
-          setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch (_) {} done(); }, 300).unref?.();
-        }, 800);
-        killTimer.unref?.();
-      });
-    }
-    if (currentSession.audio) {
-      try { await currentSession.audio.close(); } catch (_) {}
-      currentSession.audio = null;
-    }
+      if (currentSession.bridge) {
+        const child = currentSession.bridge;
+        currentSession.bridge = null;
+        await new Promise(resolve => {
+          if (child.exitCode !== null) return resolve();
+          let killTimer;
+          const done = () => { clearTimeout(killTimer); resolve(); };
+          child.once('close', done);
+          try { child.stdin?.write('stop\n'); child.stdin?.end(); } catch (_) {}
+          killTimer = setTimeout(() => {
+            try { if (child.exitCode === null) child.kill('SIGTERM'); } catch (_) {}
+            setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch (_) {} done(); }, 300).unref?.();
+          }, 800);
+          killTimer.unref?.();
+        });
+      }
+      if (currentSession.audio) {
+        try { await currentSession.audio.close(); } catch (_) {}
+        currentSession.audio = null;
+      }
 
-    let recapSaved = false;
-    if (writeRecap && typeof getState === 'function' && typeof saveState === 'function') {
-      try {
-        const state = getState();
-        let recapText = formatMeetingRecap(currentSession);
-        let arkSummary = null;
-        if (currentSession.historyLog.length > 0 || currentSession.cuesHistory.length > 0) {
-          const turns = [];
-          for (const item of currentSession.historyLog) {
-            if (item?.text) turns.push({ role: 'user', text: item.text, status: 'final' });
+      let recapSaved = false;
+      if (writeRecap && typeof getState === 'function' && typeof saveState === 'function') {
+        try {
+          let recapText = formatMeetingRecap(currentSession);
+          let arkSummary = null;
+          if (currentSession.historyLog.length > 0 || currentSession.cuesHistory.length > 0) {
+            const turns = [];
+            for (const item of currentSession.historyLog) {
+              if (item?.text) turns.push({ role: 'user', text: sanitizeMeetingText(item.text), status: 'final' });
+            }
+            for (const cue of currentSession.cuesHistory) {
+              if (cue?.answer) turns.push({ role: 'assistant', text: sanitizeMeetingText(cue.answer), status: 'final' });
+            }
+            let arkTimer = null;
+            try {
+              arkSummary = await Promise.race([
+                summarizeVoiceSessionWithArk({
+                  transcripts: turns,
+                  scene: 'botstudio_demo',
+                  sceneTitle: '腾讯会议实时参会纪要',
+                  botName: currentSession.botName,
+                  userDataDir: resolvedUserDataDir
+                }),
+                new Promise(r => {
+                  arkTimer = setTimeout(() => r(null), 8000);
+                  arkTimer.unref?.();
+                })
+              ]);
+            } catch (_) {
+              arkSummary = null;
+            } finally {
+              if (arkTimer) clearTimeout(arkTimer);
+            }
           }
-          for (const cue of currentSession.cuesHistory) {
-            if (cue?.answer) turns.push({ role: 'assistant', text: cue.answer, status: 'final' });
+          let safeArkSummary = null;
+          if (arkSummary && typeof arkSummary === 'object') {
+            safeArkSummary = {
+              ...arkSummary,
+              ...(typeof arkSummary.summary === 'string' ? { summary: sanitizeMeetingText(arkSummary.summary) } : {}),
+              ...(Array.isArray(arkSummary.verbatimQuotes) ? { verbatimQuotes: arkSummary.verbatimQuotes.map(q => sanitizeMeetingText(q)) } : {}),
+              ...(Array.isArray(arkSummary.openQuestions) ? { openQuestions: arkSummary.openQuestions.map(q => sanitizeMeetingText(q)) } : {})
+            };
           }
-          try {
-            arkSummary = await Promise.race([
-              summarizeVoiceSessionWithArk({
-                transcripts: turns,
-                scene: 'botstudio_demo',
-                sceneTitle: '腾讯会议实时参会纪要',
-                botName: currentSession.botName,
-                userDataDir: resolvedUserDataDir
-              }),
-              new Promise(r => setTimeout(() => r(null), 8000))
-            ]);
-          } catch (_) {
-            arkSummary = null;
+          if (safeArkSummary && safeArkSummary.ok) {
+            const extras = [];
+            if (safeArkSummary.summary) extras.push(`### 智能提炼摘要\n${safeArkSummary.summary}`);
+            if (Array.isArray(safeArkSummary.verbatimQuotes) && safeArkSummary.verbatimQuotes.length) {
+              extras.push(`### 用户关键原话（逐字保留）\n${safeArkSummary.verbatimQuotes.map(q => `> “${q}”`).join('\n')}`);
+            }
+            if (Array.isArray(safeArkSummary.openQuestions) && safeArkSummary.openQuestions.length) {
+              extras.push(`### 待确认问题\n${safeArkSummary.openQuestions.map(q => `- ${q}`).join('\n')}`);
+            }
+            if (extras.length) {
+              recapText = `${recapText}\n\n${extras.join('\n\n')}`;
+            }
           }
-        }
-        if (arkSummary && arkSummary.ok) {
-          const extras = [];
-          if (arkSummary.summary) extras.push(`### 智能提炼摘要\n${arkSummary.summary}`);
-          if (Array.isArray(arkSummary.verbatimQuotes) && arkSummary.verbatimQuotes.length) {
-            extras.push(`### 用户关键原话（逐字保留）\n${arkSummary.verbatimQuotes.map(q => `> “${q}”`).join('\n')}`);
+          recapText = sanitizeMeetingText(recapText);
+          // Read fresh state AFTER async Ark summarization so concurrent state writes are never overwritten.
+          const state = getState();
+          if (state && Array.isArray(state.bots) && state.bots.some(b => b && b.id === currentSession.botId)) {
+            const msg = {
+              id: 'msg_' + crypto.randomUUID(),
+              role: 'bot',
+              text: recapText,
+              ts: Date.now(),
+              kind: 'meeting-recap',
+              ...(safeArkSummary ? { meetingRecap: safeArkSummary } : {})
+            };
+            const ctxEntry = {
+              id: 'ctx_recap_' + msg.id,
+              title: '会议纪要自动同步 · ' + new Date().toISOString().slice(0, 16),
+              text: recapText,
+              source: 'tencent-meeting-voice-auto-sync',
+              updatedAt: Date.now()
+            };
+            const next = {
+              ...state,
+              bots: state.bots.map(b => {
+                if (!b || b.id !== currentSession.botId) return b;
+                const prevCtx = Array.isArray(b.importedContexts) ? b.importedContexts : [];
+                const dedupCtx = prevCtx.filter(c => c && c.id !== ctxEntry.id);
+                return {
+                  ...b,
+                  messages: [...(b.messages || []), msg],
+                  importedContexts: [...dedupCtx, ctxEntry].slice(-20)
+                };
+              })
+            };
+            const saved = await saveState(next);
+            recapSaved = saved?.ok !== false;
           }
-          if (Array.isArray(arkSummary.openQuestions) && arkSummary.openQuestions.length) {
-            extras.push(`### 待确认问题\n${arkSummary.openQuestions.map(q => `- ${q}`).join('\n')}`);
-          }
-          if (extras.length) {
-            recapText = `${recapText}\n\n${extras.join('\n\n')}`;
-          }
-        }
-        if (state && Array.isArray(state.bots) && state.bots.some(b => b && b.id === currentSession.botId)) {
-          const msg = {
-            id: 'msg_' + crypto.randomUUID(),
-            role: 'bot',
-            text: recapText,
-            ts: Date.now(),
-            kind: 'meeting-recap',
-            ...(arkSummary ? { meetingRecap: arkSummary } : {})
-          };
-          const ctxEntry = {
-            id: 'ctx_recap_' + msg.id,
-            title: '会议纪要自动同步 · ' + new Date().toISOString().slice(0, 16),
-            text: recapText,
-            source: 'tencent-meeting-voice-auto-sync',
-            updatedAt: Date.now()
-          };
-          const next = {
-            ...state,
-            bots: state.bots.map(b => {
-              if (!b || b.id !== currentSession.botId) return b;
-              const prevCtx = Array.isArray(b.importedContexts) ? b.importedContexts : [];
-              const dedupCtx = prevCtx.filter(c => c && c.id !== ctxEntry.id);
-              return {
-                ...b,
-                messages: [...(b.messages || []), msg],
-                importedContexts: [...dedupCtx, ctxEntry].slice(-20)
-              };
-            })
-          };
-          const saved = await saveState(next);
-          recapSaved = saved?.ok !== false;
-        }
-      } catch (_) {}
-    }
+        } catch (_) {}
+      }
 
-    if (session === currentSession) session = null;
-    notify();
-    return { ok: true, recapSaved, session: snapshot() };
+      if (session === currentSession) session = null;
+      notify();
+      return { ok: true, recapSaved, session: snapshot() };
+    };
+    currentSession.stopPromise = runStop();
+    return currentSession.stopPromise;
   }
 
   function resolveVirtualOutputDevice(devices = []) {
@@ -1177,9 +1255,10 @@ function createExternalMeetingManager({
     ];
     const arkKey = await readArkKey({ userDataDir: resolvedUserDataDir }).catch(() => '');
     if (arkKey) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      timer.unref?.();
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4500);
         const res = await fetch(ARK_ENDPOINT, {
           method: 'POST',
           signal: controller.signal,
@@ -1191,13 +1270,15 @@ function createExternalMeetingManager({
             messages: llmMessages
           })
         });
-        clearTimeout(timer);
         if (res.ok) {
           const data = await res.json();
           const ans = cleanReply(data?.choices?.[0]?.message?.content || '');
           if (ans) return ans;
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        clearTimeout(timer);
+      }
     }
     const llmRes = await callConfiguredLlm(llmMessages, {
       userDataDir: resolvedUserDataDir,
@@ -1347,10 +1428,36 @@ function createExternalMeetingManager({
       throw fail('MEETING_DEMO_BUSY', '已有现场演示正在进行');
     }
     const resolvedPath = playbookPath || path.join(resolvedUserDataDir, 'demo-audio-cache', 'botstudio_demo_playbook.json');
-    if (!fs.existsSync(resolvedPath)) {
-      throw fail('MEETING_PLAYBOOK_NOT_FOUND', `未找到演示剧本文件: ${resolvedPath}`);
+    let playbookStat;
+    try {
+      playbookStat = fs.lstatSync(resolvedPath);
+    } catch (err) {
+      if (err?.code === 'ENOENT') {
+        throw fail('MEETING_PLAYBOOK_NOT_FOUND', '未找到演示剧本文件');
+      }
+      throw fail('MEETING_PLAYBOOK_INVALID', '无法读取演示剧本文件');
     }
-    const playbook = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'));
+    if (playbookStat.isSymbolicLink() || !playbookStat.isFile() || playbookStat.size > MAX_PLAYBOOK_BYTES) {
+      throw fail('MEETING_PLAYBOOK_INVALID', '演示剧本文件无效或超出大小限制');
+    }
+    let playbook;
+    let playbookFd;
+    try {
+      playbookFd = fs.openSync(resolvedPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+      const openedStat = fs.fstatSync(playbookFd);
+      if (!openedStat.isFile() || openedStat.size > MAX_PLAYBOOK_BYTES) {
+        throw fail('MEETING_PLAYBOOK_INVALID', '演示剧本文件无效或超出大小限制');
+      }
+      playbook = JSON.parse(fs.readFileSync(playbookFd, 'utf8'));
+    } catch (err) {
+      if (err?.code?.startsWith('MEETING_PLAYBOOK_')) throw err;
+      throw fail('MEETING_PLAYBOOK_INVALID', '演示剧本文件格式无效');
+    } finally {
+      if (playbookFd !== undefined) { try { fs.closeSync(playbookFd); } catch (_) {} }
+    }
+    if (!playbook || typeof playbook !== 'object' || Array.isArray(playbook)) {
+      throw fail('MEETING_PLAYBOOK_INVALID', '演示剧本内容格式无效');
+    }
     const cacheDir = path.dirname(resolvedPath);
     const rawBeats = Array.isArray(playbook.beats) ? playbook.beats : [];
     const beats = typeof beatFilter === 'function' ? rawBeats.filter(beatFilter) : rawBeats;
@@ -1398,6 +1505,10 @@ function createExternalMeetingManager({
 
         const idx = demoState.nextIndex;
         const beat = beats[idx];
+        if (!beat || typeof beat !== 'object' || typeof beat.id !== 'string' || !beat.id.trim()) {
+          demoState.nextIndex = idx + 1;
+          continue;
+        }
         demoState.currentBeatId = beat.id;
         demoState.lastUiStep = {
           beatId: beat.id,

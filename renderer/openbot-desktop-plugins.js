@@ -1259,7 +1259,7 @@
       }
       return true;
     }).catch(function (error) {
-      if ((action === 'prepare-model' || action === 'install' || action === 'upgrade') && engine.cancelRequested && error && error.code === 'CANCELLED') {
+      if ((action === 'prepare-model' || action === 'install' || action === 'upgrade') && (engine.canceling || engine.cancelRequested) && error && error.code === 'CANCELLED') {
         canceledWork = true;
         engine.error = '';
         engine.feedback = action === 'prepare-model'
@@ -1517,15 +1517,19 @@
     return bar;
   }
 
+  function visiblePlugins() {
+    return state.plugins.filter(function (plugin) {
+      if (state.page === 'installed') return plugin.installed;
+      return !plugin.installed && (plugin.availableVersion || plugin.changing);
+    });
+  }
+
   function render() {
     if (!els.list || !state.ready) return;
     var focused = !state.proposal && els.root.contains(doc.activeElement) ? doc.activeElement : null;
     var focusId = focused ? focused.id : '';
     els.list.replaceChildren();
-    var visible = state.plugins.filter(function (plugin) {
-      if (state.page === 'installed') return plugin.installed;
-      return !plugin.installed && (plugin.availableVersion || plugin.changing);
-    });
+    var visible = visiblePlugins();
     if (!visible.length) {
       var text = state.page === 'installed'
         ? tr('还没有安装桌面插件。', 'No desktop plugins installed yet.')
@@ -1572,6 +1576,14 @@
     return bytes.toFixed(bytes < 10 ? 1 : 0) + ' ' + units[unit];
   }
 
+  function closeContributionPanel(id) {
+    var panel = state.contributionPanels[id];
+    if (!panel) return;
+    if (panelFrameLru) panelFrameLru.close(id);
+    else evictContributionPanel(id, panel);
+    delete state.contributionPanels[id];
+  }
+
   function acceptList(result) {
     if (!result || !Array.isArray(result.plugins)) throw new Error(tr('插件列表格式无效。', 'The plugin list is invalid.'));
     state.plugins = result.plugins.filter(function (item) { return item && typeof item === 'object'; });
@@ -1579,10 +1591,10 @@
       var id = String(plugin.id || '');
       var panel = state.contributionPanels[id];
       var version = typeof plugin.version === 'string' ? plugin.version : '';
-      if (panel && (!plugin.enabled || !plugin.installed || panel.version !== version)) delete state.contributionPanels[id];
+      if (panel && (!plugin.enabled || !plugin.installed || panel.version !== version)) closeContributionPanel(id);
     });
     Object.keys(state.contributionPanels).forEach(function (id) {
-      if (!state.plugins.some(function (plugin) { return String(plugin.id || '') === id; })) delete state.contributionPanels[id];
+      if (!state.plugins.some(function (plugin) { return String(plugin.id || '') === id; })) closeContributionPanel(id);
     });
     state.ready = true;
     state.refreshError = typeof result.refreshError === 'string' ? result.refreshError : '';
@@ -2099,7 +2111,8 @@
     panel.error = '';
     var parsed = parseInputObject(panel.paramsText);
     var invocationBlocked = panel.blockedInvocationKey === invocationKey(pluginId, panel);
-    var index = state.plugins.indexOf(plugin);
+    var index = visiblePlugins().indexOf(plugin);
+    if (index < 0) return;
     var note = doc.getElementById('desktop-plugin-params-note-' + index);
     if (note) {
       note.textContent = parsed.error || (invocationBlocked ? tr(

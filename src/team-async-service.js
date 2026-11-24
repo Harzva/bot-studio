@@ -9,10 +9,22 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createTeamAsyncCoordinator, DEFAULT_POLICY, SCHEMA } = require('./team-async-coordinator.cjs');
 const { sharedBotRuntimeGate, keyForWorkspaceBot } = require('./bot-runtime-gate');
+const { sameFilesystemIdentity } = require('./fs-identity');
+const { redactSecrets } = require('./secret-redactor');
 const llm = require('./llm');
+const SECRET_KEY_RE = /^(apiKey|api_key|authorization|credential|password|secret|token)$/i;
+function scrubString(text, secret) {
+  let out = text;
+  if (typeof secret === 'string' && secret) {
+    out = out.split(secret).join('[已隐藏]');
+    const trimmed = secret.trim();
+    if (trimmed && trimmed !== secret) out = out.split(trimmed).join('[已隐藏]');
+  }
+  return out;
+}
 const canonical = value => value === undefined ? 'null' : value === null || typeof value !== 'object' ? JSON.stringify(value) : Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']' : '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
 const hash = value => crypto.createHash('sha256').update(canonical(value)).digest('hex');
-const publicValue = (value, secret) => typeof value === 'string' ? value.split(secret).join('[已隐藏]') : Array.isArray(value) ? value.map(item => publicValue(item, secret)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key,item]) => [key,publicValue(item,secret)])) : value;
+const publicValue = (value, secret) => typeof value === 'string' ? scrubString(value, secret) : Array.isArray(value) ? value.map(item => publicValue(item, secret)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => !SECRET_KEY_RE.test(key)).map(([key, item]) => [key, publicValue(item, secret)])) : value;
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const ref = value => ({ type: value.type, id: value.id });
 const fields = value => Object.fromEntries(Object.entries(value).filter(([key]) => !['schemaVersion', 'spaceId', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
@@ -199,12 +211,15 @@ class TeamAsyncService {
   fileContents(ctx, entry) {
     const root = this.workspace.root(ctx.spaceId, entry.rootId);
     if (root.revision !== entry.rootRevision || path.isAbsolute(entry.relativePath) || entry.relativePath.split(/[\\/]/).includes('..')) fail('TA_SOURCE_CHANGED');
-    const filename = path.join(root.canonicalPath, entry.relativePath), canonical = fs.realpathSync(filename);
+    const filename = path.join(root.canonicalPath, entry.relativePath);
+    let canonical;
+    try { canonical = fs.realpathSync(filename); } catch (_) { fail('TA_SOURCE_CHANGED'); }
     if (canonical !== filename || !canonical.startsWith(root.canonicalPath + path.sep)) fail('TA_PATH_DENIED');
-    const fd = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    let fd;
+    try { fd = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); } catch (_) { fail('TA_SOURCE_CHANGED'); }
     try {
       const before = fs.fstatSync(fd, { bigint: true });
-      if (!before.isFile() || before.nlink !== 1n || before.size > 65536n || identity(before) !== entry.filesystemIdentity) fail('TA_SOURCE_CHANGED');
+      if (!before.isFile() || before.nlink !== 1n || before.size > 65536n || !sameFilesystemIdentity(entry.filesystemIdentity, identity(before))) fail('TA_SOURCE_CHANGED');
       const bytes = fs.readFileSync(fd), after = fs.fstatSync(fd, { bigint: true });
       if (before.mtimeNs !== after.mtimeNs || before.size !== after.size || bytes.length > 65536 || digest(bytes) !== entry.digest) fail('TA_SOURCE_CHANGED');
       this.workspace.root(ctx.spaceId, entry.rootId);
@@ -235,8 +250,8 @@ class TeamAsyncService {
         const preview = await this.workspace.files.preview({ spaceId: ctx.spaceId, rootId: source.rootId, fileId: source.id, expectedRevision: source.revision, line: source.line || 1, scopeRevision: 0 });
         if (preview.ok === false) fail(preview.code || 'TA_SOURCE_UNAVAILABLE');
         const root = this.workspace.root(ctx.spaceId, source.rootId), proof = this.workspace.verifiedFileProof(root, preview);
-        const sourceFd = fs.openSync(proof.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-        let bytes;
+        let sourceFd, bytes;
+        try { sourceFd = fs.openSync(proof.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); } catch (_) { fail('TA_SOURCE_CHANGED'); }
         try { if (fs.fstatSync(sourceFd).size > 65536) fail('TA_SOURCE_TOO_LARGE'); bytes = fs.readFileSync(sourceFd); } finally { fs.closeSync(sourceFd); }
         if (bytes.length > 65536) fail('TA_SOURCE_TOO_LARGE');
         const entry = { type: 'FileRef', ref: structuredClone(source), rootId: root.id, rootRevision: root.revision,
@@ -267,10 +282,20 @@ class TeamAsyncService {
       if (message.role === 'tool') return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
       return message;
     });
-    const response = publicValue(await this.chatOnce({ ...api, runtimeBotId: botId, messages,
-      tools: input.tools.map(definition => ({ type: 'function', function: definition })), signal: input.signal, maxTokens: 4096 }), api.apiKey);
+    let rawResponse;
+    try {
+      rawResponse = await this.chatOnce({ ...api, runtimeBotId: botId, messages,
+        tools: input.tools.map(definition => ({ type: 'function', function: definition })), signal: input.signal, maxTokens: 4096 });
+    } catch (error) {
+      const safeMsg = redactSecrets(scrubString(String(error?.message || 'TA_EXECUTION_FAILED'), api?.apiKey)).text;
+      const code = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code) ? error.code : 'TA_EXECUTION_FAILED';
+      const clean = Object.assign(new Error(safeMsg), { code });
+      if (typeof error?.outcomeUnknown === 'boolean') clean.outcomeUnknown = error.outcomeUnknown;
+      throw clean;
+    }
+    const response = publicValue(rawResponse, api?.apiKey);
     const calls = (response.tool_calls || []).map(call => {
-      let args; try { args = publicValue(JSON.parse(call.function.arguments), api.apiKey); } catch (_) { fail('TA_INVALID_TOOL_ARGUMENTS'); }
+      let args; try { args = publicValue(JSON.parse(call.function.arguments), api?.apiKey); } catch (_) { fail('TA_INVALID_TOOL_ARGUMENTS'); }
       return { id: call.id, name: call.function.name, args };
     });
     if (calls.length) {
@@ -296,7 +321,10 @@ class TeamAsyncService {
     if (typeof args.content !== 'string' || Buffer.byteLength(args.content) > 262144) fail('TA_ARTIFACT_TOO_LARGE');
     if (signal.aborted) fail('ABORTED');
     const directory = this.attemptDirectory(root, run), before = identity(fs.statSync(directory, { bigint: true }));
-    const filename = path.join(directory, args.name), fd = fs.openSync(filename, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);
+    const filename = path.join(directory, args.name);
+    let fd;
+    try { fd = fs.openSync(filename, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); }
+    catch (error) { fail(error?.code === 'EEXIST' ? 'TA_ARTIFACT_EXISTS' : 'TA_ARTIFACT_WRITE_FAILED'); }
     try { fs.writeFileSync(fd, args.content); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     privateDir(directory); if (identity(fs.statSync(directory, { bigint: true })) !== before) fail('TA_ARTIFACT_IDENTITY_CHANGED');
     const directoryFd = fs.openSync(directory, 'r'); try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
@@ -336,14 +364,27 @@ class TeamAsyncService {
   }
   state({ spaceId }) {
     const ctx = this.ctx(spaceId), base = this.workspace.state({ spaceId, scopeRevision: 0 });
-    const bots = base.bots.map(botRef => {
-      const { botId, bot } = this.bot(ctx, ref(botRef)); let reason = '';
+    const bots = base.bots.flatMap(botRef => {
+      let resolved;
+      try { resolved = this.bot(ctx, ref(botRef)); }
+      catch (error) {
+        if (['UW_BOT_REVOKED', 'ORG_BOT_UNAVAILABLE', 'ORG_INSTANCE_MISSING', 'ORG_SPACE_UNAVAILABLE', 'NOT_FOUND', 'SCOPE_DENIED'].includes(error?.code)) return [];
+        throw error;
+      }
+      const { botId, bot } = resolved; let reason = '';
       try { this.describe({ ctx, botRef: ref(botRef) }); } catch (error) { reason = error.code; }
       const mode = this.team.executionPolicy(botId);
-      return { botRef: ref(botRef), botId, name: bot.name || botId, mode: mode.mode, available: mode.registered && mode.mode === 'ai' && !reason, reason: reason || (!mode.registered ? 'TA_EMPLOYEE_REQUIRED' : mode.mode !== 'ai' ? 'TEAM_HUMAN_MODE' : '') };
+      return [{ botRef: ref(botRef), botId, name: bot?.name || botId, mode: mode.mode, available: mode.registered && mode.mode === 'ai' && !reason, reason: reason || (!mode.registered ? 'TA_EMPLOYEE_REQUIRED' : mode.mode !== 'ai' ? 'TEAM_HUMAN_MODE' : '') }];
     });
-    const tasks = base.tasks.filter(task => task.asyncTeam?.schema === SCHEMA).map(task => {
-      this.roots.set(task.id, ctx); return { goal: task.goal, acceptanceCriteria: task.acceptanceCriteria, ...this.core.inspect(ctx, task.id) };
+    const tasks = base.tasks.filter(task => task.asyncTeam?.schema === SCHEMA).flatMap(task => {
+      try {
+        const inspected = this.core.inspect(ctx, task.id);
+        this.roots.set(task.id, ctx);
+        return [{ goal: task.goal, acceptanceCriteria: task.acceptanceCriteria, ...inspected }];
+      } catch (error) {
+        if (['TA_FORBIDDEN', 'TA_PROJECT_FORBIDDEN', 'TA_PROJECT_MISMATCH', 'NOT_FOUND', 'SCOPE_DENIED'].includes(error?.code)) return [];
+        throw error;
+      }
     });
     return { ok: true, spaceId, bots, tasks, sources: { threads: base.threads.map(thread => ({ id: thread.id, title: thread.title, botRef: thread.botRef })), roots: base.roots.map(root => ({ id: root.id, name: root.name || path.basename(root.path), status: root.status })) }, policy: DEFAULT_POLICY, allowedScope: 'read-analysis-drafts-new-attempt-artifacts' };
   }
@@ -396,11 +437,23 @@ class TeamAsyncService {
     if (action === 'artifact') {
       const result = this.result(ctx, input.rootId, input.runId), selected = result.artifacts.find(item => item.fileId === input.fileId);
       if (!selected) fail('TA_ARTIFACT_NOT_FOUND');
+      component(selected.name);
       const root = this.workspace.root(ctx.spaceId, selected.rootId), filename = path.join(root.canonicalPath, selected.name);
-      const stat = fs.lstatSync(filename); if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 262144) fail('TA_PATH_DENIED');
-      const fd = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-      try { const bytes = fs.readFileSync(fd); if (digest(bytes) !== selected.digest) fail('TA_RESULT_CONFLICT'); return { ...selected, text: bytes.toString('utf8') }; }
-      finally { fs.closeSync(fd); }
+      let stat;
+      try { stat = fs.lstatSync(filename); }
+      catch (error) { fail(error?.code === 'ENOENT' ? 'TA_ARTIFACT_NOT_FOUND' : 'TA_PATH_DENIED'); }
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > 262144) fail('TA_PATH_DENIED');
+      let fd;
+      try { fd = fs.openSync(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); }
+      catch (error) { fail(error?.code === 'ENOENT' ? 'TA_ARTIFACT_NOT_FOUND' : 'TA_PATH_DENIED'); }
+      try {
+        const opened = fs.fstatSync(fd);
+        if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== stat.dev || opened.ino !== stat.ino || opened.size > 262144) fail('TA_PATH_DENIED');
+        const bytes = fs.readFileSync(fd);
+        if (bytes.length > 262144) fail('TA_PATH_DENIED');
+        if (digest(bytes) !== selected.digest) fail('TA_RESULT_CONFLICT');
+        return { ...selected, text: bytes.toString('utf8') };
+      } finally { fs.closeSync(fd); }
     }
     fail('TA_INVALID_ACTION');
   }

@@ -11,6 +11,23 @@
     const select = picker.querySelector('select');
     const submit = picker.querySelector('[type=submit]');
     const pickerStatus = picker.querySelector('[role=status]');
+    const pickerActions = picker.querySelector('.sidebar-group-actions') || submit?.parentNode || picker;
+    let retrySpaces = picker.querySelector('[data-sidebar-workspace-retry]');
+    if (!retrySpaces) {
+      retrySpaces = doc.createElement('button');
+      retrySpaces.type = 'button';
+      retrySpaces.dataset.sidebarWorkspaceRetry = '';
+      retrySpaces.textContent = tr('重试', 'Retry');
+      retrySpaces.hidden = true;
+      if (submit && submit.parentNode === pickerActions) pickerActions.insertBefore(retrySpaces, submit);
+      else pickerActions.append(retrySpaces);
+    }
+    function sanitizeError(error) {
+      const raw = error && typeof error === 'object' && error.message != null
+        ? String(error.message)
+        : (typeof error === 'string' ? error : '');
+      return raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    }
     let rooms = [], spaces = [], roomRequest = 0, spaceRequest = 0;
     let accountKey = null, accountRevision = 0, navigationRevision = 0;
     let pickerSave = null;
@@ -429,7 +446,7 @@
       let result, failure;
       try {
         try { result = await requestDrop(input); }
-        catch (error) { failure = error.message; }
+        catch (error) { failure = sanitizeError(error); }
         if (result?.outcome === 'unknown' || (!result?.meetingId && result?.outcome !== 'rejected')) {
           const receipt = await verifyDrop(input);
           if (receipt?.meetingId || ['confirmed', 'absent'].includes(receipt?.outcome)) result = receipt;
@@ -449,7 +466,7 @@
             notify(result.duplicate && !failure && input.meetingId
               ? tr('{name} 已在「{title}」中', '{name} is already in “{title}”', { name: result.memberName, title: result.title })
               : confirmed(input, result));
-          } else notify(result?.message || failure || tr('未能更新群聊', 'Could not update the group chat'));
+          } else notify(sanitizeError(result?.message) || failure || tr('未能更新群聊', 'Could not update the group chat'));
         }
         if (saved) refreshRooms();
         return saved;
@@ -469,18 +486,26 @@
 
     async function refreshSpaces() {
       const ticket = ++spaceRequest;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
       try {
         const result = await bridge.orgWorkspaceState();
         if (ticket !== spaceRequest) return false;
         if (!result || result.ok === false || !Array.isArray(result.spaces)) throw new Error();
         spaces = result.spaces.filter(space => space && typeof space.id === 'string' && space.id && typeof space.name === 'string' &&
           !space.archivedAt && !space.archived && space.status !== 'archived' && space.accessible !== false);
+        retrySpaces.hidden = true;
+        retrySpaces.disabled = false;
         render();
         showOptions();
         return result;
       } catch (_) {
         if (ticket !== spaceRequest) return false;
         showOptions(tr('无法读取工作空间，请重试。', 'Could not load workspaces. Try again.'));
+        if (picker.open && !pickerSave) {
+          retrySpaces.hidden = false;
+          retrySpaces.disabled = false;
+        }
         return false;
       }
     }
@@ -538,11 +563,21 @@
       }
       select.replaceChildren();
       submit.disabled = select.disabled = true;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
       pickerStatus.textContent = tr('正在读取工作空间…', 'Loading workspaces…');
       pickerSave = null;
       picker.showModal();
       refreshSpaces();
     }
+    retrySpaces.addEventListener('click', () => {
+      if (!picker.open || pickerSave) return;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = true;
+      submit.disabled = select.disabled = true;
+      pickerStatus.textContent = tr('正在读取工作空间…', 'Loading workspaces…');
+      void refreshSpaces();
+    });
 
     list.addEventListener('click', async event => {
       if (event.target.closest('[data-sidebar-hide-all-rooms]')) {
@@ -592,6 +627,7 @@
       if (!picker.open || pickerSave || !id || !account || !personal()) return;
       const save = {};
       pickerSave = save;
+      retrySpaces.hidden = true;
       submit.disabled = select.disabled = true;
       pickerStatus.textContent = tr('正在添加工作空间…', 'Adding workspace…');
       const outcome = await pinSpace(account, id, ++navigationRevision, true).catch(() => 'unavailable');
@@ -646,6 +682,8 @@
     picker.addEventListener('close', () => {
       if (picker.open) return;
       pickerSave = null;
+      retrySpaces.hidden = true;
+      retrySpaces.disabled = false;
       if (personal()) createButton.focus();
     });
     function identityChanged(detail) { accountRevision++; setAccount(detail); }

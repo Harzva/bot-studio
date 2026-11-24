@@ -11,6 +11,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { runImmediateTransaction } = require('./persistence');
+const { looksLikeSecretValue } = require('./protocol-sanitizer');
 
 const LIBRARIES = new Set(['shared', 'bot']);
 const KINDS = new Set(['knowledge', 'script']);
@@ -77,7 +78,10 @@ const SCHEMA = `
 `;
 
 const TERM_SPLIT = /[\s,，。、;；:：!！?？"'“”‘’()（）[\]{}<>《》~@#$%^&*+=|\\/]+/;
-const SECRET_PATTERNS = [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/];
+const SECRET_PATTERNS = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  /(?:["']?(?:api[_-]?key|password|x-api-key|x-goog-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|auth[_-]?token)["']?)\s*[:=]\s*(?!\[REDACTED(?:_KEY)?\]|\[redacted\]|["']\[REDACTED(?:_KEY)?\]["']|["']\[redacted\]["'])(?:"[^"\r\n]{6,}"|'[^'\r\n]{6,}'|[^\s"',;]{6,})/i,
+];
 
 function fail(code, message, details) {
   const error = new Error(message);
@@ -118,6 +122,10 @@ function conflict(currentRevision) {
 
 function guardSecrets(...values) {
   for (const value of values) {
+    if (typeof value !== 'string' || !value) continue;
+    if (looksLikeSecretValue(value, { includeXApiKey: true })) {
+      fail('INVALID_ARGUMENT', 'Secret material is not accepted.');
+    }
     for (const pattern of SECRET_PATTERNS) {
       if (pattern.test(value)) fail('INVALID_ARGUMENT', 'Secret material is not accepted.');
     }
@@ -668,17 +676,19 @@ function createBotKnowledge({ file, now = Date.now, resolveTask = () => null, li
   function withdraw(scope, input) {
     const id = text(input.id, 'id', MAX_ID);
     const expectedRevision = revision(input.expectedRevision === undefined ? 0 : input.expectedRevision);
-    const row = db.prepare(`SELECT rowid, * FROM knowledge_entries
-      WHERE space_id = ? AND id = ? AND withdrawn = 0
-        AND (library = 'shared' OR (library = 'bot' AND owner_bot_id = ?))`)
-      .get(scope.spaceId, id, scope.botId);
-    if (!row) fail('NOT_FOUND', 'Entry not found.');
-    if (row.revision !== expectedRevision) conflict(row.revision);
-    const next = row.revision + 1;
     const ts = timestamp();
-    runImmediateTransaction(db, () => {
+    const { row, next } = runImmediateTransaction(db, () => {
+      const existing = db.prepare(`SELECT rowid, * FROM knowledge_entries
+        WHERE space_id = ? AND id = ? AND withdrawn = 0
+          AND (library = 'shared' OR (library = 'bot' AND owner_bot_id = ?))`)
+        .get(scope.spaceId, id, scope.botId);
+      if (!existing) fail('NOT_FOUND', 'Entry not found.');
+      if (existing.revision !== expectedRevision) conflict(existing.revision);
+      const nextRev = existing.revision + 1;
       db.prepare(`UPDATE knowledge_entries SET withdrawn = 1, status = 'draft', revision = ?, updated_at = ?
-        WHERE rowid = ?`).run(next, ts, row.rowid);
+        WHERE rowid = ?`).run(nextRev, ts, existing.rowid);
+      db.prepare('DELETE FROM knowledge_fts WHERE entry_rowid = ?').run(existing.rowid);
+      return { row: existing, next: nextRev };
     });
     const updated = { ...row, status: 'draft', revision: next };
     const readable = wikiView(scope, updated, { editor: true });
@@ -689,15 +699,16 @@ function createBotKnowledge({ file, now = Date.now, resolveTask = () => null, li
     const value = text(input.value, 'value', MAX_STYLE, true);
     const expectedRevision = revision(input.expectedRevision === undefined ? 0 : input.expectedRevision);
     guardSecrets(value);
-    const current = readStyle(scope);
-    if (current.revision !== expectedRevision) conflict(current.revision);
-    const next = current.revision + 1;
     const ts = timestamp();
-    runImmediateTransaction(db, () => {
+    const next = runImmediateTransaction(db, () => {
+      const current = readStyle(scope);
+      if (current.revision !== expectedRevision) conflict(current.revision);
+      const nextRev = current.revision + 1;
       db.prepare(`INSERT INTO knowledge_styles(space_id, bot_id, value, revision, updated_at)
         VALUES(?, ?, ?, ?, ?)
         ON CONFLICT(space_id, bot_id) DO UPDATE SET value = excluded.value, revision = excluded.revision,
-          updated_at = excluded.updated_at`).run(scope.spaceId, scope.botId, value, next, ts);
+          updated_at = excluded.updated_at`).run(scope.spaceId, scope.botId, value, nextRev, ts);
+      return nextRev;
     });
     return { style: { value, revision: next } };
   }

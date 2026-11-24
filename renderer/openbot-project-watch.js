@@ -217,12 +217,12 @@
         scope = scopeForCall();
         var reply = await bridge.projectWatchState({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: context.projectId });
         if (!live(ticket) || epoch !== readEpoch) return;
-        if (!reply || reply.ok !== true) throw new Error(reply && (reply.message || reply.error) || tr('读取工程关注状态失败。', 'Could not read project watch state.'));
+        if (!reply || reply.ok !== true) throw Object.assign(new Error(reply && (reply.message || reply.error) || tr('读取工程关注状态失败。', 'Could not read project watch state.')), { code: reply && reply.code });
         stateReply(reply.value, contextKey);
         state.loading = false; state.unsupported = false; state.error = ''; state.readFailed = false;
       } catch (error) {
         if (!live(ticket) || epoch !== readEpoch) return;
-        state.loading = false; state.readFailed = true; state.error = error && error.message ? String(error.message) : tr('读取工程关注状态失败。', 'Could not read project watch state.');
+        state.loading = false; state.readFailed = true; state.error = messageForError(error, tr('读取工程关注状态失败。', 'Could not read project watch state.'));
       }
       render();
     }
@@ -232,12 +232,41 @@
       return value && typeof value === 'object' ? value : null;
     }
     function isTerminal(watch) { return !!watch && ['stopped', 'completed'].indexOf(watch.status) >= 0; }
-    function messageForError(error) {
-      var code = error && error.code ? String(error.code) : '';
+    function messageForCode(code) {
       if (code === 'PW_STALE' || code === 'WATCH_STALE') return tr('关注状态已更新，请检查后重试。', 'The watch changed. Review its current state and try again.');
       if (code === 'PW_SUPERVISOR_FORBIDDEN' || code === 'PW_SUPERVISOR_UNAVAILABLE') return tr('所选 Supervisor 已不可用，请重新选择。', 'The selected Supervisor is no longer available. Choose another.');
       if (code === 'PW_TASK_NOT_ADOPTABLE' || code === 'PW_TASK_CHANGED') return tr('所选任务已变化，请重新选择任务。', 'A selected task changed. Review the task selection.');
-      return error && error.message ? String(error.message) : tr('请求未完成。输入已保留。', 'The request did not complete. Your input is still here.');
+      if (code === 'WATCH_CLOSED' || code === 'WATCH_FENCED') return tr('工程关注服务当前未开放或正在关闭，请稍后重试。', 'Project watch is currently closed or fenced. Try again shortly.');
+      if (code === 'TA_SPACE_REQUIRED') return tr('请在组织工作空间内查看工程关注。', 'Open an organization workspace to use project watch.');
+      if (code === 'UW_INVALID_SCOPE') return tr('当前工程范围不可用，请刷新后重试。', 'The current project scope is unavailable. Refresh and try again.');
+      if (code === 'WATCH_EXISTS') return tr('当前工程已有进行中的关注。', 'This project already has an active watch.');
+      if (code === 'WATCH_UNRESOLVED') return tr('请先核对既有关注任务的执行状态，再继续操作。', 'Reconcile existing watch tasks before continuing.');
+      if (code === 'WATCH_DENIED') return tr('当前工程关注的授权不可用，请检查配置后重试。', 'Project watch authorization is unavailable. Check settings and try again.');
+      if (code === 'WATCH_NOT_FOUND') return tr('未找到对应的工程关注记录，请刷新核对。', 'Project watch record was not found. Refresh to check.');
+      if (code === 'WATCH_BUDGET') return tr('本关注期的执行预算已用尽。', 'Execution budget for this watch period is exhausted.');
+      if (code === 'WATCH_ATTENTION_UNAVAILABLE') return tr('关注提醒通道当前不可用，请稍后重试。', 'Watch attention channel is currently unavailable. Try again shortly.');
+      if (code === 'WATCH_INVALID' || code === 'WATCH_INVALID_FIELD' || code === 'WATCH_INVALID_ACTION') return tr('关注参数无效或当前状态不支持此操作，请刷新后重试。', 'The watch parameters are invalid or unavailable for the current state. Refresh and try again.');
+      return '';
+    }
+    function sanitizeErrorText(raw) {
+      return String(raw == null ? '' : raw)
+        .replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '')
+        .replace(/^Error:\s*/i, '')
+        .trim();
+    }
+    function messageForError(error, fallback) {
+      var defaultCopy = fallback || tr('请求未完成。输入已保留。', 'The request did not complete. Your input is still here.');
+      var code = error && error.code ? String(error.code).trim() : '';
+      var mapped = messageForCode(code);
+      if (mapped) return mapped;
+      var raw = error && typeof error === 'object' && error.message != null ? error.message : (typeof error === 'string' ? error : '');
+      var cleaned = sanitizeErrorText(raw);
+      if (!cleaned) return defaultCopy;
+      if (/^[A-Z][A-Z0-9_]{2,}$/.test(cleaned)) return messageForCode(cleaned) || defaultCopy;
+      return cleaned;
+    }
+    function isCurrentCommand(ticket, epoch, commandEventEpoch) {
+      return live(ticket) && epoch === commandEpoch && commandEventEpoch === eventEpoch;
     }
     async function command(action, fields) {
       if (!hasCommandApi() || state.busy || !context) return;
@@ -251,10 +280,7 @@
       state.busy = true; state.error = ''; state.notice = ''; render();
       try {
         var reply = await bridge.projectWatchCommand(payload);
-        if (!live(ticket) || epoch !== commandEpoch || commandEventEpoch !== eventEpoch) {
-          if (live(ticket)) { state.busy = false; render(); }
-          return;
-        }
+        if (!isCurrentCommand(ticket, epoch, commandEventEpoch)) return;
         if (!reply || reply.ok !== true) throw Object.assign(new Error(reply && (reply.message || reply.error) || tr('请求未完成。', 'The request did not complete.')), { code: reply && reply.code });
         var next = unwrapWatch(reply.value);
         if (!next || !next.status || next.projectId && String(next.projectId) !== String(context.projectId)) throw new Error(tr('宿主没有确认工程关注状态。', 'The host did not confirm the project watch state.'));
@@ -269,14 +295,14 @@
         render();
         await refresh();
       } catch (error) {
-        if (!live(ticket) || epoch !== commandEpoch || commandEventEpoch !== eventEpoch) {
-          if (live(ticket)) { state.busy = false; render(); }
-          return;
+        if (!isCurrentCommand(ticket, epoch, commandEventEpoch)) return;
+        state.error = messageForError(error);
+      } finally {
+        if (isCurrentCommand(ticket, epoch, commandEventEpoch)) {
+          state.busy = false;
+          render();
         }
-        state.busy = false; state.error = messageForError(error); render();
-        return;
       }
-      state.busy = false; render();
     }
     function unknownActionCount(watch) {
       var actions = watch && watch.actions && typeof watch.actions === 'object' ? Object.values(watch.actions) : [];

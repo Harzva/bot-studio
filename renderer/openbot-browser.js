@@ -470,20 +470,33 @@
       render();
       if (!state.loading) schedulePoll();
     }
+    var MODAL_OVERLAY_SELECTORS = [
+      '#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer',
+      '#cloud-mask', '#share-to-bot-mask', '#team-mode-dialog', '#human-team-dialog', '#ob-health-dialog',
+      '#ob-skin-dialog', '#org-workspaces-dialog'
+    ];
     function visibleElement(selector) {
+      if (typeof root.document.querySelector !== 'function') return false;
       var element = root.document.querySelector(selector);
       return !!(element && !element.classList.contains('hidden') && !element.hasAttribute('hidden') && element.getAttribute('aria-hidden') !== 'true');
     }
     function browserBlockingDialogs() {
-      return ['app-recording-preview-dialog', 'openbot-game-space-dialog'].map(function (id) {
-        return root.document.getElementById(id);
+      var list = ['app-recording-preview-dialog', 'openbot-game-space-dialog'].map(function (id) {
+        return typeof root.document.getElementById === 'function' ? root.document.getElementById(id) : null;
       }).filter(Boolean);
+      if (typeof root.document.querySelectorAll === 'function') {
+        Array.prototype.forEach.call(root.document.querySelectorAll('dialog'), function (dialog) {
+          if (dialog && list.indexOf(dialog) < 0) list.push(dialog);
+        });
+      }
+      return list;
     }
     function embedBlocked() {
-      var space = root.document.getElementById('space-view');
+      var space = typeof root.document.getElementById === 'function' ? root.document.getElementById('space-view') : null;
       if (space && (space.classList.contains('hidden') || space.hasAttribute('hidden'))) return true;
       if (browserBlockingDialogs().some(function (dialog) { return dialog.open === true; })) return true;
-      return ['#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer'].some(visibleElement);
+      if (typeof root.document.querySelector === 'function' && root.document.querySelector('dialog[open]')) return true;
+      return MODAL_OVERLAY_SELECTORS.some(visibleElement);
     }
     function canEmbed() { return !root.document.hidden && !embedBlocked(); }
     function currentBounds() {
@@ -849,8 +862,12 @@
       if (state.recordingActive) { setError(tr('请先停止录制，再交还浏览器。','Stop recording before returning the browser to the Bot.')); return Promise.resolve(state); }
       setError(''); setBusy(true); var current = ++epoch;
       embedWanted = false;
-      var pending = bridge && typeof bridge.screenControl === 'function' ? callLegacy('screenControl', [botId, 'release', targetOptions()]) : (getCommandApi() ? callCommand(commandPayload('return')) : Promise.reject(new Error(tr('当前桌面版还没有交还接口',"This desktop version does not provide browser return"))));
-      return embed(false).then(function () { return pending; }).then(function (result) {
+      return embed(false).then(function () {
+        if (destroyed || current !== epoch) return state;
+        return bridge && typeof bridge.screenControl === 'function'
+          ? callLegacy('screenControl', [botId, 'release', targetOptions()])
+          : (getCommandApi() ? callCommand(commandPayload('return')) : Promise.reject(new Error(tr('当前桌面版还没有交还接口',"This desktop version does not provide browser return"))));
+      }).then(function (result) {
         if (destroyed || current !== epoch) return state;
         applyResult(result || { owner:'agent', embedded:false });
         state.owner = 'agent'; state.embedded = false; render();
@@ -942,12 +959,21 @@
       root.addEventListener('scroll', onScroll, true);
       if (typeof root.MutationObserver === 'function') {
         var observedBrowserDialogs = [];
+        var observedOverlays = [];
         function observeBrowserDialogs() {
           browserBlockingDialogs().forEach(function (dialog) {
             if (observedBrowserDialogs.indexOf(dialog) >= 0) return;
             observedBrowserDialogs.push(dialog);
             overlayObserver.observe(dialog, { attributes:true, attributeFilter:['open'] });
           });
+          if (typeof root.document.querySelector === 'function') {
+            MODAL_OVERLAY_SELECTORS.forEach(function (selector) {
+              var el = root.document.querySelector(selector);
+              if (!el || observedOverlays.indexOf(el) >= 0) return;
+              observedOverlays.push(el);
+              overlayObserver.observe(el, { attributes:true, attributeFilter:['class', 'hidden', 'aria-hidden', 'data-view', 'open'] });
+            });
+          }
         }
         overlayObserver = new root.MutationObserver(function (records) {
           if (destroyed || !isHuman()) return;
@@ -955,8 +981,9 @@
           var browserDialogs = browserBlockingDialogs();
           var dialogChanged = !!(records && records.some(function (record) {
             if (browserDialogs.indexOf(record.target) >= 0 && record.attributeName === 'open') return true;
+            if (observedOverlays.indexOf(record.target) >= 0) return true;
             return record.type === 'childList' && record.target === root.document.body
-              && browserDialogs.some(function (dialog) { return dialog.open === true; });
+              && (browserDialogs.some(function (dialog) { return dialog.open === true; }) || MODAL_OVERLAY_SELECTORS.some(visibleElement));
           }));
           var dialogClosed = !!(records && records.some(function (record) {
             return browserDialogs.indexOf(record.target) >= 0 && record.attributeName === 'open' && record.target.open !== true;
@@ -964,8 +991,7 @@
           if (dialogClosed && !state.recordingActive && !state.remote && hasSession()) embedWanted = true;
           if (embedWanted || dialogChanged) syncEmbed();
         });
-        var embedWatch = [root.document.body, root.document.getElementById('space-view')].concat(browserBlockingDialogs(), ['#modal-mask', '#set-mask', '#ctx-mask', '#agent-mask', '#task-mask', '#node-mask', '#org-drawer'])
-          .map(function (target) { return typeof target === 'string' ? root.document.querySelector(target) : target; })
+        var embedWatch = [root.document.body, typeof root.document.getElementById === 'function' ? root.document.getElementById('space-view') : null]
           .filter(Boolean);
         embedWatch.forEach(function (target) {
           overlayObserver.observe(target, {

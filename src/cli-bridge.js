@@ -142,6 +142,7 @@ class CliBridge {
     this.endpointFile = path.join(this.home, 'endpoint.json');
     this.journalFile = path.join(this.home, 'jobs.jsonl');
     this.jobs = new Map();
+    this.activeSyncJobs = new Set();
     this.server = null; this.executor = null; this.closing = false;
     for (const job of loadJournal(this.journalFile)) {
       // A task that was still running when the app stopped has an unknown
@@ -403,6 +404,7 @@ class CliBridge {
       delegationChain: nextChain, delegationDepth: nextChain.length,
       controller: new AbortController() };
     this.jobs.set(id, job);
+    this.journal(job);
     const finish = (status, extra = {}) => {
       if (TERMINAL.has(job.status)) return;
       job.status = status; job.updatedAt = Date.now(); Object.assign(job, extra);
@@ -419,11 +421,42 @@ class CliBridge {
       id, botId: live.id, messages: [{ role: 'user', text }],
       signal: job.controller.signal, origin: { channel: 'cli' }, guard, delegationContext: syncCtx,
     }));
-    setImmediate(() => {
-      Promise.resolve().then(() => this.observeExecution({ botId: live.id, id, signal: job.controller.signal }, execute))
+    let timer = null;
+    let resolveEntry;
+    const done = new Promise(resolve => { resolveEntry = resolve; });
+    const syncEntry = {
+      done,
+      cancelPending: () => {
+        if (!timer) return false;
+        clearImmediate(timer);
+        timer = null;
+        finish('canceled', { errorCode: 'SERVICE_CLOSED', errorMessage: 'CLI 桥已关闭。' });
+        this.activeSyncJobs.delete(syncEntry);
+        resolveEntry();
+        return true;
+      },
+    };
+    this.activeSyncJobs.add(syncEntry);
+    timer = setImmediate(() => {
+      timer = null;
+      if (this.closing || job.controller.signal.aborted) {
+        finish('canceled', { errorCode: this.closing ? 'SERVICE_CLOSED' : 'ABORTED', errorMessage: this.closing ? 'CLI 桥已关闭。' : '任务已取消。' });
+        this.activeSyncJobs.delete(syncEntry);
+        resolveEntry();
+        return;
+      }
+      Promise.resolve().then(() => execute())
         .then(result => finish('completed', { result: { text: String(result.text || ''), usage: result.usage || null } }))
-        .catch(error => finish(job.controller.signal.aborted ? 'canceled' : 'failed',
-          { errorCode: error.code || 'CLI_EXECUTION_ERROR', errorMessage: String(error.message || error).slice(0, 300) }));
+        .catch(error => {
+          const status = (error?.outcomeUnknown === true || error?.completionStatus === 'unknown')
+            ? 'unknown'
+            : (job.controller.signal.aborted ? 'canceled' : 'failed');
+          finish(status, { errorCode: error?.code || 'CLI_EXECUTION_ERROR', errorMessage: String(error?.message || error).slice(0, 300) });
+        })
+        .finally(() => {
+          this.activeSyncJobs.delete(syncEntry);
+          resolveEntry();
+        });
     });
     return this.snapshot(job);
   }
@@ -892,7 +925,9 @@ class CliBridge {
     // Retain the workbench outcome while the existing CLI jobs drain.
     workbenchClose.catch(() => {});
     await new Promise(resolve => server ? server.close(resolve) : resolve());
+    for (const entry of [...this.activeSyncJobs]) entry.cancelPending();
     for (const job of this.jobs.values()) if (ACTIVE.has(job.status)) job.controller.abort();
+    await Promise.allSettled([...this.activeSyncJobs].map(entry => entry.done));
     await this.executor?.close();
     try { fs.rmSync(this.endpointFile, { force: true }); } catch (_) {}
     await workbenchClose;

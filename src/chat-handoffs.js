@@ -48,7 +48,7 @@
       else {
         add(task,'sent',time(task.createdAt));
         if(time(task.endedAt) && ['done','failed','canceled','interrupted'].indexOf(task.status)>=0){
-          if(task.status==='done' && task.resultPending!==true && !task.resultError)add(task,'returned',time(task.endedAt));
+          if(task.status==='done' && task.resultPending!==true && !task.resultError && task.completionStatus!=='unknown' && task.completionStatus!=='unmet')add(task,'returned',time(task.endedAt));
           else add(task,'feedback',time(task.endedAt));
         }
       }

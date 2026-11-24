@@ -2,7 +2,9 @@
 
 const { project, eligible } = require('./chat-handoffs');
 const { taskExecution, taskEvent } = require('./executor-task-trace');
+const { redactSecrets } = require('./secret-redactor');
 const capText = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
+const safeCapText = (value, limit) => typeof value === 'string' ? capText(redactSecrets(value).text, limit) : '';
 const time = value => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 // Read only explicit, retained handoffs for this exact pair. Never expose the
 // composed prompt, memory, model configuration, attachments, paths or tool log.
@@ -22,14 +24,14 @@ function read(input = {}) {
   for (const task of retained) {
     const base = {taskId:task.id,status:task.status,resultPending:task.resultPending === true || !!task.resultError,
       execution:taskExecution(task),executionEvent:taskEvent(task)};
-    const instruction = capText(task.instruction, 6000);
+    const instruction = safeCapText(task.instruction, 6000);
     if (instruction) items.push({...base,id:'dispatch:'+task.id,fromBotId:task.delegatorBotId,toBotId:task.botId,
       kind:'dispatch',text:instruction,at:time(task.createdAt)});
     if (['done','failed','canceled','interrupted'].includes(task.status) && time(task.endedAt)) {
       const saved = task.status === 'done' && !base.resultPending && !['unknown','unmet'].includes(task.completionStatus);
       items.push({...base,id:'result:'+task.id,fromBotId:task.botId,toBotId:task.delegatorBotId,
-        kind:saved ? 'result' : 'feedback',text:capText(task.output,20000),at:time(task.endedAt),
-        error:capText(task.error,800),resultError:capText(task.resultError,800)});
+        kind:saved ? 'result' : 'feedback',text:safeCapText(task.output,20000),at:time(task.endedAt),
+        error:safeCapText(task.error,800),resultError:safeCapText(task.resultError,800)});
     }
   }
   const order = {dispatch:0,result:1,feedback:2};

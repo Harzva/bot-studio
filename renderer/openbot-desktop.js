@@ -137,6 +137,11 @@
     body.screenDriverId = 'linux-desktop';
     return api.desktopRequest(Object.assign(body, extra || {}));
   };
+  var sanitizeError = function (error, fallback) {
+    var raw = error && typeof error === 'object' && error.message != null ? String(error.message) : (typeof error === 'string' ? error : '');
+    var cleaned = raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    return cleaned || fallback;
+  };
   var connectionFailed = function (st, message) {
     st.error = message || tr("云桌面连接中断", "Cloud desktop connection interrupted");
     st.shot = null; st.captureAt = 0;
@@ -149,16 +154,19 @@
   var refresh = function (st, repaint) {
     if (st.busy) return Promise.resolve(st);
     st.busy = true;
-    return Promise.resolve().then(function () { return request(st, 'status'); }).then(function (r) {
+    var p = Promise.resolve().then(function () { return request(st, 'status'); }).then(function (r) {
       if (r && r.ok === true && apply(st, r)) {
         st.recoveryNeeded = false;
         st.previewSupported = statusValue(r).previewSupported === true;
         if (!st.running) st.pollFailures = 0;
       } else connectionFailed(st, r && (r.message || r.reason) || st.error || tr("云桌面状态读取失败", "Could not read cloud desktop status"));
-    }).catch(function (e) { connectionFailed(st, e.message || tr("云桌面状态读取失败", "Could not read cloud desktop status")); }).then(function () {
+    }).catch(function (e) { connectionFailed(st, sanitizeError(e, tr("云桌面状态读取失败", "Could not read cloud desktop status"))); }).then(function () {
       st.statusAt = Date.now(); st.busy = false;
+      if (st.refreshPromise === p) st.refreshPromise = null;
       if (repaint) repaint(); return st;
     });
+    st.refreshPromise = p;
+    return p;
   };
   var capture = function (st, repaint) {
     if (st.loading || st.busy || st.pendingClick || st.recoveryNeeded || !st.running) return Promise.resolve(st);
@@ -184,7 +192,7 @@
       st.previewSequence = 0; st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0;
     }).catch(function (e) {
       if (token === st.requestToken) {
-        connectionFailed(st, e.message || tr("截图失败", "Screenshot failed"));
+        connectionFailed(st, sanitizeError(e, tr("截图失败", "Screenshot failed")));
         if (repaint && !st.pendingClick) repaint();
       }
     }).then(function () { if (token === st.requestToken) { st.loading = false; if (repaint && !st.pendingClick) repaint(); } return st; });
@@ -211,7 +219,7 @@
       st.previewSequence = frame.previewSequence; st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0; updated = true;
     }).catch(function (e) {
       if (token === st.previewToken && boundary === st.requestToken) {
-        connectionFailed(st, e.message || tr('桌面画面读取失败', 'Desktop preview failed'));
+        connectionFailed(st, sanitizeError(e, tr('桌面画面读取失败', 'Desktop preview failed')));
         if (repaint && !st.pendingClick) repaint();
       }
     }).then(function () {
@@ -343,9 +351,9 @@
       st.busy = true;
       if (mutation) { ++st.requestToken; ++st.previewToken; st.loading = false; st.previewPending = false; }
       return Promise.resolve().then(fn).catch(function (e) {
-        return { ok:false, message:e.message || tr("云桌面操作失败", "Cloud desktop operation failed"), code:e.code, receiptUnconfirmed:true,
-          actionApplied:input === true || e.actionApplied === true,
-          requiresObservation:input === true || e.requiresObservation === true };
+        return { ok:false, message:sanitizeError(e, tr("云桌面操作失败", "Cloud desktop operation failed")), code:e && e.code, receiptUnconfirmed:true,
+          actionApplied:input === true || !!(e && e.actionApplied === true),
+          requiresObservation:input === true || !!(e && e.requiresObservation === true) };
       }).then(function (r) {
         if (!r || r.ok !== true) {
           r = r || { ok:false, message:tr("云桌面操作失败", "Cloud desktop operation failed"), receiptUnconfirmed:true };
@@ -390,7 +398,9 @@
     listen(card.querySelector('[data-ob-desktop-capture]'), 'click', function () { observe(st, rerender); });
     var preserveCloseError = function (message) {
       var error = message || st.error || tr("桌面关闭未确认，请重试关闭", "Desktop closure is unconfirmed. Retry closing it.");
-      return refresh(st, function () { st.error = error; repaint(); });
+      var applyError = function () { st.error = error; rerender(); };
+      if (st.refreshPromise) return st.refreshPromise.then(applyError);
+      return refresh(st, applyError);
     };
     var closeDesktop = function () {
       q('close').then(function (r) {
@@ -500,7 +510,7 @@
       }
       st.taskId='';
       st.taskHostId='';
-      st.taskNotice=tr("正在提交桌面任务…", "Submitting desktop task…");out.textContent=st.taskNotice;
+      st.taskNotice=tr("正在提交桌面任务…", "Submitting desktop task…");if(out)out.textContent=st.taskNotice;
       run(function(){var requestBody={botId:bot.id,hostId:submittedHost,title:tr("云端桌面任务", "Cloud desktop task"),instruction:instruction,mode:'desktop'};if(desktopArtifact)requestBody.desktopArtifact=desktopArtifact;return api.dispatchTask(requestBody);},true,false,false).then(function(r){
         var task=r&&r.task;
         if(r&&r.ok===true&&task&&task.id&&task.botId===bot.id&&task.hostId===submittedHost&&task.screenDriverId==='linux-desktop'){

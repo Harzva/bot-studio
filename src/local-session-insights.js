@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWrite } = require('./unified-thread-store');
+const { redactSecrets } = require('./secret-redactor');
 
 const SCHEMA = 'botstudio.local-session-insights/1';
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -37,6 +38,12 @@ function normalizeTimestamp(value) {
   return iso;
 }
 
+function redactTitle(value) {
+  const clean = redactSecrets(value, { includeXai: true, includeQueryParams: true }).text;
+  if (clean.length <= 160) return clean;
+  return clean.slice(0, 160).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 function validateBundle(value) {
   if (!exactKeys(value, ['schema', 'sourceId', 'analyzedAt', 'sessions', 'edges']) ||
       value.schema !== SCHEMA || !matches(value.sourceId, SOURCE_ID) ||
@@ -53,7 +60,9 @@ function validateBundle(value) {
         clusterId !== null && !matches(clusterId, CLUSTER_ID) ||
         ![userTurns, assistantTurns, informativeTurns].every(count)) throw invalid();
     sessionIds.add(nativeId);
-    return { nativeId, title, clusterId, userTurns, assistantTurns, informativeTurns };
+    const safeTitle = redactTitle(title);
+    if (!safeTitle.isWellFormed() || CONTROL.test(safeTitle)) throw invalid();
+    return { nativeId, title: safeTitle, clusterId, userTurns, assistantTurns, informativeTurns };
   });
 
   const edgeIds = new Set();

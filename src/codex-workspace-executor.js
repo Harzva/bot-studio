@@ -11,6 +11,7 @@ const { normalizeMcpServers, checkBeforeExecute } = require('./agents');
 const { resolveCodexCliLaunch, executable } = require('./codex-runtime-resolver');
 const { executorFileIdentity } = require('./executor-file-identity');
 const { classifyContextOverflow, recoveryEvidence } = require('./context-recovery');
+const { sameDevInoIdentity } = require('./fs-identity');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 
 function validateCodexHome(value) {
@@ -78,10 +79,35 @@ function resolveCodexWorkspaceContext(options = {}) {
   const authorization = require('./codex-plan-runtime').planRuntime(options.runtimeAuthorization, explicit);
   const runEnv = options.env || process.env;
   const requestedHome = explicit?.path || continuation?.home || runEnv.CODEX_HOME || path.join(os.homedir(), '.codex');
-  if (explicit && continuation && (continuation.home !== explicit.path || continuation.homeIdentity !== explicit.identity)) fail('CODEX_SOURCE_CHANGED', 'Codex 接续账号目录不匹配');
-  const home = fs.realpathSync(requestedHome), homeStat = fs.statSync(home), binary = fs.realpathSync(bin), binaryStat = fs.statSync(binary);
-  if (!homeStat.isDirectory() || homeStat.uid !== process.getuid() || continuation && (home !== continuation.home || [homeStat.dev, homeStat.ino].join(':') !== continuation.homeIdentity)) fail('CODEX_SOURCE_CHANGED', 'Codex 来源目录已变化，请重新接入');
-  const canonicalCwd = fs.realpathSync(cwd), cwdStat = fs.statSync(canonicalCwd);
+  if (explicit && continuation) {
+    let explicitStat;
+    try { explicitStat = fs.lstatSync(explicit.path, { bigint: true }); }
+    catch (_) { fail('CODEX_SOURCE_CHANGED', 'Codex 接续账号目录不匹配'); }
+    if (continuation.home !== explicit.path || !sameDevInoIdentity(continuation.homeIdentity, explicitStat)) {
+      fail('CODEX_SOURCE_CHANGED', 'Codex 接续账号目录不匹配');
+    }
+  }
+  let home, homeStat, homeLstat, binary, binaryStat;
+  try {
+    home = fs.realpathSync(requestedHome);
+    homeStat = fs.statSync(home);
+    homeLstat = fs.lstatSync(home, { bigint: true });
+    binary = fs.realpathSync(bin);
+    binaryStat = fs.statSync(binary);
+  } catch (_) {
+    fail('CODEX_SOURCE_CHANGED', 'Codex 来源目录或执行程序不可用，请重新接入');
+  }
+  if (!homeStat.isDirectory() || homeStat.uid !== process.getuid() ||
+      continuation && (home !== continuation.home || !sameDevInoIdentity(continuation.homeIdentity, homeLstat))) {
+    fail('CODEX_SOURCE_CHANGED', 'Codex 来源目录已变化，请重新接入');
+  }
+  let canonicalCwd, cwdStat;
+  try {
+    canonicalCwd = fs.realpathSync(cwd);
+    cwdStat = fs.statSync(canonicalCwd);
+  } catch (_) {
+    fail('CODEX_CWD_INVALID', '工作目录不存在或不可访问');
+  }
   if (!cwdStat.isDirectory()) fail('CODEX_CWD_INVALID', '工作目录无效');
   if (continuation?.vaultAgentConnectionId && (continuation.mode !== 'resume' || continuation.cwd !== canonicalCwd ||
       previousLink && previousLink.nativeSessionId !== continuation.nativeThreadId)) fail('CODEX_SOURCE_CHANGED', '原 Codex 会话或工作树已变化');
@@ -90,13 +116,37 @@ function resolveCodexWorkspaceContext(options = {}) {
     : { ...runEnv, CODEX_HOME: home };
   const runtime = explicitRuntime(binary, finalHomeEnv);
   const stableMcp = stableMcpIdentity(options);
-  const environmentIdentity = sha({ home, identity: [homeStat.dev, homeStat.ino], binary, binaryIdentity: [binaryStat.dev, binaryStat.ino, binaryStat.size, binaryStat.mtimeMs], cwd,
-    ...(runtime.identities.length > 1 ? { pairedRuntimeIdentity: runtime.identities } : {}),
-    ...(explicit ? { homeId: explicit.id, cwdIdentity: [cwdStat.dev, cwdStat.ino], credentialStore: explicit.credentialStore || null } : {}),
+  const sharedIdentityFields = {
     ...(authorization ? { authKind: authorization.authKind, authorizationIdentity: authorization.authorizationIdentity } : {}),
     ...(continuation?.vaultAgentConnectionId ? { vaultAgentConnectionId: continuation.vaultAgentConnectionId } : {}),
-    ...(stableMcp.length ? { mcpServers: stableMcp } : {}) });
-  if (previousLink && previousLink.nativeEnvironmentIdentity !== environmentIdentity) fail('CODEX_SESSION_ENVIRONMENT_CHANGED', 'Codex 执行程序、账号目录或项目目录已变化；未自动恢复，请重新建立接续');
+    ...(stableMcp.length ? { mcpServers: stableMcp } : {})
+  };
+  const legacyEnvironmentIdentity = sha({
+    home, identity: [homeStat.dev, homeStat.ino], binary, binaryIdentity: [binaryStat.dev, binaryStat.ino, binaryStat.size, binaryStat.mtimeMs], cwd,
+    ...(runtime.identities.length > 1 ? { pairedRuntimeIdentity: runtime.identities } : {}),
+    ...(explicit ? { homeId: explicit.id, cwdIdentity: [cwdStat.dev, cwdStat.ino], credentialStore: explicit.credentialStore || null } : {}),
+    ...sharedIdentityFields
+  });
+  const stableEnvironmentIdentity = process.platform === 'darwin'
+    ? sha({
+        home, identity: [homeStat.ino], binary, binaryIdentity: [binaryStat.ino, binaryStat.size, binaryStat.mtimeMs], cwd,
+        ...(runtime.identities.length > 1
+          ? { pairedRuntimeIdentity: runtime.identities.map(({ dev, ...rest }) => rest) }
+          : {}),
+        ...(explicit ? { homeId: explicit.id, cwdIdentity: [cwdStat.ino], credentialStore: explicit.credentialStore || null } : {}),
+        ...sharedIdentityFields
+      })
+    : legacyEnvironmentIdentity;
+  let environmentIdentity = stableEnvironmentIdentity;
+  if (previousLink) {
+    if (previousLink.nativeEnvironmentIdentity === stableEnvironmentIdentity) {
+      environmentIdentity = stableEnvironmentIdentity;
+    } else if (process.platform === 'darwin' && previousLink.nativeEnvironmentIdentity === legacyEnvironmentIdentity) {
+      environmentIdentity = previousLink.nativeEnvironmentIdentity;
+    } else {
+      fail('CODEX_SESSION_ENVIRONMENT_CHANGED', 'Codex 执行程序、账号目录或项目目录已变化；未自动恢复，请重新建立接续');
+    }
+  }
   const guard = () => {
     if (options.signal?.aborted) fail('ABORTED', '已停止');
     checkBeforeExecute({ signal: options.signal, beforeExecute: options.beforeExecute });
@@ -106,9 +156,21 @@ function resolveCodexWorkspaceContext(options = {}) {
     const currentRuntime = explicitRuntime(binary, finalHomeEnv);
     if (JSON.stringify(currentRuntime.identities) !== JSON.stringify(runtime.identities) || currentRuntime.pathPrefix !== runtime.pathPrefix)
       fail('CODEX_SOURCE_CHANGED', 'Codex 配套执行程序已变化，未切换其他安装');
-    const current = fs.statSync(home), executable = fs.statSync(binary), currentCwd = fs.statSync(canonicalCwd);
-    if (fs.realpathSync(bin) !== binary || fs.realpathSync(cwd) !== canonicalCwd || currentCwd.dev !== cwdStat.dev || currentCwd.ino !== cwdStat.ino || fs.realpathSync(requestedHome) !== home || current.dev !== homeStat.dev || current.ino !== homeStat.ino ||
-        executable.dev !== binaryStat.dev || executable.ino !== binaryStat.ino || executable.size !== binaryStat.size || executable.mtimeMs !== binaryStat.mtimeMs) fail('CODEX_SOURCE_CHANGED', 'Codex 执行来源已变化');
+    let current, currentExecutable, currentCwd, liveBin, liveCwd, liveHome;
+    try {
+      current = fs.statSync(home);
+      currentExecutable = fs.statSync(binary);
+      currentCwd = fs.statSync(canonicalCwd);
+      liveBin = fs.realpathSync(bin);
+      liveCwd = fs.realpathSync(cwd);
+      liveHome = fs.realpathSync(requestedHome);
+    } catch (_) {
+      fail('CODEX_SOURCE_CHANGED', 'Codex 执行来源已变化');
+    }
+    if (liveBin !== binary || liveCwd !== canonicalCwd || currentCwd.dev !== cwdStat.dev || currentCwd.ino !== cwdStat.ino ||
+        liveHome !== home || current.dev !== homeStat.dev || current.ino !== homeStat.ino ||
+        currentExecutable.dev !== binaryStat.dev || currentExecutable.ino !== binaryStat.ino ||
+        currentExecutable.size !== binaryStat.size || currentExecutable.mtimeMs !== binaryStat.mtimeMs) fail('CODEX_SOURCE_CHANGED', 'Codex 执行来源已变化');
   };
   guard();
   // A project Thread can use the default Home (no explicit descriptor). It

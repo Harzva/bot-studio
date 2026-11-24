@@ -163,7 +163,7 @@
   }
   async function run(s, action, input = {}, options = {}) {
     if (!live(s) || s.busy) return;
-    const previousFocus = doc.activeElement.dataset.paKey;
+    const previousFocus = doc.activeElement?.dataset?.paKey;
     const provider = s.status?.flow?.provider;
     const startKey = provider === 'wechat' ? 'start-wechat' : provider === 'casdoor' ? 'start-casdoor' : 'start';
     const generation = ++s.generation;
@@ -661,7 +661,7 @@
     s.recordState = null;
     render(s, fromDetails ? (detail ? 'back-chats' : 'nav-chat') : 'nav-' + view, true);
     if (view !== 'overview' && view !== 'connections') void loadRecords(s).then(() => {
-      if (fromDetails && before && !s.detail && s.view === 'chat' && doc.activeElement.dataset.paKey === 'nav-chat') focusKey(s, 'chat:' + before.id);
+      if (fromDetails && before && !s.detail && s.view === 'chat' && doc.activeElement?.dataset?.paKey === 'nav-chat') focusKey(s, 'chat:' + before.id);
     });
   }
   function renderConfirm(s, container) {
@@ -742,7 +742,7 @@
   }
   function render(s, focus, resetScroll) {
     if (!live(s)) return;
-    const currentFocus = s.dialog.contains(doc.activeElement) && doc.activeElement.dataset.paKey;
+    const currentFocus = s.dialog.contains(doc.activeElement) && doc.activeElement?.dataset?.paKey;
     const scroll = s.body.scrollTop;
     const status = s.status;
     s.title.setAttribute('aria-label', accountId(s) ? tr('Bot Studio 账户', 'Bot Studio account') : tr('登录 Bot Studio', 'Sign in to Bot Studio'));

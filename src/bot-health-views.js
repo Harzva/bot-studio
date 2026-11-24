@@ -108,6 +108,7 @@ function providerViews(input) {
     for (const bot of bots) {
       if (!bot || typeof bot.id !== 'string') continue;
       const info = described.get(bot.id);
+      if (asObject(info).external === true) continue;
       const providerId = text(asObject(info).providerId) || text(bot.providerId);
       if (providerId !== profile.id) continue;
       usedBy.push({ botId: bot.id, name: text(bot.name) || bot.id });
@@ -121,8 +122,9 @@ function providerViews(input) {
     }
     // The configured model appears even when no Bot currently uses it, but
     // only once: if a Bot already reported that model, its real receipt wins.
-    if (![...models.values()].some((row) => row.model === text(profile.model))) {
-      addModel(profile.model, null, null);
+    const configuredModel = text(profile.model).trim();
+    if (configuredModel && ![...models.values()].some((row) => row.model === configuredModel)) {
+      addModel(configuredModel, null, null);
     }
     const rows = [...models.values()];
     for (const row of rows) row.sharedBots = uniqueNames(row.sharedBots);
@@ -318,7 +320,9 @@ function agentProjection(input) {
     const layerView = (id) => {
       const layer = asObject(layers[id === 'binding' ? 'bot' : id] || layers[id]);
       const identityKey = layerIdentityKey(sourceRow, id);
-      const reported = asObject(asObject(historyFor(sourceRow.id, id, { modelIdentityKey: identityKey })).summary);
+      let rawHistory = null;
+      try { rawHistory = historyFor(sourceRow.id, id, { modelIdentityKey: identityKey }); } catch (_) { rawHistory = null; }
+      const reported = asObject(asObject(rawHistory).summary);
       const summary = identityKey && reported.identityKey === identityKey && reported.identityScope === 'selected_identity' ? reported : {};
       return {
         status: text(layer.status) || 'unchecked',

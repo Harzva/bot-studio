@@ -13,6 +13,12 @@ const nonEmpty = value => typeof value === 'string' && value.length > 0 && value
 const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
 const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const domainKeys = Object.freeze(['scopeRef', 'logicalTarget', 'ownerNamespace', 'kind', 'idempotencyKey']);
+const PRE_COMMIT_REJECTIONS = new Set([
+  'UW_WORKTREE_BUSY', 'UW_WORKTREE_INVALID', 'BOT_SERVICE_AUTHORITY_CHANGED',
+  'BOT_SERVICE_PLAN_CHANGED', 'BOT_SERVICE_DENIED', 'OPERATION_CONFLICT',
+  'WORKSPACE_ADMISSION_INVALID', 'UW_SCOPE_REVOKED', 'UW_THREAD_NOT_FOUND',
+  'UW_INVALID_INPUT', 'SCOPE_DENIED',
+]);
 const sameDomain = (left, right) => domainKeys.every(key => left?.[key] === right?.[key]);
 const unsupported = operation => Object.freeze({ status: 'unsupported', code: 'BOT_SERVICE_UNSUPPORTED',
   operation, promptCount: 0, dispatchCount: 0, keepLink: true });
@@ -140,13 +146,20 @@ class UnifiedWorkspaceBotServiceOwner {
     } catch (error) {
       // A committed operation is still authoritative even when a post-commit
       // side effect or response path failed. Never turn that into a new Run.
-      let committed;
+      let committed = null;
+      let lookupFailed = false;
       try {
         committed = this.service.findAcceptedBotService(Object.fromEntries(domainKeys.map(key =>
           [key, key === 'kind' ? 'submit' : envelope[key]])), payload.requestDigest);
-      } catch (_) { this.service.botServiceAcceptanceBlocked = true; }
+      } catch (_) {
+        lookupFailed = true;
+        this.service.botServiceAcceptanceBlocked = true;
+      }
       if (committed) return { status: 'accepted', acceptedRunRef: committed.acceptedRunRef,
         evidenceRef: 'workspace-operation:' + committed.operationId };
+      if (!lookupFailed && PRE_COMMIT_REJECTIONS.has(error?.code)) {
+        throw error;
+      }
       this.service.botServiceAcceptanceBlocked = true;
       return { status: 'acceptance-unknown', code: 'WORKSPACE_ACCEPTANCE_UNKNOWN' };
     }

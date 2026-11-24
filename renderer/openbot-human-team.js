@@ -72,6 +72,7 @@
   var localBotList = [];
   var localBotsLoaded = false;
   var localBotsError = '';
+  var localBotSelectionTouched = false;
   var mentionMemberId = '';
   var draft = Object.create(null);
   var model = { status: null, state: null, messages: null };
@@ -1321,8 +1322,9 @@
     }
     if (localBotsError) return '<div class="ht-local-bots"><p class="ht-error-copy">' + esc(localBotsError) + '</p><button type="button" class="ht-button ht-quiet" data-action="load-local-bots" data-focus-key="local-bot-retry">' + esc(tr('重试', 'Retry')) + '</button></div>';
     if (!localBotList.length) return '<p class="ht-help">' + esc(tr('当前设备没有可绑定的本机 Bot。', 'No local Bot is available on this device.')) + '</p>';
+    var chosenLocalBotId = localBotSelectionTouched ? (model.selectedLocalBotId || '') : (model.selectedLocalBotId || model.localBoundBotId || '');
     return '<div class="ht-local-bots"><p class="ht-help">' + esc(personalMode ? tr('绑定只关联你本人在小组的成员身份，不会自动向任何房间分享 Bot。私人聊天、记忆和密钥不会复制给其他成员。', 'Binding links the Bot only to your membership. It does not share it with any room. Private chats, memory, and keys are not copied to other members.') : tr('绑定只作用于你自己的成员身份，不会自动共享 Bot 凭据或私人记忆。', 'Binding applies to your own membership. It does not share Bot credentials or private memory.')) + '</p>' +
-      '<label class="ht-field"><span>' + esc(tr('本机 Bot', 'Local Bot')) + '</span><select data-change="local-bot" data-focus-key="local-bot-select"><option value="">' + esc(tr('选择 Bot', 'Choose a Bot')) + '</option>' + localBotList.map(function (bot) { return '<option value="' + esc(bot.id) + '"' + (bot.id === model.localBoundBotId ? ' selected' : '') + '>' + esc(bot.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="ht-field"><span>' + esc(tr('本机 Bot', 'Local Bot')) + '</span><select data-change="local-bot" data-focus-key="local-bot-select"><option value="">' + esc(tr('选择 Bot', 'Choose a Bot')) + '</option>' + localBotList.map(function (bot) { return '<option value="' + esc(bot.id) + '"' + (bot.id === chosenLocalBotId ? ' selected' : '') + '>' + esc(bot.name) + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" class="ht-button ht-quiet" data-action="bind-local-bot" data-focus-key="bind-local-bot">' + esc(tr('绑定到本人', 'Bind to me')) + '</button></div>';
   }
   function renderInviteAccept() {
@@ -1673,7 +1675,7 @@
         var navigation = botbarNavigation; botbarNavigation = null;
         var navigationRoom = rooms().find(function (room) { return room.id === navigation.roomId && room.teamId === navigation.teamId; });
         if (navigation.accountId === next.account.id && navigationRoom) {
-          selectTeam(navigation.teamId); selectedRoomId = navigationRoom.id; activePane = 'chat'; accountPanel = ''; mentionMemberId = '';
+          selectTeam(navigation.teamId); selectedRoomId = navigationRoom.id; activePane = 'chat'; accountPanel = personalMode ? 'collaboration' : ''; mentionMemberId = '';
           botbarMention = navigation.digital ? navigation : null;
         } else setStatus(tr('团队账号或会话已改变，请重新选择。', 'The account or conversation changed. Choose it again.'), 'error');
       }
@@ -1819,6 +1821,11 @@
       if (!live(ticket) || requestedTeam !== selectedTeamId) return;
       localBotList = Array.isArray(response.bots) ? response.bots : [];
       model.localBoundBotId = response.boundBotId || '';
+      var hasValidSelection = localBotSelectionTouched && (!model.selectedLocalBotId || localBotList.some(function (bot) { return bot && bot.id === model.selectedLocalBotId; }));
+      if (!hasValidSelection) {
+        model.selectedLocalBotId = localBotList.some(function (bot) { return bot && bot.id === model.localBoundBotId; }) ? model.localBoundBotId : '';
+        localBotSelectionTouched = false;
+      }
       localBotsLoaded = true;
       localBotsError = '';
       render();
@@ -1834,6 +1841,7 @@
     localBotsLoaded = false;
     localBotsError = '';
     localBotList = [];
+    localBotSelectionTouched = false;
     model.localBoundBotId = '';
     model.selectedLocalBotId = '';
     catalogEpoch++;
@@ -2373,6 +2381,7 @@
       return;
     }
     if (target.dataset.change === 'local-bot') {
+      localBotSelectionTouched = true;
       model.selectedLocalBotId = target.value;
       return;
     }
@@ -2601,7 +2610,7 @@
     if (target.dataset.action === 'load-catalog') { loadCatalog(); return; }
     if (target.dataset.action === 'load-local-bots') { loadLocalBots(); return; }
     if (target.dataset.action === 'bind-local-bot') {
-      var botId = model.selectedLocalBotId || '';
+      var botId = localBotSelectionTouched ? (model.selectedLocalBotId || '') : (model.selectedLocalBotId || model.localBoundBotId || '');
       if (!botId) { setStatus(tr('请先选择本机 Bot。', 'Choose a local Bot first.'), 'error'); return; }
       mutate('bindLocalBot', { teamId: selectedTeamId, botId: botId }, personalMode ? tr('本机 Bot 已绑定到你的小组身份。分享范围以各房间的授权状态为准。', 'Local Bot bound to your group membership. Each room keeps its own sharing setting.') : tr('本机 Bot 已绑定到本人。', 'Local Bot bound to your account.'));
       return;
@@ -2720,13 +2729,23 @@
     if (!initialized) init({ bridge: root.OpenBotBridge || root.grokbot || null });
     options = options || {};
     if (options.roomId && options.teamId && options.accountId) botbarNavigation = options;
-    if (open) { if (botbarNavigation) refreshAll(lifeEpoch, true); if (dom.close) dom.close.focus(); return; }
+    if (open) {
+      if (botbarNavigation) {
+        if (personalMode) accountPanel = 'collaboration';
+        refreshAll(lifeEpoch, true);
+      }
+      if (dom.close) dom.close.focus();
+      return;
+    }
     focusBefore = options.opener && options.opener.isConnected ? options.opener : root.document.activeElement;
     open = true;
     lifeEpoch++;
     setBusy(false);
-    if (personalMode) accountPanel = '';
+    if (personalMode) accountPanel = botbarNavigation ? 'collaboration' : '';
     resetSSOProviders();
+    resetAuthCapabilities();
+    employeeListEpoch++;
+    employeesLoading = false;
     authMode = 'employee';
     statusEpoch++;
     stateEpoch++;
@@ -2751,6 +2770,10 @@
     setBusy(false);
     catalogEpoch++;
     catalogLoading = false;
+    employeeListEpoch++;
+    employeesLoading = false;
+    authCapabilitiesEpoch++;
+    authCapabilitiesLoading = false;
     statusEpoch++;
     stateEpoch++;
     messageEpoch++;

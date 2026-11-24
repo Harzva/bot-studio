@@ -11,7 +11,7 @@ const agents = require('./agents');
 const { ExecutorCatalog } = require('./executor-catalog');
 const { createOpenBotBridge } = require('./agent-workspace/openbot-bridge.cjs');
 const { fail } = require('./agent-workspace/store.cjs');
-const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
+const { hasWorkspaceBinding, isStrandedCodexAppServer, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
   assertWorkspaceSettingsAuthority, claimWorkspaceSettingsAuthority } = require('./agent-workspace-binding');
 const { portableProfile, validatePortableProfile } = require('./agent-workspace-portable');
 const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
@@ -23,8 +23,11 @@ const workspaceNativeSessionKey = (binding, hostBotId, lane) =>
 const modelValue = value => typeof value === 'string' && value ? value : null;
 const sameBinding = (binding, workspaceId, bot) => binding?.workspaceId === workspaceId &&
   binding.botId === bot.id && binding.agentInstanceId === bot.binding.agentInstanceId;
-const retiredBinding = (host, workspaceId, bot) => host.executorOrigin?.agentId === bot.binding.agentId &&
-  sameBinding(host.executorOrigin?.workspaceBinding, workspaceId, bot);
+const retiredBinding = (host, workspaceId, bot) =>
+  (host.executorOrigin?.agentId === bot.binding.agentId &&
+    sameBinding(host.executorOrigin?.workspaceBinding, workspaceId, bot)) ||
+  (isStrandedCodexAppServer(host) && bot.binding.agentId === 'codex' &&
+    sameBinding(host.workspaceBinding, workspaceId, bot));
 const revision = state => Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0
   ? state.agentWorkspaceRevision : 0;
 
@@ -287,8 +290,8 @@ class AgentWorkspaceService {
         configurationSynced: host.workspaceBinding.configRevision === configRevision(bot) && modelValue(host.agent?.model) === bot.model && profileMatches(host, bot) });
     }
     const catalog = this._catalog(this.detected, state);
-    for (const host of this._state().bots.filter(bot => bot.agentWorkspaceNeedsSetup === true ||
-      (bot.agentWorkspaceProfile && !hasWorkspaceBinding(bot)))) {
+    for (const host of this._state().bots.filter(bot => !isStrandedCodexAppServer(bot) && (bot.agentWorkspaceNeedsSetup === true ||
+      (bot.agentWorkspaceProfile && !hasWorkspaceBinding(bot))))) {
       let desired;
       try { desired = validatePortableProfile(host.agentWorkspaceProfile); }
       catch (_) {
