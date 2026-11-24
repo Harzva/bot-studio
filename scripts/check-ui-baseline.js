@@ -67,11 +67,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Unified 5-track final release candidate + clean single-box composer, inline model/effort controls, and clean sidebar header at 1f31615a2a7e394604ad829c3bea3e94eefeb691.
 // Unified swarm final release candidate: Jarvis rail, per-Bot scoped projects/workspace, 1-click session summary takeover, Finder PATH fix, personal 1-on-1 settings scope, and Phase-2 Playwright QA fixes at 2b5c105f2e550b87e85acf483951bbd8fd664fec.
 // Discovery priority scoring, pop-out HTML overview, batch Bot project handoff packs, and merged Bot workspace bound projects at 866c6efb7acc25dfd7927742dd58c9d60e8f401b.
+// macOS APFS st.dev drift tolerance, discovery failure recovery UI, and existing-project Bot binding at 1acedea80956d26e946e0e2b9830a473f4fb2c8c.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-discovery-priority-handoff-20261124",
-  "uiSourceCommit": "866c6efb7acc25dfd7927742dd58c9d60e8f401b",
-  "kernelSourceCommit": "866c6efb7acc25dfd7927742dd58c9d60e8f401b",
-  "installedSourceSha256": "425eed6aff97966d0d975931fad086c43edf2e1f6a83645353c7d4b76f0652b9"
+  "id": "bot-studio-1.0.33-discovery-apfs-recovery-20261124",
+  "uiSourceCommit": "1acedea80956d26e946e0e2b9830a473f4fb2c8c",
+  "kernelSourceCommit": "1acedea80956d26e946e0e2b9830a473f4fb2c8c",
+  "installedSourceSha256": "737a2996b13d1887096528cd626f3d35f82fbcbe79c948c25ef4607684272f85"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
