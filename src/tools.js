@@ -1586,6 +1586,16 @@ function encodeResult(ok, payload, secrets, details) {
       message: '设置结果超过16KiB；请缩小查询或分页回读。不能据此确认全部结果，也不要重复写入。' } });
   }
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
+  if (!ok && details?.remediation) {
+    if (details.code) body.code = details.code;
+    body.remediation = {
+      category: details.remediation.category,
+      code: details.remediation.code,
+      causeZh: details.remediation.causeZh,
+      ...(details.remediation.loginCommand ? { loginCommand: details.remediation.loginCommand } : {}),
+      ...(details.remediation.agentId ? { agentId: details.remediation.agentId } : {})
+    };
+  }
   if (!ok && details && details.data && details.data.actionApplied) {
     body.actionApplied = true;
     body.requiresObservation = true;
@@ -2166,6 +2176,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(demoContract ? { demoContract, approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             if (typeof o.onExecutionBoundary === 'function') await o.onExecutionBoundary({ kind: 'tool-effect', toolName: name, callId });
             let timeout = toolTimeoutMs;
+            if (name === 'local_agent_run') timeout = Math.max(toolTimeoutMs, Math.min((Number(args.timeoutMs) || 120000) + 10000, 150000));
             if (name === 'app_demo_run') timeout = demoTimeoutMs;
             if (['mac_computer', 'cua_computer', 'app_use'].includes(name)) timeout = macComputerTimeoutMs;
             if (name === 'app_observe' && ['record','record-room'].includes(args.action)) timeout = recordingTimeoutMs;
@@ -2228,7 +2239,7 @@ function createToolPolicyWithStepLimit(opts, stepLimit) {
       }
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicValue(publicArgs(name, args, secrets)), summary: publicText(scrubSecrets(summary, secrets)), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
       const hostEvidence = recordEvidence(callId, name, outcome);
-      emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: name === 'workflow_preview' ? undefined : redact(outcome.data) });
+      emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, ...(outcome.remediation ? { remediation: outcome.remediation } : {}), actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: name === 'workflow_preview' ? undefined : redact(outcome.data) });
       if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
         try {
           const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件', o.trackDependency);
@@ -2325,6 +2336,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
       const code = data.code || 'TOOL_ERROR';
       const text = reason || ('工具报告失败但没有给出原因（' + code + '），请查看操作记录，或换一种做法');
       return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code,
+        ...(data.remediation ? { remediation: data.remediation } : {}),
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
     return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
@@ -2345,6 +2357,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED' || coding && error.code === 'AGENT_CLEANUP_FAILED') throw error;
     return { ok: false, error: (error.actionApplied ? coding ? '操作可能已生效，请核对文件或命令结果，勿直接重试。' : ['mac_computer', 'cua_computer', 'app_use'].includes(tool.name) ? '输入可能已部分发出，请先核查，勿直接重复操作。' : '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
+      ...(error.remediation ? { remediation: error.remediation } : {}),
       ...(error.actionApplied ? { data: { actionApplied: true, requiresObservation: true,
         ...(tool.name === 'app_use' ? { resultStatus: 'unknown', persistenceCode: error.persistenceCode } : {}) } } : {}) };
   }

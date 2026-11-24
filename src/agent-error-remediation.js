@@ -404,7 +404,7 @@ function diagnoseAgentFailure({
   // 1. Authentication / 401 / 403 / expired session
   if (
     /^(?:AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED)$/.test(code) ||
-    /\b(?:401|403)\b|unauthorized|missing bearer|basic authentication|invalid[_ ]api[_ ]key|authentication_error|login_required|token[_ ]?expired|refresh[_ ]?token|re-?authenticate|未登录|登录已失效|授权已失效|授权失效|凭据失效|凭据被拒绝|AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED/i.test(combined)
+    /\b(?:401|403)\b|unauthorized|missing bearer|basic authentication|invalid[_ ]api[_ ]key|authentication_error|login_required|token[_ ]?expired|refresh[_ ]?token|re-?authenticate|not logged in|please run\s+\/login|need to log in|sign in required|subscription required|未登录|登录已失效|授权已失效|授权失效|凭据失效|凭据被拒绝|AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED/i.test(combined)
   ) {
     if (normalizedAgentId === 'codex') {
       const loginCommand = buildCodexLoginCommand(codexHomePath);
@@ -686,6 +686,48 @@ function diagnoseAgentFailure({
       loginCommand: '',
       installCommand: hint ? hint.installCommand : '',
       supportsCodexLogin: false,
+      agentId: normalizedAgentId,
+      transport: String(transport || ''),
+      codexHomePath: String(codexHomePath || ''),
+      codexHomeLabel: normalizedAgentId === 'codex' ? homeDesc : ''
+    });
+  }
+
+  // 6b. Model / Provider configuration invalid or removed
+  if (
+    code === 'AGENT_MODEL_INVALID' ||
+    /AGENT_MODEL_INVALID|knows no model|no model configured|invalid model|model not found|model_not_found|unknown model|默认模型.*不可用/i.test(combined)
+  ) {
+    const modelLoginCmd = normalizedAgentId === 'codex'
+      ? buildCodexLoginCommand(codexHomePath)
+      : (hint ? hint.loginCommand : '');
+    return finalize({
+      category: 'model_invalid',
+      code: 'AGENT_MODEL_INVALID',
+      titleZh: `${agentDisplay} 默认模型或提供商配置不可用`,
+      causeZh: `${agentDisplay} 当前配置的模型名称失效或未配置默认模型，网关未接受该模型请求。`,
+      options: [
+        {
+          id: 'reset_model_or_login',
+          labelZh: '方案 1 · 刷新该执行器登录或切换有效模型',
+          detailZh: modelLoginCmd
+            ? `在终端运行 \`${modelLoginCmd}\` 或重新选择可用默认模型，或切至 ACP 自动协商有效模型后重发`
+            : `检查 ${agentDisplay} 的配置文件，更新为当前网关支持的默认模型后重发`
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 换执行器或改派其他可用 Bot',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 切换其他模型通道或备用账号',
+          detailZh: '切换至其他已配置好的模型账号或 DSH / 智能通道继续完成任务'
+        }
+      ],
+      loginCommand: modelLoginCmd,
+      installCommand: hint ? hint.installCommand : '',
+      supportsCodexLogin: normalizedAgentId === 'codex',
       agentId: normalizedAgentId,
       transport: String(transport || ''),
       codexHomePath: String(codexHomePath || ''),

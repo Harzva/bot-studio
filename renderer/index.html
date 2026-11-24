@@ -7537,6 +7537,21 @@ function renderChat(){
         bodyHasSolutions: bodyHasSolutions
       });
       taskRemedyAttr = ' data-task-remediation-bot="'+esc(taskTargetBot.id)+'"';
+    } else if (Array.isArray(m.toolRemediations) && m.toolRemediations.length > 0){
+      var primaryRem = m.toolRemediations[0];
+      if (primaryRem && (primaryRem.category || primaryRem.code)){
+        var remDiag = smartRouteDiagnoseErrorText(primaryRem.causeZh || primaryRem.titleZh || '', primaryRem.code || '', '');
+        var remAgentId = String(primaryRem.agentId || '').toLowerCase();
+        var hostIsCodex = typeof isCodexBot === 'function' ? isCodexBot(b) : isCodexAppServerBot(b);
+        taskRemedyHtml = renderSmartRouteErrorBar(b, remDiag, hostIsCodex && remAgentId === 'codex', index, {
+          targetBot: b,
+          isDelegatedTask: false,
+          toolRemediation: true,
+          agentId: remAgentId,
+          loginCommand: primaryRem.loginCommand || '',
+          bodyHasSolutions: true
+        });
+      }
     }
     var meta = bits.length ? '<span class="meta"'+metaAttrs+'>'+esc(bits.join(' \u00b7 '))+'</span>' : '';
     return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"'+taskRemedyAttr+'><div class="msg-body"></div>'+taskRemedyHtml+meta+messageFileCard(b, m)+messageActions+'</div>';
@@ -16768,7 +16783,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       ]
     };
   }
-  if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
+  if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || lower.indexOf('not logged in') !== -1 || /please run\s+\/login|need to log in|sign in required|subscription required/i.test(raw) || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
     return {
       kind: 'auth_invalid',
       severity: 'guidance',
@@ -16825,6 +16840,21 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
         tr('方案 1 · 补充密钥或账号：点击「🔧 切换模型/账号配置…」填写有效 API Key。', 'Option 1 (Add key): Open model settings to add a valid API key or select another provider.'),
         tr('方案 2 · 换其他已就绪通道：点击「⚡ 切至可用智能通道」或「DSH 通道」。', 'Option 2 (Switch channel): Switch to an already configured smart or DSH channel.'),
         tr('方案 3 · 改用本机 CLI/其他 Bot：点击「⚙️ 更换执行器…」切换 Codex/Claude 等本机执行器。', 'Option 3 (Switch executor): Change to a local signed-in executor such as Codex or Claude.')
+      ]
+    };
+  }
+  if (code === 'AGENT_MODEL_INVALID' || /AGENT_MODEL_INVALID|knows no model|no model configured|invalid model|model not found|model_not_found|unknown model|默认模型.*不可用/i.test(raw)){
+    return {
+      kind: 'model_invalid',
+      severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 外部默认模型配置待更新', '✓ Studio OK · External model config needs update'),
+      badge: tr('⚙️ 执行器默认模型不可用', '⚙️ Agent default model unavailable'),
+      explain: tr('当前执行器配置的默认模型已失效或不可用；可一键刷新登录/模型或切换通道：', 'The agent’s configured default model is unavailable. Refresh sign-in/model or switch channels:'),
+      ideas: [
+        tr('方案 1 · 一键打开登录或重设可用默认模型后点击「↻ 填入原消息重发」。', 'Option 1 (Refresh / Login): Re-authenticate or set a valid default model, then refill and resend.'),
+        tr('方案 2 · 点击「⚙️ 更换执行器…」或「🔀 改派给其他可用 Bot 继续完成」。', 'Option 2 (Switch / Reassign): Change executors or reassign the task to another ready Bot.'),
+        tr('方案 3 · 切换其他已就绪账号或 DSH / 智能通道继续完成。', 'Option 3 (Switch channel): Switch to another signed-in account or DSH/smart channel.')
       ]
     };
   }
@@ -17109,8 +17139,22 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
       hasCodexPrimary = true;
     }
   }
-  if (diag.kind === 'auth_invalid' && allowRetry){
+  if ((diag.kind === 'auth_invalid' || diag.kind === 'model_invalid') && allowRetry){
+    var resolvedAgentId = String(opts.agentId || '').trim().toLowerCase()
+      || (function(){
+        var eid = String(targetBot?.executorBinding?.executorId || (targetBot?.agent?.id ? 'agent:' + targetBot.agent.id : '') || '').toLowerCase();
+        return eid.indexOf('agent:') === 0 ? eid.slice(6) : String(targetBot?.agent?.id || '').toLowerCase();
+      })();
     var loginCmd = String(opts.loginCommand || '').trim() || (typeof officialLoginCommandForBot === 'function' ? officialLoginCommandForBot(targetBot) : '');
+    var hasOneClickLogin = Boolean(bridge && typeof bridge.launchAgentLogin === 'function' && resolvedAgentId && (loginCmd || resolvedAgentId === 'codex'));
+    if (hasOneClickLogin && (!showCodexHomeAction || resolvedAgentId !== 'codex')){
+      var launchCls = !hasCodexPrimary ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
+      var launchLabel = resolvedAgentId === 'codex'
+        ? tr('🔑 登录 Codex', '🔑 Sign in to Codex')
+        : tr('🔑 一键重新登录 (' + loginCmd + ')', '🔑 Re-authenticate (' + loginCmd + ')');
+      html += '<button type="button" class="'+launchCls+'" data-smart-route-action="launch-agent-login" data-agent-id="'+esc(resolvedAgentId)+'" data-login-cmd="'+esc(loginCmd || 'codex login')+'">'+esc(launchLabel)+'</button>';
+      hasCodexPrimary = true;
+    }
     if (loginCmd){
       var copyLoginCls = (!hasCodexPrimary && isDelegatedTask) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
       html += '<button type="button" class="'+copyLoginCls+'" data-smart-route-action="copy-login-cmd" data-login-cmd="'+esc(loginCmd)+'">'+esc(tr('📋 复制登录命令 (' + loginCmd + ')', '📋 Copy sign-in command (' + loginCmd + ')'))+'</button>';
@@ -17131,7 +17175,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
       html += '<button type="button" class="btn msg-smart-route-btn" data-action="switch-executor">'+esc(tr('⚙️ 更换' + (swTargetName || '当前 Bot ') + '的执行器…', '⚙️ Switch executor…'))+'</button>';
     }
   }
-  if (!isDelegatedTask && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
+  if (!isDelegatedTask && !opts.toolRemediation && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
     var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
     html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("⚡ 切至可用智能通道并填入原消息", "⚡ Switch to smart channel & draft prompt"))+'</button>';
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道并填入原消息", "Switch to DSH & draft prompt"))+'</button>';
@@ -17157,7 +17201,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
   } else if (allowRetry && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'no_api_key') && typeof openSettings === 'function'){
     html += '<button type="button" class="btn msg-smart-route-btn" data-action="open-model-settings">'+esc(tr('🔧 切换模型/账号配置…', '🔧 Switch account / model…'))+'</button>';
   }
-  if ((isDelegatedTask || diag.kind === 'request_unfinished') && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
+  if ((isDelegatedTask || opts.toolRemediation || diag.kind === 'request_unfinished') && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('↻ 填入原消息重发', '↻ Fill prompt to resend'))+'</button>';
   }
   var errorRow = bot?.messages?.[msgIndex];
@@ -17349,6 +17393,29 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           toast(tr('已填入改派给「' + altName + '」的指令，请确认后发送以继续完成任务。', 'Reassignment prompt for "' + altName + '" filled; confirm to send.'));
         }
         rInput.focus();
+        return;
+      }
+      if (act === 'launch-agent-login'){
+        var loginAgentId = String(btn.dataset.agentId || '').trim().toLowerCase();
+        if (!loginAgentId || !bridge || typeof bridge.launchAgentLogin !== 'function') return;
+        btn.disabled = true;
+        bridge.launchAgentLogin({ agentId: loginAgentId }).then(function(res){
+          btn.disabled = false;
+          if (!res || !res.ok){
+            toast((res && res.message) || tr('启动重新登录失败，可复制登录命令在终端运行。', 'Could not launch sign-in; copy the command to run in Terminal.'));
+            return;
+          }
+          if (res.mode === 'oauth'){
+            codexInlineLoginPending = { botId: currentBot.id, mode: 'default', homeId: '', path: (res.login && res.login.path) || '', msgIndex: index };
+            refreshCodexBotHomes({ probe: false });
+            toast(tr('已打开浏览器发起 Codex 登录，完成后点击「↻ 填入原消息重发」。', 'Opened browser for Codex sign-in. Refill and resend once signed in.'));
+          } else {
+            toast(tr('已打开终端执行「' + (res.command || btn.dataset.loginCmd || loginAgentId) + '」，完成登录后点击「↻ 填入原消息重发」。', 'Opened Terminal to run "' + (res.command || loginAgentId) + '". Refill and resend after signing in.'));
+          }
+        }).catch(function(err){
+          btn.disabled = false;
+          toast(String(err && err.message || err));
+        });
         return;
       }
       if (act === 'copy-login-cmd'){

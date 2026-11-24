@@ -694,6 +694,14 @@ function redactAgentError(text) {
   }).slice(0, 1000);
 }
 
+function summarizeCliStderr(errBuf) {
+  const lines = String(errBuf || '').trim().split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return '';
+  const errIdx = lines.findIndex(l => /\b(?:error|fatal|unauthorized|forbidden|authentication|not logged in|knows no model|no model configured|api_error)\b/i.test(l));
+  const chosen = errIdx >= 0 ? lines.slice(errIdx, errIdx + 2) : lines.slice(-3);
+  return redactAgentError(chosen.join(' ')).slice(0, 400);
+}
+
 // Only the trusted host supplies this per-run bridge configuration. It is not a
 // task argument, a user-editable preset or a replacement for host authorization.
 // Use the ACP stdio shape as the common representation; provider configuration
@@ -900,6 +908,7 @@ class AcpClient {
     this.permissions = new Map();
     this.executorSignal = o.executorSignal || o.signal || null;
     this.turnHadToolRequest = false;
+    this.turnHadSideEffectRequest = false;
     this.buf = '';
     this.onUpdate = o.onUpdate || (() => {});
     this.onNotification = typeof o.onNotification === 'function' ? o.onNotification : null;
@@ -1055,6 +1064,7 @@ class AcpClient {
       this.respondError(msg.id, -32602, '会话 ID 不匹配'); return;
     }
     this.turnHadToolRequest = true;
+    if (msg.method !== 'fs/read_text_file') this.turnHadSideEffectRequest = true;
     if (msg.method === 'session/request_permission') {
       if (this.permissions.has(msg.id)) { this.respondError(msg.id, -32600, '重复的请求 ID'); return; }
       if (this.permissions.size >= 32) { this.respond(msg.id, { outcome: { outcome: 'cancelled' } }); return; }
@@ -1173,6 +1183,9 @@ class AcpClient {
     }
     catch (error) { this.close(error).catch(() => {}); return; }
     if (load) return;
+    if (['tool_call', 'tool_call_update'].includes(msg.params?.update?.sessionUpdate)) {
+      this.turnHadSideEffectRequest = true;
+    }
     if (this.onNotification) {
       try { this.onNotification(msg); } catch (_) {}
     }
@@ -1243,6 +1256,7 @@ class AcpClient {
     }
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
     this.initialized = true;
+    this.rawAuthMethods = Array.isArray(res.authMethods) ? JSON.parse(JSON.stringify(res.authMethods)) : [];
     this.acpState.applyInitialize(res);
     this.sessionEpoch++;
     this.sessionId = null;
@@ -1321,9 +1335,18 @@ class AcpClient {
     } finally { this.configuring = false; }
   }
   async configureModel(sessionId, model, timeoutMs) {
-    if (!model) return this.snapshot();
     const snap = this.snapshot();
     const candidates = snap.session.configOptions?.filter(option => option.category === 'model' && option.type === 'select') || [];
+    if (!model) {
+      if (candidates.length === 1) {
+        const option = candidates[0];
+        if (option.currentValue && Array.isArray(option.options) && option.options.length > 0 &&
+            !option.options.some(choice => choice.value === option.currentValue)) {
+          return await this.configureSession({ sessionId, configId: option.id, value: option.options[0].value }, timeoutMs);
+        }
+      }
+      return snap;
+    }
     if (candidates.length === 1 && candidates[0].options.some(choice => choice.value === model)) {
       const option = candidates[0];
       if (option.currentValue === model && this.sessionId === sessionId && !this.closed) return snap;
@@ -1375,6 +1398,7 @@ class AcpClient {
   async prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
     this.turnHadToolRequest = false;
+    this.turnHadSideEffectRequest = false;
     const result = await this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
     // Buddy reports some failed requests inside a successful JSON-RPC result.
     // A refusal/FAILED_MODEL_REQUEST is not a completed model turn.
@@ -1603,6 +1627,19 @@ async function runAgent(opts) {
       try { checkBeforeExecute(o); }
       catch (guardErr) { guardFailed = true; throw guardErr; }
     };
+    const tryDynamicModelFallback = async (activeSessionId) => {
+      if (o.model || client.turnHadSideEffectRequest || text.trim() || signal?.aborted) return false;
+      const snap = client.snapshot();
+      const candidates = snap.session.configOptions?.filter(option => option.category === 'model' && option.type === 'select') || [];
+      if (candidates.length !== 1 || !Array.isArray(candidates[0].options) || candidates[0].options.length < 2) return false;
+      const option = candidates[0];
+      const fallbackChoice = option.options.find(choice => choice.value !== option.currentValue);
+      if (!fallbackChoice) return false;
+      runGuard();
+      await client.configureSession({ sessionId: activeSessionId, configId: option.id, value: fallbackChoice.value }, timeoutMs);
+      runGuard();
+      return true;
+    };
     try {
       runGuard();
       await client.start();
@@ -1620,19 +1657,45 @@ async function runAgent(opts) {
       }
       runGuard();
       promptDispatched = true;
-      const result = await client.prompt(sessionId, prompt, timeoutMs);
+      let result;
+      try {
+        result = await client.prompt(sessionId, prompt, timeoutMs);
+      } catch (promptErr) {
+        const msg = String(promptErr?.message || '');
+        const isModelInvalid = !o.model && !client.turnHadSideEffectRequest && !text.trim() && !(signal && signal.aborted) &&
+          /knows no model|no model configured|invalid model|model not found|model_not_found|provider\.api_error/i.test(msg);
+        if (isModelInvalid && (await tryDynamicModelFallback(sessionId))) {
+          result = await client.prompt(sessionId, prompt, timeoutMs);
+        } else {
+          throw promptErr;
+        }
+      }
       if (signal && signal.aborted) throw new Error('已停止');
       if (result && result.stopReason === 'cancelled') throw new Error('已停止');
+      if (!text.trim() && !o.model && !client.turnHadSideEffectRequest && (await tryDynamicModelFallback(sessionId))) {
+        result = await client.prompt(sessionId, prompt, timeoutMs);
+        if (signal && signal.aborted) throw new Error('已停止');
+        if (result && result.stopReason === 'cancelled') throw new Error('已停止');
+      }
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
       return { text, model: spec.name + ' · ACP', transport, sessionId, resumed: false, sessionMode: 'oneshot', adapterState: client.snapshot() };
     } catch (err) {
       const aborted = (signal && signal.aborted) || (o.executorSignal && o.executorSignal.aborted) || err?.code === 'ABORTED' || err?.message === '已停止';
       if (!guardFailed && !aborted && !text.trim() && err && typeof err === 'object') {
         const remediation = diagnoseAgentFailure({ error: err, errorCode: err.code || '', agentId: spec.id, transport: 'acp' });
+        if (!remediation.loginCommand && Array.isArray(client.rawAuthMethods)) {
+          const termAuth = client.rawAuthMethods.map(m => m?._meta?.['terminal-auth']).find(Boolean);
+          if (termAuth?.command) {
+            const cmdName = path.basename(String(termAuth.command));
+            const argStr = Array.isArray(termAuth.args) ? termAuth.args.map(String).join(' ') : '';
+            remediation.loginCommand = [cmdName, argStr].filter(Boolean).join(' ').trim();
+          }
+        }
         if (!err.remediation) err.remediation = remediation;
         if (!err.code && remediation.category === 'auth_401') err.code = 'AGENT_AUTH_REQUIRED';
+        else if (!err.code && remediation.category === 'model_invalid') err.code = 'AGENT_MODEL_INVALID';
         else if (!err.code && remediation.category === 'binary_missing') err.code = 'BOT_EXECUTOR_UNAVAILABLE';
-        if (!promptDispatched || remediation.category === 'auth_401' || remediation.category === 'binary_missing') {
+        if (!promptDispatched || ['auth_401', 'model_invalid', 'binary_missing'].includes(remediation.category)) {
           markNativePreEffectTerminal(err, o.executorSignal || o.signal);
         }
       }
@@ -1857,12 +1920,24 @@ async function runAgent(opts) {
       if (spec.id === 'grok') {
         acceptCliSessionId(obj.session_id || obj.sessionId || obj.params?.sessionId, 'Grok returned conflicting native session identities');
       }
-      if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true) || (spec.id === 'gemini' && obj.error)) {
+      if (spec.id === 'claude' && obj.type === 'assistant' && obj.message?.model === '<synthetic>') {
+        const synthText = Array.isArray(obj.message.content)
+          ? obj.message.content.filter(c => c && c.type === 'text' && typeof c.text === 'string').map(c => c.text).join(' ').trim()
+          : '';
+        if (synthText && !protocolError) {
+          protocolError = redactAgentError(synthText);
+          if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
+        }
+        return;
+      }
+      if (obj.type === 'error' || obj.type === 'turn.failed' || obj.terminal_reason === 'api_error' || (obj.type === 'result' && obj.is_error === true) || (spec.id === 'gemini' && obj.error)) {
         const errObj = obj.error && typeof obj.error === 'object' ? obj.error : null;
-        const detail = (typeof obj.message === 'string' && obj.message) || (errObj && errObj.message) || (typeof obj.error === 'string' && obj.error) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
+        const detail = (typeof obj.message === 'string' && obj.message) || (errObj && errObj.message) || (typeof obj.error === 'string' && obj.error) || (typeof obj.result === 'string' && obj.result) || '';
         if (detail && !protocolError) {
           protocolError = redactAgentError(detail);
           if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
+        } else if (!protocolError && obj.terminal_reason === 'api_error') {
+          protocolError = redactAgentError(text.trim() || 'API 调用返回错误');
         }
         return;
       }
@@ -1917,7 +1992,10 @@ async function runAgent(opts) {
       } catch (e) { done(e); }
     });
     child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => { errBuf = (errBuf + chunk).slice(-3000); });
+    child.stderr.on('data', (chunk) => {
+      errBuf += chunk;
+      if (errBuf.length > 3200) errBuf = errBuf.slice(0, 1500) + '\n…\n' + errBuf.slice(-1500);
+    });
     child.on('error', (e) => {
       const err = new Error('启动失败：' + e.message);
       if (e && e.code === 'ENOENT') {
@@ -1934,19 +2012,20 @@ async function runAgent(opts) {
         else if (buf.trim()) take(buf);
       } catch (e) { done(e); return; }
       if (protocolError || code !== 0) {
-        const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
+        const tail = protocolError || summarizeCliStderr(errBuf) || (code !== 0 && text.trim() ? redactAgentError(text.trim()).slice(0, 300) : '');
         const error = new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''));
         if (protocolErrorCode) error.code = protocolErrorCode;
         const remediation = diagnoseAgentFailure({ error: tail, errorCode: protocolErrorCode || '', agentId: spec.id, transport: 'cli' });
         error.remediation = remediation;
         if (!error.code && remediation.category === 'auth_401') error.code = 'AGENT_AUTH_REQUIRED';
+        else if (!error.code && remediation.category === 'model_invalid') error.code = 'AGENT_MODEL_INVALID';
         else if (!error.code && remediation.category === 'binary_missing') error.code = 'BOT_EXECUTOR_UNAVAILABLE';
         if (text && text.trim()) error.partialOutput = text.trim();
         // An explicit CLI error/result event is terminal protocol evidence.
         // A bare stderr tail or nonzero exit remains outcome-unknown.
         if (protocolError) error.outcomeUnknown = false;
         const aborted = (signal && signal.aborted) || (o.executorSignal && o.executorSignal.aborted);
-        if (!aborted && !text.trim() && (remediation.category === 'auth_401' || remediation.category === 'binary_missing')) {
+        if (!aborted && !text.trim() && ['auth_401', 'model_invalid', 'binary_missing'].includes(remediation.category)) {
           markNativePreEffectTerminal(error, o.executorSignal || o.signal);
         }
         done(error); return;
