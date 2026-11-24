@@ -72,10 +72,10 @@ const LIMIT = 8 * 1024 * 1024;
 // 72-bug wave-2 swarm audit & fix (profile/org, exec/runtime, knowledge/chat, renderer core & aux/IPC) at 9f2d64a72907597f24a5f73b1d2a78159a3691a7.
 // Skill System 2.0 (3-layer Bot skill registry, progressive disclosure, Codex extraRoots/SkillUserInput & /skill composer) at 33c35e49992386a8930108175099a0894d2dc630.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-skill-system-v2-20261124",
-  "uiSourceCommit": "33c35e49992386a8930108175099a0894d2dc630",
-  "kernelSourceCommit": "33c35e49992386a8930108175099a0894d2dc630",
-  "installedSourceSha256": "b75a077da43e249b4a3e1a54512ab681f774f34803de460945ef774afac9e38d"
+  "id": "bot-studio-1.0.33-human-escalation-channels-20261124",
+  "uiSourceCommit": "4827a6ac99f54c2f79a11977dccac2742f4f3c25",
+  "kernelSourceCommit": "4827a6ac99f54c2f79a11977dccac2742f4f3c25",
+  "installedSourceSha256": "623cd935fa7f760cd00e42e1b5b43651d2bdcea6dd40dc1e720a2e8e6dd3d82d"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
