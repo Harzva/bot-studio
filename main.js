@@ -218,6 +218,346 @@ const { projectBotCapabilityManifest } = require('./src/dsh-concept-manifest');
 const { redactSecrets, normalizeDeepSeekL2BotSettings, createHostDeepSeekL2KeyResolver, createDeepSeekL2ToolClient, assertNoSecretLiterals } = require('./src/deepseek-l2-tools');
 const { inspectDshCapabilities } = require('./src/dsh-agent');
 const { createDelegationTaskReceipt, verifyDelegationTaskReceipt } = require('./src/task-receipt');
+const botSkillRegistry = require('./src/bot-skill-registry');
+
+const codexExtraRootsFallbackCache = new Map();
+let resolvedUnifiedWorkspaceService = null;
+
+/** Scrub local filesystem paths before returning skill IPC errors to renderer. */
+function sanitizeSkillIpcError(error, fallbackCode = 'SKILL_OPERATION_FAILED', fallbackMessage = '技能操作失败') {
+  const code = typeof error?.code === 'string' && error.code.trim()
+    ? error.code.trim().slice(0, 80)
+    : fallbackCode;
+  let raw = typeof error?.message === 'string' && error.message.trim()
+    ? error.message.trim()
+    : fallbackMessage;
+  try {
+    const home = typeof os?.homedir === 'function' ? os.homedir() : '';
+    if (home) raw = raw.split(home).join('[path]');
+    const userData = typeof app?.getPath === 'function' ? app.getPath('userData') : '';
+    if (userData) raw = raw.split(userData).join('[path]');
+  } catch (_) {}
+  raw = raw
+    .replace(/(?:\/[^\s'",:;)]+){2,}/g, '[path]')
+    .replace(/[A-Za-z]:\\[^\s'",:;)]+/g, '[path]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+  return { ok: false, code, message: raw || fallbackMessage };
+}
+
+/** Return true only for personal local Bots (never org, space, temporary, remote, or node Bots). */
+function isBotPersonalLocalForSkills(bot, opts = {}) {
+  if (opts.isPersonalLocal === false) return false;
+  if (opts.spaceId && opts.spaceId !== 'personal') return false;
+  if (!bot || typeof bot !== 'object') return false;
+  if (['node', 'remote'].includes(bot.executionLocation) || bot.nodeHostId) return false;
+  if (bot.workspaceInstanceId || bot.orgSpaceId || bot.organizationId || (bot.spaceId && bot.spaceId !== 'personal')) return false;
+  if (bot.temporary === true || bot.organizationAdmission) return false;
+  if (opts.task && (opts.task.organizationAdmission || opts.task.acceptedCommand?.scopeRef?.includes(':organization:'))) return false;
+  if (typeof isNodeBot === 'function' && bot.id && isNodeBot(bot.id)) return false;
+  return true;
+}
+
+/** Collect bound local project roots for a Bot without leaking host roots to remote/node Bots. */
+async function resolveBotProjectRootsForSkills(bot, opts = {}) {
+  if (!bot || typeof bot !== 'object') return [];
+  if (['node', 'remote'].includes(bot.executionLocation) || bot.nodeHostId ||
+      (typeof isNodeBot === 'function' && bot.id && isNodeBot(bot.id))) {
+    return [];
+  }
+  const roots = [];
+  const seen = new Set();
+  const pushRoot = candidate => {
+    if (typeof candidate !== 'string') return;
+    const trimmed = candidate.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    roots.push(trimmed);
+  };
+  if (Array.isArray(opts.projectRoots)) opts.projectRoots.forEach(pushRoot);
+  pushRoot(opts.cwd);
+  pushRoot(bot.workspaceBinding?.root);
+  pushRoot(bot.workspaceBinding?.rootPath);
+  pushRoot(bot.agentWorkspaceProfile?.root);
+  pushRoot(bot.agentWorkspaceProfile?.rootPath);
+  pushRoot(bot.projectRoot);
+  pushRoot(bot.cwd);
+  try {
+    const service = resolvedUnifiedWorkspaceService ||
+      (typeof unifiedWorkspaceServicePromise !== 'undefined' && unifiedWorkspaceServicePromise
+        ? await unifiedWorkspaceServicePromise.catch(() => null)
+        : null);
+    if (service?.repository?.queryRelations && typeof service.botReference === 'function' && typeof service.root === 'function' && bot.id) {
+      const spaceId = opts.spaceId || bot.orgSpaceId || 'personal';
+      const ref = service.botReference(spaceId, bot.id);
+      if (ref) {
+        const botRels = service.repository.queryRelations({ spaceId, ref }) || [];
+        const projectIds = new Set(
+          botRels
+            .filter(rel => rel && !rel.endedAt && !rel.archivedAt && !rel.deletedAt && !rel.revokedAt &&
+              rel.predicate === 'bot_owns_project' && rel.objectRef?.type === 'Project' && rel.objectRef.id)
+            .map(rel => rel.objectRef.id)
+        );
+        for (const projectId of projectIds) {
+          const projRels = service.repository.queryRelations({ spaceId, ref: { type: 'Project', id: projectId }, predicate: 'project_binds_root' }) || [];
+          for (const rel of projRels) {
+            if (rel.endedAt || rel.archivedAt || rel.deletedAt || rel.revokedAt || rel.objectRef?.type !== 'RootBinding') continue;
+            try {
+              const root = service.root(spaceId, rel.objectRef.id);
+              if (root?.hostId === 'local' && !root.revokedAt && !root.deletedAt && !root.archivedAt && root.canonicalPath) {
+                pushRoot(root.canonicalPath);
+              }
+            } catch (_) {}
+          }
+        }
+      }
+    }
+  } catch (_) {}
+  return roots;
+}
+
+/** Resolve the read-only Codex Home path bound to a local Bot if configured. */
+async function resolveBotCodexHomePathForSkills(bot, opts = {}) {
+  if (typeof opts.codexHomePath === 'string' && opts.codexHomePath.trim()) return opts.codexHomePath.trim();
+  if (typeof opts.codexHome?.path === 'string' && opts.codexHome.path.trim()) return opts.codexHome.path.trim();
+  if (!bot || typeof bot !== 'object') return '';
+  if (['node', 'remote'].includes(bot.executionLocation) || bot.nodeHostId ||
+      (typeof isNodeBot === 'function' && bot.id && isNodeBot(bot.id))) {
+    return '';
+  }
+  const boundHomeId = bot.executorBinding?.codexHomeId ||
+    (typeof executorService !== 'undefined' && executorService?.binding?.(bot.id)?.codexHomeId) || '';
+  if (boundHomeId && typeof multiCodexHomes === 'function') {
+    try {
+      const mgr = multiCodexHomes();
+      const resolved = mgr?.bridge?.resolveHome
+        ? await mgr.bridge.resolveHome(boundHomeId)
+        : (mgr?.resolveHome ? await mgr.resolveHome(boundHomeId) : null);
+      if (typeof resolved?.path === 'string' && resolved.path.trim()) return resolved.path.trim();
+    } catch (_) {}
+  }
+  return typeof bot.codexHomePath === 'string' ? bot.codexHomePath.trim() : '';
+}
+
+/** Validate caller-supplied explicitSkills capsules (`slug <= 120`, max 10). */
+function validateExplicitSkillsInput(raw) {
+  if (raw === undefined || raw === null) return [];
+  const maxItems = botSkillRegistry?.MAX_EXPLICIT_SKILLS || 10;
+  if (!Array.isArray(raw)) {
+    throw Object.assign(new Error('显式技能列表必须是数组'), { code: 'INVALID_EXPLICIT_SKILLS' });
+  }
+  if (raw.length > maxItems) {
+    throw Object.assign(new Error(`单轮显式指定技能最多 ${maxItems} 个`), { code: 'INVALID_EXPLICIT_SKILLS' });
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' && (!item || typeof item !== 'object' || Array.isArray(item))) {
+      throw Object.assign(new Error('显式技能项格式无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+    }
+    const rawSlug = typeof item === 'string'
+      ? item
+      : (typeof item.slug === 'string' ? item.slug : (typeof item.id === 'string' ? item.id : ''));
+    if (typeof rawSlug !== 'string') {
+      throw Object.assign(new Error('显式技能标识无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+    }
+    const stripped = botSkillRegistry.stripBidiAndControl(rawSlug).trim();
+    if (!stripped || stripped.length > 120 || /[\x00-\x1f\x7f\/\\]/.test(stripped) || stripped.includes('..')) {
+      throw Object.assign(new Error('显式技能标识长度或字符不合法'), { code: 'INVALID_EXPLICIT_SKILLS' });
+    }
+    const slug = botSkillRegistry.slugifySkill(stripped);
+    if (!slug || slug.length > 120) {
+      throw Object.assign(new Error('显式技能标识无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+    }
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    if (typeof item === 'string') {
+      normalized.push({ slug });
+    } else {
+      const name = typeof item.name === 'string' ? botSkillRegistry.stripBidiAndControl(item.name).trim().slice(0, 120) : '';
+      const sourceKind = typeof item.sourceKind === 'string' ? botSkillRegistry.stripBidiAndControl(item.sourceKind).trim().slice(0, 40) : '';
+      normalized.push({ slug, ...(name ? { name } : {}), ...(sourceKind ? { sourceKind } : {}) });
+    }
+  }
+  return normalized;
+}
+
+/** Extract plain text ONLY from the current turn's user message (never historical turns). */
+function extractCurrentUserTextFromMessages(messages, req, bot) {
+  if (typeof req?.sourceText === 'string') return req.sourceText;
+  if (req?.sourceMessageId !== undefined && Array.isArray(bot?.messages)) {
+    const matched = bot.messages.findLast(m => m && m.role === 'user' && m.id === req.sourceMessageId);
+    if (matched && typeof matched.text === 'string') return matched.text;
+  }
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (!msg || msg.role !== 'user') continue;
+    if (typeof msg.content === 'string') return msg.content;
+    if (typeof msg.text === 'string') return msg.text;
+    if (Array.isArray(msg.content)) {
+      return msg.content
+        .filter(part => part && part.type === 'text' && typeof part.text === 'string')
+        .map(part => part.text)
+        .join('\n');
+    }
+    return '';
+  }
+  return '';
+}
+
+function inferMainBotHasExecutionTools(bot, opts = {}) {
+  if (typeof opts.botHasExecutionTools === 'boolean') return opts.botHasExecutionTools;
+  if (!bot || typeof bot !== 'object') return false;
+  if (bot.agent && typeof bot.agent.id === 'string' && bot.agent.id.trim()) return true;
+  if (bot.toolsEnabled === true || bot.containerEnabled === true || bot.desktopEnabled === true) return true;
+  if (bot.workspaceBinding && typeof bot.workspaceBinding.workspaceId === 'string' && bot.workspaceBinding.workspaceId.trim()) return true;
+  return false;
+}
+
+function suggestLocalExecutableBotForSkill(currentBot) {
+  const bots = Array.isArray(currentState?.bots) ? currentState.bots : [];
+  const candidates = bots.filter(b =>
+    b && b.id && b.id !== currentBot?.id &&
+    (b.executionLocation ?? 'local') === 'local' &&
+    !b.nodeHostId && !b.temporary && !b.workspaceInstanceId &&
+    !(typeof isNodeBot === 'function' && isNodeBot(b.id)) &&
+    inferMainBotHasExecutionTools(b)
+  );
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => {
+    const score = bot => (bot.agent?.id === 'codex' ? 4 : bot.agent?.id ? 3 : bot.toolsEnabled === true ? 2 : 1) +
+      (bot.id === currentState?.primaryBotId ? 0.5 : 0);
+    return score(b) - score(a);
+  });
+  const picked = candidates[0];
+  return { suggestedBotId: picked.id, suggestedBotName: picked.name || picked.id };
+}
+
+function isStandaloneSkillPromptMessage(msg) {
+  if (!msg || msg.role !== 'system' || typeof msg.content !== 'string') return false;
+  const trimmed = msg.content.trimStart();
+  return trimmed.startsWith('## 可用技能\n') ||
+    trimmed.startsWith('## 本轮自动匹配技能正文\n') ||
+    trimmed.startsWith('## 本轮显式指定技能（高优先级）\n') ||
+    trimmed.startsWith('## 技能执行能力提示\n');
+}
+
+/** Insert or replace the turn skill prompt block after leading system/developer rules. */
+function applySkillPromptToMessages(messages, promptBlock) {
+  if (!Array.isArray(messages) || typeof promptBlock !== 'string') return messages;
+  const trimmed = promptBlock.trim();
+  if (!trimmed) return messages;
+  const filtered = messages.filter(msg => !isStandaloneSkillPromptMessage(msg));
+  const out = filtered.slice();
+  let insertAt = 0;
+  while (insertAt < out.length && (out[insertAt]?.role === 'system' || out[insertAt]?.role === 'developer')) {
+    insertAt++;
+  }
+  out.splice(insertAt, 0, { role: 'system', content: trimmed });
+  return out;
+}
+
+/** Build `skillReceipts` and enriched `skillCapabilityAdvisories` for done payloads & persistence. */
+function buildTurnSkillMetadata(skillPlan, { deliveryMode = 'prompt', currentBot = null } = {}) {
+  if (!skillPlan) return {};
+  const rawAdvisories = Array.isArray(skillPlan.capabilityAdvisories) ? skillPlan.capabilityAdvisories : [];
+  const suggestion = rawAdvisories.length ? suggestLocalExecutableBotForSkill(currentBot) : null;
+  const skillCapabilityAdvisories = rawAdvisories.map(adv => ({
+    ...adv,
+    ...(suggestion || {})
+  }));
+  const advisorySlugs = new Set(skillCapabilityAdvisories.map(adv => adv.slug));
+  const skillReceipts = (Array.isArray(skillPlan.receipts) ? skillPlan.receipts : []).map(receipt => ({
+    ...receipt,
+    delivery: advisorySlugs.has(receipt.slug) ? 'advisory' : deliveryMode
+  }));
+  return {
+    ...(skillReceipts.length ? { skillReceipts } : {}),
+    ...(skillCapabilityAdvisories.length ? { skillCapabilityAdvisories } : {})
+  };
+}
+
+/** List 3-layer Bot skills with personal-local isolation and host-path-safe errors. */
+async function listBotSkillsForMain({ botId, spaceId = 'personal' } = {}) {
+  const id = typeof botId === 'string' ? botId.trim() : '';
+  if (!validBotId(id)) {
+    throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+  }
+  const normalizedSpace = typeof spaceId === 'string' && spaceId.trim() ? spaceId.trim() : 'personal';
+  let bot = normalizedSpace === 'personal' ? botById(id) : null;
+  if (!bot && normalizedSpace !== 'personal') {
+    try {
+      const org = await getOrgWorkspaceService();
+      bot = org.unifiedContext({ spaceId: normalizedSpace, botId: id });
+    } catch (_) {
+      bot = botById(id);
+    }
+  }
+  if (!bot) {
+    throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+  }
+  const isPersonalLocal = isBotPersonalLocalForSkills(bot, { spaceId: normalizedSpace });
+  const projectRoots = await resolveBotProjectRootsForSkills(bot, { spaceId: normalizedSpace });
+  const codexHomePath = await resolveBotCodexHomePathForSkills(bot, { spaceId: normalizedSpace });
+  return botSkillRegistry.listSkillsForBot({
+    bot,
+    state: currentState || {},
+    userDataDir: app.getPath('userData'),
+    projectRoots,
+    homeDir: typeof os?.homedir === 'function' ? os.homedir() : undefined,
+    codexHomePath,
+    isPersonalLocal
+  });
+}
+
+/** Resolve active turn skills once from current turn text + explicit skill capsules. */
+async function resolveMainTurnSkills({
+  bot,
+  messages = [],
+  req = null,
+  userText = undefined,
+  explicitSkills = undefined,
+  spaceId = 'personal',
+  cwd = '',
+  projectRoots = [],
+  codexHomePath = '',
+  botHasExecutionTools = undefined,
+  task = null
+} = {}) {
+  if (!bot || typeof bot !== 'object') return null;
+  const normalizedSpace = typeof spaceId === 'string' && spaceId.trim() ? spaceId.trim() : 'personal';
+  const isPersonalLocal = isBotPersonalLocalForSkills(bot, { spaceId: normalizedSpace, task });
+  const effectiveUserText = typeof userText === 'string'
+    ? userText
+    : extractCurrentUserTextFromMessages(messages, req, bot);
+  const validatedExplicit = explicitSkills !== undefined
+    ? validateExplicitSkillsInput(explicitSkills)
+    : (req?.explicitSkills !== undefined ? validateExplicitSkillsInput(req.explicitSkills) : []);
+  const resolvedProjectRoots = await resolveBotProjectRootsForSkills(bot, { spaceId: normalizedSpace, cwd, projectRoots });
+  const resolvedCodexHome = codexHomePath || await resolveBotCodexHomePathForSkills(bot, { spaceId: normalizedSpace });
+  const hasTools = inferMainBotHasExecutionTools(bot, { botHasExecutionTools });
+  const plan = botSkillRegistry.resolveTurnSkills({
+    bot,
+    state: currentState || {},
+    userDataDir: app.getPath('userData'),
+    projectRoots: resolvedProjectRoots,
+    homeDir: typeof os?.homedir === 'function' ? os.homedir() : undefined,
+    codexHomePath: resolvedCodexHome,
+    isPersonalLocal,
+    userText: effectiveUserText,
+    explicitSkills: validatedExplicit,
+    botHasExecutionTools: hasTools
+  });
+  if (plan?.capabilityAdvisories?.length && plan.promptBlock) {
+    const suggestion = suggestLocalExecutableBotForSkill(bot);
+    if (suggestion) {
+      plan.promptBlock += `\n- 推荐可转交的本机可执行 Bot：${suggestion.suggestedBotName} (${suggestion.suggestedBotId})`;
+    }
+  }
+  return plan;
+}
 
 let deepseekL2KeyResolver, deepseekL2ToolClient, dshStudioController, codexStudioController;
 function getDeepSeekL2KeyResolver() {
@@ -5559,9 +5899,22 @@ async function prewarmUnifiedWorkspaceThread(request = {}) {
   const warmIdentity = { spaceId: request.spaceId, threadId: request.threadId, botRefId: thread.botRef?.id,
     sessionIdentitySha256: request.sessionIdentity?.identitySha256 };
   const codexContinuation = thread.nativeContinuation && (!thread.nativeContinuation.adapterId || thread.nativeContinuation.adapterId === 'codex') ? thread.nativeContinuation : null;
+  const prewarmSkillPlan = typeof resolveMainTurnSkills === 'function'
+    ? await resolveMainTurnSkills({
+        bot,
+        userText: '',
+        explicitSkills: [],
+        spaceId: request.spaceId || 'personal',
+        cwd: request.cwd,
+        codexHomePath: prepared.codexHome?.path || '',
+        botHasExecutionTools: true
+      })
+    : null;
   const common = { botId: bot.id, bin: prepared.executableIdentity.path, cwd: request.cwd,
     previousLink: request.previousLink || null, continuation: codexContinuation,
-    model: binding.model || bot.agent?.model, warmIdentity, visible: request.visible === true };
+    model: binding.model || bot.agent?.model, warmIdentity, visible: request.visible === true,
+    ...(prewarmSkillPlan?.extraSkillRoots?.length ? { extraSkillRoots: prewarmSkillPlan.extraSkillRoots } : {}),
+    ...(prewarmSkillPlan?.skillManifestHash ? { skillManifestHash: prewarmSkillPlan.skillManifestHash } : {}) };
   if (prepared.codexHome) return codexHomesRuntime().prewarmThread({ ...common, codexHome: prepared.codexHome,
     codexHomeIdentity: binding.codexHomeIdentity });
   const runtime = codexWarmRuntime();
@@ -5639,7 +5992,7 @@ async function getUnifiedWorkspaceService() {
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
         providerId, modelCapability, ...(capabilityDrift ? { capabilityDrift } : {}),
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
-          bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
+          bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.attachedLocalSkills, bot.disabledSkillIds, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
           ...(thread?.nativeContinuation ? [thread.nativeContinuation] : []),
           ...(thread?.openbotMcpEnabled === true ? [['openbot-mcp', true]] : []),
           ...(packBinding ? [['knowledge-packs', packBinding]] : []),
@@ -5700,7 +6053,26 @@ async function getUnifiedWorkspaceService() {
         return withBotActivity({ bot: options.bot, source: 'unified-workspace', runId: options.runId,
           spaceId: options.spaceId, threadId: options.thread.id, taskId: options.taskId, signal: options.signal }, async () => {
         const descriptor = options.descriptor;
+        const skillPlan = typeof resolveMainTurnSkills === 'function'
+          ? await resolveMainTurnSkills({
+              bot: options.bot,
+              messages: options.messages,
+              explicitSkills: options.explicitSkills,
+              spaceId: options.spaceId || 'personal',
+              cwd: options.cwd,
+              botHasExecutionTools: descriptor.transport !== 'api'
+            })
+          : null;
         if (descriptor.transport === 'api') {
+          const apiMessages = skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+            ? applySkillPromptToMessages(options.messages, skillPlan.promptBlock)
+            : options.messages;
+          const apiSkillMeta = typeof buildTurnSkillMetadata === 'function' && skillPlan
+            ? buildTurnSkillMetadata(skillPlan, { deliveryMode: 'prompt', currentBot: options.bot })
+            : {};
+          const attachApiSkillMeta = promise => Promise.resolve(promise).then(res =>
+            res && typeof res === 'object' ? { ...res, ...apiSkillMeta } : res
+          );
           if (options.thread.executionBinding) {
             const binding = options.thread.executionBinding;
             const currentBot = () => workspace.resolveThreadBot(options.spaceId, workspace.thread(options.spaceId, options.thread.id));
@@ -5708,10 +6080,10 @@ async function getUnifiedWorkspaceService() {
               getBot: currentBot, getEffectiveBot: currentBot, getEffectiveConfig: () => profiles.api(binding),
               apiSettings: botApiSettings, assertOpen: assertExecutionOpen });
             await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
-            return trackExecution(threadApi.runText({ bot: options.bot,
+            return trackExecution(attachApiSkillMeta(threadApi.runText({ bot: options.bot,
               scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId,
-                conversationId: options.thread.id, mode: 'private' }, runId: options.runId, messages: options.messages,
-              signal: options.signal, beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch }));
+                conversationId: options.thread.id, mode: 'private' }, runId: options.runId, messages: apiMessages,
+              signal: options.signal, beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch })));
           }
           const currentProjectBot = options.thread.primaryProjectId
             ? () => workspace.resolveThreadBot(options.spaceId, workspace.thread(options.spaceId, options.thread.id))
@@ -5731,17 +6103,17 @@ async function getUnifiedWorkspaceService() {
             await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
             return targetExecutor.runText({ bot: options.bot,
               scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId, conversationId: options.thread.id, mode: 'private' },
-              runId: options.runId, messages: options.messages, signal: boundary.signal,
+              runId: options.runId, messages: apiMessages, signal: boundary.signal,
               beforeModel: boundary.beforeModel, onModelDispatch: boundary.onModelDispatch });
           };
           const boundary = { botId: options.bot.id, signal: options.signal,
             beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch };
           // Personal runs share the same durable binding/outcome admission as
           // ordinary chat. Scoped instances retain their independent identity.
-          if (options.spaceId === 'personal') return trackExecution(executorService.run({
+          if (options.spaceId === 'personal') return trackExecution(attachApiSkillMeta(executorService.run({
             botId: options.bot.id, runId: options.runId, signal: options.signal }, lease =>
-            executorDispatch.withLease(lease, () => runApi(executorDispatch.api(boundary, descriptor.adapterId)))));
-          return trackExecution(runApi(boundary));
+            executorDispatch.withLease(lease, () => runApi(executorDispatch.api(boundary, descriptor.adapterId))))));
+          return trackExecution(attachApiSkillMeta(runApi(boundary)));
         }
         const recoverNativeDispatch = error => recoverNativeContextOverflow(error, {
           transport: descriptor.transport,
@@ -5757,9 +6129,46 @@ async function getUnifiedWorkspaceService() {
           try { await recoverNativeDispatch(error); } catch (_) { /* preserve executor error */ }
           throw error;
         }));
+        const buildNativePrompt = usePromptBlock => {
+          const msgs = usePromptBlock && skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+            ? applySkillPromptToMessages(options.messages, skillPlan.promptBlock)
+            : options.messages;
+          return agents.composePrompt(msgs);
+        };
+        const codexSkillFields = (isCodexAppServer, codexFallbackKey) => {
+          if (!isCodexAppServer) {
+            return { usedPromptFallback: true, fields: { prompt: buildNativePrompt(true) } };
+          }
+          const needsFallback = (typeof codexExtraRootsFallbackCache !== 'undefined' && codexExtraRootsFallbackCache.get(codexFallbackKey) === true) ||
+            !(skillPlan?.extraSkillRoots?.length > 0);
+          return {
+            usedPromptFallback: needsFallback,
+            fields: {
+              ...(skillPlan?.extraSkillRoots?.length ? { extraSkillRoots: skillPlan.extraSkillRoots } : {}),
+              ...(skillPlan?.skillManifestHash ? { skillManifestHash: skillPlan.skillManifestHash } : {}),
+              ...(skillPlan?.codexSkillInputs?.length ? { explicitCodexSkills: skillPlan.codexSkillInputs } : {}),
+              prompt: buildNativePrompt(needsFallback)
+            }
+          };
+        };
+        const finalizeNativeSkillResult = (result, isCodexAppServer, codexFallbackKey, usedPromptFallback) => {
+          if (isCodexAppServer && result?.nativeSkillDelivery?.extraRootsApplied === false && typeof codexExtraRootsFallbackCache !== 'undefined') {
+            codexExtraRootsFallbackCache.set(codexFallbackKey, true);
+          }
+          const deliveryMode = isCodexAppServer
+            ? ((result?.nativeSkillDelivery?.extraRootsApplied === false || usedPromptFallback) ? 'prompt-fallback' : 'codex-native')
+            : 'prompt';
+          const skillMeta = typeof buildTurnSkillMetadata === 'function' && skillPlan
+            ? buildTurnSkillMetadata(skillPlan, { deliveryMode, currentBot: options.bot })
+            : {};
+          return result && typeof result === 'object' ? { ...result, ...skillMeta } : result;
+        };
+        const isDefaultCodexAppServer = descriptor.spec?.id === 'codex' && descriptor.transport === 'appserver';
+        const defaultCodexKey = options.bot?.executorBinding?.codexHomeId || options.bot?.id;
+        const defaultSkillConfig = codexSkillFields(isDefaultCodexAppServer, defaultCodexKey);
         const nativeOptions = { botId: options.bot.id, spec: descriptor.spec, transport: descriptor.transport,
           model: options.bot.agent?.model, cwd: options.cwd, sessionKey: options.sessionKey,
-          prompt: agents.composePrompt(options.messages), signal: options.signal, timeoutMs: 180000,
+          ...defaultSkillConfig.fields, signal: options.signal, timeoutMs: 180000,
           beforeExecute: options.beforeExecute, onSession: options.onSession, onDispatch: options.onDispatch,
           onProtocolEvidence: options.onProtocolEvidence,
           onNotification: (rawEvent) => {
@@ -5825,7 +6234,9 @@ async function getUnifiedWorkspaceService() {
             if (binding.transport === 'appserver') {
               const codexContinuation = options.thread.nativeContinuation && (!options.thread.nativeContinuation.adapterId || options.thread.nativeContinuation.adapterId === 'codex')
                 ? options.thread.nativeContinuation : null;
-              const threadOptions = { ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
+              const threadFallbackKey = prepared.codexHome?.path || binding.codexHomeId || options.bot?.executorBinding?.codexHomeId || options.bot.id;
+              const threadSkillCfg = codexSkillFields(true, threadFallbackKey);
+              const threadOptions = { ...nativeOptions, ...threadSkillCfg.fields, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
                 continuation: codexContinuation, previousLink: options.previousNativeLink || null };
               if (threadOptions.continuation?.vaultAgentConnectionId) {
                 threadOptions.beforeTurnStart = () => getVaultAgentConnections().assertContinuation(threadOptions.continuation);
@@ -5837,9 +6248,13 @@ async function getUnifiedWorkspaceService() {
                   warmIdentity: { spaceId: options.spaceId, threadId: options.thread.id, botRefId: options.thread.botRef?.id,
                     sessionIdentitySha256: options.sessionIdentity.identitySha256 } });
               }
-              if (prepared.codexHome) return await nativeDispatch(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
-                codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
-              return await nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+              if (prepared.codexHome) {
+                const res = await nativeDispatch(codexHomesRuntime().runThread({ ...threadOptions, sessionKey: undefined,
+                  codexHome: prepared.codexHome, codexHomeIdentity: binding.codexHomeIdentity }));
+                return finalizeNativeSkillResult(res, true, threadFallbackKey, threadSkillCfg.usedPromptFallback);
+              }
+              const res = await nativeDispatch(require('./src/codex-workspace-executor').runCodexWorkspaceTurn(threadOptions));
+              return finalizeNativeSkillResult(res, true, threadFallbackKey, threadSkillCfg.usedPromptFallback);
             }
             const kimiSource = descriptor.adapterId === 'kimi' && options.thread.nativeContinuation?.adapterId === 'kimi' ? options.thread.nativeContinuation : null;
             const claudeSource = descriptor.adapterId === 'claude' && options.thread.nativeContinuation?.adapterId === 'claude' ? options.thread.nativeContinuation : null;
@@ -5865,32 +6280,41 @@ async function getUnifiedWorkspaceService() {
                 beforeThreadNative();
               },
             } : {};
-            return await nativeDispatch(agentRuntime.run({ ...nativeOptions, ...nativeResume, bin: prepared.executableIdentity.path,
+            const nonCodexResult = await nativeDispatch(agentRuntime.run({ ...nativeOptions, prompt: buildNativePrompt(true), ...nativeResume, bin: prepared.executableIdentity.path,
               ...(prepared.openCodeEnvironment ? { env: { ...process.env, ...prepared.openCodeEnvironment } } : {}),
               beforeExecute: beforeThreadNative }));
+            return finalizeNativeSkillResult(nonCodexResult, false, defaultCodexKey, true);
           }
           // Personal bindings retain their existing credential/adapter policy.
           // Scoped instances use the explicitly resolved instance configuration;
           // no personal chat, memory or native session is reused.
-          if (options.spaceId === 'personal') return await nativeDispatch(executionHost.runNativeTask(nativeOptions));
+          if (options.spaceId === 'personal') {
+            const personalResult = await nativeDispatch(executionHost.runNativeTask(nativeOptions));
+            return finalizeNativeSkillResult(personalResult, isDefaultCodexAppServer, defaultCodexKey, defaultSkillConfig.usedPromptFallback);
+          }
           if (nativeOptions.transport === 'appserver') {
             const prepared = await executorCatalog.preflight({ executorId: 'agent:codex', transport: 'appserver',
               model: options.bot.agent?.model, codexHomeId: options.bot.executorBinding?.codexHomeId }, { purpose: 'run', bot: options.bot });
             if (!prepared.codexHome) throw Object.assign(new Error('请为此工作空间 BOT 明确绑定 Codex Home。'), { code: 'CODEX_HOME_REQUIRED' });
-            return await nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, bin: prepared.executableIdentity.path,
+            const scopedKey = prepared.codexHome?.path || options.bot.executorBinding?.codexHomeId || options.bot.id;
+            const scopedCfg = codexSkillFields(true, scopedKey);
+            const scopedResult = await nativeDispatch(codexHomesRuntime().run({ ...nativeOptions, ...scopedCfg.fields, bin: prepared.executableIdentity.path,
               ...(options.bot?.agent?.reasoningEffort ? { effort: options.bot.agent.reasoningEffort } : {}),
               codexHome: prepared.codexHome, codexHomeIdentity: options.bot.executorBinding.codexHomeIdentity }));
+            return finalizeNativeSkillResult(scopedResult, true, scopedKey, scopedCfg.usedPromptFallback);
           }
           if (nativeOptions.spec?.id === 'opencode') {
             const selected = openCodeRuntimeSelection({ transport: nativeOptions.transport, exactSessionKey: options.sessionKey });
             if (selected) {
               const identity = require('./src/executor-file-identity').executorFileIdentity(selected.path);
-              return await nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: identity.path,
+              const ocResult = await nativeDispatch(agentRuntime.run({ ...nativeOptions, bin: identity.path,
                 ...(selected.env ? { env: { ...process.env, ...selected.env } } : {}),
                 beforeExecute: () => { nativeOptions.beforeExecute(); assertExecutorExecutable(identity); } }));
+              return finalizeNativeSkillResult(ocResult, false, defaultCodexKey, true);
             }
           }
-          return await nativeDispatch(agentRuntime.run(nativeOptions));
+          const genericResult = await nativeDispatch(agentRuntime.run(nativeOptions));
+          return finalizeNativeSkillResult(genericResult, false, defaultCodexKey, true);
         } finally {
           mcpLease?.close();
         }
@@ -6291,12 +6715,16 @@ function saveRendererState(incoming) {
       delete next.knowledgePacksBySpace;
       delete next.knowledgePackRevisionsBySpace;
       delete next.projectHandoffs;
+      delete next.attachedLocalSkills;
+      delete next.disabledSkillIds;
       if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
       if (old?.profileSource) next.profileSource = old.profileSource;
       if (old?.creationRequest) next.creationRequest = old.creationRequest;
       if (old?.knowledgePacksBySpace) next.knowledgePacksBySpace = old.knowledgePacksBySpace;
       if (old?.knowledgePackRevisionsBySpace) next.knowledgePackRevisionsBySpace = old.knowledgePackRevisionsBySpace;
       if (old?.projectHandoffs) next.projectHandoffs = old.projectHandoffs;
+      if (old?.attachedLocalSkills !== undefined) next.attachedLocalSkills = old.attachedLocalSkills;
+      if (old?.disabledSkillIds !== undefined) next.disabledSkillIds = old.disabledSkillIds;
       return next;
     });
     state = protectWorkspaceBindings(state, currentState);
@@ -8241,8 +8669,13 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
       })).allowedTools : [];
       guard();
       const rpaPromptBlock = getAppRpaEngine().buildBotAppRpaPromptBlock(bot.id);
-      const output = await executionHost.runAgentTask({
-        messages: [{ role: 'system', content: '你在 Bot Studio 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
+      const skillPlan = req._resolvedSkillPlan || (typeof resolveMainTurnSkills === 'function'
+        ? await resolveMainTurnSkills({ bot, messages: req.messages, req, spaceId: 'personal', botHasExecutionTools: !workbenchOnly && bot.toolsEnabled === true })
+        : null);
+      const skillMeta = typeof buildTurnSkillMetadata === 'function' && skillPlan
+        ? buildTurnSkillMetadata(skillPlan, { deliveryMode: 'prompt', currentBot: bot })
+        : {};
+      const toolBaseMessages = [{ role: 'system', content: '你在 Bot Studio 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
           '图像坐标使用截图原始像素。不要输入密码、验证码或绕过人工验证；需要时请用户接管。' +
           '同一次回复对同一屏幕最多发出一个输入动作，查看返回的新画面后再决定下一步。用户规定的操作次数是上限；动作已发出时不要重复点击，不确定时先截图核查。' +
@@ -8250,7 +8683,12 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
           '只有工具确认成功才可宣称完成；需要授权时等待界面操作。' +
           '本次由宿主固定的操作上限与核查条件：' + JSON.stringify(contract) + '。预算耗尽不等于任务完成；不可通过换调用ID或重试提高上限。' +
           organization.instructions(organizationState, bot, true, { independentDelivery: typeof primaryInboxRequest === 'symbol' && req[primaryInboxRequest] === true }) +
-          (rpaPromptBlock ? '\n' + rpaPromptBlock : '') }, ...req.messages],
+          (rpaPromptBlock ? '\n' + rpaPromptBlock : '') }, ...req.messages];
+      const toolMessages = skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+        ? applySkillPromptToMessages(toolBaseMessages, skillPlan.promptBlock)
+        : toolBaseMessages;
+      const output = await executionHost.runAgentTask({
+        messages: toolMessages,
         ...browserOptions,
         allowedTools: [...new Set([...(workbenchOnly ? [] : browserOptions.allowedTools), ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []),
           ...(hubRun ? [...DSH_HUB_TOOL_NAMES, ...hubTools] : []), ...(wemedia ? DSH_WORKBENCH_TOOL_NAMES : [])])],
@@ -8294,13 +8732,13 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
       if (live) {
         live.messages = live.messages || [];
         if (!live.messages.some(m => m.id === messageId)) live.messages.push({ id: messageId, role: 'bot', text: finalText,
-          ts: Date.now(), kind: 'tool-run', runId: streamId, model: api.model, usage: output.usage || null });
+          ts: Date.now(), kind: 'tool-run', runId: streamId, model: api.model, usage: output.usage || null, ...skillMeta });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, ...skillMeta, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
         controller.companionResult === 'done' ? 'completed' : 'blocked');
-      return output;
+      return { ...output, ...skillMeta };
     } catch (error) {
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       controller.companionResult = 'failed';
@@ -8641,6 +9079,19 @@ async function runAgentChat(event, streamId, r, turn) {
       const workspaceAppObservationAuthority = observationBridge && hasWorkspaceBinding(botById(botId))
         ? require('./src/app-observation-tools').createAppObservationAuthority({ bot: botById(botId), mcpServers: observationBridge.mcpServers, signal: observationBridge.authoritySignal, guard }) : undefined;
       guard();
+      const liveSkillBot = botById(botId) || liveForSession;
+      const skillPlan = r._resolvedSkillPlan || (typeof resolveMainTurnSkills === 'function' && liveSkillBot
+        ? await resolveMainTurnSkills({ bot: liveSkillBot, messages, req: r, userText: query, spaceId: 'personal', cwd, botHasExecutionTools: true })
+        : null);
+      const isCodexAppServer = spec?.id === 'codex' && transport === 'appserver';
+      const codexSkillKey = liveSkillBot?.executorBinding?.codexHomeId || botId;
+      const usePromptFallback = !isCodexAppServer ||
+        (typeof codexExtraRootsFallbackCache !== 'undefined' && codexExtraRootsFallbackCache.get(codexSkillKey) === true) ||
+        !(skillPlan?.extraSkillRoots?.length > 0);
+      const baseAgentMessages = compactModelMessages([{ role: 'system', content: [organizationHint, settingsHint].filter(Boolean).join('\n\n') }, ...appObservationPrompt(r), ...messages]);
+      const finalAgentMessages = usePromptFallback && skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+        ? applySkillPromptToMessages(baseAgentMessages, skillPlan.promptBlock)
+        : baseAgentMessages;
       const out = await executionHost.runNativeTask({
         ...(r.botPageAdoption ? { isolated: true } :
           { sessionKey: typeof desktopNativeSessionKey === 'function' ? desktopNativeSessionKey(botId, undefined, liveForSession) : ('desktop:' + botId) }),
@@ -8651,7 +9102,10 @@ async function runAgentChat(event, streamId, r, turn) {
         model: r.agent.model,
         ...(r.agent?.reasoningEffort ? { effort: r.agent.reasoningEffort, reasoningEffort: r.agent.reasoningEffort } : {}),
         ...(r.agent?.executionMode ? { executionMode: r.agent.executionMode } : {}),
-        prompt: agents.composePrompt(compactModelMessages([{ role: 'system', content: [organizationHint, settingsHint].filter(Boolean).join('\n\n') }, ...appObservationPrompt(r), ...messages])),
+        ...(isCodexAppServer && skillPlan?.extraSkillRoots?.length ? { extraSkillRoots: skillPlan.extraSkillRoots } : {}),
+        ...(isCodexAppServer && skillPlan?.skillManifestHash ? { skillManifestHash: skillPlan.skillManifestHash } : {}),
+        ...(isCodexAppServer && skillPlan?.codexSkillInputs?.length ? { explicitCodexSkills: skillPlan.codexSkillInputs } : {}),
+        prompt: agents.composePrompt(finalAgentMessages),
         ...(mcpServers.length ? { mcpServers } : {}),
         ...(workspaceSettingsAuthority ? { workspaceSettingsAuthority } : {}),
         ...(settingsBridge ? { nativeSettingsSessionIdentity: settingsBridge.sessionIdentity } : {}),
@@ -8707,6 +9161,15 @@ async function runAgentChat(event, streamId, r, turn) {
       await computerBridge?.close();
       browserRecordingHost?.assertTurnFinished(controller.signal);
       guard();
+      if (isCodexAppServer && out?.nativeSkillDelivery?.extraRootsApplied === false && typeof codexExtraRootsFallbackCache !== 'undefined') {
+        codexExtraRootsFallbackCache.set(codexSkillKey, true);
+      }
+      const deliveryMode = isCodexAppServer
+        ? ((out?.nativeSkillDelivery?.extraRootsApplied === false || usePromptFallback) ? 'prompt-fallback' : 'codex-native')
+        : 'prompt';
+      const skillMeta = typeof buildTurnSkillMetadata === 'function' && skillPlan
+        ? buildTurnSkillMetadata(skillPlan, { deliveryMode, currentBot: liveSkillBot })
+        : {};
       toolHistory.finish(streamId, { status: 'done' });
       stageDesktopTerminal(event, controller, 'llm:done', {
         streamId,
@@ -8714,10 +9177,11 @@ async function runAgentChat(event, streamId, r, turn) {
         outputGuard: out.outputGuard,
         usage: null,
         model: out.model,
+        ...skillMeta,
         ...(out?.accountHomeId ? { accountHomeId: out.accountHomeId } : {}),
         ...(out?.accountHomeLabel ? { accountHomeLabel: out.accountHomeLabel } : {})
       }, 'completed');
-      return out;
+      return { ...out, ...skillMeta };
     } catch (e) {
       const latestBot = botById(botId) || liveForSession;
       let diag;
@@ -8739,10 +9203,20 @@ async function runAgentChat(event, streamId, r, turn) {
             if (desktopTurnCanPublish(controller) && !sender.isDestroyed()) {
               sender.send('llm:status', { streamId, status: `原执行器 (${spec.name} · ${decision.diag.badgeZh}) 暂不可用，正在切换至备用通道继续处理…` });
             }
+            const fallbackSkillPlan = typeof resolveMainTurnSkills === 'function' && latestBot
+              ? await resolveMainTurnSkills({ bot: latestBot, messages, req: r, userText: query || taskText, spaceId: 'personal', botHasExecutionTools: false })
+              : null;
+            const rawFailoverMsgs = [{ role: 'system', content: [organizationHint].filter(Boolean).join('\n\n') },
+                ...withoutPrivateKnowledge(messages, knowledgeReference)].filter(m => m.content || m.text);
+            const failoverMessages = fallbackSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+              ? applySkillPromptToMessages(rawFailoverMsgs, fallbackSkillPlan.promptBlock)
+              : rawFailoverMsgs;
+            const fallbackSkillMeta = typeof buildTurnSkillMetadata === 'function' && fallbackSkillPlan
+              ? buildTurnSkillMetadata(fallbackSkillPlan, { deliveryMode: 'prompt-fallback', currentBot: latestBot })
+              : {};
             const rescued = await runSmartApiChatFailover({
               bot: latestBot,
-              messages: [{ role: 'system', content: [organizationHint].filter(Boolean).join('\n\n') },
-                ...withoutPrivateKnowledge(messages, knowledgeReference)].filter(m => m.content || m.text),
+              messages: failoverMessages,
               taskText,
               signal: controller.signal,
               beforeModel: guard,
@@ -8766,6 +9240,7 @@ async function runAgentChat(event, streamId, r, turn) {
               usage: rescued.usage || null,
               model: rescued.model,
               routeFallback: rescued.routeFallback,
+              ...fallbackSkillMeta,
               ...(isAdvisoryUnexecuted ? { completionStatus: 'advisory-unexecuted' } : {})
             }, 'completed');
             return {
@@ -8773,6 +9248,7 @@ async function runAgentChat(event, streamId, r, turn) {
               model: rescued.model,
               usage: rescued.usage || null,
               routeFallback: rescued.routeFallback,
+              ...fallbackSkillMeta,
               ...(isAdvisoryUnexecuted ? { completionStatus: 'advisory-unexecuted' } : {})
             };
           } catch (_) {
@@ -9161,8 +9637,11 @@ function launchAguiDesktopChat(event, r, bot, turn) {
           : {}),
         onDelta: text => publishHardwareDelta(event, controller, streamId, text) });
       assertDesktopTurn(controller); assertHardwareAdmission(r); lease.guard();
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: result.text, model: 'AG-UI' }, 'completed');
-      return result;
+      const skillMeta = typeof buildTurnSkillMetadata === 'function' && r._resolvedSkillPlan
+        ? buildTurnSkillMetadata(r._resolvedSkillPlan, { deliveryMode: 'prompt', currentBot: bot })
+        : {};
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: result.text, model: 'AG-UI', ...skillMeta }, 'completed');
+      return { ...result, ...skillMeta };
   })());
   return { ok: true, streamId };
 }
@@ -9178,6 +9657,9 @@ function desktopNativeSessionKey(botId, mode, bot) {
 
 function launchDesktopChat(event, r, bot, turn) {
     assertHardwareAdmission(r);
+    if (r.explicitSkills !== undefined && typeof validateExplicitSkillsInput === 'function') {
+      r = { ...r, explicitSkills: validateExplicitSkillsInput(r.explicitSkills) };
+    }
     hardwareRuntime?.chat?.markExecution(r.streamId);
     if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) return launchAguiDesktopChat(event, r, bot, turn);
     if (!bot.agent?.id && r.appRecordingHistory?.length) {
@@ -9337,6 +9819,18 @@ function launchDesktopChat(event, r, bot, turn) {
         hubRun = typeof openDesktopDshHubRun === 'function' ? openDesktopDshHubRun(event, r, bot, settingsRun, controller.signal, settingsGuard) : null;
         const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
         settingsGuard();
+        const skillPlan = r._resolvedSkillPlan || (typeof resolveMainTurnSkills === 'function'
+          ? await resolveMainTurnSkills({ bot, messages: r.messages, req: r, userText: taskText, spaceId: 'personal' })
+          : null);
+        const skillMeta = typeof buildTurnSkillMetadata === 'function' && skillPlan
+          ? buildTurnSkillMetadata(skillPlan, { deliveryMode: 'prompt', currentBot: bot })
+          : {};
+        const dshBaseMessages = organization.isOrganizationTurn(currentState, bot)
+          ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...r.messages]
+          : r.messages;
+        const dshMessages = skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+          ? applySkillPromptToMessages(dshBaseMessages, skillPlan.promptBlock)
+          : dshBaseMessages;
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}) },
           allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
@@ -9348,8 +9842,7 @@ function launchDesktopChat(event, r, bot, turn) {
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
           ...(r.botPageAdoption ? { beforeModelDispatch: pageReviewModelGuard(bot.id, r.botPageRequest) } : {}),
-          messages: organization.isOrganizationTurn(currentState, bot)
-            ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...r.messages] : r.messages,
+          messages: dshMessages,
           signal: controller.signal,
           callModel: async ({ messages: currentMessages, tools, signal }) => {
             settingsGuard();
@@ -9417,9 +9910,10 @@ function launchDesktopChat(event, r, bot, turn) {
             outputGuard: out.outputGuard,
             usage: out.usage,
             model: actualUsedModel,
+            ...skillMeta,
             ...(dshRouteFallback ? { routeFallback: dshRouteFallback } : {})
         }, 'completed');
-        return out;
+        return { ...out, ...skillMeta };
       } catch (e) {
         if (controller.settingsReceipt && !['APP_DEMO_INCOMPLETE', 'AGENT_CLEANUP_FAILED'].includes(e.code) && desktopTurnCanPublish(controller)) {
           toolHistory.finish(streamId, { status: 'done', stop: 'settings-committed' });
@@ -9458,6 +9952,9 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   r.streamId = streamId;
   if (!streamId) throw new Error('缺少 streamId');
   if (!Array.isArray(r.messages) || !r.messages.length) throw new Error('没有可发送的消息');
+  if (r.explicitSkills !== undefined && typeof validateExplicitSkillsInput === 'function') {
+    r.explicitSkills = validateExplicitSkillsInput(r.explicitSkills);
+  }
   if (Buffer.byteLength(JSON.stringify(r.messages)) > 2 * 1024 * 1024) throw new Error('本轮上下文过大，请缩短消息或附件');
   const bot = currentState.bots.find(value => value.id === r.botId);
   if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
@@ -9584,7 +10081,19 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
   }
   authorize();
   assertHardwareAdmission(r);
-  if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
+  if (isNodeBot(bot.id)) {
+    if (typeof resolveMainTurnSkills === 'function' && !r._resolvedSkillPlan) {
+      r._resolvedSkillPlan = await resolveMainTurnSkills({
+        bot,
+        messages: r.messages,
+        req: r,
+        userText: source?.text || '',
+        explicitSkills: r.explicitSkills,
+        spaceId: 'personal'
+      });
+    }
+    return launchDesktopChat(event, r, bot, null);
+  }
   if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
   await desktopSteering.ready();
   if (!steering && typeof smartRouteEngine !== 'undefined' && smartRouteEngine.normalizeRoutingPolicy(null, botById(bot.id)).fallbackEnabled !== false) {
@@ -9650,6 +10159,17 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             lease.guard();
           }
           if (!steering) assertAcceptedPlan();
+          if (typeof resolveMainTurnSkills === 'function' && !r._resolvedSkillPlan) {
+            const liveSkillBot = botById(bot.id) || bot;
+            r._resolvedSkillPlan = await resolveMainTurnSkills({
+              bot: liveSkillBot,
+              messages: r.messages,
+              req: r,
+              userText: source?.text || '',
+              explicitSkills: r.explicitSkills,
+              spaceId: 'personal'
+            });
+          }
           await launchDesktopChat(event, r, botById(bot.id), turn);
           if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
           let executionResult;
@@ -9676,11 +10196,15 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             ...(payload.completionStatus ? { completionStatus: payload.completionStatus } : {}),
             ...(payload.accountHomeId ? { accountHomeId: payload.accountHomeId } : {}),
             ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
+            ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
+            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}),
             kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId,
             ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}),
             ...(payload.completionStatus ? { completionStatus: payload.completionStatus } : {}),
             ...(payload.accountHomeId ? { accountHomeId: payload.accountHomeId } : {}),
-            ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}) };
+            ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
+            ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
+            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}) };
           const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
             messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message] } : row) };
           const saved = store.save(next);
@@ -9691,7 +10215,9 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}),
             ...(payload.completionStatus ? { completionStatus: payload.completionStatus } : {}),
             ...(payload.accountHomeId ? { accountHomeId: payload.accountHomeId } : {}),
-            ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}) };
+            ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
+            ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
+            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}) };
       });
       const settled = await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal }, () => {
         // Activity ledger begin may await I/O. Compare against the original
@@ -9732,11 +10258,29 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
       if (!r.botPageAdoption && !controller.antigravityImportedConversation &&
           !/^AGY_(IMPORT|RESUME)_/.test(error.code || '') && decision.eligible) {
         try {
+          const fallbackSkillPlan = typeof resolveMainTurnSkills === 'function' && latestBot
+            ? await resolveMainTurnSkills({
+                bot: latestBot,
+                messages: r.messages,
+                req: r,
+                userText: source?.text || '',
+                explicitSkills: r.explicitSkills,
+                spaceId: 'personal',
+                botHasExecutionTools: false
+              })
+            : null;
+          const rawFailoverMessages = latestBot?.knowledgePacksBySpace?.personal?.length
+            ? marketKnowledgeContext.prepend(r.messages, { bot: latestBot, spaceId: 'personal', query: source?.text, includeLocal: false })
+            : r.messages;
+          const failoverMessages = fallbackSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+            ? applySkillPromptToMessages(rawFailoverMessages, fallbackSkillPlan.promptBlock)
+            : rawFailoverMessages;
+          const fallbackSkillMeta = typeof buildTurnSkillMetadata === 'function' && fallbackSkillPlan
+            ? buildTurnSkillMetadata(fallbackSkillPlan, { deliveryMode: 'prompt-fallback', currentBot: latestBot })
+            : {};
           const rescued = await runSmartApiChatFailover({
             bot: latestBot,
-            messages: latestBot?.knowledgePacksBySpace?.personal?.length
-              ? marketKnowledgeContext.prepend(r.messages, { bot: latestBot, spaceId: 'personal', query: source?.text, includeLocal: false })
-              : r.messages,
+            messages: failoverMessages,
             taskText: source?.text || '',
             signal: controller.signal,
             beforeModel: () => {
@@ -9764,6 +10308,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             model: rescued.model,
             usage: rescued.usage || null,
             routeFallback: rescued.routeFallback,
+            ...fallbackSkillMeta,
             ...(isAdvisoryUnexecuted ? { completionStatus: 'advisory-unexecuted' } : {}),
             kind: 'executor-result',
             runId: streamId,
@@ -9787,6 +10332,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
               model: message.model,
               usage: message.usage,
               routeFallback: rescued.routeFallback,
+              ...fallbackSkillMeta,
               ...(isAdvisoryUnexecuted ? { completionStatus: 'advisory-unexecuted' } : {}),
               messageId,
               message
@@ -9797,6 +10343,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
                 model: message.model,
                 usage: message.usage,
                 routeFallback: rescued.routeFallback,
+                ...fallbackSkillMeta,
                 ...(isAdvisoryUnexecuted ? { completionStatus: 'advisory-unexecuted' } : {})
               },
               binding: admittedBinding || executorService.binding(bot.id),
@@ -9846,7 +10393,7 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
         const configuration = [live.agent, live.harness, live.model, live.providerId, live.temperature,
           live.settingsRevision, live.permissionRevision, live.permissions, live.toolsEnabled, live.containerEnabled, live.desktopEnabled,
           live.workspaceBinding, live.agentWorkspaceProfile, live.agentWorkspaceNeedsSetup, currentState.primaryBotId,
-          live.files, live.skills, live.memory, live.executionLocation, live.nodeHostId,
+          live.files, live.skills, live.attachedLocalSkills, live.disabledSkillIds, live.memory, live.executionLocation, live.nodeHostId,
           !live.agent && !/^agui:/.test(binding.executorId) ? config.effective(live.providerId) : null];
         return { bot: live, source: savedSource, binding,
           authorityRevision: currentState.ownerSettingsRevision || 0,
@@ -9893,7 +10440,7 @@ function runLocalQueuedTask(task, ctx) {
   try {
     if (typeof fs !== 'undefined' && fs && task.cwd && fs.existsSync(task.cwd)) beforeFiles = new Set(fs.readdirSync(task.cwd));
   } catch (_) {}
-  return trackExecution(Promise.resolve().then(() => {
+  return trackExecution(Promise.resolve().then(async () => {
     assertTaskBot(task);
     const bot = currentState.bots.find(value => value.id === task.botId);
     const input = [{ role: 'user', content: task.prompt }];
@@ -9902,14 +10449,38 @@ function runLocalQueuedTask(task, ctx) {
       ? marketKnowledgeContext.lookup({ bot, spaceId: 'personal', query: task.instruction || task.prompt,
         includeLocal: task.dispatchSource !== 'bot' && !task.parentTaskId }) : null;
     const messages = knowledgeReference ? insertKnowledgeMessage(input, knowledgeReference.message, task.prompt) : input;
-    return executionHost.runNativeTask({
+    const isCodexAppServer = spec?.id === 'codex' && task.transport === 'appserver';
+    const queuedSkillPlan = !task.supervisionMissionId && typeof resolveMainTurnSkills === 'function'
+      ? await resolveMainTurnSkills({
+          bot,
+          messages,
+          userText: task.instruction || task.title || '',
+          explicitSkills: Array.isArray(task.explicitSkills) ? task.explicitSkills : [],
+          spaceId: (task.organizationAdmission || task.acceptedCommand?.scopeRef?.includes(':organization:')) ? 'organization' : 'personal',
+          cwd: task.cwd,
+          botHasExecutionTools: true,
+          task
+        })
+      : null;
+    const codexSkillKey = bot?.executorBinding?.codexHomeId || task.botId;
+    const usePromptFallback = !isCodexAppServer ||
+      (typeof codexExtraRootsFallbackCache !== 'undefined' && codexExtraRootsFallbackCache.get(codexSkillKey) === true) ||
+      !(queuedSkillPlan?.extraSkillRoots?.length > 0);
+    let taskMessages = botDirectoryContext.prepend(messages, bot, desktopContextOptions(bot, task));
+    if (usePromptFallback && queuedSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function') {
+      taskMessages = applySkillPromptToMessages(taskMessages, queuedSkillPlan.promptBlock);
+    }
+    const result = await executionHost.runNativeTask({
       botId: task.botId, spec,
       transport: task.transport,
       model: task.model,
       ...(bot?.agent?.reasoningEffort ? { reasoningEffort: bot.agent.reasoningEffort } : {}),
       ...(bot?.agent?.executionMode ? { executionMode: bot.agent.executionMode } : {}),
+      ...(isCodexAppServer && queuedSkillPlan?.extraSkillRoots?.length ? { extraSkillRoots: queuedSkillPlan.extraSkillRoots } : {}),
+      ...(isCodexAppServer && queuedSkillPlan?.skillManifestHash ? { skillManifestHash: queuedSkillPlan.skillManifestHash } : {}),
+      ...(isCodexAppServer && queuedSkillPlan?.codexSkillInputs?.length ? { explicitCodexSkills: queuedSkillPlan.codexSkillInputs } : {}),
       prompt: task.supervisionMissionId ? tasksLib.composeSupervisionPrompt(task)
-        : agents.composePrompt(botDirectoryContext.prepend(messages, bot, desktopContextOptions(bot, task))),
+        : agents.composePrompt(taskMessages),
       cwd: task.cwd,
       signal: ctx.signal,
       beforeExecute: () => {
@@ -9926,6 +10497,16 @@ function runLocalQueuedTask(task, ctx) {
       onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal),
       onUserInput: (params, operation) => requestAgentUserInput(params, run, operation && operation.signal || ctx.signal)
     }, executionTarget(run));
+    if (isCodexAppServer && result?.nativeSkillDelivery?.extraRootsApplied === false && typeof codexExtraRootsFallbackCache !== 'undefined') {
+      codexExtraRootsFallbackCache.set(codexSkillKey, true);
+    }
+    const deliveryMode = isCodexAppServer
+      ? ((result?.nativeSkillDelivery?.extraRootsApplied === false || usePromptFallback) ? 'prompt-fallback' : 'codex-native')
+      : 'prompt';
+    const skillMeta = typeof buildTurnSkillMetadata === 'function' && queuedSkillPlan
+      ? buildTurnSkillMetadata(queuedSkillPlan, { deliveryMode, currentBot: bot })
+      : {};
+    return result && typeof result === 'object' ? { ...result, ...skillMeta } : result;
   }).then(result => {
     assertTaskBot(task);toolLib.checkAbort(ctx.signal);
     const requiredFileMatch = String(task.instruction || '').match(/(?:创建|写入|生成|保存)文件\s*[`'"「]?([a-zA-Z0-9_.-]+\.[a-zA-Z0-9]{1,8})[`'"」]?/);
@@ -10017,7 +10598,8 @@ function runApiQueuedTask(task, ctx) {
   const modelContext = task.supervisionMissionId || task.summary ? null : { bot, options: desktopContextOptions(bot, task) };
   const personalPacks = modelContext && !task.organizationAdmission && !task.acceptedCommand?.scopeRef?.includes(':organization:');
   let marketReference;
-  const contextualLlm = { ...llm, chatOnce: request => {
+  let queuedSkillPlan;
+  const contextualLlm = { ...llm, chatOnce: async request => {
     let messages = request.messages;
     if (personalPacks) {
       const live = currentState.bots.find(value => value.id === task.botId);
@@ -10029,6 +10611,22 @@ function runApiQueuedTask(task, ctx) {
           messages = insertKnowledgeMessage(messages, marketReference.message, task.prompt);
         }
       }
+    }
+    if (!task.supervisionMissionId && !task.summary && queuedSkillPlan === undefined && typeof resolveMainTurnSkills === 'function') {
+      const liveSkillBot = currentState.bots.find(value => value.id === task.botId) || bot;
+      queuedSkillPlan = await resolveMainTurnSkills({
+        bot: liveSkillBot,
+        messages,
+        userText: task.instruction || task.title || '',
+        explicitSkills: Array.isArray(task.explicitSkills) ? task.explicitSkills : [],
+        spaceId: personalPacks ? 'personal' : 'organization',
+        cwd: task.cwd,
+        botHasExecutionTools: browser ? (liveSkillBot?.toolsEnabled === true) : false,
+        task
+      });
+    }
+    if (queuedSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function') {
+      messages = applySkillPromptToMessages(messages, queuedSkillPlan.promptBlock);
     }
     return llm.chatOnce({ ...request, messages: compactModelMessages(messages, { taskText: task.prompt }) })
       .then(response => task.summary ? require('./src/bot-service-task-summary').rejectSummaryToolCalls(response) : response);
@@ -10050,9 +10648,12 @@ function runApiQueuedTask(task, ctx) {
     if (missingRequiredFile || /QA-FIXTURE:FAKE_DELIVERABLE|未创建文件|没有创建任何文件|成功条件当前未满足/.test(String(task.instruction || '') + '\n' + String(result?.text || ''))) {
       result = { ...result, completion: { status: 'unmet' } };
     }
+    const skillMeta = typeof buildTurnSkillMetadata === 'function' && queuedSkillPlan
+      ? buildTurnSkillMetadata(queuedSkillPlan, { deliveryMode: 'prompt', currentBot: currentState.bots.find(value => value.id === task.botId) || bot })
+      : {};
     finishChanges();
     toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done', usage: result.usage });
-    return result;
+    return result && typeof result === 'object' ? { ...result, ...skillMeta } : result;
   }, error => {
     try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'API_TASK_ERROR' }); } catch (_) {}
     throw error;
@@ -14460,6 +15061,173 @@ function registerIpc() {
     }
   });
 
+  const normalizeSkillSlugForIpc = raw => {
+    const candidate = typeof raw === 'string'
+      ? raw
+      : (raw && typeof raw === 'object' ? (raw.slug || raw.skillId || raw.id || '') : '');
+    if (typeof candidate !== 'string') {
+      throw Object.assign(new Error('技能标识无效'), { code: 'INVALID_SKILL_SLUG' });
+    }
+    const cleaned = botSkillRegistry.stripBidiAndControl(candidate).trim();
+    if (!cleaned || cleaned.length > 120 || /[\x00-\x1f\x7f\/\\]/.test(cleaned) || cleaned.includes('..')) {
+      throw Object.assign(new Error('技能标识长度或字符不合法'), { code: 'INVALID_SKILL_SLUG' });
+    }
+    const slug = botSkillRegistry.slugifySkill(cleaned);
+    if (!slug || slug.length > 120) {
+      throw Object.assign(new Error('技能标识无效'), { code: 'INVALID_SKILL_SLUG' });
+    }
+    return slug;
+  };
+
+  const persistSkillStateMutation = (botId, updater) => {
+    const live = botById(botId);
+    if (!live) {
+      throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+    }
+    const next = {
+      ...currentState,
+      bots: (currentState.bots || []).map(row => {
+        if (row.id !== botId) return row;
+        const patch = updater(row);
+        return {
+          ...row,
+          ...patch,
+          settingsRevision: (Number(row.settingsRevision) || 0) + 1
+        };
+      })
+    };
+    const saved = store.save(next);
+    if (!saved?.ok) {
+      throw Object.assign(new Error(saved?.message || '保存 Bot 技能配置失败'), { code: 'SKILL_SAVE_FAILED' });
+    }
+    replaceCurrentState(next);
+    sendWorkbench('state:changed', currentState);
+  };
+
+  handle('skills:list-for-bot', async (_event, input) => {
+    try {
+      const payload = input && typeof input === 'object' ? input : {};
+      return await listBotSkillsForMain({
+        botId: payload.botId,
+        spaceId: payload.spaceId || 'personal'
+      });
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'SKILL_LIST_FAILED', '获取 Bot 技能列表失败');
+    }
+  });
+
+  handle('skills:attach-local', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const slug = normalizeSkillSlugForIpc(payload.slug ?? payload.skillId ?? payload.id ?? '');
+      const bot = botById(botId);
+      if (!bot) {
+        throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      if (!isBotPersonalLocalForSkills(bot, { spaceId: payload.spaceId || 'personal' })) {
+        throw Object.assign(new Error('非本机个人 Bot 不能挂载宿主机本机技能池'), { code: 'SKILL_LOCAL_POOL_FORBIDDEN' });
+      }
+      const currentView = await listBotSkillsForMain({ botId, spaceId: 'personal' });
+      const inPool = Array.isArray(currentView?.layers?.pool) && currentView.layers.pool.some(s => s.slug === slug);
+      const alreadyAttached = Array.isArray(bot.attachedLocalSkills) && bot.attachedLocalSkills.some(item => {
+        const itemSlug = botSkillRegistry.slugifySkill(typeof item === 'string' ? item : (item?.slug || item?.id || item?.name || ''));
+        return itemSlug === slug;
+      });
+      if (!inPool && !alreadyAttached) {
+        throw Object.assign(new Error('本机技能池中不存在可挂载的技能'), { code: 'SKILL_NOT_IN_POOL' });
+      }
+      persistSkillStateMutation(botId, row => {
+        const nextAttached = [];
+        const seen = new Set();
+        for (const item of (Array.isArray(row.attachedLocalSkills) ? row.attachedLocalSkills : [])) {
+          const itemSlug = botSkillRegistry.slugifySkill(typeof item === 'string' ? item : (item?.slug || item?.id || item?.name || ''));
+          if (!itemSlug || seen.has(itemSlug)) continue;
+          seen.add(itemSlug);
+          nextAttached.push(itemSlug);
+        }
+        if (!seen.has(slug)) nextAttached.push(slug);
+        const nextDisabled = (Array.isArray(row.disabledSkillIds) ? row.disabledSkillIds : [])
+          .map(x => botSkillRegistry.slugifySkill(String(x || '')))
+          .filter(x => x && x !== slug);
+        return { attachedLocalSkills: nextAttached, disabledSkillIds: nextDisabled };
+      });
+      return await listBotSkillsForMain({ botId, spaceId: 'personal' });
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'SKILL_ATTACH_FAILED', '挂载本机技能失败');
+    }
+  });
+
+  handle('skills:detach-local', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const slug = normalizeSkillSlugForIpc(payload.slug ?? payload.skillId ?? payload.id ?? '');
+      const bot = botById(botId);
+      if (!bot) {
+        throw Object.assign(new Error('未找到对应的 Bot'), { code: 'BOT_NOT_FOUND' });
+      }
+      if (!isBotPersonalLocalForSkills(bot, { spaceId: payload.spaceId || 'personal' })) {
+        throw Object.assign(new Error('非本机个人 Bot 不能从宿主机本机技能池卸载技能'), { code: 'SKILL_LOCAL_POOL_FORBIDDEN' });
+      }
+      persistSkillStateMutation(botId, row => {
+        const nextAttached = (Array.isArray(row.attachedLocalSkills) ? row.attachedLocalSkills : [])
+          .map(item => botSkillRegistry.slugifySkill(typeof item === 'string' ? item : (item?.slug || item?.id || item?.name || '')))
+          .filter(x => x && x !== slug);
+        const hasBotLayerSkill = Array.isArray(row.skills) && row.skills.some(s =>
+          botSkillRegistry.slugifySkill(typeof s === 'string' ? s : (s?.slug || s?.id || s?.name || '')) === slug
+        );
+        const nextDisabled = (Array.isArray(row.disabledSkillIds) ? row.disabledSkillIds : [])
+          .map(x => botSkillRegistry.slugifySkill(String(x || '')))
+          .filter(x => x && (hasBotLayerSkill || x !== slug));
+        return { attachedLocalSkills: nextAttached, disabledSkillIds: nextDisabled };
+      });
+      return await listBotSkillsForMain({ botId, spaceId: 'personal' });
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'SKILL_DETACH_FAILED', '卸载本机技能失败');
+    }
+  });
+
+  handle('skills:toggle-disabled', async (_event, input) => {
+    try {
+      assertExecutionOpen();
+      const payload = input && typeof input === 'object' ? input : {};
+      const botId = typeof payload.botId === 'string' ? payload.botId.trim() : '';
+      if (!validBotId(botId)) {
+        throw Object.assign(new Error('Bot ID 无效'), { code: 'INVALID_BOT_ID' });
+      }
+      const slug = normalizeSkillSlugForIpc(payload.slug ?? payload.skillId ?? payload.id ?? '');
+      persistSkillStateMutation(botId, row => {
+        const normalizedDisabled = [];
+        const seen = new Set();
+        for (const item of (Array.isArray(row.disabledSkillIds) ? row.disabledSkillIds : [])) {
+          const itemSlug = botSkillRegistry.slugifySkill(String(item || ''));
+          if (!itemSlug || seen.has(itemSlug)) continue;
+          seen.add(itemSlug);
+          normalizedDisabled.push(itemSlug);
+        }
+        const currentlyDisabled = seen.has(slug);
+        const nextDisabled = typeof payload.disabled === 'boolean'
+          ? payload.disabled
+          : (typeof payload.enabled === 'boolean' ? !payload.enabled : !currentlyDisabled);
+        const resultDisabled = normalizedDisabled.filter(x => x !== slug);
+        if (nextDisabled) resultDisabled.push(slug);
+        return { disabledSkillIds: resultDisabled };
+      });
+      return await listBotSkillsForMain({ botId, spaceId: payload.spaceId || 'personal' });
+    } catch (error) {
+      return sanitizeSkillIpcError(error, 'SKILL_TOGGLE_FAILED', '切换技能启用状态失败');
+    }
+  });
+
   handle('sop-playbooks:list', (_event, request) => {
     try {
       assertExecutionOpen();
@@ -17322,8 +18090,27 @@ app.whenReady().then(async () => {
     config,
     secrets,
     getState: () => currentState,
-    chatRunner: (options, engine) => { assertExecutionOpen(); return Promise.resolve(executionHost.runAgentTask(options, engine))
-      .then(result => guardBotGeneratedResult(options.botId || options.context?.botId, result)); },
+    chatRunner: async (options, engine) => {
+      assertExecutionOpen();
+      let effectiveOptions = options;
+      if (typeof resolveMainTurnSkills === 'function' && Array.isArray(options?.messages)) {
+        const channelBotId = options.botId || options.context?.botId;
+        const channelBot = channelBotId ? botById(channelBotId) : null;
+        if (channelBot) {
+          const channelSkillPlan = await resolveMainTurnSkills({
+            bot: channelBot,
+            messages: options.messages,
+            spaceId: 'personal',
+            botHasExecutionTools: Array.isArray(options.allowedTools) ? options.allowedTools.length > 0 : undefined
+          });
+          if (channelSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function') {
+            effectiveOptions = { ...options, messages: applySkillPromptToMessages(options.messages, channelSkillPlan.promptBlock) };
+          }
+        }
+      }
+      const result = await executionHost.runAgentTask(effectiveOptions, engine);
+      return guardBotGeneratedResult(options.botId || options.context?.botId, result);
+    },
     getApiSettings: botApiSettings,
     getContextOptions: bot => {
       if (/^agui:/.test(bot.executorBinding?.executorId || bot.harness || '')) throw Object.assign(new Error('外部 Agent 尚不支持渠道聊天入口。'), { code: 'AGUI_ENTRY_UNSUPPORTED' });
@@ -17340,12 +18127,28 @@ app.whenReady().then(async () => {
         engine: spec.id + ':' + (bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp')) };
       toolHistory.begin({ ...run, model: bot.agent.model });
       try {
+        const channelTransport = bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
+        const isCodexAppServer = spec.id === 'codex' && channelTransport === 'appserver';
+        const channelCwd = store.ensureWork(bot.id);
+        const channelSkillPlan = typeof resolveMainTurnSkills === 'function'
+          ? await resolveMainTurnSkills({ bot, messages, spaceId: 'personal', cwd: channelCwd, botHasExecutionTools: true })
+          : null;
+        const codexSkillKey = bot?.executorBinding?.codexHomeId || bot.id;
+        const usePromptFallback = !isCodexAppServer ||
+          (typeof codexExtraRootsFallbackCache !== 'undefined' && codexExtraRootsFallbackCache.get(codexSkillKey) === true) ||
+          !(channelSkillPlan?.extraSkillRoots?.length > 0);
+        const channelMessages = usePromptFallback && channelSkillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
+          ? applySkillPromptToMessages(messages, channelSkillPlan.promptBlock)
+          : messages;
         const result = await executionHost.runNativeTask({ botId: bot.id, sessionKey: 'telegram:' + bot.id + ':' + chatId,
           spec, transport: bot.agent.transport, model: bot.agent.model,
           ...(bot.agent?.reasoningEffort ? { reasoningEffort: bot.agent.reasoningEffort } : {}),
           ...(bot.agent?.executionMode ? { executionMode: bot.agent.executionMode } : {}),
-          prompt: agents.composePrompt(messages),
-          cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000,
+          ...(isCodexAppServer && channelSkillPlan?.extraSkillRoots?.length ? { extraSkillRoots: channelSkillPlan.extraSkillRoots } : {}),
+          ...(isCodexAppServer && channelSkillPlan?.skillManifestHash ? { skillManifestHash: channelSkillPlan.skillManifestHash } : {}),
+          ...(isCodexAppServer && channelSkillPlan?.codexSkillInputs?.length ? { explicitCodexSkills: channelSkillPlan.codexSkillInputs } : {}),
+          prompt: agents.composePrompt(channelMessages),
+          cwd: channelCwd, signal, timeoutMs: 180000,
           onPermission: (params, operation) => {
             toolHistory.record({ runId: run.id, botId: bot.id, hostId: run.hostId, type: 'native-approval',
               name: String(params && params.toolCall && params.toolCall.kind || 'native-tool'), approvalId: crypto.randomUUID(),
@@ -17353,6 +18156,9 @@ app.whenReady().then(async () => {
             return null;
           }
         }, executionTarget(run));
+        if (isCodexAppServer && result?.nativeSkillDelivery?.extraRootsApplied === false && typeof codexExtraRootsFallbackCache !== 'undefined') {
+          codexExtraRootsFallbackCache.set(codexSkillKey, true);
+        }
         toolHistory.finish(run.id, { status: signal && signal.aborted ? 'canceled' : 'done' });
         return guardBotGeneratedResult(bot.id, result);
       } catch (error) {
@@ -17724,7 +18530,7 @@ app.whenReady().then(async () => {
         const binding = executorService.binding(id);
         const configuration = [live.agent, require('./src/bot-service-organization-admission').executionBindingIdentity(binding), live.workspaceBinding, live.workspaceInstanceId,
           live.workspaceInstanceRevision, live.settingsRevision, live.permissionRevision, live.harness,
-          live.model, live.providerId, live.persona, live.skills, live.memory, live.toolsEnabled,
+          live.model, live.providerId, live.persona, live.skills, live.attachedLocalSkills, live.disabledSkillIds, live.memory, live.toolsEnabled,
           live.containerEnabled, live.desktopEnabled, live.executionLocation, live.nodeHostId,
           !live.agent && !/^agui:/.test(binding.executorId) ? config.effective(live.providerId) : null];
         return { bot: live, binding, authorityRevision: currentState.ownerSettingsRevision || 0,

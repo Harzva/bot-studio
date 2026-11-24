@@ -577,6 +577,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   onToolEvent: (cb) => subscribe('tool:event', cb),
   onStateChanged: (cb) => subscribe('state:changed', cb),
   syncCanonicalSkills: (input) => ipcRenderer.invoke('skills:sync-canonical', input || {}),
+  listBotSkills: (input) => ipcRenderer.invoke('skills:list-for-bot', input || {}),
+  attachBotLocalSkill: (input) => ipcRenderer.invoke('skills:attach-local', input || {}),
+  detachBotLocalSkill: (input) => ipcRenderer.invoke('skills:detach-local', input || {}),
+  toggleBotSkill: (input) => ipcRenderer.invoke('skills:toggle-disabled', input || {}),
   sopPlaybooksList: (input) => ipcRenderer.invoke('sop-playbooks:list', input || {}),
   sopPlaybooksSaveFromDelivery: (input) => ipcRenderer.invoke('sop-playbooks:save-from-delivery', input || {}),
   sopPlaybooksRemove: (input) => ipcRenderer.invoke('sop-playbooks:remove', input || {})

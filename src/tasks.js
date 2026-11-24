@@ -304,6 +304,33 @@ function newTask(input) {
     }
     task.delegationCwd = i.delegationCwd.trim();
   }
+  if (i.explicitSkills !== undefined) {
+    if (!Array.isArray(i.explicitSkills) || i.explicitSkills.length > 10) {
+      throw Object.assign(new Error('任务显式技能列表无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+    }
+    task.explicitSkills = i.explicitSkills.map((item) => {
+      if (typeof item === 'string') {
+        const s = item.trim();
+        if (!s || s.length > 120 || s.includes('\0')) {
+          throw Object.assign(new Error('任务显式技能标识无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+        }
+        return s;
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw Object.assign(new Error('任务显式技能条目无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+      }
+      const rawSlug = String(item.slug || item.name || item.id || '').trim();
+      if (!rawSlug || rawSlug.length > 120 || rawSlug.includes('\0')) {
+        throw Object.assign(new Error('任务显式技能标识无效'), { code: 'INVALID_EXPLICIT_SKILLS' });
+      }
+      const out = { slug: context.slugifySkillName(rawSlug) };
+      if (typeof item.name === 'string' && item.name.trim()) out.name = item.name.trim().slice(0, 120);
+      if (typeof item.sourceKind === 'string' && item.sourceKind.trim()) out.sourceKind = item.sourceKind.trim().slice(0, 40);
+      if (typeof item.desc === 'string') out.desc = item.desc.replace(/\0/g, '').slice(0, 8000);
+      if (typeof item.body === 'string') out.body = item.body.replace(/\0/g, '').slice(0, 8000);
+      return out;
+    });
+  }
   return task;
 }
 
@@ -457,11 +484,61 @@ function composeDispatchPrompt(opts) {
     lines.push(mem);
   }
 
-  const skills = (bot.skills || []).filter((s) => s && s.name);
-  if (skills.length) {
+  const queryText = [task.title, task.instruction].filter(Boolean).join('\n');
+  const skillOverride = typeof o.skillPromptOverride === 'string' && o.skillPromptOverride.trim()
+    ? o.skillPromptOverride.trim() : '';
+  const skillSection = skillOverride
+    ? { text: skillOverride }
+    : context.buildSkillsPromptSection(bot, queryText, {
+        heading: '# 这个机器人会的手艺（能复用就复用）',
+        matchedHeading: '## 本轮匹配技能正文'
+      });
+  if (skillSection && skillSection.text) {
     lines.push('');
-    lines.push('# 这个机器人会的手艺（能复用就复用）');
-    lines.push(skills.map((s) => '- ' + s.name + (s.desc ? '：' + s.desc : '')).join('\n'));
+    lines.push(skillSection.text);
+  }
+
+  let explicitSkillText = '';
+  if (typeof o.explicitSkillBlock === 'string' && o.explicitSkillBlock.trim()) {
+    explicitSkillText = o.explicitSkillBlock.trim();
+  } else if (o.explicitSkillBlock && typeof o.explicitSkillBlock === 'object' &&
+             typeof o.explicitSkillBlock.text === 'string' && o.explicitSkillBlock.text.trim()) {
+    explicitSkillText = o.explicitSkillBlock.text.trim();
+  } else {
+    const expList = Array.isArray(o.explicitSkills) && o.explicitSkills.length
+      ? o.explicitSkills
+      : (Array.isArray(task.explicitSkills) ? task.explicitSkills : []);
+    if (expList.length) {
+      const disabledIds = new Set((Array.isArray(bot.disabledSkillIds) ? bot.disabledSkillIds : []).map((d) => context.slugifySkillName(d)));
+      const botSkills = Array.isArray(bot.skills) ? bot.skills : [];
+      const blocks = [];
+      for (const item of expList.slice(0, 10)) {
+        const rawKey = typeof item === 'string' ? item : (item && (item.slug || item.name || item.id));
+        if (!rawKey) continue;
+        const slug = context.slugifySkillName(rawKey);
+        if (disabledIds.has(slug)) continue;
+        const matched = botSkills.find((s) => s && (context.slugifySkillName(s.slug || s.name || s.id) === slug || s.id === rawKey));
+        if (item && typeof item === 'object' && (item.body || item.desc)) {
+          const title = String(item.name || slug).trim();
+          const body = clip(String(item.body || item.desc || '').trim(), 6000);
+          blocks.push('## ' + title + ' (/' + slug + ')\n' + body);
+        } else if (matched) {
+          const body = clip(String(matched.body || matched.desc || '').trim(), 6000);
+          blocks.push('## ' + matched.name + ' (/' + slug + ')\n' + (body || '（已显式指定）'));
+        } else {
+          blocks.push('- /' + slug + '（已显式指定）');
+        }
+      }
+      if (blocks.length) {
+        explicitSkillText = '# 本轮显式指定技能（高优先级）\n' + blocks.join('\n\n');
+      }
+    }
+  }
+  if (explicitSkillText) {
+    lines.push('');
+    lines.push(/^\s*#/.test(explicitSkillText)
+      ? explicitSkillText
+      : '# 本轮显式指定技能（高优先级）\n' + explicitSkillText);
   }
 
   if (files.length) {

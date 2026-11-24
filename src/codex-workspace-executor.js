@@ -56,9 +56,26 @@ function explicitRuntime(binary, env) {
   return { env: launch.env, identities, pathPrefix: launch.pathPrefix };
 }
 const safeWarmValue = value => typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\x00-\x1f\x7f]/.test(value);
-function warmKeyFor(environmentIdentity, warmIdentity) {
+function resolveSkillInputs(options = {}) {
+  const hasExplicit = options.explicitCodexSkills !== undefined && options.explicitCodexSkills !== null;
+  const hasSkills = options.skills !== undefined && options.skills !== null;
+  if (hasExplicit && !Array.isArray(options.explicitCodexSkills)) fail('CODEX_INPUT_INVALID', '无效的显式技能参数');
+  if (hasSkills && !Array.isArray(options.skills)) fail('CODEX_INPUT_INVALID', '无效的技能参数');
+  if (hasExplicit && options.explicitCodexSkills.length > 0) return options.explicitCodexSkills;
+  if (hasSkills && options.skills.length > 0) return options.skills;
+  return [];
+}
+function resolveExtraSkillRoots(options = {}) {
+  if (options.extraSkillRoots === undefined || options.extraSkillRoots === null) return [];
+  if (!Array.isArray(options.extraSkillRoots)) fail('CODEX_INPUT_INVALID', '无效的技能目录参数');
+  return options.extraSkillRoots;
+}
+function warmKeyFor(environmentIdentity, warmIdentity, skillManifestHash) {
   if (!warmIdentity || typeof warmIdentity !== 'object' || Array.isArray(warmIdentity)) return null;
   if (!['spaceId', 'threadId', 'botRefId', 'sessionIdentitySha256'].every(key => safeWarmValue(warmIdentity[key]))) return null;
+  const resolvedSkillManifestHash = safeWarmValue(skillManifestHash)
+    ? skillManifestHash
+    : (safeWarmValue(warmIdentity.skillManifestHash) ? warmIdentity.skillManifestHash : null);
   return sha({
     environmentIdentity,
     warmIdentity: {
@@ -67,7 +84,8 @@ function warmKeyFor(environmentIdentity, warmIdentity) {
       botRefId: warmIdentity.botRefId,
       sessionIdentitySha256: warmIdentity.sessionIdentitySha256,
       ...(safeWarmValue(warmIdentity.configIdentity) ? { configIdentity: warmIdentity.configIdentity } : {}),
-      ...(safeWarmValue(warmIdentity.settingsIdentity) ? { settingsIdentity: warmIdentity.settingsIdentity } : {})
+      ...(safeWarmValue(warmIdentity.settingsIdentity) ? { settingsIdentity: warmIdentity.settingsIdentity } : {}),
+      ...(resolvedSkillManifestHash ? { skillManifestHash: resolvedSkillManifestHash } : {})
     }
   });
 }
@@ -75,6 +93,10 @@ function warmKeyFor(environmentIdentity, warmIdentity) {
 // key exists. The returned guard re-validates all mutable sources per dispatch.
 function resolveCodexWorkspaceContext(options = {}) {
   const { continuation, previousLink, bin, cwd } = options;
+  const rawSkillHash = options.skillManifestHash !== undefined ? options.skillManifestHash : options.warmIdentity?.skillManifestHash;
+  if (rawSkillHash !== undefined && rawSkillHash !== null && rawSkillHash !== '' && !safeWarmValue(rawSkillHash)) {
+    fail('CODEX_INPUT_INVALID', '无效的技能清单摘要');
+  }
   const explicit = options.codexHome !== undefined ? validateCodexHome(options.codexHome) : null;
   const authorization = require('./codex-plan-runtime').planRuntime(options.runtimeAuthorization, explicit);
   const runEnv = options.env || process.env;
@@ -180,7 +202,7 @@ function resolveCodexWorkspaceContext(options = {}) {
     explicit, authorization, home, homePath: home, homeIdentity: [homeStat.dev, homeStat.ino].join(':'),
     homeId, binary, canonicalCwd, cwd: options.cwd, cwdStat,
     runtime, stableMcp, environmentIdentity, guard,
-    warmKey: warmKeyFor(environmentIdentity, options.warmIdentity),
+    warmKey: warmKeyFor(environmentIdentity, options.warmIdentity, options.skillManifestHash),
     mode: previousLink ? 'resume' : continuation?.mode || 'start',
     threadId: previousLink?.nativeSessionId || continuation?.nativeThreadId || null,
     previousLink: previousLink || null
@@ -230,6 +252,7 @@ async function chooseBackend(options, context) {
   return { backend: 'direct', transport: null, hostStarted: true, hostReused: false, reason: probe?.reason || 'probe-error' };
 }
 function warmCreate(options, context, { onMetric, onAttached } = {}) {
+  const extraSkillRoots = resolveExtraSkillRoots(options);
   return async () => {
     const selection = await chooseBackend(options, context);
     const client = makeClient(options, context, selection.transport, onMetric);
@@ -238,7 +261,8 @@ function warmCreate(options, context, { onMetric, onAttached } = {}) {
     try {
       context.guard();
       const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
-        cwd: context.cwd, ...(options.model ? { model: options.model } : {}) });
+        cwd: context.cwd, ...(options.model ? { model: options.model } : {}),
+        ...(extraSkillRoots.length ? { extraSkillRoots } : {}) });
       context.guard();
       onAttached?.({ detachAbort: () => options.signal?.removeEventListener('abort', abortClose) });
       return {
@@ -280,6 +304,8 @@ async function prewarmCodexWorkspaceThread(options = {}) {
 // connection. Reopening the app never sends a prompt or guesses a missing receipt.
 async function runCodexWorkspaceTurn(options = {}) {
   const { signal, onSession, onDispatch, prompt } = options;
+  const extraSkillRoots = resolveExtraSkillRoots(options);
+  const explicitSkills = resolveSkillInputs(options);
   const context = resolveCodexWorkspaceContext(options);
   const continuation = options.continuation || null;
   const previousLink = options.previousLink || null;
@@ -318,7 +344,10 @@ async function runCodexWorkspaceTurn(options = {}) {
         warmAbortCleanup?.(); warmAbortCleanup = null;
         context.guard();
         await onSession?.(evidence(context, lease.session.thread));
-        result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
+        result = await client.runTurn({ text: prompt,
+          ...(explicitSkills.length ? { skills: explicitSkills } : {}),
+          ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
+          signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
           onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
         context.guard();
         if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();
@@ -336,13 +365,17 @@ async function runCodexWorkspaceTurn(options = {}) {
     try {
       context.guard();
       const attached = await client.attach({ mode: context.mode, ...(context.threadId ? { threadId: context.threadId } : {}),
-        cwd: context.cwd, ...(options.model ? { model: options.model } : {}) });
+        cwd: context.cwd, ...(options.model ? { model: options.model } : {}),
+        ...(extraSkillRoots.length ? { extraSkillRoots } : {}) });
       context.guard();
       // Commit the native binding before turn/start; an uncertain commit prevents
       // dispatch and remains inspectable through the existing Run outbox.
       await onSession?.(evidence(context, attached));
       signal?.removeEventListener('abort', stopAttaching);
-      const result = await client.runTurn({ text: prompt, signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
+      const result = await client.runTurn({ text: prompt,
+        ...(explicitSkills.length ? { skills: explicitSkills } : {}),
+        ...(extraSkillRoots.length ? { extraSkillRoots } : {}),
+        signal, beforeExecute: context.guard, onDispatch, beforeTurnStart: options.beforeTurnStart,
         onDelta: options.onDelta, ...(typeof options.onNotification === 'function' ? { onNotification: options.onNotification } : {}), ...(options.effort ? { effort: options.effort } : {}) });
       context.guard();
       if (context.authorization && result.nativeTurnStatus === 'completed') context.authorization.markUsed();

@@ -9,8 +9,47 @@ const { checkBeforeExecute, normalizeMcpServers, appendMcpArgs } = require('./ag
 const modelName = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value);
 const token = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,240}$/.test(value);
 const failure = (code, extra = {}) => Object.assign(new Error(code), { code, ...extra });
-const READ_METHODS = new Set(['model/list', 'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/loaded/list', 'thread/turns/list', 'thread/items/list']);
+const READ_METHODS = new Set(['model/list', 'account/rateLimits/read', 'thread/list', 'thread/read', 'thread/loaded/list', 'thread/turns/list', 'thread/items/list', 'skills/list']);
 const safeText = (value, max = 240) => typeof value === 'string' && value.length <= max && !/[\x00-\x1f\x7f]/.test(value);
+const sameStringList = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, index) => value === b[index]);
+function normalizeExtraSkillRoots(extraRoots) {
+  if (extraRoots === undefined || extraRoots === null) return [];
+  if (!Array.isArray(extraRoots) || extraRoots.length > 64) throw failure('CODEX_INPUT_INVALID');
+  const seen = new Set();
+  const normalized = [];
+  for (const root of extraRoots) {
+    if (typeof root !== 'string' || !root || root.length > 4096 || /[\x00-\x1f\x7f]/.test(root) || !path.isAbsolute(root)) {
+      throw failure('CODEX_INPUT_INVALID');
+    }
+    const resolved = path.resolve(root);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      normalized.push(resolved);
+    }
+  }
+  return normalized;
+}
+function normalizeTurnSkillInputs(skills) {
+  if (skills === undefined || skills === null) return [];
+  if (!Array.isArray(skills) || skills.length > 32) throw failure('CODEX_INPUT_INVALID');
+  const seen = new Set();
+  const normalized = [];
+  for (const skill of skills) {
+    if (!skill || typeof skill !== 'object' || Array.isArray(skill)) throw failure('CODEX_INPUT_INVALID');
+    const name = typeof skill.name === 'string' ? skill.name : '';
+    const skillPath = typeof skill.path === 'string' ? skill.path : '';
+    if (!name.trim() || name.length > 240 || /[\x00-\x1f\x7f]/.test(name)) throw failure('CODEX_INPUT_INVALID');
+    if (!skillPath || skillPath.length > 4096 || /[\x00-\x1f\x7f]/.test(skillPath) || !path.isAbsolute(skillPath)) throw failure('CODEX_INPUT_INVALID');
+    const resolvedPath = path.resolve(skillPath);
+    const key = `${name}\0${resolvedPath}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push({ type: 'skill', name: String(name), path: resolvedPath });
+    }
+  }
+  return normalized;
+}
+const isRpcUnsupportedError = error => error?.code === 'CODEX_METHOD_UNSUPPORTED' || error?.code === 'CODEX_PARAMS_UNSUPPORTED' || error?.rpcCode === -32601 || error?.rpcCode === -32602;
 const PLAN_TYPES = new Set(['free', 'go', 'plus', 'pro', 'prolite', 'promax', 'team', 'self_serve_business_prolite', 'self_serve_business_usage_based', 'business', 'ent26', 'enterprise_cbp_automation', 'enterprise_cbp_usage_based', 'enterprise', 'edu', 'edu_plus', 'edu_pro', 'unknown']);
 function sanitizeAccount(result) {
   if (!result || typeof result !== 'object' || !Object.hasOwn(result, 'account') || typeof result.requiresOpenaiAuth !== 'boolean') throw failure('CODEX_ACCOUNT_INVALID');
@@ -101,6 +140,9 @@ class CodexAppServerClient {
     this.subscribedThreadId = null; this.childClosed = false; this.protocolBroken = false;
     this.terminalError = null; this.closePromise = null; this.attaching = false;
     this.hostRequests = new Set();
+    this.appliedExtraSkillRoots = [];
+    this.extraSkillRootsStatus = null;
+    this._lastExtraRootsAttempt = null;
   }
   guard(signal, beforeExecute) {
     if (this.closed || this.closing || this.terminalError) throw this.terminalError || failure('CODEX_CLIENT_CLOSED');
@@ -293,17 +335,95 @@ class CodexAppServerClient {
       if (Buffer.byteLength(this.buffer) > this.maxLineBytes) throw failure('CODEX_PROTOCOL_LIMIT');
     } catch (error) { this.protocolBroken = true; this.fail(error); }
   }
-  async attach({ mode = 'start', threadId, model, cwd = this.cwd } = {}) {
+  async setExtraSkillRoots(extraRoots, { signal } = {}) {
+    if (this.planPreflight) throw failure('CHATGPT_PREFLIGHT_ONLY');
+    const roots = normalizeExtraSkillRoots(extraRoots);
+    if (roots.length === 0) return { ok: true, supported: true, extraRoots: [] };
+    await this.initialize();
+    this.guard(signal);
+    this._lastExtraRootsAttempt = [...roots];
+    try {
+      await this._request('skills/extraRoots/set', { extraRoots: roots }, { signal });
+      this.appliedExtraSkillRoots = [...roots];
+      this.extraSkillRootsStatus = { ok: true, supported: true, extraRoots: [...roots] };
+      if (this.thread) this.thread.extraSkillRoots = { ...this.extraSkillRootsStatus };
+      return { ok: true, supported: true, extraRoots: [...roots] };
+    } catch (error) {
+      if (isRpcUnsupportedError(error)) {
+        this.appliedExtraSkillRoots = [];
+        this.extraSkillRootsStatus = { ok: false, supported: false, extraRoots: [], code: error.code };
+        if (this.thread) this.thread.extraSkillRoots = { ...this.extraSkillRootsStatus };
+        return { ok: false, supported: false, extraRoots: [], code: error.code };
+      }
+      throw error;
+    }
+  }
+  async listSkills({ cwds, forceReload = false } = {}) {
+    if (this.planPreflight) throw failure('CHATGPT_PREFLIGHT_ONLY');
+    const normalizedCwds = cwds === undefined || cwds === null ? undefined : normalizeExtraSkillRoots(cwds);
+    await this.initialize();
+    this.guard();
+    try {
+      const result = await this._request('skills/list', {
+        ...(normalizedCwds?.length ? { cwds: normalizedCwds } : {}),
+        forceReload: Boolean(forceReload)
+      });
+      const entries = Array.isArray(result?.data) ? result.data : [];
+      const skills = [];
+      const errors = [];
+      for (const entry of entries) {
+        const entryCwd = typeof entry?.cwd === 'string' ? entry.cwd : null;
+        if (Array.isArray(entry?.skills)) {
+          for (const skill of entry.skills) {
+            if (!skill || typeof skill !== 'object') continue;
+            skills.push({
+              name: typeof skill.name === 'string' ? skill.name : '',
+              description: typeof skill.description === 'string' ? skill.description : '',
+              path: typeof skill.path === 'string' ? skill.path : '',
+              scope: typeof skill.scope === 'string' ? skill.scope : null,
+              enabled: skill.enabled !== false,
+              ...(skill.pluginId != null ? { pluginId: skill.pluginId } : {}),
+              ...(skill.shortDescription != null ? { shortDescription: skill.shortDescription } : {}),
+              ...(skill.interface && typeof skill.interface === 'object' ? { interface: skill.interface } : {}),
+              ...(entryCwd ? { cwd: entryCwd } : {})
+            });
+          }
+        }
+        if (Array.isArray(entry?.errors)) {
+          for (const err of entry.errors) {
+            if (err && typeof err === 'object') {
+              errors.push({
+                path: typeof err.path === 'string' ? err.path : '',
+                message: typeof err.message === 'string' ? err.message : ''
+              });
+            }
+          }
+        }
+      }
+      return { ok: true, supported: true, skills, data: entries, errors };
+    } catch (error) {
+      if (isRpcUnsupportedError(error)) {
+        return { ok: false, supported: false, skills: [], data: [], errors: [], code: error.code };
+      }
+      throw error;
+    }
+  }
+  async attach({ mode = 'start', threadId, model, cwd = this.cwd, extraSkillRoots } = {}) {
     if (this.planPreflight) throw failure('CHATGPT_PREFLIGHT_ONLY');
     if (!['start', 'resume', 'fork'].includes(mode) || (mode !== 'start' && !token(threadId)) || (mode === 'start' && threadId)) throw failure('CODEX_ATTACH_INVALID');
     if (this.active || this.attaching || this.thread) throw failure('CODEX_CLIENT_BUSY');
     if (fs.realpathSync(path.resolve(cwd)) !== this.cwd) throw failure('CODEX_CWD_MISMATCH');
     if (model != null && !modelName(model)) throw failure('CODEX_MODEL_INVALID');
+    const normalizedExtraRoots = normalizeExtraSkillRoots(extraSkillRoots);
     this.attaching = true;
     try {
       await this.initialize(); this.guard();
       if (this.runtimeAuthorization) await this._checkPlanConfiguration();
       if (this.macToolOnly) await this._checkMacToolPolicy();
+      if (normalizedExtraRoots.length > 0 && !sameStringList(normalizedExtraRoots, this.appliedExtraSkillRoots)) {
+        await this.setExtraSkillRoots(normalizedExtraRoots);
+        this.guard();
+      }
       // Both installed schemas were generated and inspected. Metadata-only
       // resume is present in 0.163; 0.149 must omit this newer parameter.
       const parts = this.initialization.version?.split('.').map(Number);
@@ -328,16 +448,19 @@ class CodexAppServerClient {
       }
       this.thread = { threadId: native.id, sessionId: native.id, sourceThreadId: mode === 'start' ? null : threadId,
         transport: 'appserver', resumed: mode === 'resume', sessionMode: mode, cwd: this.cwd,
-        configuredModel: typeof result.model === 'string' ? result.model : null };
+        configuredModel: typeof result.model === 'string' ? result.model : null,
+        ...(this.extraSkillRootsStatus ? { extraSkillRoots: { ...this.extraSkillRootsStatus } } : {}) };
       return { ...this.thread };
     } catch (error) { this.fail(error); await this.close(); throw error; }
     finally { this.attaching = false; }
   }
-  async runTurn({ text, signal, onDelta, onNotification, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
+  async runTurn({ text, skills, extraSkillRoots, signal, onDelta, onNotification, onSession, onDispatch, beforeExecute, beforeTurnStart, effort } = {}) {
     this.guard(signal, beforeExecute);
     if (!this.ready || !this.thread) throw failure('CODEX_NOT_ATTACHED');
     if (this.active) throw failure('CODEX_CLIENT_BUSY');
     if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > this.maxOutputBytes || (effort != null && !token(effort))) throw failure('CODEX_INPUT_INVALID');
+    const normalizedExtraRoots = normalizeExtraSkillRoots(extraSkillRoots);
+    const skillInputs = normalizeTurnSkillInputs(skills);
     let resolve, reject;
     const completion = new Promise((yes, no) => { resolve = yes; reject = no; });
     // A rejection may occur while onSession/onDispatch is awaiting the host.
@@ -345,10 +468,12 @@ class CodexAppServerClient {
     let signalTurnReady, signalAbortTerminal;
     const turnReady = new Promise(resolve => { signalTurnReady = resolve; });
     const abortTerminalReady = new Promise(resolve => { signalAbortTerminal = resolve; });
+    let extraRootsApplied = this.extraSkillRootsStatus?.ok === true && this.appliedExtraSkillRoots.length > 0;
     const active = { resolve, reject, signal, onDelta, onNotification: typeof onNotification === 'function' ? onNotification : null,
       beforeExecute, controller: new AbortController(), turnId: null, events: [], text: '',
       bytes: 0, eventBytes: 0, dispatched: false, terminal: false, aborting: false, abortTerminal: null,
-      pendingAbortTerminals: [], turnReady, abortTerminalReady, signalTurnReady, signalAbortTerminal, itemTexts: new Map() };
+      pendingAbortTerminals: [], turnReady, abortTerminalReady, signalTurnReady, signalAbortTerminal, itemTexts: new Map(),
+      nativeSkillDelivery: { extraRootsApplied, explicitSkillsSent: skillInputs.map(skill => skill.name) } };
     this.active = active;
     const abort = () => { active.aborting = true; (async () => {
       // A cancel can race the turn/start response. Do not poll on a short
@@ -381,6 +506,20 @@ class CodexAppServerClient {
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { this.fail(failure('CODEX_TURN_TIMEOUT')); this.close().catch(() => {}); }, this.timeoutMs);
     try {
+      if (normalizedExtraRoots.length > 0) {
+        if (sameStringList(normalizedExtraRoots, this.appliedExtraSkillRoots)) {
+          extraRootsApplied = true;
+        } else if (this.extraSkillRootsStatus?.code === 'CODEX_METHOD_UNSUPPORTED') {
+          extraRootsApplied = false;
+        } else if (this.extraSkillRootsStatus?.supported === false && sameStringList(normalizedExtraRoots, this._lastExtraRootsAttempt)) {
+          extraRootsApplied = false;
+        } else {
+          const rootsResult = await this.setExtraSkillRoots(normalizedExtraRoots, { signal });
+          extraRootsApplied = rootsResult.ok === true;
+        }
+        this.guard(signal, beforeExecute);
+        active.nativeSkillDelivery.extraRootsApplied = Boolean(extraRootsApplied);
+      }
       if (onSession) await Promise.race([Promise.resolve().then(() => onSession({ ...this.thread })), completion]);
       this.guard(signal, beforeExecute);
       if (onDispatch) await Promise.race([Promise.resolve().then(() => onDispatch()), completion]);
@@ -391,8 +530,11 @@ class CodexAppServerClient {
       // empty thread that may be deleted.
       this.everDispatched = true;
       const writeStarted = Date.now();
+      const input = skillInputs.length > 0
+        ? [{ type: 'text', text, text_elements: [] }, ...skillInputs]
+        : [{ type: 'text', text, text_elements: [] }];
       const request = this._request('turn/start', { threadId: this.thread.threadId,
-        input: [{ type: 'text', text, text_elements: [] }], cwd: this.cwd, approvalPolicy: 'on-request', approvalsReviewer: 'user',
+        input, cwd: this.cwd, approvalPolicy: 'on-request', approvalsReviewer: 'user',
         sandboxPolicy: sandboxPolicy(this.cwd), ...(effort ? { effort } : {}) }, { turnStart: true });
       if (this.onMetric) {
         try { this.onMetric('turnStartWriteMs', Math.max(0, Date.now() - writeStarted)); } catch (_) {}
@@ -518,7 +660,8 @@ class CodexAppServerClient {
         try { active.onNotification(message); } catch (_) {}
       }
       active.terminal = true;
-      if (params.turn.status === 'completed') active.resolve({ text: active.text, ...this.evidence(active), nativeTurnStatus: 'completed' });
+      if (params.turn.status === 'completed') active.resolve({ text: active.text, ...this.evidence(active), nativeTurnStatus: 'completed',
+        ...(active.nativeSkillDelivery ? { nativeSkillDelivery: active.nativeSkillDelivery } : {}) });
       else active.reject(failure(params.turn.status === 'interrupted' ? 'ABORTED' : 'CODEX_TURN_FAILED',
         { outcomeUnknown: false, nativeEvidence: this.evidence(active), nativeTurnStatus: params.turn.status,
           ...(params.turn.status === 'failed' && (safeTurnError(params.turn.error) || active.nativeError)

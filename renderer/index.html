@@ -2791,6 +2791,7 @@ var unread = {};     // botId -> 从渠道进来的未读条数
 var pendingByBot = Object.create(null);
 var replySpeechController = null;
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
+var slashSkillsController = null;
 var appObservationUi = null;
 var appRecordingUi = null;
 var captureHistoryUi = null;
@@ -6934,6 +6935,59 @@ function metaBits(model, usage, ctx){
   return bits;
 }
 
+function delegateSkillAdvisoryToLocalBot(advisory, message, bodyEl){
+  var curBotId = bodyEl && bodyEl.closest ? (bodyEl.closest('.msg')?.dataset.chatBotId || activeBot()?.id) : activeBot()?.id;
+  var curBot = curBotId ? botById(curBotId) : null;
+  var prevPrompt = '';
+  if (curBot && Array.isArray(curBot.messages)){
+    var msgIdx = message ? curBot.messages.indexOf(message) : -1;
+    var startIdx = msgIdx >= 0 ? msgIdx - 1 : curBot.messages.length - 1;
+    for (var i = startIdx; i >= 0; i--){
+      var m = curBot.messages[i];
+      if (m && m.role === 'user' && (m.pageInstruction || m.text)){
+        prevPrompt = String(m.pageInstruction || m.text || '').trim();
+        break;
+      }
+    }
+  }
+  var isEligibleLocalExecBot = function(b){
+    return !!(b && !['node', 'remote'].includes(b.executionLocation) && !b.workspaceInstanceId && !b.spaceId && !b.orgScoped && (botHasAgent(b) || b.toolsEnabled === true) && botLive(b));
+  };
+  var candidate = (advisory && advisory.suggestedBotId && botById(advisory.suggestedBotId)) || null;
+  if (!candidate || candidate.id === curBotId || !isEligibleLocalExecBot(candidate)){
+    candidate = (state.bots || []).find(function(b){
+      return b && b.id !== curBotId && isEligibleLocalExecBot(b);
+    }) || null;
+  }
+  if (!candidate){
+    toast(tr('暂无可用的本机可执行 Bot，请先为当前或新建 Bot 绑定本机执行器或开启工具执行。', 'No local executable Bot is ready. Bind a local agent or enable tools first.'));
+    if (curBot && typeof openExecutorPickerForBot === 'function') openExecutorPickerForBot(curBot);
+    return false;
+  }
+  if (state.botMode === 'jarvis' && candidate.id !== state.primaryBotId && typeof setBotMode === 'function'){
+    setBotMode('all');
+  }
+  if (!selectVisibleBot(candidate.id)){
+    toast(tr('当前范围下无法切换到目标本机 Bot，请先切回全部 Bot 或手动切换后再试。', 'Cannot switch to the target Bot in the current view. Switch to All Bots or select it manually.'));
+    return false;
+  }
+  var input = $('#chat-input');
+  var slug = advisory && advisory.slug ? String(advisory.slug).trim() : '';
+  var nextPrompt = prevPrompt;
+  if (slug && (!nextPrompt || nextPrompt.indexOf('/' + slug) < 0)){
+    nextPrompt = ('/' + slug + (nextPrompt ? ' ' + nextPrompt : '')).trim();
+  }
+  if (input && nextPrompt){
+    if (!String(input.value || '').trim()){
+      input.value = nextPrompt;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    input.focus();
+  }
+  toast(tr('已切换到本机可执行 Bot「' + (candidate.name || candidate.id) + '」，确认后即可发送执行。', 'Switched to "' + (candidate.name || candidate.id) + '". Review and send to execute.'));
+  return true;
+}
+
 function fillMessageBody(node, value, markdown, completedReply, previousA2uiViews){
   if (!node) return null;
   var body = node.querySelector('.msg-body');
@@ -6944,12 +6998,21 @@ function fillMessageBody(node, value, markdown, completedReply, previousA2uiView
   }
   body.className = 'msg-body' + (markdown ? ' uw-thread-markdown' : '');
   body.replaceChildren();
-  if (markdown && completedReply && botPagesController?.renderCard(body, completedReply, tr)) return body;
-  if (markdown && completedReply && window.OpenBotA2uiChat?.renderReply(body, completedReply, previousA2uiViews)) return body;
-  if (markdown && window.OpenBotMarkdown && typeof window.OpenBotMarkdown.render === 'function'){
-    body.appendChild(window.OpenBotMarkdown.render(String(value == null ? '' : value), { links:true }));
-  } else {
-    body.textContent = String(value == null ? '' : value);
+  var renderedSpecial = false;
+  if (markdown && completedReply && botPagesController?.renderCard(body, completedReply, tr)) renderedSpecial = true;
+  else if (markdown && completedReply && window.OpenBotA2uiChat?.renderReply(body, completedReply, previousA2uiViews)) renderedSpecial = true;
+  if (!renderedSpecial){
+    if (markdown && window.OpenBotMarkdown && typeof window.OpenBotMarkdown.render === 'function'){
+      body.appendChild(window.OpenBotMarkdown.render(String(value == null ? '' : value), { links:true }));
+    } else {
+      body.textContent = String(value == null ? '' : value);
+    }
+  }
+  if (markdown && completedReply && window.OpenBotSlashSkills && typeof window.OpenBotSlashSkills.renderSkillReceipt === 'function'){
+    window.OpenBotSlashSkills.renderSkillReceipt(body, completedReply, {
+      tr: tr,
+      onDelegateBot: delegateSkillAdvisoryToLocalBot
+    });
   }
   return body;
 }
@@ -7353,6 +7416,7 @@ function refreshChatHandoffs(){
 function renderChat(){
   var b = activeBot();
   if (!b) return;
+  if (typeof slashSkillsController !== 'undefined' && slashSkillsController) slashSkillsController.refreshSkills(false);
   var box = $('#messages');
   window.OpenBotChatLayout.beforeChatRender(b);
   if (!b.messages.length){
@@ -7545,12 +7609,19 @@ function appendMsg(role, text){
     d.dataset.issueSeverity = smartRouteDiagnoseErrorText(text).severity;
   }
   var bot = activeBot(), last = bot && bot.messages && bot.messages[bot.messages.length-1];
+  var isAssistant = role.indexOf('bot') !== -1 && role.indexOf('error') === -1;
   if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text){
     d.dataset.chatIndex = bot.messages.length-1;
     d.dataset.chatBotId = bot.id;
-    fillMessageBody(d, text, role.indexOf('bot') !== -1 && role.indexOf('error') === -1);
+    var bodyEl = fillMessageBody(d, text, isAssistant, isAssistant ? last : undefined);
+    if (isAssistant && bodyEl && window.OpenBotSlashSkills && typeof window.OpenBotSlashSkills.renderSkillReceipt === 'function' && !bodyEl.querySelector('.ob-skill-receipt-wrap')){
+      window.OpenBotSlashSkills.renderSkillReceipt(bodyEl, last, {
+        tr: tr,
+        onDelegateBot: delegateSkillAdvisoryToLocalBot
+      });
+    }
     if (window.OpenBotChatMessageActions) d.insertAdjacentHTML('beforeend',window.OpenBotChatMessageActions.markup(last,bot.messages.length-1,bot.id));
-  } else fillMessageBody(d, text, role.indexOf('bot') !== -1 && role.indexOf('error') === -1);
+  } else fillMessageBody(d, text, isAssistant);
   box.appendChild(d);
   window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
@@ -8298,6 +8369,10 @@ function sendPrimaryInbox(bot,lease,forcedRoute){
   var id=previous && previous.text===text && previous.selectedTaskId===route.selectedTaskId ? previous.id :
     Array.from(crypto.getRandomValues(new Uint8Array(16)),function(byte){return byte.toString(16).padStart(2,'0');}).join('');
   var req={botId:bot.id,id:id,text:text};
+  var inboxExplicitSkills = window.OpenBotSlashSkills && typeof window.OpenBotSlashSkills.consumeExplicitSkills === 'function'
+    ? window.OpenBotSlashSkills.consumeExplicitSkills(bot.id, text)
+    : [];
+  if (inboxExplicitSkills.length) req.explicitSkills = inboxExplicitSkills;
   if(route.selectedTaskId){
     req.selectedTaskId=route.selectedTaskId;
     composerTaskTargets[bot.id]='conversation';
@@ -8462,6 +8537,7 @@ function queueCorrection(bot, previous, text, composerLease, userMessage){
           providerId: bot.providerId || '',
           agent: bot.agent || null,
           toolsEnabled: bot.toolsEnabled === true,
+          ...(Array.isArray(draft.userMessage?.explicitSkills) && draft.userMessage.explicitSkills.length ? { explicitSkills: draft.userMessage.explicitSkills } : {}),
           ...(previous.computerUse ? {computerUse:previous.computerUse} : {})
         });
       }
@@ -8597,12 +8673,17 @@ function showNoEngineNotice(bot){
   toast(bridge ? tr("请先接入模型或本机智能体", "Connect a model or local agent first") : tr("浏览器演示仅展示界面", "Browser demo is for preview only"));
 }
 
-function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest, pageAdoption){
+function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest, pageAdoption, explicitSkills){
   try { window.__openbotUserDismissedDrawerForTurn = false; } catch (_) {}
   if (typeof steerOutcomeNotices !== 'undefined' && bot?.id) delete steerOutcomeNotices[bot.id];
   var computerUse = !pageRequest && nativeBrowserBotId === bot.id && nativeComputerReady(bot) ? nativeComputerMode : undefined;
   var computerSnapshotKey = nativeComputerSnapshotKey;
   nativeBrowserBotId = null;
+  var resolvedExplicitSkills = Array.isArray(explicitSkills) && explicitSkills.length
+    ? explicitSkills
+    : (window.OpenBotSlashSkills && typeof window.OpenBotSlashSkills.consumeExplicitSkills === 'function'
+      ? window.OpenBotSlashSkills.consumeExplicitSkills(bot.id, text)
+      : []);
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   var sourceMessageId = bot.messages.slice().reverse().find(function(m){ return m.role==='user' && m.kind!=='primary-inbox-user'; })?.id;
   bot.lastCtx = ctx.stats;
@@ -8633,6 +8714,7 @@ function startReal(bot, text, hardwareTicketId, taskRoute, pageRequest, pageAdop
       ...(pageRequest ? { botPageRequest: pageRequest } : {}),
       ...(pageAdoption ? { botPageAdoption: pageAdoption } : {}),
       ...(hardwareTicketId ? {hardwareTicketId:hardwareTicketId} : {}),
+      ...(resolvedExplicitSkills.length ? { explicitSkills: resolvedExplicitSkills } : {}),
       sourceMessageId: sourceMessageId,
       messages: ctx.messages,
       model: providerModelForBot(bot),
@@ -8813,6 +8895,10 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId,pa
     userMessage.appObservation = {captureId:String(attachment.captureId),at:Number(attachment.at),width:Number(attachment.width),height:Number(attachment.height),source:observationSource};
     if(typeof attachment.targetName==='string'&&attachment.targetName.trim())userMessage.appObservation.targetName=attachment.targetName.trim().slice(0,120);
   }
+  var explicitSkills = window.OpenBotSlashSkills && typeof window.OpenBotSlashSkills.consumeExplicitSkills === 'function'
+    ? window.OpenBotSlashSkills.consumeExplicitSkills(botId, text)
+    : [];
+  if (explicitSkills.length) userMessage.explicitSkills = explicitSkills.slice();
   bot.messages.push(userMessage);
   save();
   var chatIndex = bot.messages.length - 1;
@@ -8822,7 +8908,7 @@ function sendBotMessage(botId,value,composerLease,attachment,hardwareTicketId,pa
   }
   if (state.activeId === botId && captureHistoryUi) captureHistoryUi.render(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease,userMessage);
-  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation, page?.adoption);
+  else if (botLive(bot)) startReal(bot, text, hardwareTicketId, taskRoute, page?.operation, page?.adoption, explicitSkills);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -15864,6 +15950,7 @@ function renderAll(){
   var b = activeBot();
   if (appUseUi) appUseUi.onBotChanged(state.botMode === 'space' ? '' : (b && b.id));
   syncPersonalComposer(b);
+  if (slashSkillsController) slashSkillsController.refreshSkills(false);
   if(replySpeechController)replySpeechController.syncContext();
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
@@ -19395,6 +19482,8 @@ function wireBridge(){
         if (p.accountHomeId && !message.accountHomeId) message.accountHomeId = p.accountHomeId;
         if (p.accountHomeLabel && !message.accountHomeLabel) message.accountHomeLabel = p.accountHomeLabel;
         if (p.meta && !message.meta) message.meta = p.meta;
+        if (Array.isArray(p.skillReceipts) && p.skillReceipts.length && !message.skillReceipts) message.skillReceipts = p.skillReceipts;
+        if (Array.isArray(p.skillCapabilityAdvisories) && p.skillCapabilityAdvisories.length && !message.skillCapabilityAdvisories) message.skillCapabilityAdvisories = p.skillCapabilityAdvisories;
         bot.messages.push(message);
       } else {
         if (p.routeFallback && !persisted.routeFallback) persisted.routeFallback = p.routeFallback;
@@ -19402,6 +19491,8 @@ function wireBridge(){
         if (p.accountHomeId && !persisted.accountHomeId) persisted.accountHomeId = p.accountHomeId;
         if (p.accountHomeLabel && !persisted.accountHomeLabel) persisted.accountHomeLabel = p.accountHomeLabel;
         if (p.meta && !persisted.meta) persisted.meta = p.meta;
+        if (Array.isArray(p.skillReceipts) && p.skillReceipts.length && !persisted.skillReceipts) persisted.skillReceipts = p.skillReceipts;
+        if (Array.isArray(p.skillCapabilityAdvisories) && p.skillCapabilityAdvisories.length && !persisted.skillCapabilityAdvisories) persisted.skillCapabilityAdvisories = p.skillCapabilityAdvisories;
       }
       if (!isEmptyResponse) pruneResolvedBotErrors(bot);
       save();
@@ -20406,6 +20497,16 @@ function init(){
       picker.appendChild(opt);
     });
   }
+  slashSkillsController = window.OpenBotSlashSkills ? window.OpenBotSlashSkills.attachComposer({
+    input: $('#chat-input'),
+    bridge: bridge,
+    tr: tr,
+    toast: toast,
+    getActiveBot: activeBot,
+    isActive: function(){ return state.view === 'chat' && state.botMode !== 'space' && !state.configOpen; },
+    isMentionOpen: function(){ return mentionState.open; },
+    onChange: function(){ if (window.OpenBotChatLayout && typeof window.OpenBotChatLayout.resize === 'function') window.OpenBotChatLayout.resize(); }
+  }) : null;
   $('#chat-input').addEventListener('input', function(){
     if (typeof syncSteerTray === 'function') syncSteerTray();
     renderMentionPicker();

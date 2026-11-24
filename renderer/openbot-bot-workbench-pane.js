@@ -1,5 +1,284 @@
 (function(global){
   'use strict';
+  var SLASH_HOST_PATH_PREFIXES = new Set([
+    'Users', 'Volumes', 'System', 'Library', 'Applications', 'private',
+    'tmp', 'var', 'etc', 'opt', 'usr', 'bin', 'sbin', 'home', 'root', 'dev'
+  ]);
+  var SLASH_BUILTIN_COMMANDS = Object.freeze([
+    { slug: 'a2ui', nameZh: '交互清单', nameEn: 'Checklist', descZh: '生成可勾选的 A2UI 交互清单', descEn: 'Draft an interactive A2UI checklist' },
+    { slug: 'page', nameZh: '页面草稿', nameEn: 'Page', descZh: '新建或更新当前 Bot 页面', descEn: 'Create or update a Bot page' }
+  ]);
+  var SKILL_SOURCE_LABELS = Object.freeze({
+    bot: ['Bot 专属', 'Bot private'],
+    'bot-private': ['Bot 专属', 'Bot private'],
+    private: ['Bot 专属', 'Bot private'],
+    'attached-local': ['已绑定本机', 'Local attached'],
+    attached: ['已绑定本机', 'Local attached'],
+    local: ['已绑定本机', 'Local attached'],
+    pool: ['已绑定本机', 'Local attached'],
+    project: ['工程', 'Project'],
+    workspace: ['工程', 'Project']
+  });
+  function sanitizeSkillError(error, fallback){
+    var raw = error && typeof error === 'object' && error.message != null
+      ? String(error.message)
+      : (typeof error === 'string' ? error : '');
+    var cleaned = raw.replace(/^Error invoking remote method\s+['"][^'"]+['"]\s*:\s*/i, '').replace(/^Error:\s*/i, '').trim();
+    if (!cleaned || /^[A-Z][A-Z0-9_]{2,}$/.test(cleaned)) return fallback;
+    return cleaned;
+  }
+  function isPersonalLocalBot(bot){
+    if (!bot || typeof bot !== 'object') return false;
+    return (!bot.executionLocation || bot.executionLocation === 'local') &&
+      !bot.nodeHostId && !bot.workspaceInstanceId && !bot.spaceId && !bot.orgScoped;
+  }
+  function skillSlugFallback(raw){
+    var slug = String(raw?.slug || raw?.id || raw?.name || '').trim();
+    return slug.slice(0, 120);
+  }
+  function normalizeSkillItem(raw, fallbackKind){
+    if (!raw || typeof raw !== 'object') return null;
+    var slug = skillSlugFallback(raw);
+    var name = String(raw.name || raw.title || slug).trim();
+    if (!slug && !name) return null;
+    var sourceKind = String(raw.sourceKind || raw.source || raw.layer || fallbackKind || 'bot').trim();
+    return {
+      slug: slug || name.slice(0, 120),
+      id: String(raw.id || slug || name).trim(),
+      name: name || slug,
+      summary: String(raw.summary || raw.description || raw.desc || '').trim(),
+      sourceKind: sourceKind,
+      agentOrigin: String(raw.agentOrigin || raw.provider || raw.origin || raw.sourceAgent || '').trim(),
+      runtimes: Array.isArray(raw.runtimes) ? raw.runtimes.map(function(r){ return String(r || '').trim(); }).filter(Boolean) : [],
+      disabled: raw.disabled === true || raw.enabled === false,
+      overriddenByBot: raw.overriddenByBot === true || raw.overridden === true || Boolean(raw.overriddenBy) || Boolean(raw.shadowedBy),
+      requiresLocalCli: raw.requiresLocalCli === true,
+      attached: raw.attached === true,
+      triggers: Array.isArray(raw.triggers) ? raw.triggers.map(function(t){ return String(t || '').trim(); }).filter(Boolean) : []
+    };
+  }
+  function normalizeSkillsSnapshot(res, bot){
+    var layers = res && typeof res === 'object' && res.layers && typeof res.layers === 'object' ? res.layers : {};
+    var shadowedSet = new Set(
+      (Array.isArray(res?.shadowed) ? res.shadowed : []).map(function(item){
+        return typeof item === 'string' ? item : String(item?.slug || item?.id || '');
+      }).filter(Boolean)
+    );
+    var activeList = (Array.isArray(layers.enabled) ? layers.enabled : [])
+      .map(function(item){ return normalizeSkillItem(item, 'bot'); }).filter(Boolean);
+    var disabledList = (Array.isArray(res?.disabled) ? res.disabled : [])
+      .map(function(item){
+        var normalized = normalizeSkillItem(item, 'bot');
+        if (normalized) normalized.disabled = true;
+        return normalized;
+      }).filter(Boolean);
+    var enabled = [];
+    var seenEnabled = new Set();
+    activeList.concat(disabledList).forEach(function(item){
+      if (!seenEnabled.has(item.slug)){
+        seenEnabled.add(item.slug);
+        enabled.push(item);
+      }
+    });
+    var activeSlugs = new Set(activeList.filter(function(item){ return !item.disabled; }).map(function(item){ return item.slug; }));
+    var personalLocal = res?.isPersonalLocal !== undefined ? Boolean(res.isPersonalLocal) : isPersonalLocalBot(bot);
+    var pool = personalLocal
+      ? (Array.isArray(layers.pool) ? layers.pool : [])
+        .map(function(item){ return normalizeSkillItem(item, 'pool'); })
+        .filter(function(item){ return item && !item.attached && !seenEnabled.has(item.slug); })
+      : [];
+    var agentNative = (Array.isArray(layers.agentNative) ? layers.agentNative : [])
+      .map(function(item){
+        var normalized = normalizeSkillItem(item, 'agent-native');
+        if (normalized && (normalized.overriddenByBot || shadowedSet.has(normalized.slug) || activeSlugs.has(normalized.slug))) {
+          normalized.overriddenByBot = true;
+        }
+        return normalized;
+      }).filter(Boolean);
+    return {
+      ok: res?.ok !== false,
+      botId: String(res?.botId || bot?.id || ''),
+      isPersonalLocal: personalLocal,
+      enabled: enabled,
+      active: activeList.filter(function(item){ return !item.disabled; }),
+      pool: pool,
+      agentNative: agentNative
+    };
+  }
+  function skillSourceBadgeInfo(item, tr){
+    var kind = String(item?.sourceKind || 'bot').toLowerCase();
+    var pair = SKILL_SOURCE_LABELS[kind] || ['手艺', 'Skill'];
+    var cls = kind === 'bot' || kind === 'bot-private' || kind === 'private'
+      ? 'is-bot'
+      : (kind === 'project' || kind === 'workspace' ? 'is-project' : 'is-attached');
+    return { label: tr(pair[0], pair[1]), cls: cls };
+  }
+  function skillNativeOriginInfo(item, tr){
+    if (item?.overriddenByBot) return { label: tr('已由 Bot 专属覆盖', 'Overridden by Bot'), cls: 'is-overridden' };
+    var hints = [item?.agentOrigin || '', item?.sourceKind || ''].concat(Array.isArray(item?.runtimes) ? item.runtimes : []).join(' ').toLowerCase();
+    if (hints.indexOf('codex') >= 0 && hints.indexOf('claude') >= 0) return { label: tr('Codex / Claude 原生', 'Codex / Claude native'), cls: '' };
+    if (hints.indexOf('codex') >= 0) return { label: tr('Codex 原生', 'Codex native'), cls: '' };
+    if (hints.indexOf('claude') >= 0) return { label: tr('Claude 原生', 'Claude native'), cls: '' };
+    return { label: tr('引擎原生', 'Engine native'), cls: '' };
+  }
+  function skillSearchMatches(item, query){
+    var q = String(query || '').trim().toLowerCase();
+    if (!q) return true;
+    if (String(item.slug || '').toLowerCase().indexOf(q) >= 0) return true;
+    if (String(item.name || '').toLowerCase().indexOf(q) >= 0) return true;
+    if (String(item.summary || '').toLowerCase().indexOf(q) >= 0) return true;
+    return Array.isArray(item.triggers) && item.triggers.some(function(t){ return t.toLowerCase().indexOf(q) >= 0; });
+  }
+  function isInsideCodeContext(text, upToIndex){
+    var prefix = String(text || '').slice(0, upToIndex);
+    var lines = prefix.split(/\r?\n/);
+    var fenced = false;
+    for (var i = 0; i < lines.length; i++){
+      if (/^[ \t]{0,3}(?:```|~~~)/.test(lines[i])) fenced = !fenced;
+    }
+    if (fenced) return true;
+    var currentLine = lines[lines.length - 1] || '';
+    var ticks = 0;
+    for (var j = 0; j < currentLine.length; j++){
+      if (currentLine.charCodeAt(j) === 96 && currentLine.charCodeAt(j - 1) !== 92) ticks++;
+    }
+    return ticks % 2 === 1;
+  }
+  var SLASH_BEFORE_BOUNDARY_RE = /[\s([{}"'（【「《〈“‘，、；：\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+  function parseSlashQuery(value, caret, knownSlugs){
+    var text = String(value || '');
+    var pos = typeof caret === 'number' && caret >= 0 ? Math.min(caret, text.length) : text.length;
+    var before = text.slice(0, pos);
+    var after = text.slice(pos);
+    if (/^\//.test(after)) return null;
+    var match = before.match(/(\/([^\s/]*))$/);
+    if (!match) return null;
+    var token = match[1];
+    var query = match[2] || '';
+    var slashIndex = pos - token.length;
+    if (slashIndex > 0 && !SLASH_BEFORE_BOUNDARY_RE.test(before.charAt(slashIndex - 1))) return null;
+    if (isInsideCodeContext(text, slashIndex)) return null;
+    if (query && SLASH_HOST_PATH_PREFIXES.has(query) && (!knownSlugs || !knownSlugs.has(query))) return null;
+    return { slashIndex: slashIndex, endIndex: pos, query: query };
+  }
+  function extractExplicitSlashTokens(text, knownSlugs){
+    var raw = String(text || '');
+    if (!raw || raw.indexOf('/') < 0) return [];
+    var out = [];
+    var seen = new Set();
+    var lines = raw.split(/\r?\n/);
+    var fenced = false;
+    for (var li = 0; li < lines.length; li++){
+      var line = lines[li];
+      if (/^[ \t]{0,3}(?:```|~~~)/.test(line)){ fenced = !fenced; continue; }
+      if (fenced) continue;
+      // Strip inline backtick spans and URLs while preserving boundary positions
+      var cleanLine = line.replace(/`[^`]*`/g, ' ').replace(/[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>()[\]{}"']+/g, ' ');
+      var re = /\/([A-Za-z0-9_.\-\u4e00-\u9fff]{1,120})(?=$|[\s,，。！？；：、.!?;:)\]}"'”’/])/g;
+      var m;
+      while ((m = re.exec(cleanLine)) !== null){
+        var slashIdx = m.index;
+        if (slashIdx > 0 && !SLASH_BEFORE_BOUNDARY_RE.test(cleanLine.charAt(slashIdx - 1))) continue;
+        var nextIdx = slashIdx + m[0].length;
+        if (cleanLine.charAt(nextIdx) === '/') continue;
+        var slug = m[1];
+        var lower = slug.toLowerCase();
+        if (lower === 'a2ui' || lower === 'page') continue;
+        if (knownSlugs && knownSlugs.size > 0){
+          if (!knownSlugs.has(slug)) continue;
+        } else if (SLASH_HOST_PATH_PREFIXES.has(slug)){
+          continue;
+        }
+        if (!seen.has(slug)){
+          seen.add(slug);
+          out.push(slug);
+          if (out.length >= 10) return out;
+        }
+      }
+    }
+    return out;
+  }
+  function removeSlashMatchFromInput(input, match, replacement){
+    if (!input || !match) return;
+    var val = String(input.value || '');
+    var before = val.slice(0, match.slashIndex);
+    var after = val.slice(match.endIndex);
+    var nextText = '';
+    var nextCaret = 0;
+    if (typeof replacement === 'string' && replacement.length > 0){
+      var insert = replacement + (/^[ \t]/.test(after) ? '' : ' ');
+      nextText = before + insert + after;
+      nextCaret = before.length + insert.length;
+    } else if (!after){
+      nextText = before.replace(/[ \t]+$/, '');
+      nextCaret = nextText.length;
+    } else if (/^[ \t]/.test(after) && (before === '' || /[ \t]$/.test(before))){
+      nextText = before + after.replace(/^[ \t]+/, '');
+      nextCaret = before.length;
+    } else {
+      nextText = before + after;
+      nextCaret = before.length;
+    }
+    input.value = nextText;
+    if (typeof input.setSelectionRange === 'function'){
+      try { input.setSelectionRange(nextCaret, nextCaret); } catch (_){}
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  }
+  function formatReceiptPillText(receipt, tr){
+    if (!receipt || typeof receipt !== 'object') return '';
+    var rawLabel = typeof receipt.label === 'string' ? receipt.label.trim() : '';
+    if (rawLabel && /[（(]/.test(rawLabel)){
+      return rawLabel.charAt(0) === '✦' ? rawLabel : ('✦ ' + rawLabel);
+    }
+    var slug = String(receipt.slug || receipt.name || '').trim();
+    if (!slug) return rawLabel ? (rawLabel.charAt(0) === '✦' ? rawLabel : ('✦ ' + rawLabel)) : '';
+    var srcMap = {
+      bot: ['Bot 专属', 'Bot private'],
+      'bot-private': ['Bot 专属', 'Bot private'],
+      'attached-local': ['本机技能', 'Local skill'],
+      attached: ['本机技能', 'Local skill'],
+      pool: ['本机技能', 'Local skill'],
+      local: ['本机技能', 'Local skill'],
+      project: ['工程技能', 'Project skill'],
+      'agent-native': ['引擎原生', 'Native skill']
+    };
+    var delivMap = {
+      'codex-native': ['Codex 原生注入', 'Codex native'],
+      native: ['原生注入', 'Native'],
+      prompt: ['Prompt 注入', 'Prompt'],
+      advisory: ['文字参考', 'Text guidance']
+    };
+    var srcPair = receipt.sourceKind ? (srcMap[String(receipt.sourceKind).toLowerCase()] || ['本机技能', 'Skill']) : null;
+    var delivPair = receipt.delivery ? delivMap[String(receipt.delivery).toLowerCase()] : null;
+    var detailParts = [];
+    if (srcPair) detailParts.push(tr(srcPair[0], srcPair[1]));
+    if (delivPair) detailParts.push(tr(delivPair[0], delivPair[1]));
+    var detail = detailParts.join(' · ');
+    if (receipt.mode === 'explicit' || receipt.invocation === 'explicit'){
+      return tr(
+        '✦ 已显式加载 /' + slug + (detail ? ('（' + detail + '）') : ''),
+        '✦ Loaded /' + slug + (detail ? (' (' + detail + ')') : '')
+      );
+    }
+    var autoLabel = receipt.name || ('/' + slug);
+    return tr(
+      '✦ 自动触发：' + autoLabel + (srcPair ? ('（' + tr(srcPair[0], srcPair[1]) + '）') : ''),
+      '✦ Auto-triggered: ' + autoLabel + (srcPair ? (' (' + tr(srcPair[0], srcPair[1]) + ')') : '')
+    );
+  }
+  function formatAdvisoryText(advisory, tr){
+    if (typeof advisory === 'string') return advisory;
+    if (!advisory || typeof advisory !== 'object') return '';
+    if (typeof advisory.message === 'string' && advisory.message.trim()) return advisory.message.trim();
+    var slug = String(advisory.slug || advisory.name || '').trim();
+    var prefix = slug ? ('/' + slug + ' ') : '';
+    return tr(
+      prefix + '需要本机命令或脚本执行能力；当前 Bot 未开启本机执行工具，以上先按文字建议为你展开。',
+      prefix + 'requires local CLI or script tools; this Bot is chat-only, so text guidance is shown above.'
+    );
+  }
   function mountSharedWorkbench({ bridge, tr, element, button }) {
     const section = element('section');
     section.id = 'workbench-shared-dsh';
@@ -611,7 +890,7 @@
       try{
         var res=await bridge.syncCanonicalSkills({botId:id,pick:!force&&!lastSkillSyncRoot,force:force===true,...(force&&lastSkillSyncRoot?{root:lastSkillSyncRoot}:{})});
         if(!visible||epoch!==generation||current?.id!==id)return;
-        if(res?.canceled){skillSyncStatus.textContent=tr('已取消选择技能目录。','Skill sync canceled.');return;}
+        if(res?.canceled){skillSyncStatus.textContent=tr('已取消选择技能目录。','Skill sync canceled.');moreToolsDetails.open=true;return;}
         if(res?.root)lastSkillSyncRoot=res.root;
         if(res?.ok){
           skillSyncForceBtn.hidden=true;
@@ -619,22 +898,301 @@
             'Synced '+((res.created?.length||0)+(res.updated?.length||0)+(res.overwritten?.length||0))+' item(s) to .agents/.codex/.claude/.dsh.');
         }else if(res?.code==='SKILL_SYNC_CONFLICT'){
           skillSyncForceBtn.hidden=false;
+          moreToolsDetails.open=true;
           skillSyncStatus.textContent=tr('发现 '+(res.conflicts?.length||0)+' 个用户已修改或未受管目标文件，已安全跳过。','Skipped '+(res.conflicts?.length||0)+' modified/unmanaged target file(s).');
         }else{
           skillSyncForceBtn.hidden=true;
-          skillSyncStatus.textContent=res?.message||tr('同步技能到各 CLI 失败。','Canonical skill sync failed.');
+          moreToolsDetails.open=true;
+          skillSyncStatus.textContent=sanitizeSkillError(res?.message,tr('同步技能到各 CLI 失败。','Canonical skill sync failed.'));
         }
       }catch(err){
-        if(visible&&epoch===generation)skillSyncStatus.textContent=(err&&err.message)||tr('同步技能到各 CLI 失败。','Canonical skill sync failed.');
+        if(visible&&epoch===generation){
+          moreToolsDetails.open=true;
+          skillSyncStatus.textContent=sanitizeSkillError(err,tr('同步技能到各 CLI 失败。','Canonical skill sync failed.'));
+        }
       }finally{
         if(epoch===generation){syncSkillsBtn.disabled=false;skillSyncForceBtn.disabled=false;}
       }
     }
     var syncSkillsBtn=button(tr('同步技能到各 CLI','Sync skills to CLIs'),'workbench-sync-cli-skills',function(){runCanonicalSkillSync(false);});
     syncSkillsBtn.hidden=typeof bridge?.syncCanonicalSkills!=='function';
+    var manageSkillsBtn=button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills);
+    var addLocalSkillBtn=button(tr('+ 从本机库添加','+ Add from local'),'workbench-add-local-skill',function(){
+      skillsPoolOpen=!skillsPoolOpen;
+      addLocalSkillBtn.setAttribute('aria-expanded',String(skillsPoolOpen));
+      renderSkillsPool();
+      if(skillsPoolOpen&&!poolPicker.hidden)poolSearch.focus();
+    });
+    addLocalSkillBtn.className='btn bot-workbench-skill-add-btn';
+    addLocalSkillBtn.setAttribute('aria-expanded','false');
+    addLocalSkillBtn.hidden=true;
+    var skillsHead=element('div'), skillsHeadActions=element('div');
+    skillsHead.className='bot-workbench-skills-head';
+    skillsHeadActions.className='bot-workbench-skills-head-actions';
+    skillsHeadActions.append(addLocalSkillBtn,manageSkillsBtn);
+    skillsHead.append(element('h3',tr('已启用手艺','Enabled skills')),skillsHeadActions);
+    var skillsStatusRow=element('div'), skillsStatus=element('p','');
+    skillsStatusRow.className='bot-workbench-skills-status-row';
+    skillsStatusRow.hidden=true;
+    skillsStatus.className='cfg-note'; skillsStatus.setAttribute('role','status');
+    var skillsRetryBtn=button(tr('重试','Retry'),'workbench-skills-retry',function(){if(current&&visible)void loadBotSkills();});
+    skillsRetryBtn.hidden=true;
+    skillsStatusRow.append(skillsStatus,skillsRetryBtn);
+    var poolPicker=element('div'); poolPicker.className='bot-workbench-skill-pool-picker'; poolPicker.hidden=true;
+    var poolSearch=document.createElement('input');
+    poolSearch.type='search';
+    poolSearch.id='workbench-skill-pool-search';
+    poolSearch.className='bot-workbench-skill-pool-search';
+    poolSearch.placeholder=tr('搜索本机技能库…','Search local skill library…');
+    poolSearch.setAttribute('aria-label',tr('搜索本机技能库','Search local skill library'));
+    poolSearch.addEventListener('input',function(){skillsPoolFilter=poolSearch.value;renderSkillsPool();});
+    var poolList=element('ul'); poolList.className='bot-workbench-skill-list bot-workbench-skill-pool-list';
+    poolPicker.append(poolSearch,poolList);
+    skillList.className='bot-workbench-skill-list';
+    var nativeDetails=element('details'); nativeDetails.className='bot-workbench-skill-native-details'; nativeDetails.open=false;
+    var nativeSummary=element('summary',tr('底层引擎原生（只读）','Native engine skills (read-only)'));
+    var nativeNote=element('p',tr('来自本机 CLI 全局目录，只读展示，不会自动修改。','Read-only from local CLI directories; never auto-modified.'));
+    nativeNote.className='bot-workbench-skill-native-note';
+    var nativeList=element('ul'); nativeList.className='bot-workbench-skill-list bot-workbench-skill-native-list';
+    nativeDetails.append(nativeSummary,nativeNote,nativeList);
+    nativeDetails.hidden=true;
+    var moreToolsDetails=element('details'); moreToolsDetails.className='bot-workbench-skills-more'; moreToolsDetails.open=false;
+    var moreToolsSummary=element('summary',tr('更多工具','More tools'));
     var skillsActions=element('div'); skillsActions.className='bot-workbench-skills-actions';
-    skillsActions.append(button(tr('管理技能','Manage skills'),'workbench-manage-skills',options.openSkills),syncSkillsBtn,skillSyncForceBtn);
-    skills.append(element('h3',tr('技能卡','Skill cards')),skillList,skillsActions,skillSyncStatus);
+    skillsActions.append(syncSkillsBtn,skillSyncForceBtn);
+    moreToolsDetails.append(moreToolsSummary,skillsActions,skillSyncStatus);
+    moreToolsDetails.hidden=typeof bridge?.syncCanonicalSkills!=='function';
+    skills.append(skillsHead,skillsStatusRow,poolPicker,skillList,nativeDetails,moreToolsDetails);
+    var skillsSeq=0, skillsBusy=false, skillsData=null, skillsError='', skillsPoolOpen=false, skillsPoolFilter='', skillsFingerprint='';
+    function skillBotFingerprint(bot){
+      if(!bot||typeof bot!=='object')return '';
+      return JSON.stringify([
+        bot.id||'',
+        bot.settingsRevision||0,
+        bot.executionLocation||'local',
+        bot.nodeHostId||'',
+        bot.workspaceInstanceId||'',
+        bot.spaceId||'',
+        bot.agent?.id||'',
+        bot.agent?.codexHomeId||'',
+        Array.isArray(bot.skills)?bot.skills.map(function(s){return [s?.id||'',s?.slug||'',s?.name||''];}):[],
+        Array.isArray(bot.attachedLocalSkills)?bot.attachedLocalSkills:[],
+        Array.isArray(bot.disabledSkillIds)?bot.disabledSkillIds:[]
+      ]);
+    }
+    function setSkillsStatus(text,showRetry){
+      skillsError=text||'';
+      skillsStatus.textContent=skillsError;
+      skillsRetryBtn.hidden=!showRetry;
+      skillsStatusRow.hidden=!skillsError;
+    }
+    function createSkillBadge(label,extraClass){
+      var badge=element('span',label);
+      badge.className='bot-workbench-skill-badge'+(extraClass?' '+extraClass:'');
+      return badge;
+    }
+    function renderSkillsPool(){
+      if(!skillsData||!skillsData.isPersonalLocal||typeof bridge?.attachBotLocalSkill!=='function'){
+        poolPicker.hidden=true;
+        addLocalSkillBtn.hidden=true;
+        addLocalSkillBtn.setAttribute('aria-expanded','false');
+        return;
+      }
+      addLocalSkillBtn.hidden=false;
+      poolPicker.hidden=!skillsPoolOpen;
+      addLocalSkillBtn.setAttribute('aria-expanded',String(skillsPoolOpen));
+      if(!skillsPoolOpen)return;
+      poolList.replaceChildren();
+      var matches=skillsData.pool.filter(function(item){return skillSearchMatches(item,skillsPoolFilter);});
+      if(!matches.length){
+        var emptyMsg=skillsData.pool.length
+          ? tr('没有匹配的本机技能','No matching local skills')
+          : tr('本机技能库中的技能已全部添加或暂无可用项','All local skills are already attached or none found');
+        var emptyLi=element('li',emptyMsg); emptyLi.className='bot-workbench-skill-empty';
+        poolList.append(emptyLi);
+        return;
+      }
+      matches.forEach(function(item){
+        var li=element('li'); li.className='bot-workbench-skill-item'; li.dataset.poolSkillSlug=item.slug;
+        var meta=element('div'); meta.className='bot-workbench-skill-meta';
+        var titleRow=element('div'); titleRow.className='bot-workbench-skill-title-row';
+        titleRow.append(element('span',item.name)); titleRow.lastChild.className='bot-workbench-skill-name';
+        var slugEl=element('span','/'+item.slug); slugEl.className='bot-workbench-skill-slug';
+        titleRow.append(slugEl);
+        meta.append(titleRow);
+        if(item.summary){var desc=element('p',item.summary);desc.className='bot-workbench-skill-desc';meta.append(desc);}
+        var addBtn=element('button','+'); addBtn.type='button';
+        addBtn.className='btn bot-workbench-skill-pool-add';
+        addBtn.disabled=skillsBusy;
+        addBtn.setAttribute('aria-label',tr('添加到当前 Bot：','Add to this Bot: ')+item.name);
+        addBtn.title=tr('绑定到此 Bot','Attach to this Bot');
+        addBtn.addEventListener('click',function(){void mutateBotSkill('attachBotLocalSkill',{botId:current.id,slug:item.slug});});
+        li.append(meta,addBtn);
+        poolList.append(li);
+      });
+    }
+    function renderSkillsSection(){
+      skillList.replaceChildren();
+      if(!current){
+        addLocalSkillBtn.hidden=true;poolPicker.hidden=true;nativeDetails.hidden=true;setSkillsStatus('',false);return;
+      }
+      if(typeof bridge?.listBotSkills!=='function'||!skillsData){
+        addLocalSkillBtn.hidden=true;poolPicker.hidden=true;nativeDetails.hidden=true;
+        var legacy=Array.isArray(current.skills)?current.skills.filter(function(x){return typeof x?.name==='string';}):[];
+        if(!legacy.length){
+          var legacyEmpty=element('li',tr('尚无技能卡','No skill cards yet')); legacyEmpty.className='bot-workbench-skill-empty';
+          skillList.append(legacyEmpty);
+          return;
+        }
+        legacy.slice(0,8).forEach(function(skill){
+          var li=element('li'); li.className='bot-workbench-skill-item';
+          var meta=element('div'); meta.className='bot-workbench-skill-meta';
+          var titleRow=element('div'); titleRow.className='bot-workbench-skill-title-row';
+          var nm=element('span',skill.name); nm.className='bot-workbench-skill-name';
+          titleRow.append(nm,createSkillBadge(tr('Bot 专属','Bot private'),'is-bot'));
+          meta.append(titleRow);
+          li.append(meta);
+          skillList.append(li);
+        });
+        if(legacy.length>8)skillList.append(element('li',tr('在技能管理中查看其余项目','See the rest in Manage skills')));
+        return;
+      }
+      if(!skillsData.enabled.length){
+        var emptyLi=element('li',skillsData.isPersonalLocal
+          ? tr('尚无已启用手艺，可点「+ 从本机库添加」或「管理技能」配置。','No enabled skills yet. Use "+ Add from local" or "Manage skills".')
+          : tr('尚无已启用手艺，可通过「管理技能」配置。','No enabled skills yet. Configure via "Manage skills".'));
+        emptyLi.className='bot-workbench-skill-empty';
+        skillList.append(emptyLi);
+      }else{
+        skillsData.enabled.forEach(function(item){
+          var li=element('li');
+          li.className='bot-workbench-skill-item'+(item.disabled?' is-disabled':'');
+          li.dataset.skillSlug=item.slug;
+          var meta=element('div'); meta.className='bot-workbench-skill-meta';
+          var titleRow=element('div'); titleRow.className='bot-workbench-skill-title-row';
+          var nameSpan=element('span',item.name); nameSpan.className='bot-workbench-skill-name';
+          titleRow.append(nameSpan);
+          if(item.slug&&item.slug!==item.name){
+            var slugSpan=element('span','/'+item.slug); slugSpan.className='bot-workbench-skill-slug';
+            titleRow.append(slugSpan);
+          }
+          var badge=skillSourceBadgeInfo(item,tr);
+          titleRow.append(createSkillBadge(badge.label,badge.cls));
+          meta.append(titleRow);
+          if(item.summary){var desc=element('p',item.summary);desc.className='bot-workbench-skill-desc';meta.append(desc);}
+          var controls=element('div'); controls.className='bot-workbench-skill-controls';
+          var toggle=document.createElement('input');
+          toggle.type='checkbox';
+          toggle.setAttribute('role','switch');
+          toggle.className='bot-skill-toggle';
+          toggle.checked=!item.disabled;
+          toggle.disabled=skillsBusy||typeof bridge?.toggleBotSkill!=='function';
+          toggle.setAttribute('aria-label',tr('启用或停用手艺 '+item.name,'Toggle skill '+item.name));
+          toggle.addEventListener('change',function(){
+            var nextDisabled=!toggle.checked;
+            void mutateBotSkill('toggleBotSkill',{botId:current.id,slug:item.slug,disabled:nextDisabled},function(){
+              toggle.checked=nextDisabled;
+            });
+          });
+          controls.append(toggle);
+          var isAttached=item.sourceKind==='attached-local'||item.sourceKind==='attached'||item.sourceKind==='pool';
+          if(isAttached&&typeof bridge?.detachBotLocalSkill==='function'){
+            var detachBtn=element('button',tr('解绑','Detach'));
+            detachBtn.type='button';
+            detachBtn.className='btn bot-workbench-skill-detach';
+            detachBtn.disabled=skillsBusy;
+            detachBtn.setAttribute('aria-label',tr('解绑本机技能 '+item.name,'Detach local skill '+item.name));
+            detachBtn.addEventListener('click',function(){void mutateBotSkill('detachBotLocalSkill',{botId:current.id,slug:item.slug});});
+            controls.append(detachBtn);
+          }
+          li.append(meta,controls);
+          skillList.append(li);
+        });
+      }
+      renderSkillsPool();
+      nativeDetails.hidden=false;
+      nativeSummary.textContent=tr('底层引擎原生（只读）','Native engine skills (read-only)')+(skillsData.agentNative.length?' ('+skillsData.agentNative.length+')':'');
+      nativeList.replaceChildren();
+      if(!skillsData.agentNative.length){
+        var nativeEmpty=element('li',tr('未检测到引擎原生技能','No native engine skills detected')); nativeEmpty.className='bot-workbench-skill-empty';
+        nativeList.append(nativeEmpty);
+      }else{
+        skillsData.agentNative.forEach(function(item){
+          var li=element('li'); li.className='bot-workbench-skill-item is-readonly'; li.dataset.nativeSkillSlug=item.slug;
+          var meta=element('div'); meta.className='bot-workbench-skill-meta';
+          var titleRow=element('div'); titleRow.className='bot-workbench-skill-title-row';
+          var nameSpan=element('span',item.name); nameSpan.className='bot-workbench-skill-name';
+          titleRow.append(nameSpan);
+          if(item.slug&&item.slug!==item.name){
+            var slugSpan=element('span','/'+item.slug); slugSpan.className='bot-workbench-skill-slug';
+            titleRow.append(slugSpan);
+          }
+          var originInfo=skillNativeOriginInfo(item,tr);
+          titleRow.append(createSkillBadge(originInfo.label,originInfo.cls));
+          meta.append(titleRow);
+          if(item.summary){var desc=element('p',item.summary);desc.className='bot-workbench-skill-desc';meta.append(desc);}
+          li.append(meta);
+          nativeList.append(li);
+        });
+      }
+    }
+    async function loadBotSkills(){
+      if(!current||!visible||typeof bridge?.listBotSkills!=='function')return;
+      var id=current.id, epoch=generation, seq=++skillsSeq, targetBot=current;
+      setSkillsStatus('',false);
+      try{
+        var res=await bridge.listBotSkills({botId:id});
+        if(!visible||epoch!==generation||seq!==skillsSeq||current?.id!==id)return;
+        if(!res||res.ok===false)throw new Error(res?.message||tr('无法读取技能列表。','Could not load skills.'));
+        skillsData=normalizeSkillsSnapshot(res,targetBot);
+        renderSkillsSection();
+        window.dispatchEvent(new CustomEvent('openbot:bot-skills-changed',{detail:{botId:id,data:res,source:'workbench'}}));
+      }catch(err){
+        if(!visible||epoch!==generation||seq!==skillsSeq||current?.id!==id)return;
+        setSkillsStatus(sanitizeSkillError(err,tr('无法读取技能列表，请重试。','Could not load skills. Try again.')),true);
+      }
+    }
+    async function mutateBotSkill(method,payload,onRevert){
+      if(!current||!visible||skillsBusy||typeof bridge?.[method]!=='function')return;
+      var id=current.id, epoch=generation, seq=++skillsSeq, targetBot=current;
+      skillsBusy=true;
+      setSkillsStatus('',false);
+      renderSkillsSection();
+      try{
+        var res=await bridge[method](payload);
+        if(!visible||epoch!==generation||seq!==skillsSeq||current?.id!==id)return;
+        if(!res||res.ok===false){
+          if(typeof onRevert==='function')onRevert();
+          setSkillsStatus(sanitizeSkillError(res?.message,tr('未能更新技能设置。','Could not update skill setting.')),false);
+          return;
+        }
+        if(res.layers){
+          skillsData=normalizeSkillsSnapshot(res,targetBot);
+          window.dispatchEvent(new CustomEvent('openbot:bot-skills-changed',{detail:{botId:id,data:res,source:'workbench'}}));
+        }else{
+          window.dispatchEvent(new CustomEvent('openbot:bot-skills-changed',{detail:{botId:id,data:null,source:'workbench'}}));
+          await loadBotSkills();
+        }
+      }catch(err){
+        if(visible&&epoch===generation&&seq===skillsSeq&&current?.id===id){
+          if(typeof onRevert==='function')onRevert();
+          setSkillsStatus(sanitizeSkillError(err,tr('未能更新技能设置。','Could not update skill setting.')),false);
+        }
+      }finally{
+        if(epoch===generation){skillsBusy=false;renderSkillsSection();}
+      }
+    }
+    var onExternalSkillsChanged=function(ev){
+      var detail=ev&&ev.detail;
+      if(!visible||!current||!detail||detail.source==='workbench'||detail.botId!==current.id)return;
+      if(detail.data&&detail.data.layers){
+        skillsData=normalizeSkillsSnapshot(detail.data,current);
+        renderSkillsSection();
+      }else{
+        void loadBotSkills();
+      }
+    };
+    window.addEventListener('openbot:bot-skills-changed',onExternalSkillsChanged);
     files.append(element('h3',tr('资料','Resources')),button(tr('查看文件','View files'),'workbench-view-files',options.openFiles));
     var toolView=null,toolSeq=0,toolBusy=false,toolError='',toolNote=element('p',''); toolNote.className='cfg-note';
     toolNote.setAttribute('role','status');
@@ -1927,6 +2485,8 @@
         toolView=null;toolBusy=false;toolError='';toolSeq++;renderTool();
         sopList.replaceChildren();sopStatus.textContent='';sopRevision=0;
         lastSkillSyncRoot='';syncSkillsBtn.disabled=false;skillSyncForceBtn.hidden=true;skillSyncForceBtn.disabled=false;skillSyncStatus.textContent='';
+        skillsSeq++;skillsBusy=false;skillsData=null;skillsError='';skillsPoolOpen=false;skillsPoolFilter='';skillsFingerprint='';poolSearch.value='';
+        nativeDetails.open=false;moreToolsDetails.open=false;setSkillsStatus('',false);
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;
       }
@@ -1947,11 +2507,16 @@
       if(changed&&!dshSection.hidden)void loadDshWorkbench();
       codexSection.hidden=['node','remote'].includes(bot.executionLocation)||!isCodexBot(bot)||typeof bridge?.codexWorkbenchView!=='function';
       if(changed&&!codexSection.hidden)void loadCodexWorkbench();
-      skillList.replaceChildren();
-      var list=Array.isArray(bot.skills)?bot.skills.filter(x=>typeof x?.name==='string'):[];
-      if(!list.length)skillList.append(element('li',tr('尚无技能卡','No skill cards yet')));
-      list.slice(0,8).forEach(function(skill){skillList.append(element('li',skill.name));});
-      if(list.length>8)skillList.append(element('li',tr('在技能管理中查看其余项目','See the rest in Manage skills')));
+      var nextSkillFp=skillBotFingerprint(bot);
+      if(typeof bridge?.listBotSkills==='function'){
+        if(changed||nextSkillFp!==skillsFingerprint){
+          skillsFingerprint=nextSkillFp;
+          renderSkillsSection();
+          void loadBotSkills();
+        }
+      }else{
+        renderSkillsSection();
+      }
       if(changed){
         localTool.hidden=['node','remote'].includes(bot.executionLocation)||typeof bridge?.botWorkbenchLocalTool!=='function';
         if(!localTool.hidden)updateTool('list');
@@ -1963,9 +2528,655 @@
       generation++;visible=false;clearTimeout(permissionTimer);unsubscribeTask?.();unsubscribePermission?.();unsubscribeConfig?.();unsubscribeState?.();stopToolUpdates?.();
       void sharedWorkbench.update(null,false);
       window.removeEventListener('openbot:sop-updated',onSopUpdated);
+      window.removeEventListener('openbot:bot-skills-changed',onExternalSkillsChanged);
       if(dshStageDialog){if(dshStageDialog.open)dshStageDialog.close();dshStageDialog.remove();dshStageDialog=null;}
       root.replaceChildren();
     }};
   }
+
+  var sharedSlashState = {
+    activeController: null
+  };
+
+  function createSlashSkillsController(opts){
+    opts = opts || {};
+    var doc = (opts.input && opts.input.ownerDocument) || document;
+    var input = opts.input || doc.getElementById('chat-input');
+    if (!input) return null;
+    if (input.__openbotSlashCleanup){
+      try { input.__openbotSlashCleanup(); } catch (_){}
+    }
+    var tr = typeof opts.tr === 'function' ? opts.tr : function(zh){ return zh; };
+    var getBridge = function(){ return opts.bridge || global.grokbot || null; };
+    var getActiveBot = typeof opts.getActiveBot === 'function' ? opts.getActiveBot : function(){ return null; };
+    var isActive = typeof opts.isActive === 'function' ? opts.isActive : function(){ return true; };
+    var isMentionOpen = typeof opts.isMentionOpen === 'function' ? opts.isMentionOpen : function(){ return false; };
+    var toast = typeof opts.toast === 'function' ? opts.toast : function(){};
+    var onChange = typeof opts.onChange === 'function' ? opts.onChange : function(){};
+
+    var selectedByBot = new Map();
+    var cacheByBot = new Map();
+    var inFlightByBot = new Map();
+    var fetchSeq = 0;
+    var disposed = false;
+    var blurTimer = null;
+    var lastBotId = '';
+    var popoverState = { open: false, botId: '', match: null, items: [], activeIndex: 0 };
+
+    var bar = input.closest('.chat-input-bar') || input.closest('.composer') || input.parentElement;
+    var anchor = input.closest('.composer');
+    var insertBeforeNode = (bar && anchor && anchor.parentElement === bar) ? anchor : input;
+    if (bar){
+      Array.prototype.forEach.call(bar.querySelectorAll('.ob-slash-popover, .ob-skill-capsules'), function(oldNode){
+        oldNode.remove();
+      });
+    }
+    var popover = doc.createElement('div');
+    popover.className = 'ob-slash-popover';
+    popover.id = 'ob-slash-popover';
+    popover.setAttribute('role', 'listbox');
+    popover.setAttribute('aria-label', tr('选择技能或快捷指令', 'Choose a skill or quick command'));
+    popover.hidden = true;
+
+    var capsulesBar = doc.createElement('div');
+    capsulesBar.className = 'ob-skill-capsules';
+    capsulesBar.id = 'ob-skill-capsules';
+    capsulesBar.setAttribute('role', 'list');
+    capsulesBar.setAttribute('aria-label', tr('本轮已选技能', 'Selected skills for this turn'));
+    capsulesBar.hidden = true;
+
+    if (bar && insertBeforeNode && insertBeforeNode.parentElement === bar){
+      bar.insertBefore(popover, insertBeforeNode);
+      bar.insertBefore(capsulesBar, insertBeforeNode);
+    }
+
+    function fallbackSnapshotForBot(bot){
+      var list = Array.isArray(bot?.skills) ? bot.skills : [];
+      return {
+        ok: true,
+        botId: String(bot?.id || ''),
+        isPersonalLocal: isPersonalLocalBot(bot),
+        enabled: list.map(function(s){ return normalizeSkillItem(s, 'bot'); }).filter(Boolean),
+        active: list.map(function(s){ return normalizeSkillItem(s, 'bot'); }).filter(function(s){ return s && !s.disabled; }),
+        pool: [],
+        agentNative: []
+      };
+    }
+    function snapshotForBot(bot){
+      if (!bot || !bot.id) return null;
+      var cached = cacheByBot.get(bot.id);
+      if (cached && cached.data) return cached.data;
+      return fallbackSnapshotForBot(bot);
+    }
+    function knownSlugsForBot(bot){
+      var snap = snapshotForBot(bot);
+      var set = new Set();
+      if (!snap) return set;
+      snap.active.forEach(function(item){ set.add(item.slug); });
+      if (snap.isPersonalLocal){
+        snap.pool.forEach(function(item){ set.add(item.slug); });
+      }
+      return set;
+    }
+    function getSelectedSkills(botId){
+      var id = String(botId || '');
+      if (!id) return [];
+      var list = selectedByBot.get(id);
+      return Array.isArray(list) ? list.slice() : [];
+    }
+    function addCapsule(botId, item){
+      var id = String(botId || '');
+      var slug = String(item?.slug || '').trim().slice(0, 120);
+      if (!id || !slug) return false;
+      var currentList = selectedByBot.get(id) || [];
+      if (currentList.some(function(x){ return x.slug === slug; })) return false;
+      if (currentList.length >= 10){
+        toast(tr('单轮最多显式指定 10 个技能', 'Up to 10 explicit skills per turn'));
+        return false;
+      }
+      var nextList = currentList.concat([{
+        slug: slug,
+        name: String(item.name || slug),
+        sourceKind: String(item.sourceKind || 'bot')
+      }]);
+      selectedByBot.set(id, nextList);
+      renderSelectedCapsules();
+      onChange({ botId: id, selected: nextList.slice() });
+      return true;
+    }
+    function removeCapsule(botId, slug){
+      var id = String(botId || '');
+      var currentList = selectedByBot.get(id);
+      if (!currentList || !currentList.length) return;
+      var nextList = currentList.filter(function(x){ return x.slug !== slug; });
+      if (nextList.length) selectedByBot.set(id, nextList);
+      else selectedByBot.delete(id);
+      renderSelectedCapsules();
+      onChange({ botId: id, selected: nextList.slice() });
+    }
+    function clearSelectedSkills(botId){
+      var id = String(botId || '');
+      if (!id) return;
+      selectedByBot.delete(id);
+      renderSelectedCapsules();
+    }
+    function renderSelectedCapsules(){
+      var bot = getActiveBot();
+      var botId = bot && bot.id ? String(bot.id) : '';
+      var items = botId ? getSelectedSkills(botId) : [];
+      capsulesBar.replaceChildren();
+      if (!items.length || !isActive()){
+        capsulesBar.hidden = true;
+        return;
+      }
+      capsulesBar.hidden = false;
+      items.forEach(function(item){
+        var chip = doc.createElement('span');
+        chip.className = 'ob-skill-capsule';
+        chip.setAttribute('role', 'listitem');
+        chip.dataset.skillSlug = item.slug;
+        var label = doc.createElement('span');
+        label.className = 'ob-skill-capsule-label';
+        label.textContent = '✦ /' + item.slug;
+        var removeBtn = doc.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'ob-skill-capsule-remove';
+        removeBtn.textContent = '×';
+        removeBtn.setAttribute('aria-label', tr('移除技能 /' + item.slug, 'Remove skill /' + item.slug));
+        removeBtn.addEventListener('mousedown', function(ev){ ev.preventDefault(); });
+        removeBtn.addEventListener('click', function(){
+          removeCapsule(botId, item.slug);
+          input.focus();
+        });
+        chip.append(label, removeBtn);
+        capsulesBar.append(chip);
+      });
+    }
+    function closePopover(){
+      popoverState = { open: false, botId: '', match: null, items: [], activeIndex: 0 };
+      popover.hidden = true;
+      popover.replaceChildren();
+      input.setAttribute('aria-expanded', 'false');
+    }
+    function ensureSkillsLoaded(bot, force){
+      var bridge = getBridge();
+      if (!bot || !bot.id || typeof bridge?.listBotSkills !== 'function') return Promise.resolve(null);
+      var botId = String(bot.id);
+      var cached = cacheByBot.get(botId);
+      if (!force && cached && (Date.now() - cached.fetchedAt) < 15000){
+        return Promise.resolve(cached.data);
+      }
+      if (!force && inFlightByBot.has(botId)) return inFlightByBot.get(botId);
+      var seq = ++fetchSeq;
+      var promise = Promise.resolve().then(function(){
+        return bridge.listBotSkills({ botId: botId });
+      }).then(function(res){
+        inFlightByBot.delete(botId);
+        if (disposed || !res || res.ok === false) return null;
+        var data = normalizeSkillsSnapshot(res, bot);
+        cacheByBot.set(botId, { raw: res, data: data, fetchedAt: Date.now(), seq: seq });
+        if (seq === fetchSeq || getActiveBot()?.id === botId){
+          var activeBot = getActiveBot();
+          if (activeBot && activeBot.id === botId){
+            var caret = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+            if (parseSlashQuery(input.value, caret, knownSlugsForBot(activeBot))){
+              renderPopover();
+            }
+          }
+        }
+        return data;
+      }).catch(function(){
+        inFlightByBot.delete(botId);
+        return null;
+      });
+      inFlightByBot.set(botId, promise);
+      return promise;
+    }
+    async function promotePoolSkill(bot, item, btn){
+      var bridge = getBridge();
+      if (!bot || !bot.id || !item || typeof bridge?.attachBotLocalSkill !== 'function') return;
+      var botId = String(bot.id);
+      if (btn) btn.disabled = true;
+      try {
+        var res = await bridge.attachBotLocalSkill({ botId: botId, slug: item.slug });
+        if (disposed || getActiveBot()?.id !== botId) return;
+        if (!res || res.ok === false){
+          toast(sanitizeSkillError(res?.message, tr('未能绑定本机技能。', 'Could not attach local skill.')));
+          if (btn) btn.disabled = false;
+          return;
+        }
+        if (res.layers){
+          cacheByBot.set(botId, { raw: res, data: normalizeSkillsSnapshot(res, bot), fetchedAt: Date.now(), seq: ++fetchSeq });
+        } else {
+          var prev = cacheByBot.get(botId)?.data || fallbackSnapshotForBot(bot);
+          var promoted = { ...item, sourceKind: 'attached-local', attached: true, disabled: false };
+          var nextData = {
+            ...prev,
+            enabled: [promoted].concat(prev.enabled.filter(function(x){ return x.slug !== item.slug; })),
+            active: [promoted].concat(prev.active.filter(function(x){ return x.slug !== item.slug; })),
+            pool: prev.pool.filter(function(x){ return x.slug !== item.slug; })
+          };
+          cacheByBot.set(botId, { raw: null, data: nextData, fetchedAt: Date.now(), seq: ++fetchSeq });
+          void ensureSkillsLoaded(bot, true);
+        }
+        global.dispatchEvent(new CustomEvent('openbot:bot-skills-changed', {
+          detail: { botId: botId, data: res.layers ? res : null, source: 'slash-popover' }
+        }));
+        toast(tr('已绑定「' + item.name + '」到当前 Bot', 'Attached "' + item.name + '" to this Bot'));
+        renderPopover();
+      } catch (err){
+        if (!disposed){
+          toast(sanitizeSkillError(err, tr('未能绑定本机技能。', 'Could not attach local skill.')));
+          if (btn) btn.disabled = false;
+        }
+      }
+    }
+    function selectPopoverItem(entry){
+      if (!entry || !popoverState.match) return;
+      var bot = getActiveBot();
+      var match = popoverState.match;
+      if (entry.group === 'command'){
+        closePopover();
+        removeSlashMatchFromInput(input, match, '/' + entry.slug);
+        return;
+      }
+      if (bot && bot.id){
+        addCapsule(bot.id, entry.item);
+      }
+      closePopover();
+      removeSlashMatchFromInput(input, match, '');
+    }
+    function updateSelectionVisuals(){
+      var rows = popover.querySelectorAll('.ob-slash-option[role="option"]');
+      Array.prototype.forEach.call(rows, function(row, idx){
+        var selected = idx === popoverState.activeIndex;
+        row.setAttribute('aria-selected', selected ? 'true' : 'false');
+        if (selected && typeof row.scrollIntoView === 'function'){
+          row.scrollIntoView({ block: 'nearest' });
+        }
+      });
+    }
+    function renderPopover(){
+      if (disposed || !isActive() || isMentionOpen()){
+        closePopover();
+        return;
+      }
+      var bot = getActiveBot();
+      if (!bot || !bot.id){
+        closePopover();
+        return;
+      }
+      var botId = String(bot.id);
+      if (botId !== lastBotId){
+        lastBotId = botId;
+        renderSelectedCapsules();
+      }
+      var caret = typeof input.selectionStart === 'number' ? input.selectionStart : String(input.value || '').length;
+      var known = knownSlugsForBot(bot);
+      var match = parseSlashQuery(input.value, caret, known);
+      if (!match){
+        closePopover();
+        return;
+      }
+      var bridge = getBridge();
+      if (typeof bridge?.listBotSkills === 'function' && !cacheByBot.has(botId)){
+        void ensureSkillsLoaded(bot, false);
+      }
+      var snap = snapshotForBot(bot);
+      var group1 = snap.active.filter(function(item){ return skillSearchMatches(item, match.query); });
+      var group2 = snap.isPersonalLocal
+        ? snap.pool.filter(function(item){ return skillSearchMatches(item, match.query); })
+        : [];
+      var group3 = SLASH_BUILTIN_COMMANDS.map(function(cmd){
+        return {
+          slug: cmd.slug,
+          name: tr(cmd.nameZh, cmd.nameEn),
+          summary: tr(cmd.descZh, cmd.descEn),
+          triggers: [cmd.slug]
+        };
+      }).filter(function(cmd){ return skillSearchMatches(cmd, match.query); });
+
+      var sections = [];
+      if (group1.length){
+        sections.push({ key: 'enabled', label: tr('本 Bot 手艺（支持自动触发）', 'This Bot’s skills (auto-trigger supported)'), items: group1 });
+      }
+      if (group2.length){
+        sections.push({ key: 'pool', label: tr('本机技能库（本次临时召唤）', 'Local skill library (this turn only)'), items: group2 });
+      }
+      if (group3.length){
+        sections.push({ key: 'command', label: tr('快捷指令', 'Quick commands'), items: group3 });
+      }
+
+      var flatItems = [];
+      sections.forEach(function(sec){
+        sec.items.forEach(function(item){
+          flatItems.push({ group: sec.key, slug: item.slug, item: item });
+        });
+      });
+
+      if (!flatItems.length){
+        closePopover();
+        return;
+      }
+
+      var prevSlug = popoverState.open && popoverState.items[popoverState.activeIndex]
+        ? popoverState.items[popoverState.activeIndex].slug
+        : '';
+      var preservedIdx = prevSlug ? flatItems.findIndex(function(x){ return x.slug === prevSlug; }) : -1;
+      var nextIdx = preservedIdx >= 0 ? preservedIdx : Math.max(0, Math.min(popoverState.activeIndex, flatItems.length - 1));
+
+      popoverState = { open: true, botId: botId, match: match, items: flatItems, activeIndex: nextIdx };
+      popover.replaceChildren();
+      popover.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+
+      var optionCounter = 0;
+      sections.forEach(function(sec){
+        var groupLabel = doc.createElement('div');
+        groupLabel.className = 'ob-slash-group-label';
+        groupLabel.setAttribute('role', 'presentation');
+        groupLabel.textContent = sec.label;
+        popover.append(groupLabel);
+
+        sec.items.forEach(function(item){
+          var currentIdx = optionCounter++;
+          var entry = flatItems[currentIdx];
+          var row = doc.createElement('div');
+          row.className = 'ob-slash-option';
+          row.setAttribute('role', 'option');
+          row.setAttribute('aria-selected', currentIdx === popoverState.activeIndex ? 'true' : 'false');
+          row.dataset.slashGroup = sec.key;
+          row.dataset.slashSlug = item.slug;
+
+          var mainBtn = doc.createElement('button');
+          mainBtn.type = 'button';
+          mainBtn.className = 'ob-slash-option-main';
+          mainBtn.tabIndex = -1;
+          var slugSpan = doc.createElement('span');
+          slugSpan.className = 'ob-slash-option-slug';
+          slugSpan.textContent = '/' + item.slug;
+          mainBtn.append(slugSpan);
+          if (item.name && item.name !== item.slug){
+            var nameSpan = doc.createElement('span');
+            nameSpan.className = 'ob-slash-option-name';
+            nameSpan.textContent = item.name;
+            mainBtn.append(nameSpan);
+          }
+          if (item.summary){
+            var descSpan = doc.createElement('span');
+            descSpan.className = 'ob-slash-option-desc';
+            descSpan.textContent = item.summary;
+            mainBtn.append(descSpan);
+          }
+          mainBtn.addEventListener('mousedown', function(ev){ ev.preventDefault(); });
+          mainBtn.addEventListener('click', function(){ selectPopoverItem(entry); });
+          row.append(mainBtn);
+
+          if (sec.key === 'enabled'){
+            var badge = doc.createElement('span');
+            badge.className = 'ob-slash-option-badge';
+            badge.textContent = skillSourceBadgeInfo(item, tr).label;
+            row.append(badge);
+          } else if (sec.key === 'pool' && typeof bridge?.attachBotLocalSkill === 'function'){
+            var bindBtn = doc.createElement('button');
+            bindBtn.type = 'button';
+            bindBtn.className = 'ob-slash-option-bind';
+            bindBtn.textContent = '+';
+            bindBtn.tabIndex = -1;
+            bindBtn.title = tr('绑定到此 Bot 长期可用', 'Attach permanently to this Bot');
+            bindBtn.setAttribute('aria-label', tr('绑定本机技能 ' + item.name + ' 到此 Bot', 'Attach local skill ' + item.name + ' to this Bot'));
+            bindBtn.addEventListener('mousedown', function(ev){ ev.preventDefault(); ev.stopPropagation(); });
+            bindBtn.addEventListener('click', function(ev){
+              ev.stopPropagation();
+              void promotePoolSkill(bot, item, bindBtn);
+            });
+            row.append(bindBtn);
+          }
+          popover.append(row);
+        });
+      });
+    }
+
+    function consumeExplicitSkills(botId, text){
+      var bot = getActiveBot();
+      var targetId = String(botId || bot?.id || '');
+      var capsules = targetId ? getSelectedSkills(targetId) : [];
+      var targetBotObj = bot && String(bot.id) === targetId ? bot : null;
+      var known = targetBotObj && cacheByBot.has(targetId) ? knownSlugsForBot(targetBotObj) : null;
+      var parsedFromText = extractExplicitSlashTokens(text, known);
+      var out = [];
+      var seen = new Set();
+      capsules.forEach(function(item){
+        var slug = String(item?.slug || '').trim().slice(0, 120);
+        if (!slug || seen.has(slug) || out.length >= 10) return;
+        seen.add(slug);
+        out.push(slug);
+      });
+      parsedFromText.forEach(function(slug){
+        var s = String(slug || '').trim().slice(0, 120);
+        if (!s || seen.has(s) || out.length >= 10) return;
+        seen.add(s);
+        out.push(s);
+      });
+      if (targetId && selectedByBot.has(targetId)){
+        selectedByBot.delete(targetId);
+        renderSelectedCapsules();
+      }
+      return out;
+    }
+
+    function onInput(){
+      clearTimeout(blurTimer);
+      renderPopover();
+    }
+    function onFocus(){
+      clearTimeout(blurTimer);
+      var bot = getActiveBot();
+      if (bot && bot.id){
+        if (String(bot.id) !== lastBotId){
+          lastBotId = String(bot.id);
+          renderSelectedCapsules();
+        }
+        void ensureSkillsLoaded(bot, false);
+      }
+    }
+    function onBlur(){
+      blurTimer = setTimeout(function(){
+        var activeEl = doc.activeElement;
+        if (activeEl && (popover.contains(activeEl) || capsulesBar.contains(activeEl))) return;
+        closePopover();
+      }, 120);
+    }
+    function onKeyUp(ev){
+      if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].indexOf(ev.key) >= 0) return;
+      renderPopover();
+    }
+    function onClick(){
+      renderPopover();
+    }
+    function onKeyDown(ev){
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (!popoverState.open) return;
+      if (ev.key === 'Escape'){
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        closePopover();
+        return;
+      }
+      if (!popoverState.items.length) return;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp'){
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        var count = popoverState.items.length;
+        popoverState.activeIndex = (popoverState.activeIndex + (ev.key === 'ArrowDown' ? 1 : count - 1)) % count;
+        updateSelectionVisuals();
+        return;
+      }
+      if ((ev.key === 'Enter' && !ev.shiftKey) || ev.key === 'Tab'){
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        selectPopoverItem(popoverState.items[popoverState.activeIndex] || popoverState.items[0]);
+      }
+    }
+    function onSkillsChanged(ev){
+      var detail = ev && ev.detail;
+      if (!detail || !detail.botId || detail.source === 'slash-popover') return;
+      var bot = getActiveBot();
+      if (detail.data && detail.data.layers){
+        var targetBot = bot && String(bot.id) === String(detail.botId) ? bot : { id: detail.botId };
+        cacheByBot.set(String(detail.botId), {
+          raw: detail.data,
+          data: normalizeSkillsSnapshot(detail.data, targetBot),
+          fetchedAt: Date.now(),
+          seq: ++fetchSeq
+        });
+      } else {
+        cacheByBot.delete(String(detail.botId));
+        if (bot && String(bot.id) === String(detail.botId)){
+          void ensureSkillsLoaded(bot, true);
+        }
+      }
+      if (popoverState.open && bot && String(bot.id) === String(detail.botId)){
+        renderPopover();
+      }
+    }
+
+    input.addEventListener('input', onInput);
+    input.addEventListener('click', onClick);
+    input.addEventListener('focus', onFocus);
+    input.addEventListener('blur', onBlur);
+    input.addEventListener('keyup', onKeyUp);
+    input.addEventListener('keydown', onKeyDown, true);
+    global.addEventListener('openbot:bot-skills-changed', onSkillsChanged);
+
+    function refreshSkills(force){
+      var bot = getActiveBot();
+      var nextId = bot && bot.id ? String(bot.id) : '';
+      if (nextId !== lastBotId){
+        lastBotId = nextId;
+        closePopover();
+      }
+      renderSelectedCapsules();
+      if (bot && bot.id){
+        return ensureSkillsLoaded(bot, force === true);
+      }
+      return Promise.resolve(null);
+    }
+
+    function destroy(){
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(blurTimer);
+      input.removeEventListener('input', onInput);
+      input.removeEventListener('click', onClick);
+      input.removeEventListener('focus', onFocus);
+      input.removeEventListener('blur', onBlur);
+      input.removeEventListener('keyup', onKeyUp);
+      input.removeEventListener('keydown', onKeyDown, true);
+      global.removeEventListener('openbot:bot-skills-changed', onSkillsChanged);
+      delete input.__openbotSlashCleanup;
+      popover.remove();
+      capsulesBar.remove();
+      if (sharedSlashState.activeController === controller) sharedSlashState.activeController = null;
+    }
+    input.__openbotSlashCleanup = destroy;
+
+    var controller = {
+      destroy: destroy,
+      refreshSkills: refreshSkills,
+      close: closePopover,
+      getSelectedSkills: getSelectedSkills,
+      consumeExplicitSkills: consumeExplicitSkills,
+      clearSelectedSkills: clearSelectedSkills,
+      renderSelectedCapsules: renderSelectedCapsules
+    };
+    sharedSlashState.activeController = controller;
+    renderSelectedCapsules();
+    return controller;
+  }
+
+  function renderSkillReceipt(bodyEl, message, opts){
+    if (!bodyEl || !message || typeof message !== 'object') return false;
+    opts = opts || {};
+    var tr = typeof opts.tr === 'function' ? opts.tr : function(zh){ return zh; };
+    var doc = bodyEl.ownerDocument || document;
+    Array.prototype.forEach.call(bodyEl.querySelectorAll('.ob-skill-receipt-wrap'), function(el){ el.remove(); });
+    var receipts = Array.isArray(message.skillReceipts) ? message.skillReceipts : [];
+    var advisories = Array.isArray(message.skillCapabilityAdvisories) ? message.skillCapabilityAdvisories : [];
+    if (!receipts.length && !advisories.length) return false;
+
+    var wrap = doc.createElement('div');
+    wrap.className = 'ob-skill-receipt-wrap';
+
+    if (receipts.length){
+      var row = doc.createElement('div');
+      row.className = 'ob-skill-receipts';
+      row.setAttribute('role', 'note');
+      row.setAttribute('aria-label', tr('本轮技能回执', 'Skill receipt for this turn'));
+      receipts.forEach(function(r){
+        var pillText = formatReceiptPillText(r, tr);
+        if (!pillText) return;
+        var pill = doc.createElement('span');
+        pill.className = 'ob-skill-receipt-pill';
+        if (r && r.slug) pill.dataset.skillSlug = String(r.slug);
+        if (r && (r.mode || r.invocation)) pill.dataset.skillMode = String(r.mode || r.invocation);
+        pill.textContent = pillText;
+        row.append(pill);
+      });
+      if (row.childElementCount > 0) wrap.append(row);
+    }
+
+    advisories.forEach(function(advisory){
+      var msgText = formatAdvisoryText(advisory, tr);
+      if (!msgText) return;
+      var banner = doc.createElement('div');
+      banner.className = 'ob-skill-advisory';
+      banner.setAttribute('role', 'note');
+      if (advisory && advisory.slug) banner.dataset.advisorySlug = String(advisory.slug);
+      var p = doc.createElement('p');
+      p.className = 'ob-skill-advisory-text';
+      p.textContent = msgText;
+      var actions = doc.createElement('div');
+      actions.className = 'ob-skill-advisory-actions';
+      var continueBtn = doc.createElement('button');
+      continueBtn.type = 'button';
+      continueBtn.className = 'ob-skill-advisory-btn';
+      continueBtn.dataset.skillAdvisoryAction = 'continue-text';
+      continueBtn.textContent = tr('按文字参考继续', 'Continue as text guidance');
+      continueBtn.addEventListener('click', function(){
+        banner.hidden = true;
+        banner.dataset.acknowledged = 'true';
+        if (typeof opts.onContinue === 'function') opts.onContinue(advisory, message, bodyEl);
+      });
+      var delegateBtn = doc.createElement('button');
+      delegateBtn.type = 'button';
+      delegateBtn.className = 'ob-skill-advisory-btn is-primary';
+      delegateBtn.dataset.skillAdvisoryAction = 'delegate-local';
+      delegateBtn.textContent = tr('转给本机可执行 Bot', 'Delegate to local executable Bot');
+      delegateBtn.addEventListener('click', function(){
+        if (typeof opts.onDelegateBot === 'function') opts.onDelegateBot(advisory, message, bodyEl);
+      });
+      actions.append(continueBtn, delegateBtn);
+      banner.append(p, actions);
+      wrap.append(banner);
+    });
+
+    if (!wrap.childElementCount) return false;
+    bodyEl.prepend(wrap);
+    return true;
+  }
+
   global.OpenBotBotWorkbenchPane=Object.freeze({mount:mount});
+  global.OpenBotSlashSkills=Object.freeze({
+    attachComposer: createSlashSkillsController,
+    consumeExplicitSkills: function(botId, text){
+      if (sharedSlashState.activeController){
+        return sharedSlashState.activeController.consumeExplicitSkills(botId, text);
+      }
+      return extractExplicitSlashTokens(text, null);
+    },
+    renderSkillReceipt: renderSkillReceipt,
+    parseSlashQuery: parseSlashQuery,
+    extractExplicitSlashTokens: extractExplicitSlashTokens
+  });
 })(window);

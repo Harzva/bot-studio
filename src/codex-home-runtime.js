@@ -68,7 +68,13 @@ class CodexHomeRuntime {
       op = { controller, key, botId: options.botId, homeId: options.codexHome?.id || options.homeId, completion: null };
       this.active.set(key || op, op);
     } catch (error) { return Promise.reject(error); }
-    const opts = { ...options, ...(options.codexHome ? { codexHome: { ...options.codexHome } } : {}) };
+    const opts = {
+      ...options,
+      ...(options.codexHome ? { codexHome: { ...options.codexHome } } : {}),
+      ...(Array.isArray(options.extraSkillRoots) ? { extraSkillRoots: [...options.extraSkillRoots] } : {}),
+      ...(Array.isArray(options.explicitCodexSkills) ? { explicitCodexSkills: options.explicitCodexSkills.map(s => (s && typeof s === 'object' ? { ...s } : s)) } : {}),
+      ...(Array.isArray(options.skills) ? { skills: options.skills.map(s => (s && typeof s === 'object' ? { ...s } : s)) } : {})
+    };
     if (options[EXTERNAL_WARM] !== true) { delete opts.sessionPool; delete opts.warmIdentity; }
     const abort = () => op.controller.abort();
     if (opts.signal?.aborted) abort(); else opts.signal?.addEventListener('abort', abort, { once: true });
@@ -121,8 +127,12 @@ class CodexHomeRuntime {
     guard(); runtimeAuthorization?.guard();
     const bin = fs.realpathSync(options.bin), cwd = fs.realpathSync(options.cwd);
     guard();
-    const result = await prewarmCodexWorkspaceThread({ ...options, bin, cwd, codexHome: home,
-      runtimeAuthorization, sessionPool: this.sessionPool });
+    const result = await prewarmCodexWorkspaceThread({
+      ...options,
+      ...(Array.isArray(options.extraSkillRoots) ? { extraSkillRoots: [...options.extraSkillRoots] } : {}),
+      bin, cwd, codexHome: home,
+      runtimeAuthorization, sessionPool: this.sessionPool
+    });
     return { status: result.status, backend: result.backend || null,
       ...(result.threadId ? { threadId: result.threadId } : {}), reused: result.reused === true };
   }

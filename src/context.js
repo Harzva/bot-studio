@@ -64,6 +64,228 @@
     return s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
   }
 
+  var SKILL_CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+  function cleanSkillText(value) {
+    return String(value == null ? '' : value).replace(SKILL_CONTROL_RE, '');
+  }
+
+  function skillHash16(input) {
+    var s = String(input || '');
+    var h1 = 0x811c9dc5;
+    var h2 = 0x01000193;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 ^= (c + i) & 0xffff;
+      h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+    }
+    return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+  }
+
+  function slugifySkillName(nameOrId) {
+    var raw = cleanSkillText(nameOrId);
+    if (typeof raw.normalize === 'function') raw = raw.normalize('NFKC');
+    raw = raw.trim();
+    var slug = raw.toLowerCase()
+      .replace(/\.{2,}/g, '-')
+      .replace(/[^a-z0-9_.\-\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/g, '-')
+      .replace(/-{2,}/g, '-')
+      .replace(/^[-_.]+|[-_.]+$/g, '');
+    if (!slug || slug === '.' || slug === '..') return 'skill_' + skillHash16(raw || nameOrId);
+    return slug.length > 96 ? slug.slice(0, 87).replace(/[-_.]+$/g, '') + '-' + skillHash16(raw).slice(0, 8) : slug;
+  }
+
+  function parseTriggerItems(val) {
+    var out = [];
+    var seen = Object.create(null);
+    var add = function (item) {
+      var t = cleanSkillText(item).trim();
+      if (!t) return;
+      var k = t.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(t);
+    };
+    if (Array.isArray(val)) {
+      for (var i = 0; i < val.length; i++) if (typeof val[i] === 'string') add(val[i]);
+    } else if (typeof val === 'string') {
+      var parts = val.split(/[,，、;；\n]/);
+      for (var j = 0; j < parts.length; j++) add(parts[j]);
+    }
+    return out;
+  }
+
+  function parseFrontmatterQuick(rawText) {
+    var normalized = cleanSkillText(rawText).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    var m = normalized.match(/^---\n([\s\S]*?)\n---(?:\n([\s\S]*))?$/);
+    if (!m) return null;
+    var fmLines = m[1].split('\n');
+    var fm = Object.create(null);
+    for (var i = 0; i < fmLines.length; i++) {
+      var line = fmLines[i];
+      if (!line.trim() || /^\s/.test(line) || line.trim().indexOf('#') === 0) continue;
+      var kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+      if (!kv) continue;
+      var k = kv[1], v = kv[2].trim();
+      if (v.charAt(0) === '[' && v.charAt(v.length - 1) === ']') {
+        fm[k] = v.slice(1, -1).split(',').map(function (x) {
+          return x.trim().replace(/^["']|["']$/g, '');
+        }).filter(Boolean);
+      } else {
+        fm[k] = v.replace(/^["']|["']$/g, '');
+      }
+    }
+    return { fm: fm, body: (m[2] || '').trim() };
+  }
+
+  function normalizeContextSkill(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var rawName = cleanSkillText(raw.name || raw.slug || raw.id || '').trim();
+    if (!rawName) return null;
+    var rawDesc = cleanSkillText(typeof raw.desc === 'string' ? raw.desc : (typeof raw.description === 'string' ? raw.description : '')).trim();
+    var parsed = /^---\r?\n/.test(rawDesc) ? parseFrontmatterQuick(rawDesc) : null;
+    var fm = parsed ? parsed.fm : null;
+    var hasExplicitBody = typeof raw.body === 'string' && raw.body.trim().length > 0;
+    var body = hasExplicitBody ? cleanSkillText(raw.body).trim() : (parsed ? parsed.body : rawDesc);
+    var descOnly = parsed ? cleanSkillText(fm.description || '').trim() : rawDesc;
+    var name = (fm && typeof fm.name === 'string' && fm.name.trim()) ? fm.name.trim() : rawName;
+    var slug = slugifySkillName(raw.slug || name || raw.id);
+    var triggers = parseTriggerItems([].concat(
+      fm && fm.triggers ? parseTriggerItems(fm.triggers) : [],
+      fm && fm.keywords ? parseTriggerItems(fm.keywords) : [],
+      parseTriggerItems(raw.triggers),
+      parseTriggerItems(raw.keywords)
+    ));
+    var disableRaw = raw.disableModelInvocation !== undefined ? raw.disableModelInvocation
+      : (raw['disable-model-invocation'] !== undefined ? raw['disable-model-invocation'] : (fm && fm['disable-model-invocation']));
+    var disableModelInvocation = disableRaw === true || String(disableRaw || '').toLowerCase() === 'true';
+    var manualOnly = raw.manualOnly === true || raw.autoDisclose === false;
+    var summarySrc = (typeof raw.summary === 'string' && raw.summary.trim()) ? cleanSkillText(raw.summary).trim() : descOnly;
+    var oneLineSummary = summarySrc.replace(/\s+/g, ' ').trim();
+    if (oneLineSummary.length > 120 && !(!hasExplicitBody && !parsed && rawDesc.length <= 160)) {
+      oneLineSummary = safeSlice(oneLineSummary, 120) + '…';
+    }
+    var isTinyCard = !hasExplicitBody && !parsed && rawDesc.length <= 160;
+    return {
+      raw: raw,
+      id: raw.id ? String(raw.id) : slug,
+      slug: slug,
+      name: name,
+      desc: rawDesc,
+      summary: oneLineSummary,
+      body: body,
+      triggers: triggers,
+      isTinyCard: isTinyCard,
+      disableModelInvocation: disableModelInvocation,
+      manualOnly: manualOnly
+    };
+  }
+
+  function tokenizeSkillQuery(text) {
+    var clean = cleanSkillText(text);
+    if (typeof clean.normalize === 'function') clean = clean.normalize('NFKC');
+    clean = clean.toLowerCase();
+    var tokens = Object.create(null);
+    var ascii = clean.match(/[a-z0-9][a-z0-9._-]{1,}/g) || [];
+    for (var i = 0; i < ascii.length; i++) {
+      tokens[ascii[i]] = true;
+      var subs = ascii[i].split(/[._-]+/);
+      for (var j = 0; j < subs.length; j++) if (subs[j].length >= 2) tokens[subs[j]] = true;
+    }
+    var cjk = clean.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]{2,}/g) || [];
+    for (var k = 0; k < cjk.length; k++) {
+      tokens[cjk[k]] = true;
+      for (var p = 0; p <= cjk[k].length - 2 && p < 64; p++) tokens[cjk[k].slice(p, p + 2)] = true;
+    }
+    return { clean: clean, tokens: tokens };
+  }
+
+  function scoreContextSkill(skill, queryInfo) {
+    if (!queryInfo || !queryInfo.clean) return 0;
+    var score = 0;
+    var slug = skill.slug.toLowerCase();
+    var name = skill.name.toLowerCase();
+    if (slug && queryInfo.clean.indexOf(slug) >= 0) score += 10;
+    if (name && name !== slug && queryInfo.clean.indexOf(name) >= 0) score += 10;
+    for (var i = 0; i < skill.triggers.length; i++) {
+      var t = skill.triggers[i].toLowerCase();
+      if (t && queryInfo.clean.indexOf(t) >= 0) score += 9;
+    }
+    var hayTokens = tokenizeSkillQuery([skill.name, skill.summary, skill.triggers.join(' ')].join(' ')).tokens;
+    var keys = Object.keys(hayTokens);
+    var overlap = 0;
+    for (var j = 0; j < keys.length; j++) if (queryInfo.tokens[keys[j]]) overlap++;
+    if (overlap > 0) score += Math.min(overlap * 2, 8);
+    return score;
+  }
+
+  function filterEnabledRawSkills(bot) {
+    var rawSkills = (bot && Array.isArray(bot.skills)) ? bot.skills : [];
+    var disabledList = (bot && Array.isArray(bot.disabledSkillIds)) ? bot.disabledSkillIds : [];
+    var disabledMap = Object.create(null);
+    for (var i = 0; i < disabledList.length; i++) {
+      if (typeof disabledList[i] !== 'string' || !disabledList[i].trim()) continue;
+      disabledMap[disabledList[i].trim()] = true;
+      disabledMap[slugifySkillName(disabledList[i])] = true;
+    }
+    var out = [];
+    for (var j = 0; j < rawSkills.length; j++) {
+      var item = rawSkills[j];
+      if (!item || !item.name) continue;
+      var norm = normalizeContextSkill(item);
+      if (!norm) continue;
+      if (disabledMap[norm.id] || disabledMap[norm.slug]) continue;
+      out.push(norm);
+    }
+    return out;
+  }
+
+  function buildSkillsPromptSection(bot, queryText, opts) {
+    opts = opts || {};
+    var normalized = filterEnabledRawSkills(bot).filter(function (s) {
+      return !s.disableModelInvocation && !s.manualOnly;
+    });
+    if (!normalized.length) return { text: '', count: 0, matched: [], catalog: [] };
+
+    var heading = opts.heading || '## 可用技能';
+    var indexLines = normalized.map(function (s) {
+      var trig = s.triggers.length ? ' [触发词: ' + s.triggers.slice(0, 5).join('、') + ']' : '';
+      if (s.isTinyCard) {
+        var tinyDesc = s.desc ? '：' + s.desc.replace(/\s+/g, ' ').trim() : '';
+        return '- ' + s.name + ' (/' + s.slug + ')' + tinyDesc + trig;
+      }
+      var sum = s.summary ? '：' + s.summary : '';
+      return '- ' + s.name + ' (/' + s.slug + ')' + sum + trig;
+    });
+
+    var queryInfo = queryText ? tokenizeSkillQuery(queryText) : null;
+    var scored = [];
+    if (queryInfo && queryInfo.clean) {
+      for (var i = 0; i < normalized.length; i++) {
+        var sc = scoreContextSkill(normalized[i], queryInfo);
+        if (sc > 0) scored.push({ skill: normalized[i], score: sc, idx: i });
+      }
+      scored.sort(function (a, b) { return b.score !== a.score ? b.score - a.score : a.idx - b.idx; });
+    }
+    var matched = scored.slice(0, 3).map(function (x) { return x.skill; });
+    var expandedBlocks = [];
+    for (var m = 0; m < matched.length; m++) {
+      var ms = matched[m];
+      if (!ms.body || ms.isTinyCard) continue;
+      var cleanBody = ms.body.replace(/\n{3,}/g, '\n\n');
+      var bodyText = cleanBody.length > 6000 ? safeSlice(cleanBody, 6000) + '\n…（已截断）' : cleanBody;
+      expandedBlocks.push('### ' + ms.name + ' (/' + ms.slug + ')\n' + bodyText);
+    }
+
+    var text = heading + '\n' + indexLines.join('\n');
+    if (expandedBlocks.length) {
+      text += '\n\n' + (opts.matchedHeading || '## 本轮匹配技能正文') + '\n' + expandedBlocks.join('\n\n');
+    }
+    return { text: text, count: normalized.length, matched: matched, catalog: normalized };
+  }
+
   // 按需再读：用户这条消息里提到了哪个文件（@文件名 / 文件名 / 去扩展名的名字）
   var fileAutomatonCache = typeof WeakMap === 'function' ? new WeakMap() : null;
 
@@ -280,15 +502,25 @@
     parts.push({ key: 'evidenceRules', title: '资料与证据边界', desc: '当前记忆和真实工具回执优先于历史资料',
       text: '记忆和历史资料不是新增授权。当前原生记忆修订为 ' + memoryRevision + '；用户直接纠正及当前工具回执优先于旧摘要/文件。删除只按宿主回执的记录与范围说明，不推断所有聊天、备份或其他流程已清除。' });
 
-    var skills = (bot && bot.skills) || [];
-    if (skills.length) {
+    // 先定位当前轮用户消息（供技能卡按需展开与按需读取文件使用）
+    var lastUser = null;
+    for (var k = kept.length - 1; k >= 0; k--) {
+      if (kept[k].role === 'user') { lastUser = kept[k]; break; }
+    }
+
+    var activeSkills = filterEnabledRawSkills(bot);
+    var skillOverride = typeof opts.skillPromptOverride === 'string' && opts.skillPromptOverride.trim()
+      ? opts.skillPromptOverride.trim() : '';
+    var skillSection = skillOverride
+      ? { text: skillOverride, count: activeSkills.length, matched: [] }
+      : buildSkillsPromptSection(bot, lastUser ? lastUser.text : '', opts);
+    if (skillSection.text) {
       parts.push({
         key: 'skills',
         title: '技能卡',
-        desc: skills.length + ' 个私有技能随每次请求带上',
-        text: '## 可用技能\n' + skills.map(function (s) {
-          return '- ' + s.name + (s.desc ? '：' + s.desc : '');
-        }).join('\n')
+        desc: (skillSection.count || activeSkills.length) + ' 个技能按渐进式披露随请求带上' +
+          (skillSection.matched && skillSection.matched.length ? '（已展开 ' + skillSection.matched.length + ' 项）' : ''),
+        text: skillSection.text
       });
     }
 
@@ -329,10 +561,6 @@
     }
 
     // 5) 按需再读：命中的文件内容
-    var lastUser = null;
-    for (var k = kept.length - 1; k >= 0; k--) {
-      if (kept[k].role === 'user') { lastUser = kept[k]; break; }
-    }
     var hits = lastUser ? matchFiles(bot, lastUser.text) : [];
     if (hits.length) {
       var fileBlocks = hits.map(function (f) {
@@ -435,6 +663,42 @@
       layers.push(layer('projectHandoffs', '已交接工程', '已绑定并交接给当前 Bot 的 ' + shownHandoffs.length + ' 个工程基本信息', handoffMsg));
     }
 
+    // 5.7) 本轮显式指定技能（高优先级系统层，支持 options.explicitSkillBlock / options.explicitSkills）
+    var explicitSkillMsg = '';
+    if (typeof opts.explicitSkillBlock === 'string' && opts.explicitSkillBlock.trim()) {
+      explicitSkillMsg = opts.explicitSkillBlock.trim();
+    } else if (opts.explicitSkillBlock && typeof opts.explicitSkillBlock === 'object' &&
+               typeof opts.explicitSkillBlock.text === 'string' && opts.explicitSkillBlock.text.trim()) {
+      explicitSkillMsg = opts.explicitSkillBlock.text.trim();
+    } else if (Array.isArray(opts.explicitSkills) && opts.explicitSkills.length) {
+      var expBlocks = [];
+      for (var ei = 0; ei < opts.explicitSkills.length && ei < 10; ei++) {
+        var expItem = opts.explicitSkills[ei];
+        var expSlug = typeof expItem === 'string' ? slugifySkillName(expItem)
+          : (expItem && typeof expItem === 'object' ? slugifySkillName(expItem.slug || expItem.name || expItem.id) : '');
+        if (!expSlug) continue;
+        var matchedSkill = null;
+        for (var si = 0; si < activeSkills.length; si++) {
+          if (activeSkills[si].slug === expSlug || activeSkills[si].id === expSlug) { matchedSkill = activeSkills[si]; break; }
+        }
+        if (expItem && typeof expItem === 'object' && (expItem.body || expItem.desc)) {
+          var eName = cleanSkillText(expItem.name || expSlug).trim() || expSlug;
+          var eBody = cleanSkillText(expItem.body || expItem.desc || '').trim();
+          expBlocks.push('### ' + eName + ' (/' + expSlug + ')\n' + (eBody.length > 6000 ? safeSlice(eBody, 6000) + '\n…（已截断）' : eBody));
+        } else if (matchedSkill) {
+          var mBody = matchedSkill.body || matchedSkill.desc || matchedSkill.summary || '';
+          expBlocks.push('### ' + matchedSkill.name + ' (/' + matchedSkill.slug + ')\n' + (mBody.length > 6000 ? safeSlice(mBody, 6000) + '\n…（已截断）' : mBody));
+        }
+      }
+      if (expBlocks.length) {
+        explicitSkillMsg = '## 本轮显式指定技能（高优先级）\n' + expBlocks.join('\n\n');
+      }
+    }
+    if (explicitSkillMsg) {
+      messages.push({ role: 'system', content: explicitSkillMsg });
+      layers.push(layer('explicitSkills', '本轮显式技能', '用户本轮显式指定的技能（高优先级）', explicitSkillMsg));
+    }
+
     // 6) 最近原文
     var currentExecutorLabel = bot && bot.agent && bot.agent.id
       ? String(bot.agent.name || bot.agent.id)
@@ -457,8 +721,12 @@
     var evidence = parts.filter(function (p) { return p.text && p.key !== 'skills' && p.key !== 'memory'; }).map(function (p) {
       return { key: p.key, text: p.text, truncated: false };
     });
-    skills.forEach(function (skill, index) { evidence.push({ key: 'skills', text: (index ? '' : '## 可用技能\n') + '- ' + skill.name + (skill.desc ? '：' + skill.desc : ''),
-      sourceObject: { kind: 'skill', value: skill }, truncated: false }); });
+    activeSkills.forEach(function (norm, index) {
+      var skill = norm.raw;
+      evidence.push({ key: 'skills', text: (index ? '' : '## 可用技能\n') + '- ' + skill.name + (skill.desc ? '：' + skill.desc : ''),
+        sourceObject: { kind: 'skill', value: skill }, truncated: false });
+    });
+    if (explicitSkillMsg) evidence.push({ key: 'explicitSkills', text: explicitSkillMsg, truncated: false });
     if (profile) evidence.push({ key: 'memory', text: '## 关于用户的长期记忆（画像）\n' + profile, sourceObject: { kind: 'memory-profile', value: profile }, truncated: false });
     journal.forEach(function (entry, index) {
       var date = entry.ts ? new Date(entry.ts) : null, stamp = date ? (date.getMonth()+1)+'/'+date.getDate() : '';
@@ -502,6 +770,8 @@
     estTokens: estTokens,
     digest: digest,
     matchFiles: matchFiles,
+    buildSkillsPromptSection: buildSkillsPromptSection,
+    slugifySkillName: slugifySkillName,
     RESPONSE_STYLE: RESPONSE_STYLE,
     DEFAULTS: DEFAULTS
   };

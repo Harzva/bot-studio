@@ -102,3 +102,99 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 #bot-workbench-panel .bot-workbench-codex-market-list { display:grid; gap:6px; max-height:240px; overflow:auto; }
 #bot-workbench-panel .bot-workbench-codex-market-item { display:flex; flex-direction:column; gap:4px; padding:6px 8px; border-radius:6px; background:var(--bg-field,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
 #bot-workbench-panel .bot-workbench-codex-market-info { display:flex; flex-direction:column; gap:2px; font-size:11px; }
+
+/* Skill System 2.0 — Right-hand Workbench Panel */
+#bot-workbench-panel .bot-workbench-skills-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; }
+#bot-workbench-panel .bot-workbench-skills-head h3 { margin:0; }
+#bot-workbench-panel .bot-workbench-skills-head-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#bot-workbench-panel .bot-workbench-skills-head-actions .btn { margin:0; }
+#bot-workbench-panel ul.bot-workbench-skill-list { list-style:none; margin:0 0 8px; padding-inline-start:0; display:grid; gap:6px; }
+#bot-workbench-panel .bot-workbench-skill-item { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:7px 9px; border-radius:8px; background:var(--bg-soft,rgba(127,127,127,0.06)); border:1px solid var(--border-soft,rgba(127,127,127,0.16)); }
+#bot-workbench-panel .bot-workbench-skill-item.is-disabled { opacity:0.65; }
+#bot-workbench-panel .bot-workbench-skill-empty { padding:6px 8px; border-radius:7px; font-size:12px; color:var(--text-3,#6b7280); background:var(--bg-soft,rgba(127,127,127,0.04)); }
+#bot-workbench-panel .bot-workbench-skill-meta { min-width:0; flex:1 1 auto; display:grid; gap:2px; }
+#bot-workbench-panel .bot-workbench-skill-title-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0; }
+#bot-workbench-panel .bot-workbench-skill-name { font-size:12.5px; font-weight:560; color:var(--text,inherit); overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-skill-slug { font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--text-3,#6b7280); overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-skill-desc { margin:0; font-size:11.5px; line-height:1.38; color:var(--text-2,#62666f); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#bot-workbench-panel .bot-workbench-skill-badge { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:550; line-height:1.4; background:var(--bg-hover,rgba(127,127,127,0.1)); color:var(--text-2,#525866); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
+#bot-workbench-panel .bot-workbench-skill-badge.is-bot { background:var(--accent-soft,rgba(11,102,214,0.11)); color:var(--accent,#0b66d6); border-color:transparent; }
+#bot-workbench-panel .bot-workbench-skill-badge.is-overridden { background:rgba(217,119,6,0.12); color:#9a5b08; border-color:rgba(217,119,6,0.25); }
+#bot-workbench-panel .bot-workbench-skill-controls { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; padding-top:1px; }
+#bot-workbench-panel .bot-skill-toggle { position:relative; appearance:none; -webkit-appearance:none; width:30px; height:17px; margin:0; border-radius:999px; background:var(--border,rgba(127,127,127,0.34)); border:1px solid transparent; cursor:pointer; transition:background-color 140ms ease; flex-shrink:0; }
+#bot-workbench-panel .bot-skill-toggle::after { content:""; position:absolute; top:2px; left:2px; width:11px; height:11px; border-radius:999px; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,0.2); transition:transform 140ms ease; }
+#bot-workbench-panel .bot-skill-toggle:checked { background:var(--accent,#0b66d6); }
+#bot-workbench-panel .bot-skill-toggle:checked::after { transform:translateX(13px); }
+#bot-workbench-panel .bot-skill-toggle:disabled { opacity:0.5; cursor:not-allowed; }
+#bot-workbench-panel .bot-skill-toggle:focus-visible,
+#bot-workbench-panel .bot-workbench-skill-detach:focus-visible,
+#bot-workbench-panel .bot-workbench-skill-pool-search:focus-visible,
+#bot-workbench-panel .bot-workbench-skill-native-details summary:focus-visible,
+#bot-workbench-panel .bot-workbench-skills-more summary:focus-visible { outline:2px solid var(--focus,var(--accent,#0b66d6)); outline-offset:2px; }
+#bot-workbench-panel .bot-workbench-skill-detach { margin:0; min-height:22px; padding:1px 6px; font-size:11px; border-radius:6px; }
+#bot-workbench-panel .bot-workbench-skill-pool-picker { display:grid; gap:6px; margin:0 0 8px; padding:8px; border-radius:8px; background:var(--bg-soft,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.2)); }
+#bot-workbench-panel .bot-workbench-skill-pool-search { box-sizing:border-box; width:100%; min-width:0; min-height:28px; padding:4px 8px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.28)); background:var(--bg-field,var(--bg-panel,#fff)); color:var(--text,inherit); font:inherit; font-size:12px; }
+#bot-workbench-panel ul.bot-workbench-skill-pool-list { max-height:190px; overflow-y:auto; margin:0; }
+#bot-workbench-panel .bot-workbench-skill-pool-add { margin:0; min-width:24px; min-height:24px; padding:1px 7px; font-size:12px; font-weight:600; border-radius:6px; }
+#bot-workbench-panel .bot-workbench-skill-native-details,
+#bot-workbench-panel .bot-workbench-skills-more { margin-top:6px; border-radius:8px; border:1px solid var(--border-soft,rgba(127,127,127,0.16)); background:var(--bg-soft,rgba(127,127,127,0.03)); padding:5px 8px; }
+#bot-workbench-panel .bot-workbench-skill-native-details summary,
+#bot-workbench-panel .bot-workbench-skills-more summary { cursor:pointer; font-size:12px; font-weight:550; color:var(--text-2,#525866); user-select:none; }
+#bot-workbench-panel .bot-workbench-skill-native-details[open] summary,
+#bot-workbench-panel .bot-workbench-skills-more[open] summary { margin-bottom:6px; }
+#bot-workbench-panel .bot-workbench-skill-native-note { margin:0 0 6px; font-size:11.5px; color:var(--text-3,#6b7280); }
+#bot-workbench-panel .bot-workbench-skills-status-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:0 0 6px; }
+#bot-workbench-panel .bot-workbench-skills-status-row .cfg-note { margin:0; }
+
+/* Skill System 2.0 — Composer Slash Popover & Selected Capsules */
+.ob-skill-capsules { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:2px 2px 0; }
+.ob-skill-capsules[hidden] { display:none!important; }
+.ob-skill-capsule { display:inline-flex; align-items:center; gap:4px; max-width:100%; padding:2px 6px 2px 9px; border-radius:999px; font-size:12px; font-weight:500; line-height:1.4; background:var(--accent-soft,rgba(11,102,214,0.11)); color:var(--accent,#0b66d6); border:1px solid color-mix(in srgb,var(--accent,#0b66d6) 26%,transparent); }
+.ob-skill-capsule-label { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ob-skill-capsule-remove { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border:0; border-radius:999px; padding:0; background:transparent; color:inherit; font:inherit; font-size:13px; line-height:1; cursor:pointer; opacity:0.8; }
+.ob-skill-capsule-remove:hover { opacity:1; background:color-mix(in srgb,var(--accent,#0b66d6) 15%,transparent); }
+.ob-skill-capsule-remove:focus-visible { outline:2px solid var(--focus,var(--accent,#0b66d6)); outline-offset:1px; opacity:1; }
+
+.ob-slash-popover { display:flex; flex-direction:column; gap:3px; max-height:264px; overflow-y:auto; padding:6px; border-radius:10px; border:1px solid var(--border-soft,rgba(15,23,42,0.14)); background:var(--bg-panel,var(--bg,#ffffff)); color:var(--text,#18181b); box-shadow:0 8px 24px rgba(0,0,0,0.12); }
+.ob-slash-popover[hidden] { display:none!important; }
+.ob-slash-group-label { padding:4px 8px 2px; font-size:11px; font-weight:600; color:var(--text-3,#6b7280); }
+.ob-slash-option { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:5px 7px; border-radius:7px; cursor:pointer; }
+.ob-slash-option:hover,
+.ob-slash-option[aria-selected="true"] { background:var(--bg-hover,rgba(127,127,127,0.11)); }
+.ob-slash-option[aria-selected="true"] { box-shadow:inset 0 0 0 1.5px var(--accent,#0b66d6); }
+.ob-slash-option-main { flex:1 1 auto; min-width:0; display:flex; align-items:baseline; gap:7px; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.ob-slash-option-main:focus-visible,
+.ob-slash-option-bind:focus-visible { outline:2px solid var(--focus,var(--accent,#0b66d6)); outline-offset:1px; border-radius:5px; }
+.ob-slash-option-slug { flex-shrink:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; font-weight:600; color:var(--accent,#0b66d6); }
+.ob-slash-option-name { flex-shrink:0; font-size:12.5px; font-weight:500; color:var(--text,inherit); }
+.ob-slash-option-desc { flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--text-3,#6b7280); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ob-slash-option-badge { flex-shrink:0; padding:1px 6px; border-radius:999px; font-size:10.5px; color:var(--text-2,#525866); background:var(--bg-soft,rgba(127,127,127,0.09)); }
+.ob-slash-option-bind { flex-shrink:0; min-width:24px; height:24px; padding:0 7px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.26)); background:var(--bg-soft,rgba(127,127,127,0.08)); color:var(--text,inherit); font:inherit; font-size:13px; font-weight:600; line-height:1; cursor:pointer; }
+.ob-slash-option-bind:hover { background:var(--accent-soft,rgba(11,102,214,0.14)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 40%,transparent); color:var(--accent,#0b66d6); }
+.ob-slash-option-bind:disabled { opacity:0.5; cursor:not-allowed; }
+
+/* Skill System 2.0 — Assistant Receipt Pills & Capability Advisory */
+.ob-skill-receipts { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 8px; }
+.ob-skill-receipts[hidden],
+.ob-skill-advisory[hidden] { display:none!important; }
+.ob-skill-receipt-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:11px; line-height:1.4; color:var(--text-2,#525866); background:var(--bg-soft,rgba(127,127,127,0.08)); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
+.ob-skill-advisory { display:grid; gap:7px; margin:0 0 10px; padding:9px 11px; border-radius:9px; background:var(--bg-soft,rgba(127,127,127,0.06)); border:1px solid var(--border-soft,rgba(127,127,127,0.22)); border-inline-start:3px solid var(--accent,#0b66d6); font-size:12.5px; color:var(--text,inherit); }
+.ob-skill-advisory-text { margin:0; line-height:1.45; }
+.ob-skill-advisory-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.ob-skill-advisory-btn { min-height:26px; padding:3px 10px; border-radius:7px; border:1px solid var(--border-soft,rgba(127,127,127,0.26)); background:var(--mac-control,var(--bg-panel,#fff)); color:var(--text,inherit); font:inherit; font-size:12px; font-weight:500; cursor:pointer; }
+.ob-skill-advisory-btn:hover { background:var(--bg-hover,rgba(127,127,127,0.12)); }
+.ob-skill-advisory-btn.is-primary { background:var(--accent-soft,rgba(11,102,214,0.12)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 35%,transparent); color:var(--accent,#0b66d6); }
+.ob-skill-advisory-btn:focus-visible { outline:2px solid var(--focus,var(--accent,#0b66d6)); outline-offset:2px; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #bot-workbench-panel .bot-workbench-skill-badge.is-overridden { background:rgba(245,158,11,0.16); color:#fbbf24; border-color:rgba(245,158,11,0.3); }
+  :root:not([data-theme="light"]) .ob-slash-popover { background:var(--bg-panel,#2b2b2b); border-color:var(--border,#4a4a4a); color:var(--text,#f2f2f2); box-shadow:0 10px 28px rgba(0,0,0,0.42); }
+  :root:not([data-theme="light"]) .ob-skill-receipt-pill { color:var(--text-2,#c7c7c7); background:rgba(255,255,255,0.06); border-color:var(--border-soft,rgba(255,255,255,0.12)); }
+  :root:not([data-theme="light"]) .ob-skill-advisory { background:rgba(255,255,255,0.04); border-color:var(--border-soft,rgba(255,255,255,0.14)); color:var(--text,#f2f2f2); }
+}
+
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #bot-workbench-panel .bot-workbench-skill-badge.is-overridden { background:rgba(245,158,11,0.16); color:#fbbf24; border-color:rgba(245,158,11,0.3); }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-slash-popover { background:var(--bg-panel,#2b2b2b); border-color:var(--border,#4a4a4a); color:var(--text,#f2f2f2); box-shadow:0 10px 28px rgba(0,0,0,0.42); }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-receipt-pill { color:var(--text-2,#c7c7c7); background:rgba(255,255,255,0.06); border-color:var(--border-soft,rgba(255,255,255,0.12)); }
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-advisory { background:rgba(255,255,255,0.04); border-color:var(--border-soft,rgba(255,255,255,0.14)); color:var(--text,#f2f2f2); }
+
