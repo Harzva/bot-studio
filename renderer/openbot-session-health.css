@@ -14,8 +14,12 @@
 
   display: grid;
   gap: 8px;
+  flex: 0 0 auto;
   width: 100%;
   max-width: calc(var(--ob-reading-width, 780px) + 64px);
+  max-height: min(320px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0 auto;
   padding: 6px 28px 2px;
   box-sizing: border-box;
