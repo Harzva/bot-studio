@@ -206,6 +206,7 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
       return;
     }
     let task = taskById(original.id);
+    let transitioned = false;
     try {
       const owner = employee(task.assigneeBotId);
       if (owner.mode !== 'ai') fail('TEAM_HUMAN_MODE', '员工须先切换为 AI 接班。');
@@ -214,6 +215,7 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
       const requestId = uid('team_request_'), next = clone(document), changed = next.tasks.find(item => item.id === task.id);
       stamp(changed, { status: 'running', operatorType: 'ai', runId: null, requestId, result: '', outputMessageId: null, error: '', errorCode: '', sharedMemoryId: null });
       commit(next); task = taskById(task.id);
+      transitioned = true;
       const receipt = org.send({ spaceId: task.spaceId, botId: task.assigneeBotId, mode: 'private', requestId,
         text: '请执行此团队任务。仅在当前原生空间与本 Bot 的权限范围内工作；完成后提供可供员工核对的结果。\n任务：' + task.title + '\n说明：' + task.description });
       // Native send persisted a real run; publish its identity before accepting completion.
@@ -222,7 +224,7 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
       const accepted = clone(document); stamp(accepted.tasks.find(item => item.id === task.id), { runId: receipt.runId });
       commit(accepted);
     } catch (error) {
-      if (!sealed && task && ['claimed', 'running', 'failed'].includes(taskById(task.id).status)) {
+      if ((transitioned || !explicit) && !sealed && task && ['claimed', 'running', 'failed'].includes(taskById(task.id).status)) {
         const next = clone(document);
         stamp(next.tasks.find(item => item.id === task.id), { status: 'failed', error: String(error.message || error).slice(0, LIMITS.error), errorCode: String(error.code || 'TEAM_RUN_FAILED').slice(0, 100) });
         commit(next);

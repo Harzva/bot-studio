@@ -137,10 +137,23 @@ class CodexHistoryService {
       catch (_) { return false; }
     });
     if (!source || result.readOnly !== true || result.thread?.sourceId !== input.sourceId || result.thread?.id !== input.threadId || !result.thread.nativeId || !path.isAbsolute(result.thread.cwd || '')) throw failure('CODEX_HISTORY_SOURCE_MISMATCH', '无法核对原生会话来源');
-    const home = fs.realpathSync(source.path), stat = fs.statSync(home);
+    let home, stat, cwd, cwdStat;
+    try {
+      home = fs.realpathSync(source.path);
+      stat = fs.statSync(home);
+    } catch (_) {
+      throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话来源不可用');
+    }
     if (!stat.isDirectory() || stat.uid !== process.getuid()) throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话来源不可用');
+    try {
+      cwd = fs.realpathSync(result.thread.cwd);
+      cwdStat = fs.statSync(cwd);
+    } catch (_) {
+      throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话原工作目录不可用');
+    }
+    if (!cwdStat.isDirectory()) throw failure('CODEX_HISTORY_UNSAFE_SOURCE', '原生会话原工作目录不可用');
     return { sourceId: input.sourceId, sourceThreadId: input.threadId, nativeThreadId: result.thread.nativeId,
-      cwd: fs.realpathSync(result.thread.cwd), home, homeIdentity: [stat.dev, stat.ino].join(':'),
+      cwd, home, homeIdentity: [stat.dev, stat.ino].join(':'),
       model: result.thread.model || null };
   }
   async kimiExecutionSource(input) {

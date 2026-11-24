@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stableId, fields } = require('./unified-workspace-service');
 const { sha } = require('./unified-provenance');
+const { redactSecrets } = require('./secret-redactor');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const ref = entity => ({ type: entity.type, id: entity.id });
 const string = (value, name, max = 200) => {
@@ -20,7 +21,8 @@ const canonicalLocalPath = value => {
 };
 const sourceOf = (input, runtime = 'unknown') => ({ sourceRuntime: runtime, sourceStoreRef: input.sourceId, sourceConversationId: input.sourceThreadId });
 const cleanDigestText = (value, max = 280) => {
-  const normalized = String(value || '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const redacted = redactSecrets(String(value || '')).text;
+  const normalized = redacted.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!normalized) return '';
   if (normalized.length <= max) return normalized;
   return normalized.slice(0, Math.max(1, max - 1)).replace(/[\uD800-\uDBFF]$/, '').trimEnd() + '…';
@@ -34,7 +36,7 @@ function extractTouchedPaths(messages = [], limit = 12) {
   const slice = Array.isArray(messages) ? messages.slice(-24) : [];
   for (const msg of slice) {
     if (!msg || typeof msg.text !== 'string' || !msg.text.trim()) continue;
-    const masked = msg.text.replace(/https?:\/\/[^\s"'`)>\]]+/gi, ' ');
+    const masked = redactSecrets(msg.text).text.replace(/https?:\/\/[^\s"'`)>\]]+/gi, ' ');
     SOURCE_PATH_REGEX.lastIndex = 0;
     let match;
     while ((match = SOURCE_PATH_REGEX.exec(masked)) !== null) {
@@ -516,8 +518,11 @@ class ProjectConversationService {
   }
   resolveParticipatingBotRef(input) {
     if (input.participatingBotId === undefined || input.participatingBotId === null || String(input.participatingBotId).trim() === '') return null;
-    const botId = string(String(input.participatingBotId).trim(), 'participatingBotId', 200);
-    const botRef = this.workspace.botReference(input.spaceId, botId);
+    const rawId = string(String(input.participatingBotId).trim(), 'participatingBotId', 200);
+    if (/^threadexec_[a-f0-9]{40}$/.test(rawId)) fail('UW_BOT_REVOKED', '会话执行身份不可作为参与 BOT');
+    const botRef = /^botref_[a-f0-9]{40}$/.test(rawId)
+      ? { type: 'BotInstanceRef', id: rawId }
+      : this.workspace.botReference(input.spaceId, rawId);
     this.workspace.botId(input.spaceId, botRef);
     return botRef;
   }

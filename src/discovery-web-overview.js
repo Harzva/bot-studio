@@ -474,8 +474,28 @@ function renderDiscoveryOverviewHtml({
         return ':create-bot';
       }
 
-      function initDrafts(resetChecked) {
+      function resolveDefaultExistingProjectId(proj, rootSet) {
+        var existingList = Array.isArray(proj && proj.existingProjects) ? proj.existingProjects : [];
+        if (!existingList.length) return '';
+        var selectedRoots = (proj.roots || []).filter(function (r) { return r && rootSet && rootSet.has(r.path); });
+        var exactProjIds = [];
+        selectedRoots.forEach(function (r) {
+          (r.existingProjects || []).forEach(function (ep) {
+            if (ep && ep.id && exactProjIds.indexOf(ep.id) < 0) exactProjIds.push(ep.id);
+          });
+        });
+        if (exactProjIds.length >= 1) return exactProjIds[0];
+        return existingList[0] && existingList[0].id ? String(existingList[0].id) : '';
+      }
+
+      function initDrafts(resetChecked, importedProjectIds) {
         var projects = payload.projects || [];
+        var activeIds = new Set(projects.map(function (p) { return p && p.id; }).filter(Boolean));
+        Array.from(draftMap.keys()).forEach(function (key) {
+          if (!activeIds.has(key)) draftMap.delete(key);
+        });
+        var importedSet = new Set(Array.isArray(importedProjectIds) ? importedProjectIds : []);
+        var validBotRefs = new Set((payload.bots || []).map(function (b) { return b && b.ref && b.ref.id ? String(b.ref.id) : ''; }).filter(Boolean));
         var newCount = projects.filter(function (proj) {
           var readyRoots = (proj.roots || []).filter(function (r) { return r && r.status !== 'changed'; });
           var unimportedReady = readyRoots.filter(function (r) { return !(r.existingProjects && r.existingProjects.length); });
@@ -485,17 +505,45 @@ function renderDiscoveryOverviewHtml({
         var unboundBudget = newCount === 0 && defRefId ? 5 : 0;
         projects.forEach(function (proj) {
           var existing = draftMap.get(proj.id);
-          if (existing && !resetChecked) return;
           var readyRoots = (proj.roots || []).filter(function (r) { return r && r.status !== 'changed'; });
+          var readyPathSet = new Set(readyRoots.map(function (r) { return r.path; }));
           var unimportedReady = readyRoots.filter(function (r) { return !(r.existingProjects && r.existingProjects.length); });
-          var rootSet = new Set((unimportedReady.length ? unimportedReady : readyRoots).map(function (r) { return r.path; }));
+          var defaultRootSet = new Set((unimportedReady.length ? unimportedReady : readyRoots).map(function (r) { return r.path; }));
+          if (existing && !resetChecked) {
+            var prunedRoots = new Set();
+            existing.rootPaths.forEach(function (p) {
+              if (readyPathSet.has(p)) prunedRoots.add(p);
+            });
+            if (!prunedRoots.size && defaultRootSet.size) {
+              defaultRootSet.forEach(function (p) { prunedRoots.add(p); });
+            }
+            existing.rootPaths = prunedRoots;
+            if (!prunedRoots.size) existing.checked = false;
+            if (importedSet.has(proj.id)) {
+              existing.checked = false;
+              existing.botChoice = resolveDefaultBotChoice(proj);
+              existing.existingProjectId = resolveDefaultExistingProjectId(proj, prunedRoots);
+            } else {
+              if (existing.botChoice && existing.botChoice !== ':create-bot' && existing.botChoice !== ':project-only' && !validBotRefs.has(existing.botChoice)) {
+                existing.botChoice = resolveDefaultBotChoice(proj);
+              }
+              var epList = Array.isArray(proj.existingProjects) ? proj.existingProjects : [];
+              if (!epList.length) {
+                existing.existingProjectId = '';
+              } else if (existing.existingProjectId !== ':new-project' && !epList.some(function (ep) { return ep && ep.id === existing.existingProjectId; })) {
+                existing.existingProjectId = resolveDefaultExistingProjectId(proj, prunedRoots);
+              }
+            }
+            return;
+          }
           var isNew = proj.status !== 'existing' && unimportedReady.length > 0;
           var shouldPreselectUnbound = !isNew && unboundBudget > 0 && readyRoots.length > 0 && !isBoundToDefaultBot(proj);
           if (shouldPreselectUnbound) unboundBudget -= 1;
           draftMap.set(proj.id, {
-            checked: existing ? existing.checked : (isNew || shouldPreselectUnbound),
-            rootPaths: rootSet,
-            botChoice: existing ? existing.botChoice : resolveDefaultBotChoice(proj)
+            checked: isNew || shouldPreselectUnbound,
+            rootPaths: defaultRootSet,
+            botChoice: resolveDefaultBotChoice(proj),
+            existingProjectId: resolveDefaultExistingProjectId(proj, defaultRootSet)
           });
         });
       }
@@ -606,7 +654,17 @@ function renderDiscoveryOverviewHtml({
           return;
         }
         sorted.forEach(function (proj, idx) {
-          var draft = draftMap.get(proj.id) || { checked: false, rootPaths: new Set(), botChoice: ':create-bot' };
+          var draft = draftMap.get(proj.id);
+          if (!draft) {
+            var fallbackRoots = new Set((proj.roots || []).filter(function (r) { return r && r.status !== 'changed'; }).map(function (r) { return r.path; }));
+            draft = {
+              checked: false,
+              rootPaths: fallbackRoots,
+              botChoice: resolveDefaultBotChoice(proj),
+              existingProjectId: resolveDefaultExistingProjectId(proj, fallbackRoots)
+            };
+            draftMap.set(proj.id, draft);
+          }
           var card = createEl('article', 'project-card' + (draft.checked ? ' is-selected' : ''));
           card.dataset.projectId = proj.id;
 
@@ -697,7 +755,8 @@ function renderDiscoveryOverviewHtml({
             rCb.addEventListener('change', function () {
               if (rCb.checked) draft.rootPaths.add(r.path);
               else draft.rootPaths.delete(r.path);
-              updateImportCta();
+              draft.existingProjectId = resolveDefaultExistingProjectId(proj, draft.rootPaths);
+              renderProjects();
             });
             lbl.appendChild(rCb);
             lbl.appendChild(createEl('span', '', r.name || r.path));
@@ -707,6 +766,43 @@ function renderDiscoveryOverviewHtml({
             rootsBox.appendChild(lbl);
           });
           footer.appendChild(rootsBox);
+
+          var existingList = Array.isArray(proj.existingProjects) ? proj.existingProjects : [];
+          if (existingList.length > 0) {
+            var selectedRootsForCard = (proj.roots || []).filter(function (r) { return r && draft.rootPaths.has(r.path); });
+            var hasBoundSelectedRoot = selectedRootsForCard.some(function (r) { return Array.isArray(r.existingProjects) && r.existingProjects.length > 0; });
+            var targetWrap = createEl('div', 'bot-assign');
+            targetWrap.appendChild(createEl('span', '', '目标工程：'));
+            var targetSel = createEl('select');
+            targetSel.setAttribute('aria-label', '为 ' + proj.name + ' 选择目标工程');
+            targetSel.dataset.existingTargetFor = proj.id;
+            var exactIdsForCard = new Set();
+            selectedRootsForCard.forEach(function (r) {
+              (r.existingProjects || []).forEach(function (ep) { if (ep && ep.id) exactIdsForCard.add(ep.id); });
+            });
+            var targetCandidates = exactIdsForCard.size > 0
+              ? existingList.filter(function (ep) { return ep && exactIdsForCard.has(ep.id); })
+              : existingList;
+            if (!targetCandidates.length) targetCandidates = existingList;
+            targetCandidates.forEach(function (ep) {
+              var epOpt = createEl('option', '', '并入：' + (ep.name || ep.id));
+              epOpt.value = ep.id;
+              targetSel.appendChild(epOpt);
+            });
+            if (!hasBoundSelectedRoot) {
+              var newOpt = createEl('option', '', '作为独立新工程登记');
+              newOpt.value = ':new-project';
+              targetSel.appendChild(newOpt);
+            }
+            var validTargetVals = new Set(Array.from(targetSel.options).map(function (o) { return o.value; }));
+            if (!validTargetVals.has(draft.existingProjectId)) {
+              draft.existingProjectId = targetCandidates[0] && targetCandidates[0].id ? targetCandidates[0].id : '';
+            }
+            targetSel.value = draft.existingProjectId;
+            targetSel.addEventListener('change', function () { draft.existingProjectId = targetSel.value; });
+            targetWrap.appendChild(targetSel);
+            footer.appendChild(targetWrap);
+          }
 
           var botWrap = createEl('div', 'bot-assign');
           botWrap.appendChild(createEl('span', '', '交接 Bot：'));
@@ -776,16 +872,39 @@ function renderDiscoveryOverviewHtml({
           var selectedRoots = (proj.roots || []).filter(function (r) { return d.rootPaths.has(r.path); });
           var exactProjIds = new Set();
           selectedRoots.forEach(function (r) {
-            (r.existingProjects || []).forEach(function (ep) { exactProjIds.add(ep.id); });
+            (r.existingProjects || []).forEach(function (ep) { if (ep && ep.id) exactProjIds.add(ep.id); });
           });
-          if ((proj.existingProjects || []).length > 0 && exactProjIds.size !== 1) {
-            entry.existingProjectId = exactProjIds.size === 1 ? Array.from(exactProjIds)[0] : null;
+          var existingList = Array.isArray(proj.existingProjects) ? proj.existingProjects : [];
+          if (existingList.length > 0) {
+            if (d.existingProjectId === ':new-project' && exactProjIds.size === 0) {
+              entry.existingProjectId = null;
+            } else if (d.existingProjectId && existingList.some(function (ep) { return ep && ep.id === d.existingProjectId; }) && (exactProjIds.size === 0 || exactProjIds.has(d.existingProjectId))) {
+              entry.existingProjectId = d.existingProjectId;
+            } else if (exactProjIds.size >= 1) {
+              entry.existingProjectId = Array.from(exactProjIds)[0];
+            } else {
+              entry.existingProjectId = existingList[0].id;
+            }
           }
           if (d.botChoice === ':create-bot') entry.createBot = true;
           else if (d.botChoice && d.botChoice !== ':project-only') entry.botRef = { type: 'BotInstanceRef', id: d.botChoice };
           entries.push(entry);
         });
         return entries;
+      }
+
+      function syncUnboundControls() {
+        var hasDefBot = !!resolveDefaultBotRefId();
+        var unboundTab = document.querySelector('[data-filter="unbound"]');
+        if (unboundTab) unboundTab.style.display = hasDefBot ? '' : 'none';
+        if (!hasDefBot && filterBy === 'unbound') {
+          filterBy = 'all';
+          document.querySelectorAll('[data-filter]').forEach(function (t) {
+            t.classList.toggle('active', t.dataset.filter === 'all');
+          });
+        }
+        var selUnbound = document.getElementById('btn-select-unbound');
+        if (selUnbound) selUnbound.style.display = hasDefBot ? '' : 'none';
       }
 
       async function runImport() {
@@ -815,7 +934,9 @@ function renderDiscoveryOverviewHtml({
           }
           var receiptProjects = (data.receipt && data.receipt.projects) || [];
           showBanner('success', '已完成导入与批量交接：共 ' + receiptProjects.length + ' 个工程已同步到 Bot Studio 对应 Bot 工作区。', receiptProjects);
-          await refreshPreview();
+          var importedIds = receiptProjects.map(function (p) { return p && p.scanProjectId; }).filter(Boolean);
+          if (!importedIds.length) importedIds = entries.map(function (e) { return e.projectId; });
+          await refreshPreview({ importedProjectIds: importedIds, silentError: true });
         } catch (err) {
           showBanner('error', '连接 Bot Studio 失败：' + (err && err.message || '网络异常'));
         } finally {
@@ -824,19 +945,30 @@ function renderDiscoveryOverviewHtml({
         }
       }
 
-      async function refreshPreview() {
+      async function refreshPreview(options) {
         if (staticSnapshot || !apiBaseUrl) return;
+        var opts = (options && typeof options === 'object' && !options.type) ? options : {};
         try {
           var resp = await fetch(apiBaseUrl + '/api/preview?token=' + encodeURIComponent(token));
-          var data = await resp.json();
-          if (resp.ok && data && data.ok !== false && Array.isArray(data.projects)) {
-            payload = data;
-            populateBatchBotSelect();
-            initDrafts(false);
-            renderKpis();
-            renderProjects();
+          var data = null;
+          try { data = await resp.json(); } catch (_) { data = null; }
+          if (!resp.ok || !data || data.ok === false || !Array.isArray(data.projects)) {
+            if (!opts.silentError) {
+              showBanner('error', (data && data.message) || '刷新数据失败，请返回 Bot Studio 检查状态后重试。');
+            }
+            return;
           }
-        } catch (_) {}
+          payload = data;
+          populateBatchBotSelect();
+          syncUnboundControls();
+          initDrafts(false, opts.importedProjectIds);
+          renderKpis();
+          renderProjects();
+        } catch (err) {
+          if (!opts.silentError) {
+            showBanner('error', '刷新数据失败：' + ((err && err.message) || '连接 Bot Studio 异常'));
+          }
+        }
       }
 
       document.getElementById('search-input').addEventListener('input', function (e) {
@@ -862,11 +994,8 @@ function renderDiscoveryOverviewHtml({
         renderProjects();
       });
 
-      var unboundTabEl = document.querySelector('[data-filter="unbound"]');
-      if (unboundTabEl && !resolveDefaultBotRefId()) unboundTabEl.style.display = 'none';
       var selectUnboundEl = document.getElementById('btn-select-unbound');
       if (selectUnboundEl) {
-        if (!resolveDefaultBotRefId()) selectUnboundEl.style.display = 'none';
         selectUnboundEl.addEventListener('click', function () {
           var defRefId = resolveDefaultBotRefId();
           (payload.projects || []).forEach(function (p) {
@@ -901,7 +1030,7 @@ function renderDiscoveryOverviewHtml({
       });
       document.getElementById('btn-confirm-import').addEventListener('click', runImport);
       var refreshBtn = document.getElementById('btn-refresh');
-      if (refreshBtn) refreshBtn.addEventListener('click', refreshPreview);
+      if (refreshBtn) refreshBtn.addEventListener('click', function () { return refreshPreview(); });
       document.getElementById('btn-theme').addEventListener('click', function () {
         var root = document.documentElement;
         var cur = root.getAttribute('data-theme');
@@ -910,6 +1039,7 @@ function renderDiscoveryOverviewHtml({
       });
 
       populateBatchBotSelect();
+      syncUnboundControls();
       initDrafts(true);
       renderKpis();
       renderProjects();

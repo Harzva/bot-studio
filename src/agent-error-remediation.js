@@ -122,6 +122,34 @@ const AGENT_LOGIN_HINTS = Object.freeze({
     installCommand: '',
     authHintZh: '请检查 OpenClaw Gateway 令牌与登录配置。',
     authHintEn: 'Verify OpenClaw Gateway token and authentication settings.'
+  }),
+  workbuddy: Object.freeze({
+    label: 'WorkBuddy',
+    loginCommand: '',
+    installCommand: '',
+    authHintZh: '请打开 WorkBuddy 桌面客户端确认原生登录态与 ACP 桥接就绪后重试。',
+    authHintEn: 'Open WorkBuddy Desktop to verify native sign-in and ACP bridge readiness, then retry.'
+  }),
+  hermes: Object.freeze({
+    label: 'Hermes',
+    loginCommand: 'hermes',
+    installCommand: '',
+    authHintZh: '请在终端运行 `hermes` 检查账号授权或本地配置文件后重试。',
+    authHintEn: 'Run `hermes` in Terminal to verify account authentication or config, then retry.'
+  }),
+  zcode: Object.freeze({
+    label: 'ZCode',
+    loginCommand: 'zcode-agent',
+    installCommand: '',
+    authHintZh: '请在终端检查 `zcode-agent` 登录态或模型服务凭据后重试。',
+    authHintEn: 'Check `zcode-agent` sign-in or model provider credentials in Terminal, then retry.'
+  }),
+  muse: Object.freeze({
+    label: 'Muse Code',
+    loginCommand: 'muse',
+    installCommand: '',
+    authHintZh: '请在终端运行 `muse` 重新登录或核对模型提供商凭据后重试。',
+    authHintEn: 'Run `muse` in Terminal to sign back in or verify provider credentials, then retry.'
   })
 });
 
@@ -157,6 +185,10 @@ function inferAgentId({ agentId, executorId, combinedText } = {}) {
   if (/\bqwen\b|dashscope/i.test(text)) return 'qwen';
   if (/\bantigravity\b|\bagy\b/i.test(text)) return 'agy';
   if (/\bopenclaw\b/i.test(text)) return 'openclaw';
+  if (/\bworkbuddy\b/i.test(text)) return 'workbuddy';
+  if (/\bhermes\b/i.test(text)) return 'hermes';
+  if (/\bzcode(?:-agent)?\b/i.test(text)) return 'zcode';
+  if (/\bmuse(?:\s*code)?\b/i.test(text)) return 'muse';
   return '';
 }
 
@@ -201,6 +233,11 @@ function pickAlternativeWorkerBots(bots, opts = {}) {
   const delegatorBotId = String(opts.delegatorBotId || '').trim();
   const preferredAgentId = String(opts.preferredAgentId || '').trim().toLowerCase();
   const failedCodexHomeId = String(opts.failedCodexHomeId || '').trim();
+  const hiddenSet = new Set(
+    Array.isArray(opts.hiddenBotIds)
+      ? opts.hiddenBotIds.map(v => String(v || '').trim()).filter(Boolean)
+      : []
+  );
   const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? Math.min(opts.limit, 3) : 3;
 
   const candidates = [];
@@ -210,7 +247,7 @@ function pickAlternativeWorkerBots(bots, opts = {}) {
     const id = String(bot.id || '').trim();
     const name = String(bot.name || '').trim();
     if (!id || !name) continue;
-    if (bot.deleted === true || bot.hidden === true) continue;
+    if (bot.deleted === true || bot.hidden === true || hiddenSet.has(id)) continue;
     if (failedBotId && id === failedBotId) continue;
     if (delegatorBotId && id === delegatorBotId) continue;
     if (bot.executorState && bot.executorState.status === 'unknown') continue;
@@ -327,6 +364,43 @@ function diagnoseAgentFailure({
     };
   };
 
+  // 0. Executor outcome unknown / cleanup blocked (requires manual review to unlock)
+  if (
+    /^(?:EXECUTOR_OUTCOME_UNKNOWN|AGENT_CLEANUP_FAILED|EXECUTOR_CLEANUP_TIMEOUT|EXECUTOR_COMMIT_UNKNOWN)$/.test(code) ||
+    /\b(?:EXECUTOR_OUTCOME_UNKNOWN|AGENT_CLEANUP_FAILED|EXECUTOR_CLEANUP_TIMEOUT|EXECUTOR_COMMIT_UNKNOWN)\b|上一轮执行结果未知|执行器清理(?:失败|未确认)/.test(combined)
+  ) {
+    return finalize({
+      category: 'outcome_unknown',
+      code: code || 'EXECUTOR_OUTCOME_UNKNOWN',
+      titleZh: `${agentDisplay} 上一轮结果待核对（防重保护锁定）`,
+      causeZh: `${agentDisplay} 上一轮执行中断或清理未确认，为防止重复执行已暂停新派单；重新登录不会解除该锁定。`,
+      options: [
+        {
+          id: 'review_and_unlock',
+          labelZh: '方案 1 · 核查上一轮结果并解锁',
+          detailZh: `先核对 ${botName ? `「${botName}」` : agentDisplay} 上一轮任务的实际输出与文件变更，再点击输入区旁的「核查上一轮」，填写核对记录、勾选确认并点击「记录核对结果」即可恢复空闲`
+        },
+        {
+          id: 'switch_executor_or_bot',
+          labelZh: '方案 2 · 改派其他空闲可用 Bot 继续完成',
+          detailZh: switchDetail
+        },
+        {
+          id: 'switch_account',
+          labelZh: '方案 3 · 切换其他已就绪 Bot 或通道处理新任务',
+          detailZh: '若原任务仍在核查中，可先使用其他未锁定的 Bot 或备用模型通道继续当前工作，互不影响'
+        }
+      ],
+      loginCommand: '',
+      installCommand: hint ? hint.installCommand : '',
+      supportsCodexLogin: false,
+      agentId: normalizedAgentId,
+      transport: String(transport || ''),
+      codexHomePath: String(codexHomePath || ''),
+      codexHomeLabel: normalizedAgentId === 'codex' ? homeDesc : ''
+    });
+  }
+
   // 1. Authentication / 401 / 403 / expired session
   if (
     /^(?:AGENT_AUTH_REQUIRED|AUTH_UNAUTHORIZED)$/.test(code) ||
@@ -372,7 +446,6 @@ function diagnoseAgentFailure({
         code: 'AGENT_AUTH_REQUIRED',
         titleZh: `${hint.label} 未登录或授权已失效 (401)`,
         causeZh: `${agentDisplay} 当前登录态缺失、令牌已过期，或凭据未被服务接受 (401/403)。`,
-        solutionZh: hint.authHintZh,
         options: [
           {
             id: 'relogin',

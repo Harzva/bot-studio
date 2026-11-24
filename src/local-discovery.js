@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { sameDevInoIdentity } = require('./fs-identity');
 const DEFAULT_LIMITS = Object.freeze({ maxDepth: 7, maxEntries: 20000, maxBytes: 4 * 1024 * 1024, maxFileBytes: 32768, maxProjects: 500 });
 const SKIP = /^(?:\.git|node_modules|bower_components|vendor|\.cache|caches?|cache|\.run|\.pytest_cache|pytest-of-.*|build|dist|out|target|coverage|\.next|\.nuxt|\.venv|venv|__pycache__|backups?|archives?|backup[-_].*|.*[-_]backup|archive[-_].*|\.trash|\.npm|\.yarn|\.pnpm-store|sessions?|conversations?|chats?|logs?)$/i;
 const SECRET = /(?:^\.env(?:\.|$)|credentials?|secrets?|tokens?|password|auth\.json|cookies?|keychain|id_rsa|id_ed25519|\.pem$|\.key$|\.p12$)/i;
@@ -319,9 +320,9 @@ async function scanLocalDiscovery(options = {}) {
     if (aborted()) break;
     if (!home || typeof home.path !== 'string' || !path.isAbsolute(home.path)) throw new TypeError('agentHomes require explicit absolute paths');
     try {
-      const stat = await fs.lstat(home.path);
+      const stat = await fs.lstat(home.path, { bigint: true });
       if (!stat.isDirectory() || stat.isSymbolicLink()) { skip('symlinkOrNonDirectoryHome'); continue; }
-      if (home.identity && home.identity !== `${stat.dev}:${stat.ino}`) { skip('agentHomeChanged'); continue; }
+      if (home.identity && !sameDevInoIdentity(home.identity, stat)) { skip('agentHomeChanged'); continue; }
       const metadata = [];
       const stream = await fs.opendir(home.path);
       for await (const entry of stream) {

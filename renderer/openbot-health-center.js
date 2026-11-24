@@ -20,6 +20,7 @@
     harness_locked: tr('Harness 保留了上次运行锁，需核查现场', 'Harness retains a prior run lock; inspect it'),
     harness_unavailable: tr('Harness 当前无法接入', 'Harness cannot be admitted'),
     harness_missing: tr('未检测到执行器程序', 'Executor program is not installed'),
+    binary_missing: tr('未检测到执行器程序', 'Executor binary not found'),
     harness_detection_unavailable: tr('执行器检测不可用', 'Executor detection is unavailable'),
     native_unprobed: tr('CLI 执行器尚未接入自检', 'CLI executor is not probed here'),
     native_login_unverified: tr('已检测到执行器程序；登录与握手未验证',
@@ -1561,15 +1562,30 @@
           var loginBtn = button(tr('登录 Codex', 'Sign in to Codex'), 'ob-health-btn ob-health-quickdiag-btn');
           loginBtn.addEventListener('click', function () {
             loginBtn.disabled = true;
-            root.grokbot.codexBotHomeAction({
+            Promise.resolve(root.grokbot.codexBotHomeAction({
               action: 'login',
               mode: qd.codexHomeMode || 'default',
               homeId: qd.codexHomeId || undefined,
               type: 'chatgpt',
-            }).then(function () {
+            })).then(function (res) {
               loginBtn.disabled = false;
-              setProgress(tr('已打开 Codex 登录页，请在浏览器完成授权', 'Opened Codex sign-in page'));
-            }).catch(function () { loginBtn.disabled = false; });
+              if (res && res.ok === true) {
+                setProgress(tr('已打开 Codex 登录页，请在浏览器完成授权；授权后重新检测即可恢复', 'Opened Codex sign-in page; complete sign-in in the browser then re-check'));
+              } else {
+                var errMsg = (res && (res.message || res.error)) || tr('未能启动 Codex 登录流程', 'Could not start Codex sign-in');
+                setProgress(tr(
+                  '登录 Codex 未启动：' + errMsg + '。可选：① 重试「登录 Codex」；② 点击「一键修复」自动切换可用通道；③ 在执行器设置中更换已登录账号或改用其他可用 Bot。',
+                  'Codex sign-in did not start: ' + errMsg + '. Options: (1) Retry Sign in to Codex; (2) Click 1-Click Repair; (3) Switch to another signed-in account or ready Bot.'
+                ));
+              }
+            }).catch(function (err) {
+              loginBtn.disabled = false;
+              var errMsg = (err && err.message) || tr('请求异常', 'Request failed');
+              setProgress(tr(
+                '登录 Codex 出错：' + errMsg + '。可选：① 重试「登录 Codex」；② 点击「一键修复」；③ 更换已登录账号或改用其他可用 Bot。',
+                'Codex sign-in error: ' + errMsg + '. Options: (1) Retry Sign in; (2) Click 1-Click Repair; (3) Switch to another signed-in account or ready Bot.'
+              ));
+            });
           });
           qdBox.appendChild(loginBtn);
         }
@@ -1584,14 +1600,28 @@
           var switchChanBtn = button(tr('切换可用通道', 'Switch channel'), 'ob-health-btn ob-health-quickdiag-btn');
           switchChanBtn.addEventListener('click', function () {
             switchChanBtn.disabled = true;
-            root.grokbot.smartRouteAction({ action: 'apply-route', botId: row.id, routeKind: 'dual-auto' }).then(function (res) {
+            Promise.resolve(root.grokbot.smartRouteAction({ action: 'apply-route', botId: row.id, routeKind: 'dual-auto' })).then(function (res) {
               switchChanBtn.disabled = false;
               if (res && res.ok) {
                 if (typeof root.__openbotApplyRemoteState === 'function' && res.state) root.__openbotApplyRemoteState(res.state);
+                setProgress(tr('已切换至备用可用通道，正在刷新诊断…', 'Switched to fallback channel; refreshing diagnostics…'));
                 runQuickFleetDiagnose();
                 load();
+              } else {
+                var errMsg = (res && (res.message || res.error)) || tr('未找到可自动切换的备用通道', 'No fallback channel available for automatic switching');
+                setProgress(tr(
+                  '切换可用通道未完成：' + errMsg + '。可选：① 点击顶部「一键修复」；② 前往「供应商·模型」或「Harness」页切换账号/通道；③ 改派给其他可用 Bot。',
+                  'Channel switch did not complete: ' + errMsg + '. Options: (1) Try 1-Click Repair; (2) Switch provider/account in Providers or Harness tab; (3) Reassign to another ready Bot.'
+                ));
               }
-            }).catch(function () { switchChanBtn.disabled = false; });
+            }).catch(function (err) {
+              switchChanBtn.disabled = false;
+              var errMsg = (err && err.message) || tr('请求异常', 'Request failed');
+              setProgress(tr(
+                '切换可用通道失败：' + errMsg + '。可选：① 稍后重试；② 前往「供应商·模型」页手动切换通道；③ 改派给其他可用 Bot。',
+                'Failed to switch channel: ' + errMsg + '. Options: (1) Retry shortly; (2) Switch channel in Providers tab; (3) Reassign to another ready Bot.'
+              ));
+            });
           });
           qdBox.appendChild(switchChanBtn);
         }
@@ -2286,7 +2316,11 @@
       });
       card.appendChild(members);
       if (harness.detailCodes && harness.detailCodes.length) {
-        card.appendChild(el('span', 'ob-health-harnesscodes', harness.detailCodes.join(' · ')));
+        var detailNode = el('span', 'ob-health-harnesscodes', harness.detailCodes.map(function (code) {
+          return detailText(code);
+        }).join(' · '));
+        detailNode.dataset.detailCodes = harness.detailCodes.join(',');
+        card.appendChild(detailNode);
       }
       if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
         var remedies = el('div', 'ob-health-harness-remedies');
@@ -2628,7 +2662,47 @@
       return;
     }
     if (state.error) {
-      dom.body.appendChild(el('p', 'ob-health-error', state.error));
+      var errWrap = el('div', 'ob-health-error-panel');
+      errWrap.appendChild(el('p', 'ob-health-error', state.error));
+      errWrap.appendChild(el('p', 'ob-health-error-guide', tr(
+        '下一步可选：① 点击「重新加载」刷新健康状态；② 运行「0 Token 极速诊断」定位异常执行器；③ 切换到「Harness」或「供应商·模型」页修复账号/通道。',
+        'Next steps: (1) Reload health status; (2) Run 0-Token Quick Diagnose; (3) Switch to Harness or Providers tab to repair accounts or channels.'
+      )));
+      var errActions = el('div', 'ob-health-error-actions');
+      var retryBtn = button(tr('重新加载', 'Reload'), 'ob-health-btn ob-health-btn-primary');
+      retryBtn.dataset.errorAction = 'retry';
+      retryBtn.addEventListener('click', function () { load(); });
+      errActions.appendChild(retryBtn);
+      if (root.grokbot && typeof root.grokbot.smartRouteAction === 'function') {
+        var diagBtn = button(tr('0 Token 极速诊断', '0-Token Quick Diagnose'), 'ob-health-btn');
+        diagBtn.dataset.errorAction = 'quick-diagnose';
+        diagBtn.addEventListener('click', function () { runQuickFleetDiagnose(); });
+        errActions.appendChild(diagBtn);
+      }
+      var harnessBtn = button(tr('查看 Harness', 'Open Harness'), 'ob-health-btn');
+      harnessBtn.dataset.errorAction = 'open-harness';
+      harnessBtn.addEventListener('click', function () {
+        state.tab = 'harness';
+        state.drill = '';
+        persistTab();
+        setProgress('');
+        loadHarnesses();
+        render();
+      });
+      errActions.appendChild(harnessBtn);
+      var providersBtn = button(tr('查看供应商·模型', 'Open Providers'), 'ob-health-btn');
+      providersBtn.dataset.errorAction = 'open-providers';
+      providersBtn.addEventListener('click', function () {
+        state.tab = 'providers';
+        state.drill = '';
+        persistTab();
+        setProgress('');
+        loadProviders();
+        render();
+      });
+      errActions.appendChild(providersBtn);
+      errWrap.appendChild(errActions);
+      dom.body.appendChild(errWrap);
       return;
     }
     if (state.loading && !state.rows.length) {

@@ -276,6 +276,7 @@
     var started = false;
     var stopped = false;
     var refreshEpoch = 0;
+    var lastProjectsImportedRefresh = null;
     var detailEpoch = 0;
     var searchEpoch = 0;
     var treeEpoch = 0;
@@ -2466,9 +2467,19 @@
       var activeBotIdAssoc = String(legacyAssoc.activeBotId || legacyAssoc.botId || '');
       var botEntityId = String(detail.entity && detail.entity.id || '');
       var botLegacyId = String(detail.entity && detail.entity.botId || '');
-      var targetLegacyBotId = botLegacyId || activeBotIdAssoc || botEntityId;
+      var matchedSnapBot = (typeof snapshot !== 'undefined' && snapshot && Array.isArray(snapshot.bots) && botEntityId)
+        ? snapshot.bots.find(function (b) { return b && (String(b.id || '') === botEntityId || String(b.botId || '') === botEntityId); })
+        : null;
+      var resolvedRawBotId = typeof resolveRawBotId === 'function'
+        ? (detail.entity ? resolveRawBotId(detail.entity) : '')
+        : String((matchedSnapBot && (matchedSnapBot.botId || matchedSnapBot.id)) || botLegacyId || '');
+      var targetLegacyBotId = botLegacyId || (resolvedRawBotId && resolvedRawBotId !== botEntityId ? resolvedRawBotId : '') || (!detail.entity ? activeBotIdAssoc : '') || resolvedRawBotId || botEntityId;
       var legacyBotObj = (Array.isArray(legacyAssoc.bots) ? legacyAssoc.bots : []).find(function (b) {
-        return b && (String(b.id) === botLegacyId || String(b.id) === activeBotIdAssoc);
+        return b && (
+          (targetLegacyBotId && String(b.id) === targetLegacyBotId) ||
+          (botLegacyId && String(b.id) === botLegacyId) ||
+          (!detail.entity && activeBotIdAssoc && String(b.id) === activeBotIdAssoc)
+        );
       }) || null;
       var botHandoffList = (legacyBotObj && Array.isArray(legacyBotObj.projectHandoffs)) ? legacyBotObj.projectHandoffs : [];
       var findProjectHandoff = function (item, projObj) {
@@ -2499,6 +2510,80 @@
         } else {
           section.dataset.botBoundProjectsEmpty = 'true';
         }
+        var sectionStatus = el('div', 'ouw-bound-projects-status');
+        sectionStatus.hidden = true;
+        var setBoundProjectsStatus = function (message, kind, detailText) {
+          if (typeof showStatus === 'function') {
+            showStatus(sectionStatus, message, kind, detailText);
+            return;
+          }
+          sectionStatus.replaceChildren();
+          if (message) {
+            sectionStatus.appendChild(el('span', 'ouw-status-text', String(message)));
+            if (detailText) {
+              var details = el('details', 'ouw-error-details');
+              details.appendChild(el('summary', '', tr('查看技术详情', 'Technical details')));
+              details.appendChild(el('code', '', String(detailText)));
+              sectionStatus.appendChild(details);
+            }
+          }
+          sectionStatus.classList.toggle('is-error', kind === 'error');
+          sectionStatus.classList.toggle('is-muted', kind === 'muted');
+          sectionStatus.hidden = !message;
+          if (message) sectionStatus.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+        };
+        var formatBoundProjectError = function (error, fallback) {
+          if (typeof messageForError === 'function') return messageForError(error, fallback);
+          var msg = error && typeof error === 'object' && error.message ? String(error.message).trim() : (typeof error === 'string' ? error.trim() : '');
+          return msg || fallback || tr('操作未能完成，请重试。', 'Could not complete this action. Try again.');
+        };
+        var detailForBoundProjectError = function (error) {
+          if (typeof errorDetailFor === 'function') return errorDetailFor(error);
+          if (!error || typeof error !== 'object') return '';
+          return String(error.detail || error.rawMessage || error.code || '').trim();
+        };
+        var runBoundProjectAsync = function (btn, invokeFn, fallbackMsg, successMsg) {
+          var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
+          if (!sc) {
+            setBoundProjectsStatus(tr('当前工作空间不可用，无法执行此操作。', 'The current workspace is unavailable.'), 'error');
+            return;
+          }
+          if (btn && btn.disabled) return;
+          if (btn) btn.disabled = true;
+          setBoundProjectsStatus('', '');
+          Promise.resolve().then(function () {
+            return invokeFn(sc);
+          }).then(function (res) {
+            if (res === false) {
+              setBoundProjectsStatus(fallbackMsg, 'error');
+              return;
+            }
+            if (successMsg) setBoundProjectsStatus(successMsg, 'muted');
+          }).catch(function (error) {
+            setBoundProjectsStatus(formatBoundProjectError(error, fallbackMsg), 'error', detailForBoundProjectError(error));
+          }).finally(function () {
+            if (btn && btn.isConnected !== false) btn.disabled = false;
+          });
+        };
+        var runBindExisting = function (btn) {
+          var ids = targetLegacyBotId ? [targetLegacyBotId] : [];
+          if (!ids.length) {
+            setBoundProjectsStatus(tr('未能识别当前 Bot，暂时无法关联工程。', 'Could not identify the current Bot to link a project.'), 'error');
+            return;
+          }
+          if (btn && btn.disabled) return;
+          if (btn) btn.disabled = true;
+          setBoundProjectsStatus('', '');
+          Promise.resolve(openProfileAssociations(ids)).then(function (opened) {
+            if (opened === false) {
+              setBoundProjectsStatus(tr('当前暂无法打开工程关联面板，请确认处于个人空间且工作区已就绪。', 'Could not open project linking right now. Ensure you are in the personal space and workspace data is ready.'), 'error');
+            }
+          }).catch(function (error) {
+            setBoundProjectsStatus(formatBoundProjectError(error, tr('打开工程关联面板失败。', 'Could not open project linking.')), 'error', detailForBoundProjectError(error));
+          }).finally(function () {
+            if (btn && btn.isConnected !== false) btn.disabled = false;
+          });
+        };
         var headRow = el('div', 'ouw-bound-projects-head');
         headRow.appendChild(el('h3', 'bot-associations-heading', tr('绑定工程', 'Bound projects')));
         if (isPersonalAssoc) {
@@ -2506,7 +2591,7 @@
           if (typeof openProfileAssociations === 'function' && snapshot && Array.isArray(snapshot.projects) &&
               snapshot.projects.some(function (p) { return p && !p.archivedAt && !p.deletedAt; })) {
             var bindExistingBtn = button(tr('关联工程', 'Bind project'), 'ouw-small-action', function () {
-              openProfileAssociations([targetLegacyBotId]);
+              runBindExisting(bindExistingBtn);
             });
             bindExistingBtn.dataset.botProjectAction = 'bind-existing';
             bindExistingBtn.dataset.ouwAssociationFocus = 'bot-proj-bind-existing';
@@ -2522,8 +2607,12 @@
           }
           if (typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.openOverviewWeb === 'function') {
             var webOverviewBtn = button(tr('网页总览 (HTML)', 'Web Overview'), 'ouw-small-action', function () {
-              var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-              if (sc) void root.OpenBotLocalDiscovery.openOverviewWeb({ scope: sc, defaultBotId: targetLegacyBotId });
+              runBoundProjectAsync(
+                webOverviewBtn,
+                function (sc) { return root.OpenBotLocalDiscovery.openOverviewWeb({ scope: sc, defaultBotId: targetLegacyBotId }); },
+                tr('暂时无法打开工程发现网页总览。', 'Could not open discovery web overview.'),
+                tr('已在浏览器打开工程发现网页总览。', 'Opened discovery web overview in your browser.')
+              );
             });
             webOverviewBtn.dataset.botProjectAction = 'open-web-overview';
             webOverviewBtn.dataset.ouwAssociationFocus = 'bot-proj-web-overview';
@@ -2532,43 +2621,52 @@
           if (headActions.children.length) headRow.appendChild(headActions);
         }
         section.appendChild(headRow);
+        section.appendChild(sectionStatus);
         var list = el('div', 'bot-associations-list ouw-bound-projects-list');
         if (!items.length) {
           var emptyCard = el('div', 'ouw-bound-project-empty');
           emptyCard.appendChild(el('p', 'bot-associations-empty',
-            tr('当前 Bot 尚未绑定工程；可在此扫描、通过网页总览导入并自动交接。', 'No bound projects yet. Scan, pop out the HTML overview, or bind a workspace project here.')));
-          var emptyBtns = el('div', 'ouw-bound-project-handoff-actions');
-          var existingActiveProjects = typeof snapshot !== 'undefined' && snapshot && Array.isArray(snapshot.projects)
-            ? snapshot.projects.filter(function (p) { return p && !p.deletedAt && !p.archivedAt; })
-            : [];
-          if (typeof openProfileAssociations === 'function' && existingActiveProjects.length) {
-            var emptyBindExistingBtn = button(
-              tr('绑定已有工程', 'Bind existing project') + ' (' + existingActiveProjects.length + ')…',
-              'ouw-small-action',
-              function () { openProfileAssociations([targetLegacyBotId]); }
-            );
-            emptyBindExistingBtn.dataset.botProjectAction = 'empty-bind-existing';
-            emptyBindExistingBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-bind-existing';
-            emptyBtns.appendChild(emptyBindExistingBtn);
+            isPersonalAssoc
+              ? tr('当前 Bot 尚未绑定工程；可在此扫描、通过网页总览导入并自动交接。', 'No bound projects yet. Scan, pop out the HTML overview, or bind a workspace project here.')
+              : tr('当前 Bot 在该空间尚未绑定工程。', 'No bound projects for this Bot in this space yet.')));
+          if (isPersonalAssoc) {
+            var emptyBtns = el('div', 'ouw-bound-project-handoff-actions');
+            var existingActiveProjects = typeof snapshot !== 'undefined' && snapshot && Array.isArray(snapshot.projects)
+              ? snapshot.projects.filter(function (p) { return p && !p.deletedAt && !p.archivedAt; })
+              : [];
+            if (typeof openProfileAssociations === 'function' && existingActiveProjects.length) {
+              var emptyBindExistingBtn = button(
+                tr('绑定已有工程', 'Bind existing project') + ' (' + existingActiveProjects.length + ')…',
+                'ouw-small-action',
+                function () { runBindExisting(emptyBindExistingBtn); }
+              );
+              emptyBindExistingBtn.dataset.botProjectAction = 'empty-bind-existing';
+              emptyBindExistingBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-bind-existing';
+              emptyBtns.appendChild(emptyBindExistingBtn);
+            }
+            if (typeof openLocalDiscovery === 'function') {
+              var emptyScanBtn = button(tr('扫描/导入并绑定工程…', 'Scan & bind project…'), 'ouw-small-action', function () {
+                openLocalDiscovery({ defaultBotId: targetLegacyBotId });
+              });
+              emptyScanBtn.dataset.botProjectAction = 'empty-scan-import';
+              emptyScanBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-scan';
+              emptyBtns.appendChild(emptyScanBtn);
+            }
+            if (typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.openOverviewWeb === 'function') {
+              var emptyWebBtn = button(tr('弹出网页总览 (HTML)', 'Pop-out Web Overview'), 'ouw-small-action', function () {
+                runBoundProjectAsync(
+                  emptyWebBtn,
+                  function (sc) { return root.OpenBotLocalDiscovery.openOverviewWeb({ scope: sc, defaultBotId: targetLegacyBotId }); },
+                  tr('暂时无法打开工程发现网页总览。', 'Could not open discovery web overview.'),
+                  tr('已在浏览器打开工程发现网页总览。', 'Opened discovery web overview in your browser.')
+                );
+              });
+              emptyWebBtn.dataset.botProjectAction = 'empty-web-overview';
+              emptyWebBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-web';
+              emptyBtns.appendChild(emptyWebBtn);
+            }
+            if (emptyBtns.children.length) emptyCard.appendChild(emptyBtns);
           }
-          if (typeof openLocalDiscovery === 'function') {
-            var emptyScanBtn = button(tr('扫描/导入并绑定工程…', 'Scan & bind project…'), 'ouw-small-action', function () {
-              openLocalDiscovery({ defaultBotId: targetLegacyBotId });
-            });
-            emptyScanBtn.dataset.botProjectAction = 'empty-scan-import';
-            emptyScanBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-scan';
-            emptyBtns.appendChild(emptyScanBtn);
-          }
-          if (typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.openOverviewWeb === 'function') {
-            var emptyWebBtn = button(tr('弹出网页总览 (HTML)', 'Pop-out Web Overview'), 'ouw-small-action', function () {
-              var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-              if (sc) void root.OpenBotLocalDiscovery.openOverviewWeb({ scope: sc, defaultBotId: targetLegacyBotId });
-            });
-            emptyWebBtn.dataset.botProjectAction = 'empty-web-overview';
-            emptyWebBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-web';
-            emptyBtns.appendChild(emptyWebBtn);
-          }
-          if (emptyBtns.children.length) emptyCard.appendChild(emptyBtns);
           list.appendChild(emptyCard);
           section.appendChild(list);
           associationsMount.appendChild(section);
@@ -2592,15 +2690,21 @@
             var hoBtns = el('div', 'ouw-bound-project-handoff-actions');
             if (typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.openHandoff === 'function') {
               var htmlBtn = button(tr('交接网页 (HTML)', 'Handoff HTML'), 'ouw-bound-project-pill', function () {
-                var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-                if (sc) void root.OpenBotLocalDiscovery.openHandoff({ scope: sc, projectId: item.ref.id, format: 'html', botId: targetLegacyBotId });
+                runBoundProjectAsync(
+                  htmlBtn,
+                  function (sc) { return root.OpenBotLocalDiscovery.openHandoff({ scope: sc, projectId: item.ref.id, format: 'html', botId: targetLegacyBotId }); },
+                  tr('暂时无法打开交接网页。', 'Could not open handoff web view.')
+                );
               });
               htmlBtn.dataset.botProjectAction = 'open-handoff-html';
               htmlBtn.dataset.ouwAssociationFocus = 'bot-proj-ho-html-' + item.ref.id;
               hoBtns.appendChild(htmlBtn);
               var mdBtn = button(tr('交接文档 (MD)', 'Handoff MD'), 'ouw-bound-project-pill', function () {
-                var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-                if (sc) void root.OpenBotLocalDiscovery.openHandoff({ scope: sc, projectId: item.ref.id, format: 'md', botId: targetLegacyBotId });
+                runBoundProjectAsync(
+                  mdBtn,
+                  function (sc) { return root.OpenBotLocalDiscovery.openHandoff({ scope: sc, projectId: item.ref.id, format: 'md', botId: targetLegacyBotId }); },
+                  tr('暂时无法打开交接文档。', 'Could not open handoff document.')
+                );
               });
               mdBtn.dataset.botProjectAction = 'open-handoff-md';
               mdBtn.dataset.ouwAssociationFocus = 'bot-proj-ho-md-' + item.ref.id;
@@ -2608,8 +2712,12 @@
             }
             if (typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.generateHandoff === 'function') {
               var refreshHoBtn = button(tr('更新交接', 'Refresh handoff'), 'ouw-bound-project-pill', function () {
-                var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-                if (sc) void root.OpenBotLocalDiscovery.generateHandoff({ scope: sc, projectId: item.ref.id, botId: targetLegacyBotId });
+                runBoundProjectAsync(
+                  refreshHoBtn,
+                  function (sc) { return root.OpenBotLocalDiscovery.generateHandoff({ scope: sc, projectId: item.ref.id, botId: targetLegacyBotId }); },
+                  tr('未能更新交接包，请重试。', 'Could not refresh project handoff. Try again.'),
+                  tr('已更新交接包并通知当前 Bot。', 'Project handoff refreshed and delivered to this Bot.')
+                );
               });
               refreshHoBtn.dataset.botProjectAction = 'refresh-handoff';
               refreshHoBtn.dataset.ouwAssociationFocus = 'bot-proj-ho-refresh-' + item.ref.id;
@@ -2618,8 +2726,12 @@
             if (hoBtns.children.length) hoWrap.appendChild(hoBtns);
           } else if (isPersonalAssoc && typeof root !== 'undefined' && root && root.OpenBotLocalDiscovery && typeof root.OpenBotLocalDiscovery.generateHandoff === 'function') {
             var genBtn = button(tr('生成交接包并告知当前 Bot (MD + HTML)', 'Generate & deliver project handoff'), 'ouw-bound-project-pill', function () {
-              var sc = typeof getCurrentScope === 'function' ? getCurrentScope() : null;
-              if (sc) void root.OpenBotLocalDiscovery.generateHandoff({ scope: sc, projectId: item.ref.id, botId: targetLegacyBotId });
+              runBoundProjectAsync(
+                genBtn,
+                function (sc) { return root.OpenBotLocalDiscovery.generateHandoff({ scope: sc, projectId: item.ref.id, botId: targetLegacyBotId }); },
+                tr('未能生成交接包，请重试。', 'Could not generate project handoff. Try again.'),
+                tr('已生成交接包并通知当前 Bot。', 'Project handoff generated and delivered to this Bot.')
+              );
             });
             genBtn.dataset.botProjectAction = 'generate-handoff';
             genBtn.dataset.ouwAssociationFocus = 'bot-proj-ho-gen-' + item.ref.id;
@@ -5087,7 +5199,16 @@
         onProjectsImported: function (importedList) {
           if (!sameScope(currentScope, getCurrentScope())) return;
           discoveryStateCache = { scopeKey: '', data: null, promise: null };
-          void refresh().then(function () {
+          var pending = lastProjectsImportedRefresh && lastProjectsImportedRefresh.epoch === refreshEpoch
+            ? lastProjectsImportedRefresh.promise
+            : refresh().then(function (loaded) {
+                if (!loaded) return false;
+                syncBotAssociations(true);
+                dispatchProjectsUpdated({ reason: 'workspace-synced' });
+                return true;
+              });
+          void pending.then(function (loaded) {
+            if (!loaded) return;
             if (customOnProjectsImported) {
               try { customOnProjectsImported(importedList); } catch (_) {}
             }
@@ -17355,8 +17476,9 @@
           discoveryUnsubscribe = bridge.onLocalDiscoveryUpdated(function (payload) {
             discoveryStateCache = { scopeKey: '', data: null, promise: null };
             var reason = payload && payload.reason ? String(payload.reason) : '';
-            if (reason === 'web-overview-imported' || reason === 'handoff-delivered') {
-              void refresh().then(function () {
+            if (reason === 'web-overview-imported' || reason === 'handoff-delivered' || reason === 'project-attached') {
+              void refresh().then(function (loaded) {
+                if (!loaded) return;
                 syncBotAssociations(true);
                 dispatchProjectsUpdated({ reason: 'workspace-synced' });
               });
@@ -17367,11 +17489,21 @@
       projectsUpdatedHandler = function (event) {
         var reason = event && event.detail && event.detail.reason;
         discoveryStateCache = { scopeKey: '', data: null, promise: null };
-        if (reason === 'projects-imported' || reason === 'discovery-apply' || reason === 'discovery-import') {
-          void refresh().then(function () {
+        if (reason === 'projects-imported' || reason === 'discovery-apply' || reason === 'discovery-import' || reason === 'project-attached') {
+          var syncPromise = refresh().then(function (loaded) {
+            if (!loaded) return false;
             syncBotAssociations(true);
             dispatchProjectsUpdated({ reason: 'workspace-synced' });
+            return true;
           });
+          if (reason === 'projects-imported') {
+            var syncedEpoch = refreshEpoch;
+            var record = { epoch: syncedEpoch, promise: syncPromise };
+            lastProjectsImportedRefresh = record;
+            syncPromise.finally(function () {
+              if (lastProjectsImportedRefresh === record) lastProjectsImportedRefresh = null;
+            });
+          }
         }
       };
       if (typeof root.addEventListener === 'function') {

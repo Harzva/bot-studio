@@ -794,10 +794,11 @@
     syncViewSwitch();
     close.addEventListener('click',closeDialog);
     newButton.addEventListener('click',function(){
-      // “新建” is a workspace-management action. If the Profile editor is
-      // open, preserve its draft by space and leave the editor before showing
-      // the creation form; otherwise the profile branch in renderMain would
-      // correctly keep winning over the requested form.
+      // “新建” is a workspace-management action. If the Profile editor or
+      // Instance settings panel is open, preserve its draft and leave it
+      // before showing the creation form; otherwise those branches in
+      // renderMain would keep winning over the requested form.
+      if(assetsUi.open)clearAssetsUi();
       if(profileUi.open){captureProfileForm();if(profileUi.spaceId&&profileUi.draft)profileDrafts[profileUi.spaceId]=profileUi.draft;profileUi.open=false;profileUi.loading=false;profileUi.saving=false;profileUi.casConflict=false;profileTicket++;}
       showCreate=true; renderMain(); focusCreateName();
     });
@@ -1351,10 +1352,16 @@
     var active=document.activeElement;if(!active||!active.closest||!active.closest('#org-workspaces-instance-panel')||!active.id)return null;
     return {id:active.id,start:typeof active.selectionStart==='number'?active.selectionStart:null,end:typeof active.selectionEnd==='number'?active.selectionEnd:null,direction:active.selectionDirection||'none'};
   }
+  function focusInstanceStatus(){
+    var status=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-instance-status');
+    if(status&&(typeof status.getClientRects!=='function'||status.getClientRects().length)&&typeof status.focus==='function'){
+      try{status.focus({preventScroll:true});}catch(_){status.focus();}
+    }
+  }
   function restoreInstanceFocus(snapshot){
     var target=snapshot&&dom.assetsPanel&&dom.assetsPanel.querySelector('#'+snapshot.id);
     if(target&&target.getClientRects().length&&!target.disabled){target.focus({preventScroll:true});if(snapshot.start!==null&&typeof target.setSelectionRange==='function'){try{target.setSelectionRange(snapshot.start,snapshot.end,snapshot.direction);}catch(_){}}return;}
-    var status=dom.assetsPanel&&dom.assetsPanel.querySelector('#org-workspaces-instance-status');if(status&&status.getClientRects().length)status.focus({preventScroll:true});
+    focusInstanceStatus();
   }
   function instanceFormField(field,kind,value,options){
     options=options||{};var wrapper=el('div','org-workspaces-instance-field'),label=el('label','',instanceFieldLabel(field));label.htmlFor='org-workspaces-instance-'+field;
@@ -2101,7 +2108,7 @@
     dashboardSnapshot={loading:true};
     setStatus(tr('正在读取 Bot 数据…',"Loading Bot data…"));
     if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot);
-    var healthRequest = typeof bridge.botHealthSnapshot === 'function'
+    var healthRequest = bridge && typeof bridge.botHealthSnapshot === 'function'
       ? apiCall('botHealthSnapshot').catch(function(error){
         return {ok:false,message:safeText(error&&error.message,error)||tr('健康数据暂不可用',"Health data is unavailable")};
       })
@@ -2146,6 +2153,7 @@
       // only when the user deliberately pressed “新建” with existing spaces.
       // The organization view has its own empty state and must never be
       // replaced by the chat creation form.
+      if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();renderMain({captureAssets:false});setStatus('');return value;}
       if(profileUi.open){captureProfileForm();renderMain();setStatus('');return value;}
       if(!model.spaces.length && view==='chart'){showCreate=false;renderMain();setStatus('');}
       else if(!model.spaces.length){showCreate=true;renderMain();setStatus(tr('先创建一个空间，再开始群聊。',"Create a space to start a group chat."));}
@@ -2154,7 +2162,7 @@
       else if(view==='chart')renderMain();
       else {renderConversation(true);loadCurrentView(ticket);}
       return value;
-    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;var message=tr('读取工作空间失败：',"Failed to load spaces: ")+safeText(error && error.message,error);model={revision:0,bots:[],spaces:[],instances:[],error:message};pane=null;renderSpaces();if(profileUi.open){captureProfileForm();renderMain();setStatus(message,'error');}else if(view==='chart'){showCreate=false;destroyChart();renderMain();setStatus(message,'error');}else{showCreate=true;renderMain();setStatus(message,'error');}});
+    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;var message=tr('读取工作空间失败：',"Failed to load spaces: ")+safeText(error && error.message,error);model={revision:0,bots:[],spaces:[],instances:[],error:message};pane=null;renderSpaces();if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();renderMain({captureAssets:false});setStatus(message,'error');}else if(profileUi.open){captureProfileForm();renderMain();setStatus(message,'error');}else if(view==='chart'){showCreate=false;destroyChart();renderMain();setStatus(message,'error');}else{showCreate=true;renderMain();setStatus(message,'error');}});
   }
   function sendMessage(){
     if(!dom.composer||!current.spaceId||activeUnsupported()||sendBusy[conversationKey()]||activeRun())return;var text=dom.composer.value.trim();if(!text)return;var key=conversationKey(),ticket=lifeEpoch,requestId=uuid(),selection={spaceId:current.spaceId,botId:current.botId,mode:current.mode};drafts[key]='';dom.composer.value='';sendBusy[key]=true;updateComposerControls();setStatus(tr('已提交，等待空间 Bot 响应…',"Submitted. Waiting for the space Bot…"));
@@ -2268,7 +2276,7 @@
     if(inlineResume){var resume=inlineResume;inlineResume=null;mountInline(resume);}
   }
   function handleChanged(){
-    if(!open)return;if(composing){refreshQueued=true;return;}if(profileUi.open)captureProfileForm();rememberComposer();if(view==='dashboard'){loadDashboardSnapshot(lifeEpoch);return;}var assetLife=lifeEpoch,assetTicket=assetsTicket,assetKey=assetsUi.key;loadState().then(function(){if(assetsUi.open&&assetsIsCurrent(assetLife,assetTicket,assetKey))loadAssetsPanel(assetLife,assetTicket,assetKey);});
+    if(!open)return;if(composing){refreshQueued=true;return;}if(assetsUi.open){captureAssetsDraft();captureInstanceDraft();}if(profileUi.open)captureProfileForm();rememberComposer();if(view==='dashboard'){loadDashboardSnapshot(lifeEpoch);return;}var assetLife=lifeEpoch,assetTicket=assetsTicket,assetKey=assetsUi.key;loadState().then(function(){if(assetsUi.open&&assetsIsCurrent(assetLife,assetTicket,assetKey))loadAssetsPanel(assetLife,assetTicket,assetKey);});
   }
   function init(options){
     if(initialized)return root.OpenBotOrgWorkspaces;initialized=true;

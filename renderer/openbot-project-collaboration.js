@@ -207,6 +207,7 @@
     var generation = 0;
     var securityEpoch = 0;
     var epochs = { space: 0, project: 0, conversation: 0, context: 0, result: 0, command: 0 };
+    var busyTokens = Object.create(null);
     var scopeKey = '';
     var lastNotifiedProjectId = '';
     var contextHydrationKey = '';
@@ -522,6 +523,8 @@
     }
     function clearAllData() {
       state.space = null;
+      state.busy = Object.create(null);
+      busyTokens = Object.create(null);
       clearPrivate();
     }
     function renderAll() { renderEngineering(); renderChatCard(); }
@@ -660,6 +663,7 @@
     async function refreshAll(refreshOptions) {
       if (!enabled || destroyed) return;
       var forceHydrate = !!(refreshOptions && refreshOptions.forceHydrate);
+      var preserveError = !!(refreshOptions && refreshOptions.preserveError);
       var rootTicket = newTicket('space');
       var scope;
       try {
@@ -678,10 +682,11 @@
         hydrateWorkspaceContext(projects, forceHydrate);
         if (state.selectedProjectId) {
           renderAll();
-          await refreshProject();
+          await refreshProject(preserveError ? { preserveError: true } : undefined);
         } else {
+          var preservedError = preserveError ? state.error : '';
           clearPrivate();
-          state.error = '';
+          state.error = preservedError;
           renderAll();
         }
       } catch (error) {
@@ -695,8 +700,9 @@
         renderAll();
       }
     }
-    async function refreshProject() {
+    async function refreshProject(projectOptions) {
       if (!enabled || !state.selectedProjectId || destroyed) return;
+      var preserveError = !!(projectOptions && projectOptions.preserveError);
       var projectId = state.selectedProjectId;
       var ticket = newTicket('project');
       var summary = projectFor(projectId);
@@ -712,13 +718,15 @@
         if (!project || !live(ticket)) return;
         if (String(project.projectId || '') !== String(projectId)) throw new Error(tr('宿主返回了其他工程的数据。', 'The host returned data for a different project.'));
         state.project = project;
-        state.error = '';
+        if (!preserveError) state.error = '';
         var authorizedBots = bots();
         if (state.selectedBotId && !authorizedBots.some(function (item) { return refId(item) === state.selectedBotId || String(item.nativeBotId || '') === state.selectedBotId; })) {
           state.selectedBotId = '';
+          var preservedErr = preserveError ? state.error : '';
           clearPrivate();
+          state.error = preservedErr;
           renderAll();
-          await refreshProject();
+          await refreshProject(preserveError ? { preserveError: true } : undefined);
           return;
         }
         if (!state.taskCollapsed && !taskFor(state.selectedTaskId)) state.selectedTaskId = tasks()[0] ? String(tasks()[0].id) : '';
@@ -881,7 +889,10 @@
       if (!enabled || !state.selectedProjectId) return null;
       var ticket = newTicket('command');
       var useSelection = selection();
-      state.busy[key || input.action] = true;
+      var busyKey = key || input.action;
+      var busyToken = (busyTokens[busyKey] || 0) + 1;
+      busyTokens[busyKey] = busyToken;
+      state.busy[busyKey] = true;
       state.error = '';
       state.status = tr('正在提交到宿主…', 'Submitting to the host…');
       state.statusTone = 'muted';
@@ -899,7 +910,8 @@
       } catch (error) {
         if (!live(ticket)) return null;
         state.status = '';
-        state.error = errorOf(error);
+        var commandError = errorOf(error);
+        state.error = commandError;
         if (state.pendingSubmission && state.pendingSubmission.taskId === String(input.taskId || '')) {
           state.pendingSubmission.uncertain = !error.code;
           if (error.code) state.pendingSubmission = null;
@@ -907,15 +919,16 @@
         if (error && /FORBIDDEN|REVOK|SOURCE_UNAVAILABLE|STALE_RESULT|PROJECT_NOT_FOUND|BOT_NOT_PROJECT_MEMBER/.test(String(error.code || ''))) {
           securityEpoch++;
           clearAllData();
+          state.error = commandError;
         }
         renderAll();
-        refreshAll();
+        refreshAll({ preserveError: true });
         return null;
       } finally {
-        if (live(ticket)) {
-          state.busy[key || input.action] = false;
-          renderAll();
+        if (busyTokens[busyKey] === busyToken) {
+          state.busy[busyKey] = false;
         }
+        if (!destroyed) renderAll();
       }
     }
     async function createTask(form) {
@@ -1103,6 +1116,14 @@
       section.append(el('p', 'opc-subtitle', hostManagedNav
         ? tr('当前空间内已授权工程、关联本地工作区、BOT Profile 与 Agent 来源。', 'Authorized projects, bound local worktrees, BOT Profiles, and Agent sources in this workspace.')
         : tr('当前空间内已授权工程与负责人统计。', 'Authorized projects and owner summaries in this workspace.')));
+      var overviewNotice = statusBox();
+      if (overviewNotice) section.append(overviewNotice);
+      if (state.error) {
+        var retryWrap = el('div', 'opc-actions');
+        retryWrap.append(button(tr('重试读取', 'Retry loading'), 'opc-button', function () { refreshAll({ forceHydrate: true }); }, 'overview-retry'));
+        section.append(retryWrap);
+        if (!state.space) return section;
+      }
       var scope = currentScope();
       var projects = state.space && Array.isArray(state.space.projects) ? state.space.projects : [];
       if (hostManagedNav && !projects.length) {

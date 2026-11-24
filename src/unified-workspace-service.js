@@ -363,7 +363,12 @@ class UnifiedWorkspaceService {
         if (sourceRef.nativeId === 'files') return Boolean(bot.files?.length);
         return true;
       }
-      if (sourceRef?.sourceType === 'org-conversation') return selected.bots.some(bot => sourceRef.nativeId === 'private:' + spaceId + ':' + bot.id || sourceRef.nativeId === 'group:' + spaceId);
+      if (sourceRef?.sourceType === 'org-conversation') return selected.bots.some(bot => {
+        const instance = selected.snapshot.instances?.find(item => item.spaceId === spaceId && item.botId === bot.id);
+        return sourceRef.nativeId === 'private:' + spaceId + ':' + bot.id ||
+          sourceRef.nativeId === 'group:' + spaceId ||
+          Boolean(instance?.temporary && sourceRef.nativeId === 'visit:' + instance.instanceId);
+      });
       if (sourceRef?.sourceType === 'file') {
         const root = this.root(spaceId, sourceRef.storeId);
         const proof = this.fileProofs.get(JSON.stringify([spaceId, sourceRef.storeId, sourceRef.nativeId]));
@@ -696,7 +701,7 @@ class UnifiedWorkspaceService {
       this.ensure(spaceId, { ...botRef, botId: bot.id, name: instance?.name || bot.name || bot.id,
         ...(spaceId === 'personal' ? { personalIdentityRef: { sourceType: 'bot', storeId: 'bots', nativeId: bot.id } } : { instanceId: instance?.instanceId || 'unresolved:' + spaceId + ':' + bot.id }),
         identityStatus: spaceId !== 'personal' && !instance ? 'unresolved' : 'resolved' }, { sourceType: spaceId === 'personal' ? 'bot' : 'bot-instance', storeId: spaceId, nativeId: instance?.instanceId || bot.id });
-      const nativeId = spaceId === 'personal' ? bot.id : 'private:' + spaceId + ':' + bot.id;
+      const nativeId = spaceId === 'personal' ? bot.id : (instance?.temporary ? 'visit:' + instance.instanceId : 'private:' + spaceId + ':' + bot.id);
       const sourceRef = { sourceType: spaceId === 'personal' ? 'bot-messages' : 'org-conversation', storeId: spaceId, nativeId };
       this.ensure(spaceId, { type: 'Thread', id: stableId('daily', spaceId, instance?.temporary ? instance.instanceId : bot.id), kind: 'daily', title: (instance?.name || bot.name || bot.id) + ' · 日常会话',
         botRef, messageSourceRef: sourceRef, navigation: { kind: 'legacy-bot', botId: bot.id }, sourceStatus: 'referenced' }, sourceRef);
@@ -717,10 +722,14 @@ class UnifiedWorkspaceService {
         sourceProvenance: { validationVersion: 1, dispatchSource: provenance.dispatchSource || null, delegatorBotId: provenance.delegatorBotId || null, runId: task.runId || null, outputMessageId: task.outputMessageId || null },
         legacyActionRef: task.parentTaskId ? { sourceType: 'action-ledger', storeId: 'actions', nativeId: task.parentTaskId } : null }, sourceRef);
       if (!task.botId) continue;
+      const taskInstance = task.sourceType === 'team-task'
+        ? selected.snapshot.instances?.find(item => item.spaceId === spaceId && item.botId === task.botId)
+        : null;
       const threadSource = task.sourceType === 'team-task'
-        ? { sourceType: 'org-conversation', storeId: spaceId, nativeId: 'private:' + spaceId + ':' + task.botId }
+        ? { sourceType: 'org-conversation', storeId: spaceId, nativeId: taskInstance?.temporary ? 'visit:' + taskInstance.instanceId : 'private:' + spaceId + ':' + task.botId }
         : { sourceType: 'legacy-task-messages', storeId: 'tasks', nativeId: task.id };
-      const thread = task.sourceType === 'team-task' ? this.read(spaceId, 'Thread', stableId('daily', spaceId, task.botId))
+      const thread = task.sourceType === 'team-task'
+        ? this.read(spaceId, 'Thread', stableId('daily', spaceId, taskInstance?.temporary ? taskInstance.instanceId : task.botId))
         : this.ensure(spaceId, { type: 'Thread', id: stableId('legacythread', sourceRef), kind: 'legacy-task', title: workTask.goal.slice(0, 160),
           botRef: workTask.ownerBotRef, primaryTaskId: workTask.id, messageSourceRef: threadSource, navigation: { kind: 'legacy-bot', botId: task.botId }, sourceStatus: 'referenced' }, threadSource);
       const relationOp = 'source-task-thread:' + sha([workTask.id, thread.id]);
@@ -1462,15 +1471,25 @@ class UnifiedWorkspaceService {
   }
   bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null, expectedDirectory = null) {
     this.selection(spaceId);
-    const canonicalPath = fs.realpathSync(chosenPath);
-    const worktree = inspectWorktree(canonicalPath);
-    const stat = fs.lstatSync(canonicalPath, { bigint: true });
+    let canonicalPath, stat;
+    try {
+      canonicalPath = fs.realpathSync(chosenPath);
+      stat = fs.lstatSync(canonicalPath, { bigint: true });
+    } catch (error) {
+      fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；请确认目录存在并具有访问权限');
+    }
     if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
+    const worktree = inspectWorktree(canonicalPath);
     const identity = filesystemIdentity(stat);
-    if (expectedDirectory && (expectedDirectory.canonicalPath !== canonicalPath ||
-        !sameFilesystemIdentity(expectedDirectory.filesystemIdentity, identity) || fs.realpathSync(chosenPath) !== canonicalPath ||
-        expectedDirectory.commonDirectory && worktree?.commonDirectory !== expectedDirectory.commonDirectory)) {
-      fail('UW_ROOT_REPLACED', '选中的工作树身份已变化，请重新扫描');
+    if (expectedDirectory) {
+      let recheckedPath;
+      try { recheckedPath = fs.realpathSync(chosenPath); }
+      catch (error) { fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；请确认目录存在并具有访问权限'); }
+      if (expectedDirectory.canonicalPath !== canonicalPath ||
+          !sameFilesystemIdentity(expectedDirectory.filesystemIdentity, identity) || recheckedPath !== canonicalPath ||
+          expectedDirectory.commonDirectory && worktree?.commonDirectory !== expectedDirectory.commonDirectory) {
+        fail('UW_ROOT_REPLACED', '选中的工作树身份已变化，请重新扫描');
+      }
     }
     const id = stableId('root', spaceId, operationId);
     const entity = { type: 'RootBinding', id, name: path.basename(canonicalPath), hostId: 'local', canonicalPath,
@@ -1489,8 +1508,15 @@ class UnifiedWorkspaceService {
     const previous = this.read(spaceId, 'RootBinding', rootId);
     if (previous.revokedAt || previous.deletedAt) fail('UW_ROOT_REVOKED', '目录访问已撤销，请新建绑定');
     if ([...this.active.values()].some(runtime => runtime.spaceId === spaceId && runtime.root?.id === rootId)) fail('UW_ROOT_BUSY', '请先停止使用此目录的任务');
-    const canonicalPath = fs.realpathSync(chosenPath), stat = fs.statSync(canonicalPath, { bigint: true });
-    if (!stat.isDirectory() || !sameFilesystemIdentity(filesystemIdentity(stat), previous.filesystemIdentity)) fail('UW_ROOT_IDENTITY_MISMATCH', '只能重新定位同一个原目录；其他目录请新建绑定');
+    let canonicalPath, stat;
+    try {
+      canonicalPath = fs.realpathSync(chosenPath);
+      stat = fs.statSync(canonicalPath, { bigint: true });
+    } catch (error) {
+      fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；请确认目录存在并具有访问权限');
+    }
+    const liveIdentity = filesystemIdentity(stat);
+    if (!stat.isDirectory() || !sameFilesystemIdentity(liveIdentity, previous.filesystemIdentity)) fail('UW_ROOT_IDENTITY_MISMATCH', '只能重新定位同一个原目录；其他目录请新建绑定');
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
       const entity = prior.results?.[0]?.entity;
@@ -1502,11 +1528,12 @@ class UnifiedWorkspaceService {
       this.changed(spaceId);
       return { ok: true, duplicate: true, spaceId, scopeRevision, entity: this.publicRoot(this.read(spaceId, 'RootBinding', rootId)) };
     }
-    const entity = { ...fields(previous), canonicalPath, locatorRevision: previous.locatorRevision + 1, online: true,
+    const entity = { ...fields(previous), canonicalPath, filesystemIdentity: liveIdentity, locatorRevision: previous.locatorRevision + 1, online: true,
       authorizationRef: { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, worktree: inspectWorktree(canonicalPath) };
     const result = this.write(spaceId, operationId, [{ kind: 'put', entity, expectedRevision: previous.revision },
       { kind: 'activity', event: { action: 'root_relocated', objectRef: reference(previous), evidence: { kind: 'verified-filesystem-identity',
-        operationId, previousPath: previous.canonicalPath, canonicalPath, filesystemIdentity: previous.filesystemIdentity } } }]);
+        operationId, previousPath: previous.canonicalPath, canonicalPath, filesystemIdentity: liveIdentity,
+        ...(liveIdentity !== previous.filesystemIdentity ? { previousFilesystemIdentity: previous.filesystemIdentity } : {}) } } }]);
     // Invalidate previews and watchers, but retain the independent file identity
     // ledger. Re-enumerating the same physical directory keeps its file IDs.
     for (const key of this.fileProofs.keys()) if (JSON.parse(key)[0] === spaceId && JSON.parse(key)[1] === rootId) this.fileProofs.delete(key);
@@ -1570,6 +1597,16 @@ class UnifiedWorkspaceService {
   }
   projectRoots(spaceId, projectId) {
     return this.projectRootRelations(spaceId, projectId).map(relation => relation.objectRef.id);
+  }
+  activeProjectRoots(spaceId, projectId) {
+    return this.projectRoots(spaceId, projectId).filter(rootId => {
+      try {
+        const root = this.read(spaceId, 'RootBinding', rootId);
+        return !root.revokedAt && !root.deletedAt && !root.archivedAt;
+      } catch (_) {
+        return false;
+      }
+    });
   }
   validateThreadProject(spaceId, thread) {
     if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '工程会话缺少关联工程');
@@ -2621,12 +2658,13 @@ class UnifiedWorkspaceService {
           this.botId(spaceId, input.participatingBotRef);
         }
         if (!projectId && (input.executionChoice || input.rootId)) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
-        let binding = null, botRef = input.botRef, roots = [];
+        let binding = null, botRef = input.botRef, activeRoots = [];
         if (projectId) {
           if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
-          roots = this.projectRoots(spaceId, projectId);
-          if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
-          if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+          const allRoots = this.projectRoots(spaceId, projectId);
+          activeRoots = this.activeProjectRoots(spaceId, projectId);
+          if (input.rootId && !allRoots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+          if (activeRoots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
           if (input.rootId) this.root(spaceId, input.rootId);
           binding = this.bindThreadExecution({ spaceId, executionChoice: choiceId, threadId: id });
           if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
@@ -2637,7 +2675,7 @@ class UnifiedWorkspaceService {
           const task = this.read(spaceId, 'WorkTask', input.taskId);
           if (projectId && task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
         }
-        const effectiveRootId = projectId ? (input.rootId || roots[0] || null) : null;
+        const effectiveRootId = projectId ? (input.rootId || activeRoots[0] || null) : null;
         const effectiveCwd = effectiveRootId ? this.resolveRootCanonicalCwd(spaceId, effectiveRootId) : null;
         let delegationChain;
         let parentThreadRef;
@@ -2715,9 +2753,11 @@ class UnifiedWorkspaceService {
         if (openThreads.length >= BOT_OPEN_THREAD_LIMIT) fail('UW_BOT_THREAD_LIMIT', `每个 BOT 最多同时保持 ${BOT_OPEN_THREAD_LIMIT} 条未归档任务会话`);
         const project = this.read(spaceId, 'Project', projectId);
         if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
-        const roots = this.projectRoots(spaceId, projectId);
-        if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
-        if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+        const allRoots = this.projectRoots(spaceId, projectId);
+        const activeRoots = this.activeProjectRoots(spaceId, projectId);
+        if (input.rootId && !allRoots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+        if (activeRoots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+        if (input.rootId) this.root(spaceId, input.rootId);
         if (input.taskId) {
           const task = this.read(spaceId, 'WorkTask', input.taskId);
           if (task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
@@ -2726,7 +2766,7 @@ class UnifiedWorkspaceService {
         let binding = this.bindThreadExecution({ spaceId, executionChoice: input.executionChoice || 'default', threadId: id });
         if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
         binding = clone(binding);
-        const effectiveRootId = input.rootId || roots[0] || null;
+        const effectiveRootId = input.rootId || activeRoots[0] || null;
         const effectiveCwd = effectiveRootId ? this.resolveRootCanonicalCwd(spaceId, effectiveRootId) : null;
         let delegationChain;
         let parentThreadRef;
@@ -3660,8 +3700,9 @@ class UnifiedWorkspaceService {
         emitRootDenial(input.rootId);
         fail('UW_ROOT_PROJECT_MISMATCH', '本会话已绑定其它执行目录');
       }
-      if (rootIds.length > 1 && !thread.rootId && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
-      const rootId = thread.rootId || input.rootId || rootIds[0];
+      const activeRootIds = this.activeProjectRoots(spaceId, thread.primaryProjectId);
+      if (activeRootIds.length > 1 && !thread.rootId && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
+      const rootId = thread.rootId || input.rootId || activeRootIds[0];
       if (rootId && !rootIds.includes(rootId)) {
         emitRootDenial(rootId);
         fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
@@ -3670,9 +3711,9 @@ class UnifiedWorkspaceService {
       if (task && task.primaryProjectId !== thread.primaryProjectId) fail('UW_TASK_PROJECT_MISMATCH', '任务与会话工程不一致');
     } else if (input.rootId) root = this.root(spaceId, input.rootId);
     else if (task?.primaryProjectId) {
-      const roots = this.projectRoots(spaceId, task.primaryProjectId).map(id => this.root(spaceId, id));
-      if (roots.length > 1) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
-      root = roots[0];
+      const activeRootIds = this.activeProjectRoots(spaceId, task.primaryProjectId);
+      if (activeRootIds.length > 1) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
+      root = activeRootIds[0] ? this.root(spaceId, activeRootIds[0]) : undefined;
     }
     if (thread.creationRequest?.historySource && root?.locatorRevision !== thread.creationRequest.historySource.locatorRevision) {
       fail('UW_ROOT_CHANGED', '原工作目录绑定已变化，请重新选择历史与工程');
@@ -4180,9 +4221,10 @@ class UnifiedWorkspaceService {
     if (typeof this.prewarm !== 'function') return skipped('prewarm-unavailable');
     let root = null;
     if (thread.primaryProjectId) {
-      const rootIds = this.validateThreadProject(spaceId, thread);
-      if (rootIds.length > 1 && !thread.rootId) return skipped('root-required');
-      const rootId = thread.rootId || rootIds[0];
+      this.validateThreadProject(spaceId, thread);
+      const activeRootIds = this.activeProjectRoots(spaceId, thread.primaryProjectId);
+      if (activeRootIds.length > 1 && !thread.rootId) return skipped('root-required');
+      const rootId = thread.rootId || activeRootIds[0];
       if (rootId) root = this.root(spaceId, rootId);
     }
     if (root && root.hostId !== undefined && root.hostId !== 'local') return skipped('root-required');

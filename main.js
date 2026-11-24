@@ -5317,7 +5317,11 @@ async function getLocalDiscoveryHost() {
       insightsBundle,
       activityBuckets: activityBuckets || undefined
     });
-    const targetBotId = String(forceBotId || project?.botId || '').trim();
+    const rawTargetBotId = String(forceBotId || project?.botId || '').trim();
+    let targetBotId = rawTargetBotId;
+    if (/^botref_[a-f0-9]{40}$/.test(rawTargetBotId) && workspace && typeof workspace.botId === 'function') {
+      try { targetBotId = workspace.botId('personal', { type: 'BotInstanceRef', id: rawTargetBotId }); } catch (_) { targetBotId = ''; }
+    }
     const existingBot = targetBotId ? botById(targetBotId) : null;
     const handoff = writeProjectHandoffPack({
       baseDir: handoffDir,
@@ -5327,6 +5331,7 @@ async function getLocalDiscoveryHost() {
       priority: enriched?.priority || {},
       bot: existingBot || (targetBotId ? { botId: targetBotId, botName: project?.botName || targetBotId } : null)
     });
+    let delivered = false;
     if (existingBot) {
       const nextBot = {
         ...existingBot,
@@ -5338,10 +5343,11 @@ async function getLocalDiscoveryHost() {
       const nextState = { ...currentState, bots: currentState.bots.map(row => (row.id === existingBot.id ? nextBot : row)) };
       const saved = store.save(nextState);
       if (saved && saved.ok) {
+        delivered = true;
         replaceCurrentState(nextState);
         sendWorkbench('state:changed', currentState);
+        sendWorkbench('local-discovery:updated', { spaceId: 'personal', reason: 'handoff-delivered', botId: existingBot.id, projectId: handoff.projectId });
       }
-      sendWorkbench('local-discovery:updated', { spaceId: 'personal', reason: 'handoff-delivered', botId: existingBot.id, projectId: handoff.projectId });
     }
     return {
       projectId: handoff.projectId,
@@ -5349,7 +5355,8 @@ async function getLocalDiscoveryHost() {
       mdPath: handoff.mdPath,
       htmlPath: handoff.htmlPath,
       briefText: handoff.briefText,
-      updatedAt: handoff.updatedAt
+      updatedAt: handoff.updatedAt,
+      ...(existingBot ? { delivered } : {})
     };
   };
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
@@ -10254,11 +10261,24 @@ function ingestTaskResult(task) {
     let codexHomeLabel = codexHomeId ? ('#' + codexHomeId.slice(0, 6)) : '默认 ~/.codex';
     if (codexHomeId && targetAgentId === 'codex') {
       try {
-        if (typeof multiCodexHomes === 'function') {
-          const resolvedHome = multiCodexHomes().resolveHome(codexHomeId);
-          if (resolvedHome?.path) codexHomePath = resolvedHome.path;
-          if (resolvedHome?.shortTag || resolvedHome?.alias || resolvedHome?.label) {
-            codexHomeLabel = resolvedHome.shortTag || resolvedHome.alias || resolvedHome.label;
+        const regPath = (typeof multiCodexHomeManager !== 'undefined' && multiCodexHomeManager?.bridge?.registryPath)
+          || process.env.CODEXHOME_REGISTRY
+          || path.join(require('node:os').homedir(), '.codexhome', 'registry.json');
+        if (typeof regPath === 'string' && path.isAbsolute(regPath)) {
+          const st = fs.lstatSync(regPath);
+          if (st.isFile() && !st.isSymbolicLink() && st.size > 0 && st.size <= 512 * 1024) {
+            const parsed = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+            const rows = Array.isArray(parsed?.homes) ? parsed.homes : [];
+            const matched = rows.find(row => row && row.id === codexHomeId);
+            if (matched) {
+              if (typeof matched.path === 'string' && path.isAbsolute(matched.path) && !/[\x00-\x1f\x7f]/.test(matched.path)) {
+                codexHomePath = matched.path;
+              }
+              const lbl = matched.alias || matched.label;
+              if (typeof lbl === 'string' && lbl.trim()) {
+                codexHomeLabel = lbl.trim();
+              }
+            }
           }
         }
       } catch (_) {}
@@ -10275,6 +10295,7 @@ function ingestTaskResult(task) {
         delegatorBotId,
         preferredAgentId: targetAgentId,
         failedCodexHomeId: codexHomeId,
+        hiddenBotIds: Array.isArray(source.hiddenBotIds) ? source.hiddenBotIds : [],
         limit: 3
       });
       failedFormat = remMod.formatDelegatedTaskFailureBody({
@@ -12965,8 +12986,17 @@ function registerIpc() {
   };
   handle('local-discovery:action', async (_event, action, input = {}) => {
     try {
+      if (!input || typeof input !== 'object') input = {};
       const scope=input.scope;
       if (!scope || typeof scope.spaceId!=='string' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision<0) throw Object.assign(new Error('工作空间范围无效'),{code:'UW_INVALID_SCOPE'});
+      const resolveBotParam = (workspace, raw) => {
+        const value = typeof raw === 'string' ? raw.trim() : '';
+        if (!value) return '';
+        if (/^botref_[a-f0-9]{40}$/.test(value) && workspace && typeof workspace.botId === 'function') {
+          return workspace.botId(scope.spaceId, { type: 'BotInstanceRef', id: value });
+        }
+        return value;
+      };
       assertExecutionOpen();
       if(['projectChat','openProjectThread','continueHistory','continueNative'].includes(action)) {
         const service=await getProjectConversationService();
@@ -13074,9 +13104,10 @@ function registerIpc() {
         const workspace = await getUnifiedWorkspaceService();
         assertExecutionOpen();
         if (action === 'previewProjects') {
-          const defBot = input.defaultBotId || input.botId;
+          const rawDefBot = input.defaultBotId || input.botId;
+          const defBot = rawDefBot ? resolveBotParam(workspace, String(rawDefBot)) : '';
           return defBot
-            ? await host.previewProjects(scope, workspace, { defaultBotId: String(defBot) })
+            ? await host.previewProjects(scope, workspace, { defaultBotId: defBot })
             : await host.previewProjects(scope, workspace);
         }
         return await host.importProjects(scope, workspace, input.selection, assertExecutionOpen);
@@ -13085,7 +13116,7 @@ function registerIpc() {
         const workspace = await getUnifiedWorkspaceService();
         assertExecutionOpen();
         return await host.openOverviewWeb(scope, workspace, {
-          defaultBotId: String(input.defaultBotId || input.botId || ''),
+          defaultBotId: resolveBotParam(workspace, String(input.defaultBotId || input.botId || '')),
           assertOpen: assertExecutionOpen
         });
       }
@@ -13095,7 +13126,7 @@ function registerIpc() {
         return await host.openHandoff(scope, workspace, {
           projectId: input.projectId,
           format: input.format,
-          botId: input.botId
+          botId: input.botId ? resolveBotParam(workspace, String(input.botId)) : input.botId
         });
       }
       if (action === 'generateHandoff') {
@@ -13104,11 +13135,17 @@ function registerIpc() {
         return await host.generateHandoffs(scope, workspace, {
           projectId: input.projectId,
           projectIds: input.projectIds,
-          botId: input.botId
+          botId: input.botId ? resolveBotParam(workspace, String(input.botId)) : input.botId
         });
       }
       if (action === 'listHandoffs') {
-        return host.listBotHandoffs(scope, { botId: input.botId });
+        let targetBotId = input.botId;
+        if (typeof targetBotId === 'string' && /^botref_[a-f0-9]{40}$/.test(targetBotId.trim())) {
+          const workspace = await getUnifiedWorkspaceService();
+          assertExecutionOpen();
+          targetBotId = resolveBotParam(workspace, targetBotId);
+        }
+        return host.listBotHandoffs(scope, { botId: targetBotId });
       }
       if(action==='chooseRoots') {
         const chosen=await dialog.showOpenDialog(win,{properties:['openDirectory','multiSelections'],title:uiText('选择要发现的项目目录','Choose project folders to discover')});
@@ -13141,7 +13178,13 @@ function registerIpc() {
         require('./src/unified-thread-store').atomicWrite(chosen.filePath,JSON.parse(value.json));return {ok:true,path:chosen.filePath};
       }
       throw Object.assign(new Error('未知发现操作'),{code:'DISCOVERY_INVALID_ACTION'});
-    }catch(error){return {ok:false,code:error.code||'DISCOVERY_FAILED',message:error.message, ...(error.targetThreadId?{targetThreadId:error.targetThreadId}:{})};}
+    }catch(error){
+      const rawCode = typeof error?.code === 'string' ? error.code : '';
+      const isPosix = /^(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|EEXIST|EBUSY|EINVAL|EMFILE|ENAMETOOLONG|ENOSPC|EROFS|EIO|ELOOP)$/.test(rawCode);
+      const rawMsg = typeof error?.message === 'string' ? error.message.trim() : '';
+      const safeMessage = rawCode && !isPosix && rawMsg ? rawMsg : '本地发现操作未完成，请核对扫描目录与权限后重试。';
+      return {ok:false,code:(rawCode && !isPosix)?rawCode:'DISCOVERY_FAILED',message:safeMessage, ...(error?.targetThreadId?{targetThreadId:error.targetThreadId}:{})};
+    }
   });
   handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => projectNavigation(service).decorate(service.state(input))));
   handle('project-conversation:open', (_event, input) => unifiedReply(input, async () => {
@@ -13212,7 +13255,13 @@ function registerIpc() {
   handle('unified-workspace:codex-history', (_event, input) => unifiedReply(input, service => service.readCodexHistory(input)));
   handle('unified-workspace:stop', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
-    return (await unifiedWorkspaceServicePromise).command({ ...input, action: 'cancelRun' });
+    try {
+      const req = input && typeof input === 'object' ? input : {};
+      return await (await unifiedWorkspaceServicePromise).command({ ...req, action: 'cancelRun' });
+    } catch (error) {
+      return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
+        code: error?.code || 'UW_FAILED', message: error?.code ? (error.message || '停止操作失败') : '停止操作失败，请刷新状态后重试。' };
+    }
   });
   handle('unified-workspace:warm-thread', (_event, input) => warmUnifiedWorkspaceThread(input));
   handle('unified-workspace:command', (_event, input) => unifiedReply(input, async service => {
@@ -13227,7 +13276,37 @@ function registerIpc() {
       if (input.action === 'startJarvisReview') jarvisDeliveryReview.start('manual');
       return { jarvisReview: jarvisDeliveryReview.state() };
     }
-    if (input.action !== 'sendThread') return service.command(input);
+    if (input.action !== 'sendThread') {
+      const result = await service.command(input);
+      if (input.action === 'attachProfileProject' && input.spaceId === 'personal' && result?.ok !== false) {
+        let attachedBotId = '';
+        try {
+          const ref = result?.botRef || input.botRef;
+          if (ref?.type === 'BotInstanceRef' && ref.id) attachedBotId = service.botId('personal', ref);
+        } catch (_) {}
+        if (attachedBotId && input.projectId && typeof getLocalDiscoveryHost === 'function') {
+          try {
+            const host = await getLocalDiscoveryHost();
+            await host.generateHandoffs(
+              { spaceId: 'personal', scopeRevision: input.scopeRevision },
+              service,
+              { projectId: input.projectId, botId: attachedBotId }
+            );
+          } catch (handoffErr) {
+            console.warn('[project-handoff] attachProfileProject handoff delivery skipped:', handoffErr?.code || handoffErr?.message || 'UNKNOWN');
+          }
+        }
+        if (typeof sendWorkbench === 'function') {
+          sendWorkbench('local-discovery:updated', {
+            spaceId: 'personal',
+            reason: 'project-attached',
+            ...(attachedBotId ? { botId: attachedBotId } : {}),
+            ...(input.projectId ? { projectId: input.projectId } : {})
+          });
+        }
+      }
+      return result;
+    }
     const thread = service.thread(input.spaceId, input.threadId);
     let status;
     if (thread.primaryProjectId || thread.primaryTaskId) {
@@ -13322,7 +13401,9 @@ function registerIpc() {
         throw Object.assign(new Error('无效字段：botId'), { code: 'UW_INVALID_BOT' });
       }
       service.projectSources(spaceId);
-      botRef = service.botReference(spaceId, requestedBotId);
+      botRef = /^botref_[a-f0-9]{40}$/.test(requestedBotId)
+        ? { type: 'BotInstanceRef', id: requestedBotId }
+        : service.botReference(spaceId, requestedBotId);
       attachedBotId = service.botId(spaceId, botRef);
     }
     let targetThread = null;
@@ -13414,6 +13495,28 @@ function registerIpc() {
         service.changed(spaceId);
       }
     }
+    if (spaceId === 'personal' && attachedBotId && project?.id) {
+      if (typeof getLocalDiscoveryHost === 'function') {
+        try {
+          const host = await getLocalDiscoveryHost();
+          await host.generateHandoffs(
+            { spaceId: 'personal', scopeRevision },
+            service,
+            { projectId: project.id, botId: attachedBotId }
+          );
+        } catch (handoffErr) {
+          console.warn('[project-handoff] import-session-project handoff delivery skipped:', handoffErr?.code || handoffErr?.message || 'UNKNOWN');
+        }
+      }
+      if (typeof sendWorkbench === 'function') {
+        sendWorkbench('local-discovery:updated', {
+          spaceId: 'personal',
+          reason: 'project-attached',
+          botId: attachedBotId,
+          projectId: project.id
+        });
+      }
+    }
     return { project, root, reused, attachedBotId };
   }));
   handle('unified-workspace:relocate-root', (_event, input) => unifiedReply(input, async service => {
@@ -13456,12 +13559,25 @@ function registerIpc() {
   handle('unified-workspace:read-session-subagents', (_event, input) => unifiedReply(input, service => service.readSessionSubagents(input)));
   handle('unified-workspace:cancel-search', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
-    (await unifiedWorkspaceServicePromise).files.cancel(input?.queryId); return { ok: true };
+    try {
+      (await unifiedWorkspaceServicePromise).files.cancel(input?.queryId);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'UW_FAILED', message: error?.code ? (error.message || '取消搜索失败') : '取消搜索失败，请重试。' };
+    }
   });
   handle('unified-workspace:open-file', (_event, input) => unifiedReply(input, async service => {
     const preview = await service.files.preview(input);
     const root = service.root(input.spaceId, input.rootId);
-    const target = fs.realpathSync(path.join(root.canonicalPath, preview.relativePath));
+    let target;
+    try {
+      target = fs.realpathSync(path.join(root.canonicalPath, preview.relativePath));
+    } catch (error) {
+      if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+        throw Object.assign(new Error('文件不存在或已移动，请刷新文件列表后重试。'), { code: 'UW_FILE_NOT_FOUND' });
+      }
+      throw Object.assign(new Error('无法访问所选文件，请核对目录权限后重试。'), { code: 'UW_OPEN_FAILED' });
+    }
     if (!target.startsWith(root.canonicalPath + path.sep)) throw Object.assign(new Error('文件已移出授权范围'), { code: 'UW_ROOT_ESCAPE' });
     const error = await shell.openPath(target);
     if (error) throw Object.assign(new Error(error), { code: 'UW_OPEN_FAILED' });
@@ -13818,12 +13934,12 @@ function registerIpc() {
     settingsCommitContext.assertCurrent();
     if (action === 'update' && (!request || Object.keys(request).length !== 1 ||
         typeof request.version !== 'string' || request.version !== managedOpenCodeRuntime.status().availableVersion)) {
-      return { ok: false, code: 'OPENCODE_OFFER_CHANGED' };
+      return { ok: false, code: 'OPENCODE_OFFER_CHANGED', message: 'OpenCode 更新提示已变化，请重新检查版本后再更新。' };
     }
     const row = action === 'update' ? await require('./src/executor-version-inventory').openCodeVersion({
       runtime: agents, catalog: executorCatalog, env: process.env, managed: managedOpenCodeRuntime
     }) : null;
-    if (row && row.installed !== false && !row.version) return { ok: false, code: 'OPENCODE_VERSION_UNKNOWN' };
+    if (row && row.installed !== false && !row.version) return { ok: false, code: 'OPENCODE_VERSION_UNKNOWN', message: '无法确认当前本机 OpenCode 版本，暂不执行自动更新。' };
     assertExecutionOpen(); settingsCommitContext.assertCurrent();
     const pending = action === 'update' ? managedOpenCodeRuntime.update({ version: request.version, currentVersion: row.version })
       : managedOpenCodeRuntime.rollback({ verifyExternal: async (version, signal) => {
@@ -13834,7 +13950,7 @@ function registerIpc() {
       } });
     sendWorkbench('executors:versions-changed', {});
     try { await pending; }
-    catch (error) { return { ok: false, code: error?.code || 'OPENCODE_UPDATE_FAILED' }; }
+    catch (error) { return { ok: false, code: error?.code || 'OPENCODE_UPDATE_FAILED', message: error?.message || 'OpenCode 版本操作未完成，请重试。' }; }
     finally {
       executorVersionEpoch++; executorVersionRows = null;
       sendWorkbench('executors:versions-changed', {});
@@ -13976,84 +14092,104 @@ function registerIpc() {
   // health center 2.0 tabs. Read-only projections; identities never carry raw
   // credentials and unprobed models report unknown rather than a guess.
   handle('bot-health:history', async (_event, input) => {
-    if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
-    const query = input && typeof input === 'object' ? input : {};
-    const botId = typeof query.botId === 'string' ? query.botId : '';
-    if (!validBotId(botId)) return { ok: false, message: '缺少或无效的 botId' };
-    const row = (await buildBotHealthRows()).find(value => value.id === botId);
-    if (!row) return { ok: false, message: '找不到这个 Bot' };
-    if (Object.hasOwn(query, 'identityKey') && query.identityKey !== row.identityKey)
-      return { ok: false, code: 'HEALTH_TARGET_CHANGED', message: '当前身份已变化，请刷新后查看。' };
-    const source = typeof query.source === 'string' ? query.source : '';
-    if (source && !['manual', 'scheduled', 'proactive', 'traffic', 'unknown'].includes(source))
-      return { ok: false, message: '无效的健康历史来源。' };
-    const out = { ok: true, at: Date.now(), identityKey: row.identityKey, warning: botHealthHistory.warning || '', layers: {} };
-    for (const layer of ['binding', 'harness', 'model']) {
-      const scope = { modelIdentityKey: layerIdentityKey(row, layer), ...(source ? { source } : {}),
-        ...(Number.isFinite(query.from) ? { from: query.from } : {}), ...(Number.isFinite(query.to) ? { to: query.to } : {}) };
-      out.layers[layer] = {
-        trend: botHealthHistory.trend(botId, layer, { ...scope, hours: Number.isFinite(query.hours) ? query.hours : 72 }),
-        summary: botHealthHistory.summary(botId, layer, scope),
-        incidents: botHealthHistory.incidents(botId, layer, scope).slice(-5),
-      };
+    try {
+      if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
+      const query = input && typeof input === 'object' ? input : {};
+      const botId = typeof query.botId === 'string' ? query.botId : '';
+      if (!validBotId(botId)) return { ok: false, message: '缺少或无效的 botId' };
+      const row = (await buildBotHealthRows()).find(value => value.id === botId);
+      if (!row) return { ok: false, message: '找不到这个 Bot' };
+      if (Object.hasOwn(query, 'identityKey') && query.identityKey !== row.identityKey)
+        return { ok: false, code: 'HEALTH_TARGET_CHANGED', message: '当前身份已变化，请刷新后查看。' };
+      const source = typeof query.source === 'string' ? query.source : '';
+      if (source && !['manual', 'scheduled', 'proactive', 'traffic', 'unknown'].includes(source))
+        return { ok: false, message: '无效的健康历史来源。' };
+      const out = { ok: true, at: Date.now(), identityKey: row.identityKey, warning: botHealthHistory.warning || '', layers: {} };
+      for (const layer of ['binding', 'harness', 'model']) {
+        const scope = { modelIdentityKey: layerIdentityKey(row, layer), ...(source ? { source } : {}),
+          ...(Number.isFinite(query.from) ? { from: query.from } : {}), ...(Number.isFinite(query.to) ? { to: query.to } : {}) };
+        out.layers[layer] = {
+          trend: botHealthHistory.trend(botId, layer, { ...scope, hours: Number.isFinite(query.hours) ? query.hours : 72 }),
+          summary: botHealthHistory.summary(botId, layer, scope),
+          incidents: botHealthHistory.incidents(botId, layer, scope).slice(-5),
+        };
+      }
+      return out;
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取健康历史失败，请刷新重试。') : '读取健康历史失败，请刷新重试。' };
     }
-    return out;
   });
   handle('bot-health:providers', async () => {
-    if (!botHealthCenter || !config) return { ok: false, message: '健康中心尚未初始化' };
-    const view = config.view();
-    const providers = providerViews({
-      profiles: Array.isArray(view.profiles) ? view.profiles : [],
-      bots: Array.isArray(currentState.bots) ? currentState.bots : [],
-      describe: botHealthDescribe,
-      inspect: (identity) => botHealthCenter.inspect(identity),
-    });
-    return { ok: true, at: Date.now(), providers };
+    try {
+      if (!botHealthCenter || !config) return { ok: false, message: '健康中心尚未初始化' };
+      const view = config.view();
+      const providers = providerViews({
+        profiles: Array.isArray(view.profiles) ? view.profiles : [],
+        bots: Array.isArray(currentState.bots) ? currentState.bots : [],
+        describe: botHealthDescribe,
+        inspect: (identity) => botHealthCenter.inspect(identity),
+      });
+      return { ok: true, at: Date.now(), providers };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取供应商健康状态失败，请刷新重试。') : '读取供应商健康状态失败，请刷新重试。' };
+    }
   });
   handle('bot-health:harness', async (_event, input) => {
-    const rows = await buildBotHealthRows();
-    const result = { ok: true, at: Date.now(), harnesses: harnessViews(rows) };
-    if (input?.developmentScope) {
-      const scope = input.developmentScope;
-      result.development = await unifiedReply(scope, service => readDevelopmentPanorama(service, scope, result.harnesses));
+    try {
+      const rows = await buildBotHealthRows();
+      const result = { ok: true, at: Date.now(), harnesses: harnessViews(rows) };
+      if (input?.developmentScope) {
+        const scope = input.developmentScope;
+        result.development = await unifiedReply(scope, service => readDevelopmentPanorama(service, scope, result.harnesses));
+      }
+      return result;
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取 Harness 状态失败，请刷新重试。') : '读取 Harness 状态失败，请刷新重试。' };
     }
-    return result;
   });
   handle('bot-health:agent-projection', async () => {
-    if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
-    const rows = await buildBotHealthRows();
-    return {
-      ok: true,
-      schemaVersion: 1,
-      at: Date.now(),
-      bots: agentProjection({
-        rows,
-        now: Date.now(),
-        history: (botId, layer, scope) => ({
-          summary: botHealthHistory.summary(botId, layer, scope),
+    try {
+      if (!botHealthHistory) return { ok: false, message: '健康历史尚未初始化' };
+      const rows = await buildBotHealthRows();
+      return {
+        ok: true,
+        schemaVersion: 1,
+        at: Date.now(),
+        bots: agentProjection({
+          rows,
+          now: Date.now(),
+          history: (botId, layer, scope) => ({
+            summary: botHealthHistory.summary(botId, layer, scope),
+          }),
         }),
-      }),
-    };
+      };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取健康投影失败，请刷新重试。') : '读取健康投影失败，请刷新重试。' };
+    }
   });
   handle('bot-health:suggestions', async (_event, input) => {
-    if (!botHealthCenter || !botHealthHistory) return { ok: false, message: '健康中心尚未初始化' };
-    const query = input && typeof input === 'object' ? input : {};
-    const requested = typeof query.botId === 'string' ? query.botId : '';
-    if (requested && !validBotId(requested)) return { ok: false, message: '无效的 botId' };
-    const rows = await buildBotHealthRows();
-    const targets = requested ? rows.filter((row) => row.id === requested) : rows;
-    if (requested && !targets.length) return { ok: false, message: '找不到这个 Bot' };
-    const results = targets.map((row) => {
-      const evaluated = evaluateBotHealthSuggestions(row, rows);
-      return {
-        botId: row.id,
-        name: row.name,
-        catalogVersion: evaluated.catalogVersion,
-        suggestions: evaluated.suggestions,
-        suppressed: evaluated.suppressed,
-      };
-    });
-    return { ok: true, at: Date.now(), bots: results };
+    try {
+      if (!botHealthCenter || !botHealthHistory) return { ok: false, message: '健康中心尚未初始化' };
+      const query = input && typeof input === 'object' ? input : {};
+      const requested = typeof query.botId === 'string' ? query.botId : '';
+      if (requested && !validBotId(requested)) return { ok: false, message: '无效的 botId' };
+      const rows = await buildBotHealthRows();
+      const targets = requested ? rows.filter((row) => row.id === requested) : rows;
+      if (requested && !targets.length) return { ok: false, message: '找不到这个 Bot' };
+      const results = targets.map((row) => {
+        const evaluated = evaluateBotHealthSuggestions(row, rows);
+        return {
+          botId: row.id,
+          name: row.name,
+          catalogVersion: evaluated.catalogVersion,
+          suggestions: evaluated.suggestions,
+          suppressed: evaluated.suppressed,
+        };
+      });
+      return { ok: true, at: Date.now(), bots: results };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取健康建议失败，请刷新重试。') : '读取健康建议失败，请刷新重试。' };
+    }
   });
   handle('bot-health:suggestion-action', (_event, input) => actOnBotHealthSuggestion(input));
   // Compatibility alias remains a persisted mute of an exact current finding.
@@ -14069,9 +14205,13 @@ function registerIpc() {
     return botHealthScheduler.configure(input && typeof input === 'object' ? input : {});
   });
   handle('bot-health:snapshot', async () => {
-    if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
-    const rows = await buildBotHealthRows();
-    return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
+    try {
+      if (!botHealthCenter) return { ok: false, message: '健康中心尚未初始化' };
+      const rows = await buildBotHealthRows();
+      return { ok: true, at: Date.now(), warning: botHealthCenter.warning || '', rows };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'BOT_HEALTH_FAILED', message: error?.code ? (error.message || '读取健康快照失败，请刷新重试。') : '读取健康快照失败，请刷新重试。' };
+    }
   });
   handle('bot-health:check', async (_event, input) => {
     const botId = typeof input === 'string' ? input : String(input?.botId || '');

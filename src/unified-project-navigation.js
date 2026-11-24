@@ -56,11 +56,18 @@ class UnifiedProjectNavigation {
       navigation: { projectRoots, botRoots, botProjects } };
   }
   ensureRoot(input, directory, project, botRef, existingBotDirectory = false) {
-    const canonical = fs.realpathSync(directory), stat = fs.statSync(canonical, { bigint: true });
+    let canonical, stat;
+    try {
+      canonical = fs.realpathSync(directory);
+      stat = fs.statSync(canonical, { bigint: true });
+    } catch (error) {
+      fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；请确认目录存在并具有访问权限');
+    }
     if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
     const objectIdentity = identity(stat);
-    let root = this.workspace.repository.listEntities({ spaceId: input.spaceId, type: 'RootBinding' }).find(item =>
+    const matchingRoots = this.workspace.repository.listEntities({ spaceId: input.spaceId, type: 'RootBinding' }).filter(item =>
       !item.revokedAt && item.hostId === 'local' && sameFilesystemIdentity(item.filesystemIdentity, objectIdentity));
+    let root = matchingRoots.find(item => item.canonicalPath === canonical) || matchingRoots[0] || null;
     if (root) {
       // The same object may have moved. Reuse only a still-valid locator.
       this.workspace.root(input.spaceId, root.id);
@@ -98,7 +105,12 @@ class UnifiedProjectNavigation {
         const directory = await this.getBotDirectory({ spaceId, botId });
         this.guard(input); if (project) this.project(input);
         for (const candidate of (Array.isArray(directory) ? directory : directory ? [directory] : [])) {
-          ids.push(this.ensureRoot(input, candidate, project, botRef, true));
+          try {
+            ids.push(this.ensureRoot(input, candidate, project, botRef, true));
+          } catch (error) {
+            if (['ROOT_OFFLINE', 'ROOT_ACCESS_DENIED', 'UW_INVALID_ROOT'].includes(error?.code)) continue;
+            throw error;
+          }
         }
       }
       if (!ids.length && chosenPath) ids.push(this.ensureRoot(input, chosenPath, project, botRefs.length === 1 ? botRefs[0] : null));

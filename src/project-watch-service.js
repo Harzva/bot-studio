@@ -29,8 +29,9 @@ class ProjectWatchService {
     return analyzeTaskDependencyGraph(steps, tasks);
   }
   _list(spaceId, type = 'ProjectWatch') {
+    const rows = (this.repository.listEntities || this.repository.list).call(this.repository, { spaceId, type });
     this.spaces.add(spaceId);
-    return (this.repository.listEntities || this.repository.list).call(this.repository, { spaceId, type });
+    return rows;
   }
   _get(spaceId, id) { return (this.repository.getEntity || this.repository.get).call(this.repository, { spaceId, ref: { type: 'ProjectWatch', id } }); }
   _save(watch) {
@@ -155,27 +156,39 @@ class ProjectWatchService {
   }
   async tick() {
     if (this.closed || this.failedClosed) return;
-    const spaces = new Set([...this.spaces, ...this.spaceIds()]);
+    const liveSpaces = new Set(this.spaceIds());
+    const spaces = new Set([...this.spaces, ...liveSpaces]);
     const jobs = [];
-    for (const spaceId of spaces) for (const w of this._list(spaceId)) {
-      if (w.expiresAt <= this.now()) this._abortAssessment(w.id);
-      if (FINAL.has(w.status) || w.status === 'paused') {
-        if (w.status === 'completed' && (w.pendingNotice || this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs)) && !this.running.has(w.id)) {
-          const notice = this._notice(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, notice); jobs.push(notice);
+    for (const spaceId of spaces) {
+      let watches;
+      try { watches = this._list(spaceId); }
+      catch (error) {
+        if (['SCOPE_DENIED', 'UW_SCOPE_REVOKED'].includes(error?.code)) {
+          if (!liveSpaces.has(spaceId)) this.spaces.delete(spaceId);
+          continue;
         }
-        if (Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)) && !this.running.has(w.id)) {
-          const reconcile = this._cancelOwned(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, reconcile); jobs.push(reconcile);
-        }
-        continue;
+        throw error;
       }
-      if (this.running.has(w.id)) { jobs.push(this.running.get(w.id)); continue; }
-      const first = !this.started.has(w.id);
-      const dueAt = w.status === 'expired' ? w.nextCheckAt : Math.min(w.nextCheckAt, w.expiresAt);
-      const noticeDue = this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs) || w.pendingNotice && (watchNoticeUrgent(w, w.pendingNotice) || !quiet(w, this.now()) && (w.lastNoticeAt == null || this.now() - w.lastNoticeAt >= 3600000));
-      if (!first && this.now() < dueAt && !noticeDue) continue;
-      this.started.add(w.id);
-      const p = this._check(w, first).catch(error => this._recordError(w, error)).finally(() => this.running.delete(w.id));
-      this.running.set(w.id, p); jobs.push(p);
+      for (const w of watches) {
+        if (w.expiresAt <= this.now()) this._abortAssessment(w.id);
+        if (FINAL.has(w.status) || w.status === 'paused') {
+          if (w.status === 'completed' && (w.pendingNotice || this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs)) && !this.running.has(w.id)) {
+            const notice = this._notice(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, notice); jobs.push(notice);
+          }
+          if (Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)) && !this.running.has(w.id)) {
+            const reconcile = this._cancelOwned(w).finally(() => this.running.delete(w.id)); this.running.set(w.id, reconcile); jobs.push(reconcile);
+          }
+          continue;
+        }
+        if (this.running.has(w.id)) { jobs.push(this.running.get(w.id)); continue; }
+        const first = !this.started.has(w.id);
+        const dueAt = w.status === 'expired' ? w.nextCheckAt : Math.min(w.nextCheckAt, w.expiresAt);
+        const noticeDue = this._recoverableNotice(w) && (w.noticeRecoveryAt == null || this.now() >= w.noticeRecoveryAt + w.intervalMs) || w.pendingNotice && (watchNoticeUrgent(w, w.pendingNotice) || !quiet(w, this.now()) && (w.lastNoticeAt == null || this.now() - w.lastNoticeAt >= 3600000));
+        if (!first && this.now() < dueAt && !noticeDue) continue;
+        this.started.add(w.id);
+        const p = this._check(w, first).catch(error => this._recordError(w, error)).finally(() => this.running.delete(w.id));
+        this.running.set(w.id, p); jobs.push(p);
+      }
     }
     await Promise.all(jobs);
   }

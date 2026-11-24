@@ -29,7 +29,15 @@ function launchIdentity(launch) {
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 const IS_WIN = process.platform === 'win32';
-const POSIX_MINIMAL_SYSTEM_DIRS = new Set(['/usr/bin', '/bin', '/usr/sbin', '/sbin']);
+const POSIX_MINIMAL_SYSTEM_DIRS = new Set([
+  '/usr/bin',
+  '/bin',
+  '/usr/sbin',
+  '/sbin',
+  '/usr/local/bin',
+  '/System/Cryptexes/App/usr/bin',
+  '/Library/Apple/usr/bin'
+]);
 
 function splitPath(pathEnv) {
   return String(pathEnv || '').split(IS_WIN ? ';' : ':').filter(Boolean);
@@ -104,7 +112,7 @@ function resolveSearchPathContext(opts = {}) {
   const explicitEmpty = rawPath === '' || (rawPath !== undefined && splitPath(rawPath).length === 0);
   const strict = opts.env?.OPENBOT_STRICT_PATH === '1' || process.env.OPENBOT_STRICT_PATH === '1';
   const fromUndefinedPath = opts.pathEnv === undefined && !hasExplicitEnvPath;
-  const fromFinderPath = isMinimalFinderPath(rawPath) && (!opts.env || opts.env.PATH === rawPath);
+  const fromFinderPath = isMinimalFinderPath(rawPath) && (!opts.env || !hasExplicitEnvPath || opts.env.PATH === rawPath);
   if (!explicitEmpty && !strict && (fromUndefinedPath || fromFinderPath)) {
     const homeDir = env.HOME || process.env.HOME || os.homedir();
     const enriched = enrichPathEnv(rawPath, homeDir);
@@ -385,15 +393,19 @@ function adapterInventory() {
 
 /* ------------------------------ 探测 ------------------------------ */
 
+function isExecutableFile(filePath) {
+  try {
+    fs.accessSync(filePath, fs.constants.X_OK);
+    return fs.statSync(filePath).isFile();
+  } catch (_) {
+    return false;
+  }
+}
+
 function findBin(bin, pathEnv) {
   if (!bin) return '';
   if (bin.indexOf('/') >= 0 || (IS_WIN && bin.indexOf('\\') >= 0)) {
-    try {
-      fs.accessSync(bin, fs.constants.X_OK);
-      return bin;
-    } catch (e) {
-      return '';
-    }
+    return isExecutableFile(bin) ? bin : '';
   }
   const effectivePathEnv = pathEnv === undefined
     ? enrichPathEnv(process.env.PATH, process.env.HOME || os.homedir())
@@ -401,10 +413,7 @@ function findBin(bin, pathEnv) {
   const dirs = splitPath(effectivePathEnv);
   for (let i = 0; i < dirs.length; i++) {
     const p = path.join(dirs[i], bin + (IS_WIN ? '.cmd' : ''));
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      return p;
-    } catch (e) { /* 继续找 */ }
+    if (isExecutableFile(p)) return p;
   }
   return '';
 }

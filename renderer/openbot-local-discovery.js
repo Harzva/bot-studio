@@ -373,9 +373,19 @@
     return result;
   }
 
+  function resolveBridge(methodName) {
+    if (methodName) {
+      if (root.api && typeof root.api[methodName] === 'function') return root.api;
+      if (root.grokbot && typeof root.grokbot[methodName] === 'function') return root.grokbot;
+    }
+    if (root.api && typeof root.api.localDiscovery === 'function') return root.api;
+    if (root.grokbot && typeof root.grokbot.localDiscovery === 'function') return root.grokbot;
+    return root.grokbot || root.api || null;
+  }
+
   function invoke(action, input, scope) {
     validateScope(scope);
-    var api = root.api && typeof root.api.localDiscovery === 'function' ? root.api : root.grokbot;
+    var api = resolveBridge('localDiscovery');
     if (!api || typeof api.localDiscovery !== 'function') {
       return Promise.reject(new Error(tr('本机发现服务暂不可用。', 'Local discovery is not available yet.')));
     }
@@ -430,11 +440,15 @@
       preferFresh: options.preferFresh === true,
       title: options.title ? String(options.title) : undefined
     };
-    var call = typeof bridge.projectConversationOpen === 'function'
-      ? Promise.resolve(bridge.projectConversationOpen(payload)).then(function (result) {
+    var targetBridge = resolveBridge('projectConversationOpen');
+    var call = targetBridge && typeof targetBridge.projectConversationOpen === 'function'
+      ? Promise.resolve(targetBridge.projectConversationOpen(payload)).then(function (result) {
           if (!result || result.ok !== true) {
             var error = new Error(errorText(result, tr('未能打开工程对话。', 'Could not open project conversation.')));
             if (result && result.code) error.code = result.code;
+            if (result && (result.rawMessage || result.message || result.error)) error.rawMessage = String(result.rawMessage || result.message || result.error);
+            var detail = errorDetailText(result);
+            if (detail) error.detail = detail;
             throw error;
           }
           return result;
@@ -449,10 +463,11 @@
   function projectSessions(options) {
     options = options || {};
     var scope = options.scope;
-    if (!scope || typeof bridge.projectConversationSessions !== 'function') {
+    var targetBridge = resolveBridge('projectConversationSessions');
+    if (!scope || !targetBridge || typeof targetBridge.projectConversationSessions !== 'function') {
       return Promise.resolve({ ok: true, studioThreads: [], nativeSessions: [] });
     }
-    return Promise.resolve(bridge.projectConversationSessions({
+    return Promise.resolve(targetBridge.projectConversationSessions({
       spaceId: scope.spaceId,
       scopeRevision: scope.scopeRevision,
       projectId: String(options.projectId || ''),
@@ -461,6 +476,9 @@
       if (!result || result.ok !== true) {
         var error = new Error(errorText(result, tr('读取工程会话失败。', 'Could not load project sessions.')));
         if (result && result.code) error.code = result.code;
+        if (result && (result.rawMessage || result.message || result.error)) error.rawMessage = String(result.rawMessage || result.message || result.error);
+        var detail = errorDetailText(result);
+        if (detail) error.detail = detail;
         throw error;
       }
       return result;
@@ -673,17 +691,26 @@
     this.projectSort = 'priority';
     this.overviewReceipt = null;
     this.overviewError = '';
+    this.overviewErrorDetail = '';
     this.scanSettingsOpen = null;
     this.unavailableAgentsOpen = false;
     this.diagnosticsOpen = false;
     this.priorFocus = root.document.activeElement;
     this._onKeyDown = this.onKeyDown.bind(this);
     var bgSelf = this;
-    var bridgeApi = typeof api === 'function' ? api() : null;
+    var bridgeApi = resolveBridge('onLocalDiscoveryUpdated');
     this._unsubBg = bridgeApi && typeof bridgeApi.onLocalDiscoveryUpdated === 'function'
       ? bridgeApi.onLocalDiscoveryUpdated(function (payload) {
           if (bgSelf.closed || bgSelf.isBusy() || bgSelf.isRunning()) return;
-          if (!payload || payload.spaceId === bgSelf.scope?.spaceId) bgSelf.loadState(true);
+          if (!payload || !payload.spaceId || payload.spaceId === bgSelf.scope?.spaceId) {
+            var reason = payload && payload.reason ? String(payload.reason) : '';
+            if (!reason || reason === 'web-overview-imported' || reason === 'handoff-delivered' || reason === 'project-attached') {
+              bgSelf.projectPreview = null;
+              bgSelf.preselectedScanId = '';
+              bgSelf.clearProjectPreviewError();
+            }
+            bgSelf.loadState(true);
+          }
         })
       : null;
     this.mount();
@@ -733,12 +760,24 @@
     this.projectImportErrorDetail = '';
   };
 
+  DiscoveryDialog.prototype.setOverviewError = function (error, fallback) {
+    var pair = normalizeErrorPair(error, fallback);
+    this.overviewError = pair.message;
+    this.overviewErrorDetail = pair.detail;
+  };
+
+  DiscoveryDialog.prototype.clearOverviewError = function () {
+    this.overviewError = '';
+    this.overviewErrorDetail = '';
+  };
+
   DiscoveryDialog.prototype.activeErrorDetail = function () {
     if (this.stateLoading || this.stopPending) return '';
-    if (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects'].indexOf(this.localAction) >= 0) return '';
+    if (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects', 'openOverviewWeb'].indexOf(this.localAction) >= 0) return '';
     if (this.actionError) return this.actionErrorDetail || '';
     if (!this.isRunning() && this.localAction === 'previewProjects') return '';
     if (this.projectImportError) return this.projectImportErrorDetail || '';
+    if (this.overviewError) return this.overviewErrorDetail || '';
     if (this.stateError) return this.stateErrorDetail || '';
     if (this.projectImportReceipt || this.state.status === 'cancelled') return '';
     return this.state.error ? errorDetailText(this.state.error) : '';
@@ -823,12 +862,15 @@
       this.projectPreview = null;
       this.clearProjectPreviewError();
       this.clearProjectImportError();
+      this.clearOverviewError();
+      this.overviewReceipt = null;
       this.projectImportDraft.clear();
       this.projectImportRequest = null;
       this.projectImportReceipt = null;
       this.preselectedScanId = '';
     } else if (['scan', 'analyze', 'apply'].indexOf(action) >= 0) {
       this.clearProjectImportError();
+      this.clearOverviewError();
     }
     this.state = stateObject(result);
     this.stateLoaded = true;
@@ -856,6 +898,7 @@
       this.stateLoading = true;
       this.clearActionError();
       this.clearProjectImportError();
+      this.clearOverviewError();
       this.clearStateError();
       this.render();
     }
@@ -870,6 +913,7 @@
       if (!poll) {
         self.clearActionError();
         self.clearProjectImportError();
+        self.clearOverviewError();
       }
       self.releaseCompletedOperation();
       return true;
@@ -919,6 +963,7 @@
     this.lastAction = action;
     this.clearActionError();
     this.clearProjectImportError();
+    this.clearOverviewError();
     this.clearStateError();
     this.exportReceipt = null;
     this.render();
@@ -946,6 +991,7 @@
       }
       self.clearActionError();
       self.clearProjectImportError();
+      self.clearOverviewError();
       self.clearStateError();
       if ((action === 'apply' || action === 'import') && typeof root.dispatchEvent === 'function' && typeof root.CustomEvent === 'function') {
         try { root.dispatchEvent(new root.CustomEvent('openbot:projects-updated', { detail: { reason: 'discovery-' + action } })); } catch (_) {}
@@ -986,8 +1032,8 @@
   DiscoveryDialog.prototype.openWebOverview = function () {
     var self = this;
     if (this.closed || this.isBusy()) return Promise.resolve(false);
-    try { this.ensureScope(); } catch (error) { this.setProjectImportError(error); this.render(); return Promise.resolve(false); }
-    this.overviewError = '';
+    try { this.ensureScope(); } catch (error) { this.setOverviewError(error); this.render(); return Promise.resolve(false); }
+    this.clearOverviewError();
     this.overviewReceipt = null;
     this.localAction = 'openOverviewWeb';
     this.render();
@@ -997,7 +1043,7 @@
       return true;
     }).catch(function (error) {
       if (!self.closed) {
-        self.overviewError = errorText(error, tr('暂时无法打开工程发现网页总览。', 'Could not open discovery web overview.'));
+        self.setOverviewError(error, tr('暂时无法打开工程发现网页总览。', 'Could not open discovery web overview.'));
       }
       return false;
     }).finally(function () {
@@ -1207,6 +1253,7 @@
     this.localAction = 'importProjects';
     this.clearActionError();
     this.clearProjectImportError();
+    this.clearOverviewError();
     this.clearStateError();
     this.render();
     var requestId = this.projectImportRequest.id;
@@ -1343,6 +1390,8 @@
     this.clearStateError();
     this.clearProjectPreviewError();
     this.clearProjectImportError();
+    this.clearOverviewError();
+    this.overviewReceipt = null;
     if (this.pollTimer) root.clearTimeout(this.pollTimer);
     if (typeof this._unsubBg === 'function') { try { this._unsubBg(); } catch (_) {} this._unsubBg = null; }
     root.document.removeEventListener('keydown', this._onKeyDown, true);
@@ -1509,6 +1558,24 @@
 
     if (this.projectImportReceipt) this.renderProjectImportReceipt(this.content);
     if (this.canReviewProjects()) this.renderProjectImport(this.content);
+    if (!(this.canReviewProjects() && this.projectPreview) && (this.overviewError || (this.overviewReceipt && this.overviewReceipt.url))) {
+      var overviewSection = el('section', 'owld-section owld-overview-feedback');
+      overviewSection.dataset.owldOverviewFeedback = 'true';
+      if (this.overviewError) {
+        var errNode = el('p', 'owld-coverage-note', this.overviewError);
+        errNode.setAttribute('role', 'alert');
+        overviewSection.appendChild(errNode);
+        var ovDetailNode = renderDetailsNode(this.overviewErrorDetail);
+        if (ovDetailNode) overviewSection.appendChild(ovDetailNode);
+      } else if (this.overviewReceipt && this.overviewReceipt.url) {
+        var okNote = el('p', 'owld-help owld-overview-note',
+          tr('已在浏览器打开工程发现与交接网页总览（' + (this.overviewReceipt.projectCount || 0) + ' 个工程），可在网页中排序并一键确认导入交接。',
+            'Opened discovery web overview (' + (this.overviewReceipt.projectCount || 0) + ' projects) in your browser for sorting and batch handoff.'));
+        okNote.setAttribute('role', 'status');
+        overviewSection.appendChild(okNote);
+      }
+      this.content.appendChild(overviewSection);
+    }
 
     var settingsDisclosure = el('details', 'owld-scan-settings');
     settingsDisclosure.dataset.owldScanSettings = 'true';
@@ -1529,8 +1596,8 @@
     if (this.draftProposal) this.renderProposal(this.content);
 
     var statusText = this.statusMessage();
-    var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects'].indexOf(this.localAction) >= 0);
-    this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.stateError)) || !busy && !this.projectImportReceipt && this.state.status === 'failed'));
+    var inLocalProgress = this.stateLoading || this.stopPending || (!this.isRunning() && ['scan', 'analyze', 'apply', 'importProjects', 'openOverviewWeb'].indexOf(this.localAction) >= 0);
+    this.status.classList.toggle('is-error', !inLocalProgress && !!(this.actionError || (!this.isRunning() && this.localAction === 'previewProjects' ? false : (this.projectImportError || this.overviewError || this.stateError)) || !busy && !this.projectImportReceipt && this.state.status === 'failed'));
     if (this.statusText.textContent !== statusText) this.statusText.textContent = statusText;
     if (this.statusDetailsMount) {
       this.statusDetailsMount.replaceChildren();
@@ -1638,10 +1705,11 @@
       if (this.localAction === 'analyze') return tr('正在发起分析…', 'Starting analysis…');
       if (this.localAction === 'apply') return tr('正在发起初始化…', 'Starting initialization…');
       if (this.localAction === 'importProjects') return tr('正在导入所选工程…', 'Importing the selected projects…');
+      if (this.localAction === 'openOverviewWeb') return tr('正在打开工程发现网页总览…', 'Opening discovery web overview…');
     }
     if (this.actionError) return this.actionError;
     if (!this.isRunning() && this.localAction === 'previewProjects') return tr('正在核对工程和工作树…', 'Checking projects and worktrees…');
-    if (this.projectImportError || this.stateError) return this.projectImportError || this.stateError;
+    if (this.projectImportError || this.overviewError || this.stateError) return this.projectImportError || this.overviewError || this.stateError;
     if (this.projectImportReceipt) {
       var linked = this.projectImportReceipt.projects.filter(function (project) { return project.botRef; }).length;
       return linked ? tr('工程导入完成，已为 ' + linked + ' 个工程关联 BOT。', 'Projects imported. Linked BOTs for ' + linked + (linked === 1 ? ' project.' : ' projects.'))
@@ -2162,13 +2230,27 @@
         actions.appendChild(history);
       }
       if (project.handoff && (project.handoff.htmlPath || project.handoff.mdPath)) {
+        var openReceiptHandoff = function (btn, format) {
+          try { self.ensureScope(); } catch (error) { self.setProjectImportError(error); self.render(); return; }
+          if (btn.disabled) return;
+          btn.disabled = true;
+          self.clearProjectImportError();
+          openHandoff({ scope: self.scope, projectId: project.id, format: format, botId: project.botId }).catch(function (error) {
+            if (!self.closed) {
+              self.setProjectImportError(error, tr('未能打开交接文档。', 'Could not open handoff document.'));
+              self.render();
+            }
+          }).finally(function () {
+            if (!self.closed && btn.isConnected) btn.disabled = false;
+          });
+        };
         var htmlHandoffBtn = button(tr('交接网页 (HTML)', 'Handoff (HTML)'), 'owld-secondary', function () {
-          void openHandoff({ scope: self.scope, projectId: project.id, format: 'html', botId: project.botId });
+          openReceiptHandoff(htmlHandoffBtn, 'html');
         });
         htmlHandoffBtn.dataset.owldImportHandoffHtml = project.id;
         actions.appendChild(htmlHandoffBtn);
         var mdHandoffBtn = button(tr('交接文档 (MD)', 'Handoff (MD)'), 'owld-link', function () {
-          void openHandoff({ scope: self.scope, projectId: project.id, format: 'md', botId: project.botId });
+          openReceiptHandoff(mdHandoffBtn, 'md');
         });
         mdHandoffBtn.dataset.owldImportHandoffMd = project.id;
         actions.appendChild(mdHandoffBtn);

@@ -69,26 +69,55 @@ function isUsefulProjectPath(p) {
   if (homeResolved && resolved === homeResolved) return false;
   let tmpReal = '';
   try { tmpReal = fs.realpathSync(os.tmpdir()); } catch { tmpReal = ''; }
+  const tmpResolved = path.resolve(os.tmpdir());
   const blockedExact = new Set([
     '/tmp',
     '/private/tmp',
+    '/var',
+    '/private/var',
     '/var/folders',
     '/private/var/folders',
+    '/Volumes',
+    '/Users',
+    '/private',
+    '/etc',
+    '/usr',
+    '/bin',
+    '/sbin',
+    '/opt',
+    '/dev',
     '/System',
     '/Library',
     '/Applications',
-    path.resolve(os.tmpdir()),
+    tmpResolved,
     tmpReal,
     homeResolved ? path.join(homeResolved, 'Library') : ''
   ].filter(Boolean));
   if (blockedExact.has(resolved)) return false;
+  // Bare external disk mount points (e.g. /Volumes/T7, /Volumes/SanDisk) are never individual projects
+  if (/^\/Volumes\/[^/]+$/.test(resolved)) return false;
   const blockedPrefixes = [
     '/System' + path.sep,
     '/Library' + path.sep,
     homeResolved ? path.join(homeResolved, 'Library') + path.sep : ''
   ].filter(Boolean);
+  // Filter /tmp/* and /private/tmp/* when os.tmpdir() is elsewhere (e.g. macOS /var/folders/.../T)
+  if (tmpResolved !== '/tmp' && tmpReal !== '/tmp' && tmpReal !== '/private/tmp') {
+    blockedPrefixes.push('/tmp' + path.sep, '/private/tmp' + path.sep);
+  }
   if (blockedPrefixes.some(prefix => resolved.startsWith(prefix))) return false;
-  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/.test(resolved)) return false;
+  // Filter agent-internal homes, scratch spaces, and caches directly under user's home directory
+  if (homeResolved && resolved.startsWith(homeResolved + path.sep)) {
+    const firstSeg = resolved.slice(homeResolved.length + 1).split(path.sep)[0];
+    if (/^\.(?:codex|codex-managed-agent|claude|gemini|zcode|kimi|kimi-code|opencode|pi|hermes|workbuddy|codebuddy|grok|cursor|openbot|Trash|cache|npm|yarn|pnpm-store)$/i.test(firstSeg)) {
+      return false;
+    }
+  }
+  // Filter disposable benchmark, managed build-runs, caches, harness evidence subtrees, and UUID drafts
+  if (/(?:^|\/)(?:bot-benchmark-tmp|build-runs|node_modules|\.git|\.Trash|\.cache|\.pytest_cache|__pycache__)(?:\/|$)/i.test(resolved)) return false;
+  if (/(?:^|\/)(?:OpenBot|Builds)\/[^/]+\/evidence(?:\/|$)/i.test(resolved)) return false;
+  if (/(?:^|\/)data\/spaces\/[^/]+\/(?:work|files)(?:\/|$)/i.test(resolved)) return false;
+  if (/(?:^|\/)draft-(?:[0-9a-f]{8}-[0-9a-f]{4}-|[A-Za-z0-9_-]+\.[A-Za-z0-9]{6,}(?:\/|$))/i.test(resolved)) return false;
   return true;
 }
 
@@ -147,6 +176,7 @@ function createActivityBucket(canonicalPath) {
   return {
     canonicalPath,
     sessionKeys: new Set(),
+    aggregateSessionCount: 0,
     sessionCount: 0,
     agents: new Map(), // runtime -> { runtime, label, sessions }
     lastActiveAt: 0,
@@ -170,10 +200,21 @@ function addActivityRecord(buckets, rawCwd, entry = {}) {
     buckets.set(canon, bucket);
   }
   const runtime = String(entry.runtime || 'agent').toLowerCase();
-  const sessionCountAdd = Math.max(0, Number(entry.sessionCount || (entry.sessionId ? 1 : 0)) || 0);
+  const hasExplicitSessionCount = entry.sessionCount !== undefined && entry.sessionCount !== null;
+  const sessionCountAdd = hasExplicitSessionCount
+    ? Math.max(0, Number(entry.sessionCount) || 0)
+    : (entry.sessionId ? 1 : 0);
   const sessionKey = entry.sessionId ? `${runtime}:${entry.sessionId}` : '';
 
-  if (sessionKey) {
+  if (hasExplicitSessionCount) {
+    if (sessionCountAdd > 0) {
+      bucket.aggregateSessionCount = (bucket.aggregateSessionCount || 0) + sessionCountAdd;
+      bucket.sessionCount += sessionCountAdd;
+      const agentEntry = bucket.agents.get(runtime) || { runtime, label: runtimeLabel(runtime), sessions: 0 };
+      agentEntry.sessions += sessionCountAdd;
+      bucket.agents.set(runtime, agentEntry);
+    }
+  } else if (sessionKey) {
     if (!bucket.sessionKeys.has(sessionKey)) {
       bucket.sessionKeys.add(sessionKey);
       bucket.sessionCount += 1;
@@ -181,11 +222,6 @@ function addActivityRecord(buckets, rawCwd, entry = {}) {
       agentEntry.sessions += 1;
       bucket.agents.set(runtime, agentEntry);
     }
-  } else if (sessionCountAdd > 0) {
-    bucket.sessionCount += sessionCountAdd;
-    const agentEntry = bucket.agents.get(runtime) || { runtime, label: runtimeLabel(runtime), sessions: 0 };
-    agentEntry.sessions += sessionCountAdd;
-    bucket.agents.set(runtime, agentEntry);
   }
 
   const ts = normalizeTimestampMs(entry.updatedAtMs || entry.updatedAt);
@@ -1113,6 +1149,16 @@ function enrichPreviewProjects({
     ? activityBuckets
     : collectLocalAgentActivity({ agentHomes, workspace, insightsBundle, snapshotRoot });
 
+  // When cached agent-home buckets are supplied without Studio activity, overlay fresh
+  // read-only workspace Studio activity without mutating the caller's cached Map.
+  const studioBuckets = new Map();
+  if (activityBuckets instanceof Map && workspace) {
+    const hasStudioInCache = [...activityBuckets.values()].some(b => b && b.agents instanceof Map && b.agents.has('studio'));
+    if (!hasStudioInCache) {
+      collectWorkspaceStudioActivity(workspace, studioBuckets);
+    }
+  }
+
   // Assign each activity cwd to the deepest matching discovered project root (avoids double counting parent + nested repos)
   const rootEntries = [];
   for (const proj of projects) {
@@ -1124,13 +1170,15 @@ function enrichPreviewProjects({
   rootEntries.sort((a, b) => b.path.length - a.path.length);
 
   const bucketsByProject = new Map();
-  for (const [cwd, bucket] of buckets.entries()) {
+  const assignBucket = (cwd, bucket) => {
     const matched = rootEntries.find(entry => cwd === entry.path || cwd.startsWith(entry.path + path.sep));
-    if (!matched) continue;
+    if (!matched) return;
     const list = bucketsByProject.get(matched.projectId) || [];
     list.push(bucket);
     bucketsByProject.set(matched.projectId, list);
-  }
+  };
+  for (const [cwd, bucket] of buckets.entries()) assignBucket(cwd, bucket);
+  for (const [cwd, bucket] of studioBuckets.entries()) assignBucket(cwd, bucket);
 
   const enriched = projects.map(project => {
     const primaryRoot = (project.roots || []).find(r => r.status === 'ready')?.path || project.roots?.[0]?.path || '';
@@ -1142,7 +1190,7 @@ function enrichPreviewProjects({
     const matchedBuckets = bucketsByProject.get(project.id) || [];
     const agentsMap = new Map();
     const sessionKeys = new Set();
-    let sessionCount = 0;
+    let aggregateSessionCount = 0;
     let tokenTotal = 0;
     let tokenKnownSessions = 0;
     let tokenEstimated = false;
@@ -1162,8 +1210,12 @@ function enrichPreviewProjects({
       humanInterventions += b.humanInterventions || 0;
       humanMeasuredSessions += b.humanMeasuredSessions || 0;
       humanFloorSessions += b.humanFloorSessions || 0;
-      for (const sk of b.sessionKeys) sessionKeys.add(sk);
-      if (b.sessionKeys.size === 0) sessionCount += b.sessionCount || 0;
+      const bKeys = b.sessionKeys instanceof Set ? b.sessionKeys : new Set();
+      for (const sk of bKeys) sessionKeys.add(sk);
+      const bAgg = Number.isFinite(b.aggregateSessionCount)
+        ? b.aggregateSessionCount
+        : (bKeys.size === 0 ? (b.sessionCount || 0) : Math.max(0, (b.sessionCount || 0) - bKeys.size));
+      aggregateSessionCount += bAgg;
       for (const [rt, ag] of b.agents.entries()) {
         const cur = agentsMap.get(rt) || { runtime: rt, label: ag.label, sessions: 0 };
         cur.sessions += ag.sessions;
@@ -1171,7 +1223,7 @@ function enrichPreviewProjects({
       }
       for (const rs of b.recentSessions) recentSessions.push(rs);
     }
-    sessionCount = Math.max(sessionCount, sessionKeys.size, matchedBuckets.reduce((s, b) => s + (b.sessionCount || 0), 0));
+    const sessionCount = aggregateSessionCount + sessionKeys.size;
 
     const activeAgents = [...agentsMap.values()].sort((a, b) => b.sessions - a.sessions || a.label.localeCompare(b.label));
     const markerAgents = [...new Set((project.agentMarkers || []).map(markerToRuntime))].filter(Boolean);

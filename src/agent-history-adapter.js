@@ -2,6 +2,7 @@
 // Read-only local import. Never executes a CLI, follows project instructions,
 // opens credentials, returns reasoning/tool payloads, or writes source stores.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
@@ -30,6 +31,59 @@ function canonicalCwd(value) {
   if (typeof value !== 'string' || !value || value.includes('\0') || !path.isAbsolute(value)) return null;
   try { return fs.realpathSync(value); }
   catch { return path.resolve(value); }
+}
+
+function isUsefulProjectCwd(value) {
+  if (typeof value !== 'string' || !value || !path.isAbsolute(value)) return false;
+  const resolved = path.resolve(value);
+  if (resolved === path.parse(resolved).root) return false;
+  if (resolved === '/Volumes' || /^\/Volumes\/[^/]+$/.test(resolved)) return false;
+  const homes = [];
+  for (const candidate of [os.homedir(), process.env.HOME]) {
+    if (typeof candidate === 'string' && path.isAbsolute(candidate)) {
+      const r = path.resolve(candidate);
+      if (!homes.includes(r)) homes.push(r);
+      try {
+        const real = fs.realpathSync(r);
+        if (!homes.includes(real)) homes.push(real);
+      } catch {}
+    }
+  }
+  if (homes.includes(resolved)) return false;
+  const tmpResolved = path.resolve(os.tmpdir());
+  let tmpReal = '';
+  try { tmpReal = fs.realpathSync(tmpResolved); } catch { tmpReal = ''; }
+  const blockedExact = new Set([
+    '/tmp',
+    '/private/tmp',
+    '/var/folders',
+    '/private/var/folders',
+    '/System',
+    '/Library',
+    '/Applications',
+    tmpResolved,
+    tmpReal,
+    ...homes.map(h => path.join(h, 'Library'))
+  ].filter(Boolean));
+  if (blockedExact.has(resolved)) return false;
+  const blockedPrefixes = [
+    '/System' + path.sep,
+    '/Library' + path.sep,
+    '/private/tmp' + path.sep,
+    ...homes.map(h => path.join(h, 'Library') + path.sep)
+  ];
+  // Block /tmp/* whenever os.tmpdir() is distinct (e.g. macOS /var/folders/.../T)
+  // so Linux os.tmpdir()/<test-dir> fixtures continue working.
+  if (tmpResolved !== '/tmp' && tmpReal !== '/tmp') {
+    blockedPrefixes.push('/tmp' + path.sep);
+  }
+  if (blockedPrefixes.some(prefix => resolved.startsWith(prefix))) return false;
+  if (process.platform === 'darwin' && /^\/Users\/[^/]+\/Library(?:\/|$)/.test(resolved)) {
+    const insideTmp = resolved.startsWith(tmpResolved + path.sep) || (tmpReal && resolved.startsWith(tmpReal + path.sep));
+    if (!insideTmp) return false;
+  }
+  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/.test(resolved)) return false;
+  return true;
 }
 
 function redactField(value, max) {
@@ -650,17 +704,18 @@ function createAgentHistoryAdapter({ homes = [], snapshotRoot } = {}) {
       if (seen.has(row.nativeId)) { budget.partial = true; continue; }
       seen.add(row.nativeId);
       const cwd = canonicalCwd(row.cwd);
-      const nativeProject = cwd ? hash(cwd).slice(0, 32) : null;
+      const projectCwd = cwd && isUsefulProjectCwd(cwd) ? cwd : null;
+      const nativeProject = projectCwd ? hash(projectCwd).slice(0, 32) : null;
       const projectId = nativeProject ? s.id + ':project:' + nativeProject : null;
       if (projectId && !projects.has(projectId)) {
-        const cleanProjName = redactField(path.basename(cwd) || cwd, 160).text || 'Project';
+        const cleanProjName = redactField(path.basename(projectCwd) || projectCwd, 160).text || 'Project';
         projects.set(projectId, {
           id: projectId,
           nativeId: nativeProject,
           sourceId: s.id,
           sourceType: s.runtime,
           name: cleanProjName,
-          roots: [cwd],
+          roots: [projectCwd],
           threadCount: 0,
           archivedThreadCount: 0,
           membershipSource: 'native-cwd'

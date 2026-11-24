@@ -89,15 +89,21 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
       try { service.invalidate({ ...event, spaceId }); } catch (error) { onError(error); }
     }
   }
+  function isScopeUnavailable(error) { return ['SCOPE_DENIED', 'UW_SCOPE_REVOKED'].includes(error?.code); }
   function authorityChanged() {
     if (!service || closing) return;
-    for (const spaceId of spaces()) for (const w of workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' })) {
-      if (['stopped', 'completed'].includes(w.status)) continue;
-      try { host.assertExecution({ spaceId, watchId: w.id }); }
-      catch (error) {
-        // During startup the execution bridge is still being installed. Its
-        // absent ports already deny execution; they are not a user revocation.
-        service.invalidate({ spaceId, projectId: w.projectId, kind: error.code === 'PW_EXECUTION_UNAVAILABLE' ? 'changed' : 'revoked' });
+    for (const spaceId of spaces()) {
+      let watches;
+      try { watches = workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }); }
+      catch (error) { if (isScopeUnavailable(error)) continue; throw error; }
+      for (const w of watches) {
+        if (['stopped', 'completed'].includes(w.status)) continue;
+        try { host.assertExecution({ spaceId, watchId: w.id }); }
+        catch (error) {
+          // During startup the execution bridge is still being installed. Its
+          // absent ports already deny execution; they are not a user revocation.
+          service.invalidate({ spaceId, projectId: w.projectId, kind: error.code === 'PW_EXECUTION_UNAVAILABLE' ? 'changed' : 'revoked' });
+        }
       }
     }
   }
@@ -105,9 +111,12 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
     if (!service || !scopeId.startsWith('project-watch:')) return null;
     const id = scopeId.slice('project-watch:'.length);
     for (const spaceId of spaces()) {
-      const watch = workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }).find(w => w.id === id);
+      let watch;
+      try { watch = workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }).find(w => w.id === id); }
+      catch (error) { if (isScopeUnavailable(error)) continue; throw error; }
       if (!watch) continue;
-      workspace.selection(spaceId); workspace.read(spaceId, 'Project', watch.projectId);
+      try { workspace.selection(spaceId); workspace.read(spaceId, 'Project', watch.projectId); }
+      catch (error) { if (isScopeUnavailable(error) || error?.code === 'NOT_FOUND') continue; throw error; }
       return { spaceId, projectId: watch.projectId, watchId: watch.id };
     }
     return null;
@@ -127,8 +136,14 @@ function createProjectWatchDesktop({ getWorkspace, getOrg, getProjectCollaborati
   async function drain() { close(); await Promise.allSettled([...pendingCommands, ...(pending ? [pending] : [])]); }
   async function restore() {
     await ready();
-    if (spaces().some(spaceId => workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }).some(w =>
-      !['completed', 'stopped', 'paused'].includes(w.status) || Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status))))) {
+    const hasRecoverable = spaces().some(spaceId => {
+      let watches;
+      try { watches = workspace.repository.listEntities({ spaceId, type: 'ProjectWatch' }); }
+      catch (error) { if (isScopeUnavailable(error)) return false; throw error; }
+      return watches.some(w =>
+        !['completed', 'stopped', 'paused'].includes(w.status) || Object.values(w.actions).some(a => ['intent', 'unknown', 'admitted', 'cancel_unknown'].includes(a.status)));
+    });
+    if (hasRecoverable) {
       // The saved watch is the user's durable opt-in. Enable the same guarded
       // facade before observing recovered tasks; it otherwise defaults off.
       await (await getProjectCollaboration()).enable(true);

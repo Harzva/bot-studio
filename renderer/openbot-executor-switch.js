@@ -16,6 +16,7 @@
   var composerModelPillText = null;
   var composerGeneralEffortSelect = null;
   var inlineGeneralEffortBusy = false;
+  var inlineTuningErrorNode = null;
   var inlineCodexModelCache = Object.create(null);
   var inlineCodexModelLoading = Object.create(null);
   var openerTrigger = null;
@@ -602,8 +603,86 @@
     return [];
   }
 
+  function humanizeReviewReason(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return '';
+    var upper = text.toUpperCase();
+    var known = {
+      EXECUTOR_RESTART_INTERRUPTED: t('应用重启导致上一轮执行中断，尚无法确认结果。', 'The previous turn was interrupted by an app restart and its outcome is unverified.'),
+      AGENT_CLEANUP_FAILED: t('上次执行进程清理未确认完成，需人工核查状态。', 'Previous run cleanup could not be confirmed; manual review is required.'),
+      EXECUTOR_CLEANUP_TIMEOUT: t('上次执行清理超时，需人工核查后解锁。', 'Previous run cleanup timed out; verify state before unlocking.'),
+      RUN_DEADLINE_EXPIRED: t('上次执行超时中止，请核对结果后继续。', 'The previous run timed out; review its outcome before continuing.'),
+      APPROVAL_WAIT_EXPIRED: t('上次审批等待超时，请核对是否继续。', 'Approval wait expired; check whether to retry.'),
+      EXECUTOR_COMMIT_UNKNOWN: t('执行提交状态未确认，需人工核查。', 'Execution commit state is unconfirmed; manual review is required.'),
+      CODEX_HOME_CHANGED: t('Codex Home 目录已变更，请重新核对执行器状态。', 'Codex Home changed; verify executor status.'),
+      AGENT_AUTH_REQUIRED: t('执行器授权已过期或未登录，请重新登录。', 'Executor sign-in is required or expired.'),
+      ABORTED: t('上一轮执行已被中止。', 'The previous turn was aborted.'),
+      EXECUTOR_FAILED: t('执行器运行失败，请查看详情或重试。', 'Executor run failed; inspect details or retry.')
+    };
+    if (Object.prototype.hasOwnProperty.call(known, upper)) return known[upper];
+    if (/^[A-Z][A-Z0-9_]{3,}$/.test(text)) {
+      return t('执行器返回状态异常，请人工核查后处理。', 'Executor reported an abnormal state; please inspect and resolve.');
+    }
+    return text.slice(0, 240);
+  }
+
+  function humanizePlanModelError(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return t('无法获取订阅模型列表', 'Could not fetch subscription model list');
+    var upper = text.toUpperCase();
+    if (upper === 'CHATGPT_MODEL_LIST_INVALID') {
+      return t('返回的订阅模型列表格式无效', 'Subscription model list format was invalid');
+    }
+    if (upper === 'CHATGPT_MODEL_LIST_FAILED') {
+      return t('读取订阅模型列表失败', 'Failed to read subscription model list');
+    }
+    if (/^[A-Z][A-Z0-9_]{3,}$/.test(text)) {
+      return t('读取订阅模型列表异常', 'Error reading subscription model list');
+    }
+    return text.slice(0, 200);
+  }
+
+  function clearInlineTuningError() {
+    if (inlineTuningErrorNode && inlineTuningErrorNode.isConnected) {
+      inlineTuningErrorNode.remove();
+    }
+    inlineTuningErrorNode = null;
+  }
+
+  function notifyInlineTuningError(error, controls, container) {
+    var rawMsg = String(error && error.message || error || t('保存模型或推理深度失败。', 'Failed to save model or reasoning effort.'));
+    var guidance = t('可重试操作、点击执行器按钮修改模型/账号，或换用左侧其他可用 Bot。', 'You can retry, open Executor settings to switch model/account, or use another ready Bot.');
+    var fullMsg = rawMsg.indexOf('可重试操作') >= 0 || rawMsg.indexOf('You can retry') >= 0 ? rawMsg : (rawMsg + ' ' + guidance);
+    if (Array.isArray(controls)) {
+      controls.forEach(function (ctrl) {
+        if (ctrl) {
+          ctrl.title = fullMsg;
+          if (ctrl.dataset) ctrl.dataset.lastError = rawMsg;
+        }
+      });
+    }
+    if (container && typeof container.appendChild === 'function' && root.document && typeof root.document.createElement === 'function') {
+      clearInlineTuningError();
+      var node = make('span', 'ob-composer-inline-error');
+      node.dataset.inlineTuningError = 'true';
+      node.setAttribute('role', 'status');
+      node.setAttribute('aria-live', 'polite');
+      node.textContent = fullMsg;
+      container.appendChild(node);
+      inlineTuningErrorNode = node;
+    }
+    if (callbacks && typeof callbacks.onError === 'function') {
+      try { callbacks.onError(fullMsg, error); } catch (_) {}
+    } else if (typeof root.toast === 'function') {
+      try { root.toast(fullMsg, 'error'); } catch (_) {}
+    } else if (root.OpenBotSkinMarket && typeof root.OpenBotSkinMarket.showToast === 'function') {
+      try { root.OpenBotSkinMarket.showToast(fullMsg); } catch (_) {}
+    }
+  }
+
   function applyInlineCodexTuningFallback(bot, nextModel, nextEffort) {
     if (!bot || !bridge || typeof bridge.switchExecutor !== 'function' || inlineTuningBusy) return;
+    clearInlineTuningError();
     inlineTuningBusy = true;
     updateComposerCodexControls(bot);
     var requestedBotId = String(bot.id);
@@ -635,6 +714,7 @@
       return callResult(bridge.switchExecutor(req));
     }).then(function (result) {
       inlineTuningBusy = false;
+      clearInlineTuningError();
       var current = activeBot();
       if (current && String(current.id) === requestedBotId && result && result.binding) {
         current.executorBinding = result.binding;
@@ -658,10 +738,11 @@
           root.__openbotRefreshCodexBotHomesUi();
         }
       }
-    }).catch(function () {
+    }).catch(function (error) {
       inlineTuningBusy = false;
       var current = activeBot();
       if (current && String(current.id) === requestedBotId) updateComposerCodexControls(current);
+      notifyInlineTuningError(error, [composerModelSelect, composerEffortSelect], composerCodexControls);
     });
   }
 
@@ -672,6 +753,7 @@
       applyInlineCodexTuningFallback(bot, nextModel, nextEffort);
       return;
     }
+    clearInlineTuningError();
     inlineTuningBusy = true;
     updateComposerCodexControls(bot);
     var requestedBotId = String(bot.id);
@@ -689,6 +771,7 @@
       if (!result || result.ok !== true) {
         throw new Error(result && result.message || t('保存 Codex 模型或推理深度失败。', 'Failed to save Codex model or reasoning effort.'));
       }
+      clearInlineTuningError();
       var current = activeBot();
       if (current && String(current.id) === requestedBotId) {
         if (result.switched && result.switched.binding) {
@@ -719,9 +802,7 @@
       inlineTuningBusy = false;
       var current = activeBot();
       updateComposerCodexControls(current);
-      if (composerModelSelect && error && error.message) {
-        composerModelSelect.title = String(error.message);
-      }
+      notifyInlineTuningError(error, [composerModelSelect, composerEffortSelect], composerCodexControls);
     });
   }
 
@@ -863,6 +944,7 @@
   }
 
   function removeComposerCodexControls() {
+    clearInlineTuningError();
     if (composerCodexControls && composerCodexControls.isConnected) composerCodexControls.remove();
     composerCodexControls = null;
     composerModelSelect = null;
@@ -870,6 +952,7 @@
   }
 
   function removeComposerGeneralControls() {
+    clearInlineTuningError();
     if (composerGeneralControls && composerGeneralControls.isConnected) composerGeneralControls.remove();
     composerGeneralControls = null;
     composerModelPill = null;
@@ -975,6 +1058,7 @@
     var desired = String(nextEffort || '').trim().toLowerCase();
     var choices = inlineGeneralEffortChoices(bot);
     if (!choices.length || (desired && !choices.includes(desired))) return;
+    clearInlineTuningError();
     inlineGeneralEffortBusy = true;
     updateComposerGeneralControls(bot);
     Promise.resolve(
@@ -1000,6 +1084,7 @@
       return callResult(bridge.switchExecutor(req));
     }).then(function (result) {
       inlineGeneralEffortBusy = false;
+      clearInlineTuningError();
       var current = activeBot();
       if (current && String(current.id) === requestedBotId && result && result.binding) {
         current.executorBinding = result.binding;
@@ -1018,10 +1103,11 @@
         }
         updateTrigger(current);
       }
-    }).catch(function () {
+    }).catch(function (error) {
       inlineGeneralEffortBusy = false;
       var current = activeBot();
       if (current && String(current.id) === requestedBotId) updateComposerGeneralControls(current);
+      notifyInlineTuningError(error, [composerGeneralEffortSelect], composerGeneralControls);
     });
   }
 
@@ -2278,12 +2364,13 @@
 
   function onCodexHomeImport() {
     if (!bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy) return;
+    var reqId = ++codexHomesRequest;
     var token = epoch;
     codexHomesLoading = true;
     codexHomesError = '';
     renderCodexHomePanel();
     bridge.codexBotHomeAction({ action: 'pick-import' }).then(function (result) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       if (!result || result.ok !== true) {
         throw new Error(result && result.message || t('导入自定义 Codex Home 失败。', 'Failed to import custom Codex Home.'));
@@ -2306,7 +2393,7 @@
       actionError = '';
       render();
     }).catch(function (error) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       codexHomesError = String(error && error.message || error || t('导入自定义 Codex Home 失败。', 'Failed to import custom Codex Home.'));
       renderCodexHomePanel();
@@ -2315,6 +2402,7 @@
 
   function onCodexHomeLogin(item) {
     if (!item || !bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy || codexHomesLoading) return;
+    var reqId = ++codexHomesRequest;
     var token = epoch;
     codexHomesLoading = true;
     codexHomesError = '';
@@ -2327,7 +2415,7 @@
       path: item.path || undefined,
       type: 'chatgpt'
     }).then(function (result) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       if (!result || result.ok !== true) {
         throw new Error(result && result.message || t('发起 Codex 登录失败。', 'Failed to start Codex sign-in.'));
@@ -2336,7 +2424,7 @@
       syncCodexModelsFromHome();
       render();
     }).catch(function (error) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       codexHomesError = String(error && error.message || error || t('发起 Codex 登录失败。', 'Failed to start Codex sign-in.'));
       renderCodexHomePanel();
@@ -2345,18 +2433,19 @@
 
   function onCodexHomeCancelLogin() {
     if (!bridge || typeof bridge.codexBotHomeAction !== 'function' || actionBusy || codexHomesLoading) return;
+    var reqId = ++codexHomesRequest;
     var token = epoch;
     codexHomesLoading = true;
     codexHomesError = '';
     renderCodexHomePanel();
     bridge.codexBotHomeAction({ action: 'cancel-login' }).then(function (result) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       if (result && Array.isArray(result.homes)) codexHomesList = result.homes;
       syncCodexModelsFromHome();
       render();
     }).catch(function (error) {
-      if (!opened || token !== epoch) return;
+      if (!opened || token !== epoch || reqId !== codexHomesRequest) return;
       codexHomesLoading = false;
       codexHomesError = String(error && error.message || error || t('取消登录失败。', 'Failed to cancel sign-in.'));
       renderCodexHomePanel();
@@ -3117,7 +3206,7 @@
           modelState = t('请先在 Codex 多账号中完成 ChatGPT 登录。', 'Complete ChatGPT sign-in in Codex Accounts first.');
         } else if (!planContext.enabled) modelState = t('此账号尚未允许使用 ChatGPT 订阅；同意前不会读取模型。', 'This account has not consented to plan use; models stay unread until you consent.');
         else if (cache && cache.loading) modelState = t('正在读取此账号的模型列表…', 'Reading this account’s model list…');
-        else if (cache && cache.error) modelState = t('模型列表刷新失败（{code}）。可重试。', 'Model refresh failed ({code}). You can retry.', { code: cache.error });
+        else if (cache && cache.error) modelState = t('模型列表刷新失败：{reason}。可点击重试、切换其他账号/模型来源，或先使用其他可用 Bot。', 'Model refresh failed: {reason}. Retry, switch account/model source, or use another ready Bot.', { reason: humanizePlanModelError(cache.error) });
         else if (!modelOptions) modelState = t('模型列表尚未读取；请明确刷新。', 'Models have not been read. Refresh explicitly.');
         else if (!modelOptions.length) modelState = t('此账号没有提供可选模型。', 'This account returned no selectable models.');
         else modelState = t('已读取 {count} 个模型；顺序来自此账号。', '{count} models loaded in the order returned by this account.', { count: modelOptions.length });
@@ -3473,8 +3562,10 @@
       }
       reviewRunId = runId;
       var reason = String(snapshot.state.reason || '');
-      els.reason.textContent = reason ? t('待核对原因：{reason}', 'Review reason: {reason}', { reason: reason.slice(0, 240) }) : '';
-      els.reason.hidden = !reason;
+      var friendlyReason = humanizeReviewReason(reason);
+      if (els.reason.dataset) els.reason.dataset.reasonCode = reason;
+      els.reason.textContent = friendlyReason ? t('待核对原因：{reason}', 'Review reason: {reason}', { reason: friendlyReason }) : '';
+      els.reason.hidden = !friendlyReason;
       els.note.disabled = actionBusy || busy || !runId;
       els.confirm.disabled = actionBusy || busy || !runId;
     }
@@ -3484,7 +3575,15 @@
     var message = actionError || (bindingSaveNeedsRefresh
       ? t('请刷新执行器状态后再保存。', 'Refresh executor status before saving again.') : '');
     els.error.hidden = !message;
-    els.errorText.textContent = message;
+    if (message) {
+      var guidance = t('下一步可选：① 点击「重试」刷新状态；② 切换其他模型/账号或执行器；③ 换用左侧其他可用 Bot 继续任务。',
+        'Next steps: (1) Retry to refresh status; (2) switch model/account or executor; (3) continue with another ready Bot in the sidebar.');
+      els.errorText.textContent = (message.indexOf('下一步可选') >= 0 || message.indexOf('Next steps:') >= 0)
+        ? message
+        : (message + ' ' + guidance);
+    } else {
+      els.errorText.textContent = '';
+    }
     els.retry.hidden = loading;
   }
 
@@ -3852,7 +3951,10 @@
     selectedTransport = bot.executorBinding && bot.executorBinding.transport || (bot.agent && bot.agent.transport) || '';
     codexHomeSelectionKey = bot.executorBinding && bot.executorBinding.codexHomeId ? ('id:' + bot.executorBinding.codexHomeId) : 'default';
     codexHomeDirty = false;
+    codexHomesLoading = false;
+    codexHomesRequest += 1;
     codexHomesError = '';
+    clearInlineTuningError();
     codexDiscoveredModels = [];
     codexConfiguredModel = '';
     codexDefaultModel = '';
@@ -3911,6 +4013,8 @@
     expectedOwner = null;
     epoch += 1;
     invalidateApiModelRequests(false);
+    codexHomesLoading = false;
+    codexHomesRequest += 1;
     codexModelsLoading = false;
     codexModelsRequest += 1;
     loading = false;

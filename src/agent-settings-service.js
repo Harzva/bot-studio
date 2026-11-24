@@ -199,16 +199,23 @@ function createAgentSettingsService(options = {}) {
     if (kind === 'class') {
       if (input.spaceId !== undefined && input.spaceId !== null) fail('SETTINGS_SCOPE_DENIED', '类模板不是空间实例，请明确选择 instance。');
       const botId = id(input.botId === undefined ? actor.botId : input.botId);
-      if (authority.state.bots.filter(bot => bot?.id === botId).length !== 1) fail('SETTINGS_NOT_FOUND', '没有这个 Bot 类。');
       if (!authority.primary && (actor.spaceId !== null || botId !== actor.botId)) {
         fail('SETTINGS_SCOPE_DENIED', '此会话只能管理自己的配置；空间组长不能修改全局 Bot 类。');
       }
+      if (authority.state.bots.filter(bot => bot?.id === botId).length !== 1) fail('SETTINGS_NOT_FOUND', '没有这个 Bot 类。');
       return { target: kind, botId, spaceId: null, ...authority };
     }
+    if (!authority.primary && actor.spaceId === null) {
+      if (input.spaceId !== undefined) id(input.spaceId);
+      fail('SETTINGS_SCOPE_DENIED', '当前是个人 1 对 1 私聊（未绑定组织工作空间），无法访问工作空间或空间实例设置（并非群聊）。');
+    }
     const spaceId = id(input.spaceId === undefined ? actor.spaceId : input.spaceId);
+    if (!authority.primary && actor.spaceId !== spaceId) {
+      fail('SETTINGS_SCOPE_DENIED', '不能跨空间管理设置。');
+    }
     const space = authority.spaces.find(item => item.id === spaceId);
     if (!space) fail('SETTINGS_NOT_FOUND', '没有这个工作空间。');
-    if (!authority.primary && (actor.spaceId !== spaceId || !space.memberBotIds.includes(actor.botId))) {
+    if (!authority.primary && !space.memberBotIds.includes(actor.botId)) {
       fail('SETTINGS_SCOPE_DENIED', '不能跨空间管理设置。');
     }
     if (kind === 'workspace') {
@@ -217,10 +224,10 @@ function createAgentSettingsService(options = {}) {
       return { target: kind, botId: null, spaceId, space, ...authority };
     }
     const botId = id(input.botId === undefined ? actor.botId : input.botId);
+    if (!authority.primary && !authority.leader && botId !== actor.botId) fail('SETTINGS_SCOPE_DENIED', '普通 Bot 只能管理自己的空间实例。');
     if (!space.memberBotIds.includes(botId) || authority.state.bots.filter(bot => bot?.id === botId).length !== 1) {
       fail('SETTINGS_SCOPE_DENIED', '这个 Bot 不属于目标空间。');
     }
-    if (!authority.primary && !authority.leader && botId !== actor.botId) fail('SETTINGS_SCOPE_DENIED', '普通 Bot 只能管理自己的空间实例。');
     return { target: kind, botId, spaceId, space, ...authority };
   }
   function cleanTarget(value) { return { target: value.target, ...(value.botId ? { botId: value.botId } : {}), ...(value.spaceId ? { spaceId: value.spaceId } : {}) }; }
@@ -396,11 +403,13 @@ function createAgentSettingsService(options = {}) {
               ? '当前会话的实际角色不允许此操作。'
               : actor.spaceId === null
               ? '当前是个人 1 对 1 私聊（未处于组织工作空间实例内），没有空间实例级私有记忆/工作文件；并非群聊。'
+              : item.id.startsWith('instance-files.')
+              ? '当前为群聊会话，实例私有文件仅可在本空间自己的私聊访问。'
               : '当前为群聊会话，实例私有记忆仅可在本空间自己的私聊访问。';
           } else if (item.id.startsWith('class.') && actor.spaceId !== null && !authority.primary) {
             status = 'denied'; reason = '空间会话只能管理实例，不能修改全局类。';
-          } else if (item.id.startsWith('instance.') && actor.spaceId === null && !authority.primary ||
-              item.id.startsWith('workspace.') && actor.spaceId === null && !authority.primary) {
+          } else if ((item.id.startsWith('instance.') || item.id.startsWith('workspace.') || item.id === 'shared.bind') &&
+              actor.spaceId === null && !authority.primary) {
             status = 'denied'; reason = '此会话没有绑定工作空间。';
           } else if (item.sensitive) {
             status = typeof host.approve === 'function' ? 'requires-user' : 'unsupported';
@@ -459,10 +468,13 @@ function createAgentSettingsService(options = {}) {
         if (typeof manager[method] !== 'function') fail('SETTINGS_UNAVAILABLE', '此宿主尚未接入插件操作：' + value.action);
         if (write) {
           pluginRevision(value);
+          if (value.plugins !== undefined && (!Array.isArray(value.plugins) || value.plugins.some(plugin => !plugin || typeof plugin !== 'object' || Array.isArray(plugin)))) {
+            fail('SETTINGS_INVALID', '插件列表项必须是普通对象。');
+          }
           if (value.action === 'install' || value.action === 'configure') {
             await approval(actor, selected, 'plugins.' + value.action, {
               indexUrl: value.indexUrl || '', packageName: value.packageName || '', version: value.version || '',
-              pluginIds: Array.isArray(value.plugins) ? value.plugins.map(plugin => plugin.id) : [],
+              pluginIds: Array.isArray(value.plugins) ? value.plugins.map(plugin => typeof plugin.id === 'string' ? plugin.id : '').filter(Boolean) : [],
               capabilities: value.capabilities || value.capabilityIds || [] }, ctx);
           }
           await audit(actor, selected, 'plugins.' + value.action, 'intent', { expectedRevision: value.expectedRevision });

@@ -80,11 +80,14 @@ class LocalDiscoveryHost {
   selectedAgents(rows = detectAgentSelections(this.agentHomes)) {
     return Array.isArray(this.data.selectedAgentIds) ? [...this.data.selectedAgentIds] : rows.filter(row => row.id === 'codex' && row.available).map(row => row.id);
   }
+  availableSelectedAgents(rows = detectAgentSelections(this.agentHomes)) {
+    return this.selectedAgents(rows).filter(id => rows.some(row => row.id === id && row.available));
+  }
   state(scope) {
     const agentConnections = this.guard(scope);
     const rows = detectAgentSelections(this.agentHomes);
     const { agentAccessRevision, backgroundDiscovery, ...data } = clone(this.data);
-    return { ok: true, ...data, agentOptions: publicAgentSelections(rows), selectedAgentIds: this.selectedAgents(rows).filter(id => rows.some(row => row.id === id && row.available)), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
+    return { ok: true, ...data, agentOptions: publicAgentSelections(rows), selectedAgentIds: this.availableSelectedAgents(rows), ...(agentConnections ? { agentConnections } : {}), ...(this.warning ? { warning: this.warning } : {}) };
   }
   selectAgents(scope, ids) {
     this.guard(scope); this.pendingApplication();
@@ -115,7 +118,21 @@ class LocalDiscoveryHost {
     this.backgroundController?.abort();
     this.backgroundEpoch++;
     this.lastBackgroundAt = 0;
-    this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
+    this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.availableSelectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
+  }
+  _rootsEnclosingPaths(paths) {
+    const list = Array.isArray(paths) ? paths.filter(p => typeof p === 'string' && path.isAbsolute(p)) : [];
+    const savedRoots = Array.isArray(this.data.roots) ? this.data.roots : [];
+    if (!list.length || !savedRoots.length) return savedRoots;
+    const matched = [];
+    for (const target of list) {
+      const enclosing = savedRoots.filter(root => root && typeof root.path === 'string' && within(target, root.path));
+      if (!enclosing.length) return savedRoots;
+      for (const root of enclosing) {
+        if (!matched.includes(root)) matched.push(root);
+      }
+    }
+    return matched.length ? matched : savedRoots;
   }
   async verifyRoots(roots = this.data.roots) {
     let healed = false;
@@ -139,7 +156,7 @@ class LocalDiscoveryHost {
         healed = true;
       }
     }
-    if (healed && roots === this.data.roots && !this.closing) {
+    if (healed && (roots === this.data.roots || roots.some(r => this.data.roots.includes(r))) && !this.closing) {
       try { this.save(); } catch (_) {}
     }
   }
@@ -151,17 +168,19 @@ class LocalDiscoveryHost {
     }
     return inventory;
   }
-  _cachedAgentActivity(scanId) {
+  _cachedAgentActivity(scanId, workspace = null) {
     const rev = this.data.agentAccessRevision || '';
     const now = Date.now();
-    if (this._activityCache && this._activityCache.scanId === scanId && this._activityCache.rev === rev && (now - this._activityCache.ts) < 30000) {
+    if (!workspace && this._activityCache && this._activityCache.scanId === scanId && this._activityCache.rev === rev && (now - this._activityCache.ts) < 30000) {
       return this._activityCache.buckets;
     }
     const { collectLocalAgentActivity } = require('./discovery-priority');
     let insightsBundle = null;
     try { insightsBundle = typeof this.getInsights === 'function' ? this.getInsights() : null; } catch (_) {}
-    const buckets = collectLocalAgentActivity({ agentHomes: this.agentHomes || [], insightsBundle });
-    this._activityCache = { scanId, rev, ts: now, buckets };
+    const buckets = collectLocalAgentActivity({ agentHomes: this.agentHomes || [], workspace, insightsBundle });
+    if (!workspace) {
+      this._activityCache = { scanId, rev, ts: now, buckets };
+    }
     return buckets;
   }
   previewProjects(scope, workspace, options = {}) {
@@ -185,15 +204,32 @@ class LocalDiscoveryHost {
       return this.data.inventory;
     }
     const candidates = new Set();
+    const survivingExistingRoots = new Map();
+    const blockedReplacedPaths = new Set();
     for (const r of (this.data.roots || [])) {
-      const info = this._verifiedDirInfo(r?.path);
-      if (info) candidates.add(info.canonicalPath);
+      if (!r || typeof r.path !== 'string' || !path.isAbsolute(r.path)) continue;
+      let st, real;
+      try {
+        st = await fs.promises.lstat(r.path, { bigint: true });
+        real = await fs.promises.realpath(r.path);
+      } catch (_) {
+        // Missing or unmounted root: skip so remaining valid roots still work
+        continue;
+      }
+      if (real !== r.path || !sameDirectoryStat(r, st)) {
+        // Replaced or symlinked directory: never auto-adopt or scan it
+        blockedReplacedPaths.add(r.path);
+        if (real) blockedReplacedPaths.add(real);
+        continue;
+      }
+      survivingExistingRoots.set(real, r);
+      candidates.add(real);
     }
     if (workspace && typeof workspace.repository?.listEntities === 'function') {
       for (const r of workspace.repository.listEntities({ spaceId: 'personal', type: 'RootBinding' })) {
         if (r && r.hostId === 'local' && !r.revokedAt && !r.archivedAt && !r.deletedAt && r.canonicalPath) {
           const info = this._verifiedDirInfo(r.canonicalPath);
-          if (info) candidates.add(info.canonicalPath);
+          if (info && !blockedReplacedPaths.has(info.canonicalPath)) candidates.add(info.canonicalPath);
         }
       }
     }
@@ -202,43 +238,46 @@ class LocalDiscoveryHost {
         const items = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: AbortSignal.timeout(4000) });
         for (const item of Array.isArray(items) ? items : []) {
           const info = this._verifiedDirInfo(item?.canonicalPath);
-          if (info) candidates.add(info.canonicalPath);
+          if (info && !blockedReplacedPaths.has(info.canonicalPath)) candidates.add(info.canonicalPath);
           if (candidates.size >= 32) break;
         }
       } catch (_) {}
     }
     const validRoots = [];
     for (const dirPath of candidates) {
-      if (!isUsefulProjectPath(dirPath)) continue;
+      if (!isUsefulProjectPath(dirPath) || blockedReplacedPaths.has(dirPath)) continue;
       try {
         const st = await fs.promises.lstat(dirPath, { bigint: true });
         if (!st.isSymbolicLink() && st.isDirectory()) {
-          validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino), birthtime: String(st.birthtimeNs || st.birthtimeMs) });
+          const existing = survivingExistingRoots.get(dirPath);
+          if (existing) {
+            if (!sameDirectoryStat(existing, st)) continue;
+            const nextRoot = { ...existing };
+            if (process.platform === 'darwin') {
+              nextRoot.dev = String(st.dev);
+              if (!nextRoot.birthtime) nextRoot.birthtime = String(st.birthtimeNs || st.birthtimeMs);
+            }
+            validRoots.push(nextRoot);
+          } else {
+            validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino), birthtime: String(st.birthtimeNs || st.birthtimeMs) });
+          }
         }
       } catch (_) {}
       if (validRoots.length >= 32) break;
     }
     if (!validRoots.length) fail('DISCOVERY_EMPTY', '尚未发现可展示的本机工程，请先选择目录扫描');
-    const selectedAgentIds = this.selectedAgents();
-    const selectedHomes = validateAgentSelections(selectedAgentIds, detectAgentSelections(this.agentHomes));
+    const agentRows = detectAgentSelections(this.agentHomes);
+    const selectedAgentIds = this.availableSelectedAgents(agentRows);
+    const selectedHomes = validateAgentSelections(selectedAgentIds, agentRows);
     const inventory = await this.scanner({
       roots: validRoots.map(r => r.path),
       agentHomes: selectedHomes,
       limits: { maxDepth: 2, maxEntries: 5000, maxProjects: 200 }
     });
     this.guard(scope);
-    if (!this.data.roots.length) this.data.roots = validRoots;
-    else {
-      for (const vr of validRoots) {
-        const existingRoot = this.data.roots.find(existing => existing.path === vr.path);
-        if (!existingRoot) {
-          this.data.roots.push(vr);
-        } else if (process.platform === 'darwin' && sameDirectoryStat(existingRoot, { isSymbolicLink: () => false, isDirectory: () => true, dev: vr.dev, ino: vr.ino, birthtimeNs: vr.birthtime })) {
-          existingRoot.dev = vr.dev;
-          if (!existingRoot.birthtime && vr.birthtime) existingRoot.birthtime = vr.birthtime;
-        }
-      }
-      this.data.roots = this.data.roots.slice(0, 32);
+    this.data.roots = validRoots;
+    if (Array.isArray(this.data.selectedAgentIds)) {
+      this.data.selectedAgentIds = selectedAgentIds;
     }
     this.data.inventory = inventory;
     this.data.status = inventory.status === 'aborted' ? 'cancelled' : 'scanned';
@@ -262,7 +301,10 @@ class LocalDiscoveryHost {
       this.projectImportScan(scope, inventory.id);
     };
     const work = Promise.resolve().then(async () => {
-      await this.verifyRoots();
+      const selectedPaths = Array.isArray(selection?.projects)
+        ? selection.projects.flatMap(item => (Array.isArray(item?.rootPaths) ? item.rootPaths : []))
+        : [];
+      await this.verifyRoots(this._rootsEnclosingPaths(selectedPaths));
       guard();
       const result = await require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
         guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff });
@@ -337,7 +379,13 @@ class LocalDiscoveryHost {
     if (!workspace || typeof workspace.read !== 'function') fail('DISCOVERY_HOST_REQUIRED', '缺少工作空间服务');
     const results = [];
     for (const pid of wanted) {
-      const wsProject = workspace.read('personal', 'Project', pid);
+      let wsProject;
+      try {
+        wsProject = workspace.read('personal', 'Project', pid);
+      } catch (err) {
+        if (err && err.code === 'NOT_FOUND') continue;
+        throw err;
+      }
       if (!wsProject || wsProject.deletedAt || wsProject.archivedAt) continue;
       const rootIds = typeof workspace.projectRoots === 'function' ? workspace.projectRoots('personal', pid) : [];
       const roots = [];
@@ -349,9 +397,12 @@ class LocalDiscoveryHost {
           }
         } catch (_) {}
       }
-      let targetBotId = typeof botId === 'string' && botId ? botId : '';
+      let targetBotId = typeof botId === 'string' && botId.trim() ? botId.trim() : '';
+      if (targetBotId && targetBotId.startsWith('botref_') && typeof workspace.botId === 'function') {
+        try { targetBotId = workspace.botId('personal', { type: 'BotInstanceRef', id: targetBotId }); } catch (_) {}
+      }
       if (!targetBotId && typeof workspace.repository?.queryRelations === 'function') {
-        for (const pred of ['bot_owns_project', 'bot_participates_project', 'bot_attached_project']) {
+        for (const pred of ['bot_owns_project', 'bot_participates_project']) {
           const rels = workspace.repository.queryRelations({ spaceId: 'personal', predicate: pred, ref: { type: 'Project', id: pid } }) || [];
           const hit = rels.find(rel => !rel.endedAt && rel.subjectRef?.type === 'BotInstanceRef');
           if (hit) {
@@ -562,12 +613,18 @@ class LocalDiscoveryHost {
     return {ok:true,json:JSON.stringify({schemaVersion:'openbot.meta-profile-export/1',...value},null,2)};
   }
   async bindDiscoveredRoot({workspace,spaceId,scopeRevision,projectId,scanProject,operationId}) {
-    await this.verifyRoots();
     const selected=scanProject.canonicalPath||scanProject.checkoutPaths[0];
+    await this.verifyRoots(this._rootsEnclosingPaths(selected ? [selected] : []));
     const identity=scanProject.checkoutIdentities.find(row=>row.path===selected);
     if(!identity||!this.data.roots.some(root=>within(selected,root.path))) fail('DISCOVERY_ROOT_SCOPE','项目不在本轮选择范围');
-    const stat=await fs.promises.lstat(selected, { bigint: true });
-    if(!sameDirectoryStat(identity, stat)||await fs.promises.realpath(selected)!==selected) fail('DISCOVERY_PROJECT_CHANGED','项目目录已移动或替换，请重新扫描');
+    let stat, real;
+    try {
+      stat=await fs.promises.lstat(selected, { bigint: true });
+      real=await fs.promises.realpath(selected);
+    } catch {
+      fail('DISCOVERY_PROJECT_CHANGED','项目目录已移动或替换，请重新扫描');
+    }
+    if(!sameDirectoryStat(identity, stat)||real!==selected) fail('DISCOVERY_PROJECT_CHANGED','项目目录已移动或替换，请重新扫描');
     // Native folder selection authorizes only discovered descendants; model IDs
     // resolve through this host snapshot, never through a renderer-provided path.
     const prior=workspace.repository?.getOperation({spaceId,operationId});
@@ -708,7 +765,7 @@ class LocalDiscoveryHost {
               for (const project of scan.projects) {
                 const candidatePath = project.canonicalPath || project.checkoutPaths?.[0];
                 const info = this._verifiedDirInfo(candidatePath);
-                if (!info) continue;
+                if (!info || !isUsefulProjectPath(info.canonicalPath)) continue;
                 addEntry({
                   kind: 'discovered',
                   projectId: null,
@@ -791,8 +848,9 @@ class LocalDiscoveryHost {
     for (const item of cached) {
       if (!item || !item.canonicalPath) continue;
       const key = 'path:' + item.canonicalPath;
-      const info = this._verifiedDirInfo(item.canonicalPath);
       const existing = mergedByKey.get(key);
+      if (!existing && !isUsefulProjectPath(item.canonicalPath)) continue;
+      const info = this._verifiedDirInfo(item.canonicalPath);
       if (existing) {
         existing.lastActiveAt = Math.max(existing.lastActiveAt || 0, item.lastActiveAt || 0);
         if (!existing.runtime || existing.runtime === 'studio') existing.sourceRuntime = item.runtime;

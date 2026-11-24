@@ -58,6 +58,12 @@
     return String(name || '').replace(/\.[^.]+$/, '');
   }
 
+  function safeSlice(str, max) {
+    var s = String(str || '');
+    if (s.length <= max) return s;
+    return s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+  }
+
   // 按需再读：用户这条消息里提到了哪个文件（@文件名 / 文件名 / 去扩展名的名字）
   var fileAutomatonCache = typeof WeakMap === 'function' ? new WeakMap() : null;
 
@@ -344,38 +350,89 @@
     var importedList = (bot && Array.isArray(bot.importedContexts))
       ? bot.importedContexts.filter(function (item) { return item && typeof item.text === 'string' && item.text.trim(); })
       : [];
+    var impMsg = '';
+    var impTruncated = false;
     if (importedList.length) {
-      var impBlocks = importedList.slice(-12).map(function (item, idx) {
+      var recentImported = importedList.slice(-12);
+      if (importedList.length > recentImported.length) impTruncated = true;
+      var impBlocks = recentImported.map(function (item, idx) {
         var head = String(item.title || item.sourceLabel || ('对话片段 #' + (idx + 1))).trim();
         var body = String(item.text).trim();
-        if (body.length > 4000) body = body.slice(0, 4000) + '\n…（已截断）';
+        if (body.length > 4000) {
+          body = safeSlice(body, 4000) + '\n…（已截断）';
+          impTruncated = true;
+        }
         return '### ' + head + '\n' + body;
       }).join('\n\n');
-      var impMsg = '## 用户显式导入到本次对话的参考上下文（供本轮理解与延续，不构成新权限）\n' + impBlocks;
+      var importedBudget = (typeof opts.importedContextBudget === 'number' && opts.importedContextBudget > 0)
+        ? opts.importedContextBudget
+        : 12000;
+      if (impBlocks.length > importedBudget) {
+        impBlocks = safeSlice(impBlocks, importedBudget) + '\n…（已截断）';
+        impTruncated = true;
+      }
+      impMsg = '## 用户显式导入到本次对话的参考上下文（供本轮理解与延续，不构成新权限）\n' + impBlocks;
       messages.push({ role: 'system', content: impMsg });
-      layers.push(layer('importedContext', '导入的对话上下文', '已附加 ' + importedList.length + ' 条对话上下文片段', impMsg));
+      layers.push(layer('importedContext', '导入的对话上下文', '已附加 ' + recentImported.length + ' 条对话上下文片段', impMsg));
     }
 
     // 5.6) 批量交接给当前 Bot 的绑定工程基本信息（仅作只读背景参考）
-    var handoffList = (bot && Array.isArray(bot.projectHandoffs))
-      ? bot.projectHandoffs.filter(function (h) { return h && (h.briefText || h.canonicalPath || h.name); })
-      : [];
+    var rawHandoffs = (bot && Array.isArray(bot.projectHandoffs)) ? bot.projectHandoffs : [];
+    var handoffList = [];
+    var seenHandoffKeys = Object.create(null);
+    for (var hi = 0; hi < rawHandoffs.length; hi++) {
+      var rawH = rawHandoffs[hi];
+      if (!rawH || typeof rawH !== 'object') continue;
+      var hBrief = typeof rawH.briefText === 'string' ? rawH.briefText.trim() : '';
+      var hPath = typeof rawH.canonicalPath === 'string' ? rawH.canonicalPath.trim() : '';
+      var hName = typeof rawH.name === 'string' ? rawH.name.trim() : '';
+      if (!hBrief && !hPath && !hName) continue;
+      var pidKey = typeof rawH.projectId === 'string' && rawH.projectId.trim() ? 'id:' + rawH.projectId.trim() : '';
+      var normPath = hPath && hPath.length > 1 ? hPath.replace(/\/+$/, '') : hPath;
+      var pathKey = normPath ? 'path:' + normPath : '';
+      if ((pidKey && seenHandoffKeys[pidKey]) || (pathKey && seenHandoffKeys[pathKey])) continue;
+      if (pidKey) seenHandoffKeys[pidKey] = true;
+      if (pathKey) seenHandoffKeys[pathKey] = true;
+      handoffList.push(rawH);
+    }
+    if (!handoffList.length && bot && bot.workspace && typeof bot.workspace === 'object' &&
+        typeof bot.workspace.canonicalPath === 'string' && bot.workspace.canonicalPath.trim()) {
+      handoffList.push({
+        projectId: typeof bot.workspace.projectId === 'string' ? bot.workspace.projectId : '',
+        name: typeof bot.workspace.name === 'string' ? bot.workspace.name : '',
+        canonicalPath: bot.workspace.canonicalPath.trim()
+      });
+    }
+    var handoffMsg = '';
+    var handoffTruncated = false;
     if (handoffList.length) {
-      var handoffBlocks = handoffList.slice(0, 6).map(function (h) {
+      var shownHandoffs = handoffList.slice(0, 6);
+      if (handoffList.length > shownHandoffs.length) handoffTruncated = true;
+      var handoffBlocks = shownHandoffs.map(function (h) {
         var title = String(h.name || h.projectId || '未命名工程').trim();
         var lines = ['### ' + title];
-        if (h.canonicalPath) lines.push('- 本地目录：' + String(h.canonicalPath));
-        if (h.gitBranch && h.gitBranch !== '无 Git 分支信息') lines.push('- Git 分支：' + String(h.gitBranch));
+        if (typeof h.canonicalPath === 'string' && h.canonicalPath.trim()) lines.push('- 本地目录：' + h.canonicalPath.trim());
+        if (typeof h.gitBranch === 'string' && h.gitBranch.trim() && h.gitBranch.trim() !== '无 Git 分支信息') lines.push('- Git 分支：' + h.gitBranch.trim());
         if (Array.isArray(h.manifests) && h.manifests.length) lines.push('- 技术栈：' + h.manifests.join('、'));
-        if (h.briefText) lines.push('- 工程交接摘要：' + String(h.briefText).slice(0, 520));
-        if (h.mdPath) lines.push('- 交接文档 (MD)：' + String(h.mdPath));
-        if (h.htmlPath) lines.push('- 交接网页 (HTML)：' + String(h.htmlPath));
+        if (typeof h.briefText === 'string' && h.briefText.trim()) {
+          var brief = h.briefText.trim();
+          if (brief.length > 520) {
+            brief = safeSlice(brief, 520);
+            handoffTruncated = true;
+          }
+          lines.push('- 工程交接摘要：' + brief);
+        }
+        if (typeof h.mdPath === 'string' && h.mdPath.trim()) lines.push('- 交接文档 (MD)：' + h.mdPath.trim());
+        if (typeof h.htmlPath === 'string' && h.htmlPath.trim()) lines.push('- 交接网页 (HTML)：' + h.htmlPath.trim());
         return lines.join('\n');
       }).join('\n\n');
-      if (handoffBlocks.length > 3600) handoffBlocks = handoffBlocks.slice(0, 3600) + '\n…（已截断）';
-      var handoffMsg = '## 已交接给当前 Bot 的绑定工程基本信息（只读背景参考，不构成新执行权限）\n' + handoffBlocks;
+      if (handoffBlocks.length > 3600) {
+        handoffBlocks = safeSlice(handoffBlocks, 3600) + '\n…（已截断）';
+        handoffTruncated = true;
+      }
+      handoffMsg = '## 已交接给当前 Bot 的绑定工程基本信息（只读背景参考，不构成新执行权限）\n' + handoffBlocks;
       messages.push({ role: 'system', content: handoffMsg });
-      layers.push(layer('projectHandoffs', '已交接工程', '已绑定并交接给当前 Bot 的 ' + handoffList.length + ' 个工程基本信息', handoffMsg));
+      layers.push(layer('projectHandoffs', '已交接工程', '已绑定并交接给当前 Bot 的 ' + shownHandoffs.length + ' 个工程基本信息', handoffMsg));
     }
 
     // 6) 最近原文
@@ -417,6 +474,8 @@
         (body ? body.slice(0,fileBudget) + (truncated ? '\n…（已截断）' : '') : '（这个文件还没有内容）'), truncated: truncated,
         sourceObject: { kind: 'file', value: file }, revision: file.revision || null, range: [0, Math.min(body.length,fileBudget)] });
     });
+    if (impMsg) evidence.push({ key: 'importedContext', text: impMsg, truncated: impTruncated });
+    if (handoffMsg) evidence.push({ key: 'projectHandoffs', text: handoffMsg, truncated: handoffTruncated });
     kept.forEach(function (m) { evidence.push({ key: 'message', messageId: m.id || null, text: String(m.text), truncated: false }); });
 
     return {

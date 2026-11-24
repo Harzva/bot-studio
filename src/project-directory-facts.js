@@ -2,6 +2,15 @@
 
 const { createHash } = require('node:crypto');
 const path = require('node:path');
+const { parseFilesystemIdentity } = require('./fs-identity');
+
+function directoryIdentityKey(root, platform = process.platform) {
+  if (platform === 'darwin' && root.hostId === 'local') {
+    const parsed = parseFilesystemIdentity(root.filesystemIdentity);
+    if (parsed) return 'darwin:' + parsed.ino + ':' + parsed.birthtime;
+  }
+  return root.filesystemIdentity;
+}
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const key = (...parts) => JSON.stringify(parts);
@@ -87,14 +96,14 @@ function groupWorktrees(directories) {
 
 // A read-only projection of host-checked roots with aliases matched by the host.
 // Relation evidence never expands the set of roots that the caller authorized.
-function projectDirectoryFacts({ spaceId, roots, aliases = [] }) {
+function projectDirectoryFacts({ spaceId, roots, aliases = [], platform = process.platform }) {
   if (!validRef(spaceId) || !Array.isArray(roots) || !Array.isArray(aliases)) throw new TypeError('Invalid project directory scope or observations');
   const rootOwners = new Map();
   const locators = new Map();
   const directories = new Map();
   for (const root of roots) {
     if (!isVerifiedRoot(root) || (root.spaceId != null && root.spaceId !== spaceId)) continue;
-    const directoryId = opaqueId('directory', spaceId, root.hostId, root.filesystemIdentity);
+    const directoryId = opaqueId('directory', spaceId, root.hostId, directoryIdentityKey(root, platform));
     const locatorKey = key(root.hostId, root.canonicalPath);
     if (locators.has(locatorKey) && locators.get(locatorKey) !== directoryId) locators.set(locatorKey, null);
     else locators.set(locatorKey, directoryId);
