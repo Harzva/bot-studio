@@ -4902,3 +4902,96 @@ body.dark .ouw-handoff-file-chip,
 body.dark .ouw-history-handoff-details > .ouw-message-text {
   background:rgba(255,255,255,.04);
 }
+.ouw-bound-projects-section {
+  margin:0 0 12px;
+}
+.ouw-bound-projects-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 8px;
+  margin:0 0 5px;
+}
+.ouw-bound-projects-head > .bot-associations-heading {
+  margin:0;
+  color:var(--text-2,#666a72);
+  font-size:11px;
+  font-weight:650;
+  letter-spacing:.02em;
+}
+.ouw-bound-projects-head-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:2px;
+}
+.ouw-bound-projects-list {
+  display:grid;
+  gap:6px;
+}
+.ouw-bound-project-card {
+  display:grid;
+  gap:5px;
+  padding:6px 8px;
+  border:1px solid var(--border-soft,var(--border,#e1e2e5));
+  border-radius:8px;
+  background:var(--bg-panel,#fff);
+}
+.ouw-bound-project-handoff {
+  display:grid;
+  gap:5px;
+  padding-top:4px;
+  border-top:1px dashed var(--border-soft,var(--border,#e4e5e8));
+}
+.ouw-bound-project-brief {
+  display:-webkit-box;
+  -webkit-line-clamp:3;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  font-size:10.5px;
+  line-height:1.45;
+  color:var(--text-2,#62666f);
+  overflow-wrap:anywhere;
+}
+.ouw-bound-project-handoff-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.ouw-bound-project-pill {
+  padding:2px 7px;
+  border:1px solid var(--border-soft,var(--border,#dcdee2));
+  border-radius:5px;
+  background:var(--bg-side,#f6f7f9);
+  color:var(--text-2,#555962);
+  font:inherit;
+  font-size:10.5px;
+  cursor:pointer;
+}
+.ouw-bound-project-pill:hover {
+  color:var(--accent,#0b66d6);
+  border-color:var(--accent,#0b66d6);
+}
+.ouw-bound-project-empty {
+  display:grid;
+  gap:5px;
+  padding:7px 8px;
+  border:1px dashed var(--border-soft,var(--border,#dfe1e5));
+  border-radius:8px;
+  background:var(--bg-side,#f7f8fa);
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) .ouw-bound-project-empty,
+  :root:not([data-theme="light"]) .ouw-bound-project-pill {
+    background:rgba(255,255,255,.04);
+  }
+}
+:root[data-theme="dark"] .ouw-bound-project-empty,
+:root[data-theme="dark"] .ouw-bound-project-pill,
+body[data-theme="dark"] .ouw-bound-project-empty,
+body[data-theme="dark"] .ouw-bound-project-pill,
+body.dark .ouw-bound-project-empty,
+body.dark .ouw-bound-project-pill {
+  background:rgba(255,255,255,.04);
+}

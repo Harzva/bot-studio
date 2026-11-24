@@ -5291,7 +5291,74 @@ async function getLocalDiscoveryHost() {
     if(!Array.isArray(homeCandidates)||homeCandidates.length>32||homeCandidates.some(row=>!row||typeof row.path!=='string'||!path.isAbsolute(row.path)||typeof row.runtime!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(row.runtime))) throw new Error('Invalid discovery agent home configuration');
   }
   const agentHomes=homeCandidates;
+  const handoffDir = path.join(app.getPath('userData'), 'project-handoffs');
+  const reportsDir = path.join(app.getPath('userData'), 'local-discovery', 'reports');
+  const deliverProjectHandoff = async ({ project, scanProject = null, workspaceProject = null, forceBotId = '' } = {}) => {
+    const { enrichPreviewProjects } = require('./src/discovery-priority');
+    const { writeProjectHandoffPack, deliverHandoffToBot } = require('./src/project-handoff-pack');
+    const canonicalPath = project?.canonicalPath || project?.roots?.[0]?.path || scanProject?.canonicalPath || scanProject?.checkoutPaths?.[0] || '';
+    const candidate = {
+      id: project?.id || workspaceProject?.id || scanProject?.id || 'project',
+      name: project?.name || workspaceProject?.name || scanProject?.name || path.basename(canonicalPath) || 'Project',
+      canonicalPath,
+      manifests: scanProject?.manifests || [],
+      agentMarkers: scanProject?.agentMarkers || [],
+      roots: Array.isArray(project?.roots) && project.roots.length
+        ? project.roots.map(r => ({ path: r.path || r.canonicalPath, name: r.name || path.basename(r.path || ''), status: 'ready', existingProjects: [] }))
+        : (canonicalPath ? [{ path: canonicalPath, name: path.basename(canonicalPath), status: 'ready', existingProjects: [] }] : [])
+    };
+    let insightsBundle = null;
+    try { insightsBundle = getLocalSessionInsights().read(); } catch (_) {}
+    const activityBuckets = localDiscoveryHost?._cachedAgentActivity?.('handoff-' + candidate.id) || null;
+    const [enriched] = enrichPreviewProjects({
+      projects: [candidate],
+      workspace,
+      agentHomes,
+      insightsBundle,
+      activityBuckets: activityBuckets || undefined
+    });
+    const targetBotId = String(forceBotId || project?.botId || '').trim();
+    const existingBot = targetBotId ? botById(targetBotId) : null;
+    const handoff = writeProjectHandoffPack({
+      baseDir: handoffDir,
+      project: enriched || candidate,
+      metrics: enriched?.metrics || {},
+      summary: enriched?.summary || {},
+      priority: enriched?.priority || {},
+      bot: existingBot || (targetBotId ? { botId: targetBotId, botName: project?.botName || targetBotId } : null)
+    });
+    if (existingBot) {
+      const nextBot = {
+        ...existingBot,
+        files: Array.isArray(existingBot.files) ? existingBot.files.map(f => (f && typeof f === 'object' ? { ...f } : f)) : [],
+        pinnedShortcuts: Array.isArray(existingBot.pinnedShortcuts) ? existingBot.pinnedShortcuts.map(s => (s && typeof s === 'object' ? { ...s } : s)) : [],
+        projectHandoffs: Array.isArray(existingBot.projectHandoffs) ? existingBot.projectHandoffs.map(h => (h && typeof h === 'object' ? { ...h } : h)) : []
+      };
+      deliverHandoffToBot({ bot: nextBot, handoff, botSpaceDir: store.ensureSpace(existingBot.id) });
+      const nextState = { ...currentState, bots: currentState.bots.map(row => (row.id === existingBot.id ? nextBot : row)) };
+      const saved = store.save(nextState);
+      if (saved && saved.ok) {
+        replaceCurrentState(nextState);
+        sendWorkbench('state:changed', currentState);
+      }
+      sendWorkbench('local-discovery:updated', { spaceId: 'personal', reason: 'handoff-delivered', botId: existingBot.id, projectId: handoff.projectId });
+    }
+    return {
+      projectId: handoff.projectId,
+      name: handoff.name,
+      mdPath: handoff.mdPath,
+      htmlPath: handoff.htmlPath,
+      briefText: handoff.briefText,
+      updatedAt: handoff.updatedAt
+    };
+  };
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
+    handoffDir,
+    reportsDir,
+    openExternal: url => shell.openExternal(url),
+    openPath: target => shell.openPath(target),
+    getInsights: () => { try { return getLocalSessionInsights().read(); } catch (_) { return null; } },
+    deliverHandoff: deliverProjectHandoff,
     agentAccess: connections.managed() ? () => connections.snapshot() : null,
     agentHistoryReader: async ({ scope: readerScope, signal }) => {
       if (signal?.aborted || !readerScope || readerScope.spaceId !== 'personal' || connections.managed()) return [];
@@ -6216,11 +6283,13 @@ function saveRendererState(incoming) {
       delete next.creationRequest;
       delete next.knowledgePacksBySpace;
       delete next.knowledgePackRevisionsBySpace;
+      delete next.projectHandoffs;
       if (old?.activeAcceptance) next.activeAcceptance = old.activeAcceptance;
       if (old?.profileSource) next.profileSource = old.profileSource;
       if (old?.creationRequest) next.creationRequest = old.creationRequest;
       if (old?.knowledgePacksBySpace) next.knowledgePacksBySpace = old.knowledgePacksBySpace;
       if (old?.knowledgePackRevisionsBySpace) next.knowledgePackRevisionsBySpace = old.knowledgePackRevisionsBySpace;
+      if (old?.projectHandoffs) next.projectHandoffs = old.projectHandoffs;
       return next;
     });
     state = protectWorkspaceBindings(state, currentState);
@@ -13004,9 +13073,42 @@ function registerIpc() {
       if (action === 'previewProjects' || action === 'importProjects') {
         const workspace = await getUnifiedWorkspaceService();
         assertExecutionOpen();
-        return action === 'previewProjects'
-          ? await host.previewProjects(scope, workspace)
-          : await host.importProjects(scope, workspace, input.selection, assertExecutionOpen);
+        if (action === 'previewProjects') {
+          const defBot = input.defaultBotId || input.botId;
+          return defBot
+            ? await host.previewProjects(scope, workspace, { defaultBotId: String(defBot) })
+            : await host.previewProjects(scope, workspace);
+        }
+        return await host.importProjects(scope, workspace, input.selection, assertExecutionOpen);
+      }
+      if (action === 'openOverviewWeb') {
+        const workspace = await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return await host.openOverviewWeb(scope, workspace, {
+          defaultBotId: String(input.defaultBotId || input.botId || ''),
+          assertOpen: assertExecutionOpen
+        });
+      }
+      if (action === 'openHandoff') {
+        const workspace = await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return await host.openHandoff(scope, workspace, {
+          projectId: input.projectId,
+          format: input.format,
+          botId: input.botId
+        });
+      }
+      if (action === 'generateHandoff') {
+        const workspace = await getUnifiedWorkspaceService();
+        assertExecutionOpen();
+        return await host.generateHandoffs(scope, workspace, {
+          projectId: input.projectId,
+          projectIds: input.projectIds,
+          botId: input.botId
+        });
+      }
+      if (action === 'listHandoffs') {
+        return host.listBotHandoffs(scope, { botId: input.botId });
       }
       if(action==='chooseRoots') {
         const chosen=await dialog.showOpenDialog(win,{properties:['openDirectory','multiSelections'],title:uiText('选择要发现的项目目录','Choose project folders to discover')});

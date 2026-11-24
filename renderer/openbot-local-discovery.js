@@ -554,6 +554,43 @@
     });
   }
 
+  function openOverviewWeb(options) {
+    options = options || {};
+    var scope = options.scope;
+    var payload = {};
+    var defBot = options.defaultBotId || options.botId;
+    if (defBot) payload.defaultBotId = String(defBot);
+    return invoke('openOverviewWeb', payload, scope);
+  }
+
+  function openHandoff(options) {
+    options = options || {};
+    var scope = options.scope;
+    return invoke('openHandoff', {
+      projectId: String(options.projectId || ''),
+      format: options.format === 'md' ? 'md' : 'html',
+      botId: options.botId ? String(options.botId) : undefined
+    }, scope);
+  }
+
+  function generateHandoff(options) {
+    options = options || {};
+    var scope = options.scope;
+    return invoke('generateHandoff', {
+      projectId: options.projectId ? String(options.projectId) : undefined,
+      projectIds: Array.isArray(options.projectIds) ? options.projectIds.map(String) : undefined,
+      botId: options.botId ? String(options.botId) : undefined
+    }, scope);
+  }
+
+  function listHandoffs(options) {
+    options = options || {};
+    var scope = options.scope;
+    return invoke('listHandoffs', {
+      botId: options.botId ? String(options.botId) : undefined
+    }, scope);
+  }
+
   function stateObject(result) {
     if (!result || typeof result !== 'object') return { status: 'idle', roots: [], inventory: null, proposal: null, applyStarted: false };
     return Object.assign({ status: 'idle', roots: [], inventory: null, proposal: null, applyStarted: false }, result, {
@@ -633,6 +670,9 @@
     this.projectImportRequest = null;
     this.projectImportReceipt = null;
     this.preselectedScanId = '';
+    this.projectSort = 'priority';
+    this.overviewReceipt = null;
+    this.overviewError = '';
     this.scanSettingsOpen = null;
     this.unavailableAgentsOpen = false;
     this.diagnosticsOpen = false;
@@ -939,14 +979,45 @@
     return this.canStartDiscovery() && inventory?.id && inventory.status !== 'aborted' && inventory.projects?.length > 0;
   };
 
+  DiscoveryDialog.prototype.defaultBotId = function () {
+    return String((this.options && (this.options.defaultBotId || this.options.botId)) || '').trim();
+  };
+
+  DiscoveryDialog.prototype.openWebOverview = function () {
+    var self = this;
+    if (this.closed || this.isBusy()) return Promise.resolve(false);
+    try { this.ensureScope(); } catch (error) { this.setProjectImportError(error); this.render(); return Promise.resolve(false); }
+    this.overviewError = '';
+    this.overviewReceipt = null;
+    this.localAction = 'openOverviewWeb';
+    this.render();
+    return openOverviewWeb({ scope: this.scope, defaultBotId: this.defaultBotId() }).then(function (result) {
+      if (self.closed) return false;
+      self.overviewReceipt = result;
+      return true;
+    }).catch(function (error) {
+      if (!self.closed) {
+        self.overviewError = errorText(error, tr('暂时无法打开工程发现网页总览。', 'Could not open discovery web overview.'));
+      }
+      return false;
+    }).finally(function () {
+      if (self.closed) return;
+      self.localAction = '';
+      self.render();
+    });
+  };
+
   DiscoveryDialog.prototype.autoPreselectDiscoveredProjects = function (preview) {
     if (!preview || !Array.isArray(preview.projects) || !preview.scanId || this.preselectedScanId === preview.scanId) return;
     this.preselectedScanId = preview.scanId;
     var bots = Array.isArray(preview.bots) ? preview.bots : [];
-    var defaultBotId = this.options && this.options.defaultBotId ? String(this.options.defaultBotId) : '';
-    var hasDefaultBot = !!defaultBotId && bots.some(function (bot) {
-      return bot && bot.ref && String(bot.ref.id || '') === defaultBotId;
-    });
+    var defaultBotId = this.defaultBotId();
+    var matchedDefault = defaultBotId ? bots.find(function (bot) {
+      return bot && ((bot.ref && String(bot.ref.id || '') === defaultBotId) ||
+        (bot.botId && String(bot.botId) === defaultBotId) ||
+        (bot.id && String(bot.id) === defaultBotId));
+    }) : null;
+    var defaultBotRefId = matchedDefault && matchedDefault.ref ? String(matchedDefault.ref.id || '') : '';
     for (var i = 0; i < preview.projects.length; i++) {
       var project = preview.projects[i];
       if (!project || !project.id) continue;
@@ -959,7 +1030,12 @@
       var draft = choiceFor(this, project.id);
       if (draft.paths.size > 0) continue;
       readyRoots.forEach(function (row) { draft.paths.add(row.path); });
-      if (!draft.botChoice && hasDefaultBot) draft.botChoice = defaultBotId;
+      if (!draft.botChoice) {
+        var recRefId = project.recommendedBot && project.recommendedBot.botRef ? String(project.recommendedBot.botRef.id || '') : '';
+        var hasRec = !!recRefId && bots.some(function (bot) { return bot && bot.ref && String(bot.ref.id || '') === recRefId; });
+        if (hasRec) draft.botChoice = recRefId;
+        else if (defaultBotRefId) draft.botChoice = defaultBotRefId;
+      }
     }
   };
 
@@ -971,7 +1047,8 @@
     this.clearProjectPreviewError();
     this.localAction = 'previewProjects';
     this.render();
-    return invoke('previewProjects', {}, this.scope).then(function (result) {
+    var defBotId = this.defaultBotId();
+    return invoke('previewProjects', defBotId ? { defaultBotId: defBotId } : {}, this.scope).then(function (result) {
       if (self.closed || self.state.inventory?.id !== scanId) return;
       self.ensureScope();
       if (result.scanId !== scanId || !Array.isArray(result.projects)) {
@@ -1278,6 +1355,10 @@
     importButton.dataset.owldAction = 'import';
     importButton.disabled = busy || !this.canStartDiscovery();
     rootActions.appendChild(importButton);
+    var webOverviewBtn = button(this.localAction === 'openOverviewWeb' ? tr('正在生成网页…', 'Opening web overview…') : tr('弹出网页总览 (HTML)', 'Pop-out Web Overview (HTML)'), 'owld-secondary', function () { self.openWebOverview(); });
+    webOverviewBtn.dataset.owldAction = 'open-overview-web';
+    webOverviewBtn.disabled = busy || !this.canStartDiscovery();
+    rootActions.appendChild(webOverviewBtn);
     rootSection.appendChild(rootActions);
     var agents = el('section', 'owld-section owld-agents');
     var managedConnections = this.state.agentConnections?.managed === true;
@@ -1590,6 +1671,39 @@
     host.appendChild(disclosure);
   };
 
+  function fmtDiscoveryTime(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    if (!isFinite(d.valueOf())) return '';
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function fmtDiscoveryTokens(m) {
+    var total = Number(m && m.tokenTotal) || 0;
+    if (!m || m.tokenStatus === 'unavailable' || (!total && m.tokenStatus !== 'measured')) return '';
+    var txt = total >= 1e9 ? (total / 1e9).toFixed(2) + 'B'
+      : total >= 1e6 ? (total / 1e6).toFixed(1) + 'M'
+      : total >= 1e3 ? (total / 1e3).toFixed(1) + 'K'
+      : String(total);
+    return m.tokenStatus === 'partial' ? ('约 ' + txt) : txt;
+  }
+
+  function sortPreviewProjects(list, sortBy) {
+    var out = (Array.isArray(list) ? list : []).slice();
+    var mNum = function (p, k) { return Number(p && p.metrics && p.metrics[k]) || 0; };
+    var pNum = function (p) { return Number(p && p.priority && p.priority.score) || 0; };
+    out.sort(function (a, b) {
+      if (sortBy === 'recent') return (mNum(b, 'lastActiveAt') - mNum(a, 'lastActiveAt')) || (pNum(b) - pNum(a));
+      if (sortBy === 'sessions') return (mNum(b, 'sessionCount') - mNum(a, 'sessionCount')) || (mNum(b, 'lastActiveAt') - mNum(a, 'lastActiveAt'));
+      if (sortBy === 'tokens') return (mNum(b, 'tokenTotal') - mNum(a, 'tokenTotal')) || (mNum(b, 'lastActiveAt') - mNum(a, 'lastActiveAt'));
+      if (sortBy === 'interventions') return (mNum(b, 'humanInterventions') - mNum(a, 'humanInterventions')) || (mNum(b, 'lastActiveAt') - mNum(a, 'lastActiveAt'));
+      if (sortBy === 'agents') return (mNum(b, 'agentCount') - mNum(a, 'agentCount')) || (mNum(b, 'sessionCount') - mNum(a, 'sessionCount'));
+      return (pNum(b) - pNum(a)) || (mNum(b, 'lastActiveAt') - mNum(a, 'lastActiveAt'));
+    });
+    return out;
+  }
+
   function importSelect(labelText, inputId, placeholder, choices) {
     var field = el('div', 'owld-field');
     var label = el('label', '', labelText);
@@ -1632,6 +1746,90 @@
       return;
     }
     var preview = this.projectPreview;
+    var busy = this.isBusy();
+    var sortedProjects = sortPreviewProjects(preview.projects || [], this.projectSort || 'priority');
+    var bots = preview.bots || [];
+    var botChoices = [
+      { id: createProjectBot, name: tr('为此工程新建 BOT', 'Create a BOT for this project') },
+      ...bots.map(function (bot) { return { id: bot.ref.id, name: bot.name }; }),
+      { id: importProjectOnly, name: tr('仅导入工程，稍后关联', 'Import project only, link later') }
+    ];
+
+    var toolsBar = el('div', 'owld-discovery-tools');
+    var sortWrap = el('label', 'owld-tool-inline');
+    sortWrap.appendChild(el('span', '', tr('排序：', 'Sort:')));
+    var sortSelect = el('select', 'owld-tool-select');
+    sortSelect.dataset.owldSort = 'true';
+    sortSelect.dataset.owldFocusKey = 'owld-project-sort';
+    [
+      ['priority', tr('综合重点优先', 'Priority score (default)')],
+      ['recent', tr('最近活跃优先', 'Most recent')],
+      ['sessions', tr('会话数优先', 'Most sessions')],
+      ['tokens', tr('Token 消耗优先', 'Highest tokens')],
+      ['interventions', tr('人干预优先', 'Most human turns')],
+      ['agents', tr('Agent 数量优先', 'Most agents')]
+    ].forEach(function (pair) {
+      var opt = el('option', '', pair[1]);
+      opt.value = pair[0];
+      sortSelect.appendChild(opt);
+    });
+    sortSelect.value = self.projectSort || 'priority';
+    sortSelect.disabled = busy;
+    sortSelect.addEventListener('change', function () {
+      self.projectSort = sortSelect.value || 'priority';
+      self.render();
+    });
+    sortWrap.appendChild(sortSelect);
+    toolsBar.appendChild(sortWrap);
+
+    var batchWrap = el('div', 'owld-tool-inline');
+    var batchSelect = el('select', 'owld-tool-select');
+    batchSelect.dataset.owldBatchBot = 'true';
+    batchSelect.dataset.owldFocusKey = 'owld-batch-bot';
+    batchSelect.setAttribute('aria-label', tr('批量指定交接 BOT', 'Batch assign handoff BOT'));
+    batchSelect.appendChild(el('option', '', tr('批量指定 BOT…', 'Batch assign BOT…'))).value = '';
+    botChoices.forEach(function (choice) {
+      var opt = el('option', '', choice.name);
+      opt.value = choice.id;
+      batchSelect.appendChild(opt);
+    });
+    var defBot = self.defaultBotId();
+    var matchedBatch = defBot ? bots.find(function (b) {
+      return b && ((b.ref && b.ref.id === defBot) || b.botId === defBot || b.id === defBot);
+    }) : null;
+    if (matchedBatch && matchedBatch.ref) batchSelect.value = matchedBatch.ref.id;
+    batchSelect.disabled = busy;
+    var batchApplyBtn = button(tr('批量指派已选', 'Assign to selected'), 'owld-secondary owld-tool-btn', function () {
+      var chosen = batchSelect.value;
+      if (!chosen) return;
+      self.projectImportDraft.forEach(function (draft) {
+        if (draft && draft.paths && draft.paths.size > 0) draft.botChoice = chosen;
+      });
+      self.clearProjectImportError();
+      self.render();
+    });
+    batchApplyBtn.dataset.owldBatchApply = 'true';
+    batchApplyBtn.disabled = busy;
+    batchWrap.append(batchSelect, batchApplyBtn);
+    toolsBar.appendChild(batchWrap);
+
+    var webBtn = button(self.localAction === 'openOverviewWeb' ? tr('正在生成网页…', 'Opening web overview…') : tr('弹出网页总览 (HTML)', 'Pop-out Web Overview (HTML)'), 'owld-secondary owld-tool-btn', function () {
+      self.openWebOverview();
+    });
+    webBtn.dataset.owldAction = 'open-overview-web';
+    webBtn.disabled = busy;
+    toolsBar.appendChild(webBtn);
+    section.appendChild(toolsBar);
+
+    if (this.overviewError) {
+      section.appendChild(el('p', 'owld-coverage-note', this.overviewError));
+    } else if (this.overviewReceipt && this.overviewReceipt.url) {
+      var note = el('p', 'owld-help owld-overview-note',
+        tr('已在浏览器打开工程发现与交接网页总览（' + (this.overviewReceipt.projectCount || 0) + ' 个工程），可在网页中排序并一键确认导入交接。',
+          'Opened discovery web overview (' + (this.overviewReceipt.projectCount || 0) + ' projects) in your browser for sorting and batch handoff.'));
+      section.appendChild(note);
+    }
+
     var form = el('form');
     form.id = projectImportFormId;
     form.method = 'post';
@@ -1643,7 +1841,6 @@
     var selectedChoices = Array.from(this.projectImportDraft.values()).filter(function (row) { return row.paths.size > 0; });
     var count = selectedChoices.reduce(function (sum, row) { return sum + row.paths.size; }, 0);
     var selectedProjectCount = selectedChoices.length;
-    var busy = this.isBusy();
     section.classList.toggle('has-ready-selection', selectedProjectCount > 0);
     var countText = count
       ? tr('已选 ' + count + ' 份工作树，涉及 ' + selectedProjectCount + ' 个工程。', count + (count === 1 ? ' worktree' : ' worktrees') + ' selected across ' + selectedProjectCount + (selectedProjectCount === 1 ? ' project.' : ' projects.'))
@@ -1711,19 +1908,45 @@
       notes.push(note);
       relationNotes.set(relation.childPath, notes);
     });
-    var bots = preview.bots || [];
-    var botChoices = [
-      { id: createProjectBot, name: tr('为此工程新建 BOT', 'Create a BOT for this project') },
-      ...bots.map(function (bot) { return { id: bot.ref.id, name: bot.name }; }),
-      { id: importProjectOnly, name: tr('仅导入工程，稍后关联', 'Import project only, link later') }
-    ];
     var list = el('ul', 'owld-root-list');
-    preview.projects.forEach(function (project, projectIndex) {
+    sortedProjects.forEach(function (project, projectIndex) {
       var choice = choiceFor(self, project.id);
       var fieldset = el('fieldset', 'owld-choice-group');
       fieldset.dataset.owldImportProject = project.id;
       fieldset.appendChild(el('legend', '', project.name));
       fieldset.disabled = busy;
+      if (project.priority || project.metrics) {
+        var prioBar = el('div', 'owld-priority-bar');
+        if (project.priority && typeof project.priority.score === 'number') {
+          var tierCls = project.priority.tier === 'high' ? ' is-high' : project.priority.tier === 'medium' ? ' is-medium' : '';
+          var tierLabel = project.priority.tier === 'high' ? tr('核心重点', 'High') : project.priority.tier === 'medium' ? tr('活跃', 'Medium') : tr('常规', 'Normal');
+          prioBar.appendChild(el('span', 'owld-priority-badge' + tierCls, tierLabel + ' · ' + project.priority.score + '分'));
+        }
+        var m = project.metrics || {};
+        var recentTxt = fmtDiscoveryTime(m.lastActiveAt);
+        if (recentTxt) prioBar.appendChild(el('span', 'owld-metric-chip', tr('活跃 ', 'Active ') + recentTxt));
+        if (m.agentCount > 0) {
+          var agNames = (m.activeAgents || []).map(function (a) { return a.label || a.runtime; }).slice(0, 3).join('/');
+          prioBar.appendChild(el('span', 'owld-metric-chip', 'Agent ×' + m.agentCount + (agNames ? ' (' + agNames + ')' : '')));
+        }
+        if (m.sessionCount > 0) prioBar.appendChild(el('span', 'owld-metric-chip', tr('会话 ', 'Sessions ') + m.sessionCount));
+        if (m.humanInterventions > 0) {
+          var intPrefix = m.humanInterventionsSource === 'session-floor' ? '≥' : m.humanInterventionsSource === 'mixed' ? '~' : '';
+          prioBar.appendChild(el('span', 'owld-metric-chip', tr('人干预 ', 'Human ') + intPrefix + m.humanInterventions));
+        }
+        var tokTxt = fmtDiscoveryTokens(m);
+        if (tokTxt) prioBar.appendChild(el('span', 'owld-metric-chip', 'Token ' + tokTxt));
+        if (project.summary && project.summary.gitBranch) {
+          prioBar.appendChild(el('span', 'owld-metric-chip', tr('分支 ', 'Branch ') + project.summary.gitBranch));
+        }
+        if (prioBar.childNodes.length) fieldset.appendChild(prioBar);
+      }
+      var excerpt = project.summary && (project.summary.readmeExcerpt || project.summary.packageDescription);
+      if (excerpt) fieldset.appendChild(el('p', 'owld-help owld-project-digest', excerpt));
+      if (project.recommendedBot && project.recommendedBot.reason && project.recommendedBot.botName) {
+        fieldset.appendChild(el('p', 'owld-help owld-recommend-hint',
+          tr('推荐交接 BOT · ', 'Suggested BOT · ') + project.recommendedBot.botName + '（' + project.recommendedBot.reason + '）'));
+      }
       if (project.agentMarkers?.length) fieldset.appendChild(el('p', 'owld-help',
         tr('来源标记 · ', 'Source markers · ') + project.agentMarkers.join(' · ')));
       (project.existingProjects || []).forEach(function (existing) {
@@ -1857,6 +2080,18 @@
         });
         history.dataset.owldImportHistory = project.id;
         actions.appendChild(history);
+      }
+      if (project.handoff && (project.handoff.htmlPath || project.handoff.mdPath)) {
+        var htmlHandoffBtn = button(tr('交接网页 (HTML)', 'Handoff (HTML)'), 'owld-secondary', function () {
+          void openHandoff({ scope: self.scope, projectId: project.id, format: 'html', botId: project.botId });
+        });
+        htmlHandoffBtn.dataset.owldImportHandoffHtml = project.id;
+        actions.appendChild(htmlHandoffBtn);
+        var mdHandoffBtn = button(tr('交接文档 (MD)', 'Handoff (MD)'), 'owld-link', function () {
+          void openHandoff({ scope: self.scope, projectId: project.id, format: 'md', botId: project.botId });
+        });
+        mdHandoffBtn.dataset.owldImportHandoffMd = project.id;
+        actions.appendChild(mdHandoffBtn);
       }
       if (actions.childNodes.length) row.appendChild(actions);
       rows.appendChild(row);
@@ -2035,6 +2270,10 @@
     recentProjects: recentProjects,
     openRecentProject: openRecentProject,
     backgroundRefresh: backgroundRefresh,
+    openOverviewWeb: openOverviewWeb,
+    openHandoff: openHandoff,
+    generateHandoff: generateHandoff,
+    listHandoffs: listHandoffs,
     continueHistory: continueHistory,
     continueNative: continueNative,
     errorText: errorText,

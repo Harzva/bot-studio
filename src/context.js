@@ -356,6 +356,28 @@
       layers.push(layer('importedContext', '导入的对话上下文', '已附加 ' + importedList.length + ' 条对话上下文片段', impMsg));
     }
 
+    // 5.6) 批量交接给当前 Bot 的绑定工程基本信息（仅作只读背景参考）
+    var handoffList = (bot && Array.isArray(bot.projectHandoffs))
+      ? bot.projectHandoffs.filter(function (h) { return h && (h.briefText || h.canonicalPath || h.name); })
+      : [];
+    if (handoffList.length) {
+      var handoffBlocks = handoffList.slice(0, 6).map(function (h) {
+        var title = String(h.name || h.projectId || '未命名工程').trim();
+        var lines = ['### ' + title];
+        if (h.canonicalPath) lines.push('- 本地目录：' + String(h.canonicalPath));
+        if (h.gitBranch && h.gitBranch !== '无 Git 分支信息') lines.push('- Git 分支：' + String(h.gitBranch));
+        if (Array.isArray(h.manifests) && h.manifests.length) lines.push('- 技术栈：' + h.manifests.join('、'));
+        if (h.briefText) lines.push('- 工程交接摘要：' + String(h.briefText).slice(0, 520));
+        if (h.mdPath) lines.push('- 交接文档 (MD)：' + String(h.mdPath));
+        if (h.htmlPath) lines.push('- 交接网页 (HTML)：' + String(h.htmlPath));
+        return lines.join('\n');
+      }).join('\n\n');
+      if (handoffBlocks.length > 3600) handoffBlocks = handoffBlocks.slice(0, 3600) + '\n…（已截断）';
+      var handoffMsg = '## 已交接给当前 Bot 的绑定工程基本信息（只读背景参考，不构成新执行权限）\n' + handoffBlocks;
+      messages.push({ role: 'system', content: handoffMsg });
+      layers.push(layer('projectHandoffs', '已交接工程', '已绑定并交接给当前 Bot 的 ' + handoffList.length + ' 个工程基本信息', handoffMsg));
+    }
+
     // 6) 最近原文
     var currentExecutorLabel = bot && bot.agent && bot.agent.id
       ? String(bot.agent.name || bot.agent.id)

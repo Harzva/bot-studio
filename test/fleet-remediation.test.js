@@ -956,9 +956,12 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
   menuEl.id = 'recent-projects-menu';
   const btnEl = makeWorkspaceTestEl('button');
   btnEl.id = 'btn-recent-projects';
+  const headerWrap = makeWorkspaceTestEl('div');
+  headerWrap.id = 'header-recent-projects';
+  headerWrap.appendChild(btnEl);
+  headerWrap.appendChild(menuEl);
   const doc = makeWorkspaceTestDocument();
-  doc.body.appendChild(btnEl);
-  doc.body.appendChild(menuEl);
+  doc.body.appendChild(headerWrap);
 
   let currentBot = { id: 'worker-1', name: 'Codex · @plus187' };
   const boundByBot = {
@@ -973,7 +976,7 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
   const ctx = vm.createContext({
     window: win,
     document: doc,
-    $: (sel) => (sel === '#recent-projects-menu' ? menuEl : sel === '#btn-recent-projects' ? btnEl : null),
+    $: (sel) => (sel === '#recent-projects-menu' ? menuEl : sel === '#btn-recent-projects' ? btnEl : sel === '#header-recent-projects' ? headerWrap : null),
     state: { botMode: 'all', primaryBotId: 'main' },
     tr: (zh) => zh,
     activeBot: () => currentBot,
@@ -1001,34 +1004,40 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
   ].map((fn) => extractProductionFn(html, fn)).join('\n');
   vm.runInContext(recentFns, ctx);
 
-  // 1. Ordinary Bot with 0 bound projects -> Bind CTA, zero global projects leaked
+  // 1. Ordinary Bot with 0 bound projects -> merged into Bot Workspace (#header-recent-projects hidden), zero global projects leaked
+  ctx.updateRecentProjectsButton();
+  assert.equal(headerWrap.hidden, true, 'unbound ordinary Bot hides standalone #header-recent-projects since it merged into 工作区');
   ctx.renderRecentProjectsMenu();
   assert.equal(btnEl.textContent, '绑定工程');
   assert.equal(btnEl.dataset.projectScope, 'bot');
   assert.ok(menuEl.querySelector('#btn-recent-projects-bind-cta'));
   assert.equal(menuEl.querySelectorAll('[data-recent-project-id]').length, 0);
 
-  // 2. Ordinary Bot with 1 bound project -> Scoped button label & menu shows only bound project
+  // 2. Ordinary Bot with 1 bound project -> #header-recent-projects visible & menu shows only bound project
   boundByBot['worker-1'] = [{ id: 'proj-w1', name: 'BoundAlpha', roots: [{ id: 'r1', canonicalPath: '/Volumes/SanDisk/BoundAlpha', status: 'online' }] }];
   ctx.renderRecentProjectsMenu();
+  assert.equal(headerWrap.hidden, false);
   assert.equal(btnEl.textContent, '工程 · BoundAlpha');
   const renderedItems = menuEl.querySelectorAll('[data-recent-project-id]');
   assert.equal(renderedItems.length, 1);
   assert.equal(renderedItems[0].dataset.recentProjectId, 'proj-w1');
   assert.equal(renderedItems[0].dataset.recentProjectBound, 'true');
 
-  // 3. Main Bot or Jarvis mode -> Global scope includes bound section + global recent section
+  // 3. Main Bot or Jarvis mode -> #header-recent-projects visible & global scope includes bound section + global recent section
   currentBot = { id: 'main', name: 'Jarvis · 主脑' };
   ctx.renderRecentProjectsMenu();
+  assert.equal(headerWrap.hidden, false);
   assert.equal(btnEl.dataset.projectScope, 'global');
   assert.match(menuEl.textContent, /当前 Bot 绑定工程/);
   assert.match(menuEl.textContent, /全部最近工程/);
   assert.equal(menuEl.querySelectorAll('[data-recent-project-id]').length, 2);
 
-  // 4. Verify openbot-unified-workspace.js exports getBotBoundProjects and scopes renderBotAssociations on non-Main Bot
+  // 4. Verify openbot-unified-workspace.js merges 绑定工程 & handoff actions into #bot-associations-panel
   assert.match(workspaceJs, /root\.OpenBotUnifiedWorkspace\s*=\s*\{[\s\S]*getBotBoundProjects:/);
   const assocMount = doc.createElement('section');
   doc.body.appendChild(assocMount);
+  const handoffOpens = [];
+  const webOpens = [];
   const assocCtx = vm.createContext({
     document: doc,
     console,
@@ -1036,14 +1045,42 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
     Map,
     Array,
     String,
+    root: {
+      OpenBotLocalDiscovery: {
+        openOverviewWeb: (opts) => webOpens.push(opts),
+        openHandoff: (opts) => handoffOpens.push(opts),
+        generateHandoff: () => {}
+      }
+    },
     associationsMount: assocMount,
     stopped: false,
     view: 'bots',
     associationDetail: null,
     associationExpanded: {},
     revokedIndexRoots: new Set(),
+    getCurrentScope: () => ({ spaceId: 'personal', scopeRevision: 1 }),
     snapshot: { projects: [{ id: 'proj-w1', name: 'BoundAlpha' }], threads: [] },
-    getLegacyState: () => ({ primaryBotId: 'main', activeBotId: 'worker-1', bots: [{ id: 'main' }, { id: 'worker-1' }, { id: 'worker-2' }] }),
+    getLegacyState: () => ({
+      primaryBotId: 'main',
+      activeBotId: 'worker-1',
+      bots: [
+        { id: 'main' },
+        {
+          id: 'worker-1',
+          projectHandoffs: [
+            {
+              projectId: 'proj-w1',
+              name: 'BoundAlpha',
+              canonicalPath: '/Volumes/SanDisk/BoundAlpha',
+              briefText: '工程「BoundAlpha」| 技术栈：package.json | 重点评分 84/100',
+              htmlPath: '/tmp/handoffs/proj-w1/handoff.html',
+              mdPath: '/tmp/handoffs/proj-w1/handoff.md'
+            }
+          ]
+        },
+        { id: 'worker-2' }
+      ]
+    }),
     currentAssociationKey: () => 'BotInstanceRef:inst-w1',
     botAssociationMode: () => 'sessions',
     captureAssociationFocus: () => null,
@@ -1063,6 +1100,8 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
       return b;
     },
     tr: (zh) => zh,
+    openLocalDiscovery: () => {},
+    openProfileAssociations: () => {},
     appendFocusedProjectActions: () => {},
     appendBotProjectRuns: () => {},
     openEntity: () => {},
@@ -1100,6 +1139,20 @@ test('header #btn-recent-projects & #bot-right-pane scope projects and threads s
   assert.equal(renderedThreadBtns.length, 1);
   assert.equal(renderedThreadBtns[0].getAttribute('data-bot-related-thread'), 'th-w1');
   assert.equal(assocMount.querySelectorAll('[data-ouw-action="project-relationships"]').length, 0);
+  const boundProjectBtns = assocMount.querySelectorAll('[data-bot-related-project]');
+  assert.equal(boundProjectBtns.length, 1);
+  assert.equal(boundProjectBtns[0].getAttribute('data-bot-related-project'), 'proj-w1');
+  assert.match(assocMount.textContent, /BoundAlpha/);
+  assert.ok(assocMount.querySelector('[data-bot-project-action="open-handoff-html"]'));
+  assert.ok(assocMount.querySelector('[data-bot-project-action="open-handoff-md"]'));
+  assert.ok(assocMount.querySelector('[data-bot-project-action="refresh-handoff"]'));
+  assert.ok(assocMount.querySelector('[data-bot-project-action="open-web-overview"]'));
+
+  // Empty bound projects renders empty-state card inside 工作区 without data-bot-related-section
+  assocCtx.renderBotAssociations({ ...detail, relations: [] }, 'BotInstanceRef:inst-w1');
+  assert.ok(assocMount.querySelector('[data-bot-bound-projects-empty="true"]'));
+  assert.ok(assocMount.querySelector('[data-bot-project-action="empty-scan-import"]'));
+  assert.ok(assocMount.querySelector('[data-bot-project-action="empty-web-overview"]'));
 });
 
 test('external session continuation defaults to Summary Takeover, supports 1-click cwd import, and renders Digest Card', async () => {

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { sha } = require('./unified-provenance');
 const { safeText } = require('./local-discovery');
 const { inspectWorktree, stableId } = require('./unified-workspace-service');
+const { enrichPreviewProjects } = require('./discovery-priority');
 
 const kind = 'discovery-project-import';
 const reference = (type, id) => ({ type, id });
@@ -120,21 +121,35 @@ function projectBots(workspace, spaceId, bots) {
   return projects;
 }
 
-function previewDiscoveryProjects({ workspace, scope, inventory, scanId }) {
+function previewDiscoveryProjects({ workspace, scope, inventory, scanId, enrichOptions = null }) {
   const { bots } = checkedScope({ workspace, scope, inventory, scanId });
   const rows = catalog(workspace, scope, inventory);
   const inactiveBotRefs = new Set(workspace.repository.listEntities({ spaceId: scope.spaceId, type: 'BotInstanceRef' })
     .filter(row => !active(row)).map(row => row.id));
-  const visibleBots = bots.map(bot => ({ ref: workspace.botReference(scope.spaceId, bot.id), name: safeText(bot.name) }))
-    .filter(bot => !inactiveBotRefs.has(bot.ref.id));
+  const visibleBots = bots.map(bot => ({
+    ref: workspace.botReference(scope.spaceId, bot.id),
+    botId: bot.id,
+    name: safeText(bot.name)
+  })).filter(bot => !inactiveBotRefs.has(bot.ref.id));
   const linkedBots = projectBots(workspace, scope.spaceId, visibleBots);
+  const baseProjects = [...rows.values()].map(({ project, roots, existingProjects }) => ({
+    id: project.id, name: project.name, type: project.type,
+    canonicalPath: project.canonicalPath || [...roots.keys()][0] || '',
+    manifests: project.manifests || [],
+    status: existingProjects.length ? 'existing' : 'new', agentMarkers: project.agentMarkers || [],
+    existingProjects: existingProjects.map(({ id, name }) => ({ id, name, bots: [...(linkedBots.get(id)?.values() || [])] })),
+    roots: [...roots.values()].map(({ path, name, status, existingProjects }) => ({ path, name, status, existingProjects })),
+  }));
+  const enrichedProjects = enrichPreviewProjects({
+    projects: baseProjects,
+    bots: visibleBots,
+    rawBots: bots,
+    workspace,
+    ...(enrichOptions && typeof enrichOptions === 'object' ? enrichOptions : {})
+  });
   return { ok: true, scanId, spaceId: scope.spaceId, scopeRevision: scope.scopeRevision,
-    projects: [...rows.values()].map(({ project, roots, existingProjects }) => ({
-      id: project.id, name: project.name, type: project.type,
-      status: existingProjects.length ? 'existing' : 'new', agentMarkers: project.agentMarkers || [],
-      existingProjects: existingProjects.map(({ id, name }) => ({ id, name, bots: [...(linkedBots.get(id)?.values() || [])] })),
-      roots: [...roots.values()].map(({ path, name, status, existingProjects }) => ({ path, name, status, existingProjects })),
-    })),
+    defaultBotId: enrichOptions?.defaultBotId || '',
+    projects: enrichedProjects,
     bots: visibleBots,
     agentSources: (inventory.agentSources || []).map(({ id, runtime, historyCapabilities }) => ({ id, runtime, historyCapabilities })),
     relations: parentRelations(rows),
@@ -208,7 +223,7 @@ function verifyWorktrees(row, roots, target) {
   return common;
 }
 
-async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard, createProjectBot }) {
+async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, selection, guard, createProjectBot, deliverHandoff = null }) {
   const { spaceId } = scope || {};
   const workspaceScope = { spaceId, scopeRevision: scope?.scopeRevision };
   const check = () => {
@@ -320,10 +335,28 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
     if (botRef && !workspace.repository.getOperation({ spaceId, operationId: id('attach') })) {
       workspace.command({ ...attachment(imported, id('attach')), action: 'attachProfileProject' });
     }
-    projects.push(imported);
+    projects.push({ imported, scanProject: project, workspaceProject });
   }
   check();
-  const receipt = { ok: true, ...workspaceScope, scanId, operationId: selection.operationId, projects: projects.map(confirmProject) };
+  const confirmedProjects = [];
+  for (const { imported, scanProject, workspaceProject } of projects) {
+    const confirmed = confirmProject(imported);
+    if (typeof deliverHandoff === 'function') {
+      try {
+        const handoffReceipt = await deliverHandoff({
+          project: confirmed,
+          scanProject,
+          workspaceProject,
+          scope: workspaceScope
+        });
+        if (handoffReceipt && typeof handoffReceipt === 'object') confirmed.handoff = handoffReceipt;
+      } catch (_) {
+        // Handoff generation/delivery is non-fatal to transactional workspace root binding
+      }
+    }
+    confirmedProjects.push(confirmed);
+  }
+  const receipt = { ok: true, ...workspaceScope, scanId, operationId: selection.operationId, projects: confirmedProjects };
   workspace.repository.recordOperationStep({ spaceId, operationId: requestId, stepId: 'complete', status: 'confirmed', receipt });
   workspace.changed(spaceId);
   return receipt;

@@ -47,9 +47,11 @@ function mergeRecommendations(plans) {
   return result;
 }
 class LocalDiscoveryHost {
-  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null }) {
-    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated });
-    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap();
+  constructor({ dir, authorize, getBots, analyze, apply, createProjectBot = null, validatePlan = () => [], scanner = scanLocalDiscovery, agentHomes = [], agentAccess = null, agentHistoryReader = null, onBackgroundUpdated = null, deliverHandoff = null, getInsights = null, handoffDir = null, reportsDir = null, openExternal = null, openPath = null }) {
+    Object.assign(this, { dir, authorize, getBots, model: analyze, applyPlan: apply, createProjectBot, validatePlan, scanner, agentHomes, agentAccess, agentHistoryReader, onBackgroundUpdated, deliverHandoff, getInsights, openExternal, openPath });
+    this.handoffDir = handoffDir || path.join(dir, 'project-handoffs');
+    this.reportsDir = reportsDir || path.join(dir, 'reports');
+    this.file = path.join(dir, 'discovery.json'); this.job = null; this.controller = null; this.backgroundJob = null; this.backgroundController = null; this.backgroundEpoch = 0; this.lastBackgroundAt = 0; this.closing = false; this._openRecentProjectInFlight = new WeakMap(); this._activityCache = null; this._overviewServer = null; this._overviewContext = null;
     const read = readJson(this.file, { status: 'idle', roots: [], inventory: null, proposal: null }, v => v && Array.isArray(v.roots) && typeof v.status === 'string');
     this.data = read.value; this.warning = read.warning;
     if (['scanning','analyzing','applying'].includes(this.data.status)) { this.data.status = 'failed'; this.data.error = { code: 'DISCOVERY_INTERRUPTED', message: '上次操作被中断；扫描/生成可重试，初始化将从已保存步骤继续。' }; this.save(); }
@@ -124,10 +126,95 @@ class LocalDiscoveryHost {
     }
     return inventory;
   }
-  previewProjects(scope, workspace) {
+  _cachedAgentActivity(scanId) {
+    const rev = this.data.agentAccessRevision || '';
+    const now = Date.now();
+    if (this._activityCache && this._activityCache.scanId === scanId && this._activityCache.rev === rev && (now - this._activityCache.ts) < 30000) {
+      return this._activityCache.buckets;
+    }
+    const { collectLocalAgentActivity } = require('./discovery-priority');
+    let insightsBundle = null;
+    try { insightsBundle = typeof this.getInsights === 'function' ? this.getInsights() : null; } catch (_) {}
+    const buckets = collectLocalAgentActivity({ agentHomes: this.agentHomes || [], insightsBundle });
+    this._activityCache = { scanId, rev, ts: now, buckets };
+    return buckets;
+  }
+  previewProjects(scope, workspace, options = {}) {
     if (this.job) fail('DISCOVERY_BUSY', '请等待本机扫描或导入完成');
     const inventory = this.projectImportScan(scope);
-    return require('./discovery-project-import').previewDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id });
+    const activityBuckets = this._cachedAgentActivity(inventory.id);
+    return require('./discovery-project-import').previewDiscoveryProjects({
+      workspace, scope, inventory, scanId: inventory.id,
+      enrichOptions: {
+        agentHomes: this.agentHomes || [],
+        activityBuckets,
+        defaultBotId: options && typeof options.defaultBotId === 'string' ? options.defaultBotId : ''
+      }
+    });
+  }
+  async ensureInventoryForOverview(scope, workspace) {
+    this.guard(scope);
+    this.pendingApplication();
+    if (this.job) fail('DISCOVERY_BUSY', '请等待当前扫描或导入完成');
+    if (this.data.inventory?.id && this.data.inventory.status !== 'aborted' && Array.isArray(this.data.inventory.projects) && this.data.inventory.projects.length > 0) {
+      return this.data.inventory;
+    }
+    const candidates = new Set();
+    for (const r of (this.data.roots || [])) {
+      const info = this._verifiedDirInfo(r?.path);
+      if (info) candidates.add(info.canonicalPath);
+    }
+    if (workspace && typeof workspace.repository?.listEntities === 'function') {
+      for (const r of workspace.repository.listEntities({ spaceId: 'personal', type: 'RootBinding' })) {
+        if (r && r.hostId === 'local' && !r.revokedAt && !r.archivedAt && !r.deletedAt && r.canonicalPath) {
+          const info = this._verifiedDirInfo(r.canonicalPath);
+          if (info) candidates.add(info.canonicalPath);
+        }
+      }
+    }
+    if (typeof this.agentHistoryReader === 'function') {
+      try {
+        const items = await this.agentHistoryReader({ scope, agentHomes: this.agentHomes, signal: AbortSignal.timeout(4000) });
+        for (const item of Array.isArray(items) ? items : []) {
+          const info = this._verifiedDirInfo(item?.canonicalPath);
+          if (info) candidates.add(info.canonicalPath);
+          if (candidates.size >= 32) break;
+        }
+      } catch (_) {}
+    }
+    const homeDir = require('node:os').homedir();
+    const validRoots = [];
+    for (const dirPath of candidates) {
+      if (dirPath === '/' || (homeDir && dirPath === homeDir)) continue;
+      try {
+        const st = await fs.promises.lstat(dirPath);
+        if (!st.isSymbolicLink() && st.isDirectory()) {
+          validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino) });
+        }
+      } catch (_) {}
+      if (validRoots.length >= 32) break;
+    }
+    if (!validRoots.length) fail('DISCOVERY_EMPTY', '尚未发现可展示的本机工程，请先选择目录扫描');
+    const selectedAgentIds = this.selectedAgents();
+    const selectedHomes = validateAgentSelections(selectedAgentIds, detectAgentSelections(this.agentHomes));
+    const inventory = await this.scanner({
+      roots: validRoots.map(r => r.path),
+      agentHomes: selectedHomes,
+      limits: { maxDepth: 2, maxEntries: 5000, maxProjects: 200 }
+    });
+    this.guard(scope);
+    if (!this.data.roots.length) this.data.roots = validRoots;
+    else {
+      for (const vr of validRoots) {
+        if (!this.data.roots.some(existing => existing.path === vr.path)) this.data.roots.push(vr);
+      }
+      this.data.roots = this.data.roots.slice(0, 32);
+    }
+    this.data.inventory = inventory;
+    this.data.status = inventory.status === 'aborted' ? 'cancelled' : 'scanned';
+    this.data.error = null;
+    this.save();
+    return inventory;
   }
   async importProjects(scope, workspace, input, assertOpen = () => {}) {
     this.guard(scope);
@@ -147,12 +234,147 @@ class LocalDiscoveryHost {
     const work = Promise.resolve().then(async () => {
       await this.verifyRoots();
       guard();
-      return require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
-        guard, createProjectBot: this.createProjectBot });
+      const result = await require('./discovery-project-import').applyDiscoveryProjects({ workspace, scope, inventory, scanId: inventory.id, selection,
+        guard, createProjectBot: this.createProjectBot, deliverHandoff: this.deliverHandoff });
+      this._activityCache = null;
+      return result;
     });
     this.job = work.catch(() => {});
     try { return await work; }
     finally { this.controller = null; this.job = null; }
+  }
+  async openOverviewWeb(scope, workspace, options = {}) {
+    this.guard(scope);
+    const defaultBotId = options && typeof options.defaultBotId === 'string' ? options.defaultBotId : '';
+    const assertOpen = typeof options.assertOpen === 'function' ? options.assertOpen : () => {};
+    await this.ensureInventoryForOverview(scope, workspace);
+    this._activityCache = null;
+    this._overviewContext = {
+      scope,
+      workspace,
+      defaultBotId,
+      assertOpen,
+      getScope: typeof options.getScope === 'function' ? options.getScope : null
+    };
+    const { DiscoveryOverviewServer, writeStaticOverviewReport } = require('./discovery-web-overview');
+    const { resolveSafeHandoffFile } = require('./project-handoff-pack');
+    const getPreview = () => {
+      const ctx = this._overviewContext;
+      const currentScope = ctx.getScope ? ctx.getScope() : ctx.scope;
+      return this.previewProjects(currentScope, ctx.workspace, { defaultBotId: ctx.defaultBotId });
+    };
+    const preview = getPreview();
+    let reportPath = null;
+    try { reportPath = writeStaticOverviewReport(this.reportsDir, preview); } catch (_) {}
+    if (!this._overviewServer) {
+      this._overviewServer = new DiscoveryOverviewServer({
+        getPreview,
+        onImport: async selection => {
+          const ctx = this._overviewContext;
+          const currentScope = ctx.getScope ? ctx.getScope() : ctx.scope;
+          const receipt = await this.importProjects(currentScope, ctx.workspace, selection, ctx.assertOpen);
+          if (typeof this.onBackgroundUpdated === 'function') {
+            try {
+              this.onBackgroundUpdated({
+                spaceId: 'personal',
+                reason: 'web-overview-imported',
+                updatedAt: new Date().toISOString(),
+                count: Array.isArray(receipt?.projects) ? receipt.projects.length : 0
+              });
+            } catch (_) {}
+          }
+          return receipt;
+        },
+        resolveHandoff: (projectId, format) => resolveSafeHandoffFile({ baseDir: this.handoffDir, projectId, format })
+      });
+    }
+    const url = await this._overviewServer.overviewUrl();
+    if (options.launch !== false && typeof this.openExternal === 'function') {
+      await this.openExternal(url);
+    }
+    return {
+      ok: true,
+      url,
+      reportPath,
+      scanId: preview.scanId,
+      projectCount: Array.isArray(preview.projects) ? preview.projects.length : 0
+    };
+  }
+  async generateHandoffs(scope, workspace, { projectId = '', projectIds = [], botId = '' } = {}) {
+    this.guard(scope);
+    const wanted = new Set([projectId, ...(Array.isArray(projectIds) ? projectIds : [])].filter(v => typeof v === 'string' && v.trim()));
+    if (!wanted.size) fail('DISCOVERY_INVALID_INPUT', '请指定要生成交接包的工程');
+    if (!workspace || typeof workspace.read !== 'function') fail('DISCOVERY_HOST_REQUIRED', '缺少工作空间服务');
+    const results = [];
+    for (const pid of wanted) {
+      const wsProject = workspace.read('personal', 'Project', pid);
+      if (!wsProject || wsProject.deletedAt || wsProject.archivedAt) continue;
+      const rootIds = typeof workspace.projectRoots === 'function' ? workspace.projectRoots('personal', pid) : [];
+      const roots = [];
+      for (const rid of rootIds) {
+        try {
+          const r = workspace.read('personal', 'RootBinding', rid);
+          if (r && r.hostId === 'local' && !r.revokedAt && !r.deletedAt && !r.archivedAt && r.canonicalPath) {
+            roots.push({ id: r.id, path: r.canonicalPath, name: r.name || path.basename(r.canonicalPath) });
+          }
+        } catch (_) {}
+      }
+      let targetBotId = typeof botId === 'string' && botId ? botId : '';
+      if (!targetBotId && typeof workspace.repository?.queryRelations === 'function') {
+        for (const pred of ['bot_owns_project', 'bot_participates_project', 'bot_attached_project']) {
+          const rels = workspace.repository.queryRelations({ spaceId: 'personal', predicate: pred, ref: { type: 'Project', id: pid } }) || [];
+          const hit = rels.find(rel => !rel.endedAt && rel.subjectRef?.type === 'BotInstanceRef');
+          if (hit) {
+            try { targetBotId = workspace.botId('personal', hit.subjectRef); } catch (_) {}
+            if (targetBotId) break;
+          }
+        }
+      }
+      if (typeof this.deliverHandoff === 'function') {
+        const receipt = await this.deliverHandoff({
+          project: {
+            id: wsProject.id,
+            name: wsProject.name,
+            canonicalPath: roots[0]?.path || '',
+            roots,
+            botId: targetBotId || null
+          },
+          workspaceProject: wsProject,
+          forceBotId: targetBotId || ''
+        });
+        if (receipt) results.push(receipt);
+      }
+    }
+    return { ok: true, handoffs: results };
+  }
+  async openHandoff(scope, workspace, { projectId = '', format = 'html', botId = '' } = {}) {
+    this.guard(scope);
+    if (typeof projectId !== 'string' || !projectId.trim()) fail('DISCOVERY_INVALID_INPUT', '缺少工程标识');
+    const cleanFormat = format === 'md' ? 'md' : 'html';
+    const { resolveSafeHandoffFile } = require('./project-handoff-pack');
+    let filePath = resolveSafeHandoffFile({ baseDir: this.handoffDir, projectId, format: cleanFormat });
+    if (!filePath && workspace) {
+      await this.generateHandoffs(scope, workspace, { projectId, botId });
+      filePath = resolveSafeHandoffFile({ baseDir: this.handoffDir, projectId, format: cleanFormat });
+    }
+    if (!filePath) fail('NOT_FOUND', '未找到该工程的交接文件');
+    if (cleanFormat === 'html' && typeof this.openExternal === 'function') {
+      await this.openExternal(require('node:url').pathToFileURL(filePath).href);
+    } else if (typeof this.openPath === 'function') {
+      const errMsg = await this.openPath(filePath);
+      if (typeof errMsg === 'string' && errMsg) fail('DISCOVERY_FAILED', errMsg);
+    }
+    return { ok: true, projectId, format: cleanFormat, path: filePath };
+  }
+  listBotHandoffs(scope, { botId = '' } = {}) {
+    this.guard(scope);
+    const bots = typeof this.getBots === 'function' ? this.getBots() : [];
+    const target = Array.isArray(bots) ? bots.find(b => b && b.id === botId) : null;
+    return {
+      ok: true,
+      botId: botId || null,
+      handoffs: Array.isArray(target?.projectHandoffs) ? clone(target.projectHandoffs) : []
+    };
   }
   snapshotKey(value = this.data) {
     return this.scopedImportKey({roots:value.roots.map(row=>row.path),proposal:value.proposal,names:Object.fromEntries(value.inventory.projects.map(row=>[row.id,row.name]))}, value.agentAccessRevision);
@@ -685,6 +907,6 @@ class LocalDiscoveryHost {
       if (inflightByKey.get(inflightKey) === runPromise) inflightByKey.delete(inflightKey);
     }
   }
-  async close() { this.closing=true; this.controller?.abort(); this.backgroundController?.abort(); await Promise.all([this.job, this.backgroundJob]); }
+  async close() { this.closing=true; this.controller?.abort(); this.backgroundController?.abort(); await Promise.all([this.job, this.backgroundJob, this._overviewServer?.close?.()]); }
 }
 module.exports={LocalDiscoveryHost,mergeRecommendations,PROMPT};
