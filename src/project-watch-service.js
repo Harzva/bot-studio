@@ -55,6 +55,13 @@ class ProjectWatchService {
     const at = this.now();
     for (const key of ['spaceId', 'projectId', 'supervisorBotId', 'objective', 'ownerHostId']) text(input[key], key);
     if (!['observe', 'advance'].includes(input.mode)) fail('WATCH_INVALID', 'Choose observe or advance.');
+    if (input.autonomyLevel !== undefined && input.autonomyLevel !== null && input.autonomyLevel !== 'L1' || input.allowAutoAdvanceL2 === true || input.autoAdvanceL2 === true) {
+      fail('WATCH_L2_FORBIDDEN', '当前版本所有监督动作保持 L1 人工确认，严禁开启 L2 自动推进。');
+    }
+    if (input.executionSlot !== undefined && input.executionSlot !== null && !['team_async', 'personal_l1'].includes(input.executionSlot)) {
+      fail('WATCH_INVALID', 'Invalid executionSlot.');
+    }
+    if (input.controlEpoch !== undefined && input.controlEpoch !== null) count(input.controlEpoch, 'controlEpoch');
     const existing = this.state(input).watch;
     if (existing && !FINAL.has(existing.status)) fail('WATCH_EXISTS', 'This project already has a watch.');
     // Unresolved old actions survive tombstones and cannot be laundered by a new watch.
@@ -94,6 +101,9 @@ class ProjectWatchService {
       restartAllowed: input.restartAllowed === true, expiresAt, intervalMs: count(input.intervalMs ?? 1800000, 'intervalMs', 1),
       stalledAfterMs: count(input.stalledAfterMs ?? 7200000, 'stalledAfterMs', 1), drainGraceMs: Math.min(count(input.drainGraceMs ?? 900000, 'drainGraceMs'), 900000),
       limits, quietHours: input.quietHours || null, notificationsEnabled: input.notificationsEnabled !== false,
+      ...(input.executionSlot ? { executionSlot: input.executionSlot } : {}),
+      ...(input.autonomyLevel !== undefined || input.executionSlot === 'personal_l1' ? { autonomyLevel: 'L1' } : {}),
+      ...(Number.isSafeInteger(input.controlEpoch) ? { controlEpoch: input.controlEpoch } : {}),
       ...(input.attention !== undefined ? { attention: normalizeWatchAttention(input.attention) } : {}),
       status: 'active', phase: 'observing', generation: 1, nextCheckAt: at, lastObservedAt: null, eligibleIdleMs: 0,
       lastObservationRevision: null, lastProgressKey: null, lastAssessmentKey: null, pendingReason: 'created',
@@ -276,7 +286,10 @@ class ProjectWatchService {
       const task = taskById ? taskById.get(a.taskId) : snapshot.tasks.find(t => t.id === a.taskId);
       // Completed/canceled/failed receipts never revive from mere admission data.
       if (['admitted', 'settled'].includes(a.status) && task) {
-        if (['completed', 'failed', 'canceled'].includes(task.status)) a.status = task.status;
+        if (task.outcomeUnknown === true || task.worktreeStatus === 'quarantined') {
+          a.status = 'unknown';
+          a.outcomeUnknownReason = task.outcomeUnknownReason || 'worktree_quarantined';
+        } else if (['completed', 'failed', 'canceled'].includes(task.status)) a.status = task.status;
         else if (a.status === 'admitted' && task.executionSettled === true) {
           // Execution is complete; human acceptance remains the original task
           // owner's decision. Expiry/stop must preserve that reviewable result.
@@ -385,6 +398,9 @@ class ProjectWatchService {
     return this._notice(this._get(w.spaceId, w.id));
   }
   async _dispatch(w, step, snapshot) {
+    if (w.autonomyLevel !== undefined && w.autonomyLevel !== null && w.autonomyLevel !== 'L1') {
+      fail('WATCH_L2_FORBIDDEN', '当前仅支持 L1 人工确认，禁止 L2 自动推进。');
+    }
     if (!this._limit(w, 'dispatches', this.now())) return this._notice(this._save(this._need(w, 'budget_dispatch', '自动推进预算已达上限。')));
     if (!allowed(await this.host.authorize(w, { action: 'dispatch' }))) return;
     let fresh = this._current(w); if (!fresh || fresh.expiresAt <= this.now()) return;

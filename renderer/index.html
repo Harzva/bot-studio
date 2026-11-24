@@ -1133,6 +1133,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <div id="project-collaboration-engineering" data-openbot-project-collaboration-engineering hidden></div>
           <div data-openbot-unified-workspace-content hidden></div>
           <div id="project-collaboration-chat-card"></div>
+          <div id="ob-session-health-mount" hidden></div>
           <div id="chat-view">
             <div id="task-strip" class="hidden"></div>
             <div id="brain-activity" class="hidden" data-state="idle" role="status" aria-live="polite" aria-atomic="true" aria-label="超级大脑状态" hidden data-i18n-aria-label-zh="超级大脑状态" data-i18n-aria-label-en="Brain status">
@@ -1277,6 +1278,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-bot-title" aria-describedby="new-bot-sub">
     <h3 id="new-bot-title" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</h3>
     <div class="m-sub" id="new-bot-sub" data-i18n-zh="起个名字，告诉它要做什么。其他设置可以稍后调整。" data-i18n-en="Give it a name and a purpose. You can adjust other settings later.">起个名字，告诉它要做什么。其他设置可以稍后调整。</div>
+    <div class="ob-sh-modal-preset" id="m-supervisor-preset-box">
+      <div class="ob-sh-modal-preset-copy">
+        <strong data-i18n-zh="场景模板：项目监督官 Bot" data-i18n-en="Preset: Project Supervisor Bot">场景模板：项目监督官 Bot</strong>
+        <small id="m-preset-project-supervisor-note" data-i18n-zh="普通无特权 Bot · 默认只读旁路 + 个人 L1 人工确认，绝不自动推进" data-i18n-en="Standard Bot · Read-only sidecar + personal L1 manual confirmation">普通无特权 Bot · 默认只读旁路 + 个人 L1 人工确认，绝不自动推进</small>
+      </div>
+      <button type="button" class="btn" id="m-preset-project-supervisor" data-i18n-zh="填入监督官模板" data-i18n-en="Apply preset">填入监督官模板</button>
+    </div>
     <div class="cfg-row"><label class="f" for="m-name" data-i18n-zh="名称" data-i18n-en="Name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20" data-i18n-placeholder-zh="例如：工作助手" data-i18n-placeholder-en="e.g. Work assistant"></div>
     <div class="cfg-row m-smart-auto-row" id="m-smart-auto-row">
       <label class="m-smart-auto-label" for="m-harness-auto">
@@ -1587,6 +1595,18 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </div>
           <button type="button" class="btn" id="set-open-bot-dashboard" data-i18n-zh="打开 Bot 舰队数据面板" data-i18n-en="Open Bot fleet dashboard">打开 Bot 舰队数据面板</button>
         </div>
+      </div>
+    </section>
+    <section class="settings-section" id="set-tray-section" aria-labelledby="set-tray-heading" data-setting="关闭窗口最小化到菜单栏" data-setting-control="set-app-tray-minimize" data-setting-keywords="菜单栏 托盘 常驻 关闭窗口 最小化 tray close minimize">
+      <h4 aria-level="3" id="set-tray-heading" data-i18n-zh="窗口与菜单栏" data-i18n-en="Window and menu bar">窗口与菜单栏</h4>
+      <div class="settings-group">
+        <label class="setting-row preference-switch" data-setting="关闭窗口最小化到顶部菜单栏常驻" data-setting-control="set-app-tray-minimize" data-setting-keywords="菜单栏 托盘 常驻 关闭 最小化 tray">
+          <span class="preference-switch-main">
+            <span class="preference-switch-title" id="set-app-tray-label" data-i18n-zh="关闭窗口时最小化到顶部菜单栏常驻" data-i18n-en="Minimize to menu bar tray when closing window">关闭窗口时最小化到顶部菜单栏常驻</span>
+            <span class="preference-switch-note" id="set-app-tray-status" role="status" aria-live="polite" data-i18n-zh="默认关闭：关闭窗口时按常规方式退出。开启后关闭主窗口会在顶部菜单栏保留入口，可随时打开或退出。" data-i18n-en="Off by default. When enabled, closing the window keeps Bot Studio running in the menu bar tray.">默认关闭：关闭窗口时按常规方式退出。开启后关闭主窗口会在顶部菜单栏保留入口，可随时打开或退出。</span>
+          </span>
+          <input type="checkbox" role="switch" id="set-app-tray-minimize" aria-labelledby="set-app-tray-label" aria-describedby="set-app-tray-status">
+        </label>
       </div>
     </section>
     <section class="settings-section" id="app-about" aria-labelledby="app-about-heading" data-setting="关于" data-setting-keywords="关于 Bot Studio 版本 About version">
@@ -2697,14 +2717,23 @@ node integrations/channels/weixin.mjs login</code></pre>
   try {
     var head = document.head || document.getElementsByTagName('head')[0];
     if (head) {
-      var link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'openbot-skin-market.css';
-      head.appendChild(link);
-      ['openbot-skin-market.js'].forEach(function(src){
+      ['openbot-skin-market.css', 'openbot-session-health.css'].forEach(function(href){
+        var link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        head.appendChild(link);
+      });
+      ['openbot-skin-market.js', 'openbot-session-health.js'].forEach(function(src){
         var s = document.createElement('script');
         s.src = src;
         s.async = false;
+        if (src === 'openbot-session-health.js') {
+          s.onload = function(){
+            if (typeof window.__onOpenBotSessionHealthLoaded === 'function') {
+              window.__onOpenBotSessionHealthLoaded();
+            }
+          };
+        }
         head.appendChild(s);
       });
     }
@@ -14755,6 +14784,7 @@ function openSettings(section){
   renderRoleLabelSettings();
   refreshSettingsBotHealthSummary();
   renderAppConnections();
+  if (typeof syncSessionHealthBindings === 'function') syncSessionHealthBindings();
   if(disposeMobileWebSettings)disposeMobileWebSettings();
   if(window.OpenBotMobileWeb)disposeMobileWebSettings=window.OpenBotMobileWeb.mount($('#mobile-web-root'),{currentBotId:settingsBotId});
   if(disposeNativeVoiceSettings)disposeNativeVoiceSettings();
@@ -15862,6 +15892,91 @@ function openWorkspaceAttentionApproval(approvalId, runId){
   card.focus({ preventScroll: true });
   return true;
 }
+function initSessionHealthUi(){
+  if (!bridge || !window.OpenBotSessionHealth) return null;
+  var existing = window.OpenBotSessionHealth.getController();
+  if (!existing) {
+    existing = window.OpenBotSessionHealth.init({
+      bridge: bridge,
+      mount: document.getElementById('ob-session-health-mount'),
+      getContext: function(){
+        var b = activeBot();
+        var uwState = unifiedWorkspaceController && typeof unifiedWorkspaceController.getState === 'function'
+          ? unifiedWorkspaceController.getState() : null;
+        var anchor = unifiedWorkspaceController && typeof unifiedWorkspaceController.getSessionAnchor === 'function'
+          ? unifiedWorkspaceController.getSessionAnchor() : null;
+        var currentRef = uwState && uwState.currentRef;
+        var threadId = (currentRef && currentRef.type === 'Thread' ? currentRef.id : null)
+          || (anchor && anchor.threadId) || null;
+        var projectId = (currentRef && currentRef.type === 'Project' ? currentRef.id : null)
+          || (anchor && anchor.projectId) || null;
+        var spaceId = (uwState && uwState.scope && uwState.scope.spaceId) || unifiedWorkspaceScope().spaceId || 'personal';
+        return {
+          spaceId: spaceId,
+          threadId: threadId,
+          projectId: projectId,
+          botId: b ? b.id : null,
+          bots: state.bots || []
+        };
+      },
+      onNavigateThread: function(nav){
+        if (nav && nav.threadId && unifiedWorkspaceController && typeof unifiedWorkspaceController.open === 'function') {
+          unifiedWorkspaceController.open({ type: 'Thread', id: String(nav.threadId) });
+        }
+      },
+      onToast: function(msg){ toast(msg); },
+      onOpenSettings: function(sec){ openSettings(sec || 'model'); },
+      onOpenCreateBot: function(){ openModal(); }
+    });
+  }
+  syncSessionHealthBindings(existing);
+  void existing.refresh();
+  return existing;
+}
+function syncSessionHealthBindings(ctrl){
+  var c = ctrl || (window.OpenBotSessionHealth && window.OpenBotSessionHealth.getController());
+  if (!c) return;
+  var trayCheckbox = document.getElementById('set-app-tray-minimize');
+  var trayStatus = document.getElementById('set-app-tray-status');
+  if (trayCheckbox) c.bindTraySetting(trayCheckbox, trayStatus);
+  var modalEl = document.getElementById('modal-mask');
+  if (modalEl) {
+    c.bindBotScenarioPreset(modalEl, {
+      onApply: function(preset){
+        var req = preset && preset.createRequest;
+        if (!req) return;
+        var nameInput = $('#m-name');
+        var personaInput = $('#m-persona');
+        if (nameInput && req.name) {
+          nameInput.value = String(req.name).slice(0, 20);
+          nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (personaInput && req.persona) {
+          personaInput.value = String(req.persona);
+          personaInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (req.color) state.modalColor = req.color;
+        var autoSwitch = $('#m-harness-auto');
+        if (autoSwitch && req.executorId === 'auto') {
+          autoSwitch.checked = true;
+          autoSwitch.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        window.__creationScenarioBlueprint = req.blueprintSource || null;
+        if (typeof renderModalColors === 'function') renderModalColors();
+      }
+    });
+  }
+}
+window.__onOpenBotSessionHealthLoaded = function(){
+  if (bootStateReady) initSessionHealthUi();
+};
+function syncSessionHealthContext(forceRefresh){
+  var ctrl = window.OpenBotSessionHealth && window.OpenBotSessionHealth.getController();
+  if (!ctrl) return;
+  if (forceRefresh && typeof ctrl.refresh === 'function') void ctrl.refresh();
+  else if (typeof ctrl.syncContext === 'function') ctrl.syncContext();
+}
+
 function initUnifiedWorkspace(){
   if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
@@ -15888,7 +16003,7 @@ function initUnifiedWorkspace(){
       else projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{projectId:projectId||'',botId:state.activeId||undefined});
     },
     onExitCollaboration:function(){setProjectCollaborationOpen(false);},
-    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(activeBot())renderHeader();else if(state.botMode==='space')renderSpaceModeEmptyHeader();else if(view==='projects')renderSessionModeEmptyHeader();else{var bh=$('#bot-header');if(bh)bh.innerHTML='';}if(typeof syncBotRightPane==='function')syncBotRightPane();},
+    onViewChange:function(view,meta){if(!(meta&&meta.experiment)&&view!=='bots')leaveSidebarChat();document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();if(activeBot())renderHeader();else if(state.botMode==='space')renderSpaceModeEmptyHeader();else if(view==='projects')renderSessionModeEmptyHeader();else{var bh=$('#bot-header');if(bh)bh.innerHTML='';}if(typeof syncBotRightPane==='function')syncBotRightPane();syncSessionHealthContext();},
     showLegacyContent:function(visible){
       if (!visible) {
         leaveSidebarChat();
@@ -15928,6 +16043,7 @@ function initUnifiedWorkspace(){
         }
       }
       if (typeof syncBotRightPane === 'function') syncBotRightPane();
+      if (window.OpenBotSessionHealth && window.OpenBotSessionHealth.getController()) void window.OpenBotSessionHealth.getController().refresh();
     }
   });
 }
@@ -15976,6 +16092,7 @@ function renderAll(){
     refreshCompanion();
     renderOrgDrawer();
     renderAppConnections();
+    syncSessionHealthContext();
     save();
     return;
   }
@@ -16011,6 +16128,7 @@ function renderAll(){
   refreshCompanion();
   renderOrgDrawer();
   renderAppConnections();
+  syncSessionHealthContext();
   save();
 }
 
@@ -16584,6 +16702,11 @@ function openModal(){
   creationCodexHomeError = '';
   window.__creationCloneSourceBotId = cloneSourceBot && cloneSourceBot.id ? String(cloneSourceBot.id) : null;
   window.__creationHarnessAuto = false;
+  window.__creationScenarioBlueprint = null;
+  var presetBox = $('#m-supervisor-preset-box');
+  if (presetBox) presetBox.hidden = Boolean(window.__creationCloneSourceBotId);
+  var presetNote = $('#m-preset-project-supervisor-note');
+  if (presetNote) presetNote.textContent = tr('普通无特权 Bot · 默认只读旁路 + 个人 L1 人工确认，绝不自动推进', 'Standard Bot · Read-only sidecar + personal L1 manual confirmation');
   creationRequestId = newCreationRequestId();
   creationLastPayloadKey = null;
   creationKnowledgePacks = [];
@@ -16647,6 +16770,7 @@ function closeModal(force){
   creationCatalogReady = false;
   creationBusy = false;
   window.__pendingCloneSourceBot = null;
+  window.__creationScenarioBlueprint = null;
   if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   $('#modal-mask').classList.add('hidden');
   restoreFocus($('#btn-sidebar-create'));
@@ -17942,6 +18066,9 @@ async function createBot(){
     : '';
   var effectiveExecutorId = isAutoHarness ? 'auto' : executor.id;
   var request = { name:name, executorId:effectiveExecutorId, persona:$('#m-persona').value.trim(), color:state.modalColor };
+  if (window.__creationScenarioBlueprint && !window.__creationCloneSourceBotId) {
+    request.blueprintSource = window.__creationScenarioBlueprint;
+  }
   if(creationKnowledgePacks.length) request.knowledgePacks=creationKnowledgePacks.map(function(pack){
     return {id:pack.id,version:pack.version,digest:pack.digest};
   });
@@ -21346,6 +21473,7 @@ function init(){
     renderAll();
     if (bridge && bridge.openPrimaryInbox) bridge.openPrimaryInbox().catch(function(){});
     initUnifiedWorkspace();
+    initSessionHealthUi();
     refreshRecentProjectsCache();
     window.addEventListener('openbot:projects-updated', function(){
       updateRecentProjectsButton();

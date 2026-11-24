@@ -583,5 +583,21 @@ contextBridge.exposeInMainWorld('grokbot', {
   toggleBotSkill: (input) => ipcRenderer.invoke('skills:toggle-disabled', input || {}),
   sopPlaybooksList: (input) => ipcRenderer.invoke('sop-playbooks:list', input || {}),
   sopPlaybooksSaveFromDelivery: (input) => ipcRenderer.invoke('sop-playbooks:save-from-delivery', input || {}),
-  sopPlaybooksRemove: (input) => ipcRenderer.invoke('sop-playbooks:remove', input || {})
+  sopPlaybooksRemove: (input) => ipcRenderer.invoke('sop-playbooks:remove', input || {}),
+  sessionHealthGet: (input) => ipcRenderer.invoke('session-health:get', input),
+  sessionHandoffPrepare: (input) => ipcRenderer.invoke('session-handoff:prepare', input),
+  sessionHandoffCommit: (input) => ipcRenderer.invoke('session-handoff:commit', input),
+  sessionHandoffCancel: (input) => ipcRenderer.invoke('session-handoff:cancel', input),
+  sessionHandoffRecover: (input) => ipcRenderer.invoke('session-handoff:recover', input),
+  sessionAdviceRequest: (input) => ipcRenderer.invoke('session-advice:request', input),
+  worktreeL1Status: (input) => ipcRenderer.invoke('worktree-l1:status', input),
+  worktreeL1Dispatch: (input) => ipcRenderer.invoke('worktree-l1:dispatch', input),
+  worktreeL1Accept: (input) => ipcRenderer.invoke('worktree-l1:accept', input),
+  worktreeL1Discard: (input) => ipcRenderer.invoke('worktree-l1:discard', input),
+  supervisorScenarioPreset: (input) => ipcRenderer.invoke('supervisor-scenario:preset', input),
+  appTrayGet: () => ipcRenderer.invoke('app-tray:get'),
+  appTraySet: (input) => ipcRenderer.invoke('app-tray:set', input),
+  onAppTrayChanged: (cb) => subscribe('app-tray:changed', cb),
+  onSessionHealthChanged: (cb) => subscribe('session-health:changed', cb),
+  onWorktreeL1Changed: (cb) => subscribe('worktree-l1:changed', cb)
 });

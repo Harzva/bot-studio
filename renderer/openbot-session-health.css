@@ -1,0 +1,370 @@
+/* Session health, handoff banner, read-only Jarvis advice & L1 worktree cards. */
+.ob-sh-root {
+  --ob-sh-surface: var(--bg-panel, #fafafa);
+  --ob-sh-surface-alt: var(--mac-inset, var(--bg-side, #f4f4f6));
+  --ob-sh-border: var(--border-soft, rgba(127, 127, 127, 0.2));
+  --ob-sh-border-strong: var(--border, rgba(127, 127, 127, 0.34));
+  --ob-sh-warn-bg: rgba(245, 158, 11, 0.08);
+  --ob-sh-warn-border: rgba(245, 158, 11, 0.34);
+  --ob-sh-warn-ink: #92400e;
+  --ob-sh-ok-bg: rgba(34, 197, 94, 0.08);
+  --ob-sh-ok-border: rgba(34, 197, 94, 0.32);
+  --ob-sh-danger-bg: rgba(229, 83, 75, 0.08);
+  --ob-sh-danger-border: rgba(229, 83, 75, 0.34);
+
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: calc(var(--ob-reading-width, 780px) + 64px);
+  margin: 0 auto;
+  padding: 6px 28px 2px;
+  box-sizing: border-box;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text, #1f2328);
+}
+
+.ob-sh-root[hidden],
+.ob-sh-root [hidden] {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ob-sh-root {
+    --ob-sh-warn-bg: rgba(251, 191, 36, 0.1);
+    --ob-sh-warn-border: rgba(251, 191, 36, 0.32);
+    --ob-sh-warn-ink: #fcd34d;
+    --ob-sh-ok-bg: rgba(74, 222, 128, 0.1);
+    --ob-sh-ok-border: rgba(74, 222, 128, 0.3);
+    --ob-sh-danger-bg: rgba(240, 124, 116, 0.12);
+    --ob-sh-danger-border: rgba(240, 124, 116, 0.35);
+  }
+}
+
+:root[data-theme="dark"] .ob-sh-root,
+body[data-theme="dark"] .ob-sh-root,
+body.dark .ob-sh-root {
+  --ob-sh-warn-bg: rgba(251, 191, 36, 0.1);
+  --ob-sh-warn-border: rgba(251, 191, 36, 0.32);
+  --ob-sh-warn-ink: #fcd34d;
+  --ob-sh-ok-bg: rgba(74, 222, 128, 0.1);
+  --ob-sh-ok-border: rgba(74, 222, 128, 0.3);
+  --ob-sh-danger-bg: rgba(240, 124, 116, 0.12);
+  --ob-sh-danger-border: rgba(240, 124, 116, 0.35);
+}
+
+.ob-sh-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--ob-sh-border);
+  border-radius: 10px;
+  background: var(--ob-sh-surface);
+}
+
+.ob-sh-bar[data-level="warn"] {
+  border-color: var(--ob-sh-warn-border);
+  background: var(--ob-sh-warn-bg);
+}
+
+.ob-sh-bar[data-level="recommend"] {
+  border-color: var(--ob-sh-warn-border);
+  background: var(--ob-sh-warn-bg);
+}
+
+.ob-sh-bar-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.ob-sh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ob-sh-border);
+  background: var(--ob-sh-surface-alt);
+  color: var(--text-2, #57606a);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ob-sh-pill[data-tone="warn"] {
+  border-color: var(--ob-sh-warn-border);
+  color: var(--ob-sh-warn-ink);
+}
+
+.ob-sh-pill[data-tone="ok"] {
+  border-color: var(--ob-sh-ok-border);
+  background: var(--ob-sh-ok-bg);
+  color: var(--ok, #16a34a);
+}
+
+.ob-sh-pill[data-tone="danger"] {
+  border-color: var(--ob-sh-danger-border);
+  background: var(--ob-sh-danger-bg);
+  color: var(--danger, #e5534b);
+}
+
+.ob-sh-text {
+  color: var(--text-2, #57606a);
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ob-sh-usage-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3, #6e7781);
+  font-size: 11.5px;
+}
+
+.ob-sh-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ob-sh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--ob-sh-border);
+  background: var(--mac-control, var(--ob-sh-surface));
+  color: var(--text, #1f2328);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ob-sh-btn:hover:not(:disabled) {
+  background: var(--bg-hover, rgba(127, 127, 127, 0.1));
+  border-color: var(--ob-sh-border-strong);
+}
+
+.ob-sh-btn:focus-visible {
+  outline: 2px solid var(--accent, #5b8cff);
+  outline-offset: 2px;
+}
+
+.ob-sh-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ob-sh-btn.primary {
+  background: var(--mac-action, var(--accent, #5b8cff));
+  border-color: var(--mac-action, var(--accent, #5b8cff));
+  color: #fff;
+}
+
+.ob-sh-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--mac-action, var(--accent, #5b8cff));
+}
+
+.ob-sh-btn.danger {
+  color: var(--danger, #e5534b);
+  border-color: var(--ob-sh-danger-border);
+}
+
+.ob-sh-btn.danger:hover:not(:disabled) {
+  background: var(--ob-sh-danger-bg);
+}
+
+.ob-sh-btn.link {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent, #5b8cff);
+  padding: 4px 6px;
+}
+
+.ob-sh-btn.link:hover:not(:disabled) {
+  background: var(--accent-soft, rgba(91, 140, 255, 0.12));
+  border-color: transparent;
+}
+
+.ob-sh-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ob-sh-border);
+  border-radius: 10px;
+  background: var(--ob-sh-surface);
+}
+
+.ob-sh-card[data-tone="quarantined"] {
+  border-color: var(--ob-sh-danger-border);
+  background: var(--ob-sh-danger-bg);
+}
+
+.ob-sh-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ob-sh-card-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text, #1f2328);
+}
+
+.ob-sh-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 6px 12px;
+  font-size: 11.5px;
+  color: var(--text-2, #57606a);
+}
+
+.ob-sh-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ob-sh-meta-label {
+  font-size: 11px;
+  color: var(--text-3, #6e7781);
+}
+
+.ob-sh-meta-value {
+  overflow-wrap: anywhere;
+  color: var(--text, #1f2328);
+}
+
+.ob-sh-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-size: 11px;
+}
+
+.ob-sh-excerpt {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ob-sh-border);
+  background: var(--ob-sh-surface-alt);
+  color: var(--text-2, #57606a);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.ob-sh-advice-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ob-sh-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--ob-sh-border);
+  background: var(--ob-sh-surface-alt);
+  color: var(--text, #1f2328);
+  font: inherit;
+  font-size: 12px;
+}
+
+.ob-sh-input:focus-visible {
+  outline: 2px solid var(--accent, #5b8cff);
+  outline-offset: 1px;
+  border-color: var(--accent, #5b8cff);
+}
+
+.ob-sh-error-box {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid var(--ob-sh-danger-border);
+  border-radius: 9px;
+  background: var(--ob-sh-danger-bg);
+  font-size: 12px;
+}
+
+.ob-sh-error-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--danger, #e5534b);
+}
+
+.ob-sh-solutions {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: var(--text-2, #57606a);
+  font-size: 11.5px;
+}
+
+.ob-sh-solution-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ob-sh-modal-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ob-sh-border);
+  border-radius: 9px;
+  background: var(--ob-sh-surface-alt);
+}
+
+.ob-sh-modal-preset-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.ob-sh-modal-preset-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ob-sh-modal-preset-copy small {
+  font-size: 11.5px;
+  color: var(--text-3, #6e7781);
+}
