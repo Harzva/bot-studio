@@ -59,7 +59,7 @@
 #bot-workbench-panel .bot-workbench-output { margin:6px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; max-height:230px; overflow:auto; }
 #bot-workbench-panel .bot-workbench-dsh-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; margin-bottom:7px; min-width:0; }
 #bot-workbench-panel .bot-workbench-dsh-header h3 { margin:0; }
-#bot-workbench-panel .bot-workbench-dsh-rev { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10.5px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--text-3,var(--text-2,#62666f)); }
+#bot-workbench-panel .bot-workbench-dsh-rev { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--text-3,var(--text-2,#62666f)); }
 #bot-workbench-panel .bot-workbench-dsh-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:8px; min-width:0; }
 #bot-workbench-panel .bot-workbench-dsh-toolbar .btn { margin:0; }
 #bot-workbench-panel .bot-workbench-dsh-plugins { display:flex; flex-wrap:wrap; gap:5px; margin:0 0 8px; }
@@ -85,7 +85,7 @@ dialog.ob-dsh-visual-stage .btn:hover { background:var(--bg-hover,rgba(127,127,1
 #bot-workbench-panel .bot-workbench-dsh-card .btn.bot-workbench-dsh-ui-badge:hover { background:color-mix(in srgb,var(--accent,#0b66d6) 20%,transparent); border-color:color-mix(in srgb,var(--accent,#0b66d6) 50%,transparent); }
 dialog.ob-dsh-visual-stage .btn.primary { background:var(--accent,#0b66d6); border-color:var(--accent,#0b66d6); color:#fff; }
 dialog.ob-dsh-visual-stage .btn.primary:hover { background:var(--accent,#0b66d6); border-color:var(--accent,#0b66d6); filter:brightness(1.06); color:#fff; }
-#bot-workbench-panel .bot-workbench-dsh-ui-badge { font-size:10.5px; font-weight:600; padding:1px 7px; border-radius:999px; background:color-mix(in srgb,var(--accent,#0b66d6) 13%,transparent); color:var(--accent,#0b66d6); }
+#bot-workbench-panel .bot-workbench-dsh-ui-badge { font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; background:color-mix(in srgb,var(--accent,#0b66d6) 13%,transparent); color:var(--accent,#0b66d6); }
 #bot-workbench-panel .bot-workbench-dsh-approval { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; padding:8px 10px; border-radius:8px; border:1px solid var(--border-soft,var(--border,#d4d4d8)); background:var(--bg-soft,rgba(127,127,127,0.06)); }
 dialog.ob-dsh-visual-stage { width:min(920px,calc(100vw - 40px)); max-height:min(720px,calc(100vh - 40px)); margin:auto; padding:0; border:1px solid var(--border-soft,var(--border,#d4d4d8)); border-radius:14px; background:var(--bg-panel,var(--bg,#fff)); color:var(--text,#111); box-shadow:0 20px 56px rgba(0,0,0,0.24); overflow:hidden; font:inherit; }
 dialog.ob-dsh-visual-stage:modal { overscroll-behavior:contain; }
@@ -170,7 +170,7 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 #bot-workbench-panel .bot-workbench-skill-name { font-size:12.5px; font-weight:560; color:var(--text,inherit); overflow-wrap:anywhere; }
 #bot-workbench-panel .bot-workbench-skill-slug { font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--text-3,#6b7280); overflow-wrap:anywhere; }
 #bot-workbench-panel .bot-workbench-skill-desc { margin:0; font-size:11.5px; line-height:1.38; color:var(--text-2,#62666f); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-#bot-workbench-panel .bot-workbench-skill-badge { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:550; line-height:1.4; background:var(--bg-hover,rgba(127,127,127,0.1)); color:var(--text-2,#525866); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
+#bot-workbench-panel .bot-workbench-skill-badge { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:550; line-height:1.4; background:var(--bg-hover,rgba(127,127,127,0.1)); color:var(--text-2,#525866); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
 #bot-workbench-panel .bot-workbench-skill-badge.is-bot { background:var(--accent-soft,rgba(11,102,214,0.11)); color:var(--accent,#0b66d6); border-color:transparent; }
 #bot-workbench-panel .bot-workbench-skill-badge.is-overridden { background:rgba(217,119,6,0.12); color:#9a5b08; border-color:rgba(217,119,6,0.25); }
 #bot-workbench-panel .bot-workbench-skill-controls { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; padding-top:1px; }
@@ -221,7 +221,7 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 .ob-slash-option-slug { flex-shrink:0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; font-weight:600; color:var(--accent,#0b66d6); }
 .ob-slash-option-name { flex-shrink:0; font-size:12.5px; font-weight:500; color:var(--text,inherit); }
 .ob-slash-option-desc { flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--text-3,#6b7280); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ob-slash-option-badge { flex-shrink:0; padding:1px 6px; border-radius:999px; font-size:10.5px; color:var(--text-2,#525866); background:var(--bg-soft,rgba(127,127,127,0.09)); }
+.ob-slash-option-badge { flex-shrink:0; padding:1px 6px; border-radius:999px; font-size:11px; color:var(--text-2,#525866); background:var(--bg-soft,rgba(127,127,127,0.09)); }
 .ob-slash-option-bind { flex-shrink:0; min-width:24px; height:24px; padding:0 7px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.26)); background:var(--bg-soft,rgba(127,127,127,0.08)); color:var(--text,inherit); font:inherit; font-size:13px; font-weight:600; line-height:1; cursor:pointer; }
 .ob-slash-option-bind:hover { background:var(--accent-soft,rgba(11,102,214,0.14)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 40%,transparent); color:var(--accent,#0b66d6); }
 .ob-slash-option-bind:disabled { opacity:0.5; cursor:not-allowed; }
@@ -256,4 +256,5 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-slash-popover { background:var(--bg-panel,#2b2b2b); border-color:var(--border,#4a4a4a); color:var(--text,#f2f2f2); box-shadow:0 10px 28px rgba(0,0,0,0.42); }
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-receipt-pill { color:var(--text-2,#c7c7c7); background:rgba(255,255,255,0.06); border-color:var(--border-soft,rgba(255,255,255,0.12)); }
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-skill-advisory { background:rgba(255,255,255,0.04); border-color:var(--border-soft,rgba(255,255,255,0.14)); color:var(--text,#f2f2f2); }
+.ob-slash-option-badge { font-size:11px; }
 

@@ -413,89 +413,89 @@
     var tone = 'chat', text = '', badge = '';
     if (waitingPet) {
       tone = 'waiting';
-      text = '⚠️ ' + String(waitingPet.name).slice(0, 8) + ' · 待审批!';
+      text = String(waitingPet.name).slice(0, 8) + ' · 待审批';
       badge = '!';
     } else if (errorPet) {
       tone = 'error';
-      text = '❗ ' + String(errorPet.name).slice(0, 8) + ' · 需查看';
+      text = String(errorPet.name).slice(0, 8) + ' · 需查看';
       badge = '!';
     } else if (workingPet) {
       tone = 'working';
-      text = '⚡ ' + String(workingPet.name).slice(0, 8) + ' · 执行中…';
-      badge = '⚡';
+      text = String(workingPet.name).slice(0, 8) + ' · 执行中…';
+      badge = '...';
     } else if (donePet) {
       tone = 'done';
-      text = '✅ ' + String(donePet.name).slice(0, 8) + ' · 已完成!';
-      badge = '✨';
+      text = String(donePet.name).slice(0, 8) + ' · 已完成';
+      badge = 'OK';
     } else if (petCount >= 3) {
       if (stepIndex < 6) {
-        text = '✨ ' + petCount + ' 宠在岗 · 效率加倍';
+        text = petCount + ' 位伙伴在岗 · 协同中';
         badge = String(petCount);
       } else if (stepIndex < 12) {
-        text = '♥ 团队协同 · 元气满满';
-        badge = '♥';
+        text = '团队协同 · 稳定运行';
+        badge = String(petCount);
       } else if (stepIndex < 18) {
-        text = '🎵 欢快互动 · 桌面守护';
-        badge = '♪';
+        text = '桌面守护 · 持续在线';
+        badge = '';
       } else if (stepIndex < 24) {
-        text = '👀 敏锐巡检 · 随时待命';
-        badge = '👀';
+        text = '主动巡检 · 随时待命';
+        badge = '';
       } else {
-        text = '⭐ ' + petCount + ' 宠齐聚 · Bot Studio';
-        badge = '⭐';
+        text = petCount + ' 位伙伴齐聚 · Bot Studio';
+        badge = String(petCount);
       }
     } else if (activeRenderState.isDual) {
       var nameA = String(activeRenderState.name || 'Bot Studio').slice(0, 8);
       var nameB = String(activeRenderState.secondaryName || '伙伴').slice(0, 8);
       if (stepIndex < 4) {
-        text = '👀 ' + nameA + ' & ' + nameB;
+        text = nameA + ' & ' + nameB;
         badge = '';
       } else if (stepIndex < 8) {
-        text = stepIndex < 6 ? '💬 嘿，一起盯任务!' : '♪ 收到！随时待命';
-        badge = '💬';
+        text = stepIndex < 6 ? '双伙伴协同待命中' : '收到 · 随时待命';
+        badge = '';
       } else if (stepIndex < 13) {
-        text = '♥ 贴贴充能 · 元气满满';
-        badge = '♥';
+        text = '贴心协同 · 稳定运行';
+        badge = '';
       } else if (stepIndex < 17) {
-        text = '🎵 欢快蹦跶 · 效率加倍';
-        badge = '♪';
+        text = '双伙伴在岗 · 效率加倍';
+        badge = '';
       } else if (stepIndex < 21) {
-        text = '🏃 你追我赶 · 活力守护';
-        badge = '✨';
+        text = '敏捷响应 · 桌面守护';
+        badge = '';
       } else if (stepIndex < 24) {
-        text = '🔔 双宠待命 · Bot Studio';
+        text = '双伙伴待命 · Bot Studio';
         badge = '';
       } else if (stepIndex < 28) {
-        text = '⭐ 能量星抛接 · 默契满分';
-        badge = '⭐';
+        text = '默契协作 · 状态良好';
+        badge = '';
       } else if (stepIndex < 32) {
-        text = '💤 双宠小憩中 · 呼噜呼噜';
-        badge = '💤';
+        text = '静默守护中 · Bot Studio';
+        badge = '';
       } else if (stepIndex < 36) {
-        text = '🤧 趣味自发 · 打喷嚏与打哈欠';
-        badge = '✨';
+        text = '轻声休整 · 随时唤醒';
+        badge = '';
       } else {
-        text = '🤸 杂技后空翻 · 敲敲屏幕';
-        badge = '🤸';
+        text = '敏捷切换 · 随时响应';
+        badge = '';
       }
     } else {
       var nameA = String(activeRenderState.name || 'Bot Studio').slice(0, 8);
       if (stepIndex >= 4 && stepIndex < 10) {
-        text = '✨ ' + nameA + ' · 元气满满';
+        text = nameA + ' · 状态良好';
       } else if (stepIndex >= 10 && stepIndex < 15) {
-        text = '👀 ' + nameA + ' · 盯任务中';
+        text = nameA + ' · 任务巡检中';
       } else if (stepIndex >= 16 && stepIndex < 20) {
-        text = '♥ ' + nameA + ' · 贴心陪伴';
+        text = nameA + ' · 贴心陪伴';
       } else if (stepIndex >= 24 && stepIndex < 28) {
-        text = '⭐ ' + nameA + ' · 能量满满';
+        text = nameA + ' · 准备就绪';
       } else if (stepIndex >= 28 && stepIndex < 32) {
-        text = '💤 ' + nameA + ' · 呼噜小憩中';
+        text = nameA + ' · 静默待命中';
       } else if (stepIndex >= 32 && stepIndex < 36) {
-        text = '🤧 ' + nameA + ' · 阿嚏！';
+        text = nameA + ' · 轻声休整';
       } else if (stepIndex >= 36) {
-        text = '🤸 ' + nameA + ' · 帅气后空翻';
+        text = nameA + ' · 快速响应';
       } else {
-        text = '🔔 ' + nameA + ' · 待命中';
+        text = nameA + ' · 待命中';
       }
     }
     if (text) {

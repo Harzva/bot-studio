@@ -188,7 +188,7 @@
 #nas-app-section .nas-app-selected {
   flex: 0 0 auto;
   color: var(--settings-muted, var(--text-3));
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 #nas-app-section .nas-app-bot-actions {

@@ -237,7 +237,7 @@
   background:var(--mac-inset);
   color:var(--text-2);
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-size:10.5px;
+  font-size:11px;
   line-height:1.45;
   white-space:pre-wrap;
   overflow:auto;

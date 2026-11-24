@@ -1163,7 +1163,16 @@
   function renderMain() {
     if (secureStorageBlocked) return renderSecureStorageBlocked();
     if (!model.status) {
-      if (statusTone === 'error') return '<div class="ht-loading"><button type="button" class="ht-button ht-quiet" data-action="retry-status" data-focus-key="retry-status">' + esc(tr('重试连接', 'Retry connection')) + '</button></div>';
+      if (statusTone === 'error') {
+        return '<div class="ht-error-recovery-card">'
+          + '<h3 class="ht-error-recovery-title">' + esc(tr('可选恢复方案', 'Recovery options')) + '</h3>'
+          + '<p class="ht-error-recovery-desc">' + esc(tr('你可以重试连接、前往设置核对账号与网络配置，或先离线在本地继续使用。', 'Retry connecting, inspect account and network settings, or continue working offline locally.')) + '</p>'
+          + '<div class="ht-error-recovery-actions">'
+          + '<button type="button" class="ht-button ht-primary" data-action="retry-status" data-focus-key="retry-status">' + esc(tr('重试连接', 'Retry connection')) + '</button>'
+          + '<button type="button" class="ht-button" data-action="open-settings-account" data-focus-key="open-settings-account">' + esc(tr('检查账号设置', 'Check account settings')) + '</button>'
+          + '<button type="button" class="ht-button ht-quiet" data-action="close" data-focus-key="close-offline">' + esc(tr('离线继续', 'Continue offline')) + '</button>'
+          + '</div></div>';
+      }
       return '<div class="ht-loading" role="status">' + esc(personalMode ? tr('正在检查 Bot Studio 账号与设备服务…', 'Checking Bot Studio account and device services…') : tr('正在检查团队服务…', 'Checking the team service…')) + '</div>';
     }
     var main = '';
@@ -2577,6 +2586,16 @@
       render();
       dom.close.focus();
       refreshAll(lifeEpoch, true);
+      return;
+    }
+    if (target.dataset.action === 'open-settings-account') {
+      if (dom.close) dom.close.click();
+      var sBtn = document.getElementById('btn-settings');
+      if (sBtn) sBtn.click();
+      return;
+    }
+    if (target.dataset.action === 'close') {
+      if (dom.close) dom.close.click();
       return;
     }
     if (target.dataset.action === 'retry-state') { refreshState(lifeEpoch, { force: true }).catch(function () {}); return; }

@@ -240,7 +240,7 @@
   border-radius:999px;
   background:color-mix(in srgb,var(--accent) 14%,transparent);
   color:var(--text);
-  font-size:10.5px;
+  font-size:11px;
   font-weight:500;
   white-space:nowrap;
 }
@@ -288,7 +288,7 @@
 #set-panel-apps .bot-service-publication-heading{justify-content:space-between;gap:10px}
 #set-panel-apps .bot-service-publication-title{flex:1}
 #set-panel-apps .bot-service-publication-title strong{font-size:13px;font-weight:600;overflow-wrap:anywhere}
-#set-panel-apps .bot-service-publication-title code{color:var(--settings-muted,var(--text-3));font-size:10.5px}
+#set-panel-apps .bot-service-publication-title code{color:var(--settings-muted,var(--text-3));font-size:11px}
 #set-panel-apps .bot-service-publication-state{color:var(--settings-muted,var(--text-3));font-size:11px;white-space:nowrap}
 #set-panel-apps .bot-service-publication-state[data-state="ready"]{color:var(--ok)}
 #set-panel-apps .bot-service-publication-state[data-state="error"]{color:var(--danger)}
@@ -372,7 +372,7 @@
   border-radius:6px;
   background:var(--mac-inset);
   color:var(--settings-muted,var(--text-3));
-  font-size:10.5px;
+  font-size:11px;
 }
 #set-panel-apps .bot-service-caller .bot-service-confirm{margin-left:auto}
 #set-panel-apps .bot-service-grant-form{
@@ -446,3 +446,31 @@
   #set-panel-apps .bot-service-base-row{grid-template-columns:70px minmax(0,1fr) auto}
 }
 @media(prefers-reduced-motion:reduce){#set-panel-apps .bot-service *{scroll-behavior:auto}}
+#set-panel-apps .bot-service select{
+  appearance:none;
+  -webkit-appearance:none;
+  background-color:var(--settings-control,var(--mac-control,#fff));
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23525866' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;
+  background-position:right 10px center;
+  background-size:11px 7px;
+  padding-right:30px;
+  cursor:pointer;
+}
+@media(prefers-color-scheme:dark){
+  :where(:root:not([data-theme="light"])) #set-panel-apps .bot-service select{
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #set-panel-apps .bot-service select{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+#set-panel-apps #bot-service-base-url[data-empty="true"]{
+  color:var(--settings-muted,var(--text-3,#686871));
+  font-family:inherit;
+  font-style:normal;
+}
+#set-panel-apps #bot-service-base-url[data-empty="true"]::before{
+  content:attr(data-placeholder);
+}
+#set-panel-apps .bot-service-publication-title code{font-size:11px}

@@ -330,8 +330,18 @@
   height:18px;
 }
 #set-panel-apps .app-connection-icon:has(img){
-  background:#fff;
-  border-color:#e5e5e5;
+  background:var(--bg,#fff);
+  border-color:var(--border-soft,#e5e5e5);
+}
+@media(prefers-color-scheme:dark){
+  :where(:root:not([data-theme="light"])) #set-panel-apps .app-connection-icon:has(img){
+    background:rgba(255,255,255,.08);
+    border-color:rgba(255,255,255,.14);
+  }
+}
+:where(:root[data-theme="dark"],body[data-theme="dark"],body.dark) #set-panel-apps .app-connection-icon:has(img){
+  background:rgba(255,255,255,.08);
+  border-color:rgba(255,255,255,.14);
 }
 #set-panel-apps .app-connection-icon img{
   display:block;
@@ -527,12 +537,23 @@
 }
 
 /* Personality annotation (manual MBTI tag + interaction style) */
-#config-panel .cfg-personality-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-#config-panel .cfg-personality-row .f{flex:0 0 auto;margin:0}
-#config-panel .cfg-personality-row select.t{flex:1 1 150px;min-width:130px}
+#config-panel .cfg-personality-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end;margin-bottom:10px}
+#config-panel .cfg-personality-field{display:flex;flex-direction:column;gap:4px;min-width:0}
+#config-panel .cfg-personality-field .f{margin:0;white-space:nowrap}
+#config-panel .cfg-personality-field select.t{width:100%;min-width:0}
 #config-panel #cfg-personality-note{margin-bottom:10px}
-#config-panel .cfg-check{display:flex;align-items:center;gap:6px;margin:2px 0 6px;font-size:12px;color:var(--text-2,#51515a)}
-#config-panel .cfg-check input[type="checkbox"]{width:14px;height:14px;margin:0}
+#config-panel .cfg-note{margin-bottom:12px}
+#config-panel .cfg-check{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-size:12px;color:var(--text-2,#51515a);cursor:pointer}
+#config-panel .cfg-check input[type="checkbox"]{width:15px;height:15px;margin:0;accent-color:var(--accent,#0866d5);cursor:pointer}
+#set-mask #set-close{top:14px}
+#set-mask #set-superbot{border-radius:7px}
+#set-mask input[type="checkbox"],
+#set-mask input[type="radio"],
+.modal input[type="checkbox"],
+.modal input[type="radio"],
+.ob-perm-policy-card input[type="radio"],
+.tool-switch input[type="checkbox"],
+#profile-package-dialog input[type="radio"]{accent-color:var(--accent,#0866d5);cursor:pointer}
 
 /* Tencent Meeting cloud connector & live copilot entry */
 #set-panel-apps .tencent-meeting-settings{margin:14px 0 18px;padding:14px;border:1px solid var(--settings-line,var(--border-soft));border-radius:9px;background:var(--settings-control,var(--mac-control));color:var(--text)}

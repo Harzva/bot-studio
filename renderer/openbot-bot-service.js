@@ -191,7 +191,12 @@
     byId('bot-service-in-flight').textContent = formatNumber(metrics.inFlight);
     byId('bot-service-last-access').textContent = formatTime(metrics.lastAccessAt);
     var url = snapshot && typeof snapshot.url === 'string' ? snapshot.url : '';
-    byId('bot-service-base-url').textContent = url;
+    var baseUrlEl = byId('bot-service-base-url');
+    if (baseUrlEl) {
+      baseUrlEl.textContent = url;
+      baseUrlEl.dataset.empty = url ? 'false' : 'true';
+      baseUrlEl.setAttribute('data-placeholder', tr('未启动 · 启动服务后显示本地地址', 'Not running · Start service to generate URL'));
+    }
     setDisabledState(byId('bot-service-copy-base'), !url);
   }
   function syncPort() {

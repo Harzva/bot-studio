@@ -93,6 +93,7 @@
     }
     document.querySelectorAll('[data-settings-tab]').forEach(function(tab){
       var active=tab.dataset.settingsTab===key;
+      if(!active && document.activeElement===tab)tab.blur();
       tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;
       if(active && focus)tab.focus();
     });

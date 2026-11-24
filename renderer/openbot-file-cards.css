@@ -315,7 +315,7 @@ button.msg-delivery-pill-toggle[aria-expanded="true"] .msg-delivery-pill-chevron
   display: inline-block;
   vertical-align: 1px;
   margin-inline-end: 6px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
@@ -327,7 +327,7 @@ button.msg-delivery-pill-toggle[aria-expanded="true"] .msg-delivery-pill-chevron
 .msg-delivery-change-hash {
   padding-inline-start: 2px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-3, #686871);
   overflow-wrap: anywhere;
 }
@@ -419,7 +419,7 @@ button.msg-delivery-pill-toggle[aria-expanded="true"] .msg-delivery-pill-chevron
   background: var(--mac-inset, #f3f3f5);
   color: var(--text-3, #686871);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
   line-height: 1.1;

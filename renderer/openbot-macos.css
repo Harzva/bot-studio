@@ -233,7 +233,7 @@ select.t {
 .runtime-health-status[data-health-status="healthy"] { color:var(--ok); }
 .runtime-health-status[data-health-status="unavailable"] { color:var(--danger); }
 .runtime-health-status[data-health-status="stale"] { color:var(--accent); }
-.runtime-health-meta { color:var(--text-3); font-size:10.5px; margin-top:9px; }
+.runtime-health-meta { color:var(--text-3); font-size:11px; margin-top:9px; }
 .runtime-health-reason { margin-top:5px; line-height:1.5; }
 .runtime-health-action { display:flex; align-items:center; margin-top:10px; }
 .runtime-health-action .btn { min-height:29px; }
@@ -282,11 +282,11 @@ select.t {
 .brand .logo .ob-icon,.brand .logo img { width:32px; height:24px; flex-basis:32px; }
 .brand { padding-bottom:18px; }
 .brand .name { font-size:15px; letter-spacing:-.02em; }
-.brand .tag { margin-left:auto; font-size:10.5px; font-variant-numeric:tabular-nums; }
+.brand .tag { margin-left:auto; font-size:11px; font-variant-numeric:tabular-nums; }
 .bot-item { min-height:56px; margin-bottom:4px; }
 .bot-item .meta { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 7px; }
 .bot-item .bname { grid-column:1 / -1; grid-row:1; font-size:13px; }
-.bot-item .meta > .primary-mark { grid-column:2; grid-row:2; margin:0; padding:0; border:0; font-size:10px; }
+.bot-item .meta > .primary-mark { grid-column:2; grid-row:2; margin:0; padding:0; border:0; font-size:11px; }
 .bot-item .bsub { grid-column:1; grid-row:2; margin-top:0; }
 .side-action, .new-bot-btn { justify-content:flex-start; padding-left:13px; min-height:36px; }
 .side-action .ob-icon, .new-bot-btn .ob-icon { color:var(--text-3); margin-right:2px; }
@@ -315,14 +315,14 @@ select.t {
 .screen-workspace-list { max-height:210px; overflow-y:auto; padding-right:3px; margin-right:-3px; }
 .screen-bot-row { gap:8px; padding:7px 6px; height:48px; min-height:48px; flex-shrink:0; }
 .screen-bot-row .primary-mark { border:0; margin-left:4px; padding:0; }
-.screen-owner { font-size:10.5px; padding:2px 5px; }
+.screen-owner { font-size:11px; padding:2px 5px; }
 .screen-workspace-placeholder { display:flex; flex-direction:column; align-items:center; gap:12px; padding:24px 14px; }
 .screen-workspace-placeholder .ob-icon { width:30px; height:30px; flex-basis:30px; stroke-width:1.35; color:var(--text-3); }
 .ob-placeholder-copy { font-size:11.5px; line-height:1.65; }
 .screen-workspace-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-top:10px; }
 .screen-workspace-actions .btn { min-height:31px; padding:6px 8px; gap:5px; }
 .screen-workspace-actions .ob-icon, .screen-workspace-input .ob-icon { width:14px; height:14px; flex-basis:14px; }
-.screen-workspace-meta { font-size:10.5px; margin-top:9px; }
+.screen-workspace-meta { font-size:11px; margin-top:9px; }
 .screen-control-note { font-size:11px; margin-top:9px; }
 .cfg-section { margin-bottom:22px; }
 .preference-switch { flex-direction:row; align-items:center; gap:16px; padding:13px 0; border:0; border-bottom:1px solid var(--border-soft); border-radius:0; background:transparent; margin:0; }

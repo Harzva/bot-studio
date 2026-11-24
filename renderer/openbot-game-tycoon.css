@@ -51,7 +51,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-1, #252723);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -64,7 +64,7 @@
 }
 .obgt-tile-note {
   color: var(--text-3, #8a8a92);
-  font-size: 9.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .obgt-tile-foot {
@@ -86,7 +86,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-2, #51515a);
-  font-size: 9px;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -249,7 +249,7 @@
   border-radius: 999px;
   background: var(--danger-soft, #f6dfd8);
   color: var(--danger, #bd332c);
-  font-size: 9.5px;
+  font-size: 11px;
 }
 
 .obgt-event-note p {
@@ -267,7 +267,7 @@
     padding: 3px 5px 3px 8px;
   }
   .obgt-tile-name {
-    font-size: 9.5px;
+    font-size: 11px;
   }
   .obgt-die {
     width: 38px;

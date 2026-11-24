@@ -200,7 +200,7 @@
   function modelCapabilitySummary(item) {
     var window = tokenCount(item && item.contextWindowTokens);
     var output = tokenCount(item && item.maxOutputTokens);
-    if (!window) return t('窗口未知 · 字符回退', 'window unknown · character fallback');
+    if (!window) return t('上下文自动适配', 'Auto context window');
     return t('窗口 {window} · 输出 {output} · {source}', 'window {window} · output {output} · {source}', {
       window: window, output: output || t('未知', 'unknown'), source: capabilitySourceLabel(item && item.capabilitySource)
     });

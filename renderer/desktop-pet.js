@@ -458,42 +458,42 @@
     if(statusStr==='waiting'||waiting>0){
       return {
         tone:'waiting',
-        title:'⚠️ '+title,
+        title:title,
         sub:tr('待审批'+(waiting>1?' ('+waiting+')':'')+' · 点击跳转到会话','Approval needed · Click to open')
       };
     }
     if(statusStr==='error'||statusStr==='interrupted'){
       return {
         tone:'error',
-        title:'❗ '+title,
-        sub:detail||(isCat?tr('🐱 抓到小Bug已被按住 · 点击查看','Caught bug · Click to inspect'):tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
+        title:title,
+        sub:detail||(isCat?tr('发现异常状态 · 点击查看详情','Issue detected · Click to inspect'):tr('需要查看 · 点击进入会话','Needs attention · Click to open'))
       };
     }
     if(statusStr==='working'||statusStr==='running'||active>0){
       return {
         tone:'working',
-        title:'⚡ '+title,
-        sub:detail||tr('已运行命令 · 正在执行中…','Running commands…')
+        title:title,
+        sub:detail||tr('正在执行任务 · 点击查看进度','Running commands…')
       };
     }
     if(statusStr==='thinking'){
       return {
         tone:'thinking',
-        title:'💭 '+title,
+        title:title,
         sub:detail||tr('正在思考回复 · 点击进入会话','Thinking… · Click to open')
       };
     }
     if(statusStr==='queued'||tasks>0){
       return {
         tone:'working',
-        title:'⏳ '+title,
+        title:title,
         sub:detail||tr('任务排队中 · 点击进入会话','Queued · Click to open')
       };
     }
     if(statusStr==='done'){
       return {
         tone:'done',
-        title:'✅ '+title,
+        title:title,
         sub:detail||tr('任务已完成 · 点击查看会话','Done! · Click to view')
       };
     }
@@ -601,7 +601,7 @@
     }
     var pStatus=view.presence&&typeof view.presence.status==='string'?view.presence.status:'idle';
     var meetingActiveCompact=Boolean(view.meeting&&view.meeting.active&&!view.meeting.panelOpen);
-    var textA=idleA!==undefined?idleA:(bubbleState.activeText||(meetingActiveCompact?tr('🎧 正在旁听会议 · 点击「参会」查看提词','🎧 Meeting active · Open Meet for cues'):''));
+    var textA=idleA!==undefined?idleA:(bubbleState.activeText||(meetingActiveCompact?tr('正在旁听会议 · 点击「参会」查看提词','Meeting active · Open Meet for cues'):''));
     var b1=botStatusBubble(view.bot,pStatus,view.activity,textA);
     applyBubbleElement($('pet-bubble-primary'),$('pet-bubble-title'),$('pet-bubble-sub'),b1,view.bot.id);
     var second=view.secondaryBot&&view.secondaryBot.id&&!view.separateWindows?view.secondaryBot:null;
@@ -616,7 +616,7 @@
     var badgeEl=$('pet-interact-badge');
     if(badgeEl){
       var partnerNearby=Boolean(second||(view.partner&&view.partner.nearby));
-      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'⚡':pStatus==='done'?'✨':(meetingActiveCompact?'🎧':''));
+      var effectiveBadge=badgeText||(bubbleState.badge)||((pStatus==='waiting')?'!':(pStatus==='working'||pStatus==='running')?'...':pStatus==='done'?'OK':(meetingActiveCompact?'LIVE':''));
       // A single pet has no partner, but explicit interaction feedback
       // (poke / fidget / feeding / dizzy) still deserves its badge.
       var hasExplicitBadge=Boolean(badgeText)||Boolean(bubbleState.badge)||meetingActiveCompact;
@@ -833,14 +833,14 @@
         m.kick();
       }
       sound.chime();
-      renderReminders(tr('✨ 伸个大懒腰！随时待命~','✨ Big stretch! Ready to help~'),tr('✨ 精神饱满！','✨ Fully charged!'),'✨');
+      renderReminders(tr('伸个大懒腰！随时待命~','Big stretch! Ready to help~'),tr('精神饱满！','Fully charged!'),'');
     }
   }
   var mochiLines=[
     function(){return tr('噗叽~ 软乎乎糯米团子！','Squishy mochi companion!');},
-    function(){return tr('咕啾 ♥ 再揉揉我嘛~','So soft! Rub me again~');},
+    function(){return tr('咕啾~ 再揉揉我嘛~','So soft! Rub me again~');},
     function(){return tr('唔~ 软软糯糯好舒服呀','Mmm~ Soft and cozy!');},
-    function(){return tr('Q弹充能完毕 ✨ 干劲满满','Bouncy & recharged ✨');}
+    function(){return tr('Q弹充能完毕，干劲满满！','Bouncy & recharged!');}
   ];
   // Restore the neutral pose when motion is switched off. The spring used to
   // just drop its data attribute, leaving the last inline squish/tilt frozen
@@ -978,7 +978,7 @@
         if(window.OpenBotAvatars)window.OpenBotAvatars.setExpression(partnerHolderEl.querySelector('.ob-avatar'),'done');
       }
       var isPrimaryTouch=touchEl.id==='pet-touch';
-      renderReminders(isPrimaryTouch?'♥ '+mochiText:tr('👏 好耶！一起加油~','👏 Yay! Let’s go~'),!isPrimaryTouch?'♥ '+mochiText:tr('👏 贴贴！元气满满~','👏 Nuzzle! Full of energy~'),'♥');
+      renderReminders(isPrimaryTouch?mochiText:tr('好耶！一起加油~','Yay! Let’s go~'),!isPrimaryTouch?mochiText:tr('贴贴！元气满满~','Nuzzle! Full of energy~'),'');
       clearTimeout(reactionTimer);
       reactionTimer=setTimeout(function(){render();},r.ttl+10);
     });
@@ -1043,7 +1043,7 @@
         mochi.vsy=-0.18;
         mochi.kick();
         sound.boop();
-        renderReminders(tr('💫 晕乎乎~ 别转啦！','💫 Dizzy~ Stop spinning!'),tr('💫 呜哇好晕呀~','💫 So dizzy!'),'💫');
+        renderReminders(tr('晕乎乎~ 别转啦！','Dizzy~ Stop spinning!'),tr('呜哇好晕呀~','So dizzy!'),'');
         setTimeout(function(){
           delete touchEl.dataset.dizzy;
         },2400);
@@ -1111,8 +1111,8 @@
             reactionUntil=Date.now()+1800;
             touchEl.dataset.pose='pet';
             if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
-            var petText=isCatPet?(isChin?tr('🐱 呼噜呼噜… 挠下巴最舒服啦~','🐱 Purr purr... Chin scratch feels best~'):tr('🐾 踩奶踩奶！元气充能完毕~','🐾 Kneading! Full of cat energy~')):(isChin?tr('♥ 挠挠下巴，软乎乎好舒服~','♥ Chin rubs, so soft and cozy~'):tr('♥ 唔~ 软乎乎好舒服呀~','♥ Mmm~ Soft and cozy~'));
-            renderReminders(petText,tr('✨ 伙伴被摸头啦，超开心~','✨ Partner is petted, so happy~'),'♥');
+            var petText=isCatPet?(isChin?tr('呼噜呼噜… 挠下巴最舒服啦~','Purr purr... Chin scratch feels best~'):tr('踩奶踩奶！元气充能完毕~','Kneading! Full of cat energy~')):(isChin?tr('挠挠下巴，软乎乎好舒服~','Chin rubs, so soft and cozy~'):tr('唔~ 软乎乎好舒服呀~','Mmm~ Soft and cozy~'));
+            renderReminders(petText,tr('伙伴被摸头啦，超开心~','Partner is petted, so happy~'),'');
             clearTimeout(reactionTimer);
             reactionTimer=setTimeout(function(){render();},1850);
           }
@@ -1870,7 +1870,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='waiting';
         mochi.targetRot=-14;mochi.targetSy=1.12;mochi.targetTy=-5;mochi.kick();
-        renderReminders(tr('🤧 阿嚏！谁在悄悄想我啦？','🤧 Achoo! Who is thinking of me?'),'','🤧');
+        renderReminders(tr('阿嚏！谁在悄悄想我啦？','Achoo! Who is thinking of me?'),'','');
         fidgetTimeout(function(){
           mochi.targetRot=16;mochi.targetSy=0.80;mochi.targetTy=7;
           mochi.vsy=-0.30;mochi.kick();
@@ -1889,7 +1889,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='idle';
         mochi.targetSy=1.16;mochi.targetTy=-7;mochi.targetRot=3;mochi.targetTx=0;mochi.kick();
-        renderReminders(tr('🥱 嗷呜~ 伸个小懒腰，活力值+1！','🥱 Yawn~ Big stretch, energy +1!'),'','🥱');
+        renderReminders(tr('嗷呜~ 伸个小懒腰，活力值+1！','Yawn~ Big stretch, energy +1!'),'','');
         fidgetTimeout(function(){
           mochi.targetSy=1;mochi.targetTy=0;mochi.targetRot=0;mochi.vsy=0.12;mochi.kick();
         },1200);
@@ -1901,7 +1901,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='pet';
         if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'pet');
-        renderReminders(tr('🐾 呼噜呼噜洗脸中，保持帅气！','🐾 Washing face & grooming!'),'','🐾');
+        renderReminders(tr('呼噜呼噜洗脸中，保持帅气！','Washing face & grooming!'),'','');
         sound.purr();
         var tick=0;
         var washTimer=fidgetInterval(function(){
@@ -1921,7 +1921,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.trick='flip';
         sound.chime();
-        renderReminders(tr('🤸 芜湖！后空翻帅不帅？','🤸 Whoosh! Backflip acrobat!'),'','🤸');
+        renderReminders(tr('芜湖！后空翻帅不帅？','Whoosh! Backflip acrobat!'),'','');
         mochi.targetSy=0.72;mochi.targetTy=6;mochi.kick();
         fidgetTimeout(function(){
           mochi.targetSy=1;mochi.vsy=-0.28;mochi.vty=5;mochi.kick();
@@ -1939,7 +1939,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.trick='shake';
         sound.boop();
-        renderReminders(tr('✨ 抖抖精神！干劲十足！','✨ Shake shake! High energy!'),'','✨');
+        renderReminders(tr('抖抖精神！干劲十足！','Shake shake! High energy!'),'','');
         fidgetTimeout(function(){
           delete touchEl.dataset.trick;
           touchEl.dataset.pose='idle';
@@ -1952,7 +1952,7 @@
       run:function(touchEl,holderEl,mochi){
         touchEl.dataset.pose='waiting';
         mochi.targetRot=10;mochi.targetSy=1.05;mochi.lx=3.5;mochi.ly=-4.0;mochi.kick();
-        renderReminders(tr('💭 悄悄发呆放空三秒钟…','💭 Daydreaming for 3 seconds...'),'','💭');
+        renderReminders(tr('悄悄发呆放空三秒钟…','Daydreaming for 3 seconds...'),'','');
         fidgetTimeout(function(){
           mochi.targetRot=0;mochi.targetSy=1;mochi.lx=0;mochi.ly=0;mochi.kick();
           touchEl.dataset.pose='idle';
@@ -1966,7 +1966,7 @@
         touchEl.dataset.pose='pet';
         mochi.targetSy=1.08;mochi.targetTy=-4;mochi.kick();
         sound.pop();
-        renderReminders(tr('✊ 笃笃笃~ 主人写代码别忘喝水哦！','✊ Tap tap~ Remember to drink water!'),'','✊');
+        renderReminders(tr('笃笃笃~ 主人写代码别忘喝水哦！','Tap tap~ Remember to drink water!'),'','');
         fidgetTimeout(function(){
           mochi.vty=4;mochi.kick();sound.pop();
         },350);
@@ -1984,7 +1984,7 @@
         if(window.OpenBotAvatars&&holderEl)window.OpenBotAvatars.setExpression(holderEl.querySelector('.ob-avatar'),'done');
         sound.chime();
         mochi.targetTy=-6;mochi.targetSy=1.06;mochi.kick();
-        renderReminders(tr('🍪 分你半块能量饼干！一起加油~','🍪 Shared a lucky cookie! Keep it up~'),'','🍪');
+        renderReminders(tr('分你半块能量饼干！一起加油~','Shared a lucky cookie! Keep it up~'),'','');
         fidgetTimeout(function(){
           mochi.targetTy=0;mochi.targetSy=1;mochi.kick();
           touchEl.dataset.pose='idle';
@@ -2033,58 +2033,58 @@
 
   var characterDialogues = {
     clawd: [
-      tr('☕ 今天也是高效 Coding 的一天！', '☕ Efficient coding day ahead!'),
-      tr('✨ 代码写累了？摸摸我休息片刻~', '✨ Tired of coding? Pat me for a quick break~'),
-      tr('💻 终端运行井井有条，随时为你待命！', '💻 Terminal running smooth, ready to assist!'),
-      tr('🔍 遇到难解的 Bug 别慌，深呼吸~', '🔍 Don\'t panic over bugs, take a deep breath~'),
-      tr('🚀 逻辑结构很清晰，干得漂亮！', '🚀 Elegant logic structure, great job!'),
-      tr('🐾 像素爪爪时刻守护你的工程代码', '🐾 Pixel paws guarding your project codebase')
+      tr('今天也是高效 Coding 的一天！', 'Efficient coding day ahead!'),
+      tr('代码写累了？摸摸我休息片刻~', 'Tired of coding? Pat me for a quick break~'),
+      tr('终端运行井井有条，随时为你待命！', 'Terminal running smooth, ready to assist!'),
+      tr('遇到难解的问题别慌，深呼吸~', 'Don\'t panic over tough bugs, take a deep breath~'),
+      tr('逻辑结构很清晰，干得漂亮！', 'Elegant logic structure, great job!'),
+      tr('像素爪爪时刻守护你的工程代码', 'Pixel paws guarding your project codebase')
     ],
     whale: [
-      tr('🌊 正在思维的深海中遨游探索...', '🌊 Navigating the deep sea of thought...'),
-      tr('🧠 慢思考，出好活！思维链展开中~', '🧠 Deep thinking yields fine work! Reasoning chain unfolding~'),
-      tr('🐋 大海深处有最优雅的算法解法', '🐋 In the ocean depths lie the most elegant algorithms'),
-      tr('✨ 复杂问题理清脉络后，其实很简单', '✨ Complex problems become simple once unraveled'),
-      tr('🌊 保持专注，灵感如潮水般涌来', '🌊 Stay focused, inspiration flows like ocean waves')
+      tr('正在思维的深海中遨游探索...', 'Navigating the deep sea of thought...'),
+      tr('慢思考，出好活！思维链展开中~', 'Deep thinking yields fine work! Reasoning chain unfolding~'),
+      tr('大海深处有最优雅的算法解法', 'In the ocean depths lie the most elegant algorithms'),
+      tr('复杂问题理清脉络后，其实很简单', 'Complex problems become simple once unraveled'),
+      tr('保持专注，灵感如潮水般涌来', 'Stay focused, inspiration flows like ocean waves')
     ],
     spark: [
-      tr('✨ 灵感小火花为你持续闪耀！', '✨ Creative spark shining for you!'),
-      tr('💡 想要探索新思路吗？随时找我聊聊', '💡 Exploring new ideas? Chat with me anytime'),
-      tr('🌟 愿你的每一行代码都充满智慧与美感', '🌟 May every line of your code sparkle with beauty'),
-      tr('🎨 逻辑与创意的碰撞，总能诞生奇迹', '🎨 When logic meets creativity, miracles happen')
+      tr('灵感小火花为你持续闪耀！', 'Creative spark shining for you!'),
+      tr('想要探索新思路吗？随时找我聊聊', 'Exploring new ideas? Chat with me anytime'),
+      tr('愿你的每一行代码都充满智慧与美感', 'May every line of your code sparkle with beauty'),
+      tr('逻辑与创意的碰撞，总能诞生奇迹', 'When logic meets creativity, miracles happen')
     ],
     saturn: [
-      tr('🪐 宇宙的终极答案会是 42 吗？', '🪐 Could the answer to the universe be 42?'),
-      tr('🚀 好奇心是探索未来最棒的飞船！', '🚀 Curiosity is the best vessel to explore the future!'),
-      tr('⚡ 换个角度看，这个逻辑其实特别有趣', '⚡ From another angle, this logic is quite fascinating'),
-      tr('🌌 星环旋转，数据流在引力中穿梭', '🌌 Rings spinning, data streams drifting through gravity')
+      tr('宇宙的终极答案会是 42 吗？', 'Could the answer to the universe be 42?'),
+      tr('好奇心是探索未来最棒的飞船！', 'Curiosity is the best vessel to explore the future!'),
+      tr('换个角度看，这个逻辑其实特别有趣', 'From another angle, this logic is quite fascinating'),
+      tr('星环旋转，数据流在引力中穿梭', 'Rings spinning, data streams drifting through gravity')
     ],
     kimi: [
-      tr('⭐ 超长上下文已就位，细节尽在掌握', '⭐ Long context engaged, every detail remembered'),
-      tr('📜 无论多长的文档，都能为你条分缕析', '📜 However long the doc, I can parse it cleanly'),
-      tr('🌟 记忆星河浩瀚，为你锁住每一个关键点', '🌟 Vast memory river, locking every crucial detail')
+      tr('超长上下文已就位，细节尽在掌握', 'Long context engaged, every detail remembered'),
+      tr('无论多长的文档，都能为你条分缕析', 'However long the doc, I can parse it cleanly'),
+      tr('记忆星河浩瀚，为你锁住每一个关键点', 'Vast memory river, locking every crucial detail')
     ],
     qwen: [
-      tr('💎 如宝石般精炼的回复，随时为你送上', '💎 Crisp gem-like answers, ready when you need'),
-      tr('🏮 融汇万千知识，助你一臂之力', '🏮 Blending knowledge from afar to empower your craft'),
-      tr('✨ 举一反三，融会贯通，写代码冲呀！', '✨ Connect the dots, master the art, let\'s code!')
+      tr('如宝石般精炼的回复，随时为你送上', 'Crisp gem-like answers, ready when you need'),
+      tr('融汇万千知识，助你一臂之力', 'Blending knowledge from afar to empower your craft'),
+      tr('举一反三，融会贯通，写代码冲呀！', 'Connect the dots, master the art, let\'s code!')
     ],
     cat: [
-      tr('🐾 喵呜~ 蹭蹭你的手腕，写代码加油！', '🐾 Meow~ Nuzzling your wrist, keep coding!'),
-      tr('🐱 呼噜呼噜... 晒太阳的小憩时光真好', '🐱 Purr purr... Sunshine naps are the best'),
-      tr('🐟 偷偷闻一闻：今天的代码有小鱼干味吗？', '🐟 Sniff sniff: does today\'s code smell like fish?'),
-      tr('🐾 尾巴轻轻摇摆，把所有的 Bug 扫光光！', '🐾 Swishing tail to sweep away all the bugs!'),
-      tr('😴 困了就趴在回车键上眯一会儿~', '😴 If sleepy, just nap on the Enter key~')
+      tr('喵呜~ 蹭蹭你的手腕，写代码加油！', 'Meow~ Nuzzling your wrist, keep coding!'),
+      tr('呼噜呼噜... 晒太阳的小憩时光真好', 'Purr purr... Sunshine naps are the best'),
+      tr('偷偷闻一闻：今天的代码有小鱼干味吗？', 'Sniff sniff: does today\'s code smell like fish?'),
+      tr('尾巴轻轻摇摆，把所有疑难杂症扫光光！', 'Swishing tail to sweep away all the tricky issues!'),
+      tr('困了就趴在回车键上眯一会儿~', 'If sleepy, just nap on the Enter key~')
     ],
     dog: [
-      tr('🐶 汪汪！时刻守护主人的桌面与代码！', '🐶 Woof! Always guarding your desktop and code!'),
-      tr('🎾 摇尾巴~ 随时准备为主人物色灵感！', '🎾 Wagging tail~ Ready to fetch fresh ideas!'),
-      tr('🐕 精神饱满！今天也是元气满满的一天汪！', '🐕 Fully pumped! Full of energy today, woof!')
+      tr('汪汪！时刻守护主人的桌面与代码！', 'Woof! Always guarding your desktop and code!'),
+      tr('摇尾巴~ 随时准备为主人物色灵感！', 'Wagging tail~ Ready to fetch fresh ideas!'),
+      tr('精神饱满！今天也是元气满满的一天汪！', 'Fully pumped! Full of energy today, woof!')
     ],
     general: [
-      tr('✨ 安静守护桌面中，有事随时唤我~', '✨ Peacefully guarding desktop, call me anytime~'),
-      tr('💧 深呼吸一下，写代码记得喝口温水哦', '💧 Deep breath, remember to drink some warm water~'),
-      tr('🌙 你专心创作，我默默陪着你', '🌙 Focus on creating, I\'m right beside you')
+      tr('安静守护桌面中，有事随时唤我~', 'Peacefully guarding desktop, call me anytime~'),
+      tr('深呼吸一下，写代码记得喝口温水哦', 'Deep breath, remember to drink some warm water~'),
+      tr('你专心创作，我默默陪着你', 'Focus on creating, I\'m right beside you')
     ]
   };
 
@@ -2198,8 +2198,8 @@
         applyDesktopStep($('pet-avatar-secondary'), $('pet-touch-secondary'), sleepStep, idleTick);
       }
       var botName = (view.bot && view.bot.name) || 'Bot';
-      var sleepText = tr('💤 ' + botName + ' · 呼噜小憩中… (点击唤醒)', '💤 ' + botName + ' · Snoozing peacefully... (click to wake)');
-      renderReminders(sleepText, tr('💤 呼噜小憩中…', '💤 Snoozing...'), '💤');
+      var sleepText = tr(botName + ' · 小憩中…（点击唤醒）', botName + ' · Snoozing… (click to wake)');
+      renderReminders(sleepText, tr('小憩中…', 'Snoozing…'), '');
       scheduleNextTick(2200);
       return;
     }
@@ -2236,8 +2236,8 @@
           sx: beat % 2 === 0 ? 0.92 : 1.07, sy: beat % 2 === 0 ? 1.08 : 0.93,
           lx: 4.5 * dirToPartner, ly: -1.5
         };
-        var chaseLine = isLeader ? tr('💨 略略略~ 追不上我！', '💨 Catch me if you can!') : tr('🏃 别跑！等等我呀~', '🏃 Don\'t run! Wait for me~');
-        triggerCharacterSpeech(chaseLine, '⚡', 5000);
+        var chaseLine = isLeader ? tr('略略略~ 追不上我！', 'Catch me if you can!') : tr('别跑！等等我呀~', 'Don\'t run! Wait for me~');
+        triggerCharacterSpeech(chaseLine, '', 5000);
       } else if (partner && scene === 'roughhouse') {
         touch.dataset.pose = 'pet';
         touch.dataset.gait = 'hop';
@@ -2249,8 +2249,8 @@
           sx: 0.90, sy: 1.12, lx: 0, ly: -2.0
         };
         sound.giggle();
-        var roughLine = tr('💥 扑倒！抓到你啦~ 哈哈打闹！', '💥 Tag! Caught you~ Rolling & tumbling!');
-        triggerCharacterSpeech(roughLine, '🎉', 4500);
+        var roughLine = tr('扑倒！抓到你啦~ 哈哈打闹！', 'Tag! Caught you~ Rolling & tumbling!');
+        triggerCharacterSpeech(roughLine, '', 4500);
       } else if (partner && scene === 'highfive') {
         var lunge = (beat % 2 === 0);
         baseStep = {
@@ -2297,7 +2297,7 @@
       if (now >= bubbleState.nextAllowedTime) {
         if (Math.random() < 0.22) {
           var randomLine = pickRandomLineForCurrentPet();
-          triggerCharacterSpeech(randomLine, '✨');
+          triggerCharacterSpeech(randomLine, '');
         } else {
           bubbleState.nextAllowedTime = now + 4000;
         }
@@ -2386,9 +2386,9 @@
       }
     }
 
-    var eatingLine = tr('😋 嚼嚼嚼~ 收到《' + fileName + '》！正在飞速阅读消化中...',
-                        '😋 Om nom nom~ Got "' + fileName + '"! Reading & digesting now...');
-    triggerCharacterSpeech(eatingLine, '🍖', 9000);
+    var eatingLine = tr('嚼嚼嚼~ 收到《' + fileName + '》！正在飞速阅读消化中...',
+                        'Om nom nom~ Got "' + fileName + '"! Reading & digesting now...');
+    triggerCharacterSpeech(eatingLine, '', 9000);
     render();
 
     if (api && typeof api.feedFile === 'function') {

@@ -307,6 +307,50 @@
   #native-voice-root .nvv-device > .nvv-button { flex: 0 0 auto; }
 }
 
+#native-voice-root .nvv-controls {
+  align-items: end;
+}
+@container native-voice (min-width: 561px) {
+  #native-voice-root .nvv-controls {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, .58fr) auto auto;
+    align-items: end;
+  }
+}
+#native-voice-root .nvv-button {
+  min-height: 31px;
+  padding: 5px 12px;
+  border: 1px solid var(--border, #d3d3d9);
+  border-radius: 7px;
+  background: var(--mac-control, #fff);
+  color: var(--text, #222226);
+  white-space: nowrap;
+}
+#native-voice-root .nvv-button:hover:not(:disabled) {
+  background: var(--bg-hover, #e9e9ed);
+  color: var(--text, #222226);
+}
+#native-voice-root .nvv-controls > .nvv-button {
+  justify-self: start;
+}
+#native-voice-root .nvv-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--mac-control, #fff);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23525866' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 11px 7px;
+  padding-right: 28px;
+  cursor: pointer;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) #native-voice-root .nvv-field select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #native-voice-root .nvv-field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
 @media (prefers-reduced-motion: reduce) {
   #native-voice-root .nvv-button { transition: none; }
 }

@@ -43,14 +43,14 @@
 #org-workspaces-dialog .org-chart-avatar .ob-avatar{width:100%;height:100%;font-size:inherit}
 #org-workspaces-dialog .org-chart-avatar .ob-avatar svg,#org-workspaces-dialog .org-chart-avatar .ob-avatar img{display:block;width:100%;height:100%}
 #org-workspaces-dialog .org-chart-avatar-role-marks{position:absolute;right:-4px;bottom:-3px;z-index:2;display:flex;align-items:center;gap:0;pointer-events:none}
-#org-workspaces-dialog .org-chart-avatar-role-mark{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:14px;height:14px;border:1px solid;border-radius:50%;background:var(--bg-panel,#fff);font-size:8px;font-weight:700;line-height:1}
+#org-workspaces-dialog .org-chart-avatar-role-mark{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:14px;height:14px;border:1px solid;border-radius:50%;background:var(--bg-panel,#fff);font-size:11px;font-weight:700;line-height:1}
 #org-workspaces-dialog .org-chart-avatar-role-mark-primary{color:#8b713e;border-color:#b8a575}
 #org-workspaces-dialog .org-chart-avatar-role-mark-space-lead{color:#6f7982;border-color:#b6bec5}
 #org-workspaces-dialog .org-chart-node-copy{display:flex;min-width:0;flex:1;flex-direction:column;gap:2px}
 #org-workspaces-dialog .org-chart-node-ceo .org-chart-node-copy{align-items:center;max-width:100%}
 #org-workspaces-dialog .org-chart-node-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.35;font-weight:600}
 #org-workspaces-dialog .org-chart-node-role{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:11px;line-height:1.35}
-#org-workspaces-dialog .org-chart-node-meta,#org-workspaces-dialog .org-chart-node-shared{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:10.5px;line-height:1.3}
+#org-workspaces-dialog .org-chart-node-meta,#org-workspaces-dialog .org-chart-node-shared{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:11px;line-height:1.3}
 #org-workspaces-dialog .org-chart-node-shared{color:var(--accent,#5b8cff)}
 #org-workspaces-dialog .org-chart-groups{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start;gap:12px}
 #org-workspaces-dialog .org-chart-group{min-width:0;border:1px solid var(--border,#262c35);border-radius:9px;background:var(--bg-panel,#181c22)}

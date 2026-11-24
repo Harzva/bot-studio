@@ -103,6 +103,10 @@
         retry.hidden = this.active || this.starting || !this.retryAllowed;
         retry.textContent = this.failed ? tr('重试通话', 'Try again') : tr('再次通话', 'Call again');
       }
+      const startBtn = $('voice-start');
+      if (startBtn) {
+        startBtn.hidden = this.active || this.starting || Boolean(this.retryAllowed);
+      }
     }
 
     setIdentity(botId, name) {

@@ -457,7 +457,9 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   justify-self:start;
   min-width:0;
   max-width:min(244px,28vw);
+  padding-block:2px;
   overflow-x:auto;
+  overflow-y:hidden;
   overscroll-behavior-x:contain;
   scrollbar-width:none;
 }
@@ -466,10 +468,12 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
   display:flex;
   align-items:center;
   justify-content:flex-start;
-  gap:3px;
+  gap:4px;
   min-width:0;
   max-width:100%;
+  padding-block:2px;
   overflow-x:auto;
+  overflow-y:hidden;
   overscroll-behavior-x:contain;
   scrollbar-width:none;
 }
@@ -482,9 +486,9 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
 #bot-header #header-bot-switcher .header-bot-option{
   display:grid;
   place-items:center;
-  width:30px;
-  height:30px;
-  flex:0 0 30px;
+  width:28px;
+  height:28px;
+  flex:0 0 28px;
   padding:2px;
   border:0;
   border-radius:8px;
@@ -500,24 +504,24 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
 }
 #bot-header #header-bot-switcher .header-bot-option[aria-pressed="true"],
 #bot-header #header-bot-switcher .header-bot-option[selected]{
-  width:38px;
-  height:38px;
-  flex-basis:38px;
+  width:32px;
+  height:32px;
+  flex-basis:32px;
   padding:1px;
   background:var(--bg-active,var(--bg-hover));
   color:var(--text);
 }
 #bot-header #header-bot-switcher .header-bot-option[data-primary="true"]{
-  width:42px;
-  height:42px;
-  flex-basis:42px;
+  width:34px;
+  height:34px;
+  flex-basis:34px;
   padding:0;
 }
 #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"],
 #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][selected]{
-  width:44px;
-  height:44px;
-  flex-basis:44px;
+  width:36px;
+  height:36px;
+  flex-basis:36px;
 }
 #bot-header #header-bot-switcher .header-bot-option>:is(.avatar,.ob-avatar){
   width:100%;
@@ -528,8 +532,8 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
 
 /* #btn-avatar remains the current identity control.  Its size follows the
    same hierarchy when the renderer annotates it with data-primary. */
-#bot-header #btn-avatar[data-primary="false"]>:is(.avatar,.ob-avatar){width:36px;height:36px}
-#bot-header #btn-avatar[data-primary="true"]>:is(.avatar,.ob-avatar){width:44px;height:44px}
+#bot-header #btn-avatar[data-primary="false"]>:is(.avatar,.ob-avatar){width:32px;height:32px}
+#bot-header #btn-avatar[data-primary="true"]>:is(.avatar,.ob-avatar){width:36px;height:36px}
 
 @container workbench (max-width:800px){
   #bot-header:has(#header-bot-switcher){
@@ -1364,7 +1368,7 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
 }
 .share-bot-badge{
   flex:0 0 auto;
-  font-size:10.5px;
+  font-size:11px;
   font-weight:600;
   padding:2px 7px;
   border-radius:999px;
@@ -1521,7 +1525,7 @@ body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:no
 }
 .ob-steer-tray-item-tag{
   flex:0 0 auto;
-  font-size:10.5px;
+  font-size:11px;
   padding:1px 6px;
   border-radius:999px;
   background:var(--bg-hover);
@@ -1674,7 +1678,7 @@ dialog.ob-blueprint-diff-dialog::backdrop{background:rgba(0,0,0,.35);overflow:hi
   border-radius:999px;
   background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);
   color:var(--accent,#0b66d6);
-  font-size:10.5px;
+  font-size:11px;
   font-weight:600;
 }
 .chat-input-bar .composer .composer-tools .composer-ctx-popover{
@@ -1861,7 +1865,7 @@ dialog.ob-blueprint-diff-dialog::backdrop{background:rgba(0,0,0,.35);overflow:hi
   border-radius:999px;
   background:transparent;
   color:var(--accent,#0b66d6);
-  font-size:10.5px;
+  font-size:11px;
   font-weight:500;
 }
 .chat-input-bar .composer .composer-tools .chat-plan-usage-actions button:hover{
@@ -1979,7 +1983,7 @@ dialog.ob-blueprint-diff-dialog::backdrop{background:rgba(0,0,0,.35);overflow:hi
 }
 .recent-projects-section-head{
   padding:6px 8px 3px;
-  font-size:10.5px;
+  font-size:11px;
   font-weight:600;
   letter-spacing:.01em;
   color:var(--text-3,#787d87);

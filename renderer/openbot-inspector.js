@@ -95,6 +95,7 @@
     headerCopy.appendChild(heading);headerCopy.appendChild(target);
     var close=document.createElement('button');close.type='button';close.id='inspector-close';close.className='inspector-close';
     close.textContent=tr('关闭',"Close");close.setAttribute('aria-label',tr('关闭 Bot 设置',"Close Bot settings"));close.title=tr('关闭 Bot 设置',"Close Bot settings");
+    if(panel.closest&&panel.closest('#bot-right-pane'))close.hidden=true;
     close.addEventListener('click',function(){var toggle=document.getElementById('toggle-config');if(toggle)toggle.click();});
     header.appendChild(headerCopy);header.appendChild(close);
     var scopeNote=document.createElement('p');scopeNote.className='inspector-scope-note';scopeNote.textContent=tr('修改直接对当前伙伴生效；复制到空间或克隆出的副本各自独立，互不影响。',"Changes apply to this companion directly; copies in spaces or clones stay independent.");

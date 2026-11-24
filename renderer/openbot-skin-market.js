@@ -809,7 +809,27 @@
             showToast(tr('已载入自定义 DSH 皮肤包：', 'Loaded custom DSH skin pack: ') + (json.name || json.id));
             renderMountedMarkets();
           } catch (err) {
-            alert(tr('皮肤包解析失败：', 'Failed to parse skin pack: ') + (err.message || String(err)));
+            const msg = tr('皮肤包解析失败：', 'Failed to parse skin pack: ') + (err.message || String(err));
+            const body = document.querySelector('#ob-skin-dialog .ob-skin-dialog-body') || document.querySelector('.skin-market-section');
+            if (body) {
+              const prev = body.querySelector('.skin-market-inline-error');
+              if (prev) prev.remove();
+              const banner = document.createElement('div');
+              banner.className = 'skin-market-inline-error';
+              banner.setAttribute('role', 'alert');
+              const span = document.createElement('span');
+              span.textContent = msg;
+              const dismiss = document.createElement('button');
+              dismiss.type = 'button';
+              dismiss.className = 'skin-market-inline-error__dismiss';
+              dismiss.textContent = tr('知道了', 'Dismiss');
+              dismiss.addEventListener('click', () => banner.remove());
+              banner.appendChild(span);
+              banner.appendChild(dismiss);
+              body.prepend(banner);
+            } else {
+              showToast(msg);
+            }
           }
         };
         reader.readAsText(file);

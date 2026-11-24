@@ -151,7 +151,7 @@
 .ob-browser-record-audio select { min-width:0; max-width:206px; height:30px; padding:3px 7px; border:1px solid var(--border); border-radius:6px; background:var(--bg-panel); color:var(--text); font:inherit; font-size:11px; }
 .ob-browser-record-audio select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .ob-browser-record-audio select:disabled { opacity:.6; }
-.ob-browser-record-note { margin:0; color:var(--text-3); font-size:10.5px; line-height:1.45; overflow-wrap:anywhere; }
+.ob-browser-record-note { margin:0; color:var(--text-3); font-size:11px; line-height:1.45; overflow-wrap:anywhere; }
 .ob-browser-record-setup { justify-self:start; }
 .ob-browser-record-setup[hidden] { display:none; }
 .ob-browser-tabs {
@@ -283,7 +283,7 @@
   border-radius: 5px;
   background: rgba(8,8,10,.82);
   color: var(--text-2);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
   pointer-events: none;
 }
@@ -338,8 +338,8 @@
   background: var(--bg-side);
 }
 .ob-browser-file-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 11px; }
-.ob-browser-file-kind { color: var(--text-3); font-size: 10px; }
-.ob-browser-file-row button { padding: 2px 4px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; font: inherit; font-size: 10.5px; }
+.ob-browser-file-kind { color: var(--text-3); font-size: 11px; }
+.ob-browser-file-row button { padding: 2px 4px; border: 0; background: transparent; color: var(--text-3); cursor: pointer; font: inherit; font-size: 11px; }
 .ob-browser-file-row button:hover { color: var(--text); }
 .ob-browser-error { min-width: 0; flex: 1 1 220px; color: var(--danger, #b42318); font-size: 11.5px; line-height: 1.5; }
 .ob-browser-error[hidden] { display: none; }

@@ -109,7 +109,7 @@
 #team-mode-dialog .team-task-result { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border-soft, var(--border)); }
 #team-mode-dialog .team-task-result strong { color: var(--text-2, #51515a); font-size: 11px; }
 #team-mode-dialog .team-shared-note { display: block; margin-top: 5px; color: var(--ok, #237344); font-size: 11px; }
-#team-mode-dialog .team-status { display: inline-flex; flex: 0 0 auto; min-height: 23px; align-items: center; padding: 4px 7px; border: 1px solid transparent; border-radius: 6px; font-size: 10.5px; white-space: nowrap; }
+#team-mode-dialog .team-status { display: inline-flex; flex: 0 0 auto; min-height: 23px; align-items: center; padding: 4px 7px; border: 1px solid transparent; border-radius: 6px; font-size: 11px; white-space: nowrap; }
 #team-mode-dialog .team-status-open { background: var(--bg-hover, #e9e9ed); color: var(--text-2, #51515a); }
 #team-mode-dialog .team-status-claimed { background: var(--accent-soft, #e7effb); color: var(--accent, #0866d5); }
 #team-mode-dialog .team-status-running { background: var(--accent-soft, #e7effb); color: var(--accent, #0866d5); }
@@ -130,7 +130,7 @@
 #team-mode-dialog .team-employee-copy { min-width: 0; }
 #team-mode-dialog .team-employee-copy h4 { margin: 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 #team-mode-dialog .team-employee-copy p { margin: 3px 0 0; color: var(--text-3, #686871); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
-#team-mode-dialog .team-availability { flex: 0 0 auto; font-size: 10.5px; }
+#team-mode-dialog .team-availability { flex: 0 0 auto; font-size: 11px; }
 #team-mode-dialog .team-available { color: var(--ok, #237344); }
 #team-mode-dialog .team-unavailable { color: var(--danger, #bd332c); }
 #team-mode-dialog .team-employee-form { display: grid; gap: 9px; margin-top: 12px; }
@@ -142,7 +142,7 @@
 #team-mode-dialog .team-chat-messages { display: flex; min-height: 250px; max-height: 360px; flex-direction: column; gap: 10px; overflow: auto; padding: 13px; border: 1px solid var(--border, #d3d3d9); border-radius: 8px; background: var(--bg-panel, #fafafa); }
 #team-mode-dialog .team-chat-message { display: flex; max-width: 82%; flex-direction: column; align-items: flex-start; }
 #team-mode-dialog .team-chat-message-user { align-self: flex-end; align-items: flex-end; }
-#team-mode-dialog .team-chat-message-meta { margin: 0 3px 3px; color: var(--text-3, #686871); font-size: 10.5px; line-height: 1.35; }
+#team-mode-dialog .team-chat-message-meta { margin: 0 3px 3px; color: var(--text-3, #686871); font-size: 11px; line-height: 1.35; }
 #team-mode-dialog .team-chat-message-text { margin: 0; padding: 8px 10px; border: 1px solid var(--border, #d3d3d9); border-radius: 9px; background: var(--mac-control, #fff); color: var(--text, #222226); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 #team-mode-dialog .team-chat-message-user .team-chat-message-text { border-color: var(--accent, #0866d5); background: var(--accent, #0866d5); color: #fff; }
 #team-mode-dialog .team-chat-empty { margin: auto; color: var(--text-3, #686871); font-size: 12px; line-height: 1.6; text-align: center; }
@@ -156,7 +156,7 @@
 #team-mode-dialog .team-memory-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border, #d3d3d9); border-radius: 8px; background: var(--bg-panel, #fafafa); }
 #team-mode-dialog .team-memory-copy { min-width: 0; flex: 1; }
 #team-mode-dialog .team-memory-text { margin: 0; color: var(--text, #222226); font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-#team-mode-dialog .team-memory-kind { display: block; margin-top: 4px; color: var(--text-3, #686871); font-size: 10.5px; }
+#team-mode-dialog .team-memory-kind { display: block; margin-top: 4px; color: var(--text-3, #686871); font-size: 11px; }
 #team-mode-dialog .team-memory-actions { display: flex; flex: 0 0 auto; gap: 5px; }
 #team-mode-dialog .team-memory-form { display: grid; gap: 8px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--border-soft, var(--border)); }
 
@@ -182,3 +182,7 @@
 @media (prefers-reduced-motion: reduce) {
   #team-mode-dialog * { scroll-behavior: auto; }
 }
+#team-mode-dialog .team-status,
+#team-mode-dialog .team-availability,
+#team-mode-dialog .team-chat-message-meta,
+#team-mode-dialog .team-memory-kind { font-size: 11px; }

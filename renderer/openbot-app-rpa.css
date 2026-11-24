@@ -154,7 +154,7 @@
 }
 
 #bot-app-rpa-panel .app-rpa-picker-id {
-  font-size: 10.5px;
+  font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text-3, #6b7280);
   overflow: hidden;
@@ -222,7 +222,7 @@
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 550;
   background: var(--bg-panel, rgba(127, 127, 127, 0.1));
   color: var(--text-2, #6b7280);
@@ -317,4 +317,38 @@
   background: var(--bg-panel, rgba(127, 127, 127, 0.08));
   border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.18));
   color: var(--text-2, inherit);
+}
+#bot-app-rpa-panel .app-rpa-empty {
+  border-style: dashed;
+  border-color: var(--border-soft, rgba(127, 127, 127, 0.2));
+  background: transparent;
+  padding: 10px 12px;
+}
+#bot-app-rpa-panel .app-rpa-card {
+  background: var(--bg-panel, rgba(127, 127, 127, 0.04));
+  border: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+  box-shadow: none;
+}
+#bot-app-rpa-panel .app-rpa-action-item {
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 7px 6px;
+}
+#bot-app-rpa-panel .app-rpa-action-item + .app-rpa-action-item {
+  border-top: 1px solid var(--border-soft, rgba(127, 127, 127, 0.14));
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+#bot-app-rpa-panel .app-rpa-footer {
+  border: 0;
+  border-top: 1px solid var(--border-soft, rgba(127, 127, 127, 0.16));
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 2px 2px;
+}
+#bot-app-rpa-panel .app-rpa-card-meta,
+#bot-app-rpa-panel .app-rpa-picker-id,
+#bot-app-rpa-panel .app-rpa-subtitle {
+  font-size: 11px;
 }

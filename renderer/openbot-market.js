@@ -6,7 +6,7 @@
   var api, callbacks, dialog, status, opener, fleetButton;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
   var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, fleetOpening = false, projectWatchRefresh = null;
-  var visit = 0, planRequest = null, installStatusError = '';
+  var visit = 0, planRequest = null, installStatusError = '', lastCatalogError = '';
   var sourceDraft = { url: '', label: '' };
   var refreshingSources = false;
   var search, list, detail, tabs, refreshButton;
@@ -97,19 +97,26 @@
     if (loading || (refresh && refreshingSources)) return;
     var id = ++epoch;
     loading = true;
+    lastCatalogError = '';
     if (refresh) refreshingSources = true;
     refreshButton.disabled = true;
     if (tab === 'sources') updateSourceControls();
     message(tr('正在读取市场…', 'Loading market…'));
+    function friendlyMarketError(raw) {
+      var text = String(raw || '').trim();
+      if (!text || /is not a function|cannot read|undefined|typeerror|referenceerror|market_unavailable|not available/i.test(text)) {
+        return tr('市场目录服务暂未就绪，可尝试重新加载，或直接手动创建 Bot。', 'Bot Market catalog is currently unavailable. Retry loading, check sources, or create a Bot manually.');
+      }
+      return text;
+    }
     try {
-      var results = await Promise.allSettled([
-        request(api.marketTemplates()),
-        request(api.marketInstallStatus()),
-        request(api.supervisionList())
-      ]);
+      var callT = typeof api.marketTemplates === 'function' ? request(api.marketTemplates()) : Promise.reject(new Error('MARKET_UNAVAILABLE'));
+      var callS = typeof api.marketInstallStatus === 'function' ? request(api.marketInstallStatus()) : Promise.resolve({ ok: true, data: [] });
+      var callM = typeof api.supervisionList === 'function' ? request(api.supervisionList()) : Promise.resolve([]);
+      var results = await Promise.allSettled([callT, callS, callM]);
       if (id !== epoch || !dialog.open) return;
       var catalog = results[0];
-      var catalogError = catalog.status === 'rejected' ? catalog.reason.message : '';
+      var catalogError = catalog.status === 'rejected' ? friendlyMarketError(catalog.reason && catalog.reason.message) : '';
       var refreshErrors = [];
       if (!catalogError) updateCatalog(catalog.value);
       updateInstallStatus(results[1]);
@@ -122,16 +129,19 @@
             sources = updated;
             var sourceError = sourceStatusError(updated, source.id);
             if (sourceError) refreshErrors.push(source.label + ' · ' + sourceError);
-          } catch (error) { refreshErrors.push(source.label + ' · ' + error.message); }
+          } catch (error) { refreshErrors.push(source.label + ' · ' + friendlyMarketError(error && error.message)); }
           if (id !== epoch || !dialog.open) return;
         }
-        var currentCatalog = await request(api.marketTemplates());
-        if (id !== epoch || !dialog.open) return;
-        updateCatalog(currentCatalog);
+        if (typeof api.marketTemplates === 'function') {
+          var currentCatalog = await request(api.marketTemplates());
+          if (id !== epoch || !dialog.open) return;
+          updateCatalog(currentCatalog);
+        }
       }
       loading = false;
+      lastCatalogError = catalogError || '';
       if (tab === 'knowledge') return;
-      if (tab === 'installed' && installStatusError) message(installStatusError, true);
+      if (tab === 'installed' && installStatusError) message(friendlyMarketError(installStatusError), true);
       else if (catalogError) message(catalogError, true);
       else if (refreshErrors.length) message(refreshErrors.join('；'), true);
       else if (failures.length) message(tr('部分市场源暂不可用：', 'Some sources are unavailable: ') + failures.map(function (f) { return f.label; }).join('、'), true);
@@ -140,7 +150,9 @@
     } catch (error) {
       if (id === epoch && dialog.open && tab !== 'knowledge') {
         loading = false;
-        message(error.message, true);
+        var friendly = friendlyMarketError(error && error.message);
+        lastCatalogError = friendly;
+        message(friendly, true);
         render();
       }
     } finally {
@@ -289,6 +301,50 @@
     if (!rows.some(function (item) { return item.id === selected; })) selected = rows[0] ? rows[0].id : '';
     detail.replaceChildren();
     list.replaceChildren();
+    function appendRecoveryCard(isErrorBanner) {
+      var recoveryCard = el('div', 'ob-market-recovery-card' + (isErrorBanner ? ' ob-market-recovery-card--error' : ''));
+      var titleText = loading
+        ? tr('正在读取目录…', 'Loading catalog…')
+        : (isErrorBanner
+          ? tr('未能加载 Bot 市场目录', 'Could not load Bot Market catalog')
+          : (query ? tr('未找到匹配的 Bot 模板', 'No matching templates') : tr('暂无可用模板', 'No templates available')));
+      var descText = loading
+        ? tr('请稍候，正在同步模板列表。', 'Please wait while the template catalog syncs.')
+        : (isErrorBanner
+          ? tr('远端目录暂未响应，您可以重试刷新、检查市场源配置，或直接手动创建新 Bot。', 'The remote catalog did not respond. Retry refreshing, inspect market sources, or create a new Bot manually.')
+          : (query ? tr('换用更短的关键词，或清空搜索查看全部模板。', 'Try shorter keywords or clear the search filter.') : tr('请检查市场源是否启用，或直接手动创建一个定制 Bot。', 'Check enabled market sources or create a custom Bot manually.')));
+      recoveryCard.append(
+        el('h4', 'ob-market-recovery-card__title', titleText),
+        el('p', 'ob-market-recovery-card__desc', descText)
+      );
+      if (!loading) {
+        var actionsRow = el('div', 'ob-market-recovery-card__actions');
+        var retryBtn = button(tr('重试刷新', 'Retry refresh'), function () { loadAll(true); }, 'is-primary');
+        retryBtn.dataset.marketRecovery = 'retry';
+        var srcBtn = button(tr('检查市场源', 'Check sources'), function () {
+          var sourcesTab = dialog.querySelector('[data-tab="sources"]');
+          if (sourcesTab) sourcesTab.click();
+        });
+        srcBtn.dataset.marketRecovery = 'sources';
+        var manualBtn = button(tr('手动新建 Bot', 'New Bot manually'), function () {
+          dialog.close();
+          var newBtn = document.getElementById('btn-new');
+          if (newBtn) newBtn.click();
+        });
+        manualBtn.dataset.marketRecovery = 'manual';
+        actionsRow.append(retryBtn, srcBtn, manualBtn);
+        recoveryCard.append(actionsRow);
+      }
+      return recoveryCard;
+    }
+    var recoveryOnly = !loading && !rows.length && Boolean(lastCatalogError);
+    if (recoveryOnly) {
+      dialog.dataset.recoveryMode = 'true';
+      message('', false);
+      detail.append(appendRecoveryCard(true));
+      return;
+    }
+    if (lastCatalogError && !loading) list.append(appendRecoveryCard(true));
     if (sourceEntries.length > 0) {
       var filterBar = el('div', 'ob-market-collections');
       [['all', tr('全部', 'All')], ['roles', tr('角色', 'Roles')], ['workflows', tr('任务', 'Tasks')]].forEach(function (pair) {
@@ -305,13 +361,30 @@
       row.append(el('strong', '', item.name), el('span', '', item.sourceLabel + ' · ' + mark));
       list.append(row);
     });
-    if (!rows.length) list.append(el('p', 'ob-market-note', loading ? tr('正在读取目录…', 'Loading catalog…') : (query ? tr('没有找到匹配项。试试更短的关键词。', 'No matches. Try shorter keywords.') : tr('目录为空，可在“市场源”里检查来源。', 'Catalog is empty; check sources.'))));
-    renderTemplateDetail(rows.find(function (item) { return item.id === selected; }));
+    if (!rows.length && !(lastCatalogError && !loading)) {
+      list.append(appendRecoveryCard(false));
+    }
+    renderTemplateDetail(rows.find(function (item) { return item.id === selected; }), !rows.length ? lastCatalogError : '');
   }
 
-  async function renderTemplateDetail(item) {
+  async function renderTemplateDetail(item, emptyError) {
     detail.replaceChildren();
-    if (!item) { detail.append(el('p', 'ob-market-note', tr('选择一份模板，查看职责、来源与要求。', 'Select a template to see its role, source and requirements.'))); return; }
+    if (!item) {
+      var emptyDetail = el('div', 'ob-market-empty-card');
+      if (emptyError) {
+        emptyDetail.append(
+          el('h4', 'ob-market-recovery-card__title', tr('离线继续使用或检查市场源', 'Work offline or check market sources')),
+          el('p', 'ob-market-recovery-card__desc', tr('远端目录暂时无法连通时，可先切换到「市场源」检查源地址，或使用左侧「手动新建 Bot」直接从零配置伙伴。', 'When remote catalogs are unreachable, switch to Sources to verify registry URLs or click New Bot manually on the left.'))
+        );
+      } else {
+        emptyDetail.append(
+          el('h4', 'ob-market-recovery-card__title', tr('选择左侧模板查看详情', 'Select a template to inspect')),
+          el('p', 'ob-market-recovery-card__desc', tr('可在此查看角色职责、来源认证与一键创建入口。', 'View template responsibilities, verification status, and 1-click creation here.'))
+        );
+      }
+      detail.append(emptyDetail);
+      return;
+    }
     detail.append(el('h3', '', item.name), el('p', 'ob-market-description', item.summary));
     detail.append(el('p', 'ob-market-note', (item.verified ? tr('已验证', 'Verified') : tr('未验证', 'Unverified')) + ' · ' + item.id + ' · ' + tr('来源', 'Source') + '：' + item.sourceLabel));
     var versions = (item.versions || []).map(function (v) { return v.version; }).join('、');
@@ -1406,6 +1479,7 @@
   }
 
   function render() {
+    delete dialog.dataset.recoveryMode;
     if (tab === 'games') {
       if(root.OpenBotGameMarket && api.gameMarketList) root.OpenBotGameMarket.mount({api:api,list:list,detail:detail,search:search,message:message,isActive:function(){return tab==='games'&&dialog.open;}});
       else {list.replaceChildren();detail.replaceChildren();detail.append(el('p','ob-market-note','游戏插件宿主尚未接入。'));}
@@ -1418,7 +1492,10 @@
   }
 
   async function reloadStatus() {
-    var results = await Promise.allSettled([request(api.marketInstallStatus()), request(api.supervisionList())]);
+    var results = await Promise.allSettled([
+      typeof api.marketInstallStatus === 'function' ? request(api.marketInstallStatus()) : Promise.resolve({ ok: true, data: [] }),
+      typeof api.supervisionList === 'function' ? request(api.supervisionList()) : Promise.resolve([])
+    ]);
     updateInstallStatus(results[0]);
     if (results[1].status === 'fulfilled') missions = results[1].value || [];
   }

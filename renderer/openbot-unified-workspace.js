@@ -2440,7 +2440,28 @@
             if (item.ref.type === 'RootBinding') control.setAttribute('data-bot-related-root-binding', item.ref.id);
             list.appendChild(control);
           });
-          if (!items.length && (!folders || !folders.length)) list.appendChild(el('p', 'bot-associations-empty', emptyLabel));
+          if (!items.length && (!folders || !folders.length)) {
+            var emptyCard = el('div', 'bot-associations-empty bot-associations-empty-card');
+            emptyCard.appendChild(el('div', 'bot-associations-empty-card__head', emptyLabel));
+            var emptyDesc = name === 'files'
+              ? tr('工作区共享文件或导入资料后，可在这里快速查看与引用。', 'Shared workspace files and imports appear here for quick access.')
+              : tr('当前伙伴的关联会话或派发任务会集中展示在这里。', 'Linked threads and delegated runs for this companion appear here.');
+            emptyCard.appendChild(el('p', 'bot-associations-empty-card__desc', emptyDesc));
+            var emptyCta = button(
+              name === 'files' ? tr('导入资料', 'Import files') : tr('前往对话', 'Start chatting'),
+              'bot-associations-empty-card__cta',
+              function () {
+                if (name === 'files') {
+                  var imp = root.document && root.document.getElementById('btn-import');
+                  if (imp && !imp.disabled) { imp.click(); return; }
+                }
+                var inp = root.document && root.document.getElementById('chat-input');
+                if (inp) inp.focus();
+              }
+            );
+            emptyCard.appendChild(emptyCta);
+            list.appendChild(emptyCard);
+          }
         }
         var expanded = !!associationExpanded[name];
         fill(expanded ? items.length : 12);
@@ -11610,7 +11631,7 @@
       appendRunField(modelRows, tr('执行主机', 'Execution host'), run.hostId || tr('未记录', 'Not recorded'));
       var capability = run.modelCapability && typeof run.modelCapability === 'object' ? run.modelCapability : null;
       appendRunField(modelRows, tr('上下文窗口', 'Context window'), capability
-        ? (capability.contextWindowTokens ? capabilityValue(capability.contextWindowTokens) : tr('未知（字符回退）', 'Unknown (character fallback)'))
+        ? (capability.contextWindowTokens ? capabilityValue(capability.contextWindowTokens) : tr('自动估算', 'Estimated automatically'))
         : tr('历史未记录', 'Not recorded historically'));
       appendRunField(modelRows, tr('最大输出', 'Max output'), capability ? capabilityValue(capability.maxOutputTokens) : tr('历史未记录', 'Not recorded historically'));
       appendRunField(modelRows, tr('能力来源', 'Capability source'), capability ? capabilitySourceLabel(capability.source) : tr('历史未记录', 'Not recorded historically'));
@@ -11636,12 +11657,11 @@
               : 'not compacted') + '. Estimates are not billed usage.');
       } else {
         budgetLine.textContent = tr(
-          '字符回退：模型窗口未知（' + String(budget.fallbackReason || '未知') + '）；阈值 ' + String(budget.thresholdChars || '未记录')
-            + ' 字符 / 保留 ' + String(budget.keepMessages || '未记录') + ' 条 · ' + (budget.uncompressed === false
-              ? '已折叠 ' + String(budget.compactedMessages || 0) + ' 条' : '未压缩') + '。',
-          'Character fallback: model window unknown (' + String(budget.fallbackReason || 'unknown') + '); threshold '
-            + String(budget.thresholdChars || 'not recorded') + ' chars / keep ' + String(budget.keepMessages || 'not recorded')
-            + ' · ' + (budget.uncompressed === false ? 'folded ' + String(budget.compactedMessages || 0) : 'not compacted') + '.');
+          '按当前模型自动估算上下文容量（阈值 ' + String(budget.thresholdChars || '默认') + ' 字符 / 保留 ' + String(budget.keepMessages || '默认') + ' 条 · ' + (budget.uncompressed === false
+              ? '已折叠 ' + String(budget.compactedMessages || 0) + ' 条' : '未压缩') + '）。',
+          'Estimated context capacity automatically (threshold ' + String(budget.thresholdChars || 'default')
+            + ' chars / keep ' + String(budget.keepMessages || 'default')
+            + ' · ' + (budget.uncompressed === false ? 'folded ' + String(budget.compactedMessages || 0) : 'not compacted') + ').');
       }
       modelSection.appendChild(budgetLine);
       if (budget && budget.estimator && budget.estimator.version) {
@@ -14012,11 +14032,11 @@
             'Context compacted against the model window: estimated ' + capabilityValue(compactionNote.estimatedBefore) + ' → '
             + capabilityValue(compactionNote.estimatedAfter) + ' tokens, folding ' + String(compactionNote.compactedMessages || 0)
             + ' older messages and keeping the recent ' + String(compactionNote.keptMessages || 0) + ' for the executor; originals stay in the store. Estimates are not billed usage.')
-          : tr('上下文按字符回退压缩：已折叠 ' + String(compactionNote.compactedMessages || 0) + ' 条旧消息，保留最近 '
-            + String(compactionNote.keptMessages || 0) + ' 条提交给执行器；原文保留在会话存储中。',
-            'Context compacted with the character fallback: ' + String(compactionNote.compactedMessages || 0)
+          : tr('已自动整理较早对话：折叠 ' + String(compactionNote.compactedMessages || 0) + ' 条旧消息，保留最近 '
+            + String(compactionNote.keptMessages || 0) + ' 条继续对话；完整记录仍保存在会话存储中。',
+            'Older messages automatically condensed: ' + String(compactionNote.compactedMessages || 0)
             + ' older messages folded, keeping the recent ' + String(compactionNote.keptMessages || 0)
-            + ' for the executor; originals stay in the store.');
+            + ' in active context; originals remain in the session store.');
         page.body.appendChild(el('div', 'ouw-source-note', compactionText));
       }
       var visibleBots = snapshot && snapshot.bots || [];

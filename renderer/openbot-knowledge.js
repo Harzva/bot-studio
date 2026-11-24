@@ -365,8 +365,19 @@
         if (ticket !== view || loadTicket !== searchTicket || !current(scope)) return;
         const scopeLabel = library === 'shared' ? tr('共享', 'Shared') : tr('此 Bot 专属', 'This Bot');
         const kindLabel = kind === 'knowledge' ? tr('知识', 'Knowledge') : tr('话术', 'Scripts');
-        messages.textContent = result.entries.length ? '' : tr('暂无匹配的' + scopeLabel + kindLabel + '条目。', 'No matching ' + scopeLabel.toLowerCase() + ' ' + kindLabel.toLowerCase() + ' entries.');
+        messages.textContent = '';
         items.replaceChildren();
+        if (!result.entries.length) {
+          const emptyRow = el('li');
+          const card = el('div', undefined, 'ob-knowledge-empty-card');
+          const head = el('div', undefined, 'ob-knowledge-empty-card__head');
+          head.textContent = tr('暂无' + scopeLabel + kindLabel + '条目', 'No ' + scopeLabel.toLowerCase() + ' ' + kindLabel.toLowerCase() + ' yet');
+          const desc = el('p', undefined, 'ob-knowledge-empty-card__desc');
+          desc.textContent = tr('沉淀常用资料或标准话术，方便伙伴在对话中稳定复用。点击右上角「+ 新增」即可创建第一条。', 'Save reference docs or reusable scripts for this companion. Click "+ New" in the top right to create one.');
+          card.append(head, desc);
+          emptyRow.append(card);
+          items.append(emptyRow);
+        }
         for (const entry of result.entries) {
           const row = el('li');
           const open = button('', event => edit(scope, entry, event.currentTarget), 'knowledgeEntry', entry.id);

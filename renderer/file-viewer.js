@@ -5,6 +5,26 @@
 'use strict';
 
 (function () {
+  function syncViewerTheme() {
+    let theme = '';
+    try { theme = new URLSearchParams(window.location.search).get('theme') || ''; } catch {}
+    if (!theme) {
+      try { theme = window.opener?.document?.documentElement?.getAttribute('data-theme') || ''; } catch {}
+    }
+    if (!theme) {
+      try {
+        for (const k of ['openbot.theme', 'openbot_theme', 'openbot-theme', 'theme']) {
+          const v = localStorage.getItem(k);
+          if (v === 'dark' || v === 'light') { theme = v; break; }
+        }
+      } catch {}
+    }
+    if (theme === 'dark' || theme === 'light') {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+  }
+  syncViewerTheme();
+  window.addEventListener('storage', syncViewerTheme);
   const tr = (zh, en) => window.OpenBotI18n ? window.OpenBotI18n.t(zh, en) : zh;
   if (window.OpenBotI18n) window.OpenBotI18n.localize(document);
   const $ = (sel) => document.querySelector(sel);

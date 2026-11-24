@@ -315,7 +315,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border:1px solid var(--border);
   background:var(--bg-panel);
   color:var(--ink-2);
-  font-size:9px;
+  font-size:11px;
   font-weight:700;
   line-height:1.15;
   letter-spacing:-.01em;
@@ -550,7 +550,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .modal-actions{margin-top:22px}
 .ctx-layer{background:#101013;border:1px solid var(--border-soft);border-radius:12px}
 .ctx-layer pre{background:#08080a;border-radius:9px}
-#toast{position:fixed;top:76px;bottom:auto;max-width:min(560px,calc(100vw - 32px));z-index:260;background:#1c1c20;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:10px 18px;font-size:12.5px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+#toast{position:fixed;top:auto;bottom:128px;max-width:min(560px,calc(100vw - 32px));z-index:260;background:#1c1c20;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:10px 18px;font-size:12.5px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
 body:has(#modal-mask:not(.hidden),#set-mask:not(.hidden),#share-to-bot-mask:not(.hidden),#ctx-mask:not(.hidden),#agent-mask:not(.hidden),#task-mask:not(.hidden),#node-mask:not(.hidden),#ob-health-dialog:not([hidden])) #toast{top:auto;bottom:20px;max-width:min(560px,calc(100vw - 32px))}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 ::-webkit-scrollbar{width:10px;height:10px}
@@ -689,7 +689,7 @@ body:has(#modal-mask:not(.hidden),#set-mask:not(.hidden),#share-to-bot-mask:not(
 .screen-bot-main{flex:1;min-width:0}
 .screen-bot-name{font-size:12px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .screen-bot-state{font-size:11px;color:var(--text-3);line-height:1.3;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.screen-owner{font-size:10.5px;color:var(--text-3);border:1px solid var(--border-soft);padding:2px 5px;border-radius:5px;white-space:nowrap}
+.screen-owner{font-size:11px;color:var(--text-3);border:1px solid var(--border-soft);padding:2px 5px;border-radius:5px;white-space:nowrap}
 .screen-owner.human{color:#8fe0b6;border-color:rgba(91,211,154,.3)}
 .screen-owner.error{color:#ffaaa4;border-color:rgba(229,83,75,.35)}
 .screen-workspace-preview{border:1px solid var(--border-soft);border-radius:10px;background:#08080a;min-height:150px;max-height:194px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
@@ -708,8 +708,8 @@ body:has(#modal-mask:not(.hidden),#set-mask:not(.hidden),#share-to-bot-mask:not(
 .screen-control-note.error{color:#f2b8b4}
 .screen-control-note.success{color:#8fe0b6}
 .screen-empty{font-size:11.5px;color:var(--text-3);padding:5px 1px;line-height:1.55}
-.primary-mark{display:inline-flex;align-items:center;font-size:10px;font-weight:600;line-height:1.35;color:var(--text-2,#636b76);background:transparent;border:0;padding:0;margin-left:5px;vertical-align:1px;white-space:nowrap}
-.bot-primary-corner{position:absolute;right:-2px;bottom:-2px;z-index:3;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:13px;height:13px;border:1px solid #b8a575;border-radius:50%;background:var(--bg-side,#fff);color:#8b713e;font-size:8px;font-weight:700;line-height:1;pointer-events:none}
+.primary-mark{display:inline-flex;align-items:center;font-size:11px;font-weight:600;line-height:1.35;color:var(--text-2,#636b76);background:transparent;border:0;padding:0;margin-left:5px;vertical-align:1px;white-space:nowrap}
+.bot-primary-corner{position:absolute;right:-2px;bottom:-2px;z-index:3;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 2px;border:1px solid #b8a575;border-radius:50%;background:var(--bg-side,#fff);color:#8b713e;font-size:11px;font-weight:700;line-height:1;pointer-events:none}
 #bot-list .bot-item .bot-primary-corner{left:19px;right:auto;bottom:-1px}
 #bot-list .bot-item .primary-mark{margin:0}
 #bot-header .hd-identity .hd-name>.primary-mark{margin:0}
@@ -809,23 +809,23 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .delegation-neutral-unknown{color:var(--text-3)}
 .delegation-node-copy{display:flex;flex-direction:column;align-items:center;min-width:0;gap:2px;max-width:144px}
 .delegation-node-name{font-size:12.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.delegation-node-kind{font-size:10.5px;color:var(--text-3);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.delegation-node-meta{font-size:10.5px;color:var(--text-2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.delegation-edge-hit{position:absolute;z-index:3;min-width:84px;padding:4px 7px;border:1px solid var(--border-soft);border-radius:6px;background:var(--bg-panel);color:var(--text-2);font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap;text-align:center}
+.delegation-node-kind{font-size:11px;color:var(--text-3);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-node-meta{font-size:11px;color:var(--text-2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-edge-hit{position:absolute;z-index:3;min-width:84px;padding:4px 7px;border:1px solid var(--border-soft);border-radius:6px;background:var(--bg-panel);color:var(--text-2);font:inherit;font-size:11px;line-height:1.25;cursor:pointer;white-space:nowrap;text-align:center}
 .delegation-edge-hit:hover,.delegation-edge-hit.is-selected{border-color:var(--accent);color:var(--text);background:var(--accent-soft)}
 .delegation-edge-hit.is-unknown{border-style:dashed;color:var(--text-3)}
 .delegation-edge-count{pointer-events:none}
 .delegation-relation-path{pointer-events:stroke;cursor:pointer}
 .delegation-relation-path:focus{outline:none;stroke:var(--accent);stroke-width:2}
 .delegation-relation-path.is-selected{stroke:var(--accent);stroke-width:2}
-.delegation-idle-heading{position:absolute;z-index:1;color:var(--text-3);font-size:10.5px;line-height:1.3}
+.delegation-idle-heading{position:absolute;z-index:1;color:var(--text-3);font-size:11px;line-height:1.3}
 .delegation-detail{margin-top:12px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .delegation-detail-empty{font-size:11.5px;color:var(--text-3);line-height:1.6;padding:3px 0}
 .delegation-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .delegation-detail-title-wrap{min-width:0}
-.delegation-detail-kicker{font-size:10px;color:var(--text-3);line-height:1.3}
+.delegation-detail-kicker{font-size:11px;color:var(--text-3);line-height:1.3}
 .delegation-detail-title{font-size:13px;font-weight:600;line-height:1.45;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.delegation-detail-count{font-size:10.5px;color:var(--text-3);white-space:nowrap;padding-top:13px}
+.delegation-detail-count{font-size:11px;color:var(--text-3);white-space:nowrap;padding-top:13px}
 .delegation-detail-note{font-size:11px;color:var(--text-3);line-height:1.45;margin-top:4px}
 .delegation-detail-meta{margin-top:9px}
 .delegation-detail-row{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:11px;line-height:1.5}
@@ -834,7 +834,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .delegation-detail-value.is-unknown,.delegation-detail-value.is-missing{color:var(--danger)}
 .delegation-detail-result{margin-top:9px;padding:8px 9px;background:var(--mac-inset, var(--bg-hover));border-radius:7px}
 .delegation-detail-result.is-error{color:var(--danger)}
-.delegation-detail-result-label{font-size:10px;color:var(--text-3);line-height:1.3}
+.delegation-detail-result-label{font-size:11px;color:var(--text-3);line-height:1.3}
 .delegation-detail-result-text{font-size:11px;color:var(--text-2);line-height:1.5;margin-top:3px;white-space:pre-wrap;word-break:break-word}
 .delegation-detail-result.is-error .delegation-detail-result-text{color:var(--danger)}
 .delegation-detail-back{margin-top:8px;border:0;background:transparent;color:var(--accent);font:inherit;font-size:11px;padding:0;cursor:pointer}
@@ -845,10 +845,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .delegation-detail-task:hover{background:var(--bg-hover);border-color:var(--border)}
 .delegation-detail-task-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
 .delegation-detail-task-title{font-size:11.5px;font-weight:600;line-height:1.35;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.delegation-detail-task-flow{font-size:10.5px;color:var(--text-2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.delegation-detail-task-summary{font-size:10.5px;color:var(--text-3);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-detail-task-flow{font-size:11px;color:var(--text-2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-detail-task-summary{font-size:11px;color:var(--text-3);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .delegation-detail-task-summary.is-error{color:var(--danger)}
-.delegation-status{font-size:10.5px;line-height:1.4;white-space:nowrap;color:var(--text-3)}
+.delegation-status{font-size:11px;line-height:1.4;white-space:nowrap;color:var(--text-3)}
 .delegation-status-running,.delegation-status-queued{color:var(--accent)}
 .delegation-status-done{color:var(--ok)}
 .delegation-status-failed,.delegation-status-canceled,.delegation-status-interrupted{color:var(--danger)}
@@ -893,7 +893,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .tool-approval-demo-value{min-width:0;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 .tool-approval-demo-advanced{margin-top:7px;font-size:11px;color:var(--text-3)}
 .tool-approval-demo-advanced summary{cursor:pointer;color:var(--text-2)}
-.tool-approval-demo-advanced pre{max-height:min(35vh,260px);overflow:auto;margin:5px 0 0;background:#08080a;border:1px solid var(--border-soft);border-radius:7px;padding:7px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2)}
+.tool-approval-demo-advanced pre{max-height:min(35vh,260px);overflow:auto;margin:5px 0 0;background:#08080a;border:1px solid var(--border-soft);border-radius:7px;padding:7px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text-2)}
 @media(max-width:560px){.tool-approval-demo-meta{grid-template-columns:minmax(0,1fr)}.tool-approval-demo-row{grid-template-columns:72px minmax(0,1fr)}}
 .tool-event{align-self:flex-start;max-width:100%;font-size:11.5px;color:var(--text-3);padding:4px 0;line-height:1.5}
 .tool-event strong{color:var(--text-2);font-weight:600}
@@ -907,8 +907,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   .org-task-view-note{text-align:left}
   .delegation-graph-stage{min-width:620px}
   .delegation-graph-node{width:144px}
-  .delegation-edge-hit{font-size:10px}
-  .delegation-status{font-size:10px}
+  .delegation-edge-hit{font-size:11px}
+  .delegation-status{font-size:11px}
 }
 .ob-perm-policy-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:10px 0}
 @media (min-width:680px){.ob-perm-policy-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -919,7 +919,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .ob-perm-policy-card input[type="radio"]{margin:3px 0 0;accent-color:var(--accent,#0b66d6);flex-shrink:0}
 .ob-perm-policy-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
 .ob-perm-policy-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--text)}
-.ob-perm-policy-rec{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);color:var(--accent,#0b66d6)}
+.ob-perm-policy-rec{font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--accent,#0b66d6) 14%,transparent);color:var(--accent,#0b66d6)}
 .ob-perm-policy-desc{font-size:11.5px;line-height:1.55;color:var(--text-3)}
 .ob-perm-policy-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 #native-computer-section{margin-bottom:12px;scroll-margin-block:8px}
@@ -968,7 +968,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .voice-actions-bar button:enabled{cursor:pointer}
 .voice-actions-bar button:enabled:hover,.voice-actions-bar button[aria-pressed="true"]{background:var(--bg-hover)}
 .voice-actions-bar button:disabled{color:var(--text-2);opacity:.65}
-#voice-hangup{margin-inline-start:auto}
+#voice-hangup{margin-inline-start:auto;border-color:var(--border);background:var(--mac-control,transparent)}
+#voice-start{background:var(--accent);color:var(--accent-ink,#fff);border-color:transparent;font-weight:600;padding:5px 14px}
+#voice-start:enabled:hover{background:var(--accent);filter:brightness(.95);color:var(--accent-ink,#fff)}
+#voice-dialog:not([data-state="ended"]) #voice-start,#voice-dialog:has(#voice-retry:not([hidden])) #voice-start{display:none}
 #voice-retry,#voice-dialog:is([data-state="listening"],[data-state="thinking"],[data-state="speaking"],[data-state="muted"]) #voice-hangup{border-color:var(--border);font-weight:600}
 #voice-dialog:is([data-state="listening"],[data-state="thinking"],[data-state="speaking"],[data-state="muted"]) #voice-hangup{color:var(--danger)}
 @media(max-width:360px){.voice-dialog-shell{padding:16px}.voice-dialog-head{gap:9px}.voice-controls-grid{grid-template-columns:1fr}}
@@ -1426,7 +1429,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <label class="ob-perm-policy-card" for="set-perm-mode-auto">
           <input type="radio" name="set-default-bot-permission" id="set-perm-mode-auto" value="auto">
           <span class="ob-perm-policy-copy">
-            <span class="ob-perm-policy-title"><span data-i18n-zh="2 · Auto 智能授权" data-i18n-en="2 · Auto Smart">2 · Auto 智能授权</span><span class="ob-perm-policy-rec" data-i18n-zh="推荐 · Antigravity 同款" data-i18n-en="Recommended">推荐 · Antigravity 同款</span></span>
+            <span class="ob-perm-policy-title"><span data-i18n-zh="2 · Auto 智能授权" data-i18n-en="2 · Auto Smart">2 · Auto 智能授权</span><span class="ob-perm-policy-rec" data-i18n-zh="推荐" data-i18n-en="Recommended">推荐</span></span>
             <span class="ob-perm-policy-desc" data-i18n-zh="自动放行工作区读写与目录检索、代码搜索、Git 查看、语法校验等安全命令；仅高危删除或跨界操作询问。" data-i18n-en="Auto-approves workspace edits and safe search/git/check commands; prompts only for destructive or cross-boundary actions.">自动放行工作区读写与目录检索、代码搜索、Git 查看、语法校验等安全命令；仅高危删除或跨界操作询问。</span>
           </span>
         </label>
@@ -2201,7 +2204,7 @@ node integrations/channels/weixin.mjs login</code></pre>
           <button class="cloud-choice" id="cloud-existing" data-cloud-action><strong data-i18n-zh="连接已有节点" data-i18n-en="Connect existing node">连接已有节点</strong><span data-i18n-zh="填写节点地址与访问令牌，或使用本机 SSH 配置连接。" data-i18n-en="Enter the node URL and access token, or connect using this device&#x27;s SSH configuration.">填写节点地址与访问令牌，或使用本机 SSH 配置连接。</span></button>
           <button class="cloud-choice" id="cloud-new" data-cloud-action><strong data-i18n-zh="部署新节点" data-i18n-en="Deploy new node">部署新节点</strong><span data-i18n-zh="检查自己的服务器；采用共享主机原生安装，不创建容器或虚拟机；每个 Bot 使用独立虚拟桌面和浏览器资料。" data-i18n-en="Check your server. Install natively on the shared host without a container or VM; each Bot gets its own virtual desktop and browser profile.">检查自己的服务器；采用共享主机原生安装，不创建容器或虚拟机；每个 Bot 使用独立虚拟桌面和浏览器资料。</span></button>
         </div>
-        <p class="cloud-note" data-i18n-zh="账号登录、二维码配对和手机端还在后续阶段。本向导使用现有节点令牌和 SSH。" data-i18n-en="Account sign-in, QR pairing and mobile support are planned. This wizard uses existing node tokens and SSH.">账号登录、二维码配对和手机端还在后续阶段。本向导使用现有节点令牌和 SSH。</p>
+        <p class="cloud-note" data-i18n-zh="使用现有节点令牌或 SSH 快速连接远程工作节点。" data-i18n-en="Connect remote worker nodes with an existing node token or SSH.">使用现有节点令牌或 SSH 快速连接远程工作节点。</p>
       </div>
       <div data-cloud-step="existing" hidden>
         <h4 data-i18n-zh="连接已有节点" data-i18n-en="Connect existing node">连接已有节点</h4>
@@ -2516,13 +2519,13 @@ node integrations/channels/weixin.mjs login</code></pre>
 <dialog id="voice-dialog" aria-labelledby="voice-heading voice-title" data-state="ended">
   <div class="voice-dialog-shell">
     <div class="voice-dialog-head">
-      <div id="voice-avatar" aria-hidden="true"></div>
+      <div id="voice-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/><path d="M8.5 20.5h7"/></svg></div>
       <div class="voice-identity">
         <p id="voice-heading" data-i18n-zh="实时通话" data-i18n-en="Live voice call">实时通话</p>
-        <h2 id="voice-title"></h2>
+        <h2 id="voice-title" data-i18n-zh="选择通话伙伴" data-i18n-en="Select a companion">选择通话伙伴</h2>
         <div class="voice-status-row">
           <span class="voice-state-dot" aria-hidden="true"></span>
-          <span id="voice-status" role="status"></span>
+          <span id="voice-status" role="status" data-i18n-zh="准备就绪" data-i18n-en="Ready">准备就绪</span>
           <span id="voice-upstream-badge" hidden></span>
         </div>
       </div>
@@ -2536,7 +2539,7 @@ node integrations/channels/weixin.mjs login</code></pre>
         <div id="voice-assistant-line" class="voice-transcript-line" hidden><small id="voice-assistant-label"></small><div id="voice-assistant-text"></div></div>
       </div>
       <div id="voice-summary-box" hidden></div>
-      <details id="voice-options" class="voice-options">
+      <details id="voice-options" class="voice-options" open>
         <summary data-i18n-zh="通话选项" data-i18n-en="Call options">通话选项</summary>
         <div class="voice-controls-grid">
           <label for="voice-bot-select">
@@ -2559,6 +2562,7 @@ node integrations/channels/weixin.mjs login</code></pre>
     <div class="voice-actions-bar">
       <button type="button" id="voice-mute" aria-pressed="false" hidden disabled><span id="voice-mute-label">静音</span></button>
       <button type="button" id="voice-interrupt" hidden disabled data-i18n-zh="打断回复" data-i18n-en="Interrupt">打断回复</button>
+      <button type="button" id="voice-start" class="voice-start-btn" data-i18n-zh="开始通话" data-i18n-en="Start call">开始通话</button>
       <button type="button" id="voice-retry" hidden></button>
       <button type="button" id="voice-hangup" autofocus><span id="voice-hangup-label">关闭</span></button>
     </div>
@@ -5683,10 +5687,11 @@ function selectBot(id){ return selectVisibleBot(id); }
 
 function headerBotSwitcher(){
   if (state.view !== 'chat' || state.botMode !== 'jarvis' || state.bots.length < 2) return '';
+  if (window.OpenBotAvatars && (!sidebarIdentityById || !sidebarIdentityById.size)) sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots);
   var bots = state.bots.slice().sort(function(a,b){return a.id===state.primaryBotId?-1:b.id===state.primaryBotId?1:0;});
   return ("<div id=\"header-bot-switcher\" role=\"group\" aria-label=\"" + tr("切换机器人", "Switch Bot") + "\">")+bots.map(function(bot){
     var primary=bot.id===state.primaryBotId,selected=bot.id===state.activeId;
-    var avatar=window.OpenBotAvatars ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),avatarOptsForBot(bot,{size:'list',active:selected})) : '<span class="avatar">'+esc(initial(bot.name))+'</span>';
+    var avatar=window.OpenBotAvatars ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),avatarOptsForBot(bot,{size:'list',active:selected,identity:sidebarIdentityById.get(bot.id)})) : '<span class="avatar">'+esc(initial(bot.name))+'</span>';
     var action=primary?tr("回到主脑对话", "Back to Main Bot chat"):tr("查看伙伴工作", "View companion work");
     return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+' · '+action+'" aria-label="'+action+tr("：", ": ")+esc(bot.name)+'">'+botAvatarStack(bot,avatar)+'</button>';
   }).join('')+'</div>';
@@ -9969,18 +9974,20 @@ function personalitySectionHtml(b){
   var html = '<div class="cfg-section"><div class="cfg-title">' + tr("性格特点", "Personality")
     + ' <span class="optional-label">' + tr("人工标注 · 非测评结果", "manually annotated · not a psychometric result") + '</span></div>'
     + '<div class="cfg-personality-row">'
+    + '<div class="cfg-personality-field">'
     + '<label class="f" for="cfg-personality-mbti">' + tr("MBTI 标签", "MBTI tag") + '</label>'
     + '<select class="t" id="cfg-personality-mbti"><option value=""' + (!current.mbti ? ' selected' : '') + '>' + tr("未设置", "Not set") + '</option>';
   P.MBTI_TYPES.forEach(function (mbti) {
     html += '<option value="' + mbti + '"' + (current.mbti === mbti ? ' selected' : '') + '>' + mbti + '</option>';
   });
-  html += '</select>'
+  html += '</select></div>'
+    + '<div class="cfg-personality-field">'
     + '<label class="f" for="cfg-personality-style">' + tr("交互风格", "Interaction style") + '</label>'
     + '<select class="t" id="cfg-personality-style"><option value=""' + (!current.interactionStyle ? ' selected' : '') + '>' + tr("未设置", "Not set") + '</option>';
   P.STYLES.forEach(function (styleId) {
     html += '<option value="' + styleId + '"' + (current.interactionStyle === styleId ? ' selected' : '') + '>' + P.styleLabel(styleId) + '</option>';
   });
-  html += '</select></div>'
+  html += '</select></div></div>'
     + '<input class="t" type="text" id="cfg-personality-note" maxlength="100" placeholder="' + tr("一句话补充（如：只对运维结论较真）", "One-line note (e.g. only argues about ops conclusions)") + '" value="' + esc(current.note || '') + '">'
     + '<label class="cfg-check"><input type="checkbox" id="cfg-personality-injection"' + (current.injection === false ? '' : ' checked') + '> '
     + tr("注入到这个 Bot 的对话提示词", "Inject into this Bot's chat prompt") + '</label>'
@@ -10271,7 +10278,7 @@ function renderConfig(){
           + '<select class="t" id="cfg-bot-permission-mode">'
           + '<option value="inherit"'+(curOverride==='inherit'?' selected':'')+'>'+esc(inheritLabel)+'</option>'
           + '<option value="ask"'+(curOverride==='ask'?' selected':'')+'>'+esc(tr('1 · 请求确认（每次询问）', '1 · Ask Every Time'))+'</option>'
-          + '<option value="auto"'+(curOverride==='auto'?' selected':'')+'>'+esc(tr('2 · Auto 智能授权（推荐 · Antigravity 同款）', '2 · Auto Smart (Recommended)'))+'</option>'
+          + '<option value="auto"'+(curOverride==='auto'?' selected':'')+'>'+esc(tr('2 · Auto 智能授权（推荐）', '2 · Auto Smart (Recommended)'))+'</option>'
           + '<option value="harvis"'+(curOverride==='harvis'?' selected':'')+'>'+esc(tr('3 · Harvis 主脑授权（主脑自动把关）', '3 · Harvis Brain Review'))+'</option>'
           + '<option value="always"'+(curOverride==='always'?' selected':'')+'>'+esc(tr('4 · 完全授权（总是允许 · 免确认直通）', '4 · Always Allow'))+'</option>'
           + '</select>'
@@ -14450,7 +14457,10 @@ function syncSettingsProfile(preserveDraft){
     status.classList.add('error');
   } else if (view && view.hasKey){
     var viewName = choice ? tr("「", "“")+esc(view.name || choice)+tr("」", "”") : '';
-    status.innerHTML = viewName+(tr("当前已配置：", "Currently configured: ") + "<span class=\"key-hint\">")+esc(view.apiKeyMasked || '')+'</span>'+(view.source==='env'?tr("（来自环境变量，保存会覆盖）", " (from environment; saving will override it)"):'');
+    var maskedKeyHtml = view.apiKeyMasked
+      ? tr("当前已配置：", "Currently configured: ") + "<span class=\"key-hint\">" + esc(view.apiKeyMasked) + "</span>"
+      : tr("当前已配置（密钥已隐藏）", "Currently configured (key hidden)");
+    status.innerHTML = viewName+maskedKeyHtml+(view.source==='env'?tr("（来自环境变量，保存会覆盖）", " (from environment; saving will override it)"):'');
   } else {
     status.textContent = choice ? tr("这个 API 配置还没有可用密钥。", "This API connection has no usable key yet.") : tr("还没有配置 API Key。填好保存后，聊天就走真实模型。", "No API key configured. Save one to use a real model in chat.");
   }
@@ -15425,6 +15435,10 @@ function openBotRightPane(tab,openerId){
     if(state.configOpen&&activeBot())renderConfig();
   }
   if(openerId)botPaneOpenerId=openerId;
+  if((typeof window!=='undefined'&&(window.innerWidth||0)<1480)){
+    var orgDrw=$('#org-drawer');
+    if(orgDrw&&!orgDrw.classList.contains('hidden')){if(typeof destroyOfficeSlot==='function')destroyOfficeSlot($('#org-body'));orgDrw.classList.add('hidden');}
+  }
   syncBotRightPane();save();
   if(requestedTab==='workbench'){
     var workbench=$('#bot-workbench-panel');
@@ -16011,6 +16025,9 @@ function renderAll(){
   refreshCompanion();
   renderOrgDrawer();
   renderAppConnections();
+  if (typeof populateVoiceBotSelect === 'function' && !(typeof window !== 'undefined' && window.__openBotVoiceClient && (window.__openBotVoiceClient.active || window.__openBotVoiceClient.starting))) {
+    populateVoiceBotSelect(($('#voice-bot-select') && $('#voice-bot-select').value) || (b && b.id));
+  }
   save();
 }
 
@@ -18440,8 +18457,18 @@ function openOrgDrawer(){
   var drawer = $('#org-drawer');
   if (!drawer) return;
   rememberFocus();
-  if (state.configOpen) {
+  var narrowOrgPane = (typeof window !== 'undefined' && (window.innerWidth || 0) < 1480);
+  if (state.configOpen || (narrowOrgPane && typeof botPaneRequested !== 'undefined' && botPaneRequested)) {
     state.configOpen = false;
+    if (narrowOrgPane && typeof botPaneRequested !== 'undefined') {
+      botPaneRequested = false;
+      var orgPaneCtx = typeof botPaneContextKey === 'function' ? botPaneContextKey() : '';
+      if (orgPaneCtx) {
+        var orgDismissedMap = (window.__openbotPaneDismissedMap || (window.__openbotPaneDismissedMap = Object.create(null)));
+        botPaneDismissed = orgPaneCtx;
+        orgDismissedMap[orgPaneCtx] = true;
+      }
+    }
     if (typeof syncBotRightPane === 'function') syncBotRightPane();
     var cfgToggle = $('#toggle-config');
     if (cfgToggle) {
@@ -18614,6 +18641,7 @@ function renderOrgDrawer(){
   } else destroyOfficeSlot(body);
   var html = '';
   var orgScreenBot = null;
+  if (window.OpenBotAvatars && (!sidebarIdentityById || !sidebarIdentityById.size) && state.bots.length) sidebarIdentityById = window.OpenBotAvatars.sidebarIdentities(state.bots);
   if (orgTab === 'companion'){
     var companionBot = activeBot();
     html = window.OpenBotCompanion.panel(companionBot, companionBot ? presenceFor(companionBot.id) : {}, companionAvatar, state.companionMode, companionBot ? companionReaction(companionBot.id) : null, {enabled:desktopCompanionState.enabled,busy:desktopCompanionBusy});
@@ -18622,14 +18650,14 @@ function renderOrgDrawer(){
       ? orgWorkspaceSnapshot.spaces.find(function(space){return space.id===state.activeSpaceId;}) : null;
     var officeBots = state.botMode === 'space' ? state.bots.filter(function(b){return officeSpace && Array.isArray(officeSpace.memberBotIds) && officeSpace.memberBotIds.includes(b.id);}) : state.bots;
     html = window.OpenBotPresence.office(officeBots, presenceFor, function(b){
-      return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), avatarOptsForBot(b,{size:'office',pose:presenceFor(b.id).status}));
+      return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), avatarOptsForBot(b,{size:'office',pose:presenceFor(b.id).status,identity:sidebarIdentityById.get(b.id)}));
     }, state.activeId);
   } else if (orgTab === 'bots'){
     var selectedSpace = orgWorkspaceSnapshot && Array.isArray(orgWorkspaceSnapshot.spaces) ? orgWorkspaceSnapshot.spaces.filter(function(space){return space.id===state.activeSpaceId;})[0] : null;
     var spaceAdminNote = selectedSpace ? ("<div class=\"cfg-note org-space-admin-note\">" + tr("当前空间：", "Current Space: "))+esc(selectedSpace.name)+(tr(" · 成员关系由组织快照控制", " · Membership is controlled by the organization snapshot") + "</div>") : '';
     html = '<div class="org-section">'
       + spaceAdminNote
-      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id),member=selectedSpace && selectedSpace.memberBotIds.indexOf(b.id)>=0,join=selectedSpace&&!member?'<button type="button" class="org-space-join" data-space-add-member="'+esc(b.id)+("\">" + tr("加入空间", "Join Space") + "</button>"):'';return '<div class="org-row org-bot-row">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:'list',pose:presence.status}))+'<button type="button" class="org-bot-open" data-org-bot-open="'+esc(b.id)+("\" aria-label=\"" + tr("打开", "Open"))+esc(b.name)+(tr("的聊天", "'s chat") + "\"><span class=\"org-row-main\"><span class=\"org-row-title\">")+esc(b.name)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:tr("模型聊天", "Model chat"))+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>'+join+'</div>';}).join('') : ("<div class=\"org-empty\">" + tr("还没有机器人。", "No Bots yet.") + "</div>"))
+      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id),member=selectedSpace && selectedSpace.memberBotIds.indexOf(b.id)>=0,join=selectedSpace&&!member?'<button type="button" class="org-space-join" data-space-add-member="'+esc(b.id)+("\">" + tr("加入空间", "Join Space") + "</button>"):'';return '<div class="org-row org-bot-row">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),avatarOptsForBot(b,{size:'list',pose:presence.status,identity:sidebarIdentityById.get(b.id)}))+'<button type="button" class="org-bot-open" data-org-bot-open="'+esc(b.id)+("\" aria-label=\"" + tr("打开", "Open"))+esc(b.name)+(tr("的聊天", "'s chat") + "\"><span class=\"org-row-main\"><span class=\"org-row-title\">")+esc(b.name)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:tr("模型聊天", "Model chat"))+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>'+join+'</div>';}).join('') : ("<div class=\"org-empty\">" + tr("还没有机器人。", "No Bots yet.") + "</div>"))
       + '</div>';
   } else if (orgTab === 'tasks' && state.botMode === 'space'){
     html = ("<div class=\"org-section\"><div class=\"org-empty\">" + tr("空间模式不读取全局 TaskBoard 任务。当前空间会话的执行状态显示在主聊天区域。", "Space mode does not read global TaskBoard tasks. Execution status for this Space's conversation appears in the main chat.") + "</div></div>");
@@ -19192,6 +19220,23 @@ window.OpenBotMcpAppSlots = (function () {
   });
 })();
 
+function populateVoiceBotSelect(preferredBotId){
+  var sel = $('#voice-bot-select');
+  if (!sel) return '';
+  var bots = (state.bots || []).filter(function(b){
+    return b && b.id && !['node', 'remote'].includes(b.executionLocation) && !b.nodeHostId;
+  });
+  sel.innerHTML = '';
+  bots.forEach(function(b){
+    var opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.name || b.id;
+    sel.appendChild(opt);
+  });
+  sel.value = preferredBotId || (bots[0] && bots[0].id) || '';
+  return sel.value;
+}
+
 function wireBridge(){
   if (!bridge) return;
   if (bridge.desktopCompanionStatus) bridge.desktopCompanionStatus().then(applyDesktopCompanionStatus).catch(function(){});
@@ -19215,21 +19260,8 @@ function wireBridge(){
     if ($('#chat-input')) $('#chat-input').focus();
   });
 
-  function populateVoiceBotSelect(preferredBotId){
-    var sel = $('#voice-bot-select');
-    if (!sel) return '';
-    var bots = (state.bots || []).filter(function(b){
-      return b && b.id && !['node', 'remote'].includes(b.executionLocation) && !b.nodeHostId;
-    });
-    sel.innerHTML = '';
-    bots.forEach(function(b){
-      var opt = document.createElement('option');
-      opt.value = b.id;
-      opt.textContent = b.name || b.id;
-      sel.appendChild(opt);
-    });
-    sel.value = preferredBotId || (bots[0] && bots[0].id) || '';
-    return sel.value;
+  if (typeof populateVoiceBotSelect === 'function' && typeof activeBot === 'function') {
+    populateVoiceBotSelect(activeBot()?.id);
   }
 
   var realtimeVoiceClient = window.BotStudioRealtimeVoice ? new window.BotStudioRealtimeVoice({
@@ -19266,7 +19298,7 @@ function wireBridge(){
       return;
     }
     var options = opts && typeof opts === 'object' ? opts : {};
-    var selBot = populateVoiceBotSelect(options.botId || activeBot()?.id);
+    var selBot = typeof populateVoiceBotSelect === 'function' ? populateVoiceBotSelect(options.botId || activeBot()?.id) : '';
     if (!selBot) {
       toast(tr('请选择本机 Bot 进行实时通话。','Choose a local Bot to start a voice call.'));
       return;
@@ -19289,6 +19321,13 @@ function wireBridge(){
   if ($('#composer-voice-call-btn')) {
     $('#composer-voice-call-btn').addEventListener('click', function(){
       openRealtimeVoiceModal({});
+    });
+  }
+  if ($('#voice-start')) {
+    $('#voice-start').addEventListener('click', function(){
+      var chosenBot = $('#voice-bot-select')?.value || activeBot()?.id;
+      var chosenScene = $('#voice-scene-select')?.value || 'general_chat';
+      openRealtimeVoiceModal({ botId: chosenBot, scene: chosenScene });
     });
   }
   if (bridge?.onCompanionOpenVoiceCall) bridge.onCompanionOpenVoiceCall(function(value){
@@ -20408,8 +20447,17 @@ function init(){
     var themeSelect = $('#set-theme');
     function applyRootThemeAttr(mode){
       if (!document.documentElement) return;
-      if (mode === 'dark' || mode === 'light') document.documentElement.dataset.theme = mode;
-      else if (mode === 'system') delete document.documentElement.dataset.theme;
+      var root = document.documentElement;
+      root.classList.add('ob-theme-switching');
+      if (mode === 'dark' || mode === 'light') root.dataset.theme = mode;
+      else if (mode === 'system') delete root.dataset.theme;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function(){
+          requestAnimationFrame(function(){ root.classList.remove('ob-theme-switching'); });
+        });
+      } else {
+        root.classList.remove('ob-theme-switching');
+      }
     }
     if (themeSelect){
       themeSelect.addEventListener('change', function(){ applyRootThemeAttr(themeSelect.value); });

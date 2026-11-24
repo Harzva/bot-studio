@@ -367,7 +367,7 @@ body[data-jarvis-mode="true"] #app-rail #sidebar-bot-tools > #btn-rail-jarvis:ho
   border-radius: 5px;
   background: var(--bg-hover, rgba(0, 0, 0, 0.05));
   color: var(--text-3, #727680);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .ob-rail-active-actions {
   display: inline-flex;
@@ -646,4 +646,33 @@ body.dark .ob-rail-customizer-backdrop::backdrop {
   color: #f07c74;
   border-color: rgba(240, 124, 116, 0.34);
   background: rgba(240, 124, 116, 0.12);
+}
+.ob-settings-pin-rail-btn,
+.ob-settings-manage-rail-btn {
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 1px solid var(--border, #d3d3d9);
+  border-radius: 7px;
+  background: var(--mac-control, #fff);
+  color: var(--text, #222226);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ob-settings-pin-rail-btn:hover,
+.ob-settings-manage-rail-btn:hover {
+  background: var(--bg-hover, #e9e9ed);
+  border-color: var(--border, #c5c5cc);
+  color: var(--text, #222226);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-settings-pin-rail-btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-settings-manage-rail-btn {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--text, #eceef2);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-settings-pin-rail-btn:hover,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .ob-settings-manage-rail-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
 }

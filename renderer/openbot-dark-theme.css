@@ -169,13 +169,12 @@
   }
 
   /* Native controls and compact cards share the same elevation language. */
-  :where(:root:not([data-theme="light"])) .btn,
+  :where(:root:not([data-theme="light"])) .btn:not(.primary):not(.danger),
   :where(:root:not([data-theme="light"])) .org-close,
   :where(:root:not([data-theme="light"])) .side-action,
   :where(:root:not([data-theme="light"])) .new-bot-btn,
   :where(:root:not([data-theme="light"])) input.t,
   :where(:root:not([data-theme="light"])) textarea.t,
-  :where(:root:not([data-theme="light"])) select.t,
   :where(:root:not([data-theme="light"])) .space-add input,
   :where(:root:not([data-theme="light"])) .scr-url-row input,
   :where(:root:not([data-theme="light"])) .screen-workspace-input input,
@@ -184,6 +183,41 @@
     background: var(--mac-control);
     border-color: var(--border);
     color: var(--text);
+  }
+  :root:not([data-theme="light"]) select.t,
+  :root:not([data-theme="light"]) :is(#set-panel-apps,#set-panel-general,#set-panel-model,#set-panel-channels,#set-panel-plugins,.modal,#ob-market,#team-mode-dialog,.jev-settings,.owld-dialog,#bot-workbench-panel,.studio-vault-dialog,#voice-dialog) select:not([multiple]):not(.ob-composer-pill-select) {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--mac-control);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 11px 7px;
+    border-color: var(--border);
+    color: var(--text);
+    padding-right: 30px;
+  }
+  :where(:root:not([data-theme="light"])) #cloud-mask .cloud-choice {
+    background: var(--mac-control);
+    border-color: var(--border);
+    color: var(--text);
+  }
+  :where(:root:not([data-theme="light"])) #cloud-mask .cloud-choice:hover {
+    background: var(--bg-hover);
+  }
+  :where(:root:not([data-theme="light"])) details:where(:not(.inspector-disclosure,.runtime-health-details,.dialog-disclosure,.perm-group,.apps-guide,.hardware-device,.apps-hardware,.openbot-app-description,.openbot-app-account-list,.openbot-app-account-entry,.chat-handoff-overflow,#chat-followups,.ob-dsh-cap__plugin,.msg-file,.ht-account-menu,.ht-device-more,.owld-scan-settings,.role-label-reset-menu,.uw-session-attention,.uw-session-run,.uw-session-task-events,.pet-more))>summary:where(:not(.ouw-quiet-action,.ouw-project-folder-heading,.ouw-project-folder-name,.uw-session-group-events-heading,.uw-session-attention-summary,.uw-session-run-summary))::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M4.25 2.5L7.75 6L4.25 9.5' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+  :where(:root:not([data-theme="light"])) .avatar-option.selected {
+    background: var(--accent-soft, rgba(91, 141, 255, 0.16));
+    border-color: rgba(91, 141, 255, 0.48);
+  }
+  :where(:root:not([data-theme="light"])) .btn.primary:disabled,
+  :where(:root:not([data-theme="light"])) .btn.primary:disabled:hover {
+    background: rgba(91, 141, 255, 0.22);
+    border-color: rgba(91, 141, 255, 0.34);
+    color: rgba(235, 240, 250, 0.65);
+    opacity: 1;
   }
 
   :where(:root:not([data-theme="light"])) .btn:hover,
@@ -632,13 +666,12 @@ body.dark {
   background: transparent;
 }
 
-:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn:not(.primary):not(.danger),
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .org-close,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .side-action,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .new-bot-btn,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) input.t,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) textarea.t,
-:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) select.t,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .space-add input,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .scr-url-row input,
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .screen-workspace-input input,
@@ -647,6 +680,45 @@ body.dark {
   background: var(--mac-control);
   border-color: var(--border);
   color: var(--text);
+}
+:root[data-theme="dark"] select.t,
+body[data-theme="dark"] select.t,
+body.dark select.t,
+:root[data-theme="dark"] :is(#set-panel-apps,#set-panel-general,#set-panel-model,#set-panel-channels,#set-panel-plugins,.modal,#ob-market,#team-mode-dialog,.jev-settings,.owld-dialog,#bot-workbench-panel,.studio-vault-dialog,#voice-dialog) select:not([multiple]):not(.ob-composer-pill-select),
+body[data-theme="dark"] :is(#set-panel-apps,#set-panel-general,#set-panel-model,#set-panel-channels,#set-panel-plugins,.modal,#ob-market,#team-mode-dialog,.jev-settings,.owld-dialog,#bot-workbench-panel,.studio-vault-dialog,#voice-dialog) select:not([multiple]):not(.ob-composer-pill-select),
+body.dark :is(#set-panel-apps,#set-panel-general,#set-panel-model,#set-panel-channels,#set-panel-plugins,.modal,#ob-market,#team-mode-dialog,.jev-settings,.owld-dialog,#bot-workbench-panel,.studio-vault-dialog,#voice-dialog) select:not([multiple]):not(.ob-composer-pill-select) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--mac-control);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 11px 7px;
+  border-color: var(--border);
+  color: var(--text);
+  padding-right: 30px;
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #cloud-mask .cloud-choice {
+  background: var(--mac-control);
+  border-color: var(--border);
+  color: var(--text);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) #cloud-mask .cloud-choice:hover {
+  background: var(--bg-hover);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) details:where(:not(.inspector-disclosure,.runtime-health-details,.dialog-disclosure,.perm-group,.apps-guide,.hardware-device,.apps-hardware,.openbot-app-description,.openbot-app-account-list,.openbot-app-account-entry,.chat-handoff-overflow,#chat-followups,.ob-dsh-cap__plugin,.msg-file,.ht-account-menu,.ht-device-more,.owld-scan-settings,.role-label-reset-menu,.uw-session-attention,.uw-session-run,.uw-session-task-events,.pet-more))>summary:where(:not(.ouw-quiet-action,.ouw-project-folder-heading,.ouw-project-folder-name,.uw-session-group-events-heading,.uw-session-attention-summary,.uw-session-run-summary))::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M4.25 2.5L7.75 6L4.25 9.5' stroke='%23c2c7d4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .avatar-option.selected {
+  background: var(--accent-soft, rgba(91, 141, 255, 0.16));
+  border-color: rgba(91, 141, 255, 0.48);
+}
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn.primary:disabled,
+:where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn.primary:disabled:hover {
+  background: rgba(91, 141, 255, 0.22);
+  border-color: rgba(91, 141, 255, 0.34);
+  color: rgba(235, 240, 250, 0.65);
+  opacity: 1;
 }
 
 :where(:root[data-theme="dark"], body[data-theme="dark"], body.dark) .btn:hover,

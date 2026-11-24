@@ -74,9 +74,9 @@
 .app-use-watch-asof,
 .app-use-watch-expiry,
 .app-use-watch-empty,
-.app-use-watch-error { margin: 3px 0 0; color: var(--text-3); font-size: 10.8px; line-height: 1.4; overflow-wrap: anywhere; }
+.app-use-watch-error { margin: 3px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .app-use-watch-error { color: var(--danger); }
-.app-use-dialog .app-use-watch-stop { min-height: 26px; padding: 3px 8px; font-size: 10.8px; }
+.app-use-dialog .app-use-watch-stop { min-height: 26px; padding: 3px 8px; font-size: 11px; }
 .app-use-confirm { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border-soft); }
 .app-use-confirm p { margin: 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
 .app-use-confirm-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 9px; }
@@ -128,7 +128,7 @@
 .app-use-receipt-summary-main { display: flex; min-width: 0; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .app-use-receipt-status { font-size: 11.5px; font-weight: 600; line-height: 1.4; }
 .app-use-receipt-note-mark,
-.app-use-receipt-time { color: var(--text-3); font-size: 10.5px; line-height: 1.4; }
+.app-use-receipt-time { color: var(--text-3); font-size: 11px; line-height: 1.4; }
 .app-use-receipt-time { flex: 0 0 auto; text-align: right; }
 .app-use-receipts-more { margin-top: 7px; }
 .app-use-receipt-detail { min-width: 0; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-soft); }
@@ -156,7 +156,7 @@
 .app-use-resolution-form { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border-soft); }
 .app-use-resolution-label { margin: 0 0 5px; color: var(--text-2); font-size: 11.5px; font-weight: 600; line-height: 1.4; }
 .app-use-resolution-choices { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
-.app-use-resolution-choices legend { padding: 0 0 3px; color: var(--text-3); font-size: 10.5px; }
+.app-use-resolution-choices legend { padding: 0 0 3px; color: var(--text-3); font-size: 11px; }
 .app-use-resolution-choice { display: flex; align-items: flex-start; gap: 7px; padding: 3px 1px; color: var(--text); font-size: 11.5px; line-height: 1.4; cursor: pointer; }
 .app-use-resolution-choice input { flex: 0 0 auto; width: 13px; height: 13px; margin: 1px 0 0; accent-color: var(--mac-action, var(--accent)); }
 .app-use-resolution-statement-label { display: grid; gap: 4px; margin-top: 7px; color: var(--text-2); font-size: 11px; line-height: 1.4; }

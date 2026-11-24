@@ -110,7 +110,7 @@ body {
 
 .recording-detail {
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .recording-action {
@@ -174,7 +174,7 @@ body {
   .recording-bar { gap: 8px; padding: 0 9px; }
   .recording-action { min-width: 76px; padding: 0 9px; font-size: 11px; }
   .recording-title { font-size: 11.5px; }
-  .recording-detail { font-size: 10px; }
+  .recording-detail { font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
