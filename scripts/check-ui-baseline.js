@@ -71,11 +71,12 @@ const LIMIT = 8 * 1024 * 1024;
 // 35-bug swarm audit & fix (discovery, workspace, history/context, UI & IPC runtime) at 7b0cdad34584d8f96f86b78924a00cd7795ef57f.
 // 72-bug wave-2 swarm audit & fix (profile/org, exec/runtime, knowledge/chat, renderer core & aux/IPC) at 9f2d64a72907597f24a5f73b1d2a78159a3691a7.
 // Skill System 2.0 (3-layer Bot skill registry, progressive disclosure, Codex extraRoots/SkillUserInput & /skill composer) at 33c35e49992386a8930108175099a0894d2dc630.
+// Full-app UI & interaction craft polish across chat composer, steer tray, relationships graph, health center, global hub, workbench pane, local discovery & skin workshop verified across 4 Kimi rounds at 296d3ec6addba6dfd18dfdc959537d9e53947979.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-skill-system-v2-20261124",
-  "uiSourceCommit": "33c35e49992386a8930108175099a0894d2dc630",
-  "kernelSourceCommit": "33c35e49992386a8930108175099a0894d2dc630",
-  "installedSourceSha256": "b75a077da43e249b4a3e1a54512ab681f774f34803de460945ef774afac9e38d"
+  "id": "bot-studio-1.0.33-ui-polish-kimi-20261124",
+  "uiSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
+  "kernelSourceCommit": "296d3ec6addba6dfd18dfdc959537d9e53947979",
+  "installedSourceSha256": "e40500ea74a19a832317b3fbfca5cd20164d913de804d6a3af88a3068eb14529"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
