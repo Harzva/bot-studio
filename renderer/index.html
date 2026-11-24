@@ -3549,7 +3549,6 @@ function chCount(b){
 }
 function botHasAgent(b){ return !!(b && b.agent && b.agent.id); }
 function jarvisCanDispatch(b){ return !!(b && !botHasAgent(b) && b.toolsEnabled === true); }
-function isCodexCli(b){ return !!(b && b.agent && b.agent.id === 'codex' && b.agent.transport === 'cli'); }
 function agentTransportLabel(b){
   if (!b || !b.agent) return '';
   if (b.agent.id === 'codex' && b.agent.transport === 'appserver') return 'App Server';
@@ -4340,10 +4339,10 @@ function normalizeBot(b){
     b.agent = {
       id: String(b.agent.id),
       name: String(b.agent.name || b.agent.id),
-      transport: b.agent.id === 'codex' && b.agent.transport === 'appserver' ? 'appserver' : b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
+      transport: b.agent.id === 'codex' ? 'appserver' : b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
       acpSupported: acpSupported,
       ...(b.agent.id === 'codex' && typeof b.agent.codexHomeId === 'string' && /^[a-f0-9]{12}$/.test(b.agent.codexHomeId) ? { codexHomeId: b.agent.codexHomeId } : {}),
-      // Codex CLI 的可选执行器模型独立于 bot.model；传给主进程前只保留安全字符。
+      // 执行器模型独立于 bot.model；传给主进程前只保留安全字符。
       model: sanitizeAgentModel(b.agent.model)
     };
   } else {
@@ -10199,9 +10198,6 @@ function renderConfig(){
           + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-transport\">" + tr("运行方式", "Execution mode") + "</label><input class=\"t\" id=\"cfg-transport\" readonly value=\"")
             + esc(fixedExecutorBindingFor(b) ? fixedExecutorTransportLabel(fixedExecutorBindingFor(b).transport) : tr("需要核查绑定", "Binding needs review"))
             + ("\" aria-describedby=\"cfg-transport-note\"><div class=\"cfg-note\" id=\"cfg-transport-note\">" + tr("此 Bot 的执行器与入口固定，模型可在「执行器设置」中调整。", "This Bot keeps its executor and entry point. Adjust its model in Executor settings.") + "</div></div>")
-          + (isCodexCli(b)
-              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+' readonly'+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器设置更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
-              : '')
           + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
               ? (b.executorBinding && b.executorBinding.codexHomeId
                   ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")

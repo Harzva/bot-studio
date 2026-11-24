@@ -170,9 +170,9 @@ const CATALOG = [
     name: 'Codex',
     vendor: 'OpenAI',
     bin: 'codex',
-    desc: '一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置',
+    desc: 'Codex 官方 App Server：独立 Home、持续会话与原生审批（不再提供 codex exec 命令行方式）',
     site: 'https://github.com/openai/codex',
-    cli: { args: ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--color', 'never', '-'], stdin: true },
+    cli: null,
     acp: null,
     appserver: { args: ['app-server'], note: 'Codex 原生 App Server；支持独立 Home 与持续会话' }
   },
@@ -739,7 +739,6 @@ function agentMcpStrategy(spec, transport) {
   if (transport === 'acp') return spec?.acp && (!spec.adapter || spec.adapter.capabilities?.mcp === 'acp') ? 'acp' : 'none';
   if (transport === 'appserver') return spec?.id === 'codex' ? 'codex-cli' : 'none';
   if (transport !== 'cli') return 'none';
-  if (spec?.id === 'codex') return 'codex-cli';
   if (spec?.id === 'claude') return 'claude-cli';
   if (!spec?.cli) return 'none';
   const declared = spec.adapter?.capabilities?.mcp;
@@ -754,8 +753,10 @@ function assertMcpSupport(spec, transport, servers) {
 
 function appendMcpArgs(args, spec, servers, macComputerSessionIdentity) {
   if (!servers.length) return;
-  assertMcpSupport(spec, 'cli', servers);
-  if (agentMcpStrategy(spec, 'cli') === 'codex-cli') {
+  // Codex App Server receives the same `-c mcp_servers.*` config overrides on its launch argv.
+  const strategy = isCodex(spec) ? agentMcpStrategy(spec, 'appserver') : agentMcpStrategy(spec, 'cli');
+  if (!isCodex(spec)) assertMcpSupport(spec, 'cli', servers);
+  if (strategy === 'codex-cli') {
     const computerServers = servers.filter(server => server.name === 'openbot_computer');
     // Only the live, privately branded host bridge may delegate Codex's outer
     // approval to the host's per-operation/window/snapshot approval policy.
@@ -833,13 +834,6 @@ const CLI_NATIVE_RESUME_SPECS = Object.freeze({
     initEvidence: 'grok-cli-init',
     resumeEvidence: 'grok-cli-resume',
     validId: id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(id) && !id.startsWith('-') && !id.includes('..')
-  }),
-  codex: Object.freeze({
-    label: 'Codex CLI',
-    flag: null,
-    initEvidence: 'codex-thread-started',
-    resumeEvidence: 'codex-cli-resume',
-    validId: id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !id.startsWith('-')
   })
 });
 
@@ -1572,6 +1566,8 @@ async function runAgent(opts) {
   const spec = o.spec;
   if (shuttingDown) throw new Error('智能体服务正在关闭');
   if (!spec) throw new Error('没有指定智能体');
+  // Codex 只通过官方 App Server（codex-workspace-executor）运行；runAgent 不再启动 codex exec。
+  if (isCodex(spec)) throw Object.assign(new Error('Codex 只通过官方 App Server 运行，不再提供命令行方式'), { code: 'CODEX_APPSERVER_REQUIRED', outcomeUnknown: false });
   const launch = agentLaunch(spec, o);
   const searchContext = resolveSearchPathContext(o);
   const bin = launch?.path || o.bin || findBin(spec.bin, searchContext.pathEnv) || spec.bin;
@@ -1732,14 +1728,9 @@ async function runAgent(opts) {
     }
     cliResume = Object.freeze({ sessionId: rawNativeResume.sessionId, cwd: resumeCwd });
   }
-  const args = (spec.id === 'codex' && cliResume)
-    ? ['exec', 'resume', '--json', '--skip-git-repo-check']
-    : buildCliArgs(spec, prompt, cwd);
-  if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) {
-    require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
-  }
+  const args = buildCliArgs(spec, prompt, cwd);
   appendMcpArgs(args, spec, mcpServers, o.macComputerSessionIdentity);
-  const modelFlag = ['codex', 'claude', 'pi', 'grok'].includes(spec.id) ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
+  const modelFlag = ['claude', 'pi', 'grok'].includes(spec.id) ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
   if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
   if (modelFlag && o.model !== undefined && o.model !== null) {
     if (typeof o.model !== 'string') throw new Error('模型名无效');
@@ -1751,8 +1742,7 @@ async function runAgent(opts) {
   }
   appendExecutionOptionArgs(args, spec, o);
   if (cliResume) {
-    if (spec.id === 'codex') args.push(cliResume.sessionId, '-');
-    else args.push(resumeSpec.flag, cliResume.sessionId);
+    args.push(resumeSpec.flag, cliResume.sessionId);
   }
   const useStdin = !!spec.cli.stdin;
   const textOutput = spec.cli.output === 'text';
@@ -1844,13 +1834,6 @@ async function runAgent(opts) {
       if (!obj) { emit(line + '\n'); return; }
       // Only this known native event is session evidence. Arbitrary model text,
       // JSON examples and other CLI providers cannot populate these fields.
-      if (spec.id === 'codex' && obj.type === 'thread.started') {
-        acceptCliSessionId(obj.thread_id, 'Codex returned conflicting native thread identities');
-      }
-      if (spec.id === 'codex' && obj.type === 'turn.completed' && obj.usage && typeof obj.usage === 'object') {
-        const observed = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0).map(key => [key, obj.usage[key]]));
-        if (Object.keys(observed).length) usage = { ...observed, evidence: 'codex-turn-completed' };
-      }
       if (spec.id === 'claude' && ((obj.type === 'system' && obj.subtype === 'init') || obj.type === 'result')) {
         if (typeof obj.session_id === 'string' && obj.session_id) {
           if (!CLAUDE_SESSION_UUID_RE.test(obj.session_id)) {
@@ -2034,9 +2017,7 @@ async function runAgent(opts) {
       done();
     });
     if (signal && signal.aborted) { onAbort(); return; }
-    try { checkBeforeExecute(o);
-      if (spec.id === 'codex' && mcpServers.some(server => server.name === 'openbot_computer')) require('./mac-computer-tools').macComputerSessionIdentity(o.macComputerSessionIdentity, mcpServers.filter(server => server.name === 'openbot_computer'));
-    }
+    try { checkBeforeExecute(o); }
     catch (e) { done(e); return; }
     try { child.stdin.end(useStdin ? prompt : undefined); }
     catch (e) { done(new Error('智能体输入失败：' + e.message)); }

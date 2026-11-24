@@ -48,7 +48,7 @@ class AgentWorkspace {
   async scan() {
     const result = await this.runtime.detectAgents({ pathEnv: this.env.PATH || '', catalog: this.runtime.CATALOG });
     const admitted = new Set(this.runtime.CATALOG.map(spec => spec.id));
-    return result.filter(agent => admitted.has(agent.id)).map(agent => agent.id === 'codex' ? { ...agent, appserverNote: '已支持模型与额度只读查询；任务通过原生 CLI 执行' } : agent);
+    return result.filter(agent => admitted.has(agent.id)).map(agent => agent);
   }
   async onboard({ transportPreference = this.transportPreference } = {}) {
     if (transportPreference !== undefined && typeof transportPreference !== 'function') throw fail('HOST_POLICY_REQUIRED', '新绑定协议必须由可信宿主选择');
@@ -64,6 +64,9 @@ class AgentWorkspace {
         agent.installed = retained;
       });
       for (const found of detected.filter(a => a.installed)) {
+        // App Server-only executors (Codex) are not CLI/ACP workspace agents.
+        const foundSpec = this.runtime.getSpec(found.id);
+        if (foundSpec && !foundSpec.cli && !foundSpec.acp) continue;
         const executable = fs.realpathSync(found.path);
         // This is a credential-context key, not a claim of a verified account ID.
         // Multiple bots bound to this context share one pool; model-to-bucket mapping is unknown.

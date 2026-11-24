@@ -6121,7 +6121,7 @@ async function getUnifiedWorkspaceService() {
       const localImportRevision = native && !bot.temporary ? localKnowledgeImportRevision(bot.id, spaceId) : 0;
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
-        resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
+        resolvedModel: native ? transport === 'cli' && spec.adapter?.capabilities?.models === 'cli-flag' ? bot.agent.model || null : null : api.model,
         providerId, modelCapability, ...(capabilityDrift ? { capabilityDrift } : {}),
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.attachedLocalSkills, bot.disabledSkillIds, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
@@ -18475,21 +18475,6 @@ app.whenReady().then(async () => {
           throw error;
         });
       };
-      if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
-        return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv, autoHealedHome }) => {
-          const withEnv = { ...guarded, env: effectiveEnv };
-          const homeId = autoHealedHome ? (autoHealedHome.homeId || autoHealedHome.key || null) : 'default';
-          const homeLabel = autoHealedHome ? (autoHealedHome.shortTag || autoHealedHome.label || path.basename(autoHealedHome.path || '')) : '.codex';
-          return attachAccountHome(
-            runWithPreDispatchNotSent(
-              optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
-              withEnv
-            ),
-            homeId,
-            homeLabel
-          );
-        }));
-      }
       return complete(runWithPreDispatchNotSent(
         optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
         guarded

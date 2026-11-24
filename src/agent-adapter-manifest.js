@@ -145,9 +145,8 @@ function fromLegacySpec(spec) {
   return normalizeManifest({ schema: SCHEMA, version: VERSION, id: spec.id, name: spec.name, command: spec.bin,
     ...(spec.vendor ? { vendor: spec.vendor } : {}), ...(spec.desc ? { description: spec.desc } : {}),
     ...(spec.site ? { homepage: spec.site } : {}), transports,
-    capabilities: { models: spec.id === 'codex' ? 'cli-flag' : 'native-default', sessions: spec.acp ? 'acp-load' : 'oneshot',
-      mcp: spec.id === 'codex' ? 'codex-cli' : spec.id === 'claude' ? 'claude-cli' : spec.acp ? 'acp' : 'none' },
-    ...(spec.id === 'codex' ? { modelFlag: '--model' } : {}) });
+    capabilities: { models: 'native-default', sessions: spec.acp ? 'acp-load' : 'oneshot',
+      mcp: spec.id === 'claude' ? 'claude-cli' : spec.acp ? 'acp' : 'none' } });
 }
 function toRuntimeSpec(input, { approvedExecutables = {} } = {}) {
   const manifest = normalizeManifest(input);
@@ -188,13 +187,16 @@ function createRegistry({ builtinSpecs = [], approvedExecutables = {} } = {}) {
     }
     mappings[id] = bin;
   }
+  const appServerOnlyBuiltins = new Set();
   for (const spec of builtinSpecs) {
+    // App Server-only built-ins (Codex) have no CLI/ACP manifest transport; reserve their IDs.
+    if (spec && !spec.cli && !spec.acp && spec.appserver) { appServerOnlyBuiltins.add(spec.id); continue; }
     const manifest = fromLegacySpec(spec);
     if (manifests.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Duplicate built-in adapter: ' + manifest.id);
     manifests.set(manifest.id, manifest); legacy.set(manifest.id, structuredClone(spec));
   }
   const checkNew = (manifest, batch) => {
-    if (manifests.has(manifest.id) || batch?.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Adapter ID is already registered: ' + manifest.id);
+    if (manifests.has(manifest.id) || appServerOnlyBuiltins.has(manifest.id) || batch?.has(manifest.id)) throw fail('ADAPTER_COLLISION', 'Adapter ID is already registered: ' + manifest.id);
   };
   const registry = {
     get: id => manifests.get(id) || null,

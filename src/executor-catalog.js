@@ -22,7 +22,7 @@ function freeze(value) {
   return value;
 }
 const initialTransport = spec => spec.id === 'codex' && spec.appserver ? 'appserver' : spec.acp ? 'acp' : 'cli';
-const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+const oldTransport = spec => spec?.id === 'codex' ? 'appserver' : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
 const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
 function nativeCapabilities(spec, transport) {
   if (spec.id === 'codex' && transport === 'appserver') return {
@@ -116,6 +116,7 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
     const spec = runtime.getSpec(bot.agent.id);
     if (!spec) invalid();
     const transport = saved ? b.transport : bot.agent.transport || oldTransport(spec);
+    if (bot.agent.id === 'codex' && transport !== 'appserver') throw fail('CODEX_CLI_RETIRED', 'Codex 命令行方式已移除，请在执行器设置中切换为 Codex App Server 并选择账号');
     const model = bot.agent.model || '';
     if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport] ||
         saved && b.codexHomeMode !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' || b.codexHomeMode !== 'default' || b.codexHomeId !== undefined) ||
@@ -220,9 +221,9 @@ class ExecutorCatalog {
     return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
       ...(spec.adapter ? { package: { version: spec.adapter.packageVersion || null, source: spec.adapter.source || null,
         logo: spec.adapter.logo || { builtinId: 'generic' }, compatibility: compatibilityFor(spec.adapter), verification: 'unverified' } } : {}),
-      transports: spec.id === 'codex' && spec.appserver ? { cli: false, acp: false, appserver: true } : { cli: !!spec.cli, acp: !!spec.acp }, authentication: 'unknown', verification: 'declared',
+      transports: { cli: !!spec.cli, acp: !!spec.acp, ...(spec.id === 'codex' && spec.appserver ? { appserver: true } : {}) }, authentication: 'unknown', verification: 'declared',
       capabilities: nativeCapabilities(spec, transport),
-      transportCapabilities: Object.fromEntries((spec.id === 'codex' && spec.appserver ? ['appserver'] : ['cli', 'acp']).filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
+      transportCapabilities: Object.fromEntries(['cli', 'acp', ...(spec.id === 'codex' ? ['appserver'] : [])].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
   }
 
   // Declaration-only inventory for passive surfaces. Unlike list(), this never
@@ -331,9 +332,9 @@ class ExecutorCatalog {
     const id = input.executorId.slice(6), spec = structuredClone(this.runtime.getSpec(id));
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
+    // Codex 只保留官方 App Server：`codex exec` 命令行方式已彻底移除。
+    if (id === 'codex' && transport !== 'appserver') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
-    // Codex 只保留官方 App Server：新建/切换不再接受 `codex exec` CLI。
-    if (id === 'codex' && transport !== 'appserver' && purpose !== 'run') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
     const wantDefaultHome = input.codexHomeMode === 'default' || purpose === 'switch' && input.codexHomeId === '';
     const homeId = wantDefaultHome ? '' : (input.codexHomeId === undefined && (purpose === 'run' || purpose === 'switch') ? bot?.executorBinding?.codexHomeId : input.codexHomeId);
     if (homeId && transport !== 'appserver') throw fail('CODEX_HOME_UNSUPPORTED', '独立 Codex 账号需要 App Server');

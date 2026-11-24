@@ -83,7 +83,7 @@ function describeComputerCapabilities(input = {}) {
   const visualAvailable = ['navigate', 'capture', 'input'].every(name => caps.includes(name));
   const workspaceBound = bot.workspaceBinding != null || bot.agentWorkspaceNeedsSetup === true;
   const workspaceSupported = options.workspaceBrowserSupported === true && hasWorkspaceBinding(bot) &&
-    bot.agentWorkspaceNeedsSetup !== true && bot.toolsEnabled === false && agent.transport === 'cli' && ['codex', 'claude'].includes(agent.id);
+    bot.agentWorkspaceNeedsSetup !== true && bot.toolsEnabled === false && agent.transport === 'cli' && agent.id === 'claude';
   const bridgeSupported = hasAgent && options.cliBridgeSupported === true && !remote && (!workspaceBound || workspaceSupported);
   const nativeBrowserSupported = bridgeSupported && driverVerified && (domAvailable || visualAvailable);
   const permissionMode = workspaceSupported && bridgeSupported ? 'per-turn' : 'tools';

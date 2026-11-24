@@ -29,7 +29,7 @@ function browserBindingIdentity(bot) {
 function createWorkspaceBrowserAuthority({ bot, hostId, screenDriverId, signal, guard } = {}) {
   if (!hasWorkspaceBinding(bot) || bot.agentWorkspaceNeedsSetup === true || bot.toolsEnabled !== false ||
       bot.executionLocation !== 'local' || bot.agent?.transport !== 'cli' ||
-      !['codex', 'claude'].includes(bot.agent.id) ||
+      bot.agent.id !== 'claude' ||
       typeof hostId !== 'string' || !/^local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hostId) ||
       screenDriverId !== 'chromium-browser' || typeof guard !== 'function' ||
       !signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function') {
