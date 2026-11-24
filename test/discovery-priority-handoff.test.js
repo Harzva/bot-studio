@@ -14,14 +14,21 @@ const {
   collectLocalAgentActivity,
   computeProjectPriority,
   sortDiscoveryProjects,
-  enrichPreviewProjects
+  enrichPreviewProjects,
+  isUsefulProjectPath
 } = require('../src/discovery-priority');
+const {
+  filesystemIdentity,
+  parseFilesystemIdentity,
+  sameFilesystemIdentity,
+  sameDirectoryStat
+} = require('../src/fs-identity');
 const {
   writeProjectHandoffPack,
   resolveSafeHandoffFile,
   deliverHandoffToBot
 } = require('../src/project-handoff-pack');
-const { DiscoveryOverviewServer } = require('../src/discovery-web-overview');
+const { DiscoveryOverviewServer, renderDiscoveryOverviewHtml } = require('../src/discovery-web-overview');
 const { LocalDiscoveryHost } = require('../src/local-discovery-host');
 const { UnifiedWorkspaceService } = require('../src/unified-workspace-service');
 const Context = require('../src/context');
@@ -651,4 +658,458 @@ test('openbot-local-discovery.js matches defaultBotId across ref.id, botId and i
     assert.equal(dlg.projectImportDraft.has('proj-existing'), false, label + ': existing project skipped');
     dlg.close();
   }
+});
+
+test('fs-identity tolerates macOS APFS st.dev drift while rejecting ino/birthtime/symlink tampering and non-darwin drift', () => {
+  const savedId = '16777230:123456:1700000000000000000';
+  const driftedDevId = '16777232:123456:1700000000000000000';
+  const alteredInoId = '16777232:999999:1700000000000000000';
+  const alteredBirthId = '16777232:123456:1800000000000000000';
+
+  assert.deepEqual(parseFilesystemIdentity(savedId), {
+    dev: '16777230',
+    ino: '123456',
+    birthtime: '1700000000000000000'
+  });
+  assert.equal(parseFilesystemIdentity('invalid'), null);
+  assert.equal(parseFilesystemIdentity('1:0:1700000000000000000'), null);
+
+  assert.equal(sameFilesystemIdentity(savedId, driftedDevId, 'darwin'), true);
+  assert.equal(sameFilesystemIdentity(savedId, driftedDevId, 'linux'), false);
+  assert.equal(sameFilesystemIdentity(savedId, alteredInoId, 'darwin'), false);
+  assert.equal(sameFilesystemIdentity(savedId, alteredBirthId, 'darwin'), false);
+
+  const savedRoot = { dev: '16777230', ino: '123456', birthtime: '1700000000000000000' };
+  const liveDriftedStat = {
+    isSymbolicLink: () => false,
+    isDirectory: () => true,
+    dev: 16777232n,
+    ino: 123456n,
+    birthtimeNs: 1700000000000000000n
+  };
+  assert.equal(sameDirectoryStat(savedRoot, liveDriftedStat, 'darwin'), true);
+  assert.equal(sameDirectoryStat(savedRoot, liveDriftedStat, 'linux'), false);
+  assert.equal(sameDirectoryStat(savedRoot, { ...liveDriftedStat, isSymbolicLink: () => true }, 'darwin'), false);
+  assert.equal(sameDirectoryStat(savedRoot, { ...liveDriftedStat, isDirectory: () => false }, 'darwin'), false);
+  assert.equal(sameDirectoryStat(savedRoot, { ...liveDriftedStat, ino: 999999n }, 'darwin'), false);
+  assert.equal(sameDirectoryStat(savedRoot, { ...liveDriftedStat, birthtimeNs: 1800000000000000000n }, 'darwin'), false);
+});
+
+test('LocalDiscoveryHost.verifyRoots and UnifiedWorkspaceService tolerate macOS st.dev drift and reject replaced directories', async t => {
+  const root = makeRealTmpDir(t, 'openbot-devdrift-');
+  const wsDir = path.join(root, 'workspace');
+  const discDir = path.join(root, 'discovery');
+  const repoA = path.join(root, 'repo-drift-a');
+  fs.mkdirSync(repoA, { recursive: true });
+  execFileSync('git', ['-C', repoA, 'init', '-q'], { stdio: 'pipe' });
+  fs.writeFileSync(path.join(repoA, 'package.json'), JSON.stringify({ name: 'repo-drift-a' }));
+
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const workspace = new UnifiedWorkspaceService({
+    dir: wsDir,
+    getSnapshot: () => ({ bots: [], legacyTasks: [] }),
+    getBot: () => null,
+    getLegacyMessages: () => [],
+    describeExecution: () => ({}),
+    execute: () => ({}),
+    fileOptions: { watch: false }
+  });
+  await workspace.files.ready();
+  t.after(async () => {
+    if (!workspace.closed) await workspace.close();
+  });
+  workspace.state(scope);
+  const project = workspace.command({ ...scope, action: 'createProject', operationId: 'p-drift', name: 'Repo Drift A' }).entity;
+  const binding = workspace.bindRoot({ ...scope, projectId: project.id, operationId: 'b-drift' }, repoA).entity;
+
+  const host = new LocalDiscoveryHost({
+    dir: discDir,
+    authorize: s => s.spaceId === 'personal' && s.scopeRevision === 1,
+    getBots: () => [],
+    analyze: async () => '{}'
+  });
+  t.after(async () => {
+    await host.close();
+  });
+  await host.chooseRoots(scope, [repoA]);
+  await host.close();
+  await workspace.close();
+
+  const liveStat = fs.lstatSync(repoA, { bigint: true });
+  const driftedDev = String(BigInt(liveStat.dev) + 2n);
+
+  // Mutate persisted dev in discovery.json to simulate APFS st.dev reboot shift
+  const discFile = path.join(discDir, 'discovery.json');
+  const discJson = JSON.parse(fs.readFileSync(discFile, 'utf8'));
+  discJson.roots[0].dev = driftedDev;
+  fs.writeFileSync(discFile, JSON.stringify(discJson, null, 2));
+
+  // Mutate persisted RootBinding.filesystemIdentity dev in workspace.db
+  const wsDb = new DatabaseSync(path.join(wsDir, 'workspace.db'));
+  const row = wsDb.prepare('SELECT id, body FROM entities WHERE id = ?').get(binding.id);
+  const parsed = JSON.parse(row.body);
+  const [, inoPart, birthPart] = String(parsed.filesystemIdentity).split(':');
+  parsed.filesystemIdentity = `${driftedDev}:${inoPart}:${birthPart}`;
+  wsDb.prepare('UPDATE entities SET body = ? WHERE id = ?').run(JSON.stringify(parsed), binding.id);
+  wsDb.close();
+
+  const workspace2 = new UnifiedWorkspaceService({
+    dir: wsDir,
+    getSnapshot: () => ({ bots: [], legacyTasks: [] }),
+    getBot: () => null,
+    getLegacyMessages: () => [],
+    describeExecution: () => ({}),
+    execute: () => ({}),
+    fileOptions: { watch: false }
+  });
+  t.after(async () => {
+    if (!workspace2.closed) await workspace2.close();
+  });
+  await workspace2.files.ready();
+  const host2 = new LocalDiscoveryHost({
+    dir: discDir,
+    authorize: s => s.spaceId === 'personal' && s.scopeRevision === 1,
+    getBots: () => [],
+    analyze: async () => '{}'
+  });
+  t.after(async () => {
+    await host2.close();
+  });
+
+  if (process.platform === 'darwin') {
+    const publicRec = workspace2.publicRoot(workspace2.read(scope.spaceId, 'RootBinding', binding.id));
+    assert.equal(publicRec.status, 'online');
+    const resolvedRoot = workspace2.root(scope.spaceId, binding.id);
+    assert.equal(resolvedRoot.canonicalPath, repoA);
+
+    await host2.scan(scope);
+    await host2.job;
+    const scanState = host2.state(scope);
+    assert.equal(scanState.status, 'scanned');
+    assert.ok(scanState.inventory && scanState.inventory.projects.length >= 1);
+    const healedJson = JSON.parse(fs.readFileSync(discFile, 'utf8'));
+    assert.equal(healedJson.roots[0].dev, String(liveStat.dev));
+  }
+
+  // Genuine replacement of directory (new inode/birthtime at same path) must fail cleanly
+  const movedAside = repoA + '-replaced-old';
+  fs.renameSync(repoA, movedAside);
+  fs.mkdirSync(repoA, { recursive: true });
+
+  await assert.rejects(() => host2.verifyRoots(), err => err && err.code === 'DISCOVERY_ROOT_CHANGED');
+  assert.throws(() => workspace2.root(scope.spaceId, binding.id), err => err && err.code === 'UW_ROOT_REPLACED');
+});
+
+test('isUsefulProjectPath rejects temp/system/benchmark paths and preserves real project directories', () => {
+  const home = os.homedir();
+  assert.equal(isUsefulProjectPath('/'), false);
+  assert.equal(isUsefulProjectPath(home), false);
+  assert.equal(isUsefulProjectPath('/tmp'), false);
+  assert.equal(isUsefulProjectPath('/private/tmp'), false);
+  assert.equal(isUsefulProjectPath(os.tmpdir()), false);
+  assert.equal(isUsefulProjectPath('/System/Volumes/Data'), false);
+  assert.equal(isUsefulProjectPath('/Library/Application Support'), false);
+  assert.equal(isUsefulProjectPath(path.join(home, 'Library', 'Application Support', 'openbot')), false);
+  assert.equal(isUsefulProjectPath('/Volumes/SanDisk/Builds/bot-benchmark-tmp/demo'), false);
+  assert.equal(isUsefulProjectPath('/Volumes/SanDisk/OpenBot/unified-final-release-20261123/source'), true);
+});
+
+test('DiscoveryDialog expands settings + exposes recovery actions on failed state, and preselects unbound existing projects when defaultBotId is set', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-local-discovery.js'), 'utf8');
+  const dataKey = name => String(name).replace(/^data-/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  const makeDomNode = (tag, doc) => {
+    const node = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      style: { setProperty() {}, removeProperty() {} },
+      dataset: {},
+      attrs: {},
+      events: {},
+      children: [],
+      className: '',
+      hidden: false,
+      disabled: false,
+      open: false,
+      value: '',
+      checked: false,
+      _text: '',
+      classes: new Set(),
+      classList: {
+        add(...names) { names.forEach(n => node.classes.add(n)); },
+        remove(...names) { names.forEach(n => node.classes.delete(n)); },
+        toggle(n, f) { if (f === undefined) f = !node.classes.has(n); if (f) node.classes.add(n); else node.classes.delete(n); },
+        contains(n) { return node.classes.has(n); }
+      },
+      append(...items) {
+        items.forEach(i => {
+          if (i && typeof i === 'object') { i.parentNode = node; node.children.push(i); }
+        });
+      },
+      appendChild(i) { if (i && typeof i === 'object') { i.parentNode = node; node.children.push(i); } return i; },
+      removeChild(i) { const idx = node.children.indexOf(i); if (idx >= 0) node.children.splice(idx, 1); if (i) i.parentNode = null; return i; },
+      replaceChildren(...items) { node.children = []; node._text = ''; node.append(...items); },
+      addEventListener(n, fn) { (node.events[n] ||= []).push(fn); },
+      removeEventListener() {},
+      setAttribute(n, v) { node.attrs[n] = String(v); if (n.startsWith('data-')) node.dataset[dataKey(n)] = String(v); },
+      getAttribute(n) { return n.startsWith('data-') ? (node.dataset[dataKey(n)] ?? null) : (node.attrs[n] ?? null); },
+      remove() {
+        if (!node.parentNode) return;
+        const idx = node.parentNode.children.indexOf(node);
+        if (idx >= 0) node.parentNode.children.splice(idx, 1);
+        node.parentNode = null;
+      },
+      focus() { if (doc) doc.activeElement = node; },
+      contains(target) { return target === node || node.children.some(c => c.contains(target)); },
+      querySelectorAll(sel) {
+        const attrMatch = String(sel).match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/);
+        const out = [];
+        const walk = cur => cur.children.forEach(ch => {
+          if (attrMatch) {
+            const val = ch.getAttribute(attrMatch[1]);
+            if (val !== null && (attrMatch[2] === undefined || val === attrMatch[2])) out.push(ch);
+          }
+          walk(ch);
+        });
+        walk(node);
+        return out;
+      },
+      querySelector(sel) { return node.querySelectorAll(sel)[0] || null; }
+    };
+    Object.defineProperty(node, 'childNodes', { get() { return node.children; } });
+    Object.defineProperty(node, 'textContent', {
+      get() { return node._text + node.children.map(c => c.textContent).join(''); },
+      set(v) { node._text = String(v ?? ''); node.children = []; }
+    });
+    return node;
+  };
+  const doc = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+  doc.createElement = tag => makeDomNode(tag, doc);
+  doc.body = makeDomNode('body', doc);
+  doc.activeElement = doc.body;
+  const win = {
+    document: doc,
+    api: { localDiscovery: () => Promise.resolve({ ok: true, status: 'idle', roots: [], spaceId: 'personal', scopeRevision: 1 }) },
+    crypto: { randomUUID: () => 'uuid-test-2' },
+    CustomEvent: function (n, o) { this.type = n; this.detail = o?.detail; },
+    dispatchEvent: () => {}
+  };
+  vm.runInContext(src, vm.createContext({ window: win, Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, setTimeout, clearTimeout }));
+
+  // 1. Failed state recovery UX
+  const dlg = win.OpenBotLocalDiscovery.open({
+    scope: { spaceId: 'personal', scopeRevision: 1 },
+    defaultBotId: 'botstudio'
+  });
+  dlg.stateLoaded = true;
+  dlg.stateLoading = false;
+  dlg.scanSettingsOpen = false;
+  dlg.state = {
+    ok: true,
+    spaceId: 'personal',
+    scopeRevision: 1,
+    status: 'failed',
+    error: { code: 'DISCOVERY_ROOT_CHANGED', message: '扫描目录已移动或替换，请重新选择' },
+    roots: [{ path: '/tmp/repo-1', name: 'repo-1', selected: true }],
+    agentOptions: [],
+    selectedAgentIds: [],
+    inventory: null
+  };
+  dlg.render();
+  assert.equal(dlg.scanSettingsOpen, true);
+  assert.ok(dlg.content.querySelector('[data-owld-scan-settings="true"]').open, 'scan settings must auto-open on failure');
+  assert.ok(dlg.footerLeft.querySelector('[data-owld-action="choose-roots"]'), 'choose-roots button must be exposed on failure');
+  assert.ok(dlg.footerLeft.querySelector('[data-owld-action="web-overview"]'), 'web-overview button must be exposed on failure');
+
+  // 2. Existing-project preselection & unbound quick button when defaultBotId matches
+  const bots = [
+    { ref: { type: 'BotInstanceRef', id: 'botref_harvis' }, botId: 'wave_brain', name: 'HarvisBrain' },
+    { ref: { type: 'BotInstanceRef', id: 'botref_studio' }, botId: 'botstudio', name: 'botstudio' }
+  ];
+  const existingOnlyProjects = [
+    {
+      id: 'p-bound-studio',
+      name: 'Already Studio',
+      status: 'existing',
+      existingProjects: [{ id: 'ep-bound', name: 'Already Studio', bots: [{ ref: { type: 'BotInstanceRef', id: 'botref_studio' } }] }],
+      roots: [{ path: '/tmp/already-studio', name: 'already-studio', status: 'ready', existingProjects: [{ id: 'ep-bound' }] }]
+    }
+  ];
+  for (let i = 1; i <= 7; i++) {
+    existingOnlyProjects.push({
+      id: `p-unbound-${i}`,
+      name: `Repo Unbound ${i}`,
+      status: 'existing',
+      existingProjects: [{ id: `ep-${i}`, name: `Repo Unbound ${i}`, bots: [{ ref: { type: 'BotInstanceRef', id: 'botref_harvis' } }] }],
+      roots: [{ path: `/tmp/unbound-${i}`, name: `unbound-${i}`, status: 'ready', existingProjects: [{ id: `ep-${i}` }] }]
+    });
+  }
+  const preview = { scanId: 'scan-existing-only', bots, projects: existingOnlyProjects };
+  dlg.autoPreselectDiscoveredProjects(preview);
+
+  assert.equal(dlg.projectImportDraft.has('p-bound-studio'), false, 'already-bound project stays unchecked');
+  for (let i = 1; i <= 5; i++) {
+    const draft = dlg.projectImportDraft.get(`p-unbound-${i}`);
+    assert.ok(draft && draft.paths.size === 1, `top unbound project ${i} should be preselected`);
+    assert.equal(draft.botChoice, 'botref_studio');
+  }
+  assert.equal(dlg.projectImportDraft.has('p-unbound-6'), false, 'auto-preselection caps at top 5 unbound existing projects');
+
+  dlg.state.status = 'scanned';
+  dlg.state.inventory = { id: 'scan-existing-only', status: 'complete', projects: [{ id: 'x', name: 'x' }] };
+  dlg.projectPreview = preview;
+  dlg.render();
+  assert.ok(dlg.content.querySelector('[data-owld-import-select-unbound="true"]'), 'renderProjectImport must render select-unbound quick link');
+  dlg.close();
+});
+
+test('renderDiscoveryOverviewHtml includes unbound filter tab, button, and defaultBot helpers', () => {
+  const html = renderDiscoveryOverviewHtml({
+    token: 'tok-test-123456',
+    apiBaseUrl: 'http://127.0.0.1:12345',
+    initialPayload: {
+      scanId: 'scan-html-1',
+      defaultBotId: 'botstudio',
+      projects: [],
+      bots: [{ ref: { type: 'BotInstanceRef', id: 'botref_studio' }, botId: 'botstudio', name: 'botstudio' }]
+    }
+  });
+  assert.match(html, /data-filter="unbound"/);
+  assert.match(html, /id="btn-select-unbound"/);
+  assert.match(html, /function resolveDefaultBotRefId\(\)/);
+  assert.match(html, /function isBoundToDefaultBot\(/);
+});
+
+test('openbot-unified-workspace empty bound projects card exposes Bind existing project button calling openProfileAssociations', () => {
+  const unifiedSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'openbot-unified-workspace.js'), 'utf8');
+  const extractFn = name => {
+    const start = unifiedSrc.indexOf('function ' + name + '(');
+    assert(start >= 0, 'missing function ' + name);
+    for (let end = unifiedSrc.indexOf('}', start); end >= 0; end = unifiedSrc.indexOf('}', end + 1)) {
+      const candidate = unifiedSrc.slice(start, end + 1);
+      try { new vm.Script('(' + candidate + ')'); return candidate; } catch (_) {}
+    }
+    assert.fail('incomplete function ' + name);
+  };
+  const dataKey = name => String(name).replace(/^data-/, '').replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  const makeNode = tag => {
+    const n = {
+      tagName: String(tag).toUpperCase(),
+      children: [],
+      dataset: {},
+      attrs: {},
+      events: {},
+      style: { setProperty() {}, removeProperty() {} },
+      _text: '',
+      className: '',
+      hidden: false,
+      disabled: false,
+      classList: {
+        add() {}, remove() {}, toggle() {}, contains() { return false; }
+      },
+      append(...items) { items.forEach(i => { if (i && typeof i === 'object') { i.parentNode = n; n.children.push(i); } }); },
+      appendChild(i) { if (i && typeof i === 'object') { i.parentNode = n; n.children.push(i); } return i; },
+      replaceChildren(...items) { n.children = []; n._text = ''; n.append(...items); },
+      addEventListener(name, fn) { (n.events[name] ||= []).push(fn); },
+      setAttribute(k, v) { n.attrs[k] = String(v); if (k.startsWith('data-')) n.dataset[dataKey(k)] = String(v); },
+      getAttribute(k) { return k.startsWith('data-') ? (n.dataset[dataKey(k)] ?? null) : (n.attrs[k] ?? null); },
+      focus() {},
+      closest() { return null; },
+      contains(target) { return target === n || n.children.some(c => c.contains(target)); },
+      querySelector(sel) { return n.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const m = String(sel).match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/);
+        const out = [];
+        const walk = cur => cur.children.forEach(ch => {
+          if (m && ch.getAttribute(m[1]) !== null && (m[2] === undefined || ch.getAttribute(m[1]) === m[2])) out.push(ch);
+          walk(ch);
+        });
+        walk(n);
+        return out;
+      }
+    };
+    Object.defineProperty(n, 'textContent', {
+      get() { return n._text + n.children.map(c => c.textContent).join(''); },
+      set(v) { n._text = String(v ?? ''); n.children = []; }
+    });
+    return n;
+  };
+  const doc = { activeElement: null, createElement: tag => makeNode(tag) };
+  doc.body = doc.createElement('body');
+  doc.activeElement = doc.body;
+  const mount = doc.createElement('section');
+  doc.body.appendChild(mount);
+  const assocCalls = [];
+  const scope = { spaceId: 'personal', scopeRevision: 1 };
+  const ctx = vm.createContext({
+    document: doc,
+    root: {},
+    Set,
+    Array,
+    Map,
+    Promise,
+    associationsMount: mount,
+    stopped: false,
+    associationEpoch: 0,
+    associationKey: '',
+    associationStatus: 'idle',
+    associationDetail: null,
+    associationExpanded: {},
+    revokedIndexRoots: new Set(),
+    scope,
+    currentPageKey: '',
+    snapshot: {
+      ok: true,
+      spaceId: 'personal',
+      scopeRevision: 1,
+      revision: 1,
+      projects: [
+        { id: 'proj-1', name: 'Active 1' },
+        { id: 'proj-2', name: 'Active 2', archivedAt: 123 }
+      ],
+      bots: [{ id: 'botref_studio', botId: 'bot_studio', name: 'botstudio' }],
+      preferences: { navigationView: 'files' }
+    },
+    getScope: () => scope,
+    getCurrentScope: () => scope,
+    getLegacyState: () => ({ activeBotId: 'bot_studio', bots: [{ id: 'bot_studio', name: 'botstudio' }] }),
+    getSidebarPreferences: () => ({ sidebarNavigationMode: 'focused' }),
+    tr: (zh, en) => en,
+    safeName: v => String(v || ''),
+    openProfileAssociations: botIds => assocCalls.push(botIds),
+    openLocalDiscovery: () => {},
+    openProjectRelationships: () => {},
+    openEntity: () => {},
+    projectFolderGroups: () => [],
+    appendProjectFolderGroups() {},
+    bridge: { unifiedWorkspaceDevelopmentPanorama() {} }
+  });
+  vm.runInContext([
+    'el', 'button', 'normalizeRef', 'refKey', 'safeName', 'getCurrentScope', 'sameScope',
+    'validResponse', 'legacyContextBot', 'currentAssociationKey', 'associationMessage',
+    'botAssociationMode', 'profileSessionMode', 'profileLinkedThreadIds', 'runtimeIdentity',
+    'historySourceIcon', 'installLogoFallback', 'creatorAvatar', 'creatorInitials',
+    'associationSessionEntry', 'associationRootIds', 'associationFileEntries',
+    'renderNeutralIdentity', 'renderAssociationRow', 'captureAssociationFocus',
+    'restoreAssociationFocus', 'experimentEnabled', 'focusedNavigation',
+    'appendFocusedProjectActions', 'appendProjectDiscoveryAction',
+    'appendProjectRelationshipsAction', 'appendBotProjectRuns', 'threadWorkbenchActive',
+    'renderBotAssociations'
+  ].map(extractFn).join('\n'), ctx);
+  const detail = {
+    ok: true,
+    spaceId: 'personal',
+    scopeRevision: 1,
+    entity: { type: 'BotInstanceRef', id: 'botref_studio', name: 'botstudio' },
+    threads: [],
+    files: [],
+    roots: [],
+    relations: []
+  };
+  ctx.renderBotAssociations(detail, ctx.currentAssociationKey());
+
+  const bindBtns = mount.querySelectorAll('[data-bot-project-action="empty-bind-existing"]');
+  assert.equal(bindBtns.length, 1);
+  assert.equal(bindBtns[0].dataset.ouwAction, undefined);
+  assert.match(String(bindBtns[0].textContent || ''), /Bind existing project \(1\)/);
+  (bindBtns[0].events.click || []).forEach(fn => fn());
+  assert.deepEqual(JSON.parse(JSON.stringify(assocCalls)), [['bot_studio']]);
 });

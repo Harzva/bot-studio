@@ -6,11 +6,12 @@ const { sha } = require('./unified-provenance');
 const { safeText } = require('./local-discovery');
 const { inspectWorktree, stableId } = require('./unified-workspace-service');
 const { enrichPreviewProjects } = require('./discovery-priority');
+const { filesystemIdentity, sameFilesystemIdentity, sameDirectoryStat } = require('./fs-identity');
 
 const kind = 'discovery-project-import';
 const reference = (type, id) => ({ type, id });
 const operation = (...parts) => 'discovery-project_' + sha(parts);
-const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const identity = stat => filesystemIdentity(stat);
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(value);
 const allowedKeys = (value, keys) => value && Object.getPrototypeOf(value) === Object.prototype &&
   Object.keys(value).every(key => keys.includes(key));
@@ -39,8 +40,7 @@ function currentIdentity(inventory, scanned) {
   try {
     const stat = fs.lstatSync(scanned.path, { bigint: true });
     if (!stat.isDirectory() || fs.realpathSync(scanned.path) !== scanned.path ||
-        String(stat.dev) !== scanned.dev || String(stat.ino) !== scanned.ino ||
-        String(stat.birthtimeNs || stat.birthtimeMs) !== scanned.birthtime) return null;
+        !sameDirectoryStat(scanned, stat)) return null;
     return identity(stat);
   } catch (_) { return null; }
 }
@@ -80,7 +80,7 @@ function catalog(workspace, { spaceId }, inventory) {
       const scanned = scannedByPath.get(folder);
       const current = currentIdentity(inventory, scanned);
       const registered = rootsByPath.get(folder) || [];
-      const matches = registered.filter(root => !!current && root.filesystemIdentity === current);
+      const matches = registered.filter(root => !!current && sameFilesystemIdentity(root.filesystemIdentity, current));
       rootRows.set(folder, { scanned, matches, path: folder, name: safeText(path.basename(folder)),
         status: current && (registered.length === 0 || matches.length > 0) ? 'ready' : 'changed',
         existingProjects: matches.flatMap(root => projectsByRoot.get(root.id) || []),
@@ -307,7 +307,7 @@ async function applyDiscoveryProjects({ workspace, scope, inventory, scanId, sel
     for (const root of roots) {
       check();
       const current = currentIdentity(inventory, root.scanned);
-      if (!current || (root.binding && root.binding.filesystemIdentity !== current)) {
+      if (!current || (root.binding && !sameFilesystemIdentity(root.binding.filesystemIdentity, current))) {
         fail('DPI_CHECKOUT_CHANGED', '工作目录已移动、替换或无法访问，请重新扫描');
       }
       const rootOp = action => operation(selection.operationId, item.projectId, action, root.path);

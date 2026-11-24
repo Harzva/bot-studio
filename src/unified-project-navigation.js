@@ -5,9 +5,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { filesystemIdentity, sameFilesystemIdentity } = require('./fs-identity');
 const ref = entity => ({ type: entity.type, id: entity.id });
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
-const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const identity = stat => filesystemIdentity(stat);
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
 class UnifiedProjectNavigation {
   constructor({ workspace, getBotDirectory = () => null }) {
@@ -59,7 +60,7 @@ class UnifiedProjectNavigation {
     if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
     const objectIdentity = identity(stat);
     let root = this.workspace.repository.listEntities({ spaceId: input.spaceId, type: 'RootBinding' }).find(item =>
-      !item.revokedAt && item.hostId === 'local' && item.filesystemIdentity === objectIdentity);
+      !item.revokedAt && item.hostId === 'local' && sameFilesystemIdentity(item.filesystemIdentity, objectIdentity));
     if (root) {
       // The same object may have moved. Reuse only a still-valid locator.
       this.workspace.root(input.spaceId, root.id);

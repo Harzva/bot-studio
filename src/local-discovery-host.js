@@ -7,6 +7,8 @@ const { scanLocalDiscovery } = require('./local-discovery');
 const { importKey } = require('./discovery-import');
 const { detectAgentSelections, publicAgentSelections, validateAgentSelections } = require('./discovery-agent-selection');
 const { buildAnalysisBatches, createDiscoveryProfile, validateRecommendations, SCHEMA_VERSION } = require('./discovery-profile');
+const { sameDirectoryStat } = require('./fs-identity');
+const { isUsefulProjectPath } = require('./discovery-priority');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const within = (file, root) => file === root || file.startsWith(root + path.sep);
@@ -105,9 +107,9 @@ class LocalDiscoveryHost {
     this.backgroundEpoch++;
     const roots = [];
     for (const input of selected) {
-      const actual = await fs.promises.realpath(input), stat = await fs.promises.lstat(actual);
+      const actual = await fs.promises.realpath(input), stat = await fs.promises.lstat(actual, { bigint: true });
       if (!stat.isDirectory()) fail('DISCOVERY_ROOTS','请选择目录');
-      if (!roots.some(root => root.path === actual)) roots.push({ id:'root_' + digest(actual).slice(0,20), path:actual, name:path.basename(actual), selected:true, dev:String(stat.dev), ino:String(stat.ino) });
+      if (!roots.some(root => root.path === actual)) roots.push({ id:'root_' + digest(actual).slice(0,20), path:actual, name:path.basename(actual), selected:true, dev:String(stat.dev), ino:String(stat.ino), birthtime:String(stat.birthtimeNs || stat.birthtimeMs) });
     }
     this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
     this.backgroundController?.abort();
@@ -116,7 +118,30 @@ class LocalDiscoveryHost {
     this.data = { status:'idle', roots, agentAccessRevision:this.data.agentAccessRevision, selectedAgentIds:this.selectedAgents(), inventory:null, proposal:null }; this.save(); return this.state(scope);
   }
   async verifyRoots(roots = this.data.roots) {
-    for (const root of roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
+    let healed = false;
+    for (const root of roots) {
+      if (!root || typeof root.path !== 'string') fail('DISCOVERY_ROOT_CHANGED', '扫描目录已移动或替换，请重新选择');
+      let stat, real;
+      try {
+        stat = await fs.promises.lstat(root.path, { bigint: true });
+        real = await fs.promises.realpath(root.path);
+      } catch {
+        fail('DISCOVERY_ROOT_CHANGED', `扫描目录已移动或替换：${path.basename(root.path)}`);
+      }
+      if (real !== root.path || !sameDirectoryStat(root, stat)) {
+        fail('DISCOVERY_ROOT_CHANGED', `扫描目录已移动或替换：${path.basename(root.path)}`);
+      }
+      const nextDev = String(stat.dev);
+      const nextBirth = String(stat.birthtimeNs || stat.birthtimeMs);
+      if (process.platform === 'darwin' && (String(root.dev) !== nextDev || (!root.birthtime && nextBirth))) {
+        root.dev = nextDev;
+        if (!root.birthtime && nextBirth) root.birthtime = nextBirth;
+        healed = true;
+      }
+    }
+    if (healed && roots === this.data.roots && !this.closing) {
+      try { this.save(); } catch (_) {}
+    }
   }
   projectImportScan(scope, scanId) {
     this.guard(scope);
@@ -182,14 +207,13 @@ class LocalDiscoveryHost {
         }
       } catch (_) {}
     }
-    const homeDir = require('node:os').homedir();
     const validRoots = [];
     for (const dirPath of candidates) {
-      if (dirPath === '/' || (homeDir && dirPath === homeDir)) continue;
+      if (!isUsefulProjectPath(dirPath)) continue;
       try {
-        const st = await fs.promises.lstat(dirPath);
+        const st = await fs.promises.lstat(dirPath, { bigint: true });
         if (!st.isSymbolicLink() && st.isDirectory()) {
-          validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino) });
+          validRoots.push({ id: 'root_' + digest(dirPath).slice(0, 20), path: dirPath, name: path.basename(dirPath), selected: true, dev: String(st.dev), ino: String(st.ino), birthtime: String(st.birthtimeNs || st.birthtimeMs) });
         }
       } catch (_) {}
       if (validRoots.length >= 32) break;
@@ -206,7 +230,13 @@ class LocalDiscoveryHost {
     if (!this.data.roots.length) this.data.roots = validRoots;
     else {
       for (const vr of validRoots) {
-        if (!this.data.roots.some(existing => existing.path === vr.path)) this.data.roots.push(vr);
+        const existingRoot = this.data.roots.find(existing => existing.path === vr.path);
+        if (!existingRoot) {
+          this.data.roots.push(vr);
+        } else if (process.platform === 'darwin' && sameDirectoryStat(existingRoot, { isSymbolicLink: () => false, isDirectory: () => true, dev: vr.dev, ino: vr.ino, birthtimeNs: vr.birthtime })) {
+          existingRoot.dev = vr.dev;
+          if (!existingRoot.birthtime && vr.birthtime) existingRoot.birthtime = vr.birthtime;
+        }
       }
       this.data.roots = this.data.roots.slice(0, 32);
     }
@@ -536,8 +566,8 @@ class LocalDiscoveryHost {
     const selected=scanProject.canonicalPath||scanProject.checkoutPaths[0];
     const identity=scanProject.checkoutIdentities.find(row=>row.path===selected);
     if(!identity||!this.data.roots.some(root=>within(selected,root.path))) fail('DISCOVERY_ROOT_SCOPE','项目不在本轮选择范围');
-    const stat=await fs.promises.lstat(selected);
-    if(stat.isSymbolicLink()||String(stat.dev)!==identity.dev||String(stat.ino)!==identity.ino||await fs.promises.realpath(selected)!==selected) fail('DISCOVERY_PROJECT_CHANGED','项目目录已移动或替换，请重新扫描');
+    const stat=await fs.promises.lstat(selected, { bigint: true });
+    if(!sameDirectoryStat(identity, stat)||await fs.promises.realpath(selected)!==selected) fail('DISCOVERY_PROJECT_CHANGED','项目目录已移动或替换，请重新扫描');
     // Native folder selection authorizes only discovered descendants; model IDs
     // resolve through this host snapshot, never through a renderer-provided path.
     const prior=workspace.repository?.getOperation({spaceId,operationId});
@@ -703,7 +733,7 @@ class LocalDiscoveryHost {
           if (!staleReason() && Array.isArray(agentProjects)) {
             for (const item of agentProjects) {
               const info = this._verifiedDirInfo(item?.canonicalPath);
-              if (!info) continue;
+              if (!info || !isUsefulProjectPath(info.canonicalPath)) continue;
               addEntry({
                 kind: 'agent-history',
                 projectId: null,

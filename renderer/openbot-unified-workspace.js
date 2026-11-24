@@ -2538,6 +2538,19 @@
           emptyCard.appendChild(el('p', 'bot-associations-empty',
             tr('当前 Bot 尚未绑定工程；可在此扫描、通过网页总览导入并自动交接。', 'No bound projects yet. Scan, pop out the HTML overview, or bind a workspace project here.')));
           var emptyBtns = el('div', 'ouw-bound-project-handoff-actions');
+          var existingActiveProjects = typeof snapshot !== 'undefined' && snapshot && Array.isArray(snapshot.projects)
+            ? snapshot.projects.filter(function (p) { return p && !p.deletedAt && !p.archivedAt; })
+            : [];
+          if (typeof openProfileAssociations === 'function' && existingActiveProjects.length) {
+            var emptyBindExistingBtn = button(
+              tr('绑定已有工程', 'Bind existing project') + ' (' + existingActiveProjects.length + ')…',
+              'ouw-small-action',
+              function () { openProfileAssociations([targetLegacyBotId]); }
+            );
+            emptyBindExistingBtn.dataset.botProjectAction = 'empty-bind-existing';
+            emptyBindExistingBtn.dataset.ouwAssociationFocus = 'bot-proj-empty-bind-existing';
+            emptyBtns.appendChild(emptyBindExistingBtn);
+          }
           if (typeof openLocalDiscovery === 'function') {
             var emptyScanBtn = button(tr('扫描/导入并绑定工程…', 'Scan & bind project…'), 'ouw-small-action', function () {
               openLocalDiscovery({ defaultBotId: targetLegacyBotId });

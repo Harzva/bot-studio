@@ -59,7 +59,7 @@ const CONTEXT_COMPACTION_THRESHOLD_CHARS = 96 * 1024;
 const CONTEXT_COMPACTION_KEEP_MESSAGES = 20;
 const uid = type => type + '_' + crypto.randomUUID();
 const clone = value => structuredClone(value);
-const filesystemIdentity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const { filesystemIdentity, sameFilesystemIdentity } = require('./fs-identity');
 const filesystemSignature = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':');
 const reference = entity => ({ type: entity.type, id: entity.id });
 const actor = { sourceType: 'desktop-owner', storeId: 'local', nativeId: 'owner' };
@@ -1446,7 +1446,7 @@ class UnifiedWorkspaceService {
     let status = root.revokedAt ? 'revoked' : root.online === false || root.hostId !== 'local' ? 'offline' : 'online';
     if (status === 'online') try {
       const stat = fs.statSync(fs.realpathSync(root.canonicalPath), { bigint: true });
-      if (!stat.isDirectory() || filesystemIdentity(stat) !== root.filesystemIdentity) status = 'replaced';
+      if (!stat.isDirectory() || !sameFilesystemIdentity(filesystemIdentity(stat), root.filesystemIdentity)) status = 'replaced';
     } catch (error) { status = error.code === 'EACCES' ? 'denied' : 'offline'; }
     return { ...root, path: root.canonicalPath, status };
   }
@@ -1457,7 +1457,7 @@ class UnifiedWorkspaceService {
     let stat;
     try { stat = fs.statSync(fs.realpathSync(root.canonicalPath), { bigint: true }); }
     catch (error) { fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE', '目录不可访问；若已移动，请重新定位原目录'); }
-    if (!stat.isDirectory() || !root.filesystemIdentity || filesystemIdentity(stat) !== root.filesystemIdentity) fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
+    if (!stat.isDirectory() || !root.filesystemIdentity || !sameFilesystemIdentity(filesystemIdentity(stat), root.filesystemIdentity)) fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
     return this.publicRoot(root);
   }
   bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null, expectedDirectory = null) {
@@ -1468,7 +1468,7 @@ class UnifiedWorkspaceService {
     if (!stat.isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
     const identity = filesystemIdentity(stat);
     if (expectedDirectory && (expectedDirectory.canonicalPath !== canonicalPath ||
-        expectedDirectory.filesystemIdentity !== identity || fs.realpathSync(chosenPath) !== canonicalPath ||
+        !sameFilesystemIdentity(expectedDirectory.filesystemIdentity, identity) || fs.realpathSync(chosenPath) !== canonicalPath ||
         expectedDirectory.commonDirectory && worktree?.commonDirectory !== expectedDirectory.commonDirectory)) {
       fail('UW_ROOT_REPLACED', '选中的工作树身份已变化，请重新扫描');
     }
@@ -1490,7 +1490,7 @@ class UnifiedWorkspaceService {
     if (previous.revokedAt || previous.deletedAt) fail('UW_ROOT_REVOKED', '目录访问已撤销，请新建绑定');
     if ([...this.active.values()].some(runtime => runtime.spaceId === spaceId && runtime.root?.id === rootId)) fail('UW_ROOT_BUSY', '请先停止使用此目录的任务');
     const canonicalPath = fs.realpathSync(chosenPath), stat = fs.statSync(canonicalPath, { bigint: true });
-    if (!stat.isDirectory() || filesystemIdentity(stat) !== previous.filesystemIdentity) fail('UW_ROOT_IDENTITY_MISMATCH', '只能重新定位同一个原目录；其他目录请新建绑定');
+    if (!stat.isDirectory() || !sameFilesystemIdentity(filesystemIdentity(stat), previous.filesystemIdentity)) fail('UW_ROOT_IDENTITY_MISMATCH', '只能重新定位同一个原目录；其他目录请新建绑定');
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
       const entity = prior.results?.[0]?.entity;

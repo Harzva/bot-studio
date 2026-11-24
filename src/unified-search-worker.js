@@ -7,6 +7,7 @@ const zlib=require('node:zlib');
 const { parentPort, workerData } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const { TextDecoder } = require('node:util');
+const { filesystemIdentity, sameFilesystemIdentity } = require('./fs-identity');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const fail = (code, message) => { throw Object.assign(new Error(message || code), { code }); };
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -69,7 +70,7 @@ const jobs = new Map(), watchers = new Map(), invalidated = new Set();
 let closing = false; const cancellations = new Map();
 index.function('uw_alive', id => { const token=cancellations.get(id); if (token && Atomics.load(token, 0)) fail('CANCELLED'); return 1; });
 const rootKey = root => root.spaceId + '\0' + root.id;
-const identity = stat => [stat.dev, stat.ino, stat.birthtimeNs || stat.birthtimeMs].join(':');
+const identity = stat => filesystemIdentity(stat);
 const signature = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].join(':');
 function coarseTimestampOverlap(row, stat) {
   // HFS+ reports both times at whole-second precision. An observation made in
@@ -89,11 +90,11 @@ function checkRoot(root, create = false) {
   catch (error) { fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE'); }
   if (canonical !== root.path || !stat.isDirectory()) fail('ROOT_PATH_CHANGED');
   const key = rootKey(root), prior = prepared(identities, 'SELECT * FROM roots WHERE root_key=?').get(key);
-  if (prior && prior.identity !== identity(stat)) fail('ROOT_REPLACED', 'A new worktree at the same path requires a new binding.');
+  if (prior && !sameFilesystemIdentity(prior.identity, identity(stat))) fail('ROOT_REPLACED', 'A new worktree at the same path requires a new binding.');
   if (prior && (prior.host_id !== root.hostId || prior.space_id !== root.spaceId)) fail('ROOT_IDENTITY_MISMATCH');
   if (create) {
     prepared(identities, `INSERT INTO roots(root_key,root_id,space_id,host_id,path,identity,revision) VALUES(?,?,?,?,?,?,?)
-      ON CONFLICT(root_key) DO UPDATE SET path=excluded.path,revision=excluded.revision`).run(key, root.id, root.spaceId, root.hostId, root.path, identity(stat), JSON.stringify(root.revision));
+      ON CONFLICT(root_key) DO UPDATE SET path=excluded.path,identity=excluded.identity,revision=excluded.revision`).run(key, root.id, root.spaceId, root.hostId, root.path, identity(stat), JSON.stringify(root.revision));
     invalidated.delete(key);
   } else if (invalidated.has(key)) fail('ROOT_ACCESS_DENIED');
   return { key, prior, stat };

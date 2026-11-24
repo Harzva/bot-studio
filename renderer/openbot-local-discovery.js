@@ -1011,13 +1011,8 @@
     if (!preview || !Array.isArray(preview.projects) || !preview.scanId || this.preselectedScanId === preview.scanId) return;
     this.preselectedScanId = preview.scanId;
     var bots = Array.isArray(preview.bots) ? preview.bots : [];
-    var defaultBotId = this.defaultBotId();
-    var matchedDefault = defaultBotId ? bots.find(function (bot) {
-      return bot && ((bot.ref && String(bot.ref.id || '') === defaultBotId) ||
-        (bot.botId && String(bot.botId) === defaultBotId) ||
-        (bot.id && String(bot.id) === defaultBotId));
-    }) : null;
-    var defaultBotRefId = matchedDefault && matchedDefault.ref ? String(matchedDefault.ref.id || '') : '';
+    var defaultBotRefId = resolveDefaultBotRefId(this, bots);
+    var preselectedCount = 0;
     for (var i = 0; i < preview.projects.length; i++) {
       var project = preview.projects[i];
       if (!project || !project.id) continue;
@@ -1028,13 +1023,36 @@
       });
       if (!readyRoots.length) continue;
       var draft = choiceFor(this, project.id);
-      if (draft.paths.size > 0) continue;
+      if (draft.paths.size > 0) {
+        preselectedCount += 1;
+        continue;
+      }
       readyRoots.forEach(function (row) { draft.paths.add(row.path); });
+      preselectedCount += 1;
       if (!draft.botChoice) {
         var recRefId = project.recommendedBot && project.recommendedBot.botRef ? String(project.recommendedBot.botRef.id || '') : '';
         var hasRec = !!recRefId && bots.some(function (bot) { return bot && bot.ref && String(bot.ref.id || '') === recRefId; });
         if (hasRec) draft.botChoice = recRefId;
         else if (defaultBotRefId) draft.botChoice = defaultBotRefId;
+      }
+    }
+    if (preselectedCount === 0 && defaultBotRefId) {
+      var unboundBudget = 5;
+      for (var j = 0; j < preview.projects.length && unboundBudget > 0; j++) {
+        var candidate = preview.projects[j];
+        if (!candidate || !candidate.id || isProjectBoundToBotRef(candidate, defaultBotRefId)) continue;
+        var candidateRoots = (Array.isArray(candidate.roots) ? candidate.roots : []).filter(function (row) {
+          return row && row.path && row.status !== 'changed';
+        });
+        if (!candidateRoots.length) continue;
+        var existingDraft = choiceFor(this, candidate.id);
+        if (existingDraft.paths.size > 0) {
+          unboundBudget -= 1;
+          continue;
+        }
+        candidateRoots.forEach(function (row) { existingDraft.paths.add(row.path); });
+        if (!existingDraft.botChoice) existingDraft.botChoice = defaultBotRefId;
+        unboundBudget -= 1;
       }
     }
   };
@@ -1095,10 +1113,37 @@
     return target.choices.find(function (project) { return project.id === id; });
   }
 
-  function projectImportBotChoice(destination, draft, bots) {
+  function resolveDefaultBotRefId(dialog, bots) {
+    var defaultBotId = dialog && typeof dialog.defaultBotId === 'function' ? String(dialog.defaultBotId() || '') : '';
+    if (!defaultBotId || !Array.isArray(bots)) return '';
+    var matched = bots.find(function (bot) {
+      return bot && ((bot.ref && String(bot.ref.id || '') === defaultBotId) ||
+        (bot.botId && String(bot.botId) === defaultBotId) ||
+        (bot.id && String(bot.id) === defaultBotId));
+    });
+    return matched && matched.ref ? String(matched.ref.id || '') : '';
+  }
+
+  function destinationHasBotRef(destination, botRefId) {
+    if (!botRefId || !destination || !Array.isArray(destination.bots)) return false;
+    return destination.bots.some(function (bot) {
+      return bot && bot.ref && String(bot.ref.id || '') === String(botRefId);
+    });
+  }
+
+  function isProjectBoundToBotRef(project, botRefId) {
+    if (!botRefId || !project) return false;
+    var existing = Array.isArray(project.existingProjects) ? project.existingProjects : [];
+    return existing.some(function (dest) { return destinationHasBotRef(dest, botRefId); });
+  }
+
+  function projectImportBotChoice(destination, draft, bots, defaultBotRefId) {
     var available = function (id) { return bots.some(function (bot) { return bot.ref.id === id; }); };
     if (draft.botChoice === createProjectBot || draft.botChoice === importProjectOnly) return draft.botChoice;
     if (draft.botChoice) return available(draft.botChoice) ? draft.botChoice : '';
+    if (defaultBotRefId && available(defaultBotRefId) && !destinationHasBotRef(destination, defaultBotRefId)) {
+      return defaultBotRefId;
+    }
     var linked = destination?.bots || [];
     if (!linked.length) return createProjectBot;
     return linked.length === 1 && available(linked[0].ref?.id) ? linked[0].ref.id : '';
@@ -1131,7 +1176,7 @@
       var entry = { projectId: project.id, rootPaths: selected.map(function (row) { return row.path; }) };
       if (targets.needsChoice) entry.existingProjectId = destination?.id || null;
       if (destination) destinations.set(project.id, destination.id);
-      var botChoice = projectImportBotChoice(destination, draft, this.projectPreview.bots || []);
+      var botChoice = projectImportBotChoice(destination, draft, this.projectPreview.bots || [], resolveDefaultBotRefId(this, this.projectPreview.bots || []));
       if (!botChoice) {
         this.clearActionError();
         this.clearStateError();
@@ -1468,6 +1513,7 @@
     var settingsDisclosure = el('details', 'owld-scan-settings');
     settingsDisclosure.dataset.owldScanSettings = 'true';
     if (this.scanSettingsOpen === null) this.scanSettingsOpen = !this.state.inventory?.id;
+    if (this.state.status === 'failed' && !(this.state.inventory?.projects?.length)) this.scanSettingsOpen = true;
     settingsDisclosure.open = this.scanSettingsOpen;
     settingsDisclosure.addEventListener('toggle', function () { self.scanSettingsOpen = settingsDisclosure.open; });
     var settingsSummary = el('summary', 'owld-settings-summary');
@@ -1526,6 +1572,18 @@
         footerLeft.appendChild(retry);
       }
       if (this.state.status === 'failed') footerLeft.appendChild(button(tr('刷新状态', 'Refresh status'), 'owld-link', function () { self.loadState(); }));
+      if (this.state.status === 'failed' || !this.canReviewProjects()) {
+        if (typeof this.chooseRoots === 'function' && this.canStartDiscovery()) {
+          var chooseBtn = button(roots.length ? tr('重新选择目录…', 'Choose folders again…') : tr('选择目录…', 'Choose folders…'), 'owld-secondary', function () { self.chooseRoots(); });
+          chooseBtn.dataset.owldAction = 'choose-roots';
+          footerLeft.appendChild(chooseBtn);
+        }
+        if (typeof this.openWebOverview === 'function') {
+          var webBtn = button(tr('弹出网页总览 (HTML)', 'Pop-out Web Overview'), 'owld-secondary', function () { self.openWebOverview(); });
+          webBtn.dataset.owldAction = 'web-overview';
+          footerLeft.appendChild(webBtn);
+        }
+      }
     }
     var footerRight = this.footerRight;
     var canResumeApply = this.state.applyStarted === true && (this.state.status === 'failed' || this.state.status === 'cancelled');
@@ -1853,7 +1911,29 @@
     ctaCopy.appendChild(selectionCount);
     ctaCopy.appendChild(el('p', 'owld-help', tr('勾选工作树，再为对应工程新建或关联 BOT。新建的 BOT 会出现在左侧。', 'Select worktrees and create or link a BOT for each project. New BOTs appear in the sidebar.')));
     ctaBanner.appendChild(ctaCopy);
+    var dialogRef = this;
+    var defaultBotRefId = resolveDefaultBotRefId(dialogRef, preview.bots || []);
     var ctaActions = el('div', 'owld-import-cta-actions');
+    var unboundForDefault = defaultBotRefId ? (preview.projects || []).filter(function (proj) {
+      return proj && !isProjectBoundToBotRef(proj, defaultBotRefId) && (proj.roots || []).some(function (r) {
+        return r && r.path && r.status !== 'changed';
+      });
+    }) : [];
+    if (unboundForDefault.length) {
+      var selectUnboundBtn = button(tr('全选未绑定到当前 BOT', 'Select unbound for this BOT') + ' (' + unboundForDefault.length + ')', 'owld-link owld-import-quick-link', function () {
+        unboundForDefault.forEach(function (proj) {
+          var draft = choiceFor(dialogRef, proj.id);
+          (proj.roots || []).forEach(function (r) {
+            if (r && r.path && r.status !== 'changed') draft.paths.add(r.path);
+          });
+          if (!draft.botChoice) draft.botChoice = defaultBotRefId;
+        });
+        dialogRef.render();
+      });
+      selectUnboundBtn.disabled = busy;
+      selectUnboundBtn.dataset.owldImportSelectUnbound = 'true';
+      ctaActions.appendChild(selectUnboundBtn);
+    }
     var unimportedReady = (preview.projects || []).filter(function (proj) {
       var hasExisting = Array.isArray(proj.existingProjects) && proj.existingProjects.length > 0;
       return !hasExisting && proj.status !== 'existing' && (proj.roots || []).some(function (r) {
@@ -2018,7 +2098,7 @@
             tr('请选择 BOT', 'Choose a BOT'), botChoices);
           botField.select.dataset.owldImportBot = project.id;
           botField.select.required = true;
-          botField.select.value = projectImportBotChoice(destination, choice, bots);
+          botField.select.value = projectImportBotChoice(destination, choice, bots, resolveDefaultBotRefId(this, bots));
           botField.select.addEventListener('change', function () { choice.botChoice = botField.select.value; });
           fieldset.appendChild(botField.field);
         }

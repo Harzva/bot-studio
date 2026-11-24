@@ -65,7 +65,30 @@ function isUsefulProjectPath(p) {
   const resolved = path.resolve(p);
   if (resolved === path.parse(resolved).root) return false;
   const home = os.homedir();
-  if (home && resolved === path.resolve(home)) return false;
+  const homeResolved = home ? path.resolve(home) : '';
+  if (homeResolved && resolved === homeResolved) return false;
+  let tmpReal = '';
+  try { tmpReal = fs.realpathSync(os.tmpdir()); } catch { tmpReal = ''; }
+  const blockedExact = new Set([
+    '/tmp',
+    '/private/tmp',
+    '/var/folders',
+    '/private/var/folders',
+    '/System',
+    '/Library',
+    '/Applications',
+    path.resolve(os.tmpdir()),
+    tmpReal,
+    homeResolved ? path.join(homeResolved, 'Library') : ''
+  ].filter(Boolean));
+  if (blockedExact.has(resolved)) return false;
+  const blockedPrefixes = [
+    '/System' + path.sep,
+    '/Library' + path.sep,
+    homeResolved ? path.join(homeResolved, 'Library') + path.sep : ''
+  ].filter(Boolean);
+  if (blockedPrefixes.some(prefix => resolved.startsWith(prefix))) return false;
+  if (/(?:^|\/)bot-benchmark-tmp(?:\/|$)/.test(resolved)) return false;
   return true;
 }
 
@@ -1211,5 +1234,6 @@ module.exports = {
   enrichPreviewProjects,
   normalizePathKey,
   normalizeTimestampMs,
-  runtimeLabel
+  runtimeLabel,
+  isUsefulProjectPath
 };

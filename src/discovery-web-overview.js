@@ -367,12 +367,14 @@ function renderDiscoveryOverviewHtml({
           <div class="toolbar-group" role="tablist" aria-label="工程筛选">
             <button type="button" class="btn tab active" data-filter="all">全部</button>
             <button type="button" class="btn tab" data-filter="new">未导入</button>
+            <button type="button" class="btn tab" data-filter="unbound">当前 Bot 未绑定</button>
             <button type="button" class="btn tab" data-filter="high">核心重点</button>
             <button type="button" class="btn tab" data-filter="existing">已导入</button>
           </div>
         </div>
         <div class="toolbar-group">
           <button type="button" class="btn" id="btn-select-new">全选未导入</button>
+          <button type="button" class="btn" id="btn-select-unbound">选当前 Bot 未绑定</button>
           <button type="button" class="btn" id="btn-select-top5">选前 5 重点</button>
           <button type="button" class="btn" id="btn-clear">清空</button>
         </div>
@@ -440,23 +442,47 @@ function renderDiscoveryOverviewHtml({
         return c + ' 次';
       }
 
+      function resolveDefaultBotRefId() {
+        var bots = payload.bots || [];
+        var defId = String(payload.defaultBotId || '');
+        if (!defId) return '';
+        var found = bots.find(function (b) {
+          return b && ((b.ref && b.ref.id === defId) || b.botId === defId || b.id === defId);
+        });
+        return found && found.ref && found.ref.id ? String(found.ref.id) : '';
+      }
+
+      function isBoundToDefaultBot(proj) {
+        var defRefId = resolveDefaultBotRefId();
+        if (!defRefId || !proj || !Array.isArray(proj.existingProjects)) return false;
+        return proj.existingProjects.some(function (dest) {
+          return dest && Array.isArray(dest.bots) && dest.bots.some(function (b) {
+            return b && b.ref && String(b.ref.id || '') === defRefId;
+          });
+        });
+      }
+
       function resolveDefaultBotChoice(project) {
+        var defRefId = resolveDefaultBotRefId();
+        if (defRefId && !isBoundToDefaultBot(project)) {
+          return defRefId;
+        }
         if (project.recommendedBot && project.recommendedBot.botRef && project.recommendedBot.botRef.id) {
           return String(project.recommendedBot.botRef.id);
         }
-        var bots = payload.bots || [];
-        var defId = String(payload.defaultBotId || '');
-        if (defId) {
-          var found = bots.find(function (b) {
-            return b && ((b.ref && b.ref.id === defId) || b.botId === defId || b.id === defId);
-          });
-          if (found && found.ref && found.ref.id) return String(found.ref.id);
-        }
+        if (defRefId) return defRefId;
         return ':create-bot';
       }
 
       function initDrafts(resetChecked) {
         var projects = payload.projects || [];
+        var newCount = projects.filter(function (proj) {
+          var readyRoots = (proj.roots || []).filter(function (r) { return r && r.status !== 'changed'; });
+          var unimportedReady = readyRoots.filter(function (r) { return !(r.existingProjects && r.existingProjects.length); });
+          return proj.status !== 'existing' && unimportedReady.length > 0;
+        }).length;
+        var defRefId = resolveDefaultBotRefId();
+        var unboundBudget = newCount === 0 && defRefId ? 5 : 0;
         projects.forEach(function (proj) {
           var existing = draftMap.get(proj.id);
           if (existing && !resetChecked) return;
@@ -464,8 +490,10 @@ function renderDiscoveryOverviewHtml({
           var unimportedReady = readyRoots.filter(function (r) { return !(r.existingProjects && r.existingProjects.length); });
           var rootSet = new Set((unimportedReady.length ? unimportedReady : readyRoots).map(function (r) { return r.path; }));
           var isNew = proj.status !== 'existing' && unimportedReady.length > 0;
+          var shouldPreselectUnbound = !isNew && unboundBudget > 0 && readyRoots.length > 0 && !isBoundToDefaultBot(proj);
+          if (shouldPreselectUnbound) unboundBudget -= 1;
           draftMap.set(proj.id, {
-            checked: existing ? existing.checked : isNew,
+            checked: existing ? existing.checked : (isNew || shouldPreselectUnbound),
             rootPaths: rootSet,
             botChoice: existing ? existing.botChoice : resolveDefaultBotChoice(proj)
           });
@@ -491,6 +519,7 @@ function renderDiscoveryOverviewHtml({
         var q = queryText.trim().toLowerCase();
         return list.filter(function (proj) {
           if (filterBy === 'new' && proj.status === 'existing') return false;
+          if (filterBy === 'unbound' && isBoundToDefaultBot(proj)) return false;
           if (filterBy === 'existing' && proj.status !== 'existing') return false;
           if (filterBy === 'high' && ((proj.priority && proj.priority.score) || 0) < 65) return false;
           if (!q) return true;
@@ -832,6 +861,24 @@ function renderDiscoveryOverviewHtml({
         });
         renderProjects();
       });
+
+      var unboundTabEl = document.querySelector('[data-filter="unbound"]');
+      if (unboundTabEl && !resolveDefaultBotRefId()) unboundTabEl.style.display = 'none';
+      var selectUnboundEl = document.getElementById('btn-select-unbound');
+      if (selectUnboundEl) {
+        if (!resolveDefaultBotRefId()) selectUnboundEl.style.display = 'none';
+        selectUnboundEl.addEventListener('click', function () {
+          var defRefId = resolveDefaultBotRefId();
+          (payload.projects || []).forEach(function (p) {
+            var d = draftMap.get(p.id);
+            if (d && !isBoundToDefaultBot(p) && d.rootPaths.size > 0) {
+              d.checked = true;
+              if (defRefId) d.botChoice = defRefId;
+            }
+          });
+          renderProjects();
+        });
+      }
       document.getElementById('btn-select-top5').addEventListener('click', function () {
         var ranked = sortProjects(payload.projects || []);
         draftMap.forEach(function (d) { d.checked = false; });
