@@ -2,11 +2,94 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { CUA_DRIVER_PINS } = require('../src/cua-driver-client');
 const TEAM = 'YCK386LBJ7';
+const DEFAULT_APP_BUNDLE_ID = 'app.openbot.desktop';
+const SHA1_HEX_RE = /^[A-F0-9]{40}$/;
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+
+function DEFAULT_LOCAL_SIGNING_CONFIG() {
+  return path.join(os.homedir(), 'Library/Application Support/BotStudio/signing/local-signing.json');
+}
+
+function pinnedDesignatedRequirement(config, bundleId = DEFAULT_APP_BUNDLE_ID) {
+  return `identifier "${bundleId}" and certificate leaf = H"${String(config.certificateSha1 || '').toLowerCase()}"`;
+}
+
+function loadLocalSigningConfig(configPath = process.env.OPENBOT_LOCAL_SIGNING_CONFIG || DEFAULT_LOCAL_SIGNING_CONFIG()) {
+  let stat;
+  try {
+    stat = fs.lstatSync(configPath);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`Local signing configuration is not a regular file: ${configPath}`);
+  }
+  if ((typeof process.getuid === 'function' && stat.uid !== process.getuid()) || (stat.mode & 0o022)) {
+    throw new Error(`Local signing configuration has unsafe ownership or permissions: ${configPath}`);
+  }
+  let value;
+  try {
+    value = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Invalid local signing JSON (${configPath}): ${error.message}`);
+  }
+  if (!value || typeof value !== 'object' || value.schemaVersion !== 1 ||
+      typeof value.name !== 'string' || !value.name.trim() ||
+      !Array.isArray(value.bundleIdentifiers) || !value.bundleIdentifiers.includes(DEFAULT_APP_BUNDLE_ID) ||
+      typeof value.certificateSha1 !== 'string' || !SHA1_HEX_RE.test(value.certificateSha1) ||
+      typeof value.certificateSha256 !== 'string' || !SHA256_HEX_RE.test(value.certificateSha256) ||
+      typeof value.certificatePath !== 'string' || !path.isAbsolute(value.certificatePath)) {
+    throw new Error('Local signing configuration failed schema validation; refusing identity fallback');
+  }
+  let certStat;
+  try {
+    certStat = fs.lstatSync(value.certificatePath);
+  } catch (error) {
+    throw new Error(`Pinned leaf certificate file unavailable (${value.certificatePath}): ${error.message}`);
+  }
+  if (certStat.isSymbolicLink() || !certStat.isFile()) {
+    throw new Error(`Pinned leaf certificate path is not a regular file: ${value.certificatePath}`);
+  }
+  let certDer;
+  try {
+    const certPem = fs.readFileSync(value.certificatePath, 'utf8');
+    certDer = new crypto.X509Certificate(certPem).raw;
+  } catch (error) {
+    throw new Error(`Invalid pinned X.509 PEM certificate (${value.certificatePath}): ${error.message}`);
+  }
+  const actualSha1 = crypto.createHash('sha1').update(certDer).digest('hex').toUpperCase();
+  const actualSha256 = crypto.createHash('sha256').update(certDer).digest('hex').toLowerCase();
+  if (actualSha1 !== value.certificateSha1 || actualSha256 !== value.certificateSha256) {
+    throw new Error('Pinned leaf certificate digest mismatch; refusing identity fallback');
+  }
+  return value;
+}
+
+function readAppBundleId(app) {
+  const plist = path.join(app, 'Contents', 'Info.plist');
+  return execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', plist], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+function readDesignatedRequirements(app, run) {
+  if (run !== runCodesign) {
+    return String(run(['-d', '-r-', app]) || '');
+  }
+  const result = spawnSync('/usr/bin/codesign', ['-d', '-r-', app], { encoding: 'utf8' });
+  if (result.status !== 0 || result.error) {
+    throw new Error(`Cannot inspect designated requirements for ${app}: ${(result.stderr || '').trim()}`);
+  }
+  return `${result.stdout || ''}\n${result.stderr || ''}`;
+}
 const OFFICIAL_FILES = Object.freeze([
   { relative: 'vendor/cua-driver/cua-driver', sha256: CUA_DRIVER_PINS.binary },
   { relative: 'node_modules/@trycua/cua-driver-darwin-arm64/cua_driver_node_runtime.node', sha256: CUA_DRIVER_PINS.nodeRuntime },
@@ -85,10 +168,18 @@ function pathPresent(file) {
   try { fs.lstatSync(file); return true; }
   catch (error) { if (error.code === 'ENOENT') return false; throw error; }
 }
-function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'), testHooks } = {}) {
+function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'), testHooks, localSigningConfig } = {}) {
   app = path.resolve(app);
   const run = testHooks?.run || runCodesign;
   const records = testHooks?.officialFiles || OFFICIAL_FILES;
+  const signingConfig = localSigningConfig !== undefined
+    ? localSigningConfig
+    : (testHooks ? null : loadLocalSigningConfig());
+  const bundleId = signingConfig ? (testHooks?.bundleId || readAppBundleId(app)) : '';
+  if (signingConfig && (!Array.isArray(signingConfig.bundleIdentifiers) || !signingConfig.bundleIdentifiers.includes(bundleId))) {
+    throw new Error(`Pinned local signing identity is scoped to ${signingConfig.bundleIdentifiers?.join(', ') || '(none)'}, refusing ${bundleId || '(unknown)'}`);
+  }
+  const pinnedReq = signingConfig ? pinnedDesignatedRequirement(signingConfig, bundleId) : '';
   const unpacked = path.join(app, 'Contents/Resources/app.asar.unpacked');
   const hasPackagedOfficialCua = records.some(record => pathPresent(path.join(unpacked, record.relative)));
   const externalizedCua = !testHooks?.officialFiles && !hasPackagedOfficialCua &&
@@ -123,14 +214,25 @@ function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'),
     return [...inventory.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
   const resourceBundlesBefore = bundleInventory();
-  function sign(file) {
+  function sign(file, { isOuter = false } = {}) {
     let signed = false;
     try { signatureDetails(file, run); signed = true; } catch { /* Unsigned local helper. */ }
+    if (signingConfig) {
+      run([
+        '--force',
+        '--timestamp=none',
+        '--sign', signingConfig.certificateSha1,
+        ...(isOuter ? ['--requirements', '=designated => ' + pinnedReq] : []),
+        ...(signed ? ['--preserve-metadata=entitlements'] : []),
+        file,
+      ]);
+      return;
+    }
     run(['--force', '--sign', '-', ...(signed ? ['--preserve-metadata=entitlements'] : []), file]);
   }
   for (const file of plan.nativeFiles) if (!file.startsWith(resourcesRoot)) sign(file);
   for (const bundle of plan.nestedBundles) if (!bundle.startsWith(resourcesRoot)) sign(bundle);
-  sign(plan.outerBundle);
+  sign(plan.outerBundle, { isOuter: true });
   const after = externalizedCua ? [] : verifyOfficial(unpacked, records, run);
   const sourceAfter = externalizedCua ? [] : verifyOfficial(sourceRoot, records, run);
   if (JSON.stringify(before) !== JSON.stringify(after) || JSON.stringify(sourceBefore) !== JSON.stringify(sourceAfter)) {
@@ -139,9 +241,41 @@ function signMacPreservingCua(app, { sourceRoot = path.resolve(__dirname, '..'),
   for (const record of resourceBefore) if (sha256(record.path) !== record.sha256 || (fs.lstatSync(record.path).mode & 0o777) !== record.mode) throw new Error('Fingerprint-protected runtime resource changed: ' + record.path);
   if (JSON.stringify(resourceBundlesBefore) !== JSON.stringify(bundleInventory())) throw new Error('Fingerprint-protected resource bundle changed during signing');
   run(['--verify', '--deep', '--strict', app]);
-  return { app, officialFiles: after, preservedRuntimeResources: resourceBefore, preservedResourceBundles: resourceBundles, signedNativeFiles: plan.nativeFiles.filter(file => !file.startsWith(resourcesRoot)), signedNestedBundles: plan.nestedBundles.filter(file => !file.startsWith(resourcesRoot)), outerSigned: true, verified: true };
+  if (signingConfig) {
+    run(['--verify', '--strict', '--test-requirement', '=' + pinnedReq, app]);
+    const reqOut = readDesignatedRequirements(app, run);
+    if (!reqOut.split(/\r?\n/).includes('designated => ' + pinnedReq)) {
+      throw new Error('App does not preserve the explicit pinned designated requirement');
+    }
+  }
+  return {
+    app,
+    officialFiles: after,
+    preservedRuntimeResources: resourceBefore,
+    preservedResourceBundles: resourceBundles,
+    signedNativeFiles: plan.nativeFiles.filter(file => !file.startsWith(resourcesRoot)),
+    signedNestedBundles: plan.nestedBundles.filter(file => !file.startsWith(resourcesRoot)),
+    outerSigned: true,
+    verified: true,
+    signing: signingConfig
+      ? {
+          mode: 'local-leaf-certificate',
+          name: signingConfig.name,
+          certificateSha1: signingConfig.certificateSha1,
+          designatedRequirement: pinnedReq,
+        }
+      : { mode: 'adhoc' },
+  };
 }
-module.exports = { OFFICIAL_FILES, collectSigningPlan, signMacPreservingCua, isMachO };
+module.exports = {
+  OFFICIAL_FILES,
+  collectSigningPlan,
+  signMacPreservingCua,
+  isMachO,
+  DEFAULT_LOCAL_SIGNING_CONFIG,
+  loadLocalSigningConfig,
+  pinnedDesignatedRequirement,
+};
 if (require.main === module) {
   const [app, ...extra] = process.argv.slice(2);
   if (!app || extra.length) { console.error('Usage: node scripts/sign-mac-preserving-cua.js APP'); process.exitCode = 2; }

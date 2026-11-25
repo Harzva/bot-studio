@@ -929,7 +929,7 @@
     addLocalSkillBtn.className='btn bot-workbench-skill-add-btn';
     addLocalSkillBtn.setAttribute('aria-expanded','false');
     addLocalSkillBtn.hidden=true;
-    var forgeSeq=0, forgeOpen=false, forgeBusy=false, forgeData=null, forgeError='', forgeStageDir='', forgeSelectedRole='', forgeIncludePersona=true, forgeCheckedSkills=Object.create(null);
+    var forgeSeq=0, forgeOpen=false, forgeBusy=false, forgeData=null, forgeError='', forgeStageDir='', forgeSelectedRole='', forgeIncludePersona=true, forgeCheckedSkills=Object.create(null), forgeEvoTab='funnel';
     var forgeReviewBtn=button(tr('审查 bot-forge 升级','Review bot-forge sync'),'workbench-bot-forge-review',function(){
       forgeOpen=!forgeOpen;
       forgeReviewBtn.setAttribute('aria-expanded',String(forgeOpen));
@@ -997,6 +997,236 @@
     moreToolsDetails.hidden=typeof bridge?.syncCanonicalSkills!=='function';
     skills.append(skillsHead,skillsStatusRow,forgePanel,poolPicker,skillList,nativeDetails,moreToolsDetails);
     var skillsSeq=0, skillsBusy=false, skillsData=null, skillsError='', skillsPoolOpen=false, skillsPoolFilter='', skillsFingerprint='';
+    function formatCompactBytes(bytes){
+      var n=Number(bytes)||0;
+      if(n>=1024*1024*1024)return (n/(1024*1024*1024)).toFixed(1)+' GB';
+      if(n>=1024*1024)return (n/(1024*1024)).toFixed(1)+' MB';
+      if(n>=1024)return (n/1024).toFixed(1)+' KB';
+      return Math.max(0,Math.round(n))+' B';
+    }
+    function renderForgeEvolution(evo){
+      if(!evo||!evo.available)return null;
+      var box=element('section');
+      box.className='bot-workbench-forge-evo';
+      box.setAttribute('data-testid','bot-forge-evolution');
+
+      var head=element('div'); head.className='bot-workbench-forge-evo-head';
+      var titleEl=element('span',tr('会话 → Bot 进化蒸馏','Session -> Bot Evolution'));
+      titleEl.className='bot-workbench-forge-evo-title';
+      var tabs=element('div'); tabs.className='bot-workbench-forge-evo-tabs'; tabs.setAttribute('role','tablist');
+      [
+        {id:'funnel',zh:'漏斗',en:'Funnel'},
+        {id:'trace',zh:'溯源',en:'Trace'},
+        {id:'bench',zh:'评测',en:'Eval'}
+      ].forEach(function(def){
+        var btn=element('button',tr(def.zh,def.en));
+        btn.type='button';
+        btn.className='btn bot-workbench-forge-evo-tab';
+        btn.setAttribute('role','tab');
+        btn.setAttribute('data-forge-evo-tab',def.id);
+        var active=forgeEvoTab===def.id;
+        btn.setAttribute('aria-selected',String(active));
+        if(active)btn.classList.add('is-active');
+        btn.addEventListener('click',function(){
+          if(forgeEvoTab===def.id)return;
+          forgeEvoTab=def.id;
+          renderForgePanel();
+        });
+        tabs.append(btn);
+      });
+      head.append(titleEl,tabs);
+      box.append(head);
+
+      var panelBody=element('div');
+      panelBody.className='bot-workbench-forge-evo-body';
+      panelBody.setAttribute('role','tabpanel');
+
+      if(forgeEvoTab==='trace'){
+        var rt=evo.roleTrace;
+        if(!rt){
+          var noRole=element('p',tr('当前尚未匹配角色，请在上方「映射角色」选择具体角色查看规则溯源。','Select a staged role above to inspect rule provenance.'));
+          noRole.className='bot-workbench-forge-empty-inline';
+          panelBody.append(noRole);
+        }else{
+          var rCount=Array.isArray(rt.rules)?rt.rules.length:0;
+          var sCount=Array.isArray(rt.skills)?rt.skills.length:0;
+          var subHead=element('div',rt.roleName+' · '+rCount+' '+tr('条规则','rules')+' / '+sCount+' '+tr('项技能','skills'));
+          subHead.className='bot-workbench-forge-evo-sub';
+          panelBody.append(subHead);
+          if(!rCount){
+            var noRules=element('p',tr('该角色当前没有新增规则溯源条目。','No rule delta provenance entries for this role.'));
+            noRules.className='bot-workbench-forge-empty-inline';
+            panelBody.append(noRules);
+          }else{
+            var traceList=element('div'); traceList.className='bot-workbench-forge-evo-trace-list';
+            rt.rules.forEach(function(rule){
+              var card=element('div'); card.className='bot-workbench-forge-evo-trace-item';
+              var top=element('div'); top.className='bot-workbench-forge-evo-trace-top';
+              var ruleTxt=element('div',rule.text||rule.id); ruleTxt.className='bot-workbench-forge-evo-trace-rule';
+              top.append(ruleTxt);
+              if(rule.confidence!=null&&Number.isFinite(Number(rule.confidence))){
+                var conf=element('span',Math.round(Number(rule.confidence)*100)+'%');
+                conf.className='bot-workbench-forge-evo-pill';
+                top.append(conf);
+              }
+              card.append(top);
+              (Array.isArray(rule.evidence)?rule.evidence:[]).forEach(function(ev){
+                var refWrap=element('div'); refWrap.className='bot-workbench-forge-evo-ev';
+                var refMeta=element('div',[
+                  ev.sourceAgent||'session',
+                  ev.sessionId||'-',
+                  ev.lineRef!=null?('L'+ev.lineRef):'',
+                  ev.signalType||''
+                ].filter(Boolean).join(' · '));
+                refMeta.className='bot-workbench-forge-evo-ev-meta';
+                refWrap.append(refMeta);
+                if(ev.excerpt){
+                  var excerpt=element('div',ev.excerpt);
+                  excerpt.className='bot-workbench-forge-evo-ev-excerpt';
+                  refWrap.append(excerpt);
+                }
+                card.append(refWrap);
+              });
+              traceList.append(card);
+            });
+            panelBody.append(traceList);
+          }
+          if(sCount){
+            var skLine=element('div',tr('关联技能：','Linked skills: ')+rt.skills.map(function(sk){
+              return sk.name+(sk.evidenceCount?(' ('+sk.evidenceCount+')'):'');
+            }).join('、'));
+            skLine.className='bot-workbench-forge-evo-foot';
+            panelBody.append(skLine);
+          }
+        }
+      }else if(forgeEvoTab==='bench'){
+        var bm=evo.benchmark;
+        if(!bm||!Array.isArray(bm.arms)||!bm.arms.length){
+          var noBm=element('p',tr('暂无闭环基准对比报告。','No closed-loop benchmark summary found.'));
+          noBm.className='bot-workbench-forge-empty-inline';
+          panelBody.append(noBm);
+        }else{
+          var firstArm=bm.arms[0];
+          var lastArm=bm.arms[bm.arms.length-1];
+          var delta=(bm.arms.length>=2)?(Number(lastArm.avgScore)-Number(firstArm.avgScore)):0;
+          var bmHead=element('div'); bmHead.className='bot-workbench-forge-evo-bench-head';
+          bmHead.append(element('span',bm.suiteId||tr('闭环基准测试','Closed-loop Eval')));
+          if(bm.arms.length>=2){
+            var dBadge=element('span',(delta>=0?'+':'')+delta+tr(' 分',' pts'));
+            dBadge.className='bot-workbench-forge-evo-pill is-accent';
+            bmHead.append(dBadge);
+          }
+          panelBody.append(bmHead);
+
+          var benchList=element('div'); benchList.className='bot-workbench-forge-evo-bench-list';
+          bm.arms.forEach(function(arm,idx){
+            var row=element('div'); row.className='bot-workbench-forge-evo-bench-row';
+            var rowTop=element('div'); rowTop.className='bot-workbench-forge-evo-bench-top';
+            rowTop.append(element('span',(arm.name?arm.name+' · ':'')+(arm.label||'')));
+            var scoreText=arm.avgScore+'/100';
+            if(arm.checksTotal>0)scoreText+=' ('+arm.checksPassed+'/'+arm.checksTotal+')';
+            var scoreEl=element('span',scoreText); scoreEl.className='bot-workbench-forge-evo-num';
+            rowTop.append(scoreEl);
+            var track=element('div'); track.className='bot-workbench-forge-evo-bar';
+            var fill=element('div');
+            fill.className='bot-workbench-forge-evo-bar-fill'+(idx===bm.arms.length-1?' is-best':'');
+            fill.style.width=Math.max(4,Math.min(100,Math.round(Number(arm.avgScore)||0)))+'%';
+            track.append(fill);
+            row.append(rowTop,track);
+            benchList.append(row);
+          });
+          panelBody.append(benchList);
+          if(bm.harnessV2){
+            var hv=bm.harnessV2;
+            var hvNote=element('div',tr('当前编织基座 v'+hv.version+'：'+hv.activePersona+' 人设 · '+hv.activeRules+' 规则 · '+hv.activeSkills+' 技能',
+              'Harness v'+hv.version+': '+hv.activePersona+' persona, '+hv.activeRules+' rules, '+hv.activeSkills+' skills'));
+            hvNote.className='bot-workbench-forge-evo-foot';
+            panelBody.append(hvNote);
+          }
+        }
+      }else{
+        var stages=[];
+        var f=evo.funnel;
+        if(f){
+          var srcParts=Object.entries(f.bySource||{}).map(function(kv){return kv[0]+' '+kv[1];}).join(' / ');
+          stages.push({
+            label:tr('L0 原始会话','L0 Raw'),
+            val:f.sessionCount+tr(' 会话 · ',' sessions · ')+formatCompactBytes(f.totalRawBytes),
+            sub:srcParts||tr('多源交互记录','Multi-source transcripts'),
+            pct:100
+          });
+          stages.push({
+            label:tr('L1 结构精炼','L1 Refined'),
+            val:formatCompactBytes(f.totalL1Bytes)+' · -'+f.overallL1ReductionPct+'%',
+            sub:tr('脱敏 '+f.totalSecretsRedacted+' 处 · ~'+Number(f.totalEstL1Tokens||0).toLocaleString()+' tok',
+              'Redacted '+f.totalSecretsRedacted+' · ~'+Number(f.totalEstL1Tokens||0).toLocaleString()+' tok'),
+            pct:68
+          });
+          stages.push({
+            label:tr('L2 摘要向量','L2 Digest'),
+            val:formatCompactBytes(f.totalL2Bytes)+' · -'+f.overallL2ReductionPct+'%',
+            sub:'~'+Number(f.totalEstL2Tokens||0).toLocaleString()+' tok',
+            pct:44
+          });
+        }else{
+          stages.push({
+            label:tr('L0-L2 精炼','L0-L2 Refine'),
+            val:tr('仅局部产物','Partial'),
+            sub:tr('未发现 refined/index.json','refined/index.json absent'),
+            pct:50
+          });
+        }
+        var evSum=evo.evidenceSummary;
+        if(evSum){
+          var sigMap={explicit_correction:tr('纠偏','fix'),standing_rule:tr('规范','rule'),friction_loop:tr('摩擦','loop')};
+          var sigText=Object.entries(evSum.bySignalType||{}).map(function(kv){
+            return (sigMap[kv[0]]||kv[0])+' '+kv[1];
+          }).join(' · ');
+          stages.push({
+            label:tr('证据原子提纯','Evidence Atoms'),
+            val:evSum.totalAtoms+tr(' 条',' atoms'),
+            sub:sigText||tr('高频纠偏与 standing rules','Corrections & standing rules'),
+            pct:30
+          });
+        }
+        var roleCount=Array.isArray(forgeData?.availableRoles)?forgeData.availableRoles.length:(evo.roleTrace?1:0);
+        var gov=evo.governance;
+        stages.push({
+          label:tr('角色规则与技能','Role Patch'),
+          val:roleCount+tr(' 角色',' roles'),
+          sub:gov?.hasSnapshot
+            ? tr((gov.modeOctal||'0600')+' 原子快照已就绪',(gov.modeOctal||'0600')+' snapshot ready')
+            : tr('合入时生成 0600 原子快照','Creates 0600 snapshot on apply'),
+          pct:20
+        });
+
+        var list=element('div'); list.className='bot-workbench-forge-evo-stages';
+        stages.forEach(function(st){
+          var item=element('div'); item.className='bot-workbench-forge-evo-stage';
+          var top=element('div'); top.className='bot-workbench-forge-evo-stage-top';
+          top.append(element('span',st.label));
+          var valEl=element('span',st.val); valEl.className='bot-workbench-forge-evo-num';
+          top.append(valEl);
+          var track=element('div'); track.className='bot-workbench-forge-evo-bar';
+          var fill=element('div'); fill.className='bot-workbench-forge-evo-bar-fill';
+          fill.style.width=st.pct+'%';
+          track.append(fill);
+          var sub=element('div',st.sub); sub.className='bot-workbench-forge-evo-stage-sub';
+          item.append(top,track,sub);
+          list.append(item);
+        });
+        panelBody.append(list);
+        if(evo.runId){
+          var foot=element('div',tr('产物批次：','Run: ')+evo.runId);
+          foot.className='bot-workbench-forge-evo-foot';
+          panelBody.append(foot);
+        }
+      }
+
+      box.append(panelBody);
+      return box;
+    }
+
     function renderForgePanel(){
       var canReview=Boolean(current&&isPersonalLocalBot(current)&&typeof bridge?.previewBotForgeSync==='function');
       forgeReviewBtn.hidden=!canReview;
@@ -1041,6 +1271,9 @@
         roleRow.append(roleLabel,roleSel);
         forgeBody.append(roleRow);
       }
+
+      var evoNode=renderForgeEvolution(forgeData.evolution);
+      if(evoNode)forgeBody.append(evoNode);
 
       if(!forgeData.found){
         var hintCard=element('div'); hintCard.className='bot-workbench-forge-empty';
@@ -2763,7 +2996,7 @@
         sopList.replaceChildren();sopStatus.textContent='';sopRevision=0;
         lastSkillSyncRoot='';syncSkillsBtn.disabled=false;skillSyncForceBtn.hidden=true;skillSyncForceBtn.disabled=false;skillSyncStatus.textContent='';
         skillsSeq++;skillsBusy=false;skillsData=null;skillsError='';skillsPoolOpen=false;skillsPoolFilter='';skillsFingerprint='';poolSearch.value='';
-        forgeSeq++;forgeOpen=false;forgeBusy=false;forgeData=null;forgeError='';forgeStageDir='';forgeSelectedRole='';forgeIncludePersona=true;forgeCheckedSkills=Object.create(null);renderForgePanel();
+        forgeSeq++;forgeOpen=false;forgeBusy=false;forgeData=null;forgeError='';forgeStageDir='';forgeSelectedRole='';forgeIncludePersona=true;forgeCheckedSkills=Object.create(null);forgeEvoTab='funnel';renderForgePanel();
         nativeDetails.open=false;moreToolsDetails.open=false;setSkillsStatus('',false);
         summarize.setAttribute('aria-disabled','false');
         draftRead++;saved.open=false;savedList.replaceChildren();savedStatus.textContent='';savedPreview.textContent='';savedPreview.hidden=true;

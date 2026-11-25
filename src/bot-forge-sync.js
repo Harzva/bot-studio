@@ -26,6 +26,17 @@ function clipText(value, maxChars) {
   return s.slice(0, maxChars).replace(/[\uD800-\uDBFF]$/, '') + '…';
 }
 
+function redactTraceText(text, maxLen = 140) {
+  const collapsed = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  const redacted = collapsed
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[PRIVATE_KEY_REDACTED]')
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED]')
+    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|xox[bpas]-[A-Za-z0-9-]{10,})\b/g, '[SECRET_REDACTED]')
+    .replace(/(\/(?:Users|home)\/)[^/\s'"]+/g, '$1[USER]');
+  return clipText(redacted, maxLen);
+}
+
 function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value == null ? '' : value), 'utf8').digest('hex');
 }
@@ -65,6 +76,207 @@ function readBoundedRegularJson(filePath, maxBytes = MAX_STAGE_JSON_BYTES) {
     throw fail('BOT_FORGE_STAGE_TOO_LARGE', '暂存清单超出大小限制');
   }
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
+
+function readBoundedRegularText(filePath, maxBytes = MAX_STAGE_JSON_BYTES) {
+  let st;
+  try {
+    st = fs.lstatSync(filePath);
+  } catch (_) {
+    return null;
+  }
+  if (st.isSymbolicLink() || !st.isFile() || st.size > maxBytes) {
+    return null;
+  }
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch (_) {
+    return null;
+  }
+}
+
+function readOptionalBoundedRegularJson(filePath, maxBytes = MAX_STAGE_JSON_BYTES) {
+  const raw = readBoundedRegularText(filePath, maxBytes);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+function findLatestBenchmarkSummary(runRoot) {
+  if (!runRoot) return null;
+  const parentDir = path.dirname(runRoot);
+  let entries;
+  try {
+    entries = fs.readdirSync(parentDir);
+  } catch (_) {
+    return null;
+  }
+  const candidates = entries
+    .filter(name => /^closed-loop-exp-/.test(name))
+    .sort((a, b) => b.localeCompare(a));
+
+  for (const name of candidates) {
+    const expDir = path.join(parentDir, name);
+    try {
+      const st = fs.lstatSync(expDir);
+      if (st.isSymbolicLink() || !st.isDirectory()) continue;
+    } catch (_) {
+      continue;
+    }
+    const doc = readOptionalBoundedRegularJson(path.join(expDir, 'eval-summary.json'));
+    if (!doc || !Array.isArray(doc.arms) || !doc.arms.length) continue;
+    const arms = doc.arms.slice(0, 8).map(arm => ({
+      name: String(arm?.name || ''),
+      label: redactTraceText(arm?.label || arm?.name || '', 60),
+      avgScore: Number.isFinite(Number(arm?.avgScore)) ? Number(arm.avgScore) : 0,
+      fullPassCount: Number.isFinite(Number(arm?.fullPassCount)) ? Number(arm.fullPassCount) : 0,
+      taskCount: Array.isArray(arm?.tasks) ? arm.tasks.length : (Number(arm?.taskCount) || 0),
+      checksPassed: Number.isFinite(Number(arm?.checksPassed)) ? Number(arm.checksPassed) : 0,
+      checksTotal: Number.isFinite(Number(arm?.checksTotal)) ? Number(arm.checksTotal) : 0
+    }));
+    const hv2 = doc.harnessV2 && typeof doc.harnessV2 === 'object'
+      ? {
+          version: Number(doc.harnessV2.version) || 2,
+          activePersona: Number(doc.harnessV2.activePersona) || 0,
+          activeRules: Number(doc.harnessV2.activeRules) || 0,
+          activeSkills: Number(doc.harnessV2.activeSkills) || 0
+        }
+      : null;
+    return {
+      suiteId: String(doc.suiteId || name),
+      generatedAt: doc.generatedAt || null,
+      harnessV2: hv2,
+      arms
+    };
+  }
+  return null;
+}
+
+function loadDistillationEvolution({ stageDir, roleId = '', userDataDir = '', botId = '' } = {}) {
+  const emptyGovernance = { hasSnapshot: false, modeOctal: null, capturedAt: null };
+  let governance = emptyGovernance;
+  const snapFile = snapshotPathForBot(userDataDir, botId);
+  if (snapFile) {
+    try {
+      const st = fs.lstatSync(snapFile);
+      if (!st.isSymbolicLink() && st.isFile()) {
+        const snapDoc = readOptionalBoundedRegularJson(snapFile);
+        governance = {
+          hasSnapshot: true,
+          modeOctal: '0' + (st.mode & 0o777).toString(8),
+          capturedAt: snapDoc?.capturedAt || null
+        };
+      }
+    } catch (_) {
+      governance = emptyGovernance;
+    }
+  }
+
+  if (typeof stageDir !== 'string' || !stageDir.trim()) {
+    return { available: false, runId: '', funnel: null, evidenceSummary: null, roleTrace: null, benchmark: null, governance };
+  }
+  const resolvedStage = path.resolve(stageDir);
+  const runRoot = path.dirname(resolvedStage);
+
+  let funnel = null;
+  const idxDoc = readOptionalBoundedRegularJson(path.join(runRoot, 'refined', 'index.json'));
+  if (idxDoc && typeof idxDoc === 'object' && Number.isFinite(Number(idxDoc.sessionCount))) {
+    const bySource = Object.create(null);
+    if (Array.isArray(idxDoc.sessions)) {
+      for (const sess of idxDoc.sessions) {
+        const src = String(sess?.sourceAgent || 'unknown').trim() || 'unknown';
+        bySource[src] = (bySource[src] || 0) + 1;
+      }
+    }
+    funnel = {
+      sessionCount: Number(idxDoc.sessionCount) || 0,
+      totalRawBytes: Number(idxDoc.totalRawBytes) || 0,
+      totalL1Bytes: Number(idxDoc.totalL1Bytes) || 0,
+      totalL2Bytes: Number(idxDoc.totalL2Bytes) || 0,
+      overallL1ReductionPct: Number(idxDoc.overallL1ReductionPct) || 0,
+      overallL2ReductionPct: Number(idxDoc.overallL2ReductionPct) || 0,
+      totalEstL1Tokens: Number(idxDoc.totalEstL1Tokens) || 0,
+      totalEstL2Tokens: Number(idxDoc.totalEstL2Tokens) || 0,
+      totalSecretsRedacted: Number(idxDoc.totalSecretsRedacted) || 0,
+      bySource: { ...bySource }
+    };
+  }
+
+  let evidenceSummary = null;
+  const evRaw = readBoundedRegularText(path.join(runRoot, 'forge', 'evidence.jsonl'));
+  if (evRaw) {
+    const bySignalType = Object.create(null);
+    let totalAtoms = 0;
+    for (const line of evRaw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const rec = JSON.parse(trimmed);
+        totalAtoms += 1;
+        const stype = String(rec?.signalType || rec?.kind || 'other').trim() || 'other';
+        bySignalType[stype] = (bySignalType[stype] || 0) + 1;
+      } catch (_) {
+        // Ignore malformed optional evidence line.
+      }
+    }
+    if (totalAtoms > 0) {
+      evidenceSummary = { totalAtoms, bySignalType: { ...bySignalType } };
+    }
+  }
+
+  let roleTrace = null;
+  const upgradesDoc = readOptionalBoundedRegularJson(path.join(runRoot, 'forge', 'botstudio-upgrades.json'));
+  const normalizedRoleId = typeof roleId === 'string' ? roleId.trim() : '';
+  if (upgradesDoc && Array.isArray(upgradesDoc.upgrades) && normalizedRoleId) {
+    const up = upgradesDoc.upgrades.find(item => item && item.botId === normalizedRoleId);
+    if (up && up.metaProfilePatch) {
+      const rules = (Array.isArray(up.metaProfilePatch.rulesDelta) ? up.metaProfilePatch.rulesDelta : [])
+        .slice(0, 8)
+        .map(r => ({
+          id: String(r?.id || ''),
+          text: redactTraceText(r?.text || '', 160),
+          kind: String(r?.kind || ''),
+          confidence: Number.isFinite(Number(r?.confidence)) ? Number(r.confidence) : null,
+          evidence: (Array.isArray(r?.evidenceRefs) ? r.evidenceRefs : []).slice(0, 3).map(ev => ({
+            atomId: String(ev?.atomId || ''),
+            sourceAgent: String(ev?.sourceAgent || ''),
+            sessionId: String(ev?.sessionId || '').slice(0, 12),
+            lineRef: Number.isFinite(Number(ev?.lineRef)) ? Number(ev.lineRef) : null,
+            turnIndex: Number.isFinite(Number(ev?.turnIndex)) ? Number(ev.turnIndex) : null,
+            signalType: String(ev?.signalType || ''),
+            excerpt: redactTraceText(ev?.excerpt || '', 140)
+          }))
+        }));
+      const skills = (Array.isArray(up.metaProfilePatch.skillsToAttach) ? up.metaProfilePatch.skillsToAttach : [])
+        .slice(0, 8)
+        .map(sk => ({
+          id: String(sk?.id || sk?.slug || ''),
+          name: redactTraceText(sk?.name || sk?.id || '', 80),
+          confidence: Number.isFinite(Number(sk?.confidence)) ? Number(sk.confidence) : null,
+          evidenceCount: Array.isArray(sk?.evidenceRefs) ? sk.evidenceRefs.length : 0
+        }));
+      roleTrace = {
+        roleId: normalizedRoleId,
+        roleName: redactTraceText(up.botName || normalizedRoleId, 80),
+        rules,
+        skills
+      };
+    }
+  }
+
+  const benchmark = findLatestBenchmarkSummary(runRoot);
+  return {
+    available: Boolean(funnel || evidenceSummary || roleTrace || benchmark),
+    runId: path.basename(runRoot),
+    funnel,
+    evidenceSummary,
+    roleTrace,
+    benchmark,
+    governance
+  };
 }
 
 function isValidStageDir(dirPath) {
@@ -286,7 +498,8 @@ function previewBotForgeSync({ bot, stageDir = '', userDataDir = '', roleIdOverr
       },
       skills: [],
       availableRoles: [],
-      hasRollbackSnapshot: hasRollback
+      hasRollbackSnapshot: hasRollback,
+      evolution: null
     };
   }
 
@@ -329,7 +542,8 @@ function previewBotForgeSync({ bot, stageDir = '', userDataDir = '', roleIdOverr
       },
       skills: [],
       availableRoles,
-      hasRollbackSnapshot: hasRollback
+      hasRollbackSnapshot: hasRollback,
+      evolution: loadDistillationEvolution({ stageDir: resolvedStageDir, roleId: '', userDataDir, botId: bot.id })
     };
   }
 
@@ -379,7 +593,8 @@ function previewBotForgeSync({ bot, stageDir = '', userDataDir = '', roleIdOverr
     },
     skills: skillsDiff,
     availableRoles,
-    hasRollbackSnapshot: hasRollback
+    hasRollbackSnapshot: hasRollback,
+    evolution: loadDistillationEvolution({ stageDir: resolvedStageDir, roleId: selected.roleId, userDataDir, botId: bot.id })
   };
 }
 
@@ -495,8 +710,10 @@ module.exports = {
   MAX_BOT_SKILLS,
   DEFAULT_STAGE_CANDIDATES,
   sanitizeSkillId,
+  redactTraceText,
   resolveDefaultStageDir,
   hasBotRollbackSnapshot,
+  loadDistillationEvolution,
   previewBotForgeSync,
   applyBotForgeSync,
   rollbackBotForgeSync

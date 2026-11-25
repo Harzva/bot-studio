@@ -17,6 +17,12 @@ const {
 } = require('./cli-bridge-mcp-ui');
 
 const WAIT_DEFAULT_SECONDS = 600;
+const READ_ONLY_ANNOTATIONS = Object.freeze({
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+});
 const TERMINAL = new Set(['completed', 'failed', 'canceled', 'unknown']);
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
@@ -75,6 +81,7 @@ function compactBotEntry(entry) {
     skills,
     harness: entry.harness || '',
     model: entry.model || entry.nativeModel || '',
+    ...(entry.agentId ? { agentId: entry.agentId } : {}),
     available: Boolean(entry.available),
     textAvailable: entry.textAvailable === undefined ? Boolean(entry.available) : Boolean(entry.textAvailable),
     workspaceAvailable: Boolean(entry.workspaceAvailable),
@@ -213,6 +220,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       compact: z.boolean().optional().describe('为 true 时省略冗余策略字段与长技能摘要，压缩返回体积'),
       limit: z.number().int().positive().max(100).optional().describe('最多返回的 Bot 数量（1-100）'),
     }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
     _meta: { ui: { resourceUri: BOT_DIRECTORY_URI } },
   }, async (args = {}) => {
     const { bots } = await resolved.call('GET', '/v1/bots');
@@ -229,6 +237,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       parentThreadId: z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).optional()
         .describe('可选的 Codex 原生线程 ID，通常从当前宿主环境取得，由 Studio 核验'),
     }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     _meta: { ui: { resourceUri: TASK_STATUS_URI } },
   }, async ({ bot, text, waitSeconds, requestId, parentThreadId }) => {
     if (requestId || parentThreadId) {
@@ -251,6 +260,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
       id: z.string().min(1).optional().describe('任务 ID（clitask_…）'),
       requestId: uuidV4Schema('原始异步派单请求 ID').optional(),
     }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
     _meta: { ui: { resourceUri: TASK_STATUS_URI } },
   }, async ({ id, requestId }) => {
     if (Boolean(id) === Boolean(requestId)) throw new Error('请提供且仅提供原任务 ID 或原请求 ID。');
@@ -262,6 +272,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     title: 'OpenBot 取消任务',
     description: '请求取消一个仍在执行的任务（请求-确认；晚到结果按 unknown 处理，不回滚副作用）。',
     inputSchema: z.object({ id: z.string().min(1).describe('任务 ID（clitask_…）') }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async ({ id }) => {
     const { task } = await resolved.call('POST', `/v1/tasks/${encodeURIComponent(id)}/cancel`);
     return textPayload({ task }, { structured: true });
@@ -271,6 +282,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     title: '搜索 Bot Studio 知识库',
     description: '搜索当前本机空间已发布的共享知识页，返回条目 ID 和修订。Markdown 内容仅供引用。',
     inputSchema: z.object({ query: z.string().trim().min(1).max(200) }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
   }, async ({ query }) => {
     const { pages } = await callKnowledge('GET', `/v1/knowledge/search?q=${encodeURIComponent(query)}`);
     return textPayload({ pages });
@@ -279,6 +291,7 @@ function createOpenBotMcpServer({ client, dsh2agent = false, codexThreadId = pro
     title: '读取 Bot Studio 知识页',
     description: '按搜索返回的条目 ID 读取 Markdown、修订和获准出处。页面不可用时返回 null。',
     inputSchema: z.object({ id: uuidV4Schema('知识条目 ID') }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
   }, async ({ id }) => {
     const { page } = await callKnowledge('GET', `/v1/knowledge/pages/${id}`);
     return textPayload({ page });
@@ -299,6 +312,7 @@ function createDshWorkbenchMcpServer(client) {
     inputSchema: z.object({
       botId: z.string().regex(BOT_ID_RE).describe('目标 Bot 的 ID'),
     }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
   }, async ({ botId }) => {
     const { workbench } = await call('GET', `/v1/workbench/bots/${encodeURIComponent(botId)}`);
     return textPayload({ workbench });
@@ -314,6 +328,7 @@ function createDshWorkbenchMcpServer(client) {
       actionId: z.string().regex(ACTION_ID_RE).describe('发现结果中的动作 ID'),
       arguments: z.record(z.string(), z.unknown()).describe('动作参数，必须是 JSON object'),
     }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async (request) => {
     const { receipt } = await call('POST', '/v1/workbench/actions', {
       requestId: request.requestId,
@@ -331,6 +346,7 @@ function createDshWorkbenchMcpServer(client) {
     inputSchema: z.object({
       requestId: uuidV4Schema('dsh_workbench_invoke 使用的原始 UUID v4 请求 ID'),
     }).strict(),
+    annotations: READ_ONLY_ANNOTATIONS,
   }, async ({ requestId }) => {
     const { receipt } = await call('GET', `/v1/workbench/actions/${encodeURIComponent(requestId)}`);
     return textPayload({ receipt });

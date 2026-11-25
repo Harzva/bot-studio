@@ -1,9 +1,10 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { fingerprint, hash } = require('./build-manifest');
 const { checkUiBaseline } = require('./check-ui-baseline');
+const { loadLocalSigningConfig, pinnedDesignatedRequirement } = require('./sign-mac-preserving-cua');
 const { PACKAGES } = require('../src/desktop-package-policy');
 const { DSH_VERSION, DSH_RUNTIME_VERSION } = require('../src/dsh-core-compat');
 const root = path.resolve(__dirname, '..');
@@ -240,10 +241,36 @@ async function main() {
     if (!execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()) throw new Error('Missing capture permission purpose: ' + key);
   }
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' });
+  const localSigning = loadLocalSigningConfig();
+  let signature = 'ad-hoc; not notarized';
+  let signingIdentity = null;
+  if (localSigning) {
+    const bundleId = execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim();
+    if (!localSigning.bundleIdentifiers.includes(bundleId)) {
+      throw new Error(`Packaged bundle identifier ${bundleId} is not authorized by pinned local signing config`);
+    }
+    const pinnedReq = pinnedDesignatedRequirement(localSigning, bundleId);
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', '--test-requirement', '=' + pinnedReq, app], { stdio: 'pipe' });
+    const reqCheck = spawnSync('/usr/bin/codesign', ['-d', '-r-', app], { encoding: 'utf8' });
+    if (reqCheck.status !== 0 || reqCheck.error) {
+      throw new Error('Cannot inspect packaged designated requirement');
+    }
+    const reqLines = `${reqCheck.stdout || ''}\n${reqCheck.stderr || ''}`.split(/\r?\n/);
+    if (!reqLines.includes('designated => ' + pinnedReq)) {
+      throw new Error('Packaged app does not preserve explicit pinned designated requirement (refusing ad-hoc downgrade)');
+    }
+    signature = `local-leaf-certificate (${localSigning.name}; ${localSigning.certificateSha1}); not notarized`;
+    signingIdentity = {
+      mode: 'local-leaf-certificate',
+      name: localSigning.name,
+      certificateSha1: localSigning.certificateSha1,
+      designatedRequirement: pinnedReq,
+    };
+  }
   const dmg = appOnly ? null : path.join(root, 'dist', pkg.productName + '-' + pkg.version + '-arm64.dmg');
   if (dmg) execFileSync('hdiutil', ['verify', dmg], { stdio: 'pipe' });
   console.log(JSON.stringify({ ok: true, artifact: appOnly ? 'signed-app-candidate' : 'app-and-dmg', version: pkg.version, app, dmg,
-    sourceSha256: build.sourceSha256, capturePlugin, uiBaseline, ...dependencies, dmgSha256: dmg ? hash(fs.readFileSync(dmg)) : null, signature: 'ad-hoc; not notarized' }, null, 2));
+    sourceSha256: build.sourceSha256, capturePlugin, uiBaseline, ...dependencies, dmgSha256: dmg ? hash(fs.readFileSync(dmg)) : null, signature, ...(signingIdentity ? { signingIdentity } : {}) }, null, 2));
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
 module.exports = { verifyPackagedApp, verifyDshDistribution, verifyCodexHomeDistribution };

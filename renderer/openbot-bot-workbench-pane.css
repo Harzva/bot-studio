@@ -200,7 +200,7 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 #bot-workbench-panel .bot-workbench-skills-status-row .cfg-note { margin:0; }
 
 /* bot-forge Non-Modal Diff Review Drawer */
-#bot-workbench-panel .bot-workbench-forge-panel { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; max-width:100%; box-sizing:border-box; gap:8px; max-height:420px; overflow-x:hidden; overflow-y:auto; margin:0 0 10px; padding:10px; border-radius:9px; background:var(--bg-soft,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.2)); color:var(--text,inherit); }
+#bot-workbench-panel .bot-workbench-forge-panel { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; max-width:100%; box-sizing:border-box; gap:8px; max-height:520px; overflow-x:hidden; overflow-y:auto; margin:0 0 10px; padding:10px; border-radius:9px; background:var(--bg-soft,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.2)); color:var(--text,inherit); }
 #bot-workbench-panel .bot-workbench-forge-panel[hidden] { display:none!important; }
 #bot-workbench-panel .bot-workbench-forge-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; min-width:0; }
 #bot-workbench-panel .bot-workbench-forge-title { font-size:12.5px; font-weight:600; color:var(--text,inherit); }
@@ -233,6 +233,36 @@ dialog.ob-dsh-visual-stage .ob-dsh-stage__tab:focus-visible { outline:2px solid 
 #bot-workbench-panel .bot-workbench-forge-footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-top:2px; }
 #bot-workbench-panel .bot-workbench-forge-apply-btn { margin:0; min-height:28px; padding:4px 10px; font-size:12px; font-weight:550; border-radius:7px; background:var(--accent-soft,rgba(11,102,214,0.12)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 35%,transparent); color:var(--accent,#0b66d6); }
 #bot-workbench-panel .bot-workbench-forge-apply-btn:disabled { opacity:0.5; cursor:not-allowed; }
+#bot-workbench-panel .bot-workbench-forge-evo { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; max-width:100%; box-sizing:border-box; padding:9px; border-radius:8px; background:var(--bg-panel,var(--bg,#fff)); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); }
+#bot-workbench-panel .bot-workbench-forge-evo-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; min-width:0; }
+#bot-workbench-panel .bot-workbench-forge-evo-title { font-size:12px; font-weight:600; color:var(--text,inherit); }
+#bot-workbench-panel .bot-workbench-forge-evo-tabs { display:inline-flex; flex-wrap:wrap; gap:4px; min-width:0; }
+#bot-workbench-panel .bot-workbench-forge-evo-tab { margin:0; min-height:24px; padding:2px 8px; font-size:11.5px; border-radius:6px; border:1px solid var(--border-soft,rgba(127,127,127,0.22)); background:var(--bg-soft,rgba(127,127,127,0.06)); color:var(--text-2,#525866); }
+#bot-workbench-panel .bot-workbench-forge-evo-tab.is-active { background:var(--accent-soft,rgba(11,102,214,0.12)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 38%,transparent); color:var(--accent,#0b66d6); font-weight:600; }
+#bot-workbench-panel .bot-workbench-forge-evo-body { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0; max-width:100%; }
+#bot-workbench-panel .bot-workbench-forge-evo-stages,
+#bot-workbench-panel .bot-workbench-forge-evo-trace-list,
+#bot-workbench-panel .bot-workbench-forge-evo-bench-list { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; min-width:0; }
+#bot-workbench-panel .bot-workbench-forge-evo-stage,
+#bot-workbench-panel .bot-workbench-forge-evo-trace-item,
+#bot-workbench-panel .bot-workbench-forge-evo-bench-row { display:grid; gap:3px; min-width:0; padding:6px 8px; border-radius:7px; background:var(--bg-soft,rgba(127,127,127,0.05)); border:1px solid var(--border-soft,rgba(127,127,127,0.14)); }
+#bot-workbench-panel .bot-workbench-forge-evo-stage-top,
+#bot-workbench-panel .bot-workbench-forge-evo-trace-top,
+#bot-workbench-panel .bot-workbench-forge-evo-bench-top,
+#bot-workbench-panel .bot-workbench-forge-evo-bench-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:11.5px; font-weight:600; color:var(--text,inherit); min-width:0; overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-forge-evo-num { font-variant-numeric:tabular-nums; font-size:11.5px; color:var(--text-2,#525866); }
+#bot-workbench-panel .bot-workbench-forge-evo-stage-sub,
+#bot-workbench-panel .bot-workbench-forge-evo-sub,
+#bot-workbench-panel .bot-workbench-forge-evo-foot { font-size:11px; line-height:1.4; color:var(--text-2,#525866); overflow-wrap:anywhere; word-break:break-word; }
+#bot-workbench-panel .bot-workbench-forge-evo-bar { width:100%; height:5px; border-radius:999px; background:var(--border-soft,rgba(127,127,127,0.18)); overflow:hidden; }
+#bot-workbench-panel .bot-workbench-forge-evo-bar-fill { height:100%; border-radius:999px; background:color-mix(in srgb,var(--accent,#0b66d6) 65%,transparent); }
+#bot-workbench-panel .bot-workbench-forge-evo-bar-fill.is-best { background:var(--accent,#0b66d6); }
+#bot-workbench-panel .bot-workbench-forge-evo-pill { display:inline-flex; align-items:center; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:550; background:var(--bg-field,rgba(127,127,127,0.1)); border:1px solid var(--border-soft,rgba(127,127,127,0.18)); color:var(--text-2,#525866); font-variant-numeric:tabular-nums; }
+#bot-workbench-panel .bot-workbench-forge-evo-pill.is-accent { background:var(--accent-soft,rgba(11,102,214,0.12)); border-color:color-mix(in srgb,var(--accent,#0b66d6) 35%,transparent); color:var(--accent,#0b66d6); }
+#bot-workbench-panel .bot-workbench-forge-evo-trace-rule { flex:1 1 180px; min-width:0; font-size:11.5px; font-weight:550; color:var(--text,inherit); overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-forge-evo-ev { display:grid; gap:2px; margin-top:2px; padding-left:7px; border-left:2px solid color-mix(in srgb,var(--accent,#0b66d6) 45%,transparent); min-width:0; }
+#bot-workbench-panel .bot-workbench-forge-evo-ev-meta { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; color:var(--text-3,#71717a); overflow-wrap:anywhere; }
+#bot-workbench-panel .bot-workbench-forge-evo-ev-excerpt { font-size:11px; line-height:1.4; color:var(--text-2,#525866); overflow-wrap:anywhere; word-break:break-word; }
 
 /* Skill System 2.0 — Composer Slash Popover & Selected Capsules */
 .ob-skill-capsules { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:2px 2px 0; }

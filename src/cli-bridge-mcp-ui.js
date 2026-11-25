@@ -507,7 +507,7 @@ ${sharedStyles()}
   }
 
   function isDispatchable(bot) {
-    return Boolean(bot && (bot.available === true || bot.textAvailable === true));
+    return Boolean(bot && (bot.textAvailable === true || (bot.textAvailable === undefined && bot.available === true)));
   }
 
   function matchesQuery(bot, query) {
@@ -577,8 +577,13 @@ ${sharedStyles()}
       head.appendChild(nameWrap);
 
       var ok = isDispatchable(bot);
-      var statusText = ok ? '可派单' : (bot.reason ? '不可用 · ' + bot.reason : '不可用');
-      head.appendChild(el('span', 'pill ' + (ok ? 'ok' : 'warn'), statusText));
+      var workspaceOnly = !ok && Boolean(bot && bot.workspaceAvailable);
+      var statusText = ok
+        ? '可派单'
+        : workspaceOnly
+          ? ('仅工作区' + (bot.reason ? ' · ' + bot.reason : ''))
+          : (bot.reason ? '不可用 · ' + bot.reason : '不可用');
+      head.appendChild(el('span', 'pill ' + (ok ? 'ok' : workspaceOnly ? 'accent' : 'warn'), statusText));
       card.appendChild(head);
 
       var summaryText = bot.capabilitySummary || bot.title || '未填写能力摘要';

@@ -990,7 +990,7 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
   assert.equal(limitedParsed.truncated, true);
   assert.equal(limitedParsed.bots.length, 1);
 
-  // 6. compact strips verbose fields & skill summaries while preserving UI-compatible skill objects
+  // 6. compact strips verbose fields & skill summaries while preserving agentId and UI-compatible skill objects
   const compacted = await client.callTool({ name: 'openbot_bots', arguments: { bot: 'codex-ws-only', compact: true } });
   const compactedParsed = JSON.parse(compacted.content[0].text);
   assert.equal(compactedParsed.returned, 1);
@@ -1000,7 +1000,7 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
   assert.equal(compactWsBot.workspaceSessionMode, undefined);
   assert.equal(compactWsBot.executionLocation, undefined);
   assert.equal(compactWsBot.providerId, undefined);
-  assert.equal(compactWsBot.agentId, undefined);
+  assert.equal(compactWsBot.agentId, 'codex');
   assert.equal(compactWsBot.reason, 'CLI_ACP_UNSUPPORTED');
 
   const compactSkillBot = JSON.parse((await client.callTool({
@@ -1008,11 +1008,22 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
     arguments: { bot: 'GitOpsBot', compact: true },
   })).content[0].text).bots[0];
   assert.equal(compactSkillBot.reason, undefined);
+  assert.equal(compactSkillBot.agentId, undefined);
   assert.deepEqual(compactSkillBot.skills, [{
     slug: 'build-release-storage-guard',
     name: '构建发布与存储守卫操作规程',
   }]);
   assert.equal(compactSkillBot.skills[0].summary, undefined);
+
+  const combined = JSON.parse((await client.callTool({
+    name: 'openbot_bots',
+    arguments: { query: 'GitOps', compact: true, onlyDispatchable: false },
+  })).content[0].text);
+  assert.equal(combined.total, 4);
+  assert.equal(combined.matched, 1);
+  assert.equal(combined.returned, 1);
+  assert.equal(combined.bots[0].id, 'grok-gitopsbot');
+  assert.equal(combined.bots[0].workspacePolicy, undefined);
 
   // 7. Reject malformed / unexpected arguments before bridge dispatch
   const callsBeforeValidation = bridgeCalls;
@@ -1030,4 +1041,146 @@ test('openbot_bots supports optional bot, query, onlyDispatchable, limit, and co
     assert.equal(res.isError, true);
   }
   assert.equal(bridgeCalls, callsBeforeValidation);
+});
+
+test('MCP tools expose standard readOnlyHint, destructiveHint, and idempotentHint annotations', options, async t => {
+  const { client } = await fixture(t);
+  const { tools } = await client.listTools();
+  const byName = Object.fromEntries(tools.map(tool => [tool.name, tool]));
+  for (const roTool of ['openbot_bots', 'openbot_task', 'openbot_knowledge_search', 'openbot_knowledge_read']) {
+    assert.deepEqual(byName[roTool].annotations, {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    }, `${roTool} annotations mismatch`);
+  }
+  assert.deepEqual(byName.openbot_dispatch.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  });
+  assert.deepEqual(byName.openbot_cancel.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
+
+  const dshServer = createOpenBotMcpServer({ dsh2agent: true, client: { call: async () => ({}) } });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  await dshServer.connect(st);
+  const dshClient = new Client({ name: 'test-dsh-ann', version: '1.0.0' });
+  await dshClient.connect(ct);
+  t.after(async () => {
+    await dshClient.close();
+    await dshServer.close();
+  });
+  const dshTools = Object.fromEntries((await dshClient.listTools()).tools.map(tool => [tool.name, tool]));
+  assert.equal(dshTools.dsh_workbench_list.annotations?.readOnlyHint, true);
+  assert.equal(dshTools.dsh_workbench_list.annotations?.idempotentHint, true);
+  assert.equal(dshTools.dsh_workbench_status.annotations?.readOnlyHint, true);
+  assert.equal(dshTools.dsh_workbench_status.annotations?.idempotentHint, true);
+  assert.deepEqual(dshTools.dsh_workbench_invoke.annotations, {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  });
+});
+
+test('bot-directory MCP App aligns isDispatchable with textAvailable and labels workspace-only bots as 仅工作区', options, async t => {
+  const { client } = await fixture(t);
+  const { contents } = await client.readResource({ uri: 'ui://openbot/bot-directory' });
+  const scriptText = contents[0].text.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+  const listeners = [];
+  function makeNode(tag = 'div') {
+    const handlers = {};
+    return {
+      tagName: tag,
+      className: '',
+      textContent: '',
+      value: '',
+      checked: false,
+      hidden: false,
+      disabled: false,
+      title: '',
+      attrs: {},
+      children: [],
+      setAttribute(k, v) { this.attrs[k] = v; },
+      replaceChildren(...nodes) { this.children = nodes; },
+      appendChild(node) { this.children.push(node); return node; },
+      addEventListener(ev, fn) { (handlers[ev] ||= []).push(fn); },
+      trigger(ev) { for (const fn of handlers[ev] || []) fn(); },
+    };
+  }
+  function collectText(node) {
+    if (!node) return '';
+    return [node.textContent || '', ...(node.children || []).map(collectText)].filter(Boolean).join(' ');
+  }
+
+  const fakeElements = Object.fromEntries(
+    ['bot-grid', 'summary-line', 'error-box', 'search-input', 'filter-dispatchable', 'btn-refresh']
+      .map(id => [id, makeNode()])
+  );
+  const fakeParent = { postMessage() {} };
+  const sandbox = {
+    window: null,
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: id => fakeElements[id],
+      createElement: tag => makeNode(tag),
+    },
+    setTimeout,
+    clearTimeout,
+    Map,
+    Date,
+    Number,
+    String,
+    Array,
+    Boolean,
+    Object,
+    JSON,
+    Math,
+  };
+  sandbox.window = {
+    parent: fakeParent,
+    addEventListener(type, fn) { if (type === 'message') listeners.push(fn); },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+  };
+  vm.runInNewContext(scriptText, sandbox);
+
+  assert.equal(listeners.length, 1);
+  listeners[0]({
+    source: fakeParent,
+    data: {
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: {
+        structuredContent: {
+          bots: [
+            { id: 'text-ok', name: 'TextBot', available: true, textAvailable: true, workspaceAvailable: false },
+            { id: 'ws-only', name: 'CodexWS', available: true, textAvailable: false, workspaceAvailable: true, reason: 'CLI_ACP_UNSUPPORTED' },
+            { id: 'broken', name: 'BrokenBot', available: false, textAvailable: false, workspaceAvailable: false, reason: 'MISSING_KEY' },
+          ],
+        },
+      },
+    },
+  });
+
+  assert.equal(fakeElements['summary-line'].textContent, '共 3 个 Bot · 1 个可派单');
+  assert.equal(fakeElements['bot-grid'].children.length, 3);
+  const [textCard, wsCard, brokenCard] = fakeElements['bot-grid'].children;
+  assert.match(collectText(textCard), /可派单/);
+  assert.match(collectText(wsCard), /仅工作区 · CLI_ACP_UNSUPPORTED/);
+  assert.equal(/可派单/.test(collectText(wsCard)), false);
+  assert.equal(wsCard.children[0].children[1].className, 'pill accent');
+  assert.match(collectText(brokenCard), /不可用 · MISSING_KEY/);
+
+  fakeElements['filter-dispatchable'].checked = true;
+  fakeElements['filter-dispatchable'].trigger('change');
+  assert.equal(fakeElements['bot-grid'].children.length, 1);
+  assert.equal(fakeElements['bot-grid'].children[0].attrs['data-bot-id'], 'text-ok');
 });

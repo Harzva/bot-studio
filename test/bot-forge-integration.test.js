@@ -14,6 +14,8 @@ const { createOpenBotMcpServer } = require('../src/cli-bridge-mcp');
 const { ExternalExecutor } = require('../src/external-executor');
 const { Store } = require('../src/store');
 const {
+  redactTraceText,
+  loadDistillationEvolution,
   previewBotForgeSync,
   applyBotForgeSync,
   rollbackBotForgeSync
@@ -24,6 +26,7 @@ const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrom
 const CSS_PATH = path.join(ROOT, 'renderer/openbot-bot-workbench-pane.css');
 const JS_PATH = path.join(ROOT, 'renderer/openbot-bot-workbench-pane.js');
 const SCREENSHOT_DIR = '/Volumes/SanDisk/Builds/bot-forge/multisource-20261125/ui-screenshots';
+const EVO_SCREENSHOT_DIR = '/Volumes/SanDisk/Builds/botstudio-swarm-20261125/screenshots';
 const ORIGIN = 'http://127.0.0.1:8739';
 const testOpts = { timeout: 25000 };
 
@@ -497,6 +500,319 @@ for (const theme of ['light', 'dark']) {
     assert.equal(afterRollback.hasRollbackAfter, false);
     assert.deepEqual(pageErrors, []);
 
+    await context.close();
+  });
+}
+
+test('loadDistillationEvolution & redactTraceText load bounded funnel/trace/eval metadata and ignore symlinks safely', testOpts, async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bf-evo-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  assert.equal(
+    redactTraceText('Use sk-1234567890abcdef1234 and Bearer mysecrettoken99 in /Users/alice/private/key.pem\nline2'),
+    'Use [SECRET_REDACTED] and Bearer [REDACTED] in /Users/[USER]/private/key.pem line2'
+  );
+
+  const runRoot = path.join(tmp, 'multisource-20261125');
+  const stageDir = path.join(runRoot, 'botstudio-stage');
+  fs.mkdirSync(path.join(runRoot, 'refined'), { recursive: true });
+  fs.mkdirSync(path.join(runRoot, 'forge'), { recursive: true });
+  fs.mkdirSync(stageDir, { recursive: true });
+  fs.mkdirSync(path.join(stageDir, 'runtime-skills', 'grok-gitopsbot', 'sandisk-build-guard'), { recursive: true });
+  fs.writeFileSync(
+    path.join(stageDir, 'runtime-skills', 'grok-gitopsbot', 'sandisk-build-guard', 'SKILL.md'),
+    '---\nname: "sandisk-build-guard"\ndescription: "SanDisk check"\n---\nUse /Volumes/SanDisk.\n',
+    'utf8'
+  );
+  fs.writeFileSync(path.join(stageDir, 'staged-bots-patch.json'), JSON.stringify({
+    schema: 1,
+    generatedAt: '2026-11-25T10:00:00Z',
+    roleMappings: [{
+      roleId: 'release-build-guardian',
+      roleName: '构建发布与存储守卫',
+      targetBotId: 'grok-gitopsbot',
+      strategy: 'merge_meta_profile_and_skills',
+      mcpCapabilitySummary: 'Build & codesign guard',
+      personaBlock: '<!-- BOT-FORGE:BEGIN release-build-guardian -->\n- Rule 1\n<!-- BOT-FORGE:END release-build-guardian -->',
+      attachedSkillDirs: ['runtime-skills/grok-gitopsbot/sandisk-build-guard']
+    }]
+  }), 'utf8');
+  fs.writeFileSync(path.join(runRoot, 'refined', 'index.json'), JSON.stringify({
+    schema: 1,
+    sessionCount: 30,
+    totalRawBytes: 192221761,
+    totalL1Bytes: 585100,
+    totalL2Bytes: 32056,
+    overallL1ReductionPct: 99.7,
+    overallL2ReductionPct: 99.98,
+    totalEstL1Tokens: 164277,
+    totalEstL2Tokens: 9073,
+    totalSecretsRedacted: 485,
+    sessions: [
+      { sourceAgent: 'codex' },
+      { sourceAgent: 'codex' },
+      { sourceAgent: 'claude' }
+    ]
+  }), 'utf8');
+  fs.writeFileSync(path.join(runRoot, 'forge', 'evidence.jsonl'), [
+    JSON.stringify({ id: 'ev_1', signalType: 'explicit_correction' }),
+    JSON.stringify({ id: 'ev_2', signalType: 'standing_rule' }),
+    JSON.stringify({ id: 'ev_3', signalType: 'friction_loop' }),
+    'not-json-line'
+  ].join('\n'), 'utf8');
+  fs.writeFileSync(path.join(runRoot, 'forge', 'botstudio-upgrades.json'), JSON.stringify({
+    upgrades: [{
+      botId: 'release-build-guardian',
+      botName: '构建发布与存储守卫',
+      metaProfilePatch: {
+        rulesDelta: [{
+          id: 'rl_1',
+          text: 'Never use sk-abcdefghijklmnop or /Users/alice/secret in builds',
+          kind: 'hard_rule',
+          confidence: 0.91,
+          evidenceRefs: [{
+            atomId: 'ev_1',
+            sessionId: '01a1fd09-ba39-7991-8224-80985c855c18',
+            sourceAgent: 'codex',
+            lineRef: 2771,
+            turnIndex: 64,
+            signalType: 'explicit_correction',
+            excerpt: 'Stop Bearer supersecrettoken123 in /Users/alice/Builds'
+          }]
+        }],
+        skillsToAttach: [{
+          id: 'sandisk-build-guard',
+          name: 'SanDisk 构建守卫',
+          confidence: 0.95,
+          evidenceRefs: [{ atomId: 'ev_1' }]
+        }]
+      }
+    }]
+  }), 'utf8');
+
+  const benchDir = path.join(tmp, 'closed-loop-exp-20261125');
+  fs.mkdirSync(benchDir, { recursive: true });
+  fs.writeFileSync(path.join(benchDir, 'eval-summary.json'), JSON.stringify({
+    suiteId: 'bot-forge-closed-loop-20261125',
+    generatedAt: '2026-11-25T01:02:34.958Z',
+    harnessV2: { version: 2, activePersona: 3, activeRules: 43, activeSkills: 6 },
+    arms: [
+      { name: 'v0', label: 'Bare Codex', avgScore: 17, fullPassCount: 0, checksPassed: 3, checksTotal: 20, tasks: [{}, {}, {}] },
+      { name: 'v1', label: 'Harness v1', avgScore: 83, fullPassCount: 3, checksPassed: 16, checksTotal: 20, tasks: [{}, {}, {}] },
+      { name: 'v2', label: 'Harness v2', avgScore: 89, fullPassCount: 4, checksPassed: 18, checksTotal: 20, tasks: [{}, {}, {}] }
+    ]
+  }), 'utf8');
+
+  const userDataDir = path.join(tmp, 'userdata');
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const bot = { id: 'grok-gitopsbot', name: 'GitOpsBot', persona: 'Init', skills: [], disabledSkillIds: [] };
+
+  const preview = previewBotForgeSync({ bot, stageDir, userDataDir });
+  assert.equal(preview.evolution?.available, true);
+  assert.equal(preview.evolution.runId, 'multisource-20261125');
+  assert.equal(preview.evolution.funnel.sessionCount, 30);
+  assert.deepEqual(preview.evolution.funnel.bySource, { codex: 2, claude: 1 });
+  assert.equal(preview.evolution.evidenceSummary.totalAtoms, 3);
+  assert.equal(preview.evolution.roleTrace.rules.length, 1);
+  assert.equal(preview.evolution.roleTrace.rules[0].text.includes('sk-'), false);
+  assert.equal(preview.evolution.roleTrace.rules[0].text.includes('/Users/alice'), false);
+  assert.equal(preview.evolution.roleTrace.rules[0].evidence[0].excerpt.includes('supersecrettoken123'), false);
+  assert.equal(preview.evolution.benchmark.arms.length, 3);
+  assert.equal(preview.evolution.benchmark.arms[2].avgScore, 89);
+  assert.equal(preview.evolution.governance.hasSnapshot, false);
+
+  applyBotForgeSync({ bot, stageDir, userDataDir, includePersona: true, selectedSkillIds: ['sandisk-build-guard'] });
+  const afterApply = previewBotForgeSync({ bot, stageDir, userDataDir });
+  assert.equal(afterApply.evolution.governance.hasSnapshot, true);
+  assert.equal(afterApply.evolution.governance.modeOctal, '0600');
+
+  // Symlinked optional files are safely ignored (fail-closed without crashing preview)
+  fs.unlinkSync(path.join(runRoot, 'refined', 'index.json'));
+  fs.symlinkSync(path.join(stageDir, 'staged-bots-patch.json'), path.join(runRoot, 'refined', 'index.json'));
+  const symEvo = loadDistillationEvolution({ stageDir, roleId: 'release-build-guardian', userDataDir, botId: bot.id });
+  assert.equal(symEvo.funnel, null);
+  assert.equal(symEvo.available, true);
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`Bot Workbench evolution visualizer renders 3-tab funnel/trace/eval cleanly in ${theme} mode`, testOpts, async t => {
+    fs.mkdirSync(EVO_SCREENSHOT_DIR, { recursive: true });
+    const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 420, height: 860 }, deviceScaleFactor: 2 });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(String(e)));
+
+    await page.route(ORIGIN + '/', route => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!doctype html>
+<html data-theme="${theme}">
+<head>
+  <meta charset="utf-8">
+  <style>
+    :root {
+      --bg: ${theme === 'dark' ? '#1c1d21' : '#f6f7f9'};
+      --bg-panel: ${theme === 'dark' ? '#25272d' : '#ffffff'};
+      --bg-soft: ${theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)'};
+      --bg-field: ${theme === 'dark' ? '#1e2025' : '#ffffff'};
+      --bg-hover: ${theme === 'dark' ? '#32353d' : 'rgba(15,23,42,0.08)'};
+      --border: ${theme === 'dark' ? '#434752' : '#d4d4d8'};
+      --border-soft: ${theme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'};
+      --text: ${theme === 'dark' ? '#f2f3f5' : '#18181b'};
+      --text-2: ${theme === 'dark' ? '#c2c6d0' : '#52525b'};
+      --text-3: ${theme === 'dark' ? '#9aa0ad' : '#71717a'};
+      --accent: ${theme === 'dark' ? '#60a5fa' : '#0b66d6'};
+      --accent-soft: ${theme === 'dark' ? 'rgba(96,165,250,0.18)' : 'rgba(11,102,214,0.11)'};
+      --focus: ${theme === 'dark' ? '#60a5fa' : '#0b66d6'};
+      --mac-control: ${theme === 'dark' ? '#2e3139' : '#f4f4f5'};
+    }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 13px system-ui, -apple-system, sans-serif; color-scheme: ${theme}; }
+    .btn { font: inherit; padding: 4px 9px; border: 1px solid var(--border-soft); border-radius: 7px; background: var(--mac-control); color: inherit; cursor: pointer; }
+    #bot-workbench-panel { width: 356px; padding: 12px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--border-soft); }
+  </style>
+</head>
+<body><section id="bot-workbench-panel"></section></body>
+</html>`
+    }));
+
+    await page.goto(ORIGIN + '/');
+    await page.addStyleTag({ path: CSS_PATH });
+    await page.addScriptTag({ path: JS_PATH });
+
+    const metrics = await page.evaluate(async () => {
+      const root = document.getElementById('bot-workbench-panel');
+      const evolutionPayload = {
+        available: true,
+        runId: 'multisource-20261125',
+        funnel: {
+          sessionCount: 30,
+          totalRawBytes: 192221761,
+          totalL1Bytes: 585100,
+          totalL2Bytes: 32056,
+          overallL1ReductionPct: 99.7,
+          overallL2ReductionPct: 99.98,
+          totalEstL1Tokens: 164277,
+          totalEstL2Tokens: 9073,
+          totalSecretsRedacted: 485,
+          bySource: { codex: 25, claude: 5 }
+        },
+        evidenceSummary: {
+          totalAtoms: 19,
+          bySignalType: { explicit_correction: 12, standing_rule: 6, friction_loop: 1 }
+        },
+        roleTrace: {
+          roleId: 'release-build-guardian',
+          roleName: '构建发布与存储守卫',
+          rules: [{
+            id: 'rl_1',
+            text: '后续构建与依赖缓存统一放在 /Volumes/SanDisk，不得写入 T7 或内盘。',
+            kind: 'hard_rule',
+            confidence: 0.94,
+            evidence: [{
+              atomId: 'ev_1',
+              sourceAgent: 'codex',
+              sessionId: '01a1fd09-ba3',
+              lineRef: 2771,
+              turnIndex: 64,
+              signalType: 'explicit_correction',
+              excerpt: '用户明确纠正：后续所有构建都在闪迪，不要再使用 T7。'
+            }]
+          }],
+          skills: [{ id: 'sandisk-build-guard', name: 'SanDisk 构建守卫', confidence: 0.95, evidenceCount: 3 }]
+        },
+        benchmark: {
+          suiteId: 'bot-forge-closed-loop-20261125',
+          generatedAt: '2026-11-25T01:02:34Z',
+          harnessV2: { version: 2, activePersona: 3, activeRules: 43, activeSkills: 6 },
+          arms: [
+            { name: 'v0', label: 'Bare Codex', avgScore: 17, fullPassCount: 0, taskCount: 5, checksPassed: 3, checksTotal: 20 },
+            { name: 'v1', label: 'Harness v1', avgScore: 83, fullPassCount: 3, taskCount: 5, checksPassed: 16, checksTotal: 20 },
+            { name: 'v2', label: 'Harness v2', avgScore: 89, fullPassCount: 4, taskCount: 5, checksPassed: 18, checksTotal: 20 }
+          ]
+        },
+        governance: { hasSnapshot: true, modeOctal: '0600', capturedAt: '2026-11-25T03:30:00Z' }
+      };
+
+      const bridge = {
+        listBotSkills: async () => ({
+          ok: true, botId: 'grok-gitopsbot', isPersonalLocal: true,
+          layers: { enabled: [], pool: [], agentNative: [] }, disabled: [], shadowed: []
+        }),
+        previewBotForgeSync: async () => ({
+          ok: true,
+          found: true,
+          stageDir: '/Volumes/SanDisk/Builds/bot-forge/multisource-20261125/botstudio-stage',
+          botId: 'grok-gitopsbot',
+          roleId: 'release-build-guardian',
+          roleName: '构建发布与存储守卫',
+          mcpCapabilitySummary: '执行构建、SanDisk 核验与代码签名检查时调用。',
+          persona: { beforeLength: 420, afterLength: 780, maxChars: 7950, changed: true, blockPreview: '' },
+          skills: [{ id: 'sandisk-build-guard', slug: 'sandisk-build-guard', name: 'SanDisk 构建守卫', desc: '核验 SanDisk APFS UUID', status: 'new' }],
+          availableRoles: [{ roleId: 'release-build-guardian', roleName: '构建发布与存储守卫', targetBotId: 'grok-gitopsbot' }],
+          hasRollbackSnapshot: true,
+          evolution: evolutionPayload
+        })
+      };
+
+      const pane = window.OpenBotBotWorkbenchPane.mount({ root, bridge, tr: zh => zh, openSkills: () => {} });
+      pane.render({ id: 'grok-gitopsbot', name: 'GitOpsBot', executionLocation: 'local', skills: [] }, true);
+      await new Promise(r => setTimeout(r, 30));
+
+      root.querySelector('#workbench-bot-forge-review').click();
+      await new Promise(r => setTimeout(r, 30));
+
+      const evo = root.querySelector('[data-testid="bot-forge-evolution"]');
+      const funnelText = evo.textContent;
+      const funnelSelected = root.querySelector('[data-forge-evo-tab="funnel"]').getAttribute('aria-selected');
+
+      root.querySelector('[data-forge-evo-tab="trace"]').click();
+      const traceText = root.querySelector('[data-testid="bot-forge-evolution"]').textContent;
+      const traceSelected = root.querySelector('[data-forge-evo-tab="trace"]').getAttribute('aria-selected');
+
+      root.querySelector('[data-forge-evo-tab="bench"]').click();
+      const benchText = root.querySelector('[data-testid="bot-forge-evolution"]').textContent;
+      const benchSelected = root.querySelector('[data-forge-evo-tab="bench"]').getAttribute('aria-selected');
+
+      // Switch back to funnel for full screenshot capture
+      root.querySelector('[data-forge-evo-tab="funnel"]').click();
+
+      const panel = root.querySelector('.bot-workbench-forge-panel');
+      let minFontPx = 999;
+      for (const el of panel.querySelectorAll('*')) {
+        const fs = Number.parseFloat(getComputedStyle(el).fontSize);
+        if (Number.isFinite(fs) && fs < minFontPx) minFontPx = fs;
+      }
+      return {
+        funnelText,
+        funnelSelected,
+        traceText,
+        traceSelected,
+        benchText,
+        benchSelected,
+        minFontPx,
+        overflowPx: root.scrollWidth - root.clientWidth,
+        panelText: panel.textContent
+      };
+    });
+
+    assert.equal(metrics.funnelSelected, 'true');
+    assert.match(metrics.funnelText, /30 会话/);
+    assert.match(metrics.funnelText, /99\.7%/);
+    assert.match(metrics.funnelText, /19 条/);
+    assert.match(metrics.funnelText, /0600 原子快照/);
+    assert.equal(metrics.traceSelected, 'true');
+    assert.match(metrics.traceText, /2771/);
+    assert.match(metrics.traceText, /explicit_correction/);
+    assert.equal(metrics.benchSelected, 'true');
+    assert.match(metrics.benchText, /\+72 分/);
+    assert.match(metrics.benchText, /89\/100/);
+    assert.ok(metrics.minFontPx >= 11, `Expected min font >= 11px, got ${metrics.minFontPx}`);
+    assert.ok(metrics.overflowPx <= 1, `Expected overflow <= 1px, got ${metrics.overflowPx}`);
+    assert.equal(/[\u{1F300}-\u{1FAFF}]/u.test(metrics.panelText), false);
+    assert.deepEqual(pageErrors, []);
+
+    await page.screenshot({ path: path.join(EVO_SCREENSHOT_DIR, `${theme}-evolution.png`), fullPage: true });
     await context.close();
   });
 }

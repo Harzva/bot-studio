@@ -4,7 +4,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { OFFICIAL_FILES, collectSigningPlan, signMacPreservingCua, isMachO } = require('../scripts/sign-mac-preserving-cua');
+const { execFileSync } = require('node:child_process');
+const {
+  OFFICIAL_FILES,
+  collectSigningPlan,
+  signMacPreservingCua,
+  isMachO,
+  loadLocalSigningConfig,
+  pinnedDesignatedRequirement,
+} = require('../scripts/sign-mac-preserving-cua');
 const ROOT = process.env.CUA_TEST_TMPDIR || process.env.TMPDIR;
 if (!ROOT) throw new Error('CUA_TEST_TMPDIR or TMPDIR must identify verified external task scratch');
 function fixture(t) {
@@ -138,4 +146,119 @@ test('externalized CUA release skips absent official CUA files during signing an
   // If even one official CUA file unexpectedly remains in unpacked, signing MUST fail closed.
   file(path.join(unpacked, OFFICIAL_FILES[0].relative), Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 1, 2, 3, 4]));
   assert.throws(() => signMacPreservingCua(app, { sourceRoot, testHooks: { run } }), /digest|mismatch|ENOENT/);
+});
+
+test('loadLocalSigningConfig validates pinned leaf cert, file safety, schema, and fail-closed digests', t => {
+  const dir = fs.mkdtempSync(path.join(ROOT, 'ls-cfg-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  assert.equal(loadLocalSigningConfig(path.join(dir, 'absent.json')), null);
+
+  const keyPath = path.join(dir, 'leaf.key');
+  const certPath = path.join(dir, 'leaf.pem');
+  execFileSync('/usr/bin/openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+    '-keyout', keyPath, '-out', certPath,
+    '-subj', '/CN=BotStudioTestLeaf', '-days', '1',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const certDer = new crypto.X509Certificate(fs.readFileSync(certPath, 'utf8')).raw;
+  const sha1 = crypto.createHash('sha1').update(certDer).digest('hex').toUpperCase();
+  const sha256Hex = crypto.createHash('sha256').update(certDer).digest('hex').toLowerCase();
+
+  const cfgPath = path.join(dir, 'local-signing.json');
+  const validConfig = {
+    schemaVersion: 1,
+    name: 'BotStudioTestLeaf',
+    bundleIdentifiers: ['app.openbot.desktop'],
+    certificateSha1: sha1,
+    certificateSha256: sha256Hex,
+    certificatePath: certPath,
+  };
+  fs.writeFileSync(cfgPath, JSON.stringify(validConfig), { mode: 0o600 });
+  const loaded = loadLocalSigningConfig(cfgPath);
+  assert.equal(loaded.name, 'BotStudioTestLeaf');
+  assert.equal(loaded.certificateSha1, sha1);
+  assert.equal(
+    pinnedDesignatedRequirement(loaded),
+    `identifier "app.openbot.desktop" and certificate leaf = H"${sha1.toLowerCase()}"`
+  );
+
+  const symlinkPath = path.join(dir, 'link.json');
+  fs.symlinkSync(cfgPath, symlinkPath);
+  assert.throws(() => loadLocalSigningConfig(symlinkPath), /not a regular file/);
+
+  fs.chmodSync(cfgPath, 0o664);
+  assert.throws(() => loadLocalSigningConfig(cfgPath), /unsafe ownership or permissions/);
+  fs.chmodSync(cfgPath, 0o600);
+
+  const wrongBundleCfg = path.join(dir, 'wrong-bundle.json');
+  fs.writeFileSync(wrongBundleCfg, JSON.stringify({ ...validConfig, bundleIdentifiers: ['app.other.desktop'] }), { mode: 0o600 });
+  assert.throws(() => loadLocalSigningConfig(wrongBundleCfg), /schema validation/);
+
+  const badDigestCfg = path.join(dir, 'bad-digest.json');
+  fs.writeFileSync(badDigestCfg, JSON.stringify({ ...validConfig, certificateSha1: '0'.repeat(40) }), { mode: 0o600 });
+  assert.throws(() => loadLocalSigningConfig(badDigestCfg), /digest mismatch/);
+});
+
+test('signMacPreservingCua pins leaf cert, enforces designated requirement, and rejects drift/bundle mismatch', t => {
+  const f = fixture(t);
+  const sha1 = '9F364EDB7C19A1D53D7F7BCFA913AB67E24A7E60';
+  const localSigningConfig = {
+    schemaVersion: 1,
+    name: 'Bot Studio Leaf Code Signing 20261114',
+    bundleIdentifiers: ['app.openbot.desktop'],
+    certificateSha1: sha1,
+    certificateSha256: '3f2e7cb1e2b184af4e2932e36c985b3cd3fa0d6da8cc833a716171e8e2f8580d',
+    certificatePath: '/tmp/unused.pem',
+  };
+  const pinnedReq = pinnedDesignatedRequirement(localSigningConfig, 'app.openbot.desktop');
+  const calls = [];
+  let reqResponse = `Executable=${f.app}/Contents/MacOS/OpenBot\ndesignated => ${pinnedReq}\n`;
+  function run(args) {
+    calls.push(args);
+    if (args[0] === '--display') return 'TeamIdentifier=YCK386LBJ7\nAuthority=Developer ID Application: Cua AI, Inc. (YCK386LBJ7)\n';
+    if (args[0] === '-d' && args[1] === '-r-') return reqResponse;
+    return '';
+  }
+
+  const res = signMacPreservingCua(f.app, {
+    sourceRoot: f.sourceRoot,
+    localSigningConfig,
+    testHooks: { run, officialFiles: f.officialFiles, bundleId: 'app.openbot.desktop' },
+  });
+  assert.equal(res.verified, true);
+  assert.equal(res.signing.mode, 'local-leaf-certificate');
+  assert.equal(res.signing.certificateSha1, sha1);
+  assert.equal(res.signing.designatedRequirement, pinnedReq);
+
+  const signCalls = calls.filter(args => args[0] === '--force');
+  assert.equal(signCalls.length, 6);
+  for (const args of signCalls) {
+    assert(args.includes('--timestamp=none'));
+    assert.equal(args[args.indexOf('--sign') + 1], sha1);
+  }
+  const outerSign = signCalls.at(-1);
+  assert.equal(outerSign.at(-1), f.app);
+  assert.equal(outerSign[outerSign.indexOf('--requirements') + 1], '=designated => ' + pinnedReq);
+  assert(calls.some(args => args[0] === '--verify' && args.includes('--test-requirement') && args.includes('=' + pinnedReq)));
+  assert(calls.some(args => args[0] === '-d' && args[1] === '-r-' && args[2] === f.app));
+
+  assert.throws(
+    () => signMacPreservingCua(f.app, {
+      sourceRoot: f.sourceRoot,
+      localSigningConfig,
+      testHooks: { run, officialFiles: f.officialFiles, bundleId: 'app.other.bundle' },
+    }),
+    /refusing app\.other\.bundle/
+  );
+
+  reqResponse = 'designated => cdhash H"deadbeef"\n';
+  assert.throws(
+    () => signMacPreservingCua(f.app, {
+      sourceRoot: f.sourceRoot,
+      localSigningConfig,
+      testHooks: { run, officialFiles: f.officialFiles, bundleId: 'app.openbot.desktop' },
+    }),
+    /explicit pinned designated requirement/
+  );
 });
