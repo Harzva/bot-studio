@@ -73,11 +73,12 @@ const LIMIT = 8 * 1024 * 1024;
 // Skill System 2.0 (3-layer Bot skill registry, progressive disclosure, Codex extraRoots/SkillUserInput & /skill composer) at 33c35e49992386a8930108175099a0894d2dc630.
 // Full-app UI & interaction craft polish across chat composer, steer tray, relationships graph, health center, global hub, workbench pane, local discovery & skin workshop verified across 4 Kimi rounds at 296d3ec6addba6dfd18dfdc959537d9e53947979.
 // 26-item deep UI/UX polish & dark-mode overhaul (D01-D26, zero <11px fonts, zero emojis, unified controls/disclosures & recovery flows) verified across 3 Kimi rounds at c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e.
+// Unified multi-thread release integrating bot-forge workbench/MCP sync, human escalation channels (Feishu & WeChat ClawBot), focused core supervision & session health (Phase 1+2), and OSS slim header / Codex App Server-only cleanup at 50c207cd7a0e0641ce38b11be7adc61763a1a9f8.
 const APPROVED = Object.freeze({
-  "id": "bot-studio-1.0.33-ui-deep-polish-26-kimi-20261125",
-  "uiSourceCommit": "c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e",
-  "kernelSourceCommit": "c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e",
-  "installedSourceSha256": "66b37468dc4e041a4d1716e20ae7d3aa668d14624b821d4e35240332b05982c5"
+  "id": "bot-studio-1.0.33-unified-multi-thread-20261125",
+  "uiSourceCommit": "50c207cd7a0e0641ce38b11be7adc61763a1a9f8",
+  "kernelSourceCommit": "50c207cd7a0e0641ce38b11be7adc61763a1a9f8",
+  "installedSourceSha256": "c230cd6a0e60da714379ff8da7b9a4522847db3017edcc09410f0466a84aa1e2"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
