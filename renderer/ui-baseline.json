@@ -1,9 +1,9 @@
 {
   "schema": 2,
   "id": "bot-studio-1.0.33-unified-5thread-mcpapps-20261125",
-  "uiSourceCommit": "87b762fc9003863ce81db524470ac3e70164f5d4",
-  "kernelSourceCommit": "87b762fc9003863ce81db524470ac3e70164f5d4",
-  "installedSourceSha256": "03dbb491a8b21cfdf1ed126d678ece5baca858fdf3cca18cb748d0d7dc5fce34",
+  "uiSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
+  "kernelSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
+  "installedSourceSha256": "757f5c7838472a68879b22ea5dd823443aaed75b2b158c6903f7bd9876391fc9",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",

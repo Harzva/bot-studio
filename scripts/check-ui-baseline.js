@@ -75,12 +75,12 @@ const LIMIT = 8 * 1024 * 1024;
 // 26-item deep UI/UX polish & dark-mode overhaul (D01-D26, zero <11px fonts, zero emojis, unified controls/disclosures & recovery flows) verified across 3 Kimi rounds at c53650ee5e0ef17ce8b2bc7c04eedd2f1ad2c75e.
 // Unified multi-thread release integrating bot-forge workbench/MCP sync, human escalation channels (Feishu & WeChat ClawBot), focused core supervision & session health (Phase 1+2), and OSS slim header / Codex App Server-only cleanup at 50c207cd7a0e0641ce38b11be7adc61763a1a9f8.
 // Unified 5-thread release adding native macOS System Permissions authorization guide & floating drag card (4560d09 + 6cd8342) at 5c1fdd50be8f0242dd3f325baa290c4252b078b7.
-// Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at 87b762fc9003863ce81db524470ac3e70164f5d4.
+// Merged core runtime fixes (ExternalExecutor smart route, 1x OCR scaling, permissions prototype lookup) + MCP Apps ui:// cards, live MCP activity toast & UI polish at ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e.
 const APPROVED = Object.freeze({
   "id": "bot-studio-1.0.33-unified-5thread-mcpapps-20261125",
-  "uiSourceCommit": "87b762fc9003863ce81db524470ac3e70164f5d4",
-  "kernelSourceCommit": "87b762fc9003863ce81db524470ac3e70164f5d4",
-  "installedSourceSha256": "03dbb491a8b21cfdf1ed126d678ece5baca858fdf3cca18cb748d0d7dc5fce34"
+  "uiSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
+  "kernelSourceCommit": "ec7132153eb6ae3dfb4bd98ea61bf34e51369b3e",
+  "installedSourceSha256": "757f5c7838472a68879b22ea5dd823443aaed75b2b158c6903f7bd9876391fc9"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
