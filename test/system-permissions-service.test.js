@@ -170,6 +170,10 @@ test('repairPermissions requires confirm=true and validates unknown services bef
     err => err.code === 'INVALID_PERMISSION_SERVICE'
   );
   await assert.rejects(
+    () => h.svc.repairPermissions({ services: ['constructor'], confirm: true }),
+    err => err.code === 'INVALID_PERMISSION_SERVICE'
+  );
+  await assert.rejects(
     () => h.svc.repairPermissions({ services: [], confirm: true }),
     err => err.code === 'INVALID_PERMISSION_SERVICE'
   );
