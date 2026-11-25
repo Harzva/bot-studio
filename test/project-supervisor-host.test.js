@@ -475,21 +475,28 @@ test('DSH repair checks failure again after the asynchronous worker route lookup
   assert.equal(item.run.error.code, 'GOAL_EVIDENCE_CHANGED');
 });
 
-test('Goal worktree setup and evidence collection disable repository hooks and filters', async t => {
+test('Goal worktree disables hooks and filters, including config only active on the isolated branch', async t => {
   const f = await goalFixture(t, {
     configureRepo: ({ repo, git }) => {
-      fs.writeFileSync(path.join(repo, '.gitattributes'), 'README.md filter=goalfixture diff=goalfixture\n');
-      git('add', '.gitattributes');
+      fs.writeFileSync(path.join(repo, '.gitattributes'), 'README.md filter=goalfixture diff=goalfixture\nlinked.txt filter=branchfixture\n');
+      fs.writeFileSync(path.join(repo, 'linked.txt'), 'Tracked content\n');
+      git('add', '.gitattributes', 'linked.txt');
       git('commit', '-qm', 'tracked attributes');
       fs.writeFileSync(path.join(repo, '.git', 'hooks', 'post-checkout'), '#!/bin/sh\nexit 85\n', { mode: 0o700 });
       git('config', 'filter.goalfixture.smudge', 'false');
       git('config', 'filter.goalfixture.clean', 'false');
       git('config', 'filter.goalfixture.required', 'true');
       git('config', 'diff.goalfixture.textconv', 'false');
+      const branchConfig = path.join(repo, '.git', 'goal-filter-config');
+      fs.writeFileSync(branchConfig, '[filter "branchfixture"]\n  smudge = false\n  clean = false\n  required = true\n');
+      git('config', 'includeIf.onbranch:bot/**.path', branchConfig);
     },
     produce: ({ target, native }) => {
       const readme = path.join(path.dirname(target), 'README.md');
       assert.equal(fs.readFileSync(readme, 'utf8'), 'Initial source\n');
+      assert.equal(fs.readFileSync(path.join(path.dirname(target), 'linked.txt'), 'utf8'), 'Tracked content\n');
+      assert.equal(execFileSync('git', ['-C', path.dirname(target), 'config', '--bool', 'filter.branchfixture.required'],
+        { encoding: 'utf8' }).trim(), 'true');
       fs.writeFileSync(readme, 'Modified in the worktree.\n');
       fs.writeFileSync(target, goalCheck.contains);
       return native;

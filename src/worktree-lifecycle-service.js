@@ -194,8 +194,8 @@ async function runGit(args, { cwd, timeoutMs = 15000, env = null, goalIsolation 
   }
 }
 
-async function goalFilterOverrides(cwd) {
-  const config = await runGit(['config', '--null', '--name-only', '--list'], { cwd, goalIsolation: true });
+async function goalFilterOverrides(cwd, context = []) {
+  const config = await runGit([...context, 'config', '--null', '--name-only', '--list'], { cwd, goalIsolation: true });
   const filters = new Set(config.stdout.split('\0').flatMap(key => {
     const match = /^filter\.(.+)\.(?:clean|smudge|process|required)$/iu.exec(key);
     return match ? [match[1]] : [];
@@ -233,6 +233,27 @@ async function resolveGitRepository(repoPath, { goalIsolation = false } = {}) {
     throw fail('WT_REPO_NO_COMMITS', '无法解析当前 Git 仓库基准提交。');
   }
   return { canonicalRepo, topLevel, gitDir, repoCommonDir, baseCommit };
+}
+
+async function checkoutGoalWorktree(repo, worktree, authorize) {
+  const before = fs.lstatSync(worktree, { bigint: true });
+  if (!before.isDirectory() || fs.realpathSync(worktree) !== worktree) {
+    throw fail('WT_ISOLATION_VIOLATION', 'Goal 工作树目录身份已变化。');
+  }
+  const linked = await resolveGitRepository(worktree, { goalIsolation: true });
+  if (linked.topLevel !== worktree || linked.repoCommonDir !== repo.repoCommonDir ||
+      path.dirname(linked.gitDir) !== path.join(repo.repoCommonDir, 'worktrees') || linked.baseCommit !== repo.baseCommit) {
+    throw fail('WT_ISOLATION_VIOLATION', 'Goal 工作树与已核仓库或基准提交不匹配。');
+  }
+  const context = ['--git-dir=' + linked.gitDir, '--work-tree=' + worktree];
+  const filters = await goalFilterOverrides(worktree, context);
+  authorize?.(repo);
+  const after = fs.lstatSync(worktree, { bigint: true });
+  if (after.dev !== before.dev || after.ino !== before.ino || fs.realpathSync(worktree) !== worktree ||
+      fs.readdirSync(worktree).some(name => name !== '.git')) {
+    throw fail('WT_ISOLATION_VIOLATION', 'Goal 工作树目录身份已变化。');
+  }
+  await runGit([...context, ...filters, 'reset', '--hard', repo.baseCommit], { cwd: worktree, goalIsolation: true });
 }
 
 function evaluateSupervisionActionPolicy(action, {
@@ -910,15 +931,15 @@ class WorktreeLifecycleService {
         });
       }
 
-      const filters = goalIsolation ? await goalFilterOverrides(repo.topLevel) : [];
       beforeCreate?.(repo);
-      await runGit([...filters, 'worktree', 'add', '-b', branch, targetPath, repo.baseCommit], {
+      await runGit(['worktree', 'add', ...(goalIsolation ? ['--no-checkout'] : []), '-b', branch, targetPath, repo.baseCommit], {
         cwd: repo.topLevel, goalIsolation,
       });
 
       let canonicalWorktreePath;
       let memoryLock = null;
       try {
+        if (goalIsolation) await checkoutGoalWorktree(repo, targetPath, beforeCreate);
         canonicalWorktreePath = fs.realpathSync(targetPath);
         if (this.worktreeLockRegistry) {
           memoryLock = this.worktreeLockRegistry.acquire({
@@ -980,10 +1001,10 @@ class WorktreeLifecycleService {
       } catch (error) {
         try { memoryLock?.release(); } catch (_) {}
         try {
-          await runGit(['-C', repo.repoCommonDir, 'worktree', 'remove', '--force', targetPath], { cwd: repo.repoCommonDir });
+          await runGit(['-C', repo.repoCommonDir, 'worktree', 'remove', '--force', targetPath], { cwd: repo.repoCommonDir, goalIsolation });
         } catch (_) {}
         try {
-          await runGit(['-C', repo.repoCommonDir, 'branch', '-D', branch], { cwd: repo.repoCommonDir });
+          await runGit(['-C', repo.repoCommonDir, 'branch', '-D', branch], { cwd: repo.repoCommonDir, goalIsolation });
         } catch (_) {}
         throw error;
       }
