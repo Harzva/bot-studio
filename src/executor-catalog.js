@@ -22,7 +22,7 @@ function freeze(value) {
   return value;
 }
 const initialTransport = spec => spec.id === 'codex' && spec.appserver ? 'appserver' : spec.acp ? 'acp' : 'cli';
-const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+const oldTransport = spec => spec?.id === 'codex' ? 'appserver' : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
 const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
 function nativeCapabilities(spec, transport) {
   if (spec.id === 'codex' && transport === 'appserver') return {
@@ -116,8 +116,9 @@ function executorBindingFromBot(bot, { runtime = builtin } = {}) {
     const spec = runtime.getSpec(bot.agent.id);
     if (!spec) invalid();
     const transport = saved ? b.transport : bot.agent.transport || oldTransport(spec);
+    const legacyCodexCliSaved = saved && bot.agent.id === 'codex' && transport === 'cli';
     const model = bot.agent.model || '';
-    if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport] ||
+    if (!modelText(model) || !['cli', 'acp', ...(bot.agent.id === 'codex' ? ['appserver'] : [])].includes(transport) || (!spec[transport] && !legacyCodexCliSaved) ||
         saved && b.codexHomeMode !== undefined && (bot.agent.id !== 'codex' || transport !== 'appserver' || b.codexHomeMode !== 'default' || b.codexHomeId !== undefined) ||
         transport === 'appserver' && (!saved || (!b.codexHomeId && b.codexHomeMode !== 'default')) ||
         saved && (bot.agent.transport && bot.agent.transport !== transport || b.model !== model) ||
@@ -331,6 +332,8 @@ class ExecutorCatalog {
     const id = input.executorId.slice(6), spec = structuredClone(this.runtime.getSpec(id));
     assertHostCompatible(spec.adapter);
     const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
+    // Codex 只保留官方 App Server：`codex exec` 命令行方式已彻底移除。
+    if (id === 'codex' && transport === 'cli') throw fail('CODEX_CLI_RETIRED', 'Codex 只通过 App Server 接入，请选择 App Server 与 Codex 账号');
     if (!['cli', 'acp', ...(id === 'codex' ? ['appserver'] : [])].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
     const wantDefaultHome = input.codexHomeMode === 'default' || purpose === 'switch' && input.codexHomeId === '';
     const homeId = wantDefaultHome ? '' : (input.codexHomeId === undefined && (purpose === 'run' || purpose === 'switch') ? bot?.executorBinding?.codexHomeId : input.codexHomeId);

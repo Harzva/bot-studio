@@ -1274,7 +1274,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <button class="org-tab" data-org-tab="audit" role="tab" data-i18n-zh="审计" data-i18n-en="Audit">审计</button>
   </div>
   <div class="org-body" id="org-body"></div>
-  <div class="org-footer"><label class="org-mode" title="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行" data-i18n-title-zh="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行" data-i18n-title-en="Show only the Main Bot in chat; worker Bots continue in the background"><span data-i18n-zh="贾维斯模式" data-i18n-en="Brain mode">贾维斯模式</span><input type="checkbox" id="org-minimal"></label></div>
+  <div class="org-footer" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between"><label class="org-mode" title="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行" data-i18n-title-zh="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行" data-i18n-title-en="Show only the Main Bot in chat; worker Bots continue in the background"><span data-i18n-zh="贾维斯模式" data-i18n-en="Brain mode">贾维斯模式</span><input type="checkbox" id="org-minimal"></label><div style="display:flex;align-items:center;gap:6px"><button type="button" class="org-close" id="org-open-graph" data-i18n-zh="组织架构" data-i18n-en="Organization">组织架构</button><button type="button" class="org-close" id="org-open-dashboard" data-i18n-zh="数据面板" data-i18n-en="Dashboard">数据面板</button></div></div>
 </aside>
 
 <div id="modal-mask" class="hidden">
@@ -3737,7 +3737,6 @@ function chCount(b){
 }
 function botHasAgent(b){ return !!(b && b.agent && b.agent.id); }
 function jarvisCanDispatch(b){ return !!(b && !botHasAgent(b) && b.toolsEnabled === true); }
-function isCodexCli(b){ return !!(b && b.agent && b.agent.id === 'codex' && b.agent.transport === 'cli'); }
 function agentTransportLabel(b){
   if (!b || !b.agent) return '';
   if (b.agent.id === 'codex' && b.agent.transport === 'appserver') return 'App Server';
@@ -4528,10 +4527,10 @@ function normalizeBot(b){
     b.agent = {
       id: String(b.agent.id),
       name: String(b.agent.name || b.agent.id),
-      transport: b.agent.id === 'codex' && b.agent.transport === 'appserver' ? 'appserver' : b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
+      transport: b.agent.id === 'codex' ? 'appserver' : b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
       acpSupported: acpSupported,
       ...(b.agent.id === 'codex' && typeof b.agent.codexHomeId === 'string' && /^[a-f0-9]{12}$/.test(b.agent.codexHomeId) ? { codexHomeId: b.agent.codexHomeId } : {}),
-      // Codex CLI 的可选执行器模型独立于 bot.model；传给主进程前只保留安全字符。
+      // 执行器模型独立于 bot.model；传给主进程前只保留安全字符。
       model: sanitizeAgentModel(b.agent.model)
     };
   } else {
@@ -5661,8 +5660,6 @@ function renderSidebar(){
     var workerText = hiddenWorkers ? hiddenWorkers + tr(" 位伙伴", " companions") : tr("查看工作区", "View Workspace");
     html += '<div class="jarvis-sidebar-note">'
       + ("<button type=\"button\" data-open-jarvis-work aria-label=\"" + tr("查看工作区中的执行 Bot", "View worker Bots in Workspace") + "\">")+esc(workerText)+'<span class="jarvis-work-chevron" aria-hidden="true"></span></button>'
-      + ("<button type=\"button\" class=\"jarvis-sidebar-health-btn\" data-open-jarvis-health data-jarvis-health=\"true\" aria-label=\"" + tr("打开 Harness 健康中心", "Open Harness Health") + "\">" + tr("Harness 健康", "Harness Health") + "</button>")
-      + ("<button type=\"button\" class=\"jarvis-sidebar-panorama-btn\" data-open-jarvis-panorama data-jarvis-panorama=\"true\" aria-label=\"" + tr("打开工程全景", "Open project panorama") + "\">" + tr("工程全景", "Project panorama") + "</button>")
       + '</div>';
   }
   var list = $('#bot-list');
@@ -6159,8 +6156,9 @@ function renderRecentProjectsMenu(){
   var hasAttach = !!(viewData.bot && uwCtrl && typeof uwCtrl.openProfileAssociations === 'function' && hasExistingProjects);
   var hasBridge = typeof bridge !== 'undefined' && !!bridge;
   var hasCollab = !!(window.OpenBotProjectCollaboration && hasBridge);
+  var hasPanorama = !!(uwCtrl && typeof uwCtrl.openRelationships === 'function');
   var hasDiscovery = !!(window.OpenBotLocalDiscovery && typeof window.OpenBotLocalDiscovery.open === 'function');
-  if (hasAttach || hasCollab || hasDiscovery){
+  if (hasAttach || hasCollab || hasPanorama || hasDiscovery){
     var footer = document.createElement('div');
     footer.className = 'recent-projects-footer';
     if (hasAttach){
@@ -6180,6 +6178,15 @@ function renderRecentProjectsMenu(){
       collabBtn.setAttribute('role', 'menuitem');
       collabBtn.textContent = tr('打开工程协作', 'Open project collaboration');
       footer.appendChild(collabBtn);
+    }
+    if (hasPanorama){
+      var panoramaBtn = document.createElement('button');
+      panoramaBtn.type = 'button';
+      panoramaBtn.className = 'more-item';
+      panoramaBtn.id = 'btn-recent-projects-panorama';
+      panoramaBtn.setAttribute('role', 'menuitem');
+      panoramaBtn.textContent = tr('工程全景', 'Project panorama');
+      footer.appendChild(panoramaBtn);
     }
     if (hasDiscovery){
       if (typeof window.OpenBotLocalDiscovery.openOverviewWeb === 'function'){
@@ -6609,12 +6616,33 @@ function renderHeader(){
   var remoteStatus = remoteBotStatusFor(b);
   var live = remoteStatus ? remoteStatus.available : botLive(b);
   var codexInfo = !remoteStatus && !isAguiBot(b) ? describeBotCodexHome(b) : null;
+  var rtHealth = typeof runtimeHealthState === 'function' && !remoteStatus && !isAguiBot(b) ? runtimeHealthState(b) : null;
   var badgeTxt = remoteStatus ? remoteStatus.summary : isAguiBot(b)
     ? tr("外部 Agent · 已绑定", "External Agent · bound")
     : botHasAgent(b)
     ? (b.agent.name + ' \u00b7 ' + agentTransportLabel(b) + (codexInfo && codexInfo.headerSuffix ? codexInfo.headerSuffix : ''))
     : (live ? (modelLabel(providerModelForBot(b)) + tr(" · 已接入", " · Connected")) : tr("未接入", "Not connected"));
   var badgeTitle = remoteStatus ? remoteStatus.title : codexInfo && codexInfo.tooltip ? codexInfo.tooltip : live ? tr("真实模型调用已就绪", "Model connection ready") : tr("点「设置」填入 API Key", "Enter an API key in Settings");
+  var badgeHealthState = (!live
+    || (codexInfo && (codexInfo.pillState === 'unauthenticated' || codexInfo.pillState === 'expired'))
+    || (rtHealth && rtHealth.status === 'unavailable'))
+    ? 'error'
+    : ((codexInfo && codexInfo.pillState === 'low') || (rtHealth && rtHealth.status === 'stale'))
+      ? 'warn'
+      : 'ok';
+  if (badgeHealthState === 'error'){
+    if (!live && !remoteStatus && !botHasAgent(b) && !isAguiBot(b)){
+      badgeTxt = tr("未接入 · 点击诊断", "Not connected · Diagnose");
+    } else if (rtHealth && rtHealth.status === 'unavailable' && !/需诊断|Needs check|未登录|Not signed in|登录已失效|Auth expired|Home 缺失|Home missing/.test(badgeTxt)){
+      badgeTxt += tr(" · 需诊断", " · Needs check");
+    }
+  }
+  badgeTitle = badgeTitle ? (badgeTitle + tr(" · 点击查看执行器诊断", " · Click to open executor diagnostics")) : tr("点击查看执行器诊断", "Click to open executor diagnostics");
+  var badgeStyle = badgeHealthState === 'error'
+    ? 'cursor:pointer;text-align:left;font-family:inherit;color:#ef4444;font-weight:600'
+    : badgeHealthState === 'warn'
+      ? 'cursor:pointer;text-align:left;font-family:inherit;color:#d97706;font-weight:500'
+      : 'cursor:pointer;text-align:left;font-family:inherit';
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), avatarOptsForBot(b, { size:'header', active:true, identity:sidebarIdentityById.get(b.id) }))
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
@@ -6641,19 +6669,16 @@ function renderHeader(){
   var inSessionHeaderMode = (document.body && document.body.dataset && document.body.dataset.ouwView) === 'projects';
   var recentBtnMeta = recentProjectsButtonDescriptor();
   var showGlobalHub = b.id === state.primaryBotId || state.botMode === 'jarvis';
+  var showDelegateAction = state.botMode !== 'space' && (state.botMode === 'jarvis' || (Array.isArray(state.bots) && state.bots.length > 1));
   var rightPaneVisible = !!($('#bot-right-pane') && !$('#bot-right-pane').hidden && !state.configOpen);
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
-    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+esc(badgeTitle)+'">'+esc(badgeTxt)+'</span>'+(codexInfo?'<button type="button" class="codex-account-pill" id="bot-codex-account-pill" data-state="'+esc(codexInfo.pillState)+'" title="'+esc(codexInfo.tooltip)+'">'+esc(codexInfo.pillText)+'</button>':'')+'</div></div>'
+    + '<button type="button" class="badge'+(live?' ok':'')+'" id="llm-badge" data-health-state="'+badgeHealthState+'" title="'+esc(badgeTitle)+'" style="'+badgeStyle+'">'+esc(badgeTxt)+'</button>'+(codexInfo?'<button type="button" class="codex-account-pill" id="bot-codex-account-pill" data-state="'+esc(codexInfo.pillState)+'" title="'+esc(codexInfo.tooltip)+'">'+esc(codexInfo.pillText)+'</button>':'')+'</div></div>'
     + ("<div class=\"view-switch\" role=\"group\" aria-label=\"" + tr("视图", "View") + "\"><button class=\"view-tab")+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+("\">" + tr("聊天", "Chat") + "</button><button class=\"view-tab")+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'"'+(state.botMode==='space'?' hidden disabled aria-hidden="true"':'')+(">" + tr("空间", "Space") + "</button><button class=\"view-tab")+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+("\">" + tr("矩阵", "Board") + "</button></div>")
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
-    + (state.botMode === 'jarvis'
-      ? '<button type="button" class="btn jarvis-header-link" id="jarvis-open-health" data-jarvis-health="true" title="'+esc(tr('打开 Harness 健康中心','Open Harness Health'))+'">'+esc(tr('Harness 健康','Harness Health'))+'</button>'
-      + '<button type="button" class="btn jarvis-header-link" id="jarvis-open-panorama" data-jarvis-panorama="true" title="'+esc(tr('打开工程全景','Open Development Panorama'))+'">'+esc(tr('工程全景','Panorama'))+'</button>'
-      : '')
     + spaceBadge + spaceModeMenu
     + (perspectiveExperiment && state.view === 'chat'
       ? '<button type="button" class="btn" id="btn-workspace-associations" aria-controls="bot-right-pane" aria-expanded="'+rightPaneVisible+'" aria-pressed="'+rightPaneVisible+'" aria-label="'+esc(tr('打开当前 Bot 的工作区',"Open this Bot's workspace"))+'" title="'+esc(tr('打开当前 Bot 的工作区',"Open this Bot's workspace"))+'">'+tr('工作区','Workspace')+'</button>'
@@ -6673,33 +6698,23 @@ function renderHeader(){
     + (showGlobalHub ? ("<button type=\"button\" class=\"btn\" id=\"btn-organize\" title=\"" + esc(tr("打开全局总控（机器人、任务、屏幕与审计）", "Open Global Hub (Bots, tasks, screens and audit)")) + "\" aria-label=\"" + esc(tr("全局总控", "Global Hub")) + "\">" + tr("全局总控", "Global Hub") + "</button>") : '')
     + '<div class="header-more" id="header-more">'
     + ("<button class=\"btn\" id=\"btn-more\" aria-label=\"" + tr("更多操作", "More actions") + "\" title=\"" + tr("更多操作", "More actions") + "\" aria-haspopup=\"menu\" aria-expanded=\"false\" aria-controls=\"more-menu\">" + tr("更多", "More") + "</button>")
-    + ("<div class=\"more-menu hidden\" id=\"more-menu\" role=\"menu\" aria-label=\"" + tr("更多操作", "More actions") + "\">")
-    + (state.view==='chat'||inSessionHeaderMode?['sessions','files'].map(function(mode){var labelText=inSessionHeaderMode?(mode==='files'?tr('文件','Files'):tr('Bot','Bot')):(mode==='files'?tr('文件','Files'):tr('会话','Sessions'));return '<button type="button" class="more-item" id="menu-bot-'+mode+'" role="menuitem">'+labelText+'</button>';}).join(''):'')
-    + (state.botMode === 'space' ? ("<div class=\"more-note\" role=\"note\">" + tr("空间模式只显示当前空间的会话与状态", "Space mode only shows this Space's conversations and status") + "</div>") : ("<button class=\"more-item\" id=\"btn-task\" role=\"menuitem\" title=\"" + tr("把重活交给本机执行层", "Delegate work to a local executor") + "\">" + tr("派单", "Delegate task") + "</button>"))
-    + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemradio" aria-checked="'+(state.botMode==='jarvis')+'" title="'+(state.botMode==='jarvis'?tr("退出贾维斯模式，恢复上一次 Bot", "Leave Brain mode and return to the previous Bot"):tr("只展示主 bot；执行 Bot 在后台运行", "Show only the Main Bot; worker Bots continue in the background"))+'">'+(state.botMode==='jarvis'?tr("退出贾维斯模式", "Leave Brain mode"):tr("贾维斯模式", "Brain mode"))+'</button>'
-    + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+("\" title=\"" + tr("只展示所选空间的实际成员", "Show only actual members of the selected Space") + "\">" + tr("空间模式", "Space mode") + "</button>")
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-clone-role" role="menuitem" title="'+esc(tr("复制当前 Bot 的人设、技能与职责，换用 DSH 或其他身体执行器", "Clone this Bot's persona & skills onto DSH or another Harness"))+'">'+esc(tr("复制角色（换身体）", "Clone role (new body)"))+'</button>')
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-copy-thread" role="menuitem" title="'+esc(tr("一键复制当前会话全部对话内容", "Copy the entire current conversation"))+'">'+esc(tr("复制整段对话", "Copy conversation"))+'</button>')
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-share-thread" role="menuitem" title="'+esc(tr("将当前会话内容分享或导入给其他 Bot", "Share or import this conversation into another Bot"))+'">'+esc(tr("分享对话给 Bot…", "Share to Bot…"))+'</button>')
-    + (canOpenTranscriptShare(b.id) ? '<button type="button" class="more-item" id="btn-transcript-share" role="menuitem">'+tr('分享对话链接…', 'Share conversation link…')+'</button>' : '')
-    + (state.view === 'chat' && typeof bridge?.guestRoom === 'function' ? '<button type="button" class="more-item" id="btn-guest-rooms" role="menuitem">'+tr('协作房间…', 'Collaboration rooms…')+'</button>' : '')
-    + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
-    + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
-    + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
-    + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("本人 / AI 接班", "Human / AI handoff") + "</button>")
-    + ("<button class=\"more-item\" id=\"btn-game-space\" role=\"menuitem\">" + tr("游戏空间", "Game space") + "</button>")
-    + '<button class="more-item" id="btn-platform-account" role="menuitem">'+tr('Bot Studio 账号','Bot Studio account')+'</button>'
-    + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
-    + ("<button class=\"more-item\" id=\"btn-bot-health\" role=\"menuitem\">" + tr("Bot 健康中心", "Bot health") + "</button>")
-    + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
-    + '<button class="more-item" id="menu-tencent-meeting" role="menuitem">'+tr('腾讯会议…','Tencent Meeting…')+'</button>'
-    + '<button class="more-item" id="menu-native-computer" role="menuitem">'+tr('浏览器与电脑操作…','Browser and computer control…')+'</button>'
-    + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-use" role="menuitem">'+tr("绑定应用", "Bound apps")+'</button>')
-    + (state.botMode === 'space' ? '' : '<button class="more-item" id="menu-app-rpa" role="menuitem">'+tr("应用专精 (App Use)", "App Use (RPA)")+'</button>')
+    + ("<div class=\"more-menu hidden\" id=\"more-menu\" role=\"menu\" aria-label=\"" + tr("更多操作", "More actions") + "\" style=\"max-height:min(70vh,440px);overflow-y:auto;overscroll-behavior:contain\">")
     + (state.botMode === 'space' || inSessionHeaderMode ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
+    + '<button type="button" class="more-item" id="btn-bot-health" role="menuitem" title="'+esc(tr("排查模型连接、登录态与执行器故障", "Diagnose model connection, sign-in, and executors"))+'">'+tr("执行器诊断", "Executor diagnostics")+'</button>'
+    + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
+    + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-copy-thread" role="menuitem" title="'+esc(tr("一键复制当前会话全部对话内容", "Copy the entire current conversation"))+'">'+esc(tr("复制整段对话", "Copy conversation"))+'</button>')
+    + (state.botMode === 'space' ? ("<div class=\"more-note\" role=\"note\">" + tr("空间模式只显示当前空间的会话与状态", "Space mode only shows this Space's conversations and status") + "</div>") : (showDelegateAction ? ("<button class=\"more-item\" id=\"btn-task\" role=\"menuitem\" title=\"" + tr("把重活交给本机执行层", "Delegate work to a local executor") + "\">" + tr("派单", "Delegate task") + "</button>") : ''))
+    + (!botIsPrimary ? '<button type="button" class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>' : '')
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
+  var llmBadgeBtn = $('#llm-badge');
+  if (llmBadgeBtn) llmBadgeBtn.addEventListener('click', function(){
+    if (window.OpenBotHealthCenter && typeof window.OpenBotHealthCenter.open === 'function'){
+      window.OpenBotHealthCenter.open({ opener: llmBadgeBtn, botId: b.id, tab: botHasAgent(b) ? 'harness' : undefined });
+      return;
+    }
+    if (!live && !botHasAgent(b) && !isAguiBot(b)) openSettings('model');
+  });
   var codexAccountPill = $('#bot-codex-account-pill');
   if (codexAccountPill) codexAccountPill.addEventListener('click', function(){ openExecutorPickerForBot(b); });
   ['sessions','files'].forEach(function(mode){
@@ -6798,6 +6813,14 @@ function renderHeader(){
         }
         return;
       }
+      var panoramaItem = e.target.closest('#btn-recent-projects-panorama');
+      if (panoramaItem){
+        setRecentProjectsMenu(false, false);
+        if (unifiedWorkspaceController && typeof unifiedWorkspaceController.openRelationships === 'function'){
+          unifiedWorkspaceController.openRelationships();
+        }
+        return;
+      }
       var webOverviewItem = e.target.closest('#btn-recent-projects-web-overview');
       if (webOverviewItem){
         setRecentProjectsMenu(false, false);
@@ -6860,18 +6883,6 @@ function renderHeader(){
     var trigger = $('#btn-more');
     if (trigger) trigger.focus();
   });
-  var appUseMenu=$('#menu-app-use');
-  if (appUseMenu) appUseMenu.addEventListener('click', function(){
-    setMoreMenu(false, true);
-    if (appUseUi) appUseUi.open({botId:b.id,botName:b.name,opener:$('#btn-more')});
-  });
-  var appRpaMenu=$('#menu-app-rpa');
-  if (appRpaMenu) appRpaMenu.addEventListener('click', function(){
-    setMoreMenu(false, false);
-    openBotRightPane('dsh', 'btn-more');
-    var rpaEl=$('#bot-app-rpa-panel');
-    if (rpaEl && !rpaEl.hidden && typeof rpaEl.scrollIntoView === 'function') rpaEl.scrollIntoView({block:'start'});
-  });
   var spaceTrigger=$('#space-mode-trigger'), spaceMenu=$('#space-mode-menu');
   if (spaceTrigger) spaceTrigger.addEventListener('click',function(){openSpaceModeMenu(spaceTrigger);});
   bindSpaceModeMenuKeyboard(spaceMenu);
@@ -6892,102 +6903,24 @@ function renderHeader(){
     var target = botHasAgent(activeBot()) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
   });
-  var jarvisHdrHealth = $('#jarvis-open-health');
-  if (jarvisHdrHealth) jarvisHdrHealth.addEventListener('click', function(){
-    window.OpenBotHealthCenter?.open({ opener: jarvisHdrHealth, botId: b.id, tab: 'harness' });
-  });
-  var jarvisHdrPanorama = $('#jarvis-open-panorama');
-  if (jarvisHdrPanorama) jarvisHdrPanorama.addEventListener('click', function(){
-    unifiedWorkspaceController?.openRelationships?.();
+  var healthMenuBtn=$('#btn-bot-health');
+  if (healthMenuBtn) healthMenuBtn.addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotHealthCenter?.open({ opener: $('#btn-more'), botId: b.id, tab: botHasAgent(b) ? 'harness' : undefined });
   });
   var contextButton=$('#btn-ctx');
   if (contextButton) contextButton.addEventListener('click', openContext);
-  $('#btn-org-chart').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotOrgWorkspaces.open({view:'graph',opener:$('#btn-more')});
-  });
-  $('#btn-team-mode').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    leaveSidebarChat();
-    window.OpenBotTeamMode.open({opener:$('#btn-more')});
-  });
-  $('#btn-platform-account').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotPlatformAccount.open({bridge:bridge,returnFocus:$('#btn-more'),onOpenConnections:function(){openSettings('apps');}});
-  });
-  $('#btn-game-space').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotGameSpace.open({opener:$('#btn-more')});
-  });
-  $('#btn-bot-dashboard').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotOrgWorkspaces.open({view:'dashboard',botId:activeBot() && activeBot().id,opener:$('#btn-more')});
-  });
-  $('#btn-bot-health').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotHealthCenter.open({opener:$('#btn-more')});
-  });
-  $('#btn-market').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotMarket.open({opener:$('#btn-more')});
-  });
-  $('#btn-meetings').addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotMeetings.open({opener:$('#btn-more')});
-  });
-  $('#menu-tencent-meeting').addEventListener('click', function(){
-    setMoreMenu(false, true);
-    openTencentMeetingCopilot(toast);
-  });
-  $('#menu-native-computer').addEventListener('click', function(){
-    setMoreMenu(false, true);
-    if (isAguiBot(activeBot())) {
-      toast(tr('当前 Bot 的电脑操作由外部执行器管理。','Computer control for this Bot is managed by its external executor.'));
-      return;
-    }
-    openBotRightPane('profile', 'btn-more');
-    window.OpenBotInspector.reveal($('#native-computer-section'));
-  });
   var taskButton=$('#btn-task');
   if (taskButton) taskButton.addEventListener('click', openTaskModal);
-  var cloneRoleMenu=$('#btn-clone-role');
-  if (cloneRoleMenu) cloneRoleMenu.addEventListener('click', function(){
-    setMoreMenu(false, false);
-    openCloneRoleModal(b);
-  });
   var copyThreadMenu=$('#btn-copy-thread');
   if (copyThreadMenu) copyThreadMenu.addEventListener('click', function(){
     setMoreMenu(false, false);
     copyBotConversationThread(b);
   });
-  var shareThreadMenu=$('#btn-share-thread');
-  if (shareThreadMenu) shareThreadMenu.addEventListener('click', function(){
-    setMoreMenu(false, false);
-    openShareToBotModal({ text: formatThreadTranscript(b), title: (b.name || 'Bot') + ' 对话记录', sourceBotId: b.id });
-  });
-  $('#btn-transcript-share')?.addEventListener('click', function(){
-    setMoreMenu(false, false);
-    openTranscriptShare(b.id, $('#btn-more'));
-  });
-  $('#btn-guest-rooms')?.addEventListener('click', function(){
-    setMoreMenu(false, false);
-    window.OpenBotGuestRooms.open({ bridge, opener:$('#btn-more'), translate:tr, onOpenAccount:function(button){
-      window.OpenBotPlatformAccount.open({ bridge, returnFocus:button });
-    } });
-  });
   var hideBotMenu=$('#menu-hide-bot');
   if (hideBotMenu) hideBotMenu.addEventListener('click', function(){
     setMoreMenu(false, false);
     toggleBotHidden(b.id);
-  });
-  $('#btn-jarvis-toggle').addEventListener('click', function(){
-    var enabled = state.botMode !== 'jarvis';
-    setBotMode(enabled ? 'jarvis' : 'all');
-    var trigger=$('#btn-more');if(trigger)trigger.focus();
-    toast(enabled ? tr("已进入贾维斯模式：主 bot 负责规划与派单", "Brain mode enabled: the Main Bot plans and delegates") : tr("已退出贾维斯模式", "Left Brain mode"));
-  });
-  $('#btn-space-mode').addEventListener('click', function(){
-    openSpaceModeMenu($('#btn-more'));
   });
   if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
   var organizeBtn = $('#btn-organize');
@@ -7726,6 +7659,21 @@ function renderChat(){
         bodyHasSolutions: bodyHasSolutions
       });
       taskRemedyAttr = ' data-task-remediation-bot="'+esc(taskTargetBot.id)+'"';
+    } else if (Array.isArray(m.toolRemediations) && m.toolRemediations.length > 0){
+      var primaryRem = m.toolRemediations[0];
+      if (primaryRem && (primaryRem.category || primaryRem.code)){
+        var remDiag = smartRouteDiagnoseErrorText(primaryRem.causeZh || primaryRem.titleZh || '', primaryRem.code || '', '');
+        var remAgentId = String(primaryRem.agentId || '').toLowerCase();
+        var hostIsCodex = typeof isCodexBot === 'function' ? isCodexBot(b) : isCodexAppServerBot(b);
+        taskRemedyHtml = renderSmartRouteErrorBar(b, remDiag, hostIsCodex && remAgentId === 'codex', index, {
+          targetBot: b,
+          isDelegatedTask: false,
+          toolRemediation: true,
+          agentId: remAgentId,
+          loginCommand: primaryRem.loginCommand || '',
+          bodyHasSolutions: true
+        });
+      }
     }
     var meta = bits.length ? '<span class="meta"'+metaAttrs+'>'+esc(bits.join(' \u00b7 '))+'</span>' : '';
     return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'"'+taskRemedyAttr+'><div class="msg-body"></div>'+taskRemedyHtml+meta+messageFileCard(b, m)+messageActions+'</div>';
@@ -10375,9 +10323,6 @@ function renderConfig(){
           + ("<div class=\"cfg-row\"><label class=\"f\" for=\"cfg-transport\">" + tr("运行方式", "Execution mode") + "</label><input class=\"t\" id=\"cfg-transport\" readonly value=\"")
             + esc(fixedExecutorBindingFor(b) ? fixedExecutorTransportLabel(fixedExecutorBindingFor(b).transport) : tr("需要核查绑定", "Binding needs review"))
             + ("\" aria-describedby=\"cfg-transport-note\"><div class=\"cfg-note\" id=\"cfg-transport-note\">" + tr("此 Bot 的执行器与入口固定，模型可在「执行器设置」中调整。", "This Bot keeps its executor and entry point. Adjust its model in Executor settings.") + "</div></div>")
-          + (isCodexCli(b)
-              ? ("<div class=\"cfg-row agent-model-row\"><label class=\"f\" for=\"cfg-agent-model\">" + tr("执行器模型", "Executor model") + "</label><input class=\"t\" id=\"cfg-agent-model\" value=\"")+esc(b.agent.model || '')+("\" maxlength=\"120\" pattern=\"[A-Za-z0-9._:/@+-]*\" autocomplete=\"off\""+' readonly'+" placeholder=\"" + tr("留空沿用 Codex CLI 配置", "Leave blank to use Codex CLI configuration") + "\" aria-describedby=\"cfg-agent-model-note\"><div class=\"cfg-note\" id=\"cfg-agent-model-note\">" + (hasHostExecutorBinding(b) ? tr("此执行器绑定由宿主管理；请使用执行器设置更改模型。", "The host manages this executor binding. Change its model in the executor picker.") : tr("仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。", "Applies only to this Bot's Codex CLI. Leave blank to use local CLI configuration; the API model name stays unchanged.")) + "</div></div>")
-              : '')
           + ("<div class=\"cfg-note\">" + (b.agent.transport==='appserver'
               ? (b.executorBinding && b.executorBinding.codexHomeId
                   ? tr("Codex App Server 使用此 Bot 绑定的 Home 账号与持续会话；模型可在执行器设置中调整。", "Codex App Server uses this Bot’s bound Home account and persistent session. Adjust its model in Executor settings.")
@@ -10447,6 +10392,10 @@ function renderConfig(){
         : tr('当前窗口无法使用电脑操作。','Computer control is unavailable in this window.'))+'</p>'
     + '<button type="button" class="btn" id="computer-probe-retry" hidden>'+tr('重试','Retry')+'</button></div>'
     + '<div id="computer-capabilities" class="cfg-note"></div></div>'
+    + (aguiBot ? '' : '<div class="cfg-capability-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px">'
+      + (typeof appUseUi !== 'undefined' && appUseUi ? '<button type="button" class="btn" id="cfg-open-app-use">' + tr("绑定应用", "Bound apps") + '</button>' : '')
+      + '<button type="button" class="btn" id="cfg-open-app-rpa">' + tr("应用专精 (App Use)", "App Use (RPA)") + '</button>'
+      + '</div>')
     + (aguiBot ? '' : (function(){
         var curOverride = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.botModes && botPermissionPolicySnapshot.botModes[b.id]) || 'inherit';
         var defMode = (botPermissionPolicySnapshot && botPermissionPolicySnapshot.defaultMode) || 'ask';
@@ -10494,6 +10443,7 @@ function renderConfig(){
     + channelRow('telegram', b)
     + ("<div class=\"cfg-note boundary\">" + tr("Discord 等其他渠道暂未接入。", "Discord and other channels are not connected yet.") + "</div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("危险区", "Danger zone") + "</div>")
+    + '<button type="button" class="btn" id="cfg-clone-bot" style="margin-right:8px">' + tr("复制 Bot", "Clone Bot") + '</button>'
     + ("<button class=\"btn danger\" id=\"btn-del\">" + tr("删除这个机器人", "Delete this Bot") + "</button>")
     + ("<div class=\"del-confirm hidden\" id=\"del-confirm\"><span class=\"txt\">" + tr("确认删除？会话一起清掉，不可恢复。", "Delete this Bot and its conversations? This cannot be undone.") + "</span>")
     + ("<button class=\"btn danger\" id=\"del-yes\">" + tr("删除", "Delete") + "</button><button class=\"btn\" id=\"del-no\">" + tr("取消", "Cancel") + "</button></div></div>");
@@ -10909,6 +10859,20 @@ function renderConfig(){
       if (next && next.focus) next.focus({ preventScroll:true });
       toast(tr("已切换到「", "Switched to “")+(window.OpenBotAvatars ? window.OpenBotAvatars.label(b.avatar) : tr("环环", "Orbit"))+tr("」", "”"));
     });
+  });
+  var cfgAppUseBtn = $('#cfg-open-app-use');
+  if (cfgAppUseBtn) cfgAppUseBtn.addEventListener('click', function(){
+    if (appUseUi) appUseUi.open({ botId: b.id, botName: b.name, opener: cfgAppUseBtn });
+  });
+  var cfgAppRpaBtn = $('#cfg-open-app-rpa');
+  if (cfgAppRpaBtn) cfgAppRpaBtn.addEventListener('click', function(){
+    openBotRightPane('dsh', 'cfg-open-app-rpa');
+    var rpaEl = $('#bot-app-rpa-panel');
+    if (rpaEl && !rpaEl.hidden && typeof rpaEl.scrollIntoView === 'function') rpaEl.scrollIntoView({ block: 'start' });
+  });
+  var cfgCloneBtn = $('#cfg-clone-bot');
+  if (cfgCloneBtn) cfgCloneBtn.addEventListener('click', function(){
+    openCloneRoleModal(b);
   });
   $('#btn-del').addEventListener('click', function(){ $('#del-confirm').classList.remove('hidden'); });
   $('#del-no').addEventListener('click', function(){ $('#del-confirm').classList.add('hidden'); });
@@ -17064,7 +17028,7 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
       ]
     };
   }
-  if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
+  if (code === 'AGENT_AUTH_REQUIRED' || code === 'AUTH_UNAUTHORIZED' || /\b(?:401|403)\b/.test(raw) || lower.indexOf('unauthorized') !== -1 || lower.indexOf('forbidden') !== -1 || lower.indexOf('login_required') !== -1 || lower.indexOf('missing bearer') !== -1 || lower.indexOf('authentication_error') !== -1 || lower.indexOf('invalid_api_key') !== -1 || lower.indexOf('token expired') !== -1 || lower.indexOf('token_expired') !== -1 || lower.indexOf('refresh_token') !== -1 || lower.indexOf('not logged in') !== -1 || /please run\s+\/login|need to log in|sign in required|subscription required/i.test(raw) || raw.indexOf('未登录') !== -1 || raw.indexOf('登录已失效') !== -1 || raw.indexOf('授权失效') !== -1 || raw.indexOf('授权已失效') !== -1 || raw.indexOf('凭据失效') !== -1 || raw.indexOf('凭据被拒绝') !== -1 || lower.indexOf('invalid api key') !== -1){
     return {
       kind: 'auth_invalid',
       severity: 'guidance',
@@ -17121,6 +17085,21 @@ function smartRouteDiagnoseErrorText(text, errorCode, settledOutcome){
         tr('方案 1 · 补充密钥或账号：点击「切换模型/账号配置…」填写有效 API Key。', 'Option 1 (Add key): Open model settings to add a valid API key or select another provider.'),
         tr('方案 2 · 换其他已就绪通道：点击「切至可用智能通道」或「DSH 通道」。', 'Option 2 (Switch channel): Switch to an already configured smart or DSH channel.'),
         tr('方案 3 · 改用本机 CLI/其他 Bot：点击「更换执行器…」切换 Codex/Claude 等本机执行器。', 'Option 3 (Switch executor): Change to a local signed-in executor such as Codex or Claude.')
+      ]
+    };
+  }
+  if (code === 'AGENT_MODEL_INVALID' || /AGENT_MODEL_INVALID|knows no model|no model configured|invalid model|model not found|model_not_found|unknown model|默认模型.*不可用/i.test(raw)){
+    return {
+      kind: 'model_invalid',
+      severity: 'guidance',
+      faultOwner: 'external',
+      ownerBadge: tr('✓ Studio 本机正常 · 外部默认模型配置待更新', '✓ Studio OK · External model config needs update'),
+      badge: tr('⚙️ 执行器默认模型不可用', '⚙️ Agent default model unavailable'),
+      explain: tr('当前执行器配置的默认模型已失效或不可用；可一键刷新登录/模型或切换通道：', 'The agent’s configured default model is unavailable. Refresh sign-in/model or switch channels:'),
+      ideas: [
+        tr('方案 1 · 一键打开登录或重设可用默认模型后点击「↻ 填入原消息重发」。', 'Option 1 (Refresh / Login): Re-authenticate or set a valid default model, then refill and resend.'),
+        tr('方案 2 · 点击「⚙️ 更换执行器…」或「🔀 改派给其他可用 Bot 继续完成」。', 'Option 2 (Switch / Reassign): Change executors or reassign the task to another ready Bot.'),
+        tr('方案 3 · 切换其他已就绪账号或 DSH / 智能通道继续完成。', 'Option 3 (Switch channel): Switch to another signed-in account or DSH/smart channel.')
       ]
     };
   }
@@ -17405,8 +17384,22 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
       hasCodexPrimary = true;
     }
   }
-  if (diag.kind === 'auth_invalid' && allowRetry){
+  if ((diag.kind === 'auth_invalid' || diag.kind === 'model_invalid') && allowRetry){
+    var resolvedAgentId = String(opts.agentId || '').trim().toLowerCase()
+      || (function(){
+        var eid = String(targetBot?.executorBinding?.executorId || (targetBot?.agent?.id ? 'agent:' + targetBot.agent.id : '') || '').toLowerCase();
+        return eid.indexOf('agent:') === 0 ? eid.slice(6) : String(targetBot?.agent?.id || '').toLowerCase();
+      })();
     var loginCmd = String(opts.loginCommand || '').trim() || (typeof officialLoginCommandForBot === 'function' ? officialLoginCommandForBot(targetBot) : '');
+    var hasOneClickLogin = Boolean(bridge && typeof bridge.launchAgentLogin === 'function' && resolvedAgentId && (loginCmd || resolvedAgentId === 'codex'));
+    if (hasOneClickLogin && (!showCodexHomeAction || resolvedAgentId !== 'codex')){
+      var launchCls = !hasCodexPrimary ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
+      var launchLabel = resolvedAgentId === 'codex'
+        ? tr('🔑 登录 Codex', '🔑 Sign in to Codex')
+        : tr('🔑 一键重新登录 (' + loginCmd + ')', '🔑 Re-authenticate (' + loginCmd + ')');
+      html += '<button type="button" class="'+launchCls+'" data-smart-route-action="launch-agent-login" data-agent-id="'+esc(resolvedAgentId)+'" data-login-cmd="'+esc(loginCmd || 'codex login')+'">'+esc(launchLabel)+'</button>';
+      hasCodexPrimary = true;
+    }
     if (loginCmd){
       var copyLoginCls = (!hasCodexPrimary && isDelegatedTask) ? 'btn primary msg-smart-route-btn' : 'btn msg-smart-route-btn';
       html += '<button type="button" class="'+copyLoginCls+'" data-smart-route-action="copy-login-cmd" data-login-cmd="'+esc(loginCmd)+'">'+esc(tr('复制登录命令 (' + loginCmd + ')', 'Copy sign-in command (' + loginCmd + ')'))+'</button>';
@@ -17427,7 +17420,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
       html += '<button type="button" class="btn msg-smart-route-btn" data-action="switch-executor">'+esc(tr('更换' + (swTargetName || '当前 Bot ') + '的执行器…', 'Switch executor…'))+'</button>';
     }
   }
-  if (!isDelegatedTask && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
+  if (!isDelegatedTask && !opts.toolRemediation && hasSmartBridge && allowRetry && diag.kind !== 'request_unfinished'){
     var smartCls = hasCodexPrimary ? 'btn msg-smart-route-btn' : 'btn primary msg-smart-route-btn';
     html += '<button type="button" class="'+smartCls+'" data-smart-route-action="dual-auto-retry">'+esc(tr("切至可用智能通道并填入原消息", "Switch to smart channel & draft prompt"))+'</button>';
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="dsh-backstop-retry">'+esc(tr("切至 DSH 通道并填入原消息", "Switch to DSH & draft prompt"))+'</button>';
@@ -17453,7 +17446,7 @@ function renderSmartRouteErrorBar(bot, diag, showCodexHomeAction, msgIndex, opts
   } else if (allowRetry && (diag.kind === 'auth_invalid' || diag.kind === 'quota_exhausted' || diag.kind === 'no_api_key') && typeof openSettings === 'function'){
     html += '<button type="button" class="btn msg-smart-route-btn" data-action="open-model-settings">'+esc(tr('切换模型/账号配置…', 'Switch account / model…'))+'</button>';
   }
-  if ((isDelegatedTask || diag.kind === 'request_unfinished') && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
+  if ((isDelegatedTask || opts.toolRemediation || diag.kind === 'request_unfinished') && allowRetry && findPrecedingUserPrompt(bot, msgIndex)){
     html += '<button type="button" class="btn msg-smart-route-btn" data-smart-route-action="edit-request">'+esc(tr('填入原消息重发', 'Fill prompt to resend'))+'</button>';
   }
   var errorRow = bot?.messages?.[msgIndex];
@@ -17645,6 +17638,29 @@ function bindSmartRouteMessageActions(node, bot, index, message){
           toast(tr('已填入改派给「' + altName + '」的指令，请确认后发送以继续完成任务。', 'Reassignment prompt for "' + altName + '" filled; confirm to send.'));
         }
         rInput.focus();
+        return;
+      }
+      if (act === 'launch-agent-login'){
+        var loginAgentId = String(btn.dataset.agentId || '').trim().toLowerCase();
+        if (!loginAgentId || !bridge || typeof bridge.launchAgentLogin !== 'function') return;
+        btn.disabled = true;
+        bridge.launchAgentLogin({ agentId: loginAgentId }).then(function(res){
+          btn.disabled = false;
+          if (!res || !res.ok){
+            toast((res && res.message) || tr('启动重新登录失败，可复制登录命令在终端运行。', 'Could not launch sign-in; copy the command to run in Terminal.'));
+            return;
+          }
+          if (res.mode === 'oauth'){
+            codexInlineLoginPending = { botId: currentBot.id, mode: 'default', homeId: '', path: (res.login && res.login.path) || '', msgIndex: index };
+            refreshCodexBotHomes({ probe: false });
+            toast(tr('已打开浏览器发起 Codex 登录，完成后点击「↻ 填入原消息重发」。', 'Opened browser for Codex sign-in. Refill and resend once signed in.'));
+          } else {
+            toast(tr('已打开终端执行「' + (res.command || btn.dataset.loginCmd || loginAgentId) + '」，完成登录后点击「↻ 填入原消息重发」。', 'Opened Terminal to run "' + (res.command || loginAgentId) + '". Refill and resend after signing in.'));
+          }
+        }).catch(function(err){
+          btn.disabled = false;
+          toast(String(err && err.message || err));
+        });
         return;
       }
       if (act === 'copy-login-cmd'){
@@ -20314,6 +20330,14 @@ function init(){
   $('#org-minimal').addEventListener('change', function(e){
     setBotMode(e.target.checked ? 'jarvis' : 'all');
     openOrgDrawer();
+  });
+  $('#org-open-graph')?.addEventListener('click', function(){
+    closeOrgDrawer();
+    window.OpenBotOrgWorkspaces?.open({ view: 'graph', opener: $('#btn-organize') });
+  });
+  $('#org-open-dashboard')?.addEventListener('click', function(){
+    closeOrgDrawer();
+    window.OpenBotOrgWorkspaces?.open({ view: 'dashboard', botId: activeBot() && activeBot().id, opener: $('#btn-organize') });
   });
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);

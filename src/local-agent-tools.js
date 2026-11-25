@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const agents = require('./agents');
+const { diagnoseAgentFailure } = require('./agent-error-remediation');
 const { readCodexProjectAdvice } = require('./codex-project-session-advice');
 const { sha } = require('./unified-provenance');
 const {
@@ -16,7 +17,18 @@ const {
 const LOCAL_AGENT_TOOL_NAMES = Object.freeze(['local_agent_list', 'local_agent_run']);
 const AUTO_ORDER = Object.freeze(['opencode', 'pi', 'gemini', 'kimi', 'qwen', 'codex', 'agy', 'claude', 'grok', 'workbuddy', 'codebuddy']);
 const fail = (code, message) => Object.assign(new Error(message), { code });
-const localAgentTransport = id => id === 'agy' ? 'acp' : 'cli';
+function resolveLocalAgentTransport(spec, info, hasCodexAppServer = false) {
+  if (!spec) return null;
+  // Codex 只走官方 App Server；不再回落到 `codex exec` CLI。
+  if (spec.id === 'codex') return spec.appserver && hasCodexAppServer ? 'appserver' : null;
+  if (spec.acp && (info?.transports?.acp || spec.defaultTransport === 'acp' || spec.id === 'agy' || !spec.cli)) {
+    return 'acp';
+  }
+  if (spec.cli && (info?.transports?.cli || !spec.acp)) {
+    return 'cli';
+  }
+  return spec.acp ? 'acp' : 'cli';
+}
 
 function sanitizedEnv(baseEnv = process.env) {
   const env = { ...baseEnv };
@@ -126,7 +138,7 @@ function createLocalAgentTools({ RISK, failure }) {
       name: 'local_agent_run',
       title: '调用本机智能体协同执行',
       risk: RISK.confirm,
-      desc: '调用本机智能体协同执行（Antigravity 使用 ACP）。提供 projectTask 时选择明确 agentId，在当前 BOT 已负责的工程与授权目录中建立可追踪子任务；否则按原方式在 BOT 私有目录进行一次有界协作。',
+      desc: '调用本机智能体协同执行（Codex 使用 App Server，支持 ACP 的智能体优先使用 ACP，其余使用 CLI）。提供 projectTask 时选择明确 agentId，在当前 BOT 已负责的工程与授权目录中建立可追踪子任务；否则按原方式在 BOT 私有目录进行一次有界协作。',
       params: RUN_SCHEMA,
       async run(args, deps, context) {
         if (!args || typeof args !== 'object' || typeof args.prompt !== 'string' || !args.prompt.trim()) {
@@ -302,6 +314,7 @@ function summarizeCandidate(item) {
     vendor: item.vendor,
     installed: Boolean(item.installed),
     version: item.version || '',
+    supportsAppServer: Boolean(item.transports?.appserver || item.id === 'codex'),
     supportsCli: Boolean(item.transports?.cli),
     supportsAcp: Boolean(item.transports?.acp),
     path: item.path || ''
@@ -313,8 +326,11 @@ function createLocalAgentDependency({
   cwdProvider,
   guard = () => {},
   signal,
+  baseEnvProvider = () => process.env,
   detectAgentsImpl = agents.detectAgents,
   runAgentImpl = agents.runAgent,
+  runCodexAppServerImpl = null,
+  onPermission = undefined,
   getSpecImpl = agents.getSpec,
   delegationContext = null,
   getDelegationContext = null,
@@ -325,6 +341,7 @@ function createLocalAgentDependency({
   openbotMcpServerPath = null,
   userDataDir = null,
 } = {}) {
+  const hasCodexAppServer = typeof runCodexAppServerImpl === 'function';
   const resolveCwd = () => {
     const dir = typeof cwdProvider === 'function' ? cwdProvider(botId) : process.cwd();
     if (!dir || typeof dir !== 'string' || !fs.existsSync(dir)) return process.cwd();
@@ -338,7 +355,8 @@ function createLocalAgentDependency({
     if (runSignal?.aborted) throw fail('ABORTED', '本机智能体调用已停止');
 
     const op = req.operation || 'list';
-    const cleanEnv = sanitizedEnv(process.env);
+    const rawEnv = typeof baseEnvProvider === 'function' ? baseEnvProvider() : process.env;
+    const cleanEnv = sanitizedEnv(rawEnv || process.env);
     const detected = await detectAgentsImpl({ env: cleanEnv, pathEnv: cleanEnv.PATH || '', probeVersion: op === 'list' });
     guard();
 
@@ -347,7 +365,8 @@ function createLocalAgentDependency({
       return {
         ok: true,
         agents: ordered.map(summarizeCandidate),
-        usableCliAgentIds: ordered.filter(a => a.installed && a.transports?.cli).map(a => a.id)
+        usableCliAgentIds: ordered.filter(a => a.installed && a.transports?.cli).map(a => a.id),
+        usableAgentIds: ordered.filter(a => a.installed && (a.transports?.appserver || a.transports?.acp || a.transports?.cli || a.id === 'codex')).map(a => a.id)
       };
     }
 
@@ -361,7 +380,11 @@ function createLocalAgentDependency({
     const requested = typeof req.agentId === 'string' && req.agentId.trim() ? req.agentId.trim() : 'auto';
     let candidateIds = [];
     if (requested === 'auto') {
-      const ready = detected.filter(a => a.installed && a.transports?.[localAgentTransport(a.id)]);
+      const ready = detected.filter(a => {
+        const spec = getSpecImpl(a.id);
+        const t = resolveLocalAgentTransport(spec, a, hasCodexAppServer);
+        return a.installed && t && (t === 'appserver' ? Boolean(spec?.appserver) : Boolean(a.transports?.[t]));
+      });
       ready.sort((a, b) => {
         const ia = AUTO_ORDER.indexOf(a.id);
         const ib = AUTO_ORDER.indexOf(b.id);
@@ -402,12 +425,20 @@ function createLocalAgentDependency({
         const info = detected.find(a => a.id === targetId);
         if (!spec || !info?.installed) {
           lastError = fail('LOCAL_AGENT_NOT_INSTALLED', `本机未安装或不可用智能体：${targetId}`);
+          lastError.remediation = diagnoseAgentFailure({ error: lastError.message, errorCode: 'BOT_EXECUTOR_UNAVAILABLE', agentId: targetId });
           continue;
         }
-        const transport = localAgentTransport(targetId);
-        if (!spec[transport] || (transport === 'acp' && !info.transports?.acp)) {
+        const transport = resolveLocalAgentTransport(spec, info, hasCodexAppServer);
+        if (spec.id === 'codex' && transport !== 'appserver') {
+          lastError = fail('CODEX_APPSERVER_REQUIRED', 'Codex 只通过官方 App Server 调用，本机未检测到可用的 Codex App Server');
+          lastError.remediation = diagnoseAgentFailure({ error: lastError.message, errorCode: 'BOT_EXECUTOR_UNAVAILABLE', agentId: 'codex', transport: 'appserver' });
+          continue;
+        }
+        if (!transport || !spec[transport] ||
+            (transport === 'acp' && !info.transports?.acp) ||
+            (transport === 'cli' && !info.transports?.cli)) {
           lastError = transport === 'acp'
-            ? fail('LOCAL_AGENT_ACP_UNSUPPORTED', '这个 Antigravity 安装未声明 ACP 接入')
+            ? fail('LOCAL_AGENT_ACP_UNSUPPORTED', `这个 ${spec.name || targetId} 安装未声明 ACP 接入`)
             : fail('LOCAL_AGENT_CLI_UNSUPPORTED', `${spec.name || targetId} 当前仅声明 ACP，不支持单次命令行协同`);
           continue;
         }
@@ -459,7 +490,8 @@ function createLocalAgentDependency({
               mcpBinPath: openbotMcpServerPath,
             });
           }
-          const out = await runWithDelegationContext(childCtx, () => runAgentImpl({
+          const runner = transport === 'appserver' ? runCodexAppServerImpl : runAgentImpl;
+          const out = await runWithDelegationContext(childCtx, () => runner({
             spec,
             transport,
             prompt,
@@ -469,6 +501,7 @@ function createLocalAgentDependency({
             env: cleanEnv,
             pathEnv: cleanEnv.PATH || '',
             processOwner,
+            ...(transport === 'acp' && typeof onPermission === 'function' ? { onPermission } : {}),
             ...(mcpLease ? { mcpServers: mcpLease.mcpServers } : {}),
             beforeExecute: () => { guard(); }
           }));
@@ -488,8 +521,24 @@ function createLocalAgentDependency({
           };
         } catch (error) {
           await agents.stopOwnedProcesses(processOwner, { graceMs: 250 }).catch(() => {});
+          const diag = error?.remediation || diagnoseAgentFailure({
+            error: error?.message || '',
+            errorCode: error?.code || '',
+            agentId: spec.id,
+            transport
+          });
+          let errCode = error?.code || '';
+          if (!errCode) {
+            if (diag.category === 'auth_401') errCode = 'AGENT_AUTH_REQUIRED';
+            else if (diag.category === 'model_invalid') errCode = 'AGENT_MODEL_INVALID';
+            else if (diag.category === 'binary_missing') errCode = 'BOT_EXECUTOR_UNAVAILABLE';
+            else errCode = 'LOCAL_AGENT_RUN_FAILED';
+          }
           const err = new Error(error?.message || '本机智能体执行失败');
-          err.code = error?.code || 'LOCAL_AGENT_RUN_FAILED';
+          err.code = errCode;
+          err.remediation = diag;
+          err.agentId = spec.id;
+          err.transport = transport;
           lastError = err;
           if (runSignal?.aborted || error?.code === 'ABORTED') throw err;
         } finally {
@@ -508,5 +557,6 @@ module.exports = {
   createLocalAgentTools,
   withProjectAgentDelegation,
   createLocalAgentDependency,
+  resolveLocalAgentTransport,
   sanitizedEnv
 };

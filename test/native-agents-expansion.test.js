@@ -664,91 +664,21 @@ test('Grok CLI maps dont-ask -> dontAsk, extracts streaming-json sessionId, and 
   );
 });
 
-test('Codex CLI wires nativeResume to codex exec resume without --sandbox/--color and validates thread_id/cwd', async (t) => {
+test('Codex is App Server only: runAgent rejects plain and nativeResume CLI turns before spawning', async (t) => {
   const dir = fs.realpathSync(makeTempDir(t));
-  const otherDir = path.join(dir, 'other');
-  fs.mkdirSync(otherDir);
   const spec = getSpec('codex');
+  assert.equal(spec.cli, null);
   const fakeCodexBin = writeExecutableScript(dir, 'codex', 'process.exit(0);');
-  const threadId = '019a1111-2222-3333-4444-555566667777';
-
-  // Normal non-resume codex exec still includes --sandbox workspace-write and --color never.
-  const normalMock = mockCliSpawn({
-    stdout: [
-      { type: 'thread.started', thread_id: threadId },
-      { type: 'item.completed', item: { type: 'agent_message', text: 'normal codex' } }
-    ]
-  });
-  const normalRes = await runAgent({
-    spec,
-    bin: fakeCodexBin,
-    cwd: dir,
-    prompt: 'start codex',
-    model: 'gpt-5.4',
-    spawn: normalMock.spawn
-  });
-  const normalArgs = normalMock.calls[0].args;
-  assert.equal(normalArgs[0], 'exec');
-  assert.ok(!normalArgs.includes('resume'));
-  assert.equal(normalArgs[normalArgs.indexOf('--sandbox') + 1], 'workspace-write');
-  assert.equal(normalArgs[normalArgs.indexOf('--color') + 1], 'never');
-  assert.equal(normalRes.sessionEvidence, 'codex-thread-started');
-
-  // Resume builds `codex exec resume --json --skip-git-repo-check ... <sessionId> -` with NO --sandbox or --color.
-  const resumeMock = mockCliSpawn({
-    stdout: [
-      { type: 'thread.started', thread_id: threadId },
-      { type: 'item.completed', item: { type: 'agent_message', text: 'resumed codex' } },
-      { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 4 } }
-    ]
-  });
-  const resumeRes = await runAgent({
-    spec,
-    bin: fakeCodexBin,
-    cwd: dir,
-    prompt: 'resume codex',
-    model: 'gpt-5.4',
-    mcpServers: [{ name: 'openbot_settings', command: process.execPath, args: ['-e', '0'], env: [] }],
-    nativeResume: { sessionId: threadId, cwd: dir },
-    spawn: resumeMock.spawn
-  });
-  const rArgs = resumeMock.calls[0].args;
-  assert.deepEqual(rArgs.slice(0, 4), ['exec', 'resume', '--json', '--skip-git-repo-check']);
-  assert.ok(!rArgs.includes('--sandbox'), 'codex exec resume rejects --sandbox');
-  assert.ok(!rArgs.includes('--color'), 'codex exec resume rejects --color');
-  assert.ok(rArgs.includes('-c'), 'codex exec resume accepts -c MCP config');
-  assert.equal(rArgs[rArgs.indexOf('--model') + 1], 'gpt-5.4');
-  assert.deepEqual(rArgs.slice(-2), [threadId, '-']);
-  assert.equal(resumeMock.calls[0].stdinData, 'resume codex');
-  assert.equal(resumeRes.resumed, true);
-  assert.equal(resumeRes.sessionId, threadId);
-  assert.equal(resumeRes.sessionMode, 'loaded');
-  assert.equal(resumeRes.sessionEvidence, 'codex-cli-resume');
-  assert.deepEqual(resumeRes.usage, { input_tokens: 10, output_tokens: 4, evidence: 'codex-turn-completed' });
-
   const unused = mockCliSpawn({ stdout: [] });
-  for (const badId of ['', '--last', 'bad/thread', 'a'.repeat(201)]) {
-    await assert.rejects(
-      runAgent({ spec, bin: fakeCodexBin, cwd: dir, prompt: 'x', nativeResume: { sessionId: badId, cwd: dir }, spawn: unused.spawn }),
-      { code: 'NATIVE_RESUME_UNVERIFIED' }
-    );
-  }
   await assert.rejects(
-    runAgent({ spec, bin: fakeCodexBin, cwd: dir, prompt: 'x', nativeResume: { sessionId: threadId, cwd: otherDir }, spawn: unused.spawn }),
-    { code: 'NATIVE_RESUME_UNVERIFIED' }
+    runAgent({ spec, bin: fakeCodexBin, cwd: dir, prompt: 'start codex', model: 'gpt-5.4', spawn: unused.spawn }),
+    { code: 'CODEX_APPSERVER_REQUIRED' }
+  );
+  await assert.rejects(
+    runAgent({ spec, bin: fakeCodexBin, cwd: dir, prompt: 'resume codex', nativeResume: { sessionId: '019a1111-2222-3333-4444-555566667777', cwd: dir }, spawn: unused.spawn }),
+    { code: 'CODEX_APPSERVER_REQUIRED' }
   );
   assert.equal(unused.calls.length, 0);
-
-  const mismatchMock = mockCliSpawn({
-    stdout: [
-      { type: 'thread.started', thread_id: 'different-thread' },
-      { type: 'item.completed', item: { type: 'agent_message', text: 'wrong' } }
-    ]
-  });
-  await assert.rejects(
-    runAgent({ spec, bin: fakeCodexBin, cwd: dir, prompt: 'x', nativeResume: { sessionId: threadId, cwd: dir }, spawn: mismatchMock.spawn }),
-    { code: 'NATIVE_RESUME_UNVERIFIED' }
-  );
 });
 
 test('OpenClaw ACP reports OPENCLAW_GATEWAY_UNAVAILABLE on gateway refused / 19001 / pre-initialize EOF without masking abort or ENOENT', async (t) => {
@@ -808,7 +738,7 @@ process.stdin.on('data', chunk => {
   await assert.rejects(pending, err => err.code !== 'OPENCLAW_GATEWAY_UNAVAILABLE' && /已停止/.test(err.message));
 });
 
-test('AgentRuntime wires nativeResume safely for pi, zcode, grok, codex while keeping Claude & Kimi fail-closed guards intact', async (t) => {
+test('AgentRuntime wires nativeResume safely for pi, zcode, grok while keeping Codex (App Server only), Claude & Kimi fail-closed guards intact', async (t) => {
   const dir = fs.realpathSync(makeTempDir(t));
   const otherDir = path.join(dir, 'other');
   fs.mkdirSync(otherDir);
@@ -816,8 +746,7 @@ test('AgentRuntime wires nativeResume safely for pi, zcode, grok, codex while ke
   for (const [id, sessionId, evidence] of [
     ['pi', 'pi-rt-1', 'pi-cli-resume'],
     ['zcode', 'sess_zcode.rt:1', 'zcode-cli-resume'],
-    ['grok', 'grok-rt-1', 'grok-cli-resume'],
-    ['codex', 'thr_codex_rt_1', 'codex-cli-resume']
+    ['grok', 'grok-rt-1', 'grok-cli-resume']
   ]) {
     const events = [];
     const runtime = new AgentRuntime({
@@ -891,6 +820,10 @@ test('AgentRuntime wires nativeResume safely for pi, zcode, grok, codex while ke
     { code: 'NATIVE_RESUME_UNVERIFIED' }
   );
   await assert.rejects(
+    rt.run({ cwd: dir, spec: getSpec('codex'), bin: process.execPath, transport: 'cli', sessionKey: 'cx', prompt: 'hi', nativeResume: { sessionId: 'thr_codex_rt_1', cwd: dir }, verifyNativeResume: () => true }),
+    { code: 'NATIVE_RESUME_UNVERIFIED' }
+  );
+  await assert.rejects(
     rt.run({ cwd: dir, spec: getSpec('claude'), bin: process.execPath, transport: 'cli', sessionKey: 'cl', prompt: 'hi', nativeResume: { sessionId: 'bad', cwd: dir }, verifyNativeResume: () => true }),
     { code: 'CLAUDE_NATIVE_RESUME_UNVERIFIED' }
   );
@@ -918,7 +851,7 @@ test('AgentRuntime wires nativeResume safely for pi, zcode, grok, codex while ke
     await earlyClient.close();
   }
 
-  // Real AgentRuntime -> runAgent integration with symlinked nativeResume.cwd for Pi and Codex.
+  // Real AgentRuntime -> runAgent integration with symlinked nativeResume.cwd for Pi.
   const linkDir = path.join(path.dirname(dir), 'rt-link-' + path.basename(dir));
   fs.symlinkSync(dir, linkDir);
   t.after(() => fs.rmSync(linkDir, { force: true }));

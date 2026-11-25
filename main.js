@@ -1566,22 +1566,30 @@ async function resolveHealthyDefaultCodexEnv(baseEnv, bot) {
     const resolved = fs.realpathSync(defaultDir);
     defaultHasAuth = fs.existsSync(path.join(resolved, 'auth.json'));
   } catch (_) {}
-  if (defaultHasAuth) return { env: effectiveEnv, autoHealedHome: null };
-  const routingPolicy = smartRouteEngine.normalizeRoutingPolicy(null, bot);
-  if (routingPolicy.fallbackEnabled === false || routingPolicy.allowAccountFallback !== true) {
-    return { env: effectiveEnv, autoHealedHome: null };
+  if (defaultHasAuth) return { env: effectiveEnv, autoHealedHome: null, healthyHomes: [] };
+  if (bot?.routingPolicy?.fallbackEnabled === false || bot?.routingPolicy?.allowAccountFallback === false) {
+    return { env: effectiveEnv, autoHealedHome: null, healthyHomes: [] };
   }
   try {
     const listing = await codexBotHomes().listHomes({ refresh: false, probe: true });
-    const healthy = smartRouteEngine.pickHealthyCodexHomes(listing?.homes || [], { allowDefaultIfHealthy: false });
+    const allHomes = Array.isArray(listing?.homes) ? listing.homes : [];
+    let healthy = smartRouteEngine.pickHealthyCodexHomes(allHomes, { allowDefaultIfHealthy: false });
+    if (!healthy.length) {
+      healthy = allHomes.filter(item =>
+        item && item.available !== false && item.mode !== 'default' && item.hasAuth === true &&
+        !['unauthenticated', 'expired', 'missing'].includes(item.authState) &&
+        !['unauthenticated', 'expired', 'exhausted'].includes(item.quota?.state)
+      );
+    }
     if (healthy[0]?.path) {
       return {
         env: { ...effectiveEnv, CODEX_HOME: healthy[0].path, CODEX_SQLITE_HOME: healthy[0].path },
-        autoHealedHome: healthy[0]
+        autoHealedHome: healthy[0],
+        healthyHomes: healthy
       };
     }
   } catch (_) {}
-  return { env: effectiveEnv, autoHealedHome: null };
+  return { env: effectiveEnv, autoHealedHome: null, healthyHomes: [] };
 }
 
 async function maybeUnlockZeroEffectUnknownBot(botId) {
@@ -3534,11 +3542,114 @@ function appRpaToolDependencies(botId, { signal, guard, api, delegationContext =
   if (!bot || ['node', 'remote'].includes(bot.executionLocation) || isNodeBot(botId)) return {};
   const delegationRegistry = getDelegationRegistry();
   const worktreeLockRegistry = getWorktreeLockRegistry();
+  const localRun = {
+    id: delegationContext?.parentRunId || crypto.randomUUID(),
+    botId,
+    hostId: executionHost.describe().id
+  };
+  const agentPermissionHandler = (params, operation) =>
+    requestAgentPermission(params, localRun, operation?.signal || signal);
+  const agentUserInputHandler = (params, operation) =>
+    requestAgentUserInput(params, localRun, operation?.signal || signal);
+  const runCodexAppServerImpl = async (opts) => {
+    const { diagnoseAgentFailure } = require('./src/agent-error-remediation');
+    const desktopEnv = desktopEnvironment(opts.env || process.env);
+    const bin = require('./src/codex-app-server-runtime').codexAppServerBinary(desktopEnv);
+    if (!bin) {
+      throw Object.assign(new Error('本机未检测到 Codex 执行程序'), {
+        code: 'BOT_EXECUTOR_UNAVAILABLE',
+        remediation: diagnoseAgentFailure({ agentId: 'codex', transport: 'appserver', errorCode: 'BOT_EXECUTOR_UNAVAILABLE' })
+      });
+    }
+    const defaultDir = desktopEnv.CODEX_HOME || path.join(require('node:os').homedir(), '.codex');
+    const resolved = await resolveHealthyDefaultCodexEnv(desktopEnv, bot);
+    let homeCandidates = Array.isArray(resolved?.healthyHomes) && resolved.healthyHomes.length
+      ? resolved.healthyHomes
+      : (resolved?.autoHealedHome ? [resolved.autoHealedHome] : []);
+    if (!homeCandidates.length) {
+      try {
+        const realDefault = fs.realpathSync(defaultDir);
+        if (fs.existsSync(path.join(realDefault, 'auth.json'))) {
+          homeCandidates = [{ mode: 'default', path: realDefault }];
+        }
+      } catch (_) {}
+    }
+    if (!homeCandidates.length) {
+      throw Object.assign(new Error('Codex 未登录（默认 ~/.codex 与已登记 Codex Home 均无有效登录态）'), {
+        code: 'AGENT_AUTH_REQUIRED',
+        remediation: diagnoseAgentFailure({ agentId: 'codex', transport: 'appserver', errorCode: 'AGENT_AUTH_REQUIRED', codexHomePath: defaultDir })
+      });
+    }
+    let lastError = null;
+    for (const candidateHome of homeCandidates) {
+      const timeoutSignal = AbortSignal.timeout(opts.timeoutMs || 60000);
+      const turnSignal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
+      try {
+        let codexHomeArg = null;
+        if (candidateHome.mode !== 'default' && candidateHome.path) {
+          const homePath = fs.realpathSync(candidateHome.path);
+          const homeStat = fs.statSync(homePath);
+          const validHomeId = typeof candidateHome.homeId === 'string' && /^[a-f0-9]{12}$/.test(candidateHome.homeId)
+            ? candidateHome.homeId
+            : crypto.createHash('sha256').update(homePath).digest('hex').slice(0, 12);
+          codexHomeArg = {
+            id: validHomeId,
+            path: homePath,
+            identity: `${homeStat.dev}:${homeStat.ino}`,
+            credentialStore: 'file'
+          };
+        }
+        const turnOut = await require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
+          bin,
+          cwd: opts.cwd,
+          env: codexHomeArg ? desktopEnv : { ...desktopEnv, CODEX_HOME: candidateHome.path, CODEX_SQLITE_HOME: candidateHome.path },
+          ...(codexHomeArg ? { codexHome: codexHomeArg } : {}),
+          prompt: opts.prompt,
+          signal: turnSignal,
+          beforeExecute: opts.beforeExecute,
+          ...(opts.mcpServers?.length ? { mcpServers: opts.mcpServers } : {}),
+          onPermission: agentPermissionHandler,
+          onUserInput: agentUserInputHandler
+        });
+        return {
+          text: turnOut.text,
+          model: turnOut.configuredModel ? `Codex · ${turnOut.configuredModel}` : 'Codex · App Server',
+          transport: 'appserver'
+        };
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        if (timeoutSignal.aborted && err?.code === 'ABORTED') {
+          err = Object.assign(new Error('Codex App Server 执行超时'), { code: 'TIMEOUT', outcomeUnknown: err.outcomeUnknown });
+        }
+        const nativeCode = err?.nativeError?.code;
+        const httpStatus = err?.nativeError?.httpStatusCode;
+        const isAuthOrQuota = nativeCode === 'unauthorized' || httpStatus === 401 || httpStatus === 403 ||
+          ['usageLimitExceeded', 'sessionBudgetExceeded', 'rateLimitExceeded'].includes(nativeCode) || httpStatus === 429;
+        const rem = diagnoseAgentFailure({
+          error: `${err?.message || ''} ${nativeCode || ''} ${httpStatus || ''}`.trim(),
+          errorCode: err?.code || '',
+          agentId: 'codex',
+          transport: 'appserver',
+          codexHomePath: candidateHome.path || defaultDir,
+          codexHomeLabel: candidateHome.shortTag || candidateHome.label || ''
+        });
+        if (!err.remediation) err.remediation = rem;
+        if (rem.category === 'auth_401') err.code = 'AGENT_AUTH_REQUIRED';
+        lastError = err;
+        if (err.outcomeUnknown === false && isAuthOrQuota) continue;
+        throw err;
+      }
+    }
+    throw lastError || Object.assign(new Error('Codex App Server 执行失败'), { code: 'CODEX_TURN_FAILED' });
+  };
   const localAgentInvoke = withProjectAgentDelegation(createLocalAgentDependency({
     botId,
     cwdProvider: id => store.ensureSpace(id),
     guard,
     signal,
+    baseEnvProvider: () => desktopEnvironment(process.env),
+    runCodexAppServerImpl,
+    onPermission: agentPermissionHandler,
     delegationContext,
     delegationRegistry,
     worktreeLockRegistry,
@@ -5147,6 +5258,27 @@ function settingsToolEvent(event, { botId, runId }) {
   if (typeof projectSettingsToolToAgui === 'function') projectSettingsToolToAgui(event, { botId, runId });
 }
 
+function collectToolRemediation(list, ev) {
+  if (!ev || ev.type !== 'result' || ev.ok !== false || !ev.remediation || typeof ev.remediation !== 'object') return;
+  const rem = ev.remediation;
+  const key = `${rem.agentId || ''}:${rem.category || rem.code || ''}`;
+  if (list.some(item => `${item.agentId || ''}:${item.category || item.code || ''}` === key)) return;
+  list.push({
+    category: String(rem.category || ''),
+    code: String(rem.code || ev.code || ''),
+    titleZh: String(rem.titleZh || ''),
+    causeZh: String(rem.causeZh || ''),
+    loginCommand: String(rem.loginCommand || ''),
+    installCommand: String(rem.installCommand || ''),
+    supportsCodexLogin: Boolean(rem.supportsCodexLogin),
+    agentId: String(rem.agentId || ''),
+    transport: String(rem.transport || ''),
+    codexHomePath: String(rem.codexHomePath || ''),
+    codexHomeLabel: String(rem.codexHomeLabel || ''),
+    stepsZh: Array.isArray(rem.stepsZh) ? rem.stepsZh.slice(0, 4) : []
+  });
+}
+
 // The native desktop is a separate authority from a Bot's Chromium screen.
 // Only a local private turn can bind it; plugin enablement and each concrete
 // operation's approval are enforced again by the shared desktop host.
@@ -6209,7 +6341,7 @@ async function getUnifiedWorkspaceService() {
       const localImportRevision = native && !bot.temporary ? localKnowledgeImportRevision(bot.id, spaceId) : 0;
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
-        resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
+        resolvedModel: native ? transport === 'cli' && spec.adapter?.capabilities?.models === 'cli-flag' ? bot.agent.model || null : null : api.model,
         providerId, modelCapability, ...(capabilityDrift ? { capabilityDrift } : {}),
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.attachedLocalSkills, bot.disabledSkillIds, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
@@ -8872,8 +9004,10 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
   const observations = new Map();
   const touched = new Set([bot.id]);
   const demoTurn = workbenchOnly ? null : bindAppDemoTurn(bot.id, { turnId: streamId, signal: controller.signal, guard });
+  const toolRemediations = [];
   const sendEvent = ev => {
     if (!desktopTurnCanPublish(controller)) return;
+    collectToolRemediation(toolRemediations, ev);
     try {
       if (ev.type === 'usage' && ev.usage) toolHistory.updateUsage(streamId, ev.usage);
       toolHistory.record({ ...ev, taskId: actionTask.id, actionTaskId: actionTask.id, hostId: host.id, screenDriverId, runId: streamId, botId: bot.id });
@@ -8959,12 +9093,16 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn, { workbenchOnl
       if (live) {
         live.messages = live.messages || [];
         if (!live.messages.some(m => m.id === messageId)) live.messages.push({ id: messageId, role: 'bot', text: finalText,
-          ts: Date.now(), kind: 'tool-run', runId: streamId, model: api.model, usage: output.usage || null, ...skillMeta });
+          ts: Date.now(), kind: 'tool-run', runId: streamId, model: api.model, usage: output.usage || null,
+          ...(toolRemediations.length ? { toolRemediations } : {}), ...skillMeta });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, ...skillMeta, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
-        controller.companionResult === 'done' ? 'completed' : 'blocked');
+      const settledCleanly = ['done', 'task-complete', 'too-many-errors', 'max-steps', 'loop'].includes(output.stop)
+        && completion.status !== 'unknown';
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, ...finalOutput, ...skillMeta,
+        ...(toolRemediations.length ? { toolRemediations } : {}), usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
+        settledCleanly ? 'completed' : 'blocked');
       return { ...output, ...skillMeta };
     } catch (error) {
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
@@ -10071,6 +10209,7 @@ function launchDesktopChat(event, r, bot, turn) {
         const dshMessages = skillPlan?.promptBlock && typeof applySkillPromptToMessages === 'function'
           ? applySkillPromptToMessages(dshBaseMessages, skillPlan.promptBlock)
           : dshBaseMessages;
+        const toolRemediations = [];
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id), ...(typeof tencentMeetingForRun === 'function' ? { tencentMeeting: tencentMeetingForRun() } : {}), ...(typeof humanEscalationForBot === 'function' ? { humanEscalation: humanEscalationForBot(bot.id) } : {}) },
           allowedTools: [...PERSONAL_SETTINGS_TOOL_NAMES, ...HARNESS_CODING_TOOL_NAMES, ...(typeof localDeliveryDependency === 'function' ? require('./src/local-delivery-tools').LOCAL_DELIVERY_TOOL_NAMES : []), 'app_observe', 'terminal_manage', 'desktop_plugin', 'mac_computer', 'app_use', 'phone_observe', 'phone_act', ...FEISHU_PHONE_TOOLS, ...APP_CONNECTION_TOOLS, ...(typeof tencentMeetingAllowedTools === 'function' ? tencentMeetingAllowedTools() : []), ...(typeof HUMAN_ESCALATION_TOOL_NAMES !== 'undefined' ? HUMAN_ESCALATION_TOOL_NAMES : []), ...APP_RPA_TOOL_NAMES, ...LOCAL_AGENT_TOOL_NAMES, ...(demoTurn ? ['app_demo_prepare', 'app_demo_run'] : []), ...(pluginProfile.allowedTools || []), ...(hubRun ? DSH_HUB_TOOL_NAMES : [])], maxSteps: desktopPluginHost?.computer?.status().enabled ? 32 : 8, beforeModel: settingsGuard,
@@ -10079,7 +10218,10 @@ function launchDesktopChat(event, r, bot, turn) {
           deps: { ...settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun, localDelivery: true }), ...appObservationDeps(bot.id, { signal: controller.signal, guard: settingsGuard }), ...androidPhoneDeps(bot.id, { runId: streamId, signal: controller.signal, guard: settingsGuard }), ...appDemoDependencies(demoTurn), ...appRpaToolDependencies(bot.id, { signal: controller.signal, guard: settingsGuard, api, delegationContext: require('./src/delegation-guard').getActiveDelegationContext() || { spaceId: 'personal', chain: [{ kind: 'bot', id: bot.id }], depth: 1, parentRunId: streamId, originBotId: bot.id } }), ...(hubRun ? { dshHubInvoke: hubRun.invoke } : {}) },
           ...(hubRun ? { dshPluginFlow: hubRun.flow } : {}),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
-          onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
+          onEvent: ev => {
+            collectToolRemediation(toolRemediations, ev);
+            settingsToolEvent(ev, { botId: bot.id, runId: streamId });
+          },
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
           ...(r.botPageAdoption ? { beforeModelDispatch: pageReviewModelGuard(bot.id, r.botPageRequest) } : {}),
           messages: dshMessages,
@@ -10151,6 +10293,7 @@ function launchDesktopChat(event, r, bot, turn) {
             usage: out.usage,
             model: actualUsedModel,
             ...skillMeta,
+            ...(toolRemediations.length ? { toolRemediations } : {}),
             ...(dshRouteFallback ? { routeFallback: dshRouteFallback } : {})
         }, 'completed');
         return { ...out, ...skillMeta };
@@ -10438,13 +10581,15 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
             ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
             ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}),
+            ...(Array.isArray(payload.toolRemediations) && payload.toolRemediations.length ? { toolRemediations: payload.toolRemediations } : {}),
             kind: 'executor-result', runId: streamId }), text: payload.text || '', requestId: r.requestId || streamId,
             ...(payload.routeFallback ? { routeFallback: payload.routeFallback } : {}),
             ...(payload.completionStatus ? { completionStatus: payload.completionStatus } : {}),
             ...(payload.accountHomeId ? { accountHomeId: payload.accountHomeId } : {}),
             ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
             ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
-            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}) };
+            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}),
+            ...(Array.isArray(payload.toolRemediations) && payload.toolRemediations.length ? { toolRemediations: payload.toolRemediations } : {}) };
           const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
             messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message] } : row) };
           const saved = store.save(next);
@@ -10457,7 +10602,8 @@ async function acceptDesktopChat(event, request, steering = false, authorize = (
             ...(payload.accountHomeId ? { accountHomeId: payload.accountHomeId } : {}),
             ...(payload.accountHomeLabel ? { accountHomeLabel: payload.accountHomeLabel } : {}),
             ...(Array.isArray(payload.skillReceipts) && payload.skillReceipts.length ? { skillReceipts: payload.skillReceipts } : {}),
-            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}) };
+            ...(Array.isArray(payload.skillCapabilityAdvisories) && payload.skillCapabilityAdvisories.length ? { skillCapabilityAdvisories: payload.skillCapabilityAdvisories } : {}),
+            ...(Array.isArray(payload.toolRemediations) && payload.toolRemediations.length ? { toolRemediations: payload.toolRemediations } : {}) };
       });
       const settled = await withBotActivity({ bot: liveBot, source: 'chat', runId: streamId, signal: controller.signal }, () => {
         // Activity ledger begin may await I/O. Compare against the original
@@ -13556,6 +13702,48 @@ function registerIpc() {
       return await codexBotHomes().action(request || {});
     } catch (error) {
       return { ok: false, code: error.code || 'CODEX_BOT_HOME_FAILED', message: error.message || 'Codex Home 操作未完成。' };
+    }
+  });
+  handle('agent:launch-login', async (_event, request) => {
+    try {
+      assertExecutionOpen();
+      const { AGENT_LOGIN_HINTS } = require('./src/agent-error-remediation');
+      const rawId = typeof request?.agentId === 'string' ? request.agentId.trim().toLowerCase() : '';
+      if (!rawId || !Object.prototype.hasOwnProperty.call(AGENT_LOGIN_HINTS, rawId)) {
+        return { ok: false, code: 'INVALID_AGENT_ID', message: uiText('不支持的智能体标识。', 'Unsupported agent identifier.') };
+      }
+      if (rawId === 'codex') {
+        const res = await codexBotHomes().action({
+          action: 'login',
+          type: 'chatgpt',
+          mode: request?.codexHomeId ? 'bound' : 'default',
+          ...(request?.codexHomeId ? { homeId: String(request.codexHomeId) } : {}),
+          ...(request?.codexHomePath ? { path: String(request.codexHomePath) } : {})
+        });
+        return { mode: 'oauth', ...res };
+      }
+      const hint = AGENT_LOGIN_HINTS[rawId];
+      const command = String(hint?.loginCommand || '').trim();
+      if (!command) {
+        return { ok: false, mode: 'manual', code: 'LOGIN_COMMAND_UNAVAILABLE', message: hint?.authHintZh || uiText('请手动检查该执行器登录配置。', 'Please sign in manually for this agent.') };
+      }
+      if (process.platform === 'darwin') {
+        const { execFile } = require('node:child_process');
+        const desktopEnv = desktopEnvironment(process.env);
+        const safePath = String(desktopEnv.PATH || '/usr/local/bin:/usr/bin:/bin').replace(/["\\$`]/g, '');
+        const shellLine = `export PATH="${safePath}"; ${command}`;
+        const osaLine = shellLine.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+        await new Promise((resolve, reject) => {
+          execFile('/usr/bin/osascript', [
+            '-e', 'tell application "Terminal" to activate',
+            '-e', `tell application "Terminal" to do script "${osaLine}"`
+          ], { timeout: 8000 }, err => err ? reject(err) : resolve());
+        });
+        return { ok: true, mode: 'terminal', agentId: rawId, command, label: hint.label };
+      }
+      return { ok: false, mode: 'manual', agentId: rawId, command, message: uiText('请在终端运行：', 'Run in Terminal: ') + command };
+    } catch (error) {
+      return { ok: false, code: error?.code || 'AGENT_LOGIN_FAILED', message: error?.message || uiText('启动重新登录失败。', 'Failed to launch sign-in.') };
     }
   });
   handle('smart-route:action', async (_event, request) => {
@@ -19599,21 +19787,6 @@ app.whenReady().then(async () => {
           throw error;
         });
       };
-      if (guarded.spec?.id === 'codex' && guarded.transport === 'cli') {
-        return complete(resolveHealthyDefaultCodexEnv(guarded.env, bot).then(({ env: effectiveEnv, autoHealedHome }) => {
-          const withEnv = { ...guarded, env: effectiveEnv };
-          const homeId = autoHealedHome ? (autoHealedHome.homeId || autoHealedHome.key || null) : 'default';
-          const homeLabel = autoHealedHome ? (autoHealedHome.shortTag || autoHealedHome.label || path.basename(autoHealedHome.path || '')) : '.codex';
-          return attachAccountHome(
-            runWithPreDispatchNotSent(
-              optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
-              withEnv
-            ),
-            homeId,
-            homeLabel
-          );
-        }));
-      }
       return complete(runWithPreDispatchNotSent(
         optsArg => (options.sessionKey ? agentRuntime.run(optsArg) : agentRuntime.runOnce({ ...optsArg, sessionKey: 'oneshot:' + guarded.botId })),
         guarded

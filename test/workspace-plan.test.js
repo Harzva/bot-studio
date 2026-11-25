@@ -12,7 +12,7 @@ const { acquireNodeInstanceLock } = require('../src/node-instance-lock');
 const { commitProfile } = require('../src/meta-profile-transaction');
 const { createWorkspacePlanImport, adaptWorkflow, loadLedger } = require('../src/workspace-plan-import');
 const { createWorkspacePlanReset, prepareWorkspacePlanReset, loadResetSnapshot } = require('../src/workspace-plan-reset');
-const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
+const { executorBindingFromBot } = require('../src/executor-catalog');
 const { verifyArchive } = require('../src/unified-workspace-recovery');
 const { hash, write, read, lifecycleRoot } = require('../src/workspace-plan-files');
 const { directoryScope } = require('../src/workspace-plan-resources');
@@ -205,8 +205,8 @@ test('edited initialization preserves existing bots/config and imports inert mix
   assert.equal(f.config.profiles.at(-1).apiKey, '');
   const [dsh, pi, codex] = r.batch.botIds.map(id => f.state.bots.find(b => b.id === id));
   assert.equal(dsh.harness, 'dsh'); assert.equal(dsh.model, 'chosen-model'); assert.equal(pi.harness, 'pi'); assert.equal(pi.name, '知识管理员');
-  assert.equal(codex.agent.id, 'codex'); assert.equal(codex.agent.model, 'chosen-codex'); assert.equal(codex.agentWorkspaceNeedsSetup, true);
-  assert.throws(() => assertWorkspaceDispatch(codex), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
+  assert.equal(codex.agent.id, 'codex'); assert.equal(codex.agent.transport, 'appserver'); assert.equal(codex.agent.model, 'chosen-codex'); assert.equal(codex.agentWorkspaceNeedsSetup, undefined);
+  assert.throws(() => executorBindingFromBot(codex), { code: 'EXECUTOR_BINDING_INVALID' });
   for (const b of [dsh, pi, codex]) { assert.equal(b.toolsEnabled, false); assert.equal(b.containerEnabled, false); assert.equal(b.supervisionEnabled, false); assert(!b.executorBinding); }
   assert.equal(f.org.state().spaces.length, 2); assert.equal(r.batch.status, 'applied');
 });

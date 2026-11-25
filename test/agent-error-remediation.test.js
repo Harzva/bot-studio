@@ -165,23 +165,27 @@ test('diagnoseAgentFailure and formatDelegatedTaskFailureBody produce 3 concrete
 test('agents.js runCli attaches AGENT_AUTH_REQUIRED remediation metadata on 401 exit', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-agent-remediation-'));
   try {
-    const fakeBin = path.join(tmpDir, 'fake-codex-401.js');
+    const fakeBin = path.join(tmpDir, 'fake-claude-401.js');
     fs.writeFileSync(
       fakeBin,
       `#!${process.execPath}\nprocess.stderr.write('unexpected status 401 Unauthorized: Missing bearer [REDACTED]\\n');\nprocess.exit(1);\n`,
       { mode: 0o755 }
     );
-    const spec = { ...getSpec('codex'), id: 'codex', bin: fakeBin };
+    const spec = { ...getSpec('claude'), id: 'claude', bin: fakeBin };
     await assert.rejects(
       runAgent({ spec, bin: fakeBin, transport: 'cli', prompt: 'hello', cwd: tmpDir, env: process.env }),
       err => {
         assert.match(err.message, /^智能体退出（code 1）/);
         assert.equal(err.code, 'AGENT_AUTH_REQUIRED');
         assert.equal(err.remediation?.category, 'auth_401');
-        assert.equal(err.remediation?.loginCommand, 'codex login');
-        assert.equal(err.remediation?.supportsCodexLogin, true);
+        assert.equal(err.remediation?.loginCommand, 'claude login');
+        assert.equal(err.remediation?.supportsCodexLogin, false);
         return true;
       }
+    );
+    await assert.rejects(
+      runAgent({ spec: { ...getSpec('codex'), bin: fakeBin }, bin: fakeBin, transport: 'cli', prompt: 'hello', cwd: tmpDir, env: process.env }),
+      { code: 'CODEX_APPSERVER_REQUIRED' }
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -393,4 +397,239 @@ test('renderer supports Codex CLI direct auth errors and delegated task failure 
   input.value = 'User custom draft';
   reassignBtn.click();
   assert.equal(input.value, 'User custom draft', 'reassign-task-bot must preserve existing user draft');
+});
+
+test('diagnoseAgentFailure, agents.js, and renderer handle Claude Not-logged-in, Kimi model_invalid, and ACP dynamic model fallback', async t => {
+  const dClaude = diagnoseAgentFailure({ error: 'Not logged in · Please run /login', agentId: 'claude', transport: 'cli' });
+  assert.equal(dClaude.category, 'auth_401');
+  assert.equal(dClaude.code, 'AGENT_AUTH_REQUIRED');
+  assert.equal(dClaude.loginCommand, 'claude login');
+
+  const dKimi = diagnoseAgentFailure({
+    error: 'error: failed to run prompt: provider.api_error: magpie knows no model "codex/gpt-6.1-sol"',
+    agentId: 'kimi',
+    transport: 'cli'
+  });
+  assert.equal(dKimi.category, 'model_invalid');
+  assert.equal(dKimi.code, 'AGENT_MODEL_INVALID');
+  assert.equal(dKimi.loginCommand, 'kimi login');
+  assert.equal(dKimi.options.length, 3);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-claude-kimi-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // 1. Claude <synthetic> assistant error classifies as AGENT_AUTH_REQUIRED without polluting text
+  const fakeClaude = path.join(tmpDir, 'fake-claude.js');
+  fs.writeFileSync(
+    fakeClaude,
+    `#!${process.execPath}
+process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: '11111111-1111-1111-1111-111111111111', cwd: ${JSON.stringify(tmpDir)} }) + '\\n');
+process.stdout.write(JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } }) + '\\n');
+process.stdout.write(JSON.stringify({ terminal_reason: 'api_error', session_id: '11111111-1111-1111-1111-111111111111' }) + '\\n');
+process.exit(1);
+`,
+    { mode: 0o755 }
+  );
+  await assert.rejects(
+    runAgent({ spec: { ...getSpec('claude'), bin: fakeClaude }, bin: fakeClaude, transport: 'cli', prompt: 'write snake', cwd: tmpDir, env: process.env }),
+    err => {
+      assert.equal(err.code, 'AGENT_AUTH_REQUIRED');
+      assert.equal(err.remediation?.category, 'auth_401');
+      assert.equal(err.remediation?.loginCommand, 'claude login');
+      return true;
+    }
+  );
+
+  // 2. Kimi CLI long stderr keeps head error message rather than losing it to tail truncation
+  const fakeKimiCli = path.join(tmpDir, 'fake-kimi-cli.js');
+  const padding = 'aliyun-token-plan/model-x, '.repeat(220);
+  fs.writeFileSync(
+    fakeKimiCli,
+    `#!${process.execPath}
+process.stderr.write('kimi version 2.5.2\\nerror: failed to run prompt: provider.api_error: magpie knows no model "codex/gpt-6.1-sol"; it has ${padding}\\nSee log: /tmp/x.log\\n');
+process.exit(1);
+`,
+    { mode: 0o755 }
+  );
+  await assert.rejects(
+    runAgent({ spec: { ...getSpec('kimi'), bin: fakeKimiCli }, bin: fakeKimiCli, transport: 'cli', prompt: 'write snake', cwd: tmpDir, env: process.env }),
+    err => {
+      assert.equal(err.code, 'AGENT_MODEL_INVALID');
+      assert.equal(err.remediation?.category, 'model_invalid');
+      assert.match(err.message, /knows no model/);
+      return true;
+    }
+  );
+
+  // 3. ACP dynamic fallback recovers after read-only fs/read_text_file bootstrap when !o.model,
+  //    but refuses replay if a side-effecting tool_call update occurred
+  const fakeKimiAcp = path.join(tmpDir, 'fake-kimi-acp.js');
+  fs.writeFileSync(
+    fakeKimiAcp,
+    `#!${process.execPath}
+const readline = require('node:readline');
+const rl = readline.createInterface({ input: process.stdin });
+let currentModel = 'magpie/codex/gpt-6.1-sol';
+let pendingPromptId = null;
+const opts = [{ value: 'kimi-code/kimi-for-coding', name: 'K2.8' }, { value: 'magpie/codex/gpt-6.1-sol', name: 'Broken' }];
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.id === 'req-fs-1' && pendingPromptId !== null) {
+    const pid = pendingPromptId;
+    pendingPromptId = null;
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: pid, result: { stopReason: 'end_turn' } }) + '\\n');
+    return;
+  }
+  if (msg.method === 'initialize') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [{ id: 'login', name: 'Login', type: 'terminal', _meta: { 'terminal-auth': { command: 'kimi', args: ['login'] } } }] } }) + '\\n');
+  } else if (msg.method === 'session/new') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'ses-1', configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/set_config_option') {
+    currentModel = msg.params.value;
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/prompt') {
+    if (currentModel === 'kimi-code/kimi-for-coding') {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'ses-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ACP_RECOVERED_OK' } } } }) + '\\n');
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }) + '\\n');
+    } else {
+      pendingPromptId = msg.id;
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 'req-fs-1', method: 'fs/read_text_file', params: { sessionId: 'ses-1', path: '/Users/mac/.kimi-code/AGENTS.md' } }) + '\\n');
+    }
+  }
+});
+`,
+    { mode: 0o755 }
+  );
+  const acpOut = await runAgent({ spec: { ...getSpec('kimi'), bin: fakeKimiAcp }, bin: fakeKimiAcp, transport: 'acp', prompt: 'hi', cwd: tmpDir, env: process.env });
+  assert.equal(acpOut.text, 'ACP_RECOVERED_OK');
+  assert.equal(acpOut.transport, 'acp');
+
+  const fakeToolKimiAcp = path.join(tmpDir, 'fake-tool-kimi-acp.js');
+  fs.writeFileSync(
+    fakeToolKimiAcp,
+    `#!${process.execPath}
+const readline = require('node:readline');
+const rl = readline.createInterface({ input: process.stdin });
+let currentModel = 'magpie/codex/gpt-6.1-sol';
+let prompts = 0;
+const opts = [{ value: 'kimi-code/kimi-for-coding', name: 'K2.8' }, { value: 'magpie/codex/gpt-6.1-sol', name: 'Broken' }];
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentCapabilities: {} } }) + '\\n');
+  } else if (msg.method === 'session/new') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'ses-tool-1', configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/set_config_option') {
+    currentModel = msg.params.value;
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { configOptions: [{ id: 'model', name: 'Model', type: 'select', category: 'model', currentValue: currentModel, options: opts }] } }) + '\\n');
+  } else if (msg.method === 'session/prompt') {
+    prompts += 1;
+    if (prompts === 1) {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'ses-tool-1', update: { sessionUpdate: 'tool_call', kind: 'execute', title: 'Run shell' } } }) + '\\n');
+    } else {
+      process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'ses-tool-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'SHOULD_NOT_REPLAY' } } } }) + '\\n');
+    }
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }) + '\\n');
+  }
+});
+`,
+    { mode: 0o755 }
+  );
+  await assert.rejects(
+    runAgent({ spec: { ...getSpec('kimi'), bin: fakeToolKimiAcp }, bin: fakeToolKimiAcp, transport: 'acp', prompt: 'hi', cwd: tmpDir, env: process.env }),
+    err => /ACP 智能体没有返回文本/.test(err.message)
+  );
+
+  // 4. Renderer smartRouteDiagnoseErrorText + launch-agent-login button + handler
+  const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
+  const launched = [];
+  const harvisBot = {
+    id: 'wave_brain',
+    name: 'HarvisBrain',
+    harness: 'legacy',
+    model: 'deepseek-flash',
+    messages: [{ id: 'u1', role: 'user', text: '让 claude 写一个贪吃蛇' }, { id: 'b1', role: 'bot', text: '需要重新登录 Claude。' }]
+  };
+  const input = { value: '', focus: () => {}, dispatchEvent: () => {} };
+  const context = vm.createContext({
+    Event,
+    esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    tr: zh => zh,
+    state: { bots: [harvisBot], activeId: harvisBot.id, botMode: 'all', view: 'chat' },
+    botHasAgent: () => false,
+    botLive: () => true,
+    botById: id => id === harvisBot.id ? harvisBot : null,
+    activeBot: () => harvisBot,
+    $: selector => selector === '#chat-input' ? input : null,
+    personalComposerKey: id => id,
+    personalComposer: { ready: () => true },
+    toast: () => {},
+    openExecutorPickerForBot: () => true,
+    openSettings: () => true,
+    writeClipboardTextWithToast: () => {},
+    executorReviewNotice: null,
+    executorReviewRunId: '',
+    codexGuidanceNotes: Object.create(null),
+    codexInlineLoginPending: null,
+    codexBotHomesCache: { loaded: true, defaultHome: null, homes: [], byId: {} },
+    scheduleCodexHomesWarmup: () => {},
+    refreshCodexBotHomes: () => Promise.resolve({ ok: true }),
+    applyRemoteState: () => {},
+    renderChat: () => {},
+    bridge: {
+      launchAgentLogin: async req => { launched.push(req); return { ok: true, mode: 'terminal', command: 'claude login' }; },
+      smartRouteAction: async () => ({ ok: true })
+    }
+  });
+  vm.runInContext([
+    extractHtmlVarBlock(html, 'OFFICIAL_INSTALL_COMMANDS'),
+    extractHtmlVarBlock(html, 'OFFICIAL_LOGIN_COMMANDS'),
+    extractHtmlFunctionSource(html, 'isCodexBot'),
+    extractHtmlFunctionSource(html, 'isCodexAppServerBot'),
+    extractHtmlFunctionSource(html, 'isManagedChatgptPlanHome'),
+    extractHtmlFunctionSource(html, 'resolveBotCodexHomeRef'),
+    extractHtmlFunctionSource(html, 'pickCodexHomeRemedies'),
+    extractHtmlFunctionSource(html, 'formatRecommendedHomeQuota'),
+    extractHtmlFunctionSource(html, 'officialInstallCommandForBot'),
+    extractHtmlFunctionSource(html, 'officialLoginCommandForBot'),
+    extractHtmlFunctionSource(html, 'extractFailedTaskTitle'),
+    extractHtmlFunctionSource(html, 'pickAlternativeBotsForRecovery'),
+    extractHtmlFunctionSource(html, 'smartRouteDiagnoseErrorText'),
+    extractHtmlFunctionSource(html, 'executorReviewNeeded'),
+    extractHtmlFunctionSource(html, 'smartRouteBlocksReplay'),
+    extractHtmlFunctionSource(html, 'isHostChatFailureId'),
+    extractHtmlFunctionSource(html, 'findPrecedingUserPrompt'),
+    extractHtmlFunctionSource(html, 'renderSmartRouteErrorBar'),
+    extractHtmlFunctionSource(html, 'prefillRecoveryPrompt'),
+    extractHtmlFunctionSource(html, 'bindSmartRouteMessageActions')
+  ].join('\n'), context);
+
+  const dModel = context.smartRouteDiagnoseErrorText('provider.api_error: magpie knows no model', 'AGENT_MODEL_INVALID', '');
+  assert.equal(dModel.kind, 'model_invalid');
+  assert(dModel.ideas.length >= 3);
+
+  const dAuth = context.smartRouteDiagnoseErrorText('Not logged in · Please run /login', 'AGENT_AUTH_REQUIRED', '');
+  assert.equal(dAuth.kind, 'auth_invalid');
+  const bar = context.renderSmartRouteErrorBar(harvisBot, dAuth, false, 1, {
+    targetBot: harvisBot,
+    isDelegatedTask: false,
+    toolRemediation: true,
+    agentId: 'claude',
+    loginCommand: 'claude login',
+    bodyHasSolutions: true
+  });
+  assert.match(bar, /data-smart-route-action="launch-agent-login"[^>]*data-agent-id="claude"/);
+  assert.doesNotMatch(bar, /dual-auto-retry|dsh-backstop-retry/);
+
+  const launchBtn = {
+    disabled: false,
+    dataset: { smartRouteAction: 'launch-agent-login', agentId: 'claude', loginCmd: 'claude login' },
+    addEventListener(_, h) { this.click = h; }
+  };
+  context.bindSmartRouteMessageActions({
+    dataset: {},
+    querySelectorAll: sel => sel === '[data-smart-route-action]' ? [launchBtn] : []
+  }, harvisBot, 1, harvisBot.messages[1]);
+  await launchBtn.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(launched)), [{ agentId: 'claude' }]);
 });

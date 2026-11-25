@@ -111,7 +111,7 @@ test('chained host clear operations commit as one authorized base transition', t
 });
 test('dispatch stamps the prompt memory revision from host state and cannot be forged by request', async t => {
   const { state, runtime, deps } = fixture(t); const queued = [];
-  state.bots[0].agent = { id: 'codex', transport: 'cli' };
+  state.bots[0].agent = { id: 'claude', transport: 'cli' };
   runtime.board = { enqueue: task => queued.push(task) };
   await runtime.dispatch({ botId: 'brain', instruction: 'summarize current facts', personalMemoryRevision: 999 });
   assert.equal(queued.length, 1); assert.equal(queued[0].personalMemoryRevision, 0);

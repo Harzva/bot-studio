@@ -127,8 +127,8 @@ function createWorkspacePlanImport({ home, getState, getConfig, commit, getOrgan
       const bots = selected.map(b => ({ id: b.roleId, name: b.name, persona: b.persona, avatar: b.avatar, color: b.color,
         harness: b.executorId === 'pi' ? 'pi' : 'dsh', model: b.executorId === 'agent:codex' ? 'codex' : b.model,
         providerId: profileId, toolsEnabled: false, containerEnabled: false, skills: [], channels: {},
-        agent: b.executorId === 'agent:codex' ? { id: 'codex', name: 'Codex', transport: 'cli', ...(b.model ? { model: b.model } : {}) } : null,
-        ...(b.executorId === 'agent:codex' ? { agentWorkspaceProfile: { schema: 1, agentId: 'codex', model: b.model || null, reasoningEffort: null, specialties: [] } } : {}) }));
+        // Codex 只走官方 App Server；导入后在执行器设置里选择 Codex 账号即可运行。
+        agent: b.executorId === 'agent:codex' ? { id: 'codex', name: 'Codex', transport: 'appserver', ...(b.model ? { model: b.model } : {}) } : null }));
       const bundle = meta.exportProfile({ bots, primaryBotId: null, shared: { skills: [] } },
         { profiles: [{ id: profileId, name: draft.name.slice(0, 60) + ' · 待连接', baseUrl: '', model: '' }], activeProfileId: null });
       const plan = meta.planImport(bundle, getState(), getConfig(), { useImportedPrimary: false, applyPreferences: false,

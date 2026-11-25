@@ -445,6 +445,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   sharedDshWorkbenchStatus: (botId, requestId) => ipcRenderer.invoke('shared-dsh-workbench:status', botId, requestId),
   multiCodexHomeAction: request => ipcRenderer.invoke('multi-codex-home:action', request),
   codexBotHomeAction: request => ipcRenderer.invoke('codex-bot-home:action', request || {}),
+  launchAgentLogin: request => ipcRenderer.invoke('agent:launch-login', request || {}),
   smartRouteAction: request => ipcRenderer.invoke('smart-route:action', request || {}),
   botPermissionPolicyAction: request => ipcRenderer.invoke('bot-permission-policy:action', request || {}),
   onBotPermissionPolicyChanged: cb => subscribe('bot-permission-policy:changed', cb),

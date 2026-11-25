@@ -185,32 +185,17 @@ test('Mac session identity is branded, exact and revoked when the bridge closes'
   assert.throws(() => macComputerSessionIdentity(b.sessionIdentity, b.mcpServers), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
 });
 
-test('direct Codex CLI refuses missing, copied, changed, closed and aborted Mac authority before spawn', async t => {
+test('Codex never runs as a direct CLI and its App Server MCP argv refuses copied Mac authority', async t => {
   const { runAgent, getSpec, appendMcpArgs, normalizeMcpServers } = require('../src/agents');
   const b = await bridge(t), options = { spec: getSpec('codex'), bin: process.execPath, cwd: temp(t), prompt: 'owned',
-    mcpServers: b.mcpServers, spawn: () => assert.fail('unverified Mac authority must not spawn') };
-  for (const identity of [undefined, true, { ...b.sessionIdentity }]) {
-    await assert.rejects(runAgent({ ...options, macComputerSessionIdentity: identity }), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
-    if (identity !== undefined) assert.throws(() => appendMcpArgs([], { id: 'codex' }, normalizeMcpServers(b.mcpServers), identity),
+    mcpServers: b.mcpServers, spawn: () => assert.fail('Codex must not spawn a CLI child') };
+  for (const identity of [undefined, true, { ...b.sessionIdentity }, b.sessionIdentity]) {
+    await assert.rejects(runAgent({ ...options, macComputerSessionIdentity: identity }), { code: 'CODEX_APPSERVER_REQUIRED' });
+    if (identity !== undefined && identity !== b.sessionIdentity) assert.throws(() => appendMcpArgs([], { id: 'codex' }, normalizeMcpServers(b.mcpServers), identity),
       { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
   }
-  await assert.rejects(runAgent({ ...options, macComputerSessionIdentity: b.sessionIdentity,
-    mcpServers: b.mcpServers.map(server => ({ ...server, args: ['/forged'] })) }), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
   await b.close();
-  await assert.rejects(runAgent({ ...options, macComputerSessionIdentity: b.sessionIdentity }), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
-  const controller = new AbortController(), aborted = await bridge(t, { signal: controller.signal });
-  controller.abort();
-  await assert.rejects(runAgent({ ...options, mcpServers: aborted.mcpServers, macComputerSessionIdentity: aborted.sessionIdentity }),
-    { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
-});
-
-test('Codex CLI revalidates the live Mac guard immediately before spawning', async t => {
-  const { runAgent, getSpec } = require('../src/agents');
-  let live = true;
-  const b = await bridge(t, { guard: () => live });
-  await assert.rejects(runAgent({ spec: getSpec('codex'), bin: process.execPath, cwd: temp(t), prompt: 'owned',
-    mcpServers: b.mcpServers, macComputerSessionIdentity: b.sessionIdentity, onStatus: () => { live = false; },
-    spawn: () => assert.fail('revoked Mac authority must not spawn') }), { code: 'MAC_COMPUTER_AUTHORITY_REVOKED' });
+  assert.throws(() => appendMcpArgs([], { id: 'codex' }, normalizeMcpServers(b.mcpServers), b.sessionIdentity), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
 });
 
 test('Codex Mac approval overrides apply only to the verified private tool alongside other MCP servers', async t => {
@@ -287,50 +272,4 @@ test('Codex app-server execution rejects a copied Mac identity before it launche
       env: { ...process.env, CODEX_HOME: dir }, mcpServers: b.mcpServers,
       ...(identity ? { macComputerSessionIdentity: identity } : {}) }), { code: 'MAC_COMPUTER_AUTHORITY_REQUIRED' });
   }
-});
-
-test('workspace forwards a one-use Mac lease and exact MCP config to a real Codex-shaped CLI child', async t => {
-  const agents = require('../src/agents');
-  const { AgentWorkspaceService } = require('../src/agent-workspace-service');
-  const { normalizeCodexQuota } = require('../src/agent-workspace/quota.cjs');
-  const dir = temp(t), login = path.join(dir, 'owned-login'), cwd = path.join(dir, 'owned-files');
-  fs.mkdirSync(login); fs.mkdirSync(cwd);
-  const bin = path.join(dir, 'owned-codex');
-  fs.writeFileSync(bin, '#!/usr/bin/env node\nlet input="";process.stdin.on("data",c=>input+=c);process.stdin.on("end",()=>console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),home:process.env.CODEX_HOME})}})));\n', { mode: 0o700 });
-  let state = { version: 3, primaryBotId: 'brain', activeId: 'brain', agentWorkspaceRevision: 0,
-    bots: [{ id: 'brain', name: 'Owned', toolsEnabled: true, messages: [] }], shared: { files: [], skills: [] } };
-  const calls = [];
-  const runtime = { CATALOG: [agents.getSpec('codex')], getSpec: agents.getSpec,
-    detectAgents: async () => [{ id: 'codex', name: 'Codex', installed: true, path: bin, version: 'owned-test', transports: { cli: true, acp: false } }] };
-  const workspaceDir = path.join(dir, 'workspace');
-  const service = new AgentWorkspaceService({ dir: workspaceDir, runtime,
-    env: { ...process.env, CODEX_HOME: login }, getState: () => state,
-    commitState: next => { state = structuredClone(next); return { ok: true }; }, assertAllowed: () => true,
-    inspector: async () => ({ models: [], modelStatus: 'live',
-      quota: normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 20, resetsAt: Date.now() / 1000 + 3600, windowDurationMins: 300 } } }), quotaStatus: 'live', inspectedAt: new Date().toISOString() }),
-    executeNative: async options => { agents.checkBeforeExecute(options); calls.push(options); return agents.runAgent(options); } });
-  await service.onboard();
-  const bot = state.bots.find(item => item.workspaceBinding && item.agent.id === 'codex');
-  assert(bot);
-  const controller = new AbortController();
-  const b = await bridge(t, { botId: bot.id, signal: controller.signal });
-  const lease = createMacComputerAuthority({ bot, mcpServers: b.mcpServers, signal: b.authoritySignal, guard: () => {} });
-  const options = { botId: bot.id, spec: agents.getSpec('codex'), transport: 'cli', prompt: 'owned task', cwd,
-    sessionKey: 'owned:' + bot.id, signal: controller.signal, mcpServers: b.mcpServers,
-    workspaceMacComputerAuthority: lease, macComputerSessionIdentity: b.sessionIdentity };
-  const result = await service.run(options);
-  const actual = JSON.parse(result.text);
-  assert.equal(actual.cwd, cwd); assert.equal(actual.home, login);
-  assert(actual.args.some(arg => arg.startsWith('mcp_servers.openbot_computer=') && arg.includes(b.mcpServers[0].command)));
-  assert.deepEqual(actual.args.filter(arg => /approval_mode|enabled_tools/.test(arg)), [
-    'mcp_servers.openbot_computer.enabled_tools=["mac_computer"]',
-    'mcp_servers.openbot_computer.default_tools_approval_mode="prompt"',
-    'mcp_servers.openbot_computer.tools.mac_computer.approval_mode="approve"']);
-  assert.deepEqual(calls[0].mcpServers, b.mcpServers);
-  assert.equal(calls[0].macComputerSessionIdentity, b.sessionIdentity);
-  const persisted = fs.readFileSync(path.join(workspaceDir, 'workspace.json'), 'utf8');
-  assert(!persisted.includes('mcpServers'));
-  for (const entry of b.mcpServers[0].env) if (entry.value.length > 8) assert(!persisted.includes(entry.value));
-  await assert.rejects(service.run(options), { code: 'MAC_COMPUTER_AUTHORITY_USED' });
-  assert.equal(calls.length, 1);
 });

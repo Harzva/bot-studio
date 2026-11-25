@@ -139,8 +139,8 @@ test('createLocalAgentDependency enforces delegation depth, cycle, AsyncLocalSto
     cwdProvider: () => cwd,
     worktreeLockRegistry: lockRegistry,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id, cli: { bin: id } } : null,
-    runAgentImpl: async opts => {
+    getSpecImpl: id => fakeAgents.find(a => a.id === id) ? { id, name: id, cli: { bin: id }, appserver: { args: ['app-server'] } } : null,
+    runCodexAppServerImpl: async opts => {
       seenContext = getActiveDelegationContext();
       if (opts.prompt === 'hold-lock') {
         entered();
@@ -206,8 +206,9 @@ test('createLocalAgentDependency enforces delegation depth, cycle, AsyncLocalSto
     cwdProvider: () => cwd,
     delegationRegistry: registry,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: id => ({ id, name: id, cli: { bin: id } }),
+    getSpecImpl: id => ({ id, name: id, cli: { bin: id }, appserver: { args: ['app-server'] } }),
     runAgentImpl: async () => ({ text: 'ok' }),
+    runCodexAppServerImpl: async () => ({ text: 'ok' }),
   });
   await assert.rejects(
     guardedInvoke({ operation: 'run', agentId: 'codex', prompt: 'x' }, { delegationToken: 'obdel_invalid' }),
@@ -299,8 +300,9 @@ test('createLocalAgentDependency blocks 3B2/3E symlink & subdir cycles even when
     botId: 'bot-a',
     cwdProvider: () => currentCwd,
     detectAgentsImpl: async () => fakeAgents,
-    getSpecImpl: () => ({ id: 'codex', name: 'Codex', cli: { bin: 'codex' } }),
+    getSpecImpl: () => ({ id: 'codex', name: 'Codex', cli: { bin: 'codex' }, appserver: { args: ['app-server'] } }),
     runAgentImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
+    runCodexAppServerImpl: async () => ({ text: 'SHOULD_NOT_RUN' }),
   });
 
   // Chain ancestor has both rootId & cwd; child targets symlink & subdir while activeCtx also carries rootId.
@@ -681,4 +683,73 @@ test('local_agent_list serializes projectTasks before agents and installed agent
   const serialized = JSON.stringify(res);
   assert(serialized.indexOf(taskId) >= 0 && serialized.indexOf(taskId) < 4000, 'taskId must fit well within 4000-char limit');
   assert(Object.keys(res).indexOf('projectTasks') < Object.keys(res).indexOf('agents'));
+});
+
+test('local_agent_run never falls back to Codex CLI when App Server is unavailable', async () => {
+  const runAgentCalls = [];
+  const dep = createLocalAgentDependency({
+    cwdProvider: () => process.cwd(),
+    detectAgentsImpl: async () => [{ id: 'codex', installed: true, transports: { cli: true, acp: false } }],
+    runAgentImpl: async opts => { runAgentCalls.push(opts); return { text: 'CLI_SHOULD_NOT_RUN' }; }
+  });
+  await assert.rejects(dep({ operation: 'run', agentId: 'codex', prompt: 'hi' }), err => {
+    assert.equal(err.code, 'CODEX_APPSERVER_REQUIRED');
+    assert.equal(err.remediation?.agentId, 'codex');
+    return true;
+  });
+  assert.equal(runAgentCalls.length, 0);
+});
+
+test('local_agent_run routes codex to App Server when available, kimi to ACP, and attaches remediation on failure', async t => {
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-local-tier-')));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const realAgents = require('../src/agents');
+  const fakeAgents = [
+    { id: 'codex', name: 'Codex', vendor: 'OpenAI', installed: true, version: '0.165', transports: { cli: true, acp: false }, path: '/usr/local/bin/codex' },
+    { id: 'kimi', name: 'Kimi Code', vendor: 'Moonshot', installed: true, version: '2.5.2', transports: { cli: true, acp: true }, path: '/usr/local/bin/kimi' },
+    { id: 'claude', name: 'Claude Code', vendor: 'Anthropic', installed: true, version: '2.1', transports: { cli: true, acp: false }, path: '/usr/local/bin/claude' }
+  ];
+  const calls = [];
+  const invoke = createLocalAgentDependency({
+    botId: 'harvis',
+    cwdProvider: () => cwd,
+    detectAgentsImpl: async () => fakeAgents,
+    getSpecImpl: id => realAgents.getSpec(id),
+    runCodexAppServerImpl: async opts => {
+      calls.push(['appserver', opts.spec.id, opts.transport]);
+      return { text: 'CODEX_APPSERVER_OK', model: 'Codex · gpt-6.2-sol', transport: 'appserver' };
+    },
+    runAgentImpl: async opts => {
+      calls.push([opts.transport, opts.spec.id]);
+      if (opts.spec.id === 'kimi') {
+        return { text: 'KIMI_ACP_OK', model: 'Kimi Code · ACP', transport: 'acp' };
+      }
+      throw new Error('智能体退出（code 1）：Not logged in · Please run /login');
+    }
+  });
+
+  const listed = await invoke({ operation: 'list' });
+  assert.equal(listed.agents[0].supportsAppServer, true);
+  assert.deepEqual(listed.usableAgentIds, ['codex', 'kimi', 'claude']);
+
+  const codexRes = await invoke({ operation: 'run', agentId: 'codex', prompt: 'hi' });
+  assert.equal(codexRes.transport, 'appserver');
+  assert.equal(codexRes.text, 'CODEX_APPSERVER_OK');
+
+  const kimiRes = await invoke({ operation: 'run', agentId: 'kimi', prompt: 'hi' });
+  assert.equal(kimiRes.transport, 'acp');
+  assert.equal(kimiRes.text, 'KIMI_ACP_OK');
+
+  await assert.rejects(
+    invoke({ operation: 'run', agentId: 'claude', prompt: 'hi' }),
+    err => {
+      assert.equal(err.code, 'AGENT_AUTH_REQUIRED');
+      assert.equal(err.agentId, 'claude');
+      assert.equal(err.transport, 'cli');
+      assert.equal(err.remediation?.category, 'auth_401');
+      assert.equal(err.remediation?.loginCommand, 'claude login');
+      return true;
+    }
+  );
+  assert.deepEqual(calls, [['appserver', 'codex', 'appserver'], ['acp', 'kimi'], ['cli', 'claude']]);
 });

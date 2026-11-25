@@ -105,7 +105,7 @@ async function executorVersionInventory({ runtime = builtin, catalog, env = proc
         lookups.push(() => rowOf(row));
         continue;
       }
-      const description = spec.id === 'codex' && !spec.adapter ? { ...row, name: 'Codex CLI', transport: 'cli' } : row;
+      const description = spec.id === 'codex' && !spec.adapter ? { ...row, name: 'Codex 运行时', transport: 'appserver' } : row;
       lookups.push(() => spec.id === 'opencode' ? openCodeVersion({ ...options, description })
         : nativeVersion(description, spec, options));
       if (spec.id === 'codex' && !spec.adapter && spec.appserver) lookups.push(() => codexServerVersion(spec, options));

@@ -217,19 +217,19 @@ test('agents.js extracts agy & grok events and certifies pre-effect 401/ACP fail
   // Real fake CLI binary returning exit 1 with 401 Unauthorized on stderr and zero stdout
   const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-fake-cli-'));
   t.after(() => fs.rmSync(binDir, { recursive: true, force: true }));
-  const binPath = path.join(binDir, 'fake-codex');
+  const binPath = path.join(binDir, 'fake-claude');
   fs.writeFileSync(binPath, '#!/bin/sh\necho "401 Unauthorized" >&2\nexit 1\n', { mode: 0o755 });
 
   const f = makeServiceFixture({
     harness: '',
     providerId: '',
-    model: 'codex',
-    agent: { id: 'codex', name: 'Codex', model: '', transport: 'cli' },
-    executorBinding: { schema: 1, executorId: 'agent:codex', transport: 'cli', model: '', revision: 0, generation: 0 }
+    model: 'claude',
+    agent: { id: 'claude', name: 'Claude Code', model: '', transport: 'cli' },
+    executorBinding: { schema: 1, executorId: 'agent:claude', transport: 'cli', model: '', revision: 0, generation: 0 }
   });
   t.after(f.cleanup);
 
-  const spec = agents.getSpec('codex');
+  const spec = agents.getSpec('claude');
   await assert.rejects(
     f.service.run({ botId: f.getBot().id, runId: 'run_cli_401' }, (lease) =>
       f.dispatch.withLease(lease, async () => {
