@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "bot-studio-1.0.33-evo-signing-mcp-20261125",
-  "uiSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
-  "kernelSourceCommit": "f4eb0ff192cb739c6a4537ce5bb1a5a2ab2d0ba3",
-  "installedSourceSha256": "5a87b0bd5169ead60caf073b7bd63feafdc165e74766ebce8330b5ed56f1972b",
+  "id": "bot-studio-1.0.33-personal-goal-supervision-20261126",
+  "uiSourceCommit": "95025d1a5209c87dba1350369b91a911796f9848",
+  "kernelSourceCommit": "95025d1a5209c87dba1350369b91a911796f9848",
+  "installedSourceSha256": "f5bd221542d836a9b5276b125cf32992de08b2a4d5263babf61fe47423847b60",
   "files": {
     "renderer/openbot-a2ui-chat.bundle.js": "c4478efc436e1e6a1be8894395aa8fa0f167b7527b9311152c0af81275f8c9b8",
     "renderer/openbot-a2ui-chat.bundle.js.LEGAL.txt": "3d6316d9ab2ef2fcc61cb14a8d7f154cc3764f560c21738aac9301d08f4514c4",
@@ -544,7 +544,7 @@
     "renderer/openbot-app-rpa.css": "28a048e0936642117fe683eed17d88e171d981be3ab099db38905c836b741dae",
     "renderer/openbot-app-rpa.js": "ef94f4022623e36d9826b98975f86c46cac19a4150ec010a6efb71b90c52c465",
     "renderer/openbot-session-health.css": "82e5bd9afa7c07e869ed17742a23fb7f524289e542474ab18e6be493e615a5f9",
-    "renderer/openbot-session-health.js": "6cc562b31e70353e682281b7c0de4fb3a57ef7b7eb7c0ddeddfdc66252f1184f",
+    "renderer/openbot-session-health.js": "8e5a34392962a43fb6ffcd57ea1fa6cf7866817fd7774206b50c2a2d47e6d71d",
     "renderer/openbot-mcp-activity.js": "91ccc778adf90be6b8195692955e85a0f889de91b53911ed40af9d3fe6bd6fa4"
   },
   "inlineStyles": {
