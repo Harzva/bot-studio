@@ -279,8 +279,17 @@ const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
     await page.keyboard.press('Escape');
 
     // 3. App RPA compact banner (including live hide when visible and all granted)
-    await page.click('#btn-more');
-    await page.click('#menu-app-rpa');
+    if (!await page.locator('#bot-right-pane').isVisible()) {
+      await page.click('#btn-workspace-associations');
+    }
+    await page.click('#bot-pane-tab-profile');
+    await page.evaluate(() => {
+      const btn = document.getElementById('cfg-open-app-rpa');
+      if (btn && window.OpenBotInspector && typeof window.OpenBotInspector.reveal === 'function') {
+        window.OpenBotInspector.reveal(btn);
+      }
+    });
+    await page.click('#cfg-open-app-rpa');
     await page.waitForSelector('#bot-app-rpa-panel .app-rpa-sysperm .ob-sysperm-banner.is-attention');
     record(
       'App RPA panel displays compact missing permission banner with repair button',
@@ -322,8 +331,13 @@ const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
     });
 
     // 4. Mac Computer Capabilities banner
-    await page.click('#btn-more');
-    await page.click('#menu-native-computer');
+    await page.click('#bot-pane-tab-profile');
+    await page.evaluate(() => {
+      const sec = document.getElementById('native-computer-section');
+      if (sec && window.OpenBotInspector && typeof window.OpenBotInspector.reveal === 'function') {
+        window.OpenBotInspector.reveal(sec);
+      }
+    });
     await page.waitForSelector('#inspector-tools #computer-capabilities .ob-compcap-sysperm .ob-sysperm-banner.is-attention');
     record(
       'Computer Capabilities panel displays live permission banner when denied',
